@@ -87,7 +87,8 @@ public sealed partial class DelveModule
             return;
         }
         int depth = attempt.Plan.Depth, cost = attempt.Plan.Cost;
-        byte level = DelveMine.MonsterLevel(depth);
+        var depthScale = DelveMine.Scaling(depth);
+        byte level = depthScale.Level;
         var trip = new DelveJourney(rail.Points, cost, depth);
         if (attempt.Cancelled || player.LeavingArea || player.Closed || player.PlayerLife == 0) return;
         state.Journey = trip;
@@ -232,7 +233,8 @@ public sealed partial class DelveModule
                                 if (valid() && Monsters.Find(pack.PickVariety(AreaRng(player)).ToString()) is { Supported: true } variety)
                                 {
                                     var spawn = player.Layout.Near((encounter.X, encounter.Y));
-                                    uint monster = await SpawnMonster(player, variety, level, GameServer.Core.Protocol.Instance.MonsterRarity.Normal, spawn.X, spawn.Y);
+                                    uint monster = await SpawnMonster(player, variety, level, GameServer.Core.Protocol.Instance.MonsterRarity.Normal,
+                                        spawn.X, spawn.Y, extraMods: depthScale.EncounterMods);
                                     if (monster == 0) continue;
                                     created++;
                                     trip.EncounterMonsters.Add(monster);

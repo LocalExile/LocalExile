@@ -222,7 +222,15 @@ public static partial class Game
         var main = WeaponFor(player);
         if (hand != AttackHand.Off || OffhandWeaponFor(player) is not { } off) return main.AttackSeconds(playerStats);
         return DualWieldPanel.OffHandSeconds(off, SkillCatalog.Unarmed.OffHandAttackSpeedPct(main.IncreasedAttackSpeed(playerStats),
-            WeaponProfileFor(player, activeSet: true).LocalAttackSpeedPct));
+            WeaponProfileFor(player, activeSet: true).LocalAttackSpeedPct) + DifferentWeaponOffHandSpeed(playerStats.GetValueOrDefault));
+    }
+
+    static int DifferentWeaponOffHandSpeed(Func<uint, int> get)
+    {
+        int increase = get(Stat.OffHandAttackSpeedPlusPctWhileWieldingTwoWeaponTypes);
+        return increase != 0 && get(Stat.IsDualWielding) != 0 && WeaponIdentity.WieldingDifferentTypes(get)
+            ? (int)Math.Round(increase * 1.1 * Math.Max(.01, 1 + get(Stat.LocalRingAttackSpeedPlusPctFinal) / 100d))
+            : 0;
     }
 
     /// <summary>The default attack's time for this use (its recorded hand), before the action factor.</summary>

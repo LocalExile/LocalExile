@@ -763,7 +763,7 @@ public static partial class Game
             && gem.Stats.GetValueOrDefault(Stat.CastTimeOverridesAttackDuration) != 0
             && SkillsFor(player).CastMs(gem.Effect) is > 0 and var swingMilliseconds)
         {
-            int speed = (offHand ?? WeaponFor(player)).IncreasedAttackSpeed(stats);
+            int speed = (offHand ?? WeaponFor(player)).IncreasedAttackSpeed(stats) + (offHand is null ? 0 : DifferentWeaponOffHandSpeed(Get));
             more *= Math.Max(.01, 1 + gem.Stats.GetValueOrDefault(Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100d);
             return (SkillAttackTiming.Seconds(swingMilliseconds, speed, more, additional,
                 proxy ? 1 : PlayerActionFactor(player), clampToTick), speed, more);
@@ -773,13 +773,13 @@ public static partial class Game
             var weapon = offHand ?? WeaponFor(player);
             // ItemWeaponStats already includes each hand's local speed in AttackMs. The character bucket is shared
             // (Progression's attackSpeedMore), so neither hand strips a local multiplier from it here.
-            int speed = weapon.IncreasedAttackSpeed(stats);
+            int speed = weapon.IncreasedAttackSpeed(stats) + (offHand is null ? 0 : DifferentWeaponOffHandSpeed(Get));
             return (SkillAttackTiming.Seconds(weapon.AttackMs, speed, more, additional,
                 proxy ? 1 : PlayerActionFactor(player), clampToTick), speed, more);
         }
         int baseSpeed = offHand is null ? WeaponFor(player).IncreasedAttackSpeed(stats)
             : SkillCatalog.Unarmed.OffHandAttackSpeedPct(stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct),
-                WeaponProfileFor(player, activeSet: true).LocalAttackSpeedPct);
+                WeaponProfileFor(player, activeSet: true).LocalAttackSpeedPct) + DifferentWeaponOffHandSpeed(Get);
         if (!clampToTick && offHand is not null)
             return (SkillAttackTiming.Seconds(offHand.AttackMs, baseSpeed, more,
                 actionSpeed: proxy ? 1 : PlayerActionFactor(player), clampToTick: false), baseSpeed, more);
