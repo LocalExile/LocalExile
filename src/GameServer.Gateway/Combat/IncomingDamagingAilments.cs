@@ -314,6 +314,7 @@ public sealed class IncomingDamagingAilments
         uint combinedFinal = bleed ? Stat.CombinedSelfBleedDurationPlusPctFinal : Stat.Of("combined_self_poison_duration_+%_final");
         double increased = get(combined);
         if (increased == 0) increased = get(plain);
+        increased += get(Stat.BaseAllAilmentDurationOnSelfPlusPct);
         return Math.Max(0, 1 + increased / 100.0)
             * Math.Max(0, 1 + get(final) / 100.0)
             * Math.Max(0, 1 + get(combinedFinal) / 100.0)

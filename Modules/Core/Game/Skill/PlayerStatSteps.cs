@@ -381,6 +381,9 @@ public static partial class Game
             var value = EvaluateFortificationLocked(player, now, stats).Value;
             if (value.NextExpiry is double expires) StatsChangeIn(expires - now);
             AddFortificationCounts(stats, value);
+            int perStack = stats.GetValueOrDefault(Stat.DurationOfAilmentsOnSelfPlusPctPerFortification);
+            if (perStack != 0 && value.Current > 0)
+                AddTo(stats, Stat.BaseAllAilmentDurationOnSelfPlusPct, ActorScale.Saturate((long)perStack * value.Current));
             if (FortificationSession.Regeneration is var regen)
                 stats[regen] = (int)Math.Clamp((long)stats.GetValueOrDefault(regen)
                     + value.LifeRegenerationPerMinutePercent(session.RegenPerStack), int.MinValue, int.MaxValue);
