@@ -3497,7 +3497,8 @@ public static partial class Game
         if (m.Attack is not { } a) return 0;
         var effects = m.Effects;
         int extra = MonsterOnLowLife(m) ? effects[a.Spell ? Stat.CastSpeedPlusPctWhenOnLowLife : Stat.AttackSpeedPlusPctWhenOnLowLife] : 0;
-        if (!a.Spell && now - m.HitPlayerAt <= RecentlySeconds) extra += player.Pools.AttackerSlowPct;
+        if (a.Spell) extra += m.Ailments.ShockSpeedModifiers(now).Cast;
+        else if (now - m.HitPlayerAt <= RecentlySeconds) extra += player.Pools.AttackerSlowPct;
         double seconds = a.Spell || a.Summon is not null ? a.Seconds : a.Seconds / ProtectorAttackSpeedFactor(player, m, now);
         int onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey) ? EnemyOnslaughtSpeed : 0;
         if (extra == 0 && onslaught == 0) return seconds;
@@ -3526,7 +3527,7 @@ public static partial class Game
                 return;
             }
             if (m.SwingSecondsSent is null && !m.TemporaryStats.ContainsKey(EnemyOnslaughtKey)
-                && (a.Spell || !slows || now - m.HitPlayerAt > RecentlySeconds)
+                && (a.Spell ? m.Ailments.ShockSpeedModifiers(now).Cast == 0 : !slows || now - m.HitPlayerAt > RecentlySeconds)
                 && (!MonsterOnLowLife(m) || m.Effects[a.Spell ? Stat.CastSpeedPlusPctWhenOnLowLife : Stat.AttackSpeedPlusPctWhenOnLowLife] == 0)) return;
             double seconds = MonsterSwingSeconds(player, m, now);
             if (seconds == (m.SwingSecondsSent ?? a.Seconds)) return;

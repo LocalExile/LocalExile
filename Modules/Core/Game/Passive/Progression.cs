@@ -178,6 +178,7 @@ public static partial class Game
         AddAugyreStats(player, sources);
         AddSingleConfluxStats(player, sources);
         AddOnHitMovementStats(player, sources);
+        AddCorpsewalkerStats(player, sources);
         AddFragileRegrowthStats(player, sources);
         sources = WithLinks(player, GameEvents.WithPlayerStatSources(player, WithQuestStats(player, WithWardBreak(player, WithFortification(player, WithCharges(player, WithSupportGemBuffs(player, sources))), equipment, inactive))));
         if (sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPerNearbyEnemy) is int perEnemy and not 0)

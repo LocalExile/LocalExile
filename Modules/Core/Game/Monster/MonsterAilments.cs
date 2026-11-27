@@ -297,10 +297,11 @@ public static partial class Game
         int timedHinder = Math.Max(m.HinderedUntil > now ? 30 : 0, m.TotemHinderedUntil > now ? 25 : 0);
         int hinderPct = Math.Max(SpiderHinder(m, now), timedHinder);
         int lowLife = MonsterOnLowLife(m) ? m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] : 0;
-        int totalPct = basePct + onslaught + maimPct - hinderPct + lowLife;
+        int shockMove = m.Ailments.ShockSpeedModifiers(now).Movement;
+        int totalPct = basePct + onslaught + maimPct - hinderPct + lowLife + shockMove;
         bool debilitated = now < m.DebilitatedUntil;
         if (debilitated) totalPct = ActorScale.Saturate((100L + totalPct) * (100 + DebilitateMovementPct) / 100 - 100);
-        if ((maimPct != 0 || hinderPct != 0 || lowLife != 0 || debilitated)
+        if ((maimPct != 0 || hinderPct != 0 || lowLife != 0 || shockMove != 0 || debilitated)
             && m.Effects[Stat.MovementSpeedCannotBeReducedBelowBase] > 0)
             totalPct = Math.Max(0, totalPct);
         double Movement(double pct) => m.Variety is { } variety
@@ -735,7 +736,9 @@ public static partial class Game
             a.SentActionSpeed = speed;
             SetStats(player, id, [(key, speed)]);
         }
-        bool maimed = TimedWalkDebuff(now, m) || SpiderHinder(m, now) != 0
+        var shockSpeeds = a.ShockSpeedModifiers(now);
+        if (m.Attack?.Spell == true && shockSpeeds.Cast != 0) player.Area.SlowedAttackers.Add(id);
+        bool maimed = TimedWalkDebuff(now, m) || SpiderHinder(m, now) != 0 || shockSpeeds.Movement != 0
             || lowLifeMove || onslaught || trap != 1 || snare != 1 || grasping != 1;
         bool maimShown = m.MaimedMovementShown;
         bool movementChanged = maimed

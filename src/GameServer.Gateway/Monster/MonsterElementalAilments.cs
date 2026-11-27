@@ -15,6 +15,8 @@ public sealed class MonsterElementalAilments
         public bool MoreTaken { get; init; }
         public bool ColdTaken { get; init; }
         public bool LessDealt { get; init; }
+        public int CastSpeedPct { get; init; }
+        public int MovementSpeedPct { get; init; }
         // Its proliferation radius in cells when it landed; 0 for one that does not spread, as a spread copy.
         public int Spread { get; init; }
         // Within the Tempest's shock on the corpse, which came after the death (a spread copy of it did not).
@@ -114,6 +116,18 @@ public sealed class MonsterElementalAilments
         }
         if (strongest > 0 && stacks == MaximumStackingShocks) stacked -= weakestStack;
         return strongest + stacked;
+    }
+
+    public (int Cast, int Movement) ShockSpeedModifiers(double now)
+    {
+        if (effects.Count == 0 && spread.Count == 0) return default;
+        int cast = 0, move = 0;
+        foreach (var effect in Active(Kind.Shock, now))
+        {
+            cast = Math.Min(cast, effect.CastSpeedPct);
+            move = Math.Min(move, effect.MovementSpeedPct);
+        }
+        return (cast, move);
     }
 
     /// <summary>Removes the selected active ailment, including weaker sources under the strongest one.</summary>
@@ -587,6 +601,11 @@ public sealed class MonsterElementalAilments
             if (cap > 0) effect = effect with { Magnitude = Math.Min(effect.Magnitude, cap) };
             if (attacker(Stat.RaiderShocksYouApplyCanStackUpTo50Times) != 0)
                 effect = effect with { StackingShock = true };
+            effect = effect with
+            {
+                CastSpeedPct = attacker(Stat.EnemiesYouShockCastSpeedPlusPct),
+                MovementSpeedPct = attacker(Stat.EnemiesYouShockMovementSpeedPlusPct),
+            };
         }
         effect = effect with { Until = effect.FixedGroundExpiry ? effect.Until : now + seconds / expiryRate, Duration = seconds,
             Source = effect.Source != 0 ? effect.Source : Program.ActingPlayer.Value?.Id ?? 0 };
@@ -595,6 +614,7 @@ public sealed class MonsterElementalAilments
             && e.Kind == kind && e.Magnitude <= effect.Magnitude && e.Until <= effect.Until
             && e.ColdTaken == effect.ColdTaken
             && (e.MoreTaken, e.LessDealt, e.Spread) == (effect.MoreTaken, effect.LessDealt, effect.Spread)
+            && e.CastSpeedPct == effect.CastSpeedPct && e.MovementSpeedPct == effect.MovementSpeedPct
             && e.AuraSource == effect.AuraSource);
         if (effect.StackingShock) ReplaceOldestStackingShockAtCap();
         effects.Add(effect);
