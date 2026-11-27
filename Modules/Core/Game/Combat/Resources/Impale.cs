@@ -121,7 +121,8 @@ public static partial class Game
         (int X, int Y) center, IReadOnlyDictionary<uint, int> stats)
     {
         var source = monster.Effects;
-        int chance = attack ? source[Stat.MapMonstersChanceToImpalePct] : 0;
+        int chance = attack ? (int)Math.Clamp((long)source[Stat.MapMonstersChanceToImpalePct]
+            + source[Stat.AttacksImpaleOnHitPctChance], 0, 100) : 0;
         IncomingImpales.TryGetValue(player, out var state);
         if (state is not null && state.Epoch != player.IncomingHitEpoch)
         {
@@ -134,7 +135,8 @@ public static partial class Game
             state = new(player.IncomingHitEpoch);
             IncomingImpales.AddOrUpdate(player, state);
         }
-        var (reflected, applied) = state.Stacks.OnHit(physical, at, new(chance), player.IncomingHitRandom,
+        var settings = new ImpaleStats.Settings(chance, source[Stat.ImpaleDebuffEffectPlusPct]);
+        var (reflected, applied) = state.Stacks.OnHit(physical, at, settings, player.IncomingHitRandom,
             stats.GetValueOrDefault(Stat.AvoidImpalePct));
         int limit = source[Stat.MapImpalesOnPlayersDetonateWhenPlayersHaveXImpaleDebuffs];
         double burst = applied && limit > 0 && state.Stacks.Stacks >= limit ? state.Stacks.Consume(at).Reflected : 0;

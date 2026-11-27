@@ -98,8 +98,10 @@ public static partial class Game
             {
                 if (player.Connection.LockstepClient && !player.Connection.WorldOutput.PublishedObject(trap.Id).IsReady) continue;
                 bool owner = ReferenceEquals(player.Area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster);
+                bool removeOnDeath = (trap.Monster.Dead || trap.Monster.Life == 0)
+                    && trap.Monster.Effects[Stat.KillTrapsMinesAndTotemsOnDeath] != 0;
                 // A spent trap draws its ground, which outlives its owner (Game.HostileGrounds).
-                if (!owner && !trap.Spent || now >= trap.Until)
+                if ((!owner || removeOnDeath) && !trap.Spent || now >= trap.Until)
                 {
                     player.MonsterPlaced.Traps.Remove(trap.Id);
                     bytes.Remove(trap.Id);

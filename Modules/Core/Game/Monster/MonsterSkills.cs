@@ -111,7 +111,11 @@ public static partial class MonsterSkills
         {
             MonsterSkillShape.Travel => new(shape, 0, 0, stats, TravelMinRange),
             MonsterSkillShape.Curse => new(shape, row, seconds ?? CurseSeconds, stats),
-            _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, 1), stats),
+            _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, 1), stats)
+            {
+                SelfEnduranceCharges = skills.EffectId(effect) == "MonsterEnduringCry"
+                    ? GolemData.Skill(skills, effect, level).Stats.GetValueOrDefault(Stat.EnduringCryGrantsXAdditionalEnduranceCharges) : 0,
+            },
         };
     }
 
@@ -433,7 +437,11 @@ public static partial class MonsterSkills
                 if (use.RallyCharge is ChargeType rallyType)
                     RallyAllies(player, id, m, rallyType, Math.Max(1, use.RallyCount), use.Radius > 0 ? use.Radius : 45);
                 else
+                {
+                    if (use.SelfEnduranceCharges > 0 && MonsterPresent(player, id, m) && !m.Dead && m.Life > 0)
+                        GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Endurance, AreaTime(player), use.SelfEnduranceCharges);
                     await BuffSelf(player, id, m, use);
+                }
                 break;
             case MonsterSkillShape.Curse:
                 await Curse(player, id, use);
