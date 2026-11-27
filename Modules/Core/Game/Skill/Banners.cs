@@ -8,7 +8,7 @@ public static partial class Game
 
     sealed record PlacedBanner(ushort Skill, SupportedGem Gem, GemSourceLifetimes.SourceLifetime Source, uint Object,
         ushort Row, (int X, int Y) At, int Radius, double Until, IReadOnlyDictionary<uint, int> Stats, double AuraEffect,
-        bool AffectsOwner)
+        bool AffectsOwner, double ValourSpent)
     {
         public readonly HashSet<Player> Recipients = [];
     }
@@ -18,6 +18,7 @@ public static partial class Game
         public double Valour;
         public double NextValourAt;
         public PlacedBanner? Active;
+        public readonly Dictionary<ushort, (PlacedBanner Banner, double Until)> Lingering = [];
     }
 
     static readonly RuleTable<Player, BannerState> Banners = new();
@@ -67,12 +68,18 @@ public static partial class Game
 
     static void AddBannerAuraStats(Player player, Dictionary<uint, int> stats)
     {
-        if (player.Instance is not { } instance || !AreaBanners.TryGetValue(instance, out var placed) || placed.Count == 0) return;
+        if (player.Instance is not { } instance) return;
         double now = AreaTime(player);
-        foreach (var banner in placed.Values.Where(b => b.Recipients.Contains(player) && BannerReaches(player, b, now))
-            .GroupBy(b => b.Row).Select(g => g.MaxBy(b => b.AuraEffect)!))
+        var auras = AreaBanners.TryGetValue(instance, out var placed)
+            ? placed.Values.Where(b => b.Recipients.Contains(player) && BannerReaches(player, b, now))
+                .Select(b => (Banner: b, Until: b.Until))
+            : Enumerable.Empty<(PlacedBanner Banner, double Until)>();
+        if (player.PlayerLife > 0 && Banners.TryGetValue(player, out var state))
+            auras = auras.Concat(state.Lingering.Values.Where(entry => now < entry.Until));
+        foreach (var (banner, until) in auras.GroupBy(a => a.Banner.Row)
+            .Select(group => group.MaxBy(a => a.Banner.AuraEffect)))
         {
-            StatsChangeIn(banner.Until - now);
+            StatsChangeIn(until - now);
             foreach (var (id, value) in banner.Stats)
                 stats[id] = ActorScale.Add(id, stats.GetValueOrDefault(id), value);
         }
@@ -118,6 +125,33 @@ public static partial class Game
         else ProjectilesFor(player).WorldRecords(banner.Object, () => [InstanceProtocol.RemoveObject(banner.Object)], remove: true);
     }
 
+    static void LeaveBannerRangeLocked(Player player, BannerState state, PlacedBanner banner, double now)
+    {
+        var stats = CharacterPlayerStats(player);
+        int linger = stats.GetValueOrDefault(Stat.BannerBuffLingersForXSecondsAfterLeavingArea);
+        int refund = stats.GetValueOrDefault(Stat.OnLeavingBannerAreaRecoverPctOfPlantedBannerResources);
+        EndBannerLocked(player, state, banner);
+        if (refund > 0)
+        {
+            long maximum = Math.Max(0, 50L + stats.GetValueOrDefault(Stat.BannerResourceMaximumPlus));
+            state.Valour = Math.Min(maximum, state.Valour + banner.ValourSpent * refund / 100d);
+            ShowValour(player, state);
+        }
+        if (!banner.AffectsOwner || linger <= 0) return;
+        if (state.Lingering.TryGetValue(banner.Row, out var existing) && existing.Until > now
+            && existing.Banner.AuraEffect > banner.AuraEffect) return;
+        state.Lingering[banner.Row] = (banner, now + linger);
+        player.Area.Buffs.Set(player.Id, BuffRows.Spec(banner.Row, player.Id, banner.Stats, linger));
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+    }
+
+    static void ClearBannerLinger(Player player, BannerState state, ushort row)
+    {
+        state.Lingering.Remove(row);
+        player.Area.Buffs.Clear(player.Id, row, player.Id);
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+    }
+
     static void RetireBannerLocked(Player player)
     {
         if (!Banners.TryGetValue(player, out var state)) return;
@@ -127,6 +161,8 @@ public static partial class Game
             using var mutation = ProjectileMutation(player, advance: false);
             if (Banners.TryGetValue(player, out var current) && ReferenceEquals(current, state)) Banners.Remove(player);
             if (state.Active is { } banner) EndBannerLocked(player, state, banner, retiring: true);
+            foreach (ushort row in state.Lingering.Keys.ToArray())
+                ClearBannerLinger(player, state, row);
             if (!Banners.TryGetValue(player, out var other) || other.Valour < 1)
                 area.Buffs.Clear(player.Id, ValourBuffRow, player.Id);
         }
@@ -179,7 +215,7 @@ public static partial class Game
                 uint id = player.TakeObjectId();
                 var at = player.Walk.Position(now);
                 var banner = new PlacedBanner(skill, gem, source, id, row, at, radius, now + duration, values, effect,
-                    Own(Stat.AuraCannotAffectSelf) == 0);
+                    Own(Stat.AuraCannotAffectSelf) == 0, valour);
                 state.Active = banner;
                 state.Valour = 0;
                 ShowValour(player, state);
@@ -208,11 +244,17 @@ public static partial class Game
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
             if (state.Active is { } banner)
             {
-                if (!BannerReaches(player, banner, now)
+                if (player.PlayerLife == 0 || now >= banner.Until
                     || !GemSourceLifetimeCurrentLocked(player, banner.Skill, banner.Gem.Effect, banner.Source))
                     EndBannerLocked(player, state, banner);
+                else if (!BannerReaches(player, banner, now))
+                    LeaveBannerRangeLocked(player, state, banner, now);
                 else StepBannerAuraLocked(player, banner, now);
             }
+            foreach (var (row, entry) in state.Lingering.ToArray())
+                if (player.PlayerLife == 0 || now >= entry.Until
+                    || !GemSourceLifetimeCurrentLocked(player, entry.Banner.Skill, entry.Banner.Gem.Effect, entry.Banner.Source))
+                    ClearBannerLinger(player, state, row);
             if (state.Valour > 0 && (player.PlayerLife == 0 || !HasBannerSource(player)))
             {
                 state.Valour = 0;
