@@ -7,13 +7,16 @@ public static partial class Game
         "MonsterModShakariTouched", "MonsterModInnocenceTouched", "MonsterModKitavaTouched",
     ];
 
+    internal static ModCatalog.Mod[] PantheonTouchPool() =>
+        PantheonTouches.Select(MonsterModRolls.Mods.ById).OfType<ModCatalog.Mod>().ToArray();
+
     static Dictionary<AreaPopulation.Spawn, MonsterModSet>? MapPantheonMods(Player player,
         IReadOnlyList<AreaPopulation.Spawn> population, byte level)
     {
         int count = MapModsOf(player)?.Get(Stat.MapRareMonstersPantheonTouchedNum) ?? 0;
         if (count <= 0) return null;
         var catalog = MonsterModRolls;
-        var touches = PantheonTouches.Select(catalog.Mods.ById).OfType<ModCatalog.Mod>().ToArray();
+        var touches = PantheonTouchPool();
         if (touches.Length == 0) return null;
         var rares = population.Where(spawn => spawn.Rarity == MonsterRarity.Rare
             && !MapScarabPacks.Packs.Any(pack => pack.Id == spawn.Pack)).ToArray();
