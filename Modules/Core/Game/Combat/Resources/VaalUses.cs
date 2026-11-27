@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Login;
+using GameServer.Core.World;
 
 public sealed record VaalUseReservation(ushort Skill, int Effect, int Action, int Epoch, int Rage, uint Souls,
     uint Mana, uint Life, double PreventionSeconds, SkillCriticalRoll? CriticalRoll = null)
@@ -122,9 +123,11 @@ public static partial class Game
             throw new InvalidOperationException("Vaal Rage reservation changed inside admission");
         if (plan.Souls > 0)
         {
-            var definition = SkillsFor(player).VaalBudget(plan.Effect, SupportedSkill(player, plan.Skill).Level)!.Value;
-            bool refund = plan.Ktash is { RefundChance: > 0 } empowerment
-                && (empowerment.RefundChance == 100 || AreaRng(player).Next(100) < empowerment.RefundChance);
+            var gem = SupportedSkill(player, plan.Skill);
+            var definition = SkillsFor(player).VaalBudget(plan.Effect, gem.Level)!.Value;
+            int refundChance = VaalSoulInput(player, stats, gem.Stats, Stat.VaalSkillSoulRefundChancePct);
+            long totalRefundChance = (long)refundChance + (plan.Ktash?.RefundChance ?? 0);
+            bool refund = RandomRolls.Chance((int)Math.Clamp(totalRefundChance, 0L, 100L), 100, AreaRng(player));
             if (!player.VaalSouls.TryConsume(definition.ActiveSkillsRow, plan.Souls, refund))
                 throw new InvalidOperationException("Vaal soul reservation changed inside admission");
         }
