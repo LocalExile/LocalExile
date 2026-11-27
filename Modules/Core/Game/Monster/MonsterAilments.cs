@@ -564,13 +564,14 @@ public static partial class Game
             player.Area.ActivePoisonMonsters.Add(targetId);
             if (m.Poisons.Stacks(now) > poisonStacksBefore || m.Poisons.Until > poisonUntilBefore)
                 ShowPoisonBuff(player, targetId, m, PoisonBuffToShow(player, m, now));
-            if (playerHit && Player(Stat.PoisonReflectedToSelf) != 0 && Player(Stat.CannotBePoisoned) == 0
-                && Player(Stat.ImmuneToPoison) == 0
-                // Golden Rule's reflected-poison source stops adding player stacks at 100; this is not an incoming cap.
-                && player.IncomingAilments.PoisonStacks(now) < 100)
+            int reflectionCap = playerHit && Player(Stat.PoisonReflectedToSelf) != 0 ? 100
+                : (ownHit ?? playerHit) && sourceEffect >= 0
+                    && Player(Stat.TravelSkillsPoisonReflectedToSelfUpTo5Poisons) != 0
+                    && SkillsFor(player).IsTravel(sourceEffect) ? 5 : 0;
+            if (reflectionCap > 0 && Player(Stat.CannotBePoisoned) == 0 && Player(Stat.ImmuneToPoison) == 0)
             {
                 int accepted = m.Poisons.Stacks(now) - poisonStacksBefore;
-                for (int i = 0; i < accepted && player.IncomingAilments.PoisonStacks(now) < 100; i++)
+                for (int i = 0; i < accepted && player.IncomingAilments.PoisonStacks(now) < reflectionCap; i++)
                     player.IncomingAilments.ApplyPoison(now, poisonDps, poisonSeconds, reflected: true, victim: Player);
             }
         }

@@ -103,8 +103,8 @@ public static partial class Game
         bool exposure = Array.IndexOf(ExposureBuffRows, row) >= 0;
         var defence = isCurse || exposure ? PlayerStatValues(player) : null;
         if (canReflect && holder is null && caster != 0 && curse && !definition.Value.Mark && defence is not null
-            && defence.GetValueOrDefault(Stat.ReflectHexesChancePct) is > 0 and var reflectChance
-            && RandomRolls.Chance(reflectChance, 100, AreaRng(player)))
+            && (defence.GetValueOrDefault(Stat.ReflectCurses) != 0
+                || RandomRolls.Chance(defence.GetValueOrDefault(Stat.ReflectHexesChancePct), 100, AreaRng(player))))
         {
             var reflected = new Dictionary<uint, int>(stats);
             reflected.TryAdd(Stat.BaseSkillEffectDuration, Math.Max(1000, (int)Math.Round(seconds * 1000)));
@@ -114,7 +114,8 @@ public static partial class Game
                 if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Layout, layout)) return;
                 if (area.Monsters.TryGetValue(caster, out var casterMonster)
                     && casterMonster is { Dead: false, Life: > 0, Hostile: true })
-                    ApplyCurseDataLocked(player, casterMonster, 0, definition.Key, reflected, AreaTime(player), false, CharacterPlayerStats(player));
+                    ApplyCurseDataLocked(player, casterMonster, 0, definition.Key, reflected, AreaTime(player), false,
+                        CharacterPlayerStats(player), canReflect: false);
             }
             if (player.Frames.Running) InArea(player, Reflect);
             else Reflect(player.Area);

@@ -86,7 +86,7 @@ public static partial class Game
     static bool ApplyCurseDataLocked(Player player, SpawnedMonster monster, ushort skill, string effect,
         IReadOnlyDictionary<uint, int> curseStats, double now, bool aura, IReadOnlyDictionary<uint, int>? sources,
         int addedEffect = 0, double effectMultiplier = 1, uint? casterId = null, int additionalCapacity = 0, uint? auraSource = null,
-        bool fromPlacement = false)
+        bool fromPlacement = false, bool canReflect = true)
     {
         if (!CurseCatalog.All.TryGetValue(effect, out var definition) || casterId is null && ExternalTemporalChains(player, effect)
             || monster.Dead || monster.Life == 0 || !monster.Hostile) return false;
@@ -145,7 +145,7 @@ public static partial class Game
         };
         monster.Curses.Put(curse, limit);
         if (!ReferenceEquals(monster.Curses.All.GetValueOrDefault((curse.Caster, curse.Effect)), curse)) return false;
-        if (!curse.Mark && !aura && caster == player.Id && (recipientEffects[Stat.ReflectCurses] != 0
+        if (canReflect && !curse.Mark && !aura && caster == player.Id && (recipientEffects[Stat.ReflectCurses] != 0
             || RandomRolls.Chance(recipientEffects[Stat.ReflectHexesChancePct], 100, AreaRng(player))))
         {
             uint source = monster.ObjectId;
