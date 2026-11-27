@@ -782,6 +782,7 @@ public static partial class Game
         hash.Add(MinionOwnerAttackCritical(player, playerStats));
         hash.Add(SharedMinionStrength(playerStats));
         hash.Add(LivingZombieCorpse(golem, playerStats));
+        if (golem.Definition.Kind == "RagingSpirit") hash.Add(GolemStat(playerStats, Stat.SummonRagingSpiritMeleeSplashFireDamageOnly));
         if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
         {
             hash.Add(GolemStat(playerStats, Stat.SummonedSkeletonPctPhysicalToChaos));

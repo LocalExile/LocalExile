@@ -750,15 +750,18 @@ public static partial class Game
             if (!landed || area || !MinionMelee(player, a)) continue;
             int? animatedSplash = AnimatedMinionSplashPenalty(g);
             int SplashStat(uint n) => g.Monster.Mods.Effects[n] + GolemStat(a.Stats, n);
-            if ((animatedSplash is not null || MinionSupportMatches(a.Effect, "SupportMeleeSplash"))
-                && MeleeSplash.Settings(SplashStat, animatedSplash) is { } splash)
+            var regularSplash = animatedSplash is not null || MinionSupportMatches(a.Effect, "SupportMeleeSplash")
+                ? MeleeSplash.Settings(SplashStat, animatedSplash) : null;
+            bool fireOnly = regularSplash is null && g.Definition.Kind == "RagingSpirit"
+                && GolemStat(g.Player, Stat.SummonRagingSpiritMeleeSplashFireDamageOnly) != 0;
+            if ((regularSplash ?? (fireOnly ? MeleeSplash.Settings(SplashStat, inherentDamagePct: 0) : null)) is { } splash)
             {
                 var splashAt = m.Walk.Position(now);
                 var spread = MinionDamageScale(a, splash.More, splash.More);
                 foreach (var (otherId, other) in player.Area.Monsters.ToArray())
                     if (otherId != id && other.Hostile && !other.Dead && other.Life > 0
                         && Dist(other.Walk.Position(now), splashAt) <= splash.Radius + LivingCollision.Size(other))
-                        GolemHitLocked(player, g, spread, otherId, other, now);
+                        ResolveGolemHitLocked(player, g, spread, otherId, other, now, 1, false, fireOnly);
             }
 
         }
@@ -830,7 +833,7 @@ public static partial class Game
         => ResolveGolemHitLocked(player, g, a, id, target, now, 1, false);
 
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
-        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile)
+        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash = false)
     {
         if (!GolemCurrent(player, g) || !CurrentGameWork || target.Dead || target.Invulnerable || !target.Hostile
             || player.Area.Monsters.GetValueOrDefault(id) != target
@@ -915,6 +918,7 @@ public static partial class Game
         int extraDoubleDamage = MinionDoubleDamageChanceLocked(player, g, fullLife, now);
         var rolled = GolemRollHit(a.Attack.Damage.Scale(factor), effects, a.Attack.Spell, AreaRng(player),
             fullLife, SkeletonWeaponTripleDamage(player, g, a, now), extraDoubleDamage);
+        if (fireOnlySplash) rolled = DamagePacket.Empty.Add(DamageType.Fire, rolled[DamageType.Fire]);
         MinionHitProfiles.TryGetValue(a, out var profile);
         bool ignoreElemental = g.Shield > 0
             && g.Monster.Mods.Effects[Stat.HitsIgnoreEnemyElementalResistancesWhileHasEnergyShield] != 0;
