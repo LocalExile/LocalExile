@@ -273,14 +273,15 @@ public static partial class Game
             + (GolemStat(playerStats, Stat.KeystoneAncestralBond) != 0 ? 1 : 0), 0, int.MaxValue);
 
     static IReadOnlyList<GameServer.Core.World.ClientPathfinder.Blocker> TotemPlacementBlockers(Player player,
-        uint objectId, bool ballista, int group, int bonusSlots, int limit, int? ordinaryLimit, double now)
+        uint objectId, bool ballista, int group, int bonusSlots, int limit, int? ordinaryLimit, double now,
+        (int Effect, int Limit)? effectCap)
     {
         var blockers = player.MonsterPlacementBlockers(objectId);
         List<GameServer.Core.World.ClientPathfinder.Blocker>? skip = null;
         foreach (var t in player.Totems.All)
             if (t.DiedAt is null && !t.Alive(now))
                 (skip ??= []).Add(new(t.At.X, t.At.Y, t.BodySize));
-        foreach (var t in player.Totems.Replacements(limit, now, ordinaryLimit, ballista, group, bonusSlots))
+        foreach (var t in player.Totems.Replacements(limit, now, ordinaryLimit, ballista, group, bonusSlots, effectCap))
             if (t.DiedAt is null)
                 (skip ??= []).Add(new(t.At.X, t.At.Y, t.BodySize));
         if (skip is null) return blockers;
@@ -352,6 +353,7 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         bool SingleTotem() => GolemStat(playerStats, Stat.Maximum1TotemAtATime) != 0;
         int? SharedOrdinaryLimit() => SingleTotem() ? null : OrdinaryTotemLimit(playerStats);
+        int? perEffectLimit = playerStats.GetValueOrDefault(Stat.Maximum2OfSameTotem) != 0 ? 2 : null;
         bool ballista = BallistaEffect(player, effect) && GolemStat(own, Stat.IsRangedAttackTotem) != 0;
         bool spellTotem = (SpellTotemEffect(player, effect) || ballista || NativeProjectileTotem(player, effect)
             || SkillsFor(player).EffectId(effect) == VaalAncestralWarchiefEffect) && IsTotemSkill(player, skillId);
@@ -401,7 +403,8 @@ public static partial class Game
             int ordinary = OrdinaryTotemLimit(playerStats);
             bool singleTotem = SingleTotem();
             var blockers = TotemPlacementBlockers(player, objectId, ballista, placementGroup,
-                BonusSlots(ordinary, singleTotem), limit, singleTotem ? null : ordinary, now);
+                BonusSlots(ordinary, singleTotem), limit, singleTotem ? null : ordinary, now,
+                perEffectLimit is int cap ? (effect, cap) : null);
             if (formationRadius is int radius)
             {
                 int slots = Math.Min(count, limit);
@@ -454,7 +457,7 @@ public static partial class Game
             if (formationRadius is not null) FormationTargets.Add(placed, new(requested));
             BindFocusedBallista(player, placed);
             if (flamewood is not null) FlamewoodTotems.Add(placed, flamewood with { });
-            var replaced = player.Totems.Place(placed, limit, now, singleTotem ? null : ordinaryLimit);
+            var replaced = player.Totems.Place(placed, limit, now, singleTotem ? null : ordinaryLimit, perEffectLimit);
             // The owner's minion roster lists a placed totem, as the official servers do; the client's totem counter counts
             // these. Written where the totem enters its state, so a cancelled placement never lists one, and in the same
             // batch as the removal of a replaced one (TotemRecords).
