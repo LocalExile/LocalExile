@@ -3377,9 +3377,10 @@ public static partial class Game
 
     static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, MonsterModEffects e)
     {
-        int ignite = e[Stat.AlwaysIgnite] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToIgnitePct]);
-        int freeze = e[Stat.AlwaysFreeze] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToFreezePct]);
-        int shock = e[Stat.AlwaysShock] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToShockPct]);
+        bool guaranteed = e[Stat.AlwaysCauseElementalStatusAilment] > 0;
+        int ignite = guaranteed || e[Stat.AlwaysIgnite] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToIgnitePct]);
+        int freeze = guaranteed || e[Stat.AlwaysFreeze] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToFreezePct]);
+        int shock = guaranteed || e[Stat.AlwaysShock] > 0 ? 100 : Math.Max(0, e[Stat.BaseChanceToShockPct]);
         bool all = e[Stat.AllDamageCanIgniteFreezeShock] != 0;
         return skill with
         {
