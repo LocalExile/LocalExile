@@ -44,9 +44,10 @@ public static partial class Game
         if (ground > 0 && duration > 0)
         {
             var created = CreateOwnConsecratedGroundLocked(player, aim, ground, now + duration, caster);
-            int taken = ActorScale.Saturate((long)created.EnemyDamageTakenPct
-                + own.GetValueOrDefault(Stat.SanctifyConsecratedGroundEnemyDamageTakenPlusPct)
-                + caster.GetValueOrDefault(Stat.SanctifyConsecratedGroundEnemyDamageTakenPlusPct));
+            int taken = created.Kind == FlaskGrounds.Kind.ConsecratedGround
+                ? ActorScale.Saturate((long)created.EnemyDamageTakenPct
+                    + own.GetValueOrDefault(Stat.SanctifyConsecratedGroundEnemyDamageTakenPlusPct)
+                    + caster.GetValueOrDefault(Stat.SanctifyConsecratedGroundEnemyDamageTakenPlusPct)) : 0;
             player.FlaskGrounds.Add(created with { EnemyDamageTakenPct = taken });
             PresentNearby(player);
             session.Enqueue(() => PublishFlaskChanges(player));
