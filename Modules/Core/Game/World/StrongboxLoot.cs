@@ -95,6 +95,7 @@ public static class StrongboxLoot
             _ => [],
         };
         // "All contained Scarabs are the same type" (Operative's): one scarab type for the box.
+        bool uniformScarabs = boxStat("chest_all_dropped_scarabs_are_same_content_type") != 0;
         ItemCatalog.BaseType? sameScarab = null;
         // "Contains no regular drops" (the unique boxes that hold only their own contents).
         if (boxStat("chest_no_regular_drops") != 0) { }
@@ -226,7 +227,7 @@ public static class StrongboxLoot
                     if (ScarabsDisabled(stats)) return null;
                     if (sameScarab is not null) return new(ItemCatalog.Create(sameScarab) with { StackSize = 1 }, sameScarab);
                     var drop = drops.Scarab(rng, level, stats, factors: null, context: boxContext);
-                    if (drop is not null && boxStat("chest_all_dropped_scarabs_are_same_content_type") != 0) sameScarab = drop.Type;
+                    if (drop is not null && uniformScarabs) sameScarab = drop.Type;
                     return drop;
                 }
                 case Contents.Map: return Map();
@@ -336,12 +337,20 @@ public static class StrongboxLoot
         ItemDrops.Drop? Scarab(string family)
         {
             if (ScarabsDisabled(stats)) return null;
+            if (sameScarab is { } same)
+                return new(ItemCatalog.Create(same) with { StackSize = 1, ItemLevel = (byte)level }, same);
             string prefix = "Metadata/Items/Scarabs/Scarab" + family;
             // The current scarabs, not the retired Rusted / Polished / Gilded / Winged tiers.
             var pool = catalog.All.Where(t => t.Supported && t.DropLevel <= level && t.Id.StartsWith(prefix, StringComparison.Ordinal)
                 && t.Name.Split(' ')[0] is not ("Rusted" or "Polished" or "Gilded" or "Winged")).ToArray();
-            if (pool.Length == 0) return drops.Scarab(rng, level);
+            if (pool.Length == 0)
+            {
+                var fallback = drops.Scarab(rng, level, stats, factors: null, context: boxContext);
+                if (fallback is not null && uniformScarabs) sameScarab = fallback.Type;
+                return fallback;
+            }
             var type = pool[rng.Next(pool.Length)];
+            if (uniformScarabs) sameScarab = type;
             return new(ItemCatalog.Create(type) with { StackSize = 1, ItemLevel = (byte)level }, type);
         }
 
