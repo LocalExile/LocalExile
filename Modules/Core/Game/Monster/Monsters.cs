@@ -3141,7 +3141,13 @@ public static partial class Game
         bool suppressed = suppressionChangesRoll && RollSuppression();
         if (suppressed && hitRolls.EnemyDamageExtraRolls >= 0)
             hitRolls = hitRolls with { EnemyDamageExtraRolls = hitRolls.EnemyDamageExtraRolls - 1 };
-        var rolled = hitRolls.RollIncomingHit(hitDamage, player.IncomingHitRandom);
+        int conditionalLightningRolls = StatOf(Stat.EnemiesExtraDamageRollsWithLightningDamageWhileYouAreShocked);
+        bool lightningLuckChanged = conditionalLightningRolls != 0
+            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0;
+        var rolled = lightningLuckChanged
+            ? hitDamage.Roll(player.IncomingHitRandom, hitRolls.EnemyDamageExtraRolls, DamageType.Lightning,
+                ActorScale.Saturate((long)hitRolls.EnemyDamageExtraRolls + conditionalLightningRolls))
+            : hitRolls.RollIncomingHit(hitDamage, player.IncomingHitRandom);
         int baseCritPermyriad = a.Secondary ? 0
             : spellHit ? (a.Effect is int eff ? SkillsFor(player).SpellCritChance(eff, m.Level) ?? 0 : 0)
             : MonsterBaseCritChancePermyriad;
