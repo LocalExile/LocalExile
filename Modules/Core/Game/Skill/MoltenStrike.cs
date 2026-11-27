@@ -337,7 +337,7 @@ public static partial class Game
             var ailmentStats = WithWeaponAilmentStats(skillStats, local, offHand: hand == AttackHand.Off);
             var swingWeapon = OffHandSwing(player, hand);
             var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);
-            var mods = HitResistMods(playerStats, skillStats);
+            var mods = HitResistMods(playerStats, skillStats, local);
             var warcryTriggers = MeleeWarcryTriggersFor(criticalRoll);
             int otherWarcries = (ancestralTargets > 0 ? 1 : 0) + (warcryTriggers?.Count ?? 0);
             int totalExertWarcries = (cryExerted ? 1 : 0) + otherWarcries + (rallyingDamage.HasValue ? 1 : 0);

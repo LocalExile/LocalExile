@@ -37,7 +37,7 @@ public sealed record OrdinaryRangedShot(DamagePacket Hit, int Accuracy, int Crit
                 Get(Stat.GlobalAlwaysHit) != 0 || Own(Stat.GlobalAlwaysHit) != 0
                     || (weapon.LocalSources?.GetValueOrDefault(Stat.LocalAlwaysHit) ?? 0) != 0),
             Penetration = global::Penetration.Of(character, catalog, attack: true, own, weapon.LocalSources),
-            ResistanceMods = Game.HitResistMods(character, own) };
+            ResistanceMods = Game.HitResistMods(character, own, weapon.LocalSources) };
 
         int Own(uint key) => own.GetValueOrDefault(key);
     }
