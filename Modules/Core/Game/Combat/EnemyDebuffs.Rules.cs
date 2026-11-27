@@ -204,6 +204,8 @@ public static partial class Game
     const ZoneKind EnemyAuraZones = ZoneKind.EnemyAuras;
     const uint FleshZone = 0x10000, BlindZone = 0x10001, AegisBlindZone = 0x10002, DoryaniZone = 0x10003, CurseZone = 0x20000;
     const uint NearbyChillZone = 0x10004, NearbyFireExposureZone = 0x10005;
+    const uint SurveillanceZone = 0x8000_0000;
+    const string SurveillanceDamageTaken = "near_live_totem_damage_taken";
 
     sealed class NearbyFireExposures
     {
@@ -272,7 +274,8 @@ public static partial class Game
     sealed record EnemyDebuffScope(bool Alive, IReadOnlyList<PassiveBuffAuras.Aura> Auras, bool Pride, (int Min, int Max) PrideValues,
         int FleshRadius, int FleshPhysical, int? LightningEquals, int PerAilmentType, CurseAura[] Curses,
         IReadOnlyDictionary<uint, int>? CurseStats, uint[] CursedCorpses, bool MarkBlind,
-        IReadOnlyDictionary<ushort, double>? Impurities, IReadOnlyDictionary<uint, int>? ChillStats, int FireExposure, int Hash);
+        IReadOnlyDictionary<ushort, double>? Impurities, IReadOnlyDictionary<uint, int>? ChillStats, int FireExposure,
+        int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int Hash);
 
     static EnemyDebuffScope PrepareEnemyDebuffs(Player player, double now, IReadOnlyList<PassiveBuffAuras.Aura> current,
         DebuffSteps steps)
@@ -333,6 +336,8 @@ public static partial class Game
         var aegis = PhysicalAegisStatus(player, now);
         int aegisReach = alive && aegis.Active && PhysicalAegisHasBlind(player, aegis) ? PhysicalAegisRadius(player, aegis) : 0;
         bool cursing = alive && !InTown(player);
+        int totemDamageTaken = cursing ? playerStats.GetValueOrDefault(Stat.TotemsNearbyEnemiesDamageTakenPlusPct) : 0;
+        TotemState.Totem[] surveillance = totemDamageTaken == 0 ? [] : [.. player.Totems.Living(now)];
         // Who each aura reaches follows the walkers' moves; entering or leaving one steps that monster.
         SyncZones(player, player.Id, EnemyAuraZones, !alive ? []
             : [.. auras.Select(a => ((uint)a.Definition, a.Radius, here)),
@@ -342,6 +347,7 @@ public static partial class Game
                 .. blindRadius is int blindAt and > 0 ? [(BlindZone, blindAt, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. aegisReach > 0 ? [(AegisBlindZone, aegisReach, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyFireExposure < 0 ? [(NearbyFireExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
+                .. surveillance.Select(totem => (SurveillanceZone | totem.Id, 30, totem.At)),
                 .. cursing ? curses.Select(c => (CurseZone + c.Aura.SkillId, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>()],
             new(ReachesHostileMonsters(player, body: false), new EntityId(player.Id), id => MonsterDebuffsChanged(player, id.Value)));
         // Yoke of Suffering: each wearer keeps their own value on a shared monster (PerAilmentTypeTaken).
@@ -355,6 +361,8 @@ public static partial class Game
         }
         hash.Add(nearbyChill);
         hash.Add(nearbyFireExposure);
+        hash.Add(totemDamageTaken);
+        foreach (var totem in surveillance) hash.Add(totem.Id);
         if (nearbyChill)
         {
             hash.Add(playerStats.GetValueOrDefault(Stat.VirtualChillEffectPlusPct));
@@ -369,7 +377,7 @@ public static partial class Game
         return new(alive, auras, pride is not null, prideValues, fleshRadius, fleshPhysical, lightningEquals,
             perAilmentType, curses, curseStats, [.. cursedCorpses.Select(c => c.Id)],
             alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0, impurities,
-            nearbyChill ? playerStats : null, nearbyFireExposure, hash.ToHashCode());
+            nearbyChill ? playerStats : null, nearbyFireExposure, totemDamageTaken, surveillance, hash.ToHashCode());
     }
 
     public static async Task EnemyDebuffsTick(Player player, double now)
@@ -555,6 +563,11 @@ public static partial class Game
         int consecrated = living ? ConsecratedEnemyDamageTaken(player, id) : 0;
         m.TakenFromPlayer = (tauntedTaken + consecrated, elemental, flesh ? scope.FleshPhysical : 0);
         KeepPerAilmentTypeTakenLocked(player, m, living ? scope.PerAilmentType : 0);
+        int nearbyTotems = 0;
+        if (living)
+            foreach (var totem in scope.SurveillanceTotems)
+                if (totem.Alive(now) && In(SurveillanceZone | totem.Id)) nearbyTotems++;
+        m.SetSourceValue(player.Id, SurveillanceDamageTaken, ActorScale.Saturate((long)nearbyTotems * scope.TotemDamageTaken));
         // Its next timed change: a debuff or curse ending.
         void Next(double until) { if (until > now && until < wake) wake = until; }
         Next(m.TauntedUntil); Next(m.IntimidatedUntil); Next(m.UnnervedUntil); Next(m.CrushedUntil);
