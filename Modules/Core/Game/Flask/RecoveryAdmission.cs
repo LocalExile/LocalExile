@@ -17,6 +17,7 @@ public static partial class Game
             PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id), $"0x0263 flask {slot} used (native use sound)"));
         double now = AreaTime(player);
         QueueMapFlaskMeteor(player, now);
+        QueueWrithingWorms(player, local.GetValueOrDefault(Stat.LocalNumberOfBloodwormsToSpawnOnFlaskUse), now);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): {recovery.Life:0.#} life, {recovery.Mana:0.#} mana over {recovery.Seconds:0.##} s, " +
             $"instantly {recovery.InstantLife:0.#} life, {recovery.InstantMana:0.#} mana{(recovery.ManaAtEnd > 0 ? $", {recovery.ManaAtEnd:0.#} mana at the end" : "")}" +
             $"{(recovery.RemovesLife + recovery.RemovesMana > 0 ? $", removes {recovery.RemovesLife:0.#} life, {recovery.RemovesMana:0.#} mana" : "")}" +
@@ -105,6 +106,31 @@ public static partial class Game
         }
         TryGrantAlchemistsGenius(player);
         return null;
+    }
+
+    static void QueueWrithingWorms(Player player, int count, double now)
+    {
+        if (count <= 0 || InTown(player)
+            || Monsters.Find("Metadata/Monsters/BloodWorm/FlaskWorm") is not { Supported: true } worm) return;
+        var area = player.Area;
+        var centre = player.Walk.Position(now);
+        int epoch = player.ProjectileEpoch;
+        byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
+        bool Current() => CurrentGameWork && player.ProjectileActive(epoch) && ReferenceEquals(player.Area, area)
+            && player.PlayerLife > 0;
+        _ = AreaFrames.Start(async () =>
+        {
+            double angle = AreaRng(player).NextDouble() * Math.Tau;
+            for (int i = 0; i < Math.Min(count, 16) && Current(); i++)
+            {
+                double bearing = angle + Math.Tau * i / count;
+                var spot = player.Layout.Near((centre.X + (int)Math.Round(5 * Math.Cos(bearing)),
+                    centre.Y + (int)Math.Round(5 * Math.Sin(bearing))));
+                await SpawnMonster(player, worm, level, MonsterRarity.Normal, spot.X, spot.Y, log: false,
+                    alone: false, unrisen: false, ownedMaximumLife: 1, ownedCurrent: Current,
+                    owned: (_, monster) => monster.NoRewards = true, instanceOwned: true, nonBlocking: true);
+            }
+        });
     }
 
     // The extracted "if afflicted" suffixes remove an ailment that exists when the paid use is accepted and then
