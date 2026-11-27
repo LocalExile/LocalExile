@@ -20,6 +20,12 @@ public static partial class Game
         player.EnergyShield.Spend(HitResourceLoss(player.EnergyShield.Current, player.EnergyShield.Maximum, percent));
     }
 
+    static void ApplyMonsterManaRemovalLocked(Player player, SpawnedMonster source)
+    {
+        int percent = Math.Clamp(source.Effects[Stat.RemovesPctManaOnHit], 0, 100);
+        player.PlayerMana -= HitResourceLoss(player.PlayerMana, player.Pools.Mana, percent);
+    }
+
     static int NearbyAllyDamageTaken(Player player, (int X, int Y) here, double now)
     {
         int perAlly = MapModsOf(player)?.Get(Stat.MapDamageTakenPlusPctPerNearbyAlly) ?? 0;

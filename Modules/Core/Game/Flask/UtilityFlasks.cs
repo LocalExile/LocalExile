@@ -309,6 +309,25 @@ public static partial class Game
         ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Endurance, count, "utility flask periodic effect"));
     }
 
+    static void EndFlaskEffectsOnMonsterHitLocked(Player player, double now)
+    {
+        const string reason = "removed by a monster hit";
+        bool recoveryChanged = player.FlaskEffects.Any
+            && FinishRecoveryFlaskEffects(player, player.FlaskEffects.End(_ => true), reason);
+        var state = Automation(player);
+        if (!player.UtilityFlaskEffects.Any)
+        {
+            if (recoveryChanged) state.StatRevision++;
+            return;
+        }
+
+        AccrueUtilityFlaskDamage(player, now);
+        var ended = UtilityFlasks.EndDue(player, now, dead: false, _ => true,
+            () => RecomputePoolsAndSpeed(player), out _);
+        foreach (var effect in ended) EndUtilityFlaskLocked(player, state, effect, now, reason, triggered: true);
+        if (recoveryChanged || ended.Count > 0) state.StatRevision++;
+    }
+
     static void EndOnWardBreakLocked(Player player, double now)
     {
         if (!player.UtilityFlaskEffects.Any) return;

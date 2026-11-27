@@ -3294,7 +3294,13 @@ public static partial class Game
         if (!blocked)
         {
             ApplyEqualisingHitLocked(player, m);
-            if (player.PlayerLife > 0) QueueMonsterFlaskChargeLossLocked(player, m);
+            if (player.PlayerLife > 0)
+            {
+                ApplyMonsterManaRemovalLocked(player, m);
+                if (GameServer.Core.World.RandomRolls.Chance(m.Effects[Stat.RemoveFlaskEffectsOnHitPct], 100, player.IncomingHitRandom))
+                    EndFlaskEffectsOnMonsterHitLocked(player, now);
+                QueueMonsterFlaskChargeLossLocked(player, m);
+            }
         }
         TrimLeechLocked(player);
         var incomingAilments = MergeMonsterModAilments(a.Ailments, m.Effects);
