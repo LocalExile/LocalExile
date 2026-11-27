@@ -21,10 +21,11 @@ public static class RageStats
         GainOnMeleeCritical: get(Stat.GainXRageOnMeleeCrit), GainWhenHit: get(Stat.GainXRageWhenHit),
         LossRatePercent: get(Stat.RageDecaySpeedPlusPct), RegenerationPerMinute: get(Stat.BaseRageRegenerationPerMinute));
 
-    public static RageState.Inputs Inputs(Player player, Func<uint, int> get) => Inputs(get) with
+    public static RageState.Inputs Inputs(Player player, Func<uint, int> get)
     {
-        NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get),
-    };
+        Game.ConfigureWildSavagery(player, get);
+        return Inputs(get) with { NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get) };
+    }
 
     internal static double ManaRegenerationPerMinute(Player player, Func<uint, int> get)
     {

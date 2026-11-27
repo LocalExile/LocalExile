@@ -58,6 +58,9 @@ public sealed class RageState
     /// <summary>A gain, payment, enemy hit or clear changed the bar or when it next changes (the stat steps that read it run again).</summary>
     public Action? Changed;
 
+    /// <summary>When assigned, reaching the cap through a gain spends the bar and reports the amount and game time.</summary>
+    public Action<int, double>? SpentAtMaximum;
+
     /// <summary>When the bar next changes by itself (a point lost or regenerated), as of the last advance; null when it
     /// holds.</summary>
     public double? NextChangeAt()
@@ -99,6 +102,7 @@ public sealed class RageState
         if (added <= 0) return false;
         current += added;
         Activity(now);
+        SpendAtMaximum(now, inputs);
         Changed?.Invoke();
         return true;
     }
@@ -164,9 +168,19 @@ public sealed class RageState
 
     void Activity(double now) { activityAt = now; lossProgress = 0; }
 
+    bool SpendAtMaximum(double now, Inputs inputs)
+    {
+        if (current <= 0 || current != inputs.Maximum || SpentAtMaximum is not { } onSpent) return false;
+        int spent = current;
+        current = 0;
+        onSpent(spent, now);
+        return true;
+    }
+
     double Advance(double now, Inputs inputs)
     {
         if (!double.IsFinite(now)) throw new ArgumentOutOfRangeException(nameof(now));
+        bool regenerated = false;
         if (advancedAt is double last)
         {
             now = Math.Max(last, now);
@@ -193,6 +207,7 @@ public sealed class RageState
                 int whole = (int)Math.Floor(gain + 1e-9);
                 int added = Math.Min(whole, Math.Max(0, inputs.Maximum - current));
                 current += added;
+                regenerated = added > 0;
                 regenProgress = current >= inputs.Maximum ? 0 : gain - whole;
                 // A full bar stays full while regeneration is active, whatever the call cadence: a fraction below one
                 // whole point would otherwise let the loss start between two advances (live connections advance Rage
@@ -203,13 +218,16 @@ public sealed class RageState
             {
                 double gain = nonDelayingRegenProgress + (now - last) * previous.NonDelayingRegenerationPerMinute / 60;
                 double whole = Math.Floor(gain + 1e-9);
-                current += (int)Math.Min(whole, Math.Max(0, inputs.Maximum - current));
+                int added = (int)Math.Min(whole, Math.Max(0, inputs.Maximum - current));
+                current += added;
+                regenerated |= added > 0;
                 nonDelayingRegenProgress = current >= inputs.Maximum ? 0 : gain - whole;
             }
         }
         current = Math.Min(current, inputs.Maximum);
         previous = inputs;
         advancedAt = now;
+        if (regenerated && SpendAtMaximum(now, inputs)) Changed?.Invoke();
         return now;
     }
 

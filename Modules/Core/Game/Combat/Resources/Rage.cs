@@ -69,7 +69,7 @@ public static partial class Game
         playerStats ??= CharacterPlayerStats(player);
         int Get(uint name) => (int)Math.Clamp((long)RageStat(playerStats, name)
             + (own is null ? 0 : RageStat(own, name)), int.MinValue, int.MaxValue);
-        var inputs = RageStats.Inputs(Get);
+        var inputs = RageStats.Inputs(player, Get);
         if (attack)
         {
             string? primary = WeaponTypeDamage.FamilyOf(weaponClass);
@@ -85,7 +85,7 @@ public static partial class Game
         if (attack && target is not null && TrarthusAttachmentRage(player, target) is > 0 and var trarthusRage)
             inputs = inputs with { GainOnAttackHit = ActorScale.Saturate((long)inputs.GainOnAttackHit + trarthusRage) };
         return player.Rage.Hit(ProjectileWorldTime(player), inputs, attack, melee, critical, (random ?? AreaRng(player)).Next(100),
-            soulGainPrevention: Get(Stat.HasSoulGainPrevention) != 0, nonDelayingRegenerationPerMinute: RageStats.ManaRegenerationPerMinute(player, Get));
+            soulGainPrevention: Get(Stat.HasSoulGainPrevention) != 0);
     }
 
     internal static void RageOnMarkedStunLocked(Player player, int rage, double now)
