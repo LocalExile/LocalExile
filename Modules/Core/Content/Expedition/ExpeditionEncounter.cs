@@ -830,15 +830,20 @@ public sealed class ExpeditionEncounter : IDisposable
     /// <c>chest_item_rarity_+%_final_from_mod</c>, the two chest stats the remnant mods carry).</summary>
     static async Task DropReward(Player player, Chest chest, uint chestId)
     {
+        if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
         var rng = Rng(player, (int)chestId);
         int level = AreaLevel(player);
         var (min, max) = ExpeditionTables.ChestItems(chest.Tier);
-        int want = rng.Next(min, max + 1);
+        double areaQty = MapModsOf(player)?.QuantityFactor ?? 1.0;
+        double leagueQty = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
+        int areaIir = MapModsOf(player)?.Rarity ?? 0;
+        double expected = rng.Next(min, max + 1) * areaQty * leagueQty;
         int quantity = StatOf(chest.Mods, Stat.ChestItemQuantityPlusPct), rarity = StatOf(chest.Mods, Stat.ChestItemRarityPlusPctFinalFromMod);
-        if (quantity != 0) want = Math.Max(1, (int)Math.Round(want * (100.0 + quantity) / 100.0));
+        if (quantity != 0) expected *= Math.Max(0, 100.0 + quantity) / 100.0;
+        int want = Math.Max(1, (int)Math.Round(expected));
         var items = new List<Item>();
         for (int attempt = 0; attempt < want * 4 && items.Count < want; attempt++)
-            items.AddRange(DropsFor(player).Container(level, want - items.Count, rarity, rng).Select(d => d.Item));
+            items.AddRange(DropsFor(player).Container(level, want - items.Count, rarity + areaIir, rng).Select(d => d.Item));
         var layout = player.Layout;
         for (int i = 0; i < items.Count; i++)
         {

@@ -776,9 +776,12 @@ public sealed class AbyssEncounter
     /// "Jewellery"] at the area's level on the floor around the pit, as just dropped. Normal loot rules (AllowsLoot).</summary>
     static async Task DropReward(Player player, State state)
     {
-        if (!GameEvents.AllowsLoot(player)) return;
-        int want = Math.Max(1, (int)Math.Round((100 + AbyssTables.ChestQuantityPct) / 100.0));
-        var drops = DropsFor(player).Container(state.Level, want, AbyssTables.ChestRarityPct, state.Random, t => JewelleryClasses.Contains(t.Class));
+        if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return;
+        double areaQty = MapModsOf(player)?.QuantityFactor ?? 1.0;
+        double leagueQty = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
+        int areaIir = MapModsOf(player)?.Rarity ?? 0;
+        int want = Math.Max(1, (int)Math.Round((100 + AbyssTables.ChestQuantityPct) / 100.0 * areaQty * leagueQty));
+        var drops = DropsFor(player).Container(state.Level, want, AbyssTables.ChestRarityPct + areaIir, state.Random, t => JewelleryClasses.Contains(t.Class));
         var layout = player.Layout;
         for (int i = 0; i < drops.Count; i++)
         {

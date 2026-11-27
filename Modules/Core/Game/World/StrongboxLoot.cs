@@ -74,13 +74,21 @@ public static class StrongboxLoot
         var rolls = RollsFor(player);
         var rules = LeagueFor(player).Rules;
         level = Math.Clamp(level + Math.Max(0, boxStat("chest_dropped_item_level_+")), 1, 100);
-        double quantity = box.Items * Math.Max(0, 100 + Stat("map_strongbox_item_quantity_+%") + boxStat("chest_item_quantity_+%") + boxStat("chest_hidden_item_quantity_+%")) / 100.0
+        // Official PoE: Area/Map IIQ and IIR scale Strongboxes; Player IIQ/IIR NEVER apply to chests or strongboxes.
+        // Party quantity applies to eligible strongboxes except Cartographer's (Map) and Diviner's (Card).
+        double partyScale = box.Kind is Contents.Map or Contents.Card ? 1.0 : PartyQuantityFactor(player);
+        double quantity = box.Items
+            * Math.Max(0, 100 + Stat("map_strongbox_item_quantity_+%") + boxStat("chest_item_quantity_+%") + boxStat("chest_hidden_item_quantity_+%")) / 100.0
+            * stats.QuantityFactor
+            * partyScale
             * Math.Max(0, rules.ItemDropMultiplier);
         int count = Math.Max(1, (int)Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0));
-        // The box's "more rarity" on top of its hidden rarity: one increased value for the drop table.
+        // The box's "more rarity" on top of its hidden rarity, multiplied by Area/Map IIR (never Player IIR).
         double moreRarity = 1 + boxStat("chest_item_rarity_+%_final_from_mod") / 100.0;
-        int increasedRarity = (int)Math.Round((100 + boxStat("chest_hidden_item_rarity_+%") + boxStat("chest_item_rarity_+%")) * moreRarity) - 100;
-        var chances = ItemDrops.WithIncreasedRarity(ItemDrops.RarityChances(MonsterRarity.Rare), increasedRarity, rules.EquipmentRarityMultiplier);
+        double areaRarity = Math.Max(0, 100 + stats.Rarity) / 100.0;
+        int increasedRarity = (int)Math.Round((100 + boxStat("chest_hidden_item_rarity_+%") + boxStat("chest_item_rarity_+%")) * moreRarity * areaRarity) - 100;
+        var chances = ItemDrops.WithIncreasedRarity(ItemDrops.RarityChances(MonsterRarity.Rare), increasedRarity,
+            rules.EquipmentRarityMultiplier * SystemSettings.Default.DropMultiplier("unique_rarity"));
         var result = new List<ItemDrops.Drop>();
         var gems = box.Kind == Contents.Gem ? GemSources.DropPool(catalog) : null;
         bool supportsOnly = boxStat("chest_drops_only_support_gems") != 0;
@@ -259,11 +267,8 @@ public static class StrongboxLoot
             if (rarity is null)
             {
                 bool rolledUnique = rng.NextDouble() < chances.Unique * SystemSettings.Default.DropUniqueChanceMultiplier;
-                if (rolledUnique && drops.TryUnique(type, level, level, rng) is { } unique)
-                {
-                    var uniqueType = catalog.ByHash(unique.TypeHash) ?? type;
-                    return new(unique with { Identified = false }, uniqueType);
-                }
+                if (rolledUnique && drops.UniqueDrop(level, rng, acceptsBase: KindClass, itemLevel: level, inMap: level >= 68) is { } uniqueDrop)
+                    return uniqueDrop;
                 if (type.Class.EndsWith("Flask", StringComparison.Ordinal))
                     rarity = rolledUnique || rng.NextDouble() < chances.Magic ? ItemRarity.Magic : ItemRarity.Normal;
                 else if (type.Class is "Jewel" or "AbyssJewel")
@@ -337,6 +342,8 @@ public static class StrongboxLoot
             Contents.Armour => ArmourClasses.Contains(t.Class),
             Contents.Weapon => t.Components.Contains("Weapon"),
             Contents.Jewellery => JewelleryClasses.Contains(t.Class),
+            Contents.Jewel => t.Class is "Jewel" or "AbyssJewel",
+            Contents.Flask => t.Class.EndsWith("Flask", StringComparison.Ordinal) || t.Class == "Tincture",
             Contents.Map => t.Class is "Map" or "MapKey",
             _ => true,
         };
@@ -345,12 +352,8 @@ public static class StrongboxLoot
         {
             if (ScarabsDisabled(stats)) return null;
             string prefix = "Metadata/Items/Scarabs/Scarab" + family;
-            // The current scarabs, not the retired Rusted / Polished / Gilded / Winged tiers.
-            var pool = catalog.All.Where(t => t.Supported && t.DropLevel <= level && t.Id.StartsWith(prefix, StringComparison.Ordinal)
-                && t.Name.Split(' ')[0] is not ("Rusted" or "Polished" or "Gilded" or "Winged")).ToArray();
-            if (pool.Length == 0) return drops.Scarab(rng, level);
-            var type = pool[rng.Next(pool.Length)];
-            return new(ItemCatalog.Create(type) with { StackSize = 1, ItemLevel = (byte)level }, type);
+            return drops.ScarabByFilter(rng, level, t => t.Id.StartsWith(prefix, StringComparison.Ordinal), stats)
+                ?? drops.Scarab(rng, level, stats);
         }
 
         ItemCatalog.BaseType[] Bases(Func<ItemCatalog.BaseType, bool> kind) =>

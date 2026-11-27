@@ -673,7 +673,7 @@ public static partial class MapTorment
                 if (TormentCatalog.ByRow(payout.SpiritRow) is { Unusual: true } unusual
                     && (unusual.Variety.EndsWith("Betrayer", StringComparison.Ordinal) ? Game.MapScarab(drops, random, level, Game.MapModsOf(player))
                         : unusual.Variety.EndsWith("Felon", StringComparison.Ordinal) ? Unique(killer, level, random)
-                        : drops.Map(level, MonsterRarity.Unique, Math.Max(1, tier), random)) is { } own) items.Add(own);
+                        : Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, Math.Max(1, tier), random, chanceFactor: 100)) is { } own) items.Add(own);
             }
             if (payout.Mark is { } mark)
             {
@@ -686,7 +686,7 @@ public static partial class MapTorment
                 for (int i = Chance(Stat.MonsterDropAdditionalUniqueItems) + Count(Stat.PossessedMonsterDropItemTemplateForUniqueItem); i > 0; i--)
                     if (Unique(killer, level, random) is { } unique) items.Add(unique);
                 for (int i = Chance(Stat.MonsterDropAdditionalMapItems) + Count(Stat.PossessedMonsterDropTemplateAnyMap); i > 0; i--)
-                    if (drops.Map(level, MonsterRarity.Unique, Math.Max(1, tier), random) is { } map) items.Add(map);
+                    if (Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, Math.Max(1, tier), random, chanceFactor: 100) is { } map) items.Add(map);
                 for (int i = Count(Stat.PossessedMonsterDropTemplateAnyScarab); i > 0; i--)
                     if (Game.MapScarab(drops, random, level, Game.MapModsOf(player)) is { } scarab) items.Add(scarab);
                 foreach (var (stat, name) in new[] { (Stat.MonsterDropAdditionalWisdomScrolls, "Scroll of Wisdom"), (Stat.MonsterDropAdditionalPortalScrolls, "Portal Scroll") })
@@ -702,7 +702,8 @@ public static partial class MapTorment
                 {
                     foreach (var (stat, kind) in PossessedDropChances)
                         if (AreaStat(killer, stat) is int chance and > 0 && random.Next(100) < chance)
-                            if ((kind == "unique" ? Unique(killer, level, random) : kind == "map" ? drops.Map(level, MonsterRarity.Unique, Math.Max(1, tier), random)
+                            if ((kind == "unique" ? Unique(killer, level, random)
+                                : kind == "map" ? Game.RollMapDropForKill(killer, level, MonsterRarity.Unique, Math.Max(1, tier), random, chanceFactor: 100)
                                 : Game.MapScarab(drops, random, level, Game.MapModsOf(player))) is { } extra) items.Add(extra);
                     await Release(killer, area, mark, payout.At);
                 }
@@ -730,13 +731,8 @@ public static partial class MapTorment
         Keep(player, area);
     }
 
-    static ItemDrops.Drop? Currency(Player player, int level, Random random)
-    {
-        double roll = random.NextDouble() * ItemDrops.Currency.Sum(c => c.Weight);
-        foreach (var (id, weight) in ItemDrops.Currency)
-            if ((roll -= weight) < 0) return ModDrop(player, id, level);
-        return null;
-    }
+    static ItemDrops.Drop? Currency(Player player, int level, Random random) =>
+        DropsFor(player).CurrencyDrop(level, random, excludeScrolls: true);
 
     // A Vaal Cultist's "Vaal items": a Vaal skill gem of the area's level.
     static ItemDrops.Drop? VaalItem(Player player, int level, Random random)
@@ -756,15 +752,8 @@ public static partial class MapTorment
                     ItemRarity.Rare, random) with { Identified = false } });
     }
 
-    static ItemDrops.Drop? Unique(Player player, int level, Random random)
-    {
-        var catalog = ItemsFor(player);
-        var uniques = UniquesFor(player);
-        var pool = uniques.All.Where(u => !u.EncounterOnly && catalog.Find(u.BaseTypeId) is { } t && t.DropLevel <= level && ItemDrops.Droppable(t)).ToArray();
-        if (DropsFor(player).PickUnique(pool, random) is not { } definition || uniques.Create(definition, random) is not { } item
-            || catalog.ByHash(item.TypeHash) is not { } type) return null;
-        return new(item with { Identified = false }, type);
-    }
+    static ItemDrops.Drop? Unique(Player player, int level, Random random) =>
+        DropsFor(player).UniqueDrop(level, random, itemLevel: level, inMap: level >= 68);
 
     static async Task DropAll(Player player, List<ItemDrops.Drop> items, (int X, int Y) at, string label)
     {

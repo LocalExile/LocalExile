@@ -228,6 +228,68 @@ public static partial class Game
             * (MapModsOf(player)?.QuantityFactor ?? 1);
     }
 
+    /// <summary>Builds the separated 4-bucket <see cref="LootModifiers"/> snapshot (Player, Area, Party, Monster,
+    /// Over-level Penalty) for <paramref name="player"/> and optional <paramref name="monster"/>.</summary>
+    public static LootModifiers LootModifiersOf(Player player, SpawnedMonster? monster = null, int? areaLevel = null)
+    {
+        var stats = PlayerStatValues(player);
+        int rawPlayerIiq = stats.GetValueOrDefault(Stat.BaseItemFoundQuantityPlusPct) + stats.GetValueOrDefault(Stat.ItemFoundQuantityPlusPct);
+        int rawPlayerIir = stats.GetValueOrDefault(Stat.BaseItemFoundRarityPlusPct) + stats.GetValueOrDefault(Stat.ItemFoundRarityPlusPct);
+        int skillIiq = Math.Max(0, monster?.KilledWithItemQuantityPct ?? 0);
+        int skillIir = Math.Max(0, monster?.KilledWithItemRarityPct ?? 0);
+
+        var mapMods = MapModsOf(player);
+        int areaIiq = mapMods?.Quantity ?? 0;
+        int areaIir = mapMods?.Rarity ?? 0;
+        int mapDroppedMapsRarity = mapMods?.Get(Stat.MapDroppedMapsRarityPlusPct) ?? 0;
+
+        double monsterIiq = 1.0;
+        double monsterIir = 1.0;
+        if (monster is not null)
+        {
+            int rawMonsterIiq = monster.Effects[Stat.MonsterDroppedItemQuantityPlusPct];
+            int baseIiq = BaselineMonsterIiq(monster.Rarity);
+            double innateIiq = rawMonsterIiq > baseIiq ? (100.0 + rawMonsterIiq) / (100.0 + baseIiq)
+                : rawMonsterIiq < 0 ? Math.Max(0.0, 100.0 + rawMonsterIiq) / 100.0 : 1.0;
+            monsterIiq = innateIiq
+                * Math.Max(0.0, 1.0 + monster.Effects[Stat.BaseItemFoundQuantityPlusPct] / 100.0)
+                * Math.Max(0.0, 1.0 + monster.Effects[MapSulphite.EnragedQuantity] / 10000.0);
+
+            int rawMonsterIir = monster.Effects[Stat.MonsterDroppedItemRarityPlusPct];
+            int baseIir = BaselineMonsterIir(monster.Rarity);
+            double innateIir = 1.0;
+            if (rawMonsterIir > baseIir)
+            {
+                double extraPct = ((100.0 + rawMonsterIir) / (100.0 + baseIir) - 1.0) * 100.0;
+                double effectiveBossPct = extraPct / (1.0 + extraPct / 450.0);
+                innateIir = 1.0 + effectiveBossPct / 100.0;
+            }
+            else if (rawMonsterIir < 0)
+            {
+                innateIir = Math.Max(0.0, 100.0 + rawMonsterIir) / 100.0;
+            }
+            int extraMonsterIir = monster.Effects[Stat.BaseItemFoundRarityPlusPct]
+                + monster.Effects[Stat.FromLeagueItemRarityPlusPctPermyriad] / 100;
+            monsterIir = innateIir * Math.Max(0.0, 100.0 + extraMonsterIir) / 100.0;
+        }
+
+        int resolvedAreaLevel = areaLevel ?? (ServerLevels.AreaLevel(player.Layout.Id) is > 0 and var al ? al : monster?.Level ?? 0);
+        double penalty = resolvedAreaLevel > 0 ? ItemDrops.DropPenaltyMultiplier(player.Pools.Level, resolvedAreaLevel) : 1.0;
+
+        return new LootModifiers(
+            RawPlayerIiqPct: rawPlayerIiq,
+            RawPlayerIirPct: rawPlayerIir,
+            SkillKillIiqPct: skillIiq,
+            SkillKillIirPct: skillIir,
+            AreaIiqPct: areaIiq,
+            AreaIirPct: areaIir,
+            MapDroppedMapsRarityPct: mapDroppedMapsRarity,
+            PartyQuantityFactor: PartyQuantityFactor(player),
+            MonsterIiqFactor: monsterIiq,
+            MonsterIirFactor: monsterIir,
+            OverlevelPenalty: penalty);
+    }
+
     // The pools and the walk speed again (in the area's frame): after a utility flask effect started or ended, or the
     // equipment changed.
     public static void RecomputePoolsAndSpeed(Player player)

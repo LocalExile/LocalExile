@@ -282,14 +282,17 @@ public sealed class HeistCacheEncounter
             drops.Add(new(ItemCatalog.Create(coinType) with { StackSize = stack }, coinType));
         }
 
-        // 2. Contracts (DropLevel <= areaLevel, L48-60+; filtered by Supported so wire serialization never throws).
+        // 2. Contracts (DropLevel <= areaLevel, L48-60+; scaled by Atlas map_heist_contract_item_drop_chance_+% and league rules).
+        double leagueScale = Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier);
         var contracts = catalog.All
             .Where(t => t.Class == "HeistContract" && t.Supported && t.DropLevel <= level
                 && !t.Id.Contains("/QuestContracts/", StringComparison.OrdinalIgnoreCase))
             .ToArray();
         if (contracts.Length > 0)
         {
-            int contractCount = rng.Next(100) < 50 ? 2 : 1;
+            double contractScale = Math.Max(0, 100 + stats.GetValueOrDefault(Stat.MapHeistContractItemDropChancePlusPct)) / 100.0 * leagueScale;
+            double expected = (rng.Next(100) < 50 ? 2.0 : 1.0) * contractScale;
+            int contractCount = (int)Math.Floor(expected) + (rng.NextDouble() < expected - Math.Floor(expected) ? 1 : 0);
             for (int i = 0; i < contractCount; i++)
             {
                 var cType = contracts[rng.Next(contracts.Length)];
@@ -299,11 +302,13 @@ public sealed class HeistCacheEncounter
             }
         }
 
-        // 3. Blueprints (DropLevel <= areaLevel, L50+; fully wire-supported via HeistBlueprintState).
+        // 3. Blueprints (DropLevel <= areaLevel, L50+; scaled by Atlas map_heist_blueprint_drop_chance_+% and league rules).
         if (level >= 50)
         {
-            int bpChance = contracts.Length > 0 ? 15 : 35;
-            if (rng.Next(100) < bpChance)
+            double baseBpChance = contracts.Length > 0 ? 15.0 : 35.0;
+            double bpFactor = Math.Max(0, 100 + stats.GetValueOrDefault(Stat.MapHeistBlueprintDropChancePlusPct)) / 100.0 * leagueScale;
+            double bpChance = Math.Clamp(baseBpChance * bpFactor, 0.0, 100.0);
+            if (rng.NextDouble() * 100.0 < bpChance)
             {
                 var blueprints = catalog.All
                     .Where(t => t.Class == "HeistBlueprint" && t.Supported && t.DropLevel <= level)

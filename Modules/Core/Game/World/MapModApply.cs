@@ -191,8 +191,9 @@ public static partial class Game
             chanceFactor *= Math.Max(0L, increased) / 100.0;
             chanceFactor *= MapDropFactor(mods, Stat.MapMapItemDropChancePlusPctFinalFromUberMod,
                 Stat.MapUnscaledMapItemDropChancePlusPctFinalFromUberMod);
+            // Official PoE: Area/Map IIQ scales map drops; Player IIQ and Party IIQ NEVER affect map drops.
+            chanceFactor *= mods.QuantityFactor;
         }
-        chanceFactor *= ItemQuantityFactor(player);
         int voidstones = 0;
         if (tier > 0 && MapBossFights.Current is { } fights)
         {
@@ -204,25 +205,40 @@ public static partial class Game
             voidstones = System.Numerics.BitOperations.PopCount((uint)mask);
         }
         int upgrade = mods?.Get(Stat.MapTierBonusPermillage) ?? 0;
+        // Official PoE: Map drop rarity is governed by Atlas map_dropped_maps_rarity_+% (NOT Player IIR).
+        int mapRarity = mods?.Get(Stat.MapDroppedMapsRarityPlusPct) ?? 0;
+        int uniqueMapPermillage = mods?.Get(Stat.MapDroppedMapAsRandomUniqueMapPermilliage) ?? 0;
+        // Official PoE: Each socketed Voidstone grants 0.4% (40 permyriad) chance to convert a T16 drop to a T17 Nightmare Map.
+        int nightmarePermyriad = voidstones > 0 ? voidstones * 40 : 0;
+        bool corrupted8Mod = (mods?.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) ?? 0) > 0;
         return DropsFor(player).Map(level, rarity, tier, rng, voidstones: voidstones, chanceFactor: chanceFactor,
-            tierUpgradePermillage: upgrade, increasedRarity: IncreasedItemRarity(player));
+            tierUpgradePermillage: upgrade, increasedRarity: mapRarity,
+            uniqueMapPermillage: uniqueMapPermillage, nightmareMapPermyriad: nightmarePermyriad,
+            corruptedEightMod: corrupted8Mod);
     }
 
     /// <summary>A map's extra drops: a card from each monster of the card-dropping magic packs, and the map's card and
     /// scarab drop factors (its increased and more modifiers multiplied, 1 for none) on the base map chances
     /// (<c>drop_card_chance_pct</c>, <c>drop_scarab_chance_pct</c>, ItemDrops.Roll): a factor f adds the base chance
-    /// × (f − 1) per kill. A mod's factors per card, scarab and currency (<see cref="DropWeights.Item"/>) weigh the picks;
-    /// a currency kind factor of 0 leaves the extra currency out.</summary>
+    /// × (f − 1) per kill. Area/tier card scoping and over-level currency/card drop penalty are enforced.</summary>
     static IEnumerable<ItemDrops.Drop> ExtraDropsFromMap(Player player, int monsterLevel, MonsterRarity rarity, Random rng,
-        DropWeights? weights = null)
+        DropWeights? weights = null, string? areaId = null, int mapTier = 0, double dropPenalty = 1.0)
     {
         if (MapModsOf(player) is not { } mods) yield break;
         var drops = DropsFor(player);
-        if (rarity == MonsterRarity.Magic && mods.PacksDropCards > 0 && drops.Card(rng, monsterLevel, weights) is { } packCard)
+        var map = MapRunOf(player);
+        string cardArea = areaId ?? map?.Area.DivinationCardArea ?? player.Layout.Id;
+        int tier = mapTier > 0 ? mapTier : map?.Area.Tier ?? 0;
+        double penalty = double.IsFinite(dropPenalty) ? Math.Clamp(dropPenalty, 0.0, 1.0) : 1.0;
+
+        if (rarity == MonsterRarity.Magic && mods.PacksDropCards > 0
+            && (penalty >= 1.0 || rng.NextDouble() < penalty)
+            && drops.Card(rng, monsterLevel, cardArea, tier, weights) is { } packCard)
             yield return packCard;
         double card = MapDropFactor(mods, Stat.MapDivinationCardDropChancePlusPct, Stat.MapDivinationCardDropChancePlusPctFinalFromQuality,
             Stat.MapDivinationCardDropChancePlusPctFinalFromFaridunWish);
-        if (card > 1 && MapDropExtra("drop_card_chance_pct", card - 1, rng) && drops.Card(rng, monsterLevel, weights) is { } extraCard)
+        if (card > 1 && MapDropExtra("drop_card_chance_pct", (card - 1) * penalty, rng)
+            && drops.Card(rng, monsterLevel, cardArea, tier, weights) is { } extraCard)
             yield return extraCard;
         double scarab = MapDropFactor(mods, Stat.MapScarabDropChancePlusPctFinalFromUberMod,
             Stat.MapUnscaledScarabDropChancePlusPctFinalFromUberMod, Stat.MapScarabDropChancePlusPctFinalFromFaridunWish);
@@ -232,10 +248,61 @@ public static partial class Game
         double currency = MapDropFactor(mods, Stat.MapCurrencyDropChancePlusPctFinalFromUberMod);
         if (currency > 1 && (weights is null || weights.Currency > 0))
         {
-            double expected = CurrencyDropExpected(rarity) * (currency - 1);
+            double expected = CurrencyDropExpected(rarity) * (currency - 1) * penalty;
             int whole = (int)expected + (rng.NextDouble() < expected - (int)expected ? 1 : 0);
             for (int i = 0; i < whole; i++)
                 if (drops.CurrencyDrop(monsterLevel, rng, weights) is { } extraCurrency) yield return extraCurrency;
+        }
+    }
+
+    static readonly (uint StatId, string FamilyPrefix)[] BossMasterScarabStats =
+    [
+        (Stat.MapBossChanceToDropNikoScarabPct, "Metadata/Items/Scarabs/ScarabSulphite"),
+        (Stat.MapBossChanceToDropAlvaScarabPct, "Metadata/Items/Scarabs/ScarabIncursion"),
+        (Stat.MapBossChanceToDropEinharScarabPct, "Metadata/Items/Scarabs/ScarabBeasts"),
+        (Stat.MapBossChanceToDropJunScarabPct, "Metadata/Items/Scarabs/ScarabBetrayal"),
+    ];
+
+    /// <summary>Atlas passive map-boss extra drops (Enriched Entities currency, Fated Conflict unique, extra card,
+    /// extra map, and master-specific scarab drops).</summary>
+    static IEnumerable<ItemDrops.Drop> AtlasBossExtraDrops(Player player, int monsterLevel, int mapTier, string? areaId,
+        Random rng, DropWeights? weights = null)
+    {
+        if (mapTier <= 0 || MapModsOf(player) is not { } mods) yield break;
+        var drops = DropsFor(player);
+        int extraCurrency = mods.Get(Stat.MapBossDropsAdditionalCurrencyItems);
+        for (int i = 0; i < extraCurrency; i++)
+            if (drops.CurrencyDrop(monsterLevel, rng, excludeScrolls: true, weights: weights) is { } cur)
+                yield return cur;
+
+        int uniquePermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalUniqueItemPermyriad)
+            + mods.Get(Stat.MapBossChanceToDropAdditionalUniquePermillage) * 10;
+        if (uniquePermyriad > 0)
+        {
+            int guaranteed = uniquePermyriad / 10000;
+            int rem = uniquePermyriad % 10000;
+            int count = guaranteed + (rem > 0 && rng.Next(10000) < rem ? 1 : 0);
+            for (int i = 0; i < count; i++)
+                if (drops.UniqueDrop(monsterLevel, rng, itemLevel: monsterLevel + 2, inMap: true) is { } u)
+                    yield return u;
+        }
+
+        int cardPermillage = mods.Get(Stat.MapBossChanceToDropAdditionalDivinationCardPermillage);
+        if (cardPermillage > 0 && rng.Next(1000) < cardPermillage
+            && drops.Card(rng, monsterLevel, areaId, mapTier, weights) is { } card)
+            yield return card;
+
+        int extraMapPermillage = mods.Get(Stat.MapBossChanceToDropAdditionalMapPermillage);
+        if (extraMapPermillage > 0 && rng.Next(1000) < extraMapPermillage
+            && RollMapDropForKill(player, monsterLevel, MonsterRarity.Unique, mapTier, rng, chanceFactor: 100) is { } bossMap)
+            yield return bossMap;
+
+        foreach (var (statId, prefix) in BossMasterScarabStats)
+        {
+            int pct = mods.Get(statId);
+            if (pct > 0 && rng.Next(100) < pct
+                && drops.ScarabByFilter(rng, monsterLevel, t => t.Id.StartsWith(prefix, StringComparison.Ordinal), mods) is { } scarab)
+                yield return scarab;
         }
     }
 

@@ -272,7 +272,9 @@ public static partial class MapBeyond
         if (faction == 0 && AreaStat(player, Stat.MapBeyondDivinationCardQuantityPlusPctFinalFromDemonFaction) is int cardPct and > 0)
         {
             double baseCard = isBoss ? 35.0 : drop.Monster.Rarity switch { MonsterRarity.Rare => 12.0, MonsterRarity.Magic => 6.0, _ => 3.0 };
-            if (rng.NextDouble() * 100.0 < baseCard * cardPct / 100.0 && DropsFor(player).Card(rng, level) is { } card)
+            var mapRun = MapRunOf(player);
+            if (rng.NextDouble() * 100.0 < baseCard * cardPct / 100.0
+                && DropsFor(player).Card(rng, level, mapRun?.Area.DivinationCardArea ?? player.Layout.Id, mapRun?.Area.Tier ?? 0) is { } card)
                 drop.Made.Add(card.Item);
         }
         else if (faction == 1 && AreaStat(player, Stat.MapBeyondUniqueItemQuantityPlusPctFinalFromFleshFaction) is int uniquePct and > 0)
@@ -287,7 +289,7 @@ public static partial class MapBeyond
             double chance = baseCur * curPct / 100.0;
             int rolls = (int)(chance / 100.0) + (rng.NextDouble() * 100.0 < chance % 100.0 ? 1 : 0);
             for (int i = 0; i < rolls; i++)
-                if (PickBasicCurrency(items, level, rng) is { } cur)
+                if (PickBasicCurrency(player, level, rng) is { } cur)
                     drop.Stacks.Add((cur, 1));
         }
 
@@ -296,35 +298,16 @@ public static partial class MapBeyond
             && AreaStat(player, Stat.MapRareBeyondMonstersDropXAdditionalCurrencyItems) is int extraCur and > 0)
         {
             for (int i = 0; i < extraCur; i++)
-                if (PickBasicCurrency(items, level, rng) is { } cur)
+                if (PickBasicCurrency(player, level, rng) is { } cur)
                     drop.Stacks.Add((cur, 1));
         }
     }
 
-    static Item? RollUnique(Player player, int level, Random rng)
-    {
-        var catalog = ItemsFor(player);
-        var uniques = UniquesFor(player);
-        var pool = uniques.All.Where(u => !u.EncounterOnly && catalog.Find(u.BaseTypeId) is { } t
-            && t.DropLevel <= level && ItemDrops.Droppable(t)).ToArray();
-        if (DropsFor(player).PickUnique(pool, rng) is not { } def || uniques.Create(def, rng) is not { } item) return null;
-        return item with { Identified = false };
-    }
+    static Item? RollUnique(Player player, int level, Random rng) =>
+        DropsFor(player).UniqueDrop(level, rng, itemLevel: level, inMap: level >= 68)?.Item;
 
-    static string? PickBasicCurrency(ItemCatalog items, int level, Random rng)
-    {
-        double total = 0;
-        for (int i = 0; i < ItemDrops.Currency.Length; i++)
-            if (items.Find(ItemDrops.Currency[i].Id) is { Supported: true } t && t.DropLevel <= level)
-                total += ItemDrops.Currency[i].Weight;
-        if (total <= 0) return null;
-        double roll = rng.NextDouble() * total;
-        for (int i = 0; i < ItemDrops.Currency.Length; i++)
-            if (items.Find(ItemDrops.Currency[i].Id) is { Supported: true } t && t.DropLevel <= level
-                && (roll -= ItemDrops.Currency[i].Weight) < 0)
-                return ItemDrops.Currency[i].Id;
-        return null;
-    }
+    static string? PickBasicCurrency(Player player, int level, Random rng) =>
+        DropsFor(player).CurrencyDrop(level, rng, excludeScrolls: true)?.Type.Id;
 
     /// <summary>GameEvents.Experience: <c>map_beyond_monster_experience_+%</c> on Beyond kills.</summary>
     public static void Experience(ExperienceGain gain)

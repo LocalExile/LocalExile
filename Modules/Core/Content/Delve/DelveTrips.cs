@@ -321,8 +321,9 @@ public sealed partial class DelveModule
     {
         var player = PlayerOf(modPlayer);
         var reward = attempt.Plan.Reward ? DelveRewards.Current().Roll(trip.Depth, AreaRng(player)) : (Count: 0, Rarity: 0, QuantityPercent: 0d);
-        var drops = Environment.GetEnvironmentVariable("Game_DROPS") == "0" ? []
-            : DropsFor(player).Container(level, reward.Count, reward.Rarity, AreaRng(player));
+        int delveCount = reward.Count > 0 ? Math.Max(1, (int)Math.Round(reward.Count * Math.Max(0, LeagueFor(player).Rules.ItemDropMultiplier))) : 0;
+        var drops = Environment.GetEnvironmentVariable("Game_DROPS") == "0" || delveCount <= 0 ? []
+            : DropsFor(player).Container(level, delveCount, reward.Rarity, AreaRng(player));
         var groundItems = new List<(uint Id, WorldItemObject Ground)>();
         if (!valid() || player.PlayerLife == 0 || trip.Completed || !trip.Finished
             || !trip.DestinationCleared(id => player.Area.Monsters.TryGetValue(id, out var m)

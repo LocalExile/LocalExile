@@ -277,7 +277,7 @@ public static class RitualFavours
         ("Metadata/Items/Currency/CurrencyAddModToRare", 1, 2, 1600, 50, 25),             // Exalted Orb
         ("Metadata/Items/Currency/CurrencyModValues", 1, 1, 6800, 68, 8),                 // Divine Orb
         ("Metadata/Items/Currency/CurrencyRemoveMod", 1, 2, 1400, 55, 20),                // Orb of Annulment
-        ("Metadata/Items/Currency/CurrencyDeck", 2, 10, 190, 40, 85),                     // Stacked Deck
+        ("Metadata/Items/DivinationCards/DivinationCardDeck", 2, 10, 190, 40, 85),        // Stacked Deck
         ("Metadata/Items/Currency/CurrencyRitualSplinter", 8, 25, 55, 68, 70),            // Ritual Splinter
         ("Metadata/Items/Currency/CurrencyRitualStone", 1, 1, 3600, 68, 16),              // Ritual Vessel
     ];
@@ -334,7 +334,7 @@ public static class RitualFavours
         if (roll < 86)
             return RollRareOrUnique(catalog, rolls, uniques, drops, eligibleUniques, equipBases, level, qualityBoost, rng, forceUniqueChance: 22 + qualityBoost / 3);
         if (roll < 94)
-            return RollDivCardOrScarab(scarabBases, cardBases, level, rng);
+            return RollDivCardOrScarab(drops, level, rng);
         return RollCurrency(catalog, state, level, rng, bonusStack: false);
     }
 
@@ -368,9 +368,13 @@ public static class RitualFavours
         ItemDrops drops, IReadOnlyList<UniqueCatalog.Definition> eligibleUniques,
         IReadOnlyList<ItemCatalog.BaseType> equipBases, int level, int qualityBoost, Random rng, int forceUniqueChance)
     {
-        if (rng.Next(100) < forceUniqueChance && eligibleUniques.Count > 0
-            && drops.PickUnique(eligibleUniques, rng) is { } def && uniques.Create(def, rng) is { } u)
-            return (u with { ItemLevel = (byte)level, Identified = true }, rng.Next(2200, 6200) + qualityBoost * 15);
+        if (rng.Next(100) < forceUniqueChance
+            && drops.UniqueDrop(level, rng, out string uniqueName, itemLevel: level, inMap: level >= 68) is { } uDrop)
+        {
+            string tier = drops.UniqueTierOf(uniqueName);
+            int baseCost = RitualUniqueTierPrice(tier, rng) + qualityBoost * 10;
+            return (uDrop.Item with { ItemLevel = (byte)level, Identified = true }, baseCost);
+        }
         if (equipBases.Count == 0) return null;
         var chosen = equipBases[rng.Next(equipBases.Count)];
         var item = ItemCatalog.Create(chosen) with { ItemLevel = (byte)level };
@@ -378,15 +382,42 @@ public static class RitualFavours
         return (item, rng.Next(750, 2400));
     }
 
-    static (Item Item, int BasePrice)? RollDivCardOrScarab(
-        IReadOnlyList<ItemCatalog.BaseType> scarabBases,
-        IReadOnlyList<ItemCatalog.BaseType> cardBases, int level, Random rng)
+    static int RitualUniqueTierPrice(string tier, Random rng)
     {
-        bool pickScarab = level >= 68 && scarabBases.Count > 0 && rng.Next(2) == 0;
-        var pool = pickScarab ? scarabBases : cardBases;
-        if (pool.Count == 0) return null;
-        var chosen = pool[rng.Next(pool.Count)];
-        return (ItemCatalog.Create(chosen), pickScarab ? rng.Next(900, 2800) : rng.Next(800, 3200));
+        if (DropDataProvider.Default.Current.RewardPoolsOrEmpty.TryGetValue("ritual_unique_tier_price", out var rows))
+        {
+            foreach (var r in rows)
+                if (r.Enabled && r.EntryId.Equals(tier, StringComparison.OrdinalIgnoreCase))
+                {
+                    int pct = r.MaxStack > r.MinStack ? rng.Next(r.MinStack, r.MaxStack + 1) : r.MinStack;
+                    return Math.Max(400, (int)Math.Round(r.Weight * pct / 100.0));
+                }
+        }
+        int fallback = tier switch { "T0" => 14500, "T1" => 9800, "T2" => 6200, "T3" => 3800, "T4" => 2400, _ => 1600 };
+        return (int)Math.Round(fallback * (0.85 + rng.NextDouble() * 0.30));
+    }
+
+    static (Item Item, int BasePrice)? RollDivCardOrScarab(ItemDrops drops, int level, Random rng)
+    {
+        bool pickScarab = level >= 68 && rng.Next(2) == 0;
+        if (pickScarab && drops.Scarab(rng, level) is { } scarab)
+        {
+            double w = drops.PublishedCategoryWeight("scarab", scarab.Type.Id);
+            int price = w is > 0 and < 0.0008 ? rng.Next(3200, 6200)
+                : w is > 0 and < 0.003 ? rng.Next(1800, 3600)
+                : rng.Next(800, 2200);
+            return (scarab.Item with { ItemLevel = (byte)level }, price);
+        }
+        if (drops.Card(rng, level) is { } card)
+        {
+            double w = drops.PublishedCategoryWeight("card", card.Type.Id);
+            int price = w is > 0 and < 0.00001 ? rng.Next(8500, 15000)
+                : w is > 0 and < 0.0001 ? rng.Next(3800, 7500)
+                : w is > 0 and < 0.001 ? rng.Next(1800, 3800)
+                : rng.Next(600, 2000);
+            return (card.Item, price);
+        }
+        return null;
     }
 
     static (byte W, byte H) ItemSize(ItemCatalog catalog, Item item)

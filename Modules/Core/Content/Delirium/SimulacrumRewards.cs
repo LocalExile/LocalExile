@@ -21,16 +21,6 @@ public sealed partial class DeliriumModule
             [.. ItemsFor(player).All.Where(t => t.Supported && t.DropLevel <= level
                 && !t.Components.Contains("Quest"))];
         public readonly IReadOnlySet<int> Gems = GemSources.DropPool(ItemsFor(player));
-        UniqueCatalog.Definition[]? _uniquePool;
-
-        UniqueCatalog.Definition[] GetUniquePool()
-        {
-            if (_uniquePool is null)
-                _uniquePool = [.. Uniques.All.Where(u => !EncounterUniques.Contains(u.Name) && Catalog.Find(u.BaseTypeId) is { } t
-                    && t.DropLevel <= Level && ItemDrops.Droppable(t))];
-            return _uniquePool;
-        }
-
         /// <summary>One item of one AfflictionRewardTypes kind, or null when its pool has nothing at this level.</summary>
         public Item? Kind(int kind)
         {
@@ -38,8 +28,8 @@ public sealed partial class DeliriumModule
             if (kind == 0) item = Currency();
             else if (kind == 14) item = Drops.Scarab(Random, Level)?.Item;
             else if (kind == 17) item = Drops.Card(Random, Level)?.Item;
-            else if (kind == 3) item = Drops.Map(Level, MonsterRarity.Rare, Math.Clamp(Level - 67, 1, 16), Random)?.Item;
-            else if (kind == 1) item = Drops.PickUnique(GetUniquePool(), Random) is { } unique ? Uniques.Create(unique, Random) : null;
+            else if (kind == 3) item = Drops.Map(Level, MonsterRarity.Rare, Math.Clamp(Level - 67, 1, 16), Random, chanceFactor: 100)?.Item;
+            else if (kind == 1) item = Drops.UniqueDrop(Level, Random, itemLevel: Level, inMap: true)?.Item;
             else
             {
                 var pool = All.Where(t => Eligible(kind, t, Gems)).ToArray();
@@ -54,16 +44,11 @@ public sealed partial class DeliriumModule
 
         Item? Currency()
         {
-            var pool = ItemDrops.Currency.Select(c => (Type: Catalog.Find(c.Id), c.Weight))
-                .Where(c => c.Type is { Supported: true } && c.Type.DropLevel <= Level).ToArray();
-            double choice = Random.NextDouble() * pool.Sum(c => c.Weight);
-            foreach (var (type, weight) in pool)
-            {
-                choice -= weight;
-                if (choice <= 0 && type is not null)
-                    return ItemCatalog.Create(type) with { StackSize = (ushort)Math.Min(type.MaxStack, Random.Next(1, 4)) };
-            }
-            return null;
+            if (Drops.CurrencyDrop(Level, Random, excludeScrolls: true) is not { } cur) return null;
+            double w = DropDataProvider.Default.Current.CurrencyWeights.TryGetValue(cur.Type.Id, out var row) ? row.Weight : 1.0;
+            // Only common orbs (weight >= 50) roll stack sizes 1-3; rare orbs (Divine/Exalt/Mirror/etc.) drop as stack 1.
+            int stack = w >= 50.0 ? Random.Next(1, 4) : 1;
+            return cur.Item with { StackSize = (ushort)Math.Min(cur.Type.MaxStack, stack) };
         }
     }
 
@@ -97,7 +82,7 @@ public sealed partial class DeliriumModule
         return result;
     }
 
-    internal static List<Item> RollMirrorRewards(Player player, byte level, IReadOnlyList<int> rewards, IReadOnlyList<int> counts, int splinters)
+    public static List<Item> RollMirrorRewards(Player player, byte level, IReadOnlyList<int> rewards, IReadOnlyList<int> counts, int splinters)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
         var rolls = new RewardRolls(player, level);
@@ -131,11 +116,14 @@ public sealed partial class DeliriumModule
         8 => t.Class is "ExpeditionCurrency" or "ExpeditionLogbook" || t.Id.Contains("/CurrencyRefresh", StringComparison.Ordinal),
         10 => t.Id.Contains("/CurrencyBreach", StringComparison.Ordinal) || t.Id.Contains("/Breach", StringComparison.Ordinal) && t.Class == "MapFragment",
         11 => t.Class == "StackableCurrency" && t.Id.Contains("Essence", StringComparison.Ordinal) && !t.Id.Contains("Corrupt", StringComparison.Ordinal),
-        13 => t.Class == "MapFragment" && !t.Id.Contains("CurrencyAffliction", StringComparison.Ordinal) && !t.Id.Contains("/Scarabs/", StringComparison.Ordinal),
+        13 => t.Class == "MapFragment" && !t.Id.Contains("CurrencyAffliction", StringComparison.Ordinal) && !t.Id.Contains("/Scarabs/", StringComparison.Ordinal)
+            && !t.Id.Contains("Complete", StringComparison.Ordinal) && !t.Id.Contains("Uber", StringComparison.Ordinal)
+            && !t.Id.Contains("Quest", StringComparison.Ordinal) && !t.Name.Contains("[DNT", StringComparison.Ordinal)
+            && !t.Name.StartsWith("Allflame Ember", StringComparison.Ordinal),
         15 => t.Id.Contains("/CurrencyDelveCrafting", StringComparison.Ordinal),
         19 => t.Class == "Amulet" && t.Id.Contains("Talisman", StringComparison.Ordinal),
         20 => t.Id.Contains("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
-        22 => t.Class is "Incubator" or "IncubatorStackable" || t.Id.Contains("CurrencyLegion", StringComparison.Ordinal),
+        22 => t.Id.Contains("CurrencyLegion", StringComparison.Ordinal) && !t.Id.Contains("Uber", StringComparison.Ordinal),
         23 => t.Class == "StackableCurrency" && t.Id.Contains("Oil", StringComparison.Ordinal),
         24 => t.Class == "StackableCurrency" && t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal),
         25 => t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal) || t.Cluster is not null,

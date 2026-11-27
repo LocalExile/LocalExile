@@ -149,26 +149,49 @@ public static partial class Game
 
             var map = MapRunOf(player);
             int mapTier = map?.Area.Tier ?? 0;
+            string cardArea = map?.Area.DivinationCardArea ?? player.Layout.Id;
+            double partyFactor = PartyQuantityFactor(player);
+            double dropPenalty = ItemDrops.DropPenaltyMultiplier(player.Pools.Level, areaLevel);
+            drops.AddRange(Sirus.Rewards(player, m));
+
+            // Data-driven pinnacle & endgame boss drop pools (drop_boss_pools), excluding bosses with dedicated handlers.
+            if (m.Rarity == MonsterRarity.Unique && m.Variety is { } bossVariety
+                && !KingInMists.IsBoss3(bossVariety)
+                && bossVariety.Id != "Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss"
+                && !(bossVariety.Id == "Metadata/Monsters/AtlasExiles/AtlasExile5" && player.Layout.Id == "AtlasExilesBoss5"))
+            {
+                // Uber pinnacles run at area level 85+; Uber Atziri is Alluring Abyss (MapAtziri2, area level 80).
+                // Regular Uber Elder (MapWorldsElderArenaUber, area level 84) is distinct from Uber Uber Elder (level 85).
+                bool isUber = areaLevel >= 85 || player.Layout.Id == "MapAtziri2";
+                drops.AddRange(DropsFor(player).BossDrops(bossVariety.Id, m.Level, rng, isUber: isUber));
+            }
+
+            // Party bonus multiplies regular monster drops (Currency, Gold, Gems, Equipment, Uniques) — NEVER Map drops.
             drops.AddRange(DropsFor(player).Roll(
                 m.Level, m.Rarity, rng, iir,
-                balance.ItemDropMultiplier * (modded?.Quantity ?? 1) * iiq,
+                balance.ItemDropMultiplier * (modded?.Quantity ?? 1) * iiq * partyFactor,
                 balance.EquipmentRarityMultiplier * (modded?.Rarity ?? 1),
-                mapTier, mapMods, map?.Area.DivinationCardArea ?? player.Layout.Id, MapScarabQuantity(mapMods),
+                mapTier, mapMods, cardArea, MapScarabQuantity(mapMods),
                 characterLevel: player.Pools.Level,
                 areaLevel: areaLevel, weights: modded?.Weights));
-            drops.AddRange(PartyCurrency(player, drops, rng));
             if (RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1) is { } mapDrop)
+            {
                 drops.Add(mapDrop);
+                if (mapMods is not null && mapMods.Get(Stat.MapDroppedMapsAreDuplicatedChancePermillage) is int dupPerm and > 0
+                    && rng.Next(1000) < dupPerm)
+                    drops.Add(mapDrop with { Item = mapDrop.Item });
+            }
             // GoldAmountCore already applies the monster rarity multiplier (e.g. 15x Unique), so pass player+area IIR/IIQ
-            // rather than monster/boss IIR/IIQ to avoid double-multiplying Act Boss gold stacks.
+            // plus party quantity factor rather than monster/boss IIR/IIQ to avoid double-multiplying Act Boss gold stacks.
             if (DropsFor(player).Gold(
                 m.Level, m.Rarity, rng,
                 balance.GoldMultiplier * SystemSettings.Default.GoldDropMultiplier * (modded?.Gold ?? 1),
                 increasedRarity: IncreasedItemRarity(player),
-                quantityFactor: ItemQuantityFactor(player)) is { } gold)
+                quantityFactor: ItemQuantityFactor(player) * partyFactor) is { } gold)
                 drops.Add(gold);
-            drops.AddRange(ExtraDropsFromMap(player, m.Level, m.Rarity, rng));
-            drops.AddRange(Sirus.Rewards(player, m));
+            drops.AddRange(ExtraDropsFromMap(player, m.Level, m.Rarity, rng, modded?.Weights, cardArea, mapTier, dropPenalty));
+            if (m.Rarity == MonsterRarity.Unique && mapTier > 0)
+                drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights));
         }
 
         if (modded is { Stacks.Count: > 0 }) drops.AddRange(ModStacks(player, modded));

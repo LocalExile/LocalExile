@@ -252,7 +252,9 @@ public sealed class AnarchyModule : IModule
         // Exile Currency Chance: each 100% one currency item, the rest a chance of one; the leaguestone's several.
         int currency = S(Stat.MapRogueExilesChanceToDropAdditionalCurrencyPct);
         int currencies = currency / 100 + (rng.Next(100) < currency % 100 ? 1 : 0) + S(Stat.MapRogueExilesDropAdditionalCurrencyItemsWithQuality);
-        for (int i = 0; i < currencies; i++) roll.Items.Add(Currency(rng));
+        var drops = global::Game.DropsFor(player);
+        for (int i = 0; i < currencies; i++)
+            if (drops.CurrencyDrop(roll.Monster.Level, rng, excludeScrolls: true) is { } cur) roll.Items.Add(cur.Type.Id);
         if (S(Stat.MapRogueExileDropSkillGemWithQuality) > 0) roll.Items.Add("Metadata/Items/Currency/CurrencyGemQuality");
         // Rogue Trader's special reward and the Exceptional exile's (what they are is not in the tables): richer drops.
         if (exile.Special) roll.Rarity *= 2;
@@ -288,12 +290,4 @@ public sealed class AnarchyModule : IModule
         [.. catalog.All.Where(t => t.Class is "Jewel" or "AbyssJewel" && ItemDrops.Droppable(t)).Select(t => t.Id)]);
 
     static string AnarchyScarab(Random rng) => $"Metadata/Items/Scarabs/ScarabAnarchy{1 + rng.Next(4)}";
-
-    static string Currency(Random rng)
-    {
-        double total = ItemDrops.Currency.Sum(c => c.Weight), pick = rng.NextDouble() * total;
-        foreach (var (id, weight) in ItemDrops.Currency)
-            if ((pick -= weight) < 0) return id;
-        return ItemDrops.Currency[0].Id;
-    }
 }

@@ -235,10 +235,11 @@ static class LegionRewards
         return Math.Max(minimum, whole);
     }
 
-    /// <summary>The items of an opened chest by its reward types, plus its faction's splinters (factionId null: none); respects league drop scaling.</summary>
+    /// <summary>The items of an opened chest by its reward types, plus its faction's splinters (factionId null: none); respects league drop scaling and Legion Atlas splinter stats.</summary>
     public static List<Item> Chest(Player player, int[] rewards, string? factionId, bool hoard, int level, Random rng)
     {
         var rules = Program.LeagueFor(player).Rules;
+        var stats = global::Game.AreaLeagueStats(player);
         var made = new List<Item>();
         var stacks = new List<(string Item, int Count)>();
         foreach (int row in rewards)
@@ -250,6 +251,7 @@ static class LegionRewards
         {
             int splinters = ScaleCount(rng.Next(hoard ? HoardSplinterMin : ChestSplinterMin, (hoard ? HoardSplinterMax : ChestSplinterMax) + 1),
                 rules.ItemDropMultiplier, rng, minimum: hoard ? 1 : 0);
+            splinters = ApplyAtlasSplinterStats(splinters, stats, isChest: true, isGeneral: false, rng);
             if (splinters > 0) AddSplinter(stacks, factionId, splinters);
         }
         var catalog = global::Game.ItemsFor(player);
@@ -258,6 +260,25 @@ static class LegionRewards
                 for (int left = count; left > 0; left -= Math.Max(1, (int)type.MaxStack))
                     made.Add(ItemCatalog.Create(type) with { ItemLevel = (byte)level, StackSize = (ushort)Math.Min(left, Math.Max(1, (int)type.MaxStack)) });
         return made;
+    }
+
+    static int ApplyAtlasSplinterStats(int splinters, IReadOnlyDictionary<uint, int> stats, bool isChest, bool isGeneral, Random rng)
+    {
+        if (splinters <= 0) return 0;
+        if (isGeneral && stats.GetValueOrDefault(Stat.MapLegionGeneralsSplinterDropAmountPlusPct) is int genPct and not 0)
+            splinters = Math.Max(1, (int)Math.Round(splinters * Math.Max(0, 100 + genPct) / 100.0));
+        if (stats.GetValueOrDefault(Stat.MapLegionMonstersChestsAdditionalSplinterChancePct) is int extraPct and > 0)
+            splinters += extraPct / 100 + (rng.Next(100) < extraPct % 100 ? 1 : 0);
+        bool duplicated = stats.GetValueOrDefault(Stat.MapLegionMonsterSplinterEmblemDropsDuplicated) > 0;
+        if (!duplicated)
+        {
+            int dupPct = stats.GetValueOrDefault(Stat.MapLegionMonsterChestSplinterDropsDuplicatedChancePct)
+                + stats.GetValueOrDefault(isChest
+                    ? Stat.MapLegionChestOnlySplinterDropsDuplicatedChancePct
+                    : Stat.MapLegionMonsterOnlySplinterDropsDuplicatedChancePct);
+            if (dupPct > 0 && rng.Next(100) < dupPct) duplicated = true;
+        }
+        return duplicated ? splinters * 2 : splinters;
     }
 
     /// <summary>The kinds picked from the catalog's own pool, not rolled by a container (the tests read them).</summary>
@@ -304,14 +325,17 @@ static class LegionRewards
             if (count > 0) RollReward(player, drop.Made, drop.Stacks, row, level, count, rng);
         }
         // Splinters: sergeants and the general only (the chests: LegionRewards.Chest).
+        var stats = global::Game.AreaLeagueStats(player);
         if (fighter.Tier == 2 && rng.Next(100) < SergeantSplinterChance)
         {
             int splinters = ScaleCount(rng.Next(SergeantSplinterMin, SergeantSplinterMax + 1), rules.ItemDropMultiplier, rng);
+            splinters = ApplyAtlasSplinterStats(splinters, stats, isChest: false, isGeneral: false, rng);
             if (splinters > 0) AddSplinter(drop.Stacks, fighter.FactionId, splinters);
         }
         else if (fighter.Tier == 3)
         {
             int splinters = ScaleCount(rng.Next(GeneralSplinterMin, GeneralSplinterMax + 1), rules.ItemDropMultiplier, rng, minimum: 1);
+            splinters = ApplyAtlasSplinterStats(splinters, stats, isChest: false, isGeneral: true, rng);
             AddSplinter(drop.Stacks, fighter.FactionId, splinters);
             if (Factions.TryGetValue(fighter.FactionId == "Faridun" ? "Maraketh" : fighter.FactionId, out var f))
             {
@@ -344,45 +368,33 @@ static class LegionRewards
         {
             case "currency":
             {
-                // Real currency orbs weighted by ItemDrops.Currency (Scroll of Wisdom & Portal Scroll excluded).
-                var candidates = new List<(ItemCatalog.BaseType Type, double Weight)>();
-                double total = 0;
-                foreach (var (id, weight) in RewardCurrency)
-                    if (catalog.Find(id) is { Supported: true } t && t.DropLevel <= level)
-                    {
-                        candidates.Add((t, weight));
-                        total += weight;
-                    }
-                for (int i = 0; i < count && candidates.Count > 0; i++)
+                // World.db DropDataProvider-backed non-scroll currency pool (all 34 core orbs, respecting drop_level).
+                var curWeights = DropDataProvider.Default.Current.CurrencyWeights;
+                for (int i = 0; i < count; i++)
                 {
-                    double pick = rng.NextDouble() * total;
-                    var chosen = candidates[0];
-                    foreach (var c in candidates) { chosen = c; if ((pick -= c.Weight) < 0) break; }
-                    int stack = chosen.Weight >= 50 ? rng.Next(1, 3) : 1;
-                    made.Add(ItemCatalog.Create(chosen.Type) with { ItemLevel = (byte)level, StackSize = (ushort)Math.Min(chosen.Type.MaxStack, stack) });
+                    if (drops.CurrencyDrop(level, rng, excludeScrolls: true) is not { } cur) continue;
+                    double w = curWeights.TryGetValue(cur.Type.Id, out var cw) ? cw.Weight : 1.0;
+                    int stack = w >= 50.0 ? rng.Next(1, 3) : 1;
+                    made.Add(cur.Item with { StackSize = (ushort)Math.Min(cur.Type.MaxStack, stack) });
                 }
                 return;
             }
             case "unique":
             {
-                var uniques = global::Game.UniquesFor(player);
-                var eligibleUniques = uniques.All
-                    .Where(u => drops.IsDropEligibleUnique(u, level) && catalog.Find(u.BaseTypeId) is { } bt && ItemDrops.Droppable(bt) && bt.DropLevel <= level)
-                    .ToList();
-                for (int i = 0; i < count && eligibleUniques.Count > 0; i++)
-                    if (drops.PickUnique(eligibleUniques, rng) is { } u && uniques.Create(u, rng) is { } item)
-                        made.Add(item with { ItemLevel = (byte)level, Identified = false });
+                for (int i = 0; i < count; i++)
+                    if (drops.UniqueDrop(level, rng, itemLevel: level, inMap: level >= 68) is { } u)
+                        made.Add(u.Item);
                 return;
             }
             case "maps":
             {
-                // Uses RollMapDropForKill so Voidstones, tier upgrades and MapMonsterNoMapDrops apply.
+                // Uses RollMapDropForKill (Area IIQ, Voidstones, Atlas map rarity, MapMonsterNoMapDrops; never Player IIQ/IIR).
                 int before = made.Count;
                 int mapTier = level >= 68 ? Math.Clamp(level - 67, 1, 16) : 0;
                 if (mapTier > 0)
                 {
                     for (int i = 0; i < count; i++)
-                        if (global::Game.RollMapDropForKill(player, level, MonsterRarity.Rare, mapTier, rng, MapChanceFactor) is { } map)
+                        if (global::Game.RollMapDropForKill(player, level, MonsterRarity.Rare, mapTier, rng, 100) is { } map)
                             made.Add(map.Item);
                 }
                 if (made.Count == before) made.AddRange(Items(drops.Container(level, count, 0, rng)));
