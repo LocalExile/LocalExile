@@ -953,7 +953,7 @@ public static partial class Game
                 };
             }
             shot = shot.Against(Blinded(Player, contact.Target.Id, at), target.SpiderWebs.Count(at),
-                target.Ignites.IgnitedAt(at), target.Bleeds.IgnitedAt(at), EnemyOnLowLife(target), target.MaimedUntil > at,
+                target.Ignites.IgnitedAt(at), target.Bleeds.IgnitedAt(at), EnemyOnLowLife(target), EnemyMaimed(target, at),
                 conditional, areaContact: contact.IsArea);
             var steel = shot.LancingSteelHits;
             if (steel?.Targets.Contains(contact.Target) == true)

@@ -45,7 +45,7 @@ public static partial class Game
             + PerAilmentTypeTakenPct(m, now)
             + (m.HasCurses ? m.Curses.DamageTaken(now) : 0)
             + BrandMonsterTakenPctLocked(m)
-            + SurveillanceTakenPct(m)
+            + SurveillanceTakenPct(m) + BannerDamageTaken(m)
             + (m.Life * 2L <= m.MaxLife ? m.Curses[Stat.DamageTakenPlusPctOnLowLife] : 0))
         * MonsterToughnessFactor(m.Effects);
 
@@ -282,7 +282,7 @@ public static partial class Game
     public static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now)
     {
         int basePct = m.Effects.MovementPct;
-        int maimPct = now < m.MaimedUntil ? -30 : 0;
+        int maimPct = EnemyMaimed(m, now) ? -30 : 0;
         // The totem notable's local stat specifies 25%. The common 30% Hinder can expire independently.
         int timedHinder = Math.Max(m.HinderedUntil > now ? 30 : 0, m.TotemHinderedUntil > now ? 25 : 0);
         int hinderPct = Math.Max(SpiderHinder(m, now), timedHinder);

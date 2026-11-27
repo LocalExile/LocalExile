@@ -179,7 +179,7 @@ public static partial class Game
         monster.DebilitatedUntil = double.NegativeInfinity;
     }
 
-    internal static bool TimedWalkDebuff(double now, SpawnedMonster m) => m.MaimedUntil > now || m.HinderedUntil > now
+    internal static bool TimedWalkDebuff(double now, SpawnedMonster m) => EnemyMaimed(m, now) || m.HinderedUntil > now
         || m.TotemHinderedUntil > now || m.CoveredInAshUntil > now || m.DebilitatedUntil > now;
 
     /// <summary>The increased fire damage Covered in Ash applies at <paramref name="now"/> (20% while active, 0 otherwise).</summary>

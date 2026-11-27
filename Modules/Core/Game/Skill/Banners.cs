@@ -1,16 +1,20 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 
 public static partial class Game
 {
     const ushort ValourBuffRow = 2480, PlacedBannerBuffRow = 2482;
     const ushort WarBannerAuraRow = 1221, DreadBannerAuraRow = 1222, DefianceBannerAuraRow = 1864;
     const string BannerArtRoot = "Metadata/Effects/Spells/Banner/";
+    const string BannerMaim = "banner_affected_enemies_maimed", BannerTaken = "banner_affected_enemies_damage_taken_+%";
 
     sealed record PlacedBanner(ushort Skill, SupportedGem Gem, GemSourceLifetimes.SourceLifetime Source, uint Object,
         ushort Row, (int X, int Y) At, int Radius, double Until, IReadOnlyDictionary<uint, int> Stats, double AuraEffect,
         bool AffectsOwner, double ValourSpent)
     {
         public readonly HashSet<Player> Recipients = [];
+        public readonly Dictionary<EntityId, SpawnedMonster> Enemies = [];
+        public Zone? EnemyZone;
     }
 
     sealed class BannerState
@@ -106,9 +110,58 @@ public static partial class Game
         foreach (var ally in owner.Instance.PlayersExcept(owner.Id)) For(ally);
     }
 
+    static void AddBannerEnemyZone(Player player, PlacedBanner banner, Func<uint, int> get)
+    {
+        bool maim = get(Stat.BannerAffectedEnemiesMaimed) > 0;
+        int taken = get(Stat.BannerAffectedEnemiesDamageTakenPlusPct);
+        if (!maim && taken == 0) return;
+        var area = player.Area;
+        banner.EnemyZone = area.Zones.Add(new Zone
+        {
+            At = banner.At,
+            Radius = () => banner.Radius,
+            Reach = id => area.Monsters.GetValueOrDefault(id.Value) is
+                { Hostile: true, Dead: false, WorldHidden: false, Life: > 0, OwnerId: null } ? 0 : null,
+            Entered = id =>
+            {
+                if (area.Monsters.GetValueOrDefault(id.Value) is not { } monster) return;
+                banner.Enemies[id] = monster;
+                if (taken != 0) monster.SetSourceValue(banner.Object, BannerTaken, taken);
+                if (maim && monster.Effects[Stat.ImmuneToMaim] == 0
+                    && !RandomRolls.Chance(monster.Effects[Stat.AvoidMaimPctChance], 100, AreaRng(player)))
+                {
+                    monster.SetSourceValue(banner.Object, BannerMaim, 1);
+                    area.Buffs.Set(id.Value, new(MaimedBuffRow, banner.Object));
+                }
+                monster.PresentationChanged?.Invoke();
+            },
+            Left = id => RemoveBannerEnemy(area, banner, id),
+        }, CombatLifetime);
+    }
+
+    static void RemoveBannerEnemy(GameArea area, PlacedBanner banner, EntityId id)
+    {
+        if (!banner.Enemies.Remove(id, out var monster)) return;
+        monster.SetSourceValue(banner.Object, BannerMaim, 0);
+        monster.SetSourceValue(banner.Object, BannerTaken, 0);
+        area.Buffs.Clear(id.Value, MaimedBuffRow, banner.Object);
+        monster.PresentationChanged?.Invoke();
+    }
+
+    static bool EnemyMaimed(SpawnedMonster monster, double now) => monster.MaimedUntil > now
+        || monster.HasSourceValues && monster.SourceValues(BannerMaim).Any();
+
+    static int BannerDamageTaken(SpawnedMonster monster) => monster.HasSourceValues
+        ? monster.SourceValues(BannerTaken).Select(entry => entry.Value).DefaultIfEmpty(0).Max() : 0;
+
     static void EndBannerLocked(Player player, BannerState state, PlacedBanner banner, bool retiring = false)
     {
         state.Active = null;
+        if (banner.EnemyZone is { } zone)
+        {
+            foreach (var id in banner.Enemies.Keys.ToArray()) RemoveBannerEnemy(player.Area, banner, id);
+            player.Area.Zones.Remove(zone);
+        }
         if (AreaBanners.TryGetValue(player.Instance, out var held)
             && ReferenceEquals(held.GetValueOrDefault(banner.Object), banner)) held.Remove(banner.Object);
         if (!Banners.TryGetValue(player, out var other) || ReferenceEquals(other, state) || other.Active is null)
@@ -271,6 +324,7 @@ public static partial class Game
                     ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob())
                     : null, wake: true);
                 StepBannerAuraLocked(player, banner, now);
+                AddBannerEnemyZone(player, banner, Combined);
                 ApplyBannerPlacementRecovery(player, Combined, valour, now);
             }
         }
