@@ -86,6 +86,9 @@ public sealed class PlayerElementalAilments
         lock (effects) return now < protectedUntil[(int)kind];
     }
 
+    /// <summary>Ends one elemental ailment kind without granting protection.</summary>
+    public bool Remove(double now, Kind kind) => RemoveOrProtect(now, 0, kind);
+
     /// <summary>Conditional flask suffixes ("Grants Immunity to ... for X seconds if Used while ..."): remove the
     /// triggering ailment(s) when currently afflicted and block new applications for the rolled duration. Without an
     /// active triggering ailment, neither removes nor grants immunity.</summary>

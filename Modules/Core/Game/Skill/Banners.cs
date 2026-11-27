@@ -171,6 +171,48 @@ public static partial class Game
         else Cleanup(area);
     }
 
+    static void ApplyBannerPlacementRecovery(Player player, Func<uint, int> get, double valour, double now)
+    {
+        int cleanseAt = get(Stat.BannerRemoveRandomAilmentWhenPlacedWithXResources);
+        if (cleanseAt > 0 && valour >= cleanseAt) CleanseBannerAilment(player, now);
+
+        int recoveryPerFive = get(Stat.BannerRecoverXPctLifeWhenPlacedPer5Resources);
+        if (recoveryPerFive <= 0 || valour < 5 || player.PlayerLife == 0 || LifeRecovery.NonLeechBlocked(get)) return;
+        double recovered = player.PlayerMaxLife * (Math.Floor(valour / 5) * recoveryPerFive / 100);
+        var leech = LeechOf(player);
+        uint before = player.PlayerLife;
+        player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, recovered, ref leech.LifeInstantCarry, minimum: 1);
+        leech.InstantLifeChanged |= before != player.PlayerLife;
+    }
+
+    static void CleanseBannerAilment(Player player, double now)
+    {
+        List<Action> candidates = [];
+        foreach (var kind in Enum.GetValues<PlayerElementalAilments.Kind>())
+            if (kind == PlayerElementalAilments.Kind.Freeze ? player.ElementalAilments.FreezeStatusUntil(now) > now
+                : player.ElementalAilments.Magnitude(kind, now) > 0)
+                candidates.Add(() =>
+                {
+                    if (player.ElementalAilments.Remove(now, kind) && kind == PlayerElementalAilments.Kind.Freeze)
+                    {
+                        player.FreezeHeldUntil = Math.Min(player.FreezeHeldUntil, now);
+                        player.ApplyMovementSpeedAt(now);
+                    }
+                });
+        if (player.IncomingAilments.Bleeding(now))
+            candidates.Add(() => player.IncomingAilments.RemoveOrProtectBleeding(now, 0));
+        if (player.IncomingAilments.PoisonStacks(now) > 0)
+            candidates.Add(() => player.IncomingAilments.RemoveOrProtectPoison(now, 0));
+        foreach (var ailment in AlternateAilments)
+            if (player.RuleAilments.Magnitude((int)ailment.Kind, now) > 0)
+                candidates.Add(() =>
+                {
+                    player.RuleAilments.Remove((int)ailment.Kind);
+                    MarkPlayerStats(player, PlayerStatStep.Sources);
+                });
+        if (candidates.Count > 0) candidates[AreaRng(player).Next(candidates.Count)]();
+    }
+
     static async Task<(bool Accepted, bool Activated)> ToggleBanner(Player player, ushort skill, Func<bool> current)
     {
         uint mana = 0, life = 0;
@@ -229,6 +271,7 @@ public static partial class Game
                     ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), visual.Blob())
                     : null, wake: true);
                 StepBannerAuraLocked(player, banner, now);
+                ApplyBannerPlacementRecovery(player, Combined, valour, now);
             }
         }
         if (mana > 0 || life > 0) await SendSkillCost(player, life, "banner cost");

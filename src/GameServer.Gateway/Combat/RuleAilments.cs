@@ -77,6 +77,16 @@ public sealed class RuleAilments
         }
     }
 
+    /// <summary>Removes every instance of one ailment kind. Presentation clears the old buff on its next pass.</summary>
+    public void Remove(int kind)
+    {
+        lock (instances)
+        {
+            instances.RemoveAll(e => e.Kind == kind);
+            count = instances.Count;
+        }
+    }
+
     /// <summary>Ends every instance; the next <see cref="Present"/> reports the kinds that were shown as gone.</summary>
     public void Clear() { lock (instances) { instances.Clear(); count = 0; } }
 
