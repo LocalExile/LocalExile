@@ -45,6 +45,7 @@ public sealed class BreachEncounter
         /// <summary>How many wave members are accounted for, and how many packs were drawn (the draws' seed).</summary>
         public int Spawned { get; set; }
         public int Packs { get; set; }
+        public int Killed { get; set; }
         public List<uint> Monsters { get; set; } = [];
         public bool Gone { get; set; }
         [JsonIgnore] public bool Open => State is Expanding or Enraged;
@@ -56,6 +57,7 @@ public sealed class BreachEncounter
         public List<Breach> Breaches { get; set; } = [];
         public bool EnvironmentOn { get; set; }
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
+        [JsonIgnore] internal ConcurrentQueue<(uint Initiator, double At)> Kills { get; } = new();
         /// <summary>The cells a Breach's wave may stand on: reachable from its cell. Not kept: learnt again after a reload.</summary>
         [JsonIgnore] internal Dictionary<byte, bool[]?> Reach { get; } = [];
     }
@@ -73,6 +75,16 @@ public sealed class BreachEncounter
     }
 
     static bool Enrage => SystemSettings.Default.Get("breach_enrage") != 0;
+
+    // The client tables do not publish the target progress. Use 60% of the configured wave curve.
+    static readonly int StabilisationKills = Math.Max(1, (int)Math.Ceiling(ExpectedWaveMembers(WaveSeconds) * .60));
+
+    public void Killed(KillContext kill)
+    {
+        if (kill.Monster.SummonerId is uint initiator && kill.Player.Instance is { } instance
+            && Of(instance) is { } encounter && encounter.Breaches.Any(b => b.Initiator == initiator))
+            encounter.Kills.Enqueue((initiator, AreaTime(kill.Player)));
+    }
 
     /// <summary>The instance's Breaches, or null when it placed none.</summary>
     public Encounter? Of(InstanceState instance)
@@ -264,6 +276,14 @@ public sealed class BreachEncounter
         var members = Members(runner);
         byte row = RulesetRow!.Value;
         bool changed = false;
+        while (encounter.Kills.TryDequeue(out var kill))
+        {
+            var owner = encounter.Breaches.Find(b => b.Initiator == kill.Initiator);
+            if (owner is not { State: Expanding, TouchedAt: double touched }
+                || kill.At < touched || kill.At >= touched + OpenSeconds) continue;
+            owner.Killed++;
+            changed = true;
+        }
         foreach (var breach in encounter.Breaches)
         {
             if (breach.Gone) continue;
@@ -286,9 +306,8 @@ public sealed class BreachEncounter
                     await SpawnWave(runner, encounter, breach, now);
                     double age = now - breach.TouchedAt!.Value;
                     if (age < ClipActivate) break;
-                    // The enrage: the ramp has run out (the radius at its 150 cap), as both touched Breaches of the capture
-                    // enrage there.
-                    if (Enrage && breach.Ramp >= BreachRulesets.Steps)
+                    // Advance to the stable phase when this Breach's wave has earned enough kills.
+                    if (Enrage && breach.Ramp >= BreachRulesets.Steps && breach.Killed >= StabilisationKills)
                     {
                         await SetState(runner, breach, Enraged, now);
                         await SendLine(members, row, breach, Enraged, "enraged");

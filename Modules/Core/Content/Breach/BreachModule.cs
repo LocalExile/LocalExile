@@ -32,6 +32,7 @@ public sealed class BreachModule : IModule
         });
         GameEvents.EnterMessages.Add(id, _encounter.EnterMessages);
         GameEvents.PlayerEntered.Add(id, _encounter.Enter);
+        GameEvents.Kill.Add(id, _encounter.Killed);
         GameEvents.AreaTick.Add(id, start => MapDevices.IsMapArea(start.Layout.Hash) ? (player, _) => _encounter.Step(player) : null);
     }
 }
