@@ -78,7 +78,7 @@ public static partial class Game
         ushort[] nodes;
         nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated];
         return [.. (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
-            .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId)
+            .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || g.EffectId == PassiveWolfEffect
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId)))];
     }
 

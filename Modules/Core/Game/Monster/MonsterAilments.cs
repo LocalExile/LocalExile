@@ -394,6 +394,9 @@ public static partial class Game
             StealMonsterChargesOnHitLocked(player, m, now, Player(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct), random);
         }
         if (playerHit && critical) ArcaneSurgeOnCritLocked(player, playerStats, now, random);
+        if (critical && (ownHit ?? playerHit) && m.Hostile
+            && playerStats.GetValueOrDefault(Stat.TriggerLevel20SummonSpectralWolfOnCrit) != 0)
+            QueuePassiveWolfLocked(player, m, now);
         if (critical && (ownHit ?? playerHit) && m.Hostile && !m.Invulnerable)
             LoseLifeOnCriticalStrikeLocked(player, Player(Stat.LosePctOfLifeOnCrit), now);
         bool criticalProjectileKnockback = critical && projectileDamage

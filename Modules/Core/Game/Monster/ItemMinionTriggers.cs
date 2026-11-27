@@ -7,6 +7,7 @@ public static partial class Game
         SpiritKill = "SummonRagingSpiritOnKillUnique__1", SpiderKill = "SummonSpidersOnKillUnique__1",
         VolatileKill = "SummonVoidSphereOnKillUnique__1_", EssenceSpirits = "SpiritMinionEssence1",
         SoulwrestPhantasm = "TriggerSummonPhantasmOnCorpseConsumeUnique__1";
+    const string PassiveWolfEffect = "SummonSpectralWolfTriggered";
     const int SpiderCorpseRadius = 25;
     const string VoidSpawnFamily = "VoidSpawn";
     const double VoidSpawnInterval = 4;
@@ -42,7 +43,8 @@ public static partial class Game
     };
 
     sealed record ItemMinionTrigger(ushort Skill, WornGrantedSkills.Grant Grant,
-        SummonCatalog.Definition Definition, (int X, int Y) From, int Epoch, GameServer.Modding.IModuleLifetime? Rules);
+        SummonCatalog.Definition Definition, (int X, int Y) From, int Epoch, GameServer.Modding.IModuleLifetime? Rules,
+        PassiveGrantedSkills.Grant? Passive = null);
 
     static readonly RuleTable<Player, Queue<ItemMinionTrigger>> WeaponMinionTriggers = new();
 
@@ -82,6 +84,21 @@ public static partial class Game
             if (RandomRolls.Chance(chance, 100, AreaRng(player)))
                 WeaponMinionTriggers.GetOrCreateValue(player).Enqueue(new(row.Id, grant, definition,
                     target.Walk.Position(now), player.ProjectileEpoch, CombatLifetime));
+            return;
+        }
+    }
+
+    static void QueuePassiveWolfLocked(Player player, SpawnedMonster target, double now)
+    {
+        if (player.PlayerLife == 0) return;
+        foreach (var source in PlayerSkillSourcesLocked(player))
+        {
+            if (!source.Active || source.PassiveGrant is not { EffectId: PassiveWolfEffect } grant) continue;
+            var gem = SupportedSkill(player, source.Id);
+            if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is null
+                && UseItemMinionCooldown(player, source.Id, gem, now))
+                WeaponMinionTriggers.GetOrCreateValue(player).Enqueue(new(source.Id, default,
+                    ItemWolf with { Id = PassiveWolfEffect }, target.Walk.Position(now), player.ProjectileEpoch, CombatLifetime, grant));
             return;
         }
     }
@@ -193,12 +210,16 @@ public static partial class Game
             return await player.Frames.Run(() => FireItemMinionTrigger(player, trigger, now));
 
         var definition = trigger.Definition;
+        bool spectralWolf = definition.Family == ItemWolf.Family;
         bool AtCap() => player.Summons.Fighters.Values.Count(fighter => fighter.Definition.Kind == definition.Family
             && !fighter.Monster.Dead && fighter.Monster.Life > 0 && GolemCurrent(player, fighter))
             >= SummonLimit(player, definition, SupportedSkill(player, trigger.Skill));
         bool Current() => CurrentGameWork && ReferenceEquals(trigger.Rules, CombatLifetime)
             && player.ProjectileActive(trigger.Epoch) && !player.Paused && player.PlayerLife > 0
-            && SupportedSkill(player, trigger.Skill) is { RequirementsMet: true, WornGrant: { } grant } && grant == trigger.Grant;
+            && SupportedSkill(player, trigger.Skill) is { RequirementsMet: true } gem
+            && (trigger.Passive is { } passive
+                ? CurrentPlayerSkillSourceLocked(player, trigger.Skill) is { Active: true } source && source.PassiveGrant == passive
+                : gem.WornGrant is { } grant && grant == trigger.Grant);
         KeyValuePair<uint, SpawnedMonster>[] corpses = [];
         int remaining = 0;
         using (ProjectileMutation(player))
@@ -209,11 +230,11 @@ public static partial class Game
             int limit = SummonLimit(player, definition, gem);
             if (limit <= 0) return false;
             if (definition == ItemVolatileAnomaly && !UseItemMinionCooldown(player, trigger.Skill, gem, now)) return false;
-            if (definition == ItemWolf || definition == ItemVoidSpawn || definition == ItemSpider)
+            if (spectralWolf || definition == ItemVoidSpawn || definition == ItemSpider)
             {
                 var active = player.Summons.Fighters.Values.Where(f => f.Definition.Kind == definition.Family
                     && !f.Monster.Dead && f.Monster.Life > 0 && GolemCurrent(player, f)).ToArray();
-                if (definition == ItemWolf && active.Length >= limit)
+                if (spectralWolf && active.Length >= limit)
                 {
                     var wolf = active.MinBy(f => player.Summons.Until[f.Id])!;
                     double until = now + SummonDuration(player, definition, gem);
@@ -240,7 +261,7 @@ public static partial class Game
 
         if (definition != ItemSpider)
         {
-            bool requireVacancy = definition == ItemVoidSpawn || definition == ItemWolf || definition == ItemSpectralSpirit;
+            bool requireVacancy = definition == ItemVoidSpawn || spectralWolf || definition == ItemSpectralSpirit;
             return await SummonFighterCore(player, trigger.Skill, definition, trigger.From,
                 current: () => Current() && (!requireVacancy || !AtCap()), triggered: true) != 0;
         }
