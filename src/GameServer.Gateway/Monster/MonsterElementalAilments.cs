@@ -3,7 +3,7 @@ using GameServer.Core.World;
 /// <summary>
 /// The chill, freeze and shock the player's hits put on one monster (wiki Chill, Freeze and Shock; PoB CalcOffence's
 /// non-damaging ailments). Each inflicted ailment keeps its own magnitude and duration; only the strongest of a kind
-/// applies. They stay on a corpse until they run out. Owned by the area's frame, on the connection's pauseable clock.
+/// applies unless the shocks can stack. They stay on a corpse until they run out. Owned by the area's frame, on the connection's pauseable clock.
 /// </summary>
 public sealed class MonsterElementalAilments
 {
@@ -24,8 +24,10 @@ public sealed class MonsterElementalAilments
         public uint Source { get; init; }
         internal ulong? AuraSource { get; init; }
         internal bool FixedGroundExpiry { get; init; }
+        internal bool StackingShock { get; init; }
         public double Duration { get; init; }
     }
+    const int MaximumStackingShocks = 50;
     readonly List<Effect> effects = [];
     double expiryRate = 1;
     public void SetExpiryRate(double now, double rate)
@@ -71,8 +73,27 @@ public sealed class MonsterElementalAilments
         .Where(e => e.Kind == kind && e.From <= now && now < e.Until);
 
     // The AI asks every living monster each tick, and most have no ailment: that case allocates nothing.
-    public double Magnitude(Kind kind, double now) =>
-        effects.Count == 0 && spread.Count == 0 ? 0 : Active(kind, now).Select(e => e.Magnitude).DefaultIfEmpty().Max();
+    public double Magnitude(Kind kind, double now)
+    {
+        if (effects.Count == 0 && spread.Count == 0) return 0;
+        if (kind != Kind.Shock) return Active(kind, now).Select(e => e.Magnitude).DefaultIfEmpty().Max();
+
+        double strongest = 0, stacked = 0, weakestStack = double.PositiveInfinity;
+        int stacks = 0;
+        foreach (var effect in Active(Kind.Shock, now))
+        {
+            if (!effect.StackingShock)
+            {
+                strongest = Math.Max(strongest, effect.Magnitude);
+                continue;
+            }
+            stacked += effect.Magnitude;
+            weakestStack = Math.Min(weakestStack, effect.Magnitude);
+            stacks++;
+        }
+        if (strongest > 0 && stacks == MaximumStackingShocks) stacked -= weakestStack;
+        return strongest + stacked;
+    }
 
     /// <summary>Removes the selected active ailment, including weaker sources under the strongest one.</summary>
     public bool RemoveActive(Kind kind, double now)
@@ -101,7 +122,8 @@ public sealed class MonsterElementalAilments
         if (!Immune(shock.Kind, target))
         {
             double duration = Math.Max(0, shock.Until - now) * source.expiryRate;
-            effects.Add(shock with { From = now, Until = now + duration / expiryRate, Duration = duration, Spread = 0, OnKill = false });
+            effects.Add(shock with { From = now, Until = now + duration / expiryRate, Duration = duration, Spread = 0, OnKill = false,
+                StackingShock = false });
             Interlocked.Increment(ref anyAdded);
         }
     }
@@ -191,7 +213,7 @@ public sealed class MonsterElementalAilments
     public void Proliferated(Kind kind, Effect? source, Func<uint, int> target)
     {
         if (source is null || Immune(kind, target)) spread.Remove(kind);
-        else spread[kind] = source with { Spread = 0, OnKill = false };
+        else spread[kind] = source with { Spread = 0, OnKill = false, StackingShock = false };
     }
 
     /// <summary>Chill and shock effect: floor(50 × (damage / threshold)^0.4 × effect modifiers), up to the cap, and none
@@ -486,7 +508,8 @@ public sealed class MonsterElementalAilments
         attacker(Stat.ElementalistChillMaximumMagnitudeOverride) is > 0 and int cap ? cap : 30;
 
     static int ShockCap(Func<uint, int> attacker) =>
-        (int)Math.Clamp(50L + (attacker(Stat.UniqueVoltaxicRiftShockMaximumMagnitudeOverride) != 0 ? 40 : 0)
+        attacker(Stat.RaiderShockMaximumEffectOverridePct) > 0 ? int.MaxValue // Apply the override after the normal minimum check.
+        : (int)Math.Clamp(50L + (attacker(Stat.UniqueVoltaxicRiftShockMaximumMagnitudeOverride) != 0 ? 40 : 0)
             + attacker(Stat.ShockMaximumMagnitudePlus), 0, int.MaxValue);
 
     static double EffectModifier(Kind kind, Func<uint, int> attacker, Func<uint, int> target) =>
@@ -519,17 +542,38 @@ public sealed class MonsterElementalAilments
         // Brine Bound (freeze_minimum_duration_X_ms): a freeze that passes the threshold lasts at least this long, which no
         // duration modifier changes (wiki Brine Bound).
         if (kind == Kind.Freeze) seconds = Math.Max(seconds, attacker(Stat.FreezeMinimumDurationXMs) / 1000.0);
+        if (kind == Kind.Shock)
+        {
+            int cap = attacker(Stat.RaiderShockMaximumEffectOverridePct);
+            if (cap > 0) effect = effect with { Magnitude = Math.Min(effect.Magnitude, cap) };
+            if (attacker(Stat.RaiderShocksYouApplyCanStackUpTo50Times) != 0)
+                effect = effect with { StackingShock = true };
+        }
         effect = effect with { Until = effect.FixedGroundExpiry ? effect.Until : now + seconds / expiryRate, Duration = seconds,
             Source = effect.Source != 0 ? effect.Source : Program.ActingPlayer.Value?.Id ?? 0 };
         // A weaker one of the same sort that also ends sooner can never be the strongest again.
-        effects.RemoveAll(e => e.Until <= now || e.Kind == kind && e.Magnitude <= effect.Magnitude && e.Until <= effect.Until
+        effects.RemoveAll(e => e.Until <= now || !e.StackingShock && !effect.StackingShock
+            && e.Kind == kind && e.Magnitude <= effect.Magnitude && e.Until <= effect.Until
             && e.ColdTaken == effect.ColdTaken
             && (e.MoreTaken, e.LessDealt, e.Spread) == (effect.MoreTaken, effect.LessDealt, effect.Spread)
             && e.AuraSource == effect.AuraSource);
+        if (effect.StackingShock) ReplaceOldestStackingShockAtCap();
         effects.Add(effect);
         Interlocked.Increment(ref anyAdded);
         if (effect.Spread > 0) Interlocked.Increment(ref spreadsAdded);
         return effect;
+    }
+
+    void ReplaceOldestStackingShockAtCap()
+    {
+        int stacks = 0, oldest = -1;
+        for (int i = 0; i < effects.Count; i++)
+        {
+            if (!effects[i].StackingShock) continue;
+            if (oldest < 0 || effects[i].Until < effects[oldest].Until) oldest = i;
+            stacks++;
+        }
+        if (stacks >= MaximumStackingShocks && oldest >= 0) effects.RemoveAt(oldest);
     }
 
     /// <summary>The buff instance each kind always has on its monster: the top of the range, which
