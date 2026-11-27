@@ -121,6 +121,17 @@ public static partial class Game
             player.PlayerLife = (uint)Math.Min(player.PlayerMaxLife,
                 (long)player.PlayerLife + (long)player.PlayerMaxLife * heal / 100);
         double now = AreaTime(player);
+        if (Get(Stat.GroundSmokeOnRampageThresholdMs) is int smokeMs and > 0)
+        {
+            const int radius = 16;
+            var at = player.Walk.Position(now);
+            var kind = FlaskGrounds.Kind.SmokeCloud;
+            player.FlaskGrounds.Add(new(kind, at.X, at.Y, radius, now + smokeMs / 1000d,
+                QueueGroundArtLocked(player, kind, at, radius)));
+            PresentNearby(player);
+        }
+        if (Get(Stat.GainUnholyMightOnRampageThresholdMs) is int mightMs and > 0)
+            GrantTimedUnholyMightLocked(player, now, mightMs / 1000d);
         if (Get(Stat.GainPhysicalDamageImmunityOnRampageThresholdMs) is int immuneMs and > 0)
             player.PhysicalImmunityUntil = Math.Max(player.PhysicalImmunityUntil, now + immuneMs / 1000.0);
         if (Get(Stat.PhasingOnRampageThresholdMs) is int phasingMs and > 0) GainPhasing(player, phasingMs / 1000.0);

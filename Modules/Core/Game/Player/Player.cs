@@ -241,7 +241,7 @@ public static partial class Game
         FortificationOf(player).Clear();
         LeechOf(player).Clear(AreaTime(player));
         ClearRageOnDeath(player);
-        EndViperUnholyMightLocked(player);
+        EndTimedUnholyMightLocked(player);
         ClearGhorrHunger(player);
         ClearPactConditionsOnDeath(player);
         player.Area.Buffs.Clear(player.Id, LuckyArcBuffRow, player.Id);

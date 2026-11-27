@@ -555,7 +555,7 @@ public static partial class Game
         {
             const uint gain = Stat.ViperStrikeChanceToGainUnholyMightPctOnHitPerPoisonStackOnEnemy;
             int chance = (int)Math.Clamp(((long)Player(gain) + Skill(gain)) * poisonStacksBefore, 0, 100);
-            if (RandomRolls.Chance(chance, 100, random)) GrantViperUnholyMightLocked(player, now);
+            if (RandomRolls.Chance(chance, 100, random)) GrantTimedUnholyMightLocked(player, now, 4);
         }
         double poisonUntilBefore = m.Poisons.Until;
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, poison, now, random,
