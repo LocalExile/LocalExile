@@ -40,6 +40,7 @@ public static partial class Game
         bool catAspect = CatAspectRootActiveLocked(player);
         bool catsStealth = catAspect && player.Reservations.Cat == ReservationState.CatPhase.Stealth;
         bool catsAgility = catAspect && player.Reservations.Cat == ReservationState.CatPhase.Agility;
+        var fortification = EvaluateFortificationLocked(player, now, lowLifeSources).Value;
         var flags = new ConditionFlags
         {
             [RecentSavageHitItemFlag] = alive && !player.Closed && !player.LeavingArea
@@ -75,7 +76,8 @@ public static partial class Game
             ["_while_frozen"] = ailments.Freeze, ["_while_shocked"] = ailments.Shock > 0,
             ["_while_blinded"] = alive && player.ResourceEffectsState is ResourceEffectsState blindOwner
                 && ResourceEffectsCurrent(player, blindOwner) && blindOwner.PlayerBlind.Read(now).Less > 0,
-            ["_while_fortified"] = EvaluateFortificationLocked(player, now, lowLifeSources).Value.Current > 0,
+            ["_while_fortified"] = fortification.Current > 0,
+            [StatConditions.MaximumFortification] = fortification.Maximum > 0 && fortification.Current == fortification.Maximum,
             ["_while_life_leeching"] = alive && leech.Life,
             ["_while_mana_leeching"] = alive && leech.Mana,
             ["_while_energy_shield_leeching"] = alive && leech.EnergyShield,

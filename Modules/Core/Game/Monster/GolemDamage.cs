@@ -148,7 +148,8 @@ public static partial class Game
                 ? ScaledLinkStat(link!, Stat.BulwarkLinkGrantsRecoverXLifeOnBlock, LinkBuffPercent(player, g, link!, currentPlayer, now)) : 0;
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(name => effects[name]))
             {
-                long recovery = m.MaxLife * (long)effects[Stat.RecoverPctOfMaximumLifeOnBlock] / 100
+                long recoveryPct = (long)effects[Stat.RecoverPctOfMaximumLifeOnBlock] + Player(Stat.MinionRecoverPctOfMaximumLifeOnBlock);
+                long recovery = m.MaxLife * recoveryPct / 100
                     + effects[Stat.RecoverXLifeOnBlock] + effects[Stat.LifeGainedOnBlock] + linkedRecovery;
                 m.Life = (uint)Math.Min(m.MaxLife, m.Life + Math.Max(0, recovery));
             }

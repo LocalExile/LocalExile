@@ -17,6 +17,8 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
         public int LifePctPerWither { get; init; }
     }
     public Ailing When { get; init; }
+    public int LifeLossPct { get; init; }
+    public int EnergyShieldLossPct { get; init; }
 
     public static KillRecovery From(Func<uint, int> get, int level)
     {
@@ -30,6 +32,8 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
             shield ? get(Stat.BaseEnergyShieldGainedOnEnemyDeath) + get(Stat.EnergyShieldGainedOnEnemyDeathPerLevel) * level : 0,
             shield ? get(Stat.RecoverEnergyShieldPctOnKill) : 0)
         {
+            LifeLossPct = Math.Max(0, get(Stat.MaximumLifePctLostOnKill)),
+            EnergyShieldLossPct = Math.Max(0, get(Stat.MaximumEnergyShieldPctLostOnKill)),
             When = new(life ? get(Stat.LifeGainedOnKillingIgnitedEnemies) : 0,
                 life ? get(Stat.RecoverPctMaximumLifeOnKillingChilledEnemy) : 0,
                 shield ? get(Stat.GainXEnergyShieldOnKillingShockedEnemy) : 0, get(Stat.RecoverXManaOnKillingFrozenEnemy))
@@ -94,6 +98,14 @@ public static partial class Game
                 * (k.LifePct * 100m + poisonStacks * (decimal)conditions.LifePermyriadPerPoison) / 10_000m);
         player.PlayerLife = lifeChange < 0 ? VaalImmortalCallLife(player, (uint)Math.Max(0, life + lifeChange), now)
             : PetrifiedBlood.RecoverLife(player, life, lifeChange, ref session.LifeInstantCarry, minimum: 1);
+        if (k.LifeLossPct > 0)
+            player.PlayerLife = VaalImmortalCallLife(player,
+                (uint)Math.Max(0, player.PlayerLife - player.PlayerMaxLife * (long)k.LifeLossPct / 100), now);
+        if (k.EnergyShieldLossPct > 0)
+        {
+            double carry = 0;
+            player.EnergyShield.Lose(player.EnergyShield.Maximum * (long)k.EnergyShieldLossPct / 100, ref carry);
+        }
         // Sent with the next vitals update, as instant leech is.
         session.InstantLifeChanged |= life != player.PlayerLife;
         if (player.PlayerLife == 0)

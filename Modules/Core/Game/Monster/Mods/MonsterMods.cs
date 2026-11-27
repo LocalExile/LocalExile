@@ -413,7 +413,8 @@ public static partial class Game
 
     public static int SelfCriticalReduction(Func<uint, int> get) =>
         get(Stat.SelfTakeNoExtraDamageFromCriticalStrikes) != 0 ? 100
-            : get(Stat.BaseSelfCriticalStrikeMultiplierMinusPct);
+            : ActorScale.Saturate((long)get(Stat.BaseSelfCriticalStrikeMultiplierMinusPct)
+                - (get(Stat.CurrentPowerCharges) == 0 ? get(Stat.ExtraDamageTakenFromCritWhileNoPowerChargesPlusPct) : 0));
 
     /// <summary>Whether the monster blocks a hit of the player (Stalwart's / species monster_base_block_% for attacks,
     /// and species base_spell_block_% for spells). Rolled before anything of the hit happens: a blocked hit has no

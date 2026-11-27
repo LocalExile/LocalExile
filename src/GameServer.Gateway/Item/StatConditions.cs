@@ -618,8 +618,14 @@ public static class StatConditions
         };
     }
 
+    public const string MaximumFortification = "_while_at_maximum_fortification";
+
     static Func<Subject, State> ParseKnownCondition(string statId)
     {
+        // Willowgift's native stat name uses the generic Fortify suffix, but requires maximum Fortification.
+        if (statId == "attack_and_cast_speed_+%_while_you_have_fortify")
+            return static subject => subject.Flags is { } flags && flags.TryGetValue(MaximumFortification, out bool active)
+                ? active ? State.Holds : State.Fails : State.NotModelled;
         // Placed mines choose this modifier when they release their area damage. Keep the source available at placement.
         if (statId is "mine_area_damage_+%_if_detonated_mine_recently"
             or "local_display_trigger_level_x_smoke_cloud_on_trap_triggered"
