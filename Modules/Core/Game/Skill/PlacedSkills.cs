@@ -1338,15 +1338,20 @@ public static partial class Game
                     if (!skitter && !nearby && !expired && now < placed.DetonateAt) continue;
                     // Scheduling, an unarmed mine, a retired placement and a Skitterbot's detonation are not a
                     // player detonation. Record only this accepted player-chain trigger, even without a hit target.
-                    if (placed.Mine && !skitter)
-                    {
-                        placed.Chain = player.Placed.TriggeredInChain++;
-                        player.RecentEvents.RecordAmount(StatConditions.DetonatedMine, now);
-                    }
+                    bool chainDetonation = placed.Mine && !skitter;
+                    if (chainDetonation) placed.Chain = player.Placed.TriggeredInChain++;
                     else if (placed.Mine) placed.Chain = 0;
-                    if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);
-                    else PlacedDamageLocked(player, placed, now, trigger, bytes);
-                    PlacedChargesLocked(player, placed, nearby, now);
+                    // The item can release the same mine a second time within its chain position.
+                    // It neither places a new mine nor rolls again for the extra release.
+                    int releases = chainDetonation && RandomRolls.Chance(
+                        PlayerStatValues(player).GetValueOrDefault(Stat.MinePctChanceToDetonateTwice), 100, AreaRng(player)) ? 2 : 1;
+                    for (int i = 0; i < releases; i++)
+                    {
+                        if (chainDetonation) player.RecentEvents.RecordAmount(StatConditions.DetonatedMine, now);
+                        if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);
+                        else PlacedDamageLocked(player, placed, now, trigger, bytes);
+                        PlacedChargesLocked(player, placed, nearby, now);
+                    }
                     if (!placed.Mine && (nearby || skitter || expired))
                     {
                         var ownerStats = PlayerStatValues(player);
