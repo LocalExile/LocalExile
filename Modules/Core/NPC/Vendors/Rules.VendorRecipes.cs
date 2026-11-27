@@ -9,6 +9,8 @@ sealed partial class VendorRecipes
     readonly ItemCatalog _catalog;
     readonly ItemRolls _rolls;
     readonly Lazy<UniqueCatalog> _uniques;
+    readonly Lazy<ItemDrops> _scarabDrops;
+    readonly HashSet<int> _scarabRows;
     readonly Dictionary<ushort, int[]> _sellTypes = [];
     readonly Dictionary<ushort, string> _sellFamilies = [];
     readonly Dictionary<uint, int> _upgradeCosts = [];
@@ -23,6 +25,8 @@ sealed partial class VendorRecipes
         _catalog = catalog;
         _rolls = new(catalog, folder);
         _uniques = new(() => new UniqueCatalog(catalog, folder));
+        _scarabDrops = new(() => new ItemDrops(catalog, _rolls, folder));
+        _scarabRows = Read("Scarabs").SelectMany(r => r.Ints("Items")).ToHashSet();
         _types = [];
         _byId = new(StringComparer.Ordinal);
         _byName = new(StringComparer.Ordinal);
@@ -82,6 +86,39 @@ sealed partial class VendorRecipes
             { _upgrades[from.Hash] = to.Hash; _upgradeCosts[from.Hash] = 5; }
 
         IReadOnlyList<ClientRow> Read(string name) => ClientTables.TableOrNull(name) ?? (IReadOnlyList<ClientRow>)[];
+    }
+
+    void ScarabRecipes(List<Ingredient> pool, List<Item> rewards, List<string> recipes, Random rng)
+    {
+        var entries = pool.Where(i => i.Left > 0 && _scarabRows.Contains(i.Type.Row)).ToArray();
+        int count = entries.Sum(i => i.Left) / 3;
+        if (count == 0) return;
+
+        int cursor = 0;
+        for (int group = 0; group < count; group++)
+        {
+            int remaining = 3;
+            var excluded = new DropWeights();
+            while (remaining > 0)
+            {
+                var entry = entries[cursor];
+                int used = Math.Min(remaining, entry.Left);
+                excluded.Items[entry.Type.Id] = 0;
+                remaining -= used;
+                entry.Left -= used;
+                if (entry.Left == 0) cursor++;
+            }
+            if (_scarabDrops.Value.Scarab(rng, level: 0, mods: null, factors: excluded) is not { } scarab)
+                throw new InvalidOperationException("No eligible Scarab reward for the submitted types.");
+            rewards.Add(scarab.Item);
+            recipes.Add("three scarabs for a different scarab");
+        }
+        foreach (var entry in entries.Skip(cursor))
+        {
+            if (entry.Left == 0) continue;
+            rewards.Add(entry.Item with { StackSize = (ushort)entry.Left });
+            entry.Left = 0;
+        }
     }
 
     ItemCatalog.BaseType? Exact(string idOrName) =>
@@ -369,6 +406,7 @@ sealed partial class VendorRecipes
             }
         }
 
+        ScarabRecipes(pool, rewards, recipes, rng);
         FlaskRecipes(pool, rewards, recipes, rng, Has, Spend);
 
         // 40 quality must be covered by disjoint item subsets, not floor(total / 40).
