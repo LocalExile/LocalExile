@@ -157,7 +157,7 @@ public static partial class Game
             AddStat(Stat.BaseMovementVelocityPlusPct, ActorScale.Saturate((long)heralds
                 * GolemStat(playerStats, Stat.MinionMovementVelocityPlusPctForEachHeraldAffectingYou)));
         }
-        if (golem.DevouredSouls?.Stacks(now) is > 0 and int souls)
+        if (MinionSoulStacksLocked(player, golem, now) is > 0 and int souls)
         {
             AddStat(Stat.AttackSpeedPlusPct, 5 * souls);
             AddStat(Stat.CastSpeedPlusPct, 5 * souls);

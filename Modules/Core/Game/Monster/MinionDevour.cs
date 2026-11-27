@@ -24,15 +24,14 @@ public static partial class Game
 
     static int PresentMinionDevouredSoulsLocked(Player player, GolemState.Golem fighter, double now)
     {
-        if (fighter.DevouredSouls is not { } souls) return 0;
-        int count = souls.Stacks(now);
-        if (count != souls.SentStacks)
+        int count = MinionSoulStacksLocked(player, fighter, now);
+        if (count != fighter.SoulEaterShownStacks)
         {
             if (count == 0) player.Area.Buffs.Clear(fighter.Id, SoulEaterBuffRow, fighter.Id);
             else player.Area.Buffs.Set(fighter.Id, new(SoulEaterBuffRow, fighter.Id, Stacks: (ushort)count));
-            souls.SentStacks = count;
+            fighter.SoulEaterShownStacks = count;
         }
-        if (count == 0) fighter.DevouredSouls = null;
+        if (fighter.DevouredSouls?.Stacks(now) == 0) fighter.DevouredSouls = null;
         return count;
     }
 }

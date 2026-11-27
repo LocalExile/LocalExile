@@ -366,9 +366,11 @@ public static partial class Game
         MinionLifeLeeches.Remove(g);
         MinionShieldLeeches.Remove(g);
         ClearSpectreArcaneSurgeLocked(player, g);
-        if (g.DevouredSouls is not null)
+        ClearSpectreSoulEaterLocked(player, g);
+        if (g.DevouredSouls is not null || g.SoulEaterShownStacks > 0)
         {
             g.DevouredSouls = null;
+            g.SoulEaterShownStacks = 0;
             player.Area.Buffs.Clear(g.Id, SoulEaterBuffRow, g.Id);
         }
         MinionFortification.Remove(g);

@@ -24,6 +24,7 @@ public static partial class Game
             {
                 CurseCharges(player, monster, death: true, now, fighter);
                 MinionOnslaughtOnKillLocked(player, fighter, now);
+                GainSpectreSoulEaterOnKillLocked(player, fighter, now);
                 MinionRecoversFromPoisonedKillLocked(player, fighter, monster, now);
                 QueueGuardianWeaponOnKillLocked(player, fighter, monster.Walk.Position(now), now);
             }

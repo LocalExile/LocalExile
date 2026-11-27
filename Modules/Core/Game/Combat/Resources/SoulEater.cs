@@ -104,9 +104,10 @@ public static partial class Game
     /// when the source is active and the player is near. Soul Ascension's hit source does not feed on kills.</summary>
     public static void SoulEaterSoul(Player player, uint id, (int X, int Y) at)
     {
-        if (!player.SoulEater.FlaskFed) return;
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        if (player.Closed || player.LeavingArea) return;
         double now = AreaTime(player);
+        FeedSpectreSoulEatersLocked(player.Area, at, now);
+        if (!player.SoulEater.FlaskFed || player.PlayerLife == 0) return;
         if (Dist(at, player.Walk.Position(now)) > SoulEaterRadius) return;
         player.SoulEater.Soul(now);
         QueueSoul(player, id, at);
