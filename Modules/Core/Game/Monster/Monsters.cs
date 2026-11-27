@@ -2459,6 +2459,8 @@ public static partial class Game
             if (acceptedFactor <= 0) return null;
             seconds = MonsterSwingSeconds(player, m, now) / acceptedFactor;
         }
+        else if (!a.Spell && a.Summon is null)
+            seconds /= ProtectorAttackSpeedFactor(player, m, now);
         m.MeleeClock = null;
         m.BusyUntil = startedAt + seconds + player.LockstepActionTail;
         if (a.Summon is { } summoning) m.SummonReadyAt = startedAt + summoning.CooldownSeconds;
@@ -2807,10 +2809,11 @@ public static partial class Game
                 ownedSkills: skills,
                 extraKit: summon.Effect >= 0 ? null : BossKits.SummonKit(player, variety, m.Level),
                 ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, variety),
-                owned: (_, summoned) =>
+                owned: (childId, summoned) =>
                 {
                     RegisterMonsterSummonLocked(summoned, id, m, summon);
                     summoned.ExpiresAt = expires;
+                    RegisterProtectorTotemLocked(player, m, id, summoned, childId, summon);
                     if (acts is not null) summoned.Attack = acts;
                 }) != 0) created++;
         Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) summons {created}/{summon.Count} {variety.Name} at ({at.X}, {at.Y})");
@@ -3477,9 +3480,10 @@ public static partial class Game
         var effects = m.Effects;
         int extra = MonsterOnLowLife(m) ? effects[a.Spell ? Stat.CastSpeedPlusPctWhenOnLowLife : Stat.AttackSpeedPlusPctWhenOnLowLife] : 0;
         if (!a.Spell && now - m.HitPlayerAt <= RecentlySeconds) extra += player.Pools.AttackerSlowPct;
-        if (extra == 0) return a.Seconds;
+        double seconds = a.Spell || a.Summon is not null ? a.Seconds : a.Seconds / ProtectorAttackSpeedFactor(player, m, now);
+        if (extra == 0) return seconds;
         int increased = effects[a.Spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct];
-        return a.Seconds * Math.Max(.1, 1 + increased / 100d) / Math.Max(.1, 1 + (increased + extra) / 100d);
+        return seconds * Math.Max(.1, 1 + increased / 100d) / Math.Max(.1, 1 + (increased + extra) / 100d);
     }
 
     // The attack stats on a monster's Stats component (it carries them from its creation, 11-skills.md §6) again when
