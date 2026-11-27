@@ -83,6 +83,20 @@ public static partial class Game
             gem.Stats, now, aura, sources, addedEffect, effectMultiplier, fromPlacement: fromPlacement);
     }
 
+    static uint HexproofBypass(string effect) => effect switch
+    {
+        "TemporalChains" => Stat.TemporalChainsIgnoresHexproof,
+        "Punishment" => Stat.PunishmentIgnoresHexproof,
+        "Enfeeble" => Stat.EnfeebleIgnoresHexproof,
+        "Vulnerability" => Stat.VulnerabilityIgnoresHexproof,
+        "ElementalWeakness" => Stat.ElementalWeaknessIgnoresHexproof,
+        "Flammability" => Stat.FireWeaknessIgnoresHexproof,
+        "Frostbite" => Stat.ColdWeaknessIgnoresHexproof,
+        "Conductivity" => Stat.LightningWeaknessIgnoresHexproof,
+        "Despair" => Stat.ChaosWeaknessIgnoresHexproof,
+        _ => 0,
+    };
+
     static bool ApplyCurseDataLocked(Player player, SpawnedMonster monster, ushort skill, string effect,
         IReadOnlyDictionary<uint, int> curseStats, double now, bool aura, IReadOnlyDictionary<uint, int>? sources,
         int addedEffect = 0, double effectMultiplier = 1, uint? casterId = null, int additionalCapacity = 0, uint? auraSource = null,
@@ -96,7 +110,7 @@ public static partial class Game
         bool hexMaster = Get(Stat.KeystoneHexMaster) != 0;
         if (monster.Effects[Stat.ImmuneToCurses] != 0 || !definition.Mark && monster.Effects[Stat.Hexproof] != 0
             && Get(Stat.IgnoreHexproof) == 0 && Get(Stat.Of("hexes_ignore_hexproof")) == 0
-            && (effect != "ElementalWeakness" || Get(Stat.ElementalWeaknessIgnoresHexproof) == 0)
+            && !(HexproofBypass(effect) is > 0 and var bypass && Get(bypass) != 0)
             && !RandomRolls.Chance(Get(Stat.ChanceToIgnoreHexproofPct), 100, AreaRng(player))) return false;
         var recipientEffects = monster.Effects;
         int chillingAreaEffect = Get(Stat.ChillingAreasAlsoGrantCurseEffectPlusPct);

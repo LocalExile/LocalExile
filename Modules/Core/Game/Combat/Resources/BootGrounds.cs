@@ -1,4 +1,6 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 
 public static partial class Game
 {
@@ -56,9 +58,27 @@ public static partial class Game
         var boots = ItemsOf(player).Items(PlayerInventories.Boots).FirstOrDefault()?.Item;
         if (boots is null) return;
         var bootStats = PlainItemSum(boots, ItemsFor(player).Mods);
-        if (!BootGroundKinds.Any(kind => bootStats.GetValueOrDefault(kind.Duration) > 0)) return;
+        bool burning = bootStats.GetValueOrDefault(Stat.EssenceBuffGroundFireDamageToDealPerSecond) > 0;
+        if (!burning && !BootGroundKinds.Any(kind => bootStats.GetValueOrDefault(kind.Duration) > 0)) return;
         var stats = CharacterPlayerStats(player);
         int Read(uint stat) => stats.GetValueOrDefault(stat);
+        if (burning && Read(Stat.EssenceBuffGroundFireDurationMs) is > 0 and var burningMs
+            && Read(Stat.EssenceBuffGroundFireDamageToDealPerSecond) is > 0 and var burningDps
+            && GroundKindOf("Fire") is { ArtCells: > 0 } fire)
+        {
+            double increased = (double)Read(Stat.DamagePlusPct) + Read(Stat.FireDamagePlusPct) + Read(Stat.ElementalDamagePlusPct)
+                + Read(Stat.DamageOverTimePlusPct) + Read(Stat.FireDamageOverTimePlusPct) + Read(Stat.BurnDamagePlusPct);
+            double multiplier = Math.Max(0, 1 + ((double)Read(Stat.DotMultiplierPlus) + Read(Stat.FireDotMultiplierPlus)) / 100d);
+            double dps = burningDps * Math.Max(0, 1 + increased / 100d) * multiplier
+                * DamageStats.ElementalMore(Read(Stat.CombinedElementalDamagePlusPctFinal)) * ChargeDamageMore(stats);
+            using (ProjectileMutation(player))
+            {
+                var session = ProjectilesFor(player);
+                if (session.Active)
+                    session.PlaceDamageGround(ProjectileSession.Vector(at), fire.ArtCells, burningMs / 1000d,
+                        DamageType.Fire, dps, ProjectileRuntime.Time(now));
+            }
+        }
         foreach (var (duration, kind, name) in BootGroundKinds)
         {
             int ms = Read(duration);
