@@ -122,6 +122,21 @@ public static partial class Game
         recoupable -= diverted;
         RecordIncomingHitTriggers(player, (int)Math.Min(int.MaxValue, (long)physical + other + chaos), at, stunned: false, attacker: attacker);
         (physical, other, chaos) = AbsorbPlayerWard(player, physical, other, chaos, at, playerStats);
+        if (Get(Stat.DamageRemovedFromMarkedTargetBeforeLifeOrEsPct) is > 0 and var markPct)
+        {
+            long pending = (long)physical + other + chaos;
+            int markShare = (int)Math.Min(int.MaxValue, pending * Math.Min(100, markPct) / 100);
+            int shared = ShareHitWithMarkedTargetLocked(player, markShare, at);
+            if (shared > 0)
+            {
+                int physicalShare = (int)((long)physical * shared / pending);
+                int nonChaosShare = (int)(((long)physical + other) * shared / pending);
+                physical -= physicalShare;
+                other -= nonChaosShare - physicalShare;
+                chaos -= shared - nonChaosShare;
+                recoupable = Math.Max(0, recoupable - shared);
+            }
+        }
         CrabPhysicalHitLocked(player, physical, at, playerStats);
         bool divineFlesh = Get(Stat.KeystoneDivineFlesh) != 0;
         bool protectsMana = !divineFlesh
@@ -158,6 +173,26 @@ public static partial class Game
             PetrifiedBlood.PreventHitLifeLoss(player, (int)Math.Min(int.MaxValue, (long)nonChaosLife + chaosLife - fromMana), at), at);
         RecordRechargeLifeDamage(player, lifeDamage, at, playerStats);
         return lifeDamage;
+    }
+
+    static int ShareHitWithMarkedTargetLocked(Player player, int damage, double now)
+    {
+        if (damage <= 0 || ActiveMarkTarget(player, now) is not { Invulnerable: false } marked
+            || marked.Effects[Stat.BaseCannotBeDamaged] > 0) return 0;
+        uint before = marked.Life;
+        (marked.Life, bool stageStarts) = TakeOwnerDamageLocked(player, marked, damage);
+        if (marked.Kit.Count > 0) BossKits.TakeDamage(marked, (long)before - marked.Life);
+        if (stageStarts) CommitBossStage(player, marked.ObjectId, marked, now);
+        if (marked.Life == 0)
+        {
+            marked.LastHitBy = player;
+            marked.Aggro = false;
+            marked.Dead = true;
+            CleanupDeadMonsterLocked(player.Area, marked.ObjectId, marked);
+            CollectVaalSoulAtDeathLocked(player, marked);
+            CommitAcceptedKillLocked(player, marked.ObjectId, marked, now, playerKill: true);
+        }
+        return (int)Math.Min(damage, Math.Max(0, (long)before - marked.Life));
     }
 
     /// <summary>Takes already-mitigated Chaos damage over time through Energy Shield (when not bypassed) and then from
