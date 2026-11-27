@@ -878,13 +878,19 @@ public static partial class Game
         var hit = AttackHitConverted(weapon, TargetHitStats(playerStats, contact), weapon.Melee, conversion, new(rating),
             additionalIncreased + modifiers.HitIncrease);
         if (modifiers.HitMore != 1) hit = hit.Scale(modifiers.HitMore);
+        hit = contact.ApplyTypedMore(hit);
         long ailmentIncrease = additionalIncreased + modifiers.AilmentIncrease;
         var ignite = DefaultAttackIgnite(player, playerStats, weapon, ailmentIncrease, conversion, rating);
         var bleed = DefaultAttackBleed(player, playerStats, weapon, ailmentIncrease, conversion, rating);
         var poison = DefaultAttackPoison(player, playerStats, weapon, ailmentIncrease, conversion, rating);
-        return modifiers.AilmentMore == 1 ? new(hit, ignite, bleed, poison) : new(hit,
-            RepeatAilment(ignite, modifiers.AilmentMore), RepeatAilment(bleed, modifiers.AilmentMore),
-            RepeatAilment(poison, modifiers.AilmentMore));
+        if (modifiers.AilmentMore != 1)
+        {
+            ignite = RepeatAilment(ignite, modifiers.AilmentMore);
+            bleed = RepeatAilment(bleed, modifiers.AilmentMore);
+        }
+        double poisonMore = modifiers.AilmentMore * contact.ChaosFactor;
+        if (poisonMore != 1) poison = RepeatAilment(poison, poisonMore);
+        return new(hit, ignite, bleed, poison);
     }
 
     // A gem skill used on a monster (C→S 0x24 with a skill id other than the default attack's). A spell stops and casts from

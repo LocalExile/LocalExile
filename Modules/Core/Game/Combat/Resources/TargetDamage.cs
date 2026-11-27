@@ -65,6 +65,7 @@ public static partial class Game
             || local.GetValueOrDefault(Stat.LocalHitDamagePlusPctVsShockedEnemies) != 0);
 
     static bool HasContactDamage(Func<uint, int> get) => HasAilmentTargetFlatDamage(get)
+        || ShieldedEnemyChaosMore(get) != 0
         || get(Stat.DamagePlusPctToRareAndUniqueEnemies) != 0
         || get(Stat.DamagePlusPctVsRareMonsters) != 0 || get(Stat.DamagePlusPctVsMagicMonsters) != 0
         || get(Stat.DamagePlusPctVsIgnitedEnemies) != 0 || get(Stat.DamagePlusPctVsFrozenEnemies) != 0
@@ -79,10 +80,23 @@ public static partial class Game
         || get(Stat.PassiveMasteryHitAilmentDamagePlusPctFinalVsEnemiesWith5PlusPoisons) != 0
         || get(Stat.ViperStrikeAttackDamagePerPoisonOnEnemyPlusPct) != 0;
 
+    static int ShieldedEnemyChaosMore(Func<uint, int> get) =>
+        get(Stat.PassiveMasteryChaosDamagePlusPctFinalAgainstEnemiesWithEnergyShield) is int mastery and not 0
+            ? mastery : get(Stat.ChaosDamagePlusPctFinalAgainstEnemiesWithEnergyShieldFromPassiveMastery);
+
     internal readonly record struct TargetContact(long HitIncrease, long AilmentIncrease, int ColdHitIncrease,
         int LightningHitIncrease, int OpportunisticMore, int PoisonMore, int LeechImmuneMore)
     {
         internal long PoisonOnlyIncrease { get; init; }
+        internal int ChaosMore { get; init; }
+        internal double ChaosFactor => DamageFactor(ChaosMore);
+
+        internal DamagePacket ApplyTypedMore(DamagePacket hit)
+        {
+            if (ChaosMore == 0) return hit;
+            double factor = ChaosFactor;
+            return hit.Select((type, range) => type == DamageType.Chaos ? range.Scale(factor) : range);
+        }
         internal DamagePacket? AilmentTargetFlatDamage { get; init; }
         internal double AilmentMore => DamageFactor(OpportunisticMore) * DamageFactor(PoisonMore);
         internal double HitMore => AilmentMore * DamageFactor(LeechImmuneMore);
@@ -140,8 +154,13 @@ public static partial class Game
         if (leechImmune != 0 && target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0) leechImmune = 0;
         long viper = viperStrike && Get(Stat.ViperStrikeAttackDamagePerPoisonOnEnemyPlusPct) is int perPoison and not 0
             ? (long)perPoison * target.Poisons.Stacks(at) : 0;
+        int chaosMore = ShieldedEnemyChaosMore(Get);
+        if (chaosMore != 0 && !HasMonsterEnergyShield(target)) chaosMore = 0;
         return new(hit + ailment + viper, ailment, coldHit, lightningHit, opportunistic, poison, leechImmune)
-        { PoisonOnlyIncrease = viper, AilmentTargetFlatDamage = AilmentTargetFlatDamage(Get, target, at) };
+        {
+            PoisonOnlyIncrease = viper, AilmentTargetFlatDamage = AilmentTargetFlatDamage(Get, target, at),
+            ChaosMore = chaosMore,
+        };
     }
 
     static readonly (DamageType Type, uint ConditionalMin, uint ConditionalMax, uint GlobalMin, uint GlobalMax)[] AilmentTargetDamageStats =
