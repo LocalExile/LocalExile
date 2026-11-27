@@ -610,7 +610,10 @@ public static partial class Game
         double spreadRecovery = SpreadPoisonRecovery(m, now);
         // Not while EntranceGrace or a non-lethal encounter floor holds it out of the fight: it does not regain life.
         if (m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null || m.Life == 0 || m.Life >= m.MaxLife) { m.Regen = 0; return; }
-        double perSecond = m.Effects.LifeRegenPerSecond(m.MaxLife);
+        var effects = m.Effects;
+        double perSecond = effects.LifeRegenPerSecond(m.MaxLife);
+        if (MonsterOnLowLife(m))
+            perSecond += m.MaxLife * (double)effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] / 6000d;
         if (onHitPct != 0 && seconds > 0)
         {
             double recently = Math.Max(0, Math.Min(now, m.PlayerHitAt + RecentlySeconds) - Math.Max(now - seconds, m.PlayerHitAt));

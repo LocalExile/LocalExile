@@ -143,6 +143,17 @@ public static partial class Game
         };
         monster.Curses.Put(curse, limit);
         if (!ReferenceEquals(monster.Curses.All.GetValueOrDefault((curse.Caster, curse.Effect)), curse)) return false;
+        if (!curse.Mark && !aura && caster == player.Id && recipientEffects[Stat.ReflectCurses] != 0)
+        {
+            uint source = monster.ObjectId;
+            int epoch = player.IncomingHitEpoch;
+            var area = player.Area;
+            _ = AreaFrames.Start(() => ReferenceEquals(player.Area, area) && player.IncomingHitEpoch == epoch
+                && area.Monsters.GetValueOrDefault(source) == monster
+                ? ApplyPlayerDebuff(player, definition.Buff, source, stats, hexMaster ? double.PositiveInfinity : seconds,
+                    holder: null, canReflect: false)
+                : Task.CompletedTask);
+        }
         if (curse.Mark)
         {
             foreach (var m in player.Area.Monsters.Values.Where(m => !ReferenceEquals(m, monster) && m.HasCurses))
