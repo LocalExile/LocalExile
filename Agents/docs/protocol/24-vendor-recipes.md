@@ -48,6 +48,8 @@ all original items. Socketed equipment cannot enter the sale until its gems have
   +1 elemental/physical/chaos spell gem weapons from 40 tagged gem quality, chaos-resistance jewellery upgrades.
   Crafting excludes corrupted, mirrored and fractured bases; ordinary socket/link layouts are retained.
 - Three flask bases -> next flask base and life + mana + Fusing -> hybrid flask.
+- Loreweave from 60 unique rings, Kingmaker from Soul Taker, Heartbreaker and one Orb of Fusing, and The Taming from
+  Berek's Grip, Berek's Pass and Berek's Respite. Uniform Shaper or Elder influence carries over from the equipment.
 - Ordinary single-item fallback prices: unidentified magic/rare Transmutation shards, identified affix prices,
   six-explicit rare Augmentation and two-explicit rare Scouring, then Scroll Fragment.
 
@@ -60,7 +62,7 @@ reference verification. Native special price classes (Kingmaker, fossil extra sa
 are rejected explicitly until implemented; never silently downgraded to a fragment price.
 
 Items carry influences ([13](13-items.md) §2f), but no recipe reads them yet. Influenced sets,
-named unique combinations (Loreweave, Kingmaker, The Taming, etc.), catalyst quality recipes, Breach blessing
+other named unique combinations, catalyst quality recipes, Breach blessing
 conversions, random catalyst/scarab exchanges, bandit reform books and other special league recipes are **not
 implemented**. The map upgrade uses Maps.dat's target, not the full official atlas-combination selection algorithm.
 A 40-quality subset uses least-excess matching; global optimal partitioning for arbitrary large mixed offers is not

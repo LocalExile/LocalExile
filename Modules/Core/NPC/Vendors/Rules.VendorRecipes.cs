@@ -8,6 +8,7 @@ sealed partial class VendorRecipes
 {
     readonly ItemCatalog _catalog;
     readonly ItemRolls _rolls;
+    readonly Lazy<UniqueCatalog> _uniques;
     readonly Dictionary<ushort, int[]> _sellTypes = [];
     readonly Dictionary<ushort, string> _sellFamilies = [];
     readonly Dictionary<uint, int> _upgradeCosts = [];
@@ -21,6 +22,7 @@ sealed partial class VendorRecipes
     {
         _catalog = catalog;
         _rolls = new(catalog, folder);
+        _uniques = new(() => new UniqueCatalog(catalog, folder));
         _types = [];
         _byId = new(StringComparer.Ordinal);
         _byName = new(StringComparer.Ordinal);
@@ -177,6 +179,8 @@ sealed partial class VendorRecipes
         Item Fresh(Ingredient item, ItemCatalog.BaseType? type = null, ItemRarity? rarity = null) =>
             _rolls.Roll(ItemCatalog.Create(type ?? item.Type) with { ItemLevel = item.Item.ItemLevel }, rarity ?? item.Item.Rarity, rng);
 
+        RecipeUniques(pool, rewards, rng, Has, Spend, Use);
+
         // Gem transformations must run before currency downgrades or quality recipes.
         foreach (var gem in pool.Where(i => i.Type.Components.Contains("SkillGem")))
         {
@@ -266,7 +270,8 @@ sealed partial class VendorRecipes
                 var mods = source.Item.Mods.Where(m => m.Section == ModSection.Explicit)
                     .Select(m => _catalog.Mods.ByHash(m.Hash)?.Roll(m.Section, rng) ?? m).ToList();
                 mods.InsertRange(0, ItemCatalog.Create(source.Type).Mods);
-                rewards.Add(source.Item with { Mods = mods, Quality = 0, Sockets = [], Links = null, Identified = false, Price = [] });
+                var rerolled = source.Item with { Mods = mods, Quality = 0, Sockets = [], Links = null, Identified = false, Price = [] };
+                rewards.Add(UniqueCatalog.WithUniqueSockets(rerolled, source.Type, _catalog, rng, fixedOnly: true));
                 Use("three identical uniques", used); list.RemoveRange(0, 3);
             }
         }
@@ -482,6 +487,47 @@ sealed partial class VendorRecipes
                 left -= amount;
             }
         return new(rewards, placements.Length == 0 ? [] : ["basic sale"]);
+    }
+
+    void RecipeUniques(List<Ingredient> pool, List<Item> rewards, Random rng, Func<string, int, bool> has,
+        Func<string, int, bool> spend, Action<string, Ingredient[]> use)
+    {
+        var offered = pool.Where(i => i.Item.Rarity == ItemRarity.Unique && Empty(i.Item)).ToArray();
+        if (offered.Length < 2) return;
+        var uniques = _uniques.Value;
+        Ingredient? FindNamed(string name)
+        {
+            if (uniques.Find(name) is not { } definition || definition.Name != name
+                || uniques.NameWord(definition) is not uint word || Exact(definition.BaseTypeId) is not { } type)
+                return null;
+            return offered.FirstOrDefault(i => i.Left > 0 && i.Type.Hash == type.Hash && i.Item.NameWords.Contains(word));
+        }
+
+        bool Award(string name, Ingredient[] materials)
+        {
+            if (uniques.Find(name) is not { } definition || definition.Name != name
+                || uniques.Create(definition, rng) is not { } reward) return false;
+            var influence = materials[0].Item.Influences;
+            if (influence is ItemInfluence.Shaper or ItemInfluence.Elder
+                && materials.All(i => i.Item.Influences == influence))
+                reward = reward with { Influences = influence };
+            rewards.Add(reward);
+            use(name, materials);
+            return true;
+        }
+
+        var rings = offered.Where(i => i.Type.Class == "Ring").Take(60).ToArray();
+        if (rings.Length == 60) Award("Loreweave", rings);
+
+        while (has("Orb of Fusing", 1)
+            && FindNamed("Soul Taker") is { } axe && FindNamed("Heartbreaker") is { } dagger
+            && Award("Kingmaker", [axe, dagger]))
+            spend("Orb of Fusing", 1);
+
+        while (FindNamed("Berek's Grip") is { } grip && FindNamed("Berek's Pass") is { } pass
+            && FindNamed("Berek's Respite") is { } respite && Award("The Taming", [grip, pass, respite]))
+        {
+        }
     }
 
     static bool Empty(Item i) => i.Sockets.All(s => s.Gem is null);
