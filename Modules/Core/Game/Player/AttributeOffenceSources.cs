@@ -17,6 +17,7 @@ public static class AttributeOffenceSources
         (Stat.DamagePlusPctPer100Intelligence, Stat.DamagePlusPct, 2, 100),
         (Stat.ElementalDamagePlusPctPer10Dexterity, Stat.ElementalDamagePlusPct, 1, 10),
         (Stat.FireDamagePlusPctPer20Strength, Stat.FireDamagePlusPct, 0, 20),
+        (Stat.LightningDamagePlusPctPer10Intelligence, Stat.LightningDamagePlusPct, 2, 10),
         (Stat.SpellDamagePlusPctPer10Strength, Stat.SpellDamagePlusPct, 0, 10),
         (Stat.SpellDamagePlusPctPer10Int, Stat.SpellDamagePlusPct, 2, 10),
         (Stat.SpellDamagePlusPctPer16Strength, Stat.SpellDamagePlusPct, 0, 16),

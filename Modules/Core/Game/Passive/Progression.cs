@@ -1830,6 +1830,9 @@ public static partial class Game
             + (weapons.Wand ? Get(Stat.WandAttackSpeedPlusPct) : 0)
             + (weapons.Bow ? Get(Stat.BowAttackSpeedPlusPct) : 0)
             + (weapons.Staff ? Get(Stat.StaffAttackSpeedPlusPct) : 0);
+        int castSpeedAsAttack = Get(Stat.UniqueHelmetCastSpeedPlusPctAppliesToAttackSpeedAtPctOfOriginalValue);
+        if (castSpeedAsAttack != 0)
+            attackSpeed = ActorScale.Saturate(attackSpeed + (long)castSpeedAsAttack * PanelStats.Of(Stat.CastSpeedPlusPct, Get) / 100);
         // PoB Misc.lua: 10% more attack speed while dual wielding; unarmed attacks count as dual wielding.
         // ItemWeaponStats already applies the weapon's local speed to its duration, before character increases.
         // The Claw Mastery doubles it while wielding two claws.
