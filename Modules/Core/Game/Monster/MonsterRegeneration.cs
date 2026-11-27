@@ -27,6 +27,7 @@ public static class MonsterRegeneration
                 {
                     var (id, m) = living[i];
                     Game.StepMonsterEnergyShieldLocked(a, id, m, seconds, now);
+                    Game.StepMonsterWardLocked(a, id, m, now);
                 }
                 Game.StepMonsterChargesLocked(a, living, now, frames.Rng);
             }

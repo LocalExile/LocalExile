@@ -196,6 +196,7 @@ public static partial class Game
     public static void CleanupDeadMonsterLocked(GameArea area, uint id, SpawnedMonster m)
     {
         ClearMonsterEnergyShieldLocked(area, m);
+        ClearMonsterWardLocked(area, id, m);
         ClearMonsterAuraCarrier(area, m);
         ClearMonsterChargesLocked(area, id, m);
         ClearSomaticShellLocked(m);
