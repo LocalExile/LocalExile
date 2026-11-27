@@ -61,7 +61,9 @@ public static partial class Game
 
     public readonly record struct KillEquipmentSnapshot(int CursedCorpsePhysicalPct, int PrideChance, int CursedVictimChaosChance)
     {
-        public bool Any => CursedCorpsePhysicalPct > 0 || PrideChance > 0 || CursedVictimChaosChance > 0;
+        public int ShockedVictimLightningPct { get; init; }
+        public bool Any => CursedCorpsePhysicalPct > 0 || PrideChance > 0 || CursedVictimChaosChance > 0
+            || ShockedVictimLightningPct > 0;
     }
 
     static KillEquipmentSnapshot CaptureKillEquipment(Player player, SpawnedMonster victim, (int X, int Y) at, double now,
@@ -73,8 +75,12 @@ public static partial class Game
             corpsePercent = 0;
         int prideChance = stats.GetValueOrDefault(Stat.ExplodeEnemiesFor10PctLifeAsPhysicalOnKillChancePctWhileUsingPride);
         if (prideChance != 0 && ReservationAura(player, "Pride") is null) prideChance = 0;
+        int shockedExplosion = stats.GetValueOrDefault(Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage);
         return new(corpsePercent, prideChance,
-            victim.CursedAtDeath ? stats.GetValueOrDefault(Stat.ExplodeCursedEnemiesFor25PctLifeAsChaosOnKillChancePct) : 0);
+            victim.CursedAtDeath ? stats.GetValueOrDefault(Stat.ExplodeCursedEnemiesFor25PctLifeAsChaosOnKillChancePct) : 0)
+        {
+            ShockedVictimLightningPct = shockedExplosion > 0 && victim.Ailments.ShockedAtDeath(now) ? shockedExplosion : 0,
+        };
     }
 
     static void CaptureEquippedHitExplosionLocked(SpawnedMonster target, IReadOnlyDictionary<uint, int> playerStats)
@@ -187,6 +193,8 @@ public static partial class Game
             return true;
         if (equipment is not null) return false;
         return stats.GetValueOrDefault(CursedCorpseBlast) > 0
+            || stats.GetValueOrDefault(Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage) > 0
+                && (corpse is null || corpse.Ailments.ShockedAtDeath(AreaTime(player)))
             || stats.GetValueOrDefault(Stat.ExplodeEnemiesFor10PctLifeAsPhysicalOnKillChancePctWhileUsingPride) > 0
             || stats.GetValueOrDefault(Stat.ExplodeCursedEnemiesFor25PctLifeAsChaosOnKillChancePct) > 0;
     }
@@ -229,17 +237,23 @@ public static partial class Game
         int fireOnHit = corpse.HitFireExplosionPercent;
         corpse.HitFireExplosionPercent = 0;
         int hitFire = (int)Math.Clamp((long)corpse.MaxLife * fireOnHit / 100, 0, int.MaxValue);
-        if (physical == 0 && chaos == 0 && elemental == 0 && hitFire == 0) return false;
+        int shockExplosion = (int)Math.Clamp((long)corpse.MaxLife * captured.ShockedVictimLightningPct / 100, 0, int.MaxValue);
+        if (physical == 0 && chaos == 0 && elemental == 0 && hitFire == 0 && shockExplosion == 0) return false;
         // The modifiers can trigger on the same kill; preserve each damage type through mitigation.
         var packet = DamagePacket.Of(DamageType.Physical, physical, physical)
             .Add(DamagePacket.Of(DamageType.Chaos, chaos, chaos));
         var elementalPacket = element is { } e ? OriathExplosionPacket(corpse.MaxLife, e, playerStats) : DamagePacket.Empty;
         if (hitFire > 0)
             elementalPacket = elementalPacket.Add(ElementalKillExplosionPacket(corpse.MaxLife, DamageType.Fire, fireOnHit, playerStats));
+        // Inpulsa's secondary damage uses the same mitigation, with no ailment application from the explosion.
+        if (shockExplosion > 0)
+            elementalPacket = elementalPacket.Add(ElementalKillExplosionPacket(corpse.MaxLife, DamageType.Lightning,
+                captured.ShockedVictimLightningPct, playerStats));
         var elementalPenetration = Penetration.Of(playerStats, Stats, attack: false);
-        long amount = (long)physical + chaos + elemental + hitFire;
+        long amount = (long)physical + chaos + elemental + hitFire + shockExplosion;
         string type = string.Join(" and ", new[] { physical > 0 ? "physical" : null, chaos > 0 ? "chaos" : null,
-            element is { } t ? t.ToString().ToLowerInvariant() : null, hitFire > 0 && element != DamageType.Fire ? "fire" : null }
+            element is { } t ? t.ToString().ToLowerInvariant() : null, hitFire > 0 && element != DamageType.Fire ? "fire" : null,
+            shockExplosion > 0 && element != DamageType.Lightning ? "lightning" : null }
             .Where(x => x is not null));
         int radius = KillExplosionRadius;
         var hits = new List<(uint Id, SpawnedMonster M, MonsterHit Hit)>();
