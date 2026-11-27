@@ -9,7 +9,10 @@ using GameServer.Core.World;
 /// </summary>
 public sealed class RuleAilments
 {
-    public sealed record Instance(int Kind, double From, double Until, double Magnitude);
+    public sealed record Instance(int Kind, double From, double Until, double Magnitude)
+    {
+        public bool AllowsExtraInstance { get; init; }
+    }
 
     readonly List<Instance> instances = [];
     Dictionary<(int Kind, uint Source), Instance>? held;
@@ -30,13 +33,18 @@ public sealed class RuleAilments
         if (Volatile.Read(ref count) == 0) return 0;
         lock (instances)
         {
-            double strongest = 0;
+            double strongest = 0, strongestExtra = 0, secondExtra = 0;
             foreach (var e in instances)
-                if (e.Kind == kind && e.From <= now && now < e.Until) strongest = Math.Max(strongest, e.Magnitude);
+            {
+                if (e.Kind != kind || e.From > now || now >= e.Until) continue;
+                if (!e.AllowsExtraInstance) strongest = Math.Max(strongest, e.Magnitude);
+                else if (e.Magnitude >= strongestExtra) (strongestExtra, secondExtra) = (e.Magnitude, strongestExtra);
+                else secondExtra = Math.Max(secondExtra, e.Magnitude);
+            }
             if (held is not null)
                 foreach (var e in held.Values)
                     if (e.Kind == kind && e.From <= now && now < e.Until) strongest = Math.Max(strongest, e.Magnitude);
-            return strongest;
+            return strongestExtra + Math.Max(strongest, secondExtra);
         }
     }
 
@@ -59,13 +67,14 @@ public sealed class RuleAilments
     /// <summary>Adds an instance starting at <paramref name="now"/> that lasts <paramref name="seconds"/> (already
     /// through the rules' duration modifiers) at the current expiry rate. Returns it, or null when its magnitude or
     /// duration is not positive.</summary>
-    public Instance? Add(int kind, double now, double seconds, double magnitude)
+    public Instance? Add(int kind, double now, double seconds, double magnitude, bool allowsExtraInstance = false)
     {
         if (!(magnitude > 0) || !(seconds > 0) || double.IsNaN(now)) return null;
         lock (instances)
         {
-            var added = new Instance(kind, now, now + seconds / expiryRate, magnitude);
-            instances.RemoveAll(e => e.Until <= now || e.Kind == kind && e.Magnitude <= magnitude && e.Until <= added.Until);
+            var added = new Instance(kind, now, now + seconds / expiryRate, magnitude) { AllowsExtraInstance = allowsExtraInstance };
+            instances.RemoveAll(e => e.Until <= now || !e.AllowsExtraInstance && !allowsExtraInstance
+                && e.Kind == kind && e.Magnitude <= magnitude && e.Until <= added.Until);
             instances.Add(added);
             count = instances.Count + (held?.Count ?? 0);
             return added;

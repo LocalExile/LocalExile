@@ -48,6 +48,7 @@ public sealed class MonsterIgnites
         public bool FireCannotIgnite { get; init; }
         public bool ColdCanIgnite { get; init; }
         public bool PreventsWitherExpiry { get; init; }
+        public bool ReplacedByScorch { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
         public DamageRanges Ranges => new(Min, Max, CriticalMin, CriticalMax);
 
@@ -97,6 +98,7 @@ public sealed class MonsterIgnites
                 FireCannotIgnite = get(Stat.UniqueFireDamageShocks) != 0,
                 ColdCanIgnite = get(Stat.UniqueColdDamageIgnites) != 0,
                 PreventsWitherExpiry = get(Stat.EnemiesYouIgniteWitherDoesNotExpire) != 0,
+                ReplacedByScorch = get(Stat.ApplyScorchInsteadOfIgnite) != 0,
             };
         }
     }
@@ -269,7 +271,7 @@ public sealed class MonsterIgnites
         perSecond = 0;
         if (settings.NeverFromCrit) critical = false;
         if (settings.OnlyFromCrit && !critical) return false;
-        if (immune || settings.Seconds <= 0 || !critical && !RandomRolls.Chance(settings.Chance, 100, random)
+        if (settings.ReplacedByScorch || immune || settings.Seconds <= 0 || !critical && !RandomRolls.Chance(settings.Chance, 100, random)
             || avoid > 0 && RandomRolls.Chance(avoid, 100, random)) return false;
         var (min, max) = critical ? (settings.CriticalMin, settings.CriticalMax) : (settings.Min, settings.Max);
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();

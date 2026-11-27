@@ -35,7 +35,8 @@ public static partial class Game
     public static DamageOverTime? IgniteFromHit(double baseFire, bool critical, Func<uint, int> attacker, double more,
         SpawnedMonster m, Random random)
     {
-        if (baseFire <= 0 || MonsterElementalAilments.CannotInflict("ignite", attacker)
+        if (baseFire <= 0 || attacker(Stat.ApplyScorchInsteadOfIgnite) != 0
+            || MonsterElementalAilments.CannotInflict("ignite", attacker)
             || attacker(Stat.NeverDamagingAilments) != 0) return null;
         int chance = ActorScale.Saturate((long)attacker(Stat.BaseChanceToIgnitePct) + attacker(Stat.ChanceToIgnitePct)
             + attacker(Stat.ChanceToFreezeShockIgnitePct) + m.Effects[Stat.ChanceToBeIgnitedPct]
