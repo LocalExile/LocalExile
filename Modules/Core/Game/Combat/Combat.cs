@@ -867,6 +867,7 @@ public static partial class Game
         bool lowLife = EnemyOnLowLife(target);
         int Get(uint key) => GolemStat(playerStats, key);
         var contact = ContactDamage(player, target, at, playerStats, weapon.LocalSources);
+        conversion = conversion.WithAdditionalGain(DamageType.Cold, DamageType.Fire, contact.ColdAsFire);
         var modifiers = TargetModifiers(Get, lowLife, EnemyMaimed(target, at),
             weapon.Melee && Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0 && InCloseRange(player, target, at),
             claw: lowLife && WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw"), contact: contact);

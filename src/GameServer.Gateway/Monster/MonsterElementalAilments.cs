@@ -17,6 +17,8 @@ public sealed class MonsterElementalAilments
         public bool LessDealt { get; init; }
         public int CastSpeedPct { get; init; }
         public int MovementSpeedPct { get; init; }
+        internal double ThawChillMagnitude { get; init; }
+        internal double ThawChillSeconds { get; init; }
         // Its proliferation radius in cells when it landed; 0 for one that does not spread, as a spread copy.
         public int Spread { get; init; }
         // Within the Tempest's shock on the corpse, which came after the death (a spread copy of it did not).
@@ -593,6 +595,13 @@ public sealed class MonsterElementalAilments
             // The minimum applies to the successful freeze's final duration, after consuming every stack.
             (hoarfrostStacks, hoarfrostUntil) = (0, 0);
             seconds = Math.Max(seconds, attacker(Stat.FreezeMinimumDurationXMs) / 1000.0);
+            if (attacker(Stat.EnemiesChillAsUnfrozen) != 0 && !CannotInflict("chill", attacker) && !Immune(Kind.Chill, target))
+                effect = effect with
+                {
+                    ThawChillMagnitude = BaseWithoutDamage(Kind.Chill, attacker, target, 30),
+                    ThawChillSeconds = 2 * Math.Max(0, 1 + (attacker(Stat.VirtualChillDurationPlusPct)
+                        - (double)target(Stat.BaseSelfChillDurationMinusPct)) / 100),
+                };
         }
         if (seconds <= 0) return null;
         if (kind == Kind.Shock)
@@ -610,17 +619,34 @@ public sealed class MonsterElementalAilments
         effect = effect with { Until = effect.FixedGroundExpiry ? effect.Until : now + seconds / expiryRate, Duration = seconds,
             Source = effect.Source != 0 ? effect.Source : Program.ActingPlayer.Value?.Id ?? 0 };
         // A weaker one of the same sort that also ends sooner can never be the strongest again.
-        effects.RemoveAll(e => e.Until <= now || !e.StackingShock && !effect.StackingShock
+        ExpireEffects(now);
+        effects.RemoveAll(e => !e.StackingShock && !effect.StackingShock
             && e.Kind == kind && e.Magnitude <= effect.Magnitude && e.Until <= effect.Until
             && e.ColdTaken == effect.ColdTaken
             && (e.MoreTaken, e.LessDealt, e.Spread) == (effect.MoreTaken, effect.LessDealt, effect.Spread)
             && e.CastSpeedPct == effect.CastSpeedPct && e.MovementSpeedPct == effect.MovementSpeedPct
+            && e.ThawChillMagnitude == effect.ThawChillMagnitude && e.ThawChillSeconds == effect.ThawChillSeconds
             && e.AuraSource == effect.AuraSource);
         if (effect.StackingShock) ReplaceOldestStackingShockAtCap();
         effects.Add(effect);
         Interlocked.Increment(ref anyAdded);
         if (effect.Spread > 0) Interlocked.Increment(ref spreadsAdded);
         return effect;
+    }
+
+    void ExpireEffects(double now)
+    {
+        Effect? lastFreeze = null;
+        foreach (var effect in effects)
+            if (effect.Kind == Kind.Freeze && (lastFreeze is null || effect.Until >= lastFreeze.Until))
+                lastFreeze = effect;
+        effects.RemoveAll(e => e.Until <= now);
+        if (lastFreeze is not { ThawChillMagnitude: >= 5, ThawChillSeconds: > 0 } freeze
+            || freeze.Until > now || spread.TryGetValue(Kind.Freeze, out var other) && other.Until > freeze.Until) return;
+        double until = freeze.Until + freeze.ThawChillSeconds / expiryRate;
+        if (until > now && !Grace)
+            effects.Add(new(Kind.Chill, freeze.Until, until, freeze.ThawChillMagnitude)
+                { Source = freeze.Source, Duration = freeze.ThawChillSeconds });
     }
 
     void ReplaceOldestStackingShockAtCap()
@@ -650,7 +676,7 @@ public sealed class MonsterElementalAilments
     /// <summary><see cref="Present"/>, with the source (<see cref="Effect.Source"/>) of each kind's strongest effect.</summary>
     public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude, uint Source)> PresentWithSource(double now)
     {
-        effects.RemoveAll(e => e.Until <= now);
+        ExpireEffects(now);
         for (var kind = Kind.Chill; kind <= Kind.Shock; kind++)
             if (spread.TryGetValue(kind, out var copy) && copy.Until <= now) spread.Remove(kind);
         var changes = new List<(Kind, ushort?, ushort?, int, uint)>();

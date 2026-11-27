@@ -167,9 +167,18 @@ public static partial class Game
             // Commit the mode outcome inside lethal damage, before disconnects or network writes can intervene.
             RecordHardcoreDeath(player);
         }
-        RefreshBleedingChillLocked(player, until, stats);
+        RefreshIncomingAilmentChillsLocked(player, until, stats);
         if (previousAction != player.ElementalAilments.ActionFactor(until)) player.ApplyMovementSpeed();
         return damage;
+    }
+
+    static void RefreshIncomingAilmentChillsLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    {
+        bool Enabled(uint stat) => player.PlayerLife > 0 && stats.GetValueOrDefault(stat) != 0;
+        double bleed = Enabled(Stat.ChilledWhileBleeding) ? player.IncomingAilments.BleedingUntil(now) : double.NegativeInfinity;
+        double poison = Enabled(Stat.ChilledWhilePoisoned) ? player.IncomingAilments.PoisonUntil(now) : double.NegativeInfinity;
+        player.ElementalAilments.HoldChill(Stat.ChilledWhileBleeding, 10, bleed, now, stats.GetValueOrDefault);
+        player.ElementalAilments.HoldChill(Stat.ChilledWhilePoisoned, 10, poison, now, stats.GetValueOrDefault);
     }
 
     /// <summary>

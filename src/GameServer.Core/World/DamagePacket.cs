@@ -297,6 +297,16 @@ public sealed class DamageConversion
         return this;
     }
 
+    public DamageConversion WithAdditionalGain(DamageType from, DamageType to, int percent)
+    {
+        if (percent <= 0) return this;
+        var result = new DamageConversion();
+        Array.Copy(_global, result._global, _global.Length);
+        Array.Copy(_skill, result._skill, _skill.Length);
+        Array.Copy(_gain, result._gain, _gain.Length);
+        return result.AddGain(from, to, percent);
+    }
+
     /// <summary>The raw skill + global conversion for a pair, before the 100% cap.</summary>
     public int ConversionPercent(DamageType from, DamageType to) =>
         _skill[(int)from, (int)to] + _global[(int)from, (int)to];

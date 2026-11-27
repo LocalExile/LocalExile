@@ -65,6 +65,8 @@ public static partial class Game
             || local.GetValueOrDefault(Stat.LocalHitDamagePlusPctVsShockedEnemies) != 0);
 
     static bool HasContactDamage(Func<uint, int> get) => HasAilmentTargetFlatDamage(get)
+        || get(Stat.ColdDamagePctToAddAsFirePer1PctChillEffectOnEnemy) != 0
+        || get(Stat.ColdDamagePctToAddAsFireVsFrozenEnemies) != 0
         || ShieldedEnemyChaosMore(get) != 0
         || get(Stat.DamagePlusPctToRareAndUniqueEnemies) != 0
         || get(Stat.DamagePlusPctVsRareMonsters) != 0 || get(Stat.DamagePlusPctVsMagicMonsters) != 0
@@ -89,6 +91,7 @@ public static partial class Game
     {
         internal long PoisonOnlyIncrease { get; init; }
         internal int ChaosMore { get; init; }
+        internal int ColdAsFire { get; init; }
         internal double ChaosFactor => DamageFactor(ChaosMore);
 
         internal DamagePacket ApplyTypedMore(DamagePacket hit)
@@ -156,10 +159,15 @@ public static partial class Game
             ? (long)perPoison * target.Poisons.Stacks(at) : 0;
         int chaosMore = ShieldedEnemyChaosMore(Get);
         if (chaosMore != 0 && !HasMonsterEnergyShield(target)) chaosMore = 0;
+        int chillGain = Get(Stat.ColdDamagePctToAddAsFirePer1PctChillEffectOnEnemy);
+        int frozenGain = Get(Stat.ColdDamagePctToAddAsFireVsFrozenEnemies);
+        int coldAsFire = ActorScale.Saturate((chillGain == 0 ? 0L : (long)Math.Floor(target.Ailments.Magnitude(
+            MonsterElementalAilments.Kind.Chill, at)) * chillGain)
+            + (frozenGain != 0 && AilmentOn(target, AilmentType.Freeze, at) ? frozenGain : 0));
         return new(hit + ailment + viper, ailment, coldHit, lightningHit, opportunistic, poison, leechImmune)
         {
             PoisonOnlyIncrease = viper, AilmentTargetFlatDamage = AilmentTargetFlatDamage(Get, target, at),
-            ChaosMore = chaosMore,
+            ChaosMore = chaosMore, ColdAsFire = coldAsFire,
         };
     }
 

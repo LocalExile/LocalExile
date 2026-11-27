@@ -182,13 +182,6 @@ public static partial class Game
         await SendDotBuff(player, packets, log);
     }
 
-    static void RefreshBleedingChillLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
-    {
-        const uint source = Stat.ChilledWhileBleeding;
-        double until = player.PlayerLife > 0 && stats.GetValueOrDefault(source) != 0
-            ? player.IncomingAilments.BleedingUntil(now) : double.NegativeInfinity;
-        player.ElementalAilments.HoldChill(source, 10, until, now, stats.GetValueOrDefault);
-    }
 
     public static string BleedingLog(uint id, SpawnedMonster target, bool critical, double now) =>
         $"monster 0x{id:x} ({target.Label}) bleeding{(critical ? " from a critical hit" : "")} for {target.Bleeds.Until - now:0.##} s";
