@@ -292,6 +292,7 @@ public sealed class BreachEncounter
                     {
                         await SetState(runner, breach, Enraged, now);
                         await SendLine(members, row, breach, Enraged, "enraged");
+                        await SpawnWave(runner, encounter, breach, now, stabilising: true);
                         changed = true;
                     }
                     else if (age >= OpenSeconds)
@@ -380,13 +381,14 @@ public sealed class BreachEncounter
     /// up to <see cref="WaveMaxDistance"/> from the Breach that its cell walks to. The members are created transitioned:
     /// every Breach variety inherits BrequelMonster.ot, whose create_untransitioned removes collision and rendering.
     /// </summary>
-    static async Task SpawnWave(Player runner, Encounter encounter, Breach breach, double now)
+    static async Task SpawnWave(Player runner, Encounter encounter, Breach breach, double now, bool stabilising = false)
     {
         if (breach.TouchedAt is not { } touched || BreachTables.Packs.Count == 0) return;
         double age = now - touched;
-        if (age < 0 || age >= WaveSeconds) return;
-        int due = (int)Math.Floor(ExpectedWaveMembers(age));
-        if (breach.Spawned >= due) return;
+        var mods = MapModsOf(runner);
+        int extraRares = stabilising ? Math.Max(0, mods?.Get(Stat.MapUnstableBreachEnrageXAdditionalRareMonsters) ?? 0) : 0;
+        int due = stabilising ? breach.Spawned : (int)Math.Floor(ExpectedWaveMembers(age));
+        if (age < 0 || !stabilising && age >= WaveSeconds || breach.Spawned >= due && extraRares == 0) return;
         var layout = runner.Layout;
         if (!encounter.Reach.TryGetValue(breach.Index, out var reach) && layout.Walkable is { } walkable)
             encounter.Reach[breach.Index] = reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (breach.X, breach.Y));
@@ -396,40 +398,64 @@ public sealed class BreachEncounter
         int scale = LifeScale(level);
         var extra = scale > 0 ? MonsterModSet.None with { Effects = MonsterModEffects.None.Plus(MonsterModCatalog.EncounterLifeStat, scale) } : null;
         int budget = MaxWavePerTick;
+        double packSize = mods?.PackSizeFactor ?? 1;
         using (HoldMonstersRemaining(runner))
         {
             while (breach.Spawned < due && budget > 0)
             {
                 var rng = new Random(unchecked((int)(runner.Seed * 0x9e3779b1u ^ (uint)(breach.Index * 7919) ^ (uint)(breach.Packs * 104729))));
                 breach.Packs++;
-                var pack = BreachTables.Packs[rng.Next(BreachTables.Packs.Count)];
-                double u = rng.NextDouble();
-                var rarity = u < NormalShare ? MonsterRarity.Normal : u < NormalShare + MagicShare ? MonsterRarity.Magic : MonsterRarity.Rare;
-                (int X, int Y) centre = (breach.X, breach.Y);
-                for (int attempt = 0; attempt < 16; attempt++)
-                {
-                    double angle = rng.NextDouble() * Math.Tau, radius = rng.NextDouble() * WaveMaxDistance;
-                    (int X, int Y) at = ((int)Math.Round(breach.X + radius * Math.Cos(angle)), (int)Math.Round(breach.Y + radius * Math.Sin(angle)));
-                    if (Open(at.X, at.Y)) { centre = at; break; }
-                }
-                var spawns = AreaPopulation.AtPacks([(pack, centre.X, centre.Y, rarity)], Open,
-                    v => Monsters.Find(v.ToString()) is { Supported: true }, rng.Next(), MapModsOf(runner)?.PackSizeFactor ?? 1);
+                var spawns = Draw(rng, forcedRare: false);
                 breach.Spawned += Math.Max(1, spawns.Count);
                 budget -= Math.Max(1, spawns.Count);
-                foreach (var spawn in spawns)
-                {
-                    if (Monsters.Find(spawn.Variety.ToString()) is not { Supported: true } variety) continue;
-                    uint id = await SpawnMonster(runner, Risen(variety), level, spawn.Rarity, spawn.X, spawn.Y,
-                        alone: false, extraMods: extra, bulk: true);
-                    if (id == 0) continue;
-                    breach.Monsters.Add(id);
-                    // It goes with the Breach that brought it: an instance kept with nobody in it does not keep it
-                    // (SavedMonster.Save), so it is never re-created untransitioned.
-                    if (runner.Area.Monsters.TryGetValue(id, out var monster)) monster.SummonerId = breach.Initiator;
-                }
+                foreach (var spawn in spawns) await Spawn(spawn);
+            }
+            if (extraRares > 0)
+            {
+                var rng = new Random(unchecked((int)(runner.Seed ^ (uint)(breach.Index * 7919) ^ 0x53544142)));
+                for (int n = 0, attempts = 0; n < extraRares && attempts < (long)extraRares * 4; attempts++)
+                    if (Draw(rng, forcedRare: true).FirstOrDefault(s => s.Rarity == MonsterRarity.Rare) is { } rare
+                        && await Spawn(rare)) n++;
             }
         }
         await SendRemainingMonsters(runner);
+
+        List<AreaPopulation.Spawn> Draw(Random rng, bool forcedRare)
+        {
+            var pack = BreachTables.Packs[rng.Next(BreachTables.Packs.Count)];
+            var rarity = forcedRare ? MonsterRarity.Rare : BreachRarity(rng.NextDouble(), mods);
+            (int X, int Y) centre = (breach.X, breach.Y);
+            for (int attempt = 0; attempt < 16; attempt++)
+            {
+                double angle = rng.NextDouble() * Math.Tau, radius = rng.NextDouble() * WaveMaxDistance;
+                (int X, int Y) at = ((int)Math.Round(breach.X + radius * Math.Cos(angle)), (int)Math.Round(breach.Y + radius * Math.Sin(angle)));
+                if (Open(at.X, at.Y)) { centre = at; break; }
+            }
+            return AreaPopulation.AtPacks([(pack, centre.X, centre.Y, rarity)], Open,
+                v => Monsters.Find(v.ToString()) is { Supported: true }, rng.Next(), packSize);
+        }
+
+        async Task<bool> Spawn(AreaPopulation.Spawn spawn)
+        {
+            if (Monsters.Find(spawn.Variety.ToString()) is not { Supported: true } variety) return false;
+            uint id = await SpawnMonster(runner, Risen(variety), level, spawn.Rarity, spawn.X, spawn.Y,
+                alone: false, extraMods: extra, bulk: true);
+            if (id == 0) return false;
+            breach.Monsters.Add(id);
+            // The wave goes with this Breach. SavedMonster.Save does not keep its members as permanent monsters.
+            if (runner.Area.Monsters.TryGetValue(id, out var monster)) monster.SummonerId = breach.Initiator;
+            return true;
+        }
+    }
+
+    static MonsterRarity BreachRarity(double draw, MapMods? mods)
+    {
+        double magic = MagicShare * Math.Max(0, 1 + (mods?.Get(Stat.MapBreachNumberOfMagicPacksPlusPct) ?? 0) / 100d);
+        double rare = (1 - NormalShare - MagicShare)
+            * Math.Max(0, 1 + (mods?.Get(Stat.MapBreachNumberOfRarePacksPlusPct) ?? 0) / 100d);
+        double choice = draw * (NormalShare + magic + rare);
+        return choice < NormalShare ? MonsterRarity.Normal
+            : choice < NormalShare + magic ? MonsterRarity.Magic : MonsterRarity.Rare;
     }
 
     /// <summary>The variety created in its last Transitionable state: the client's Transitionable defaults num_states to 2
