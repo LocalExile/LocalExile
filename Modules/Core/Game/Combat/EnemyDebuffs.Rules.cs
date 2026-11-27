@@ -511,10 +511,12 @@ public static partial class Game
             if (witherTarget) PruneTimedWitherLocked(m, now);
             else m.Withered.Clear();
         }
-        var (stacks, _, witheredUntil, witheredPct, _) = witherTarget ? ReadWithered(m, now) : default;
+        var (stacks, witheredPct, witheredUntil, _) = witherTarget ? ReadWithered(m, now) : default;
+        uint witheredTotal = (uint)Math.Clamp(Math.Round(witheredPct), 0, uint.MaxValue);
         if (stacks > 0 || m.WitherBuff != 0)
         {
-            if (m.WitherBuff != 0 && (stacks != m.WitherShownStacks || witheredUntil != m.WitherShownUntil))
+            if (m.WitherBuff != 0 && (stacks != m.WitherShownStacks || witheredUntil != m.WitherShownUntil
+                    || witheredTotal != m.WitherShownTotal))
             {
                 player.Area.Buffs.Clear(id, WitheredBuffRow, id);
                 m.WitherBuff = 0;
@@ -522,9 +524,9 @@ public static partial class Game
             }
             if (stacks > 0 && m.WitherBuff == 0)
             {
-                (m.WitherShownStacks, m.WitherShownUntil) = (stacks, witheredUntil);
+                (m.WitherShownStacks, m.WitherShownUntil, m.WitherShownTotal) = (stacks, witheredUntil, witheredTotal);
                 m.WitherBuff = 1;
-                player.Area.Buffs.Set(id, new(WitheredBuffRow, id, Values: [(uint)Math.Round(witheredPct), 1],
+                player.Area.Buffs.Set(id, new(WitheredBuffRow, id, Values: [witheredTotal, 1],
                     U68: Buff.Seconds(witheredUntil - now), Stacks: (ushort)stacks, U82: 0));
                 counts[0]++;
             }

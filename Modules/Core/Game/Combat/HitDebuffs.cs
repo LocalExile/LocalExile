@@ -415,11 +415,11 @@ public static partial class Game
 
     // A Withering pod contributes once while an enemy is in its radius. It shares the timed stacks' cap, and
     // leaving removes that pod immediately without changing any of the Withered stacks from hits or other skills.
-    static (int Count, double Taken, double Until, double DisplayPct, int Own) ReadWithered(SpawnedMonster m, double now,
+    static (int Count, double Taken, double Until, int Own) ReadWithered(SpawnedMonster m, double now,
         uint? source = null)
     {
         int count = 0, own = 0;
-        double taken = 0, latest = 0, display = 0;
+        double taken = 0, latest = 0;
         double expiryFloor = m.Withered.Count > 0 ? ActiveWitherExpiryFloor(m, now) : 0;
         foreach (var (until, pct, owner) in m.Withered)
         {
@@ -429,7 +429,6 @@ public static partial class Game
             if (source is uint id && owner == id) own++;
             taken += pct;
             latest = Math.Max(latest, expiry);
-            display = pct;
         }
         if (count < WitheredMaxStacks && ToxicVines.TryGetValue(m, out var pods) && m.Mods.Effects[Stat.ImmuneToWither] == 0)
             lock (pods)
@@ -440,10 +439,9 @@ public static partial class Game
                     if (source is uint id && pod.Source == id) own++;
                     taken += pct;
                     latest = Math.Max(latest, pod.Until);
-                    display = pct;
                     if (count == WitheredMaxStacks) break;
                 }
-        return (count, taken, latest, display, own);
+        return (count, taken, latest, own);
     }
 
     /// <summary>The increased damage a hit takes from them at <paramref name="now"/>: Intimidate's on an attack, Unnerve's

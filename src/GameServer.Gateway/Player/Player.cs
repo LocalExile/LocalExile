@@ -703,6 +703,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public readonly List<(double Until, double Pct, uint? Source)> Withered = [];
     public int WitherShownStacks;
     public double WitherShownUntil;
+    public uint WitherShownTotal;
     public ushort WitherBuff;
     // By (the player's PeerId, the aura's BuffDefinitions row): each client's buff instance of each player's enemy aura.
     public readonly Dictionary<(uint Peer, ushort Definition), ushort> PlayerAuras = [];
