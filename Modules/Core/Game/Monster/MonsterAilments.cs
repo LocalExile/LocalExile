@@ -680,6 +680,13 @@ public static partial class Game
                 $"0x0f8 monster 0x{id:x} ({m.Label}) knocked back to ({kx}, {ky})"));
         }
         var a = m.Ailments;
+        const ushort HoarfrostBuffRow = 2513;
+        if (a.HoarfrostChanged(m.Dead || m.Life == 0 ? double.PositiveInfinity : now, out double hoarfrostRemaining))
+        {
+            if (hoarfrostRemaining > 0)
+                player.Area.Buffs.Set(id, BuffRows.Spec(HoarfrostBuffRow, id, null, hoarfrostRemaining));
+            else player.Area.Buffs.Clear(id, HoarfrostBuffRow, id);
+        }
         double vines = ToxicWalkFactor(m);
         double trap = BearTrapWalkFactor(m, now);
         double snare = EnsnaredWalkFactor(m, now);

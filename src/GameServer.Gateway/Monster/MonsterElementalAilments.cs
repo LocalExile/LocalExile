@@ -30,6 +30,23 @@ public sealed class MonsterElementalAilments
     const int MaximumStackingShocks = 50;
     readonly List<Effect> effects = [];
     double expiryRate = 1;
+    int hoarfrostStacks;
+    double hoarfrostUntil, shownHoarfrostUntil;
+    int shownHoarfrostStacks;
+
+    public bool HoarfrostChanged(double now, out double remaining)
+    {
+        if (hoarfrostUntil != 0 && hoarfrostUntil <= now)
+        {
+            hoarfrostStacks = 0;
+            hoarfrostUntil = 0;
+        }
+        remaining = hoarfrostUntil > now ? hoarfrostUntil - now : 0;
+        if (shownHoarfrostUntil == hoarfrostUntil && shownHoarfrostStacks == hoarfrostStacks) return false;
+        (shownHoarfrostUntil, shownHoarfrostStacks) = (hoarfrostUntil, hoarfrostStacks);
+        return true;
+    }
+
     public void SetExpiryRate(double now, double rate)
     {
         rate = Math.Max(.25, rate);
@@ -53,6 +70,8 @@ public sealed class MonsterElementalAilments
         target.spread.Clear();
         foreach (var (kind, effect) in spread) target.spread[kind] = effect;
         target.expiryRate = expiryRate;
+        (target.hoarfrostStacks, target.hoarfrostUntil) = (hoarfrostStacks, hoarfrostUntil);
+        (target.shownHoarfrostStacks, target.shownHoarfrostUntil) = (0, 0);
         target.Shattered = Shattered;
         target.shown.Clear();
         target.SentActionSpeed = 0;
@@ -61,6 +80,8 @@ public sealed class MonsterElementalAilments
         effects.Clear();
         spread.Clear();
         expiryRate = 1;
+        (hoarfrostStacks, hoarfrostUntil) = (0, 0);
+        (shownHoarfrostStacks, shownHoarfrostUntil) = (0, 0);
         Shattered = false;
         shown.Clear();
         SentActionSpeed = 0;
@@ -262,7 +283,7 @@ public sealed class MonsterElementalAilments
         // together stop hits inflicting any ailment (poewiki /wiki/Perfect_Agony).
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return added;
-        void Add(Effect effect) { if (Apply(effect, attacker, target) is { } e) added.Add(e); }
+        void Add(Effect effect) { if (Apply(effect, attacker, target, fromHit: true) is { } e) added.Add(e); }
         double freezing = Inflicting("freeze", DamageType.Cold, damage, attacker, critical);
         double shocking = Inflicting("shock", DamageType.Lightning, damage, attacker, critical);
         // "X% chance to Freeze Enemies which are Chilled" (Hypothermia) counts the target's chill from earlier hits, not
@@ -412,6 +433,7 @@ public sealed class MonsterElementalAilments
     {
         effects.Clear();
         spread.Clear();
+        (hoarfrostStacks, hoarfrostUntil) = (0, 0);
         Shattered = true;
     }
 
@@ -530,18 +552,34 @@ public sealed class MonsterElementalAilments
 
     public bool Grace { get; set; }
 
-    Effect? Apply(Effect effect, Func<uint, int> attacker, Func<uint, int> target)
+    Effect? Apply(Effect effect, Func<uint, int> attacker, Func<uint, int> target, bool fromHit = false)
     {
         if (Grace) return null;
         var (kind, now) = (effect.Kind, effect.From);
         double seconds = effect.Until - now;
+        int hoarfrost = kind == Kind.Freeze && now < hoarfrostUntil ? hoarfrostStacks : 0;
         if (!effect.FixedGroundExpiry && !double.IsPositiveInfinity(seconds))
             seconds *= Math.Max(0, 1 + (attacker(Stat.Of($"virtual_{Name(kind)}_duration_+%"))
-                - target(Stat.Of($"base_self_{Name(kind)}_duration_-%"))) / 100.0);
-        if (effect.Magnitude <= 0 || seconds <= 0 || kind == Kind.Freeze && seconds < .3 || Immune(kind, target)) return null;
-        // Brine Bound (freeze_minimum_duration_X_ms): a freeze that passes the threshold lasts at least this long, which no
-        // duration modifier changes (wiki Brine Bound).
-        if (kind == Kind.Freeze) seconds = Math.Max(seconds, attacker(Stat.FreezeMinimumDurationXMs) / 1000.0);
+                - (double)target(Stat.Of($"base_self_{Name(kind)}_duration_-%")) + 20d * hoarfrost) / 100);
+        if (effect.Magnitude <= 0 || Immune(kind, target)) return null;
+        if (kind == Kind.Freeze)
+        {
+            bool appliesHoarfrost = fromHit && attacker(Stat.HoarfrostOnNonFreezingFreezingHit) != 0;
+            if (seconds < .3 || appliesHoarfrost && seconds <= .3)
+            {
+                if (appliesHoarfrost)
+                {
+                    hoarfrostStacks = hoarfrost < int.MaxValue ? hoarfrost + 1 : hoarfrost;
+                    hoarfrostUntil = now + 10;
+                    Interlocked.Increment(ref anyAdded);
+                }
+                return null;
+            }
+            // The minimum applies to the successful freeze's final duration, after consuming every stack.
+            (hoarfrostStacks, hoarfrostUntil) = (0, 0);
+            seconds = Math.Max(seconds, attacker(Stat.FreezeMinimumDurationXMs) / 1000.0);
+        }
+        if (seconds <= 0) return null;
         if (kind == Kind.Shock)
         {
             int cap = attacker(Stat.RaiderShockMaximumEffectOverridePct);
