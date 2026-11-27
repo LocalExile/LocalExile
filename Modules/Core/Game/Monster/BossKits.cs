@@ -855,6 +855,7 @@ public static class BossKits
             IsDischarge = isDischarge,
             DualWielding = HasOffHandWeapon(variety),
             CorruptedBlood = CorruptedBloodFor(Raw),
+            HitDebuffs = MonsterSkillHitDebuffs(Raw),
             Ranged = ranged,
             Projectile = projectile,
             Summon = summon,

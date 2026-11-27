@@ -179,6 +179,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>The debuffs the skill puts on the player it hits, an unblocked hit's or, for a skill that deals no damage
     /// (Wither), the player's standing in its area (Game.PlayerDebuffs).</summary>
     public IReadOnlyList<MonsterDebuffSpec> Debuffs { get; init; } = [];
+    /// <summary>Debuffs applied only by an accepted, unblocked hit.</summary>
+    public IReadOnlyList<MonsterDebuffSpec> HitDebuffs { get; init; } = [];
     /// <summary>A body summoned for the skill uses it (a monster's totem): its action is sent without the totem flags,
     /// as the player's totem proxy is, so it plays the skill rather than another summon.</summary>
     public bool Proxy { get; init; }

@@ -154,6 +154,10 @@ public static partial class Game
         [Stat.DebilitateMovementSpeedPlusPctFinal] = DebilitateMovementPct,
     };
 
+    internal static IReadOnlyList<MonsterDebuffSpec> MonsterSkillHitDebuffs(Func<uint, int> get) =>
+        get(Stat.DebilitateOnHitMs) is > 0 and var milliseconds
+            ? [new(DebilitateBuffRow, DebilitateStats, milliseconds / 1000d)] : [];
+
     static void ApplyDebilitateLocked(Player player, uint id, SpawnedMonster monster, double now, double seconds)
     {
         double until = now + seconds;
