@@ -674,8 +674,9 @@ public static partial class Game
                     || MapEssences.ProximityShieldBlocksLocked(player, m, null)
                     || MonsterProximityShieldBlocksLocked(player, m, null))
                     return true;
-                int hitChance = AttackHitChanceAt(player, targetId, m, contactAt, accuracy, playerStats);
-                if (!accuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, contactAt, player.AttackAccuracyRandom))
+                var effectiveAccuracy = AccuracyAgainst(player, targetId, contactAt, accuracy);
+                int hitChance = AttackHitChanceAt(player, targetId, m, contactAt, effectiveAccuracy, playerStats);
+                if (!effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, contactAt, player.AttackAccuracyRandom))
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{targetId:x} evaded ({hitChance}% chance to hit)");
                     return true;
@@ -714,7 +715,8 @@ public static partial class Game
                 double at = ProjectileWorldTime(player);
                 int criticalMultiplier = CriticalMultiplierOn(m, sourceCriticalMultiplier, at, playerStats, ownPenetration);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, at, playerStats);
-                (damage, resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, ownRolled, critical, attack: true, at, resistanceMods, pen,
+                (damage, resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, ownRolled, critical, attack: true, at, resistanceMods,
+                    PenetrationAgainst(player, targetId, at, pen),
                     hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental);
                 hitCode = HitCode(mitigated);
                 if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
@@ -4228,8 +4230,9 @@ public static partial class Game
                     if (!spell && SkillsFor(player).IsMelee(gem.Effect))
                         contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m, contactHit, ProjectileWorldTime(player));
                     // The wave rolls accuracy to create a shockwave. The shockwave itself hits the surrounding enemies.
-                    int hitChance = spell || sunderShockwave ? 100 : AttackHitChanceAt(player, id, m, ProjectileWorldTime(player), accuracy, playerStats);
-                    if (!spell && !sunderShockwave && !accuracy.CannotBeEvaded && hammer?.CannotBeEvaded != true
+                    var effectiveAccuracy = AccuracyAgainst(player, id, ProjectileWorldTime(player), accuracy);
+                    int hitChance = spell || sunderShockwave ? 100 : AttackHitChanceAt(player, id, m, ProjectileWorldTime(player), effectiveAccuracy, playerStats);
+                    if (!spell && !sunderShockwave && !effectiveAccuracy.CannotBeEvaded && hammer?.CannotBeEvaded != true
                         && !m.AttackEvasion.Hits(hitChance, ProjectileWorldTime(player), player.AttackAccuracyRandom)) continue;
                     if (MonsterBlocks(m, AreaRng(player), spell, ProjectileWorldTime(player), skillStats))
                     {
@@ -4307,7 +4310,7 @@ public static partial class Game
                     rolled = resonance.Packet;
                     int witheredElemental = WitheredElementalHitTaken(m, player.Id, at, playerStats);
                     (damage, resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, rolled, critical, attack: !spell, at,
-                        resonance.Mods, resonance.Penetration,
+                        resonance.Mods, PenetrationAgainst(player, id, at, resonance.Penetration),
                         hitRolls.InvertsResistance(AreaRng(player), inversionChance), AreaRng(player),
                         additionalElementalTakenPct: witheredElemental);
                     hitCode = HitCode(mitigated);

@@ -509,7 +509,8 @@ public static partial class Game
                     && Dist(e.Value.Walk.Position(now), centre) <= blast).ToList())
                 {
                     var rng = AreaRng(player);
-                    var resisted = MitigateMonsterHit(m, hit.Roll(rng), now, penetration, cannotPenetrate, lowestElemental);
+                    var resisted = MitigateMonsterHit(m, hit.Roll(rng), now, PenetrationAgainst(player, targetId, now, penetration),
+                        cannotPenetrate, lowestElemental);
                     int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, witherElementalPerStack);
                     int damage = MonsterTakesMitigated(m, resisted, false, now, random: rng, additionalElementalTakenPct: witheredElemental);
                     int chaosDamage = MonsterHitChaosDamage(m, resisted, false, now, damage,

@@ -936,6 +936,7 @@ public static partial class Game
             if (!shot.Spell)
             {
                 var accuracy = shot.AccuracyProfile ?? new(shot.Accuracy, shot.AccuracyMoreUnique, shot.AccuracyMoreClose, shot.AlwaysHits);
+                accuracy = AccuracyAgainst(Player, contact.Target.Id, at, accuracy);
                 hitChance = AttackHitChanceAt(Player, contact.Target.Id, target, at, accuracy);
                 if (!accuracy.CannotBeEvaded && !target.AttackEvasion.Hits(hitChance, at, Player.AttackAccuracyRandom))
                     return ProjectileHitResult.Miss;
@@ -1048,7 +1049,8 @@ public static partial class Game
                 && contact.Projectile.Use.Emitter.Id == Player.Id;
             int witheredElemental = ownHit ? WitheredElementalHitTaken(target, Player.Id, at, player) : 0;
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(target, rolled, critical, !shot.Spell, at, resonance.Mods,
-                resonance.Penetration, hitRolls.InvertsResistance(random, shot.SkillResistanceInversionChance),
+                PenetrationAgainst(Player, contact.Target.Id, at, resonance.Penetration),
+                hitRolls.InvertsResistance(random, shot.SkillResistanceInversionChance),
                 random, trapOrMine: shot.FromTrapOrMine,
                 additionalTakenPct: additionalTaken, additionalElementalTakenPct: witheredElemental);
             if (critical) damage = DamageModel.CriticalDamage(damage, multiplier);

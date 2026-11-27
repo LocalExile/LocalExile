@@ -272,6 +272,14 @@ public static partial class Game
             || player.ResourceEffectsState is ResourceEffectsState owner && owner.Targets.TryGetValue(monster, out var value)
                 && ReferenceEquals(value.Target, target) && value.Blind.Read(at).Less > 0);
 
+    static AttackAccuracyProfile AccuracyAgainst(Player player, uint target, double now, AttackAccuracyProfile profile) =>
+        !profile.CannotBeEvaded && profile.CannotBeEvadedVsBlinded && Blinded(player, target, now)
+            ? profile with { CannotBeEvaded = true } : profile;
+
+    static Penetration.PerType PenetrationAgainst(Player player, uint target, double now, Penetration.PerType pen) =>
+        pen.FireVsBlinded != 0 && Blinded(player, target, now)
+            ? pen with { Fire = ActorScale.Saturate((long)pen.Fire + pen.FireVsBlinded) } : pen;
+
     public static int UnderBlind(Player player, uint monster, int value) =>
         player.Area.Monsters.TryGetValue(monster, out var target) ? MonsterBlindRating(player, monster, target, value, ResourceEffectsTime(player)) : value;
 

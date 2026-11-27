@@ -85,7 +85,8 @@ public static partial class Game
                 if (monster is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, OwnerId: null }
                     || MonsterAsleep(Player, id) || Dist(monster.Walk.Position(now), at) > radius
                     || !MonsterPresent(Player, id, monster)) continue;
-                var resisted = MitigateMonsterHit(monster, hit.Roll(rng), now, penetration, Get(Stat.CannotPenetrateOrIgnoreElementalResistances));
+                var resisted = MitigateMonsterHit(monster, hit.Roll(rng), now, PenetrationAgainst(Player, id, now, penetration),
+                    Get(Stat.CannotPenetrateOrIgnoreElementalResistances));
                 int damage = device is null ? MonsterTakesMitigated(monster, resisted, spell: false, now, random: rng)
                     : MonsterTakesTrapOrMineHit(monster, resisted, spell: false, now, rng);
                 int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage,

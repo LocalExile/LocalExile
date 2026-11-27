@@ -129,7 +129,7 @@ public static partial class Game
         {
             if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || Dist(at, enemy.Walk.Position(now)) > radius)
                 continue;
-            var resisted = MitigateMonsterHit(enemy, packet, now, penetration, cannotPenetrate);
+            var resisted = MitigateMonsterHit(enemy, packet, now, PenetrationAgainst(player, id, now, penetration), cannotPenetrate);
             int damage = MonsterTakesMitigated(enemy, resisted, false, now);
             if (ApplyTypedMonsterHitLocked(player, enemy, damage,
                 MonsterHitChaosDamage(enemy, resisted, spell: false, now, damage), allyAt: at) is not { } hit)
@@ -271,7 +271,7 @@ public static partial class Game
             int bypass = MonsterHitChaosDamage(m, resisted, false, now, damage);
             if (!elementalPacket.IsZero)
             {
-                var mitigated = MitigateMonsterHit(m, elementalPacket, now, elementalPenetration,
+                var mitigated = MitigateMonsterHit(m, elementalPacket, now, PenetrationAgainst(player, id, now, elementalPenetration),
                     playerStats.GetValueOrDefault(Stat.CannotPenetrateOrIgnoreElementalResistances),
                     playerStats.GetValueOrDefault(Stat.ElementalDamageResistedByLowestElementalResistance) != 0);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);

@@ -370,8 +370,9 @@ public static partial class Game
                 if (m.Dead || m.Life == 0 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m))
                     continue;
                 var contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m, meleeHit, now);
-                int hitChance = AttackHitChanceAt(player, id, m, now, accuracy, playerStats);
-                if (!accuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom))
+                var effectiveAccuracy = AccuracyAgainst(player, id, now, accuracy);
+                int hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, playerStats);
+                if (!effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom))
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} on 0x{id:x} ({m.Label}) evaded ({hitChance}% chance to hit)");
                     continue;
@@ -413,7 +414,7 @@ public static partial class Game
                 rolled = resonance.Packet;
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
                 var (damage, resistance, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now,
-                    resonance.Mods, resonance.Penetration,
+                    resonance.Mods, PenetrationAgainst(player, id, now, resonance.Penetration),
                     hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental);
                 var taken = MonsterTakenComponents(m, mitigated, spell: false, now, takenRules);
                 if (critical) damage = DamageModel.CriticalDamage(damage, multiplier);
