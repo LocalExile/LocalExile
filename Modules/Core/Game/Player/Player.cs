@@ -533,6 +533,15 @@ public static partial class Game
             es = (uint)((long)es * costPercent / 100);
             rage = (int)((long)rage * costPercent / 100);
         }
+        // A full conversion needs enough Energy Shield for both costs. It cannot fall back to Mana.
+        if (Read(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0)
+        {
+            long convertedCost = (long)es + cost + life;
+            if (convertedCost > player.EnergyShield.Current) return false;
+            es = (uint)convertedCost;
+            cost = 0;
+            life = 0;
+        }
         if (es > player.EnergyShield.Current
             || rage > 0 && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Read)).Current < rage)
             return false;
