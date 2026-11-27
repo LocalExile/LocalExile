@@ -296,7 +296,7 @@ public sealed class MonsterElementalAilments
             EffectModifier(Kind.Chill, attacker, target), ChillCap(attacker), attacker(Stat.ChillMinimumSlowPct)))
         {
             MoreTaken = attacker(Stat.EnemiesChilledByHitsTakeDamageIncreasedByChillEffect) != 0,
-            ColdTaken = coldTakenFromChill,
+            ColdTaken = coldTakenFromChill || attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
             LessDealt = attacker(Stat.EnemiesChilledByHitsDealDamageLessenedByChillEffect) != 0,
             Spread = SpreadRadius(Kind.Chill, attacker, area), Source = source,
         }, attacker, target);
