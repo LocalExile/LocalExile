@@ -357,7 +357,10 @@ public static partial class Game
 
     static double PhysicalHitTakenFactor(SpawnedMonster m, MonsterModEffects effects, double now) =>
         (1 + Math.Max(0, m.PridePhysicalMore) / 100.0) * (1 + Math.Max(0, FleshTaken(m, now)) / 100.0)
-        * (1 + effects[Stat.PhysicalDamageTakenPlusPct] / 100.0);
+        * (1 + ((double)effects[Stat.PhysicalDamageTakenPlusPct] + FortifyPhysicalTakenPct(m)) / 100.0);
+
+    static int FortifyPhysicalTakenPct(SpawnedMonster monster) => monster.HasSourceValues
+        ? monster.SourceValues(FortifyPhysicalTaken).Select(entry => entry.Value).DefaultIfEmpty(0).Max() : 0;
 
     static double ElementalHitTakenPercent(MonsterModEffects effects, SpawnedMonster m, DamageType type, double now) => type switch
     {
@@ -507,7 +510,7 @@ public static partial class Game
         var resistance = MonsterHitResistance(m, type, default, now);
         double increasedTaken = type switch
         {
-            DamageType.Physical => (double)m.Effects[Stat.PhysicalDamageTakenPlusPct] + MaimedPhysicalTaken(m, now),
+            DamageType.Physical => (double)m.Effects[Stat.PhysicalDamageTakenPlusPct] + MaimedPhysicalTaken(m, now) + FortifyPhysicalTakenPct(m),
             DamageType.Fire => (double)m.Effects[Stat.FireDamageTakenPlusPct] + CoveredInAshFireTaken(m, now),
             DamageType.Cold => ElementalHitTakenPercent(m.Effects, m, DamageType.Cold, now),
             DamageType.Lightning => m.Effects[Stat.LightningDamageTakenPlusPct],
