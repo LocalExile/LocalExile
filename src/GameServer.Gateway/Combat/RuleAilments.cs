@@ -36,6 +36,19 @@ public sealed class RuleAilments
         }
     }
 
+    /// <summary>The next active instance expiry for this kind, if one exists.</summary>
+    public double? NextExpiry(int kind, double now)
+    {
+        if (Volatile.Read(ref count) == 0) return null;
+        lock (instances)
+        {
+            double next = double.PositiveInfinity;
+            foreach (var e in instances)
+                if (e.Kind == kind && e.From <= now && e.Until > now) next = Math.Min(next, e.Until);
+            return double.IsFinite(next) ? next : null;
+        }
+    }
+
     /// <summary>Adds an instance starting at <paramref name="now"/> that lasts <paramref name="seconds"/> (already
     /// through the rules' duration modifiers) at the current expiry rate. Returns it, or null when its magnitude or
     /// duration is not positive.</summary>

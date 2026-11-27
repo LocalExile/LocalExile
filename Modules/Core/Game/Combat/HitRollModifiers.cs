@@ -15,9 +15,11 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         get(Stat.ChanceToDealDoubleDamagePct), get(Stat.SpellChanceToDealDoubleDamagePct))
     {
         DebilitateDamagePct = get(Stat.DebilitateDamagePlusPctFinal),
+        SappedDamagePct = get(Stat.SappedDamagePlusPctFinal),
     };
 
     public int DebilitateDamagePct { get; init; }
+    public int SappedDamagePct { get; init; }
 
     /// <summary>One skill's hit: the skill's own chance to deal double damage (Heavy Strike's gem) adds to the player's,
     /// a spell adds spell_chance_to_deal_double_damage_%, and the final repeat of a spell adds Awakened Spell Echo's
@@ -43,7 +45,8 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public bool UsesNinetyResistance(Random random) => RandomRolls.Chance(EnemyHitsNinetyResistanceChance, 100, random);
 
     public double DamageFactor => Math.Max(0, (100.0 + DamageMorePct) / 100.0)
-        * Math.Max(0, 1 + DebilitateDamagePct / 100d);
+        * Math.Max(0, 1 + DebilitateDamagePct / 100d)
+        * Math.Max(0, 1 + SappedDamagePct / 100d);
 
     internal HitRollModifiers ForCriticalStrike(bool critical, IReadOnlyDictionary<uint, int> caster,
         IReadOnlyDictionary<uint, int>? skill) => critical ? WithCriticalDoubleDamage(CriticalDoubleDamageOf(caster, skill)) : this;
