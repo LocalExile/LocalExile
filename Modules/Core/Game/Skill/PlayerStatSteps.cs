@@ -145,6 +145,15 @@ public static partial class Game
                 AddTo(stats, Stat.CastSpeedPlusPct, CorpsePactSpeed(player, stats, now));
                 MarkLaterStep(player, PlayerStatStep.Rage);
             }
+            if (GetIn(stats, Stat.ArmourPlusPctPerSecondWhileStationaryUpTo100) > 0 && player.PlayerLife > 0)
+            {
+                StatGraph.ReadInput((int)StatInput.Walk);
+                int armour = StationaryArmour(player, sources, now);
+                if (armour > 0) AddTo(stats, Stat.PhysicalDamageReductionRatingPlusPct, armour);
+                double arrives = player.Walk.ArrivesAt;
+                if (armour < 100 && double.IsFinite(arrives))
+                    StatsChangeIn(arrives + Math.Max(0, Math.Floor(now - arrives)) + 1 - now);
+            }
             int totemSpeed = GetIn(stats, Stat.AttackAndCastSpeedPlusPctOnPlacingTotem);
             if (totemSpeed != 0 && player.RecentEvents.Happened(StatConditions.SummonedTotem, now))
             {

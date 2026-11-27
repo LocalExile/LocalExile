@@ -253,6 +253,7 @@ public static partial class Game
         // The sources sum never reads the count, so the cached key keeps the count from the last sum
         // build; only this record can tell whether the pools still match the poison count now.
         public int AppliedPoisonStacks = -1;
+        public int AppliedStationaryArmour;
         public long CheckedInventoryMutations = -1;
         public int CheckedPassivesCount = -1;
         public int CheckedTattooRevision = -1;
@@ -311,6 +312,14 @@ public static partial class Game
         || player.Beasts.Pending is not null
         || player.Beasts.SourceGenerations.Count > 0;
 
+    static int StationaryArmour(Player player, IReadOnlyDictionary<uint, int>? sources, double now)
+    {
+        int perSecond = sources?.GetValueOrDefault(Stat.ArmourPlusPctPerSecondWhileStationaryUpTo100) ?? 0;
+        if (perSecond <= 0 || player.PlayerLife == 0 || player.Walk.Moving(now)) return 0;
+        double elapsed = now - player.Walk.ArrivesAt;
+        return double.IsFinite(elapsed) ? (int)Math.Clamp(Math.Floor(elapsed) * perSecond, 0, 100) : 0;
+    }
+
     // A changed condition must reach the final pools as well as the raw stat dictionary. Compare effective sources:
     // another hit can extend the same four-second window without requiring another pool build.
     public static bool EnsureConditionalItemPools(Player player)
@@ -329,7 +338,9 @@ public static partial class Game
         var cached = player.StatSourcesCache;
         // Read once for the fast path and both no-rebuild returns below: the cached key keeps the
         // poison count from the last sum build, which a cache hit never refreshes.
-        int poisonStacks = player.IncomingAilments.PoisonStacks(AreaTime(player));
+        double now = AreaTime(player);
+        int poisonStacks = player.IncomingAilments.PoisonStacks(now);
+        bool sameStationaryArmour = state.AppliedStationaryArmour == StationaryArmour(player, cached?.Sources, now);
         // -1: the pools were never built through PoolsFor, which as before this record means "no poison seen" (the old
         // first-build shortcut required a zero count), not a change: a rebuild here would reset a fresh player's pools.
         bool samePoison = state.AppliedPoisonStacks < 0 ? poisonStacks == 0 : poisonStacks == state.AppliedPoisonStacks;
@@ -351,7 +362,7 @@ public static partial class Game
             && !HasAnyBeastCompanionState(player)
             && state.AppliedElusive == elusive
             && GameEvents.ExemptItems(player).Count == 0
-            && samePoison)
+            && samePoison && sameStationaryArmour)
             return false;
         state.ItemStatRevision = itemStatRevision;
         EquipmentStatSources(player, EquipmentForStats(player));
@@ -376,10 +387,11 @@ public static partial class Game
         int onslaughtEffect = Stat.OnslaughtEffectPlusPct is var effectKey
             ? current?.Sources.GetValueOrDefault(effectKey) ?? 0 : 0;
         bool sameOnslaughtEffect = state.AppliedOnslaughtEffect == onslaughtEffect;
+        sameStationaryArmour = state.AppliedStationaryArmour == StationaryArmour(player, current?.Sources, now);
         // ReferenceEquals(before, current) alone cannot tell a poison change apart: a cache hit returns
         // the same result object, so the poison count has to be checked against the pools' own record.
         if (current is null || !providersChanged && ReferenceEquals(before, current) && sameElusive && sameOnslaughtEffect
-            && samePoison) return false;
+            && samePoison && sameStationaryArmour) return false;
         state.Applied = current;
         state.AppliedElusive = elusive;
         state.AppliedOnslaughtEffect = onslaughtEffect;
@@ -396,7 +408,7 @@ public static partial class Game
         bool sameHerEmbrace = (before?.Key.Flags?.GetValueOrDefault("_while_in_her_embrace") == true)
             == (current.Key.Flags?.GetValueOrDefault("_while_in_her_embrace") == true);
         if (!providersChanged && sameElusive && sameHerEmbrace && sameOnslaughtEffect
-            && samePoison
+            && samePoison && sameStationaryArmour
             && (before is null && !conditionalEquipment
             || before is not null && before.Attributes == current.Attributes
             && before.Inactive.SetEquals(current.Inactive)
