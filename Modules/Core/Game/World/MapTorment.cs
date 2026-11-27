@@ -106,12 +106,11 @@ public static partial class MapTorment
         Stat.MonsterDropAdditionalCurrencyItems, Stat.MonsterDropAdditionalVaalItems,
     ];
 
-    // Map, Atlas and Idol stats this provider does not act on yet; an opening that has them says so. Wild Rogue Exiles
-    // (Exiled Will, an Idol) come with the Anarchy league's content, the scarab weights with the drops' scarab types,
-    // Refiner's Bargain's dust with Kingsmarch.
+    // Map, Atlas and Idol stats this provider does not act on yet; an opening that has them says so. The scarab
+    // weights come with the drops' scarab types and Refiner's Bargain's dust with Kingsmarch.
     static readonly uint[] Unsupported =
     [
-        Stat.MapRogueExilesPossessedPctChance, Stat.MapTormentScarabMoreLikelyPct,
+        Stat.MapTormentScarabMoreLikelyPct,
         Stat.MapPossessedMonsterEquipmentDropsConvertedToDustPctChance,
     ];
 
@@ -235,7 +234,8 @@ public static partial class MapTorment
     {
         if (TormentCatalog.All.Count == 0 || player.Layout.Walkable is null) return;
         bool hasPacks = InstancePacks(player)?.Scattered.Count > 0;
-        if (!hasPacks && AreaStat(player, Stat.MapRareMonstersPossessedChancePct) <= 0 && !player.Instance.ContentState.ContainsKey(SaveKey))
+        if (!hasPacks && AreaStat(player, Stat.MapRareMonstersPossessedChancePct) <= 0
+            && AreaStat(player, Stat.MapRogueExilesPossessedPctChance) <= 0 && !player.Instance.ContentState.ContainsKey(SaveKey))
             return;
         var area = Areas.GetValue(player.Instance, _ => new());
         await area.Gate.WaitAsync();

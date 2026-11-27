@@ -30,6 +30,8 @@ public sealed class AnarchyModule : IModule
         GameEvents.Drops.Add(module.Manifest.Id, Drops);
         GameEvents.MapOpening.Add(module.Manifest.Id, Opening);
         MapStrongboxes.RogueExiles.Add(module.Manifest.Id, (player, at, count) => StrongboxGuards(module, player, at, count));
+        MapTorment.IsMapRogueExile.Add(module.Manifest.Id,
+            monster => monster.Variety is { } variety && RogueExiles.Current.IsExile(variety.Id));
     }
 
     static void Opening(MapOpening request)
