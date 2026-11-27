@@ -24,8 +24,22 @@ public sealed class DropDataProvider
         IReadOnlyDictionary<(string BossId, string ItemId), GameDataStore.BossItemRow> BossItems,
         IReadOnlyDictionary<(string AreaId, string CardId), GameDataStore.CardAreaRow> CardAreas,
         IReadOnlyDictionary<(string CardId, string SourceKind, string SourceId), GameDataStore.CardSourceRow> CardSources,
-        IReadOnlyDictionary<(string Category, string ItemId), GameDataStore.ItemWeightRow> ItemWeights)
+        IReadOnlyDictionary<(string Category, string ItemId), GameDataStore.ItemWeightRow> ItemWeights,
+        IReadOnlyDictionary<string, IReadOnlyList<GameDataStore.BossPoolRow>>? BossPools = null,
+        IReadOnlyDictionary<string, IReadOnlyList<GameDataStore.RewardPoolRow>>? RewardPools = null,
+        IReadOnlyDictionary<string, GameDataStore.UniqueDropLevelRow>? UniqueDropLevels = null)
     {
+        static readonly IReadOnlyDictionary<string, IReadOnlyList<GameDataStore.BossPoolRow>> EmptyBossPools =
+            new Dictionary<string, IReadOnlyList<GameDataStore.BossPoolRow>>(StringComparer.Ordinal);
+        static readonly IReadOnlyDictionary<string, IReadOnlyList<GameDataStore.RewardPoolRow>> EmptyRewardPools =
+            new Dictionary<string, IReadOnlyList<GameDataStore.RewardPoolRow>>(StringComparer.Ordinal);
+        static readonly IReadOnlyDictionary<string, GameDataStore.UniqueDropLevelRow> EmptyUniqueDropLevels =
+            new Dictionary<string, GameDataStore.UniqueDropLevelRow>(StringComparer.OrdinalIgnoreCase);
+
+        public IReadOnlyDictionary<string, IReadOnlyList<GameDataStore.BossPoolRow>> BossPoolsOrEmpty => BossPools ?? EmptyBossPools;
+        public IReadOnlyDictionary<string, IReadOnlyList<GameDataStore.RewardPoolRow>> RewardPoolsOrEmpty => RewardPools ?? EmptyRewardPools;
+        public IReadOnlyDictionary<string, GameDataStore.UniqueDropLevelRow> UniqueDropLevelsOrEmpty => UniqueDropLevels ?? EmptyUniqueDropLevels;
+
         public static Snapshot Empty { get; } = new(
             new Dictionary<string, GameDataStore.CurrencyWeightRow>(),
             new Dictionary<string, GameDataStore.CurrencySourceRow>(),
@@ -33,7 +47,10 @@ public sealed class DropDataProvider
             new Dictionary<(string, string), GameDataStore.BossItemRow>(),
             new Dictionary<(string, string), GameDataStore.CardAreaRow>(),
             new Dictionary<(string, string, string), GameDataStore.CardSourceRow>(),
-            new Dictionary<(string, string), GameDataStore.ItemWeightRow>());
+            new Dictionary<(string, string), GameDataStore.ItemWeightRow>(),
+            EmptyBossPools,
+            EmptyRewardPools,
+            EmptyUniqueDropLevels);
     }
 
     public static DropDataProvider Default { get; } = new();
@@ -53,9 +70,18 @@ public sealed class DropDataProvider
         var areas = store.LoadCardAreas().ToDictionary(row => (row.AreaId, row.CardId));
         var cards = store.LoadCardSources().ToDictionary(row => (row.CardId, row.SourceKind, row.SourceId));
         var itemWeights = store.LoadItemWeights().ToDictionary(row => (row.Category, row.ItemId));
-        Volatile.Write(ref _snapshot, new Snapshot(weights, sources, bosses, items, areas, cards, itemWeights));
+        var bossPools = store.LoadBossPools()
+            .GroupBy(row => row.BossId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<GameDataStore.BossPoolRow>)g.ToArray(), StringComparer.Ordinal);
+        var rewardPools = store.LoadRewardPools()
+            .GroupBy(row => row.PoolId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<GameDataStore.RewardPoolRow>)g.ToArray(), StringComparer.Ordinal);
+        var uniqueDropLevels = store.LoadUniqueDropLevels()
+            .ToDictionary(row => row.Name, StringComparer.OrdinalIgnoreCase);
+        Volatile.Write(ref _snapshot, new Snapshot(weights, sources, bosses, items, areas, cards, itemWeights,
+            bossPools, rewardPools, uniqueDropLevels));
         Volatile.Write(ref _hasTable, weights.Count + sources.Count + bosses.Count + items.Count + areas.Count + cards.Count
-            + itemWeights.Count > 0 ? 1 : 0);
+            + itemWeights.Count + bossPools.Count + rewardPools.Count + uniqueDropLevels.Count > 0 ? 1 : 0);
     }
 
     public void Reset()

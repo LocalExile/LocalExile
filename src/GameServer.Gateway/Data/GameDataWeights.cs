@@ -37,6 +37,9 @@ public sealed class UniqueWeightProvider
 
     public bool HasTable => Volatile.Read(ref _hasTable) != 0;
 
+    /// <summary>Opaque reference replaced on every <see cref="Replace"/> call so caches detect live weight reloads.</summary>
+    public object Snapshot => Volatile.Read(ref _weights);
+
     public double Weight(string name, bool ruthless)
     {
         var weights = Volatile.Read(ref _weights);

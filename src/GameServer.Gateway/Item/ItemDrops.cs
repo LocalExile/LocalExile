@@ -1,5 +1,6 @@
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core;
+using GameServer.Storage;
 
 /// <summary>
 /// What a dying monster drops, rolled in stages matching retail 3.29 (Agents/docs/protocol/15-progression.md §3) and
@@ -43,8 +44,7 @@ public sealed class ItemDrops
         _uniqueWeightProvider = uniqueWeights ?? UniqueWeightProvider.Default;
         _pools = Build(catalog, folder, hardMode, league);
         _cards = LoadCards();
-        _cardWeights = PublishedWeights("card");
-        _scarabWeights = PublishedWeights("scarab");
+        _weightCache = BuildCategoryWeights(DropDataProvider.Default.Current);
         _scarabs = LoadScarabs(catalog, folder);
         _scarabTypeStats = LoadScarabTypeStats();
         _uniqueWeightsFile = LoadUniqueWeights(folder, hardMode);
@@ -53,6 +53,37 @@ public sealed class ItemDrops
 
     readonly UniqueWeightProvider _uniqueWeightProvider;
     readonly Dictionary<string, string> _mapWorldAreaNames;
+    sealed record CategoryWeightsCache(object Snapshot, Dictionary<string, double> Cards, Dictionary<string, double> Scarabs,
+        HashSet<string> DisabledCards);
+    volatile CategoryWeightsCache _weightCache;
+
+    CategoryWeightsCache GetCategoryWeights()
+    {
+        var snapshot = DropDataProvider.Default.Current;
+        var current = _weightCache;
+        if (ReferenceEquals(current.Snapshot, snapshot)) return current;
+        return _weightCache = BuildCategoryWeights(snapshot);
+    }
+
+    static CategoryWeightsCache BuildCategoryWeights(DropDataProvider.Snapshot snapshot)
+    {
+        var cards = new Dictionary<string, double>(StringComparer.Ordinal);
+        var scarabs = new Dictionary<string, double>(StringComparer.Ordinal);
+        var disabledCards = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var ((cat, itemId), row) in snapshot.ItemWeights)
+        {
+            if (cat == "card")
+            {
+                if (!row.Enabled) disabledCards.Add(itemId);
+                else if (row.Weight > 0) cards[itemId] = row.Weight;
+            }
+            else if (cat == "scarab" && row.Enabled && row.Weight > 0)
+            {
+                scarabs[itemId] = row.Weight;
+            }
+        }
+        return new(snapshot, cards, scarabs, disabledCards);
+    }
 
     /// <summary>A dropped piece of equipment's chances by the monster's rarity, each of what the earlier ones left: first
     /// unique, then rare, then magic.</summary>
@@ -163,19 +194,27 @@ public sealed class ItemDrops
 
     private readonly Pools _pools;
 
-    // The uniques by base type Id, for the catalogue they were built from (the database may replace it while running).
-    sealed record UniqueEntry(UniqueCatalog.Definition Definition, int DropLevel);
-    sealed record UniqueIndex(IReadOnlyList<UniqueCatalog.Definition> From, Dictionary<string, List<UniqueEntry>> ByBase);
+    // The uniques by base type Id and category pools, refreshed whenever the catalogue, drop data, or weights change.
+    sealed record UniqueEntry(UniqueCatalog.Definition Definition, ItemCatalog.BaseType BaseType, int DropLevel, bool IsAtlas, double Weight);
+    sealed record UniqueIndex(IReadOnlyList<UniqueCatalog.Definition> From, object DropSnapshot, object WeightSnapshot, bool HasWeightTable,
+        Dictionary<string, List<UniqueEntry>> ByBase,
+        UniqueEntry[] EquipmentPool,
+        UniqueEntry[] FlaskPool,
+        UniqueEntry[] JewelPool,
+        UniqueEntry[] MapPool,
+        UniqueEntry[] AllDroppable);
     volatile UniqueIndex? _uniques;
 
-    // Indexed drop_card_areas snapshot (rebuilt only when DropDataProvider replaces its snapshot).
+    // Indexed drop_card_areas and drop_card_sources snapshot (rebuilt only when DropDataProvider replaces its snapshot).
     // Campaign rows (min_map_tier == 0) are keyed strictly by WorldAreas.Id so Part 1/Part 2 shared area names
     // never collide; Atlas map rows (min_map_tier >= 1) resolve by area_id, area_name, or WorldAreas.Id -> Name.
+    // Boss-only cards (source_kind == 'boss') are excluded from both map and unscoped container/league card rolls.
     sealed record CardAreaIndex(object From,
         Dictionary<string, HashSet<string>> CampaignByAreaId,
         Dictionary<string, List<(string CardId, int MinMapTier)>> MapByAreaKey,
         HashSet<string> MapExclusiveCards,
-        HashSet<string> SourceExclusiveCards);
+        HashSet<string> BossExclusiveCards,
+        HashSet<string> AreaSourceExclusiveCards);
     volatile CardAreaIndex? _cardAreaIndex;
     int _minCampaignMapDropLevel = -1;
 
@@ -203,10 +242,6 @@ public sealed class ItemDrops
         return map;
     }
 
-    // The published weights (poedata MLE, the drop_item_weights table); empty until the database is seeded.
-    readonly Dictionary<string, double> _cardWeights;
-    readonly Dictionary<string, double> _scarabWeights;
-
     CardAreaIndex GetCardAreaIndex()
     {
         var snapshot = DropDataProvider.Default.Current;
@@ -215,7 +250,8 @@ public sealed class ItemDrops
         var campaign = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var mapAreas = new Dictionary<string, List<(string CardId, int MinMapTier)>>(StringComparer.OrdinalIgnoreCase);
         var mapExclusive = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var sourceExclusive = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var bossExclusive = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var areaSourceExclusive = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void AddMap(string key, string cardId, int minTier)
         {
             if (string.IsNullOrEmpty(key)) return;
@@ -239,37 +275,47 @@ public sealed class ItemDrops
             }
         }
         foreach (var row in snapshot.CardSources.Values)
-            if (!string.IsNullOrEmpty(row.CardId)) sourceExclusive.Add(row.CardId);
-        _cardAreaIndex = current = new(snapshot, campaign, mapAreas, mapExclusive, sourceExclusive);
+        {
+            if (string.IsNullOrEmpty(row.CardId)) continue;
+            if (row.SourceKind.Equals("boss", StringComparison.OrdinalIgnoreCase))
+                bossExclusive.Add(row.CardId);
+            else if (row.SourceKind.Equals("area", StringComparison.OrdinalIgnoreCase))
+                areaSourceExclusive.Add(row.CardId);
+        }
+        _cardAreaIndex = current = new(snapshot, campaign, mapAreas, mapExclusive, bossExclusive, areaSourceExclusive);
         return current;
     }
 
     bool HasCampaignCards(string areaId) => GetCardAreaIndex().CampaignByAreaId.ContainsKey(areaId);
 
-    /// <summary>A random divination card. When the published card weights cover cards at this level, the pick follows
-    /// them; otherwise it is uniform among the client's cards. <paramref name="level"/> 0 skips the DropLevel gate.</summary>
+    /// <summary>A random divination card excluding disabled and boss-only cards. When the published card weights cover
+    /// cards at this level, the pick follows them; otherwise it is uniform among eligible cards.</summary>
     public Drop? Card(Random rng, int level = 0) => Card(rng, level, areaId: null, mapTier: 0);
 
     /// <summary>A divination card filtered by area and map tier through <c>drop_card_areas</c> when <paramref name="areaId"/>
     /// is supplied. Campaign areas (<paramref name="mapTier"/> == 0) match strictly by <c>WorldAreas.Id</c> against
     /// <c>min_map_tier = 0</c> rows; maps combine tier-eligible area cards (<c>area_id</c>, <c>area_name</c>,
     /// <c>WorldAreas.Id</c> → <c>Name</c>, or without trailing " Map") with global non-boss cards so area-specific
-    /// MLE weights are not renormalized to 100%.</summary>
+    /// MLE weights are not renormalized to 100%. Disabled and boss-only cards are always excluded.</summary>
     public Drop? Card(Random rng, int level, string? areaId, int mapTier, DropWeights? factors = null)
     {
+        var index = GetCardAreaIndex();
+        var disabled = GetCategoryWeights().DisabledCards;
+        static bool InSet(HashSet<string> set, ItemCatalog.BaseType t) => set.Contains(t.Name) || set.Contains(t.Id);
+
         if (!string.IsNullOrEmpty(areaId))
         {
-            var index = GetCardAreaIndex();
             if (mapTier <= 0)
             {
                 if (!index.CampaignByAreaId.TryGetValue(areaId, out var allowedIds) || allowedIds.Count == 0)
                     return null;
-                var matched = _cards.Where(t => Allowed(t, level) && (allowedIds.Contains(t.Name) || allowedIds.Contains(t.Id))).ToList();
+                var matched = _cards.Where(t => Allowed(t, level) && !disabled.Contains(t.Id)
+                    && (allowedIds.Contains(t.Name) || allowedIds.Contains(t.Id))).ToList();
                 return PickCategory(matched, "card", level, rng, factors) is { } picked
                     ? new Drop(ItemCatalog.Create(picked) with { StackSize = 1 }, picked)
                     : null;
             }
-            if (index.MapByAreaKey.Count > 0 || index.SourceExclusiveCards.Count > 0)
+            if (index.MapByAreaKey.Count > 0 || index.BossExclusiveCards.Count > 0 || index.AreaSourceExclusiveCards.Count > 0)
             {
                 HashSet<string>? areaAllowed = null;
                 if (ResolveMapCardRows(index, areaId) is { Count: > 0 } areaRows)
@@ -278,10 +324,9 @@ public sealed class ItemDrops
                     foreach (var (cardId, minTier) in areaRows)
                         if (mapTier >= minTier) areaAllowed.Add(cardId);
                 }
-                static bool InSet(HashSet<string> set, ItemCatalog.BaseType t) => set.Contains(t.Name) || set.Contains(t.Id);
-                var pool = _cards.Where(t => Allowed(t, level) && (
+                var pool = _cards.Where(t => Allowed(t, level) && !disabled.Contains(t.Id) && !InSet(index.BossExclusiveCards, t) && (
                     areaAllowed is not null && InSet(areaAllowed, t)
-                    || !InSet(index.MapExclusiveCards, t) && !InSet(index.SourceExclusiveCards, t))).ToList();
+                    || !InSet(index.MapExclusiveCards, t) && !InSet(index.AreaSourceExclusiveCards, t))).ToList();
                 if (pool.Count > 0)
                     return PickCategory(pool, "card", level, rng, factors) is { } picked
                         ? new Drop(ItemCatalog.Create(picked) with { StackSize = 1 }, picked)
@@ -290,11 +335,19 @@ public sealed class ItemDrops
         }
         return Card(rng, level, factors);
     }
+
     /// <param name="factors">A mod's factor per card (<see cref="DropWeights.Item"/>) on its published or uniform weight.</param>
-    public Drop? Card(Random rng, int level, DropWeights? factors) =>
-        PickCategory(_cards, "card", level, rng, factors) is { } type
+    public Drop? Card(Random rng, int level, DropWeights? factors)
+    {
+        var index = GetCardAreaIndex();
+        var disabled = GetCategoryWeights().DisabledCards;
+        var eligible = disabled.Count == 0 && index.BossExclusiveCards.Count == 0
+            ? _cards
+            : _cards.Where(t => !disabled.Contains(t.Id) && !index.BossExclusiveCards.Contains(t.Name) && !index.BossExclusiveCards.Contains(t.Id)).ToList();
+        return PickCategory(eligible, "card", level, rng, factors) is { } type
             ? new Drop(ItemCatalog.Create(type) with { StackSize = 1 }, type)
             : null;
+    }
 
     List<(string CardId, int MinMapTier)>? ResolveMapCardRows(CardAreaIndex index, string areaId)
     {
@@ -313,17 +366,23 @@ public sealed class ItemDrops
         return null;
     }
 
-    /// <summary>The published weights for a category, by BaseItemTypes Id. Empty when the database has not been seeded.</summary>
-    static Dictionary<string, double> PublishedWeights(string category) =>
-        DropDataProvider.Default.Current.ItemWeights
-            .Where(row => row.Key.Category == category && row.Value is { Enabled: true, Weight: > 0 })
-            .ToDictionary(row => row.Key.ItemId, row => row.Value.Weight, StringComparer.Ordinal);
+    /// <summary>Published MLE weight for a card or scarab Id (0 if absent or disabled).</summary>
+    public double PublishedCategoryWeight(string category, string itemId)
+    {
+        var cache = GetCategoryWeights();
+        var map = category == "card" ? cache.Cards : cache.Scarabs;
+        return map.GetValueOrDefault(itemId);
+    }
+
+    /// <summary>All active droppable scarab base types (from Scarabs.dat, excluding retired legacy scarabs).</summary>
+    public IReadOnlyList<ItemCatalog.BaseType> ActiveScarabs => _scarabs;
 
     /// <summary>One of the types, by the published weights when they cover one whose DropLevel the level meets, else
     /// uniformly; either weight times the type's factor in <paramref name="factors"/>. Null when none can drop.</summary>
     ItemCatalog.BaseType? PickCategory(List<ItemCatalog.BaseType> types, string category, int level, Random rng, DropWeights? factors)
     {
-        var weights = category == "card" ? _cardWeights : _scarabWeights;
+        var cache = GetCategoryWeights();
+        var weights = category == "card" ? cache.Cards : cache.Scarabs;
         if (weights.Count > 0 && types.Where(t => weights.ContainsKey(t.Id) && Allowed(t, level))
                 .Select(t => (Value: t, Weight: weights[t.Id] * (factors?.Item(t.Id) ?? 1))).ToList() is { Count: > 0 } published)
             return Pick(published, rng);
@@ -406,7 +465,7 @@ public sealed class ItemDrops
     {
         if (mods is not null && ScarabFactors(mods) is { Count: > 0 } areaFactors)
         {
-            var weights = _scarabWeights;
+            var weights = GetCategoryWeights().Scarabs;
             var pool = Droppable(_scarabs, level);
             bool published = weights.Count > 0 && pool.Any(t => weights.ContainsKey(t.Id));
             var favoured = pool.Where(t => !published || weights.ContainsKey(t.Id))
@@ -417,6 +476,33 @@ public sealed class ItemDrops
         }
         return PickCategory(_scarabs, "scarab", level, rng, factors) is { } type
             ? new Drop(ItemCatalog.Create(type) with { StackSize = 1 }, type)
+            : null;
+    }
+
+    /// <summary>A weighted scarab matching <paramref name="filter"/> (e.g. a scarab family for Strongboxes or Atlas boss
+    /// master drops), using published MLE weights rather than uniform picks.</summary>
+    public Drop? ScarabByFilter(Random rng, int level, Func<ItemCatalog.BaseType, bool> filter, MapMods? mods = null)
+    {
+        var weights = GetCategoryWeights().Scarabs;
+        var areaFactors = mods is not null ? ScarabFactors(mods) : null;
+        var matching = new List<(ItemCatalog.BaseType Value, double Weight)>();
+        bool hasPublished = false;
+        for (int i = 0; i < _scarabs.Count; i++)
+        {
+            var t = _scarabs[i];
+            if (!Allowed(t, level) || !filter(t)) continue;
+            if (weights.ContainsKey(t.Id)) hasPublished = true;
+        }
+        for (int i = 0; i < _scarabs.Count; i++)
+        {
+            var t = _scarabs[i];
+            if (!Allowed(t, level) || !filter(t)) continue;
+            if (hasPublished && !weights.ContainsKey(t.Id)) continue;
+            double w = (hasPublished ? weights[t.Id] : 1.0) * (areaFactors?.GetValueOrDefault(t.Row, 1.0) ?? 1.0);
+            if (w > 0) matching.Add((t, w));
+        }
+        return Pick(matching, rng) is { } picked
+            ? new Drop(ItemCatalog.Create(picked) with { StackSize = 1, ItemLevel = (byte)Math.Clamp(level, 1, 100) }, picked)
             : null;
     }
 
@@ -443,11 +529,12 @@ public sealed class ItemDrops
         Func<ItemCatalog.BaseType, bool>? accepts)
     {
         if (count < 0 || count > 2000) throw new ArgumentOutOfRangeException(nameof(count));
+        int clamped = Math.Clamp(level, 1, 100);
         var chances = WithUniqueMultiplier(WithIncreasedRarity(RarityChances(MonsterRarity.Rare), increasedRarity,
             SystemSettings.Default.DropMultiplier("unique_rarity")));
         var result = new List<Drop>();
         for (int attempt = 0; result.Count < count && attempt < count * (accepts is null ? 8 : 256); attempt++)
-            if (RollOne(Math.Clamp(level, 1, 100), Math.Clamp(level, 1, 100), chances, rng) is { } drop
+            if (RollOne(clamped, clamped, chances, rng, inMap: clamped >= 68, acceptsUniqueBase: accepts) is { } drop
                 && (accepts is null || accepts(drop.Type))) result.Add(drop);
         return result;
     }
@@ -502,7 +589,7 @@ public sealed class ItemDrops
             // No draw for a whole multiplier, so the ordinary 1 rolls exactly as before.
             int times = whole + ((quantity < 1 || part > 0) && rng.NextDouble() < part ? 1 : 0);
             for (int r = 0; r < times; r++)
-                if (RollOne(monsterLevel, monsterLevel + ItemLevelBonus(rarity), chances, rng, inMap: mapTier > 0, dropPenalty: dropPenalty, weights: weights) is { } d)
+                if (RollOne(monsterLevel, monsterLevel + ItemLevelBonus(rarity), chances, rng, inMap: mapTier > 0, dropPenalty: dropPenalty, weights: weights, mods: mods) is { } d)
                     drops.Add(d);
         }
         if (mapTier > 0)
@@ -589,10 +676,10 @@ public sealed class ItemDrops
             };
             if (rolls is not null)
             {
-                if (rng.NextDouble() < chances.Unique && Unique(eqType, level, itemLevel, rng) is { } unique)
+                if (rng.NextDouble() < chances.Unique && UniqueFromCategory(eqType, level, itemLevel, inMap: false, rng, acceptsBase: t => EquipmentClasses.Contains(t.Class)) is { } uniqueDrop)
                 {
-                    item = unique with { Identified = false, Quality = Math.Max(unique.Quality, quality) };
-                    eqType = catalog.ByHash(item.TypeHash) ?? eqType;
+                    item = uniqueDrop.Item with { Identified = false, Quality = Math.Max(uniqueDrop.Item.Quality, quality) };
+                    eqType = uniqueDrop.Type;
                 }
                 else
                 {
@@ -673,9 +760,81 @@ public sealed class ItemDrops
 
     /// <param name="weights">A mod's factor per currency type (<see cref="DropWeights.Item"/>); null for none.</param>
     public Drop? CurrencyDrop(int level, Random rng, DropWeights? weights) =>
-        PickCurrency(_pools.Currency, level, rng, weights) is { } picked
-            ? new Drop(ItemCatalog.Create(picked) with { StackSize = 1, ItemLevel = (byte)Math.Clamp(level, 1, 100) }, picked)
-            : null;
+        CurrencyDrop(level, rng, excludeScrolls: false, weights: weights, fullStack: false);
+
+    /// <summary>A DropDataProvider-backed currency roll with optional scroll exclusion (for currency reward chests/league
+    /// encounters) and optional full-stack drop.</summary>
+    public Drop? CurrencyDrop(int level, Random rng, bool excludeScrolls, DropWeights? weights = null, bool fullStack = false)
+    {
+        if (PickCurrency(_pools.Currency, level, rng, weights, excludeScrolls) is not { } picked) return null;
+        ushort stack = fullStack && picked.MaxStack > 1 ? (ushort)Math.Min(picked.MaxStack, ushort.MaxValue) : (ushort)1;
+        return new Drop(ItemCatalog.Create(picked) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(level, 1, 100) }, picked);
+    }
+
+    /// <summary>Generic data-driven boss pool roller backed by <c>drop_boss_pools</c>: rolls one weighted unique from
+    /// <c>uber_unique</c> (when <paramref name="isUber"/> and present) or <c>guaranteed_unique</c>, then rolls every
+    /// <c>independent</c> / <c>guaranteed_currency</c> row (plus <c>uber_independent</c> when <paramref name="isUber"/>).</summary>
+    public IReadOnlyList<Drop> BossDrops(string bossId, int level, Random rng, bool isUber = false, DropDataProvider.Snapshot? snapshot = null)
+    {
+        var data = snapshot ?? DropDataProvider.Default.Current;
+        if (data.Bosses.TryGetValue(bossId, out var bossRow) && !bossRow.Enabled) return [];
+        if (!data.BossPoolsOrEmpty.TryGetValue(bossId, out var rows) || rows.Count == 0) return [];
+
+        int clampedLevel = Math.Clamp(level, 1, 100);
+        byte itemLevel = (byte)Math.Clamp(clampedLevel + ItemLevelBonus(MonsterRarity.Unique), 1, 100);
+        var drops = new List<Drop>();
+
+        // 1. Choose guaranteed unique pool: prefer uber_unique when isUber and non-empty, else guaranteed_unique.
+        string uniqueGroup = isUber && rows.Any(r => r.Enabled && r.PoolGroup == "uber_unique" && r.WeightOrChance > 0)
+            ? "uber_unique"
+            : "guaranteed_unique";
+        double totalWeight = 0;
+        for (int i = 0; i < rows.Count; i++)
+            if (rows[i].Enabled && rows[i].PoolGroup == uniqueGroup && rows[i].WeightOrChance > 0)
+                totalWeight += rows[i].WeightOrChance;
+        if (totalWeight > 0)
+        {
+            double pick = rng.NextDouble() * totalWeight;
+            GameDataStore.BossPoolRow? chosen = null;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                if (!row.Enabled || row.PoolGroup != uniqueGroup || row.WeightOrChance <= 0) continue;
+                chosen = row;
+                if (pick < row.WeightOrChance) break;
+                pick -= row.WeightOrChance;
+            }
+            if (chosen is not null && MaterializeBossRow(chosen, itemLevel, rng) is { } uDrop)
+                drops.Add(uDrop);
+        }
+
+        // 2. Roll independent drops (and uber_independent when isUber).
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            if (!row.Enabled || row.WeightOrChance <= 0) continue;
+            if (row.UberOnly && !isUber) continue;
+            if (row.PoolGroup is not ("independent" or "guaranteed_currency" or "uber_independent")) continue;
+            if (row.WeightOrChance < 1.0 && rng.NextDouble() >= row.WeightOrChance) continue;
+            if (MaterializeBossRow(row, itemLevel, rng) is { } extra)
+                drops.Add(extra);
+        }
+        return drops;
+    }
+
+    Drop? MaterializeBossRow(GameDataStore.BossPoolRow row, byte itemLevel, Random rng)
+    {
+        if (row.ItemKind == "unique")
+        {
+            if (uniques is null || uniques.Create(row.ItemId, rng) is not { } item
+                || catalog.ByHash(item.TypeHash) is not { } type) return null;
+            return new Drop(item with { ItemLevel = itemLevel, Identified = false }, type);
+        }
+        if (catalog.Find(row.ItemId) is not { Supported: true } baseType) return null;
+        int count = row.MaxCount > row.MinCount ? rng.Next(row.MinCount, row.MaxCount + 1) : row.MinCount;
+        ushort stack = (ushort)Math.Clamp(count, 1, Math.Max(1, (int)baseType.MaxStack));
+        return new Drop(ItemCatalog.Create(baseType) with { ItemLevel = itemLevel, StackSize = stack }, baseType);
+    }
 
     /// <summary>A drop event's stackable items combined into stacks of their type's maximum, as the game drops currency:
     /// a monster's two Orb of Alteration rolls become one stack of two, and a total past the type's maximum becomes
@@ -910,11 +1069,14 @@ public sealed class ItemDrops
     }
 
     /// <summary>An approximate generic-map drop: a map of the current map tier (or tier 1 in the late campaign once
-    /// monsters meet the tier-1 map's DropLevel). Our own rates until the game pools are known. <paramref name="chanceFactor"/>
-    /// scales the chance (a monster's or league's map-related drop chance), and <paramref name="tierUpgradePermillage"/>
-    /// rolls a +1 tier upgrade (clamped to 16) only after the map drop roll succeeds.</summary>
+    /// monsters meet the tier-1 map's DropLevel). <paramref name="chanceFactor"/> scales the chance (area IIQ and
+    /// map-drop-chance stats — never player or party IIQ), and <paramref name="tierUpgradePermillage"/> rolls tier
+    /// upgrades (values &gt; 1000 grant guaranteed +1 plus remainder roll up to +2 on bosses, clamped to 16) only after
+    /// the map drop roll succeeds. Optional <paramref name="uniqueMapPermillage"/> and
+    /// <paramref name="nightmareMapPermyriad"/> consume no RNG draws when 0.</summary>
     public Drop? Map(int monsterLevel, MonsterRarity monster, int mapTier, Random rng, int voidstones = 0,
-        double chanceFactor = 1, int tierUpgradePermillage = 0, int increasedRarity = 0)
+        double chanceFactor = 1, int tierUpgradePermillage = 0, int increasedRarity = 0,
+        int uniqueMapPermillage = 0, int nightmareMapPermyriad = 0, bool corruptedEightMod = false)
     {
         if (maps is null || (mapTier <= 0 && monsterLevel < MinCampaignMapDropLevel())) return null;
         double chance = monster switch { MonsterRarity.Normal => 0.004, MonsterRarity.Magic => 0.012, MonsterRarity.Rare => 0.05, _ => 0.20 };
@@ -923,24 +1085,57 @@ public sealed class ItemDrops
         if (chance <= 0 || rng.NextDouble() >= chance) return null;
         int stones = Math.Max(0, voidstones);
         int tier = Math.Clamp((mapTier > 0 ? mapTier : 1) + (stones > 0 ? 1 : 0), 1, 16);
-        if (tierUpgradePermillage > 0 && mapTier > 0 && tier < 16
-            && rng.NextDouble() < Math.Min(1000, tierUpgradePermillage) / 1000d)
-            tier = Math.Min(16, tier + 1);
+        if (tierUpgradePermillage > 0 && mapTier > 0 && tier < 16)
+        {
+            if (tierUpgradePermillage <= 1000)
+            {
+                if (rng.NextDouble() < tierUpgradePermillage / 1000d)
+                    tier = Math.Min(16, tier + 1);
+            }
+            else
+            {
+                // Excess above 100% grants guaranteed +1 and rolls the remainder for an extra +1 (bosses can gain +2).
+                int maxGain = monster == MonsterRarity.Unique ? 2 : 1;
+                int wholeGain = Math.Min(maxGain, tierUpgradePermillage / 1000);
+                int rem = tierUpgradePermillage % 1000;
+                int extra = wholeGain < maxGain && rem > 0 && rng.NextDouble() < rem / 1000d ? 1 : 0;
+                tier = Math.Min(16, tier + wholeGain + extra);
+            }
+        }
         // Socketed Voidstones convert found maps below tier 16 to gold (maps.md).
         if (stones > 0 && tier < 16) return Gold(monsterLevel, monster, rng);
+        // Socketed Voidstones convert a fraction of T16 drops into T17 Nightmare Maps (0.4% per Voidstone baseline).
+        if (stones > 0 && tier == 16 && nightmareMapPermyriad > 0 && rng.Next(10000) < nightmareMapPermyriad
+            && catalog.Find("Metadata/Items/Maps/MapKeyNightmareBoss") is { Supported: true } nightmareType)
+        {
+            var nmItem = ItemCatalog.Create(nightmareType) with { ItemLevel = (byte)Math.Clamp(monsterLevel + ItemLevelBonus(monster), 1, 100) };
+            if (rolls is not null) nmItem = rolls.Roll(nmItem, ItemRarity.Rare, rng) with { Identified = false };
+            return new(nmItem, nightmareType);
+        }
+        // Atlas "unique map conversion" (map_dropped_map_as_random_unique_map_permilliage).
+        if (uniqueMapPermillage > 0 && uniques is not null && rng.Next(1000) < uniqueMapPermillage
+            && UniqueMapDrop(monsterLevel, rng, itemLevel: monsterLevel + ItemLevelBonus(monster)) is { } uMap)
+            return uMap;
         if (maps.KeyOfTier(tier) is not uint hash || catalog.ByHash(hash) is not { Supported: true } type
             || (mapTier <= 0 && monsterLevel < type.DropLevel)) return null;
         var item = ItemCatalog.Create(type) with { ItemLevel = (byte)Math.Clamp(monsterLevel + ItemLevelBonus(monster), 1, 100) };
         if (rolls is not null)
         {
-            double iirFactor = Math.Max(0, 100 + increasedRarity) / 100.0;
-            double rareChance = Math.Min(0.50, 0.04 * iirFactor);
-            double magicChance = Math.Min(1.0 - rareChance, 0.12 * iirFactor);
-            double rarityRoll = rng.NextDouble();
-            if (rarityRoll < rareChance)
-                item = rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
-            else if (rarityRoll < rareChance + magicChance)
-                item = rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false };
+            if (corruptedEightMod)
+            {
+                item = rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false, Corrupted = true };
+            }
+            else
+            {
+                double iirFactor = Math.Max(0, 100 + increasedRarity) / 100.0;
+                double rareChance = Math.Min(0.50, 0.04 * iirFactor);
+                double magicChance = Math.Min(1.0 - rareChance, 0.12 * iirFactor);
+                double rarityRoll = rng.NextDouble();
+                if (rarityRoll < rareChance)
+                    item = rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
+                else if (rarityRoll < rareChance + magicChance)
+                    item = rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false };
+            }
         }
         return new(item, type);
     }
@@ -949,7 +1144,8 @@ public sealed class ItemDrops
     const double ExceptionalGemChance = 0.0015;
 
     // One item: its kind, for equipment its slot and level-weighted base, then its rarity (stages 2 to 4).
-    Drop? RollOne(int level, int itemLevel, Chances chances, Random rng, bool inMap = false, double dropPenalty = 1.0, DropWeights? weights = null)
+    Drop? RollOne(int level, int itemLevel, Chances chances, Random rng, bool inMap = false, double dropPenalty = 1.0,
+        DropWeights? weights = null, MapMods? mods = null, Func<ItemCatalog.BaseType, bool>? acceptsUniqueBase = null)
     {
         var pools = _pools;
         var settings = SystemSettings.Default;
@@ -965,6 +1161,15 @@ public sealed class ItemDrops
         {
             if (dropPenalty < 1.0 && rng.NextDouble() >= dropPenalty) return null;
             type = PickCurrency(pools.Currency, level, rng, weights);
+            if (type is null) return null;
+            ushort stack = 1;
+            if (mods is not null && type.MaxStack > 1)
+            {
+                int fullPermillage = mods.Get(Stat.MapCurrencyDropsFullStackPermillageChance);
+                if (fullPermillage > 0 && rng.Next(1000) < fullPermillage)
+                    stack = (ushort)Math.Min(type.MaxStack, ushort.MaxValue);
+            }
+            return new Drop(ItemCatalog.Create(type) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(itemLevel, 1, 100) }, type);
         }
         else if (kind < currencyWeight + gemWeight)
         {
@@ -978,7 +1183,8 @@ public sealed class ItemDrops
         {
             type = PickEquipmentBase(level, inMap, rng);
         }
-        return type is null ? null : Rolled(type, level, itemLevel, chances, rng);
+        return type is null ? null : Rolled(type, level, itemLevel, chances, rng, inMap: inMap, useCategoryUniquePool: true,
+            acceptsUniqueBase: acceptsUniqueBase, mods: mods);
     }
 
     static ItemCatalog.BaseType? PickGem(Pools pools, int level, Random rng)
@@ -1078,10 +1284,19 @@ public sealed class ItemDrops
         return (byte)Math.Clamp(1 + (int)(Math.Pow(rng.NextDouble(), 1.5) * 20), 1, 20);
     }
 
-    Drop? Rolled(ItemCatalog.BaseType type, int level, int itemLevel, Chances chances, Random rng)
+    Drop? Rolled(ItemCatalog.BaseType type, int level, int itemLevel, Chances chances, Random rng,
+        bool inMap = false, bool useCategoryUniquePool = false, Func<ItemCatalog.BaseType, bool>? acceptsUniqueBase = null,
+        MapMods? mods = null)
     {
         var (sockets, links) = catalog.DropSockets(type, itemLevel, rng);
         byte quality = RollNaturalQuality(type, rng);
+        if (mods is not null && quality < 20)
+        {
+            if (IsFlask(type) && mods.Get(Stat.MapFlasksDropWithMaxQualityChancePct) is int fPct and > 0 && rng.Next(100) < fPct)
+                quality = 20;
+            else if (type.Components.Contains("Weapon") && mods.Get(Stat.MapWeaponsDrop20PctQualityPctChance) is int wPct and > 0 && rng.Next(100) < wPct)
+                quality = 20;
+        }
         var item = ItemCatalog.Create(type, sockets, links, random: rng) with
         {
             // A dropped gem is unlevelled, like a vendor's: its level comes from its experience (ItemCatalog.GemLevel).
@@ -1092,23 +1307,22 @@ public sealed class ItemDrops
         {
             // Magic, rare and unique items drop unidentified (a Scroll of Wisdom identifies them, C→S 0x71).
             bool rolledUnique = rng.NextDouble() < chances.Unique;
-            if (rolledUnique && Unique(type, level, itemLevel, rng) is { } unique)
+            if (rolledUnique && RollUniqueOutcome(type, level, itemLevel, inMap, useCategoryUniquePool, acceptsUniqueBase, rng) is { } uniqueDrop)
             {
-                // The unique's own base row (an Id can name another row than the one rolled).
-                item = unique with { Identified = false, Quality = Math.Max(unique.Quality, quality) };
-                type = catalog.ByHash(item.TypeHash) ?? type;
+                item = uniqueDrop.Item with { Identified = false, Quality = Math.Max(uniqueDrop.Item.Quality, quality) };
+                type = uniqueDrop.Type;
             }
             else if (rolledUnique || rng.NextDouble() < chances.Rare) item = rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
             else if (type.Class is "Jewel" or "AbyssJewel" || rng.NextDouble() < chances.Magic) item = rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false };
         }
         else if (rolls is not null && IsFlask(type))
         {
-            // Life, Mana, Hybrid and Utility flasks can roll Unique (if the base has one) or Magic (~18%+ scaled by IIR).
+            // Life, Mana, Hybrid and Utility flasks can roll Unique (if eligible) or Magic (~18%+ scaled by IIR).
             bool rolledUnique = rng.NextDouble() < chances.Unique;
-            if (rolledUnique && Unique(type, level, itemLevel, rng) is { } unique)
+            if (rolledUnique && RollUniqueOutcome(type, level, itemLevel, inMap, useCategoryUniquePool, acceptsUniqueBase, rng) is { } uniqueDrop)
             {
-                item = unique with { Identified = false, Quality = Math.Max(unique.Quality, quality) };
-                type = catalog.ByHash(item.TypeHash) ?? type;
+                item = uniqueDrop.Item with { Identified = false, Quality = Math.Max(uniqueDrop.Item.Quality, quality) };
+                type = uniqueDrop.Type;
             }
             else if (rolledUnique || rng.NextDouble() < chances.Magic)
                 item = rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false };
@@ -1117,15 +1331,119 @@ public sealed class ItemDrops
         {
             // Tinctures are magic-only (plus unique): never roll rare on drop.
             bool rolledUnique = rng.NextDouble() < chances.Unique;
-            if (rolledUnique && Unique(type, level, itemLevel, rng) is { } unique)
+            if (rolledUnique && RollUniqueOutcome(type, level, itemLevel, inMap, useCategoryUniquePool, acceptsUniqueBase, rng) is { } uniqueDrop)
             {
-                item = unique with { Identified = false, Quality = Math.Max(unique.Quality, quality) };
-                type = catalog.ByHash(item.TypeHash) ?? type;
+                item = uniqueDrop.Item with { Identified = false, Quality = Math.Max(uniqueDrop.Item.Quality, quality) };
+                type = uniqueDrop.Type;
             }
             else
                 item = rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false };
         }
         return new Drop(item, type);
+    }
+
+    Drop? RollUniqueOutcome(ItemCatalog.BaseType type, int level, int itemLevel, bool inMap,
+        bool useCategoryUniquePool, Func<ItemCatalog.BaseType, bool>? acceptsUniqueBase, Random rng)
+    {
+        if (useCategoryUniquePool)
+            return UniqueFromCategory(type, level, itemLevel, inMap, rng, acceptsUniqueBase);
+        if (Unique(type, level, itemLevel, rng) is { } u)
+            return new Drop(u, catalog.ByHash(u.TypeHash) ?? type);
+        return null;
+    }
+
+    /// <summary>Rolls a drop-eligible unique from the matching category pool (Equipment, Flask, or Jewel) weighted
+    /// purely by calibrated unique tier weights — eliminating normal/rare base-level decay distortion against low-level
+    /// chase bases (e.g. Heavy Belt, Leather Belt, Simple Robe).</summary>
+    Drop? UniqueFromCategory(ItemCatalog.BaseType rolledType, int monsterLevel, int itemLevel, bool inMap, Random rng,
+        Func<ItemCatalog.BaseType, bool>? acceptsBase = null)
+    {
+        if (GetUniqueIndex() is not { } index) return null;
+        UniqueEntry[] pool = IsFlask(rolledType) || rolledType.Class == "Tincture" ? index.FlaskPool
+            : rolledType.Class is "Jewel" or "AbyssJewel" ? index.JewelPool
+            : index.EquipmentPool;
+        return PickFromUniquePool(pool, monsterLevel, itemLevel, inMap, rng, acceptsBase);
+    }
+
+    /// <summary>Picks a drop-eligible unique from the global droppable pool (optionally filtered by
+    /// <paramref name="acceptsBase"/>), weighted purely by calibrated unique tier weights. Respects
+    /// <c>encounter_only</c>, <c>unique_drop_levels</c>, mod level requirements, and Atlas-base map gating.</summary>
+    public Drop? UniqueDrop(int monsterLevel, Random rng, Func<ItemCatalog.BaseType, bool>? acceptsBase = null,
+        int? itemLevel = null, bool inMap = true) =>
+        UniqueDrop(monsterLevel, rng, out _, acceptsBase, itemLevel, inMap);
+
+    /// <summary>Picks a drop-eligible unique from the global droppable pool and outputs its resolved unique name.</summary>
+    public Drop? UniqueDrop(int monsterLevel, Random rng, out string uniqueName,
+        Func<ItemCatalog.BaseType, bool>? acceptsBase = null, int? itemLevel = null, bool inMap = true)
+    {
+        uniqueName = "";
+        if (GetUniqueIndex() is not { } index) return null;
+        int clamped = Math.Clamp(monsterLevel, 1, 100);
+        int ilvl = Math.Clamp(itemLevel ?? clamped, 1, 100);
+        return PickFromUniquePool(index.AllDroppable, clamped, ilvl, inMap, rng, acceptsBase, out uniqueName);
+    }
+
+    /// <summary>Picks a drop-eligible unique map from the unique map pool (Atlas unique map conversion).</summary>
+    public Drop? UniqueMapDrop(int monsterLevel, Random rng, int? itemLevel = null)
+    {
+        if (GetUniqueIndex() is not { } index || index.MapPool.Length == 0) return null;
+        int clamped = Math.Clamp(monsterLevel, 1, 100);
+        int ilvl = Math.Clamp(itemLevel ?? clamped, 1, 100);
+        return PickFromUniquePool(index.MapPool, clamped, ilvl, inMap: true, rng, acceptsBase: null, out _);
+    }
+
+    /// <summary>Returns the tier label (<c>T0</c>..<c>T5</c>, <c>TF</c>, <c>boss</c>) of <paramref name="name"/> from
+    /// <c>unique_drop_levels</c>, or derives it from <see cref="UniqueWeight"/> when the table is absent.</summary>
+    public string UniqueTierOf(string name)
+    {
+        if (DropDataProvider.Default.Current.UniqueDropLevelsOrEmpty.TryGetValue(name, out var row))
+            return row.Tier;
+        double w = UniqueWeight(name);
+        if (w <= 0.002) return "T0";
+        if (w <= 0.006) return "T1";
+        if (w <= 0.025) return "T2";
+        if (w <= 0.12) return "T3";
+        if (w <= 0.36) return "T4";
+        return "T5";
+    }
+
+    // Allocation-free two-pass weighted selection over a pre-indexed UniqueEntry[] pool.
+    Drop? PickFromUniquePool(UniqueEntry[] pool, int monsterLevel, int itemLevel, bool inMap, Random rng,
+        Func<ItemCatalog.BaseType, bool>? acceptsBase) =>
+        PickFromUniquePool(pool, monsterLevel, itemLevel, inMap, rng, acceptsBase, out _);
+
+    Drop? PickFromUniquePool(UniqueEntry[] pool, int monsterLevel, int itemLevel, bool inMap, Random rng,
+        Func<ItemCatalog.BaseType, bool>? acceptsBase, out string chosenName)
+    {
+        chosenName = "";
+        if (uniques is null || pool.Length == 0) return null;
+        double total = 0;
+        for (int i = 0; i < pool.Length; i++)
+        {
+            var e = pool[i];
+            if (e.DropLevel > monsterLevel || e.Weight <= 0) continue;
+            if (!inMap && e.IsAtlas) continue;
+            if (acceptsBase is not null && !acceptsBase(e.BaseType)) continue;
+            total += e.Weight;
+        }
+        if (total <= 0) return null;
+        double pick = rng.NextDouble() * total;
+        UniqueEntry? chosen = null;
+        for (int i = 0; i < pool.Length; i++)
+        {
+            var e = pool[i];
+            if (e.DropLevel > monsterLevel || e.Weight <= 0) continue;
+            if (!inMap && e.IsAtlas) continue;
+            if (acceptsBase is not null && !acceptsBase(e.BaseType)) continue;
+            chosen = e;
+            if (pick < e.Weight) break;
+            pick -= e.Weight;
+        }
+        if (chosen is null) return null;
+        if (uniques.Create(chosen.Definition with { ItemLevel = (byte)Math.Clamp(itemLevel, 1, 100) }, rng) is not { } item)
+            return null;
+        chosenName = chosen.Definition.Name;
+        return new Drop(item with { Identified = false }, catalog.ByHash(item.TypeHash) ?? chosen.BaseType);
     }
 
     /// <summary>Try rolling a drop-eligible unique of <paramref name="type"/> at <paramref name="monsterLevel"/>, respecting
@@ -1166,6 +1484,8 @@ public sealed class ItemDrops
     int EffectiveUniqueDropLevel(UniqueCatalog.Definition definition, bool hasWeights)
     {
         int dropLevel = UniqueDropLevel(definition, catalog.Find(definition.BaseTypeId)?.DropLevel ?? 1, catalog.Mods);
+        if (DropDataProvider.Default.Current.UniqueDropLevelsOrEmpty.TryGetValue(definition.Name, out var row))
+            dropLevel = Math.Max(dropLevel, row.MinDropLevel);
         if (TierZeroUniques.Contains(definition.Name)
             || (hasWeights && UniqueWeight(definition.Name) is > 0 and <= 0.002))
             dropLevel = Math.Max(dropLevel, TierZeroMinDropLevel);
@@ -1176,19 +1496,43 @@ public sealed class ItemDrops
     {
         if (uniques is null) return null;
         var all = uniques.All;
+        var snapshot = DropDataProvider.Default.Current;
+        var weightSnapshot = _uniqueWeightProvider.Snapshot;
+        bool hasWeightTable = _uniqueWeightProvider.HasTable;
         var index = _uniques;
-        if (index is null || !ReferenceEquals(index.From, all))
+        if (index is null || !ReferenceEquals(index.From, all) || !ReferenceEquals(index.DropSnapshot, snapshot)
+            || !ReferenceEquals(index.WeightSnapshot, weightSnapshot) || index.HasWeightTable != hasWeightTable)
         {
             var byBase = new Dictionary<string, List<UniqueEntry>>(StringComparer.Ordinal);
-            bool hasWeights = _uniqueWeightProvider.HasTable || _uniqueWeightsFile.Count > 0;
+            var equipment = new List<UniqueEntry>();
+            var flasks = new List<UniqueEntry>();
+            var jewels = new List<UniqueEntry>();
+            var mapUniques = new List<UniqueEntry>();
+            var allDroppable = new List<UniqueEntry>();
+            bool hasWeights = hasWeightTable || _uniqueWeightsFile.Count > 0;
             foreach (var definition in all)
             {
                 if (definition.EncounterOnly) continue;
+                if (catalog.Find(definition.BaseTypeId) is not { Supported: true } baseType) continue;
                 int dropLevel = EffectiveUniqueDropLevel(definition, hasWeights);
+                double weight = UniqueWeight(definition.Name);
+                bool isAtlas = baseType.Tags.Contains("atlas_base_type");
+                var entry = new UniqueEntry(definition, baseType, dropLevel, isAtlas, weight);
                 if (!byBase.TryGetValue(definition.BaseTypeId, out var list)) byBase[definition.BaseTypeId] = list = [];
-                list.Add(new(definition, dropLevel));
+                list.Add(entry);
+                // General droppable pools require positive weight and droppable (or Map/MirrorRing) base.
+                if (weight <= 0) continue;
+                bool baseOk = Droppable(baseType)
+                    || baseType.Id.EndsWith("/MirrorRing", StringComparison.Ordinal)
+                    || baseType.Class == "Map";
+                if (!baseOk) continue;
+                if (baseType.Class == "Map") { mapUniques.Add(entry); continue; }
+                allDroppable.Add(entry);
+                if (IsFlask(baseType) || baseType.Class == "Tincture") flasks.Add(entry);
+                else if (baseType.Class is "Jewel" or "AbyssJewel") jewels.Add(entry);
+                else if (EquipmentClasses.Contains(baseType.Class)) equipment.Add(entry);
             }
-            _uniques = index = new(all, byBase);
+            _uniques = index = new(all, snapshot, weightSnapshot, hasWeightTable, byBase, [.. equipment], [.. flasks], [.. jewels], [.. mapUniques], [.. allDroppable]);
         }
         return index;
     }
@@ -1278,14 +1622,22 @@ public sealed class ItemDrops
         return weights;
     }
 
+    const string WisdomScrollId = "Metadata/Items/Currency/CurrencyIdentification";
+    const string PortalScrollId = "Metadata/Items/Currency/CurrencyPortal";
+
     // Allocation-free: a kill's currency rolls run here. A mod's factors (DropWeights.Item) multiply each type's weight.
     static ItemCatalog.BaseType? PickCurrency(List<(ItemCatalog.BaseType Type, double Weight, int DropLevel)> pool, int level, Random rng,
-        DropWeights? factors = null)
+        DropWeights? factors = null, bool excludeScrolls = false)
     {
         if (factors is not { Items.Count: > 0 }) factors = null;
         double total = 0;
         for (int i = 0; i < pool.Count; i++)
-            if (pool[i].DropLevel <= level && Weight(pool[i]) is var w && w > 0) total += w;
+        {
+            var entry = pool[i];
+            if (entry.DropLevel > level) continue;
+            if (excludeScrolls && (entry.Type.Id == WisdomScrollId || entry.Type.Id == PortalScrollId)) continue;
+            if (Weight(entry) is var w && w > 0) total += w;
+        }
         if (total <= 0) return null;
         double pick = rng.NextDouble() * total;
         ItemCatalog.BaseType? last = null;
@@ -1293,6 +1645,7 @@ public sealed class ItemDrops
         {
             var entry = pool[i];
             if (entry.DropLevel > level) continue;
+            if (excludeScrolls && (entry.Type.Id == WisdomScrollId || entry.Type.Id == PortalScrollId)) continue;
             double weight = Weight(entry);
             if (weight <= 0) continue;
             last = entry.Type;

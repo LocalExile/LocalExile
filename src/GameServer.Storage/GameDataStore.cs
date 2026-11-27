@@ -25,6 +25,12 @@ public sealed class GameDataStore : IDisposable
         int DropLevel, string Confidence, string Source, string? Notes);
     public sealed record ItemWeightRow(string Category, string ItemId, double Weight, bool Enabled, string Source,
         string Confidence, string Patch, string SampledAt, string? Notes);
+    public sealed record BossPoolRow(string BossId, string PoolGroup, string ItemId, string ItemKind,
+        double WeightOrChance, int MinCount, int MaxCount, bool UberOnly, bool Enabled, string Confidence,
+        string Source, string? Notes);
+    public sealed record RewardPoolRow(string PoolId, string EntryId, double Weight, int MinLevel,
+        int MinStack, int MaxStack, bool Enabled, string Source, string? Notes);
+    public sealed record UniqueDropLevelRow(string Name, string Tier, int MinDropLevel, string Source);
     public sealed record ServerLevelAreaRow(string AreaId, bool Generated, uint? SeedInPlaceOfOne);
 
     private readonly SqliteConnection _db;
@@ -355,6 +361,66 @@ public sealed class GameDataStore : IDisposable
                     reader.IsDBNull(8) ? null : reader.GetString(8)));
             return rows;
         }
+    }
+
+    public IReadOnlyList<BossPoolRow> LoadBossPools()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("drop_boss_pools")) return [];
+            using var command = Command("""
+                SELECT boss_id, pool_group, item_id, item_kind, weight_or_chance, min_count, max_count,
+                       uber_only, enabled, confidence, source, notes
+                FROM drop_boss_pools ORDER BY boss_id, pool_group, item_id
+                """);
+            using var reader = command.ExecuteReader();
+            var rows = new List<BossPoolRow>();
+            while (reader.Read())
+                rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                    reader.GetDouble(4), reader.GetInt32(5), reader.GetInt32(6), reader.GetInt32(7) != 0,
+                    reader.GetInt32(8) != 0, reader.GetString(9), reader.GetString(10),
+                    reader.IsDBNull(11) ? null : reader.GetString(11)));
+            return rows;
+        }
+    }
+
+    public IReadOnlyList<RewardPoolRow> LoadRewardPools()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("drop_reward_pools")) return [];
+            using var command = Command("""
+                SELECT pool_id, entry_id, weight, min_level, min_stack, max_stack, enabled, source, notes
+                FROM drop_reward_pools ORDER BY pool_id, entry_id
+                """);
+            using var reader = command.ExecuteReader();
+            var rows = new List<RewardPoolRow>();
+            while (reader.Read())
+                rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetDouble(2), reader.GetInt32(3),
+                    reader.GetInt32(4), reader.GetInt32(5), reader.GetInt32(6) != 0, reader.GetString(7),
+                    reader.IsDBNull(8) ? null : reader.GetString(8)));
+            return rows;
+        }
+    }
+
+    public IReadOnlyList<UniqueDropLevelRow> LoadUniqueDropLevels()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("unique_drop_levels")) return [];
+            using var command = Command("SELECT name, tier, min_drop_level, source FROM unique_drop_levels ORDER BY name");
+            using var reader = command.ExecuteReader();
+            var rows = new List<UniqueDropLevelRow>();
+            while (reader.Read())
+                rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt32(2), reader.GetString(3)));
+            return rows;
+        }
+    }
+
+    private bool TableExists(string tableName)
+    {
+        using var command = Command("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $name LIMIT 1", ("$name", tableName));
+        return command.ExecuteScalar() is not null;
     }
 
     private SqliteCommand Command(string sql, params (string Name, object Value)[] parameters)
