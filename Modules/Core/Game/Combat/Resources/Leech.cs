@@ -159,13 +159,15 @@ public static partial class Game
             if (targetId != 0 && Blinded(player, targetId, now))
                 gain.Life = ActorScale.Saturate((long)gain.Life + sources.LifeOnBlindedHit);
         }
+        double percentageLife = sources.Attack ? player.PlayerMaxLife * BloodsoakedRecoveryPct(player, attackHit: true) / 100d : 0;
         uint life = player.PlayerLife, mana = player.PlayerMana;
         // Instant portions and the gain per enemy hit resolve in this hit transaction, so a later enemy hit sees the
         // recovered resource. Keep sub-point recovery between hits, and discard overflow at a full pool. Petrified
         // Blood caps the actual recovery like regeneration/Recoup; the leech instance itself remains until full Life.
         // Vaal Pact blocks the life gain on hit (it is not leech); the leeched instant life still recovers.
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, life,
-            instant.Life + (session.RecoversLife && !session.LifeGainOnHitBlocked ? gain.Life : 0), ref session.LifeInstantCarry, minimum: 1);
+            instant.Life + (session.RecoversLife && !session.LifeGainOnHitBlocked ? gain.Life + percentageLife : 0),
+            ref session.LifeInstantCarry, minimum: 1);
         player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), instant.Mana + gain.Mana,
             ref session.ManaInstantCarry);
         player.EnergyShield.Gain(instant.EnergyShield + (session.RecoversEnergyShield ? gain.EnergyShield : 0));

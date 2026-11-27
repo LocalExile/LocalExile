@@ -92,10 +92,11 @@ public static partial class Game
             Mana = k.Mana + m.Curses[Stat.ManaGrantedWhenKilled] + (tincture?.Mana ?? 0) };
         static double Amount(int flat, int pct, uint maximum) => Math.Floor(flat + maximum * (double)pct / 100);
         uint life = player.PlayerLife, mana = player.PlayerMana;
+        int medallionPct = session.RecoversLife && !session.LifeGainOnHitBlocked ? BloodsoakedRecoveryPct(player, attackHit: false) : 0;
         double lifeChange = conditions.LifePermyriadPerPoison == 0 || poisonStacks == 0
-            ? Amount(k.Life, k.LifePct, player.PlayerMaxLife)
+            ? Amount(k.Life, k.LifePct + medallionPct, player.PlayerMaxLife)
             : (double)decimal.Floor(k.Life + player.PlayerMaxLife
-                * (k.LifePct * 100m + poisonStacks * (decimal)conditions.LifePermyriadPerPoison) / 10_000m);
+                * ((k.LifePct + (decimal)medallionPct) * 100m + poisonStacks * (decimal)conditions.LifePermyriadPerPoison) / 10_000m);
         player.PlayerLife = lifeChange < 0 ? VaalImmortalCallLife(player, (uint)Math.Max(0, life + lifeChange), now)
             : PetrifiedBlood.RecoverLife(player, life, lifeChange, ref session.LifeInstantCarry, minimum: 1);
         if (k.LifeLossPct > 0)
