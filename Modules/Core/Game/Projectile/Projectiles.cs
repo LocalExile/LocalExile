@@ -947,9 +947,12 @@ public static partial class Game
                 conditional = ContactDamage(Player, target, at, spider.Stats, spider.Local);
                 long trajectoryIncrease = (long)shot.DamageIncreasePerChain * contact.Projectile.CompletedChains
                     + (long)shot.DamageIncreasePerPierce * contact.Projectile.EnemiesPierced;
+                long remainingIncrease = Math.Min(100L, (long)shot.DamageIncreasePerRemainingChain
+                    * contact.Projectile.ChainsRemaining);
                 conditional = conditional with
                 {
-                    HitIncrease = conditional.HitIncrease + trajectoryIncrease,
+                    HitIncrease = conditional.HitIncrease + trajectoryIncrease + remainingIncrease,
+                    AilmentIncrease = conditional.AilmentIncrease + remainingIncrease,
                 };
             }
             shot = shot.Against(Blinded(Player, contact.Target.Id, at), target.SpiderWebs.Count(at),

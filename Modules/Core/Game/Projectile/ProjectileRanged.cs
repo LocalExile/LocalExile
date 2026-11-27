@@ -90,6 +90,7 @@ public static partial class Game
             : AilmentPanelStats.Compute(ailmentContext, raw, conversion, Get, additionalBlindedIncreased);
         int damagePerChain = Get(Stat.ProjectileDamagePlusPctPerChain);
         int damagePerPierce = Get(Stat.ProjectileDamagePlusPctPerPiercedEnemy);
+        int damagePerRemainingChain = Get(Stat.ProjectileDamagePlusPctPerRemainingChain);
         var shot = new ProjectileOffense(captured.Hit, false, captured.Accuracy, captured.CriticalChance,
             captured.CriticalMultiplier, wand ? "ordinary wand" : "ordinary bow")
         {
@@ -99,8 +100,9 @@ public static partial class Game
             NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(character),
             TargetCritical = TargetCriticalBonuses.From(character, null),
             DamageIncreasePerChain = damagePerChain,
+            DamageIncreasePerRemainingChain = damagePerRemainingChain,
             DamageIncreasePerPierce = damagePerPierce,
-            Spider = damagePerChain == 0 && damagePerPierce == 0
+            Spider = damagePerChain == 0 && damagePerPierce == 0 && damagePerRemainingChain == 0
                 && !HasSpiderDamage(Get) && !HasLowLifeDamage(Get) && !HasTypedTargetDamage(Get)
                 && !HasContactDamage(Get) && !HasLocalTargetDamage(sourceWeapon.LocalSources)
                 && Get(Stat.AttackDamagePlusPctVsMaimedEnemies) == 0 ? null
