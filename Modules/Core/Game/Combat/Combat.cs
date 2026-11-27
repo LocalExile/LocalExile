@@ -1624,6 +1624,26 @@ public static partial class Game
                 if (paid && dash) player.Walk.Teleport(dashTo.X, dashTo.Y, ProjectileWorldTime(player));
                 if (paid)
                 {
+                    bool stunImmuneUntilContact = paymentGem.Stats.GetValueOrDefault(Stat.SkillCannotBeStunnedBeforeContactPoint) != 0;
+                    if (placedAdmission is null && stunImmuneUntilContact && !IsTotemSkill(player, skillId))
+                    {
+                        double activeAt = AreaTime(player);
+                        double duration = locationInstant ? FrameSeconds
+                            : spellCastMs is int castMs && castMs > 0 ? castMs / 1000d : SupportedAttackSeconds(player, skillId);
+                        double until = activeAt + Math.Max(FrameSeconds, duration);
+                        {
+                            var skills = SkillsFor(player);
+                            if (skills.IsWarcry(gem.Effect))
+                                until = activeAt + WarcryCastSeconds(player, gem.Effect, AreaPlayerStats(player), paymentGem.Stats);
+                            else if (!locationInstant && skills.IsAttack(gem.Effect))
+                                until = (swingAt ?? cooldownUse?.Attack?.At ?? activeAt)
+                                    + GemAttackContactDelay(player, gem.Effect, SupportedAttackSeconds(player, skillId, sequence), out _, out _);
+                            else if (!locationInstant)
+                                until = activeAt + duration * Animations.SpellAreaRelease(skills.ClassFor(player.Character.ClassRow).AnimatedObject);
+                        }
+                        RetaliationWindups.AddOrUpdate(player, new(action, player.ActionInterruptionGeneration,
+                            player.ProjectileEpoch, until));
+                    }
                     RecordSpellWindup();
                     if (!locationInstant && placedAdmission is null)
                     {
@@ -5074,6 +5094,12 @@ public static partial class Game
 
     sealed record SpellWindup(int Action, int Recovery, int Epoch, double Until);
     static readonly RuleTable<Player, SpellWindup> SpellWindups = new();
+    static readonly RuleTable<Player, SpellWindup> RetaliationWindups = new();
+
+    static bool RetaliationPreventsStun(Player player, double now) =>
+        RetaliationWindups.TryGetValue(player, out var windup)
+        && now < windup.Until && windup.Action == player.ActionCount
+        && windup.Recovery == player.ActionInterruptionGeneration && windup.Epoch == player.ProjectileEpoch;
 
     static bool InSpellCast(Player player, double now) =>
         player.PaidChannel is { } channel && CastingSpell(player, channel.Effect) && PaidChannelCurrent(player, channel)
@@ -5087,7 +5113,7 @@ public static partial class Game
 
     static PlayerRecoveryIntent? CommitPlayerHitRecoveryLocked(Player player, int damage, double now, uint attacker)
     {
-        if (damage <= 0) return null;
+        if (damage <= 0 || RetaliationPreventsStun(player, now)) return null;
         var stats = CharacterPlayerStats(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         void Trace(string reason)
