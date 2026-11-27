@@ -825,7 +825,7 @@ public sealed class ItemDrops
     public IReadOnlyList<Drop> Roll(int monsterLevel, MonsterRarity rarity, Random rng, int increasedRarity,
         double quantityMultiplier, double rarityMultiplier, int mapTier, MapMods? mods, string? areaId,
         double scarabQuantity = 1, int? characterLevel = null, int? areaLevel = null, DropWeights? weights = null,
-        DropContext? context = null)
+        DropContext? context = null, int equipmentLevelBonus = 0)
     {
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill, rarity, isBoss: false, areaId: areaId);
@@ -850,7 +850,8 @@ public sealed class ItemDrops
             // No draw for a whole multiplier, so the ordinary 1 rolls exactly as before.
             int times = whole + ((quantity < 1 || part > 0) && rng.NextDouble() < part ? 1 : 0);
             for (int r = 0; r < times; r++)
-                if (RollOne(state, monsterLevel, itemLevel, chances, rng, in ctx, inMap: mapTier > 0, dropPenalty: dropPenalty, weights: weights) is { } d)
+                if (RollOne(state, monsterLevel, itemLevel, chances, rng, in ctx, inMap: mapTier > 0, dropPenalty: dropPenalty,
+                    weights: weights, equipmentLevelBonus: equipmentLevelBonus) is { } d)
                     drops.Add(d);
         }
         if (mapTier > 0)
@@ -1464,7 +1465,7 @@ public sealed class ItemDrops
 
     // One item: its kind, for equipment its slot and level-weighted base, then its rarity (stages 2 to 4).
     Drop? RollOne(PoolState state, int level, int itemLevel, Chances chances, Random rng, in DropContext context,
-        bool inMap = false, double dropPenalty = 1.0, DropWeights? weights = null)
+        bool inMap = false, double dropPenalty = 1.0, DropWeights? weights = null, int equipmentLevelBonus = 0)
     {
         var pools = state.Pools;
         var settings = SystemSettings.Default;
@@ -1512,6 +1513,7 @@ public sealed class ItemDrops
         else if (kind < currencyWeight + gemWeight + flaskWeight + equipmentWeight)
         {
             type = PickEquipmentBase(state, level, inMap, rng, in context);
+            if (equipmentLevelBonus != 0) itemLevel = (int)Math.Clamp((long)itemLevel + equipmentLevelBonus, 1, 100);
         }
         else if (kind < currencyWeight + gemWeight + flaskWeight + equipmentWeight + generalWeight && generalWeighted is { Count: > 0 })
         {
