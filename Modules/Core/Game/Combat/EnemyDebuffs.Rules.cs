@@ -290,6 +290,9 @@ public static partial class Game
         if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreIntimidated) > 0)
             auras.Add(new(0, "NearbyEnemiesAreIntimidatedUnique__1", IntimidatedBuffRow, 25, [3], []));
         bool alive = player.PlayerLife > 0;
+        int crushRage = playerStats.GetValueOrDefault(Stat.NearbyEnemiesAreCrushedWhileYouHaveXRage);
+        if (alive && crushRage > 0 && playerStats.GetValueOrDefault(Stat.CurrentRage) >= crushRage)
+            auras.Add(new(0, "EnemiesCrushedWithRage", CrushedBuffRow, 30, [3], []));
         bool nearbyChill = alive && (playerStats.GetValueOrDefault(Stat.NearbyEnemiesAreChilled) != 0
             || playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesAreChilled) != 0);
         bool masterOfFire = playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesHaveFireExposure) != 0;

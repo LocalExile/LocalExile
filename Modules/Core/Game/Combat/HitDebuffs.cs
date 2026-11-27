@@ -197,7 +197,8 @@ public static partial class Game
 
     /// <summary>The physical damage reduction Crush takes away from a monster at <paramref name="now"/> (15% while
     /// crushed, 0 otherwise); without a time Crush does not count.</summary>
-    public static int CrushReduction(SpawnedMonster m, double now) => m.CrushedUntil > now ? CrushReductionPct : 0;
+    public static int CrushReduction(SpawnedMonster m, double now) => m.CrushedUntil > now
+        || m.PlayerAuras.Count > 0 && m.PlayerAuras.Keys.Any(key => key.Definition == CrushedBuffRow) ? CrushReductionPct : 0;
 
     /// <summary>The increased physical damage a maimed monster takes from its actual support at <paramref name="now"/>;
     /// plain Maim gives 0.</summary>
