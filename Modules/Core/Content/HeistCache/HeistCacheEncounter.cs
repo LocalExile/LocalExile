@@ -303,7 +303,11 @@ public sealed class HeistCacheEncounter
         if (level >= 50)
         {
             int bpChance = contracts.Length > 0 ? 15 : 35;
-            if (rng.Next(100) < bpChance)
+            int increasedChance = isCampaign ? 0 : stats.GetValueOrDefault(Stat.MapHeistBlueprintDropChancePlusPct);
+            int chancePermyriad = (int)Math.Clamp(bpChance * (100L + increasedChance), 0, 10_000);
+            bool dropsBlueprint = increasedChance == 0 ? rng.Next(100) < bpChance
+                : RandomRolls.Chance(chancePermyriad, 10_000, rng);
+            if (dropsBlueprint)
             {
                 var blueprints = catalog.All
                     .Where(t => t.Class == "HeistBlueprint" && t.Supported && t.DropLevel <= level)
