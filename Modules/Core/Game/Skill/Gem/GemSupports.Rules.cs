@@ -146,6 +146,7 @@ public static partial class Game
                         Quality(p.Socket, p.Gem), p.Socket));
             }
         candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
+        AddBodyArmourAscendancySupports(player, host, candidates);
         candidates.AddRange(OffhandSupportsForMainHand(player, skillId, selected.Place.ItemId, equipment, places, requirements));
         var supports = ResolveEquippedSupports(player, selected.Effect, ItemsFor(player).GemLevel(selected.Place.Gem),
             candidates, equipment, requirements?.Inactive ?? inactive, sourceIsGem: true);
@@ -266,6 +267,7 @@ public static partial class Game
                         Quality(place.Socket, place.Gem), place.Socket));
             }
         candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
+        AddBodyArmourAscendancySupports(player, host, candidates);
         var supports = ResolveEquippedSupports(player, supportTarget ?? grant.Effect, grant.Level, candidates, equipment,
             requirements.Inactive, sourceIsGem: false);
         var own = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(kv => kv.Item1, kv => kv.Item2);
@@ -279,6 +281,20 @@ public static partial class Game
         {
             LivingLightningSupports = ResolveLivingLightningSupports(player, supports, candidates, equipment, requirements.Inactive),
         };
+    }
+
+    static void AddBodyArmourAscendancySupports(Player player, Item host, List<GemSupports.Candidate> candidates)
+    {
+        if (ItemsFor(player).ByHash(host.TypeHash)?.Class != "Body Armour") return;
+        Add(Stat.ChieftainBodyArmourSupportedByLevelXAncestralCall, "SupportAncestralCall");
+        Add(Stat.ChieftainBodyArmourSupportedByLevelXFistOfWar, "SupportFistofWar");
+
+        void Add(uint stat, string id)
+        {
+            int level = RawGemStat(player, stat);
+            if (level > 0 && SkillsFor(player).EffectRow(id) is >= 0 and var effect)
+                candidates.Add(new(effect, level, Quality: 0, Socket: host.Sockets.Count));
+        }
     }
 
     static IReadOnlyList<GemSupports.Applied> ResolveEquippedSupports(Player player, int effect, int level,
