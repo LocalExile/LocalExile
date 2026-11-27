@@ -28,6 +28,7 @@ public sealed class MonsterPoisons
         public static readonly Settings None = new(0, 0, 0, 0, 0, 0);
 
         public bool AllDamageWithWeapon { get; init; }
+        public int WeaponCriticalChance { get; init; }
         public int AdditionalWithWeapon { get; init; }
 
         /// <summary><paramref name="local"/>: the attacking weapon's local stats (none for a spell).</summary>
@@ -51,6 +52,7 @@ public sealed class MonsterPoisons
                 OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0)
             {
                 AllDamageWithWeapon = local?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) is not (null or 0),
+                WeaponCriticalChance = local?.GetValueOrDefault(Stat.LocalPoisonOnCriticalStrikeChancePct) ?? 0,
                 AdditionalWithWeapon = local?.GetValueOrDefault(Stat.LocalNumAdditionalPoisonsToInflictWhenInflictingPoison) ?? 0,
             };
         }

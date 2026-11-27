@@ -286,10 +286,21 @@ public static partial class Game
             ? character.GetValueOrDefault(Stat.LifeFlasksGainXChargesEvery3SecondsIfYouHaveNotUsedALifeFlaskRecently) : 0;
         int Get(uint key) => character.GetValueOrDefault(key) + (key == Stat.LifeFlaskChargesRecoveredPer3Seconds ? alchemist + ryslatha : 0);
         bool lowLife = FlaskRecovery.LowLife(player.PlayerLife, player.PlayerMaxLife);
-        return GainFlaskCharges(player, (f, _) => ItemsFor(player).ByHash(f.Item.TypeHash) is not { } t ? 0
-            : FlaskCharges.PerThreeSeconds(Get, life: ItemsFor(player).FlaskOf(t)?.LifePerUse > 0, mana: ItemsFor(player).FlaskOf(t)?.ManaPerUse > 0,
-                utility: ItemsFor(player).UtilityFlaskOf(t) is not null, lowLife),
-            "every 3 seconds");
+        int inactiveGain = Math.Max(0, Get(Stat.FlasksGainXChargesWhileInactiveEvery3Seconds));
+        var catalog = ItemsFor(player);
+        IReadOnlyList<InventoryItem> permanent = inactiveGain > 0 && MagebloodBelt(player) is { } belt
+            ? MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), MagebloodFlaskCount(belt, catalog), catalog) : [];
+        double now = AreaTime(player);
+        return GainFlaskCharges(player, (f, _) =>
+        {
+            if (catalog.ByHash(f.Item.TypeHash) is not { } type) return 0;
+            double gain = FlaskCharges.PerThreeSeconds(Get, life: catalog.FlaskOf(type)?.LifePerUse > 0,
+                mana: catalog.FlaskOf(type)?.ManaPerUse > 0, utility: catalog.UtilityFlaskOf(type) is not null, lowLife);
+            if (inactiveGain > 0 && (player.UtilityFlaskEffects.Of(f.Id) is not { } active || active.Ends <= now)
+                && !player.FlaskEffects.IsActive(f.Id, now) && !permanent.Any(flask => flask.Id == f.Id))
+                gain += inactiveGain;
+            return gain;
+        }, "every 3 seconds");
     }
 
     // Cinderswallow Urn: the ignited corpses consumed since the last time (NoteCorpseConsumedLocked marks it), as a stat

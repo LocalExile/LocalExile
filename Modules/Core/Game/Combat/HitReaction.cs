@@ -11,6 +11,7 @@ public readonly record struct StunHit(double Damage, int ThresholdReductionPct =
     double BaseSeconds = 0, IReadOnlyDictionary<uint, int>? Skill = null)
 {
     public int DoubleDurationChance { get; init; }
+    public bool GroundSlam { get; init; }
     public int FinalDurationPct { get; init; }
     public Action? OnStun { get; init; }
     public Action<double>? OnStunDuration { get; init; }
@@ -62,7 +63,7 @@ public static class HitReaction
         if (hit.Owner is { } owner)
         {
             Func<uint, int>? own = hit.Skill is { } skill ? key => skill.GetValueOrDefault(key) : null;
-            Game.ChargesOf(owner).Enqueue(new ChargeEvent.Stun(hit.Melee, own));
+            Game.ChargesOf(owner).Enqueue(new ChargeEvent.Stun(hit.Melee, own) { GroundSlam = hit.GroundSlam });
             if (m.Effects[Stat.EnemyGrantXRageOnStun] is > 0 and var rage)
                 Game.RageOnMarkedStunLocked(owner, rage, now);
         }
@@ -168,6 +169,8 @@ public static partial class Game
             Guaranteed: guaranteed, Skill: own)
         {
             DoubleDurationChance = Get(Stat.ChanceToDoubleStunDurationPct),
+            GroundSlam = effect >= 0 && !spell && (SkillsFor(player).ActionHash(effect) == GroundSlamWave.Action
+                || SkillsFor(player).EffectId(effect) == "VaalGroundSlam"),
             FinalDurationPct = finalDuration,
         };
     }
