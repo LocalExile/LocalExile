@@ -283,7 +283,7 @@ public static partial class Game
             else if (!MinionInstabilityLocked(player, g, now)) ShatteringIceGolemBurstLocked(player, g, now);
             return true;
         }
-        StealMapChargesLocked(player, attacker, source, g, now, random);
+        StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
         GainMonsterHitChargesLocked(player.Area, attacker, source, now, random);
         if (!elementalImmune)
             m.Ailments.Inflict(rolled, critical, m.MaxLife, now, n => n == Stat.NeverFreeze && attack.Ailments.NeverFreeze ? 1 : source.Effects[n], n => effects[n], random);

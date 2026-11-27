@@ -16,6 +16,7 @@ public sealed class PlayerElementalAilments
         public bool NeverFreeze { get; init; }
         public bool AllDamageCanIgnite { get; init; }
         public bool AllDamageCanFreeze { get; init; }
+        public bool PhysicalDamageCanChill { get; init; }
         public bool AllDamageCanShock { get; init; }
         /// <summary>The source skill's own stats, for the rules that read more of them than the fields above.</summary>
         public Func<uint, int>? SourceStats { get; init; }
@@ -211,7 +212,8 @@ public sealed class PlayerElementalAilments
             double freeze = settings.AllDamageCanFreeze ? taken.MinTotal / maxLife : cold;
             double lightning = (settings.AllDamageCanShock ? taken.MinTotal : taken[DamageType.Lightning].Min) / maxLife;
             // Changing Seasons (all_damage_taken_can_chill): every type of the hit's damage counts toward its chill.
-            double chilling = get(Stat.AllDamageTakenCanChill) != 0 ? taken.MinTotal / maxLife : cold;
+            double chilling = get(Stat.AllDamageTakenCanChill) != 0 ? taken.MinTotal / maxLife
+                : cold + (settings.PhysicalDamageCanChill ? taken[DamageType.Physical].Min / maxLife : 0);
             double chill = Math.Min(30, Math.Floor(50 * Math.Pow(chilling, .4)
                 * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100.0)
                 * Math.Max(0, 1 + settings.ChillEffectFinalPct / 100.0)));

@@ -119,7 +119,7 @@ public static partial class Game
         var e = m.Effects;
         if (!blocked)
         {
-            StealMapChargesLocked(player, id, m, victim: null, now, random);
+            StealChargesOnMonsterHitLocked(player, id, m, victim: null, now, random);
             GainMonsterHitChargesLocked(player.Area, id, m, now, random);
         }
 
@@ -162,11 +162,26 @@ public static partial class Game
             GrantMonsterChargeLocked(player.Area, monster.ObjectId, monster, ChargeType.Endurance, now);
     }
 
-    static void StealMapChargesLocked(Player player, uint attacker, SpawnedMonster monster, GolemState.Golem? victim,
+    static void GainFrenzyFromQuarterLifeLostLocked(Player player, SpawnedMonster monster, uint before, double now)
+    {
+        if (monster.Life >= before || monster.MaxLife == 0) return;
+        int perQuarter = monster.Effects[Stat.GainFrenzyChargeForEachQuarterLifeRemoved];
+        if (perQuarter <= 0) return;
+        uint maximum = monster.MaxLife;
+        int previousQuarter = (int)(4L * (maximum - Math.Min(before, maximum)) / maximum);
+        int currentQuarter = (int)(4L * (maximum - Math.Min(monster.Life, maximum)) / maximum);
+        if (currentQuarter > previousQuarter)
+            GrantMonsterChargeLocked(player.Area, monster.ObjectId, monster, ChargeType.Frenzy, now,
+                ActorScale.Saturate((long)perQuarter * (currentQuarter - previousQuarter)));
+    }
+
+    static void StealChargesOnMonsterHitLocked(Player player, uint attacker, SpawnedMonster monster, GolemState.Golem? victim,
         double now, Random random)
     {
         if (!monster.Hostile || monster.Dead || monster.Life == 0) return;
-        int chance = monster.Effects[Stat.MapMonstersStealCharges];
+        var effects = monster.Effects;
+        int chance = (int)Math.Clamp((long)effects[Stat.MapMonstersStealCharges]
+            + effects[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct], 0, 100);
         if (chance <= 0 || !RandomRolls.Chance(chance, 100, random)) return;
         if (victim is null)
         {
