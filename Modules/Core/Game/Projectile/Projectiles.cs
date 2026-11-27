@@ -949,9 +949,10 @@ public static partial class Game
                     + (long)shot.DamageIncreasePerPierce * contact.Projectile.EnemiesPierced;
                 long remainingIncrease = Math.Min(100L, (long)shot.DamageIncreasePerRemainingChain
                     * contact.Projectile.ChainsRemaining);
+                long previousHitIncrease = (long)shot.DamageIncreasePerPreviousHit * contact.Projectile.SuccessfulHits;
                 conditional = conditional with
                 {
-                    HitIncrease = conditional.HitIncrease + trajectoryIncrease + remainingIncrease,
+                    HitIncrease = conditional.HitIncrease + trajectoryIncrease + remainingIncrease + previousHitIncrease,
                     AilmentIncrease = conditional.AilmentIncrease + remainingIncrease,
                 };
             }

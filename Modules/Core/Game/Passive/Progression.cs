@@ -1696,6 +1696,7 @@ public static partial class Game
             EvasionBasedOnWard = EquipmentInput(Stat.KeystoneVoranasAdaption) != 0,
             ImpalesNearbyEnemies = EquipmentInput(Stat.KeystoneImpale) != 0,
             HalveColdAndLightningResistance = EquipmentInput(Stat.KeystoneTemperedByWar) != 0,
+            ChaosResistancePerLightningResistance = EquipmentInput(Stat.ChaosDamageResistancePctPer1PctLightningResistance),
             AccuracyAreaMorePct = areaAccuracy,
             AccuracyWeaponMorePct = weaponAccuracy,
             AccuracyChargeMorePct = chargeAccuracyMore,
