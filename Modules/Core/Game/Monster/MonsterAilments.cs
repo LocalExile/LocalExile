@@ -353,7 +353,7 @@ public static partial class Game
             now, random, attackGains, false, 0, reflected, poison, sourceSkill, blind, hitOrigin, playerHit,
             attackerSize, attackerHasReversedStat, sourceEffect: sourceEffect, ownHit: ownHit);
 
-    static void AilmentsOnHitLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell,
+    static bool AilmentsOnHitLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell,
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         double now, Random random, AttackAilmentGains attackGains, bool projectileDamage, int projectileFreezeChance,
         List<MonsterElementalAilments.Effect>? reflected = null, MonsterPoisons.Settings poison = default,
@@ -483,8 +483,10 @@ public static partial class Game
             added.Add(weaponChill);
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
         var alternate = AlternateAilmentsOnHitLocked(m, taken, critical, now, Attacker, random);
+        bool froze = false;
         foreach (var effect in added)
         {
+            froze |= effect.Kind == Kind.Freeze;
             InflictedLocked(player, m, effect);
             if (playerHit && effect.Kind == Kind.Freeze)
             {
@@ -518,7 +520,7 @@ public static partial class Game
                 player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
             }
             else ShockOnKillLocked(player, m, playerStats, now);
-            return;
+            return froze;
         }
         if ((ownHit ?? playerHit) && m.Hostile && !m.Invulnerable
             && RandomRolls.Chance(ActorScale.Saturate((long)Player(Stat.ChanceToTauntOnHitPct)
@@ -588,12 +590,13 @@ public static partial class Game
                 $"0x{sourceSkill:x4}: {fleeChance}% chance, {m.Effects[Stat.MonsterChanceToNotFleePct]}% not to, to {m.FleeTo}");
         }
         if (added.Count + alternate.Count == 0 || player.PlayerLife == 0
-            || !RandomRolls.Chance(m.Effects[Stat.ReflectNonDamagingAilmentsPctChance], 100, random)) return;
+            || !RandomRolls.Chance(m.Effects[Stat.ReflectNonDamagingAilmentsPctChance], 100, random)) return froze;
         // Scorch and Brittle stop no action, so they act on the player at once, even inside a sweep.
         ReflectAlternateAilmentsLocked(player, alternate, now, Player, random);
-        if (added.Count == 0) return;
+        if (added.Count == 0) return froze;
         if (reflected is not null) reflected.AddRange(added);
         else ReflectAilmentsLocked(player, added, now, playerStats, random);
+        return froze;
     }
 
     static bool TryFleeFromHitLocked(Player player, SpawnedMonster monster, (int X, int Y) from, int chance, double now)
