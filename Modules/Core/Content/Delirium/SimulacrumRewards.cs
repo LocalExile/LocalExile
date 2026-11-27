@@ -44,7 +44,7 @@ public sealed partial class DeliriumModule
         }
 
         /// <summary>One item of one AfflictionRewardTypes kind, or null when its pool has nothing at this level.</summary>
-        public Item? Kind(int kind)
+        public Item? Kind(int kind, int orbChancePct = 0)
         {
             Item? item;
             if (kind == 0) item = Currency();
@@ -54,7 +54,10 @@ public sealed partial class DeliriumModule
             else if (kind == 1) item = Drops.PickUnique(GetUniquePool(), Random) is { } unique ? Uniques.Create(unique, Random) : null;
             else if (kind == 25)
             {
-                bool wantCluster = Random.Next(100) < 45;
+                const double BaseOrbChance = 0.55;
+                bool wantCluster = orbChancePct == 0
+                    ? Random.Next(100) < 45
+                    : Random.NextDouble() >= Math.Clamp(BaseOrbChance * (1 + orbChancePct / 100d), 0, 1);
                 var preferred = All.Where(t => wantCluster ? t.Cluster is not null : Eligible(25, t, Gems) && t.Cluster is null).ToArray();
                 var pool = preferred.Length > 0 ? preferred : All.Where(t => Eligible(25, t, Gems)).ToArray();
                 var type = pool.Length == 0 ? null : pool[Random.Next(pool.Length)];
@@ -123,12 +126,13 @@ public sealed partial class DeliriumModule
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
         var rolls = new RewardRolls(player, level);
+        int orbChance = AreaLeagueStats(player).GetValueOrDefault(Stat.MapAfflictionRewardsPlusPctChanceToDropDeliriumOrbs);
         var result = new List<Item>();
         for (int i = 0; i < rewards.Count; i++)
         {
             int count = i < counts.Count ? counts[i] : 0;
             for (int n = 0; n < count; n++)
-                if (rolls.Kind(rewards[i]) is { } earned) result.Add(earned);
+                if (rolls.Kind(rewards[i], orbChance) is { } earned) result.Add(earned);
         }
         if (splinters > 0 && rolls.Catalog.Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
         {

@@ -170,12 +170,27 @@ public static partial class Game
     sealed record ChannelCurseRemoval(int Generation, double At);
     static readonly Store<Player, ChannelCurseRemoval> ChannelCurseRemovals = new();
 
-    static void ArmChannelCurseRemoval(Player player, int generation, double now)
+    static readonly Store<Player, ChannelCurseRemoval> ChannelArcaneSurges = new();
+
+    static void ArmPaidChannelThresholds(Player player, int generation, double now)
     {
         ChannelCurseRemovals.Remove(player);
-        if (CombatLifetime is { IsActive: true }
-            && PlayerStatValues(player).GetValueOrDefault(Stat.RemoveXCursesAfterChannellingFor2Seconds) > 0)
+        ChannelArcaneSurges.Remove(player);
+        if (CombatLifetime is not { IsActive: true }) return;
+        var stats = PlayerStatValues(player);
+        if (stats.GetValueOrDefault(Stat.RemoveXCursesAfterChannellingFor2Seconds) > 0)
             ChannelCurseRemovals.Add(player, new(generation, now + 2));
+        if (stats.GetValueOrDefault(Stat.GainArcaneSurgeFor4SecondsAfterChannellingFor1Second) != 0)
+            ChannelArcaneSurges.Add(player, new(generation, now + 1));
+    }
+
+    static void AdvanceArcaneSurgeOnChannel(Player player, double now)
+    {
+        if (!ChannelArcaneSurges.TryGetValue(player, out var pending) || now < pending.At) return;
+        ChannelArcaneSurges.Remove(player);
+        if (player.PaidChannel is { } payment && payment.Generation == pending.Generation && PaidChannelCurrent(player, payment)
+            && PlayerStatValues(player).GetValueOrDefault(Stat.GainArcaneSurgeFor4SecondsAfterChannellingFor1Second) != 0)
+            GainArcaneSurgeLocked(player, now);
     }
 
     static int DueChannelCurseRemoval(Player player, double now)
@@ -191,6 +206,7 @@ public static partial class Game
     static async Task PlayerDebuffsTick(Player player)
     {
         double now = AreaTime(player);
+        AdvanceArcaneSurgeOnChannel(player, now);
         int removeCurses = DueChannelCurseRemoval(player, now);
         if (!DebuffsOf.TryGetValue(player, out var set) || set.Active.Count == 0) return;
         List<PlayerDebuff> gone = [];
