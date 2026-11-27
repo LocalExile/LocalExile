@@ -12,7 +12,7 @@ using GameServer.Core.World;
 public enum PlayerStatStep : byte
 {
     Sources, Siphoning, SpiritCharges, CryMovement, Golems, Offerings, PanelDefaults, God, Auras, AuraPenetration, CatAspect,
-    AvianCrab, Subscribers, ClassAttributes, OvercapCrit, BlockDamage, AttackSpeed, UtilityFlasks, SelfVulnerability,
+    AvianCrab, Subscribers, ClassAttributes, OvercapCrit, BlockDamage, AttackSpeed, UtilityFlasks, SelfVulnerability, Kintsugi,
     Onslaught, VaalPrevention, VaalAura, SpiritLeadership, TotemAura, Rage, Blind, UsingFlask, SoulEater, MaximumPoolItems,
     ActorScale, Recovery, TimedRecovery, ElementalOffence, TailPanels, Rampage, TailOffence, TailCritical, LeechingDefences, AuraRestriction, AlwaysHit, RecentHits, Ward, Resonance,
 }
@@ -340,6 +340,14 @@ public static partial class Game
         {
             var selfVulnerability = AddSelfVulnerabilityStats(player, stats);
             AddMapHexStats(player, MapModsOf(player), stats, existingVulnerability: selfVulnerability);
+        });
+        Step(PlayerStatStep.Kintsugi, (player, stats, _) =>
+        {
+            const uint conditional = Stat.DamageTakenPlusPctIfNotHitRecentlyFinal;
+            if (stats.GetValueOrDefault(conditional) == 0 ||
+                player.RecentEvents.LastWindow(StatConditions.BeenHit) is not { } hit || hit.Until <= AreaTime(player)) return;
+            stats[conditional] = 0;
+            StatsChangeAt(hit.Until, () => AreaTime(player));
         });
         Step(PlayerStatStep.Onslaught, (player, stats, _) =>
         {

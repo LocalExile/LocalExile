@@ -114,7 +114,10 @@ public static partial class Game
                 if (projectile) player.RecentEvents.Record(TakenProjectileDamage, now);
             }
         }
+        bool wasHitRecently = player.RecentEvents.Happened(StatConditions.BeenHit, now);
         player.RecentEvents.Record(StatConditions.BeenHit, now);
+        if (!wasHitRecently && StatSourceValues(player).GetValueOrDefault(Stat.DamageTakenPlusPctIfNotHitRecentlyFinal) != 0)
+            MarkPlayerStats(player, PlayerStatStep.Kintsugi);
         ResetFragileRegrowthOnHitLocked(player, now);
         RollMovementOnHitLocked(player);
         if (critical) player.LastCritTakenAt = now;
