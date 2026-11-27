@@ -22,6 +22,16 @@ public static partial class Game
         }
     }
 
+    static void IntimidateOnRuthlessHitLocked(SpawnedMonster monster, double ruthlessMore,
+        IReadOnlyDictionary<uint, int> playerStats, double now)
+    {
+        // Every native Ruthless Support level has a positive more multiplier on its Ruthless Blow.
+        if (ruthlessMore <= 1 || playerStats.GetValueOrDefault(Stat.RuthlessHitsIntimidateEnemiesFor4Seconds) == 0
+            || !monster.Hostile || monster.Dead || monster.Life == 0) return;
+        monster.IntimidatedUntil = Math.Max(monster.IntimidatedUntil, now + HitDebuffSeconds);
+        monster.PresentationChanged?.Invoke();
+    }
+
     public const double HitDebuffSeconds = 4;
     public const int HitDebuffTakenPct = 10;
     // BuffDefinitions intimidated and unnerved; neither is IsRecovery, so 0x1c1 carries no values.

@@ -4480,6 +4480,8 @@ public static partial class Game
                     }
                     if (ownerContact && applied is not null)
                     {
+                        if (ruthless > 1 && !spell && (melee ?? SkillsFor(player).IsMelee(gem.Effect)))
+                            IntimidateOnRuthlessHitLocked(m, ruthless, playerStats, at);
                         if (sunder is not null && !sunderShockwave) sunder.RecordEmitter(id, m.Walk.Position(at));
                         var fortificationDamage = RawFortificationDamage(rolled, critical, multiplier);
                         bool strike = !spell && SkillsFor(player).IsStrike(gem.Effect);
