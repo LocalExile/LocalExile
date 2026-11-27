@@ -688,13 +688,14 @@ public static partial class Game
             else player.Area.Buffs.Clear(id, HoarfrostBuffRow, id);
         }
         double vines = ToxicWalkFactor(m);
+        double grasping = StepMonsterGraspingVinesLocked(player, id, m, now);
         double trap = BearTrapWalkFactor(m, now);
         double snare = EnsnaredWalkFactor(m, now);
         if (!m.RuleAilments.Idle) packets.AddRange(AlternateAilmentBuffs(id, $"monster 0x{id:x} ({m.Label})", m.RuleAilments, now));
         bool elementalIdle = a.Idle && now >= m.ReceivedActionUntil;
         bool lowLifeMove = MonsterOnLowLife(m) && m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0;
         bool onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey);
-        if (elementalIdle && !onslaught && !TimedWalkDebuff(now, m) && SpiderHinder(m, now) == 0 && vines == 1 && trap == 1 && snare == 1
+        if (elementalIdle && !onslaught && !TimedWalkDebuff(now, m) && SpiderHinder(m, now) == 0 && vines == 1 && grasping == 1 && trap == 1 && snare == 1
             && m.Effects[Stat.ActionSpeedMinusPct] == 0 && a.WalkFactor == 1 && a.SentActionSpeed == 0 && !m.MaimedMovementShown && !lowLifeMove) return;
         if (!elementalIdle)
         {
@@ -706,7 +707,7 @@ public static partial class Game
             }
         }
         double action = MonsterActionFactor(m, now, freeze: false);
-        var (walk, movementPct) = MonsterWalkModifiers(m, now, action, vines, trap, snare);
+        var (walk, movementPct) = MonsterWalkModifiers(m, now, action, vines, trap, snare, grasping);
         if (walk != a.WalkFactor)
         {
             // PlayerWalk cannot represent zero. Keep the last recoverable speed so thawing or an expiry can restore
@@ -732,7 +733,7 @@ public static partial class Game
             SetStats(player, id, [(key, speed)]);
         }
         bool maimed = TimedWalkDebuff(now, m) || SpiderHinder(m, now) != 0
-            || lowLifeMove || onslaught || trap != 1 || snare != 1;
+            || lowLifeMove || onslaught || trap != 1 || snare != 1 || grasping != 1;
         bool maimShown = m.MaimedMovementShown;
         bool movementChanged = maimed
             ? !maimShown || movementPct != m.MaimedMovementShownPct
@@ -749,12 +750,13 @@ public static partial class Game
         }
     }
 
-    static (double Factor, int Pct) MonsterWalkModifiers(SpawnedMonster m, double now, double action, double vines, double trap, double snare)
+    static (double Factor, int Pct) MonsterWalkModifiers(SpawnedMonster m, double now, double action, double vines,
+        double trap, double snare, double grasping = 1)
     {
         // Maim changes movement only. Bear Trap's movement multiplier also enters the client's movement_velocity stat.
         bool speedFloored = m.Effects[Stat.MovementSpeedCannotBeReducedBelowBase] > 0;
         var movement = MaimedMovementFactor(m, now);
-        double lessMove = trap * snare * (now < m.CoveredInAshUntil ? .8 : 1);
+        double lessMove = trap * snare * grasping * (now < m.CoveredInAshUntil ? .8 : 1);
         if (lessMove != 1 && !(speedFloored && lessMove < 1))
             movement = (movement.Factor * lessMove, (int)Math.Round((100 + movement.Pct) * lessMove - 100));
         double walk = (speedFloored ? Math.Max(1, action) : action) * movement.Factor;
