@@ -627,6 +627,27 @@ public static partial class Game
         player.Placed.Chain = prior;
     }
 
+    sealed record MovingMineTrigger(GameArea Area, double ReadyAt);
+    static readonly RuleTable<Player, MovingMineTrigger> MovingMineReady = new();
+
+    static void DetonateMinesWhileMovingLocked(Player player, double now, (int X, int Y) at)
+    {
+        if (player.PlayerLife == 0 || !player.Walk.Moving(now)
+            || MovingMineReady.TryGetValue(player, out var prior) && ReferenceEquals(prior.Area, player.Area) && now < prior.ReadyAt)
+            return;
+        if (!player.Placed.All.Values.Any(mine => mine.Mine && mine.Landed && mine.Armed <= now && now < mine.Until
+                && double.IsPositiveInfinity(mine.DetonateAt) && MineCanDetonateFrom(mine, at))) return;
+        var stats = CharacterPlayerStats(player);
+        if (stats.GetValueOrDefault(Stat.TriggerDetonateMinesWhileMoving) == 0) return;
+        var skills = SkillsFor(player);
+        int effect = skills.EffectRow("TriggeredDetonateMines");
+        if (effect < 0) return;
+        double rate = Math.Max(.01, 1 + stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct) / 100d);
+        double seconds = skills.CooldownMs(effect, 1) / 1000d / rate;
+        DetonateMinesLocked(player, now);
+        MovingMineReady.AddOrUpdate(player, new(player.Area, now + seconds));
+    }
+
     static bool MineCanDetonateFrom(PlacedSkills.Placed mine, (int X, int Y) playerAt)
     {
         int minimum = GolemStat(mine.Own, Stat.SupportLocusMineCannotDetonateMinesWithinXUnits);
@@ -1267,6 +1288,7 @@ public static partial class Game
                 if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return null;
                 var bytes = new WorldRecordBuilder(player, admission);
                 var playerAt = player.Walk.Position(now);
+                DetonateMinesWhileMovingLocked(player, now, playerAt);
                 foreach (var placed in player.Placed.All.Values.ToArray())
                 {
                     if (player.Connection.LockstepClient && !player.Connection.WorldOutput.PublishedObject(placed.Id).IsReady) continue;
