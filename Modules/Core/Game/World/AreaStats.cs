@@ -34,6 +34,7 @@ public static partial class Game
         if (known && skills.EffectId(effect) is { } id)
         {
             if (IsHeraldAura(id)) typed += Get(Stat.AreaOfEffectPlusPctWithHeraldSkills);
+            if (id == "InfernalCry") typed += Get(Stat.InfernalCryAreaOfEffectPlusPct);
             if (IsDischarge(id) && Get(Stat.DischargeAreaOfEffectPlusPctFinal) is int dischargeArea and not 0)
             {
                 const uint more = Stat.SkillAreaOfEffectPlusPctFinalFromSkillSpecificStat;
