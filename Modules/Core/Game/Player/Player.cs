@@ -1301,6 +1301,18 @@ public static partial class Game
                     double mapRecovery = PanelStats.MapRecoveryMultiplier(RecoveryStat);
                     bool noRegeneration = RecoveryStat(Stat.MapPlayersNoRegenerationIncludingEs) != 0;
                     life *= mapRecovery;
+                    var itemAuras = NearbyItemRegeneration(player, player.Walk.Position(now), now, playerReceiver: true);
+                    double itemLifeRegen = itemAuras.LifePerMinutePct == 0 ? 0
+                        : player.PlayerMaxLife * (double)itemAuras.LifePerMinutePct / 6000
+                            * PanelStats.LifeRegenerationMultiplier(RecoveryStat) * lifeRegenFactor * seconds;
+                    double manaPerSecond = manaRate;
+                    if (itemAuras.ManaRatePct != 0)
+                    {
+                        var movingRecovery = PanelStats.WhileMoving(RecoveryStat, player.Walk.Moving(now));
+                        int ManaWithAura(uint stat) => stat == Stat.ManaRegenerationRatePlusPct
+                            ? ActorScale.Saturate((long)movingRecovery(stat) + itemAuras.ManaRatePct) : movingRecovery(stat);
+                        manaPerSecond = PanelStats.ManaPerMinute(ManaWithAura, player.Pools.Mana) / 60;
+                    }
                     double takenFactor = IncomingStat(Stat.BaseCannotBeDamaged) > 0 ? 0
                         : IncomingResourceDefences.FinalTakenFactor(player.Pools, IncomingStat)
                             * Math.Max(0, 1 + IncomingStat(Stat.DegenEffectPlusPct) / 100.0);
@@ -1342,7 +1354,7 @@ public static partial class Game
                     player.EnergyShield.Advance(recoveryFrom, now, RecoveryStat, true);
                     double periodicLife = periodicRegenStart is double start ? periodicRegenPerSecond
                         * (PeriodicRegenSeconds(now - start) - PeriodicRegenSeconds(recoveryFrom - start)) : 0;
-                    player.EnergyShield.Gain(leeched.EnergyShield + (convertLifeRegen ? lifeRate * seconds + periodicLife : 0), esCeiling);
+                    player.EnergyShield.Gain(leeched.EnergyShield + (convertLifeRegen ? lifeRate * seconds + periodicLife + itemLifeRegen : 0), esCeiling);
                     double fortificationLife = FortificationOf(player).TakeRecovery(AreaTime(player));
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
                     double wardBreakLife = player.WardBreak.TakeRecovery(now) * (noRegeneration ? 0 : mapRecovery);
@@ -1356,7 +1368,7 @@ public static partial class Game
                     AdvanceShieldRecoupLocked(player, now, RecoveryStat, mapRecovery, esCeiling);
                     // Flask recovery alone may pass Low Life under Petrified Blood. Every other source, leech included,
                     // stops at the boundary; leech instances stay alive, but their recovery above Low Life is ignored.
-                    double nonFlaskLife = (zealotsOath ? 0 : lifeRate * seconds + periodicLife
+                    double nonFlaskLife = (zealotsOath ? 0 : lifeRate * seconds + periodicLife + itemLifeRegen
                         + (fortificationLife + wardBreakLife + preventedLife + unhingedHitLife) * lifeRegenFactor)
                         + leeched.Life + recoupLife + lifeRecharge;
                     // Vaal Pact: "Cannot Recover Life other than from Leech" — only leech recovers life here; the
@@ -1365,7 +1377,7 @@ public static partial class Game
                     if (vaalPact) { nonFlaskLife = leeched.Life; life = 0; }
                     // Only the base regeneration rate is known to the client; every other source reaches it by the update.
                     lifeUnpredicted = instantLifeChanged || life > 0 || leeched.Life > 0 || recoupLife > 0 || lifeRecharge > 0
-                        || periodicLife > 0 || fortificationLife > 0 || wardBreakLife > 0
+                        || periodicLife > 0 || itemLifeRegen > 0 || fortificationLife > 0 || wardBreakLife > 0
                         || unhingedHitLife > 0 || preventedLife > 0;
                     AdvanceTincturesLocked(player, now, seconds, recoveryStats, out double tinctureManaDrain,
                         out double tinctureLifeDrain, ref deactivatedTinctures);
@@ -1405,7 +1417,7 @@ public static partial class Game
                     }
                     lifeCommitted = player.PlayerLife;
                     bool survived = CompleteResourceRecoveryLocked(player, recoveryFrom, now, recoveryStats,
-                        mana + manaRate * seconds + leeched.Mana - BladefallManaSpent(player, seconds) - tinctureManaDrain, manaBefore, manaCap, ref manaCarry);
+                        mana + manaPerSecond * seconds + leeched.Mana - BladefallManaSpent(player, seconds) - tinctureManaDrain, manaBefore, manaCap, ref manaCarry);
                     lifeAfter = player.PlayerLife;
                     if (survived && periodicRegenStart is double cycleStart
                         && RecoveryStat(Stat.GuardianRemoveCursesAndStatusAilmentsEvery10Seconds) != 0
