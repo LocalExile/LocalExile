@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Diagnostics;
+using GameServer.Core.World;
 
 public static partial class Game
 {
@@ -90,19 +91,27 @@ public static partial class Game
 
     // A use's charges taken from the flask (still in its cell, with enough charges: checked again under the gate, as a
     // gain or another use may have run meanwhile) and sent (S→C 0xbf): the spent flask, or null when there were too few.
-    public static async Task<InventoryItem?> SpendFlask(Player player,
-        InventoryItem flask, Flasks.Flask charges, uint slot, Func<bool>? still = null, Action<InventoryItem>? accepted = null)
+    public static Task<InventoryItem?> SpendFlask(Player player,
+        InventoryItem flask, Flasks.Flask charges, uint slot, Func<bool>? still = null, Action<InventoryItem>? accepted = null) =>
+        CommitFlaskUse(player, flask, charges, slot, still, accepted is null ? null : (item, _) => accepted(item));
+
+    static async Task<InventoryItem?> CommitFlaskUse(Player player, InventoryItem flask, Flasks.Flask charges,
+        uint slot, Func<bool>? still, Action<InventoryItem, int>? accepted)
     {
         InventoryItem? spent = null;
         await ChangeFlaskBar(player, items =>
         {
             if (still is not null && !still()) return null;
             bool enough = false;
+            int spentCharges = 0;
+            int preserveChance = accepted is null ? 0 : PlayerStat(player, Stat.FlasksPctChanceToNotConsumeCharges);
             var done = items.Change(PlayerInventories.Flask, flask.Id, i =>
             {
                 var after = Flasks.Spend(i, charges);
                 enough = after is not null;
-                return after ?? i;
+                if (after is null || preserveChance > 0 && RandomRolls.Chance(preserveChance, 100, AreaRng(player))) return i;
+                spentCharges = i.Charges - after.Charges;
+                return after;
             });
             if (!enough || done is null) return null;
             spent = done;
@@ -111,7 +120,7 @@ public static partial class Game
                 double now = AreaTime(player);
                 if (player.EntryProtection.End(now, player.Walk.Position(now), action: true) is ushort)
                     player.Area.Buffs.Clear(player.Id, GracePeriod.BuffRow, player.Id);
-                accepted(done);
+                accepted(done, spentCharges);
                 ApplyEquipmentFlaskCleansesLocked(player, now);
                 if (player.PlayerLife > 0 && player.PlayerLife < player.PlayerMaxLife)
                 {

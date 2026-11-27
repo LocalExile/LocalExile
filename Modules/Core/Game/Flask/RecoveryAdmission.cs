@@ -164,9 +164,16 @@ public static partial class Game
     static void ApplyEquipmentFlaskCleansesLocked(Player player, double now)
     {
         if (!player.IncomingAilments.Bleeding(now) && !player.ElementalAilments.HasEffects
-            && FlameTouchedOf(player)?.Source is null) return;
+            && player.RuleAilments.Idle && FlameTouchedOf(player)?.Source is null) return;
         // Read equipment at the paid use, after the flask's own suffix has had a chance to grant immunity.
         var stats = CharacterStatSources(player).Stats;
+        if (stats.GetValueOrDefault(Stat.DispelStatusAilmentsOnFlaskUse) != 0)
+        {
+            RemoveFlaskChillFreezeLocked(player, now, 0);
+            player.ElementalAilments.RemoveOrProtectIgnite(now, 0);
+            player.ElementalAilments.RemoveOrProtectShock(now, 0);
+            player.RuleAilments.Clear();
+        }
         if (stats.GetValueOrDefault(Stat.RemoveBleedOnFlaskUse) != 0)
             player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
         if (stats.GetValueOrDefault(Stat.RemoveIgniteAndBurningOnFlaskUse) != 0)
