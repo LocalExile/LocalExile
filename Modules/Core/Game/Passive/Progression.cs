@@ -184,6 +184,16 @@ public static partial class Game
         if (sources.GetValueOrDefault(Stat.AdditiveModifiersToMinionAttackSpeedAlsoAffectYou) != 0)
             sources[Stat.AttackSpeedPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.AttackSpeedPlusPct)
                 + sources.GetValueOrDefault(Stat.MinionAttackSpeedPlusPct) + sources.GetValueOrDefault(Stat.MinionAttackAndCastSpeedPlusPct));
+        int lightRadius = sources.GetValueOrDefault(Stat.LightRadiusPlusPct);
+        if (lightRadius != 0)
+        {
+            if (sources.GetValueOrDefault(Stat.LightRadiusAdditiveModifiersApplyToDamage) != 0)
+                sources[Stat.DamagePlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.DamagePlusPct) + lightRadius);
+            int areaShare = sources.GetValueOrDefault(Stat.LightRadiusAdditiveModifiersApplyToAreaPctValue);
+            if (areaShare != 0)
+                sources[Stat.SkillAreaOfEffectPlusPct] = ActorScale.Saturate(
+                    sources.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) + (long)lightRadius * areaShare / 100);
+        }
         ApplyRecoveryKeystoneStats(sources);
         ApplyDamageTakenKeystoneStats(sources);
         if (sources.GetValueOrDefault(Stat.KeystoneQuietMight) != 0)

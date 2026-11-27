@@ -143,7 +143,11 @@ public static partial class Game
         player.PlayerMana -= (uint)Math.Min(toMana, player.PlayerMana);
         if (ResourceEffectsCurrent(player, state))
         {
-            state.Mana.Hit(at, recoupable, Get(Stat.DamageTakenGoesToManaPct), ManaRecoupSeconds(Get));
+            int warcryRecoup = Get(Stat.WarcryDamageTakenGoesToManaPct);
+            int manaRecoup = Get(Stat.DamageTakenGoesToManaPct);
+            if (warcryRecoup != 0 && player.RecentEvents.Happened(StatConditions.UsedWarcry, at))
+                manaRecoup = ActorScale.Saturate((long)manaRecoup + warcryRecoup);
+            state.Mana.Hit(at, recoupable, manaRecoup, ManaRecoupSeconds(Get));
             int delayedPct = Get(Stat.FourSecondsAfterBeingHitLoseLifeEqualToXPctOfHit);
             long delayed = recoupable * (long)delayedPct / 100;
             if (delayed > 0) state.DelayedHitLifeLoss.Enqueue((uint)Math.Min(uint.MaxValue, delayed), at + 4);

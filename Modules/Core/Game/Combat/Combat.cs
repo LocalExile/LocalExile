@@ -4063,6 +4063,12 @@ public static partial class Game
                         }
                         if (additionalIncreased != 0) blindedProfile = Profile(exertedIncreased + additionalIncreased);
                         pen = Penetration.Of(playerStats, Stats, attack: !spell, skillStats, local);
+                        if (!spell && effectId == "FrostBlades"
+                            && playerStats.GetValueOrDefault(Penetration.ElementalProhibition) == 0
+                            && skillStats.GetValueOrDefault(Penetration.ElementalProhibition) == 0)
+                            pen = pen with { Cold = ActorScale.Saturate((long)pen.Cold
+                                + playerStats.GetValueOrDefault(global::Stat.FrostBladesMeleeDamagePenetratesPctColdResistance)
+                                + skillStats.GetValueOrDefault(global::Stat.FrostBladesMeleeDamagePenetratesPctColdResistance)) };
                         mods = HitResistMods(playerStats, skillStats, local);
                         sweepMultiplier = (retainedAttack?.CriticalMultiplier ?? SupportedCriticalMultiplier(player, skillId, sourceWeapon))
                             + flurryBonus.CriticalMultiplier;
