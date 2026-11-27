@@ -68,7 +68,7 @@ public partial class Program
         // The area stats the instance is played with (0x1d's first list, InstanceEvents.AreaStats): the client
         // generates its level with them, so the Gateway does too. Composed by the instance's first preparation.
         var areaLeague = ServerLeagues.Resolve(leagueForm, league, LeagueCatalog.Startup);
-        var areaRequest = new AreaStatsRequest(characterName, league, areaHash, map);
+        var areaRequest = new AreaStatsRequest(characterName, league, areaHash, map) { Seed = authSeed, HardMode = areaLeague.HardMode };
         var areaStats = instance.AreaStats(() => InstanceEvents.ComposeAreaStats(areaLeague, areaRequest));
         var areaDisplayStats = instance.AreaDisplayStats(() => InstanceEvents.ComposeAreaDisplayStats(areaLeague, areaRequest));
         // The league content category (0x1d +0x28, InstanceEvents.LeagueCategory): the client picks the topology by it.
