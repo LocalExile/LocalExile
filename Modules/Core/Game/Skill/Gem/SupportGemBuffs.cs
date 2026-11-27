@@ -157,7 +157,14 @@ public static partial class Game
             if (value != 0 && name is var key)
                 stats[key] = (int)Math.Clamp(stats.GetValueOrDefault(key) + value, int.MinValue, int.MaxValue);
         }
-        long effect = Math.Max(0, 100L + Get(Stat.ArcaneSurgeEffectPlusPct));
+        long flaskEffect = 0;
+        int flaskShare = Get(Stat.AdditiveFlaskEffectModifiersApplyToArcaneSurgeAtPctValue);
+        if (flaskShare != 0)
+        {
+            long increase = FlaskEffectScaling.GlobalIncrease(Get, player.Pools.Level) + Get(Stat.FlaskEffectOnSelfPlusPct);
+            flaskEffect = (long)Math.Clamp((decimal)increase * flaskShare / 100, int.MinValue, int.MaxValue);
+        }
+        long effect = Math.Clamp(100L + Get(Stat.ArcaneSurgeEffectPlusPct) + flaskEffect, 0, int.MaxValue);
         long Buff(int value) => value * effect / 100;
         Add(Stat.HasArcaneSurge, 1);
         int castSpeed = Math.Max(timed ? player.SupportGems.ArcaneSurgeCastSpeedPct : 0, fromFlask ? ArcaneSurgeCastSpeed : 0);
