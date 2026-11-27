@@ -316,7 +316,7 @@ public static partial class Game
         if (flesh is not null)
         {
             var skills = SkillsFor(player);
-            fleshRadius = AuraRadius.Of(flesh, player.Pools.AuraAreaPct, skills, Stats);
+            fleshRadius = FleshAndStoneRadius(player, flesh, playerStats.GetValueOrDefault(Stat.FleshAndStoneAreaOfEffectPlusPct));
             if (flesh.Stance != "Sand")
                 fleshPhysical = AuraCatalog.FleshAndStonePhysicalTaken(flesh, player.Pools.AuraEffectPct, skills, Stats);
         }
