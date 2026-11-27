@@ -171,6 +171,7 @@ public static partial class Game
         AddBannerAuraStats(player, sources);
         AddWildSavageryStats(player, sources);
         AddPlayerSapStats(player, sources);
+        AddGroundContactStats(player, sources);
         AddOnHitMovementStats(player, sources);
         AddFragileRegrowthStats(player, sources);
         sources = WithLinks(player, GameEvents.WithPlayerStatSources(player, WithQuestStats(player, WithWardBreak(player, WithFortification(player, WithCharges(player, WithSupportGemBuffs(player, sources))), equipment, inactive))));
