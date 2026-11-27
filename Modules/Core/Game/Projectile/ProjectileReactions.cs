@@ -18,7 +18,7 @@ public static partial class Game
         double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
         if (shot.ActualCaster is null)
         {
-            player.LastEnemyHitAt = now;
+            RecordEnemyHitForRegeneration(player, target, now);
             // The "recently" stats (issue #504): a projectile hit is an enemy hit, and a critical one is a crit.
             player.RecentEvents.RecordHit(now, critical, attack: !shot.Spell && !shot.FromTrapOrMine && !shot.Mirage
                 && (shot.Effect < 0 || SkillsFor(player).IsAttack(shot.Effect)));

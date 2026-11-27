@@ -531,6 +531,52 @@ public static partial class Game
 
     public const uint EnemyRegenerationOnHit = Stat.EnemyLifeRegenerationRatePlusPctFor4SecondsOnHit;
 
+    readonly record struct EnemyRegenWindow(uint Source, double From, double Until, int Percent);
+    static readonly RuleTable<SpawnedMonster, List<EnemyRegenWindow>> EnemyRegenWindows = new();
+
+    static void RecordEnemyHitForRegeneration(Player player, SpawnedMonster target, double at)
+    {
+        player.LastEnemyHitAt = at;
+        int percent = player.Pools.EnemyRegenerationOnHitPct;
+        if (percent == 0 || target.Life == 0) return;
+        var windows = EnemyRegenWindows.GetOrCreateValue(target);
+        windows.RemoveAll(window => window.Until < at - RecentlySeconds);
+        for (int i = windows.Count - 1; i >= 0; i--)
+        {
+            var held = windows[i];
+            if (held.Source != player.Id || held.Percent != percent || held.Until < at) continue;
+            windows[i] = held with { Until = Math.Max(held.Until, at + RecentlySeconds) };
+            return;
+        }
+        windows.Add(new(player.Id, at, at + RecentlySeconds, percent));
+    }
+
+    static double EnemyRegenWindowFactor(SpawnedMonster monster, double from, double now)
+    {
+        if (!EnemyRegenWindows.TryGetValue(monster, out var windows)) return 1;
+        double factorSeconds = 0, cursor = from;
+        while (cursor < now)
+        {
+            int strongest = 0;
+            double next = now;
+            foreach (var window in windows)
+            {
+                if (window.Until <= cursor) continue;
+                if (window.From > cursor) next = Math.Min(next, window.From);
+                else
+                {
+                    next = Math.Min(next, window.Until);
+                    if (Math.Abs((long)window.Percent) > Math.Abs((long)strongest)) strongest = window.Percent;
+                }
+            }
+            factorSeconds += (next - cursor) * Math.Max(0, 1 + strongest / 100d);
+            cursor = next;
+        }
+        windows.RemoveAll(window => window.Until <= now);
+        if (windows.Count == 0) EnemyRegenWindows.Remove(monster);
+        return factorSeconds / (now - from);
+    }
+
     /// <summary>One regeneration step over the living, damaged monsters (in the area's frame): the ones whose life
     /// changed, with their new life. The part of the step within 4 s of the player's last hit on a monster regenerates at
     /// (1 + <paramref name="onHitPct"/> / 100) of its rate, at least 0.</summary>
@@ -566,7 +612,8 @@ public static partial class Game
             double recently = Math.Max(0, Math.Min(now, m.PlayerHitAt + RecentlySeconds) - Math.Max(now - seconds, m.PlayerHitAt));
             perSecond *= 1 - recently / seconds * (1 - Math.Max(0, 1 + onHitPct / 100.0));
         }
-        if (perSecond > 0 && seconds > 0) perSecond *= FrostBombRegenerationFactor(m, now - seconds, now);
+        if (perSecond > 0 && seconds > 0)
+            perSecond *= EnemyRegenWindowFactor(m, now - seconds, now) * FrostBombRegenerationFactor(m, now - seconds, now);
         if (perSecond <= 0 && spreadRecovery <= 0) return;
         double total = m.Regen + Math.Max(0, perSecond) * seconds + spreadRecovery;
         uint whole = (uint)Math.Truncate(total);

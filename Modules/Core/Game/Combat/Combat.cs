@@ -759,7 +759,8 @@ public static partial class Game
                     if (GoreShockwaveForHit(player, playerStats) is { } gore)
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
                 }
-                player.LastEnemyHitAt = m.PlayerHitAt = AreaTime(player);
+                m.PlayerHitAt = AreaTime(player);
+                RecordEnemyHitForRegeneration(player, m, m.PlayerHitAt);
                 // The "recently" stats (issue #504): hit an enemy, and crit with it when the roll was a critical one.
                 player.RecentEvents.RecordHit(m.PlayerHitAt, critical, attack: true);
                 if (m.Hostile) player.RecentEvents.Record(OwnedEnemyHitRecently, m.PlayerHitAt);
@@ -4942,7 +4943,8 @@ public static partial class Game
             player.RecentEvents.Record(OwnedEnemyHitRecently, hitNow);
         if (allyAt is null)
         {
-            player.LastEnemyHitAt = m.PlayerHitAt = hitNow;
+            m.PlayerHitAt = hitNow;
+            RecordEnemyHitForRegeneration(player, m, hitNow);
             player.RecentEvents.Record(StatConditions.HitEnemy, m.PlayerHitAt);
             GainConvergenceOnHitLocked(player, m, m.PlayerHitAt, playerStats);
         }
