@@ -145,7 +145,7 @@ public static partial class Game
         {
             g.BlockedAt = now;
             int linkedRecovery = protective
-                ? ScaledLinkStat(link!, Stat.BulwarkLinkGrantsRecoverXLifeOnBlock, LinkBuffPercent(g, currentPlayer)) : 0;
+                ? ScaledLinkStat(link!, Stat.BulwarkLinkGrantsRecoverXLifeOnBlock, LinkBuffPercent(player, g, link!, currentPlayer, now)) : 0;
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(name => effects[name]))
             {
                 long recovery = m.MaxLife * (long)effects[Stat.RecoverPctOfMaximumLifeOnBlock] / 100
@@ -204,7 +204,7 @@ public static partial class Game
         long interceptedCarry = 0;
         if (link is { EffectId: "SoulLink" })
         {
-            long effect = LinkBuffPercent(g, currentPlayer);
+            long effect = LinkBuffPercent(player, g, link, currentPlayer, now);
             soulDamageTaken = SoulLinkDamageTaken(link, effect);
             interceptedPct = Math.Clamp(ScaledLinkStat(link, Stat.SoulLinkGrantsTakePctOfHitDamageFromSoulLinkSourceEnergyShieldBeforeYou,
                 effect), 0, 100);

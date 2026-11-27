@@ -4,6 +4,7 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    const string LinkedTargetRecent = "linked_target";
     // number_of_active_links: one per link (each source buff's condition stat). The client's derived aura effect
     // (0x142829960) and PassiveBonus add non_curse_aura_effect_+%_while_linked (Absolution) only while it is nonzero.
     static Dictionary<uint, int> WithLinks(Player player, Dictionary<uint, int> sources)
@@ -85,6 +86,7 @@ public static partial class Game
         {
             SkillStats = gem.Stats,
             Until = infinite ? double.PositiveInfinity : now + seconds,
+            HalfAt = infinite ? double.PositiveInfinity : now + seconds / 2,
             ManaPerMinute = paysLife ? 0 : costPerMinute,
             LifePerMinute = paysLife ? costPerMinute : 0, LifePaidAt = now,
             SourceBuff = player.NextBuff++, TargetBuff = player.NextBuff++, SourceRow = rows.Source, TargetRow = rows.Target,
@@ -92,6 +94,7 @@ public static partial class Game
         if (player.Companion is { } comp && comp.EntityId == target)
             LinkTargetTags.Add(link, new(isCompanion: true, isPermanent: comp.IsPermanent, comp.Monster));
         player.Links.Add(link);
+        player.RecentEvents.Record(LinkedTargetRecent, now);
         if (effectId == "IntuitiveLink") CaptureIntuitiveLink(player, link, gem);
         uint? buffDuration = infinite ? null : Buff.Seconds(seconds);
         player.Area.Buffs.Set(player.Id, new(rows.Source, player.Id, skillId, U68: buffDuration, Tag: link.SourceBuff));
@@ -196,8 +199,12 @@ public static partial class Game
         }
     }
 
-    static long LinkBuffPercent(GolemState.Golem fighter, IReadOnlyDictionary<uint, int> casterStats) =>
+    static long LinkBuffPercent(Player player, GolemState.Golem fighter, LinkSkills.Link link,
+        IReadOnlyDictionary<uint, int> casterStats, double now) =>
         Math.Max(0, 100L + casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPct)
+            + (now >= link.HalfAt ? casterStats.GetValueOrDefault(Stat.LinkEffectPlusPctWhen50PctExpired) : 0)
+            + (casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPctIfLinkedTargetRecently) is int recent and not 0
+                && player.RecentEvents.LastWindow(LinkedTargetRecent) is { } window && window.From <= now && now < window.Until ? recent : 0)
             + fighter.InheritedMods.Effects[Stat.LinkBuffEffectOnSelfPlusPct]
             + (fighter.Definition.Kind == "AnimatedGuardian" ? casterStats.GetValueOrDefault(Stat.LinkBuffEffectPlusPctOnAnimateGuardian) : 0));
 
@@ -216,7 +223,7 @@ public static partial class Game
         if (ActiveMinionLink(player, fighter, now) is not { } link) return 1;
         var stats = PlayerStatValues(player);
         double damageTaken = HallowedMonarchDamageTaken(link, stats);
-        return link.EffectId == "SoulLink" ? damageTaken * SoulLinkDamageTaken(link, LinkBuffPercent(fighter, stats)) : damageTaken;
+        return link.EffectId == "SoulLink" ? damageTaken * SoulLinkDamageTaken(link, LinkBuffPercent(player, fighter, link, stats, now)) : damageTaken;
     }
 
     readonly record struct MinionLinkOffence(int FireMin = 0, int FireMax = 0, int Ignite = 0,
@@ -226,7 +233,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> casterStats, double now)
     {
         if (ActiveMinionLink(player, fighter, now) is not { } link) return default;
-        long effect = LinkBuffPercent(fighter, casterStats);
+        long effect = LinkBuffPercent(player, fighter, link, casterStats, now);
         if (link.EffectId == "DestructiveLink")
             return new(MainHandCrit: player.Pools.AttackCriticalStrikeChance,
                 CritMultiplier: ScaledLinkStat(link, Stat.CriticalLinkGrantsBaseCriticalStrikeMultiplierPlus, effect),
