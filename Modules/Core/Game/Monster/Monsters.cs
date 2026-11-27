@@ -3273,6 +3273,13 @@ public static partial class Game
             physicalDamage = (int)((long)physicalDamage * kept / damage);
             damage = kept;
         }
+        if (m.Hostile && !m.Dead && m.Life > 0 && damage > 0 && StatOf(Stat.EnemyZeroElementalResistanceWhenHit) != 0)
+            foreach (var (type, range) in ailmentTaken.Components)
+                if (range.Min > 0 && DamageTypes.IsElemental(type))
+                {
+                    var zero = m.ZeroElementalResistanceUntil ??= new double[Enum.GetValues<DamageType>().Length];
+                    zero[(int)type] = Math.Max(zero[(int)type], now + 4);
+                }
         if (blocked) RecoverOnBlockLocked(player, stats, now, attackHit);
         // A blocked hit recoups the share it deals (ailmentTaken holds it).
         RecoupHitLocked(player, ailmentTaken.Select((_, r) =>

@@ -171,6 +171,10 @@ public static partial class Game
         Penetration.PerType pen, double now = double.NaN)
     {
         var resistance = HitMitigation.Resistance(Monsters, m.Variety, m.Level, type);
+        if (m.ZeroElementalResistanceUntil is { } zeroResistance && DamageTypes.IsElemental(type)
+            && zeroResistance[(int)type] > now)
+            return resistance with { Value = 0, Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type)
+                + (type == DamageType.Cold && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0 ? pen.ColdVsChilled : 0) };
         // Doryani's Prototype ("Nearby Enemies have Lightning Resistance equal to yours"): while a wearer keeps his own
         // resistance on the monster (EnemyDebuffsTick's zone), the whole composed value is replaced with it — negative
         // and zero included — and only the cap and penetration still apply. Zero-alloc when no source values are set;

@@ -190,6 +190,33 @@ public static partial class Game
         }
     }
 
+    static void StealMonsterChargesOnHitLocked(Player player, SpawnedMonster monster, double now, int chance, Random random)
+    {
+        if (chance <= 0 || player.PlayerLife == 0 || !monster.Hostile || monster.Dead || monster.Life == 0
+            || monster.Invulnerable || !MonsterCharges.TryGetValue(monster, out var source)) return;
+        bool endurance = source.Endurance > 0 && source.EnduranceUntil > now;
+        bool frenzy = source.Frenzy > 0 && source.FrenzyUntil > now;
+        bool power = source.Power > 0 && source.PowerUntil > now;
+        if (!(endurance || frenzy || power) || !RandomRolls.Chance(chance, 100, random)) return;
+        var recipient = ChargesOf(player);
+        if (endurance)
+        {
+            source.Endurance--;
+            recipient.Enqueue(new ChargeEvent.Grant(ChargeType.Endurance, 1, "stolen from a monster"));
+        }
+        if (frenzy)
+        {
+            source.Frenzy--;
+            recipient.Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "stolen from a monster"));
+        }
+        if (power)
+        {
+            source.Power--;
+            recipient.Enqueue(new ChargeEvent.Grant(ChargeType.Power, 1, "stolen from a monster"));
+        }
+        SyncMonsterChargeStatsLocked(player.Area, monster.ObjectId, monster, source, now);
+    }
+
     /// <summary>Steps monster charge expiry and periodic generators (<c>of Endurance</c>, <c>Charged</c>,
     /// <c>Enraging</c>) once per recovery tick (every 0.5 s).</summary>
     public static void StepMonsterChargesLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now, Random rng)
