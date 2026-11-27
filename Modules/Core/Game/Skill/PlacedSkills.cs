@@ -1143,7 +1143,7 @@ public static partial class Game
             if (!m.Dead && !spell && rolled[DamageType.Physical].Max > 0)
             {
                 var bleed = RepeatAilment(profile.Bleed, targetAilmentMore);
-                foreach (var packet in BleedOnHitLocked(player, id, m, bleed, critical, now) ?? [])
+                foreach (var packet in BleedOnHitLocked(player, id, m, bleed, critical, now, ownerBleed: false) ?? [])
                     player.Minions.OutputQueue.Add(new(packet, "trap/mine bleed", id, m));
             }
             if (hex is not null)

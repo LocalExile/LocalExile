@@ -1719,6 +1719,7 @@ public static partial class Game
             RecentlyHitEnemyEvasionPct = EquipmentInput(Stat.EnemyEvasionPlusPctIfYouHaveHitThemRecently),
             VsBlindedCriticalPct = EquipmentInput(VsBlindedCriticalStat),
             VsPoisonedCriticalPct = EquipmentInput(Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies),
+            ChillsUnchilledEnemiesOnBleed = EquipmentInput(Stat.NonChilledEnemiesYouBleedAreChilled) != 0,
             WhileMovingStats = WhileMovingInputs.Any(n => EquipmentInput(n) != 0),
         };
     }

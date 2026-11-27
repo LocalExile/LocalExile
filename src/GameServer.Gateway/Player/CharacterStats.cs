@@ -81,6 +81,7 @@ public static class CharacterStats
         public int RecentlyHitEnemyEvasionPct { get; init; }
         public int VsBlindedCriticalPct { get; init; }
         public int VsPoisonedCriticalPct { get; init; }
+        public bool ChillsUnchilledEnemiesOnBleed { get; init; }
         public bool WhileMovingStats { get; init; }
         public bool ConvertSuppressionToSpellDodge { get; init; }
         public int BaseSpellDodgeChance { get; init; }

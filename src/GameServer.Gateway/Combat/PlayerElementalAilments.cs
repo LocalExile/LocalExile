@@ -21,7 +21,10 @@ public sealed class PlayerElementalAilments
         public Func<uint, int>? SourceStats { get; init; }
     }
     // Source: the monster whose hit inflicted it, for damage taken from that enemy (an ignite from a Blinded one).
-    sealed record Effect(Kind Kind, double From, double Until, double Magnitude, uint? Source = null);
+    sealed record Effect(Kind Kind, double From, double Until, double Magnitude, uint? Source = null)
+    {
+        public uint? Holder { get; init; }
+    }
     readonly List<Effect> effects = [];
     readonly double[] protectedUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
     double carry;
@@ -38,7 +41,8 @@ public sealed class PlayerElementalAilments
             rate = Math.Max(.25, rate);
             retimed = rate != expiryRate && effects.Count > 0;
             for (int i = 0; i < effects.Count; i++)
-                effects[i] = effects[i] with { Until = RecipientEffectTime.RetimedDeadline(effects[i].Until, now, expiryRate, rate) };
+                if (effects[i].Holder is null)
+                    effects[i] = effects[i] with { Until = RecipientEffectTime.RetimedDeadline(effects[i].Until, now, expiryRate, rate) };
             expiryRate = rate;
         }
         if (retimed) Changed?.Invoke();
@@ -254,6 +258,26 @@ public sealed class PlayerElementalAilments
                     Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0)));
             if (kind is not (Kind.Chill or Kind.Shock) || magnitude >= 5) AddLocked(kind, magnitude, seconds, now, get, random);
         }
+    }
+
+    /// <summary>Holds a non-damaging ailment until its external condition ends. Other sources retain their duration.</summary>
+    public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get)
+    {
+        lock (effects)
+        {
+            double magnitude = until <= now || Immune(Kind.Chill, get) || IsProtected(Kind.Chill, now) ? 0
+                : Math.Min(30, Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100d)));
+            int index = effects.FindIndex(effect => effect.Kind == Kind.Chill && effect.Holder == holder);
+            if (index >= 0)
+            {
+                var old = effects[index];
+                if (magnitude >= 5 && old.Magnitude == magnitude && old.Until == until) return;
+                effects.RemoveAt(index);
+            }
+            else if (magnitude < 5) return;
+            if (magnitude >= 5) effects.Add(new(Kind.Chill, now, until, magnitude) { Holder = holder });
+        }
+        Changed?.Invoke();
     }
 
     // Integrate strongest ignite through every start/end boundary: a weaker, longer ignite can resume.

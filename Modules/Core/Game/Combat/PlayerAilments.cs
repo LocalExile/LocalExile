@@ -166,6 +166,7 @@ public static partial class Game
             // Commit the mode outcome inside lethal damage, before disconnects or network writes can intervene.
             RecordHardcoreDeath(player);
         }
+        RefreshBleedingChillLocked(player, until, stats);
         if (previousAction != player.ElementalAilments.ActionFactor(until)) player.ApplyMovementSpeed();
         return damage;
     }

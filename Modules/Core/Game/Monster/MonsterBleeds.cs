@@ -119,7 +119,7 @@ public static partial class Game
     // (wiki Bleeding, Aggravate): they deal damage as though it moved for the rest of their durations.
     // shortcut: callers only come here for a hit that dealt physical damage, so a hit without any never aggravates.
     public static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
-        MonsterIgnites.Settings settings, bool critical, double now, bool reflect = false)
+        MonsterIgnites.Settings settings, bool critical, double now, bool reflect = false, bool ownerBleed = true)
     {
         if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
@@ -140,6 +140,14 @@ public static partial class Game
                 player.IgniteRandom, out double perSecond)) return null;
         player.Area.ActiveBleedMonsters.Add(id);
         InflictedLocked(player, target, AilmentType.Bleed, now + settings.Seconds);
+        if (ownerBleed && player.Pools.ChillsUnchilledEnemiesOnBleed
+            && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) == 0)
+        {
+            var stats = CharacterPlayerStats(player);
+            if (!MonsterElementalAilments.CannotInflict("chill", stats.GetValueOrDefault))
+                InflictedLocked(player, target, target.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, 2, now,
+                    stats.GetValueOrDefault, stat => target.Effects[stat]));
+        }
         // Rupture Support: the critical strike that inflicted this bleeding also ruptures the target.
         if (critical && settings.RupturePercent > 0)
         {
@@ -168,18 +176,26 @@ public static partial class Game
         {
             double now = ProjectileWorldTime(player);
             if (m.Dead || m.Life == 0 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) return;
-            packets = BleedOnHitLocked(player, id, m, new(100, perSecond, perSecond, perSecond, perSecond, seconds, 100), false, now);
+            packets = BleedOnHitLocked(player, id, m, new(100, perSecond, perSecond, perSecond, perSecond, seconds, 100), false, now, ownerBleed: false);
             log = BleedingLog(id, m, false, now);
         }
         await SendDotBuff(player, packets, log);
+    }
+
+    static void RefreshBleedingChillLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    {
+        const uint source = Stat.ChilledWhileBleeding;
+        double until = player.PlayerLife > 0 && stats.GetValueOrDefault(source) != 0
+            ? player.IncomingAilments.BleedingUntil(now) : double.NegativeInfinity;
+        player.ElementalAilments.HoldChill(source, 10, until, now, stats.GetValueOrDefault);
     }
 
     public static string BleedingLog(uint id, SpawnedMonster target, bool critical, double now) =>
         $"monster 0x{id:x} ({target.Label}) bleeding{(critical ? " from a critical hit" : "")} for {target.Bleeds.Until - now:0.##} s";
 
     public static void BleedOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
-        MonsterIgnites.Settings settings, bool critical, double now, bool reflect = false) =>
-        QueueDotBuff(session, BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect),
+        MonsterIgnites.Settings settings, bool critical, double now, bool reflect = false, bool ownerBleed = true) =>
+        QueueDotBuff(session, BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, ownerBleed),
             BleedingLog(id, target, critical, now));
 
     /// <summary>A bleeding monster's mitigation: its physical damage over time taken (resistance, damage taken, Pride;
