@@ -1885,7 +1885,12 @@ public static partial class Game
     {
         RecordUsedSkillLocked(player, acceptedAt, effect, activated);
         bool movement = SkillsFor(player).IsMovement(effect);
-        if (movement) player.RecentEvents.Record(StatConditions.UsedMovementSkill, acceptedAt);
+        if (movement)
+        {
+            player.RecentEvents.Record(StatConditions.UsedMovementSkill, acceptedAt);
+            if (activated && StatSourceValues(player).GetValueOrDefault(Stat.GainArcaneSurgeOnMovementSkillUse) > 0)
+                GainArcaneSurgeLocked(player, acceptedAt);
+        }
         if (SkillsFor(player).IsTravel(effect)) player.RecentEvents.Record(UsedTravelSkillRecently, acceptedAt);
         if (movement && IsDashEffect(SkillsFor(player).EffectId(effect)))
             player.RecentEvents.Record(StatConditions.UsedDash, acceptedAt);
