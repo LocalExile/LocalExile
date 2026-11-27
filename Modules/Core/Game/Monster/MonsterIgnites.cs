@@ -292,6 +292,7 @@ public static partial class Game
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (playerIgnite && target.Hostile)
         {
+            if (settings.PreventsWitherExpiry) ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds);
             player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
             RecoverLifeOnIgniteLocked(player);
             HerEmbraceOnIgniteLocked(player, now);

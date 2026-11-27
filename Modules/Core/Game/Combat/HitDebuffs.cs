@@ -362,6 +362,26 @@ public static partial class Game
         ApplyWitherStacksLocked(m, 1, seconds, get, now, source);
     }
 
+    sealed record WitherExpiryFloor(double Until);
+    static readonly RuleTable<SpawnedMonster, WitherExpiryFloor> WitherExpiryFloors = new();
+
+    static double ActiveWitherExpiryFloor(SpawnedMonster m, double now) =>
+        WitherExpiryFloors.TryGetValue(m, out var floor) && floor.Until > now && m.Ignites.IgnitedAt(now) ? floor.Until : 0;
+
+    static void ExtendWitherThroughIgniteLocked(SpawnedMonster m, double now, double until)
+    {
+        if (until <= ActiveWitherExpiryFloor(m, now)) return;
+        PruneTimedWitherLocked(m, now);
+        WitherExpiryFloors.AddOrUpdate(m, new(until));
+        if (m.Withered.Count > 0) m.PresentationChanged?.Invoke();
+    }
+
+    static void PruneTimedWitherLocked(SpawnedMonster m, double now)
+    {
+        if (m.Withered.Count > 0 && ActiveWitherExpiryFloor(m, now) == 0)
+            m.Withered.RemoveAll(s => s.Until <= now);
+    }
+
     // Adds <paramref name="stacks"/> Withered stacks with already-scaled duration <paramref name="seconds"/>
     // (capped at WitheredMaxStacks = 15, replacing the earliest-ending stack).
     public static void ApplyWitherStacksLocked(SpawnedMonster m, int stacks, double seconds, Func<uint, int> get, double now) =>
@@ -371,7 +391,7 @@ public static partial class Game
     {
         if (stacks <= 0 || seconds <= 0 || m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
         double pct = WitheredPct * Math.Max(0, 1 + get(Stat.WitheredEffectPlusPct) / 100.0);
-        m.Withered.RemoveAll(s => s.Until <= now);
+        PruneTimedWitherLocked(m, now);
         for (int i = 0; i < stacks; i++)
         {
             if (m.Withered.Count >= WitheredMaxStacks) m.Withered.Remove(m.Withered.MinBy(s => s.Until));
@@ -400,13 +420,15 @@ public static partial class Game
     {
         int count = 0, own = 0;
         double taken = 0, latest = 0, display = 0;
+        double expiryFloor = m.Withered.Count > 0 ? ActiveWitherExpiryFloor(m, now) : 0;
         foreach (var (until, pct, owner) in m.Withered)
         {
-            if (until <= now) continue;
+            double expiry = Math.Max(until, expiryFloor);
+            if (expiry <= now) continue;
             count++;
             if (source is uint id && owner == id) own++;
             taken += pct;
-            latest = Math.Max(latest, until);
+            latest = Math.Max(latest, expiry);
             display = pct;
         }
         if (count < WitheredMaxStacks && ToxicVines.TryGetValue(m, out var pods) && m.Mods.Effects[Stat.ImmuneToWither] == 0)

@@ -508,7 +508,7 @@ public static partial class Game
         bool witherTarget = !m.Dead && m.Life > 0 && m.Hostile;
         if (m.Withered.Count > 0)
         {
-            if (witherTarget) m.Withered.RemoveAll(s => s.Until <= now);
+            if (witherTarget) PruneTimedWitherLocked(m, now);
             else m.Withered.Clear();
         }
         var (stacks, _, witheredUntil, witheredPct, _) = witherTarget ? ReadWithered(m, now) : default;

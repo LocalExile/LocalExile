@@ -1304,7 +1304,7 @@ public static partial class Game
                 }
                 if (hazard.Wither && now >= hazard.Carry.GetValueOrDefault(id, double.NegativeInfinity))
                 {
-                    m.Withered.RemoveAll(w => w.Until <= now);
+                    PruneTimedWitherLocked(m, now);
                     if (m.Withered.Count >= 15) m.Withered.Remove(m.Withered.MinBy(w => w.Until));
                     { m.Withered.Add((now + 4, 6 * (1 + GolemStat(g.Own, Stat.MinionWitheredEffectPlusPct) / 100.0), null)); m.PresentationChanged?.Invoke(); }
                     hazard.Carry[id] = now + .3;
