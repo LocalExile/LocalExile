@@ -238,21 +238,13 @@ public sealed class MonsterElementalAilments
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return added;
         void Add(Effect effect) { if (Apply(effect, attacker, target) is { } e) added.Add(e); }
-        double chilling = Inflicting("chill", DamageType.Cold, damage, attacker, critical);
         double freezing = Inflicting("freeze", DamageType.Cold, damage, attacker, critical);
         double shocking = Inflicting("shock", DamageType.Lightning, damage, attacker, critical);
         // "X% chance to Freeze Enemies which are Chilled" (Hypothermia) counts the target's chill from earlier hits, not
         // the one this hit is about to add.
         bool wasChilled = Magnitude(Kind.Chill, now) > 0;
-        if (!CannotInflict("chill", attacker))
-            Add(new(Kind.Chill, now, now + 2, Effectiveness(chilling * AsThough(Kind.Chill, attacker), threshold,
-                EffectModifier(Kind.Chill, attacker, target), ChillCap(attacker), attacker(Stat.ChillMinimumSlowPct)))
-            {
-                MoreTaken = attacker(Stat.EnemiesChilledByHitsTakeDamageIncreasedByChillEffect) != 0,
-                ColdTaken = coldTakenFromChill,
-                LessDealt = attacker(Stat.EnemiesChilledByHitsDealDamageLessenedByChillEffect) != 0,
-                Spread = SpreadRadius(Kind.Chill, attacker, area),
-            });
+        if (ChillFromHit(damage, critical, threshold, now, attacker, target, area, coldTakenFromChill) is { } chilled)
+            added.Add(chilled);
         // The chance rolls first, so a prohibition leaves the random sequence of the hits after it unchanged.
         int freezeChance = (int)Math.Clamp((long)attacker(Stat.ChanceToFreezePct)
             + (wasChilled ? attacker(Stat.AdditionalChanceToFreezeChilledEnemiesPct) : 0)
@@ -280,6 +272,31 @@ public sealed class MonsterElementalAilments
             && !CannotInflict("chill", attacker))
             Add(new(Kind.Chill, now, now + 2, shock.Magnitude) { Spread = SpreadRadius(Kind.Chill, attacker, area) });
         return added;
+    }
+
+    public Effect? ChillFromHit(DamagePacket damage, bool critical, double threshold, double now,
+        Func<uint, int> attacker, Func<uint, int> target, double area, bool coldTakenFromChill,
+        bool includeAllDamage = false, uint source = 0)
+    {
+        if (threshold <= 0 || CannotInflict("chill", attacker)) return null;
+        if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
+        if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return null;
+        double chilling = Inflicting("chill", DamageType.Cold, damage, attacker, critical);
+        if (includeAllDamage)
+        {
+            double combined = Inflicting("chill", DamageType.Cold, damage,
+                name => name == Stat.AllDamageCanChill ? 1 : attacker(name), critical);
+            if (combined <= chilling) return null; // The normal hit already evaluated the same cold share.
+            chilling = combined;
+        }
+        return Apply(new(Kind.Chill, now, now + 2, Effectiveness(chilling * AsThough(Kind.Chill, attacker), threshold,
+            EffectModifier(Kind.Chill, attacker, target), ChillCap(attacker), attacker(Stat.ChillMinimumSlowPct)))
+        {
+            MoreTaken = attacker(Stat.EnemiesChilledByHitsTakeDamageIncreasedByChillEffect) != 0,
+            ColdTaken = coldTakenFromChill,
+            LessDealt = attacker(Stat.EnemiesChilledByHitsDealDamageLessenedByChillEffect) != 0,
+            Spread = SpreadRadius(Kind.Chill, attacker, area), Source = source,
+        }, attacker, target);
     }
 
     /// <summary>The damage that counts for an ailment: its own element's, and another type's with "All Damage with Hits can

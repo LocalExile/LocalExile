@@ -14,6 +14,7 @@ public readonly record struct StunHit(double Damage, int ThresholdReductionPct =
     public bool GroundSlam { get; init; }
     public int FinalDurationPct { get; init; }
     public Action? OnStun { get; init; }
+    public Action<double>? OnStunAt { get; init; }
     public Action<double>? OnStunDuration { get; init; }
 }
 
@@ -60,6 +61,7 @@ public static class HitReaction
         double threshold = m.MaxLife * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
         if (random.NextDouble() * 100 >= Chance(hit, threshold)) return false;
         hit.OnStun?.Invoke();
+        hit.OnStunAt?.Invoke(now);
         if (hit.Owner is { } owner)
         {
             Func<uint, int>? own = hit.Skill is { } skill ? key => skill.GetValueOrDefault(key) : null;
@@ -165,6 +167,23 @@ public static partial class Game
         }
         bool guaranteed = stunning > 0 && fullLife && (Get(Stat.AlwaysStunEnemiesThatAreOnFullLife) > 0
             || tinctureWeapon && Get(Stat.AlwaysStunEnemiesThatAreOnFullLifeWithTincturedWeapons) > 0);
+        Action<double>? chillOnStun = null;
+        if (!spell && stunning > 0 && Get(Stat.AttackDamageThatStunsAlsoChills) != 0
+            && (effect < 0 || SkillsFor(player).IsAttack(effect)))
+        {
+            var attackDamage = taken.Scale(damage / total);
+            int Player(uint stat) => playerStats.GetValueOrDefault(stat);
+            int Skill(uint stat) => own?.GetValueOrDefault(stat) ?? 0;
+            int Attacker(uint stat) => Player(stat) + PanelStats.Of(stat, Skill);
+            double area = AilmentArea(Player, Skill, spell: false);
+            chillOnStun = now =>
+            {
+                if (!m.Dead && m.Life > 0 && !m.Invulnerable)
+                    InflictedLocked(player, m, m.Ailments.ChillFromHit(attackDamage, critical, AilmentThresholdOf(m),
+                        now, Attacker, stat => m.Effects[stat], area, Player(Stat.KeystoneColdPurist) != 0,
+                        includeAllDamage: true, source: player.Id));
+            };
+        }
         return new(stunning, ActorScale.Saturate(thresholdReduction), ActorScale.Saturate(duration), melee, player,
             Guaranteed: guaranteed, Skill: own)
         {
@@ -172,6 +191,7 @@ public static partial class Game
             GroundSlam = effect >= 0 && !spell && (SkillsFor(player).ActionHash(effect) == GroundSlamWave.Action
                 || SkillsFor(player).EffectId(effect) == "VaalGroundSlam"),
             FinalDurationPct = finalDuration,
+            OnStunAt = chillOnStun,
         };
     }
 }

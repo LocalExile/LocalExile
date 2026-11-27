@@ -185,6 +185,15 @@ public static partial class Game
     /// <summary>The area of effect modifier a hit's shock spreads by (SkillArea.Modifier): the player's panel total
     /// skill_area_of_effect_+% (which holds the player's base form, so that is left out, as AreaPlayerStats does) and the
     /// skill's own stats.</summary>
+    static uint AilmentThresholdOf(SpawnedMonster monster)
+    {
+        double scale = MonsterAilmentThresholdScaling;
+        long threshold = scale > 0 && monster.Variety is { } variety
+            ? Math.Max(1L, (long)Math.Round(Monsters.AilmentThreshold(variety, monster.Level, monster.MaxLife) * scale))
+            : monster.MaxLife;
+        return (uint)Math.Min(uint.MaxValue, threshold);
+    }
+
     static double AilmentArea(Func<uint, int> player, Func<uint, int> skill, bool spell) =>
         SkillArea.Modifier(name => (name == SkillArea.BaseIncreased ? 0 : player(name)) + skill(name), spell);
 
@@ -462,11 +471,7 @@ public static partial class Game
                 _ => value,
             };
         }
-        double thresholdScale = MonsterAilmentThresholdScaling;
-        long ailmentThreshold = thresholdScale > 0 && m.Variety is not null
-            ? Math.Max(1L, (long)Math.Round(Monsters.AilmentThreshold(m.Variety, m.Level, m.MaxLife) * thresholdScale))
-            : m.MaxLife;
-        var added = m.Ailments.Inflict(taken, critical, (uint)Math.Min(uint.MaxValue, ailmentThreshold), now, Attacker, name => m.Effects[name], random,
+        var added = m.Ailments.Inflict(taken, critical, AilmentThresholdOf(m), now, Attacker, name => m.Effects[name], random,
             AilmentArea(Player, Skill, spell), coldTakenFromChill: Player(Stat.KeystoneColdPurist) != 0,
             freezeDamageMultiplier: Math.Max(0, 1 + glacialFreezeMore / 100.0));
         if (!spell && m.Hostile && !m.Dead && m.Life > 0 && !m.Invulnerable
