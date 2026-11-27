@@ -5,6 +5,10 @@ namespace GameServer.Modules.Delirium;
 
 public sealed partial class DeliriumModule
 {
+    static readonly Lazy<HashSet<int>> BasicOilRows = new(() =>
+        ClientTables.TableOrEmpty("BlightCraftingItems").Where(row => row.Int("Tier") > 0)
+            .Select(row => row.Int("Oil")).ToHashSet());
+
     static readonly string[] EncounterUniques = ["Voices", "Megalomaniac", "Split Personality", "Assailum", "Algor Mortis", "Perfidy",
         "The Front Line", "The Interrogation", "Natural Affinity"];
 
@@ -165,7 +169,8 @@ public sealed partial class DeliriumModule
         19 => t.Class == "Amulet" && t.Id.Contains("Talisman", StringComparison.Ordinal),
         20 => t.Id.Contains("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
         22 => t.Class is "Incubator" or "IncubatorStackable" || t.Id.Contains("CurrencyLegion", StringComparison.Ordinal),
-        23 => t.Class == "StackableCurrency" && t.Id.Contains("Oil", StringComparison.Ordinal),
+        23 => t.Class == "StackableCurrency" && (BasicOilRows.Value.Contains(t.Row)
+            || t.Id == "Metadata/Items/Currency/CurrencyExtractOil"),
         24 => t.Class == "StackableCurrency" && t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal),
         25 => t.Cluster is not null || (t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)
             && !t.Id.Contains("Harbinger", StringComparison.Ordinal)
