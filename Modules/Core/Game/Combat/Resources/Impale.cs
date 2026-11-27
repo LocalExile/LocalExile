@@ -62,6 +62,22 @@ public static partial class Game
     // The gem's nearby effect is estimated at 2.3 m. Its stat set does not export a radius.
     const int KillingBlowImpaleRadius = 23;
 
+    static void QueueItemKillImpaleReflectionLocked(Player player, SpawnedMonster killed, double now)
+    {
+        if (!killed.Hostile || !killed.Dead || killed.Impale.Stacks == 0 || player.PlayerLife == 0) return;
+        var stats = CharacterPlayerStats(player);
+        int chance = stats.GetValueOrDefault(Stat.KilledEnemiesApplyImpaleDamageToNearbyEnemiesOnDeathPctChance);
+        if (chance <= 0) return;
+        var session = ProjectilesFor(player);
+        var area = player.Area;
+        // Reflection can kill another impaled enemy. Queue the next wave in the same area's runtime to avoid recursion.
+        session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now)), () =>
+        {
+            if (session.Active && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area))
+                ReflectKillingBlowImpalesLocked(player, killed, chance, now, stats, playerKill: true);
+        });
+    }
+
     static void ReflectKillingBlowImpalesLocked(Player player, SpawnedMonster killed, int chance,
         double now, IReadOnlyDictionary<uint, int> stats, bool playerKill)
     {

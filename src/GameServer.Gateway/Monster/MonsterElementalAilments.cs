@@ -388,7 +388,8 @@ public sealed class MonsterElementalAilments
         int? stated, bool coldTakenFromChill)
     {
         if (Apply(new(kind, now, now + seconds, BaseWithoutDamage(kind, attacker, target, stated))
-            { AuraSource = source, ColdTaken = kind == Kind.Chill && coldTakenFromChill }, attacker, target) is null)
+            { AuraSource = source, ColdTaken = kind == Kind.Chill && (coldTakenFromChill
+                || attacker(Stat.SupportChillingAreasAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) > 0) }, attacker, target) is null)
             RemoveAura(kind, source);
     }
 

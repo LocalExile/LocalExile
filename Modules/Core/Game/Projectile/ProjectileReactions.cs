@@ -159,6 +159,7 @@ public static partial class Game
         var position = monster.Walk.Position(now);
         // Match ordinary kills: corpses stay until area teardown, and impales retain their own expiry/hit state.
         if (HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
+        if (playerKill) QueueItemKillImpaleReflectionLocked(player, monster, now);
         // Hit-kill corpse destruction (Axe Mastery, Kitava's Feast, Unhinged, Pyre, Cremator): remove the corpse before
         // death skills (e.g. Porcupine spines), corpse consumption, or targeting can observe it.
         bool corpseDestroyed = destroyCorpse && DestroyHitKillCorpseLocked(player, id, monster);
