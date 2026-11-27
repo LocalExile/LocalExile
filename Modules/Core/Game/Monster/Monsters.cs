@@ -3257,6 +3257,7 @@ public static partial class Game
             damage += value;
         }
         damage = FortificationDamageTakenLocked(player, damage, now, stats);
+        int fireDamage = FortificationDamageTakenLocked(player, (int)ailmentTaken[DamageType.Fire].Min, now, stats);
         chaosDamage = FortificationDamageTakenLocked(player, chaosDamage, now, stats);
         physicalDamage = Math.Min(FortificationDamageTakenLocked(player, physicalDamage, now, stats), Math.Max(0, damage - chaosDamage));
         if (attackHit && !a.Ranged && damage > 0)
@@ -3264,6 +3265,7 @@ public static partial class Game
             int before = damage; damage = GolemSafeguardLocked(player, damage, now);
             chaosDamage = (int)((long)chaosDamage * damage / before);
             physicalDamage = (int)((long)physicalDamage * damage / before);
+            fireDamage = (int)((long)fireDamage * damage / before);
         }
         if (damage > 0)
         {
@@ -3271,6 +3273,7 @@ public static partial class Game
             damage = GameEvents.AdjustIncomingDamage(player, damage);
             chaosDamage = (int)Math.Round((double)chaosDamage * damage / full);
             physicalDamage = Math.Min((int)Math.Round((double)physicalDamage * damage / full), Math.Max(0, damage - chaosDamage));
+            fireDamage = (int)Math.Round((double)fireDamage * damage / full);
         }
         // Untiring: avoidance, suppression and what a block keeps out count as prevented; damage taken as another type does not.
         PreventedDamageOf(player).Add(now, shifted[DamageType.Physical].Min - physicalDamage);
@@ -3280,6 +3283,7 @@ public static partial class Game
             int kept = AbsorbFrostShield(player, player.Walk.Position(now), m.Walk.Position(now), damage, now);
             chaosDamage = (int)((long)chaosDamage * kept / damage);
             physicalDamage = (int)((long)physicalDamage * kept / damage);
+            fireDamage = (int)((long)fireDamage * kept / damage);
             damage = kept;
         }
         if (m.Hostile && !m.Dead && m.Life > 0 && damage > 0 && StatOf(Stat.EnemyZeroElementalResistanceWhenHit) != 0)
@@ -3326,7 +3330,7 @@ public static partial class Game
             && m.Effects[Stat.LifeLeechFromAnyDamagePermyriad] is int leechPermyriad and > 0)
             GrantMonsterLifeLeech(m, now, (long)damage * leechPermyriad / 10_000d);
         RecordIncomingHitLocked(player, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
-            projectile: projectile, attack: attackHit, attacker: m);
+            projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)));
         if (suppressed && player.PlayerLife > 0 && StatOf(Stat.EnergyShieldRechargesOnSuppressPct) is int rechargeChance and > 0
             && GameServer.Core.World.RandomRolls.Chance(rechargeChance, 100, player.IncomingHitRandom))
             player.EnergyShield.StartRecharge(now, StatOf);

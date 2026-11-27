@@ -101,7 +101,7 @@ public static partial class Game
     // Call in the area's frame after applying damage. Presentation must not create gameplay events a second time.
     static void RecordIncomingHitLocked(Player player, double now, bool spell, bool blocked, bool suppressed,
         long lifeDamage, bool damaged, bool critical = false, bool enemy = true, bool projectile = false, bool attack = false,
-        SpawnedMonster? attacker = null)
+        SpawnedMonster? attacker = null, int fireDamage = 0)
     {
         if (enemy)
         {
@@ -110,6 +110,7 @@ public static partial class Game
             if (damaged)
             {
                 player.RecentEvents.Record(DamagedByHitEvent, now);
+                if (fireDamage > 0) player.RecentEvents.RecordAmount(StatConditions.TakenFireHitDamage, now, fireDamage);
                 if (projectile) player.RecentEvents.Record(TakenProjectileDamage, now);
             }
         }

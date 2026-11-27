@@ -562,6 +562,7 @@ public static class StatConditions
     ];
 
     /// <summary>The recent-event keys <see cref="Subject.Recent"/> carries, as this class uses them.</summary>
+    public const string TakenFireHitDamage = "fire_hit_damage_taken";
     public const string HitEnemyWithWeapon = "hit_enemy_with_weapon";
     public const string HitUniqueEnemy = "hit_unique_enemy";
     public const string SummonedTotem = "summoned_totem";
@@ -881,7 +882,7 @@ public static class StatConditions
         : left is State.Holds || right is State.Holds ? State.Holds : State.None;
 
     static readonly System.Text.RegularExpressions.Regex RecentAmountId =
-        new(@"_per_(?:(?<unit>\d+)_)?(?<event>enemy_killed|mana_spent|warcry_used)_recently(?:_up_to_(?<cap>\d+)%)?$", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"_per_(?:(?<unit>\d+)_)?(?<event>enemy_killed|mana_spent|warcry_used|fire_hit_damage_taken)_recently(?:_up_to_(?<cap>\d+)%)?$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     public static bool TryRecentAmount(string id, out string key, out long unit, out int? cap)
     {
@@ -898,6 +899,7 @@ public static class StatConditions
         {
             "enemy_killed" => KilledEnemy,
             "warcry_used" => UsedWarcry,
+            "fire_hit_damage_taken" => TakenFireHitDamage,
             _ => SpentMana,
         };
         return true;

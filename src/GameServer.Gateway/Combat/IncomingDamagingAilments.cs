@@ -158,6 +158,9 @@ public sealed class IncomingDamagingAilments
             return 0;
         }
 
+        if (bleeds.Count > 0 && get(Stat.BleedingOnSelfExpireSpeedPlusPctWhileMoving) is int expireWhileMoving and not 0)
+            AdjustBleedExpiry(from, until, Math.Max(-1d, expireWhileMoving / 100d), movingSeconds);
+
         double movingBleed = 0;
         if (!immune)
         {
@@ -254,6 +257,36 @@ public sealed class IncomingDamagingAilments
                     get(Stat.ChaosDamageDoesNotBypassEnergyShield) != 0 ? 0 : 100,
                     until, ref chaosBypassCarry);
         return (int)Math.Min(int.MaxValue, life);
+    }
+
+    void AdjustBleedExpiry(double from, double until, double speedOffset, Func<double, double, double> movingSeconds)
+    {
+        for (int i = 0; i < bleeds.Count; i++)
+        {
+            var bleed = bleeds[i];
+            double start = Math.Max(from, bleed.From);
+            if (until <= start || bleed.Until <= start) continue;
+            double moved = Math.Clamp(movingSeconds(start, until), 0, until - start);
+            if (moved == 0) continue;
+            double remaining = bleed.Until - start;
+            double spent = until - start + speedOffset * moved;
+            if (spent < remaining)
+            {
+                bleeds[i] = bleed with { Until = until + remaining - spent };
+                continue;
+            }
+
+            // Resolve the exact side of the movement boundary before using the deadline to partition damage.
+            double low = start, high = until;
+            for (int step = 0; step < 24 && high - low > TimeEpsilon; step++)
+            {
+                double at = (low + high) * .5;
+                double paid = at - start + speedOffset * Math.Clamp(movingSeconds(start, at), 0, at - start);
+                if (paid < remaining) low = at;
+                else high = at;
+            }
+            bleeds[i] = bleed with { Until = high };
+        }
     }
 
     /// <summary>Clears all stacks and fractional carry for death, resurrection and real area teardown.</summary>
