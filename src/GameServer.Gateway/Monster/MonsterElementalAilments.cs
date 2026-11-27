@@ -23,6 +23,7 @@ public sealed class MonsterElementalAilments
         // copy keeps its source's.
         public uint Source { get; init; }
         internal ulong? AuraSource { get; init; }
+        internal bool FixedGroundExpiry { get; init; }
         public double Duration { get; init; }
     }
     readonly List<Effect> effects = [];
@@ -31,7 +32,8 @@ public sealed class MonsterElementalAilments
     {
         rate = Math.Max(.25, rate);
         for (int i = 0; i < effects.Count; i++)
-            effects[i] = effects[i] with { Until = RecipientEffectTime.RetimedDeadline(effects[i].Until, now, expiryRate, rate) };
+            if (!effects[i].FixedGroundExpiry)
+                effects[i] = effects[i] with { Until = RecipientEffectTime.RetimedDeadline(effects[i].Until, now, expiryRate, rate) };
         expiryRate = rate;
     }
     // The strongest of each kind another enemy's proliferation puts on this one, set again on every AI tick.
@@ -112,7 +114,8 @@ public sealed class MonsterElementalAilments
         for (int i = 0; i < effects.Count; i++)
         {
             var effect = effects[i];
-            if (effect.Kind is Kind.Chill or Kind.Shock && effect.From <= now && now < effect.Until && effect.Duration > 0)
+            if (!effect.FixedGroundExpiry && (effect.Kind is Kind.Chill or Kind.Shock)
+                && effect.From <= now && now < effect.Until && effect.Duration > 0)
                 effects[i] = effect with { From = now, Until = now + effect.Duration / expiryRate };
         }
     }
@@ -426,6 +429,23 @@ public sealed class MonsterElementalAilments
             attacker, target) is not null;
     }
 
+    /// <summary>The ground owns its expiry. Its ailment only applies while it still covers the target.</summary>
+    public bool KeepGroundAura(Kind kind, ulong source, double until, double now, Func<uint, int> attacker,
+        Func<uint, int> target, uint owner)
+    {
+        double magnitude = now >= until || Grace || Immune(kind, target) ? 0 : BaseWithoutDamage(kind, attacker, target);
+        for (int i = 0; i < effects.Count; i++)
+        {
+            var effect = effects[i];
+            if (effect.Kind != kind || effect.AuraSource != source) continue;
+            if (magnitude > 0 && effect.Magnitude == magnitude && effect.Until == until) return true;
+            RemoveAura(kind, source);
+            break;
+        }
+        return magnitude > 0 && Apply(new(kind, now, until, magnitude)
+            { AuraSource = source, FixedGroundExpiry = true, Source = owner }, attacker, target) is not null;
+    }
+
     public void RemoveAura(Kind kind, ulong source) => effects.RemoveAll(e => e.Kind == kind && e.AuraSource == source);
 
     // Chill and shock without damage: 10% and 15% base unless the source states its own (wiki Chill and Shock), through
@@ -492,14 +512,14 @@ public sealed class MonsterElementalAilments
         if (Grace) return null;
         var (kind, now) = (effect.Kind, effect.From);
         double seconds = effect.Until - now;
-        if (!double.IsPositiveInfinity(seconds))
+        if (!effect.FixedGroundExpiry && !double.IsPositiveInfinity(seconds))
             seconds *= Math.Max(0, 1 + (attacker(Stat.Of($"virtual_{Name(kind)}_duration_+%"))
                 - target(Stat.Of($"base_self_{Name(kind)}_duration_-%"))) / 100.0);
         if (effect.Magnitude <= 0 || seconds <= 0 || kind == Kind.Freeze && seconds < .3 || Immune(kind, target)) return null;
         // Brine Bound (freeze_minimum_duration_X_ms): a freeze that passes the threshold lasts at least this long, which no
         // duration modifier changes (wiki Brine Bound).
         if (kind == Kind.Freeze) seconds = Math.Max(seconds, attacker(Stat.FreezeMinimumDurationXMs) / 1000.0);
-        effect = effect with { Until = now + seconds / expiryRate, Duration = seconds,
+        effect = effect with { Until = effect.FixedGroundExpiry ? effect.Until : now + seconds / expiryRate, Duration = seconds,
             Source = effect.Source != 0 ? effect.Source : Program.ActingPlayer.Value?.Id ?? 0 };
         // A weaker one of the same sort that also ends sooner can never be the strongest again.
         effects.RemoveAll(e => e.Until <= now || e.Kind == kind && e.Magnitude <= effect.Magnitude && e.Until <= effect.Until

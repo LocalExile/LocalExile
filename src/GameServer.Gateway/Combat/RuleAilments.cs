@@ -12,14 +12,15 @@ public sealed class RuleAilments
     public sealed record Instance(int Kind, double From, double Until, double Magnitude);
 
     readonly List<Instance> instances = [];
+    Dictionary<(int Kind, uint Source), Instance>? held;
     // What was last presented of each kind (Present): its strongest magnitude, truncated.
     readonly Dictionary<int, int> shown = [];
     double expiryRate = 1;
-    // instances.Count, published for Magnitude's lock-free empty check.
+    // Active and held entries, published for Magnitude's lock-free empty check.
     int count;
 
     /// <summary>Nothing runs and nothing is shown.</summary>
-    public bool Idle { get { lock (instances) return instances.Count == 0 && shown.Count == 0; } }
+    public bool Idle { get { lock (instances) return instances.Count == 0 && held is not { Count: > 0 } && shown.Count == 0; } }
 
     /// <summary>The strongest running magnitude of <paramref name="kind"/> at <paramref name="now"/> (0 without one, or
     /// without a time).</summary>
@@ -32,6 +33,9 @@ public sealed class RuleAilments
             double strongest = 0;
             foreach (var e in instances)
                 if (e.Kind == kind && e.From <= now && now < e.Until) strongest = Math.Max(strongest, e.Magnitude);
+            if (held is not null)
+                foreach (var e in held.Values)
+                    if (e.Kind == kind && e.From <= now && now < e.Until) strongest = Math.Max(strongest, e.Magnitude);
             return strongest;
         }
     }
@@ -45,6 +49,9 @@ public sealed class RuleAilments
             double next = double.PositiveInfinity;
             foreach (var e in instances)
                 if (e.Kind == kind && e.From <= now && e.Until > now) next = Math.Min(next, e.Until);
+            if (held is not null)
+                foreach (var e in held.Values)
+                    if (e.Kind == kind && e.From <= now && e.Until > now) next = Math.Min(next, e.Until);
             return double.IsFinite(next) ? next : null;
         }
     }
@@ -60,8 +67,34 @@ public sealed class RuleAilments
             var added = new Instance(kind, now, now + seconds / expiryRate, magnitude);
             instances.RemoveAll(e => e.Until <= now || e.Kind == kind && e.Magnitude <= magnitude && e.Until <= added.Until);
             instances.Add(added);
-            count = instances.Count;
+            count = instances.Count + (held?.Count ?? 0);
             return added;
+        }
+    }
+
+    /// <summary>Holds an effect while an external source reaches the target, without changing timed applications.</summary>
+    public void Hold(int kind, uint source, double now, double until, double magnitude)
+    {
+        lock (instances)
+        {
+            if (magnitude > 0 && now < until)
+            {
+                held ??= [];
+                var key = (kind, source);
+                if (!held.TryGetValue(key, out var current) || current.Until != until || current.Magnitude != magnitude)
+                    held[key] = new(kind, now, until, magnitude);
+            }
+            else held?.Remove((kind, source));
+            count = instances.Count + (held?.Count ?? 0);
+        }
+    }
+
+    public void Release(int kind, uint source)
+    {
+        lock (instances)
+        {
+            held?.Remove((kind, source));
+            count = instances.Count + (held?.Count ?? 0);
         }
     }
 
@@ -83,12 +116,15 @@ public sealed class RuleAilments
         lock (instances)
         {
             instances.RemoveAll(e => e.Kind == kind);
-            count = instances.Count;
+            if (held is not null)
+                foreach (var (key, _) in held)
+                    if (key.Kind == kind) held.Remove(key);
+            count = instances.Count + (held?.Count ?? 0);
         }
     }
 
     /// <summary>Ends every instance; the next <see cref="Present"/> reports the kinds that were shown as gone.</summary>
-    public void Clear() { lock (instances) { instances.Clear(); count = 0; } }
+    public void Clear() { lock (instances) { instances.Clear(); held?.Clear(); count = 0; } }
 
     /// <summary>The kinds whose strongest magnitude (truncated) at <paramref name="now"/> differs from what was last
     /// presented, with the old and new values (0: none), in kind order; expired instances are dropped.</summary>
@@ -97,9 +133,12 @@ public sealed class RuleAilments
         lock (instances)
         {
             instances.RemoveAll(e => e.Until <= now);
-            count = instances.Count;
+            if (held is not null)
+                foreach (var (key, value) in held)
+                    if (value.Until <= now) held.Remove(key);
+            count = instances.Count + (held?.Count ?? 0);
             var changes = new List<(int, int, int)>();
-            foreach (int kind in instances.Select(e => e.Kind).Concat(shown.Keys).Distinct().Order().ToList())
+            foreach (int kind in instances.Select(e => e.Kind).Concat(held?.Keys.Select(key => key.Kind) ?? []).Concat(shown.Keys).Distinct().Order().ToList())
             {
                 int magnitude = (int)Magnitude(kind, now);
                 int was = shown.GetValueOrDefault(kind);
