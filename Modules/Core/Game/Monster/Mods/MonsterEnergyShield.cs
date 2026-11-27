@@ -200,5 +200,13 @@ public static partial class Game
         ClearMonsterAuraCarrier(area, m);
         ClearMonsterChargesLocked(area, id, m);
         ClearSomaticShellLocked(m);
+        if (id == 0 || m.CorpseConsumed || m.Effects[Stat.BaseMonsterWillBeDeletedOnDeath] == 0) return;
+        // Exclude the body immediately from corpse selection, then remove its object after the lethal frame.
+        m.CorpseConsumed = true;
+        area.Defer(world =>
+        {
+            if (ReferenceEquals(world.Monsters.GetValueOrDefault(id), m) && m.Dead && m.Life == 0)
+                world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+        });
     }
 }

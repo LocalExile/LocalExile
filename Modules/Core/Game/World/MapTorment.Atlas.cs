@@ -109,7 +109,7 @@ public static partial class MapTorment
             {
                 foreach (var (other, o) in player.Area.Monsters)
                     if (o.Rarity is MonsterRarity.Normal or MonsterRarity.Magic && Touchable(o) && !TormentCatalog.Has(o.Mods, grip: false)
-                        && (o.OwnerId == id || m.PackId > 0 && o.PackId == m.PackId))
+                        && (o.SummonerId == id || m.PackId > 0 && o.PackId == m.PackId))
                         Apply(player, area, other, o, last, grip: false, now);
             }
             changed = true;

@@ -50,6 +50,8 @@ public static partial class Game
     [
         (EssenceInsectDeathStat, EssenceExplosiveInsect),
         (SufferingDeathStat, SufferingArcticGolem),
+        (Stat.TormentedNecromancerSpawnMonsterOnDeathVariation,
+            "Metadata/Monsters/RaisedSkeletons/SkeletonMeleeFireTormentNecromancer"),
         (RemnantDeathStat, RemnantFleshmonster),
         (Stat.EssenceAnguishSpawnMonsterOnDeathVariation, MapEssences.AnguishRubbleFirst),
         (Stat.EssenceAnguishSpawnMonsterOnDeathVariation, MapEssences.AnguishRubbleSecond),
