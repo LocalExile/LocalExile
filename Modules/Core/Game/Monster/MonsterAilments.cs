@@ -290,13 +290,14 @@ public static partial class Game
     /// monster's existing increased/reduced movement bucket; it never overwrites the speed roll or another modifier.</summary>
     public static (double Factor, int Pct) MaimedMovementFactor(SpawnedMonster m, double now)
     {
-        int basePct = m.Effects.MovementPct;
+        int onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey) ? EnemyOnslaughtSpeed : 0;
+        int basePct = m.Effects.MovementPct - onslaught;
         int maimPct = EnemyMaimed(m, now) ? -30 : 0;
         // The totem notable's local stat specifies 25%. The common 30% Hinder can expire independently.
         int timedHinder = Math.Max(m.HinderedUntil > now ? 30 : 0, m.TotemHinderedUntil > now ? 25 : 0);
         int hinderPct = Math.Max(SpiderHinder(m, now), timedHinder);
         int lowLife = MonsterOnLowLife(m) ? m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] : 0;
-        int totalPct = basePct + maimPct - hinderPct + lowLife;
+        int totalPct = basePct + onslaught + maimPct - hinderPct + lowLife;
         bool debilitated = now < m.DebilitatedUntil;
         if (debilitated) totalPct = ActorScale.Saturate((100L + totalPct) * (100 + DebilitateMovementPct) / 100 - 100);
         if ((maimPct != 0 || hinderPct != 0 || lowLife != 0 || debilitated)
@@ -682,7 +683,8 @@ public static partial class Game
         if (!m.RuleAilments.Idle) packets.AddRange(AlternateAilmentBuffs(id, $"monster 0x{id:x} ({m.Label})", m.RuleAilments, now));
         bool elementalIdle = a.Idle && now >= m.ReceivedActionUntil;
         bool lowLifeMove = MonsterOnLowLife(m) && m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0;
-        if (elementalIdle && !TimedWalkDebuff(now, m) && SpiderHinder(m, now) == 0 && vines == 1 && trap == 1 && snare == 1
+        bool onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey);
+        if (elementalIdle && !onslaught && !TimedWalkDebuff(now, m) && SpiderHinder(m, now) == 0 && vines == 1 && trap == 1 && snare == 1
             && m.Effects[Stat.ActionSpeedMinusPct] == 0 && a.WalkFactor == 1 && a.SentActionSpeed == 0 && !m.MaimedMovementShown && !lowLifeMove) return;
         if (!elementalIdle)
         {
@@ -720,7 +722,7 @@ public static partial class Game
             SetStats(player, id, [(key, speed)]);
         }
         bool maimed = TimedWalkDebuff(now, m) || SpiderHinder(m, now) != 0
-            || lowLifeMove || trap != 1 || snare != 1;
+            || lowLifeMove || onslaught || trap != 1 || snare != 1;
         bool maimShown = m.MaimedMovementShown;
         bool movementChanged = maimed
             ? !maimShown || movementPct != m.MaimedMovementShownPct

@@ -144,6 +144,7 @@ public static partial class Game
         player.RecentEvents.RecordAmount(StatConditions.KilledEnemy, now);
         if (monster.CursedAtDeath)
             player.RecentEvents.Record(StatConditions.KilledCursedEnemy, now);
+        GrantEnemiesKillBuffsLocked(player, monster, now);
     }
 
     // A monster's hit on the player that landed or was blocked (when hit), and on block when blocked: "if you've been hit

@@ -3495,9 +3495,10 @@ public static partial class Game
         int extra = MonsterOnLowLife(m) ? effects[a.Spell ? Stat.CastSpeedPlusPctWhenOnLowLife : Stat.AttackSpeedPlusPctWhenOnLowLife] : 0;
         if (!a.Spell && now - m.HitPlayerAt <= RecentlySeconds) extra += player.Pools.AttackerSlowPct;
         double seconds = a.Spell || a.Summon is not null ? a.Seconds : a.Seconds / ProtectorAttackSpeedFactor(player, m, now);
-        if (extra == 0) return seconds;
+        int onslaught = m.TemporaryStats.ContainsKey(EnemyOnslaughtKey) ? EnemyOnslaughtSpeed : 0;
+        if (extra == 0 && onslaught == 0) return seconds;
         int increased = effects[a.Spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct];
-        return seconds * Math.Max(.1, 1 + increased / 100d) / Math.Max(.1, 1 + (increased + extra) / 100d);
+        return seconds * Math.Max(.1, 1 + (increased - onslaught) / 100d) / Math.Max(.1, 1 + (increased + extra) / 100d);
     }
 
     // The attack stats on a monster's Stats component (it carries them from its creation, 11-skills.md §6) again when
@@ -3520,7 +3521,8 @@ public static partial class Game
                 if (m.SwingSecondsSent is not null) { m.SwingSecondsSent = null; (retired ??= []).Add(mid); }
                 return;
             }
-            if (m.SwingSecondsSent is null && (a.Spell || !slows || now - m.HitPlayerAt > RecentlySeconds)
+            if (m.SwingSecondsSent is null && !m.TemporaryStats.ContainsKey(EnemyOnslaughtKey)
+                && (a.Spell || !slows || now - m.HitPlayerAt > RecentlySeconds)
                 && (!MonsterOnLowLife(m) || m.Effects[a.Spell ? Stat.CastSpeedPlusPctWhenOnLowLife : Stat.AttackSpeedPlusPctWhenOnLowLife] == 0)) return;
             double seconds = MonsterSwingSeconds(player, m, now);
             if (seconds == (m.SwingSecondsSent ?? a.Seconds)) return;
