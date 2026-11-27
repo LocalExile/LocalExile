@@ -12,6 +12,7 @@ sealed partial class VendorRecipes
     readonly Dictionary<ushort, string> _sellFamilies = [];
     readonly Dictionary<uint, int> _upgradeCosts = [];
     readonly Dictionary<uint, uint> _upgrades = [];
+    readonly HashSet<uint> _genericMapUpgrades = [];
     readonly List<ItemCatalog.BaseType> _types;
     readonly Dictionary<string, ItemCatalog.BaseType> _byId;
     readonly Dictionary<string, ItemCatalog.BaseType> _byName;
@@ -61,6 +62,15 @@ sealed partial class VendorRecipes
                 && catalog.Row(map.Int("BaseItemTypesKey")) is { Supported: true } from
                 && catalog.Row(next) is { Supported: true } to)
                 _upgrades.TryAdd(from.Hash, to.Hash);
+        var atlas = new AtlasCatalog(catalog, folder);
+        for (int tier = 1; tier < 16; tier++)
+            if (atlas.KeyOfTier(tier) is uint from && !atlas.IsSpecialKey(from)
+                && atlas.KeyOfTier(tier + 1) is uint to && !atlas.IsSpecialKey(to)
+                && catalog.ByHash(from) is { Supported: true } && catalog.ByHash(to) is { Supported: true })
+            {
+                _upgrades.TryAdd(from, to);
+                _genericMapUpgrades.Add(from);
+            }
         string[] oils = ["Clear", "Sepia", "Amber", "Verdant", "Teal", "Azure", "Indigo", "Violet", "Crimson", "Black", "Opalescent", "Silver", "Golden"];
         foreach (var (a, b) in oils.Zip(oils.Skip(1)))
             if (Exact(a + " Oil") is { } from && Exact(b + " Oil") is { } to) _upgrades.TryAdd(from.Hash, to.Hash);
@@ -309,7 +319,8 @@ sealed partial class VendorRecipes
         }
 
         // Three matching essences or maps. Currency remainders are returned, not silently sold.
-        foreach (var group in pool.Where(i => i.Left > 0 && _upgrades.ContainsKey(i.Item.TypeHash)).GroupBy(i => i.Item.TypeHash))
+        foreach (var group in pool.Where(i => i.Left > 0 && _upgrades.ContainsKey(i.Item.TypeHash)
+            && (i.Item.Rarity != ItemRarity.Unique || !_genericMapUpgrades.Contains(i.Item.TypeHash))).GroupBy(i => i.Item.TypeHash))
         {
             var entries = group.ToList();
             int cost = _upgradeCosts.GetValueOrDefault(group.Key, 3);
