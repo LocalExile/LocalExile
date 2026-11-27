@@ -98,6 +98,7 @@ public static partial class Game
             Add(Stat.SupportGreaterProjectileIntensityProjectileDamagePlusPctFinalFromIntensity,
                 Stat.GreaterProjectileIntensityProjectileDamagePlusPctFinalPerIntensity);
             Add(Stat.NumberOfAdditionalProjectiles, Stat.AdditionalProjectilesPerIntensity);
+            Add(Stat.SpellCriticalStrikeChancePlusPct, Stat.CriticalStrikeChancePlusPctPerIntensity);
             var projected = gem with { Stats = own };
             projections[id] = (gem, stacks, projected);
             return projected;
@@ -105,17 +106,21 @@ public static partial class Game
             void Add(uint total, uint perStack)
             {
                 int value = own.GetValueOrDefault(perStack);
-                if (value != 0) own[total] = own.GetValueOrDefault(total) + value * stacks;
+                if (value != 0) own[total] = ActorScale.Saturate((long)own.GetValueOrDefault(total) + (long)value * stacks);
             }
         }
     }
 
-    static void AddIntensityBaseStats(Player player, Dictionary<uint, int> own)
+    static void AddIntensityBaseStats(Player player, int effect, Dictionary<uint, int> own)
     {
         if (own.GetValueOrDefault(Stat.SupportSpellBoostAreaOfEffectPlusPctFinalPerCharge) == 0
             && own.GetValueOrDefault(Stat.AdditionalProjectilesPerIntensity) == 0
             && own.GetValueOrDefault(Stat.DisintegrateDamagePlusPctFinalPerIntensity) == 0) return;
         own[Stat.VirtualSkillGainsIntensity] = 1;
+        if (SkillsFor(player).IsSpell(effect)
+            && RawGemStat(player, Stat.CriticalStrikeChancePlusPctPerIntensity) is int perStack and not 0)
+            own[Stat.CriticalStrikeChancePlusPctPerIntensity] = ActorScale.Add(Stat.CriticalStrikeChancePlusPctPerIntensity,
+                own.GetValueOrDefault(Stat.CriticalStrikeChancePlusPctPerIntensity), perStack);
         own[Stat.VirtualMaximumIntensity] = (int)Math.Clamp(3L + RawGemStat(player, Stat.MaximumIntensifyStacks), 1, ushort.MaxValue);
         own[Stat.VirtualIntensityLossMsWhileMovingInterval] = Math.Max(1, (int)(500 /
             Math.Max(.01, 1 + RawGemStat(player, Stat.IntensityLossFrequencyWhileMovingPlusPct) / 100d)));
