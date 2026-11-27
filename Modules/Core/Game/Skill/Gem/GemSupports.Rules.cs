@@ -444,10 +444,11 @@ public static partial class Game
     }
 
     [Flags]
-    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32 }
+    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Attack = 64 }
 
     static SkillCostScope SkillCostScopeFor(SkillCatalog skills, SupportedGem skill) =>
         (skills.IsSpell(skill.Effect) ? SkillCostScope.Spell : SkillCostScope.None)
+        | (skills.IsAttack(skill.Effect) ? SkillCostScope.Attack : SkillCostScope.None)
         | (skills.HasType(skill.Effect, "AppliesCurse") ? SkillCostScope.Curse : SkillCostScope.None)
         | (skills.HasType(skill.Effect, "Mark") ? SkillCostScope.Mark : SkillCostScope.None)
         | (skills.EffectId(skill.Effect) is "RaiseSpectre" or "RaiseSpectreAltX" ? SkillCostScope.Spectre : SkillCostScope.None)
@@ -505,6 +506,8 @@ public static partial class Game
             write(Stat.SkillCostLifeInsteadOfMana, 1);
         if ((scope & SkillCostScope.Curse) != 0 && read(Stat.CurseSkillsCostLifeInsteadOfMana) > 0)
             write(Stat.SkillCostLifeInsteadOfMana, 1);
+        if ((scope & SkillCostScope.Attack) != 0 && read(Stat.BaseAttackSkillCostEfficiencyPlusPct) is int attackEfficiency and not 0)
+            write(Stat.CombinedCostEfficiencyPlusPct, ActorScale.Saturate((long)read(Stat.CombinedCostEfficiencyPlusPct) + attackEfficiency));
         long conditionalEfficiency = ((scope & SkillCostScope.Spell) != 0 ? (long)read(Stat.BaseSpellManaCostEfficiencyPlusPct) : 0)
             + ((scope & SkillCostScope.Curse) != 0 ? read(Stat.BaseManaCostEfficiencyPlusPctOfCurseSkills) : 0)
             + ((scope & SkillCostScope.Mark) != 0 ? read(Stat.BaseManaCostEfficiencyPlusPctOfMarkSkills) : 0)
@@ -536,7 +539,8 @@ public static partial class Game
             if (gain > 0 && Stat.ManaCost is var manaKey && own.TryGetValue(manaKey, out int baseMana))
                 baseEs += (long)Math.Floor(Math.Max(0, baseMana) * gain / 100.0);
             if (baseEs > 0)
-                write(esKey, (int)Math.Clamp(decimal.Floor(baseEs * Math.Max(0m, 100m + read(Stat.BaseCostPlusPct)) / 100m), 0, int.MaxValue));
+                write(esKey, ManaRecoveryRules.ResourceCost(decimal.Floor(baseEs * Math.Max(0m, 100m + read(Stat.BaseCostPlusPct)) / 100m),
+                    read(Stat.CombinedCostEfficiencyPlusPct)));
         }
     }
 

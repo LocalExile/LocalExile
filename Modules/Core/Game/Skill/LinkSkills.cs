@@ -79,7 +79,10 @@ public static partial class Game
         }
         if (player.Links.Count == 0) player.Links.PaidAt = now; // the cost runs from the first link
         foreach (var old in player.Links.All.Where(l => l.SkillId == skillId || l.Target == target).ToArray())
+        {
+            if (Player(Stat.NoManaCost) == 0) player.Links.ManaCarry += LinkManaDue(old, player.Links.PaidAt, now);
             EndLinkLocked(player, old, bytes);
+        }
         bool paysLife = Lifetap.ConvertsCostToLife(gem.Stats, playerStats);
         int costPerMinute = EffectiveLinkCostPerMinute(Own(Stat.ManaCostPerMinute), Player, Own);
         link = new(target, skillId, effectId)
@@ -88,7 +91,7 @@ public static partial class Game
             Until = infinite ? double.PositiveInfinity : now + seconds,
             HalfAt = infinite ? double.PositiveInfinity : now + seconds / 2,
             ManaPerMinute = paysLife ? 0 : costPerMinute,
-            LifePerMinute = paysLife ? costPerMinute : 0, LifePaidAt = now,
+            LifePerMinute = paysLife ? costPerMinute : 0, LifePaidAt = now, ManaPaidAt = now,
             SourceBuff = player.NextBuff++, TargetBuff = player.NextBuff++, SourceRow = rows.Source, TargetRow = rows.Target,
         };
         if (player.Companion is { } comp && comp.EntityId == target)
@@ -245,6 +248,9 @@ public static partial class Game
             ScaledLinkStat(link, Stat.FlameLinkGrantsChanceToIgnitePct, effect));
     }
 
+    static double LinkManaDue(LinkSkills.Link link, double previous, double now) => link.ManaPerMinute / 60
+        * Math.Max(0, Math.Min(now, link.Until) - (double.IsFinite(link.ManaPaidAt) ? link.ManaPaidAt : previous));
+
     // A link ends: both its buffs come off (the target's only while its object is there).
     static void EndLinkLocked(Player player, LinkSkills.Link link, List<byte> bytes)
     {
@@ -298,7 +304,7 @@ public static partial class Game
             foreach (var link in links.All)
             {
                 if (!canTargetMinions && !IsCompanionLinkTarget(link)) continue;
-                if (LinkTargetAliveLocked(player, link.Target)) continue;
+                if (link.Until <= now || LinkTargetAliveLocked(player, link.Target)) continue;
                 if (IsDespawnedCompanionLink(link)) continue;
                 if (oathProtectsMerc && IsPermanentMercenaryLink(link))
                     continue; // Oath of Fealty: linked permanent mercenary died — link ends without killing the player.
@@ -307,17 +313,17 @@ public static partial class Game
                 break;
             }
         }
-        double elapsed = Math.Max(0, now - links.PaidAt);
         bool outOfMana = false;
         if (all is null && links.Count > 0 && playerStats.GetValueOrDefault(Stat.NoManaCost) == 0)
         {
             double due = links.ManaCarry + links.All
                 .Where(l => (canTargetMinions || IsCompanionLinkTarget(l)) && LinkTargetAliveLocked(player, l.Target))
-                .Sum(l => l.ManaPerMinute) / 60 * elapsed;
+                .Sum(l => LinkManaDue(l, links.PaidAt, now));
             uint whole = (uint)Math.Min(uint.MaxValue, Math.Floor(due));
             if (player.PlayerMana < whole) outOfMana = true;
             else (player.PlayerMana, links.ManaCarry, paid) = (player.PlayerMana - whole, due - whole, whole > 0);
         }
+        foreach (var link in links.All) link.ManaPaidAt = now;
         links.PaidAt = now;
         var here = player.Walk.Position(now);
         int range = LinkSkills.Range(Stat.LinkSkillRangePlusPct is var r ? playerStats.GetValueOrDefault(r) : 0);

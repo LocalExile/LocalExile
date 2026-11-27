@@ -525,7 +525,7 @@ public static partial class Game
         life = (int)Math.Min(int.MaxValue, (long)nativeLife + convertedLife + petrifiedLife);
         if (Read(Stat.NoManaCost) != 0) cost = 0;
         es = (uint)Math.Max(0, Read(Stat.EsCost));
-        rage = ChainbreakerRageCost(Read);
+        rage = ManaRecoveryRules.ResourceCost(ChainbreakerRageCost(Read), Read(Stat.CombinedCostEfficiencyPlusPct));
         if (costPercent != 100)
         {
             cost = (uint)((long)cost * costPercent / 100);

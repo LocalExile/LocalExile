@@ -9,8 +9,9 @@ public static class ManaRecoveryRules
     {
         decimal scaled = ScaledCost(supportedBase, player, more);
         // Resource conversion precedes resource-specific efficiency. Mana efficiency cannot reduce a Life cost.
-        if (applyManaEfficiency && !ConvertsManaToLife(player) && player(ItemChargeCosts.ManaEfficiency) is int efficiency and not 0)
-            scaled = ApplyManaEfficiency(scaled, efficiency);
+        int efficiency = ActorScale.Saturate((long)player(Stat.CombinedCostEfficiencyPlusPct)
+            + (applyManaEfficiency && !ConvertsManaToLife(player) ? player(ItemChargeCosts.ManaEfficiency) : 0));
+        if (efficiency != 0) scaled = ApplyCostEfficiency(scaled, efficiency);
         // Flat total-cost modifiers apply after support multipliers and percentage modifiers. The skill's type,
         // rather than whether the actor is presently channelling, selects the channel-specific term.
         return (int)Math.Clamp(scaled + FlatManaCost(player, channelled), 0m, int.MaxValue);
@@ -37,10 +38,10 @@ public static class ManaRecoveryRules
         return scaled;
     }
 
-    static decimal ApplyManaEfficiency(decimal scaled, int efficiency)
+    static decimal ApplyCostEfficiency(decimal scaled, int efficiency)
     {
         decimal denominator = 100m + efficiency;
-        return denominator <= 0 ? scaled == 0 ? 0 : int.MaxValue
+        return denominator <= 0 ? scaled <= 0 ? 0 : int.MaxValue
             : decimal.Round(scaled * 100 / denominator, 0, MidpointRounding.AwayFromZero);
     }
 
@@ -67,18 +68,21 @@ public static class ManaRecoveryRules
             ? (int)Math.Clamp(decimal.Floor(rawLife * Math.Max(0m, 100m + lifeSpecificPct) / 100m), 0m, int.MaxValue)
             : rawLife;
 
+        int scopedEfficiency = player(Stat.CombinedCostEfficiencyPlusPct);
+        lifeCost = ResourceCost(lifeCost, scopedEfficiency);
         int manaCost = preEfficiencyMana;
-        if (preEfficiencyMana > 0 && player(ItemChargeCosts.ManaEfficiency) is int efficiency and not 0)
+        int efficiency = ActorScale.Saturate((long)player(ItemChargeCosts.ManaEfficiency) + scopedEfficiency);
+        if (preEfficiencyMana > 0 && efficiency != 0)
         {
             if (flat == 0)
-                manaCost = (int)Math.Clamp(ApplyManaEfficiency(preEfficiencyMana, efficiency), 0m, int.MaxValue);
+                manaCost = (int)Math.Clamp(ApplyCostEfficiency(preEfficiencyMana, efficiency), 0m, int.MaxValue);
             else
             {
                 decimal scaledLife = decimal.Round(scaled * split / 100m, 0, MidpointRounding.AwayFromZero);
                 decimal scaledMana = scaled - scaledLife;
                 long flatLife = (long)decimal.Round(flat * (decimal)split / 100m, 0, MidpointRounding.AwayFromZero);
                 long flatMana = flat - flatLife;
-                manaCost = (int)Math.Clamp(ApplyManaEfficiency(scaledMana, efficiency) + flatMana, 0m, int.MaxValue);
+                manaCost = (int)Math.Clamp(ApplyCostEfficiency(scaledMana, efficiency) + flatMana, 0m, int.MaxValue);
             }
         }
         return (manaCost, preEfficiencyMana, lifeCost);
@@ -96,9 +100,12 @@ public static class ManaRecoveryRules
     public static bool ConvertsManaToLife(Func<uint, int> stat) => stat(Stat.KeystoneBloodMagic) != 0
         || stat(Lifetap.CostLifeStat) != 0 || stat(Lifetap.AlternateCostLifeStat) != 0;
 
+    public static int ResourceCost(decimal scaled, int efficiency) =>
+        (int)Math.Clamp(efficiency != 0 ? ApplyCostEfficiency(scaled, efficiency) : scaled, 0, int.MaxValue);
+
     public static int LifeCost(long nativeLife, Func<uint, int> stat) =>
-        (int)Math.Clamp(decimal.Floor(nativeLife * Math.Max(0m, 100m + stat(Stat.BaseCostPlusPct)
-            + stat(Stat.BaseLifeCostPlusPct) + stat(Stat.LifeCostPlusPct)) / 100m), 0, int.MaxValue);
+        ResourceCost(decimal.Floor(nativeLife * Math.Max(0m, 100m + stat(Stat.BaseCostPlusPct)
+            + stat(Stat.BaseLifeCostPlusPct) + stat(Stat.LifeCostPlusPct)) / 100m), stat(Stat.CombinedCostEfficiencyPlusPct));
 }
 
 /// <summary>Owned mana-spend progress and exact hit recoup. ReminderTextRecoup pins four game seconds, which "Recoup
