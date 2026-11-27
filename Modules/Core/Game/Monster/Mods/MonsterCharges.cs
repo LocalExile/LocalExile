@@ -117,16 +117,19 @@ public static partial class Game
     {
         if (m.Dead || m.Life == 0 || !m.Hostile) return;
         var e = m.Effects;
+        bool protectedCharges = !blocked && (e[Stat.MapMonstersStealCharges] > 0
+            || e[Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct] > 0 || e[Stat.RemoveChargesOnHitPct] > 0)
+            && PlayerChargesProtectedFromMonsters(player);
         if (!blocked)
         {
-            StealChargesOnMonsterHitLocked(player, id, m, victim: null, now, random);
+            if (!protectedCharges) StealChargesOnMonsterHitLocked(player, id, m, victim: null, now, random);
             GainMonsterHitChargesLocked(player.Area, id, m, now, random);
         }
 
         if (spell && e[Stat.GainXPowerChargesOnCastingASpell] is int spellPower and > 0)
             GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Power, now, spellPower);
 
-        if (!blocked && e[Stat.RemoveChargesOnHitPct] is int removePct and > 0
+        if (!blocked && !protectedCharges && e[Stat.RemoveChargesOnHitPct] is int removePct and > 0
             && RandomRolls.Chance(removePct, 100, random))
         {
             // of Enervation: removes one Endurance, Frenzy and Power charge from the hit player (respecting converted
@@ -136,6 +139,18 @@ public static partial class Game
                 if (!charges.Converted(type) && charges.CanSpend(type))
                     charges.Enqueue(new ChargeEvent.Spend(type, 1, "of Enervation"));
         }
+    }
+
+    static bool PlayerChargesProtectedFromMonsters(Player player)
+    {
+        if (CharacterPlayerStats(player).GetValueOrDefault(Stat.YourChargesCannotBeStolen) > 0) return true;
+        // Previously generated copies do not carry the missing explicit row. Their native unique name still identifies them.
+        const uint zanaName = 2258649698;
+        var items = ItemsOf(player);
+        return OldRing(PlayerInventories.Ring1) || OldRing(PlayerInventories.Ring2);
+
+        bool OldRing(byte row) => items.Items(row).Any(entry => entry.Item.Rarity == ItemRarity.Unique
+            && entry.Item.NameWords.Contains(zanaName) && !IsInactive(player, entry.Id));
     }
 
     static void GainMonsterHitChargesLocked(GameArea area, uint id, SpawnedMonster monster, double now, Random random)
