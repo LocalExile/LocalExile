@@ -171,6 +171,8 @@ public static partial class Game
             Stat.GlobalMinimumAddedColdDamage, Stat.GlobalMaximumAddedColdDamage),
         (DamageType.Lightning, Stat.GlobalMinimumAddedLightningDamageVsShockedEnemies, Stat.GlobalMaximumAddedLightningDamageVsShockedEnemies,
             Stat.GlobalMinimumAddedLightningDamage, Stat.GlobalMaximumAddedLightningDamage),
+        (DamageType.Chaos, Stat.MinimumAddedChaosDamagePerCurseOnEnemy, Stat.MaximumAddedChaosDamagePerCurseOnEnemy,
+            Stat.GlobalMinimumAddedChaosDamage, Stat.GlobalMaximumAddedChaosDamage),
     ];
 
     static bool HasAilmentTargetFlatDamage(Func<uint, int> get) =>
@@ -183,14 +185,16 @@ public static partial class Game
         {
             var range = new DamageRange(get(min), get(max));
             if (range.IsZero) continue;
-            bool eligible = type switch
+            int count = type switch
             {
-                DamageType.Fire => AilmentOn(target, AilmentType.Ignite, now),
-                DamageType.Cold => AilmentOn(target, AilmentType.Chill, now) || AilmentOn(target, AilmentType.Freeze, now),
-                DamageType.Lightning => AilmentOn(target, AilmentType.Shock, now),
-                _ => false,
+                DamageType.Fire when AilmentOn(target, AilmentType.Ignite, now) => 1,
+                DamageType.Cold when AilmentOn(target, AilmentType.Chill, now) || AilmentOn(target, AilmentType.Freeze, now) => 1,
+                DamageType.Lightning when AilmentOn(target, AilmentType.Shock, now) => 1,
+                DamageType.Chaos when target.HasCurses => target.Curses.All.Values.Where(curse => curse.Until > now)
+                    .Select(curse => curse.Effect).Distinct(StringComparer.Ordinal).Count(),
+                _ => 0,
             };
-            if (eligible) flat = (flat ?? DamagePacket.Empty).Add(type, range);
+            if (count > 0) flat = (flat ?? DamagePacket.Empty).Add(type, range.Scale(count));
         }
         return flat;
     }

@@ -14,7 +14,7 @@ public enum PlayerStatStep : byte
     Sources, Siphoning, SpiritCharges, CryMovement, Golems, Offerings, PanelDefaults, God, Auras, AuraPenetration, CatAspect,
     AvianCrab, Subscribers, ClassAttributes, OvercapCrit, BlockDamage, AttackSpeed, UtilityFlasks, SelfVulnerability,
     Onslaught, VaalPrevention, VaalAura, SpiritLeadership, TotemAura, Rage, Blind, UsingFlask, SoulEater, MaximumPoolItems,
-    ActorScale, Recovery, TimedRecovery, TailPanels, Rampage, TailOffence, TailCritical, LeechingDefences, AuraRestriction, AlwaysHit, RecentHits, Ward, Resonance,
+    ActorScale, Recovery, TimedRecovery, ElementalOffence, TailPanels, Rampage, TailOffence, TailCritical, LeechingDefences, AuraRestriction, AlwaysHit, RecentHits, Ward, Resonance,
 }
 
 /// <summary>
@@ -402,6 +402,26 @@ public static partial class Game
             if (FortificationSession.Regeneration is var regen)
                 stats[regen] = (int)Math.Clamp((long)stats.GetValueOrDefault(regen)
                     + value.LifeRegenerationPerMinutePercent(session.RegenPerStack), int.MinValue, int.MaxValue);
+        });
+        Step(PlayerStatStep.ElementalOffence, (player, stats, _) =>
+        {
+            int missingResistanceDamage = GetIn(stats, Stat.ElementalDamagePlusPctPerMissingLightningColdFireResistance);
+            if (missingResistanceDamage != 0)
+            {
+                long Missing(DamageType type) => Math.Max(0L, (long)MaxResistance(player, type) - Resistance(player, type));
+                long missing = Missing(DamageType.Fire) + Missing(DamageType.Cold) + Missing(DamageType.Lightning);
+                long increase = Math.Min(missing, 450) * missingResistanceDamage;
+                AddTo(stats, Stat.ElementalDamagePlusPct, Math.Clamp(increase, -450, 450));
+            }
+            int magmatic = GetIn(stats, Stat.Every10SecondsPhysicalDamagePctToAddAsFireFor3Seconds);
+            if (magmatic != 0)
+            {
+                double now = AreaTime(player);
+                double cycle = now % 10;
+                bool active = now >= 10 && cycle < 4;
+                if (active) AddTo(stats, Stat.PhysicalDamagePctToAddAsFire, magmatic);
+                StatsChangeIn(active ? 4 - cycle : 10 - cycle);
+            }
         });
         Step(PlayerStatStep.TailPanels, (player, stats, _) => ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Panels));
         Step(PlayerStatStep.Rampage, (player, stats, _) => WithRampage(player, stats));
