@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using GameServer.Modules.Delirium;
 
 public static partial class Game
 {
@@ -1935,6 +1936,8 @@ public static partial class Game
                 ? CurrencyEffects.Tainted(type.Id, target, taintedType, RollsFor(player), random)
                 : null,
             _ when isEssence => EssencesFor(player).Apply(type!.Hash, target, random),
+            _ when type is not null && ItemsFor(player).CurrencyAction(type) == "apply_affliction_reward" =>
+                DeliriumScarabs.ApplyOrb(target, ItemsFor(player), type),
             // Rows the Id list above does not name, by their CurrencyItems.Action (CurrencyEffects.TryAction): the map
             // chisels (add_map_alt_quality, Cartographer's and the Maven's ones) and any future row with that action.
             _ => type is not null && CurrencyEffects.TryAction(ItemsFor(player), RollsFor(player), target, type, random,
