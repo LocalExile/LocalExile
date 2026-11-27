@@ -360,7 +360,8 @@ sealed partial class VendorRecipes
         {
             var singles = group.Where(i => i.Item.Rarity == ItemRarity.Normal && i.Item.Quality >= 20 && !LinkedRgb(i.Item)).ToArray();
             foreach (var single in singles) { Money(group.Key!); Use("20 quality", single); }
-            while (QualitySubset(group.Where(i => i.Left > 0).ToList()) is { Count: > 0 } used)
+            var remaining = group.Where(i => i.Left > 0).OrderByDescending(i => i.Item.Quality).ToList();
+            foreach (var used in QualityGroups(remaining))
             { Money(group.Key!); Use("40 total quality", used.ToArray()); }
         }
 
@@ -479,6 +480,52 @@ sealed partial class VendorRecipes
     static string? QualityCurrency(Ingredient i) => i.Type.Components.Contains("SkillGem") ? "Gemcutter's Prism"
         : Weapon(i.Type) ? "Blacksmith's Whetstone" : Armour(i.Type) ? "Armourer's Scrap"
         : i.Type.Class.Contains("Flask") ? "Glassblower's Bauble" : null;
+
+    static IEnumerable<List<Ingredient>> QualityGroups(List<Ingredient> entries)
+    {
+        int total = entries.Sum(i => i.Item.Quality);
+        var groups = new List<List<Ingredient>>();
+        // For small offers, try to reach the theoretical maximum by choosing groups together. Bound the search;
+        // larger offers and unsolved partitions have a deterministic least-overfill fallback.
+        int budget = 32768;
+        if (entries.Count <= 16 && total >= 80 && Partition((1 << entries.Count) - 1, total, total / 40))
+            return groups;
+        groups.Clear();
+        while (QualitySubset(entries) is { Count: > 0 } group)
+        {
+            groups.Add(group);
+            foreach (var entry in group) entries.Remove(entry);
+        }
+        return groups;
+
+        bool Partition(int available, int quality, int needed)
+        {
+            if (needed == 0) return true;
+            if (quality < 40 * needed || budget <= 0) return false;
+            return Choose(0, 0, 0);
+
+            bool Choose(int next, int mask, int sum)
+            {
+                if (budget-- <= 0) return false;
+                if (sum >= 40)
+                {
+                    if (!Partition(available ^ mask, quality - sum, needed - 1)) return false;
+                    groups.Add(entries.Where((_, index) => (mask & (1 << index)) != 0).ToList());
+                    return true;
+                }
+                int previous = -1;
+                for (int i = next; i < entries.Count && budget > 0; i++)
+                {
+                    int value = entries[i].Item.Quality;
+                    if ((available & (1 << i)) == 0 || value == previous) continue;
+                    previous = value;
+                    if (sum + value <= quality - (needed - 1) * 40 && Choose(i + 1, mask | (1 << i), sum + value))
+                        return true;
+                }
+                return false;
+            }
+        }
+    }
 
     static List<Ingredient>? QualitySubset(List<Ingredient> entries)
     {
