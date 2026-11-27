@@ -5,9 +5,10 @@ namespace GameServer.Modules.Delirium;
 
 public sealed partial class DeliriumModule
 {
-    static readonly Lazy<HashSet<int>> BasicOilRows = new(() =>
-        ClientTables.TableOrEmpty("BlightCraftingItems").Where(row => row.Int("Tier") > 0)
-            .Select(row => row.Int("Oil")).ToHashSet());
+    static IReadOnlySet<int> BasicOilRows = new HashSet<int>();
+
+    static void LoadRewardData() => BasicOilRows = ClientTables.TableOrEmpty("BlightCraftingItems")
+        .Where(row => row.Int("Tier") > 0).Select(row => row.Int("Oil")).ToHashSet();
 
     static readonly string[] EncounterUniques = ["Voices", "Megalomaniac", "Split Personality", "Assailum", "Algor Mortis", "Perfidy",
         "The Front Line", "The Interrogation", "Natural Affinity"];
@@ -42,7 +43,7 @@ public sealed partial class DeliriumModule
         UniqueCatalog.Definition[] GetUniquePool()
         {
             if (_uniquePool is null)
-                _uniquePool = [.. Uniques.All.Where(u => !EncounterUniques.Contains(u.Name) && Catalog.Find(u.BaseTypeId) is { } t
+                _uniquePool = [.. Uniques.All.Where(u => !u.EncounterOnly && !EncounterUniques.Contains(u.Name) && Catalog.Find(u.BaseTypeId) is { } t
                     && t.DropLevel <= Level && ItemDrops.Droppable(t))];
             return _uniquePool;
         }
@@ -51,7 +52,8 @@ public sealed partial class DeliriumModule
         public Item? Kind(int kind, int orbChancePct = 0)
         {
             Item? item;
-            if (kind == 0) item = Currency();
+            // A legacy instance can still have an earned Catalyst tile. Pay its cycles as currency.
+            if (kind is 0 or 24) item = Currency();
             else if (kind == 14) item = Drops.Scarab(Random, Level)?.Item;
             else if (kind == 17) item = Drops.Card(Random, Level)?.Item;
             else if (kind == 3) item = Drops.Map(Level, MonsterRarity.Rare, Math.Clamp(Level - 67, 1, 16), Random, 0, 1, 0, 0, CorruptEightModMaps)?.Item;
@@ -169,9 +171,8 @@ public sealed partial class DeliriumModule
         19 => t.Class == "Amulet" && t.Id.Contains("Talisman", StringComparison.Ordinal),
         20 => t.Id.Contains("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
         22 => t.Class is "Incubator" or "IncubatorStackable" || t.Id.Contains("CurrencyLegion", StringComparison.Ordinal),
-        23 => t.Class == "StackableCurrency" && (BasicOilRows.Value.Contains(t.Row)
+        23 => t.Class == "StackableCurrency" && (BasicOilRows.Contains(t.Row)
             || t.Id == "Metadata/Items/Currency/CurrencyExtractOil"),
-        24 => t.Class == "StackableCurrency" && t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal),
         25 => t.Cluster is not null || (t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)
             && !t.Id.Contains("Harbinger", StringComparison.Ordinal)
             && !t.Id.Contains("Prophecies", StringComparison.Ordinal)

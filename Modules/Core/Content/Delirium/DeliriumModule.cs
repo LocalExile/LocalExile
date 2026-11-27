@@ -107,6 +107,7 @@ public sealed partial class DeliriumModule : IModule
     {
         AfflictionRuleset.LoadGameData();
         DeliriumScarabs.Load();
+        LoadRewardData();
     }
 
     public void Load(IModuleContext module)
