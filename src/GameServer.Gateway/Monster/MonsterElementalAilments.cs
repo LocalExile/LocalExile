@@ -308,12 +308,13 @@ public sealed class MonsterElementalAilments
                 EffectModifier(Kind.Shock, attacker, target), ShockCap(attacker), attacker(Stat.ShockMinimumDamageTakenIncreasePct)))
                 { Spread = SpreadRadius(Kind.Shock, attacker, area) });
         // Coursing Current: "inflict the equivalent Shock on inflicting Chill with Hits" and the reverse; the same
-        // magnitude, on the same hit.
+        // magnitude, on the same hit. Take both inputs before adding either derived ailment.
+        var naturalShock = added.LastOrDefault(e => e.Kind == Kind.Shock);
         if (added.LastOrDefault(e => e.Kind == Kind.Chill) is { } chill
             && attacker(Stat.InflictEquivalentShockOnInflictingChillWithHits) != 0
             && !CannotInflict("shock", attacker))
             Add(new(Kind.Shock, now, now + 2, chill.Magnitude) { Spread = SpreadRadius(Kind.Shock, attacker, area) });
-        if (added.LastOrDefault(e => e.Kind == Kind.Shock) is { } shock
+        if (naturalShock is { } shock
             && attacker(Stat.InflictEquivalentChillOnInflictingShockWithHits) != 0
             && !CannotInflict("chill", attacker))
             Add(new(Kind.Chill, now, now + 2, shock.Magnitude) { Spread = SpreadRadius(Kind.Chill, attacker, area) });
