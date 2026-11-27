@@ -916,6 +916,20 @@ public static partial class Game
         if (sources.GetValueOrDefault(daggerCrit) != 0
             && !WeaponProfileFrom(row => items.Items(row), inactive.Contains, catalog, activeSet: true, () => false).Dagger)
             sources.Remove(daggerCrit);
+        double ringSpeed = 1, ringBurning = 1;
+        foreach (var item in itemBonuses)
+        {
+            if (catalog.ByHash(item.TypeHash)?.Class != "Ring") continue;
+            var local = PlainItemSum(item, catalog.Mods);
+            ringSpeed *= Math.Max(.01, 1 + local.GetValueOrDefault(Stat.LocalRingAttackSpeedPlusPctFinal) / 100d);
+            ringBurning *= Math.Max(0, 1 + local.GetValueOrDefault(Stat.LocalRingBurningDamagePlusPctFinal) / 100d);
+            if (item.Mods.Any(mod => catalog.Mods.ByHash(mod.Hash)?.BuffTemplate == OriginalSinAuraTemplate))
+                sources[Stat.LocalDisplayNearbyEnemyNoChaosDamageResistance] = 1;
+        }
+        if (ringSpeed != 1)
+            sources[Stat.LocalRingAttackSpeedPlusPctFinal] = (int)Math.Round((ringSpeed - 1) * 100, MidpointRounding.AwayFromZero);
+        if (ringBurning != 1)
+            sources[RingBurningDamageFactorDelta] = ActorScale.Saturate((long)Math.Round((ringBurning - 1) * 1_000_000));
         var attributes = AttributeInputs(rawAttributes);
         var finalAttributes = attributes.Apply(c.Strength + (player.God ? 1000 : 0),
             c.Dexterity + (player.God ? 1000 : 0), c.Intelligence + (player.God ? 1000 : 0));

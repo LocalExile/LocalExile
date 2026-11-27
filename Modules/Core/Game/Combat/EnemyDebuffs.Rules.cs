@@ -204,7 +204,9 @@ public static partial class Game
     const ZoneKind EnemyAuraZones = ZoneKind.EnemyAuras;
     const uint FleshZone = 0x10000, BlindZone = 0x10001, AegisBlindZone = 0x10002, DoryaniZone = 0x10003, CurseZone = 0x20000;
     const uint NearbyChillZone = 0x10004, NearbyFireExposureZone = 0x10005;
-    const uint FortifyTakenZone = 0x10006, SurveillanceZone = 0x8000_0000;
+    const uint FortifyTakenZone = 0x10006, OriginalSinZone = 0x10007, SurveillanceZone = 0x8000_0000;
+    const int OriginalSinAuraTemplate = 280, OriginalSinAuraRadius = 60;
+    const string OriginalSinZeroChaosResistance = "original_sin_zero_chaos_resistance";
     const string FortifyPhysicalTaken = "nearby_enemies_physical_damage_taken_+%_per_2fortification_on_you";
     const string SurveillanceDamageTaken = "near_live_totem_damage_taken";
 
@@ -273,7 +275,7 @@ public static partial class Game
 
     // The player's own side of the step: what every monster's step reads. Its Hash changes when any of it does.
     sealed record EnemyDebuffScope(bool Alive, IReadOnlyList<PassiveBuffAuras.Aura> Auras, bool Pride, (int Min, int Max) PrideValues,
-        int FleshRadius, int FleshPhysical, int? LightningEquals, int PerAilmentType, CurseAura[] Curses,
+        int FleshRadius, int FleshPhysical, int? LightningEquals, bool ZeroChaosResistance, int PerAilmentType, CurseAura[] Curses,
         IReadOnlyDictionary<uint, int>? CurseStats, uint[] CursedCorpses, bool MarkBlind,
         IReadOnlyDictionary<ushort, double>? Impurities, IReadOnlyDictionary<uint, int>? ChillStats, int FireExposure,
         int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, int Hash);
@@ -345,12 +347,14 @@ public static partial class Game
         int fortifyDamageTaken = perPair == 0 ? 0 : ActorScale.Saturate((long)perPair
             * (EvaluateFortificationLocked(player, now, playerStats).Value.Current / 2));
         TotemState.Totem[] surveillance = totemDamageTaken == 0 ? [] : [.. player.Totems.Living(now)];
+        bool zeroChaosResistance = cursing && playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemyNoChaosDamageResistance) != 0;
         // Who each aura reaches follows the walkers' moves; entering or leaving one steps that monster.
         SyncZones(player, player.Id, EnemyAuraZones, !alive ? []
             : [.. auras.Select(a => ((uint)a.Definition, a.Radius, here)),
                 .. flesh is not null ? [(FleshZone, fleshRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyChill ? [(NearbyChillZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. lightningEquals is not null ? [(DoryaniZone, DoryaniAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
+                .. zeroChaosResistance ? [(OriginalSinZone, OriginalSinAuraRadius, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. blindRadius is int blindAt and > 0 ? [(BlindZone, blindAt, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. aegisReach > 0 ? [(AegisBlindZone, aegisReach, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyFireExposure < 0 ? [(NearbyFireExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
@@ -377,13 +381,13 @@ public static partial class Game
             hash.Add(playerStats.GetValueOrDefault(Stat.VirtualChillEffectPlusPct));
             hash.Add(playerStats.GetValueOrDefault(Stat.ElementalistChillMaximumMagnitudeOverride));
         }
-        hash.Add(prideValues); hash.Add(fleshRadius); hash.Add(fleshPhysical); hash.Add(lightningEquals);
+        hash.Add(prideValues); hash.Add(fleshRadius); hash.Add(fleshPhysical); hash.Add(lightningEquals); hash.Add(zeroChaosResistance);
         if (impurities is not null)
             foreach (var (row, until) in impurities) { hash.Add(row); hash.Add(until); }
         // A curse aura's application reads the player's stats.
         foreach (var c in curses) { hash.Add(c.Aura.SkillId); hash.Add(c.Radius); }
         if (curseStats is not null) hash.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(curseStats));
-        return new(alive, auras, pride is not null, prideValues, fleshRadius, fleshPhysical, lightningEquals,
+        return new(alive, auras, pride is not null, prideValues, fleshRadius, fleshPhysical, lightningEquals, zeroChaosResistance,
             perAilmentType, curses, curseStats, [.. cursedCorpses.Select(c => c.Id)],
             alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0, impurities,
             nearbyChill ? playerStats : null, nearbyFireExposure, totemDamageTaken, surveillance, fortifyDamageTaken, hash.ToHashCode());
@@ -568,6 +572,7 @@ public static partial class Game
         // takes the chest off (a hash change re-steps everyone). Offset keeps 0% distinct from SetSourceValue's removal.
         m.SetSourceValue(player.Id, LightningResistEqualsYours,
             living && scope.LightningEquals is int ownResist && In(DoryaniZone) ? ownResist + DoryaniResistOffset : 0);
+        m.SetSourceValue(player.Id, OriginalSinZeroChaosResistance, living && scope.ZeroChaosResistance && In(OriginalSinZone) ? 1 : 0);
         // Bottled Faith: consecrated ground created during its effect makes the enemies on it take more damage.
         int consecrated = living ? ConsecratedEnemyDamageTaken(player, id) : 0;
         m.TakenFromPlayer = (tauntedTaken + consecrated, elemental, flesh ? scope.FleshPhysical : 0);

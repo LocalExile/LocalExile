@@ -171,6 +171,8 @@ public static partial class Game
         Penetration.PerType pen, double now = double.NaN)
     {
         var resistance = HitMitigation.Resistance(Monsters, m.Variety, m.Level, type);
+        if (type == DamageType.Chaos && m.HasSourceValues && m.SourceValues(OriginalSinZeroChaosResistance).Any())
+            return resistance with { Value = 0, Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type) };
         if (m.ZeroElementalResistanceUntil is { } zeroResistance && DamageTypes.IsElemental(type)
             && zeroResistance[(int)type] > now)
             return resistance with { Value = 0, Maximum = m.Effects.MaximumResistance(type), Penetration = pen.Of(type)
