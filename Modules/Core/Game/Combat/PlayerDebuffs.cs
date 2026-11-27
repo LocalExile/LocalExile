@@ -220,15 +220,43 @@ public static partial class Game
         else if (removeCurses > 0)
         {
             // Persistent sources keep their own conditions; this dispels applied, timed curses.
-            PlayerDebuff[] curses = [.. set.Active.Where(debuff => debuff.Holder is null && IsPlayerCurseRow(debuff.Row))
-                .Take(removeCurses)];
-            foreach (var curse in curses) set.Active.Remove(curse);
-            gone.AddRange(curses);
+            gone.AddRange(RemoveTimedPlayerCurses(set, removeCurses));
         }
         // The resistances the degeneration is less of can change with anything else the player has.
         player.Degens[set] = DebuffDegenLocked(player);
         if (gone.Count == 0 && !areaChanged) return;
         await EndPlayerDebuffs(player, set, gone);
+    }
+
+    static PlayerDebuff[] RemoveTimedPlayerCurses(PlayerDebuffSet set, int maximum)
+    {
+        PlayerDebuff[] curses = [.. set.Active.Where(debuff => debuff.Holder is null && IsPlayerCurseRow(debuff.Row))
+            .Take(maximum)];
+        foreach (var curse in curses) set.Active.Remove(curse);
+        return curses;
+    }
+
+    static void CleansePeriodicCursesAndAilmentsLocked(Player player, double now)
+    {
+        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+        {
+            var removed = RemoveTimedPlayerCurses(set, int.MaxValue);
+            if (removed.Length > 0) _ = AreaFrames.Start(() => EndPlayerDebuffs(player, set, removed));
+        }
+        foreach (var kind in Enum.GetValues<PlayerElementalAilments.Kind>())
+            if (player.ElementalAilments.Remove(now, kind) && kind == PlayerElementalAilments.Kind.Freeze)
+            {
+                player.FreezeHeldUntil = Math.Min(player.FreezeHeldUntil, now);
+                player.ApplyMovementSpeedAt(now);
+            }
+        player.IncomingAilments.RemoveOrProtectBleeding(now, 0);
+        player.IncomingAilments.RemoveOrProtectPoison(now, 0);
+        foreach (var ailment in AlternateAilments)
+            if (player.RuleAilments.Magnitude((int)ailment.Kind, now) > 0)
+            {
+                player.RuleAilments.Remove((int)ailment.Kind);
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+            }
     }
 
     static void ClearPlayerDebuff(Player player, PlayerDebuff debuff)

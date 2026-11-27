@@ -1242,7 +1242,8 @@ public static partial class Game
                     // The influenced body armour suffix: its id says ten seconds, its text "Every 4 seconds".
                     int periodic = RecoveryStat(Stat.VirtualGainLifeRegenerationPerMinutePctFor1SecondEvery4Seconds)
                         + RecoveryStat(Stat.GuardianGainLifeRegenerationPerMinutePctFor1SecondEvery10Seconds);
-                    periodicRegenStart = periodic > 0 && player.PlayerLife > 0 ? periodicRegenStart ?? now : null;
+                    bool periodicCleanse = RecoveryStat(Stat.GuardianRemoveCursesAndStatusAilmentsEvery10Seconds) != 0;
+                    periodicRegenStart = (periodic > 0 || periodicCleanse) && player.PlayerLife > 0 ? periodicRegenStart ?? now : null;
                     periodicRegenPerSecond = player.PlayerMaxLife * (double)periodic / 6000
                         * PanelStats.LifeRegenerationMultiplier(RecoveryStat) * lifeRegenFactor;
                     zealotsOath = PanelStats.ZealotsOath(RecoveryStat);
@@ -1405,6 +1406,10 @@ public static partial class Game
                     bool survived = CompleteResourceRecoveryLocked(player, recoveryFrom, now, recoveryStats,
                         mana + manaRate * seconds + leeched.Mana - BladefallManaSpent(player, seconds) - tinctureManaDrain, manaBefore, manaCap, ref manaCarry);
                     lifeAfter = player.PlayerLife;
+                    if (survived && periodicRegenStart is double cycleStart
+                        && RecoveryStat(Stat.GuardianRemoveCursesAndStatusAilmentsEvery10Seconds) != 0
+                        && Math.Floor((now - cycleStart) / 4) > Math.Floor(Math.Max(0, recoveryFrom - cycleStart) / 4))
+                        CleansePeriodicCursesAndAilmentsLocked(player, now);
                     if (survived) CheckTinctureResourceDeactivationLocked(player, now, recoveryStats, ref deactivatedTinctures);
                     // The once-per-transition Loyalty triggers: Energy Shield Recharge started, Low Life reached.
                     LoyaltyResourceStateLocked(player, recoveryStats, now);

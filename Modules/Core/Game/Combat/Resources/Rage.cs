@@ -124,6 +124,20 @@ public static partial class Game
             player.Pools = PoolsFor(player, player.Pools.Level);
     }
 
+    static void AdvanceRageLifeLossLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        if (player.RageRetired || !player.Rage.HasActiveDrain
+            && stats.GetValueOrDefault(Stat.LifeLossPctPerMinutePerRageWhileNotLosingRage) <= 0) return;
+        uint loss = player.Rage.TakeActiveDrain(ProjectileWorldTime(player), RageStats.Inputs(player, stats.GetValueOrDefault),
+            player.PlayerMaxLife);
+        if (loss == 0) return;
+        player.PlayerLife = VaalImmortalCallLife(player, player.PlayerLife - Math.Min(player.PlayerLife, loss), now);
+        if (player.PlayerLife > 0) return;
+        player.Rage.Clear();
+        player.InvalidateIncomingHits();
+        RecordHardcoreDeath(player);
+    }
+
     public static void ClearRageOnDeath(Player player)
     {
         player.Rage.Clear();

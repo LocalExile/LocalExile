@@ -19,7 +19,10 @@ public static class RageStats
         GainOnHit: get(Stat.GainXRageOnHit), GainOnAttackHit: get(Stat.GainXRageOnAttackHit),
         GainOnMeleeHit: get(Stat.GainXRageOnMeleeHit), GainOnAttackCritical: get(Stat.GainXRageOnAttackCrit),
         GainOnMeleeCritical: get(Stat.GainXRageOnMeleeCrit), GainWhenHit: get(Stat.GainXRageWhenHit),
-        LossRatePercent: get(Stat.RageDecaySpeedPlusPct), RegenerationPerMinute: get(Stat.BaseRageRegenerationPerMinute));
+        LossRatePercent: get(Stat.RageDecaySpeedPlusPct), RegenerationPerMinute: get(Stat.BaseRageRegenerationPerMinute))
+    {
+        ActiveDrainFractionPerUnitPerSecond = Math.Max(0, get(Stat.LifeLossPctPerMinutePerRageWhileNotLosingRage)) / 6000d,
+    };
 
     public static RageState.Inputs Inputs(Player player, Func<uint, int> get)
     {
