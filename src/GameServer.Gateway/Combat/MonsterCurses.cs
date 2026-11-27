@@ -11,6 +11,7 @@ public sealed class MonsterCurses(Action? changed = null)
         public double Rate { get; init; } = 1;
         public bool UsesBaseExpiryRate { get; init; }
         public double AmplifiesAt { get; init; } = double.PositiveInfinity;
+        public double MaledictionAt { get; init; } = double.PositiveInfinity;
         public IReadOnlyDictionary<uint, int>? AmplifiedStats { get; init; }
         public int ExpandedCapacity { get; init; }
     }
@@ -19,7 +20,7 @@ public sealed class MonsterCurses(Action? changed = null)
     public readonly HashSet<uint> PresentedStats = [];
     public int Version, PresentedVersion;
     Dictionary<uint, int> stats = [];
-    bool hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse;
+    bool hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse, hasMalediction;
 
     public bool HasActive(double now)
     {
@@ -42,6 +43,14 @@ public sealed class MonsterCurses(Action? changed = null)
     {
         foreach (var mark in All.Values)
             if (mark.Mark && mark.Caster == caster && mark.Until > now) return true;
+        return false;
+    }
+
+    public bool Malediction(double now)
+    {
+        if (!hasMalediction) return false;
+        foreach (var curse in All.Values)
+            if (curse.MaledictionAt <= now && curse.Until > now) return true;
         return false;
     }
 
@@ -129,6 +138,7 @@ public sealed class MonsterCurses(Action? changed = null)
                 Rate = rate,
                 Until = RecipientEffectTime.RetimedDeadline(curse.Until, now, curse.Rate, rate),
                 AmplifiesAt = RecipientEffectTime.RetimedDeadline(curse.AmplifiesAt, now, curse.Rate, rate),
+                MaledictionAt = RecipientEffectTime.RetimedDeadline(curse.MaledictionAt, now, curse.Rate, rate),
             };
         }
     }
@@ -136,12 +146,13 @@ public sealed class MonsterCurses(Action? changed = null)
     void Rebuild()
     {
         stats = [];
-        hasCursedDamageTaken = hasCriticalPrevention = hasExpandedCurse = false;
+        hasCursedDamageTaken = hasCriticalPrevention = hasExpandedCurse = hasMalediction = false;
         foreach (var curse in All.Values)
         {
             hasCursedDamageTaken |= curse.CursedDamageTaken > 0;
             hasCriticalPrevention |= curse.PreventsCriticalStrikes;
             hasExpandedCurse |= curse.ExpandedCapacity > 0;
+            hasMalediction |= double.IsFinite(curse.MaledictionAt);
         }
         // The same curse from several casters never stacks; take the strongest application as a whole.
         foreach (var family in All.Values.GroupBy(c => c.Effect))

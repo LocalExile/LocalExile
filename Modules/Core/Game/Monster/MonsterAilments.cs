@@ -43,11 +43,14 @@ public static partial class Game
             + (chaos ? WitheredTaken(m, now) : 0)
             + m.Ignites.DamageTaken(now)
             + PerAilmentTypeTakenPct(m, now)
-            + (m.HasCurses ? m.Curses.DamageTaken(now) : 0)
+            + (m.HasCurses ? m.Curses.DamageTaken(now) + MaledictionPct(m, now) : 0)
             + BrandMonsterTakenPctLocked(m)
             + SurveillanceTakenPct(m) + BannerDamageTaken(m)
             + (m.Life * 2L <= m.MaxLife ? m.Curses[Stat.DamageTakenPlusPctOnLowLife] : 0))
         * MonsterToughnessFactor(m.Effects);
+
+    static int MaledictionPct(SpawnedMonster monster, double now) =>
+        monster.HasCurses && monster.Curses.Malediction(now) ? 10 : 0;
 
     static double SurveillanceTakenPct(SpawnedMonster monster)
     {

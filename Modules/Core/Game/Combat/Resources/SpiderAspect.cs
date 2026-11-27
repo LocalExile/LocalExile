@@ -140,7 +140,7 @@ public static partial class Game
 
     public static double SpiderOutgoingFactor(SpawnedMonster source, double now)
     {
-        int reduction = source.SpiderWebs.Damage(now);
+        int reduction = source.SpiderWebs.Damage(now) - MaledictionPct(source, now);
         double increased = 100d + source.Effects[Stat.DamagePlusPct] + source.Effects[Stat.PhysicalDamagePlusPct];
         return reduction == 0 ? 1 : increased > 0 ? Math.Max(0, increased + reduction) / increased : 0;
     }

@@ -156,6 +156,8 @@ public static partial class Game
             UsesBaseExpiryRate = temporalChains,
             AmplifiesAt = amplify == 0 ? double.PositiveInfinity : now + (until - now) / 2,
             AmplifiedStats = amplify == 0 ? null : RecipientStats(amplify),
+            MaledictionAt = !definition.Mark && double.IsFinite(until) && Get(Stat.WhileCurseIs33PctExpiredMalediction) != 0
+                ? now + (until - now) / 3 : double.PositiveInfinity,
         };
         monster.Curses.Put(curse, limit);
         if (!ReferenceEquals(monster.Curses.All.GetValueOrDefault((curse.Caster, curse.Effect)), curse)) return false;
@@ -482,6 +484,14 @@ public static partial class Game
                         m.Curses.Presented[(curse.Caster, curse.Effect)] = curse;
                     }
             }
+        }
+        const ushort maledictionRow = 1091;
+        if (m.HasCurses)
+        {
+            if (!m.Dead && m.Life > 0 && m.Curses.Malediction(now))
+                player.Area.Buffs.Keep(id, new(maledictionRow, id));
+            else if (player.Area.Buffs.Has(id, maledictionRow, id))
+                player.Area.Buffs.Clear(id, maledictionRow, id);
         }
         bool anyActiveCurse = m.HasCurses && m.Curses.All.Count > 0;
         double slow = !anyActiveCurse ? 0
