@@ -731,6 +731,7 @@ public static partial class Game
             NotHandCast = totem is not null || from is not null || sacrifice?.Triggered == true,
             SteelShardsSpent = spent,
             SingleBowProjectileAreaMultiplier = Math.Max(0, 1 + singleArrowArea / 100d),
+            RepeatAreaIncrease = spell ? RepeatSpellAreaIncrease(key => Player(key) + Own(key), repeat, repeat > 0 && repeatsLeft == 0) : 0,
         };
         if (IsExplosiveArrow(SkillsFor(player).EffectId(gem.Effect)) && areaHitInputs is not null)
             use = use with { Payload = shot with { ExplosiveFuse = CaptureExplosiveFuse(context, areaHitInputs, playerStats, own, hand, local) } };

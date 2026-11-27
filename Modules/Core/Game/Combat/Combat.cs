@@ -66,7 +66,7 @@ public static partial class Game
     public static int AttackHitChanceAt(Player player, uint id, SpawnedMonster target, double at,
         AttackAccuracyProfile profile, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
-        int evasion = target.Effects.Evasion(Monsters.BaseEvasion(target.Variety, target.Level) ?? 0);
+        int evasion = EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Variety, target.Level) ?? 0, at);
         evasion = MonsterBlindRating(player, id, target, evasion, at, playerStats);
         bool close = TargetAccuracy.InCloseRange(Dist(player.Walk.Position(at), target.Walk.Position(at)));
         return profile.Chance(evasion, target.Rarity == MonsterRarity.Unique, close);
@@ -762,7 +762,7 @@ public static partial class Game
                         TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
                 }
                 m.PlayerHitAt = AreaTime(player);
-                RecordEnemyHitForRegeneration(player, m, m.PlayerHitAt);
+                RecordOwnerEnemyHitLocked(player, m, m.PlayerHitAt);
                 // The "recently" stats (issue #504): hit an enemy, and crit with it when the roll was a critical one.
                 player.RecentEvents.RecordHit(m.PlayerHitAt, critical, attack: true);
                 if (m.Hostile) player.RecentEvents.Record(OwnedEnemyHitRecently, m.PlayerHitAt);
@@ -3262,10 +3262,14 @@ public static partial class Game
                     out contactClip, out contactFraction))
                 + repeatDelay;
         // A caller's own shape (Shield Charge's path and end, ShieldCharge.cs) replaces the skill's area radius.
-        // Greater Spell Echo: each repeat of the spell has more increased area than the one before.
+        bool isFinalSpellRepeat = spell && repeat > 0 && repeat == SpellRepeats(player, skillId, gem.Effect);
         var areaStats = skillStats;
-        if (spell && repeat > 0 && Stat(SkillArea.IncreasedPerRepeat) is int perRepeat and not 0)
-            areaStats = new Dictionary<uint, int>(skillStats) { [SkillArea.BaseIncreased] = skillStats.GetValueOrDefault(SkillArea.BaseIncreased) + perRepeat * repeat };
+        int RepeatAreaStat(uint key) => key == global::Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct
+            ? ActorScale.Saturate((long)Stat(key) + PlayerStat(player, key)) : Stat(key);
+        int repeatArea = spell ? RepeatSpellAreaIncrease(RepeatAreaStat, repeat, isFinalSpellRepeat) : 0;
+        if (repeatArea != 0)
+            areaStats = new Dictionary<uint, int>(skillStats)
+            { [SkillArea.BaseIncreased] = ActorScale.Saturate((long)skillStats.GetValueOrDefault(SkillArea.BaseIncreased) + repeatArea) };
         int flameSurgeBurningMore = effectId == "FlameSurge" ? Stat(global::Stat.FlameWhipDamagePlusPctFinalVsBurningEnemies) : 0;
         int flameSurgeExistingIgnite = effectId == "FlameSurge" ? Stat(global::Stat.FlameSurgeIgniteDamageAsBurningGroundDamagePct) : 0;
         int flameSurgeNewIgnite = effectId == "FlameSurgeAltX" ? Stat(global::Stat.FlameSurgeBurningGroundOnIgniteDamagePct) : 0;
@@ -4245,7 +4249,7 @@ public static partial class Game
                         DamageExtraRolls = hitRolls.DamageExtraRolls < 0 ? 0 : Math.Max(hitRolls.DamageExtraRolls, extraArcRolls)
                     };
                     int hitExertWarcries = !attack ? 0 : (cryExerted == true ? 1 : 0) + otherWarcries + (rallyingDamage.HasValue ? 1 : 0);
-                    var damageRoll = WithExertedAttackRollModifiers((hitRolls with { DamageMorePct = 0 })
+                    var damageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling()
                         .ForSkill(Stat, spell, finalRepeat: repeat == SpellRepeats(player, skillId, gem.Effect),
                             intelligence: player.Pools.Intelligence), cryExerted == true, hitExertWarcries, playerStats, skillStats).ForWeapon(weaponLocal);
                     long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
@@ -4965,7 +4969,7 @@ public static partial class Game
         if (allyAt is null)
         {
             m.PlayerHitAt = hitNow;
-            RecordEnemyHitForRegeneration(player, m, hitNow);
+            RecordOwnerEnemyHitLocked(player, m, hitNow);
             player.RecentEvents.Record(StatConditions.HitEnemy, m.PlayerHitAt);
             GainConvergenceOnHitLocked(player, m, m.PlayerHitAt, playerStats);
         }

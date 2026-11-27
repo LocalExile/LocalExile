@@ -1716,6 +1716,7 @@ public static partial class Game
             AccuracyChargeMorePct = chargeAccuracyMore,
             FortificationRevision = FortificationOf(player).Revision,
             AttackerSlowPct = EquipmentInput(AttackerSlow), EnemyRegenerationOnHitPct = EquipmentInput(EnemyRegenerationOnHit),
+            RecentlyHitEnemyEvasionPct = EquipmentInput(Stat.EnemyEvasionPlusPctIfYouHaveHitThemRecently),
             VsBlindedCriticalPct = EquipmentInput(VsBlindedCriticalStat),
             VsPoisonedCriticalPct = EquipmentInput(Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies),
             WhileMovingStats = WhileMovingInputs.Any(n => EquipmentInput(n) != 0),

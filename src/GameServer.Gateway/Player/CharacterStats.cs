@@ -78,6 +78,7 @@ public static class CharacterStats
         public int MapTemporalChainsActionSpeedPct { get; init; }
         public int AttackerSlowPct { get; init; }
         public int EnemyRegenerationOnHitPct { get; init; }
+        public int RecentlyHitEnemyEvasionPct { get; init; }
         public int VsBlindedCriticalPct { get; init; }
         public int VsPoisonedCriticalPct { get; init; }
         public bool WhileMovingStats { get; init; }

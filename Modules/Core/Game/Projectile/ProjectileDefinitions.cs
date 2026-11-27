@@ -26,6 +26,7 @@ public static partial class Game
         internal bool NotHandCast { get; init; }
         internal int SteelShardsSpent { get; init; }
         internal double SingleBowProjectileAreaMultiplier { get; init; } = 1;
+        internal int RepeatAreaIncrease { get; init; }
     }
 
     public sealed record ProjectilePresentation

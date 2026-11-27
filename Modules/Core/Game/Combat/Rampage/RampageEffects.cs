@@ -213,7 +213,7 @@ public static partial class Game
     public static int RampageAttackHitChance(Player player, uint id, SpawnedMonster target, int accuracy, double now,
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
-        int evasion = target.Mods.Effects.Evasion(Monsters.BaseEvasion(target.Level) ?? 0);
+        int evasion = EnemyEvasionAt(target, target.Mods.Effects, Monsters.BaseEvasion(target.Level) ?? 0, now);
         evasion = MonsterBlindRating(player, id, target, evasion, now, playerStats);
         return DamageModel.AccuracyHitChance(evasion, accuracy);
     }

@@ -1,6 +1,10 @@
 
 public static partial class Game
 {
+    static int RepeatSpellAreaIncrease(Func<uint, int> get, int repeat, bool finalRepeat) => repeat <= 0 ? 0
+        : ActorScale.Saturate((long)repeat * get(SkillArea.IncreasedPerRepeat)
+            + (finalRepeat ? get(Stat.FinalRepeatOfSpellsAreaOfEffectPlusPct) : 0));
+
     // The player's final stats for a skill's area (SkillArea): the panel total skill_area_of_effect_+% already holds the
     // base_skill_area_of_effect_+% of passives, items, /god and /set_aoe (PanelStats), so the base form is left out
     // here and only a skill's own base (gem quality) goes in when the skill's stats are laid over. SkillArea.Increased

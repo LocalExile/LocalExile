@@ -554,9 +554,37 @@ public static partial class Game
     readonly record struct EnemyRegenWindow(uint Source, double From, double Until, int Percent);
     static readonly RuleTable<SpawnedMonster, List<EnemyRegenWindow>> EnemyRegenWindows = new();
 
-    static void RecordEnemyHitForRegeneration(Player player, SpawnedMonster target, double at)
+    static readonly RuleTable<SpawnedMonster, Dictionary<Player, double>> HitEvasionSources = new();
+
+    static int EnemyEvasionAt(SpawnedMonster monster, MonsterModEffects effects, int basis, double now)
+    {
+        int reduced = 0;
+        if (HitEvasionSources.TryGetValue(monster, out var sources))
+        {
+            foreach (var (source, at) in sources)
+            {
+                if (source.Closed || source.LeavingArea || now - at >= RecentlySeconds)
+                {
+                    sources.Remove(source);
+                    continue;
+                }
+                if (at <= now && source.PlayerLife > 0) reduced = Math.Min(reduced, source.Pools.RecentlyHitEnemyEvasionPct);
+            }
+            if (sources.Count == 0) HitEvasionSources.Remove(monster);
+        }
+        if (reduced == 0) return effects.Evasion(basis);
+        long increased = (long)effects[Stat.EvasionRatingPlusPct] + reduced;
+        return ActorScale.Saturate((long)Math.Round(basis * Math.Max(0, 1 + increased / 100d)));
+    }
+
+    static void RecordOwnerEnemyHitLocked(Player player, SpawnedMonster target, double at)
     {
         player.LastEnemyHitAt = at;
+        if (target.Life > 0 && player.Pools.RecentlyHitEnemyEvasionPct < 0)
+        {
+            var sources = HitEvasionSources.GetValue(target, _ => []);
+            sources[player] = Math.Max(at, sources.GetValueOrDefault(player, double.NegativeInfinity));
+        }
         int percent = player.Pools.EnemyRegenerationOnHitPct;
         if (percent == 0 || target.Life == 0) return;
         var windows = EnemyRegenWindows.GetOrCreateValue(target);
