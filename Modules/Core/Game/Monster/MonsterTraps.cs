@@ -88,7 +88,7 @@ public static partial class Game
     static async Task MonsterTrapsTick(Player player)
     {
         if (player.MonsterPlaced.Traps.Count == 0) return;
-        List<(MonsterPlacedObjects.Trap Trap, (int X, int Y) Aim)> fired = [];
+        List<(MonsterPlacedObjects.Trap Trap, GolemState.Golem? Minion, bool SingleTarget)> fired = [];
         await SendWorldBatch(player, [], admission =>
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return null;
@@ -114,27 +114,31 @@ public static partial class Game
                     PlacedLandRecords(trap.Id, trap.At, bytes);
                 }
                 if (now < trap.Armed || player.PlayerLife == 0 || InGracePeriod(player)) continue;
-                (int X, int Y)? enemy = Dist(player.Walk.Position(now), trap.At) <= trap.TriggerRadius ? player.Walk.Position(now)
-                    : player.Golems.All.Values.Concat(player.Reservations.Fighters.Values).Concat(player.Summons.Fighters.Values)
-                        .Where(g => !g.Monster.Dead && g.Monster.Life > 0)
-                        .Select(g => g.Monster.Walk.Position(now))
-                        .Where(p => Dist(p, trap.At) <= trap.TriggerRadius)
-                        .Select(p => ((int X, int Y)?)p).FirstOrDefault();
-                if (enemy is not { } aim) continue;
-                bytes.World(trap.Id, InstanceProtocol.ActionStarted(trap.Id, trap.At.X, trap.At.Y, aim.X, aim.Y, 0x4000, 0xffff, player.MonsterOrderFlags));
+                var playerAt = player.Walk.Position(now);
+                bool playerTriggered = Dist(playerAt, trap.At) <= trap.TriggerRadius;
+                var minion = playerTriggered ? null : player.Golems.All.Values.Concat(player.Reservations.Fighters.Values)
+                    .Concat(player.Summons.Fighters.Values).FirstOrDefault(g => !g.Monster.Dead && g.Monster.Life > 0
+                        && Dist(g.Monster.Walk.Position(now), trap.At) <= trap.TriggerRadius);
+                if (!playerTriggered && minion is null) continue;
+                var aim = minion?.Monster.Walk.Position(now) ?? playerAt;
+                bool singleTarget = trap.Payload.Effect is int effect && SkillCatalog.ActionTypeId(effect) == "TrapBeartrap";
+                bytes.World(trap.Id, InstanceProtocol.ActionStarted(trap.Id, trap.At.X, trap.At.Y, aim.X, aim.Y,
+                    0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: singleTarget ? minion?.Id ?? player.Id : null));
                 if (trap.Payload.Ground is { ClientDrawn: true } drawn)
                     player.MonsterPlaced.Traps[trap.Id] = trap with { Until = now + drawn.Seconds, Spent = true, Landed = true };
                 else player.MonsterPlaced.Traps.Remove(trap.Id);
-                fired.Add((trap, player.Walk.Position(now)));
+                fired.Add((trap, minion, singleTarget));
             }
             return bytes.Count > 0 ? bytes.Build() : null;
         });
-        foreach (var (trap, aim) in fired)
+        foreach (var (trap, minion, singleTarget) in fired)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} trap 0x{trap.Id:x} of monster 0x{trap.Owner:x} ({trap.Monster.Label}) is set off");
             bool Owner() { return ReferenceEquals(player.Area.Monsters.GetValueOrDefault(trap.Owner), trap.Monster); }
             ushort sequence = player.NextActionSequence();
-            if (trap.Payload.Projectile is { } projectile)
+            if (singleTarget)
+                await MonsterTrapContact(player, trap, minion, sequence, Owner);
+            else if (trap.Payload.Projectile is { } projectile)
                 LaunchDetachedMonsterProjectile(player, trap.Owner, trap.Monster, trap.Payload, projectile,
                     trap.At, Owner, sequence);
             else
@@ -143,5 +147,27 @@ public static partial class Game
             if (trap.Payload.Ground is not { ClientDrawn: true })
                 await SendWorldRemoval(player, trap.Id, $"0x0013 trap 0x{trap.Id:x} set off");
         }
+    }
+
+    static async Task MonsterTrapContact(Player player, MonsterPlacedObjects.Trap trap, GolemState.Golem? minion,
+        ushort sequence, Func<bool> still)
+    {
+        MonsterHitOutcome? outcome = null;
+        await SendWorldRecord(player, trap.Owner, [], $"monster trap 0x{trap.Id:x} contact",
+            atGate: () =>
+            {
+                using var frame = ProjectileMutation(player, phase: "send");
+                if (!still() || player.Paused || player.PlayerLife == 0 || InGracePeriod(player)) return null;
+                double now = AreaTime(player);
+                if (minion is not null)
+                {
+                    GolemTakeHitLocked(player, minion, trap.Owner, trap.Monster, trap.Payload, now);
+                    return null;
+                }
+                outcome = CommitMonsterHitLocked(player, trap.Owner, trap.Monster, trap.Payload, now,
+                    player.Walk.Position(now), trap.At, checkRange: false, sequence: sequence);
+                return outcome?.HitPacket;
+            });
+        if (outcome is not null) await PresentMonsterHit(player, trap.Owner, outcome);
     }
 }
