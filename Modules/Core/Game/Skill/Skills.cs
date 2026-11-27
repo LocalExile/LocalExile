@@ -1356,6 +1356,8 @@ public static partial class Game
 
     public static string? ActorSkillDisabledCore(Player player, int effect, ushort? skillId)
     {
+        if (HasPlayerDebuff(player, SilencePlayerBuffRow) && (CastingSpell(player, effect) || SkillsFor(player).IsWarcry(effect)))
+            return "Silence prevents using this skill";
         if (SkillsFor(player).EffectId(effect) is "AnimateGuardian" or "AnimateGuardianAltX"
             && AnimatedGuardianUnavailable(player)) return "the Animated Guardian died in this area";
         if (EternalBlessingDisables(player, skillId)) return "Eternal Blessing disables mana reservations";

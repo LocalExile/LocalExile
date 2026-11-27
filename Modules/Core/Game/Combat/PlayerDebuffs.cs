@@ -20,6 +20,11 @@ public static partial class Game
     const ushort TemporalChainsPlayerBuffRow = 69;
     const ushort VulnerabilityPlayerBuffRow = 79;
     const ushort SilencePlayerBuffRow = 275;
+    static readonly IReadOnlyDictionary<uint, int> SilencePlayerDebuffStats = new Dictionary<uint, int>
+    {
+        [Stat.SilenceCannotUseSpellsOrWarcries] = 1,
+        [Stat.YouAreCursedWithSilence] = 1,
+    };
 
     /// <summary>One debuff on the player: its 0x1c1 instance, row, the object it came from, its stats, when it ends
     /// (connection clock seconds; infinity while held) and its holder (null for a timed one).</summary>
@@ -91,6 +96,14 @@ public static partial class Game
         return false;
     }
 
+    static void TormentSilenceOnHitLocked(Player player, SpawnedMonster target)
+    {
+        if (!target.Hostile || target.Dead || target.Life == 0 || target.ObjectId == 0) return;
+        int chance = target.Effects[Stat.CurseWhenHitPctSilence];
+        if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
+        _ = AddPlayerDebuff(player, SilencePlayerBuffRow, target.ObjectId, SilencePlayerDebuffStats, 3);
+    }
+
     static async Task ApplyPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
         double seconds, object? holder, bool canReflect = true)
     {
@@ -121,6 +134,7 @@ public static partial class Game
             else Reflect(player.Area);
         }
         if (defence is not null && (exposure && defence.GetValueOrDefault(Stat.ImmuneToExposure) != 0
+            || row == SilencePlayerBuffRow && defence.GetValueOrDefault(Stat.CannotBeCursedWithSilence) != 0
             || isCurse && (CurseImmunity(defence.GetValueOrDefault) || player.FlaskGrounds.CurseImmune || WitchbaneImmunityActive(player, now)
                 || row == SilencePlayerBuffRow && PlayerUnaffectedByCurse(player, defence.GetValueOrDefault, row))))
             return;

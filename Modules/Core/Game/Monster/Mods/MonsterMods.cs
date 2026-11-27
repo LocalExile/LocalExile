@@ -580,6 +580,7 @@ public static partial class Game
     static void RecordOwnerEnemyHitLocked(Player player, SpawnedMonster target, double at)
     {
         player.LastEnemyHitAt = at;
+        TormentSilenceOnHitLocked(player, target);
         if (target.Life > 0 && player.Pools.RecentlyHitEnemyEvasionPct < 0)
         {
             var sources = HitEvasionSources.GetValue(target, _ => []);
