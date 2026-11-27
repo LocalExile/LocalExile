@@ -87,6 +87,13 @@ public static partial class Game
             && Get(Stat.PassiveMasteryPhysicalDamageTakenPlusPctFinalWhileOnFullEnergyShield) is int fullShield and not 0)
             physical = ActorScale.Saturate((long)Math.Round(physical * Math.Max(0, 100d + fullShield) / 100d));
         chaos = ApplyUnhingedTaken(chaos, DamageType.Chaos, Get);
+        if (Get(Stat.AlternateAscendancyDamageTakenWhenHitPlusPctFinal) is int hitFinal and not 0)
+        {
+            double factor = Math.Max(0, 1 + hitFinal / 100d);
+            physical = (int)Math.Min(int.MaxValue, physical * factor);
+            other = (int)Math.Min(int.MaxValue, other * factor);
+            chaos = (int)Math.Min(int.MaxValue, chaos * factor);
+        }
         (physical, other, chaos) = MitigateTriggeredGuardHit(player, physical, other, chaos, at);
         (physical, other, chaos) = VaalArcticArmourHit(player, physical, other, chaos, at);
         // Redirect the mitigated non-chaos and chaos hit before Aegis, Guard absorption, Ward, ES and Life, retaining
@@ -135,7 +142,12 @@ public static partial class Game
         int toMana = protectsMana ? player.EnergyShield.Damage(fromMana, false, at) : fromMana;
         player.PlayerMana -= (uint)Math.Min(toMana, player.PlayerMana);
         if (ResourceEffectsCurrent(player, state))
+        {
             state.Mana.Hit(at, recoupable, Get(Stat.DamageTakenGoesToManaPct), ManaRecoupSeconds(Get));
+            int delayedPct = Get(Stat.FourSecondsAfterBeingHitLoseLifeEqualToXPctOfHit);
+            long delayed = recoupable * (long)delayedPct / 100;
+            if (delayed > 0) state.DelayedHitLifeLoss.Enqueue((uint)Math.Min(uint.MaxValue, delayed), at + 4);
+        }
         // Petrified Blood sees the life loss after Ward, Energy Shield and Mana: it protects Life, not the other pools.
         // Vaal Immortal Call's "you cannot die" holds that Life at 1 (wiki); the hit and its effects still land.
         int lifeDamage = VaalImmortalCallHitLife(player,
