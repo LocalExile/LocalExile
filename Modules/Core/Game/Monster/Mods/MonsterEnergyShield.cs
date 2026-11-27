@@ -58,7 +58,7 @@ public static partial class Game
             AreaMonsterEsCounts.GetValue(area, _ => new AreaMonsterEsCounter()).Count++;
         }
         state.Max = maxEs;
-        state.Current = maxEs;
+        state.Current = m.Effects[Stat.StartAtZeroEnergyShield] != 0 ? 0 : maxEs;
         state.LastHitAt = double.NegativeInfinity;
         state.RechargeCarry = 0;
     }

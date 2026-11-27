@@ -899,7 +899,8 @@ public static partial class Game
                         contact.At / (double)ProjectileRuntime.QuantaPerSecond);
                     if (!DamageModel.Hits(ownedHitChance, random.Next(100))) return ProjectileHitResult.Miss;
                 }
-                if (MonsterBlocks(target, random, shot.Spell)) return ProjectileHitResult.Blocked;
+                if (MonsterBlocks(target, random, shot.Spell, contact.At / (double)ProjectileRuntime.QuantaPerSecond,
+                    projectile: !contact.IsArea)) return ProjectileHitResult.Blocked;
                 var raw = shot.Hit.Scale(contact.Multiplier).Roll(random);
                 // A Rampage attack that rolls to hit takes the same critical confirmation roll as every other attack
                 // (the ordinary path below confirms with EvasionEntropy.ConfirmsCritical after RollCriticalStrike):
@@ -939,7 +940,8 @@ public static partial class Game
                 if (!accuracy.CannotBeEvaded && !target.AttackEvasion.Hits(hitChance, at, Player.AttackAccuracyRandom))
                     return ProjectileHitResult.Miss;
             }
-            if (MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats)) return ProjectileHitResult.Blocked;
+            if (MonsterBlocks(target, random, shot.Spell, at, shot.SkillStats, projectile: !contact.IsArea))
+                return ProjectileHitResult.Blocked;
             // Select the profile only for an accepted contact, before this hit can apply Blind or other ailments.
             TargetContact conditional = default;
             if (shot.Spider is { } spider)

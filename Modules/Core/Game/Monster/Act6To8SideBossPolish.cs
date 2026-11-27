@@ -123,6 +123,7 @@ public static class Act6To8SideBossPolish
             if (tituciusId != 0 && gameArea.Monsters.TryGetValue(tituciusId, out var t))
             {
                 SetEncounterProximityShield(gameArea, t, 0);
+                SetChargeProjectileBlock(t, 0);
                 gameArea.Buffs.Clear(tituciusId, FrontalShieldBuffRow, tituciusId);
             }
         }
@@ -159,6 +160,7 @@ public static class Act6To8SideBossPolish
                 {
                     cleaned = true;
                     SetEncounterProximityShield(runner.Area, boss, 0);
+                    SetChargeProjectileBlock(boss, 0);
                     runner.Area.Buffs.Clear(tituciusId, FrontalShieldBuffRow, tituciusId);
                     hits.Clear();
                     await ClearAllEffects(runner, effects);
@@ -192,6 +194,7 @@ public static class Act6To8SideBossPolish
 
                 var dest = WalkableNear(runner, aim);
                 boss.BusyUntil = now + 1.4;
+                SetChargeProjectileBlock(boss, boss.BusyUntil);
                 await SpawnTimedEffect(runner, effects, pos, TituciusChargeAoeArt, now + 1.5, scale: 1.15f);
                 boss.Walk.Teleport(dest.X, dest.Y, now);
                 await SendWorldRecord(runner, tituciusId, InstanceProtocol.Teleport(tituciusId, dest.X, dest.Y), "[Titucius] Shield Charge");

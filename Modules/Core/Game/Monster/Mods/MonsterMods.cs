@@ -416,14 +416,26 @@ public static partial class Game
             : ActorScale.Saturate((long)get(Stat.BaseSelfCriticalStrikeMultiplierMinusPct)
                 - (get(Stat.CurrentPowerCharges) == 0 ? get(Stat.ExtraDamageTakenFromCritWhileNoPowerChargesPlusPct) : 0));
 
+    sealed class ChargeProjectileBlock { public double Until; }
+    static readonly RuleTable<SpawnedMonster, ChargeProjectileBlock> ChargeProjectileBlocks = new();
+
+    internal static void SetChargeProjectileBlock(SpawnedMonster monster, double until)
+    {
+        if (until <= 0) ChargeProjectileBlocks.Remove(monster);
+        else ChargeProjectileBlocks.GetOrCreateValue(monster).Until = until;
+    }
+
     /// <summary>Whether the monster blocks a hit of the player (Stalwart's / species monster_base_block_% for attacks,
     /// and species base_spell_block_% for spells). Rolled before anything of the hit happens: a blocked hit has no
     /// damage, impale, flinch or hit message. The skill's "reduced Enemy Block Chance" (Block Chance Reduction) applies
     /// to both attack and spell block, and a blocked supported hit applies Overpowered.</summary>
     public static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now = 0,
-        IReadOnlyDictionary<uint, int>? skill = null)
+        IReadOnlyDictionary<uint, int>? skill = null, bool projectile = false)
     {
-        int baseChance = spell ? m.Effects.SpellBlockChance : m.Effects.BlockChance;
+        var effects = m.Effects;
+        int baseChance = spell ? effects.SpellBlockChance : effects.BlockChance;
+        if (projectile && ChargeProjectileBlocks.TryGetValue(m, out var charge) && now < charge.Until)
+            baseChance = ActorScale.Saturate((long)baseChance + effects[Stat.TriggerChargeAdditionalBlockChanceAgainstProjectilesPct]);
         if (baseChance <= 0) return false;
         int Skill(uint name) => skill is not null && name is var k ? skill.GetValueOrDefault(k) : 0;
         int chance = baseChance - Math.Max(0, Skill(Stat.SupportReduceEnemyBlockAndSpellBlockPct));
@@ -605,12 +617,39 @@ public static partial class Game
         return changed;
     }
 
+    static readonly RuleTable<SpawnedMonster, LeechRecoveryState> MonsterLifeLeeches = new();
+
+    static void GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount)
+    {
+        var effects = monster.Effects;
+        if (effects[Stat.CannotLeechLife] != 0 || effects[Stat.BaseCannotLeechLife] != 0
+            || effects[Stat.BaseCannotLeech] != 0 || effects[Stat.CannotRecoverLife] != 0) return;
+        var leech = MonsterLifeLeeches.GetOrCreateValue(monster);
+        double speed = Math.Max(0, 1 + effects[Stat.LifeLeechSpeedPlusPct] / 100d);
+        double rate = monster.MaxLife * LeechLimits.BaseLifeManaRatePercentPerMinute / 6000d;
+        double recovery = Math.Max(0, 1 + effects[Stat.LifeRecoveryRatePlusPct] / 100d);
+        leech.Configure(now, new(speed, rate, recovery));
+        leech.Grant(now, amount, monster.MaxLife, monster.MaxLife * LeechLimits.BaseInstancePercent / 100d);
+    }
+
     static void RegenerateOneMonsterLocked(uint id, SpawnedMonster m, double seconds, double now, int onHitPct, List<(uint Id, uint Life)> changed)
     {
         double spreadRecovery = SpreadPoisonRecovery(m, now);
         // Not while EntranceGrace or a non-lethal encounter floor holds it out of the fight: it does not regain life.
-        if (m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null || m.Life == 0 || m.Life >= m.MaxLife) { m.Regen = 0; return; }
+        if (m.Dead || m.EntranceGrace || m.OnNonLethalZero is not null || m.Life == 0 || m.Life >= m.MaxLife)
+        {
+            if (MonsterLifeLeeches.TryGetValue(m, out _)) MonsterLifeLeeches.Remove(m);
+            m.Regen = 0;
+            return;
+        }
         var effects = m.Effects;
+        double leechRecovery = 0;
+        if (MonsterLifeLeeches.TryGetValue(m, out var leech))
+        {
+            leechRecovery = leech.TakeRecovery(now);
+            if (effects[Stat.CannotRecoverLife] != 0) leechRecovery = 0;
+            if (leech.Count == 0) MonsterLifeLeeches.Remove(m);
+        }
         double perSecond = effects.LifeRegenPerSecond(m.MaxLife);
         if (MonsterOnLowLife(m))
             perSecond += m.MaxLife * (double)effects[Stat.LifeRegenerationRatePerMinutePctWhenOnLowLife] / 6000d;
@@ -621,8 +660,8 @@ public static partial class Game
         }
         if (perSecond > 0 && seconds > 0)
             perSecond *= EnemyRegenWindowFactor(m, now - seconds, now) * FrostBombRegenerationFactor(m, now - seconds, now);
-        if (perSecond <= 0 && spreadRecovery <= 0) return;
-        double total = m.Regen + Math.Max(0, perSecond) * seconds + spreadRecovery;
+        if (perSecond <= 0 && spreadRecovery <= 0 && leechRecovery <= 0) return;
+        double total = m.Regen + Math.Max(0, perSecond) * seconds + spreadRecovery + leechRecovery;
         uint whole = (uint)Math.Truncate(total);
         m.Regen = total - whole;
         if (whole == 0) return;

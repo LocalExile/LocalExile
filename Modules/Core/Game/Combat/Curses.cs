@@ -143,7 +143,8 @@ public static partial class Game
         };
         monster.Curses.Put(curse, limit);
         if (!ReferenceEquals(monster.Curses.All.GetValueOrDefault((curse.Caster, curse.Effect)), curse)) return false;
-        if (!curse.Mark && !aura && caster == player.Id && recipientEffects[Stat.ReflectCurses] != 0)
+        if (!curse.Mark && !aura && caster == player.Id && (recipientEffects[Stat.ReflectCurses] != 0
+            || RandomRolls.Chance(recipientEffects[Stat.ReflectHexesChancePct], 100, AreaRng(player))))
         {
             uint source = monster.ObjectId;
             int epoch = player.IncomingHitEpoch;
