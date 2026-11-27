@@ -173,6 +173,7 @@ public static partial class Game
         AddPlayerSapStats(player, sources);
         AddGroundContactStats(player, sources);
         ReconcileBloodsoakedMedallion(player, sources);
+        AddMalachaiMarkStats(player, sources);
         AddOnHitMovementStats(player, sources);
         AddFragileRegrowthStats(player, sources);
         sources = WithLinks(player, GameEvents.WithPlayerStatSources(player, WithQuestStats(player, WithWardBreak(player, WithFortification(player, WithCharges(player, WithSupportGemBuffs(player, sources))), equipment, inactive))));
