@@ -690,6 +690,9 @@ public sealed class BlightEncounter
     async Task Spawn(Player player, Defence d, double now)
     {
         if (d.Plan is not { } plan) return;
+        int quantity = AreaLeagueStats(player).GetValueOrDefault(Stat.MapBlightMonsterItemQuantityPlusPct);
+        MonsterModSet? loot = quantity == 0 ? null : new([], [], new MonsterModEffects(
+            new Dictionary<uint, int> { [Stat.BaseItemFoundQuantityPlusPct] = quantity }));
         for (int lane = 0; lane < plan.Lanes.Count; lane++)
         {
             int index;
@@ -706,7 +709,8 @@ public sealed class BlightEncounter
                 continue;
             }
             var end = plan.Lanes[lane].End;
-            uint id = await SpawnMonster(player, variety, d.Level, MonsterRarity.Normal, end.X, end.Y, log: false, alone: false, instanceOwned: true);
+            uint id = await SpawnMonster(player, variety, d.Level, MonsterRarity.Normal, end.X, end.Y,
+                log: false, alone: false, extraMods: loot, instanceOwned: true);
             // A spawn that did not happen is not counted: the lane tries again at its next interval, and the other lanes go on.
             if (id == 0) continue;
             lock (d)
