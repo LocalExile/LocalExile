@@ -56,6 +56,8 @@ public static partial class Game
             claw: attack && source.Claw, contact: contact);
         long increased = SpiderDamageIncrease(Get, webs) + (blinded ? Get(PlayerHitDamage.VsBlindedDamageStat) : 0) + source.ExtraIncreased;
         var raw = SpiderRawDamage(source.Raw, Get, webs, source.Effectiveness);
+        if (!source.Secondary && contact.AilmentTargetFlatDamage is { } flat)
+            raw = raw.Add(flat.Scale(source.Effectiveness));
         int HitStat(uint name)
         {
             int value = TargetHitStat(name, Get(name), contact);

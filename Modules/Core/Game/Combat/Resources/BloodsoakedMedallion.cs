@@ -6,6 +6,15 @@ public static partial class Game
             Epoch == player.ProjectileEpoch && ReferenceEquals(Area, player.Area);
 
         public double Elapsed(double now) => Math.Max(0, now - Started);
+
+        public bool PeriodActive(Player player, double interval, double duration)
+        {
+            double now = ResourceEffectsTime(player), elapsed = Elapsed(now);
+            double within = elapsed % interval;
+            bool active = elapsed >= interval && within < duration;
+            StatsChangeAt(now + (active ? duration : interval) - within, () => ResourceEffectsTime(player));
+            return active;
+        }
     }
 
     static readonly RuleTable<Player, EquipmentRotation> BloodsoakedCycles = new();

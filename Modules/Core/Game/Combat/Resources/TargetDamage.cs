@@ -64,7 +64,8 @@ public static partial class Game
             || local.GetValueOrDefault(Stat.LocalHitDamagePlusPctVsFrozenEnemies) != 0
             || local.GetValueOrDefault(Stat.LocalHitDamagePlusPctVsShockedEnemies) != 0);
 
-    static bool HasContactDamage(Func<uint, int> get) => get(Stat.DamagePlusPctToRareAndUniqueEnemies) != 0
+    static bool HasContactDamage(Func<uint, int> get) => HasAilmentTargetFlatDamage(get)
+        || get(Stat.DamagePlusPctToRareAndUniqueEnemies) != 0
         || get(Stat.DamagePlusPctVsRareMonsters) != 0 || get(Stat.DamagePlusPctVsMagicMonsters) != 0
         || get(Stat.DamagePlusPctVsIgnitedEnemies) != 0 || get(Stat.DamagePlusPctVsFrozenEnemies) != 0
         || get(Stat.DamageVsShockedEnemiesPlusPct) != 0 || get(Stat.DamagePlusPctVsHinderedEnemies) != 0
@@ -82,6 +83,7 @@ public static partial class Game
         int LightningHitIncrease, int OpportunisticMore, int PoisonMore, int LeechImmuneMore)
     {
         internal long PoisonOnlyIncrease { get; init; }
+        internal DamagePacket? AilmentTargetFlatDamage { get; init; }
         internal double AilmentMore => DamageFactor(OpportunisticMore) * DamageFactor(PoisonMore);
         internal double HitMore => AilmentMore * DamageFactor(LeechImmuneMore);
     }
@@ -139,7 +141,53 @@ public static partial class Game
         long viper = viperStrike && Get(Stat.ViperStrikeAttackDamagePerPoisonOnEnemyPlusPct) is int perPoison and not 0
             ? (long)perPoison * target.Poisons.Stacks(at) : 0;
         return new(hit + ailment + viper, ailment, coldHit, lightningHit, opportunistic, poison, leechImmune)
-        { PoisonOnlyIncrease = viper };
+        { PoisonOnlyIncrease = viper, AilmentTargetFlatDamage = AilmentTargetFlatDamage(Get, target, at) };
+    }
+
+    static readonly (DamageType Type, uint ConditionalMin, uint ConditionalMax, uint GlobalMin, uint GlobalMax)[] AilmentTargetDamageStats =
+    [
+        (DamageType.Fire, Stat.GlobalMinimumAddedFireDamageVsIgnitedEnemies, Stat.GlobalMaximumAddedFireDamageVsIgnitedEnemies,
+            Stat.GlobalMinimumAddedFireDamage, Stat.GlobalMaximumAddedFireDamage),
+        (DamageType.Cold, Stat.GlobalMinimumAddedColdDamageVsChilledOrFrozenEnemies, Stat.GlobalMaximumAddedColdDamageVsChilledOrFrozenEnemies,
+            Stat.GlobalMinimumAddedColdDamage, Stat.GlobalMaximumAddedColdDamage),
+        (DamageType.Lightning, Stat.GlobalMinimumAddedLightningDamageVsShockedEnemies, Stat.GlobalMaximumAddedLightningDamageVsShockedEnemies,
+            Stat.GlobalMinimumAddedLightningDamage, Stat.GlobalMaximumAddedLightningDamage),
+    ];
+
+    static bool HasAilmentTargetFlatDamage(Func<uint, int> get) =>
+        AilmentTargetDamageStats.Any(entry => get(entry.ConditionalMin) != 0 || get(entry.ConditionalMax) != 0);
+
+    static DamagePacket? AilmentTargetFlatDamage(Func<uint, int> get, SpawnedMonster target, double now)
+    {
+        DamagePacket? flat = null;
+        foreach (var (type, min, max, _, _) in AilmentTargetDamageStats)
+        {
+            var range = new DamageRange(get(min), get(max));
+            if (range.IsZero) continue;
+            bool eligible = type switch
+            {
+                DamageType.Fire => AilmentOn(target, AilmentType.Ignite, now),
+                DamageType.Cold => AilmentOn(target, AilmentType.Chill, now) || AilmentOn(target, AilmentType.Freeze, now),
+                DamageType.Lightning => AilmentOn(target, AilmentType.Shock, now),
+                _ => false,
+            };
+            if (eligible) flat = (flat ?? DamagePacket.Empty).Add(type, range);
+        }
+        return flat;
+    }
+
+    static IReadOnlyDictionary<uint, int> WithAilmentTargetAddedStats(IReadOnlyDictionary<uint, int> stats, TargetContact contact)
+    {
+        if (contact.AilmentTargetFlatDamage is not { } flat) return stats;
+        var result = new Dictionary<uint, int>(stats);
+        foreach (var (type, _, _, min, max) in AilmentTargetDamageStats)
+        {
+            var range = flat[type];
+            if (range.IsZero) continue;
+            result[min] = ActorScale.Saturate((long)result.GetValueOrDefault(min) + (long)range.Min);
+            result[max] = ActorScale.Saturate((long)result.GetValueOrDefault(max) + (long)range.Max);
+        }
+        return result;
     }
 
     static bool HasDamageAilment(SpawnedMonster target, double at)
