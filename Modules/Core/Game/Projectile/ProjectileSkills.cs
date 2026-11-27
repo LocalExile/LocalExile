@@ -165,7 +165,7 @@ public static partial class Game
                 var areaStats = SkillAreaStats(context.Player, SupportedSkill(context.Player, context.SkillId).Stats, context.Gem.Effect);
                 int Get(uint id) => areaStats.GetValueOrDefault(id);
                 use = use with { Profile = GatewayProjectileSkillProfiles.ScaleAreas(use.Profile, effect, Get,
-                    !Skills.IsAttack(context.Gem.Effect)) };
+                    !Skills.IsAttack(context.Gem.Effect), context.SingleBowProjectileAreaMultiplier) };
                 if (effect is "LancingSteel" or "LancingSteelAltX" or "ShatteringSteelAltX" or "SplittingSteelAltX"
                     or SteelShrapnelBallistaEffect)
                     return PrepareSteelRelease(context, use, effect);

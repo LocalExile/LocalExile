@@ -99,10 +99,12 @@ public static partial class Game
             && (effect != "ElementalWeakness" || Get(Stat.ElementalWeaknessIgnoresHexproof) == 0)
             && !RandomRolls.Chance(Get(Stat.ChanceToIgnoreHexproofPct), 100, AreaRng(player))) return false;
         var recipientEffects = monster.Effects;
+        int chillingAreaEffect = Get(Stat.ChillingAreasAlsoGrantCurseEffectPlusPct);
+        if (chillingAreaEffect != 0 && !InOwnedChillingArea(player, monster, now)) chillingAreaEffect = 0;
         int increased = Get(Stat.CurseEffectPlusPct) + Get(Stat.Of(definition.Mark ? "mark_effect_+%" : "hex_effect_+%"))
             + (definition.Mark ? Get(Stat.MarkSkillsCurseEffectPlusPct) : 0)
             + Get(Stat.Of(ReservationNames.GetValueOrDefault(effect, effect.ToLowerInvariant()) + "_curse_effect_+%"))
-            + recipientEffects[Stat.CurseEffectOnSelfPlusPct] + addedEffect;
+            + recipientEffects[Stat.CurseEffectOnSelfPlusPct] + addedEffect + chillingAreaEffect;
         double more = Math.Max(0, 1 + Own(Stat.SupportBlasphemyCurseEffectPlusPctFinal) / 100.0)
             * Math.Max(0, 1 + Own(Stat.SupportHextouchCurseEffectPlusPctFinal) / 100.0)
             * Math.Max(0, 1 + recipientEffects[Stat.CurseEffectOnSelfPlusPctFinal] / 100.0)
@@ -180,6 +182,18 @@ public static partial class Game
     }
 
     const string CursedEnemyRecently = "cursed_enemy";
+
+    static bool InOwnedChillingArea(Player player, SpawnedMonster monster, double now)
+    {
+        var at = monster.Walk.Position(now);
+        return ProjectileSession.OnOwnedChillingDamageGround(player, at, now)
+            || player.FlaskGrounds.Grounds.Any(ground => ground.Kind == FlaskGrounds.Kind.ChilledGround && now < ground.Ends
+                && (ground.SourceAlive?.Invoke(now) ?? true) && Dist(at, (ground.X, ground.Y)) <= ground.Radius)
+            || player.Reservations.Trail.Any(ground => now < ground.Until
+                && (ground.Epoch is null || ground.Epoch == player.ProjectileEpoch) && Dist(at, ground.At) <= ground.Radius)
+            || TryZoneSpellArea(player, out var zones) && zones.Shields.TryGetValue(player, out var shield)
+                && shield.Active(now) && ReferenceEquals(shield.Area, player.Area) && shield.Contains(at);
+    }
 
     static void RecoverOnFreshCurseLocked(Player player, Func<uint, int> get)
     {
