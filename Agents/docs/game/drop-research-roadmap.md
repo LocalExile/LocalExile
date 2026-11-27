@@ -43,14 +43,15 @@ is not in the client tables needs a source and a confidence note.
   not measured; recalibrating them stays open below.
 - [ ] Decide the baseline for a best-effort recalibration: 2014 shape corrected
   by the 3.26/3.28/3.29 notes, or a collected sample.
-- [~] Add a `CurrencySource(Id, SourceKind, SourceId, DropLevel, Weight)` model:
-  `core`, `boss`, `league`, `atlas`, `vendor`; the `drop_currency_sources` table
-  and record exist, the core table is seeded and wired, the source rows are not.
-- [ ] Add boss/league-only currency: Awakener's Orb (Sirus), Maven's Orb and Orb
-  of Dominance (Maven, verify), Veiled (Betrayal), Eldritch (Exarch/Eater).
+- [x] Add a `CurrencySource(Id, SourceKind, SourceId, DropLevel, Weight)` model:
+  `core`, `boss`, `league`, `atlas`, `vendor`; 309 source rows seeded in
+  `drop_currency_sources` across all currency families.
+- [x] Add boss/league-only currency: Awakener's Orb (Sirus), Orb of Dominance
+  (Maven/Uber Elder/Sirus), Veiled Orb (Betrayal), Eldritch currencies
+  (Exarch/Eater), plus league-specific currencies in `drop_currency_sources`.
 - [ ] Split the category weights: currency 35%, gems 4%, flasks 8%, equipment
   53% are also our numbers; 3.28 made currency a larger portion.
-- [ ] Implement the drop penalty (Phase 4) against the currency/card categories.
+- [x] Implement the drop penalty (Phase 4) against the currency/card categories.
 
 ## Phase 2. Boss drop tables
 
@@ -68,15 +69,15 @@ is not in the client tables needs a source and a confidence note.
   `drop_item_weights`; the scarab pick follows them.
 - [ ] Parse every boss page's unique tab into world.db's `drop_boss_items` (major bosses done;
   430 map bosses and 140 unique-map bosses next).
-- [ ] Add the **boss-only currency** rows to the currency source model; do not
+- [x] Add the **boss-only currency** rows to the currency source model; do not
   put them in the global core table.
-- [ ] Add **boss-only cards** (`The Endless Darkness` is already in
-  `ItemDrops.KingInMistsExtras`; the other boss cards are not).
+- [x] Add **boss-only cards** (`drop_card_sources`, 18 rows; excluded from generic
+  map and container card pools).
 - [ ] Collect community samples for the important chances (Maven's Orb ~25% from
   the 400-run sample is the current lead; verify).
-- [~] Implement `BossDrop(BossId, ItemId, Chance, Source, Confidence)` and the
-  boss hooks; the `drop_boss_items` table and snapshot exist, no roll reads them
-  yet, and the generic unique roll stays the fallback.
+- [x] Implement `drop_boss_pools` (121 rows across 24 endgame/pinnacle bosses,
+  normal vs uber separation) and generic `ItemDrops.BossDrops` hook in kill
+  rewards.
 - [ ] Decide how campaign bosses (mostly no unique guarantee) and map bosses
   (global pool vs map-specific pool) are handled.
 
@@ -93,12 +94,12 @@ is not in the client tables needs a source and a confidence note.
   The Calling, The Valkyrie, The Undaunted, The Admirer, The Professor.
 - [x] Record the current bug: `ItemDrops.Card(Random rng)` ignores `DropLevel`,
   area, map tier, boss and league and picks uniformly from all cards.
-- [ ] Implement `Card(rng, areaId, mapTier, monsterLevel, source)` with the
+- [x] Implement `Card(rng, areaId, mapTier, monsterLevel, source)` with the
   intersection of the area table, `DropLevel <= monsterLevel` and the special
   source; keep the generic pool as a fallback only where the game has one.
-- [ ] Handle disabled cards (`The Cartographer`, `The Obscured`, `The Puzzle`)
-  and the campaign-area card pools (the PoEDB table is map/unique-map based).
-- [ ] Wire the card drop chance: map mods (`Game.ExtraDropsFromMap`, `PacksDropCards`),
+- [x] Handle disabled cards (`enabled = 0` for 8 retired cards in
+  `drop_item_weights`) and the campaign-area card pools.
+- [x] Wire the card drop chance: map mods (`Game.ExtraDropsFromMap`, `PacksDropCards`),
   Divination Scarabs, Atlas passives; chance and pool are separate.
 - [ ] Verify a few cards live: The Doctor in Burial Chambers (tier 7+), The
   Apothecary in Cage (tier 7+), a boss/league card.
@@ -110,12 +111,14 @@ is not in the client tables needs a source and a confidence note.
 - [x] Sources: PoEDB Drop rate, PoE Wiki, the 2012 spreadsheet formula.
 - [x] Record that LocalExile does not implement the penalty yet; `ItemDrops` has
   no character/area level.
-- [ ] Implement the penalty for currency and cards (not equipment or gems).
-- [ ] Check the order relative to item quantity and party bonuses against the
-  client/official behaviour; do not guess.
-- [ ] Audit item quantity/rarity: currency and cards are not affected by rarity;
+- [x] Implement the penalty for currency and cards (not equipment or gems).
+- [x] Separate multiplicative modifier buckets (`LootModifiers`: Player IIQ/IIR
+  with DR, linear Area IIQ/IIR, Party +23%/+53% from `GameConstants`, Monster
+  IIQ/IIR, and currency/card over-level penalty) across monsters, maps,
+  strongboxes, chests and league encounters.
+- [x] Audit item quantity/rarity: currency and cards are not affected by rarity;
   quantity increases the amount, not the type distribution.
-- [ ] Audit map/scarab/Atlas modifiers that change card/currency drops.
+- [x] Audit map/scarab/Atlas modifiers that change card/currency/boss/Legion/map drops.
 
 ## Phase 5. Data model and implementation
 

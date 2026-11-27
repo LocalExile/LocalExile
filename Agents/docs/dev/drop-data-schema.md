@@ -16,9 +16,10 @@ one immutable in-memory snapshot. No drop roll queries SQLite.
 
 ## Tables
 
-The schema is `sql/base/world/` (`drop_currency_weights`, `drop_currency_sources`, `drop_bosses`,
-`drop_boss_items`, `drop_card_areas`, `drop_card_sources`, `drop_item_weights`); each row keeps its `source`,
-`confidence` (`verified`, `estimated`, `unknown`) and notes beside the value.
+The base schema is `sql/base/world/` (`drop_currency_weights`, `drop_currency_sources`, `drop_bosses`,
+`drop_boss_items`, `drop_card_areas`, `drop_card_sources`, `drop_item_weights`), extended by world updates in
+`sql/updates/pending_world/` (`drop_boss_pools`, `drop_reward_pools`, `unique_drop_levels`); each row keeps its
+`source`, `confidence` (`verified`, `estimated`, `unknown`) and notes beside the value.
 
 The penalty constants are ordinary `system_settings` rows, not a table:
 
@@ -30,17 +31,22 @@ drop_penalty_character_level_cap = 68
 
 ## Content
 
-The rows are world.db's first drop update (`sql/updates/world/*_drop_tables.sql`), written once from the former code
-seed; nothing is read from the docs:
+The initial rows live in `sql/updates/world/*_drop_tables.sql`, extended by `sql/updates/pending_world/`
+(`1_loot_system_parity_tables.sql`, `2_unique_tiers_and_exclusives.sql`, `3_currency_sources_cards_bosses_pools.sql`);
+nothing is read from the docs:
 
 | Table | Rows |
 |---|---|
 | `drop_currency_weights` | `ItemDrops.Currency` (24 rows) and 12 more core orbs from `currency_drop_gaps` (estimated), each with its `BaseItemTypes.DropLevel` |
-| `drop_bosses` | `WorldAreas.Bosses_MonsterVarietiesKeys` (630 distinct boss ids), plus the three Tier 4 Sacred Grove bosses, which drop the Sacred Blossom, and Oshabi (634 rows); the category comes from the area's `IsUniqueMapArea`/`IsMapArea`/`IsLabyrinthArea`/`IsLabyrinthBossArea` flags, else `campaign` (act > 0) or `other` |
+| `drop_currency_sources` | 309 rows covering boss, league, atlas, vendor, and future currency families (Eldritch, Conqueror, Harbinger, Beyond Tainted, Breach, Legion, Delve, Essence, Blight, Ultimatum, Delirium, Harvest, Heist, Expedition, Ritual, Betrayal, Scouting Reports, Reflecting Mist, Runegrafts) |
+| `drop_bosses` | `WorldAreas.Bosses_MonsterVarietiesKeys` (630 distinct boss ids), plus the three Tier 4 Sacred Grove bosses and Oshabi (634 rows) |
 | `drop_boss_items` | 120 rows: major boss unique pools (PoEDB), boss-only currency, the King in the Mists exact chances (109); the Tier 4 Sacred Grove bosses' Sacred Blossom (3); Oshabi's rewards (8) |
-| `drop_card_areas` | 555 area/card pairs from PoEDB |
-| `drop_card_sources` | the boss cards in `drop_boss_items` (currently The Endless Darkness) |
-| `drop_item_weights` | 531 rows: 422 cards and 109 scarabs from the poedata.dev MLE calculations (cards 3.27.0, scarabs 3.28.0) |
+| `drop_boss_pools` | 121 rows across 24 endgame and pinnacle bosses (Atziri/Uber Atziri, Shaper/Uber, Elder/Uber Elder, Sirus/Uber, Maven/Uber, Exarch/Uber, Eater/Uber, Black Star, Conquerors, Elder Guardians, Olroth, Breachlords, Catarina, Lycia, Trialmaster) split into `guaranteed_unique`, `uber_unique`, `independent`, and `uber_independent` groups |
+| `drop_reward_pools` | 22 rows for weighted league reward icons (`legion_reward_icons`) and tier-scaled Ritual unique tribute pricing (`ritual_unique_tier_price`) |
+| `drop_card_areas` | 788 area/card pairs (campaign and Atlas maps) |
+| `drop_card_sources` | 18 boss-only and area-restricted divination card source rows |
+| `drop_item_weights` | 531 rows: 422 cards (8 retired cards marked `enabled = 0`) and 109 active scarabs from poedata.dev MLE estimates |
+| `unique_drop_levels` | 1,379 per-unique minimum drop levels derived from `VillageUniqueDisenchantValues` (`Value = TierCoeff * 1.03^(eff_dl - 1)`), alongside 152 locked `encounter_only` exclusives and 348 calibrated `unique_weight_overrides` (T0-T5) |
 
 `chance` is `NULL` when the source does not publish it. That is deliberate: it
 means unknown, not zero. The King in the Mists uniques are the only exact boss
@@ -54,30 +60,36 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
 
 - Load the tables once into immutable dictionaries on
   `DropDataProvider.Snapshot`: `CurrencyWeights`, `CurrencySources`, `Bosses`,
-  `BossItems`, `CardAreas`, `CardSources`, `ItemWeights`. Swap the snapshot
-  reference; a roll reads it, never SQLite.
+  `BossItems`, `BossPools`, `RewardPools`, `UniqueDropLevels`, `CardAreas`,
+  `CardSources`, `ItemWeights`. Swap the snapshot reference; a roll reads it,
+  never SQLite.
 - `ItemDrops.Build` takes the currency pool from `CurrencyWeights` when it is
   non-empty and enabled/positive, and otherwise from the compiled
   `ItemDrops.Currency` table. The client's `BaseItemTypes.DropLevel` still gates
-  the roll: `drop_currency_weights.drop_level` mirrors the source and is what a
-  boss/league source layer will use.
-- `ItemDrops.Card` and `ItemDrops.Scarab` pick by `ItemWeights` when the category
-  has enabled rows covering the monster's `DropLevel`, and are uniform over the
-  client's cards/scarabs otherwise. A map kill also rolls the base chances
-  `drop_card_chance_pct` (0.5) and `drop_scarab_chance_pct` (0.2) per kill,
-  scaled by item quantity; both are our own numbers (`system_settings`). The map
-  device's card/scarab stats stay separate.
-- The generic rolls do not read the boss tables yet; the current generic unique
-  rolls stay the fallback. The Harvest module reads its own `drop_boss_items`
-  rows: the Sacred Blossom chance and Oshabi's rows. Under Oshabi, the `unique`
-  rows are the shares of one guaranteed unique and the other rows roll
-  independently.
+  the roll; `ItemDrops.CurrencyDrop` exposes the same pool (with optional scroll
+  exclusion and full-stack support) to league and encounter modules.
+- `ItemDrops.Card` excludes disabled cards (`enabled = 0`) and boss-only cards
+  (`source_kind = 'boss'`) from both map and unscoped rolls, and filters map and
+  campaign pools by area, map tier and `DropLevel`. `ItemDrops.Scarab` and
+  `ItemDrops.ScarabByFilter` pick by active MLE `ItemWeights` (never retired tiers).
+- Unique drops pick from pre-indexed category pools (`EquipmentPool`, `FlaskPool`,
+  `JewelPool`, `MapPool`, `AllDroppable`) weighted directly by calibrated tier
+  weights and gated by `unique_drop_levels` and `encounter_only = 0`, removing
+  base-level decay distortion.
+- `ItemDrops.BossDrops` reads `drop_boss_pools` for endgame and pinnacle bosses
+  (normal vs uber pools separated by `areaLevel >= 85` or `MapAtziri2`), while
+  King in the Mists, Oshabi and Sirus in `AtlasExilesBoss5` keep their dedicated
+  handlers.
+- `LootModifiers` separates Player IIQ/IIR (diminishing returns, monster kills
+  only), Area IIQ/IIR (linear, monsters/maps/chests/strongboxes), Party quantity
+  (+23% Normal / +53% Ruthless per extra player from `GameConstants`; never maps,
+  Cartographer's/Diviner's strongboxes or fixed league chests), Monster IIQ/IIR,
+  and the over-level drop penalty (currency and divination cards only).
 - A bad row fails the load with a line naming the table, key and value. Accept
   nothing silently: non-finite or negative weights, `chance` outside 0..1,
   duplicate keys and a confidence outside the three values are errors.
-- `drop_currency_sources` is the boss/league/atlas layer and has no rows yet.
-  A boss-only currency must not be added to `drop_currency_weights` without a
-  `core` source; the core table is only the global monster pool.
+- A boss-only or league-only currency stays in `drop_currency_sources` and is not
+  added to `drop_currency_weights` without a `core` source.
 
 
 ## Future mapping work
