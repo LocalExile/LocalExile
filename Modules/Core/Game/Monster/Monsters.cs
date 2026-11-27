@@ -3381,6 +3381,16 @@ public static partial class Game
     static readonly IReadOnlyDictionary<uint, int> PlayerCrushedDebuffStats =
         new Dictionary<uint, int> { [Stat.BaseAdditionalPhysicalDamageReductionPct] = -CrushReductionPct };
 
+    // ReminderTextCurseVulnerability gives the base hex applied by the monster's chance stat.
+    static readonly MonsterDebuffSpec MonsterVulnerabilityOnHit = new(CurseCatalog.All["Vulnerability"].Buff,
+        new Dictionary<uint, int>
+        {
+            [Stat.PhysicalDamageTakenPlusPct] = 15,
+            [Stat.ReceiveBleedingChancePctWhenHitByAttack] = 25,
+            [Stat.CursedByVulnerability] = 1,
+            [Stat.YouAreCursedWithVulnerability] = 1,
+        }, 8);
+
     static IReadOnlyList<MonsterDebuffSpec>? CollectMonsterHitDebuffs(IReadOnlyList<MonsterDebuffSpec> baseDebuffs,
         MonsterModEffects e, Random random)
     {
@@ -3393,9 +3403,11 @@ public static partial class Game
         if (GameServer.Core.World.RandomRolls.Chance(e[Stat.BaseInflictColdExposureOnHitPctChance], 100, random)) coldExp = Math.Min(coldExp, -10);
         if (GameServer.Core.World.RandomRolls.Chance(e[Stat.BaseInflictLightningExposureOnHitPctChance], 100, random)) lightExp = Math.Min(lightExp, -10);
         bool wither = GameServer.Core.World.RandomRolls.Chance(e[Stat.WitheredOnHitFor2SecondsPctChance], 100, random);
-        if (!crush && !wither && fireExp >= 0 && coldExp >= 0 && lightExp >= 0)
+        bool vulnerability = GameServer.Core.World.RandomRolls.Chance(e[Stat.CurseOnHitPctVulnerability], 100, random);
+        if (!crush && !wither && !vulnerability && fireExp >= 0 && coldExp >= 0 && lightExp >= 0)
             return baseDebuffs.Count > 0 ? baseDebuffs : null;
         var list = baseDebuffs.Count > 0 ? new List<MonsterDebuffSpec>(baseDebuffs) : new List<MonsterDebuffSpec>(2);
+        if (vulnerability) list.Add(MonsterVulnerabilityOnHit);
         if (crush) list.Add(new(CrushedBuffRow, PlayerCrushedDebuffStats, CrushSeconds));
         if (wither) list.Add(new(WitheredBuffRow, new Dictionary<uint, int> { [Stat.ChaosDamageTakenPlusPct] = 6 }, 2));
         if (fireExp < 0) list.Add(new(ExposureBuffRows[0], new Dictionary<uint, int> { [Stat.BaseFireDamageResistancePct] = fireExp }, ExposureSeconds));
