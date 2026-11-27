@@ -86,12 +86,19 @@ public static partial class Game
         {
             if (definition.Family == "AnimatedGuardian") return weapon.Melee ? (byte)2 : (byte)0;
             if (definition.Family is not ("AnimatedWeapon" or "VaalAnimatedWeapon") || item.Sockets.Count >= 6) return 0;
-            bool allowed = definition.Id == "AnimateWeaponAltY" ? !weapon.Melee : weapon.Melee;
+            bool allowed = definition.Id == "AnimateWeaponAltY" ? !weapon.Melee : weapon.Melee
+                || definition.Id == "AnimateWeapon" && RangedAnimatedWeaponLimit(PlayerStatValues(player)) > 0;
             return allowed ? (byte)2 : (byte)0;
         }
         if (definition.Family != "AnimatedGuardian") return 0;
         return type.Class switch { "Body Armour" => 1, "Shield" => 3, "Helmet" => 4, "Gloves" => 8, "Boots" => 9, _ => (byte)0 };
     }
+
+    static int RangedAnimatedWeaponLimit(IReadOnlyDictionary<uint, int> playerStats) =>
+        Math.Clamp(GolemStat(playerStats, Stat.AnimateWeaponCanAnimateUpToXAdditionalRangedWeapons), 0, 200);
+
+    static bool SpiritGuardsAnimatedWeapon(GolemState.Golem fighter) =>
+        fighter.Definition.Id == "AnimateWeapon" && fighter.Weapon is { Melee: false };
 
     static IReadOnlyList<VisibleItem> SummonLooks(GolemState.Golem fighter) => fighter.Equipment
         .Where(p => SummonVisibleSlots.ContainsKey(p.Key)).Select(p => (Slot: SummonVisibleSlots[p.Key], Look: LookOf(p.Value)))
