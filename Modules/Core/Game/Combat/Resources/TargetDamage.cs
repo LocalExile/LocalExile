@@ -75,18 +75,20 @@ public static partial class Game
         || get(Stat.ColdHitDamagePlusPctVsShockedEnemies) != 0 || get(Stat.LightningHitDamagePlusPctVsChilledEnemies) != 0
         || get(Stat.DamagePlusPctAgainstEnemiesMarkedByYou) != 0
         || get(Stat.LeechMasteryHitDamagePlusPctFinalVsLeechImmune) != 0
-        || get(Stat.PassiveMasteryHitAilmentDamagePlusPctFinalVsEnemiesWith5PlusPoisons) != 0;
+        || get(Stat.PassiveMasteryHitAilmentDamagePlusPctFinalVsEnemiesWith5PlusPoisons) != 0
+        || get(Stat.ViperStrikeAttackDamagePerPoisonOnEnemyPlusPct) != 0;
 
     internal readonly record struct TargetContact(long HitIncrease, long AilmentIncrease, int ColdHitIncrease,
         int LightningHitIncrease, int OpportunisticMore, int PoisonMore, int LeechImmuneMore)
     {
+        internal long PoisonOnlyIncrease { get; init; }
         internal double AilmentMore => DamageFactor(OpportunisticMore) * DamageFactor(PoisonMore);
         internal double HitMore => AilmentMore * DamageFactor(LeechImmuneMore);
     }
 
     // A release keeps the source stats. Each contact reads the target before the hit can inflict anything.
     internal static TargetContact ContactDamage(Player player, SpawnedMonster target, double at,
-        IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? local = null)
+        IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? local = null, bool viperStrike = false)
     {
         int Get(uint name) => GolemStat(stats, name);
         int Local(uint name) => local?.GetValueOrDefault(name) ?? 0;
@@ -134,7 +136,10 @@ public static partial class Game
         if (poison != 0 && target.Poisons.Stacks(at) < 5) poison = 0;
         int leechImmune = Get(Stat.LeechMasteryHitDamagePlusPctFinalVsLeechImmune);
         if (leechImmune != 0 && target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0) leechImmune = 0;
-        return new(hit + ailment, ailment, coldHit, lightningHit, opportunistic, poison, leechImmune);
+        long viper = viperStrike && Get(Stat.ViperStrikeAttackDamagePerPoisonOnEnemyPlusPct) is int perPoison and not 0
+            ? (long)perPoison * target.Poisons.Stacks(at) : 0;
+        return new(hit + ailment + viper, ailment, coldHit, lightningHit, opportunistic, poison, leechImmune)
+        { PoisonOnlyIncrease = viper };
     }
 
     static bool HasDamageAilment(SpawnedMonster target, double at)

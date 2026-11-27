@@ -84,7 +84,8 @@ public static partial class Game
         if (target.HitMore != 1) hit = hit.Scale(target.HitMore);
         if (hitOnly) return new(hit, default, default, default);
         string hand = source.Secondary ? "secondary" : !source.Attack ? "spell" : source.OffHand ? "off_hand" : "main_hand";
-        var context = new AilmentPanelStats.Context(hand, Spell: !source.Attack && !source.Secondary, source.Melee) { WeaponStats = source.Local };
+        var context = new AilmentPanelStats.Context(hand, Spell: !source.Attack && !source.Secondary, source.Melee)
+        { WeaponStats = source.Local, PoisonOnlyIncrease = contact.PoisonOnlyIncrease };
         long ailmentIncreased = increased + target.AilmentIncrease;
         var rows = AilmentPanelStats.Compute(context, raw, source.Conversion, Get, ailmentIncreased);
         var ignite = WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, source.Conversion, Get, Get,

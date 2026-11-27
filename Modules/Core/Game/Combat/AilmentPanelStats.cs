@@ -28,6 +28,7 @@ public static class AilmentPanelStats
     /// secondary), whether it is a spell and whether it is a melee hit.</summary>
     public readonly record struct Context(string Hand, bool Spell, bool Melee = false)
     {
+        public long PoisonOnlyIncrease { get; init; }
         public bool Attack => Hand is "main_hand" or "off_hand";
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
     }
@@ -100,7 +101,8 @@ public static class AilmentPanelStats
         {
             foreach (bool critical in new[] { false, true })
             {
-                var (min, max) = Range(paths, ailment, sources, ailmentType, context, get, critical, additionalIncreased);
+                long increased = additionalIncreased + (ailment == "poison" ? context.PoisonOnlyIncrease : 0);
+                var (min, max) = Range(paths, ailment, sources, ailmentType, context, get, critical, increased);
                 string kind = critical ? "critical" : "non_critical";
                 string name = $"{ailment}_damage_to_{(chaosOnly ? "always_" : "")}deal_per_minute_from_{kind}_{context.Hand}_damage";
                 rows.Add((Stat.Of($"minimum_{name}"), PerMinute(min * percent / 100.0 * charges)));

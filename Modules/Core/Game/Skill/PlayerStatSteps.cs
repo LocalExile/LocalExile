@@ -328,6 +328,12 @@ public static partial class Game
             var running = UtilityStats(player, FlaskGet)
                 .Concat(player.FlaskGrounds.PlayerStats(FlaskGet(Stat.ConsecratedGroundEffectPlusPct))).ToList();
             AddItemUtilityFlaskRawStats(stats, running, Stats);
+            if (ViperUnholyMightActive(player, AreaTime(player))) stats[Stat.HasUnholyMight] = 1;
+            if (GetIn(stats, Stat.HasUnholyMight) > 0)
+            {
+                AddTo(stats, Stat.PhysicalDamagePctToConvertToChaos, 100);
+                AddTo(stats, Stat.WitheredOnHitFor2SecondsPctChance, 25);
+            }
             ApplyWiseOak(stats, running);
         });
         Step(PlayerStatStep.SelfVulnerability, (player, stats, _) =>

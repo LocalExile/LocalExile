@@ -550,6 +550,13 @@ public static partial class Game
         uint? witherSource = owned ? player.Id : null;
         WitherOnHitLocked(m, WitherStat, now, AreaRng(player), witherSource);
         int poisonStacksBefore = m.Poisons.Stacks(now);
+        if (!spell && (ownHit ?? playerHit) && sourceEffect >= 0 && poisonStacksBefore > 0
+            && IsViperStrike(SkillsFor(player).EffectId(sourceEffect)))
+        {
+            const uint gain = Stat.ViperStrikeChanceToGainUnholyMightPctOnHitPerPoisonStackOnEnemy;
+            int chance = (int)Math.Clamp(((long)Player(gain) + Skill(gain)) * poisonStacksBefore, 0, 100);
+            if (RandomRolls.Chance(chance, 100, random)) GrantViperUnholyMightLocked(player, now);
+        }
         double poisonUntilBefore = m.Poisons.Until;
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, poison, now, random,
                 out double poisonDps, out double poisonSeconds))
