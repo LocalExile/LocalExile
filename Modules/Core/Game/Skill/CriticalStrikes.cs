@@ -110,6 +110,10 @@ public static partial class Game
                 || Flag(Stat.ResoluteTechnique) || Flag(Stat.KeystonePreciseTechnique));
     }
 
+    static int WeaponCriticalChanceOverride(int chance, IReadOnlyDictionary<uint, int>? weaponLocal) =>
+        weaponLocal?.GetValueOrDefault(Stat.LocalWeaponCritChanceIsPct) is > 0 and var fixedPct
+            ? Math.Min(100, fixedPct) * 100 : chance;
+
     // The original per-type damage draws still precede the original critical Next(10000). Conditional luck adds
     // at most one following draw. This RNG order is a local policy, not evidence of the official server's sequence.
     public static bool RollCriticalStrike(Player player, int chance, IReadOnlyDictionary<uint, int>? own = null,
