@@ -52,15 +52,19 @@ public static partial class Game
         public int Stacks { get; private set; }
         public int Presented { get; set; }
         public int IntervalMs { get; set; }
+        int maximum, gainIntervalMs, lossIntervalMs;
+        double recentlyUntil, nextGain = double.PositiveInfinity, nextLoss = double.PositiveInfinity;
 
         public bool Current(Player player) => ReferenceEquals(owner, player.Walk) && epoch == player.ProjectileEpoch;
 
         public void Refresh(Player player, double now)
         {
-            if (Stacks == 0) return;
+            if (Stacks == 0 && recentlyUntil <= now) return;
             if (!Current(player) || player.PlayerLife == 0)
             {
                 Stacks = 0;
+                recentlyUntil = 0;
+                nextGain = nextLoss = double.PositiveInfinity;
                 projections.Clear();
                 return;
             }
@@ -71,19 +75,67 @@ public static partial class Game
                 Stacks = 0;
                 observed = travel;
                 projections.Clear();
-                return;
+            }
+            else if (Stacks > 0)
+            {
+                double interval = IntervalMs / 1000d;
+                int lost = (int)Math.Clamp(Math.Floor((travel.Moving - observed.Moving + 1e-9) / interval), 0, Stacks);
+                Stacks -= lost;
+                observed.Moving += lost * interval;
             }
 
-            double interval = IntervalMs / 1000d;
-            int lost = (int)Math.Clamp(Math.Floor((travel.Moving - observed.Moving + 1e-9) / interval), 0, Stacks);
-            Stacks -= lost;
-            observed.Moving += lost * interval;
+            UpdateTimedIntervals(player, now);
+            double step = Math.Min(nextGain, nextLoss);
+            while (step <= now && step < recentlyUntil)
+            {
+                if (nextLoss == step)
+                {
+                    Stacks = Math.Max(0, Stacks - 1);
+                    nextLoss += lossIntervalMs / 1000d;
+                }
+                if (nextGain == step)
+                {
+                    if (Stacks < maximum)
+                    {
+                        if (Stacks == 0) observed = travel;
+                        Stacks++;
+                        recentlyUntil = step + 4;
+                    }
+                    nextGain += gainIntervalMs / 1000d;
+                }
+                step = Math.Min(nextGain, nextLoss);
+            }
+            if (now >= recentlyUntil) nextGain = nextLoss = double.PositiveInfinity;
         }
 
-        public void Gain(double now, int limit)
+        public void Gain(Player player, double now, int limit)
         {
-            Stacks = Math.Min(Stacks + 1, limit);
+            maximum = limit;
+            int earlier = Stacks;
+            Stacks = Math.Min(Stacks + 1, maximum);
             observed = owner.ObserveTravel(now);
+            if (Stacks <= earlier) return;
+            recentlyUntil = now + 4;
+            if (double.IsPositiveInfinity(nextGain)) gainIntervalMs = 0;
+            if (double.IsPositiveInfinity(nextLoss)) lossIntervalMs = 0;
+            UpdateTimedIntervals(player, now);
+        }
+
+        void UpdateTimedIntervals(Player player, double now)
+        {
+            var stats = player.StatSourcesCache?.Sources;
+            if (stats is null) return;
+            Update(stats.GetValueOrDefault(Stat.SkillsGainIntensityEveryXMillisecondsIfGainedIntensityRecently),
+                ref gainIntervalMs, ref nextGain);
+            Update(stats.GetValueOrDefault(Stat.SkillsLoseIntensityEveryXMillisecondsIfGainedIntensityRecently),
+                ref lossIntervalMs, ref nextLoss);
+
+            void Update(int milliseconds, ref int previous, ref double at)
+            {
+                if (previous == milliseconds) return;
+                previous = milliseconds;
+                at = milliseconds > 0 ? now + milliseconds / 1000d : double.PositiveInfinity;
+            }
         }
 
         public SupportedGem Project(ushort id, SupportedGem gem, int stacks)
@@ -139,7 +191,7 @@ public static partial class Game
         state.Refresh(player, now);
         state.IntervalMs = gem.Stats[Stat.VirtualIntensityLossMsWhileMovingInterval];
         int before = state.Stacks;
-        state.Gain(now, gem.Stats[Stat.VirtualMaximumIntensity]);
+        state.Gain(player, now, gem.Stats[Stat.VirtualMaximumIntensity]);
         if (state.Stacks != before) PresentStats(player);
     }
 
