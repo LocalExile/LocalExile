@@ -37,11 +37,11 @@ static partial class Game
     /// gem level's resolved value) with the increases a spell's chaos damage over time takes (its implicit
     /// spell_damage_modifiers_apply_to_skill_dot and is_area_damage admit spell and area damage), the supports' more
     /// multipliers and the damage over time multipliers. Transference spreads on hit.</summary>
-    internal static MonsterContagion.Cast? ContagionCast(Player player, ushort skillId, int effect)
+    internal static MonsterContagion.Cast? ContagionCast(Player player, ushort skillId, int effect, SupportedGem? supported = null)
     {
         string? id = SkillsFor(player).EffectId(effect);
         if (!IsContagionEffect(id)) return null;
-        var gem = SupportedSkill(player, skillId);
+        var gem = supported ?? SupportedSkill(player, skillId);
         var own = gem.Stats;
         var playerStats = CharacterPlayerStats(player);
         var merged = MergeSkillStats(playerStats, own);

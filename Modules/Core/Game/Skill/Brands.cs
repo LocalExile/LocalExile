@@ -548,11 +548,12 @@ public static partial class Game
     }
 
     static bool ResolveCastBrandLocked(Player player, ushort skillId, int effect, (int X, int Y) to,
-        int? recoveryGeneration, Func<bool> current, WorldRecordBuilder bytes, PlacedAreaHit? placement = null)
+        int? recoveryGeneration, Func<bool> current, WorldRecordBuilder bytes, PlacedAreaHit? placement = null,
+        SupportedGem? capturedSkill = null)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0
             || !current() || recoveryGeneration is int generation && player.ActionInterruptionGeneration != generation) return false;
-        var supported = SupportedSkill(player, skillId);
+        var supported = capturedSkill ?? SupportedSkill(player, skillId);
         if (supported.Effect != effect || !supported.RequirementsMet) return false;
         string? effectId = SkillsFor(player).EffectId(effect);
         if (BrandFamilyOf(effectId) is not { } family) return false;

@@ -782,11 +782,36 @@ public static partial class Game
         PresentNearby(player);
     }
 
-    static void PlacedDamageLocked(Player player, PlacedSkills.Placed placed, double now,
+    static PlacedSkills.Placed PrepareInventionRelease(PlacedSkills.Placed placed, double now, WorldRecordBuilder bytes,
+        out int areaIncrease, out double damageMore)
+    {
+        int damageRate = placed.Own.GetValueOrDefault(Stat.SupportInventionTrapAndMineDamagePlusPctFinalPerSecondPlacedUpTo100);
+        int areaRate = placed.Own.GetValueOrDefault(Stat.TrapAndMineAreaOfEffectPlusPctPerSecondPlacedUpTo100);
+        areaIncrease = 0;
+        damageMore = 1;
+        if (damageRate == 0 && areaRate == 0) return placed;
+
+        // The native action copies the proxy's elapsed milliseconds, then uses complete seconds for both bonuses.
+        int ageMs = (int)Math.Clamp((now - placed.LandAt) * 1000, 0, int.MaxValue);
+        bytes.World(placed.Id, InstanceEntities.StatsUpdate(placed.Id, [(Stat.TrapOrMineDurationBeforeTriggeringMs, ageMs)]));
+        int seconds = ageMs / 1000;
+        damageMore += Math.Clamp((long)damageRate * seconds, 0, 100) / 100d;
+        areaIncrease = (int)Math.Clamp((long)areaRate * seconds, 0, 100);
+        return areaIncrease == 0 ? placed : placed with { Own = WithInventionArea(placed.Own, areaIncrease) };
+    }
+
+    static IReadOnlyDictionary<uint, int> WithInventionArea(IReadOnlyDictionary<uint, int> own, int increase) =>
+        new Dictionary<uint, int>(own)
+        {
+            [Stat.SkillAreaOfEffectPlusPct] = ActorScale.Saturate((long)own.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) + increase),
+        };
+
+    static void PlacedDamageLocked(Player player, PlacedSkills.Placed original, double now,
         KeyValuePair<uint, SpawnedMonster> triggeringEnemy, WorldRecordBuilder bytes)
     {
-        int inventionRate = GolemStat(placed.Own, Stat.SupportInventionTrapAndMineDamagePlusPctFinalPerSecondPlacedUpTo100);
-        double releaseMore = 1 + Math.Clamp(inventionRate * Math.Max(0, now - placed.LandAt), 0, 100) / 100;
+        var placed = PrepareInventionRelease(original, now, bytes, out int inventionArea, out double releaseMore);
+        SupportedGem? AreaGem(SupportedGem gem) => inventionArea != 0
+            ? gem with { Stats = WithInventionArea(gem.Stats, inventionArea) } : null;
         string recent = placed.Mine ? TriggeredTrapEvent : StatConditions.DetonatedMine;
         if (player.RecentEvents.Happened(recent, now))
         {
@@ -802,8 +827,10 @@ public static partial class Game
         bool spellDamage = SkillHitPlan.ForSkill(SkillsFor(player), placed.Effect, 1).Kind != SkillHitKind.Secondary;
         var payload = GemSkillEffects(player).FirstOrDefault(g => g.Id == placed.Skill);
         bool currentSkill = payload.Name is not null && payload.Effect == placed.Effect;
-        if (BladeTrapSpins.TryGetValue(placed, out var blades))
+        if (BladeTrapSpins.TryGetValue(original, out var blades))
         {
+            if (inventionArea != 0)
+                blades = blades with { Radius = SkillRadius(player, placed.Own, spell: false, placed.Effect) };
             bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
                 placed.At.X, placed.At.Y, 0x4000, 0xffff, player.MonsterOrderFlags));
             StartBladeTrap(player, placed, blades, currentSkill, releaseMore);
@@ -1042,7 +1069,7 @@ public static partial class Game
                 session.SchedulePlacedVolatileDead(new(placed, releaseMore), Current);
             else if (brand)
                 ResolveCastBrandLocked(player, placed.Skill, payload.Effect, placed.At, recoveryGeneration: null,
-                    Current, bytes, new(placed, releaseMore));
+                    Current, bytes, new(placed, releaseMore), AreaGem(gem));
             else if (storm)
             {
                 var placedHit = new PlacedAreaHit(placed, releaseMore);
@@ -1051,7 +1078,8 @@ public static partial class Game
                 else
                 {
                     var sacrifice = new SacrificeUse(player, placed.Skill, payload.Effect, payload.Gem, triggered: true);
-                    session.ScheduleFirestorm(payload, placed.At, 0, Current, sacrifice, critical: null, placedHit: placedHit);
+                    session.ScheduleFirestorm(payload, placed.At, 0, Current, sacrifice, critical: null, placedHit: placedHit,
+                        placedArea: inventionArea == 0 ? null : placed.Own);
                 }
             }
             else if (arc)
@@ -1059,7 +1087,8 @@ public static partial class Game
                 if (Current()) ReleasePlacedArc(player, session, placed, triggeringEnemy, releaseMore, bytes, Current);
             }
             else if (Current())
-                CommitTriggeredUtilityLocked(player, placed.Skill, gem, payload.Gem, effect!, placed.At, now, fromPlacement: true);
+                CommitTriggeredUtilityLocked(player, placed.Skill, AreaGem(gem) ?? gem, payload.Gem, effect!, placed.At, now,
+                    fromPlacement: true, damageMore: releaseMore);
             return;
         }
         // These releases require their current linked source; stale placements must not deal generic area damage.
@@ -1079,12 +1108,13 @@ public static partial class Game
             {
                 if (!session.Active || !ReferenceEquals(lifetime, CombatLifetime) || player.PlayerLife == 0) return;
                 if (rainSource is not null && !player.GemSourceLifetimes.IsCurrent(rainSource)) return;
-                if (SupportedSkill(player, placed.Skill).Effect != placed.Effect) return;
+                var supported = SupportedSkill(player, placed.Skill);
+                if (supported.Effect != placed.Effect) return;
                 try
                 {
                     ReleaseArrowRain(session, placed.Skill, payload, rain, critical, (ushort)placed.Id,
                         transform: releaseMore == 1 ? null : s => s.ScaleDamage(releaseMore),
-                        podDamageFactor: releaseMore, from: at);
+                        podDamageFactor: releaseMore, from: at, capturedSkill: AreaGem(supported));
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -1103,10 +1133,12 @@ public static partial class Game
             var at = placed.At;
             var shot = aim;
             bool spectralTrap = !placed.Mine && GatewayProjectileSkillProfiles.IsSpectralThrowTrap(effect);
-            AttackHand? trapHand = SpectralTrapHands.TryGetValue(placed, out var choice) ? choice.Hand : null;
+            AttackHand? trapHand = SpectralTrapHands.TryGetValue(original, out var choice) ? choice.Hand : null;
             session.Schedule(session.Runtime.Now, () => session.Active && ReferenceEquals(lifetime, CombatLifetime), () =>
             {
-                var use = CaptureGemProjectile(player, session, placed.Skill, payload, shot, critical, trapHand, (ushort)placed.Id, from: at);
+                var captured = inventionArea == 0 ? null : AreaGem(SupportedSkill(player, placed.Skill));
+                var use = CaptureGemProjectile(player, session, placed.Skill, payload, shot, critical, trapHand, (ushort)placed.Id,
+                    from: at, capturedSkill: captured);
                 if (spectralTrap) use = use with { ReturnAnchor = null, ReturnPoint = use.Origin };
                 if (placed.Mine && placed.Chain > 0)
                 {
@@ -1491,7 +1523,8 @@ public static partial class Game
                                 (chained ??= new()).Enqueue(other);
                             }
                     }
-                    if (placed.Mine && effect == SmokeMineEffect) TriggerSmokeMine(player, placed, now, bytes);
+                    if (placed.Mine && effect == SmokeMineEffect)
+                        TriggerSmokeMine(player, PrepareInventionRelease(placed, now, bytes, out _, out _), now, bytes);
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);
                     else PlacedDamageLocked(player, placed, now, trigger, bytes);
                     PlacedChargesLocked(player, placed, nearby, now);
