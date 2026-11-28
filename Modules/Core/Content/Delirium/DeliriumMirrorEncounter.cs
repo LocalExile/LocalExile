@@ -17,6 +17,9 @@ public sealed class DeliriumMirrorEncounter
     public const string MirrorPath = "Metadata/MiscellaneousObjects/Affliction/AfflictionInitiator";
     const string StateKey = "Delirium.Mirror";
     const int ActivationRadius = 12;
+    // The mirror stands at least this far from the arrival: the closest mirror in the official recordings is 89
+    // cells away (4 maps), and 80 sits just under it.
+    const int MirrorMinDistance = 80;
     const float WaveStart = -1.8f;
     const float OutOfFogGraceSeconds = 5f;
     const int MaxActiveMonsters = 28;
@@ -337,17 +340,49 @@ public sealed class DeliriumMirrorEncounter
 
     static (int X, int Y) PickMirrorSpot(AreaLayout layout, Random rng)
     {
+        // Near alone cannot promise a usable cell: it returns the probe unchanged when no floor is within rings
+        // 6..20, and a probe 80+ cells out can sit off the grid or in a wall. A candidate counts only when it is
+        // in the map, on floor, reachable from the arrival, and at least MirrorMinDistance away; the reach set is
+        // AreaPopulation.Reachable, as MapStrongboxes.Positions uses it. When Reachable returns null the reach
+        // check is skipped and only the map and floor checks apply.
+        var reach = layout.Walkable is { } walk
+            ? AreaPopulation.Reachable(layout.GridW, layout.GridH, walk, (layout.SpawnX, layout.SpawnY))
+            : null;
+        bool Usable((int X, int Y) cell) =>
+            (uint)cell.X < (uint)layout.GridW && (uint)cell.Y < (uint)layout.GridH
+            && layout.WalkableFor(cell.X, cell.Y, 0)
+            && (reach is null || reach[cell.Y * layout.GridW + cell.X]);
         double baseAngle = rng.NextDouble() * Math.PI * 2;
+        (int X, int Y) best = default;
+        long bestDistSq = -1;
+        for (int attempt = 0; attempt < 24; attempt++)
+        {
+            double a = baseAngle + attempt * (Math.PI / 6);
+            int dist = MirrorMinDistance + (attempt % 4) * 5;
+            var candidate = layout.Near((layout.SpawnX + (int)Math.Round(Math.Cos(a) * dist),
+                layout.SpawnY + (int)Math.Round(Math.Sin(a) * dist)));
+            if (!Usable(candidate)) continue;
+            long dx = candidate.X - layout.SpawnX, dy = candidate.Y - layout.SpawnY;
+            long distSq = dx * dx + dy * dy;
+            if (distSq >= (long)MirrorMinDistance * MirrorMinDistance) return candidate;
+            if (distSq > bestDistSq) (best, bestDistSq) = (candidate, distSq);
+        }
+        // No cell 80+ away: the farthest usable one, so the mirror still stands on floor the player can reach.
+        if (bestDistSq >= 0) return best;
+        // No usable cell that far out at all: the old close placement, 16..31 cells out and at least 8 away,
+        // again only on a usable cell.
         for (int attempt = 0; attempt < 24; attempt++)
         {
             double a = baseAngle + attempt * (Math.PI / 6);
             int dist = 16 + (attempt % 4) * 5;
             var candidate = layout.Near((layout.SpawnX + (int)Math.Round(Math.Cos(a) * dist),
                 layout.SpawnY + (int)Math.Round(Math.Sin(a) * dist)));
-            int dx = candidate.X - layout.SpawnX, dy = candidate.Y - layout.SpawnY;
-            if (dx * dx + dy * dy >= 64) return candidate;
+            long dx = candidate.X - layout.SpawnX, dy = candidate.Y - layout.SpawnY;
+            if (Usable(candidate) && dx * dx + dy * dy >= 64) return candidate;
         }
-        return layout.Near((layout.SpawnX + 14, layout.SpawnY + 10));
+        // Nothing usable anywhere near the arrival: the arrival itself, the one cell the player is known to stand
+        // on, so the mirror is at least on floor the player can reach (and within activation range).
+        return (layout.SpawnX, layout.SpawnY);
     }
 
     static IReadOnlyList<string> MirrorComponents() =>
