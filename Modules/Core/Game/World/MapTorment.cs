@@ -107,12 +107,10 @@ public static partial class MapTorment
         Stat.MonsterDropAdditionalCurrencyItems, Stat.MonsterDropAdditionalVaalItems,
     ];
 
-    // Map, Atlas and Idol stats this provider does not act on yet; an opening that has them says so. The scarab
-    // weights come with the drops' scarab types and Refiner's Bargain's dust with Kingsmarch.
+    // The scarab weights still belong to the drops' scarab types, so an opening reports them here.
     static readonly uint[] Unsupported =
     [
         Stat.MapTormentScarabMoreLikelyPct,
-        Stat.MapPossessedMonsterEquipmentDropsConvertedToDustPctChance,
     ];
 
     // A possessed monster's own chance to drop an item of a kind (the Atlas's sextant-era map stats).
@@ -730,6 +728,9 @@ public static partial class MapTorment
                         if (AreaStat(killer, stat) is int chance and > 0 && random.Next(100) < chance)
                             if ((kind == "unique" ? Unique(killer, level, random) : kind == "map" ? drops.Map(level, MonsterRarity.Unique, Math.Max(1, tier), random, 0, 1, 0, 0, corruptEightMods)
                                 : Game.MapScarab(drops, random, level, Game.MapModsOf(player))) is { } extra) items.Add(extra);
+                    int dustChance = AreaStat(killer, Stat.MapPossessedMonsterEquipmentDropsConvertedToDustPctChance);
+                    if (dustChance > 0)
+                        VillageResourceHooks.ConvertPossessedDrops(killer, items, dustChance, random);
                     await Release(killer, area, mark, payout.At);
                 }
             }
