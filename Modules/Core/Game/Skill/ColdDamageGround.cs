@@ -20,9 +20,24 @@ public static partial class Game
         Stat.SupportAreaConcentrateAreaDamagePlusPctFinal, Stat.SupportControlledDestructionSpellDamagePlusPctFinal,
         Stat.SupportEfficacySpellDamagePlusPctFinal, Stat.SupportEfficacyDamageOverTimePlusPctFinal,
         Stat.SupportRapidDecayDamageOverTimePlusPctFinal, Stat.SupportHypothermiaColdDamageOverTimePlusPctFinal,
+        Stat.SupportBonechillColdDamagePlusPctFinal,
         Stat.CrueltyDamageOverTimePlusPctFinal, Stat.SupportTrapAndMineDamagePlusPctFinal,
         Stat.SupportTrapDamagePlusPctFinal, Stat.SupportRemoteMine2DamagePlusPctFinal, Stat.SupportDivineCryDamagePlusPctFinal,
     ];
+
+    static bool ChillingAreaIncreasesColdTaken(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.KeystoneColdPurist) != 0
+        || stats.GetValueOrDefault(Stat.SupportChillingAreasAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
+
+    const string SkillChilledGroundArt = "Metadata/Effects/Spells/ground_effects_v3/chilled/chilled_grd.ao";
+
+    static void PlaceSkillChillingGroundLocked(Player player, (int X, int Y) at, int radius, double duration,
+        IReadOnlyDictionary<uint, int> stats, string art = SkillChilledGroundArt)
+    {
+        if (duration <= 0 || radius <= 0) return;
+        ShowReservationArtLocked(player, at, art, radius / 23f, duration);
+        ProjectilesFor(player).AddChillingGround(at, radius, duration, stats);
+    }
 
     static double ColdGroundDps(Func<uint, int> get, Func<uint, int> own, bool spell, bool mine, bool trap)
     {

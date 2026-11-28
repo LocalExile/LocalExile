@@ -13,6 +13,7 @@ public static partial class Game
     sealed record GolemActionClock(int Generation, ActionTimeClock Clock, double Duration)
     {
         public (int X, int Y)? LastIcePatch;
+        public IReadOnlyDictionary<uint, int>? ChillStats;
     }
     static readonly RuleTable<GolemState.Golem, GolemActionClock> GolemActionClocks = new();
     const int CycloneIceRadius = 4;
@@ -354,7 +355,15 @@ public static partial class Game
             g.Monster.Walk.SetSpeed(speed, now);
             g.Monster.Walk.Order(pending.Aim.X, pending.Aim.Y, now);
             if (GolemStat(a.Stats, Stat.CyclonePlacesGroundIce) != 0)
+            {
+                if (g.Own.GetValueOrDefault(Stat.SupportChillingAreasAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0)
+                {
+                    var stats = MergeSkillStats(g.Monster.Effects.Stats, a.Stats);
+                    stats[Stat.SupportChillingAreasAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount] = 1;
+                    timing.ChillStats = stats;
+                }
                 PlaceCycloneIceLocked(player, timing, from, now);
+            }
         }
         if (pending.RepeatIndex == 0) GolemStartCooldown(g, a, now);
         // The skeleton dash needs movement presentation. A generic skill start can crash the 3.29.3d client.
@@ -394,7 +403,9 @@ public static partial class Game
     static void PlaceCycloneIceLocked(Player player, GolemActionClock timing, (int X, int Y) at, double now)
     {
         timing.LastIcePatch = at;
-        AddChilledGroundLocked(player, at, now + 2.5, CycloneIceRadius,
+        if (timing.ChillStats is { } stats)
+            PlaceSkillChillingGroundLocked(player, at, CycloneIceRadius, 2.5, stats);
+        else AddChilledGroundLocked(player, at, now + 2.5, CycloneIceRadius,
             "Metadata/Effects/Spells/ground_effects_v3/chilled/chilled_grd.ao");
     }
 

@@ -100,6 +100,7 @@ public static partial class Game
         "support_area_concentrate_area_damage_+%_final",
         "support_controlled_destruction_spell_damage_+%_final",
         "support_gem_elemental_damage_+%_final",
+        "support_bonechill_cold_damage_+%_final",
         "support_rapid_decay_damage_over_time_+%_final",
         "support_efficacy_spell_damage_+%_final",
         "support_efficacy_damage_over_time_+%_final",
@@ -1557,7 +1558,8 @@ public static partial class Game
         // Inflict Chill on the attached enemy
         int chillEffect = BrandStat(playerStats, "winter_brand_chill_effect_+%") + BrandStat(brand.Gem.Stats, "winter_brand_chill_effect_+%");
         var merged = MergeSkillStats(playerStats, brand.Gem.Stats);
-        int Get(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
+        int Raw(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
+        int Get(uint k) => PanelStats.Of(k, Raw);
         InflictedLocked(player, target, target.Ailments.WithoutDamage(Kind.Chill, 2.0, now, Get, k => target.Effects[k], 1.0));
     }
 
@@ -1577,7 +1579,8 @@ public static partial class Game
 
         var merged = MergeSkillStats(playerStats, brand.Gem.Stats);
         int chillEffect = BrandStat(merged, "winter_brand_chill_effect_+%");
-        int Get(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
+        int Raw(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
+        int Get(uint k) => PanelStats.Of(k, Raw);
 
         foreach (var (id, m) in player.Area.Monsters)
         {

@@ -337,7 +337,15 @@ public static partial class Game
                 var reaching = reached ? sources!.Where(s => s.Ailment.Kind == kind && !ReferenceEquals(s.M, m)
                     && Dist(s.At, at) <= s.Ailment.Spread).ToList() : [];
                 var chosen = reaching.Count == 0 ? default : reaching.MaxBy(s => (s.Ailment.Magnitude, s.Ailment.Until));
-                m.Ailments.Proliferated(kind, chosen.M is null ? null : chosen.Ailment, name => m.Effects[name]);
+                // A weaker Bonechill can still increase cold damage taken under a stronger ordinary chill.
+                MonsterElementalAilments.Effect? coldTaken = chosen.Ailment is { ColdTaken: true } marked ? marked : null;
+                if (kind == Kind.Chill && coldTaken is null)
+                    foreach (var (_, _, ailment) in reaching)
+                        if (ailment.ColdTaken && (coldTaken is null
+                            || (ailment.Magnitude, ailment.Until).CompareTo((coldTaken.Magnitude, coldTaken.Until)) > 0))
+                            coldTaken = ailment;
+                m.Ailments.Proliferated(kind, chosen.M is null ? null : chosen.Ailment, name => m.Effects[name],
+                    coldTaken);
                 if (chosen.M is not null) ProliferatedMarksLocked(chosen.M, m, TypeOf(kind), chosen.Ailment.Until);
             }
         }

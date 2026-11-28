@@ -214,6 +214,12 @@ public static partial class Game
             double seconds, double dps, long start) =>
             AddDamageGround(from, radius, seconds, DamageType.Fire, dps, start, segmentEnd: to);
 
+        internal void AddChillingGround((int X, int Y) centre, int radius, double seconds, IReadOnlyDictionary<uint, int> stats)
+        {
+            if (Active && radius > 0 && seconds > 0)
+                AddDamageGround(Vector(centre), radius, seconds, DamageType.Cold, dps: 0, Runtime.Now, chillStats: stats);
+        }
+
         void AddDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
             double dps, long start, Visual? visual = null, IReadOnlyDictionary<uint, int>? chillStats = null,
             GroundMovement? movement = null, bool desecrated = false, ProjectileVector? segmentEnd = null)
@@ -356,10 +362,10 @@ public static partial class Game
                     {
                         uint owner = ground.Source.Player.Id;
                         var applied = monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, ground.ChillSource, chillLeft, at,
-                            key => chill.GetValueOrDefault(key), key => monster.Effects[key],
+                            key => PanelStats.Of(key, chill.GetValueOrDefault), key => monster.Effects[key],
                             chill.GetValueOrDefault(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var magnitude
                                 ? magnitude : null,
-                            coldTakenFromChill: chill.GetValueOrDefault(Stat.KeystoneColdPurist) != 0, owner: owner);
+                            coldTakenFromChill: ChillingAreaIncreasesColdTaken(chill), owner: owner);
                         if (applied is { } effect)
                         {
                             ground.Chilled.Add(monster);
