@@ -1940,7 +1940,12 @@ public static partial class Game
                     player.Minions.OutputQueue.Add(new(packet, $"{label} ignite", monsterId, m));
             }
         }
-        if (placement is null && applied.Life == 0) SetAcceptedKillSkill(player, gem.Stats);
+        if (placement is null && applied.Life == 0)
+        {
+            // Lethal brand hits skip the ailment pass, but can still kill an already shocked enemy.
+            GainInnervationLocked(player, m, gem.Stats, playerStats, now, gem.Effect);
+            SetAcceptedKillSkill(player, gem.Stats);
+        }
         try
         {
             CommitAcceptedHitLocked(player, monsterId, m, applied, damage, now, label, playerKill: placement is null, stun: stun);

@@ -661,6 +661,7 @@ public static partial class Game
         }
         if (m.Dead || m.Life == 0)
         {
+            if (owned) GainInnervationLocked(player, m, skill, playerStats, now, sourceEffect);
             if (ownMeleeHit && m.Hostile
                 && RandomRolls.Chance(Player(Stat.ChanceToCreateConsecratedGroundOnMeleeKillPct), 100, AreaRng(player)))
             {

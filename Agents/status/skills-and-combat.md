@@ -5,6 +5,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Innervate grants timed global added lightning damage when a supported hit kills a shocked enemy.
 - Bonechill increases cold damage taken while its chill lasts. Supported chilling areas remove that bonus when the target leaves.
 - Multistrike reselects targets for the player's repeat swings. The ranking uses the first aim and the targets picked by earlier swings.
 - Storm Call: each landing sets a marker that strikes when the duration ends and calls down the others.
