@@ -1438,6 +1438,7 @@ public static partial class Game
                         || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) > 0
                         || player.IncomingAilments.Bleeding(now)
                         || player.IncomingAilments.PoisonStacks(now) > 0
+                        || player.ResourceEffectsState is ResourceEffectsState { Temptation.Active: true }
                         || CorruptedBloodStacks(player, now) > 0;
                     if (player.TakingDotLastTick && !takingDotNow)
                     {
