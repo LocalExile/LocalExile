@@ -74,13 +74,21 @@ public static class InstanceTransfer
 
     /// <summary>
     /// S→C 0x2b4 (class 0x1435ca918, write 0x141f99270; dispatcher case 0xe8): u16 destination WorldAreas.HASH16, u16
-    /// LoadingScreenOverrides row (1-based, 0 = the area's default). The handler notifies the listeners at +0x6d70
+    /// second u16. The handler notifies the listeners at +0x6d70
     /// (0x140d5acb0 → InGameUI +0x570 0x140dc70b0, which shows ClientStrings 695 "Entering {0}" and records the override
     /// on LoadingState +0x88a without pushing the loading screen yet) and calls 0x14214efe0, which sends C→S 0x2cd once
     /// (+0xcd4a) and flushes. An unknown hash is fatal ("Instance sent change area notification that does not exist").
+    /// <para>Every change area in the official captures we have carries <see cref="OfficialSecondField"/> (2): towns,
+    /// acts, maps, hideouts, the Menagerie, Incursion temples, the Breach's own area, the Rogue Harbour and the Heist area
+    /// HeistBunker7. It was documented as a 1-based LoadingScreenOverrides row, but the client's LoadingScreenOverrides
+    /// table has a single row, so a 1-based row 2 does not exist. Its meaning is still unresolved; the default is what the
+    /// official sends on an ordinary transfer.</para>
     /// </summary>
-    public static byte[] ChangeArea(ushort destinationHash16, ushort loadingScreen = 0) =>
-        new LoginWriter().U16(ChangeAreaId).U16(destinationHash16).U16(loadingScreen).ToArray();
+    public static byte[] ChangeArea(ushort destinationHash16, ushort secondField = OfficialSecondField) =>
+        new LoginWriter().U16(ChangeAreaId).U16(destinationHash16).U16(secondField).ToArray();
+
+    /// <summary>The second u16 of every official <see cref="ChangeArea"/> in the captures we have.</summary>
+    public const ushort OfficialSecondField = 2;
 
     /// <summary>
     /// S→C 0x2b5 (empty message 0x1431768d8; dispatcher case 0xe9 → +0x6df0 → 0x140d60720 → InGameUI +0x578 0x140dc73a0):

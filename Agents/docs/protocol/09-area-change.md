@@ -54,8 +54,10 @@ So the old instance server tells the client where to go next.
 
 ### S→C 0x2b4 — change area
 
-Class `0x1435ca918`, write `0x141f99270`, dispatcher case 0xe8 (`0x142152417`). Fields: `u16 destination WorldAreas.HASH16, u16
-LoadingScreenOverrides row` (0 = the area's default). The handler notifies `+0x6d70` (`0x140d5acb0` → `InGameUI` `+0x570`
+Class `0x1435ca918`, write `0x141f99270`, dispatcher case 0xe8 (`0x142152417`). Fields: `u16 destination WorldAreas.HASH16, u16`
+whose meaning is unresolved. Every official change area in our captures carries 2, and the server sends 2 by default
+(`InstanceTransfer.OfficialSecondField`). It was documented as a 1-based `LoadingScreenOverrides` row, but that client
+table has a single row. The handler notifies `+0x6d70` (`0x140d5acb0` → `InGameUI` `+0x570`
 `0x140dc70b0`), which shows the HUD `HUDChangingAreaMessage` banner (`ClientStrings` row 695, `"Entering {0}"`) and stores
 the override flag on `LoadingState+0x88a` **without** pushing the loading screen yet; it then calls `0x14214efe0`, which
 sends 0x2cd once (flag `+0xcd4a`) and flushes. An unknown hash is fatal.

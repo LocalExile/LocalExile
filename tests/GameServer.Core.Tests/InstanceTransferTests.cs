@@ -17,9 +17,10 @@ public class InstanceTransferTests
     }
 
     [Fact]
-    public void Change_area_is_hash_and_loading_screen()
+    public void Change_area_is_hash_and_second_field()
     {
-        Assert.Equal("02B4" + "7AD2" + "0000", Convert.ToHexString(InstanceTransfer.ChangeArea(0x7ad2)));
+        // The second u16 is the official's own 2 (every captured official change area sends it).
+        Assert.Equal("02B4" + "7AD2" + "0002", Convert.ToHexString(InstanceTransfer.ChangeArea(0x7ad2)));
     }
 
     [Fact]
