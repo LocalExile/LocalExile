@@ -162,7 +162,11 @@ public static partial class Game
     /// </summary>
     public static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHit(RuleAilments store,
         DamagePacket damage, bool critical, double threshold, double now, Func<uint, int> attacker, Func<uint, int> target,
-        Random random, bool attack = false)
+        Random random) => AlternateAilmentsOnHit(store, damage, critical, threshold, now, attacker, target, random, attack: false);
+
+    static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHit(RuleAilments store,
+        DamagePacket damage, bool critical, double threshold, double now, Func<uint, int> attacker, Func<uint, int> target,
+        Random random, bool attack)
     {
         var added = new List<(AlternateAilment, RuleAilments.Instance)>();
         if (threshold <= 0) return added;
@@ -203,7 +207,11 @@ public static partial class Game
     /// <summary>The Scorch, Brittle and Sap a player's hit inflicts on a monster (<see cref="AlternateAilmentsOnHit"/>),
     /// none during an encounter's grace (SpawnedMonster.EntranceGrace). Under the Monsters lock.</summary>
     public static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHitLocked(SpawnedMonster m,
-        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random, bool attack = false) =>
+        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random) =>
+        AlternateAilmentsOnHitLocked(m, damage, critical, now, attacker, random, attack: false);
+
+    static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHitLocked(SpawnedMonster m,
+        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random, bool attack) =>
         m.EntranceGrace ? [] : AlternateAilmentsOnHit(m.RuleAilments, damage, critical, m.MaxLife, now, attacker, name => m.Effects[name], random, attack);
 
     /// <summary>A Scorch, Brittle or Sap from a source that is no hit ("Scorch Enemies when you Block their Damage"):
@@ -304,8 +312,14 @@ public static partial class Game
             return;
         double seconds = AlternateAilmentSeconds
             * Math.Max(0, 1 - (get(Stat.SelfElementalStatusDurationMinusPct) - get(Stat.BaseAllAilmentDurationOnSelfPlusPct)) / 100.0);
-        if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude) is not null && a.Kind == AlternateKind.Sap)
-            MarkPlayerStats(player, PlayerStatStep.Sources);
+        if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude) is not null)
+            MarkPlayerAlternateAilmentStats(player, a.Kind);
+    }
+
+    static void MarkPlayerAlternateAilmentStats(Player player, AlternateKind kind)
+    {
+        if (kind == AlternateKind.Sap) MarkPlayerStats(player, PlayerStatStep.Sources);
+        else if (kind == AlternateKind.Scorch) MarkPlayerStats(player, PlayerStatStep.TimedRecovery);
     }
 
     /// <summary>Mirrored: the alternate ailments a hit added act on the player as well, the effect they landed with

@@ -180,7 +180,8 @@ public static partial class Game
             {
                 if (!m.Dead && m.Life > 0 && !m.Invulnerable)
                     InflictedLocked(player, m, m.Ailments.ChillFromHit(attackDamage, critical, AilmentThresholdOf(m),
-                        now, Attacker, stat => m.Effects[stat], area, Player(Stat.KeystoneColdPurist) != 0,
+                        now, Attacker, stat => m.Effects[stat], area, Player(Stat.KeystoneColdPurist) != 0
+                            || Attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
                         includeAllDamage: true, source: player.Id));
             };
         }

@@ -270,7 +270,7 @@ public static partial class Game
             if (player.RuleAilments.Magnitude((int)ailment.Kind, now) > 0)
             {
                 player.RuleAilments.Remove((int)ailment.Kind);
-                MarkPlayerStats(player, PlayerStatStep.Sources);
+                MarkPlayerAlternateAilmentStats(player, ailment.Kind);
             }
     }
 

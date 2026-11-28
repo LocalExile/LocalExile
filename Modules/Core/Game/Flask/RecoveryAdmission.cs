@@ -173,6 +173,9 @@ public static partial class Game
             RemoveFlaskChillFreezeLocked(player, now, 0);
             player.ElementalAilments.RemoveOrProtectIgnite(now, 0);
             player.ElementalAilments.RemoveOrProtectShock(now, 0);
+            foreach (var ailment in AlternateAilments)
+                if (player.RuleAilments.Magnitude((int)ailment.Kind, now) > 0)
+                    MarkPlayerAlternateAilmentStats(player, ailment.Kind);
             player.RuleAilments.Clear();
         }
         if (stats.GetValueOrDefault(Stat.RemoveBleedOnFlaskUse) != 0)

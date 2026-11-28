@@ -53,7 +53,10 @@ public static class Flasks
     /// Give each resource its own existing recovery queue, native buff and remaining duration. Its companion continues
     /// after one resource fills or expires. Legacy/manual Use records retain their shared Seconds fallback.</summary>
     public static List<Effect> RecoveryEffects(FlaskRecovery.Use use, byte slot, double now, Func<ushort> nextBuff,
-        ushort lifeBuffRow, ushort manaBuffRow, uint itemId = 0)
+        ushort lifeBuffRow, ushort manaBuffRow) => RecoveryEffects(use, slot, now, nextBuff, lifeBuffRow, manaBuffRow, 0);
+
+    public static List<Effect> RecoveryEffects(FlaskRecovery.Use use, byte slot, double now, Func<ushort> nextBuff,
+        ushort lifeBuffRow, ushort manaBuffRow, uint itemId)
     {
         var effects = new List<Effect>();
         bool hybrid = use.Life > 0 && use.Mana + use.ManaAtEnd > 0;

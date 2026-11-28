@@ -369,7 +369,8 @@ public static partial class MonsterSkills
         }
         string? effectId = a.Effect is int effectRow && use.Shape == MonsterSkillShape.Travel
             ? SkillsFor(player).EffectId(effectRow) : null;
-        bool delayedWarp = effectId == "ThunderskullLightningWarp";
+        bool delayedWarp = use.Shape == MonsterSkillShape.Travel && a.Effect is int warpEffect
+            && SkillCatalog.ActionTypeId(warpEffect) == "LightningWarp";
         double startedAt = 0, seconds = a.Seconds, warpDelay = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;

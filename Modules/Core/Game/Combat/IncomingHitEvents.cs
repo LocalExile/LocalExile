@@ -117,7 +117,7 @@ public static partial class Game
         bool wasHitRecently = player.RecentEvents.Happened(StatConditions.BeenHit, now);
         player.RecentEvents.Record(StatConditions.BeenHit, now);
         if (!wasHitRecently && StatSourceValues(player).GetValueOrDefault(Stat.DamageTakenPlusPctIfNotHitRecentlyFinal) != 0)
-            MarkPlayerStats(player, PlayerStatStep.Kintsugi);
+            MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
         ResetFragileRegrowthOnHitLocked(player, now);
         RollMovementOnHitLocked(player);
         if (critical) player.LastCritTakenAt = now;

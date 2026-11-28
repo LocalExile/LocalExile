@@ -48,6 +48,7 @@ public static partial class Game
         int radius = SkitterAuraRadius(fighter);
         var at = fighter.Monster.Walk.Position(now);
         int AilmentStat(uint stat) => SkitterAilmentStat(fighter, stat);
+        bool bonechill = cold && AilmentStat(Stat.SupportChillingAreasAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
         foreach (var (_, monster) in player.Area.MonstersNear(at, radius))
         {
             if (monster is not { Hostile: true, Dead: false, Life: > 0 } || Dist(monster.Walk.Position(now), at) > radius) continue;
@@ -58,7 +59,7 @@ public static partial class Game
                     RemoveEmittedHex(monster, fighter.Id, hex.Effect);
             }
             else monster.Ailments.ApplyAura(ailment, fighter.Id, .5, now, AilmentStat, n => monster.Effects[n],
-                stated: null, coldTakenFromChill: false, rules: MonsterShockRules(AilmentStat));
+                stated: null, coldTakenFromChill: bonechill);
             state.Current.Add(monster);
         }
         foreach (var monster in state.Covered)

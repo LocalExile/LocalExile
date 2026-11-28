@@ -29,6 +29,7 @@ public static partial class Game
         if (seconds <= 0) return;
 
         double dps = ColdSpellDamageOverTime(skill, Get);
+        bool bonechill = Get(Stat.SupportChillingAreasAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
         int radius = SkillArea.Radius(BondBeamRadius, Get, spell: true);
         double time = ProjectileWorldTime(player);
         ulong source = ((ulong)player.Id << 32) | link.Target;
@@ -45,7 +46,8 @@ public static partial class Game
                 damage.Renew(time, dps, seconds, source);
                 FrigidBondTargets.GetOrCreateValue(player.Area).Add(id);
             }
-            monster.Ailments.ApplyAura(MonsterElementalAilments.Kind.Chill, source, seconds, time, Get, key => monster.Effects[key]);
+            monster.Ailments.ApplyAura(MonsterElementalAilments.Kind.Chill, source, seconds, time, Get, key => monster.Effects[key],
+                stated: null, coldTakenFromChill: bonechill);
         }
     }
 

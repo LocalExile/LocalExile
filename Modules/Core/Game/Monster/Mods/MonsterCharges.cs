@@ -177,17 +177,25 @@ public static partial class Game
             GrantMonsterChargeLocked(player.Area, monster.ObjectId, monster, ChargeType.Endurance, now);
     }
 
-    static void GainFrenzyFromQuarterLifeLostLocked(Player player, SpawnedMonster monster, uint before, double now)
+    static void GainFrenzyFromQuarterLifeLostLocked(GameArea area, SpawnedMonster monster, uint before, uint after, double now)
     {
-        if (monster.Life >= before || monster.MaxLife == 0) return;
+        if (after == 0 || after >= before || monster.MaxLife == 0) return;
         int perQuarter = monster.Effects[Stat.GainFrenzyChargeForEachQuarterLifeRemoved];
         if (perQuarter <= 0) return;
         uint maximum = monster.MaxLife;
         int previousQuarter = (int)(4L * (maximum - Math.Min(before, maximum)) / maximum);
-        int currentQuarter = (int)(4L * (maximum - Math.Min(monster.Life, maximum)) / maximum);
+        int currentQuarter = (int)(4L * (maximum - Math.Min(after, maximum)) / maximum);
         if (currentQuarter > previousQuarter)
-            GrantMonsterChargeLocked(player.Area, monster.ObjectId, monster, ChargeType.Frenzy, now,
+            GrantMonsterChargeLocked(area, monster.ObjectId, monster, ChargeType.Frenzy, now,
                 ActorScale.Saturate((long)perQuarter * (currentQuarter - previousQuarter)));
+    }
+
+    static (uint Life, bool StageStarts) TakeAreaDamageLocked(GameArea area, SpawnedMonster monster, int damage, double now)
+    {
+        uint before = monster.Life;
+        var result = TakeDamageLocked(monster, damage);
+        GainFrenzyFromQuarterLifeLostLocked(area, monster, before, result.Life, now);
+        return result;
     }
 
     static void StealChargesOnMonsterHitLocked(Player player, uint attacker, SpawnedMonster monster, GolemState.Golem? victim,

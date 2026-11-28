@@ -261,7 +261,7 @@ public static partial class Game
                 candidates.Add(() =>
                 {
                     player.RuleAilments.Remove((int)ailment.Kind);
-                    MarkPlayerStats(player, PlayerStatStep.Sources);
+                    MarkPlayerAlternateAilmentStats(player, ailment.Kind);
                 });
         if (candidates.Count > 0) candidates[AreaRng(player).Next(candidates.Count)]();
     }

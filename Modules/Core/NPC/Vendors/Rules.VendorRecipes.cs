@@ -20,7 +20,9 @@ sealed partial class VendorRecipes
     readonly Dictionary<string, ItemCatalog.BaseType> _byId;
     readonly Dictionary<string, ItemCatalog.BaseType> _byName;
 
-    public VendorRecipes(ItemCatalog catalog, string folder = "data", UniqueCatalog? uniques = null, ItemDrops? scarabDrops = null)
+    public VendorRecipes(ItemCatalog catalog, string folder = "data") : this(catalog, folder, null, null) { }
+
+    internal VendorRecipes(ItemCatalog catalog, string folder, UniqueCatalog? uniques, ItemDrops? scarabDrops)
     {
         _catalog = catalog;
         _rolls = new(catalog, folder);

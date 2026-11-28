@@ -197,7 +197,7 @@ public static partial class Game
                 prevented = Math.Clamp(DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
         }
         var rejuvenation = RejuvenationTotemAt(player, m.Walk.Position(now));
-        long damage = 0, nonChaos = 0;
+        long damage = 0, nonChaos = 0, damageAfterInterception = 0;
         int chaos = 0;
         var mitigated = DamagePacket.Empty;
         int interceptedPct = 0;
@@ -271,6 +271,7 @@ public static partial class Game
             }
             if (source.Hostile && value > 0 && HasFrostShieldZones(player))
                 value = AbsorbFrostShield(player, m.Walk.Position(now), source.Walk.Position(now), value, now);
+            damageAfterInterception += value;
             damage += g.ShieldPool.Damage(value, isChaos && !chaosNoBypass, now);
         }
 
@@ -285,6 +286,7 @@ public static partial class Game
         }
         StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
         GainMonsterHitChargesLocked(player.Area, attacker, source, now, random);
+        LeechFromMonsterHit(source, now, damageAfterInterception);
         if (!elementalImmune)
             m.Ailments.Inflict(rolled, critical, m.MaxLife, now, n => n == Stat.NeverFreeze && attack.Ailments.NeverFreeze ? 1 : source.Effects[n], n => effects[n], random);
         if (EqualisingPercent(player, source) is > 0 and var equalising)

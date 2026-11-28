@@ -481,7 +481,10 @@ public static class GatewayProjectileSkillProfiles
         };
     }
 
-    public static ProjectileProfile ScaleAreas(ProjectileProfile p, string effect, Func<uint, int> get, bool spell, double areaMore = 1)
+    public static ProjectileProfile ScaleAreas(ProjectileProfile p, string effect, Func<uint, int> get, bool spell) =>
+        ScaleAreas(p, effect, get, spell, 1);
+
+    internal static ProjectileProfile ScaleAreas(ProjectileProfile p, string effect, Func<uint, int> get, bool spell, double areaMore)
     {
         int Value(uint key, int fallback) => get(key) is > 0 and var value ? value : fallback;
         if (Game.MovingBallLightning(effect) && p.Pulse is { } pulse)

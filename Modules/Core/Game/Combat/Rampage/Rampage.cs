@@ -31,9 +31,11 @@ public static partial class Game
     }
 
     static (uint Life, bool StageStarts) TakeOwnerDamageLocked(Player player, SpawnedMonster m, int damage,
-        bool? rampageSource = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false)
+        bool? rampageSource = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false,
+        bool deferLifeLoss = false)
     {
-        var result = TakeDamageLocked(m, damage);
+        var result = deferLifeLoss ? TakeDamageLocked(m, damage)
+            : TakeAreaDamageLocked(player.Area, m, damage, ProjectileWorldTime(player));
         if (m.Life > 0 && result.Life == 0)
         {
             CaptureMadnessExplosionLocked(player, m);
