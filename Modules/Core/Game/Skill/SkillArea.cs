@@ -35,6 +35,7 @@ public static class SkillArea
             : GatewayProjectileSkillProfiles.IsShatteringSteel(effect) ? 28
             : effect is "FireTrap" or "FireTrapAltX" ? 15 : effect == "VaalFireTrap" ? 16
             : effect is "FlamethrowerTrap" or "FlamethrowerTrapAltX" ? Game.FlamethrowerBaseReach
+            : Game.IsLightningSpireTrap(effect) ? 24
             : effect == "StormblastMine" ? 20 : effect is "DarkPact" or "DarkPactAltX" or "DarkPactRoyale" ? 26
             : effect is "StormCall" or "StormCallAltX" or "Frostblink" or "FrostblinkHardMode" or "FrostblinkAltX" or "FrostblinkRoyale"
                 || Game.IsPyroclastMine(effect) ? 20

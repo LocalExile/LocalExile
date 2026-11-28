@@ -506,6 +506,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Explosive Trap and Shrapnel resolve their timed secondary explosions at the client's seeded positions.
   Ice Trap resolves both timed rune rings. Hollowness skips the central blast and uses its larger runes.
   Flamethrower Trap resolves repeated hits along its rotating flames. Stability holds the flame directions fixed.
+  Lightning Spire Trap uses timed, seeded strikes with variant-specific frequency and beam counts.
   Docs: [11](../docs/protocol/11-skills.md) Â§10h.
 - Bladefall places timed volleys and eligible lingering blades for supported mine, totem and triggered casts.
 - Blade Blast chains through up to 50 landed blades across direct, triggered and proxy casts, honoring blade retention.

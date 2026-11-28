@@ -509,6 +509,7 @@ public static partial class Game
                 var explosiveTrap = CaptureExplosiveTrap(effectId, payload, areaStats);
                 var iceTrap = CaptureIceTrap(effectId, payload, areaStats);
                 var flamethrower = CaptureFlamethrower(effectId, payload, Get);
+                var lightningSpire = CaptureLightningSpireTrap(player, gem.Effect, effectId, payload, Get);
                 var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
                 if (proxy is null) return null;
                 proxy = proxy with { Parent = (player.Id, admission.Skill) };
@@ -542,6 +543,7 @@ public static partial class Game
                     if (explosiveTrap is not null) ExplosiveTrapBursts.Add(placement, explosiveTrap);
                     if (iceTrap is not null) IceTrapLayouts.Add(placement, iceTrap);
                     if (flamethrower is not null) FlamethrowerTraps.Add(placement, flamethrower);
+                    if (lightningSpire is not null) LightningSpireTraps.Add(placement, lightningSpire);
                     if (!ReservationBudgetFits(player))
                     {
                         player.Placed.All.Remove(id);
@@ -622,6 +624,7 @@ public static partial class Game
             displaySeconds += burst.Count * ExplosiveTrapMaxBurstIntervalMs / 1000d;
         if (IceTrapLayouts.TryGetValue(placed, out _)) displaySeconds += 2 * IceTrapRuneInterval;
         if (FlamethrowerTraps.TryGetValue(placed, out var flames)) displaySeconds += flames.Seconds;
+        if (LightningSpireTraps.TryGetValue(placed, out var strikes)) displaySeconds += strikes.Seconds;
         if (!player.Placed.Grounds.Any(g => g.Object == placed.Id)) player.Placed.Leaving.Add((placed.Id, now + displaySeconds));
         player.Placed.Dirty = true;
         player.Minions.StatRevision++;
@@ -812,6 +815,13 @@ public static partial class Game
         bool spellDamage = SkillHitPlan.ForSkill(SkillsFor(player), placed.Effect, 1).Kind != SkillHitKind.Secondary;
         var payload = GemSkillEffects(player).FirstOrDefault(g => g.Id == placed.Skill);
         bool currentSkill = payload.Name is not null && payload.Effect == placed.Effect;
+        if (LightningSpireTraps.TryGetValue(placed, out var strikes))
+        {
+            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
+                placed.At.X, placed.At.Y, 0x4000, LightningSpireSequence, player.MonsterOrderFlags));
+            StartLightningSpireTrap(player, placed, strikes, currentSkill, spellDamage, releaseMore);
+            return;
+        }
         if (FlamethrowerTraps.TryGetValue(placed, out var flames))
         {
             bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
@@ -1282,15 +1292,23 @@ public static partial class Game
             ? WithRingImpaleDuration(ImpaleStats.From(playerStats, Stats, attack: false, placed.Own), playerStats) : default;
         var spellImpaleCritical = spellImpale
             ? WithRingImpaleDuration(ImpaleStats.From(playerStats, Stats, attack: false, placed.Own, critical: true), playerStats) : default;
-        int chance = currentSkill ? SupportedCriticalChanceFor(player, placed.Skill, release: true, extraCriticalIncrease) : 0;
-        int? vsBlinded = currentSkill ? SupportedCriticalChanceVsBlinded(player, placed.Skill, release: true,
-            weaponCritical: null, extraIncrease: extraCriticalIncrease, extraBaseCrit: 0) : null;
-        GroundCritical? vsGround = currentSkill ? SupportedCriticalChanceVsGround(player, placed.Skill, release: true,
-            weaponCritical: null, extraIncrease: extraCriticalIncrease, extraBaseCrit: 0) : null;
+        (int Chance, int? VsBlinded, GroundCritical? VsGround) CriticalChances(int extra) => (
+            SupportedCriticalChanceFor(player, placed.Skill, release: true, extra),
+            SupportedCriticalChanceVsBlinded(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: 0),
+            SupportedCriticalChanceVsGround(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: 0));
+        var normalCritical = currentSkill ? CriticalChances(extraCriticalIncrease) : default;
+        int shockedIncrease = currentSkill ? placed.Own.GetValueOrDefault(Stat.CriticalStrikeChancePlusPctVsShockedEnemies) : 0;
+        var shockedCritical = shockedIncrease != 0
+            ? CriticalChances(ActorScale.Saturate((long)extraCriticalIncrease + shockedIncrease)) : default;
         int multiplier = currentSkill ? SupportedCriticalMultiplier(player, placed.Skill) : 100;
         var criticalRoll = currentSkill ? sharedCritical ?? new SkillCriticalRoll(CriticalExtraRollsFor(player, owner, placed.Own)) : null;
-        bool Critical(uint id) => currentSkill && RollCriticalStrike(player, CriticalChanceOn(player, id, chance, vsBlinded, vsGround),
-            placed.Own, attack, criticalRoll, owner);
+        bool Critical(uint id, SpawnedMonster monster)
+        {
+            if (!currentSkill) return false;
+            var chances = shockedIncrease != 0 && AilmentOn(monster, AilmentType.Shock, now) ? shockedCritical : normalCritical;
+            return RollCriticalStrike(player, CriticalChanceOn(player, id, chances.Chance, chances.VsBlinded, chances.VsGround),
+                placed.Own, attack, criticalRoll, owner);
+        }
         bool hexblast = hexblastTarget.HasValue;
         string? effect = SkillsFor(player).EffectId(placed.Effect);
         bool shockConduit = ConsumesConduitShock(effect);
@@ -1342,7 +1360,7 @@ public static partial class Game
                 rolled = rolled.Scale(Math.Max(0, 1 + GolemStat(placed.Own, Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d));
             DamagePacket mitigated;
             int damage;
-            bool critical = Critical(id);
+            bool critical = Critical(id, m);
             rolled = hitRolls.ForCriticalStrike(critical, owner, placed.Own).ApplyDamageMultiplier(rolled, AreaRng(player));
             HitTakenRules takenRules;
             if (targetedSpell)
