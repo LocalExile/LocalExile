@@ -1,3 +1,4 @@
+using GameServer.Core.Diagnostics;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -50,6 +51,7 @@ public static partial class Game
     public static double PlacedFlightSeconds(bool mine, Func<uint, int> get) =>
         get(Stat.TrapThrowArmTimeOverride) is > 0 and var armMs ? armMs / 1000d : mine ? .6 : .975;
     public const double PlacedArmSeconds = .5;
+    const double TrapRearmSeconds = .4;
     public const double PlacedThrowMaxRange = 70;
 
     /// <summary>A trap's or mine's lifetime after landing: base_trap_duration (else 4 s) or base_mine_duration (else 5 s)
@@ -86,7 +88,7 @@ public static partial class Game
     }
 
     /// <summary>The landing once BeThrown's combined throw+arm finishes: balance the action counter and confirm the cell.
-    /// Do not play Arm again here because BeThrown already played throw_arm; Arm is only played when Skitterbots re-arm a mine.</summary>
+    /// Do not play Arm here. BeThrown already played throw_arm, and Arm is reserved for rearming.</summary>
     static void PlacedLandRecords(uint id, (int X, int Y) at, WorldRecordBuilder bytes)
     {
         bytes.World(id, InstanceProtocol.ActionEnded(id));
@@ -537,6 +539,7 @@ public static partial class Game
                     {
                         LandAt = land, Landed = false, Offense = offense, TriggerRadius = TrapTriggerRadius(Get),
                         Source = admission.Source,
+                        TrapRepeatChance = admission.Mine ? 0 : Get(Stat.TrapPctChanceToTriggerTwice),
                         EffectDurationSeconds = GolemStat(payload, Stat.SkillEffectDuration) / 1000d,
                     };
                     player.Placed.All.Add(id, placement);
@@ -635,6 +638,22 @@ public static partial class Game
         player.Minions.StatRevision++;
     }
 
+    // A sustained trap keeps its first release until the effect ends before replaying its Arm action.
+    static double TrapRepeatReadyAt(PlacedSkills.Placed trap, string? effect, double now)
+    {
+        double activeSeconds = 0;
+        if (BladeTrapSpins.TryGetValue(trap, out var blades)) activeSeconds = blades.Seconds;
+        else if (ExplosiveTrapBursts.TryGetValue(trap, out var burst))
+            activeSeconds = burst.Count * ExplosiveTrapMaxBurstIntervalMs / 1000d;
+        else if (IceTrapLayouts.TryGetValue(trap, out _)) activeSeconds = 2 * IceTrapRuneInterval;
+        else if (FlamethrowerTraps.TryGetValue(trap, out var flames)) activeSeconds = flames.Seconds;
+        else if (LightningSpireTraps.TryGetValue(trap, out var strikes)) activeSeconds = strikes.Seconds;
+        else if (SeismicTraps.TryGetValue(trap, out var seismic))
+            activeSeconds = Math.Max(SeismicFirstWaveSeconds, seismic.Seconds) + SeismicFissureSeconds;
+        else if (IsSiphoningTrap(effect)) activeSeconds = trap.EffectDurationSeconds;
+        return now + activeSeconds + TrapRearmSeconds;
+    }
+
     static void PlacedResourcesLocked(Player player, WorldRecordBuilder bytes)
     {
         player.Placed.Dirty = false;
@@ -729,9 +748,11 @@ public static partial class Game
     static void LandPlacedRecordsLocked(Player player, PlacedSkills.Placed placed, double now, WorldRecordBuilder bytes)
     {
         if (placed.Landed || now < placed.LandAt) return;
-        if (placed.SkitterTriggered)
+        if (placed.SkitterTriggered || placed.TrapRearmAt > 0)
         {
-            if (now < placed.Armed - PlacedArmSeconds * 0.5) return;
+            double starts = placed.SkitterTriggered ? placed.Armed - PlacedArmSeconds * .5
+                : placed.TrapRearmAt - TrapRearmSeconds * .5;
+            if (now < starts) return;
             placed.Landed = true;
             if (SkillsFor(player).ActionSkillId("Arm") is ushort arm)
                 bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y, placed.At.X, placed.At.Y, arm, 0xffff, player.MonsterOrderFlags));
@@ -1562,7 +1583,7 @@ public static partial class Game
                     if (player.PlayerLife == 0 || expired && (placed.Mine || SkillsFor(player).EffectId(placed.Effect) == "ConversionTrap"))
                     { RemovePlacedLocked(player, placed, bytes); continue; }
                     LandPlacedRecordsLocked(player, placed, now, bytes);
-                    if (now < placed.Armed) continue;
+                    if (now < placed.Armed || now < placed.TrapRearmAt) continue;
                     string? effect = SkillsFor(player).EffectId(placed.Effect);
                     if (placed.Mine && IsPyroclastMine(effect)) KeepEnemyMineAura(player, placed, pyroclast: true);
                     if (placed.Mine && !MineCanDetonateFrom(placed, playerAt))
@@ -1616,7 +1637,8 @@ public static partial class Game
                             foreach (var other in player.Placed.All.Values)
                             {
                                 if (other.Id == placed.Id || other.Mine || now < other.LandAt || now < other.Armed
-                                    || now >= other.Until || now >= other.DetonateAt || Dist(placed.At, other.At) > chainRadius)
+                                    || now < other.TrapRearmAt || now >= other.Until || now >= other.DetonateAt
+                                    || Dist(placed.At, other.At) > chainRadius)
                                     continue;
                                 if (player.Connection.LockstepClient && !player.Connection.WorldOutput.PublishedObject(other.Id).IsReady)
                                     continue;
@@ -1641,9 +1663,13 @@ public static partial class Game
                         TrapFogOfWarLocked(player, placed.At,
                             ownerStats.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXSmokeCloudOnTrapTriggered), now, ownerStats);
                     }
-                    bool rearm = skitter && placed.Mine && GolemStat(placed.Own, Stat.MineCannotRearm) == 0;
-                    Console.WriteLine($"[gateway] placed skill 0x{placed.Id:x} {(skitter ? "Skitterbot" : nearby ? "proximity" : expired ? "duration" : "chain")} trigger; rearm={rearm}");
-                    if (rearm)
+                    bool rearmMine = skitter && placed.Mine && GolemStat(placed.Own, Stat.MineCannotRearm) == 0;
+                    double armedAt = 0;
+                    bool rearmTrap = placed.TrapRepeatChance > 0 && placed.TrapRearmAt == 0 && !expired
+                        && (armedAt = TrapRepeatReadyAt(placed, effect, now)) < placed.Until
+                        && RandomRolls.Chance(placed.TrapRepeatChance, 100, AreaRng(player));
+                    Console.WriteLine($"[gateway] placed skill 0x{placed.Id:x} {(skitter ? "Skitterbot" : nearby ? "proximity" : expired ? "duration" : "chain")} trigger; rearm={rearmMine || rearmTrap}");
+                    if (rearmMine)
                     {
                         RemoveEnemyMineAura(player.Area, placed.Id);
                         var rearming = placed with
@@ -1655,6 +1681,15 @@ public static partial class Game
                         };
                         player.Placed.All[placed.Id] = rearming;
                         if (IsStormblastMine(effect)) KeepEnemyMineAura(player, rearming, pyroclast: false);
+                    }
+                    else if (rearmTrap)
+                    {
+                        placed.TrapRearmAt = armedAt;
+                        placed.Landed = false;
+                        placed.DetonateAt = double.PositiveInfinity;
+                        if (ServerTrace.Skills)
+                            Console.WriteLine($"[gateway] trap 0x{placed.Id:x} rearming at t={armedAt:0.000} "
+                                + $"after trigger at t={now:0.000}");
                     }
                     else RetirePlacedLocked(player, placed, now);
                 }

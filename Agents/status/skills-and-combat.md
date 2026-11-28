@@ -503,6 +503,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Invention scales trap and mine damage by their age at the trigger.
   Mine detonation orders eligible mines by distance to the targeted point.
   Fire Trap uses area-wide strongest burning ground. Fire Trap and Blasting have a base radius of 15 cells.
+  Traps with an additional trigger chance can rearm once and stay in the placement limit while rearming.
   Explosive Trap and Shrapnel resolve their timed secondary explosions at the client's seeded positions.
   Ice Trap resolves both timed rune rings. Hollowness skips the central blast and uses its larger runes.
   Flamethrower Trap resolves repeated hits along its rotating flames. Stability holds the flame directions fixed.
