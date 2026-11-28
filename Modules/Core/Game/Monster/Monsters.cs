@@ -3212,6 +3212,8 @@ public static partial class Game
         var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats);
         int rawDamage = (int)Math.Round(taken[DamageType.Physical].Min);
         int damage = 0, chaosDamage = 0, physicalDamage = 0;
+        int unblockedDamage = 0, unblockedPhysical = 0;
+        bool elementalHeals = StatOf(Stat.BaseElementalDamageHeals) != 0;
         var ailmentTaken = DamagePacket.Empty;
         int sourceTakenPct = ActorScale.Saturate((long)DamageTakenFromBlindedPct(player, id, stats)
             + DamageTakenFromMonster(m, stats) + NearbyAllyDamageTaken(player, here, now));
@@ -3244,24 +3246,39 @@ public static partial class Game
             if (type == DamageType.Physical)
                 value = WardBreakEffects.RangedPhysical(value, a.Ranged, StatOf);
             int extraTakenPct = sourceTakenPct + (DamageTypes.IsElemental(type) ? pantheonElemTakenPct : 0);
-            value = (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now,
+            double unblockedRaw = value * PlayerAilmentDamageTakenFactor(player, now,
                     extraTakenPct + PlayerDamageTaken.IncreasedPct(type, melee: !a.Ranged && attackHit, StatOf, spell: spellHit, projectile: projectile))
                 * reservationFactor * ReservationTypedHitTakenFactor(player, type, now) * windDancer * opportunisticFactor
-                * (halfAreaDamage ? 0.5 : 1.0)
-                * (blocked ? PlayerDamageTaken.BlockedPct(type, StatOf) / 100.0 : 1));
+                * (halfAreaDamage ? 0.5 : 1.0);
+            value = (int)Math.Round(unblockedRaw * (blocked ? PlayerDamageTaken.BlockedPct(type, StatOf) / 100.0 : 1));
+            int unblockedValue = blocked ? (int)Math.Round(unblockedRaw) : value;
             // Suppression prevents calculated damage. Armour must see the unsuppressed hit, and flat taken damage
             // belongs to that hit too (as in the synthetic spell-hit path).
-            if (suppressed) value = DamageModel.Suppress(value, suppression.Effect);
+            if (suppressed)
+            {
+                value = DamageModel.Suppress(value, suppression.Effect);
+                if (blocked) unblockedValue = DamageModel.Suppress(unblockedValue, suppression.Effect);
+            }
             // Excommunicate Support: an excommunicated enemy cannot deal chaos damage.
-            if (type == DamageType.Chaos && m.ExcommunicatedUntil > now) value = 0;
+            if (type == DamageType.Chaos && m.ExcommunicatedUntil > now) value = unblockedValue = 0;
             ailmentTaken = ailmentTaken.Add(type, new(value, value));
             if (type == DamageType.Chaos) chaosDamage += value;
-            if (type == DamageType.Physical) physicalDamage += value;
+            if (type == DamageType.Physical)
+            {
+                physicalDamage += value;
+                if (blocked) unblockedPhysical += unblockedValue;
+            }
             damage += value;
+            if (blocked && !(elementalHeals && DamageTypes.IsElemental(type))) unblockedDamage += unblockedValue;
         }
         damage = FortificationDamageTakenLocked(player, damage, now, stats);
         chaosDamage = FortificationDamageTakenLocked(player, chaosDamage, now, stats);
         physicalDamage = Math.Min(FortificationDamageTakenLocked(player, physicalDamage, now, stats), Math.Max(0, damage - chaosDamage));
+        if (blocked)
+        {
+            unblockedDamage = FortificationDamageTakenLocked(player, unblockedDamage, now, stats);
+            unblockedPhysical = Math.Min(FortificationDamageTakenLocked(player, unblockedPhysical, now, stats), unblockedDamage);
+        }
         if (attackHit && !a.Ranged && damage > 0)
         {
             int before = damage; damage = GolemSafeguardLocked(player, damage, now);
@@ -3296,6 +3313,9 @@ public static partial class Game
         // A blocked hit recoups the share it deals (ailmentTaken holds it).
         RecoupHitLocked(player, ailmentTaken.Select((_, r) =>
             new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats))), now, stats);
+        // Retail PoE: having > 0 Energy Shield at the time of the hit grants 50% chance to avoid stun,
+        // even if the hit depletes Energy Shield to 0.
+        bool hadEnergyShield = player.EnergyShield.Current > 0;
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
             now, stats, ailmentTaken, attacker: id);
@@ -3354,24 +3374,38 @@ public static partial class Game
         ReservationWhenHitLocked(player, id, m, blocked, now);
         if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
         RecordHardcoreDeath(player);
+        // Retail PoE melee thorns (*_damage_to_return_to_melee_attacker): reflected flat damage to melee attackers on hit,
+        // including blocked hits; mitigated by monster PDR/resistances; cannot crit/leech/inflict ailments/re-reflect.
+        if (attackHit && !a.Ranged && !projectile)
+            ApplyMeleeThornsLocked(player, id, m, stats, now);
         bool spirit = m.Rarity == MonsterRarity.Unique
             && SpiritChieftainsWhenHitLocked(player, stats, blocked, monsterCritical, Math.Max(0, lifeBefore - player.PlayerLife));
         PlayerRecoveryIntent? recovery = null;
         bool alwaysStun = m.Effects[Stat.AlwaysStun] > 0;
-        bool stunEligible = alwaysStun || (!a.Ranged && a.Damage.Components.All(c => c.Type == DamageType.Physical));
-        if (!blocked && player.PlayerLife > 0 && stunEligible)
-            recovery = CommitPlayerHitRecoveryLocked(player, alwaysStun ? Math.Max(damage, (int)player.PlayerMaxLife) : damage, now, id);
-        else if (blocked && player.PlayerLife > 0 && stunEligible && !KiaraImmunityAt(player, now)
-            && StatOf(Stat.CannotBeStunnedIfHaveBeenStunnedOrBlockedStunningHitInPast2Seconds) != 0)
+        bool meleeHit = attackHit && !a.Ranged && !projectile;
+        int stunDamage = blocked ? unblockedDamage : damage;
+        int stunPhysical = blocked ? unblockedPhysical : physicalDamage;
+        if (player.PlayerLife > 0 && (stunDamage > 0 || alwaysStun))
         {
-            int stunCheckDamage = alwaysStun ? (int)player.PlayerMaxLife : Math.Max(rawDamage, damage);
-            if (alwaysStun || AreaRng(player).NextDouble() * 100 < PlayerHitRecovery.Chance(stunCheckDamage, player.PlayerMaxLife, StatOf))
-                player.LastStunnedOrBlockedStunAt = now;
+            double physShare = stunDamage > 0 ? Math.Clamp((double)stunPhysical / stunDamage, 0.0, 1.0) : 0.0;
+            bool onlyPhysical = stunDamage > 0 && stunPhysical >= stunDamage;
+            var hitContext = new PlayerHitRecovery.HitContext(
+                Melee: meleeHit,
+                PhysicalShare: physShare,
+                Attack: attackHit,
+                Spell: spellHit,
+                Suppressed: suppressed,
+                OnlyPhysical: onlyPhysical,
+                Blocked: blocked,
+                HasCurrentEnergyShield: hadEnergyShield,
+                AlwaysStun: alwaysStun);
+            recovery = CommitIncomingPlayerHitRecoveryLocked(player, stunDamage, now, id, hitContext, stats);
         }
         else if (WardBreakEffects.StunRecoverySource is var turtle && stats.GetValueOrDefault(turtle) > 0)
             Console.WriteLine($"[gateway] Turtle Shell hit ineligible: block={blocked}, ranged={a.Ranged}, "
-                + $"alive={player.PlayerLife > 0}, types={string.Join(',', a.Damage.Components.Select(c => c.Type))}");
-        if (recovery is not null && StatOf(Stat.DamageTakenPctRecoveredAsLifeFromStunningHits) is > 0 and var recoverPct
+                + $"alive={player.PlayerLife > 0}, damage={stunDamage}, types={string.Join(',', a.Damage.Components.Select(c => c.Type))}");
+        // Unfaltering: recovers life only from actual stunning hits, never from block recovery or while stun-immune.
+        if (!blocked && recovery is not null && StatOf(Stat.DamageTakenPctRecoveredAsLifeFromStunningHits) is > 0 and var recoverPct
             && !LifeRecovery.NonLeechBlocked(StatOf))
         {
             double carry = 0;
@@ -3396,6 +3430,134 @@ public static partial class Game
         var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(a.Debuffs, m.Effects, player.IncomingHitRandom) : null;
         return new(packet, life, player.PlayerMana, manaBefore, damage, rawDamage, blocked, monsterCritical, recovery, armour, spirit)
         { Debuffs = hitDebuffs is { Count: > 0 } ? (id, hitDebuffs) : null };
+    }
+
+    static readonly (DamageType Type, uint Min, uint Max)[] MeleeThornsStats =
+    [
+        (DamageType.Physical, Stat.MinimumPhysicalDamageToReturnToMeleeAttacker, Stat.MaximumPhysicalDamageToReturnToMeleeAttacker),
+        (DamageType.Fire, Stat.MinimumFireDamageToReturnToMeleeAttacker, Stat.MaximumFireDamageToReturnToMeleeAttacker),
+        (DamageType.Cold, Stat.MinimumColdDamageToReturnToMeleeAttacker, Stat.MaximumColdDamageToReturnToMeleeAttacker),
+        (DamageType.Lightning, Stat.MinimumLightningDamageToReturnToMeleeAttacker, Stat.MaximumLightningDamageToReturnToMeleeAttacker),
+        (DamageType.Chaos, Stat.MinimumChaosDamageToReturnToMeleeAttacker, Stat.MaximumChaosDamageToReturnToMeleeAttacker),
+    ];
+
+    static void ApplyMeleeThornsLocked(Player player, uint id, SpawnedMonster m, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
+            || m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects[Stat.ImmuneToReflectedDamage] != 0)
+            return;
+        var raw = DamagePacket.Empty;
+        bool any = false;
+        Random? rng = null;
+        for (int i = 0; i < MeleeThornsStats.Length; i++)
+        {
+            var (type, minStat, maxStat) = MeleeThornsStats[i];
+            int lo = stats.GetValueOrDefault(minStat);
+            int hi = stats.GetValueOrDefault(maxStat);
+            if (lo <= 0 && hi <= 0) continue;
+            int min = Math.Max(0, lo), max = Math.Max(min, hi);
+            int rolled = min == max ? min : min + (rng ??= AreaRng(player)).Next(max - min + 1);
+            if (rolled > 0) { raw = raw.Add(type, new(rolled, rolled)); any = true; }
+        }
+        if (!any) return;
+        // Reflected thorns damage: mitigated by monster resistances (no penetration), PDR/armour, and damage taken;
+        // does not crit, trigger leech, inflict ailments, or re-reflect.
+        var resisted = MitigateMonsterHit(m, raw, now, default);
+        int totalDamage = MonsterTakesMitigated(m, resisted, spell: false, now);
+        if (totalDamage <= 0) return;
+        int chaosDamage = MonsterHitChaosDamage(m, resisted, spell: false, now, totalDamage);
+        int afterShell = AbsorbSomaticShell(m, totalDamage, ref chaosDamage, now, bypassesShell: false);
+        int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterShell, chaosDamage, now);
+        if (lifeDamage <= 0) return;
+        uint before = m.Life;
+        (m.Life, bool stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
+        if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life);
+        if (stageStarts) CommitBossStage(player, id, m, now);
+        if (m.Life == 0)
+        {
+            m.Overkill = (int)Math.Clamp((long)lifeDamage - before, 0, int.MaxValue);
+            m.Aggro = false;
+            m.Dead = true;
+            CleanupDeadMonsterLocked(player.Area, id, m);
+            CollectVaalSoulAtDeathLocked(player, m);
+            SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
+            player.KillShares.Enqueue(_ => MonsterKilled(player, id, m, byHit: false));
+        }
+    }
+
+    static bool ActiveSkillCannotBeStunnedLocked(Player player) =>
+        player.PaidChannel is { } channel && PaidChannelCurrent(player, channel)
+        && SkillsFor(player).EffectStats(channel.Effect, 1).Any(s => s.Item1 == Stat.SkillCannotBeStunned && s.Item2 != 0);
+
+    static PlayerRecoveryIntent? CommitIncomingPlayerHitRecoveryLocked(Player player, int stunDamage, double now,
+        uint attacker, PlayerHitRecovery.HitContext hit, IReadOnlyDictionary<uint, int> stats)
+    {
+        if ((stunDamage <= 0 && !hit.AlwaysStun) || KiaraImmunityAt(player, now)) return null;
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        void Trace(string reason)
+        {
+            if (Get(WardBreakEffects.StunRecoverySource) > 0)
+                Console.WriteLine($"[gateway] Turtle Shell stun: {reason}");
+        }
+        // WithRage folds the mastery into stun_threshold_+%. Its source coefficient stays in the stat snapshot.
+        if (stats.FirstOrDefault(s => s.Value != 0 && s.Key != Stat.StunThresholdPlusPctPerRage
+                && PlayerHitRecovery.UnsupportedStat(s.Key)) is { Key: > 0 } unsupported)
+        { Trace("unsupported stat " + Stats.Name(unsupported.Key)); return null; }
+        if (ActiveSkillCannotBeStunnedLocked(player))
+        { Trace("active skill stun immunity"); return null; }
+        // A freeze already holds the player, and its action factor would stretch the recovery a hundredfold.
+        if (player.ElementalAilments.ActionFactor(now) == 0) { Trace("frozen"); return null; }
+        // Soul of the Brine King: cannot be stunned if stunned or blocked a stunning hit in the past 2 seconds.
+        if (Get(Stat.CannotBeStunnedIfHaveBeenStunnedOrBlockedStunningHitInPast2Seconds) != 0
+            && now - player.LastStunnedOrBlockedStunAt < 2.0)
+        { Trace("brine king stun immunity"); return null; }
+        double chance = PlayerHitRecovery.Chance(stunDamage, player.PlayerMaxLife, Get, hit);
+        int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
+        if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
+            chance *= (100 - Math.Min(ignoreWhileCasting, 100)) / 100d;
+        float seconds = hit.Blocked
+            ? PlayerHitRecovery.BlockDuration(Get, PlayerActionFactor(player))
+            : PlayerHitRecovery.Duration(Get, PlayerActionFactor(player), melee: hit.Melee);
+        if (seconds <= 0 || AreaRng(player).NextDouble() * 100 >= chance
+            || player.Closed || player.PlayerLife == 0)
+        { Trace($"not accepted (chance {chance:0.###}%, duration {seconds:0.###} s)"); return null; }
+        if (!player.HitRecovery.Begin(now, seconds))
+        {
+            if (hit.Blocked)
+            {
+                player.LastStunnedOrBlockedStunAt = now;
+                player.RecentEvents.Record(StatConditions.BlockedStun, now);
+            }
+            Trace("not accepted (already recovering)");
+            return null;
+        }
+        Trace($"accepted ({(hit.Blocked ? "block recovery, " : "")}{seconds:0.###} s)");
+        player.LastStunnedOrBlockedStunAt = now;
+        if (hit.Blocked)
+        {
+            player.RecentEvents.Record(StatConditions.BlockedStun, now);
+        }
+        else
+        {
+            player.RecentEvents.Record(StatConditions.BeenStunned, now);
+            player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
+                Get(WardBreakEffects.StunRecoverySource));
+        }
+        CancelMeleeRepeats(player, now);
+        int action = Interlocked.Increment(ref player.ActionCount);
+        bool wasCharging = IsShieldChargeActive(player);
+        EndShieldChargeIfInterrupted(player);
+        player.ChannelSkill = 0; player.NextAttackAt = now;
+        player.LockstepActionBackswingUntil = 0;
+        player.LockstepActionScheduledAt = 0;
+        if (!player.Connection.LockstepClient)
+        {
+            if (wasCharging) player.Walk.Cancel(now);
+            else player.Walk.Pause(now, seconds);
+        }
+        if (!hit.Blocked)
+            RecordIncomingHitTriggers(player, 0, now, stunned: true, attacker: attacker);
+        return new(player.ProjectileEpoch, action, player.HitRecovery.Until, seconds);
     }
 
     static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, MonsterModEffects e)
