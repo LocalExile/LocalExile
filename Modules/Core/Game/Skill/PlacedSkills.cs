@@ -645,7 +645,7 @@ public static partial class Game
     public static double MineSequenceGap(int milliseconds, int prior) =>
         (milliseconds > 0 ? milliseconds : 250) / 1000d / (1 + .1 * Math.Max(0, prior));
 
-    // One use detonates every mine in sequence, in the order they arm: the first at once, each later one after its gap.
+    // A detonation starts with the mine nearest the targeted position and queues the rest by distance.
     // A mine that is not armed yet goes off once it is. A use during a running sequence adds the new mines to its end
     // and keeps its speed; a use after the last queued mine has gone off starts a new sequence.
     public static void DetonateMinesLocked(Player player, double now)
@@ -663,9 +663,9 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? stats = null;
         var eligible = player.Placed.All.Values.Where(p => p.Mine && now < p.Until
             && double.IsPositiveInfinity(p.DetonateAt) && MineCanDetonateFrom(p, playerAt))
-            .OrderBy(p => p.Armed).ThenBy(p => p.Id).ToArray();
+            .OrderBy(p => Dist(p.At, aim)).ThenBy(p => p.Armed).ThenBy(p => p.Id).ToArray();
         var chosen = eligible.Where(p => GolemStat(p.Own, Stat.DisableMineDetonationCascade) != 0)
-            .GroupBy(p => p.Effect).ToDictionary(g => g.Key, g => g.MinBy(p => Dist(p.At, aim))!.Id);
+            .GroupBy(p => p.Effect).ToDictionary(g => g.Key, g => g.First().Id);
         foreach (var mine in eligible)
         {
             if (chosen.TryGetValue(mine.Effect, out uint selected) && (mine.Id != selected || !limited.Add(mine.Effect)))
