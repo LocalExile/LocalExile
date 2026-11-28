@@ -167,11 +167,12 @@ public static class StatConditions
         || TrailingUnits.Any(unit => id.EndsWith(condition + unit, StringComparison.Ordinal));
 
     static bool IsRecipientRule(string statId) =>
-        // Resource and ailment rules consume these flags at the point where they apply.
+        // Damage, resource and ailment rules consume these stats at the point where they apply.
         statId is "energy_shield_leech_does_not_stop_on_full_energy_shield"
             or "energy_shield_leech_from_attacks_does_not_stop_on_full_energy_shield"
             or "minion_chance_to_deal_double_damage_while_on_full_life_%"
-            or "minion_no_extra_bleed_damage_while_moving";
+            or "minion_no_extra_bleed_damage_while_moving"
+            or "extra_damage_taken_from_crit_while_no_power_charges_+%";
 
     static string? StateSuffix(string statId) =>
         IsRecipientRule(statId) ? null : StateSuffixes.FirstOrDefault(s => EndsWithCondition(statId, s));
