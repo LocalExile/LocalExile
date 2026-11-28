@@ -7,6 +7,11 @@ public static partial class Game
 
     static bool IsLightningConduit(string? effect) => effect == ConduitOfTheHeavens || ConsumesConduitShock(effect);
 
+    // ShockEnergyRelease's action hit callback assumes its local target list has already been built. The
+    // server's hit can arrive before that list exists, so present the hit without an owning action sequence.
+    static ushort ConduitFeedbackSequence(string? effect, ushort sequence) =>
+        IsLightningConduit(effect) ? ushort.MaxValue : sequence;
+
     static double ConduitHitMore(double shock, int morePerFive) =>
         Math.Max(0, 1 + Math.Floor(shock / 5) * morePerFive / 100d);
 

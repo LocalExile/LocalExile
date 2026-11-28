@@ -3800,6 +3800,7 @@ public static partial class Game
         }
         if ((swingAt ?? fistStartedAt) is { } swung) delay -= AreaTime(player) - swung;
         bool shockConduit = ConsumesConduitShock(effectId);
+        ushort feedbackSequence = ConduitFeedbackSequence(effectId, sequence);
         using var conduitCast = shockConduit && !immediate ? HoldConduitShocks(player, centre, radius, Math.Max(.05, delay),
             () => Current() && (cooldownUse?.Instant == true || player.ActionCount == action)) : null;
         if (!immediate)
@@ -5010,7 +5011,7 @@ public static partial class Game
                         if (singleStrikeTarget is not null && hit.Life == 0) SetAcceptedKillSkill(player, skillStats);
                         try
                         {
-                            CommitScheduledMeleeHit(scheduled, id, m, hit, damage, critical, stun, sequence,
+                            CommitScheduledMeleeHit(scheduled, id, m, hit, damage, critical, stun, feedbackSequence,
                                 infernalBlast is not null ? $"{gem.Name} charge explosion"
                                     : retainedAttack is null ? gem.Name : $"{gem.Name} ({retainedAttack.Phase})",
                                 settleKill: singleStrikeTarget is not null, hitCode: hitCode, knockback: nativeKnockback,
@@ -5027,7 +5028,7 @@ public static partial class Game
                 if (critical) await MaybeCreateProfaneGround(player, m.Walk.Position(ProjectileWorldTime(player)));
                 await NotifyMonsterHit(player, id, m, hit, damage,
                     $"{gem.Name}{(hammer is not null ? " (holy hammer)" : sunderShockwave ? " (shockwave)" : "")}{(critical ? " (critical)" : "")}{handNote}{(resistance is null ? "" : $", {resistance}")}",
-                    melee: melee ?? !spell, sequence: sequence, deaths: deaths, hitCode: hitCode, stun: stun, critical: critical,
+                    melee: melee ?? !spell, sequence: feedbackSequence, deaths: deaths, hitCode: hitCode, stun: stun, critical: critical,
                     impactArt: !spell && hammer is null ? MeleeImpactArt(SkillsFor(player).EffectId(gem.Effect)) : null,
                     knockback: nativeKnockback);
                 await SendDotBuff(player, ignited, igniteLog);

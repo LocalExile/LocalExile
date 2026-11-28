@@ -988,7 +988,9 @@ public static partial class Game
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack)
             .ForWeapon(weaponLocal);
         bool hexblast = hexblastTarget != 0;
-        bool shockConduit = ConsumesConduitShock(SkillsFor(player).EffectId(skill.Effect));
+        string? effect = SkillsFor(player).EffectId(skill.Effect);
+        bool shockConduit = ConsumesConduitShock(effect);
+        ushort feedbackSequence = ConduitFeedbackSequence(effect, sequence);
         int conduitHitPct = shockConduit ? skill.Stats.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool splash = false;
         bool specificAilments = hexblast || ailmentDamageMore.HasValue;
@@ -1069,7 +1071,7 @@ public static partial class Game
             ushort hitFlags = (ushort)(0x4200 | HitTypeFlag(hitCode) | (crit ? 0x0020 : 0));
             byte hitKind = 3, hitAngle = HitAngle(targetAt.X - totem.At.X, targetAt.Y - totem.At.Y);
             ConsumeNativeKnockbackLocked(m, ref hitFlags, ref hitKind, ref hitAngle, out ushort u3c, out ushort u3e);
-            session.World(totem.Id, InstanceProtocol.ActionHit(totem.Id, sequence, id, flags: hitFlags,
+            session.World(totem.Id, InstanceProtocol.ActionHit(totem.Id, feedbackSequence, id, flags: hitFlags,
                 kind: hitKind, code: hitCode, angle: hitAngle, u3c: u3c, u3e: u3e));
             TotemKillLocked(m, accepted.Life);
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, "totem", playerKill: false);
