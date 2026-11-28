@@ -935,7 +935,13 @@ public static partial class Game
         double ringSpeed = 1, ringBurning = 1;
         foreach (var item in itemBonuses)
         {
-            if (catalog.ByHash(item.TypeHash)?.Class != "Ring") continue;
+            string? itemClass = catalog.ByHash(item.TypeHash)?.Class;
+            // The quiver's local coefficient scales the wearer's Lightning Damage from their final Intelligence.
+            const uint lightningPerIntelligence = Stat.LightningDamagePlusPctPer10Intelligence;
+            if (itemClass == "Quiver" && ItemModStats.LocalValue(item, catalog.Mods, lightningPerIntelligence) is int coefficient and not 0)
+                sources[lightningPerIntelligence] = ActorScale.Add(lightningPerIntelligence,
+                    sources.GetValueOrDefault(lightningPerIntelligence), coefficient);
+            if (itemClass != "Ring") continue;
             ringSpeed *= Math.Max(.01, 1 + ItemModStats.LocalValue(item, catalog.Mods, Stat.LocalRingAttackSpeedPlusPctFinal) / 100d);
             ringBurning *= Math.Max(0, 1 + ItemModStats.LocalValue(item, catalog.Mods, Stat.LocalRingBurningDamagePlusPctFinal) / 100d);
             if (item.Mods.Any(mod => catalog.Mods.ByHash(mod.Hash)?.BuffTemplate == OriginalSinAuraTemplate))
