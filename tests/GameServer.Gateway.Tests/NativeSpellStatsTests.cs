@@ -66,7 +66,7 @@ public sealed class NativeSpellStatsTests
                 var monster = new SpawnedMonster("vortex-dummy", new(105, 100, 0), 0, 0, 50000) { Hostile = true };
                 selfPlayer.Area.Monsters[910] = monster;
 
-                long start = session.Runtime.Now;
+                long start = Math.Max(session.Runtime.Now, GameServer.Core.Projectiles.ProjectileRuntime.Time(Game.AreaTime(selfPlayer)));
                 session.ScheduleSpatialSpell(gem, (100, 100), (105, 100), 0, () => true,
                     new Game.SacrificeUse(selfPlayer, gem.Id, gem.Effect, gem.Gem), null);
                 session.AdvanceTo(start + GameServer.Core.Projectiles.ProjectileRuntime.Time(0.05));
