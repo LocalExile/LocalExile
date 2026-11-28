@@ -767,7 +767,7 @@ public static partial class Game
         uint hostileMaxEs = owned is null && !friendly ? ComputeMonsterMaxEnergyShield(variety, level, baseLife, life, mods.Effects) : 0;
         uint maximumEnergyShieldValue = owned is null ? hostileMaxEs : NativeEnergyShield(ownedMaximumEnergyShield);
         uint energyShieldValue = maximumEnergyShieldValue == 0 ? 0
-            : owned is null ? maximumEnergyShieldValue
+            : owned is null ? InitialMonsterEnergyShield(mods.Effects, maximumEnergyShieldValue)
             : Math.Min(maximumEnergyShieldValue, NativeEnergyShield(ownedEnergyShield));
         if (maximumEnergyShieldValue > 0 && Stat.MaximumEnergyShield is var maximumEnergyShield)
             (stats ??= []).Add((maximumEnergyShield, (int)maximumEnergyShieldValue));

@@ -47,6 +47,9 @@ public static partial class Game
         return effects.MaxEnergyShield(baseEs, maxLife);
     }
 
+    static uint InitialMonsterEnergyShield(MonsterModEffects effects, uint maxEs) =>
+        effects[Stat.StartAtZeroEnergyShield] != 0 ? 0 : maxEs;
+
     /// <summary>Initializes Energy Shield state for a newly spawned hostile monster. No-op when <paramref name="maxEs"/> is 0.</summary>
     public static void InitMonsterEnergyShield(GameArea area, SpawnedMonster m, uint maxEs)
     {
@@ -58,7 +61,7 @@ public static partial class Game
             AreaMonsterEsCounts.GetValue(area, _ => new AreaMonsterEsCounter()).Count++;
         }
         state.Max = maxEs;
-        state.Current = m.Effects[Stat.StartAtZeroEnergyShield] != 0 ? 0 : maxEs;
+        state.Current = InitialMonsterEnergyShield(m.Effects, maxEs);
         state.LastHitAt = double.NegativeInfinity;
         state.RechargeCarry = 0;
     }
