@@ -154,7 +154,8 @@ public static partial class Game
         transition = KitavaActTen.PortalFor(player, transition);
         ushort dest = transition.DestinationHash16;
         // A quest can close an exit: The Twilight Strand's way into Lioneye's Watch needs Hillock dead (a1q1).
-        if (!TransitionShown(player, transitionId, transition))
+        if ((!TransitionShown(player, transitionId, transition) && !MalachaiEncounter.AllowCoreGate(player, transition))
+            || MalachaiEncounter.IsGateLocked(player, transition))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 area transition 0x{use.TargetId:x} to {AreaTransitionCatalog.IdOf(dest)}: closed " +
                 $"(quest flag {TransitionFlag(player, transition)})");
@@ -453,7 +454,8 @@ public static partial class Game
         bool enteringArena = IsEnteringArena(player, transition, departure, arrival);
         var preferred = enteringArena ? departure : arrival;
         var fallback = enteringArena ? (transition.GridX, transition.GridY) : (transition.TeleportTo ?? arrival);
-        if (VerifiedWalkableCheckpointCell(layout, preferred, fallback, player.Barrier) is { } cell)
+        if (VerifiedWalkableCheckpointCell(layout, preferred, fallback, player.Barrier) is { } cell
+            && !IsBossArenaRoom(RoomAt(layout, cell)))
             LocalGateCheckpoints.GetOrCreateValue(instance).Set(player, cell);
     }
 
@@ -545,7 +547,14 @@ public static partial class Game
             || labelKey is "AreaTransitionCankerousSoreEntrance" or "PrivateBathEntrance" or "ObjectDisplayTextSanctumLibrary"))
             return true;
 
-        // Unlabelled or generic gates: treat as entering a boss room if the destination holds an active unique/campaign boss.
+        var fromRoom = RoomAt(layout, departure);
+        var toRoom = RoomAt(layout, arrival);
+        if (toRoom is not null && !ReferenceEquals(fromRoom, toRoom)
+            && (IsBossArenaRoom(toRoom) || RoomHasBossSpawnPoint(toRoom)))
+            return true;
+
+        // Unlabelled or generic gates (e.g. "Portal" in MapWorldsSanctuary / MapWorldsShrine, or dormant/unrisen bosses):
+        // treat as entering a boss room if the destination holds an active or held-back unique/campaign boss.
         return DestinationHasActiveBoss(player, departure, arrival);
     }
 
@@ -555,6 +564,42 @@ public static partial class Game
         foreach (var record in level.Records)
             if (record.FeatureRow is not null && record.Rooms.Any(room => RoomContains(room, at)))
                 return true;
+        return false;
+    }
+
+    static bool IsBossArenaRoom(PlacedRoom? room)
+    {
+        if (room is null) return false;
+        string path = room.Room.Path ?? "";
+        string file = Path.GetFileNameWithoutExtension(path);
+        string tag = room.Room.Tag ?? "";
+        if (file.EndsWith("_exit", StringComparison.OrdinalIgnoreCase)
+            || file.Contains("entrance", StringComparison.OrdinalIgnoreCase)
+            || file.Contains("entry", StringComparison.OrdinalIgnoreCase))
+            return false;
+        static bool HasToken(string value) =>
+            value.Contains("boss", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("arena", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("pietycircle", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("organ_", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("organ1", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("organ2", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("organ3", StringComparison.OrdinalIgnoreCase);
+        return HasToken(file) || HasToken(tag) || HasToken(path);
+    }
+
+    static bool RoomHasBossSpawnPoint(PlacedRoom? room)
+    {
+        if (room is null) return false;
+        foreach (var p in room.Room.Points)
+        {
+            if (string.IsNullOrEmpty(p.Name)) continue;
+            if (p.Name.StartsWith("mapboss", StringComparison.OrdinalIgnoreCase)
+                || p.Name.Equals("force:mapboss", StringComparison.OrdinalIgnoreCase)
+                || p.Name.Equals("ritual_boss_spawn_override", StringComparison.OrdinalIgnoreCase)
+                || AreaPopulation.BossPoint(p.Name) is not null)
+                return true;
+        }
         return false;
     }
 
@@ -573,8 +618,14 @@ public static partial class Game
         if (toRoom is not null && toRoom.Room.Path.EndsWith("_exit.arm", StringComparison.OrdinalIgnoreCase))
             return true;
 
-        // Multi-phase boss room return: leaving phase 2 (boss2 / boss_2) back to phase 1 (boss1 / boss_1),
-        // e.g. Act 9 The Oasis (boss2.arm -> boss1.arm) or Act 4 The Harvest (boss_2.arm -> boss_1.arm).
+        // Leaving an explicit boss/arena room back into a non-arena room (e.g. MapWorldsShrine "Portal" out of pietycircle
+        // or MapWorldsSanctuary boss -> boss_entrance_01) returns to the exterior checkpoint side.
+        if (fromRoom is not null && toRoom is not null && !ReferenceEquals(fromRoom, toRoom)
+            && IsBossArenaRoom(fromRoom) && !IsBossArenaRoom(toRoom))
+            return true;
+
+        // Multi-phase boss room return: leaving phase 2 (boss2 / boss_2) back to phase 1 (boss1 / boss_1 / map_boss_1),
+        // e.g. Act 9 The Oasis (boss2.arm -> boss1.arm), Act 4 The Harvest, or MapWorldsCore (boss_2.arm -> map_boss_1.arm).
         if (fromRoom is not null && toRoom is not null && !ReferenceEquals(fromRoom, toRoom))
         {
             string fromName = Path.GetFileName(fromRoom.Room.Path);
@@ -582,7 +633,8 @@ public static partial class Game
             if ((fromName.Equals("boss2.arm", StringComparison.OrdinalIgnoreCase)
                     || fromName.Equals("boss_2.arm", StringComparison.OrdinalIgnoreCase))
                 && (toName.Equals("boss1.arm", StringComparison.OrdinalIgnoreCase)
-                    || toName.Equals("boss_1.arm", StringComparison.OrdinalIgnoreCase)))
+                    || toName.Equals("boss_1.arm", StringComparison.OrdinalIgnoreCase)
+                    || toName.Equals("map_boss_1.arm", StringComparison.OrdinalIgnoreCase)))
                 return true;
         }
         return false;
@@ -590,27 +642,36 @@ public static partial class Game
 
     static bool DestinationHasActiveBoss(Player player, (int X, int Y) departure, (int X, int Y) arrival)
     {
-        if (player.Area.Monsters.Count == 0) return false;
         var layout = player.Layout;
         var fromRoom = RoomAt(layout, departure);
         var toRoom = RoomAt(layout, arrival);
         bool distinctRooms = fromRoom is not null && toRoom is not null && !ReferenceEquals(fromRoom, toRoom);
         double now = AreaTime(player);
+
+        static bool IsBossVariety(MonsterCatalog.Variety? variety, MonsterRarity rarity) =>
+            rarity == MonsterRarity.Unique || variety?.BossHealthBar == true || BossKits.IsCampaignBoss(variety);
+
+        bool AtDestination((int X, int Y) pos)
+        {
+            if (distinctRooms) return RoomContains(toRoom!, pos);
+            double distToArrival = Dist(pos, arrival);
+            return distToArrival <= 120 && distToArrival + 20 < Dist(pos, departure);
+        }
+
         foreach (var monster in player.Area.Monsters.Values)
         {
             if (!monster.Hostile || monster.OwnerId is not null || monster.Dead || monster.Life == 0) continue;
-            if (monster.Rarity != MonsterRarity.Unique && monster.Variety?.BossHealthBar != true
-                && !BossKits.IsCampaignBoss(monster.Variety))
-                continue;
-            var pos = monster.Walk.Position(now);
-            if (distinctRooms)
+            if (!IsBossVariety(monster.Variety, monster.Rarity)) continue;
+            if (AtDestination(monster.Walk.Position(now))) return true;
+        }
+        if (player.Instance?.World.HeldBackMonsters is { Count: > 0 } heldBack)
+        {
+            foreach (var held in heldBack)
             {
-                if (RoomContains(toRoom!, pos)) return true;
-            }
-            else
-            {
-                double distToArrival = Dist(pos, arrival);
-                if (distToArrival <= 120 && distToArrival + 20 < Dist(pos, departure)) return true;
+                if (!held.Hostile || held.Life == 0) continue;
+                var variety = Monsters.Find(held.Variety.ToString());
+                if (!IsBossVariety(variety, held.Rarity)) continue;
+                if (AtDestination((held.X, held.Y))) return true;
             }
         }
         return false;
