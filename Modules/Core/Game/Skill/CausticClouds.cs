@@ -36,11 +36,10 @@ public static partial class Game
         Stat.ActiveSkillFireDamagePlusPctFinal, Stat.ActiveSkillElementalDamagePlusPctFinal,
     ];
 
-    static double FlameDashGroundDps(IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
-        IReadOnlyDictionary<uint, int> stats, double seconds)
+    static double FireSpellGroundDps(IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster,
+        IReadOnlyDictionary<uint, int> stats, double seconds, int basePerMin)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
-        int basePerMin = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute);
         if (basePerMin <= 0 || DamageStats.Prohibited(DamageType.Fire, Get)) return 0;
         double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.FireDamagePlusPct)
             + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
@@ -64,7 +63,7 @@ public static partial class Game
         var stats = SkillAreaStats(player, own, effect, caster);
         double seconds = FlameDashGroundSeconds(player, skillId, effect, own, caster);
         int radius = SkillArea.Radius(7, key => stats.GetValueOrDefault(key), spell: true);
-        double dps = FlameDashGroundDps(own, caster, stats, seconds);
+        double dps = FireSpellGroundDps(own, caster, stats, seconds, own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute));
         if (dps <= 0 || seconds <= 0 || radius <= 0) return;
 
         void Commit(GameArea area)
@@ -84,6 +83,8 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
+        enum FlameWallBurn { None, Primary, Secondary }
+
         sealed record DamageGround(ProjectileSession Source, ProjectileVector Centre, double Radius, long Start, long End,
             DamageType Type, double Dps, Visual? Visual, uint ChillSource, IReadOnlyDictionary<uint, int>? ChillStats)
         {
@@ -92,8 +93,23 @@ public static partial class Game
             public ProjectileVector? SegmentEnd { get; init; }
             public GroundMovement? Movement { get; init; }
             public bool Desecrated { get; init; }
+            public long End { get; set; } = End;
             public long Linger { get; init; }
-            public Dictionary<uint, (SpawnedMonster Monster, long Until)>? Residue;
+            public FlameWallBurn WallBurn { get; init; }
+            public bool Registered;
+            public Dictionary<SpawnedMonster, (uint Id, long Since, long Until)>? Residue;
+
+            public void Mark(uint id, SpawnedMonster monster, long since)
+            {
+                var residue = Residue ??= [];
+                long until = since + Linger;
+                if (residue.TryGetValue(monster, out var old) && old.Id == id && since <= old.Until)
+                {
+                    since = Math.Min(since, old.Since);
+                    until = Math.Max(until, old.Until);
+                }
+                residue[monster] = (id, since, until);
+            }
         }
 
         static bool GroundCoversPoint(DamageGround ground, ProjectileVector point)
@@ -108,7 +124,10 @@ public static partial class Game
             return px * px + py * py <= ground.Radius * ground.Radius;
         }
 
-        sealed class GroundDamageCarry { public double Fire, Cold, Chaos, Physical, Desecrated; }
+        sealed class GroundDamageCarry
+        {
+            public double Fire, Cold, Chaos, Physical, Desecrated, WallPrimary, WallSecondary;
+        }
 
         sealed class AreaDamageGrounds
         {
@@ -128,9 +147,13 @@ public static partial class Game
             long at = ProjectileRuntime.Time(now);
             var atCell = Vector(target.Walk.Position(now));
             foreach (var ground in state.Grounds)
-                if (ground.Type == DamageType.Fire && ground.Dps > 0 && ground.Start <= at && at < ground.End
-                    && ground.Source.Active && GroundCoversPoint(ground, atCell))
+            {
+                if (ground.Type != DamageType.Fire || ground.Dps <= 0 || !ground.Source.Active || ground.Start > at) continue;
+                if (at < ground.End && GroundCoversPoint(ground, atCell)) return true;
+                if (ground.Residue is { } residue && residue.TryGetValue(target, out var mark)
+                    && mark.Since <= at && at < mark.Until)
                     return true;
+            }
             return false;
         }
 
@@ -151,6 +174,7 @@ public static partial class Game
                 var ground = state.Grounds[i];
                 if (!ReferenceEquals(ground.Source, this)) continue;
                 state.Grounds.RemoveAt(i);
+                ground.Registered = false;
                 RemoveDamageGround(area, ground);
             }
             if (state.Grounds.Count == 0) state.Remainders.Clear();
@@ -218,22 +242,16 @@ public static partial class Game
             double seconds, double dps, long start) =>
             AddDamageGround(from, radius, seconds, DamageType.Fire, dps, start, segmentEnd: to);
 
-        void AddDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
+        DamageGround AddDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
             double dps, long start, Visual? visual = null, IReadOnlyDictionary<uint, int>? chillStats = null,
             GroundMovement? movement = null, bool desecrated = false, ProjectileVector? segmentEnd = null,
-            long linger = 0)
+            long linger = 0, FlameWallBurn wallBurn = FlameWallBurn.None)
         {
             var area = Player.Area;
             var state = DamageGroundsByArea.GetOrCreateValue(area);
-            damageGroundArea = area;
             start = Math.Max(start, Math.Max(Runtime.Now, state.Grounds.Count == 0 ? 0 : state.Previous));
             long end = start + Math.Max(1, ProjectileRuntime.Time(seconds));
             uint chillSource = chillStats is null ? 0 : visual?.Id ?? Player.TakeObjectId();
-            if (state.Grounds.Count == 0)
-            {
-                state.Previous = start;
-                state.Next = start + DamageGroundInterval;
-            }
             if (movement is { Limit: > 0 })
             {
                 var matching = state.Grounds.Where(g => ReferenceEquals(g.Source, this)
@@ -241,15 +259,34 @@ public static partial class Game
                 foreach (var oldest in matching.Take(matching.Length - movement.Limit + 1))
                 {
                     state.Grounds.Remove(oldest);
+                    oldest.Registered = false;
                     RemoveDamageGround(area, oldest);
                 }
             }
-            state.Grounds.Add(new(this, centre, radius, start, end, type, dps, visual, chillSource, chillStats)
-                { Movement = movement, Desecrated = desecrated, SegmentEnd = segmentEnd, Linger = linger });
+            var ground = new DamageGround(this, centre, radius, start, end, type, dps, visual, chillSource, chillStats)
+            {
+                Movement = movement, Desecrated = desecrated, SegmentEnd = segmentEnd, Linger = linger, WallBurn = wallBurn,
+            };
+            RegisterDamageGround(area, state, ground, start, end);
+            return ground;
+        }
+
+        void RegisterDamageGround(GameArea area, AreaDamageGrounds state, DamageGround ground, long start, long end)
+        {
+            damageGroundArea = area;
+            if (state.Grounds.Count == 0)
+            {
+                state.Previous = start;
+                state.Next = start + DamageGroundInterval;
+            }
+            ground.Registered = true;
+            state.Grounds.Add(ground);
             state.Next = Math.Min(state.Next, end);
-            if (AreaRunsGame(Player) || groundFallbackScheduled) return;
-            groundFallbackScheduled = true;
-            Runtime.Schedule(Math.Max(Runtime.Now + 1, state.Next), TickFallbackDamageGrounds);
+            if (!AreaRunsGame(Player) && !groundFallbackScheduled)
+            {
+                groundFallbackScheduled = true;
+                Runtime.Schedule(Math.Max(Runtime.Now + 1, state.Next), TickFallbackDamageGrounds);
+            }
         }
 
         void TickFallbackDamageGrounds()
@@ -277,8 +314,11 @@ public static partial class Game
                 if (previous < ground.Start && ground.Start < now) boundaries.Add(ground.Start);
                 if (previous < ground.End && ground.End < now) boundaries.Add(ground.End);
                 if (ground.Residue is { } residue)
-                    foreach (var (_, until) in residue.Values)
+                    foreach (var (_, since, until) in residue.Values)
+                    {
+                        if (previous < since && since < now) boundaries.Add(since);
                         if (previous < until && until < now) boundaries.Add(until);
+                    }
             }
             foreach (long through in boundaries)
             {
@@ -298,17 +338,18 @@ public static partial class Game
                 RemoveDamageGround(area, ground);
                 if (ground.Source.Active && ground.Residue is { } residue)
                 {
-                    foreach (var (id, mark) in residue)
-                        if (mark.Until <= now || !DamageGroundTarget(mark.Monster)
-                            || area.Monsters.GetValueOrDefault(id) != mark.Monster)
-                            residue.Remove(id);
+                    foreach (var (monster, mark) in residue)
+                        if (mark.Until <= now || !DamageGroundTarget(monster)
+                            || area.Monsters.GetValueOrDefault(mark.Id) != monster)
+                            residue.Remove(monster);
                     if (residue.Count > 0)
                     {
-                        foreach (var (_, until) in residue.Values) state.Next = Math.Min(state.Next, until);
+                        foreach (var (_, _, until) in residue.Values) state.Next = Math.Min(state.Next, until);
                         continue;
                     }
                 }
                 state.Grounds.RemoveAt(i);
+                ground.Registered = false;
             }
             if (state.Grounds.Count == 0) state.Remainders.Clear();
         }
@@ -316,14 +357,22 @@ public static partial class Game
         sealed class GroundExposure(SpawnedMonster monster)
         {
             public readonly SpawnedMonster Monster = monster;
-            public DamageGround? Fire, Cold, Chaos, Physical, Desecrated;
+            public DamageGround? Fire, Cold, Chaos, Physical, Desecrated, WallPrimary, WallSecondary;
 
             public void Consider(DamageGround ground)
             {
                 switch (ground.Type)
                 {
                     case DamageType.Fire:
-                        if (ground.Dps > (Fire?.Dps ?? 0)) Fire = ground;
+                        if (ground.WallBurn == FlameWallBurn.Primary)
+                        {
+                            if (ground.Dps > (WallPrimary?.Dps ?? 0)) WallPrimary = ground;
+                        }
+                        else if (ground.WallBurn == FlameWallBurn.Secondary)
+                        {
+                            if (ground.Dps > (WallSecondary?.Dps ?? 0)) WallSecondary = ground;
+                        }
+                        else if (ground.Dps > (Fire?.Dps ?? 0)) Fire = ground;
                         break;
                     case DamageType.Cold:
                         if (ground.Dps > (Cold?.Dps ?? 0)) Cold = ground;
@@ -355,13 +404,13 @@ public static partial class Game
             {
                 if (!ground.Source.Active || from < ground.Start) continue;
                 if (ground.Residue is { } residue)
-                    foreach (var (id, mark) in residue)
+                    foreach (var (monster, mark) in residue)
                     {
-                        if (from >= mark.Until || !DamageGroundTarget(mark.Monster)
-                            || area.Monsters.GetValueOrDefault(id) != mark.Monster)
-                            residue.Remove(id);
-                        else
-                            Expose(id, mark.Monster, ground);
+                        if (from >= mark.Until || !DamageGroundTarget(monster)
+                            || area.Monsters.GetValueOrDefault(mark.Id) != monster)
+                            residue.Remove(monster);
+                        else if (from >= mark.Since)
+                            Expose(mark.Id, monster, ground);
                     }
                 if (from >= ground.End) continue;
                 if (ground.Movement is not null) MoveColdGround(area, ground, at, seconds);
@@ -405,7 +454,7 @@ public static partial class Game
                     }
                     if (ground.Dps <= 0) continue;
                     if (ground.Linger > 0)
-                        (ground.Residue ??= [])[id] = (monster, to + ground.Linger);
+                        ground.Mark(id, monster, to);
                     Expose(id, monster, ground);
                 }
             }
@@ -434,11 +483,16 @@ public static partial class Game
                 int chaos = Accrue(exposure.Chaos, ref carry.Chaos);
                 int physical = Accrue(exposure.Physical, ref carry.Physical);
                 int desecrated = Accrue(exposure.Desecrated, ref carry.Desecrated);
-                int damage = ActorScale.Saturate((long)fire + cold + chaos + physical + desecrated);
+                int wallPrimary = Accrue(exposure.WallPrimary, ref carry.WallPrimary);
+                int wallSecondary = Accrue(exposure.WallSecondary, ref carry.WallSecondary);
+                int damage = ActorScale.Saturate((long)fire + cold + chaos + physical + desecrated + wallPrimary + wallSecondary);
                 if (damage == 0) continue;
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(area, monster, damage, ActorScale.Saturate((long)chaos + desecrated), at);
                 if (lifeDamage <= 0) continue;
-                var source = (desecrated > Math.Max(Math.Max(physical, fire), Math.Max(cold, chaos)) ? exposure.Desecrated
+                int groundDamage = Math.Max(Math.Max(physical, desecrated), Math.Max(fire, Math.Max(cold, chaos)));
+                var source = (wallSecondary >= wallPrimary && wallSecondary > groundDamage ? exposure.WallSecondary
+                    : wallPrimary > groundDamage ? exposure.WallPrimary
+                    : desecrated > Math.Max(Math.Max(physical, fire), Math.Max(cold, chaos)) ? exposure.Desecrated
                     : physical > Math.Max(fire, Math.Max(cold, chaos)) ? exposure.Physical
                     : fire >= cold && fire >= chaos ? exposure.Fire : cold >= chaos ? exposure.Cold : exposure.Chaos)!.Source;
                 var player = source.Player;

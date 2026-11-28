@@ -12,6 +12,7 @@ public sealed record ProjectileInteraction(long Id, ProjectileInteractionKind Ki
     public long StartsAt { get; init; }
     public long EndsAt { get; init; } = long.MaxValue;
     public Action? Depleted { get; init; }
+    public Action<ProjectileEntity>? OnAugment { get; init; }
 }
 
 public sealed partial class ProjectileRuntime
@@ -36,6 +37,7 @@ public sealed partial class ProjectileRuntime
         wall.Capacity--;
         if (wall.Capacity == 0) wall.Depleted?.Invoke();
         p.DamageMultiplier *= wall.DamageMultiplier;
+        if (wall.Kind == ProjectileInteractionKind.Augment) wall.OnAugment?.Invoke(p);
         if (wall.Kind == ProjectileInteractionKind.Solid) End(p, ProjectileEndReason.Terrain);
         if (wall.Kind != ProjectileInteractionKind.ForceWall) return;
 

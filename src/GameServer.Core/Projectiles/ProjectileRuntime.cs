@@ -180,6 +180,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.Pierce = fork && p.Profile.PierceAllAfterFork && !p.Profile.CannotPierce ? -1 : previous.Pierce;
             p.Fork = previous.Fork; p.Chain = previous.Chain; p.Split = 0;
             p.ContactedForceWall = previous.ContactedForceWall;
+            p.Augmentation = previous.Augmentation;
             p.Contacts.UnionWith(previous.Contacts); p.Interactions.UnionWith(previous.Interactions);
         }
         if (splitForm is not null)

@@ -3,7 +3,7 @@ using GameServer.Core.Projectiles;
 public static partial class Game
 {
     static bool TimedAreaSpellEffect(string? effect) =>
-        effect == ForceWallEffect || IsFrostWall(effect) || CorpseDamageSpell(effect) || CremationEffect(effect) || BladefallEffect(effect)
+        effect is ForceWallEffect or FlameWallEffect || IsFrostWall(effect) || CorpseDamageSpell(effect) || CremationEffect(effect) || BladefallEffect(effect)
         || FrostBombEffect(effect) || OrbOfStormsEffect(effect) || VoidSphereEffect(effect) || HydrosphereEffect(effect) || TornadoEffect(effect) || IsBladeVortex(effect)
         || GalvanicFieldEffect(effect) || effect is "BallLightningAltY" or VaalBladeVortexEffect;
 
@@ -32,6 +32,12 @@ public static partial class Game
                 {
                     ReleaseForceWall(gem.Effect, source.Stats, CharacterPlayerStats(Player),
                         origin ?? Player.Walk.Position(now), aim);
+                    return;
+                }
+                if (effect == FlameWallEffect)
+                {
+                    ReleaseFlameWall(Player.Id, gem.Effect, source.Stats, CharacterPlayerStats(Player),
+                        origin ?? Player.Walk.Position(now), aim, more * beidatMore);
                     return;
                 }
                 if (IsFrostWall(effect))

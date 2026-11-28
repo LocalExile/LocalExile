@@ -235,6 +235,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Projectile framework: one 30 Hz runtime for gem and bow projectiles. Fork sends its two children at the client's
   -/+ 45 degrees.
 - Wall of Force intercepts allied projectiles until expiry or depletion. It supplies a same-side chain and keeps the wall's damage penalty on the flight.
+- Flame Wall applies its wall and lingering burns. Allied projectiles gain added fire damage and carry the lingering burn to targets they hit.
 - Frost Wall and Encroachment expand in timed sections, damage and displace enemies under the wall, and clear their walk blockers on expiry.
 - Voltaxic Burst uses a 26-cell base radius plus the gem's added radius.
 - Projectile framework: one 30 Hz runtime for gem and bow projectiles.

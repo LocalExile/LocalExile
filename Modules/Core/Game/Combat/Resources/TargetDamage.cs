@@ -82,6 +82,7 @@ public static partial class Game
         int LightningHitIncrease, int OpportunisticMore, int PoisonMore, int LeechImmuneMore)
     {
         internal DamageRange AddedPhysical { get; init; }
+        internal DamageRange AddedFire { get; init; }
         internal double AilmentMore => DamageFactor(OpportunisticMore) * DamageFactor(PoisonMore);
         internal double HitMore => AilmentMore * DamageFactor(LeechImmuneMore);
     }
