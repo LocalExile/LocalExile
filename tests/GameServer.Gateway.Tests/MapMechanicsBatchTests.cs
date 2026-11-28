@@ -3,6 +3,8 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using GameServer.Data.Terrain;
 using GameServer.Data.Terrain.Generation;
+using GameServer.Modding;
+using Xunit;
 
 namespace GameServer.Gateway.Tests;
 
@@ -43,7 +45,13 @@ public sealed class MapMechanicsBatchTests
     }
 
     [Fact]
-    public async Task Vault_mechanisms_open_wired_doors_spin_gears_unlock_vault_door_and_boss_treasure_piles()
+    public async Task Vault_core_and_arena_checkpoints_work()
+    {
+        await VerifyVaultMechanisms();
+        await VerifyCoreAndArenaCheckpoints();
+    }
+
+    static async Task VerifyVaultMechanisms()
     {
         MapVaultMechanism.LoadGameData();
         using var fixture = new MinionUtilityTests.Fixture();
@@ -142,8 +150,7 @@ public sealed class MapMechanicsBatchTests
         Assert.True(instance.ChestOpened(200, 200));
     }
 
-    [Fact]
-    public async Task Core_organs_and_p1_p2_transition_and_sanctuary_shrine_spawn_and_checkpoints()
+    static async Task VerifyCoreAndArenaCheckpoints()
     {
         using var fixture = new MinionUtilityTests.Fixture();
         MalachaiEncounter.LoadGameData();
@@ -278,5 +285,67 @@ public sealed class MapMechanicsBatchTests
         Assert.False(MalachaiEncounter.IsGateLocked(corePlayer, boss1ToBoss2));
         var p2Boss = Assert.Single(corePlayer.Area.Monsters.Values, m => m.Variety?.Id == MalachaiEncounter.MalachaiMapP2);
         Assert.Equal((20 * 23 + 50, 1 * 23 + 50), p2Boss.Walk.Position(Game.AreaTime(corePlayer)));
+    }
+
+    [Fact]
+    public async Task Transition_marker_fallback_and_per_visitor_map_portals()
+    {
+        VerifyAreaTransitionMapMarkerFallback();
+        await VerifyPerVisitorMapPortalCleanup();
+    }
+
+    static void VerifyAreaTransitionMapMarkerFallback()
+    {
+        AreaTransitionCatalog.LoadGameData();
+        List<string> notes = [];
+        ushort springs = AreaTransitionCatalog.HashOf("MapWorldsSprings")!.Value;
+        var transitions = AreaTransitionCatalog.For(springs, "MapWorldsSprings", 576769217u, notes);
+
+        Assert.NotEmpty(transitions);
+        Assert.DoesNotContain(transitions, t =>
+            t.Transition.Type.StartsWith("Metadata/MiscellaneousObjects/AreaTransitionMapMarker", StringComparison.Ordinal));
+
+        notes.Clear();
+        var connections = new List<AreaTransitionCatalog.AtlasConnection>
+        {
+            new(0, "1_1_town", 0x235c),
+        };
+        var exits = new List<PlacedExit>
+        {
+            new(new PlacedTileObject("Metadata/MiscellaneousObjects/AreaTransitionMapMarker", "marker.ao", 10, 20, 0, 0),
+                ExitKind.Entrance, 0, true, null, null, null, "test"),
+            new(new PlacedTileObject("Metadata/MiscellaneousObjects/AreaTransitionMapMarkerSmall", "small.ao", 30, 40, 0, 0),
+                ExitKind.Teleport, 1, true, "%areaname%", (50, 60), null, "test"),
+        };
+
+        var built = AreaTransitionCatalog.FromExits("test_area", 0x1234, connections, exits, notes);
+        Assert.Equal(2, built.Count);
+        Assert.All(built, t => Assert.Equal(AreaTransitionObject.MetadataPath, t.Type));
+        Assert.Equal(2, notes.Count(n => n.Contains("layout marker not registered by the client", StringComparison.Ordinal)));
+    }
+
+    static async Task VerifyPerVisitorMapPortalCleanup()
+    {
+        using var runtime = new PartyFollowerTests.Runtime();
+        using var ownerWire = new PartyFollowerTests.Wire();
+        using var visitorWire = new PartyFollowerTests.Wire();
+        var instance = new InstanceState();
+        var owner = runtime.PlayerOf(instance, ownerWire, "HideoutOwner", peer: 0x20000030);
+        var visitor = runtime.PlayerOf(instance, visitorWire, "HideoutVisitor", peer: 0x20000031);
+
+        var visitorPackets = new List<byte[]>();
+        visitor.Connection.Outbox = (bytes, _) => { visitorPackets.Add(bytes); return Task.CompletedTask; };
+
+        const uint ownerPortalId = 0x5001, visitorPortalId = 0x5002;
+        owner.MapPortals[ownerPortalId] = (100, 100, 0);
+        visitor.MapPortals[visitorPortalId] = (100, 100, 0);
+
+        await PortalsRules.RemoveMapPortals(owner);
+
+        Assert.Empty(owner.MapPortals);
+        Assert.Single(visitor.MapPortals);
+        Assert.False(instance.World.Area.Objects.Has(ownerPortalId));
+        Assert.Null(Program.ViewOf.Value);
+        Assert.Empty(visitorPackets);
     }
 }
