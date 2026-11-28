@@ -1266,7 +1266,8 @@ public static partial class Game
         player.FlaskEffects.ResumeAt(last);
         double lifeRate = 0, esFromLifeRate = 0, manaRate = 0, burnPerSecond = 0, preventedPerSecond = 0, lifeRegenFactor = 1;
         bool zealotsOath = false, convertLifeRegen = false, vaalPact = false, piousEsActive = false;
-        double? periodicRegenStart = null, periodicShieldRegenStart = null;
+        bool cleanseCurses = false, cleanseAilments = false;
+        double? periodicRegenStart = null, periodicShieldRegenStart = null, periodicCleanseStart = null;
         double periodicLifePerSecond = 0, periodicEsPerSecond = 0, periodicShieldRegenPerEvasion = 0, piousScaledFactor = 0, piousWardBreakFactor = 0;
         Dictionary<uint, int> recoveryStats = [];
         int RecoveryStat(uint key) => recoveryStats.GetValueOrDefault(key);
@@ -1292,6 +1293,7 @@ public static partial class Game
             // Life as the regeneration left it; what the rest of the step does to Life (ailments and the like) is a loss or
             // a source the client does not predict, so a different Life at the end of the step is sent.
             uint lifeCommitted = 0;
+            bool pulseCleanseCurses = false;
             List<uint>? deactivatedTinctures = null;
             using (ProjectileMutation(player))
             {
@@ -1310,7 +1312,7 @@ public static partial class Game
                     // A failed transfer can resume this connection. Do not catch up old cached rates through loading.
                     // These sessions accrue independently of 'last'; settle and discard their loading-time recovery.
                     DiscardLoadingRecovery(player, now);
-                    periodicRegenStart = periodicShieldRegenStart = null;
+                    periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = null;
                     last = now;
                     rates.Stale = true;
                     return;
@@ -1338,6 +1340,9 @@ public static partial class Game
                     int periodic = RecoveryStat(Stat.VirtualGainLifeRegenerationPerMinutePctFor1SecondEvery4Seconds)
                         + RecoveryStat(Stat.GuardianGainLifeRegenerationPerMinutePctFor1SecondEvery10Seconds);
                     periodicRegenStart = periodic > 0 && player.PlayerLife > 0 ? periodicRegenStart ?? now : null;
+                    cleanseAilments = RecoveryStat(Stat.GuardianRemoveCursesAndStatusAilmentsEvery10Seconds) > 0;
+                    cleanseCurses = cleanseAilments || RecoveryStat(Stat.GuardianEvery4SecondsRemoveCursesOnYou) > 0;
+                    periodicCleanseStart = cleanseCurses && player.PlayerLife > 0 ? periodicCleanseStart ?? now : null;
                     if (periodic > 0 && !lifeBlocked)
                     {
                         if (zealotsOath)
@@ -1435,7 +1440,7 @@ public static partial class Game
                     player.TakingDotLastTick = false;
                     player.LastCritTakenAt = double.NegativeInfinity;
                     player.StationarySince = double.NegativeInfinity;
-                    periodicRegenStart = periodicShieldRegenStart = null;
+                    periodicRegenStart = periodicShieldRegenStart = periodicCleanseStart = null;
                     lifeAfter = lifeBefore;
                     manaAfter = manaBefore;
                 }
@@ -1503,6 +1508,12 @@ public static partial class Game
                     double divineShieldEs = TakeDivineShieldPreventedLocked(player, recoveryFrom, now, RecoveryStat);
                     double periodicWindow = periodicRegenStart is double start
                         ? PeriodicRegenSeconds(now - start) - PeriodicRegenSeconds(recoveryFrom - start) : 0;
+                    if (periodicCleanseStart is double cleanseStart && now - cleanseStart >= 4
+                        && Math.Floor((now - cleanseStart) / 4) > Math.Floor((recoveryFrom - cleanseStart) / 4))
+                    {
+                        pulseCleanseCurses = cleanseCurses;
+                        if (cleanseAilments) CleanseTimeOfNeedElementalAilmentsLocked(player, now);
+                    }
                     double periodicLife = periodicLifePerSecond * periodicWindow;
                     double periodicEs = periodicEsPerSecond * periodicWindow;
                     double periodicShieldSeconds = periodicShieldRegenStart is double shieldStart
@@ -1625,6 +1636,11 @@ public static partial class Game
                             player.Frames.Area?.Life.LifePredicted(player);
                     }
                 }
+            }
+            if (pulseCleanseCurses && !dead)
+            {
+                await CleanseTimeOfNeedCursesAsync(player);
+                if (!PlayerUpdatesCurrent(player, updates)) return;
             }
             if (pbRateChanged && !dead)
             {

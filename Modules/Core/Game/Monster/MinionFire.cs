@@ -7,6 +7,7 @@ public static partial class Game
         public double LastAt;
         public readonly HashSet<SpawnedMonster> Burning = [];
         public readonly Dictionary<uint, (SpawnedMonster Target, double Remainder)> Carry = new();
+        public readonly HashSet<uint> SelfBuffed = [];
     }
 
     sealed class InfernalLegionSelfBurn { public double Carry; }
@@ -83,7 +84,12 @@ public static partial class Game
         AddFields(player);
         if (fields is null)
         {
-            InfernalLegionFields.Remove(player);
+            if (InfernalLegionFields.TryGetValue(player, out var cleared))
+            {
+                foreach (uint selfId in cleared.SelfBuffed)
+                    player.Area.Buffs.Clear(selfId, 1404, player.Id);
+                InfernalLegionFields.Remove(player);
+            }
             return;
         }
         if (!InfernalLegionFields.TryGetValue(player, out var state))
@@ -91,6 +97,20 @@ public static partial class Game
             InfernalLegionFields.GetOrCreateValue(player).LastAt = now;
             return;
         }
+        HashSet<uint> activeOwnMinions = [];
+        foreach (var f in fields)
+            if (f.Owner == player.Id)
+            {
+                activeOwnMinions.Add(f.Minion.Id);
+                state.SelfBuffed.Add(f.Minion.Id);
+                player.Area.Buffs.Set(f.Minion.Id, new(1404, player.Id, U68: Buff.Seconds(1)));
+            }
+        foreach (uint staleId in state.SelfBuffed.ToArray())
+            if (!activeOwnMinions.Contains(staleId))
+            {
+                state.SelfBuffed.Remove(staleId);
+                player.Area.Buffs.Clear(staleId, 1404, player.Id);
+            }
         double elapsed = Math.Max(0, now - state.LastAt);
         state.LastAt = Math.Max(state.LastAt, now);
         if (elapsed == 0) return;
@@ -105,6 +125,7 @@ public static partial class Game
             var field = fields.FirstOrDefault(f => Dist(f.At, at) <= f.Radius + LivingCollision.Size(target));
             if (field.Dps <= 0 || field.Owner != player.Id) continue;
             state.Burning.Add(target);
+            player.Area.Buffs.Set(id, new(1403, player.Id, U68: Buff.Seconds(0.5)));
             double total = field.Dps * elapsed * MonsterDotTakenOver(target, DamageType.Fire, now - elapsed, now, now);
             if (state.Carry.TryGetValue(id, out var carry) && ReferenceEquals(carry.Target, target)) total += carry.Remainder;
             int damage = (int)Math.Min(int.MaxValue, Math.Floor(total));

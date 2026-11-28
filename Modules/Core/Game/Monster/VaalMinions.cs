@@ -83,7 +83,9 @@ public static partial class Game
             foreach (var (stat,body,variants) in new[] { ("melee","Melee",2), ("archer","Ranged",2), ("mage","Spellcaster",3), ("leader","General",4) })
                 for (int i=0;i<Math.Clamp(GolemStat(gem.Stats,Stat.Of("number_of_"+stat+"_skeletons_to_summon")),0,200)&&Live();i++)
                 {
-                    string path="Metadata/Monsters/RaisedSkeletons/RaisedSkeleton"+body+AreaRng(player).Next(1,variants+1)+"Army";
+                    int variant = AreaRng(player).Next(1, variants + 1);
+                    string path = ResolveVaalSkeletonArmyCosmeticVariety(player, source, body, variant)
+                        ?? $"Metadata/Monsters/RaisedSkeletons/RaisedSkeleton{body}{variant}Army";
                     if (await SummonFighter(player,source,definition,aim,restoredVariety:path,
                         current:Live,remaining:duration,triggered:true)==0) return false;
                 }

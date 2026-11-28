@@ -90,8 +90,27 @@ public static partial class Game
             var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds));
             int radius = SkillRadius(Player, 20, gem.Stats, spell: true, gem.Effect, caster);
             if (damage.DamagePerSecond > 0 && seconds > 0 && radius > 0)
+            {
+                Visual? visual = null;
+                if (GroundKindOf("Desecration") is { Art.Length: > 0 } kind)
+                {
+                    uint id = Player.TakeObjectId();
+                    visual = new Visual(id, default);
+                    Player.TrackProjectileObject(id);
+                    float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
+                    var ground = new GroundEffectObject(aim.X, aim.Y, kind.ArtRow, kind.Art, (float)seconds)
+                        { Scale = scale, Team = 0 };
+                    Create(id, () =>
+                    {
+                        if (visual.Ended) return null;
+                        visual.Created = true;
+                        return InstanceEntities.CreateObject(id,
+                            InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), ground.Blob());
+                    }, wake: true);
+                }
                 AddDamageGround(Vector(aim), radius, seconds, DamageType.Chaos, damage.DamagePerSecond,
-                    Runtime.Now, desecrated: true, loot: KillLootSupport.Read(gem.Stats));
+                    Runtime.Now, visual, desecrated: true, loot: KillLootSupport.Read(gem.Stats));
+            }
         }
     }
 

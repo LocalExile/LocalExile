@@ -286,6 +286,28 @@ public static partial class Game
         return candidate is not null && Monsters.Find(candidate) is { Supported: true } ? candidate : null;
     }
 
+    internal static string? ResolveVaalSkeletonArmyCosmeticVariety(Player player, ushort source, string body, int variant)
+    {
+        uint gemHash = GemSkillEffects(player).FirstOrDefault(g => g.Id == source).Gem;
+        if (gemHash == 0) return null;
+        string? theme = SkillArtVariation(player, gemHash) switch
+        {
+            1 or 2 or 3 or 4 => "Statue",
+            5 => "Mannequin",
+            6 => "Celestial",
+            7 => "Oblivion",
+            8 => "OnyxOblivion",
+            9 => "Demonic",
+            _ => null,
+        };
+        if (theme is null) return null;
+        string basePath = $"Metadata/Monsters/RaisedSkeletons/RaisedSkeleton{theme}{body}{variant}Army";
+        foreach (string candidate in (string[])[basePath, basePath + "_", basePath + "________"])
+            if (Monsters.Find(candidate) is { Supported: true })
+                return candidate;
+        return null;
+    }
+
     public static async Task RefreshSummonCosmetics(Player player, uint gemHash)
     {
         RefreshSpectreCosmetics(player, gemHash);

@@ -120,6 +120,7 @@ public static partial class Game
         else if (recipient.Minion is { } minion)
             LinkTargetTags.Add(link, new(isCompanion: false, isPermanent: false, minion.Monster, minion));
         player.Links.Add(link);
+        player.RecentEvents.Record(StatConditions.LinkedTarget, now);
         if (RandomRolls.Chance(Player(Stat.ChanceToStartEnergyShieldRechargePctOnLinkingTarget), 100, AreaRng(player)))
             player.EnergyShield.StartRecharge(now, Player);
         PhaseRunOnSkillUse(player, skillId);
@@ -263,8 +264,13 @@ public static partial class Game
         }
     }
 
-    static long LinkBuffPercent(GolemState.Golem fighter, IReadOnlyDictionary<uint, int> casterStats) =>
-        Math.Max(0, 100L + casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPct)
+    static long LinkBuffBonus(Player caster, IReadOnlyDictionary<uint, int> casterStats) =>
+        casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPct)
+        + (caster.RecentEvents.Happened(StatConditions.LinkedTarget, AreaTime(caster))
+            ? casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPctIfLinkedTargetRecently) : 0);
+
+    internal static long LinkBuffPercent(Player caster, GolemState.Golem fighter, IReadOnlyDictionary<uint, int> casterStats) =>
+        Math.Max(0, 100L + LinkBuffBonus(caster, casterStats)
             + fighter.InheritedMods.Effects[Stat.LinkBuffEffectOnSelfPlusPct]
             + (fighter.Definition.Kind == "AnimatedGuardian" ? casterStats.GetValueOrDefault(Stat.LinkBuffEffectPlusPctOnAnimateGuardian) : 0));
 
@@ -283,7 +289,7 @@ public static partial class Game
         if (ActiveMinionLink(player, fighter, now) is not { } link) return 1;
         var stats = PlayerStatValues(player);
         double damageTaken = HallowedMonarchDamageTaken(link, stats);
-        return link.EffectId == "SoulLink" ? damageTaken * SoulLinkDamageTaken(link, LinkBuffPercent(fighter, stats)) : damageTaken;
+        return link.EffectId == "SoulLink" ? damageTaken * SoulLinkDamageTaken(link, LinkBuffPercent(player, fighter, stats)) : damageTaken;
     }
 
     readonly record struct LinkOffence(int FireMin = 0, int FireMax = 0, int Ignite = 0,
@@ -293,7 +299,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> casterStats, double now)
     {
         if (ActiveMinionLink(player, fighter, now) is not { } link) return default;
-        return LinkOffenceAt(player, link, LinkBuffPercent(fighter, casterStats));
+        return LinkOffenceAt(player, link, LinkBuffPercent(player, fighter, casterStats));
     }
 
     static LinkOffence LinkOffenceAt(Player player, LinkSkills.Link link, long effect)

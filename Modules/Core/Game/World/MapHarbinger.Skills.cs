@@ -927,6 +927,8 @@ public static partial class MapHarbinger
                 await ClearPlayerCursesAsync(member);
     }
 
+    internal static Task ClearHarbingerPlayerCursesAsync(Player player) => ClearPlayerCursesAsync(player);
+
     static async Task ClearPlayerCursesAsync(Player player)
     {
         if (!ActivePlayerCurses.TryGetValue(player, out var state)) return;

@@ -78,6 +78,8 @@ public static partial class Game
             playerStats.GetValueOrDefault, n => GolemStat(skill, n));
         player.Summons.HitMarks[(pair.Key, source)] = new(monster, source, gem.Effect, gem.SourceGem, now + duration)
             { PlayerConsumesCorpse = playerConsumesCorpse };
+        player.Area.Buffs.Set(pair.Key, new(absolution ? (ushort)1868 : (ushort)107, player.Id, source,
+            U68: Buff.Seconds(duration)));
         HitMarkedMonsters.AddOrUpdate(monster, HitMarkPresent);
         if (monster.Dead || monster.Life == 0) HitSummonsOnDeathLocked(player, pair.Key, monster, now);
     }
