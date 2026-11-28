@@ -5,6 +5,7 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 using GameServer.Data.Terrain.Generation;
+using GameServer.Modding;
 using GameServer.Modules.Expedition;
 
 namespace GameServer.Gateway.Tests;
@@ -261,5 +262,177 @@ public sealed class ExpeditionTests
         var (row, payload) = InstanceRulesets.ReadAction(placement);
         Assert.Equal((byte)116, row);
         Assert.Equal((1055, 1208), ExpeditionWire.ReadPlacement(payload));
+    }
+
+    [GameFilesFact]
+    public async Task Extreme_archaeology_sets_single_huge_explosive_range_and_high_tier_chests()
+    {
+        ExpeditionModule.LoadData();
+        const string area = "MapWorldsForbiddenWoods";
+        byte[] kept = [0x04, 0x00];
+        uint seed = ServerLevels.PlayableSeed(area, 1304805886, 0, null, LeagueCategory.None, [((ushort)0x086a, kept)]);
+        ushort hash = (ushort)ClientTables.Table("WorldAreas").First(r => r.TextOrNull("Id") == area).Int("HASH16");
+        var layout = AreaLayouts.For(hash, seed);
+        var instance = new InstanceState();
+        var mapArea = new MapDevice.MapArea(hash, area, "Forbidden Woods", 13) { Level = 80 };
+        var stats = AreaStatsOf(
+            (Stat.AtlasKeystoneExtremeArchaeology, 1),
+            (Stat.MapExpeditionExplosionRadiusPlusPct, 100),
+            (Stat.MapExpeditionMaximumPlacementDistancePlusPct, 50),
+            (Stat.MapExpeditionEpicChestMarkerCountPlus, 2),
+            (Stat.MapExpeditionRelicsPlus, 2));
+        instance.OpenedWith(new MapDevice.Run("ExpeditionOwner", mapArea, new MapMods(stats)));
+        await using var wire = await Wire.Open(layout, seed, instance, "ExpeditionOwner");
+        var plan = ExpeditionEncounter.MakePlan(wire.Player, 80);
+        Assert.NotNull(plan);
+        Assert.Equal(1, plan.Explosives);
+        Assert.Equal((byte)120, plan.Radius);
+        Assert.Equal(ExpeditionTables.PlaceRange * 2.5, plan.PlaceRange, 4);
+        Assert.True(plan.FuseBurnScale < 1.0);
+        Assert.Contains(plan.Markers, m => m.Kind == ExpeditionTables.MarkerKind.Chest && m.Tier == ExpeditionTables.ChestTier.High
+            && m.ChestType == "Metadata/Chests/LeaguesExpedition/LeagueFaction2High");
+
+        // Clamped byte radius when stacked past 255 (OpenedWith only sets the first run on an instance).
+        var clampInstance = new InstanceState();
+        clampInstance.OpenedWith(new MapDevice.Run("ExpeditionOwner", mapArea,
+            new MapMods(AreaStatsOf((Stat.AtlasKeystoneExtremeArchaeology, 1), (Stat.MapExpeditionExplosionRadiusPlusPct, 900)))));
+        await using var clampWire = await Wire.Open(layout, seed, clampInstance, "ExpeditionOwner");
+        Assert.Equal((byte)255, ExpeditionEncounter.MakePlan(clampWire.Player, 80)!.Radius);
+
+        // Placement honors extended PlaceRange and consumes the single explosive cleanly.
+        instance.OpenedWith(new MapDevice.Run("ExpeditionOwner", mapArea, new MapMods(stats)));
+        var previousLogic = Program.GameLogicOrNull;
+        var previousLifetime = Game.CombatLifetime;
+        var lifetime = new ModuleLifetime("Game");
+        Game.CombatLifetime = lifetime;
+        Program.SetGameLogic(new GameServer.Modules.Game.GameLogic(lifetime));
+        using var encounter = new ExpeditionEncounter();
+        using var questScope = GameEvents.AreaQuestFlags.Add("Expedition", encounter.QuestFlags);
+        Program.InGame.TryAdd(wire.Player, 0);
+        try
+        {
+            await encounter.OnAreaGenerated(_ => { }, wire.Player);
+            await encounter.OnPlayerEntered(_ => { }, wire.Player);
+            wire.Player.Walk.Teleport(plan.Detonator.X, plan.Detonator.Y, 0);
+            await encounter.TickFor(wire.Player)!(wire.Player, 0.1);
+            var target = layout.Near((Math.Min(layout.GridW - 2, plan.Detonator.X + 150), plan.Detonator.Y));
+            byte[] placePacket = [0x02, 0xca, ExpeditionTables.RulesetRow!.Value, 9, 0x00,
+                .. BitConverter.GetBytes(target.X), .. BitConverter.GetBytes(target.Y)];
+            Assert.True(await encounter.RulesetAction(wire.Player, placePacket));
+            using var saved = System.Text.Json.JsonDocument.Parse(instance.ContentState["Expedition.encounter.v1"]);
+            Assert.Equal(1, saved.RootElement.GetProperty("Explosives").GetArrayLength());
+            Assert.Equal(0, saved.RootElement.GetProperty("Left").GetInt32());
+        }
+        finally
+        {
+            Program.InGame.TryRemove(wire.Player, out _);
+            lifetime.Stop(_ => { });
+            Game.CombatLifetime = previousLifetime;
+            if (previousLogic is not null) Program.SetGameLogic(previousLogic);
+        }
+    }
+
+    [GameFilesFact]
+    public async Task Unearthed_chest_opens_with_rewards_and_logbook_prepare_initializes_area_level()
+    {
+        ExpeditionModule.LoadData();
+        const string area = "MapWorldsForbiddenWoods";
+        byte[] kept = [0x04, 0x00];
+        uint seed = ServerLevels.PlayableSeed(area, 1304805886, 0, null, LeagueCategory.None, [((ushort)0x086a, kept)]);
+        ushort hash = (ushort)ClientTables.Table("WorldAreas").First(r => r.TextOrNull("Id") == area).Int("HASH16");
+        var layout = AreaLayouts.For(hash, seed);
+        var instance = new InstanceState();
+        var mapArea = new MapDevice.MapArea(hash, area, "Forbidden Woods", 13) { Level = 80 };
+        instance.OpenedWith(new MapDevice.Run("ExpeditionOwner", mapArea, MapMods.None));
+        await using var wire = await Wire.Open(layout, seed, instance, "ExpeditionOwner");
+
+        // 1. Logbook Prepare initializes ExpeditionSaga with non-zero AreaLevel even without the 4-implicit stat, and Create clamps level >= 1.
+        var logbookType = Program.Items.Find(ExpeditionLogbooks.Type)!;
+        var bareLogbook = ItemCatalog.Create(logbookType);
+        Assert.Null(bareLogbook.ExpeditionSaga);
+        var prepared = ExpeditionLogbooks.Prepare(wire.Player, bareLogbook);
+        Assert.NotNull(prepared.ExpeditionSaga);
+        Assert.Equal((byte)80, prepared.ExpeditionSaga!.AreaLevel);
+        Assert.NotEmpty(prepared.ExpeditionSaga.Areas);
+        Assert.Equal((byte)1, ExpeditionLogbooks.Create(0, new Random(1), false)!.ExpeditionSaga!.AreaLevel);
+
+        // 2. Chest rewards honor faction artifacts, logbook chance, Stacked Decks, and IncubatorStackable-only incubators.
+        var rewardMods = new (uint Stat, int Value)[]
+        {
+            (Stat.ExpeditionChestPctToDropVendorcurrencyfaction2, 100),
+            (Stat.ExpeditionChestLogbookChancePct, 100),
+            (Stat.ExpeditionChestPctToDropIncubators, 100),
+            (Stat.ExpeditionChestPctToDropStackeddecks, 100),
+        };
+        var rolled = ExpeditionEncounter.RollChestRewards(wire.Player, "Faction2", ExpeditionTables.ChestTier.High, rewardMods, 80, new Random(7));
+        Assert.Contains(rolled, i => Program.Items.ByHash(i.TypeHash)?.Id.StartsWith("Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_", StringComparison.Ordinal) == true);
+        Assert.Contains(rolled, i => Program.Items.ByHash(i.TypeHash)?.Id == ExpeditionLogbooks.Type && i.ExpeditionSaga is { AreaLevel: 80 });
+        Assert.Contains(rolled, i => Program.Items.ByHash(i.TypeHash)?.Class == "IncubatorStackable");
+        Assert.DoesNotContain(rolled, i => Program.Items.ByHash(i.TypeHash)?.Class == "Incubator");
+        Assert.Contains(rolled, i => Program.Items.ByHash(i.TypeHash)?.Id == "Metadata/Items/DivinationCards/DivinationCardDeck");
+
+        // 3. Unearthed chest opens cleanly on OnUse within widened reach (8) and drops rewards onto instance ground.
+        var previousLogic = Program.GameLogicOrNull;
+        var previousLifetime = Game.CombatLifetime;
+        var lifetime = new ModuleLifetime("Game");
+        Game.CombatLifetime = lifetime;
+        Program.SetGameLogic(new GameServer.Modules.Game.GameLogic(lifetime));
+        using var encounter = new ExpeditionEncounter();
+        using var questScope = GameEvents.AreaQuestFlags.Add("Expedition", encounter.QuestFlags);
+        Program.InGame.TryAdd(wire.Player, 0);
+        try
+        {
+            await encounter.OnAreaGenerated(_ => { }, wire.Player);
+            await encounter.OnPlayerEntered(_ => { }, wire.Player);
+            var plan = ExpeditionEncounter.MakePlan(wire.Player, 80)!;
+            var chestMarker = plan.Markers
+                .Where(m => m.Kind == ExpeditionTables.MarkerKind.Chest)
+                .OrderBy(m => (long)(m.Cell.X - plan.Detonator.X) * (m.Cell.X - plan.Detonator.X)
+                              + (long)(m.Cell.Y - plan.Detonator.Y) * (m.Cell.Y - plan.Detonator.Y))
+                .First();
+            var blastAt = layout.Near(chestMarker.Cell);
+            wire.Player.PlayerLife = 5000;
+            wire.Player.Walk.Teleport(plan.Detonator.X, plan.Detonator.Y, 0);
+            var tick = encounter.TickFor(wire.Player)!;
+            await tick(wire.Player, 0.1);
+            byte[] placePacket = [0x02, 0xca, ExpeditionTables.RulesetRow!.Value, 9, 0x00,
+                .. BitConverter.GetBytes(blastAt.X), .. BitConverter.GetBytes(blastAt.Y)];
+            Assert.True(await encounter.RulesetAction(wire.Player, placePacket));
+            uint detonatorId;
+            using (var saved = System.Text.Json.JsonDocument.Parse(instance.ContentState["Expedition.encounter.v1"]))
+                detonatorId = saved.RootElement.GetProperty("Detonator").GetUInt32();
+            Assert.True(await encounter.OnUse(wire.Player, new(detonatorId, 0x266, 1, 0) { Started = true }, 0));
+            await tick(wire.Player, 5.0);
+            await tick(wire.Player, 5.0);
+
+            uint chestId = 0;
+            (int X, int Y) chestCell = default;
+            using (var saved = System.Text.Json.JsonDocument.Parse(instance.ContentState["Expedition.encounter.v1"]))
+            {
+                foreach (var entry in saved.RootElement.GetProperty("Chests").EnumerateObject())
+                {
+                    chestId = uint.Parse(entry.Name);
+                    var cell = entry.Value.GetProperty("Cell");
+                    chestCell = (cell.GetProperty("Item1").GetInt32(), cell.GetProperty("Item2").GetInt32());
+                    Assert.True(entry.Value.GetProperty("Ready").GetBoolean());
+                    break;
+                }
+            }
+            Assert.NotEqual(0u, chestId);
+            var stand = layout.Near((chestCell.X + 6, chestCell.Y));
+            wire.Player.Walk.Teleport(stand.X, stand.Y, 0);
+            Assert.True(await encounter.OnUse(wire.Player, new(chestId, 0x266, 2, 0) { Started = true }, 0));
+            using (var saved = System.Text.Json.JsonDocument.Parse(instance.ContentState["Expedition.encounter.v1"]))
+                Assert.True(saved.RootElement.GetProperty("Chests").GetProperty(chestId.ToString()).GetProperty("Opened").GetBoolean());
+            Assert.NotEmpty(instance.Ground.All());
+            Assert.Equal((byte)1, ExpeditionWire.Object(chestMarker.ChestType, chestCell, 0, level: 80, opened: true)![19]);
+        }
+        finally
+        {
+            Program.InGame.TryRemove(wire.Player, out _);
+            lifetime.Stop(_ => { });
+            Game.CombatLifetime = previousLifetime;
+            if (previousLogic is not null) Program.SetGameLogic(previousLogic);
+        }
     }
 }

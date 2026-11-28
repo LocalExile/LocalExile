@@ -37,8 +37,9 @@ public static class ExpeditionTables
     public static (int Chests, int Explosives, int Remnants) Balance(int level) =>
         BalanceRows.TryGetValue(Math.Clamp(level, 1, 100), out var row) ? row : (Chests, Explosives, Remnants);
 
-    // [capture] 27 chests, 6 of them Mid and none High.
+    // [capture] 27 chests, 6 of them Mid and none High; High chests remain rare (~8%) so LeagueFaction<N>High can appear.
     public const double ChestMidChance = 0.22;
+    public const double ChestHighChance = 0.08;
     // [capture] 15 magic and 2 rare of the 197 dug-up monsters.
     public const double MagicChance = 0.076;
     public const double RareChance = 0.01;
@@ -262,6 +263,127 @@ public static class ExpeditionTables
     static Dictionary<int, (int, int, int)> BalanceRows = [];
     static Dictionary<string, (IReadOnlyList<string>, StateMachineData?)> ObjectTypeRows = [];
     static HashSet<string> ChestPathRows = [];
+
+    /// <summary>Faction reroll currencies indexed by faction 0..3 (Gwennen, Tujen, Rog, Dannig).</summary>
+    public static readonly string[] RerollCurrencyIds =
+    [
+        "Metadata/Items/Currency/CurrencyRefreshGambler",
+        "Metadata/Items/Currency/CurrencyRefreshBarter",
+        "Metadata/Items/Currency/CurrencyRefreshDealer",
+        "Metadata/Items/Currency/CurrencyRefreshSaga",
+    ];
+
+    /// <summary>Faction artifact ids indexed by [faction 0..3][tier 0..3] (Lesser, Greater, Grand, Exceptional).</summary>
+    public static readonly string[][] ArtifactIds =
+    [
+        ["Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction1_1", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction1_2",
+         "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction1_3", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction1_4"],
+        ["Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_1", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_2",
+         "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_3", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_4"],
+        ["Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction3_1", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction3_2",
+         "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction3_3", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction3_4"],
+        ["Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction4_1", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction4_2",
+         "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction4_3", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction4_4"],
+    ];
+
+    static readonly HashSet<string> ArmourClasses = new(StringComparer.Ordinal) { "Body Armour", "Helmet", "Gloves", "Boots", "Shield" };
+    static readonly HashSet<string> JewelleryClasses = new(StringComparer.Ordinal) { "Ring", "Amulet", "Belt" };
+
+    /// <summary>Cached per-catalog reward base-type pools so chest drop rolling performs only O(1) array indexing.</summary>
+    public sealed class RewardPools
+    {
+        public ItemCatalog.BaseType?[][] Artifacts { get; }
+        public ItemCatalog.BaseType?[] Rerolls { get; }
+        public ItemCatalog.BaseType? StackedDeck { get; }
+        public ItemCatalog.BaseType? DeliriumSplinter { get; }
+        public ItemCatalog.BaseType? RitualSplinter { get; }
+        public ItemCatalog.BaseType[] Incubators { get; }
+        public ItemCatalog.BaseType[] Essences { get; }
+        public ItemCatalog.BaseType[] Fossils { get; }
+        public ItemCatalog.BaseType[] BlightOils { get; }
+        public ItemCatalog.BaseType[] BreachSplinters { get; }
+        public ItemCatalog.BaseType[] LegionSplinters { get; }
+        public ItemCatalog.BaseType[] AtziriFragments { get; }
+        public ItemCatalog.BaseType[] Catalysts { get; }
+        public ItemCatalog.BaseType[] HeistContracts { get; }
+        public ItemCatalog.BaseType[] AbyssJewels { get; }
+        public ItemCatalog.BaseType[] Talismans { get; }
+        public ItemCatalog.BaseType[] Armour { get; }
+        public ItemCatalog.BaseType[] Jewellery { get; }
+        public ItemCatalog.BaseType[] Weapons { get; }
+        public ItemCatalog.BaseType[] Equipment { get; }
+
+        public RewardPools(ItemCatalog catalog)
+        {
+            Artifacts = [.. ArtifactIds.Select(row => row.Select(id => catalog.Find(id) is { Supported: true } t ? t : null).ToArray())];
+            Rerolls = [.. RerollCurrencyIds.Select(id => catalog.Find(id) is { Supported: true } t ? t : null)];
+            StackedDeck = catalog.Find("Metadata/Items/DivinationCards/DivinationCardDeck") is { Supported: true } sd ? sd : null;
+            DeliriumSplinter = catalog.Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } ds ? ds : null;
+            RitualSplinter = catalog.Find("Metadata/Items/Currency/CurrencyRitualSplinter") is { Supported: true } rs ? rs : null;
+
+            var incubators = new List<ItemCatalog.BaseType>();
+            var essences = new List<ItemCatalog.BaseType>();
+            var fossils = new List<ItemCatalog.BaseType>();
+            var oils = new List<ItemCatalog.BaseType>();
+            var breach = new List<ItemCatalog.BaseType>();
+            var legion = new List<ItemCatalog.BaseType>();
+            var atziri = new List<ItemCatalog.BaseType>();
+            var catalysts = new List<ItemCatalog.BaseType>();
+            var heist = new List<ItemCatalog.BaseType>();
+            var abyss = new List<ItemCatalog.BaseType>();
+            var talismans = new List<ItemCatalog.BaseType>();
+            var armour = new List<ItemCatalog.BaseType>();
+            var jewellery = new List<ItemCatalog.BaseType>();
+            var weapons = new List<ItemCatalog.BaseType>();
+            var equipment = new List<ItemCatalog.BaseType>();
+
+            foreach (var t in catalog.All)
+            {
+                if (!t.Supported) continue;
+                if (t.Class == "IncubatorStackable") incubators.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal)
+                    && !t.Name.StartsWith("Deafening ", StringComparison.Ordinal)) essences.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyDelveCrafting", StringComparison.Ordinal)) fossils.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/Currency/Mushrune", StringComparison.Ordinal)) oils.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyBreach", StringComparison.Ordinal)
+                    && t.Id.EndsWith("Shard", StringComparison.Ordinal)) breach.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyLegion", StringComparison.Ordinal)
+                    && t.Id.EndsWith("Shard", StringComparison.Ordinal)) legion.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/MapFragments/CurrencyVaalFragment1_", StringComparison.Ordinal)) atziri.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyJewelleryQuality", StringComparison.Ordinal)) catalysts.Add(t);
+                else if (t.Class == "HeistContract" && !t.Id.Contains("QuestContracts", StringComparison.Ordinal)) heist.Add(t);
+                else if (t.Class == "AbyssJewel") abyss.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/Amulets/Talismans/Talisman", StringComparison.Ordinal)) talismans.Add(t);
+
+                if (ItemDrops.Droppable(t) && ItemDrops.EquipmentClasses.Contains(t.Class))
+                {
+                    equipment.Add(t);
+                    if (ArmourClasses.Contains(t.Class)) armour.Add(t);
+                    else if (JewelleryClasses.Contains(t.Class)) jewellery.Add(t);
+                    else if (t.Components.Contains("Weapon")) weapons.Add(t);
+                }
+            }
+
+            Incubators = [.. incubators];
+            Essences = [.. essences];
+            Fossils = [.. fossils];
+            BlightOils = [.. oils];
+            BreachSplinters = [.. breach];
+            LegionSplinters = [.. legion];
+            AtziriFragments = [.. atziri];
+            Catalysts = [.. catalysts];
+            HeistContracts = [.. heist];
+            AbyssJewels = [.. abyss];
+            Talismans = [.. talismans];
+            Armour = [.. armour];
+            Jewellery = [.. jewellery];
+            Weapons = [.. weapons];
+            Equipment = [.. equipment];
+        }
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ItemCatalog, RewardPools> RewardPoolCache = new();
+    public static RewardPools RewardsFor(ItemCatalog catalog) => RewardPoolCache.GetValue(catalog, static c => new RewardPools(c));
 
     /// <summary>Builds this module's game data (its module's LoadData).</summary>
     public static void LoadGameData()
