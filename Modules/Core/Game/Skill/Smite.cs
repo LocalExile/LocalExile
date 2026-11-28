@@ -19,7 +19,7 @@ public static partial class Game
         int action = player.ActionCount;
         var source = SupportedSkill(player, id);
         int repeats = SkillsFor(player).IsVaal(gem.Effect) ? 0 : MeleeAttackRepeats(player, id);
-        double ruthless = RuthlessBlowMore(player, id, n => GolemStat(source.Stats, n));
+        RuthlessUse ruthless = CaptureRuthlessUse(player, id, n => GolemStat(source.Stats, n));
         for (int repeat = 0; repeat <= repeats; repeat++)
         {
             int index = repeat;
@@ -38,7 +38,7 @@ public static partial class Game
     internal static void ReleaseSmite(Player player,
         ProjectileSession session, ushort id, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint target, SkillCriticalRoll critical, ushort sequence,
-        int repeat, double ruthless, bool cryExerted = false, int ancestralTargets = 0, int? rallyingDamage = null,
+        int repeat, RuthlessUse ruthless, bool cryExerted = false, int ancestralTargets = 0, int? rallyingDamage = null,
         TraumaUse? traumaUse = null)
     {
         var skill = SupportedSkill(player, id);

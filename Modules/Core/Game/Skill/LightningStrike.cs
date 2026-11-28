@@ -28,7 +28,7 @@ static partial class Game
         var skill = SupportedSkill(player, skillId);
         bool frostBlades = IsFrostBlades(gem.Effect);
         bool wildStrike = IsWildStrike(gem.Effect);
-        double ruthless = RuthlessBlowMore(player, skillId, skill.Stats.GetValueOrDefault);
+        RuthlessUse ruthless = CaptureRuthlessUse(player, skillId, skill.Stats.GetValueOrDefault);
         List<ExtraProjectileStrike>? extras = null;
         byte[]? memoryBuff = null;
         if (!wildStrike)
@@ -78,7 +78,7 @@ static partial class Game
     static void ReleaseProjectileStrike(Player player, ProjectileSession session, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint targetId, SkillCriticalRoll criticalRoll, ushort sequence,
-        int repeat, bool cryExerted, double ruthlessMore, bool frostBlades, List<ExtraProjectileStrike>? extras, int ancestralTargets, int? rallyingDamage,
+        int repeat, bool cryExerted, RuthlessUse ruthlessUse, bool frostBlades, List<ExtraProjectileStrike>? extras, int ancestralTargets, int? rallyingDamage,
         TraumaUse? traumaUse)
     {
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
@@ -113,7 +113,7 @@ static partial class Game
         var extraHits = additionalTargets is { Count: > 0 } ? new HashSet<uint>() : null;
         if (primary.Target != 0 || extraHits is not null)
         {
-            var melee = AreaSkillHitForUse(ruthlessMore, player, skillId, gem, from, primary.Target != 0 ? primary.At : aim,
+            var melee = AreaSkillHitForUse(ruthlessUse, player, skillId, gem, from, primary.Target != 0 ? primary.At : aim,
                 immediate: true, sequence: sequence, criticalRoll: criticalRoll, targetId: primary.Target,
                 radiusOverride: reach + primary.StopRange, damageMore: more,
                 singleStrikeTarget: primary.Target, onHit: target =>

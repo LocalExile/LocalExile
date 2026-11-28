@@ -10,7 +10,7 @@ public static partial class Game
     static void CreateBladestormLocked(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical, (int X, int Y) at, (int X, int Y) aim,
-        double interval, ushort sequence, double now, double radiusMore, double damageMore, double ruthless,
+        double interval, ushort sequence, double now, double radiusMore, double damageMore, RuthlessUse ruthless,
         bool? cryExerted, int? rallyingDamage, int otherWarcries, SkillCriticalRoll critical)
     {
         var stats = CharacterPlayerStats(player);
@@ -88,7 +88,7 @@ public static partial class Game
         internal void PlaceBladestorm(
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, RetainedAreaAttack attack,
             (int X, int Y) origin, (int X, int Y) aim, bool sand, int limit, int radius, ushort sequence, double now,
-            double interval, double duration, double ruthless, bool? cryExerted, int? rallyingDamage, int moveIncreased,
+            double interval, double duration, RuthlessUse ruthless, bool? cryExerted, int? rallyingDamage, int moveIncreased,
             int blindLess, int otherWarcries = 0)
         {
             bladestorms ??= [];
@@ -149,7 +149,7 @@ public static partial class Game
                         criticalRoll: CaptureSkillCriticalRoll(Player, gem.Id), channelGeneration: null, targetId: 0,
                         repeat: 0, radiusOverride: radius, once: null, repeatDelay: 0, radiusMore: 1, sacrifice: null,
                         swingAt: null, triggeredCurrent: Current, discharge: null, strikeIndex: 0, firstContactAt: null,
-                        ruthlessMore: ruthless, priorTargets: null, scaledBlastChaos: 0, singleStrikeTarget: null,
+                        ruthlessUse: ruthless, priorTargets: null, scaledBlastChaos: 0, singleStrikeTarget: null,
                         onHit: null, scheduledSession: this, cryExerted, prepaidRawExtra: 0, baseChaos: 0, hammer: null,
                         retainedAttack: attack, rallyingDamage: rallyingDamage, extraOtherWarcries: otherWarcries);
                     if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Bladestorm hit must not yield.");

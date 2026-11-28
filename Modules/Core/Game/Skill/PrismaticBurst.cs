@@ -97,7 +97,7 @@ public static partial class Game
                 actionToken: null, cooldownUse: null, melee: false, damageMore: 1, excludeMonster: 0, critical,
                 channelGeneration: null, targetId: 0, repeat: 0, radiusOverride: null, once: null, repeatDelay: 0,
                 radiusMore: 1, sacrifice: null, swingAt: null, triggeredCurrent: Current, discharge: null,
-                strikeIndex: 0, firstContactAt: null, ruthlessMore: 1, priorTargets: null, scaledBlastChaos: 0,
+                strikeIndex: 0, firstContactAt: null, ruthlessUse: RuthlessUse.None, priorTargets: null, scaledBlastChaos: 0,
                 singleStrikeTarget: null, onHit: null, scheduledSession: null, cryExerted: false,
                 prepaidRawExtra: 0, baseChaos: 0, hammer: null, nearbyOnly: true, triggeredSpellSource: source);
         });

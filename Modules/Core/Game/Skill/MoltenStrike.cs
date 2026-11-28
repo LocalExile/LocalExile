@@ -148,7 +148,7 @@ public static partial class Game
         int InitialStat(uint k) => initialStats.GetValueOrDefault(k);
         if (InitialStat(Stat.BaseDealNoDamage) != 0) return Task.CompletedTask;
 
-        double ruthless = RuthlessBlowMore(player, skillId, InitialStat);
+        var ruthless = CaptureRuthlessUse(player, skillId, InitialStat);
         int meleeRepeats = MeleeAttackRepeats(player, skillId);
         double attackSeconds = SupportedAttackSeconds(player, skillId, sequence);
         double repeatInterval = meleeRepeats > 0 ? attackSeconds : 0;
@@ -191,13 +191,13 @@ public static partial class Game
         int repeat, int totalRepeats, double attackSeconds, double repeatDelay, double ruthless,
         bool fifthAttack = false, ushort armFifthBuff = 0, bool cryExerted = false, int ancestralTargets = 0, int? rallyingDamage = null) =>
         ExecuteMoltenStrikeSwing(player, skillId, gem, from, to, recoveryGeneration, targetId, sequence, actionToken,
-            cooldownUse, criticalRoll, swingAt, repeat, totalRepeats, attackSeconds, repeatDelay, ruthless,
+            cooldownUse, criticalRoll, swingAt, repeat, totalRepeats, attackSeconds, repeatDelay, new(ruthless, 1, 0),
             fifthAttack, armFifthBuff, cryExerted, ancestralTargets, rallyingDamage, traumaUse: null);
 
     internal static async Task ExecuteMoltenStrikeSwing(Player player, ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) to, int recoveryGeneration, uint targetId, ushort sequence,
         int? actionToken, CooldownUseTicket? cooldownUse, SkillCriticalRoll criticalRoll, double? swingAt,
-        int repeat, int totalRepeats, double attackSeconds, double repeatDelay, double ruthless,
+        int repeat, int totalRepeats, double attackSeconds, double repeatDelay, RuthlessUse ruthless,
         bool fifthAttack, ushort armFifthBuff, bool cryExerted, int ancestralTargets, int? rallyingDamage, TraumaUse? traumaUse)
     {
         var paidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : player.VaalUse;
@@ -348,7 +348,7 @@ public static partial class Game
                 var hit = SupportedSwingHit(player, skillId, hand, w => SupportedHitInputsFor(player, skillId, weapon: w) is { } inputs
                     ? SupportedHitFrom(inputs, suppress: true, addedPhysical, additionalIncreased: exertedIncreased)
                     : SupportedHitFor(player, skillId, suppress: true, weapon: w));
-                return ruthless == 1 ? hit : hit.Scale(ruthless);
+                return ruthless.HitMore == 1 ? hit : hit.Scale(ruthless.HitMore);
             }
             var meleeHit = MeleeHit(default);
             int criticalMultiplierBase = SupportedCriticalMultiplier(player, skillId, swingWeapon);
@@ -359,7 +359,7 @@ public static partial class Game
             var ignite = SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased);
             var bleed = SupportedBleed(player, skillId, spell: false, playerStats, swingWeapon, melee: true, exertedIncreased);
             var poison = SupportedPoison(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased);
-            double ailmentMore = repeatMore * ExertedAttackMore(skillStats, cryExerted, otherWarcries, rallyingDamage,
+            double ailmentMore = ruthless.AilmentMore * repeatMore * ExertedAttackMore(skillStats, cryExerted, otherWarcries, rallyingDamage,
                 playerStats, ambush: criticalRoll.AmbushExerted);
             ignite = RepeatAilment(ignite, ailmentMore);
             bleed = RepeatAilment(bleed, ailmentMore);
@@ -436,6 +436,7 @@ public static partial class Game
                     critical ? criticalImpale : impale, more).Damage;
                 var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats,
                     weaponClass: (swingWeapon ?? WeaponFor(player)).ItemClass ?? "");
+                if (ruthless.BaseStunSeconds > 0) stun = stun with { BaseSeconds = ruthless.BaseStunSeconds };
                 var mAt = m.Walk.Position(now);
                 var rampageSource = RampageOnMeleeHitLocked(player, m, melee: true, playerStats);
                 bool pyreTarget = skillStats.GetValueOrDefault(PyreTriggerChance) > 0 && m.Ignites.IgnitedAt(now);

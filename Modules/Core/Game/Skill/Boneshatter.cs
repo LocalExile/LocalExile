@@ -130,7 +130,7 @@ static partial class Game
         int repeats = MeleeAttackRepeats(player, skillId);
         int action = player.ActionCount;
         var source = SupportedSkill(player, skillId);
-        double ruthless = RuthlessBlowMore(player, skillId, source.Stats.GetValueOrDefault);
+        RuthlessUse ruthless = CaptureRuthlessUse(player, skillId, source.Stats.GetValueOrDefault);
         traumaUse ??= SkillGrantsTrauma(source.Stats) ? new TraumaUse() : null;
         for (int repeat = 0; repeat <= repeats; repeat++)
         {
@@ -152,7 +152,7 @@ static partial class Game
     static bool ReleaseBoneshatter(Player player, ProjectileSession session, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint targetId, SkillCriticalRoll criticalRoll, ushort sequence,
-        int repeat, bool cryExerted, double ruthless, TraumaUse? traumaUse, int ancestralTargets, int? rallyingDamage)
+        int repeat, bool cryExerted, RuthlessUse ruthless, TraumaUse? traumaUse, int ancestralTargets, int? rallyingDamage)
     {
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
         var source = SupportedSkill(player, skillId);
