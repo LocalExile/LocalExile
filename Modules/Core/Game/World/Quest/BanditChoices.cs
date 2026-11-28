@@ -161,6 +161,9 @@ public static class BanditChoices
     static bool Available(Player player, Bandit bandit) =>
         QuestsOf(player).OnMonsterKilled(bandit.Area, bandit.Variety).Contains(bandit.Killed);
 
+    // Hold the lord while the quest is unfinished; once it is finished, hold only the lord
+    // whose reward this character took. Another lord with Killed unset is a normal hostile
+    // boss again instead of a held, silent one.
     static bool CanHoldFor(Player player, Bandit bandit) =>
         Available(player, bandit) && !player.Character.HasQuestFlag(bandit.Killed)
         && (player.Character.HasQuestFlag(bandit.Reward) || !Finished(player.Character.HasQuestFlag));
@@ -636,8 +639,8 @@ public static class BanditChoices
                 if (resolved.Count > 0)
                 {
                     bool anyKill = resolved.Any(r => r.State == InstanceNpcs.VoteStateKillBandit);
-                    string[] previous = [.. All.Where(b => b != bandit).SelectMany(b => new[] { b.Ally, b.Started })];
-                    string[] chosen = [bandit.Ally, bandit.Started];
+                    string[] previous = [.. All.Where(b => b != bandit).Select(b => b.Ally)];
+                    string[] chosen = [bandit.Ally, AfterFight];
 
                     Saves.Atomically(() =>
                     {
