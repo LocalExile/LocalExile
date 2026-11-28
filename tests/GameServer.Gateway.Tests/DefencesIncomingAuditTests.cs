@@ -5,12 +5,20 @@ namespace GameServer.Gateway.Tests;
 
 public class DefencesIncomingAuditTests
 {
+    sealed class NonCritRolls : Random
+    {
+        public override int Next(int maxValue) => Math.Max(0, maxValue - 1);
+        public override int Next(int minValue, int maxValue) => minValue;
+        public override double NextDouble() => 0.0;
+    }
+
     static Player MakePlayer(string prefix)
     {
         var player = new Player(new(1, prefix, 100, 100, 100, 100, null, []), 1, 1)
         {
             Character = { Name = prefix + Guid.NewGuid().ToString("N"), ClassRow = 1 }, // Duelist
             PlayerLife = 1000,
+            IncomingHitRandom = new NonCritRolls(),
         };
         player.Walk.Teleport(10, 10, 0);
         player.ApplyMovementSpeed();
