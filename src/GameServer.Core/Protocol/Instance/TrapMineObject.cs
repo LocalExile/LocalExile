@@ -18,7 +18,8 @@ public sealed record TrapMineObject(int X, int Y, bool Mine, IReadOnlyList<Grant
         Pool(w, 1); Pool(w, 0); Pool(w, 0); w.U8(0);
         w.WStr32("").U16(0).U8(0).U32(0).U32(0).U8(0x40).U8(0);
         PlayerObject.WriteSkillList(w, Skills);
-        if (Mine) new StateMachineData([], 0).Write(w);
+        // No StateMachine: every trap and mine type reads 8 components on create, Positioned through
+        // DiesAfterTime (client.db object_types), and StateMachine comes after that read prefix.
         w.U8(0);
         return w.ToArray();
     }
