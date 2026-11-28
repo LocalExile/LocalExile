@@ -5,6 +5,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Multistrike reselects targets for the player's repeat swings. The ranking uses the first aim and the targets picked by earlier swings.
 - Storm Call: each landing sets a marker that strikes when the duration ends and calls down the others.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Holy Sweep's art: base `skill_art_variation` 2 plus the worn effect's value.

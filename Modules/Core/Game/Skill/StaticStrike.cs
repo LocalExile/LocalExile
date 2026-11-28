@@ -48,6 +48,7 @@ static partial class Game
         int repeats = MeleeAttackRepeats(player, skillId);
         int action = player.ActionCount;
         var source = SupportedSkill(player, skillId);
+        var repeatTargets = CaptureMeleeRepeatTargets(player, skillId, source, repeats, sequence, targetId, aim);
         var ruthless = CaptureRuthlessUse(player, skillId, source.Stats.GetValueOrDefault);
         bool Valid() => session.Active && player.ActionInterruptionGeneration == recoveryGeneration
             && (ticket?.Current(player) ?? PlayerStateAllowsAction(player))
@@ -56,12 +57,17 @@ static partial class Game
         for (int repeat = 0; repeat <= repeats; repeat++)
         {
             int index = repeat;
-            session.Runtime.Schedule(ProjectileRuntime.Time(acceptedAt + contact + repeat * duration),
+            double start = acceptedAt + repeat * duration;
+            bool RepeatValid() => Valid() && (index == 0 || player.ActionCount == action);
+            ScheduleMeleeRepeatTarget(session, repeatTargets, index, start, RepeatValid);
+            session.Runtime.Schedule(ProjectileRuntime.Time(start + contact),
                 () =>
                 {
-                    if (Valid() && (index == 0 || player.ActionCount == action))
-                        ReleaseStaticStrike(player, session, skillId, gem, from, aim, targetId,
-                            criticalRoll, sequence, index, cryExerted, ruthless, ancestralTargets, rallyingDamage, traumaUse);
+                    if (!RepeatValid()) return;
+                    var hit = index > 0 && repeatTargets is not null
+                        ? repeatTargets.Select(index, ProjectileWorldTime(player)) : new(targetId, aim);
+                    ReleaseStaticStrike(player, session, skillId, gem, from, hit.At, hit.Target,
+                        criticalRoll, sequence, index, cryExerted, ruthless, ancestralTargets, rallyingDamage, traumaUse);
                 });
         }
         return Task.CompletedTask;

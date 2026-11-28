@@ -2636,9 +2636,11 @@ public static partial class Game
         int meleeRepeats = channelled || spellRepeats > 0 ? 0 : MeleeAttackRepeats(player, skillId);
         double repeatInterval = meleeRepeats > 0 ? SupportedAttackSeconds(player, skillId, sequence) : 0;
         if (meleeRepeats > 0) actionToken ??= player.ActionCount;
-        var repeatStats = meleeRepeats > 0 ? SupportedSkill(player, skillId).Stats : null;
+        var repeatStats = meleeRepeats > 0 ? supported.Stats : null;
         RuthlessUse? repeatRuthless = repeatStats is null ? null : CaptureRuthlessUse(player, skillId,
             key => repeatStats.GetValueOrDefault(key));
+        var repeatTargets = CaptureMeleeRepeatTargets(player, skillId, supported, meleeRepeats, sequence, targetId, to);
+        if (repeatTargets is not null) swingAt ??= AreaTime(player);
         // Fist of War: every ancestral_slam_interval_duration the next slam use is the big hit (more damage and area).
         double fistMore = 1;
         double radiusMore = seismicArea is int extraArea ? SkillArea.RadiusMultiplier(extraArea) : 1;
@@ -2768,7 +2770,7 @@ public static partial class Game
                     sequence: sequence, actionToken: actionToken, cooldownUse: cooldownUse, criticalRoll: criticalRoll,
                     targetId: targetId, repeat: pair, swingAt: pairAt, sacrifice: sacrifice, cryExerted: cryExerted,
                     damageMore: MeleeRepeatDamageMore(player, skillId, pair), strikeSeconds: duration, ancestralTargets: ancestralTargets,
-                    rallyingDamage: rallyingDamage, traumaUse: traumaUse));
+                    rallyingDamage: rallyingDamage, traumaUse: traumaUse, repeatTargets: repeatTargets));
                 pairAt += duration;
             }
             await Task.WhenAll(jobs);
@@ -2852,7 +2854,7 @@ public static partial class Game
                 damageMore: fistMore * (reoccurrence ? reoccurrenceMore : 1) * (meleeRepeats > 0 ? MeleeRepeatDamageMore(player, skillId, repeat) : 1),
                 discharge: discharge, cryExerted: cryExerted, hitAndAilmentMore: (beidat?.More ?? 1) * useDamageMore,
                 seismicExerted: seismicArea.HasValue, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage,
-                traumaUse: traumaUse));
+                traumaUse: traumaUse, repeatTargets: repeatTargets));
             Hit(to);
             foreach (var area in cascadeAreas) Hit(area);
         }
@@ -3460,7 +3462,7 @@ public static partial class Game
         BladeFlurryChannel? flurryRelease = null, bool nearbyOnly = false, bool seismicExerted = false, int ancestralTargets = 0,
         int? rallyingDamage = null, RetainedAreaAttack? retainedAttack = null, IReadOnlyList<uint>? contactTargets = null,
         double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
-        TraumaUse? traumaUse = null, SupportedGem? triggeredSpellSource = null) =>
+        TraumaUse? traumaUse = null, SupportedGem? triggeredSpellSource = null, MeleeRepeatTargets? repeatTargets = null) =>
         AreaSkillHitStrike(player, skillId, gem, from, to, immediate, sequence, actionToken, cooldownUse,
             melee, damageMore, excludeMonster, criticalRoll, channelGeneration, targetId, repeat, radiusOverride, once,
             repeatDelay, radiusMore, sacrifice, swingAt, triggeredCurrent, discharge, 0, null, ruthlessUse, null, scaledBlastChaos,
@@ -3473,7 +3475,7 @@ public static partial class Game
             flurryRelease: flurryRelease, nearbyOnly: nearbyOnly, seismicExerted: seismicExerted, ancestralTargets: ancestralTargets,
             rallyingDamage: rallyingDamage, contactTargets: contactTargets, hitMore: hitMore, spellMore: spellMore, ailmentMore: ailmentMore,
             forceCritical: forceCritical, incinerateWave: incinerateWave, traumaUse: traumaUse,
-            triggeredSpellSource: triggeredSpellSource);
+            triggeredSpellSource: triggeredSpellSource, repeatTargets: repeatTargets);
 
     private static async Task AreaSkillHitStrike(Player player,
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) from, (int X, int Y) to,
@@ -3494,7 +3496,8 @@ public static partial class Game
         IReadOnlyList<uint>? contactTargets = null, BladeFlurryChannel? flurryRelease = null, bool nearbyOnly = false,
         LacerateUse? lacerate = null, SupportedGem? triggeredSpellSource = null, bool seismicExerted = false,
         int ancestralTargets = 0, int? rallyingDamage = null, TraumaUse? traumaUse = null, int extraOtherWarcries = 0,
-        double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null)
+        double hitMore = 1, double spellMore = 1, double ailmentMore = 1, bool forceCritical = false, IncinerateWave? incinerateWave = null,
+        MeleeRepeatTargets? repeatTargets = null)
     {
         var paidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : player.VaalUse;
         var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
@@ -3518,6 +3521,17 @@ public static partial class Game
                 || paidVaal is not null && VaalAdmissionCurrent(player, paidVaal))
             && (channelGeneration is not int generation || ChannelCurrent(player, skillId, actionToken ?? player.ActionCount, generation));
         if (!Current()) return;
+        if (repeat > 0 && repeatTargets is not null && swingAt is double began)
+        {
+            await WaitForMeleeRepeat(player, began + repeatDelay);
+            if (!Current() || !PlayerStateAllowsAction(player)) return;
+            using (ProjectileMutation(player))
+            {
+                double now = ProjectileWorldTime(player);
+                from = player.Walk.Position(now);
+                (targetId, to) = repeatTargets.Select(repeat, now);
+            }
+        }
         var currentGem = SupportedSkill(player, skillId);
         var admittedGem = lacerate?.Source ?? flurryRelease?.Source ?? infernalBlast?.Source ?? retainedAttack?.Gem
             ?? triggeredSpellSource ?? currentGem;
@@ -4109,7 +4123,8 @@ public static partial class Game
             else if (infernalStrike && singleStrikeTarget is null)
             {
                 int extraReach = MeleeSkillReach(player, weapon, gem.Effect, skillStats) - WeaponFor(player).Range;
-                uint primary = LightningStrikeTarget(player, player.Walk.Position(now), to, targetId, now, extraReach);
+                uint primary = repeat > 0 && repeatTargets is not null && targetId == 0
+                    ? 0 : LightningStrikeTarget(player, player.Walk.Position(now), to, targetId, now, extraReach);
                 found = primary != 0 && player.Area.Monsters.TryGetValue(primary, out var struckTarget)
                     ? TargetsAt(struckTarget.Walk.Position(now)).Where(e => e.Key == primary).ToList() : [];
             }
@@ -4120,7 +4135,7 @@ public static partial class Game
                 if (requested != 0 && player.Area.Monsters.TryGetValue(requested, out var selected))
                     centre = selected.Walk.Position(now);
                 int strikeReach = MeleeSkillReach(player, weapon, gem.Effect, skillStats) + 2;
-                found = TargetsAt(centre)
+                found = requested == 0 && repeat > 0 && repeatTargets is not null ? [] : TargetsAt(centre)
                     .Where(entry => (requested == 0 || entry.Key == requested) && !entry.Value.WorldHidden
                         && SwingInReach(player, entry.Value, from, entry.At, strikeReach))
                     .OrderBy(entry => entry.Distance).ThenBy(entry => entry.Key).Take(1).ToList();

@@ -15,7 +15,7 @@ public static partial class Game
     static (List<uint> Spirit, ((int X, int Y) Player, (int X, int Y) Centre)? Echo, byte[]? MemoryBuff)
         StrikeExtrasLocked(Player player, ushort skillId,
         int effect, IReadOnlyDictionary<uint, int> ownStats, (int X, int Y) playerAt, (int X, int Y) centre, ushort sequence,
-        uint mainTarget, double now, Func<uint>? groundTarget = null, int exertedTargets = 0)
+        uint mainTarget, double now, Func<uint>? groundTarget = null, int exertedTargets = 0, bool recordLocation = true)
     {
         var skills = SkillsFor(player);
         if (effect < 0 || !skills.IsStrike(effect)) return ([], null, null);
@@ -37,7 +37,7 @@ public static partial class Game
                 .Select(e => new StrikeTargets.Candidate(e.Key, e.Value.Walk.Position(now), LivingCollision.Size(e.Value))),
             playerAt, StrikeTargets.Range(Get(Stat.ExtraTargetTargetingDistancePlusPct)), count, sequence, player.Id,
             mainTarget == 0 ? new HashSet<uint>() : [mainTarget]);
-        if (Get(Stat.MeleeStrikeSkillStrikePreviousLocation) == 0
+        if (!recordLocation || Get(Stat.MeleeStrikeSkillStrikePreviousLocation) == 0
             || !StrikeTargets.StrikesPreviousLocation(Get, strike: true, WeaponProfileFor(player, activeSet: true).Melee))
             return (spirit, null, null);
         var echo = player.StrikeLocations.UseWithOrigin(skillId, playerAt, centre);

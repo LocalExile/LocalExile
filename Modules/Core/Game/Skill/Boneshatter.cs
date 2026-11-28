@@ -130,19 +130,25 @@ static partial class Game
         int repeats = MeleeAttackRepeats(player, skillId);
         int action = player.ActionCount;
         var source = SupportedSkill(player, skillId);
+        var repeatTargets = CaptureMeleeRepeatTargets(player, skillId, source, repeats, sequence, targetId, aim);
         RuthlessUse ruthless = CaptureRuthlessUse(player, skillId, source.Stats.GetValueOrDefault);
         traumaUse ??= SkillGrantsTrauma(source.Stats) ? new TraumaUse() : null;
         for (int repeat = 0; repeat <= repeats; repeat++)
         {
             int index = repeat;
-            session.Runtime.Schedule(ProjectileRuntime.Time(acceptedAt + contact + repeat * duration), () =>
+            double start = acceptedAt + repeat * duration;
+            bool Valid() => session.Active && player.ActionInterruptionGeneration == recoveryGeneration
+                && (ticket?.Current(player) ?? PlayerStateAllowsAction(player))
+                && (index == 0 || player.ActionCount == action)
+                && SameTriggerSource(source, SupportedSkill(player, skillId))
+                && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null;
+            ScheduleMeleeRepeatTarget(session, repeatTargets, index, start, Valid);
+            session.Runtime.Schedule(ProjectileRuntime.Time(start + contact), () =>
             {
-                if (!session.Active || player.ActionInterruptionGeneration != recoveryGeneration
-                    || !(ticket?.Current(player) ?? PlayerStateAllowsAction(player))
-                    || (index != 0 && player.ActionCount != action)
-                    || !SameTriggerSource(source, SupportedSkill(player, skillId))
-                    || GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null) return;
-                ReleaseBoneshatter(player, session, skillId, gem, from, aim, targetId,
+                if (!Valid()) return;
+                var hit = index > 0 && repeatTargets is not null
+                    ? repeatTargets.Select(index, ProjectileWorldTime(player)) : new(targetId, aim);
+                ReleaseBoneshatter(player, session, skillId, gem, from, hit.At, hit.Target,
                     criticalRoll, sequence, index, cryExerted, ruthless, traumaUse, ancestralTargets, rallyingDamage);
             });
         }

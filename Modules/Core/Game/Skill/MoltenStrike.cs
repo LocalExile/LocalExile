@@ -144,7 +144,8 @@ public static partial class Game
     {
         var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
         if (!hitPlan.CanHit) return Task.CompletedTask;
-        var initialStats = SupportedSkill(player, skillId).Stats;
+        var source = SupportedSkill(player, skillId);
+        var initialStats = source.Stats;
         int InitialStat(uint k) => initialStats.GetValueOrDefault(k);
         if (InitialStat(Stat.BaseDealNoDamage) != 0) return Task.CompletedTask;
 
@@ -153,6 +154,7 @@ public static partial class Game
         double attackSeconds = SupportedAttackSeconds(player, skillId, sequence);
         double repeatInterval = meleeRepeats > 0 ? attackSeconds : 0;
         double acceptedAt = swingAt ?? AreaTime(player);
+        var repeatTargets = CaptureMeleeRepeatTargets(player, skillId, source, meleeRepeats, sequence, targetId, to);
         var roll = criticalRoll ?? CaptureSkillCriticalRoll(player, skillId);
         bool hasFifthMechanic = InitialStat(Stat.MoltenStrikeEvery5thAttackFireXAdditionalProjectiles) > 0
             || InitialStat(Stat.MoltenStrikeEvery5thAttackProjectilesDamagePlusPctFinal) != 0;
@@ -181,7 +183,7 @@ public static partial class Game
             jobs.Add(ExecuteMoltenStrikeSwing(player, skillId, gem, from, to,
                 recoveryGeneration, targetId, sequence, actionToken, cooldownUse, roll, acceptedAt,
                 repeat, meleeRepeats, attackSeconds, repeat * repeatInterval, ruthless,
-                fifthAttack, repeat == 0 ? armFifthBuff : (ushort)0, cryExerted, ancestralTargets, rallyingDamage, traumaUse));
+                fifthAttack, repeat == 0 ? armFifthBuff : (ushort)0, cryExerted, ancestralTargets, rallyingDamage, traumaUse, repeatTargets));
         return Task.WhenAll(jobs);
     }
 
@@ -194,11 +196,12 @@ public static partial class Game
             cooldownUse, criticalRoll, swingAt, repeat, totalRepeats, attackSeconds, repeatDelay, new(ruthless, 1, 0),
             fifthAttack, armFifthBuff, cryExerted, ancestralTargets, rallyingDamage, traumaUse: null);
 
-    internal static async Task ExecuteMoltenStrikeSwing(Player player, ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+    static async Task ExecuteMoltenStrikeSwing(Player player, ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) to, int recoveryGeneration, uint targetId, ushort sequence,
         int? actionToken, CooldownUseTicket? cooldownUse, SkillCriticalRoll criticalRoll, double? swingAt,
         int repeat, int totalRepeats, double attackSeconds, double repeatDelay, RuthlessUse ruthless,
-        bool fifthAttack, ushort armFifthBuff, bool cryExerted, int ancestralTargets, int? rallyingDamage, TraumaUse? traumaUse)
+        bool fifthAttack, ushort armFifthBuff, bool cryExerted, int ancestralTargets, int? rallyingDamage, TraumaUse? traumaUse,
+        MeleeRepeatTargets? repeatTargets = null)
     {
         var paidVaal = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null ? null : player.VaalUse;
         bool Current() => PlayerStateAllowsAction(player)
@@ -239,12 +242,25 @@ public static partial class Game
         }
         if (Replaced()) return;
 
+        if (repeat > 0 && repeatTargets is not null)
+        {
+            await WaitForMeleeRepeat(player, swung + repeatDelay);
+            if (Replaced() || !Current()) return;
+        }
         List<uint> spirit = [];
         ((int X, int Y) Player, (int X, int Y) Centre)? echo = null;
         byte[]? memoryBuff = null;
         using (ProjectileMutation(player))
+        {
+            if (repeat > 0 && repeatTargets is not null)
+            {
+                double now = ProjectileWorldTime(player);
+                from = player.Walk.Position(now);
+                (targetId, to) = repeatTargets.Select(repeat, now);
+            }
             (spirit, echo, memoryBuff) = StrikeExtrasLocked(player, skillId, gem.Effect, startStats, from, to,
                 sequence, targetId, ProjectileWorldTime(player), exertedTargets: ancestralTargets);
+        }
         if (memoryBuff is not null && repeat == 0)
             await SendWorldRecord(player, player.Id, memoryBuff,
                 $"0x01c1 player buff skill_location_memory for skill 0x{skillId:x4}");
@@ -287,7 +303,7 @@ public static partial class Game
             var struck = new HashSet<uint>();
             uint? primaryId = targetId != 0
                 ? targetId
-                : MoltenStrikeGeometry.SelectGroundStrikeTarget(
+                : repeat > 0 && repeatTargets is not null ? null : MoltenStrikeGeometry.SelectGroundStrikeTarget(
                     player.Area.Monsters.Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null)
                         .Select(e => (e.Key, e.Value.Walk.Position(now), LivingCollision.Size(e.Value))),
                     playerAt, to, weapon.Range);
