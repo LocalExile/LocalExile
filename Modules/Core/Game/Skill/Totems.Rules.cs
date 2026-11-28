@@ -963,7 +963,8 @@ public static partial class Game
         int extraShockChance = 0, CascadePulse? cascade = null, long baseChaos = 0,
         Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onHit = null, SkillCriticalRoll? sharedCritical = null,
         SupportedGem? capturedGem = null,
-        uint hexblastTarget = 0, double? ailmentDamageMore = null)
+        uint hexblastTarget = 0, double? ailmentDamageMore = null,
+        IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null)
     {
         var skill = capturedGem ?? SupportedSkill(player, totem.SkillId);
         uint? sourceLife = SkillsFor(player).EffectId(skill.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect ? totem.MaxLife : null;
@@ -1004,7 +1005,8 @@ public static partial class Game
         {
             double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
             var targetAt = m.Walk.Position(now);
-            if (!TotemTargetable(m) || cascade is not null && m.WorldHidden || MonsterAsleep(player, id) || Dist(targetAt, centre) > radius
+            if (!TotemTargetable(m) || cascade is not null && m.WorldHidden || MonsterAsleep(player, id)
+                || selected is null && Dist(targetAt, centre) > radius
                 || hexblast && !SpellTotemTargetable(player, id, m)
                 || covers?.Invoke(targetAt) == false || targetFilter?.Invoke(id, targetAt) == false) return;
             double conduitShock = shockConduit ? m.Ailments.Magnitude(ConduitShock, now) : 0;
@@ -1091,7 +1093,7 @@ public static partial class Game
             Contact(hexblastTarget, primary);
             if (!splash) return;
         }
-        foreach (var (id, target) in player.Area.MonstersNear(centre, radius).ToArray())
+        foreach (var (id, target) in selected ?? player.Area.MonstersNear(centre, radius).ToArray())
         {
             if (id == hexblastTarget) continue;
             if (ringArt is not int variation) { Contact(id, target); continue; }

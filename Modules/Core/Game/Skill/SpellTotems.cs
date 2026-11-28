@@ -318,6 +318,8 @@ public static partial class Game
             bool nativeChannel = effect == WitherEffect || NativeProjectileTotem(player, gem.Effect);
             if (effect == TrarthanBargain)
                 range = Math.Min(range, SkillRadius(player, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
+            else if (IsBloodTendrils(effect))
+                range = Math.Min(range, BloodTendrilReach);
             else if (effect is "ShockNova" or "ShockNovaRoyale")
                 range = Math.Min(range, SkillRadius(player, 26, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
             FormationTargets.TryGetValue(totem, out var formation);
@@ -571,8 +573,15 @@ public static partial class Game
                     var caster = TotemCasterStats(CharacterPlayerStats(player));
                     int radius = SkillRadius(player, SkillArea.BaseRadius(effect, spell.Stats.GetValueOrDefault), spell.Stats,
                         spell: true, gem.Effect, caster);
-                    var centre = effect == "ReapAltX" ? totem.At : ReleaseAim();
-                    TotemNovaLocked(player, session, totem, centre, radius, sequence);
+                    var releasedAim = ReleaseAim();
+                    if (IsBloodTendrils(effect))
+                    {
+                        var selected = SelectBloodTendrils(player, totem.At, releasedAim, target.Id,
+                            ProjectileWorldTime(player), spell.Stats, caster);
+                        TotemNovaLocked(player, session, totem, totem.At, BloodTendrilReach, sequence, selected: selected);
+                    }
+                    else
+                        TotemNovaLocked(player, session, totem, SpellCentre(player, gem.Effect, totem.At, releasedAim), radius, sequence);
                 });
                 continue;
             }

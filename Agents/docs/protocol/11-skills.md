@@ -4273,6 +4273,8 @@ buffs), `Modules/Core/Game/Combat/Resources/Charges.cs` (the Gateway glue) and `
 - **Exsanguinate and Reap debuffs.** BuffDefinitions rows 1794 and 1823 present the physical damage debuffs.
   Exsanguinate has up to three applications with separate deadlines. The strongest active Reap application deals damage.
   Both use the levelled physical damage-per-minute stat and the monster's current physical damage taken.
+  Blood tendrils use the gem's beam count and chain count. The cone currently uses a 30-degree half-angle.
+  The chain search uses the 50-cell base and chaining range adjustment seen in the 3.29.3c beam travel calculation.
 - **Death and area changes.** Death takes every gained charge at once (`PlayerDied`; BuffDefinitions `CancelOnDeath`
   on the three rows), so a pause or Resurrect in Town cannot keep them; the minimum stays. An area change (`Transfer`)
   hands the charges to the destination ticket with the time they had left;

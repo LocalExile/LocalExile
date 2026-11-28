@@ -101,8 +101,9 @@ public static partial class Game
         }
         if (brandOrigin is { } origin && TriggerAreaSpell(player, gem))
             return () => session.Enqueue(() => AreaSkillHitForUse(null, player,
-                id, skill, origin, aim, immediate: true, triggeredCurrent: current, brandedTarget: brandedTarget));
-        return () => session.Enqueue(() => ReleaseTriggeredNonProjectile(player, session, id, aim, current));
+                id, skill, origin, aim, immediate: true, targetId: IsBloodTendrils(SkillsFor(player).EffectId(gem.Effect)) ? preferredTarget : 0,
+                triggeredCurrent: current, brandedTarget: brandedTarget));
+        return () => session.Enqueue(() => ReleaseTriggeredNonProjectile(player, session, id, aim, current, preferredTarget));
     }
 
     static bool PlacedUtilityPayload(string? effect) =>
@@ -110,7 +111,7 @@ public static partial class Game
         || IsContagionEffect(effect) || CurseCatalog.All.ContainsKey(effect ?? "");
 
     public static async Task ReleaseTriggeredNonProjectile(Player player, ProjectileSession session, ushort id,
-        (int X, int Y) aim, Func<bool> current)
+        (int X, int Y) aim, Func<bool> current, uint preferredTarget = 0)
     {
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
@@ -130,7 +131,8 @@ public static partial class Game
             await ResolveCastBrand(player, id, skill, aim, recoveryGeneration: null, current);
         else if (TriggerAreaSpell(player, gem))
             await AreaSkillHit(player, id, skill,
-                player.Walk.Position(AreaTime(player)), aim, immediate: true, triggeredCurrent: current);
+                player.Walk.Position(AreaTime(player)), aim, immediate: true,
+                targetId: IsBloodTendrils(effect) ? preferredTarget : 0, triggeredCurrent: current);
     }
 
     static void CommitTriggeredUtilityLocked(Player player, ushort id, SupportedGem gem, uint gemObject,

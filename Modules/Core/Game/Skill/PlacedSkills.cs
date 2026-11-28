@@ -829,6 +829,30 @@ public static partial class Game
                     locusAim ? player.Walk.Position(now) : placed.At, now, bytes);
             return;
         }
+        if (IsBloodTendrils(effect))
+        {
+            if (!currentSkill) return;
+            uint preferred = 0;
+            if (locusAim) aim = player.Walk.Position(now);
+            else if (triggeringEnemy.Value is { } enemy && MeleeArcSight(player, placed.At, enemy.Walk.Position(now)))
+            {
+                preferred = triggeringEnemy.Key;
+                aim = enemy.Walk.Position(now);
+            }
+            var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
+            var selected = SelectBloodTendrils(player, placed.At, aim, preferred, now, placed.Own, caster);
+            uint animatedTarget = 0;
+            if (!locusAim && selected.Count != 0)
+            {
+                animatedTarget = selected[0].Key;
+                if (aim == placed.At) aim = selected[0].Value.Walk.Position(now);
+            }
+            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
+                aim.X, aim.Y, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: animatedTarget));
+            PlacedAreaDamageLocked(player, placed, placed.At, BloodTendrilReach, now, releaseMore, currentSkill,
+                spellDamage, selected: selected);
+            return;
+        }
         if (IsHexblastEffect(effect))
         {
             var origin = locusAim ? player.Walk.Position(now) : placed.At;
