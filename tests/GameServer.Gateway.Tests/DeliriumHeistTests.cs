@@ -765,6 +765,9 @@ public class DeliriumHeistTests
             await encounter.OnPlayerEntered(player);
             ushort fogRow = AfflictionRuleset.FogEnvironmentRow!.Value;
             Assert.Equal(InstanceEnvironments.Data((fogRow, 2f)), AreaEnvironments.BuildPacket(player));
+            var singleSplinter = Assert.Single(DeliriumModule.RollMirrorRewards(player, 80, [], [], 1));
+            Assert.Equal("Metadata/Items/Currency/CurrencyAfflictionShard", Program.Items.ByHash(singleSplinter.TypeHash)?.Id);
+            Assert.Equal((ushort)1, singleSplinter.StackSize);
             var pStats = encounter.PlayerStats(player, []);
             Assert.Equal(1, pStats[Stat.AffectedByDelirium]);
             Assert.Equal(1, pStats[Stat.IsInAfflictionFog]);
@@ -884,6 +887,7 @@ public class DeliriumHeistTests
             foreach (var p in state.Volatiles.Pods)
             {
                 Assert.True(player.Area.Monsters.TryGetValue(p.Id, out var pm) && !pm.Dead && pm.Life > 0);
+                Assert.False(pm.Hostile);
                 var sm = instance.World.MonsterOrigins[p.Id].Object.StateMachine!;
                 Assert.Equal(1, sm.SharedStates[sm.IndexOf("visible")]);
                 Assert.Equal(0, sm.SharedStates[sm.IndexOf("blocking")]);
@@ -892,11 +896,14 @@ public class DeliriumHeistTests
             foreach (uint aid in state.Volatiles.AmbientIds)
             {
                 Assert.True(player.Area.Monsters.TryGetValue(aid, out var am) && !am.Dead && am.Life > 0);
+                Assert.False(am.Hostile);
                 var sm = instance.World.MonsterOrigins[aid].Object.StateMachine!;
                 Assert.Equal(1, sm.SharedStates[sm.IndexOf("visible")]);
                 Assert.Equal(0, sm.SharedStates[sm.IndexOf("blocking")]);
                 Assert.False(instance.World.MonsterOrigins[aid].Object.Blocking);
             }
+            // Scenery pods and ambient doodads must be excluded from /remaining (only actual hostile wave monsters count).
+            Assert.Equal(state.Monsters.Count, Game.LivingMonstersLocked(player));
 
             // Re-entry preserves unpopped pods and ambient doodads in Area.Monsters and MonsterOrigins.
             Assert.NotEmpty(encounter.BeforeEnterMessages(player));
@@ -904,17 +911,25 @@ public class DeliriumHeistTests
             Assert.All(state.Volatiles.Pods, p => Assert.True(player.Area.Monsters.ContainsKey(p.Id) && instance.World.MonsterOrigins.ContainsKey(p.Id)));
             Assert.All(state.Volatiles.AmbientIds, id => Assert.True(player.Area.Monsters.ContainsKey(id) && instance.World.MonsterOrigins.ContainsKey(id)));
 
-            // Stepping on a pack pod spawns monsters even when periodic state.Spawning is true and periodic caps are full.
+            // Stepping on a pack pod uses its granted skill stats (GlobSpawnPackRare -> 2 Rare monsters) even when periodic caps are full.
+            var rarePodPath = DeliriumVolatiles.PackPodPaths[^1];
+            var rareSpecs = DeliriumVolatiles.PodSummonSpecs(Game.SkillsFor(player), rarePodPath, 68);
+            Assert.NotEmpty(rareSpecs);
+            Assert.All(rareSpecs, s => { Assert.Equal(2, s.Count); Assert.Equal(MonsterRarity.Rare, s.Rarity); });
+
             int podX = Math.Clamp(state.MirrorX + 6, 4, player.Layout.GridW - 5);
             int podY = Math.Clamp(state.MirrorY + 2, 4, player.Layout.GridH - 5);
             double t0 = Game.AreaTime(player);
-            uint packPodId = await DeliriumVolatiles.SpawnPodAt(player, state, DeliriumVolatiles.PackPodPaths[^1], podX, podY, 68, t0);
+            uint packPodId = await DeliriumVolatiles.SpawnPodAt(player, state, rarePodPath, podX, podY, 68, t0);
             Assert.NotEqual(0u, packPodId);
 
             state.Spawning = true;
             state.Spawned = 160;
+            foreach (var p in state.Volatiles.Pods)
+                if (p.Id != packPodId) { p.Popped = true; p.RemoveAt = t0 + 99; }
             for (uint dummyId = 80000; dummyId < 80030; dummyId++) state.Monsters.Add(dummyId);
-            int monstersBefore = state.Monsters.Count;
+            int podSpawnedBefore = state.PodSpawned;
+            int rareBefore = player.Area.Monsters.Values.Count(m => m.Rarity == MonsterRarity.Rare);
 
             player.Walk.Place(podX + 1, podY, t0);
             await DeliriumVolatiles.Tick(player, state, t0 + 0.05, 0.05f, activeLifetime: true,
@@ -922,8 +937,8 @@ public class DeliriumHeistTests
 
             var triggered = Assert.Single(state.Volatiles.Pods, p => p.Id == packPodId);
             Assert.True(triggered.Popped);
-            Assert.True(state.PodSpawned > 0);
-            Assert.True(state.Monsters.Count > monstersBefore);
+            Assert.Equal(2, state.PodSpawned - podSpawnedBefore);
+            Assert.Equal(2, player.Area.Monsters.Values.Count(m => m.Rarity == MonsterRarity.Rare) - rareBefore);
             Assert.Equal(160, state.Spawned);
         }
         finally

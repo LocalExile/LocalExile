@@ -1001,35 +1001,38 @@ public sealed class DeliriumMirrorEncounter
 
         var centre = centreOverride ?? player.Walk.Position(AreaTime(player));
         await SpawnDeliriumMonsters(player, state, stats, level, packSize, spawnedBase, delirious, centre,
-            allowBosses: centreOverride is null, isPod: false, podPath: null);
+            allowBosses: centreOverride is null, isPod: false, podSpec: null);
     }
 
-    /// <summary>Independent pack-pod spawner: does not abort when periodic <c>state.Spawning</c> is true and
-    /// retains headroom above <see cref="MaxActiveMonsters"/> and independent of <see cref="MaxSpawnTotal"/>.</summary>
+    /// <summary>Independent pack-pod spawner: reads the pod's granted summon skill (<c>NumberOfMonstersToSummon</c>,
+    /// <c>SummonedMonsterRarity</c>, <c>AlternateMinion</c>, <c>SummonSpecificMonstersRadiusPlusPct</c>), does not abort
+    /// when periodic <c>state.Spawning</c> is true, and retains headroom above <see cref="MaxActiveMonsters"/>.</summary>
     public async Task SpawnPodPack(Player player, MirrorState state, (int X, int Y) centre, string podPath)
     {
         if (!_context.Lifetime.IsActive || !Current(player)) return;
         var stats = player.Instance.AreaStats(() => AreaLeagueStats(player));
         byte level;
-        int packSize;
         int angleBase;
         double delirious;
+        int activeMonsters;
         lock (state)
         {
             if (state.Stage != MirrorStage.Active) return;
             level = state.Level > 0 ? state.Level : (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 68, 84);
-            int desired = podPath.Contains("Rare", StringComparison.Ordinal) ? 5
-                : podPath.Contains("Magic", StringComparison.Ordinal) ? 4 : 3;
-            int cap = MaxActiveMonsters + MaxPodActiveHeadroom;
-            packSize = state.Monsters.Count < cap ? Math.Min(desired, cap - state.Monsters.Count) : 1;
+            activeMonsters = state.Monsters.Count;
             angleBase = state.PodSpawned;
             delirious = Math.Max(0.05, DeliriumScarabs.MonsterDepth(state.DepthPercent,
                 stats.GetValueOrDefault(Stat.MapAfflictionEncounterMonsterDepthPlusPct)) / 100.0);
         }
+        var specs = DeliriumVolatiles.PodSummonSpecs(SkillsFor(player), podPath, level);
+        var spec = specs.Count > 0 ? specs[AreaRng(player).Next(specs.Count)] : null;
+        int desired = spec?.Count ?? 3;
+        int cap = MaxActiveMonsters + MaxPodActiveHeadroom;
+        int packSize = activeMonsters < cap ? Math.Min(desired, cap - activeMonsters) : 1;
         if (packSize <= 0) return;
 
         await SpawnDeliriumMonsters(player, state, stats, level, packSize, angleBase, delirious, centre,
-            allowBosses: false, isPod: true, podPath: podPath);
+            allowBosses: false, isPod: true, podSpec: spec);
     }
 
     static string? NextEligibleBossLocked(MirrorState state, IReadOnlyDictionary<uint, int> stats)
@@ -1044,21 +1047,36 @@ public sealed class DeliriumMirrorEncounter
         return null;
     }
 
+    static string[] PodMonsterIds(int alternateMinion) => alternateMinion switch
+    {
+        481 => ["AfflictionMinion1", "AfflictionMinion2", "AfflictionMinion3"],
+        473 => ["AfflictionMinion1", "AfflictionMinion2", "AfflictionMinion4"],
+        482 => ["AfflictionMinion3", "AfflictionMinion4", "AfflictionMinion5_"],
+        483 => ["AfflictionMinion5_", "AfflictionMinion6_", "AfflictionMinion4"],
+        _ => DeliriumMonsterIds,
+    };
+
     async Task SpawnDeliriumMonsters(Player player, MirrorState state, IReadOnlyDictionary<uint, int> stats,
         byte level, int packSize, int angleSeedBase, double delirious, (int X, int Y) centre,
-        bool allowBosses, bool isPod, string? podPath)
+        bool allowBosses, bool isPod, DeliriumVolatiles.PodSummonSpec? podSpec)
     {
-        var pool = DeliriumMonsterIds
+        string[] candidateIds = podSpec is not null ? PodMonsterIds(podSpec.AlternateMinion) : DeliriumMonsterIds;
+        var pool = candidateIds
             .Select(id => Monsters.Find("Metadata/Monsters/LeagueAffliction/" + id))
             .OfType<MonsterCatalog.Variety>()
             .Where(v => v.Supported)
             .ToArray();
+        if (pool.Length == 0)
+            pool = DeliriumMonsterIds
+                .Select(id => Monsters.Find("Metadata/Monsters/LeagueAffliction/" + id))
+                .OfType<MonsterCatalog.Variety>()
+                .Where(v => v.Supported)
+                .ToArray();
         if (pool.Length == 0) return;
 
         var rng = AreaRng(player);
         bool spawnedAny = false;
-        bool podRare = isPod && podPath is not null && podPath.Contains("Rare", StringComparison.Ordinal);
-        bool podMagic = isPod && podPath is not null && podPath.Contains("Magic", StringComparison.Ordinal);
+        double podRadiusScale = podSpec is not null ? Math.Clamp((100.0 + podSpec.RadiusPct) / 100.0, 0.25, 2.0) : 1.0;
 
         for (int i = 0; i < packSize; i++)
         {
@@ -1071,8 +1089,7 @@ public sealed class DeliriumMirrorEncounter
             variety = variety with { StateMachine = DeliriumModule.MonsterStates(variety.StateMachine), AggroRange = Math.Max(90, variety.AggroRange) };
             int roll = rng.Next(100);
             var rarity = boss is not null ? MonsterRarity.Unique
-                : podRare && i == 0 ? MonsterRarity.Rare
-                : podMagic && i < 2 ? MonsterRarity.Magic
+                : podSpec is not null ? podSpec.Rarity
                 : roll < 8 ? MonsterRarity.Rare : roll < 30 ? MonsterRarity.Magic : MonsterRarity.Normal;
             var rolledMods = MonsterModsFor(player, variety, level, rarity, null, true);
             var extraStats = new Dictionary<uint, int>
@@ -1084,7 +1101,7 @@ public sealed class DeliriumMirrorEncounter
             if (StatCatalog.IsClientId(Stat.IsInAfflictionFog)) extraStats[Stat.IsInAfflictionFog] = 1;
             var extra = new MonsterModSet([], [], new MonsterModEffects(extraStats));
             double a = (angleSeedBase + i) * 2.399963229728653;
-            int radius = isPod ? 4 + rng.Next(8) : 26 + rng.Next(24);
+            int radius = isPod ? Math.Max(2, (int)Math.Round((6 + rng.Next(10)) * podRadiusScale)) : 26 + rng.Next(24);
             var at = player.Layout.Near((centre.X + (int)Math.Round(Math.Cos(a) * radius),
                 centre.Y + (int)Math.Round(Math.Sin(a) * radius)));
             await SpawnMonster(player, variety, level, rarity, at.X, at.Y,

@@ -315,7 +315,21 @@ public static class ExpeditionTables
 
         public RewardPools(ItemCatalog catalog)
         {
-            Artifacts = [.. ArtifactIds.Select(row => row.Select(id => catalog.Find(id) is { Supported: true } t ? t : null).ToArray())];
+            var artifacts = new ItemCatalog.BaseType?[FactionIds.Length][];
+            for (int f = 0; f < FactionIds.Length; f++)
+                artifacts[f] = new ItemCatalog.BaseType?[4];
+            foreach (var row in ClientTables.TableOrEmpty("ExpeditionCurrency"))
+            {
+                if (row.IntOrNull("NPC") is int npc && npc >= 0 && npc < FactionIds.Length
+                    && row.IntOrNull("Tier") is int tier && tier >= 1 && tier <= 4
+                    && row.IntOrNull("BaseItemType") is int baseRow
+                    && catalog.Row(baseRow) is { Supported: true } baseType)
+                    artifacts[npc][tier - 1] = baseType;
+            }
+            for (int f = 0; f < FactionIds.Length; f++)
+                for (int t = 0; t < 4; t++)
+                    artifacts[f][t] ??= catalog.Find(ArtifactIds[f][t]) is { Supported: true } fallback ? fallback : null;
+            Artifacts = artifacts;
             Rerolls = [.. RerollCurrencyIds.Select(id => catalog.Find(id) is { Supported: true } t ? t : null)];
             StackedDeck = catalog.Find("Metadata/Items/DivinationCards/DivinationCardDeck") is { Supported: true } sd ? sd : null;
             DeliriumSplinter = catalog.Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } ds ? ds : null;

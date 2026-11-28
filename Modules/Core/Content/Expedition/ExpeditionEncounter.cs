@@ -759,14 +759,78 @@ public sealed class ExpeditionEncounter : IDisposable
     {
         if (StateOf(roll.Player) is not { } state) return;
         BindBodies(roll.Player, state);
-        if (!state.Rewards.TryGetValue(roll.Monster.ObjectId, out var reward)
-            || !reward.Runic) return;
+        if (!state.Rewards.TryGetValue(roll.Monster.ObjectId, out var reward)) return;
         var rng = AreaRng(roll.Player);
-        // Baseline runic logbook chance is a server calibration; remnant quantity and Infusion scale the same roll.
-        int quantity = roll.Player.Area.Monsters.GetValueOrDefault(roll.Monster.ObjectId)?.Effects[Stat.ExpeditionMonstersLogbookChancePlusPct] ?? 0;
-        double chance = 0.02 * Math.Max(0, 1 + quantity / 100d) * Math.Max(0, 1 + reward.Remnants * 0.2);
-        if (rng.NextDouble() >= chance) return;
-        if (ExpeditionLogbooks.Create(roll.Monster.Level, rng, false) is { } book) roll.Made.Add(book);
+        var catalog = ItemsFor(roll.Player);
+        var pools = ExpeditionTables.RewardsFor(catalog);
+        var mapMods = MapModsOf(roll.Player);
+        int mapStat(uint s) => mapMods?.Get(s) ?? 0;
+        var monsterEffects = roll.Player.Area.Monsters.GetValueOrDefault(roll.Monster.ObjectId)?.Effects;
+        int mStat(uint s) => monsterEffects?[s] ?? 0;
+        int factionIdx = state.Plan is { FactionId: { Length: > 0 } fid }
+            ? Math.Max(0, Array.IndexOf(ExpeditionTables.FactionIds, fid)) : 0;
+        int level = Math.Clamp(roll.Monster.Level, 1, 100);
+        double currencyScale = Math.Max(0.0, 100.0 + mStat(Stat.ExpeditionMonstersCurrencyDropQuantityPlusPct)) / 100.0;
+        double artifactScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionArtifactQuantityPlusPct)) / 100.0;
+        double rerollScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct)) / 100.0;
+
+        // 1. Runic logbook drop roll.
+        if (reward.Runic)
+        {
+            int quantity = mStat(Stat.ExpeditionMonstersLogbookChancePlusPct);
+            double chance = 0.02 * Math.Max(0, 1 + quantity / 100d) * Math.Max(0, 1 + reward.Remnants * 0.2);
+            if (rng.NextDouble() < chance && ExpeditionLogbooks.Create(level, rng, false) is { } book)
+                roll.Made.Add(book);
+        }
+
+        // 2. Monster artifact drops (MapExpeditionArtifactQuantityPlusPct scales monster drops).
+        double artifactChance = (reward.Runic ? 0.55 : 0.14) * artifactScale;
+        int artifactRolls = (int)Math.Floor(artifactChance) + (rng.NextDouble() < artifactChance - Math.Floor(artifactChance) ? 1 : 0);
+        if (artifactRolls > 0 && PickArtifactType(pools, factionIdx, level,
+            reward.Runic ? ExpeditionTables.ChestTier.High : ExpeditionTables.ChestTier.Low, rng) is { } artType)
+        {
+            int baseCount = reward.Runic ? rng.Next(2, 6) : rng.Next(1, 3);
+            int count = Math.Max(1, (int)Math.Round(baseCount * artifactRolls * Math.Max(0.5, artifactScale)));
+            roll.Made.Add(ItemCatalog.Create(artType) with { StackSize = (ushort)Math.Clamp(count, 1, artType.MaxStack), ItemLevel = (byte)level });
+        }
+
+        if (reward.Runic)
+        {
+            ReadOnlySpan<uint> eliteStats =
+            [
+                Stat.ExpeditionElitePctToDropVendorcurrencyfaction1,
+                Stat.ExpeditionElitePctToDropVendorcurrencyfaction2,
+                Stat.ExpeditionElitePctToDropVendorcurrencyfaction3,
+                Stat.ExpeditionElitePctToDropVendorcurrencyfaction4,
+            ];
+            for (int f = 0; f < eliteStats.Length; f++)
+            {
+                int pct = mStat(eliteStats[f]);
+                if (pct > 0 && rng.Next(100) < pct && PickArtifactType(pools, f, level, ExpeditionTables.ChestTier.Mid, rng) is { } extraArt)
+                    roll.Made.Add(ItemCatalog.Create(extraArt) with { StackSize = (ushort)Math.Clamp(rng.Next(2, 5), 1, extraArt.MaxStack), ItemLevel = (byte)level });
+            }
+        }
+
+        // 3. Monster vendor refresh currency drops and monster-only Logbook conversion.
+        double rerollChance = (reward.Runic ? 0.10 : 0.015) * rerollScale;
+        int rerollDrops = (int)Math.Floor(rerollChance) + (rng.NextDouble() < rerollChance - Math.Floor(rerollChance) ? 1 : 0);
+        if (rerollDrops > 0)
+        {
+            int convertPct = Math.Max(0, mapStat(Stat.MapExpeditionVendorCurrencyDropAsLogbook))
+                + Math.Max(0, mStat(Stat.ExpeditionMonsterVendorCurrencyDropAsLogbook));
+            for (int r = 0; r < rerollDrops; r++)
+            {
+                if (convertPct > 0 && (convertPct >= 100 || rng.Next(100) < convertPct))
+                {
+                    if (ExpeditionLogbooks.Create(level, rng, false) is { } convertedBook)
+                        roll.Made.Add(convertedBook);
+                }
+                else if (pools.Rerolls[factionIdx] is { } rerollType)
+                {
+                    roll.Made.Add(ItemCatalog.Create(rerollType) with { StackSize = 1, ItemLevel = (byte)level });
+                }
+            }
+        }
     }
 
     /// <summary>GameEvents.Kill: a dug monster that died, by anyone's hand (a minion's too), is out of the count at once.</summary>
@@ -973,7 +1037,10 @@ public sealed class ExpeditionEncounter : IDisposable
         var extraMods = effects.Count == 0 ? null : new MonsterModSet([], [], new MonsterModEffects(effects));
         double magic = ExpeditionTables.MagicChance * (100.0 + StatOf(sums, Stat.MapNumberOfMagicPacksPlusPct)) / 100.0;
         double rare = ExpeditionTables.RareChance * (100.0 + StatOf(sums, Stat.MapNumberOfRarePacksPlusPct)) / 100.0;
-        int missingLifePct = MapModsOf(player)?.Get(Stat.MapExpeditionMonsterSpawnAdditionalMissingLifePct) ?? 0;
+        var mapMods = MapModsOf(player);
+        int missingLifePct = Math.Max(0, mapMods?.Get(Stat.MapExpeditionMonsterSpawnAdditionalMissingLifePct) ?? 0)
+            + ((mapMods?.Get(Stat.AtlasKeystoneExtremeArchaeology) ?? 0) > 0 ? 10 : 0);
+        int? spawnLifePct = missingLifePct > 0 ? Math.Clamp(100 - missingLifePct, 1, 99) : null;
         int total = pack.Members.Sum(m => m.Weight);
         for (int m = 0; m < count; m++)
         {
@@ -985,11 +1052,10 @@ public sealed class ExpeditionEncounter : IDisposable
             double r = rng.NextDouble();
             var rarity = elite ? MonsterRarity.Rare : r < rare ? MonsterRarity.Rare : r < rare + magic ? MonsterRarity.Magic : MonsterRarity.Normal;
             uint id = await SpawnMonster(player, found, level, rarity, at.X, at.Y, unrisen: false, alone: false, extraMods: extraMods,
+                lifePercent: spawnLifePct,
                 owned: (spawned, body) =>
                 {
                     body.Aggro = true;
-                    if (missingLifePct > 0)
-                        body.Life = (uint)Math.Max(1, (long)Math.Round(body.MaxLife * Math.Max(1, 100 - Math.Clamp(missingLifePct, 0, 99)) / 100.0));
                     state.Monsters[spawned] = body;
                     state.Rewards[spawned] = new(elite, enhanced);
                 });
@@ -1064,6 +1130,29 @@ public sealed class ExpeditionEncounter : IDisposable
         return ExpeditionTables.FactionIds[0];
     }
 
+    static readonly ItemInfluence[] ConquerorAndAtlasInfluences =
+    [
+        ItemInfluence.Shaper, ItemInfluence.Elder,
+        ItemInfluence.Crusader, ItemInfluence.Redeemer, ItemInfluence.Hunter, ItemInfluence.Warlord,
+    ];
+
+    static ItemCatalog.BaseType? PickArtifactType(ExpeditionTables.RewardPools pools, int faction, int level,
+        ExpeditionTables.ChestTier artTier, Random rng)
+    {
+        var tiers = pools.Artifacts[Math.Clamp(faction, 0, pools.Artifacts.Length - 1)];
+        int tierIdx = artTier switch
+        {
+            ExpeditionTables.ChestTier.High => rng.Next(100) switch { < 25 => 3, < 75 => 2, _ => 1 },
+            ExpeditionTables.ChestTier.Mid => rng.Next(100) switch { < 35 => 2, < 80 => 1, _ => 0 },
+            _ => rng.Next(100) switch { < 40 => 1, _ => 0 },
+        };
+        for (int j = tierIdx; j >= 0; j--)
+            if (tiers[j] is { } t && t.DropLevel <= level) return t;
+        for (int j = 0; j < tiers.Length; j++)
+            if (tiers[j] is { } t && t.DropLevel <= level) return t;
+        return tiers.FirstOrDefault(t => t is not null);
+    }
+
     /// <summary>Rolls all reward items for an unearthed Expedition chest at <paramref name="level"/>.</summary>
     public static List<Item> RollChestRewards(Player player, string factionId, ExpeditionTables.ChestTier tier,
         IReadOnlyList<(uint Stat, int Value)> mods, int level, Random rng)
@@ -1088,7 +1177,6 @@ public sealed class ExpeditionEncounter : IDisposable
 
         int mapStat(uint s) => mapMods?.Get(s) ?? 0;
         double currencyScale = Math.Max(0.0, 100.0 + StatOf(mods, Stat.ExpeditionChestCurrencyDropQuantityPlusPct)) / 100.0;
-        double artifactScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionArtifactQuantityPlusPct)) / 100.0;
         double rerollScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct)) / 100.0;
 
         void AddStackable(ItemCatalog.BaseType? type, int count)
@@ -1106,52 +1194,14 @@ public sealed class ExpeditionEncounter : IDisposable
             return whole;
         }
 
-        void AddFactionArtifacts(int faction, int rollsCount, ExpeditionTables.ChestTier artTier)
+        // Single artifact payout stack for the chest's faction (remnant chest faction mods fold into 1 stack per faction).
+        int mainArtifactCount = ScaledCount(tier switch
         {
-            var tiers = pools.Artifacts[Math.Clamp(faction, 0, pools.Artifacts.Length - 1)];
-            for (int r = 0; r < rollsCount; r++)
-            {
-                int tierIdx = artTier switch
-                {
-                    ExpeditionTables.ChestTier.High => rng.Next(100) switch { < 20 => 3, < 60 => 2, _ => 1 },
-                    ExpeditionTables.ChestTier.Mid => rng.Next(100) switch { < 5 => 3, < 35 => 2, < 75 => 1, _ => 0 },
-                    _ => rng.Next(100) switch { < 15 => 2, < 50 => 1, _ => 0 },
-                };
-                var artType = tiers[tierIdx] ?? tiers.FirstOrDefault(t => t is not null);
-                int count = ScaledCount(rng.Next(2, 6), artifactScale);
-                if (count > 0) AddStackable(artType, count);
-            }
-        }
+            ExpeditionTables.ChestTier.High => rng.Next(8, 17),
+            ExpeditionTables.ChestTier.Mid => rng.Next(5, 11),
+            _ => rng.Next(3, 7),
+        }, currencyScale);
 
-        // Base faction artifacts + reroll currency.
-        int baseArtifactRolls = tier switch
-        {
-            ExpeditionTables.ChestTier.High => rng.Next(2, 5),
-            ExpeditionTables.ChestTier.Mid => rng.Next(2, 4),
-            _ => rng.Next(1, 3),
-        };
-        AddFactionArtifacts(factionIdx, baseArtifactRolls, tier);
-
-        double baseRerollChance = tier switch
-        {
-            ExpeditionTables.ChestTier.High => 0.45,
-            ExpeditionTables.ChestTier.Mid => 0.25,
-            _ => 0.12,
-        } * rerollScale;
-        int rerollCount = (int)Math.Floor(baseRerollChance) + (rng.NextDouble() < baseRerollChance - Math.Floor(baseRerollChance) ? 1 : 0);
-        if (rerollCount > 0)
-        {
-            if (mapStat(Stat.MapExpeditionVendorCurrencyDropAsLogbook) > 0)
-            {
-                for (int r = 0; r < rerollCount; r++)
-                    if (ExpeditionLogbooks.Create(level, rng, false) is { } book && catalog.ByHash(book.TypeHash) is { } bookType)
-                        rolled.Add(new(book, bookType));
-            }
-            else if (pools.Rerolls[factionIdx] is { } rerollType)
-                AddStackable(rerollType, rerollCount);
-        }
-
-        // Remnant faction vendor currency (artifacts).
         ReadOnlySpan<(int Faction, uint Stat)> factionStats =
         [
             (0, Stat.ExpeditionChestPctToDropVendorcurrencyfaction1),
@@ -1159,10 +1209,35 @@ public sealed class ExpeditionEncounter : IDisposable
             (2, Stat.ExpeditionChestPctToDropVendorcurrencyfaction3),
             (3, Stat.ExpeditionChestPctToDropVendorcurrencyfaction4),
         ];
+        Span<int> extraFactionCounts = stackalloc int[ExpeditionTables.FactionIds.Length];
         foreach (var (f, stat) in factionStats)
+        {
             for (int rem = StatOf(mods, stat); rem > 0; rem -= 100)
+            {
                 if (rem >= 100 || rng.Next(100) < rem)
-                    AddFactionArtifacts(f, 1, tier);
+                {
+                    int bonus = ScaledCount(rng.Next(2, 6), currencyScale);
+                    if (f == factionIdx) mainArtifactCount += bonus;
+                    else extraFactionCounts[f] += bonus;
+                }
+            }
+        }
+        if (mainArtifactCount > 0 && PickArtifactType(pools, factionIdx, level, tier, rng) is { } mainArt)
+            AddStackable(mainArt, mainArtifactCount);
+        for (int f = 0; f < extraFactionCounts.Length; f++)
+            if (extraFactionCounts[f] > 0 && PickArtifactType(pools, f, level, tier, rng) is { } extraArt)
+                AddStackable(extraArt, extraFactionCounts[f]);
+
+        // Chest vendor refresh currency drops directly (MapExpeditionVendorCurrencyDropAsLogbook applies to monsters only).
+        double baseRerollChance = tier switch
+        {
+            ExpeditionTables.ChestTier.High => 0.45,
+            ExpeditionTables.ChestTier.Mid => 0.25,
+            _ => 0.12,
+        } * rerollScale;
+        int rerollCount = (int)Math.Floor(baseRerollChance) + (rng.NextDouble() < baseRerollChance - Math.Floor(baseRerollChance) ? 1 : 0);
+        if (rerollCount > 0 && pools.Rerolls[factionIdx] is { } rerollType)
+            AddStackable(rerollType, rerollCount);
 
         // Logbooks: base chest chance + remnant ExpeditionChestLogbookChancePct.
         double logbookChance = (tier switch
@@ -1268,8 +1343,40 @@ public sealed class ExpeditionEncounter : IDisposable
         ForChance(Stat.ExpeditionChestPctToDropRareArmour, () => RollEquipment(pools.Armour, ItemRarity.Rare));
         ForChance(Stat.ExpeditionChestPctToDropRareJewellery, () => RollEquipment(pools.Jewellery, ItemRarity.Rare));
         ForChance(Stat.ExpeditionChestPctToDropRareWeapon, () => RollEquipment(pools.Weapons, ItemRarity.Rare));
-        ForChance(Stat.ExpeditionChestPctToDropInfluencedItem, () => RollEquipment(pools.Equipment, ItemRarity.Rare));
-        ForChance(Stat.ExpeditionChestPctToDropFracturedItem, () => RollEquipment(pools.Equipment, ItemRarity.Rare));
+        ForChance(Stat.ExpeditionChestPctToDropInfluencedItem, () =>
+        {
+            var influence = ConquerorAndAtlasInfluences[rng.Next(ConquerorAndAtlasInfluences.Length)];
+            var eligible = pools.Equipment.Where(t => t.DropLevel <= level && rolls.TagsWith(t, influence).Count > t.Tags.Count).ToArray();
+            if (eligible.Length == 0)
+                eligible = pools.Equipment.Where(t => rolls.TagsWith(t, influence).Count > t.Tags.Count).ToArray();
+            if (eligible.Length == 0) return;
+            var type = eligible[rng.Next(eligible.Length)];
+            var (sockets, links) = catalog.DropSockets(type, level, rng);
+            var item = ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = (byte)level, Influences = influence };
+            item = rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
+            rolled.Add(new(item, type));
+        });
+        ForChance(Stat.ExpeditionChestPctToDropFracturedItem, () =>
+        {
+            var eligible = pools.Equipment.Where(t => t.CanBeFractured && !t.Unmodifiable && t.DropLevel <= level).ToArray();
+            if (eligible.Length == 0)
+                eligible = pools.Equipment.Where(t => t.CanBeFractured && !t.Unmodifiable).ToArray();
+            if (eligible.Length == 0) return;
+            var type = eligible[rng.Next(eligible.Length)];
+            var (sockets, links) = catalog.DropSockets(type, level, rng);
+            var item = ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = (byte)level };
+            item = rolls.Roll(item, ItemRarity.Rare, rng);
+            if (rolls.Fracture(item, rng) is { } fractured)
+                item = fractured;
+            else if (item.Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit).ToList() is { Count: > 0 } explicits)
+            {
+                var (mod, idx) = explicits[rng.Next(explicits.Count)];
+                var modsList = item.Mods.Where((_, i) => i != idx).ToList();
+                modsList.Insert(explicits[0].i, mod);
+                item = item with { Mods = modsList, FracturedCount = 1 };
+            }
+            rolled.Add(new(item with { Identified = false }, type));
+        });
 
         if (mapStat(Stat.MapExpeditionChestDoubleDropsChancePct) is int doubleChance && doubleChance > 0 && rng.Next(100) < doubleChance)
             rolled.AddRange(rolled.ToArray());
@@ -1348,7 +1455,7 @@ public sealed class ExpeditionEncounter : IDisposable
         double radiusScale = Math.Max(0.0, 1.0 + ((extreme ? 200 : 0) + S(Stat.MapExpeditionExplosionRadiusPlusPct)) / 100.0);
         int radius = Math.Clamp((int)Math.Floor(ExpeditionTables.BlastRadius * radiusScale), 1, 255);
         double placeRange = ExpeditionTables.PlaceRange * Math.Max(0.1, 1.0 + ((extreme ? 100 : 0) + S(Stat.MapExpeditionMaximumPlacementDistancePlusPct)) / 100.0);
-        double fuseBurnScale = Math.Clamp((extreme ? 0.5 : 1.0) * Math.Max(0.1, (100.0 + S(Stat.MapExpeditionFuseBurnTimePlusPct)) / 100.0), 0.1, 4.0);
+        double fuseBurnScale = Math.Clamp(Math.Max(0.1, (100.0 + S(Stat.MapExpeditionFuseBurnTimePlusPct)) / 100.0), 0.1, 4.0);
         var site = room.Cell;
         string factionId = ExpeditionTables.FactionIds[faction];
         var markers = new List<Marker>();

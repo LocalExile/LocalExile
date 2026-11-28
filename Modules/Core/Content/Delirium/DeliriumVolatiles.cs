@@ -115,11 +115,45 @@ public static class DeliriumVolatiles
         return [.. list];
     }
 
+    public sealed record PodSummonSpec(int EffectRow, int Count, MonsterRarity Rarity, int AlternateMinion, int RadiusPct);
+
+    const int VolatileSpecificMonsterId = 474;
+
+    /// <summary>Reads a Delirium pod's summon <c>GrantedEffects</c> stats (<c>NumberOfMonstersToSummon</c>,
+    /// <c>SummonedMonsterRarity</c>, <c>AlternateMinion</c>, <c>SummonSpecificMonstersRadiusPlusPct</c>).</summary>
+    public static IReadOnlyList<PodSummonSpec> PodSummonSpecs(SkillCatalog catalog, string podPath, byte level)
+    {
+        if (Monsters.Find(podPath) is not { GrantedEffects.Count: > 0 } variety) return [];
+        var specs = new List<PodSummonSpec>();
+        foreach (int effectRow in variety.GrantedEffects)
+        {
+            if (catalog.EffectId(effectRow) == SpawnNovaEffectId) continue;
+            var stats = catalog.EffectStats(effectRow, level);
+            int Get(uint key)
+            {
+                for (int i = 0; i < stats.Count; i++)
+                    if (stats[i].Item1 == key) return stats[i].Item2;
+                return 0;
+            }
+            int count = Get(Stat.NumberOfMonstersToSummon);
+            int alt = Get(Stat.AlternateMinion);
+            if (count <= 0 && alt <= 0) continue;
+            var rarity = Get(Stat.SummonedMonsterRarity) switch
+            {
+                >= 2 => MonsterRarity.Rare,
+                1 => MonsterRarity.Magic,
+                _ => MonsterRarity.Normal,
+            };
+            specs.Add(new(effectRow, Math.Max(1, count), rarity, alt, Get(Stat.SummonSpecificMonstersRadiusPlusPct)));
+        }
+        return specs;
+    }
+
     static int CoreCountForPod(string path) => path switch
     {
         "Metadata/Monsters/LeagueAffliction/DoodadDaemons/DoodadDaemonBloodBagVolatile1" => 1,
-        "Metadata/Monsters/LeagueAffliction/DoodadDaemons/DoodadDaemonBloodBagVolatile2" => 2,
-        "Metadata/Monsters/LeagueAffliction/DoodadDaemons/DoodadDaemonBloodBagVolatile3" => 2,
+        "Metadata/Monsters/LeagueAffliction/DoodadDaemons/DoodadDaemonBloodBagVolatile2" => 3,
+        "Metadata/Monsters/LeagueAffliction/DoodadDaemons/DoodadDaemonBloodBagVolatile3" => 6,
         _ => 0,
     };
 
@@ -209,8 +243,10 @@ public static class DeliriumVolatiles
     {
         if (!Current(player) || Monsters.Find(path) is not { Supported: true } rawVariety) return Task.FromResult(0u);
         var variety = rawVariety with { StateMachine = PodStates(rawVariety.StateMachine) };
+        // friendly: true + instanceOwned: true marks scenery Hostile=false (excluded from /remaining)
+        // while keeping IsMinion=false and recording origins on Instance.World.MonsterOrigins for re-entry replay.
         return SpawnMonster(player, variety, level, MonsterRarity.Normal, x, y,
-            unrisen: false, scripted: true, nonBlocking: true, log: false,
+            friendly: true, unrisen: false, scripted: true, nonBlocking: true, instanceOwned: true, log: false,
             extraStats: InvulnerableClientStats(), ownedSkills: ownedSkills,
             placement: MonsterPlacement.Established,
             shape: o => o with { Blocking = false },
@@ -241,8 +277,20 @@ public static class DeliriumVolatiles
             ownedSkills = [novaSkill];
             novaId = novaSkillId;
         }
-        int coreCount = CoreCountForPod(podPath);
-        bool isPack = coreCount == 0;
+        var specs = PodSummonSpecs(catalog, podPath, level);
+        int coreCount = 0;
+        bool isPack;
+        if (specs.Count > 0)
+        {
+            bool spawnsVolatiles = specs[0].AlternateMinion == VolatileSpecificMonsterId;
+            isPack = !spawnsVolatiles;
+            if (spawnsVolatiles) coreCount = specs[0].Count;
+        }
+        else
+        {
+            coreCount = CoreCountForPod(podPath);
+            isPack = coreCount == 0;
+        }
         return SpawnDoodadMonster(player, state, podPath, x, y, level, ownedSkills, (id, _) =>
         {
             lock (state)

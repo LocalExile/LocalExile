@@ -294,7 +294,7 @@ public sealed class ExpeditionTests
         Assert.Equal(1, plan.Explosives);
         Assert.Equal((byte)120, plan.Radius);
         Assert.Equal(ExpeditionTables.PlaceRange * 2.5, plan.PlaceRange, 4);
-        Assert.True(plan.FuseBurnScale < 1.0);
+        Assert.Equal(1.0, plan.FuseBurnScale, 4);
         Assert.Contains(plan.Markers, m => m.Kind == ExpeditionTables.MarkerKind.Chest && m.Tier == ExpeditionTables.ChestTier.High
             && m.ChestType == "Metadata/Chests/LeaguesExpedition/LeagueFaction2High");
 
@@ -319,15 +319,28 @@ public sealed class ExpeditionTests
         {
             await encounter.OnAreaGenerated(_ => { }, wire.Player);
             await encounter.OnPlayerEntered(_ => { }, wire.Player);
+            wire.Player.PlayerLife = 5000;
             wire.Player.Walk.Teleport(plan.Detonator.X, plan.Detonator.Y, 0);
-            await encounter.TickFor(wire.Player)!(wire.Player, 0.1);
-            var target = layout.Near((Math.Min(layout.GridW - 2, plan.Detonator.X + 150), plan.Detonator.Y));
+            var tick = encounter.TickFor(wire.Player)!;
+            await tick(wire.Player, 0.1);
+            var monsterMarker = plan.Markers.First(m => m.Kind != ExpeditionTables.MarkerKind.Chest);
+            var target = layout.Near(monsterMarker.Cell);
             byte[] placePacket = [0x02, 0xca, ExpeditionTables.RulesetRow!.Value, 9, 0x00,
                 .. BitConverter.GetBytes(target.X), .. BitConverter.GetBytes(target.Y)];
             Assert.True(await encounter.RulesetAction(wire.Player, placePacket));
-            using var saved = System.Text.Json.JsonDocument.Parse(instance.ContentState["Expedition.encounter.v1"]);
-            Assert.Equal(1, saved.RootElement.GetProperty("Explosives").GetArrayLength());
-            Assert.Equal(0, saved.RootElement.GetProperty("Left").GetInt32());
+            uint detonatorId;
+            using (var saved = System.Text.Json.JsonDocument.Parse(instance.ContentState["Expedition.encounter.v1"]))
+            {
+                Assert.Equal(1, saved.RootElement.GetProperty("Explosives").GetArrayLength());
+                Assert.Equal(0, saved.RootElement.GetProperty("Left").GetInt32());
+                detonatorId = saved.RootElement.GetProperty("Detonator").GetUInt32();
+            }
+            Assert.True(await encounter.OnUse(wire.Player, new(detonatorId, 0x266, 1, 0) { Started = true }, 0));
+            await tick(wire.Player, 5.0);
+            await tick(wire.Player, 5.0);
+            var dugMonsters = wire.Player.Area.Monsters.Values.Where(m => m.Hostile).ToArray();
+            Assert.NotEmpty(dugMonsters);
+            Assert.All(dugMonsters, m => Assert.True(m.Life < m.MaxLife, $"Expected Extreme Archaeology monster to spawn with missing life, got {m.Life}/{m.MaxLife}"));
         }
         finally
         {
@@ -361,20 +374,36 @@ public sealed class ExpeditionTests
         Assert.NotEmpty(prepared.ExpeditionSaga.Areas);
         Assert.Equal((byte)1, ExpeditionLogbooks.Create(0, new Random(1), false)!.ExpeditionSaga!.AreaLevel);
 
-        // 2. Chest rewards honor faction artifacts, logbook chance, Stacked Decks, and IncubatorStackable-only incubators.
+        // 2. Chest rewards pay out a single artifact stack for the chest's faction, honor logbook chance,
+        //    Stacked Decks, IncubatorStackable-only incubators, real Influenced/Fractured items, and do NOT apply monster-only logbook conversion.
         var rewardMods = new (uint Stat, int Value)[]
         {
             (Stat.ExpeditionChestPctToDropVendorcurrencyfaction2, 100),
             (Stat.ExpeditionChestLogbookChancePct, 100),
             (Stat.ExpeditionChestPctToDropIncubators, 100),
             (Stat.ExpeditionChestPctToDropStackeddecks, 100),
+            (Stat.ExpeditionChestPctToDropInfluencedItem, 100),
+            (Stat.ExpeditionChestPctToDropFracturedItem, 100),
         };
         var rolled = ExpeditionEncounter.RollChestRewards(wire.Player, "Faction2", ExpeditionTables.ChestTier.High, rewardMods, 80, new Random(7));
-        Assert.Contains(rolled, i => Program.Items.ByHash(i.TypeHash)?.Id.StartsWith("Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_", StringComparison.Ordinal) == true);
+        Assert.Equal(1, rolled.Count(i => Program.Items.ByHash(i.TypeHash)?.Id.StartsWith("Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_", StringComparison.Ordinal) == true));
         Assert.Contains(rolled, i => Program.Items.ByHash(i.TypeHash)?.Id == ExpeditionLogbooks.Type && i.ExpeditionSaga is { AreaLevel: 80 });
         Assert.Contains(rolled, i => Program.Items.ByHash(i.TypeHash)?.Class == "IncubatorStackable");
         Assert.DoesNotContain(rolled, i => Program.Items.ByHash(i.TypeHash)?.Class == "Incubator");
         Assert.Contains(rolled, i => Program.Items.ByHash(i.TypeHash)?.Id == "Metadata/Items/DivinationCards/DivinationCardDeck");
+        Assert.Contains(rolled, i => i.Influences != ItemInfluence.None && i.Mods.Any(m => m.Section == ModSection.Explicit));
+        Assert.Contains(rolled, i => i.FracturedCount > 0 && i.Mods.Any(m => m.Section == ModSection.Explicit));
+
+        var convertInstance = new InstanceState();
+        convertInstance.OpenedWith(new MapDevice.Run("ExpeditionOwner", mapArea,
+            new MapMods(AreaStatsOf((Stat.MapExpeditionVendorCurrencyDropAsLogbook, 100), (Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct, 1000)))));
+        await using var convertWire = await Wire.Open(layout, seed, convertInstance, "ExpeditionOwner");
+        var chestWithConvertMod = Enumerable.Range(1, 25)
+            .SelectMany(s => ExpeditionEncounter.RollChestRewards(convertWire.Player, "Faction2", ExpeditionTables.ChestTier.High, [], 80, new Random(s)))
+            .ToList();
+        Assert.Contains(chestWithConvertMod, i => Program.Items.ByHash(i.TypeHash)?.Id == "Metadata/Items/Currency/CurrencyRefreshBarter");
+        Assert.DoesNotContain(chestWithConvertMod, i => Program.Items.ByHash(i.TypeHash)?.Id == ExpeditionLogbooks.Type
+            && i.ExpeditionSaga is { AreaLevel: 80 } && chestWithConvertMod.Count(x => Program.Items.ByHash(x.TypeHash)?.Id == ExpeditionLogbooks.Type) > 15);
 
         // 3. Unearthed chest opens cleanly on OnUse within widened reach (8) and drops rewards onto instance ground.
         var previousLogic = Program.GameLogicOrNull;
@@ -431,6 +460,40 @@ public sealed class ExpeditionTests
                 Assert.True(saved.RootElement.GetProperty("Chests").GetProperty(chestId.ToString()).GetProperty("Opened").GetBoolean());
             Assert.NotEmpty(instance.Ground.All());
             Assert.Equal((byte)1, ExpeditionWire.Object(chestMarker.ChestType, chestCell, 0, level: 80, opened: true)![19]);
+
+            using var convertEncounter = new ExpeditionEncounter();
+            using var convertQuestScope = GameEvents.AreaQuestFlags.Add("ExpeditionConvert", convertEncounter.QuestFlags);
+            Program.InGame.TryAdd(convertWire.Player, 0);
+            try
+            {
+                await convertEncounter.OnAreaGenerated(_ => { }, convertWire.Player);
+                await convertEncounter.OnPlayerEntered(_ => { }, convertWire.Player);
+                var cPlan = ExpeditionEncounter.MakePlan(convertWire.Player, 80)!;
+                var cEliteMarker = cPlan.Markers.First(m => m.Kind == ExpeditionTables.MarkerKind.Elite);
+                var cBlastAt = layout.Near(cEliteMarker.Cell);
+                convertWire.Player.PlayerLife = 5000;
+                convertWire.Player.Walk.Teleport(cPlan.Detonator.X, cPlan.Detonator.Y, 0);
+                var cTick = convertEncounter.TickFor(convertWire.Player)!;
+                await cTick(convertWire.Player, 0.1);
+                byte[] cPlace = [0x02, 0xca, ExpeditionTables.RulesetRow!.Value, 9, 0x00,
+                    .. BitConverter.GetBytes(cBlastAt.X), .. BitConverter.GetBytes(cBlastAt.Y)];
+                Assert.True(await convertEncounter.RulesetAction(convertWire.Player, cPlace));
+                uint cDetId;
+                using (var saved = System.Text.Json.JsonDocument.Parse(convertInstance.ContentState["Expedition.encounter.v1"]))
+                    cDetId = saved.RootElement.GetProperty("Detonator").GetUInt32();
+                Assert.True(await convertEncounter.OnUse(convertWire.Player, new(cDetId, 0x266, 1, 0) { Started = true }, 0));
+                await cTick(convertWire.Player, 5.0);
+                await cTick(convertWire.Player, 5.0);
+                var elite = Assert.Single(convertWire.Player.Area.Monsters.Values.Where(m => m.Hostile).Take(1));
+                var dropRoll = new DropRoll(convertWire.Player, Game.ModMonster(elite, elite.Walk.Position(0)));
+                convertEncounter.Drops(dropRoll);
+                Assert.Contains(dropRoll.Made, i => Program.Items.ByHash(i.TypeHash)?.Id == ExpeditionLogbooks.Type);
+                Assert.DoesNotContain(dropRoll.Made, i => Program.Items.ByHash(i.TypeHash)?.Id.StartsWith("Metadata/Items/Currency/CurrencyRefresh", StringComparison.Ordinal) == true);
+            }
+            finally
+            {
+                Program.InGame.TryRemove(convertWire.Player, out _);
+            }
         }
         finally
         {

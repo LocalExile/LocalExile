@@ -122,15 +122,23 @@ public sealed partial class DeliriumModule
     public static List<Item> RollMirrorRewards(Player player, byte level, IReadOnlyList<int> rewards, IReadOnlyList<int> counts, int splinters)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
-        var rolls = new RewardRolls(player, level);
-        var result = new List<Item>();
+        bool hasTileRewards = false;
         for (int i = 0; i < rewards.Count; i++)
         {
-            int count = i < counts.Count ? counts[i] : 0;
-            for (int n = 0; n < count; n++)
-                if (rolls.Kind(rewards[i]) is { } earned) result.Add(earned);
+            if (i < counts.Count && counts[i] > 0) { hasTileRewards = true; break; }
         }
-        if (splinters > 0 && rolls.Catalog.Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
+        var result = new List<Item>();
+        if (hasTileRewards)
+        {
+            var rolls = new RewardRolls(player, level);
+            for (int i = 0; i < rewards.Count; i++)
+            {
+                int count = i < counts.Count ? counts[i] : 0;
+                for (int n = 0; n < count; n++)
+                    if (rolls.Kind(rewards[i]) is { } earned) result.Add(earned);
+            }
+        }
+        if (splinters > 0 && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
         {
             int remaining = splinters;
             while (remaining > 0)
