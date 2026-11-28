@@ -1388,13 +1388,6 @@ public static partial class Game
             };
         }
         int EquipmentStat(uint key) => sources.GetValueOrDefault(key);
-        decimal SlotSum(byte one, byte two, Func<(decimal Armour, decimal Evasion, int EnergyShield, decimal Ward), decimal> of)
-        {
-            decimal sum = 0;
-            foreach (var d in slots)
-                if (d.Row == one || d.Row == two) sum += of(d.Defence);
-            return sum;
-        }
         var converted = ConvertEquipmentEnergyShield(player, EquipmentStat, gear.EnergyShield);
         int bodyEvasionStep = EquipmentInput(Stat.MaximumEnergyShieldPlusPerXBodyArmourEvasionRating);
         long bodyArmourEnergyShield = bodyEvasionStep > 0 ? (long)(body.Evasion / bodyEvasionStep) : 0;
