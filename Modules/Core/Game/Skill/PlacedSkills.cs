@@ -510,6 +510,7 @@ public static partial class Game
                 var iceTrap = CaptureIceTrap(effectId, payload, areaStats);
                 var flamethrower = CaptureFlamethrower(effectId, payload, Get);
                 var lightningSpire = CaptureLightningSpireTrap(player, gem.Effect, effectId, payload, Get);
+                var seismic = CaptureSeismicTrap(player, gem.SourceGem?.TypeHash ?? 0, effectId, payload, Get);
                 var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
                 if (proxy is null) return null;
                 proxy = proxy with { Parent = (player.Id, admission.Skill) };
@@ -544,6 +545,7 @@ public static partial class Game
                     if (iceTrap is not null) IceTrapLayouts.Add(placement, iceTrap);
                     if (flamethrower is not null) FlamethrowerTraps.Add(placement, flamethrower);
                     if (lightningSpire is not null) LightningSpireTraps.Add(placement, lightningSpire);
+                    if (seismic is not null) SeismicTraps.Add(placement, seismic);
                     if (!ReservationBudgetFits(player))
                     {
                         player.Placed.All.Remove(id);
@@ -625,6 +627,8 @@ public static partial class Game
         if (IceTrapLayouts.TryGetValue(placed, out _)) displaySeconds += 2 * IceTrapRuneInterval;
         if (FlamethrowerTraps.TryGetValue(placed, out var flames)) displaySeconds += flames.Seconds;
         if (LightningSpireTraps.TryGetValue(placed, out var strikes)) displaySeconds += strikes.Seconds;
+        if (SeismicTraps.TryGetValue(placed, out var seismic))
+            displaySeconds += Math.Max(SeismicFirstWaveSeconds, seismic.Seconds) + SeismicFissureSeconds;
         if (IsSiphoningTrap(SkillsFor(player).EffectId(placed.Effect))) displaySeconds += placed.EffectDurationSeconds;
         if (!player.Placed.Grounds.Any(g => g.Object == placed.Id)) player.Placed.Leaving.Add((placed.Id, now + displaySeconds));
         player.Placed.Dirty = true;
@@ -821,6 +825,13 @@ public static partial class Game
             bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
                 placed.At.X, placed.At.Y, 0x4000, ushort.MaxValue, player.MonsterOrderFlags));
             ProjectilesFor(player).StartSiphoningTrap(placed, releaseMore);
+            return;
+        }
+        if (SeismicTraps.TryGetValue(placed, out var seismic))
+        {
+            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
+                placed.At.X, placed.At.Y, 0x4000, SeismicSequence, player.MonsterOrderFlags));
+            StartSeismicTrap(player, placed, seismic, currentSkill, spellDamage, releaseMore);
             return;
         }
         if (LightningSpireTraps.TryGetValue(placed, out var strikes))
@@ -1269,7 +1280,7 @@ public static partial class Game
         PlacedShockNova? shockNova = null, PlacedCascade? cascade = null, ProjectileSession? ruinSession = null,
         Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onHit = null, SkillCriticalRoll? sharedCritical = null,
         bool spatialSpell = false, IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null, double? ailmentDamageMore = null,
-        int extraCriticalIncrease = 0, bool spellImpale = false)
+        int extraCriticalIncrease = 0, bool spellImpale = false, bool includeTargetSize = false)
     {
         using var statScope = new PlayerStatScope(player, fresh: selected is null);
         var owner = CharacterPlayerStats(player);
@@ -1335,7 +1346,8 @@ public static partial class Game
         foreach (var (id, m) in victims)
         {
             if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
-                || bearTarget is uint bear && bear != id || MonsterAsleep(player, id) || Dist(m.Walk.Position(now), centre) > radius
+                || bearTarget is uint bear && bear != id || MonsterAsleep(player, id)
+                || Dist(m.Walk.Position(now), centre) > radius + (includeTargetSize ? LivingCollision.Size(m) : 0)
                 || hexblast && (m.WorldHidden || !hexblastSplash && id != hexblastTarget!.Value.Key)
                 || arcSplit is not null && (!arcSplit.Targets.Contains(id) || MonsterBlocks(m, AreaRng(player), spell: true))
                 || shockNova is { } release && (m.WorldHidden || !release.Pulse.OutsideInnerRadius(m.Walk.Position(now))

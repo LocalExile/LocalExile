@@ -978,8 +978,11 @@ public static partial class Game
                 int ThrowStat(uint key) => GolemStat(supported.Stats, key) + GolemStat(playerStats, key);
                 int throwSpeed = PlacedThrowIncrease(ThrowStat, placed.Mine, frenzy, PlacedWeaponThrowSpeed(player, ThrowStat, placed.Mine));
                 Publish(placed.Mine ? Stat.VirtualMineThrowingSpeedPlusPct : Stat.VirtualTrapThrowingSpeedPlusPct, throwSpeed);
-                if (IsLightningSpireTrap(SkillsFor(player).EffectId(effect)))
+                string? placedEffect = SkillsFor(player).EffectId(effect);
+                if (IsLightningSpireTrap(placedEffect))
                     Publish(Stat.LightningTowerTrapIntervalDurationMs, LightningSpireInterval(player, ThrowStat));
+                if (IsSeismicTrap(placedEffect))
+                    Publish(Stat.PhysCascadeTrapIntervalDurationMs, SeismicTrapInterval(player, ThrowStat));
                 if (Get(Stat.TrapTriggerRadiusPlusPct) is int triggerPct and not 0)
                     Publish(Stat.VirtualTrapTriggerRadiusPlusPct, triggerPct);
                 if (Get(Stat.ThrowTrapsInCircleRadius) is int circleRadius and > 0)
