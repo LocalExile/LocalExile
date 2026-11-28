@@ -558,22 +558,24 @@ public static partial class Game
 
     static readonly RuleTable<SpawnedMonster, Dictionary<Player, double>> HitEvasionSources = new();
 
-    static int EnemyEvasionAt(SpawnedMonster monster, MonsterModEffects effects, int basis, double now)
+    static int EnemyEvasionAt(SpawnedMonster monster, MonsterModEffects effects, int basis, double now,
+        Player? attacker = null)
     {
+        if (attacker is null || !HitEvasionSources.TryGetValue(monster, out var sources))
+            return effects.Evasion(basis);
+
         int reduced = 0;
-        if (HitEvasionSources.TryGetValue(monster, out var sources))
+        foreach (var (source, at) in sources)
         {
-            foreach (var (source, at) in sources)
+            if (source.Closed || source.LeavingArea || now - at >= RecentlySeconds)
             {
-                if (source.Closed || source.LeavingArea || now - at >= RecentlySeconds)
-                {
-                    sources.Remove(source);
-                    continue;
-                }
-                if (at <= now && source.PlayerLife > 0) reduced = Math.Min(reduced, source.Pools.RecentlyHitEnemyEvasionPct);
+                sources.Remove(source);
+                continue;
             }
-            if (sources.Count == 0) HitEvasionSources.Remove(monster);
+            if (ReferenceEquals(source, attacker) && at <= now && source.PlayerLife > 0)
+                reduced = Math.Min(0, source.Pools.RecentlyHitEnemyEvasionPct);
         }
+        if (sources.Count == 0) HitEvasionSources.Remove(monster);
         if (reduced == 0) return effects.Evasion(basis);
         long increased = (long)effects[Stat.EvasionRatingPlusPct] + reduced;
         return ActorScale.Saturate((long)Math.Round(basis * Math.Max(0, 1 + increased / 100d)));

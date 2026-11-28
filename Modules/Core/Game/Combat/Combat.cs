@@ -64,9 +64,14 @@ public static partial class Game
 
     // Both accuracy checks use the same target context. Only the first check consumes the defender's entropy.
     public static int AttackHitChanceAt(Player player, uint id, SpawnedMonster target, double at,
-        AttackAccuracyProfile profile, IReadOnlyDictionary<uint, int>? playerStats = null)
+        AttackAccuracyProfile profile, IReadOnlyDictionary<uint, int>? playerStats = null) =>
+        AttackHitChanceAt(player, id, target, at, profile, playerStats, ownerAttack: true);
+
+    static int AttackHitChanceAt(Player player, uint id, SpawnedMonster target, double at,
+        AttackAccuracyProfile profile, IReadOnlyDictionary<uint, int>? playerStats, bool ownerAttack)
     {
-        int evasion = EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Variety, target.Level) ?? 0, at);
+        int evasion = EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Variety, target.Level) ?? 0,
+            at, ownerAttack ? player : null);
         evasion = MonsterBlindRating(player, id, target, evasion, at, playerStats);
         bool close = TargetAccuracy.InCloseRange(Dist(player.Walk.Position(at), target.Walk.Position(at)));
         return profile.Chance(evasion, target.Rarity == MonsterRarity.Unique, close);
@@ -4270,7 +4275,8 @@ public static partial class Game
                         contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m, contactHit, ProjectileWorldTime(player));
                     // The wave rolls accuracy to create a shockwave. The shockwave itself hits the surrounding enemies.
                     var effectiveAccuracy = AccuracyAgainst(player, id, ProjectileWorldTime(player), accuracy);
-                    int hitChance = spell || sunderShockwave ? 100 : AttackHitChanceAt(player, id, m, ProjectileWorldTime(player), effectiveAccuracy, playerStats);
+                    int hitChance = spell || sunderShockwave ? 100 : AttackHitChanceAt(player, id, m,
+                        ProjectileWorldTime(player), effectiveAccuracy, playerStats, ownerContact);
                     if (!spell && !sunderShockwave && !effectiveAccuracy.CannotBeEvaded && hammer?.CannotBeEvaded != true
                         && !m.AttackEvasion.Hits(hitChance, ProjectileWorldTime(player), player.AttackAccuracyRandom)) continue;
                     if (MonsterBlocks(m, AreaRng(player), spell, ProjectileWorldTime(player), skillStats))

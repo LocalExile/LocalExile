@@ -597,7 +597,7 @@ public static partial class Game
                 {
                     if (m.Dead || m.Life == 0) continue;
                     var effectiveAccuracy = AccuracyAgainst(player, id, now, accuracy);
-                    int hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, playerStats);
+                    int hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, playerStats, ownerAttack: false);
                     if (!effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) continue;
                     if (MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats)) continue;
                     var fullLifeStrike = dualStrikeBonuses.Against(m);

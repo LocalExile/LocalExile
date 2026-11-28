@@ -982,7 +982,7 @@ public static partial class Game
                 || covers?.Invoke(targetAt) == false || targetFilter?.Invoke(id, targetAt) == false) return;
             var effectiveAccuracy = AccuracyAgainst(player, id, now, accuracy);
             if (attack && !effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(
-                AttackHitChanceAt(player, id, m, now, effectiveAccuracy, caster), now, player.AttackAccuracyRandom)) return;
+                AttackHitChanceAt(player, id, m, now, effectiveAccuracy, caster, ownerAttack: false), now, player.AttackAccuracyRandom)) return;
             if (MonsterBlocks(m, AreaRng(player), spell: !attack)) return;
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
                 GameEvents.WithOutgoingDamage(player, caster, m, hit.Roll(AreaRng(player))), now);
