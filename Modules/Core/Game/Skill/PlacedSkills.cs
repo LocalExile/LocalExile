@@ -826,6 +826,11 @@ public static partial class Game
     {
         int inventionRate = GolemStat(placed.Own, Stat.SupportInventionTrapAndMineDamagePlusPctFinalPerSecondPlacedUpTo100);
         double releaseMore = 1 + Math.Clamp(inventionRate * Math.Max(0, now - placed.LandAt), 0, 100) / 100;
+        if (placed.Mine && placed.Chain > 0)
+        {
+            int morePerMine = GolemStat(placed.Own, Stat.SupportRemoteMineDamagePlusPctFinalPerMineDetonationCascade);
+            releaseMore *= Math.Max(0, 1 + (long)morePerMine * placed.Chain / 100d);
+        }
         string recent = placed.Mine ? TriggeredTrapEvent : StatConditions.DetonatedMine;
         if (player.RecentEvents.Happened(recent, now))
         {
