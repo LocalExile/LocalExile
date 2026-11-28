@@ -472,25 +472,29 @@ public static partial class Game
     /// <summary>GameEvents.PlayerStatSources: the debuffs on the player add their stats.</summary>
     public static Dictionary<uint, int> PlayerDebuffStats(Player player, Dictionary<uint, int> sources)
     {
-        if (!DebuffsOf.TryGetValue(player, out var set) || set.Active.Count == 0 || !ReferenceEquals(set.Area, player.Layout))
-            return sources;
-        double now = AreaTime(player);
-        bool protectElementalResistance = sources.GetValueOrDefault(Stat.ElementalResistanceCannotBeLoweredByCurses) != 0;
-        foreach (var debuff in set.Active.Where(d => d.Until > now))
+        if (DebuffsOf.TryGetValue(player, out var set) && set.Active.Count > 0 && ReferenceEquals(set.Area, player.Layout))
         {
-            bool isCurse = IsPlayerCurseRow(debuff.Row);
-            if (isCurse && (!set.ActiveCurses.TryGetValue(debuff.Row, out var active) || !ReferenceEquals(debuff, active)))
-                continue;
-            bool unaffected = isCurse && PlayerUnaffectedByCurse(player, sources.GetValueOrDefault, debuff.Row);
-            foreach (var (name, value) in debuff.Stats)
+            double now = AreaTime(player);
+            bool protectElementalResistance = sources.GetValueOrDefault(Stat.ElementalResistanceCannotBeLoweredByCurses) != 0;
+            foreach (var debuff in set.Active.Where(d => d.Until > now))
             {
-                if (unaffected && !IsCurseFlagStat(name)) continue;
-                if (isCurse && protectElementalResistance && value < 0 && name is Stat.BaseResistAllElementsPct
-                    or Stat.BaseFireDamageResistancePct or Stat.BaseColdDamageResistancePct or Stat.BaseLightningDamageResistancePct)
+                bool isCurse = IsPlayerCurseRow(debuff.Row);
+                if (isCurse && (!set.ActiveCurses.TryGetValue(debuff.Row, out var active) || !ReferenceEquals(debuff, active)))
                     continue;
-                sources[name] = sources.GetValueOrDefault(name) + value;
+                bool unaffected = isCurse && PlayerUnaffectedByCurse(player, sources.GetValueOrDefault, debuff.Row);
+                foreach (var (name, value) in debuff.Stats)
+                {
+                    if (unaffected && !IsCurseFlagStat(name)) continue;
+                    if (isCurse && protectElementalResistance && value < 0 && name is Stat.BaseResistAllElementsPct
+                        or Stat.BaseFireDamageResistancePct or Stat.BaseColdDamageResistancePct or Stat.BaseLightningDamageResistancePct)
+                        continue;
+                    sources[name] = sources.GetValueOrDefault(name) + value;
+                }
             }
         }
+        if (sources.GetValueOrDefault(Stat.SelfDebilitated) > 0)
+            foreach (var (key, value) in DebilitateStats)
+                sources[key] = Math.Min(value, sources.GetValueOrDefault(key));
         return sources;
     }
 }
