@@ -780,6 +780,8 @@ public static class GameEvents
     /// <summary>A currency orb is about to craft a target item: return a replacement crafted item to override the default roll,
     /// or null to leave the default crafting roll unchanged.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, Random, Task<Item?>>> CurrencyCrafting = new();
+    /// <summary>Finds a module's item currency effect. The returned calculation must be free of side effects so preview and use agree.</summary>
+    public static readonly GameEvent<Func<Player, ItemCatalog.BaseType, Func<Item, Random, Item?>?>> ItemCurrencyEffect = new();
     /// <summary>Adjust the death experience penalty percentage (0..100) before XP is deducted.</summary>
     public static readonly GameEvent<Func<Player, decimal, Task<decimal>>> DeathPenaltyPct = new();
     /// <summary>Fired after player death presentation has been sent.</summary>
@@ -1024,6 +1026,18 @@ public static class GameEvents
             Item? answer = null;
             if (await GameEventOwners.Guard(owner, nameof(CurrencyCrafting), async () => answer = await run(player, target, currencyTypeHash, random)) && answer is not null)
                 return answer;
+        }
+        return null;
+    }
+
+    public static Func<Item, Random, Item?>? ResolveItemCurrencyEffect(Player player, ItemCatalog.BaseType type)
+    {
+        if (!ItemCurrencyEffect.Any) return null;
+        foreach (var (owner, run) in ItemCurrencyEffect.Subscribers(player))
+        {
+            Func<Item, Random, Item?>? effect = null;
+            if (GameEventOwners.Guard(owner, nameof(ItemCurrencyEffect), () => effect = run(player, type)) && effect is not null)
+                return effect;
         }
         return null;
     }
