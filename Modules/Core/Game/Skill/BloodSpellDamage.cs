@@ -121,7 +121,7 @@ public static partial class Game
 
     static BloodSpellCast? CaptureBloodSpell(Player player, ushort skill, bool reap,
         IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> own, double more,
-        double now, bool totem = false, bool? mine = null)
+        double now, bool totem = false, bool? mine = null, SkillDurationModifiers.Kinds durationKinds = SkillDurationModifiers.Kinds.None)
     {
         int Caster(uint k) => caster.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);
@@ -129,7 +129,7 @@ public static partial class Game
         double baseDps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d;
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
             key => !reap && key == Stat.SkillEffectDurationPlusPct
-                ? ActorScale.Saturate((long)Caster(key) + Get(Stat.ExsanguinateDurationPlusPct)) : Caster(key), Own);
+                ? ActorScale.Saturate((long)Caster(key) + Get(Stat.ExsanguinateDurationPlusPct)) : Caster(key), Own, durationKinds);
         if (baseDps <= 0 || duration <= 0 || DamageStats.Prohibited(DamageType.Physical, Get)) return null;
         double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.PhysicalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.PhysicalDamageOverTimePlusPct);
@@ -145,7 +145,7 @@ public static partial class Game
         if (!reap) increased += Get(Stat.ExsanguinateDamagePlusPct);
         if (reap)
         {
-            increased += Get(Stat.AreaDamagePlusPct);
+            increased += (double)Get(Stat.AreaDamagePlusPct) + Get(Stat.BloodreapDamagePlusPct);
             more *= Factor(Own(Stat.SupportAreaConcentrateAreaDamagePlusPctFinal))
                 * Factor(Own(Stat.IncAoePlusMoreAreaDamagePlusPctFinal));
         }

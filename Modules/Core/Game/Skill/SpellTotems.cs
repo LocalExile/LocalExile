@@ -29,7 +29,8 @@ public static partial class Game
                 || OrbOfStormsEffect(SkillsFor(player).EffectId(effect))
                 || IsPurifyingFlame(SkillsFor(player).EffectId(effect)) || IsWaveOfConviction(SkillsFor(player).EffectId(effect))
                 || IsGroundBladeBlast(SkillsFor(player).EffectId(effect)) || IsBladeBlastOfUnloading(SkillsFor(player).EffectId(effect))
-                || IsBladeVortex(SkillsFor(player).EffectId(effect)) || SkillsFor(player).EffectId(effect) == VaalBladeVortexEffect
+                || IsBladeVortex(SkillsFor(player).EffectId(effect))
+                || SkillsFor(player).EffectId(effect) is VaalBladeVortexEffect or VaalReapEffect
                 || IsCracklingLance(SkillsFor(player).EffectId(effect)) || IsHexblastEffect(SkillsFor(player).EffectId(effect))
                 || IsLightningConduit(SkillsFor(player).EffectId(effect)) || IsBloodSpell(SkillsFor(player).EffectId(effect))
                 || SkillsFor(player).EffectId(effect) == ManabondEffect
@@ -402,6 +403,26 @@ public static partial class Game
                         else await CastGolem(player, totem.SkillId, golem!, aim,
                             player.ActionInterruptionGeneration, Current, triggered: true, casterAt: totem.At);
                     });
+                });
+                continue;
+            }
+            if (effect == VaalReapEffect)
+            {
+                long due = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast));
+                totem.NextCast = double.PositiveInfinity;
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(due, Current, () =>
+                {
+                    var spell = SupportedSkill(player, totem.SkillId);
+                    var caster = TotemCasterStats(CharacterPlayerStats(player));
+                    double at = ProjectileWorldTime(player);
+                    var centre = target.Monster is { Dead: false, Life: > 0 } enemy
+                        && player.Area.Monsters.GetValueOrDefault(target.Id) == enemy ? enemy.Walk.Position(at) : aim;
+                    int radius = SkillRadius(player, SkillArea.BaseRadius(effect, spell.Stats.GetValueOrDefault), spell.Stats,
+                        spell: true, gem.Effect, caster);
+                    double more = BloodChargeDamageMore(player, spell.Stats.GetValueOrDefault);
+                    PlaceVaalReapGround(player, session, spell, totem.SkillId, caster, centre, radius, more, at, totem: true);
+                    TotemNovaLocked(player, session, totem, centre, radius, sequence, damageMore: more);
                 });
                 continue;
             }

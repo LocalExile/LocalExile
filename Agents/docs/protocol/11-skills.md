@@ -4269,7 +4269,10 @@ buffs), `Modules/Core/Game/Combat/Resources/Charges.cs` (the Gateway glue) and `
   Rows: `current_blood_scythe_charges`, `maximum_blood_scythe_charges` and `show_blood_charge_info` (1 while a socketed gem has the per-charge stat; the Blood
   Charges rows are gated by it); HUD: BuffDefinitions 1822 `blood_scythe_charge` with the count as stacks, re-sent on
   every change with `SendChargeStats`. The server currently holds them until spent, death or area transfer.
-  Charge expiry and Vaal Reap's temporary maximum remain open.
+  Charge expiry outside Vaal Reap's temporary maximum remains open. Vaal Reap fills the raised maximum on a player
+  cast. BuffDefinitions row 2194 displays the eight-second increase. Recasting refreshes it, and expiration clamps the
+  held count to the normal maximum. Boiling Blood uses GroundEffects row 130 and samples enemies in its five-second
+  area. Enemies keep taking the strongest applicable ground damage for four seconds after their last exposure.
 - **Exsanguinate and Reap debuffs.** BuffDefinitions rows 1794 and 1823 present the physical damage debuffs.
   Exsanguinate has up to three applications with separate deadlines. The strongest active Reap application deals damage.
   Both use the levelled physical damage-per-minute stat and the monster's current physical damage taken.

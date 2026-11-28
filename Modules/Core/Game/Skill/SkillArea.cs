@@ -22,6 +22,7 @@ public static class SkillArea
 
     static int? KnownBaseRadius(string? effect) =>
         effect == Game.WitherEffect ? 18 : Game.IsLightningWarpEffect(effect) ? 16
+            : effect == Game.VaalReapEffect ? 23
             : effect == "VaalGroundSlam" ? GroundSlamWave.VaalBaseRadius : IsCyclone(effect) ? 16 : effect == "RollingMagma" ? 14
             : effect == Game.SmokeMineEffect ? Game.SmokeMineCloudRadius
             : effect is "Earthquake" or "Earthshatter" or "EarthshatterAltX" or "EarthshatterAltY" ? 18

@@ -92,6 +92,8 @@ public static partial class Game
             public ProjectileVector? SegmentEnd { get; init; }
             public GroundMovement? Movement { get; init; }
             public bool Desecrated { get; init; }
+            public long Linger { get; init; }
+            public Dictionary<uint, (SpawnedMonster Monster, long Until)>? Residue;
         }
 
         static bool GroundCoversPoint(DamageGround ground, ProjectileVector point)
@@ -158,7 +160,8 @@ public static partial class Game
         {
             foreach (var monster in ground.Chilled)
                 RemoveGroundChill(ground, monster, ProjectileWorldTime(ground.Source.Player));
-            if (ground.Visual is not { } visual) return;
+            ground.Chilled.Clear();
+            if (ground.Visual is not { Ended: false } visual) return;
             visual.Ended = true;
             ground.Source.Player.UntrackProjectileObject(visual.Id);
             if (!visual.Created) return;
@@ -181,7 +184,7 @@ public static partial class Game
             PlaceDamageGround(centre, spec.Radius, spec.Duration, DamageType.Chaos, spec.Dps, Runtime.Now, spec.ArtVariation);
 
         internal void PlaceDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
-            double dps, long start, int artVariation = 0, IReadOnlyDictionary<uint, int>? chillStats = null)
+            double dps, long start, int artVariation = 0, IReadOnlyDictionary<uint, int>? chillStats = null, double linger = 0)
         {
             if (radius <= 0 || seconds <= 0 || dps <= 0 && chillStats is null) return;
             Visual? visual = null;
@@ -207,7 +210,8 @@ public static partial class Game
                     return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), ground.Blob());
                 }, wake: true);
             }
-            AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats);
+            AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats,
+                linger: ProjectileRuntime.Time(linger));
         }
 
         internal void AddBurningGroundSegment(ProjectileVector from, ProjectileVector to, double radius,
@@ -216,7 +220,8 @@ public static partial class Game
 
         void AddDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
             double dps, long start, Visual? visual = null, IReadOnlyDictionary<uint, int>? chillStats = null,
-            GroundMovement? movement = null, bool desecrated = false, ProjectileVector? segmentEnd = null)
+            GroundMovement? movement = null, bool desecrated = false, ProjectileVector? segmentEnd = null,
+            long linger = 0)
         {
             var area = Player.Area;
             var state = DamageGroundsByArea.GetOrCreateValue(area);
@@ -240,7 +245,7 @@ public static partial class Game
                 }
             }
             state.Grounds.Add(new(this, centre, radius, start, end, type, dps, visual, chillSource, chillStats)
-                { Movement = movement, Desecrated = desecrated, SegmentEnd = segmentEnd });
+                { Movement = movement, Desecrated = desecrated, SegmentEnd = segmentEnd, Linger = linger });
             state.Next = Math.Min(state.Next, end);
             if (AreaRunsGame(Player) || groundFallbackScheduled) return;
             groundFallbackScheduled = true;
@@ -271,6 +276,9 @@ public static partial class Game
             {
                 if (previous < ground.Start && ground.Start < now) boundaries.Add(ground.Start);
                 if (previous < ground.End && ground.End < now) boundaries.Add(ground.End);
+                if (ground.Residue is { } residue)
+                    foreach (var (_, until) in residue.Values)
+                        if (previous < until && until < now) boundaries.Add(until);
             }
             foreach (long through in boundaries)
             {
@@ -287,8 +295,20 @@ public static partial class Game
                     state.Next = Math.Min(state.Next, ground.End);
                     continue;
                 }
-                state.Grounds.RemoveAt(i);
                 RemoveDamageGround(area, ground);
+                if (ground.Source.Active && ground.Residue is { } residue)
+                {
+                    foreach (var (id, mark) in residue)
+                        if (mark.Until <= now || !DamageGroundTarget(mark.Monster)
+                            || area.Monsters.GetValueOrDefault(id) != mark.Monster)
+                            residue.Remove(id);
+                    if (residue.Count > 0)
+                    {
+                        foreach (var (_, until) in residue.Values) state.Next = Math.Min(state.Next, until);
+                        continue;
+                    }
+                }
+                state.Grounds.RemoveAt(i);
             }
             if (state.Grounds.Count == 0) state.Remainders.Clear();
         }
@@ -333,7 +353,17 @@ public static partial class Game
             var exposures = new SortedDictionary<uint, GroundExposure>();
             foreach (var ground in state.Grounds)
             {
-                if (!ground.Source.Active || from < ground.Start || from >= ground.End) continue;
+                if (!ground.Source.Active || from < ground.Start) continue;
+                if (ground.Residue is { } residue)
+                    foreach (var (id, mark) in residue)
+                    {
+                        if (from >= mark.Until || !DamageGroundTarget(mark.Monster)
+                            || area.Monsters.GetValueOrDefault(id) != mark.Monster)
+                            residue.Remove(id);
+                        else
+                            Expose(id, mark.Monster, ground);
+                    }
+                if (from >= ground.End) continue;
                 if (ground.Movement is not null) MoveColdGround(area, ground, at, seconds);
                 double chillLeft = Math.Min(.2, (ground.End - to) / (double)ProjectileRuntime.QuantaPerSecond);
                 bool Covers(SpawnedMonster monster) => DamageGroundTarget(monster)
@@ -374,9 +404,16 @@ public static partial class Game
                         }
                     }
                     if (ground.Dps <= 0) continue;
-                    if (!exposures.TryGetValue(id, out var exposure)) exposures.Add(id, exposure = new(monster));
-                    exposure.Consider(ground);
+                    if (ground.Linger > 0)
+                        (ground.Residue ??= [])[id] = (monster, to + ground.Linger);
+                    Expose(id, monster, ground);
                 }
+            }
+
+            void Expose(uint id, SpawnedMonster monster, DamageGround ground)
+            {
+                if (!exposures.TryGetValue(id, out var exposure)) exposures.Add(id, exposure = new(monster));
+                exposure.Consider(ground);
             }
 
             foreach (var (id, exposure) in exposures)

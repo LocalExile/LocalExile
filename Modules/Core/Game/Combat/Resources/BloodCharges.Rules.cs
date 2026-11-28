@@ -22,7 +22,7 @@ public static partial class Game
     public static List<(uint Stat, int Value)> BloodChargePanelRows(Player player, Func<uint, int> get)
     {
         var (held, shown) = BloodChargePanelInputs(player);
-        return BloodChargePanelRows(held, shown, get);
+        return BloodChargePanelRows(held, shown, get, player.BloodChargeCapacityBonus);
     }
 
     // The count held and whether the rows show, as the stat snapshot reads them before its tail.
@@ -36,12 +36,12 @@ public static partial class Game
         return (held, shown);
     }
 
-    public static List<(uint Stat, int Value)> BloodChargePanelRows(int held, bool shown, Func<uint, int> get)
+    public static List<(uint Stat, int Value)> BloodChargePanelRows(int held, bool shown, Func<uint, int> get, int bonus = 0)
     {
         return
         [
             (BloodCharges.Current, held),
-            (BloodCharges.Maximum, (int)Math.Clamp((long)get(BloodCharges.Maximum) + BloodCharges.BaseMaximum, 0, int.MaxValue)),
+            (BloodCharges.Maximum, (int)Math.Clamp((long)get(BloodCharges.Maximum) + BloodCharges.BaseMaximum + bonus, 0, int.MaxValue)),
             (BloodCharges.Show, shown ? 1 : 0),
         ];
     }
@@ -68,6 +68,7 @@ public static partial class Game
     // Death takes the charges (BuffDefinitions CancelOnDeath; the client drops the buff itself).
     public static void ClearBloodChargesOnDeath(Player player)
     {
+        ResetVaalReapCapacity(player);
         player.BloodCharges = 0;
         player.BloodChargeBuff = 0;
         player.SentBloodCharges = 0;
@@ -75,19 +76,20 @@ public static partial class Game
 
     // The buff with the new count (0x1c2 for the old instance, 0x1c1 with the stacks) and the stats and skills that read
     // the count (SendChargeStats: the panel rows and the skill's damage).
-    public static async Task SendBloodCharges(Player player, string why)
+    public static async Task SendBloodCharges(Player player, string why, bool capacityChanged = false)
     {
-        int held; ushort remove, add;
-        held = player.BloodCharges;
-        if (held == player.SentBloodCharges) return;
-        remove = player.BloodChargeBuff;
-        add = (ushort)(held > 0 ? 1 : 0);
-        player.BloodChargeBuff = add;
-        player.SentBloodCharges = held;
-        if (held > 0) player.Area.Buffs.Set(player.Id, new(BloodCharges.BuffRow, player.Id, Stacks: (ushort)Math.Clamp(held, 0, ushort.MaxValue)));
-        else player.Area.Buffs.Clear(player.Id, BloodCharges.BuffRow, player.Id);
-        await Task.CompletedTask;
-        Console.WriteLine($"[gateway] {player.Connection.Remote} blood charges {held} ({why}) (t={AreaTime(player):0.000})");
+        int held = player.BloodCharges;
+        if (held != player.SentBloodCharges)
+        {
+            player.BloodChargeBuff = (ushort)(held > 0 ? 1 : 0);
+            player.SentBloodCharges = held;
+            MarkPlayerStats(player, PlayerStatStep.TailPanels);
+            if (held > 0)
+                player.Area.Buffs.Set(player.Id, new(BloodCharges.BuffRow, player.Id, Stacks: (ushort)Math.Clamp(held, 0, ushort.MaxValue)));
+            else player.Area.Buffs.Clear(player.Id, BloodCharges.BuffRow, player.Id);
+            Console.WriteLine($"[gateway] {player.Connection.Remote} blood charges {held} ({why}) (t={AreaTime(player):0.000})");
+        }
+        else if (!capacityChanged) return;
         await SendChargeStats(player, $"blood charges {held}");
     }
 }

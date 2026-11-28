@@ -829,6 +829,21 @@ public static partial class Game
                     locusAim ? player.Walk.Position(now) : placed.At, now, bytes);
             return;
         }
+        if (effect == VaalReapEffect)
+        {
+            if (!currentSkill) return;
+            var primary = triggeringEnemy.Value is not null ? triggeringEnemy : PlacedSpellTarget(player, placed.At, 60, now);
+            aim = locusAim ? player.Walk.Position(now) : primary.Value?.Walk.Position(now) ?? placed.At;
+            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
+                aim.X, aim.Y, 0x4000, 0xffff, player.MonsterOrderFlags, targetObjectId: locusAim ? 0 : primary.Key));
+            var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
+            var session = ProjectilesFor(player);
+            double more = releaseMore * BloodChargeDamageMore(player, placed.Own.GetValueOrDefault);
+            PlaceVaalReapGround(player, session, SupportedSkill(player, placed.Skill) with { Stats = placed.Own },
+                placed.Skill, caster, aim, (int)radius, more, now, mine: placed.Mine);
+            PlacedAreaDamageLocked(player, placed, aim, radius, now, more, currentSkill, spellDamage);
+            return;
+        }
         if (IsBloodTendrils(effect))
         {
             if (!currentSkill) return;
