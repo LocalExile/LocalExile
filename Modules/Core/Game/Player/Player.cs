@@ -466,17 +466,37 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> playerStats, out uint cost, out int life, out uint es, out uint fromEs,
         out int rage, int costPercent = 100)
     {
-        cost = 0;
-        life = 0;
-        es = 0;
         fromEs = 0;
-        rage = 0;
         if (!MayPaySkillCost(player))
+        {
+            cost = es = 0;
+            life = rage = 0;
             return false;
+        }
+
+        (cost, life, long shield) = ResolveSkillResourceCost(player, effect, own, playerStats, costPercent);
+        es = (uint)Math.Min(shield, uint.MaxValue);
+        int Read(uint stat) => playerStats.GetValueOrDefault(stat);
+        rage = ManaRecoveryRules.ResourceCost(ChainbreakerRageCost(Read), Read(Stat.CombinedCostEfficiencyPlusPct));
+        if (costPercent != 100)
+            rage = (int)((long)rage * costPercent / 100);
+        if (shield > player.EnergyShield.Current
+            || rage > 0 && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Read)).Current < rage)
+            return false;
+        if (Read(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) != 0 || Read(Stat.KeystoneEldritchBattery) != 0)
+            fromEs = Math.Min(cost, player.EnergyShield.Current - es);
+        return player.PlayerMana >= cost - fromEs && !(life > 0 && player.PlayerLife <= (uint)life);
+    }
+
+    // The one-use costs before checking the player's remaining pools. The published skill must describe the same
+    // amounts even when there is too little Energy Shield to start it.
+    static (uint Mana, int Life, long Shield) ResolveSkillResourceCost(Player player, int effect,
+        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> playerStats, int costPercent = 100)
+    {
         int Read(uint stat) => playerStats.GetValueOrDefault(stat);
         var skills = SkillsFor(player);
         bool channelled = skills.IsChannelled(effect);
-        cost = (uint)Math.Max(0, Read(Stat.ManaCost));
+        uint cost = (uint)Math.Max(0, Read(Stat.ManaCost));
         int Own(uint key) => own.GetValueOrDefault(key);
         int nativeLife = Math.Max(0, Read(Stat.LifeCost));
         int convertedLife = 0;
@@ -524,33 +544,18 @@ public static partial class Game
         if (nativeLife > 0 && BloodCharges.Uses(Own))
             nativeLife = (int)Math.Min(int.MaxValue, Math.Round(nativeLife
                 * BloodCharges.More(Own(BloodCharges.CostPerCharge), player.BloodCharges)));
-        life = (int)Math.Min(int.MaxValue, (long)nativeLife + convertedLife + petrifiedLife);
+        int life = (int)Math.Min(int.MaxValue, (long)nativeLife + convertedLife + petrifiedLife);
         if (Read(Stat.NoManaCost) != 0) cost = 0;
-        es = (uint)Math.Max(0, Read(Stat.EsCost));
-        rage = ManaRecoveryRules.ResourceCost(ChainbreakerRageCost(Read), Read(Stat.CombinedCostEfficiencyPlusPct));
+        uint es = (uint)Math.Max(0, Read(Stat.EsCost));
         if (costPercent != 100)
         {
             cost = (uint)((long)cost * costPercent / 100);
             life = (int)((long)life * costPercent / 100);
             es = (uint)((long)es * costPercent / 100);
-            rage = (int)((long)rage * costPercent / 100);
         }
-        // A full conversion needs enough Energy Shield for both costs. It cannot fall back to Mana.
-        if (Read(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0)
-        {
-            long convertedCost = (long)es + cost + life;
-            if (convertedCost > player.EnergyShield.Current) return false;
-            es = (uint)convertedCost;
-            cost = 0;
-            life = 0;
-        }
-        if (es > player.EnergyShield.Current
-            || rage > 0 && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Read)).Current < rage)
-            return false;
-        bool Has(uint name) => Read(name) != 0;
-        if (Has(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) || Has(Stat.KeystoneEldritchBattery))
-            fromEs = Math.Min(cost, player.EnergyShield.Current - es);
-        return player.PlayerMana >= cost - fromEs && !(life > 0 && player.PlayerLife <= (uint)life);
+        return Read(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0
+            ? (0u, 0, (long)es + cost + life)
+            : (cost, life, es);
     }
 
     // Whether the player can pay a use of the skill now: checked before a use's admission spends a cooldown use or a

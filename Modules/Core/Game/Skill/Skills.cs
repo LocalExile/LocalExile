@@ -855,7 +855,8 @@ public static partial class Game
                 stats[Stat.TotalNumberOfArrowsToFire] = StormRainArrowCount(stats.GetValueOrDefault, count);
                 stats[Stat.PrismaticRainBeamFrequencyMs] = StormRainBeamInterval(stats.GetValueOrDefault);
             }
-            if (SkillsFor(player).VaalBudget(effect, supported.Level) is not null)
+            bool hasVaalBudget = skills.VaalBudget(effect, supported.Level) is not null;
+            if (hasVaalBudget)
                 PublishVaalRageCost(player, id, stats);
             else if (ChainbreakerRageCost(Get) is > 0 and var rageCost)
                 stats[Stat.RageCost] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.RageCost) + rageCost);
@@ -864,6 +865,8 @@ public static partial class Game
             void Publish(uint stat, int value) { if (stat is var key) stats[key] = value; }
             // A cost of a share of maximum mana over time (Bladefall of Trarthus): its final, virtual per-minute amount.
             bool paysLife = Lifetap.ConvertsCostToLife(own, stats);
+            long? convertedShieldCost = !hasVaalBudget && Get(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0
+                ? ResolveSkillResourceCost(player, effect, supported.Stats, stats).Shield : null;
             if (Get(Stat.BaseManaCostPctPerMinute) is int costPct and > 0)
                 Publish(Stat.ManaCostPerMinute, BladefallVolleys.ManaPerMinute(costPct, paysLife ? player.Pools.Life : player.Pools.Mana));
             else if ((skills.HasType(effect, "Link") || IsLinkSkill(player, effect)) && Get(Stat.ManaCostPerMinute) is int linkCost and > 0)
@@ -905,6 +908,12 @@ public static partial class Game
             {
                 Publish(Stat.ManaCost, 0);
                 Publish(Stat.ManaCostPerMinute, 0);
+            }
+            if (convertedShieldCost is long shieldCost)
+            {
+                Publish(Stat.ManaCost, 0);
+                Publish(Stat.LifeCost, 0);
+                Publish(Stat.EsCost, ActorScale.Saturate(shieldCost));
             }
             // Bladefall of Trarthus' volley interval: 0 hung the client on its first use (#584).
             if (Get(Stat.BladefallBaseVolleyFrequencyMs) is int volleyMs and > 0)
