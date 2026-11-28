@@ -20,6 +20,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\GameServer.Gateway\GameServer.Gateway.csproj" />
     <ProjectReference Include="..\..\Modules\Core\Game\Game.csproj" />
+    <!-- The Crucible tree's node pool, generation and allocation rules (CrucibleTreeRuleTests). -->
+    <ProjectReference Include="..\..\Modules\Core\Content\Crucible\Crucible.csproj" />
     <!-- The QuestObjects module's rules and acts (Act6EncounterTests, QuestEncounterRestoreTests). -->
     <ProjectReference Include="..\..\Modules\Core\World\QuestObjects\QuestObjects.csproj" />
     <ProjectReference Include="..\..\Modules\Core\Item\Cosmetics\Cosmetics.csproj" />

@@ -704,7 +704,7 @@ Verified in the client (3.29.3d, a one-hand mace with a hand-written record):
 - `Type` 2 nodes render as `#` and cannot be allocated; rows 1 to 4 take `Type` 0 and row 5 takes `Type` 1.
 
 Nothing in play hands a weapon a tree yet: the Crucible encounter, its forge screen and the progress its monsters add
-are follow-ups. The rules that make a tree are in `Modules/Legacy/Crucible` (`CrucibleTrees.Generate` places one node per
+are follow-ups. The rules that make a tree are in `Modules/Core/Content/Crucible` (`CrucibleTrees.Generate` places one node per
 row from the weapon's pool and fills the rows above a pick so the allocation is always the prefix the client lights);
 the record, its save round trip and the hidden-mod expansion are in `InstanceWeaponTree.cs`, `InstanceItems.cs`,
 `CharacterSaves.cs` and `ItemModStats.cs`.
