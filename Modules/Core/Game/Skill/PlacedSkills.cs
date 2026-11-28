@@ -508,6 +508,7 @@ public static partial class Game
                 payload[Stat.SkillAreaOfEffectPlusPct] = SkillArea.Increased(AreaGet, spellArea);
                 var explosiveTrap = CaptureExplosiveTrap(effectId, payload, areaStats);
                 var iceTrap = CaptureIceTrap(effectId, payload, areaStats);
+                var flamethrower = CaptureFlamethrower(effectId, payload, Get);
                 var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
                 if (proxy is null) return null;
                 proxy = proxy with { Parent = (player.Id, admission.Skill) };
@@ -540,6 +541,7 @@ public static partial class Game
                     if (bladeTrap is not null) BladeTrapSpins.Add(placement, bladeTrap);
                     if (explosiveTrap is not null) ExplosiveTrapBursts.Add(placement, explosiveTrap);
                     if (iceTrap is not null) IceTrapLayouts.Add(placement, iceTrap);
+                    if (flamethrower is not null) FlamethrowerTraps.Add(placement, flamethrower);
                     if (!ReservationBudgetFits(player))
                     {
                         player.Placed.All.Remove(id);
@@ -619,6 +621,7 @@ public static partial class Game
         if (ExplosiveTrapBursts.TryGetValue(placed, out var burst))
             displaySeconds += burst.Count * ExplosiveTrapMaxBurstIntervalMs / 1000d;
         if (IceTrapLayouts.TryGetValue(placed, out _)) displaySeconds += 2 * IceTrapRuneInterval;
+        if (FlamethrowerTraps.TryGetValue(placed, out var flames)) displaySeconds += flames.Seconds;
         if (!player.Placed.Grounds.Any(g => g.Object == placed.Id)) player.Placed.Leaving.Add((placed.Id, now + displaySeconds));
         player.Placed.Dirty = true;
         player.Minions.StatRevision++;
@@ -809,6 +812,13 @@ public static partial class Game
         bool spellDamage = SkillHitPlan.ForSkill(SkillsFor(player), placed.Effect, 1).Kind != SkillHitKind.Secondary;
         var payload = GemSkillEffects(player).FirstOrDefault(g => g.Id == placed.Skill);
         bool currentSkill = payload.Name is not null && payload.Effect == placed.Effect;
+        if (FlamethrowerTraps.TryGetValue(placed, out var flames))
+        {
+            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
+                placed.At.X, placed.At.Y, 0x4000, 0xffff, player.MonsterOrderFlags));
+            StartFlamethrower(player, placed, flames, currentSkill, spellDamage, releaseMore);
+            return;
+        }
         if (BladeTrapSpins.TryGetValue(placed, out var blades))
         {
             bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
