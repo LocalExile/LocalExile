@@ -317,9 +317,21 @@ public sealed partial class PlayerInventories
             return ItemsIn(row).FirstOrDefault(i => i.Id == itemId) is { } target ? DisplacedByPlace(row, target.X, target.Y, shapeOf, one) : null;
     }
 
+    /// <summary>Optional game-layer gate checked when placing an item into an inventory row for a player.
+    /// Returns a refusal reason, or null when placement is allowed.</summary>
+    public static Func<Player, byte, Item, string?>? PlacementGate { get; set; }
+
     Placement? PlaceCore(byte row, int x, int y, Func<Item, Shape?> shapeOf, out string why, bool one = false, bool expandedAllowed = false,
         InventoryItem? incoming = null, bool preview = false, bool allowDisplace = true, Player? player = null)
     {
+        if (!preview && player is not null && PlacementGate is { } gate)
+        {
+            Item? candidate = incoming?.Item;
+            if (candidate is null)
+                lock (_lock) candidate = ItemsIn(Cursor).FirstOrDefault()?.Item;
+            if (candidate is not null && gate(player, row, candidate) is { } refused)
+            { why = refused; return null; }
+        }
         lock (_lock)
         {
             why = "";
