@@ -1989,6 +1989,7 @@ public static partial class Game
         }
         foreach (var ground in player.Placed.Grounds.Where(g => gone.Contains(g.Source)).ToArray())
         {
+            ground.Cancelled = true;
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.Object), "placed ground source removed", WorldId: ground.Object, RemovesObject: true));
             player.Placed.Grounds.Remove(ground);
         }

@@ -1404,7 +1404,10 @@ public static partial class Game
             int baseDuration = Get(Stat.BaseSkillEffectDuration);
             double seconds = SkillDurationModifiers.Seconds(baseDuration > 0 ? baseDuration : 1750,
                 n => GolemStat(playerStats, n), n => GolemStat(placed.Own, n), DurationKinds(player, placed.Effect));
-            player.Placed.Grounds.Add(new(placed.Id, placed.Skill, placed.At, radius, damage.DamagePerSecond, now + seconds, now));
+            var ground = new PlacedSkills.Ground(placed.Id, placed.Skill, placed.At, radius, damage.DamagePerSecond, now + seconds, now);
+            player.Placed.Grounds.Add(ground);
+            if (damage.DamagePerSecond > 0 && radius > 0 && seconds > 0)
+                ProjectilesFor(player).AddPlacedBurningGround(ground);
         }
     }
 
@@ -1425,30 +1428,15 @@ public static partial class Game
 
     static void PlacedGroundRecordsLocked(Player player, double now, WorldRecordBuilder bytes)
     {
-        if (player.Placed.Grounds.Count == 0) return;
-        // Burning grounds do not stack. Keep a separate fractional carry and stop exactly at expiry.
-        foreach (var (id, monster) in player.Area.Monsters.ToArray())
+        var grounds = player.Placed.Grounds;
+        for (int i = grounds.Count - 1; i >= 0; i--)
         {
-            if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.Invulnerable) continue;
-            var ground = player.Placed.Grounds.Where(g => g.LastAt < Math.Min(now, g.Until)
-                    && Dist(monster.Walk.Position(now), g.At) <= g.Radius)
-                .MaxBy(g => g.DamagePerSecond);
-            if (ground is null) continue;
-            double end = Math.Min(now, ground.Until);
-            double total = ground.DamagePerSecond * (end - ground.LastAt)
-                * MonsterDotTakenOver(monster, DamageType.Fire, ground.LastAt, end, now) + ground.Carry.GetValueOrDefault(id);
-            int damage = (int)Math.Min(int.MaxValue, Math.Floor(total)); ground.Carry[id] = total - damage;
-            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, monster, damage, allyAt: monster.Walk.Position(now)) is not { } hit) continue;
-            if (hit.StageStarts) { CommitBossStage(player, id, monster, now); hit = hit with { StageStarts = false }; }
-            OwnedKillLocked(monster, hit.Life);
-            CommitAcceptedHitLocked(player, id, monster, hit, damage, now, "Fire Trap burning ground", playerKill: false);
-        }
-        foreach (var ground in player.Placed.Grounds.ToArray())
-        {
-            ground.LastAt = Math.Min(now, ground.Until);
+            var ground = grounds[i];
             if (now < ground.Until && player.PlayerLife > 0) continue;
-            bytes.Remove(ground.Object);
-            player.Placed.Grounds.Remove(ground);
+            ground.Cancelled = now < ground.Until;
+            grounds.RemoveAt(i);
+            if (!player.Placed.All.ContainsKey(ground.Object) && !grounds.Any(g => g.Object == ground.Object))
+                bytes.Remove(ground.Object);
         }
     }
 
@@ -1638,7 +1626,11 @@ public static partial class Game
                 retired.Add(placed.Id);
             }
             foreach (var leaving in state.Leaving) retired.Add(leaving.Object);
-            foreach (var ground in state.Grounds) retired.Add(ground.Object);
+            foreach (var ground in state.Grounds)
+            {
+                ground.Cancelled = true;
+                retired.Add(ground.Object);
+            }
             state.All.Clear();
             state.Leaving.Clear();
             state.Grounds.Clear();

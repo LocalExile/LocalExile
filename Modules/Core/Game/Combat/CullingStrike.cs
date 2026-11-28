@@ -150,12 +150,6 @@ public static partial class Game
         foreach (var other in player.Instance?.Presence.PlayersExcept(player.Id) ?? [])
             if (other.PlayerLife > 0 && other.Instance == player.Instance
                 && InfernalLegionFields.TryGetValue(other, out var otherField) && otherField.Burning.Contains(m)) return true;
-        if (player.Placed.Grounds.Count > 0)
-        {
-            var position = m.Walk.Position(now);
-            foreach (var ground in player.Placed.Grounds)
-                if (now < ground.Until && Dist(position, ground.At) <= ground.Radius) return true;
-        }
         return player.RighteousFire is { } rf && player.Area.Monsters.Any(pair =>
             pair.Value == m && rf.Auras.ContainsKey(pair.Key));
     }

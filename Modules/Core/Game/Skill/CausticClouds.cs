@@ -96,6 +96,7 @@ public static partial class Game
             public long End { get; set; } = End;
             public long Linger { get; init; }
             public FlameWallBurn WallBurn { get; init; }
+            public PlacedSkills.Ground? Placement { get; init; }
             public bool Registered;
             public Dictionary<SpawnedMonster, (uint Id, long Since, long Until)>? Residue;
 
@@ -141,6 +142,9 @@ public static partial class Game
         GameArea? damageGroundArea;
         bool groundFallbackScheduled;
 
+        static bool ActiveDamageGround(DamageGround ground) => ground.Source.Active
+            && (ground.Placement is not { } placement || !placement.Cancelled && ground.Source.Player.PlayerLife > 0);
+
         internal static bool OnBurningDamageGround(GameArea area, SpawnedMonster target, double now)
         {
             if (!DamageGroundsByArea.TryGetValue(area, out var state) || state.Grounds.Count == 0) return false;
@@ -148,7 +152,7 @@ public static partial class Game
             var atCell = Vector(target.Walk.Position(now));
             foreach (var ground in state.Grounds)
             {
-                if (ground.Type != DamageType.Fire || ground.Dps <= 0 || !ground.Source.Active || ground.Start > at) continue;
+                if (ground.Type != DamageType.Fire || ground.Dps <= 0 || !ActiveDamageGround(ground) || ground.Start > at) continue;
                 if (at < ground.End && GroundCoversPoint(ground, atCell)) return true;
                 if (ground.Residue is { } residue && residue.TryGetValue(target, out var mark)
                     && mark.Since <= at && at < mark.Until)
@@ -242,10 +246,15 @@ public static partial class Game
             double seconds, double dps, long start) =>
             AddDamageGround(from, radius, seconds, DamageType.Fire, dps, start, segmentEnd: to);
 
+        // The placed object already renders the ground. Only its damage joins the area-wide burning ground group.
+        internal void AddPlacedBurningGround(PlacedSkills.Ground placement) =>
+            AddDamageGround(Vector(placement.At), placement.Radius, placement.Until - placement.Created, DamageType.Fire,
+                placement.DamagePerSecond, ProjectileRuntime.Time(placement.Created), placement: placement);
+
         DamageGround AddDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
             double dps, long start, Visual? visual = null, IReadOnlyDictionary<uint, int>? chillStats = null,
             GroundMovement? movement = null, bool desecrated = false, ProjectileVector? segmentEnd = null,
-            long linger = 0, FlameWallBurn wallBurn = FlameWallBurn.None)
+            long linger = 0, FlameWallBurn wallBurn = FlameWallBurn.None, PlacedSkills.Ground? placement = null)
         {
             var area = Player.Area;
             var state = DamageGroundsByArea.GetOrCreateValue(area);
@@ -266,6 +275,7 @@ public static partial class Game
             var ground = new DamageGround(this, centre, radius, start, end, type, dps, visual, chillSource, chillStats)
             {
                 Movement = movement, Desecrated = desecrated, SegmentEnd = segmentEnd, Linger = linger, WallBurn = wallBurn,
+                Placement = placement,
             };
             RegisterDamageGround(area, state, ground, start, end);
             return ground;
@@ -330,13 +340,13 @@ public static partial class Game
             for (int i = state.Grounds.Count - 1; i >= 0; i--)
             {
                 var ground = state.Grounds[i];
-                if (now < ground.End && ground.Source.Active)
+                if (now < ground.End && ActiveDamageGround(ground))
                 {
                     state.Next = Math.Min(state.Next, ground.End);
                     continue;
                 }
                 RemoveDamageGround(area, ground);
-                if (ground.Source.Active && ground.Residue is { } residue)
+                if (ActiveDamageGround(ground) && ground.Residue is { } residue)
                 {
                     foreach (var (monster, mark) in residue)
                         if (mark.Until <= now || !DamageGroundTarget(monster)
@@ -402,7 +412,7 @@ public static partial class Game
             var exposures = new SortedDictionary<uint, GroundExposure>();
             foreach (var ground in state.Grounds)
             {
-                if (!ground.Source.Active || from < ground.Start) continue;
+                if (!ActiveDamageGround(ground) || from < ground.Start) continue;
                 if (ground.Residue is { } residue)
                     foreach (var (monster, mark) in residue)
                     {
