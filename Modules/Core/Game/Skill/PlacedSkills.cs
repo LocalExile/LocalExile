@@ -507,6 +507,7 @@ public static partial class Game
                 payload[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] = SkillArea.RadiusPercent(AreaGet, spellArea);
                 payload[Stat.SkillAreaOfEffectPlusPct] = SkillArea.Increased(AreaGet, spellArea);
                 var explosiveTrap = CaptureExplosiveTrap(effectId, payload, areaStats);
+                var iceTrap = CaptureIceTrap(effectId, payload, areaStats);
                 var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
                 if (proxy is null) return null;
                 proxy = proxy with { Parent = (player.Id, admission.Skill) };
@@ -538,6 +539,7 @@ public static partial class Game
                     player.Placed.All.Add(id, placement);
                     if (bladeTrap is not null) BladeTrapSpins.Add(placement, bladeTrap);
                     if (explosiveTrap is not null) ExplosiveTrapBursts.Add(placement, explosiveTrap);
+                    if (iceTrap is not null) IceTrapLayouts.Add(placement, iceTrap);
                     if (!ReservationBudgetFits(player))
                     {
                         player.Placed.All.Remove(id);
@@ -616,6 +618,7 @@ public static partial class Game
         double displaySeconds = BladeTrapSpins.TryGetValue(placed, out var blades) ? Math.Max(.6, blades.Seconds) : .6;
         if (ExplosiveTrapBursts.TryGetValue(placed, out var burst))
             displaySeconds += burst.Count * ExplosiveTrapMaxBurstIntervalMs / 1000d;
+        if (IceTrapLayouts.TryGetValue(placed, out _)) displaySeconds += 2 * IceTrapRuneInterval;
         if (!player.Placed.Grounds.Any(g => g.Object == placed.Id)) player.Placed.Leaving.Add((placed.Id, now + displaySeconds));
         player.Placed.Dirty = true;
         player.Minions.StatRevision++;
@@ -818,6 +821,13 @@ public static partial class Game
             bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
                 placed.At.X, placed.At.Y, 0x4000, ExplosiveTrapActionSequence, player.MonsterOrderFlags));
             ReleaseExplosiveTrap(player, placed, blast, radius, now, releaseMore, currentSkill, spellDamage);
+            return;
+        }
+        if (IceTrapLayouts.TryGetValue(placed, out var runes))
+        {
+            bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
+                placed.At.X, placed.At.Y, 0x4000, IceTrapActionSequence, player.MonsterOrderFlags));
+            ReleaseIceTrap(player, placed, runes, now, releaseMore, currentSkill, spellDamage);
             return;
         }
         bool rainSkill = !bear && currentSkill && ArrowRain(SkillsFor(player).EffectId(placed.Effect));
