@@ -965,7 +965,7 @@ public static partial class Game
     }
 
     static (double Factor, int Pct) MonsterWalkModifiers(SpawnedMonster m, double now, double action, double vines,
-        double trap, double snare, int groundHinder, double grasping)
+        double trap, double snare, int groundHinder = 0, double grasping = 1)
     {
         // Maim changes movement only. Bear Trap's movement multiplier also enters the client's movement_velocity stat.
         bool speedFloored = m.Effects[Stat.MovementSpeedCannotBeReducedBelowBase] > 0;

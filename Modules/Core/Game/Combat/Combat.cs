@@ -26,11 +26,10 @@ public static partial class Game
         player.ChannelSkill = skill;
         player.ChannelSkillSequence = sequence;
         player.LastChannelUpdateAt = AreaTime(player);
-        ArmPaidChannelThresholds(player, generation, player.LastChannelUpdateAt);
         if (player.Connection.LockstepClient) player.LockstepSkill.Channelling(sequence);
         player.PaidChannel = CombatLifetime is { IsActive: true } rules
             ? new(skill, effect, action, generation, rules) { StartedAt = player.LastChannelUpdateAt } : null;
-        ArmChannelCurseRemoval(player, generation, player.LastChannelUpdateAt);
+        ArmPaidChannelThresholds(player, generation, player.LastChannelUpdateAt);
         return generation;
     }
 

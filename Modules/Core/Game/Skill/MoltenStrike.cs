@@ -373,7 +373,6 @@ public static partial class Game
             {
                 if (m.Dead || m.Life == 0 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m))
                     continue;
-                var contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m, meleeHit, now);
                 var effectiveAccuracy = AccuracyAgainst(player, id, now, accuracy);
                 int hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, playerStats);
                 if (!effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom))
