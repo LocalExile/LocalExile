@@ -124,8 +124,17 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// <summary>Synthesised: the Mods component's flag bit 5 (+0x2e5, "synthetic" in its debug dump 0x1421e7b00).</summary>
     public bool Synthesised { get; init; }
 
+    /// <summary>Mods flag bit 9 (0x0200, <c>0x1421e614e</c> → <c>Mods + 0x2e6</c>): Foulborn / mutated item (shows the
+    /// Breach/Foulborn icon, prefixes unique names with "Foulborn {0}", and enforces Foulborn currency rules).</summary>
+    public bool Foulborn { get; init; }
+
     /// <summary>Mods flag bit 10: a vestigial item, which the client excludes from currency modification.</summary>
     public bool Vestigial { get; init; }
+
+    /// <summary>The BrequelFruit component (Component 170, reader <c>0x141ebaec0</c>): 4-byte <c>u32 LE</c>
+    /// <c>fleshgraftLevel</c> stored at <c>+0x18</c> (default 1), driving Wombgift Hiveblood cost via
+    /// <c>BrequelItemResourceValues</c>.</summary>
+    public uint? BrequelFruitLevel { get; init; }
     public HeistBlueprintState? HeistBlueprint { get; init; }
 
     /// <summary>The DeepwaterChart component (slot 5 0x1424bbe90): u8 +0x30 the Area Level its tooltip shows, u8 +0x31
@@ -181,6 +190,13 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// precedence over <see cref="NameWords"/> when non-null.</summary>
     public string? CustomName { get; init; }
 
+    /// <summary>Server-side data a module keeps with this item (never sent to the client): what a module's item needs to
+    /// remember beyond its mods, keyed by the module. Saved with the item.</summary>
+    public IReadOnlyDictionary<string, string>? ContentData { get; init; }
+
+    /// <summary>The MapKey component's optional fields (<see cref="MapKeyData"/>); null for a plain map key.</summary>
+    public MapKeyData? MapKey { get; init; }
+
     /// <summary>A vendor price: (item type hash, amount) entries, Base flag bit 7 (17-npcs.md §5). Empty for items not
     /// in a shop.</summary>
     public IReadOnlyList<(uint TypeHash, uint Amount)> Price { get; init => field = Owned.List(value); } = [];
@@ -195,7 +211,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
-    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "ExpeditionSaga", "MercenaryContract"];
+    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "ExpeditionSaga", "MercenaryContract", "BrequelFruit"];
 
     /// <summary>The character level the item requires, sent in the Mods component (+0x2bc). The client keeps the byte
     /// it receives (it only recomputes it, 0x1421e6d40, when an item's mods change on its side) and shows it in the
@@ -270,7 +286,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 case "Mods":
                     w.U8(ItemLevel).U8((byte)Math.Clamp(RequiredLevel ?? LevelRequirementOf?.Invoke(this) ?? 0, 0, 255))
                         .U16((ushort)((Mirrored ? 0x2 : 0) | (Split ? 0x4 : 0) | (Synthesised ? 0x20 : 0) | (Foreseeing ? 0x100 : 0)
-                            | (RelicStyle is not null ? 0x10 : 0) | (Vestigial ? 0x400 : 0)));
+                            | (Foulborn ? 0x200 : 0) | (RelicStyle is not null ? 0x10 : 0) | (Vestigial ? 0x400 : 0)));
                     if (RelicStyle is byte relic) w.U8(relic);
                     MagicProperties(w); w.U8(MemoryStrands).U8(Intangibility);
                     break;
@@ -290,7 +306,13 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 case "Map": w.U8(0).U8(0).U8(0); break;
                 // MapKey 0x1424b5290 reads a flag byte, then optional u32/u16/u8. The generic map base already names its
                 // tier; 0 sends no overrides.
-                case "MapKey": w.U8(0); break;
+                case "MapKey":
+                    var key = MapKey;
+                    w.U8((byte)((key?.RewardWord is null ? 0 : 1) | (key?.Area is null ? 0 : 2) | (key?.Extra is null ? 0 : 4)));
+                    if (key?.RewardWord is uint word) w.U32(word);
+                    if (key?.Area is ushort keyArea) w.U16(keyArea);
+                    if (key?.Extra is byte extra) w.U8(extra);
+                    break;
                 case "HeistBlueprint":
                     (HeistBlueprint ?? new HeistBlueprintState(0, 1, 1, false, [])).Write(w);
                     break;
@@ -314,6 +336,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     break;
                 case "MercenaryContract":
                     (MercenaryContract ?? new MercenaryContractData(new(0, 0, 0, 0, 0, []))).Write(w);
+                    break;
+                // BrequelFruit (Component 170, reader 0x141ebaec0 / writer 0x141ebae80): u32 LE fleshgraftLevel (+0x18, default 1).
+                case "BrequelFruit":
+                    w.U32(Math.Max(1u, BrequelFruitLevel ?? 1u));
                     break;
                 // 0x1424755d0: i32 experience (-1: one level over the cap), u32 +0x3c the variant (the copy 0x142476520
                 // checks it against the GemVariants count and sets +0x10 bit 5 when it is not 0), u8 +0x10, u16 +0x40 an
@@ -1060,3 +1086,8 @@ public static class InstanceItems
 /// row. Rotation: quarter turns applied to the room's connection mask as the DeepwaterPlugin cell orientation
 /// (0x141fbeda0); not copied by the client's component copy.</summary>
 public readonly record struct ChartData(byte AreaLevel, byte Rotation, byte Room);
+
+/// <summary>The MapKey component's optional fields (reader 0x1424b5290, a flag byte then each present field): bit 0 a
+/// <c>Words</c> HASH32 (+0x30: the unique a Valdo Map rewards, "Reward: Foil {0}"), bit 1 a <c>WorldAreas</c> HASH16
+/// (+0x20: the layout the map names, "Burial Chambers Map"), bit 2 a u8 (+0x40, meaning unknown). Null sends none.</summary>
+public sealed record MapKeyData(uint? RewardWord = null, ushort? Area = null, byte? Extra = null);
