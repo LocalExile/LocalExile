@@ -707,7 +707,13 @@ public class DeliriumHeistTests
     }
 
     [Fact]
-    public async Task Delirious_enchanted_map_activates_permanently_drops_tiers_immediately_and_replays_reentry()
+    public async Task Delirious_maps_pack_pods_ambient_doodads_and_reentry_replay()
+    {
+        await VerifyDeliriousEnchantedMapAndReentryReplay();
+        await VerifyDeliriumPackPodsAndAmbientDoodads();
+    }
+
+    static async Task VerifyDeliriousEnchantedMapAndReentryReplay()
     {
         using var fixture = new TriggeredSummonTests.Fixture();
         DeliriumModule.LoadData();
@@ -847,8 +853,7 @@ public class DeliriumHeistTests
         }
     }
 
-    [Fact]
-    public async Task Delirium_pack_pods_and_ambient_doodads_spawn_clusters_and_trigger_independently()
+    static async Task VerifyDeliriumPackPodsAndAmbientDoodads()
     {
         using var fixture = new TriggeredSummonTests.Fixture();
         foreach (string path in DeliriumVolatiles.PackPodPaths

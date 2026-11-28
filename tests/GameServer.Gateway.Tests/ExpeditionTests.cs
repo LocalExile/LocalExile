@@ -265,7 +265,13 @@ public sealed class ExpeditionTests
     }
 
     [GameFilesFact]
-    public async Task Extreme_archaeology_sets_single_huge_explosive_range_and_high_tier_chests()
+    public async Task Extreme_archaeology_chest_rewards_and_logbook_area_level()
+    {
+        await VerifyExtremeArchaeologyKeystoneAndPlacement();
+        await VerifyUnearthedChestRewardsAndLogbookAreaLevel();
+    }
+
+    static async Task VerifyExtremeArchaeologyKeystoneAndPlacement()
     {
         ExpeditionModule.LoadData();
         const string area = "MapWorldsForbiddenWoods";
@@ -332,8 +338,7 @@ public sealed class ExpeditionTests
         }
     }
 
-    [GameFilesFact]
-    public async Task Unearthed_chest_opens_with_rewards_and_logbook_prepare_initializes_area_level()
+    static async Task VerifyUnearthedChestRewardsAndLogbookAreaLevel()
     {
         ExpeditionModule.LoadData();
         const string area = "MapWorldsForbiddenWoods";
