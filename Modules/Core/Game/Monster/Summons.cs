@@ -122,6 +122,134 @@ public static partial class Game
         }
     }
 
+    static string? CosmeticSummonVarietyPath(SummonCatalog.Definition definition, int artVariation, int spellcasterVariant = 1)
+    {
+        if (artVariation == 0) return null;
+        if (definition.Family == "Zombie")
+            return artVariation switch
+            {
+                1 => "Metadata/Monsters/RaisedZombies/RaisedZombieMummy",
+                3 => "Metadata/Monsters/RaisedZombies/RaisedZombieCelestial",
+                5 => "Metadata/Monsters/RaisedZombies/RaisedZombieProject",
+                6 => "Metadata/Monsters/RaisedZombies/RaisedZombieOblivion",
+                7 => "Metadata/Monsters/RaisedZombies/RaisedZombieOnyxOblivion",
+                8 => "Metadata/Monsters/RaisedZombies/RaisedZombieDemonic",
+                _ => null,
+            };
+        if (definition.Family == "RagingSpirit")
+            return artVariation switch
+            {
+                1 => "Metadata/Monsters/SummonedSkull/SummonedSkullGhostly",
+                2 => "Metadata/Monsters/SummonedSkull/SummonedRaven",
+                3 => "Metadata/Monsters/SummonedSkull/SummonedBloodRaven",
+                4 => "Metadata/Monsters/SummonedSkull/SummonedBees",
+                5 => "Metadata/Monsters/SummonedSkull/SummonedSkullCelestial_",
+                6 or 7 => "Metadata/Monsters/SummonedSkull/SummonedEye",
+                8 => "Metadata/Monsters/SummonedSkull/SummonedSkullOblivion",
+                9 => "Metadata/Monsters/SummonedSkull/SummonedSkullOnyxOblivion",
+                10 => "Metadata/Monsters/SummonedSkull/SummonedSkullDemonic",
+                _ => null,
+            };
+        if (definition.Id == "SummonSkeletons")
+            return artVariation switch
+            {
+                1 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonStatue",
+                2 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonStatueMale",
+                3 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonStatueGold",
+                4 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonStatueGoldMale",
+                5 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonMannequin",
+                6 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonCelestial",
+                7 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonOblivion",
+                8 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonOnyxOblivion",
+                9 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonDemonic",
+                _ => null,
+            };
+        if (definition.Id == "VaalSummonSkeletons")
+            return artVariation switch
+            {
+                1 or 2 or 3 or 4 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonStatueMelee1Army",
+                5 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonMannequinMelee1Army_",
+                6 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonCelestialMelee1Army",
+                7 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonOblivionMelee1Army",
+                8 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonOnyxOblivionMelee1Army",
+                9 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonDemonicMelee1Army________",
+                _ => null,
+            };
+        if (definition.Id == "SummonSkeletonsAltX")
+            return artVariation switch
+            {
+                1 or 2 or 3 or 4 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonStatueRanged1Quality",
+                5 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonMannequinRanged1Quality",
+                6 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonCelestialRanged1Quality_",
+                7 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonOblivionRanged1Quality",
+                8 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonOnyxOblivionRanged1Quality",
+                9 => "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonDemonicRanged1Quality",
+                _ => null,
+            };
+        if (definition.Id == "SummonSkeletonsAltY")
+        {
+            int variant = Math.Clamp(spellcasterVariant, 1, 3);
+            return artVariation switch
+            {
+                1 or 2 or 3 or 4 => $"Metadata/Monsters/RaisedSkeletons/RaisedSkeletonStatueSpellcaster{variant}Jewel",
+                5 => variant == 3
+                    ? "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonMannequinSpellcaster3Jewel_"
+                    : $"Metadata/Monsters/RaisedSkeletons/RaisedSkeletonMannequinSpellcaster{variant}Jewel",
+                6 => $"Metadata/Monsters/RaisedSkeletons/RaisedSkeletonCelestialSpellcaster{variant}Jewel",
+                7 => $"Metadata/Monsters/RaisedSkeletons/RaisedSkeletonOblivionSpellcaster{variant}Jewel",
+                8 => variant == 3
+                    ? "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonOnyxOblivionSpellcaster3Jewel_"
+                    : $"Metadata/Monsters/RaisedSkeletons/RaisedSkeletonOnyxOblivionSpellcaster{variant}Jewel",
+                9 => variant == 3
+                    ? "Metadata/Monsters/RaisedSkeletons/RaisedSkeletonDemonicSpellcaster3Jewel______"
+                    : $"Metadata/Monsters/RaisedSkeletons/RaisedSkeletonDemonicSpellcaster{variant}Jewel",
+                _ => null,
+            };
+        }
+        return null;
+    }
+
+    static string? ResolveSummonCosmeticVariety(Player player, ushort source, SummonCatalog.Definition definition, int spellcasterVariant = 1)
+    {
+        uint gemHash = GemSkillEffects(player).FirstOrDefault(g => g.Id == source).Gem;
+        if (gemHash == 0) return null;
+        int variation = SkillArtVariation(player, gemHash);
+        if (variation == 0) return null;
+        string? candidate = CosmeticSummonVarietyPath(definition, variation, spellcasterVariant);
+        return candidate is not null && Monsters.Find(candidate) is { Supported: true } ? candidate : null;
+    }
+
+    public static async Task RefreshSummonCosmetics(Player player, uint gemHash)
+    {
+        RefreshSpectreCosmetics(player, gemHash);
+        var matchingSources = GemSkillEffects(player).Where(g => g.Gem == gemHash).Select(g => g.Id).ToHashSet();
+        if (matchingSources.Count == 0) return;
+
+        var replacements = new List<(GolemState.Golem Old, SummonCatalog.Definition Definition, string Variety, (int X, int Y) Aim)>();
+        using (ProjectileMutation(player, advance: false, phase: "summon cosmetic refresh"))
+        {
+            double now = AreaTime(player);
+            foreach (var (id, live) in player.Summons.Fighters)
+            {
+                if (live.Monster.Dead || live.Monster.Life == 0 || !matchingSources.Contains(live.Source)) continue;
+                if (!player.Summons.Definitions.TryGetValue(id, out var definition) || !definition.Persistent) continue;
+                if (definition.Family is not ("Zombie" or "Skeleton")) continue;
+                string desired = ResolveSummonCosmeticVariety(player, live.Source, definition) ?? definition.Variety;
+                if (string.IsNullOrEmpty(desired) || live.Monster.Variety?.Id == desired) continue;
+                replacements.Add((live, definition, desired, live.Monster.Walk.Position(now)));
+            }
+        }
+        if (replacements.Count == 0) return;
+        foreach (var (_, _, variety, _) in replacements)
+            if (Monsters.Find(variety) is { Supported: true } preVariety)
+                await EnsureMonsterTypeSent(player, preVariety, replacements[0].Old.Monster.Level);
+        bool replaced = false;
+        foreach (var (old, definition, variety, aim) in replacements)
+            if (await SummonFighterCore(player, old.Source, definition, aim, restoredVariety: variety, replacingOld: old) != 0)
+                replaced = true;
+        if (replaced) SaveSummons(player);
+    }
+
     public static void SaveSummons(Player player)
     {
         lock (MinionSaveLocks.GetOrCreateValue(player))
@@ -502,10 +630,14 @@ public static partial class Game
         AnimatedSource? preparedEquipment = null, GolemState.Golem? reformingSpectre = null,
         SpectreChildSummon? spectreChild = null, bool arrival = false, SpawnedMonster? plannedCorpse = null)
     {
+        int mageVariant = definition.Id == "SummonSkeletonsAltY" ? AreaRng(player).Next(1, 4) : 1;
         if (replacingOld is null)
         {
-            string? prePath = restoredVariety ?? (definition.Variety.Length > 0 && definition.Id != "SummonSkeletonsAltY"
-                && definition.Id != "SummonHolyRelicAltX" && definition.Family != "Clone" ? definition.Variety : null);
+            string? prePath = restoredVariety ?? (definition.Variety.Length > 0 && definition.Id != "SummonHolyRelicAltX"
+                && definition.Family != "Clone"
+                    ? ResolveSummonCosmeticVariety(player, source, definition, mageVariant)
+                        ?? (definition.Id != "SummonSkeletonsAltY" ? definition.Variety : null)
+                    : null);
             if (prePath is not null && Monsters.Find(prePath) is { Supported: true } preVariety)
             {
                 var preGem = SupportedSkill(player, source);
@@ -565,7 +697,7 @@ public static partial class Game
         SpawnedMonster? corpse = consumedCorpse;
         MonsterCatalog.Variety? corpseVariety = null;
         AnimatedSource? animated = null;
-        string path = restoredVariety ?? definition.Variety;
+        string path = restoredVariety ?? ResolveSummonCosmeticVariety(player, source, definition, mageVariant) ?? definition.Variety;
         if (restoredVariety is null && SummonNeedsCorpse(definition, playerStats))
         {
             corpse = SummonCorpse(player, aim, target, cannotUseSpectreCorpses: GolemStat(gem.Stats, Stat.CannotUseSpectreCorpses) != 0,
@@ -580,7 +712,9 @@ public static partial class Game
             if (animated is null) return 0;
             if (animated.Ground is { } item) aim = (item.GridX, item.GridY);
         }
-        if (definition.Id == "SummonSkeletonsAltY") path = $"Metadata/Monsters/RaisedSkeletons/RaisedSkeletonSpellcaster{AreaRng(player).Next(1, 4)}Jewel";
+        if (definition.Id == "SummonSkeletonsAltY" && restoredVariety is null)
+            path = ResolveSummonCosmeticVariety(player, source, definition, mageVariant)
+                ?? $"Metadata/Monsters/RaisedSkeletons/RaisedSkeletonSpellcaster{mageVariant}Jewel";
         if (definition.Id == "SummonHolyRelicAltX") path = "Metadata/Monsters/Relic/HolyRelicSkull";
         if (definition.Family == "Clone" && restoredVariety is null)
         {
@@ -628,6 +762,7 @@ public static partial class Game
         }
         CopySkeletonWeapon(player, fighter, variety);
         fighter.Utility = MinionOfferingStats(player, AreaTime(player));
+        ApplyMinionRadiantFaith(player, fighter, AreaTime(player));
         var mods = GolemModifiers(player, fighter, playerStats);
         var pools = GolemPools.Calculate(Monsters, variety, level, fighter, playerStats, mods.Effects);
         uint transportMaximum = pools.Fatal ? 1 : pools.MaximumLife;
@@ -938,9 +1073,12 @@ public static partial class Game
                     }
                     ushort source = RestoredSummonSource(player, old);
                     if (source == 0) { guard.NextIndex = i + 1; continue; }
-                    int bodySize = Monsters.Find(old.Variety) is { } v ? Math.Clamp(v.ObjectSize - 1, 0, 127) : 1;
+                    string restoredVariety = definition.Family == "Zombie" || definition.Id == "SummonSkeletons"
+                        ? ResolveSummonCosmeticVariety(player, source, definition) ?? definition.Variety
+                        : old.Variety;
+                    int bodySize = Monsters.Find(restoredVariety) is { } v ? Math.Clamp(v.ObjectSize - 1, 0, 127) : 1;
                     uint restoredId = await SummonFighter(player, source, definition,
-                        NextToPlayer(player, bodySize), restoredVariety: old.Variety, life: old.Life, restoredEquipment: old.Equipment,
+                        NextToPlayer(player, bodySize), restoredVariety: restoredVariety, life: old.Life, restoredEquipment: old.Equipment,
                         resources: old.Resources, legacyArrival: old.Resources is null, arrival: true);
                     if (restoredId == 0)
                     {
@@ -1081,6 +1219,7 @@ public static partial class Game
                     continue;
                 }
                 fighter.Own = new(gem.Stats); fighter.GemLevel = gem.Level; fighter.Quality = gem.Quality;
+                ApplyMinionRadiantFaith(player, fighter, now);
                 RefreshGolemLocked(player, fighter, playerStats, now);
                 PresentPhantasmalMightLocked(player, fighter, playerStats, now);
                 GolemStepLocked(player, fighter, now);
