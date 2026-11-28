@@ -110,6 +110,21 @@ public sealed class AilmentsDebuffsAuditTests
         Assert.Null(Game.BleedOnHitLocked(player, 1, zeroPhysTarget, zeroPhysSettings, critical: false, now: 1));
         // [0, 1] settled at 100 DPS (100), [1, 5] aggravated at 300 DPS (1200) -> 1300 total.
         Assert.Equal(1300, zeroPhysTarget.Bleeds.Advance(5, factor: 1, aggravatedExtra: 2));
+
+        // A non-bleeding / CannotCauseBleeding hit must not clobber Crimson Dance's active stack limit (8).
+        var danceZeroPhys = new SpawnedMonster("dance-zero-phys", new(105, 100, 0), 0, 0, 1000) { Hostile = true };
+        danceZeroPhys.Bleeds.Stacks = Game.CrimsonDanceStacks;
+        for (int i = 0; i < 8; i++) danceZeroPhys.Bleeds.Add(0, 10, 5);
+        var danceNoBleed = Game.BleedSettings([], "main_hand",
+            key => key switch
+            {
+                Stat.CannotCauseBleeding => 1,
+                Stat.KeystoneCrimsonDance => 1,
+                _ => 0,
+            }, local: null, melee: true, bow: false);
+        Assert.Null(Game.BleedOnHitLocked(player, 2, danceZeroPhys, danceNoBleed, critical: false, now: 1));
+        Assert.Equal(Game.CrimsonDanceStacks, danceZeroPhys.Bleeds.Stacks);
+        Assert.Equal(400, danceZeroPhys.Bleeds.Advance(5, factor: 1, aggravatedExtra: 0));
     }
 
     [Fact]

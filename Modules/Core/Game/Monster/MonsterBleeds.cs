@@ -136,7 +136,6 @@ public static partial class Game
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
         if (settings.NeverFromCrit) critical = false;
         SettleBleeding(target, now);
-        target.Bleeds.Stacks = settings.Stacks;
         if (target.Bleeds.Burning
             && RandomRolls.Chance(critical ? settings.CriticalAggravate : settings.Aggravate, 100, player.IgniteRandom))
             target.Bleeds.Aggravate();
@@ -149,6 +148,7 @@ public static partial class Game
         if (!target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now, e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct],
                 e[Stat.ImmuneToBleeding] != 0 || e[Stat.CannotGainBleeding] != 0 || e[Stat.BaseCannotGainBleeding] != 0,
                 player.IgniteRandom, out double perSecond)) return null;
+        target.Bleeds.Stacks = settings.Stacks;
         player.Area.ActiveBleedMonsters.Add(id);
         if (playerOwned) InflictedLocked(player, target, AilmentType.Bleed, now + settings.Seconds / target.Bleeds.ExpiryRate);
         // Rupture Support: the critical strike that inflicted this bleeding also ruptures the target.
