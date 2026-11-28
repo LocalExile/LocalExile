@@ -409,7 +409,7 @@ public static partial class Game
     }
 
     // A curse aura of the player (Blasphemy): its gem and radius, the zone's (EnemyDebuffs.Rules' CurseZone).
-    record struct CurseAura(AuraCatalog.Aura Aura, SupportedGem Gem, int Radius);
+    record struct CurseAura(AuraCatalog.Aura Aura, SupportedGem Gem, int Radius, int MadnessSeconds);
 
     // The player's curse auras now, within the curse limit, and the stats their curses read.
     static CurseAura[] CurseAuras(Player player, out IReadOnlyDictionary<uint, int>? playerStats)
@@ -419,7 +419,8 @@ public static partial class Game
         playerStats = stats;
         return [.. active.TakeLast(stats is null ? 0 : CurseLimit(player, stats))
             .Select(a => (Aura: a, Gem: SupportedSkill(player, a.SkillId)))
-            .Select(a => new CurseAura(a.Aura, a.Gem, CurseRadius(player, a.Aura.SkillId, true, a.Gem, stats)))];
+            .Select(a => new CurseAura(a.Aura, a.Gem, CurseRadius(player, a.Aura.SkillId, true, a.Gem, stats),
+                a.Gem.Stats.GetValueOrDefault(Stat.SupportBlasphemyEnemiesGainMalignantMadnessIfInAuraForXSeconds)))];
     }
 
     // One monster's curses: a mark ends with its monster or caster, a curse aura's with its zone (inAura), and what

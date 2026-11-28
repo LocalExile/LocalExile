@@ -109,6 +109,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Hit-kill corpse destruction (`enemies_explode_on_kill` from Axe Mastery / Kitava's Feast, Unhinged, and ignited corpse
   destruction from Pyre / Cremator) removes corpses on lethal hits before death skills or corpse consumers run.
 - Hex Master and Defiled Forces govern curse duration and ailment refresh.
+- Eldritch Blasphemy inflicts Malignant Madness after continuous aura exposure. Overlapping auras do not stack the debuff.
   A completed manual curse can remove the player's active alternative elemental ailments as well.
   Firestorm schedules timed hits.
 - Player curses (monster, strongbox, Harbinger, Doedre pillar, and map hexes) deduplicate per curse type so only the
