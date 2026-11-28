@@ -13,9 +13,12 @@ public static partial class Game
     public static void LoadProjectilesData()
     {
         ProjectileStateMachines = LoadProjectileStateMachines();
+        ProjectileTransitionables = LoadProjectileTransitionables();
     }
 
     static Dictionary<string, StateMachineData> ProjectileStateMachines = default!;
+
+    static Dictionary<string, (byte State, bool AfterStateMachine)> ProjectileTransitionables = default!;
 
     static Dictionary<string, StateMachineData> LoadProjectileStateMachines()
     {
@@ -31,12 +34,43 @@ public static partial class Game
         return machines;
     }
 
+    // The Transitionable state each object-path projectile type's create starts at, and whether the component
+    // follows StateMachine in the type's read order: the monster writer's one-u8 body, the
+    // row's own create state — create_transitioned starts at transitionable_num_states, create_untransitioned at 0,
+    // a row that says neither at 1. Built beside LoadProjectileStateMachines, from the same object_types rows.
+    static Dictionary<string, (byte State, bool AfterStateMachine)> LoadProjectileTransitionables()
+    {
+        var transitionables = new Dictionary<string, (byte State, bool AfterStateMachine)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, row) in ObjectTypes.All())
+        {
+            if (!path.StartsWith("Metadata/Projectiles/", StringComparison.OrdinalIgnoreCase)) continue;
+            var components = ObjectTypes.Components(row);
+            int at = -1, stateMachineAt = -1;
+            for (int i = 0; i < components.Count; i++)
+            {
+                if (components[i] == "Transitionable") at = i;
+                else if (components[i] == "StateMachine") stateMachineAt = i;
+            }
+            if (at < 0 || ObjectTypes.Flag(row, "transitionable_no_serialise") == true) continue;
+            int states = row.IntOrNull("transitionable_num_states") ?? 2;
+            byte state = ObjectTypes.Flag(row, "client_transitionable_create_transitioned") == true ? (byte)states
+                : ObjectTypes.Flag(row, "client_transitionable_create_untransitioned") == true ? (byte)0
+                : (byte)1;
+            transitionables[path] = (state, stateMachineAt >= 0 && stateMachineAt < at);
+        }
+        return transitionables;
+    }
+
     // Everything a flight object's or an area effect's create sends. A projectile's blob wakes it during the create, so it
     // gets no 0x1a9; an effect is created asleep and gets its 0x1a9 in the same send (07 section 3).
     public static byte[] CreateProjectileObject(uint id, ProjectileObject obj)
     {
         if (obj.StateMachine is null && ProjectileStateMachines.TryGetValue(obj.TypePath, out var machine))
             obj = obj with { StateMachine = machine };
+        // A stationary type that reads Transitionable (the object-path projectile types whose read prefix holds it): its create starts at
+        // the row's own state, in the type's own read order (LoadProjectileTransitionables).
+        if (obj.Transitionable is null && ProjectileTransitionables.TryGetValue(obj.TypePath, out var transitionable))
+            obj = obj with { Transitionable = transitionable.State, TransitionableAfterStateMachine = transitionable.AfterStateMachine };
         return InstanceEntities.CreateInWakeZone(id, InstanceEntities.ObjectTypeHash(obj.TypePath), obj.Blob(), headerU32: uint.MaxValue);
     }
 
