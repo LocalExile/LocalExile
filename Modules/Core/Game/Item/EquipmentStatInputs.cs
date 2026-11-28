@@ -2,8 +2,6 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    static Game() => PlayerInventories.PlacementGate = EquipmentPlacementRefusal;
-
     /// <summary>Whether the player currently has the third ring slot unlocked via <c>enable_ring_slot_3</c>
     /// (The Unseen Hand ascendancy notable, stat hooks, or another equipped item granting it).</summary>
     public static bool Ring3Enabled(Player player, IReadOnlyList<(byte Row, InventoryItem Item)>? equipment = null)
@@ -35,9 +33,9 @@ public static partial class Game
         {
             var mods = ItemsFor(player).Mods;
             foreach (var (row, entry) in equipment)
-                if (row != PlayerInventories.Ring3)
-                    foreach (var (id, value) in ItemModStats.Values(entry.Item, mods))
-                        if (id == Stat.EnableRingSlot3 && value > 0) return true;
+                if (row != PlayerInventories.Ring3
+                    && PlainItemSum(entry.Item, mods).GetValueOrDefault(Stat.EnableRingSlot3) > 0)
+                    return true;
         }
         return false;
     }

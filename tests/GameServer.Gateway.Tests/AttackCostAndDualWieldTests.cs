@@ -169,16 +169,22 @@ public sealed class AttackCostAndDualWieldTests
             Mods = [Program.Items.Mods.ById("DexterityUnique__3")!.With(ModSection.Explicit, [50], Random.Shared)],
         };
         items.Put(PlayerInventories.Cursor, new InventoryItem(items.NewItemId(), 0, 0, ring));
+        Assert.NotNull(GameEvents.FirstInventoryRefusal(player, PlayerInventories.Ring3, ring));
         Assert.Null(items.Place(PlayerInventories.Ring3, 0, 0, Game.ShapeOf, out string why, player: player));
         Assert.Contains("enable_ring_slot_3", why, StringComparison.OrdinalIgnoreCase);
 
-        // Even if a ring already sits in Ring3 (e.g. saved before refunding The Unseen Hand), EquipmentForStats excludes it.
+        // Even if a ring already sits in Ring3 (e.g. saved before refunding The Unseen Hand), EquipmentForStats excludes it
+        // and uses cached PlainItemSum so repeated lookups add zero ItemModStats.Sum calls.
         var ringIn3 = items.Put(PlayerInventories.Ring3, new InventoryItem(items.NewItemId(), 0, 0, ring));
         Assert.DoesNotContain(Game.EquipmentForStats(player), e => e.Row == PlayerInventories.Ring3);
+        long sumsBefore = ItemModStats.SumsOnThisThread;
+        Assert.DoesNotContain(Game.EquipmentForStats(player), e => e.Row == PlayerInventories.Ring3);
+        Assert.Equal(sumsBefore, ItemModStats.SumsOnThisThread);
         items.Remove(PlayerInventories.Ring3, ringIn3.Id);
 
         // Allocating The Unseen Hand (node 43902) unlocks Ring3 placement and stat contribution!
         player.Character.DescendancyNodes.Add(43902);
+        Assert.Null(GameEvents.FirstInventoryRefusal(player, PlayerInventories.Ring3, ring));
         var placed = items.Place(PlayerInventories.Ring3, 0, 0, Game.ShapeOf, out _, player: player);
         Assert.NotNull(placed);
         Assert.Contains(Game.EquipmentForStats(player), e => e.Row == PlayerInventories.Ring3);
