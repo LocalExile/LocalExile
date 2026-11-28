@@ -624,7 +624,7 @@ public static partial class Game
                 double splashNow = AreaTime(player);
                 var splashTargets = new List<(uint Id, SpawnedMonster M, (int X, int Y) At)>();
                 foreach (var (sourceId, splashAt) in splashOrigins)
-                    foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 4))
+                    foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
                         if (sid != sourceId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
                             && sm.Walk.Position(splashNow) is var smAt
                             && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
@@ -935,8 +935,14 @@ public static partial class Game
             double aMore, double totalMore) =>
             new((a.Min * aMore + b.Min) * totalMore, (a.Max * aMore + b.Max) * totalMore,
                 (a.CriticalMin * aMore + b.CriticalMin) * totalMore, (a.CriticalMax * aMore + b.CriticalMax) * totalMore);
+        int agg = Math.Max(main.Aggravate, second.Aggravate);
+        int critAgg = Math.Max(main.CriticalAggravate, second.CriticalAggravate);
+        bool aggravated = main.Aggravated || second.Aggravated;
         var merged = main.Seconds > 0 ? main : second;
-        if (merged.Seconds <= 0) return MonsterIgnites.Settings.None;
+        if (merged.Seconds <= 0)
+            return agg > 0 || critAgg > 0
+                ? main with { Min = 0, Max = 0, CriticalMin = 0, CriticalMax = 0, Seconds = 0, Aggravate = agg, CriticalAggravate = critAgg }
+                : MonsterIgnites.Settings.None;
         var chilled = main.ChilledTarget is not null || second.ChilledTarget is not null
             ? Combine(main.ChilledTarget ?? main.Ranges, second.ChilledTarget ?? second.Ranges, mainMore, dualMore)
             : (MonsterIgnites.DamageRanges?)null;
@@ -944,6 +950,9 @@ public static partial class Game
         {
             Chance = Math.Max(main.Chance, second.Chance),
             CriticalChance = Math.Max(main.CriticalChance, second.CriticalChance),
+            Aggravate = agg,
+            CriticalAggravate = critAgg,
+            Aggravated = aggravated,
             ChilledTarget = chilled,
         };
     }
@@ -4384,7 +4393,7 @@ public static partial class Game
                     foreach (var (strikeId, m) in targets.ToArray())
                     {
                         var splashAt = m.Walk.Position(now);
-                        foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 4))
+                        foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
                             if (sid != strikeId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
                                 && sm.Walk.Position(now) is var smAt
                                 && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))

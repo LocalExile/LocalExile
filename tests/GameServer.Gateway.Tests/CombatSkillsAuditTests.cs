@@ -70,12 +70,22 @@ public sealed class CombatSkillsAuditTests
             }
 
             ushort flicker = Assert.Single(f.Equip(("Flicker Strike", 1)));
+            int flickerEffect = Game.GemSkillEffects(player).Single(g => g.Id == flicker).Effect;
+
+            async Task CastFlicker(uint targetId, (int X, int Y) landing, (int X, int Y) targetAt, ushort seq)
+            {
+                player.Walk.Teleport(landing.X, landing.Y, clock.At);
+                Assert.True(Game.TryBeginSkillCooldownUse(player, flicker, flickerEffect,
+                    Game.CooldownForSkill(player, flicker), false, () => { }, out var ticket, requestedAt: clock.At));
+                Assert.True(await Game.CastGemSkill(player, flicker, landing, targetAt, targetId: targetId,
+                    sequence: seq, cooldownUse: ticket));
+                Advance(1.0);
+            }
 
             // 1. Base Flicker Strike is strictly single-target (does NOT AoE an adjacent monster 3 cells away).
             var primary = Monster(901, 104);
             var adjacent = Monster(902, 107);
-            await Game.CastOn(player, new InstanceTransfer.UseSkillOnObject(901, flicker, 1, 0), primary, clock.At);
-            Advance(1.0);
+            await CastFlicker(901, (104, 100), (104, 100), 1);
             uint singleHitDamage = primary.MaxLife - primary.Life;
             Assert.True(singleHitDamage > 0, "Flicker Strike should hit its primary target.");
             Assert.Equal(adjacent.MaxLife, adjacent.Life);
@@ -91,14 +101,12 @@ public sealed class CombatSkillsAuditTests
 
             // 3. Melee Splash respects MeleeArcSight LOS (blocked by sight wall at x == 115).
             player.Area.Monsters.Clear();
-            player.Walk.Teleport(100, 100, clock.At);
             player.NextAttackAt = clock.At;
             splashEnabled = 1;
             var losPrimary = Monster(905, 106, 100);
             var losVisible = Monster(906, 112, 100);   // dist 6 from losPrimary, clear LOS
             var behindWall = Monster(907, 117, 100);   // dist 11 from losPrimary (<= 14 + 2), blocked by wall at x == 115
-            await Game.CastOn(player, new InstanceTransfer.UseSkillOnObject(905, flicker, 3, 0), losPrimary, clock.At);
-            Advance(1.0);
+            await CastFlicker(905, (106, 100), (106, 100), 3);
             Assert.True(losPrimary.Life < losPrimary.MaxLife);
             Assert.True(losVisible.Life < losVisible.MaxLife);
             Assert.Equal(behindWall.MaxLife, behindWall.Life);
@@ -113,7 +121,6 @@ public sealed class CombatSkillsAuditTests
                 alive: true, moving: false, inTown: false, new Random(1));
             chargeSession.Die();
             player.Area.Monsters.Clear();
-            player.Walk.Teleport(100, 100, clock.At);
             player.NextAttackAt = clock.At;
             extraStrikes = 1;
             frenzyOnHitPct = 100;
@@ -122,8 +129,7 @@ public sealed class CombatSkillsAuditTests
             var strikeB = Monster(912, 111, 100);       // dist 11 from landing (> 9.95 -> Ancestral Call spirit target, <= 14+2 splash of A)
             var sharedVictim = Monster(913, 105, 100);  // dist 5 from A, dist 6 from B (takes BOTH A's splash and B's splash!)
 
-            await Game.CastOn(player, new InstanceTransfer.UseSkillOnObject(911, flicker, 4, 0), strikeA, clock.At);
-            Advance(1.0);
+            await CastFlicker(911, (100, 100), (100, 100), 4);
 
             uint dmgA = strikeA.MaxLife - strikeA.Life;
             uint dmgB = strikeB.MaxLife - strikeB.Life;
