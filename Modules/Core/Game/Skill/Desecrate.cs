@@ -109,10 +109,12 @@ public static partial class Game
                 double now = AreaTime(player);
                 NotePlayerSpawnedCorpseLocked(player, id, corpse.Walk.Position(now), now);
                 corpses.Enqueue(id);
+                while (corpses.Count > maximum && player.Area.Monsters.GetValueOrDefault(corpses.Peek()) is not { CorpseConsumed: false })
+                    corpses.Dequeue();
                 while (corpses.Count > maximum)
                 {
                     uint expired = corpses.Dequeue();
-                    if (player.Area.Monsters.Remove(expired))
+                    if (player.Area.Monsters.GetValueOrDefault(expired) is { CorpseConsumed: false } && player.Area.Monsters.Remove(expired))
                         player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(expired),
                             "old skill corpse removed", WorldId: expired, RemovesObject: true));
                     player.Instance.World.MonsterOrigins.TryRemove(expired, out _);

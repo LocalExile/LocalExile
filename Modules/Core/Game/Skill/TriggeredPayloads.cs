@@ -33,7 +33,7 @@ public static partial class Game
     }
 
     // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
-    static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
+    internal static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, (int X, int Y)? brandOrigin = null, SpawnedMonster? brandedTarget = null,
         uint triggerTarget = 0)
     {
@@ -55,6 +55,9 @@ public static partial class Game
         if (TriggerGuardSpell(player, gem))
             return GuardAvailableForTrigger(player, AreaTime(player))
                 ? () => StartTriggeredGuard(player, session, id, AreaTime(player)) : null;
+        if (IsOfferingEffect(SkillsFor(player).EffectId(gem.Effect))
+            && !CanTriggerOfferingLocked(player, gem, aim, preferredTarget, AreaTime(player)))
+            return null;
         if (TriggerSummonSpell(player, gem))
             return () => session.Enqueue(() => ReleaseTriggeredSummon(player, session, id, aim, current));
         if (TimedAreaSpellEffect(SkillsFor(player).EffectId(gem.Effect)))

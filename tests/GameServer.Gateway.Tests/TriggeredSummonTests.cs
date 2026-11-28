@@ -339,7 +339,7 @@ public sealed class TriggeredSummonTests
         Game.RecordAcceptedGemUseAt(f.Player, arc.Effect, (120, 100), 100.2);
         await Drain(f.Session);
         Assert.Contains(f.Player.Summons.Offerings, o => o.Effect == "FleshOffering");
-        Assert.Contains(f.Player.Area.Monsters.Values, m => m.CorpseConsumed);
+        Assert.Empty(f.Player.Area.Monsters);
 
         uint manaBeforeConvocation = f.Player.PlayerMana;
         Game.RecordAcceptedGemUseAt(f.Player, arc.Effect, (120, 100), 100.4);
@@ -351,6 +351,61 @@ public sealed class TriggeredSummonTests
         Game.RecordAcceptedGemUseAt(f.Player, arc.Effect, (120, 100), 100.6);
         await Drain(f.Session);
         Assert.Equal(manaAfterAllThree, f.Player.PlayerMana);
+    }
+
+    [Fact]
+    public async Task Offerings_retrigger_while_active_clean_up_created_corpses_and_skip_triggers_without_corpses()
+    {
+        using var f = new Fixture();
+        var ids = f.Equip(("Arc", 20), ("Bone Offering", 20), ("Flesh Offering", 20), ("Desecrate", 20));
+        ushort boneId = ids[1], fleshId = ids[2];
+        var boneGem = Game.SupportedSkill(f.Player, boneId);
+        var fleshGem = Game.SupportedSkill(f.Player, fleshId);
+        var variety = new MonsterCatalog().Find("Metadata/Monsters/Zombies/Zombie")!;
+        var pos = f.Player.Walk.Position(0);
+
+        double now = Game.AreaTime(f.Player);
+        // No corpses: triggered Offering prepares no payload, spends no mana, and leaves cooldown untouched.
+        Assert.False(Game.CanTriggerOfferingLocked(f.Player, boneGem, pos, 0, now));
+        Assert.Null(Game.PrepareTriggeredPayload(f.Player, f.Session, boneId, pos, () => true));
+
+        // Add Desecrate CreatedAsCorpse corpses + cap test: consumed CreatedAsCorpse corpses are removed and purged from queue.
+        uint AddCorpse(uint id, bool created)
+        {
+            f.Player.Area.Monsters[id] = new("corpse", new(pos.X + 2, pos.Y, 1), 100, 8, 1000)
+                { Hostile = true, Dead = true, Life = 0, Variety = variety, Level = 70, CreatedAsCorpse = created };
+            if (created) f.Player.Summons.Corpses.Enqueue(id);
+            return id;
+        }
+        uint c1 = AddCorpse(901, created: true);
+
+        // 1st Offering while none active: consumes corpse, removes CreatedAsCorpse from Area.Monsters, emits RemoveObject.
+        Assert.True(Game.StartOfferingLocked(f.Player, boneId, boneGem, "BoneOffering", pos, 0, now, selfCast: true));
+        Assert.False(f.Player.Area.Monsters.ContainsKey(c1));
+        Assert.Contains(f.Player.Minions.OutputQueue, o => o.RemovesObject && o.WorldId == c1);
+        Assert.Single(f.Player.Summons.Offerings, o => o.Effect == "BoneOffering");
+        double firstUntil = f.Player.Summons.Offerings[0].Until;
+
+        // Spawn fresh corpses while Bone Offering is still active (now < firstUntil), then re-trigger Bone Offering!
+        await Task.Delay(30);
+        uint c2 = AddCorpse(902, created: true);
+        uint c3 = AddCorpse(903, created: true);
+        var triggeredBone = Game.PrepareTriggeredPayload(f.Player, f.Session, boneId, pos, () => true);
+        Assert.NotNull(triggeredBone);
+        triggeredBone!();
+        await Drain(f.Session);
+        Assert.Single(f.Player.Summons.Offerings);
+        Assert.Equal("BoneOffering", f.Player.Summons.Offerings[0].Effect);
+        Assert.True(f.Player.Summons.Offerings[0].Until > firstUntil);
+        Assert.False(f.Player.Area.Monsters.ContainsKey(c2));
+        Assert.False(f.Player.Area.Monsters.ContainsKey(c3));
+
+        // Casting/triggering Flesh Offering while Bone Offering is still active overwrites it cleanly (default cap = 1).
+        uint c4 = AddCorpse(904, created: false);
+        Assert.True(Game.StartOfferingLocked(f.Player, fleshId, fleshGem, "FleshOffering", pos, 0, Game.AreaTime(f.Player), selfCast: true));
+        Assert.Single(f.Player.Summons.Offerings);
+        Assert.Equal("FleshOffering", f.Player.Summons.Offerings[0].Effect);
+        Assert.False(f.Player.Area.Monsters.ContainsKey(c4));
     }
 
     internal sealed class Fixture : IDisposable
