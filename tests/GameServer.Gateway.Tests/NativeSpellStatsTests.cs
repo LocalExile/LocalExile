@@ -57,10 +57,12 @@ public sealed class NativeSpellStatsTests
                 var vortexGem = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Gems/SkillGemFrostBoltNova")!);
                 items.Add(PlayerInventories.Weapon1, 0, 0, wand with { Sockets = [new ItemSocket(SocketColour.Blue, vortexGem)] });
                 var gem = Assert.Single(Game.GemSkillEffects(selfPlayer));
-                selfPlayer.Clock.Start();
+                selfPlayer.Clock.Stop();
                 using var wire = new SpellTotemExecutionTests.Wire();
                 selfPlayer.Connection.Session = new("test", wire.Stream, wire.Ciphers);
-                var session = Game.ProjectilesFor(selfPlayer);
+                // The fixture advances projectile time explicitly through the hit and ground ticks.
+                var session = new Game.ProjectileSession(selfPlayer);
+                selfPlayer.ProjectileRuntimeState = session;
                 var monster = new SpawnedMonster("vortex-dummy", new(105, 100, 0), 0, 0, 50000) { Hostile = true };
                 selfPlayer.Area.Monsters[910] = monster;
 
@@ -102,10 +104,11 @@ public sealed class NativeSpellStatsTests
                 totemPlayer.Area.Monsters.Clear();
                 var monster = new SpawnedMonster("totem-dummy", new(105, 100, 0), 0, 0, 50000) { Hostile = true };
                 totemPlayer.Area.Monsters[920] = monster;
-                totemPlayer.Clock.Start();
+                totemPlayer.Clock.Stop();
                 using var wire = new SpellTotemExecutionTests.Wire();
                 totemPlayer.Connection.Session = new("test", wire.Stream, wire.Ciphers);
-                var session = Game.ProjectilesFor(totemPlayer);
+                var session = new Game.ProjectileSession(totemPlayer);
+                totemPlayer.ProjectileRuntimeState = session;
                 var totem = new TotemState.Totem(800, gem.Id, (100, 100), 100, 100, null)
                 {
                     Effect = gem.Effect, SourceGem = gem.Gem, SourceHost = source.Host, SourceItem = source.SourceGem
