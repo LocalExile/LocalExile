@@ -157,8 +157,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Leap Slam: landing hits and full-life stuns; recovery cadence awaits a client check. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 
-- Contagion and Contagion of Subsiding: a chaos damage over time with no hit; a monster that dies affected spreads
-  it for the time it had left. Contagion of Transference spreads on hit. The debuff icon and some kill paths remain open.
+- Contagion and Contagion of Subsiding spread on death. Contagion of Transference spreads on hit even while another
+  application deals more damage. Each spread keeps its remaining duration. The debuff icon and some kill paths remain open.
 - Bane and Bane of Condemnation: independent chaos damage over time and linked Hex application. Damage and duration
   use the Hexes applied to each target. The Bane-specific buff presentation remains open.
 - Essence Drain: a surviving hit leaves a chaos damage over time that recovers life for its caster, and
