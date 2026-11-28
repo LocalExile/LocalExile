@@ -278,9 +278,18 @@ public static partial class Game
     const double MovementResyncSeconds = .5;
 
     /// <summary>How long a movement skill's action lasts on the client: its attack time, or its cast time.</summary>
-    public static double MovementSeconds(Player player, int effect, int level, ushort skillId = 0) =>
-        SkillsFor(player).IsAttack(effect) ? skillId == 0 ? SkillAttackSeconds(player, effect, level) : SupportedAttackSeconds(player, skillId)
-            : Math.Max(MovementResyncSeconds, SkillsFor(player).CastTimeMs(effect) / 1000.0 / PlayerActionFactor(player));
+    public static double MovementSeconds(Player player, int effect, int level, ushort skillId = 0)
+    {
+        var skills = SkillsFor(player);
+        if (skills.IsAttack(effect))
+            return skillId == 0 ? SkillAttackSeconds(player, effect, level) : SupportedAttackSeconds(player, skillId);
+        double castSeconds = SpellCastTiming.IsCastTimeUnmodified(skills, effect)
+            ? skills.CastTimeMs(effect) / 1000.0 / PlayerActionFactor(player)
+            : skillId != 0 && CastMs(player, effect, skillId) is int castMs
+                ? castMs / 1000.0
+                : skills.CastTimeMs(effect) / 1000.0 / PlayerActionFactor(player);
+        return Math.Max(MovementResyncSeconds, castSeconds);
+    }
 
     // The server has the player landed while the client is on its way there, so nothing resyncs until the action is over.
     public static void ResyncAfter(Player player, double seconds, string why)
