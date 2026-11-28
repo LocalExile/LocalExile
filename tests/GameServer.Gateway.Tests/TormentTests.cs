@@ -191,10 +191,12 @@ public sealed class TormentTests
                 .First(v => v is { Supported: true })!;
             var bossVariety = packs.Bosses.Select(row => Game.Monsters.Find(row.ToString())).First(v => v is { Supported: true })!;
             var far = layout.Near((spirit.X > layout.GridW / 2 ? spirit.X - 150 : spirit.X + 150, spirit.Y));
-            uint minion = await Game.SpawnMonster(owner.Player, member, 70, MonsterRarity.Normal,
-                far.X + 3, far.Y, unrisen: false);
             uint rare = await Game.SpawnMonster(owner.Player, member, 70, MonsterRarity.Rare,
                 far.X, far.Y, unrisen: false);
+            uint minion = await Game.SpawnMonster(owner.Player, member, 70, MonsterRarity.Normal,
+                far.X + 3, far.Y, unrisen: false, owned: (_, monster) => monster.SummonerId = rare);
+            uint neighbour = await Game.SpawnMonster(owner.Player, member, 70, MonsterRarity.Normal,
+                far.X + 4, far.Y, unrisen: false);
             uint boss = await Game.SpawnMonster(owner.Player, bossVariety, 70, MonsterRarity.Unique,
                 far.X, far.Y + 20, unrisen: false);
             owner.Player.Walk.Teleport(spirit.X, spirit.Y, 0);
@@ -204,6 +206,7 @@ public sealed class TormentTests
             Assert.True(TormentCatalog.Has(owner.Player.Area.Monsters[rare].Mods, grip: true));
             Assert.True(owner.Player.Area.Monsters[rare].Effects[Stat.BaseDamageTakenPlusPct] >= 20);
             Assert.True(TormentCatalog.Has(owner.Player.Area.Monsters[minion].Mods, grip: false));
+            Assert.False(TormentCatalog.Has(owner.Player.Area.Monsters[neighbour].Mods, grip: false));
             Assert.True(TormentCatalog.Has(owner.Player.Area.Monsters[boss].Mods, grip: true));
             Assert.Equal("0", instance.ContentState["Torment/seance"]);
 
