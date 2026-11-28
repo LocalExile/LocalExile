@@ -908,6 +908,7 @@ public static partial class Game
             aim = target.Value?.Walk.Position(now) ?? placed.At;
         }
         bool forceWall = effect == ForceWallEffect;
+        bool frostWall = IsFrostWall(effect);
         bool arc = ArcProxyEffect(effect);
         bool storm = IsStormCall(effect) || IsFirestorm(player, placed.Effect);
         bool brand = TriggerBrandSpell(player, placed.Effect);
@@ -929,7 +930,7 @@ public static partial class Game
         bool cascade = GlacialCascadeEffect(effect);
         bool ruin = effect == TrarthanBargain;
         bool voltaxicBurst = IsVoltaxicBurst(effect);
-        if (forceWall || bladefall || purifyingFlame || conviction || bladeBlast || lance || manabond || conduit || tornado
+        if (forceWall || frostWall || bladefall || purifyingFlame || conviction || bladeBlast || lance || manabond || conduit || tornado
             || cascade || effect == "ShockNovaAltX")
         {
             var enemy = triggeringEnemy.Value is not null ? triggeringEnemy
@@ -945,7 +946,7 @@ public static partial class Game
             && (TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || arc || storm || brand
                 || frostBomb || stormOrb || voidSphere || hydrosphere || tornado || staticOrb || bladefall || detonateDead || volatileDead
                 || purifyingFlame || conviction || bladeBlast
-                || unloading || lance || manabond || conduit || shockNova || cascade || ruin || voltaxicBurst || forceWall))
+                || unloading || lance || manabond || conduit || shockNova || cascade || ruin || voltaxicBurst || forceWall || frostWall))
         {
             var session = ProjectilesFor(player);
             var lifetime = CombatLifetime;
@@ -962,6 +963,12 @@ public static partial class Game
             else if (forceWall)
                 session.ScheduleContact(ProjectileRuntime.Time(now), Current,
                     () => session.ReleaseForceWall(placed.Effect, placed.Own, CharacterPlayerStats(player), placed.At, aim));
+            else if (frostWall)
+                session.ScheduleContact(ProjectileRuntime.Time(now), Current,
+                    () => session.ReleaseFrostWall(player.Id, placed.Effect, placed.Own, CharacterPlayerStats(player), placed.At, aim,
+                        Current, contact => PlacedAreaDamageLocked(player, placed, contact.At, contact.Radius,
+                            ProjectileWorldTime(player), releaseMore * contact.More, currentSkill: true, spellDamage: true,
+                            targetFilter: contact.Covers, onHit: contact.Hit, ailmentDamageMore: releaseMore * contact.More)));
             else if (frostBomb)
                 session.SchedulePlacedFrostBomb(new(placed, releaseMore), Current);
             else if (voidSphere)

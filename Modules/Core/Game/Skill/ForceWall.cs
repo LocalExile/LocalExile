@@ -7,7 +7,7 @@ public static partial class Game
     const string ForceWallType = "Metadata/Effects/Spells/kinetic_barrier/KineticBarrier";
     const int ForceWallSegmentWidth = 7;
 
-    static readonly RuleTable<GameArea, List<ProjectileInteraction>> ForceWallSurfaces = new();
+    static readonly RuleTable<GameArea, List<ProjectileInteraction>> ProjectileSurfaces = new();
 
     public sealed partial class ProjectileSession
     {
@@ -36,7 +36,7 @@ public static partial class Game
             float rotation = (float)Math.Atan2(direction.Y, direction.X);
 
             var area = Player.Area;
-            var surfaces = ForceWallSurfaces.GetOrCreateValue(area);
+            var surfaces = ProjectileSurfaces.GetOrCreateValue(area);
             int count = (length + ForceWallSegmentWidth - 1) / ForceWallSegmentWidth;
             var wall = new ForceWall(area, surfaces, new uint[count]);
             for (int i = 0; i < count; i++) wall.Objects[i] = Player.TakeObjectId();
@@ -60,15 +60,15 @@ public static partial class Game
                 int x = (int)Math.Round(position.X), y = (int)Math.Round(position.Y);
                 Player.TrackProjectileObject(id);
                 Create(id, () => wall.Ended ? null : InstanceEntities.CreateObject(id,
-                    InstanceEntities.ObjectTypeHash(ForceWallType), ForceWallBlob(x, y, rotation)),
+                    InstanceEntities.ObjectTypeHash(ForceWallType), TemporaryWallBlob(x, y, rotation, blocking: false)),
                     wake: true, log: "Wall of Force segment");
             }
             Runtime.Schedule(wall.Surface.EndsAt, () => EndForceWall(wall));
         }
 
-        static byte[] ForceWallBlob(int x, int y, float rotation) => new BlobWriter()
+        static byte[] TemporaryWallBlob(int x, int y, float rotation, bool blocking) => new BlobWriter()
             .U8(0).U8(0)
-            .Positioned(x, y, rotation, blocking: false, blocksNoWalker: true)
+            .Positioned(x, y, rotation, blocking: blocking, blocksNoWalker: !blocking)
             .Stats(null).U32(0).U32(0).U8(0)
             .U16(0) // Buffs.
             .U32(1).Zeros(51) // Life pools.
@@ -81,14 +81,16 @@ public static partial class Game
             wall.Ended = true;
             forceWalls.Remove(wall);
             wall.Surfaces.Remove(wall.Surface);
-            foreach (uint id in wall.Objects)
-            {
-                Player.UntrackProjectileObject(id);
-                var remove = InstanceProtocol.RemoveObject(id);
-                if (wall.Area.Driven) wall.Area.Delta.RemoveSharedObject(id, remove);
-                else if (Active) WorldRecords(id, () => [remove], remove: true);
-                else wall.Area.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, Player);
-            }
+            foreach (uint id in wall.Objects) RemoveTemporaryWallObject(wall.Area, id);
+        }
+
+        void RemoveTemporaryWallObject(GameArea area, uint id)
+        {
+            Player.UntrackProjectileObject(id);
+            var remove = InstanceProtocol.RemoveObject(id);
+            if (area.Driven) area.Delta.RemoveSharedObject(id, remove);
+            else if (Active) WorldRecords(id, () => [remove], remove: true);
+            else area.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, Player);
         }
 
         void ClearForceWalls()

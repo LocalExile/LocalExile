@@ -100,7 +100,7 @@ public static partial class Game
         public ProjectileSession(Player player)
         {
             (Player, epoch) = (player, player.ProjectileEpoch);
-            Runtime = new(this, ForceWallSurfaces.GetOrCreateValue(player.Area));
+            Runtime = new(this, ProjectileSurfaces.GetOrCreateValue(player.Area));
             OutputCompleted = RunOutput();
             lifetime = CombatLifetime?.Own(new ConnectionProjectileRetirement(player, this));
         }
@@ -367,6 +367,7 @@ public static partial class Game
             ClearPods();
             ClearDamageGrounds();
             ClearForceWalls();
+            ClearFrostWalls();
             RetireVaalReapCapacity(Player);
             ClearCursedGround();
             ClearEarthshatterSpikes();

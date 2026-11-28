@@ -36,7 +36,7 @@ public static partial class Game
                 || SkillsFor(player).EffectId(effect) == ManabondEffect
                 || IsVortex(SkillsFor(player).EffectId(effect))
                 || SkillsFor(player).EffectId(effect) is "ColdSnap" or "ColdSnapAltX" or "ColdSnapAltY" or "ColdSnapRoyale"
-                || IsVoltaxicBurst(SkillsFor(player).EffectId(effect))
+                || IsVoltaxicBurst(SkillsFor(player).EffectId(effect)) || IsFrostWall(SkillsFor(player).EffectId(effect))
                 || UsesProjectileRuntime(effect) && ResolveProjectileDefinition(effect) is not null)
                 && SkillHitPlan.ForSkill(SkillsFor(player), effect, 1).CanHit);
 
@@ -622,7 +622,7 @@ public static partial class Game
                 || IsPurifyingFlame(effect) || IsWaveOfConviction(effect)
                 || IsGroundBladeBlast(effect) || IsBladeBlastOfUnloading(effect)
                 || IsVortex(effect) || effect is "ColdSnap" or "ColdSnapAltX" or "ColdSnapAltY" or "ColdSnapRoyale"
-                || IsVoltaxicBurst(effect))
+                || IsVoltaxicBurst(effect) || IsFrostWall(effect))
             {
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
                 session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), () =>
@@ -632,6 +632,12 @@ public static partial class Game
                     if (effect == ForceWallEffect)
                         session.ReleaseForceWall(gem.Effect, SupportedSkill(player, totem.SkillId).Stats,
                             TotemCasterStats(CharacterPlayerStats(player)), totem.At, at);
+                    else if (IsFrostWall(effect))
+                        session.ReleaseFrostWall(totem.Id, gem.Effect, SupportedSkill(player, totem.SkillId).Stats,
+                            TotemCasterStats(CharacterPlayerStats(player)), totem.At, at, Current,
+                            contact => TotemNovaLocked(player, session, totem, contact.At, contact.Radius, sequence,
+                                targetFilter: contact.Covers, onHit: contact.Hit,
+                                damageMore: contact.More, ailmentDamageMore: contact.More));
                     else if (BladefallEffect(effect)) session.ReleaseTotemBladefall(totem, at, sequence, Current);
                     else if (IsVortex(effect) || effect is "ColdSnap" or "ColdSnapAltX" or "ColdSnapAltY" or "ColdSnapRoyale")
                     {

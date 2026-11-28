@@ -235,6 +235,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Projectile framework: one 30 Hz runtime for gem and bow projectiles. Fork sends its two children at the client's
   -/+ 45 degrees.
 - Wall of Force intercepts allied projectiles until expiry or depletion. It supplies a same-side chain and keeps the wall's damage penalty on the flight.
+- Frost Wall and Encroachment expand in timed sections, damage and displace enemies under the wall, and clear their walk blockers on expiry.
 - Projectile framework: one 30 Hz runtime for gem and bow projectiles.
   Docs: [framework](../docs/game/projectile-framework.md), [client research](../docs/re/012-projectile-execution.md).
 - Arcane Might (#364). Docs: [Arcane Might](../docs/game/arcane-might.md), [20](../docs/protocol/20-damage.md) Â§2c.
