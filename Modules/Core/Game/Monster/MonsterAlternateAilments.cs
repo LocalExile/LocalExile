@@ -344,6 +344,13 @@ public static partial class Game
             StatsChangeAt(next, () => AreaTime(player));
     }
 
+    static void RemovePlayerAlternateElementalAilments(Player player, double now)
+    {
+        foreach (var ailment in AlternateAilments)
+            if (player.RuleAilments.RemoveActive((int)ailment.Kind, now))
+                MarkPlayerAlternateAilmentStats(player, ailment.Kind);
+    }
+
     /// <summary>Scorch on the player: its fire, cold and lightning resistances lowered by its strongest scorch.</summary>
     public static int PlayerScorchedResistance(Player player, DamageType type) =>
         DamageTypes.IsElemental(type) ? -(int)player.RuleAilments.Magnitude((int)AlternateKind.Scorch, AreaTime(player)) : 0;

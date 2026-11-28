@@ -204,6 +204,9 @@ public sealed class DamagePacket
 
     public DamagePacket Roll(Random random, int extraRolls = 0) => Roll(random, extraRolls, null, 0);
 
+    public DamagePacket Roll(Random random, int extraRolls, int physicalExtraRolls) =>
+        Roll(random, extraRolls, DamageType.Physical, physicalExtraRolls);
+
     public DamagePacket Roll(Random random, int extraRolls, DamageType? extraRollType, int typeExtraRolls)
     {
         int changed = extraRollType is DamageType type ? (int)type : -1;
