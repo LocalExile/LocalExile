@@ -151,10 +151,16 @@ public static partial class MapStrongboxes
         return StrongboxCatalog.Roll(level, hardMode, mods, random);
     }
 
+    /// <summary>How far from the area arrival a strongbox stands, at the least (cells). Taken from the
+    /// smallest arrival → strongbox distance in our recordings of official maps: 232 cells over 15 instances.
+    /// A floor taken from that minimum, not a documented value.</summary>
+    const double StrongboxEntryDistanceMin = 230;
+
     public static IReadOnlyList<(int X, int Y)> Positions(AreaLayout layout, uint seed, int count) =>
         Positions(layout, seed, count, preferAmbushPoints: true);
 
-    public static IReadOnlyList<(int X, int Y)> Positions(AreaLayout layout, uint seed, int count, bool preferAmbushPoints)
+    public static IReadOnlyList<(int X, int Y)> Positions(AreaLayout layout, uint seed, int count, bool preferAmbushPoints,
+        double spawnDistanceMin = 60, double ambushDistanceMin = 45)
     {
         if (count <= 0 || layout.Walkable is not { } walk) return [];
         var reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, walk, (layout.SpawnX, layout.SpawnY));
@@ -173,7 +179,7 @@ public static partial class MapStrongboxes
                 var spot = (uint)o.X < (uint)layout.GridW && (uint)o.Y < (uint)layout.GridH && layout.WalkableFor(o.X, o.Y, 2)
                     ? (X: o.X, Y: o.Y) : layout.Near((o.X, o.Y));
                 if ((uint)spot.X >= (uint)layout.GridW || (uint)spot.Y >= (uint)layout.GridH || !reach[spot.Y * layout.GridW + spot.X]) continue;
-                if (MapSulphite.Distance(spot, (layout.SpawnX, layout.SpawnY)) < 45
+                if (MapSulphite.Distance(spot, (layout.SpawnX, layout.SpawnY)) < ambushDistanceMin
                     || layout.AreaTransitions.Any(t => MapSulphite.Distance(spot, (t.Transition.GridX, t.Transition.GridY)) < 30))
                     continue;
                 markers.Add(spot);
@@ -190,13 +196,18 @@ public static partial class MapStrongboxes
             }
             if (result.Count >= count) return result;
         }
-        var candidates = new List<(int X, int Y)>();
-        for (int y = 3; y < layout.GridH - 3; y += 7)
-            for (int x = 3; x < layout.GridW - 3; x += 7)
-                if (reach[y * layout.GridW + x] && layout.WalkableFor(x, y, 3)
-                    && MapSulphite.Distance((x, y), (layout.SpawnX, layout.SpawnY)) >= 60
-                    && !layout.AreaTransitions.Any(t => MapSulphite.Distance((x, y), (t.Transition.GridX, t.Transition.GridY)) < 40))
-                    candidates.Add((x, y));
+        List<(int X, int Y)> Collect(double minDistance)
+        {
+            var list = new List<(int X, int Y)>();
+            for (int y = 3; y < layout.GridH - 3; y += 7)
+                for (int x = 3; x < layout.GridW - 3; x += 7)
+                    if (reach[y * layout.GridW + x] && layout.WalkableFor(x, y, 3)
+                        && MapSulphite.Distance((x, y), (layout.SpawnX, layout.SpawnY)) >= minDistance
+                        && !layout.AreaTransitions.Any(t => MapSulphite.Distance((x, y), (t.Transition.GridX, t.Transition.GridY)) < 40))
+                        list.Add((x, y));
+            return list;
+        }
+        var candidates = Collect(spawnDistanceMin);
         for (int i = candidates.Count - 1; i > 0; i--)
         {
             int j = random.Next(i + 1);
@@ -206,6 +217,22 @@ public static partial class MapStrongboxes
         {
             if (result.Count >= count) break;
             if (result.All(other => MapSulphite.Distance(p, other) >= 30)) result.Add(p);
+        }
+        if (result.Count < count && spawnDistanceMin > 60)
+        {
+            // The raised floor left too few cells: redraw from the old 60 floor, only the cells the
+            // raised pass excluded, so a small map loses no box instead of dropping it silently.
+            var fallback = Collect(60).Where(p => MapSulphite.Distance(p, (layout.SpawnX, layout.SpawnY)) < spawnDistanceMin).ToList();
+            for (int i = fallback.Count - 1; i > 0; i--)
+            {
+                int j = random.Next(i + 1);
+                (fallback[i], fallback[j]) = (fallback[j], fallback[i]);
+            }
+            foreach (var p in fallback)
+            {
+                if (result.Count >= count) break;
+                if (result.All(other => MapSulphite.Distance(p, other) >= 30)) result.Add(p);
+            }
         }
         return result;
     }
@@ -340,7 +367,8 @@ public static partial class MapStrongboxes
         bool corrupted = mods.Get(Stat.MapStrongboxesAreCorrupted) != 0;
         var catalog = ItemsFor(player).Mods;
         double unique = UniqueChance * Math.Max(0, 100 + mods.Get(Stat.MapStrongboxesChanceToBeUniquePlusPct)) / 100.0;
-        foreach (var (x, y) in Positions(player.Layout, player.Seed, count))
+        foreach (var (x, y) in Positions(player.Layout, player.Seed, count,
+            preferAmbushPoints: true, spawnDistanceMin: StrongboxEntryDistanceMin, ambushDistanceMin: StrongboxEntryDistanceMin))
         {
             // map_area_contains_unique_strongbox: the area's first box is unique.
             bool forced = boxes.Count == 0 && mods.Get(Stat.MapAreaContainsUniqueStrongbox) != 0;
