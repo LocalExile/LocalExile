@@ -305,7 +305,7 @@ public static partial class Game
                     : CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
                         + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
                 var rolled = targetPacket.Roll(AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
-                rolled = hitRolls.ForCriticalStrike(critical, playerStats, skill.Stats)
+                rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
                 var mitigated = MitigateMonsterHit(m, rolled, now, cannotPenetrateOrIgnore:
                     Math.Max(Player(Stat.CannotPenetrateOrIgnoreElementalResistances), Own(Stat.CannotPenetrateOrIgnoreElementalResistances)),

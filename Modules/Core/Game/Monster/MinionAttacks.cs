@@ -104,7 +104,8 @@ public static partial class Game
             new GameServer.Core.World.DamageRange(Flat("minimum"), Flat("maximum")).Scale(Math.Max(0, 1 + m.Mods.Effects[Stat.DamagePlusPct] / 100.0)));
         if (supported is not null && player.Beasts.Active is { } companion)
             offense = offense.Scale(MeatShieldDamage(player, companion.SkillStats, t, now));
-        var mitigated = MitigateMonsterHit(t, offense.Roll(random), now,
+        var rolled = default(HitRollModifiers).Against(t, now).ApplyDamageMultiplier(offense.Roll(random), random);
+        var mitigated = MitigateMonsterHit(t, rolled, now,
             cannotPenetrateOrIgnore: m.Mods.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances]);
         bool ignorePhysical = MinionIgnoresPhysicalReduction(mitigated, m.Effects, t, random, supported?.Stats);
         int damage = MonsterTakesMitigated(t, mitigated, spell: false, now: now, ignorePhysicalReduction: ignorePhysical);

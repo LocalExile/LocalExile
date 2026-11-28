@@ -42,14 +42,18 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     public double DamageFactor => Math.Max(0, (100.0 + DamageMorePct) / 100.0);
 
+    internal HitRollModifiers Against(SpawnedMonster target, double now) =>
+        Game.HighImpactDoubleDamage(target, now) is > 0 and var chance
+            ? WithExtraDoubleDamage(chance) : this;
+
     internal HitRollModifiers ForCriticalStrike(bool critical, IReadOnlyDictionary<uint, int> caster,
-        IReadOnlyDictionary<uint, int>? skill) => critical ? WithCriticalDoubleDamage(CriticalDoubleDamageOf(caster, skill)) : this;
+        IReadOnlyDictionary<uint, int>? skill) => critical ? WithExtraDoubleDamage(CriticalDoubleDamageOf(caster, skill)) : this;
 
     internal static long CriticalDoubleDamageOf(IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int>? skill) =>
         (long)caster.GetValueOrDefault(Stat.CriticalStrikePctChanceToDealDoubleDamage)
             + (skill?.GetValueOrDefault(Stat.CriticalStrikePctChanceToDealDoubleDamage) ?? 0);
 
-    HitRollModifiers WithCriticalDoubleDamage(long chance) => this with
+    HitRollModifiers WithExtraDoubleDamage(long chance) => this with
     {
         DoubleDamageChance = ActorScale.Saturate(DoubleDamageChance + chance),
     };
@@ -62,7 +66,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage) =>
         criticalDoubleDamage == 0 ? rolled
-            : (critical ? WithCriticalDoubleDamage(criticalDoubleDamage) : this).ApplyDamageMultiplier(rolled, random);
+            : (critical ? WithExtraDoubleDamage(criticalDoubleDamage) : this).ApplyDamageMultiplier(rolled, random);
 
     internal DamagePacket ApplyDamageMultiplier(DamagePacket rolled, Random random)
     {

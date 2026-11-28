@@ -556,7 +556,7 @@ public static partial class Game
                     }
                     if (!player.Placed.All.ContainsKey(id)) continue;
                     // Register the zone during flight so the movement phase finds targets before the mine arms.
-                    if (admission.Mine && IsStormblastMine(effectId)) KeepEnemyMineAura(player, placement, pyroclast: false);
+                    if (admission.Mine) KeepEnemyMineAura(player, placement, pyroclast: false);
                     if (spectralTrap)
                     {
                         ushort roll = spectralHands is (true, true) ? (ushort)AreaRng(player).Next(2) : (ushort)0;
@@ -1238,7 +1238,7 @@ public static partial class Game
             DamagePacket mitigated;
             int damage;
             bool critical = Critical(id);
-            rolled = hitRolls.ForCriticalStrike(critical, owner, placed.Own).ApplyDamageMultiplier(rolled, AreaRng(player));
+            rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, owner, placed.Own).ApplyDamageMultiplier(rolled, AreaRng(player));
             HitTakenRules takenRules;
             if (targetedSpell)
             {
@@ -1521,7 +1521,7 @@ public static partial class Game
                             Landed = false,
                         };
                         player.Placed.All[placed.Id] = rearming;
-                        if (IsStormblastMine(effect)) KeepEnemyMineAura(player, rearming, pyroclast: false);
+                        KeepEnemyMineAura(player, rearming, pyroclast: false);
                     }
                     else RetirePlacedLocked(player, placed, now);
                 }

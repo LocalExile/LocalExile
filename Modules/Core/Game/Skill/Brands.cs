@@ -1869,7 +1869,7 @@ public static partial class Game
             SpellCriticalChanceVsGround(player, Chance, blindedCrit));
         bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: false, playerStats: playerStats);
         var hitRolls = critical ? multipliers.Critical : multipliers.Ordinary;
-        rolled = hitRolls.ApplyDamageMultiplier(rolled, AreaRng(player));
+        rolled = hitRolls.Against(m, now).ApplyDamageMultiplier(rolled, AreaRng(player));
         int critMult = CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, gem, hitWeapon: null, playerStats),
             now, playerStats, gem.Stats);
 
