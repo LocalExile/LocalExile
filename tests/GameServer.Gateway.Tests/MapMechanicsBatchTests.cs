@@ -298,12 +298,15 @@ public sealed class MapMechanicsBatchTests
     {
         AreaTransitionCatalog.LoadGameData();
         List<string> notes = [];
-        ushort springs = AreaTransitionCatalog.HashOf("MapWorldsSprings")!.Value;
-        var transitions = AreaTransitionCatalog.For(springs, "MapWorldsSprings", 576769217u, notes);
+        if (File.Exists(Path.Combine(TestEnvironment.Repository, "data", "game-files.zip")))
+        {
+            ushort springs = AreaTransitionCatalog.HashOf("MapWorldsSprings")!.Value;
+            var transitions = AreaTransitionCatalog.For(springs, "MapWorldsSprings", 576769217u, notes);
 
-        Assert.NotEmpty(transitions);
-        Assert.DoesNotContain(transitions, t =>
-            t.Transition.Type.StartsWith("Metadata/MiscellaneousObjects/AreaTransitionMapMarker", StringComparison.Ordinal));
+            Assert.NotEmpty(transitions);
+            Assert.DoesNotContain(transitions, t =>
+                t.Transition.Type.StartsWith("Metadata/MiscellaneousObjects/AreaTransitionMapMarker", StringComparison.Ordinal));
+        }
 
         notes.Clear();
         var connections = new List<AreaTransitionCatalog.AtlasConnection>

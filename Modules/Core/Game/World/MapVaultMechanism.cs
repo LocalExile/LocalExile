@@ -346,8 +346,11 @@ public static class MapVaultMechanism
         shown.Add(obj.Id);
     }
 
+    static bool HasGameFiles() => File.Exists(GameServer.Data.Ggpk.GamePack.DefaultFile);
+
     static void BarStaticHull(Player player, PlacedObj obj)
     {
+        if (!HasGameFiles()) return;
         string? model = obj.Model ?? obj.Def.Info.AnimatedModel;
         if (string.IsNullOrEmpty(model)) return;
         var cells = ServerLevels.ModelWalkCells(model, obj.X, obj.Y, obj.Rotation, obj.Scale);
@@ -358,7 +361,7 @@ public static class MapVaultMechanism
 
     static HashSet<(int X, int Y)> DoorBarrierCells(Player player, PlacedObj door)
     {
-        if (!string.IsNullOrEmpty(door.Model))
+        if (!string.IsNullOrEmpty(door.Model) && HasGameFiles())
         {
             var hull = ServerLevels.ModelWalkCells(door.Model, door.X, door.Y, door.Rotation, door.Scale);
             if (hull.Count > 0) return hull;
@@ -391,7 +394,7 @@ public static class MapVaultMechanism
         if (barrier.Count > 0)
         {
             player.DoorBarriers[door.Id] = barrier;
-            if (!string.IsNullOrEmpty(door.Model) && ServerLevels.HasModelHull(door.Model))
+            if (!string.IsNullOrEmpty(door.Model) && HasGameFiles() && ServerLevels.HasModelHull(door.Model))
                 player.SightDoorBarriers[door.Id] = ServerLevels.ModelSightCells(door.Model, door.X, door.Y, door.Rotation, door.Scale);
             else
                 player.SightDoorBarriers.Remove(door.Id);
