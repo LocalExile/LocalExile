@@ -722,6 +722,95 @@ public sealed class WarcryExertionTests
         finally { Game.AreaUpdateContext.Value = previous; }
     }
 
+    [Fact]
+    public async Task Autoexertion_supports_Generals_Cry_triggers_Mirage_Warriors_and_keeps_linked_melee_attack()
+    {
+        var clock = new AttackClock();
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        var origin = (X: 100, Y: 100);
+        player.Walk.Teleport(origin.X, origin.Y, clock.At);
+        player.ProjectileRuntimeState = fixture.Session;
+        var items = Game.ItemsOf(player);
+        var weapon = Assert.Single(items.Items(PlayerInventories.Weapon1));
+        items.Change(PlayerInventories.Weapon1, weapon.Id, _ => ItemCatalog.Create(Program.Items.Find("Driftwood Club")!));
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            fixture.Equip(("Autoexertion", 1), ("General's Cry", 1), ("Heavy Strike", 1));
+            var autoexert = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "Autoexertion");
+            var generalsCry = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "GeneralsCry");
+            var heavyStrike = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "HeavyStrike");
+
+            var crySupported = Game.SupportedSkill(player, generalsCry.Id);
+            Assert.Contains(crySupported.Supports, s => s.Effect.Id == "SupportAutoexertion");
+            Assert.Equal(1, crySupported.Stats.GetValueOrDefault(Stat.SupportAutocastWarcries));
+            Assert.Equal(10, crySupported.Stats.GetValueOrDefault(Stat.ManaCost));
+            Assert.NotNull(Game.GemSkillInstanceDisabled(player, generalsCry.Effect, generalsCry.Id));
+            Assert.Null(Game.GemSkillInstanceDisabled(player, generalsCry.Effect, generalsCry.Id, triggered: true));
+
+            var strikeSupported = Game.SupportedSkill(player, heavyStrike.Id);
+            Assert.Contains(strikeSupported.Supports, s => s.Effect.Id == Game.GeneralsCrySupportEffect);
+            Assert.Contains(Game.GeneralsCryLinkedMeleeSkills(player, crySupported), s => s.Id == heavyStrike.Id);
+
+            var skillRecords = Game.PlayerSkills(player);
+            var autoRecord = skillRecords.Single(s => s.Id == autoexert.Id);
+            var cryRecord = skillRecords.Single(s => s.Id == generalsCry.Id);
+            Assert.Equal(1, autoRecord.Stats!.First(s => s.Key == Stat.MetaSkillLinkedSkillCount).Value);
+            Assert.Contains(cryRecord.Supports, s => Program.Skills.EffectsPerLevel((int)s.EffectsPerLevelRow)?.Effect == Program.Skills.EffectRow("SupportAutoexertion"));
+
+            player.Pools = Game.PoolsFor(player, player.Pools.Level);
+            player.PlayerMana = player.Pools.Mana;
+            await Game.UseInstantSkill(player, autoexert.Id, player.Id, origin);
+            var exertBuff = player.Area.Buffs.Get(player.Id, 2438, player.Id, tag: autoexert.Id);
+            Assert.NotNull(exertBuff);
+            int expectedReserved = PetrifiedBlood.Required(player.Pools.Mana, player.Pools.ManaReservationEfficiencyPct, 2000, 0);
+            Assert.Equal(expectedReserved, Game.ReservedMana(player));
+
+            var zombie = Game.Monsters.Find("Metadata/Monsters/Zombies/Zombie")!;
+            var corpse = new SpawnedMonster("corpse", new(106, 100, 0), 0, 0, 1000) { Hostile = true, Dead = true, Life = 0, Variety = zombie };
+            var target = new SpawnedMonster("gc target", new(108, 100, 0), 0, 0, 100_000)
+            {
+                Hostile = true,
+                Variety = zombie,
+                Rarity = GameServer.Core.Protocol.Instance.MonsterRarity.Unique,
+            };
+            player.Area.Monsters[991] = corpse;
+            player.Area.Monsters[992] = target;
+
+            uint manaBeforeTrigger = player.PlayerMana;
+            Assert.Equal(1, await Game.GeneralsCryReleased(player, generalsCry.Id, origin, Game.WarcryRadius, player.ProjectileEpoch));
+            var warrior = player.Area.Monsters.Values.SingleOrDefault(m => m.NonBlocking && !m.Hostile);
+            Assert.NotNull(warrior);
+
+            uint targetLifeBefore = target.Life;
+            double attackAt = clock.At;
+            await Game.MirageWarriorsTick(player, attackAt + 0.05);
+            await Game.MirageWarriorsTick(player, attackAt + 1.5);
+            Assert.True(target.Life < targetLifeBefore);
+
+            // Autoexertion triggers General's Cry on cooldown, pays its overridden mana cost (10), respects cooldown, and triggers again once recovered.
+            Game.MirageWarriorsRetire(player);
+            player.Area.Monsters.Remove(991);
+            await Game.ReservationSkillsTick(player, clock.At);
+            Assert.Equal(manaBeforeTrigger - 10u, player.PlayerMana);
+
+            clock.At += 0.5;
+            await Game.ReservationSkillsTick(player, clock.At);
+            Assert.Equal(manaBeforeTrigger - 10u, player.PlayerMana);
+
+            clock.At += 4.0;
+            await Game.ReservationSkillsTick(player, clock.At);
+            Assert.Equal(manaBeforeTrigger - 20u, player.PlayerMana);
+        }
+        finally
+        {
+            Game.MirageWarriorsRetire(player);
+            Game.AreaUpdateContext.Value = previous;
+        }
+    }
+
     static Dictionary<uint, int> IntimidatingCryStats()
     {
         int effect = Program.Items.FindGem("Intimidating Cry")!.Value.Variant.Effect;
