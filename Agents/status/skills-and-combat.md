@@ -513,6 +513,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Corpse Walk creates ordinary or eligible Spectral Corpses with elapsed walking while its item grant is equipped.
 - Damage and stun triggers aim at the hit source when known. Arc of Surging keeps an eligible target through its
   delayed split.
+- Lightning Conduit protects Shock within the cast area until contact, scales its hit with the target's Shock, and consumes
+  that Shock on hit. Conduit of the Heavens selects up to its own target limit.
 - Shock Nova releases a ring and a larger nova, including when cast by a totem, trap or mine. The ring applies the
   skill's shock chance, and the maximum shock modifier applies to both contacts. Triggered, it draws both in the
   worn skin.

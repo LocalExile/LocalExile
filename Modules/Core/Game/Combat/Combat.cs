@@ -3799,6 +3799,9 @@ public static partial class Game
                 centre = PlaceCrushingFist(player, gem.Effect, weapon, skillStats, to, targetId);
         }
         if ((swingAt ?? fistStartedAt) is { } swung) delay -= AreaTime(player) - swung;
+        bool shockConduit = ConsumesConduitShock(effectId);
+        using var conduitCast = shockConduit && !immediate ? HoldConduitShocks(player, centre, radius, Math.Max(.05, delay),
+            () => Current() && (cooldownUse?.Instant == true || player.ActionCount == action)) : null;
         if (!immediate)
         {
             if (!crushingFist || delay > 0) await AreaDelay(player, crushingFist ? delay : Math.Max(0.05, delay));
@@ -3828,6 +3831,7 @@ public static partial class Game
         int frostboltCap = ring ? Stat(global::Stat.IceNovaNumberOfFrostBoltsToCastOn) : 0;
         double frostboltMore = 1;
         bool hexblast = IsHexblastEffect(SkillsFor(player).EffectId(gem.Effect));
+        int conduitHitPct = shockConduit ? Stat(global::Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool hexblastExpanded = false;
         bool reaveGained = false;
         ReaveArc? reaveArc = null;
@@ -4078,7 +4082,7 @@ public static partial class Game
                 }
             }
             bool shapeUsesNearby = boneshatter is not null || lacerate is not null
-                || cleave is not null || reaveArc is not null || crushingFist || nearbyOnly;
+                || cleave is not null || reaveArc is not null || crushingFist || nearbyOnly || shockConduit;
             IEnumerable<(uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance)> TargetsAt((int X, int Y) c) =>
                 (contactTargets is null
                     ? (shapeUsesNearby ? player.Area.MonstersNear(c, radius) : player.Area.Monsters)
@@ -4414,6 +4418,8 @@ public static partial class Game
                                 && triggeredCurrent is null && !PlayerActionCurrent(player, action))) break;
                     if (m.Dead || m.Life == 0 || !m.Hostile
                         || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) continue;
+                    double conduitShock = shockConduit ? m.Ailments.Magnitude(ConduitShock, ProjectileWorldTime(player)) : 0;
+                    if (shockConduit && (conduitShock <= 0 || !ConduitTarget(player, id, m))) continue;
                     if (incinerateWave is not null && targetFilter is not null
                         && !targetFilter(id, m.Walk.Position(AreaTime(player)))) continue;
                     bool freshPlayer = playerStats is null;
@@ -4638,6 +4644,7 @@ public static partial class Game
                             Poison = RepeatAilment(profile.Poison, targetAilmentMore),
                         };
                     var contactHit = elementalMore == 1 ? profile.Hit : profile.Hit.Scale(elementalMore);
+                    if (shockConduit) contactHit = contactHit.Scale(ConduitHitMore(conduitShock, conduitHitPct));
                     if (retainedAttack is { } savedAttack)
                     {
                         contactHit = contactHit.Scale(savedAttack.HitMore);
@@ -4914,6 +4921,7 @@ public static partial class Game
                             TryDeathmarkedLocked(player, m, at, playerStats);
                         if (GolemStat(skillStats, global::Stat.RemoveChillOnEnemyWhenYouHit) != 0)
                             if (m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, at)) EndGlacialCageChills(m, at);
+                        if (shockConduit) m.Ailments.RemoveActive(ConduitShock, at);
                         if (scheduledSession is not null || (melee ?? !spell) || damage > 0)
                             nativeKnockback = TakeNativeKnockbackLocked(m);
                         if (flameSurgeGroundDps > 0)

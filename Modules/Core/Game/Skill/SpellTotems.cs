@@ -31,6 +31,7 @@ public static partial class Game
                 || IsGroundBladeBlast(SkillsFor(player).EffectId(effect)) || IsBladeBlastOfUnloading(SkillsFor(player).EffectId(effect))
                 || IsBladeVortex(SkillsFor(player).EffectId(effect)) || SkillsFor(player).EffectId(effect) == VaalBladeVortexEffect
                 || IsCracklingLance(SkillsFor(player).EffectId(effect)) || IsHexblastEffect(SkillsFor(player).EffectId(effect))
+                || IsLightningConduit(SkillsFor(player).EffectId(effect))
                 || SkillsFor(player).EffectId(effect) == ManabondEffect
                 || IsVortex(SkillsFor(player).EffectId(effect))
                 || SkillsFor(player).EffectId(effect) is "ColdSnap" or "ColdSnapAltX" or "ColdSnapAltY" or "ColdSnapRoyale"
@@ -537,6 +538,27 @@ public static partial class Game
                     var area = ManabondArea(player, gem.Effect, spell.Stats, centre,
                         TotemCasterStats(CharacterPlayerStats(player)));
                     TotemNovaLocked(player, session, totem, centre, area.Reach, sequence, targetFilter: area.Covers);
+                });
+                continue;
+            }
+            if (IsLightningConduit(effect))
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                var spell = SupportedSkill(player, totem.SkillId);
+                var caster = TotemCasterStats(CharacterPlayerStats(player));
+                int radius = SkillRadius(player, SkillArea.BaseRadius(effect, spell.Stats.GetValueOrDefault), spell.Stats,
+                    spell: true, gem.Effect, caster);
+                var centre = aim;
+                var conduitCast = ConsumesConduitShock(effect) ? HoldConduitShocks(player, centre, radius, seconds, Current) : null;
+                session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), () =>
+                {
+                    using var held = conduitCast;
+                    if (!Current()) return;
+                    var selected = effect == ConduitOfTheHeavens
+                        ? HeavensTargets(player, centre, radius, spell.Stats.GetValueOrDefault(Stat.LightningConduitMaxNumTargets),
+                            ProjectileWorldTime(player)) : null;
+                    TotemNovaLocked(player, session, totem, centre, radius, sequence,
+                        targetFilter: selected is null ? null : (id, _) => selected.Contains(id));
                 });
                 continue;
             }

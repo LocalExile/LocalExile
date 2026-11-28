@@ -884,11 +884,12 @@ public static partial class Game
         bool unloading = IsBladeBlastOfUnloading(effect);
         bool lance = IsCracklingLance(effect);
         bool manabond = effect == ManabondEffect;
+        bool conduit = IsLightningConduit(effect);
         bool shockNova = ShockNovaEffect(effect);
         bool cascade = GlacialCascadeEffect(effect);
         bool ruin = effect == TrarthanBargain;
         bool voltaxicBurst = IsVoltaxicBurst(effect);
-        if (bladefall || purifyingFlame || conviction || bladeBlast || lance || manabond || tornado
+        if (bladefall || purifyingFlame || conviction || bladeBlast || lance || manabond || conduit || tornado
             || cascade || effect == "ShockNovaAltX")
         {
             var enemy = triggeringEnemy.Value is not null ? triggeringEnemy
@@ -904,7 +905,7 @@ public static partial class Game
             && (TriggerSummonSpell(player, gem) || PlacedUtilityPayload(effect) || arc || storm || brand
                 || frostBomb || stormOrb || voidSphere || hydrosphere || tornado || staticOrb || bladefall || detonateDead || volatileDead
                 || purifyingFlame || conviction || bladeBlast
-                || unloading || lance || manabond || shockNova || cascade || ruin || voltaxicBurst))
+                || unloading || lance || manabond || conduit || shockNova || cascade || ruin || voltaxicBurst))
         {
             var session = ProjectilesFor(player);
             var lifetime = CombatLifetime;
@@ -992,6 +993,14 @@ public static partial class Game
                     PlacedAreaDamageLocked(player, placed, centre, area.Reach, ProjectileWorldTime(player), releaseMore,
                         currentSkill: true, spellDamage: true, spatialSpell: true, targetFilter: area.Covers);
                 });
+            }
+            else if (conduit)
+            {
+                double reach = SkillRadius(player, placed.Own, spell: true, placed.Effect);
+                var selected = effect == ConduitOfTheHeavens
+                    ? HeavensTargets(player, aim, reach, placed.Own.GetValueOrDefault(Stat.LightningConduitMaxNumTargets), now) : null;
+                PlacedAreaDamageLocked(player, placed, aim, reach, now, releaseMore, currentSkill, spellDamage,
+                    spatialSpell: true, targetFilter: selected is null ? null : (id, _) => selected.Contains(id));
             }
             else if (lance)
             {
@@ -1197,6 +1206,8 @@ public static partial class Game
         bool Critical(uint id) => currentSkill && RollCriticalStrike(player, CriticalChanceOn(player, id, chance, vsBlinded, vsGround),
             placed.Own, attack, criticalRoll, owner);
         bool hexblast = hexblastTarget.HasValue;
+        bool shockConduit = ConsumesConduitShock(SkillsFor(player).EffectId(placed.Effect));
+        int conduitHitPct = shockConduit ? placed.Own.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool targetedSpell = spatialSpell || hexblast || arcSplit is not null || shockNova is not null || cascade is not null || ruinSession is not null;
         var mods = targetedSpell ? HitResistMods(playerStats, placed.Own) : default;
         var penetration = targetedSpell ? Penetration.Of(playerStats, Stats, attack, placed.Own) : default;
@@ -1215,8 +1226,11 @@ public static partial class Game
                     || MonsterBlocks(m, AreaRng(player), spell: true))
                 || (cascade is not null || ruinSession is not null) && (m.WorldHidden || MonsterBlocks(m, AreaRng(player), spell: true))
                 || targetFilter is not null && (m.WorldHidden || !targetFilter(id, m.Walk.Position(now)))
-                || spatialSpell && (m.WorldHidden || MonsterBlocks(m, AreaRng(player), spell: true, now, placed.Own))
+                || spatialSpell && m.WorldHidden
                 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) continue;
+            double conduitShock = shockConduit ? m.Ailments.Magnitude(ConduitShock, now) : 0;
+            if (shockConduit && (conduitShock <= 0 || !ConduitTarget(player, id, m))) continue;
+            if (spatialSpell && MonsterBlocks(m, AreaRng(player), spell: true, now, placed.Own)) continue;
             var profile = offenseSnapshot is { } captured
                 ? Blinded(player, id, now) ? captured.Blinded : captured.Normal
                 : new PlacedSkills.DamageProfile(placed.Damage, MonsterIgnites.Settings.None,
@@ -1232,6 +1246,7 @@ public static partial class Game
             var rolled = WithConditionalSupportDamageLocked(player, placed.Own, !spell, m,
                 profile.Hit.Scale(hitMore).Roll(AreaRng(player), arcRolls), now);
             if (targetMore != 1) rolled = rolled.Scale(targetMore);
+            if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
             var hex = hexblast ? HexblastHex(m, now) : null;
             if (hex is not null)
                 rolled = rolled.Scale(Math.Max(0, 1 + GolemStat(placed.Own, Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d));
@@ -1284,6 +1299,7 @@ public static partial class Game
                 hitOrigin: cascade?.Pulse.HitOrigin(m.Walk.Position(now), placed.At),
                 attackerSize: cascade is null ? LivingCollision.PlayerSize : 0, attackerHasReversedStat: cascade is null,
                 extraShockChance: shockNova?.Pulse.ExtraShockChance ?? 0, cascadeBurst: cascade?.Pulse.Burst ?? CascadeBurst.None);
+            if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
             if (!m.Dead && profile.Ignite.Max > 0)
             {
                 var ignite = RepeatAilment(profile.Ignite, targetAilmentMore);
