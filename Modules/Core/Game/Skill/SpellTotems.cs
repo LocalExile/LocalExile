@@ -31,7 +31,7 @@ public static partial class Game
                 || IsGroundBladeBlast(SkillsFor(player).EffectId(effect)) || IsBladeBlastOfUnloading(SkillsFor(player).EffectId(effect))
                 || IsBladeVortex(SkillsFor(player).EffectId(effect)) || SkillsFor(player).EffectId(effect) == VaalBladeVortexEffect
                 || IsCracklingLance(SkillsFor(player).EffectId(effect)) || IsHexblastEffect(SkillsFor(player).EffectId(effect))
-                || IsLightningConduit(SkillsFor(player).EffectId(effect))
+                || IsLightningConduit(SkillsFor(player).EffectId(effect)) || IsBloodSpell(SkillsFor(player).EffectId(effect))
                 || SkillsFor(player).EffectId(effect) == ManabondEffect
                 || IsVortex(SkillsFor(player).EffectId(effect))
                 || SkillsFor(player).EffectId(effect) is "ColdSnap" or "ColdSnapAltX" or "ColdSnapAltY" or "ColdSnapRoyale"
@@ -559,6 +559,20 @@ public static partial class Game
                             ProjectileWorldTime(player)) : null;
                     TotemNovaLocked(player, session, totem, centre, radius, sequence,
                         targetFilter: selected is null ? null : (id, _) => selected.Contains(id));
+                });
+                continue;
+            }
+            if (IsBloodSpell(effect))
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
+                {
+                    var spell = SupportedSkill(player, totem.SkillId);
+                    var caster = TotemCasterStats(CharacterPlayerStats(player));
+                    int radius = SkillRadius(player, SkillArea.BaseRadius(effect, spell.Stats.GetValueOrDefault), spell.Stats,
+                        spell: true, gem.Effect, caster);
+                    var centre = effect == "ReapAltX" ? totem.At : ReleaseAim();
+                    TotemNovaLocked(player, session, totem, centre, radius, sequence);
                 });
                 continue;
             }

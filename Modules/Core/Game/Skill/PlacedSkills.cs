@@ -1206,7 +1206,11 @@ public static partial class Game
         bool Critical(uint id) => currentSkill && RollCriticalStrike(player, CriticalChanceOn(player, id, chance, vsBlinded, vsGround),
             placed.Own, attack, criticalRoll, owner);
         bool hexblast = hexblastTarget.HasValue;
-        bool shockConduit = ConsumesConduitShock(SkillsFor(player).EffectId(placed.Effect));
+        string? effect = SkillsFor(player).EffectId(placed.Effect);
+        bool shockConduit = ConsumesConduitShock(effect);
+        var bloodDebuff = spell && IsBloodSpell(effect)
+            ? CaptureBloodSpell(player, placed.Skill, IsReap(effect), playerStats, placed.Own, damageMore, now, mine: placed.Mine)
+            : null;
         int conduitHitPct = shockConduit ? placed.Own.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool targetedSpell = spatialSpell || hexblast || arcSplit is not null || shockNova is not null || cascade is not null || ruinSession is not null;
         var mods = targetedSpell ? HitResistMods(playerStats, placed.Own) : default;
@@ -1282,6 +1286,7 @@ public static partial class Game
                 damage = ApplyPlayerImpaleContact(player, m, damage, physical, now, now, impale, AreaRng(player)).Damage;
             }
             if (ApplyMonsterHitLocked(player, m, damage, null, null, allyAt: centre, default, null, chaosDamage) is not { } hit) continue;
+            if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
             onHit?.Invoke(id);
             if (hit.Life == 0)
                 ReflectKillingBlowImpalesLocked(player, m, killingBlowImpale, now, playerStats, playerKill: false);

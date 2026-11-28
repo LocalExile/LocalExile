@@ -56,7 +56,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 - **Character panel (#75)** ([11](../docs/protocol/11-skills.md) §14):
   - Regeneration: other conversions than Zealot's Oath, named conditional/more modifiers and other recovery systems.
   - Charges: Brand attachment/cap enforcement, the Affliction non-damaging effect and Absorption recoup consumers.
-    Reap's damage over time debuff, Vaal Reap's temporary Blood Charge maximum, and executing the secondary hits
+    Vaal Reap's temporary Blood Charge maximum and blood ground, and executing the secondary hits
     beyond Bear Trap's hit (Herald of Ice, Bear Trap's immobilise and decaying debuff).
     The charge gains, triggers, per-charge targets and charge types [11](../docs/protocol/11-skills.md) §15 lists as
     not modelled (Divine, Brine, Crab, Fanatic and Celestial Charges, and stealing).

@@ -4293,6 +4293,9 @@ public static partial class Game
         // The enemies this sweep struck and where, for Holy Sweep's hammers (RunHolyHammers).
         var hammerTargets = new List<(uint Id, (int X, int Y) At)>();
         double bloodMore = BloodChargeDamageMore(player, Stat);
+        bool bloodSpell = spell && IsBloodSpell(effectId);
+        bool reap = bloodSpell && IsReap(effectId);
+        BloodSpellCast? bloodDebuff = null;
         int landed = 0;
         bool gainedImmolationCharge = false;
         // One sweep, one hit: its offensive inputs are read once, at the first contact (inside the projectile mutation, after
@@ -4428,6 +4431,9 @@ public static partial class Game
                     {
                         sweepStats = new PlayerStatScope(player, fresh: true);
                         playerStats = new Dictionary<uint, int>(CharacterPlayerStats(player));
+                        if (bloodSpell)
+                            bloodDebuff = CaptureBloodSpell(player, skillId, reap, playerStats, skillStats,
+                                bloodMore * damageMore, ProjectileWorldTime(player));
                         if (!spell && linkedSource && SkillsFor(player).IsMelee(gem.Effect)
                             && admittedGem.WornGrant is not { EffectId: GoreShockwaveEffect })
                             goreShockwave = GoreShockwaveForHit(player, playerStats);
@@ -4829,9 +4835,11 @@ public static partial class Game
                     if (shatterFrozen && !splashMore.ContainsKey(id)) cull = cull with { ShatterFrozen = true };
                     applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, rampagePlayer, allyAt: null,
                         cull: cull, cullPlayer: playerStats, chaosDamage: chaosDamage,
-                        ignoresProximityShield: Stat(global::Stat.IgnoresProximityShield) != 0);
+                        ignoresProximityShield: Stat(global::Stat.IgnoresProximityShield) != 0,
+                        reapHitOwner: reap ? player : null);
                     if (applied is not null)
                     {
+                        if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, at);
                         if (elementalHitStruck is not null && victim < elementalHitContacts)
                         {
                             int splashRadius = Stat(global::Stat.ElementalHitAreaOfEffectPlus100PctFinalVsEnemyWithAssociatedAilment) != 0
@@ -5399,7 +5407,8 @@ public static partial class Game
     static MonsterHit? ApplyMonsterHitCoreLocked(Player player, SpawnedMonster m, int damage,
         bool? rampageSource, IReadOnlyDictionary<uint, int>? playerStats, (int X, int Y)? allyAt,
         Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null,
-        bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true)
+        bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
+        Player? reapHitOwner = null)
     {
         if (m.Dead || m.Life == 0) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
@@ -5438,7 +5447,7 @@ public static partial class Game
         {
             m.Aggro = false;
             m.Dead = true;
-            CleanupDeadMonsterLocked(player.Area, m.ObjectId, m);
+            CleanupDeadMonsterLocked(player.Area, m.ObjectId, m, reapHitOwner);
             CollectVaalSoulAtDeathLocked(player, m);
         }
         else if (m.Hostile)

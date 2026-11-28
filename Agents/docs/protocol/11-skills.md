@@ -4259,20 +4259,20 @@ buffs), `Modules/Core/Game/Combat/Resources/Charges.cs` (the Gateway glue) and `
   `Current_StatsKey` is `current_*_charges` itself) and swaps the buff when the flag changes. Live 2026-10-29 with the
   flags set by `/set_stat` (rows, buff swap and the swap back). Not modelled: the non-damaging ailment effect per
   Affliction Charge and the Absorption recoup (no consumer); no conversion unique is defined yet (#60).
-- **Blood Charges** (Reap; 2026-10-29; `BloodCharges.cs`, `Modules/Core/Game/Combat/Resources/BloodCharges.cs`). ActiveSkills `reap`: a use whose
-  hit leaves any enemy alive gives one charge, and the skill's `lose_blood_scythe_charge_on_kill` takes one per enemy
-  its hit kills (`BloodCharges.Settle`, run by `AreaSkillHit` after the sweep's kills); the maximum is Character.ot's
+- **Blood Charges** (Reap; `Modules/Core/Game/Combat/Resources/BloodCharges.cs`). A player cast, including a triggered
+  cast, gains one charge when it hits enemies and all of them survive. A marked enemy's death takes a charge from its
+  caster. Lethal Reap hits settle once in `AreaSkillHit`. The maximum is Character.ot's
   `maximum_blood_scythe_charges` 5 (PoB Misc.lua) plus the raw stat (the Reap enchantment). Each charge held is the
-  skill's own `blood_scythe_damage_+%_final_per_charge` (15%, +0.25 per quality) more damage on its hits and on its
+  skill's own `blood_scythe_damage_+%_final_per_charge` (15%, +0.25 per quality) more damage on its hits, its debuff and its
   Offence rows (the hit's raw packet is scaled, so the ranges, ailment rows and per-use rows agree), and
-  `blood_scythe_cost_+%_final_per_charge` (20%) more cost at `PayMana` (the server pays Reap's cost
-  from mana), one multiplier of value × charges (pinned PoB act_str.lua). Rows: `current_blood_scythe_charges`,
-  `maximum_blood_scythe_charges` and `show_blood_charge_info` (1 while a socketed gem has the per-charge stat; the Blood
+  `blood_scythe_cost_+%_final_per_charge` (20%) more Life cost, one multiplier of value × charges (pinned PoB act_str.lua).
+  Rows: `current_blood_scythe_charges`, `maximum_blood_scythe_charges` and `show_blood_charge_info` (1 while a socketed gem has the per-charge stat; the Blood
   Charges rows are gated by it); HUD: BuffDefinitions 1822 `blood_scythe_charge` with the count as stacks, re-sent on
-  every change with `SendChargeStats`. Death takes them (`CancelOnDeath`). No game table or PoB gives them a duration,
-  so they stay until a kill or death; an area change does not carry them; Vaal Reap's temporary maximum, Reap's
-  physical damage over time debuff and its life cost are not modelled. Live 2026-10-29 with a socketed Reap (rows,
-  gain, loss, buff).
+  every change with `SendChargeStats`. The server currently holds them until spent, death or area transfer.
+  Charge expiry and Vaal Reap's temporary maximum remain open.
+- **Exsanguinate and Reap debuffs.** BuffDefinitions rows 1794 and 1823 present the physical damage debuffs.
+  Exsanguinate has up to three applications with separate deadlines. The strongest active Reap application deals damage.
+  Both use the levelled physical damage-per-minute stat and the monster's current physical damage taken.
 - **Death and area changes.** Death takes every gained charge at once (`PlayerDied`; BuffDefinitions `CancelOnDeath`
   on the three rows), so a pause or Resurrect in Town cannot keep them; the minimum stays. An area change (`Transfer`)
   hands the charges to the destination ticket with the time they had left;
