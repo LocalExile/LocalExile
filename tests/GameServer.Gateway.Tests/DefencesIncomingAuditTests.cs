@@ -21,60 +21,67 @@ public class DefencesIncomingAuditTests
     public void Conditional_passive_armour_and_fortification_pools_update_live_with_zero_unchanged_item_sums()
     {
         var player = MakePlayer("CondPassives");
-        var items = Program.Items;
-        var tree = Game.PassivesFor(player);
-        var inexorable = tree.FindById("armour_endurance_charge_notable2376")!; // Inexorable: 50% armour_+%_while_stationary
-        var rampart = tree.FindById("fortify_notable2067")!; // Rampart: 30% armour_and_evasion_+%_while_fortified
+        try
+        {
+            var items = Program.Items;
+            var tree = Game.PassivesFor(player);
+            var inexorable = tree.FindById("armour_endurance_charge_notable2376")!; // Inexorable: 50% armour_+%_while_stationary
+            var rampart = tree.FindById("fortify_notable2067")!; // Rampart: 30% armour_and_evasion_+%_while_fortified
 
-        // Equip an armour + evasion chest so % armour and % armour/evasion passives visibly scale Pools.
-        var body = ItemCatalog.Create(items.Find("Scale Vest") ?? items.Find("Plate Vest")!);
-        Game.ItemsOf(player).Put(PlayerInventories.BodyArmour, new(101, 0, 0, body));
-        player.Character.Passives = [inexorable.GraphId, rampart.GraphId];
-        player.Pools = Game.PoolsFor(player, 60);
-        player.PlayerLife = player.PlayerMaxLife;
+            // Equip an armour + evasion chest so % armour and % armour/evasion passives visibly scale Pools.
+            var body = ItemCatalog.Create(items.Find("Scale Vest") ?? items.Find("Plate Vest")!);
+            Game.ItemsOf(player).Put(PlayerInventories.BodyArmour, new(101, 0, 0, body));
+            player.Character.Passives = [inexorable.GraphId, rampart.GraphId];
+            player.Pools = Game.PoolsFor(player, 60);
+            player.PlayerLife = player.PlayerMaxLife;
 
-        // Prime conditional-pool tracking while stationary and unfortified.
-        Game.EnsureConditionalItemPools(player);
-        int stationaryArmour = player.Pools.Armour;
-        Assert.True(stationaryArmour > 0);
+            // Prime conditional-pool tracking while stationary and unfortified.
+            Game.EnsureConditionalItemPools(player);
+            int stationaryArmour = player.Pools.Armour;
+            Assert.True(stationaryArmour > 0);
 
-        // Moving drops Inexorable's armour_+%_while_stationary immediately via IncomingArmourLocked.
-        double moveAt = Game.AreaTime(player);
-        player.Walk.Order(90, 10, moveAt);
-        Assert.True(player.Walk.Moving(Game.AreaTime(player)));
-        var movingDecision = Game.IncomingArmourLocked(player, relevant: true, priorContacts: 0, Game.PlayerStatValues(player));
-        Assert.True(player.Pools.Armour < stationaryArmour,
-            $"Expected moving armour ({player.Pools.Armour}) < stationary armour ({stationaryArmour}).");
-        Assert.Equal(player.Pools.Armour, movingDecision.EffectiveArmour);
+            // Moving drops Inexorable's armour_+%_while_stationary immediately via IncomingArmourLocked.
+            double moveAt = Game.AreaTime(player);
+            player.Walk.Order(90, 10, moveAt);
+            Assert.True(player.Walk.Moving(Game.AreaTime(player)));
+            var movingDecision = Game.IncomingArmourLocked(player, relevant: true, priorContacts: 0, Game.PlayerStatValues(player));
+            Assert.True(player.Pools.Armour < stationaryArmour,
+                $"Expected moving armour ({player.Pools.Armour}) < stationary armour ({stationaryArmour}).");
+            Assert.Equal(player.Pools.Armour, movingDecision.EffectiveArmour);
 
-        // Stopping restores Inexorable's stationary armour immediately.
-        player.Walk.Cancel(Game.AreaTime(player));
-        Assert.False(player.Walk.Moving(Game.AreaTime(player)));
-        var stoppedDecision = Game.IncomingArmourLocked(player, relevant: true, priorContacts: 0, Game.PlayerStatValues(player));
-        Assert.Equal(stationaryArmour, player.Pools.Armour);
-        Assert.Equal(stationaryArmour, stoppedDecision.EffectiveArmour);
+            // Stopping restores Inexorable's stationary armour immediately.
+            player.Walk.Cancel(Game.AreaTime(player));
+            Assert.False(player.Walk.Moving(Game.AreaTime(player)));
+            var stoppedDecision = Game.IncomingArmourLocked(player, relevant: true, priorContacts: 0, Game.PlayerStatValues(player));
+            Assert.Equal(stationaryArmour, player.Pools.Armour);
+            Assert.Equal(stationaryArmour, stoppedDecision.EffectiveArmour);
 
-        // Unchanged lookup must perform zero ItemModStats.Sum calls (hot-path guard).
-        long sumsBefore = ItemModStats.SumsOnThisThread;
-        Assert.False(Game.EnsureConditionalItemPools(player));
-        Assert.Equal(sumsBefore, ItemModStats.SumsOnThisThread);
+            // Unchanged lookup must perform zero ItemModStats.Sum calls (hot-path guard).
+            long sumsBefore = ItemModStats.SumsOnThisThread;
+            Assert.False(Game.EnsureConditionalItemPools(player));
+            Assert.Equal(sumsBefore, ItemModStats.SumsOnThisThread);
 
-        // Fortification 0 -> >0 immediately raises Armour & Evasion via Rampart (no 1-phase lag).
-        int unfortifiedArmour = player.Pools.Armour;
-        int unfortifiedEvasion = player.Pools.Evasion;
-        var dummy = new SpawnedMonster("Hillock", new(105, 100, 0), 100, 6, 1) { Life = 100, MaxLife = 100 };
-        var fortifyStats = new Dictionary<uint, int> { [FortificationSession.OnMeleeHit] = 1 };
-        Assert.True(Game.FortificationOnHitLocked(player, dummy, rawDamage: 100m, melee: true, fortifyStats));
-        Assert.True(player.Pools.Armour > unfortifiedArmour,
-            $"Expected fortified armour ({player.Pools.Armour}) > unfortified ({unfortifiedArmour}).");
-        Assert.True(player.Pools.Evasion > unfortifiedEvasion,
-            $"Expected fortified evasion ({player.Pools.Evasion}) > unfortified ({unfortifiedEvasion}).");
+            // Fortification 0 -> >0 immediately raises Armour & Evasion via Rampart (no 1-phase lag).
+            int unfortifiedArmour = player.Pools.Armour;
+            int unfortifiedEvasion = player.Pools.Evasion;
+            var dummy = new SpawnedMonster("Hillock", new(105, 100, 0), 100, 6, 1) { Life = 100, MaxLife = 100 };
+            var fortifyStats = new Dictionary<uint, int> { [FortificationSession.OnMeleeHit] = 1 };
+            Assert.True(Game.FortificationOnHitLocked(player, dummy, rawDamage: 100m, melee: true, fortifyStats));
+            Assert.True(player.Pools.Armour > unfortifiedArmour,
+                $"Expected fortified armour ({player.Pools.Armour}) > unfortified ({unfortifiedArmour}).");
+            Assert.True(player.Pools.Evasion > unfortifiedEvasion,
+                $"Expected fortified evasion ({player.Pools.Evasion}) > unfortified ({unfortifiedEvasion}).");
 
-        // Clearing fortification (>0 -> 0) drops Rampart's bonus promptly on EnsureConditionalItemPools.
-        Game.FortificationOf(player).Clear();
-        Assert.True(Game.EnsureConditionalItemPools(player));
-        Assert.Equal(unfortifiedArmour, player.Pools.Armour);
-        Assert.Equal(unfortifiedEvasion, player.Pools.Evasion);
+            // Clearing fortification (>0 -> 0) drops Rampart's bonus promptly on EnsureConditionalItemPools.
+            Game.FortificationOf(player).Clear();
+            Assert.True(Game.EnsureConditionalItemPools(player));
+            Assert.Equal(unfortifiedArmour, player.Pools.Armour);
+            Assert.Equal(unfortifiedEvasion, player.Pools.Evasion);
+        }
+        finally
+        {
+            PlayerInventories.Forget(player.Character.Name!);
+        }
     }
 
     [Fact]
@@ -119,11 +126,11 @@ public class DefencesIncomingAuditTests
         var previousLifetime = Game.CombatLifetime;
         var previousLogic = Program.GameLogicOrNull;
         var lifetime = new ModuleLifetime("defences-test");
+        var player = MakePlayer("DefencesCombat");
         Game.CombatLifetime = lifetime;
         Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
         try
         {
-            var player = MakePlayer("DefencesCombat");
             player.Clock.Stop();
             var tree = Game.PassivesFor(player);
             var spikedBulwark = tree.FindById("armour_mastery89")!;
@@ -201,6 +208,12 @@ public class DefencesIncomingAuditTests
             Assert.Equal(100u, player.PlayerLife);
             Assert.Equal(200u, caster.Life); // spell does NOT trigger melee thorns
         }
-        finally { Game.CombatLifetime = previousLifetime; if (previousLogic is not null) Program.SetGameLogic(previousLogic); }
+        finally
+        {
+            PlayerInventories.Forget(player.Character.Name!);
+            lifetime.Stop(_ => { });
+            Game.CombatLifetime = previousLifetime;
+            if (previousLogic is not null) Program.SetGameLogic(previousLogic);
+        }
     }
 }

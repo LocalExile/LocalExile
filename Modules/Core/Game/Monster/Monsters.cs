@@ -3555,8 +3555,8 @@ public static partial class Game
             if (wasCharging) player.Walk.Cancel(now);
             else player.Walk.Pause(now, seconds);
         }
-        if (!hit.Blocked)
-            RecordIncomingHitTriggers(player, 0, now, stunned: true, attacker: attacker);
+        // Retail PoE 3.29: Cast when Stunned Support triggers "when Stunned or when you Block a Stunning Hit".
+        RecordIncomingHitTriggers(player, 0, now, stunned: true, attacker: attacker);
         return new(player.ProjectileEpoch, action, player.HitRecovery.Until, seconds);
     }
 

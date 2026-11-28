@@ -277,6 +277,7 @@ public static partial class Game
         public int CheckedTattooRevision = -1;
         public int CheckedLevel;
         public bool CheckedGod;
+        public bool HasStaticConditionalPools;
         public bool HasConditionalPools;
         public bool HasBeastCompanions;
         public long ItemStatRevision = GameEvents.ItemStatSources.Revision;
@@ -481,28 +482,43 @@ public static partial class Game
         EquipmentStatSources(player, EquipmentForStats(player));
         ReconcileBeastCompanionsLocked(player);
         var current = player.StatSourcesCache;
-        if (current is not null && (providersChanged || state.CheckedInventoryMutations != invMutations
-            || state.CheckedPassivesCount != passivesCount
-            || !ReferenceEquals(state.CheckedMasteries, masteries)
-            || !ReferenceEquals(state.CheckedNodes, current.Key.Nodes)
-            || !ReferenceEquals(state.CheckedClusterPassives, current.Key.ClusterPassives)
-            || state.CheckedTattooRevision != tattooRevision
-            || !ReferenceEquals(state.Applied, current)))
+        if (current is not null)
         {
-            state.CheckedInventoryMutations = invMutations;
-            state.CheckedPassivesCount = passivesCount;
-            state.CheckedMasteries = masteries;
-            state.CheckedNodes = current.Key.Nodes;
-            state.CheckedClusterPassives = current.Key.ClusterPassives;
-            state.CheckedTattooRevision = tattooRevision;
-            state.CheckedLevel = level;
-            state.CheckedGod = god;
-            state.HasConditionalPools = current.Key.Flags?.ContainsKey(StatConditions.CelestialBossInPresence) == true
-                || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) != 0
-                || WornHasConditionalMods(player, current.Worn)
-                || PassivesHasConditionalMods(player, current.Key);
-            state.HasBeastCompanions = HasAnyBeastCompanionState(player)
-                || AllWornGrantedSkillsOf(player).Any(g => BeastSourceEligible(player, g));
+            bool nodesChanged = state.CheckedNodes is null
+                || !ReferenceEquals(state.CheckedNodes, current.Key.Nodes)
+                    && !state.CheckedNodes.AsSpan().SequenceEqual(current.Key.Nodes);
+            bool clustersChanged = state.CheckedClusterPassives is null
+                || !ReferenceEquals(state.CheckedClusterPassives, current.Key.ClusterPassives)
+                    && !state.CheckedClusterPassives.AsSpan().SequenceEqual(current.Key.ClusterPassives);
+            bool staticInputsChanged = providersChanged
+                || state.CheckedInventoryMutations != invMutations
+                || state.CheckedPassivesCount != passivesCount
+                || !ReferenceEquals(state.CheckedMasteries, masteries)
+                || state.CheckedTattooRevision != tattooRevision
+                || nodesChanged
+                || clustersChanged;
+            if (staticInputsChanged)
+            {
+                state.CheckedInventoryMutations = invMutations;
+                state.CheckedPassivesCount = passivesCount;
+                state.CheckedMasteries = masteries;
+                state.CheckedTattooRevision = tattooRevision;
+                state.CheckedLevel = level;
+                state.CheckedGod = god;
+                state.HasStaticConditionalPools = WornHasConditionalMods(player, current.Worn)
+                    || PassivesHasConditionalMods(player, current.Key);
+                state.HasBeastCompanions = HasAnyBeastCompanionState(player)
+                    || AllWornGrantedSkillsOf(player).Any(g => BeastSourceEligible(player, g));
+            }
+            if (staticInputsChanged || !ReferenceEquals(state.Applied, current))
+            {
+                state.CheckedNodes = current.Key.Nodes;
+                state.CheckedClusterPassives = current.Key.ClusterPassives;
+                state.HasConditionalPools = state.HasStaticConditionalPools
+                    || current.Key.Flags?.ContainsKey(StatConditions.CelestialBossInPresence) == true
+                    || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) != 0;
+            }
+            else if (HasAnyBeastCompanionState(player)) state.HasBeastCompanions = true;
         }
         else if (HasAnyBeastCompanionState(player)) state.HasBeastCompanions = true;
         var before = state.Applied;
