@@ -722,8 +722,7 @@ public sealed class WarcryExertionTests
         finally { Game.AreaUpdateContext.Value = previous; }
     }
 
-    [Fact]
-    public async Task Autoexertion_supports_Generals_Cry_triggers_Mirage_Warriors_and_keeps_linked_melee_attack()
+    internal static async Task VerifyAutoexertionGeneralsCryMirageWarriors()
     {
         var clock = new AttackClock();
         using var fixture = new TriggeredSummonTests.Fixture(clock);

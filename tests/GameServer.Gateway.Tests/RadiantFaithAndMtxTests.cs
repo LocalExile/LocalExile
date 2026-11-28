@@ -5,7 +5,14 @@ namespace GameServer.Gateway.Tests;
 public sealed class RadiantFaithAndMtxTests
 {
     [Fact]
-    public async Task Radiant_faith_grants_flat_base_armour_and_es_that_scale_with_increased_defences_and_share_to_allies()
+    public async Task Radiant_faith_zombie_mtx_and_mirage_warrior_pacing()
+    {
+        await VerifyRadiantFaithBaseArmourEsAndAllySharing();
+        await VerifyRaiseZombieMtxVarietyAndRefresh();
+        await WarcryExertionTests.VerifyAutoexertionGeneralsCryMirageWarriors();
+    }
+
+    static async Task VerifyRadiantFaithBaseArmourEsAndAllySharing()
     {
         using var f = new TriggeredSummonTests.Fixture();
         using var hook = GameEvents.PoolSources.Add("Game", Game.RadiantFaithPoolSources);
@@ -103,8 +110,7 @@ public sealed class RadiantFaithAndMtxTests
         Assert.Equal(baseEsBeforeAura, guardian.Pools.EnergyShield);
     }
 
-    [Fact]
-    public async Task Raise_zombie_with_worn_mtx_resolves_cosmetic_variety_and_propagates_skill_art_variation()
+    static async Task VerifyRaiseZombieMtxVarietyAndRefresh()
     {
         using var f = new TriggeredSummonTests.Fixture();
         var player = f.Player;
