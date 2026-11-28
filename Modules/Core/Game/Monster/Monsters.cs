@@ -3485,10 +3485,6 @@ public static partial class Game
         }
     }
 
-    static bool ActiveSkillCannotBeStunnedLocked(Player player) =>
-        player.PaidChannel is { } channel && PaidChannelCurrent(player, channel)
-        && SkillsFor(player).EffectStats(channel.Effect, 1).Any(s => s.Item1 == Stat.SkillCannotBeStunned && s.Item2 != 0);
-
     static PlayerRecoveryIntent? CommitIncomingPlayerHitRecoveryLocked(Player player, int stunDamage, double now,
         uint attacker, PlayerHitRecovery.HitContext hit, IReadOnlyDictionary<uint, int> stats)
     {
@@ -3503,7 +3499,7 @@ public static partial class Game
         if (stats.FirstOrDefault(s => s.Value != 0 && s.Key != Stat.StunThresholdPlusPctPerRage
                 && PlayerHitRecovery.UnsupportedStat(s.Key)) is { Key: > 0 } unsupported)
         { Trace("unsupported stat " + Stats.Name(unsupported.Key)); return null; }
-        if (ActiveSkillCannotBeStunnedLocked(player))
+        if (ActiveSkillCannotBeStunned(player, now))
         { Trace("active skill stun immunity"); return null; }
         // A freeze already holds the player, and its action factor would stretch the recovery a hundredfold.
         if (player.ElementalAilments.ActionFactor(now) == 0) { Trace("frozen"); return null; }
@@ -3543,17 +3539,21 @@ public static partial class Game
             player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
                 Get(WardBreakEffects.StunRecoverySource));
         }
-        CancelMeleeRepeats(player, now);
-        int action = Interlocked.Increment(ref player.ActionCount);
+        bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
+        int action = uninterruptible ? player.ActionCount : Interlocked.Increment(ref player.ActionCount);
         bool wasCharging = IsShieldChargeActive(player);
-        EndShieldChargeIfInterrupted(player);
-        player.ChannelSkill = 0; player.NextAttackAt = now;
-        player.LockstepActionBackswingUntil = 0;
-        player.LockstepActionScheduledAt = 0;
-        if (!player.Connection.LockstepClient)
+        if (!uninterruptible)
         {
-            if (wasCharging) player.Walk.Cancel(now);
-            else player.Walk.Pause(now, seconds);
+            CancelMeleeRepeats(player, now);
+            EndShieldChargeIfInterrupted(player);
+            player.ChannelSkill = 0; player.NextAttackAt = now;
+            player.LockstepActionBackswingUntil = 0;
+            player.LockstepActionScheduledAt = 0;
+            if (!player.Connection.LockstepClient)
+            {
+                if (wasCharging) player.Walk.Cancel(now);
+                else player.Walk.Pause(now, seconds);
+            }
         }
         // Retail PoE 3.29: Cast when Stunned Support triggers "when Stunned or when you Block a Stunning Hit".
         RecordIncomingHitTriggers(player, 0, now, stunned: true, attacker: attacker);

@@ -731,7 +731,7 @@ public static partial class Game
     {
         var skills = SkillsFor(player);
         bool unmodified = own(Stat.SpellCastTimeCannotBeModified) != 0
-            || skills.EffectStats(effect, 1).Any(s => s.Item1 == Stat.SpellCastTimeCannotBeModified && s.Item2 != 0);
+            || SpellCastTiming.IsCastTimeUnmodified(skills, effect);
         int speed = 0;
         if (!unmodified)
         {
