@@ -693,7 +693,7 @@ public static partial class Game
                 if (weapon.Melee)
                     hit = WithMeleeProximityLocked(player, playerStats, ownPenetration, m, hit, contactAt);
                 var hitRolls = HitRollsFor(playerStats);
-                var damageRoll = WithExertedAttackRollModifiers(hitRolls with { DamageMorePct = 0 }, cryExerted,
+                var damageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling(), cryExerted,
                     defaultTotalWarcries, playerStats, ownPenetration).ForWeapon(weapon.LocalSources);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, ownPenetration);
                 var ownRolled = GameEvents.WithOutgoingDamage(player, playerStats, m,
@@ -1639,16 +1639,14 @@ public static partial class Game
                         double duration = locationInstant ? FrameSeconds
                             : spellCastMs is int castMs && castMs > 0 ? castMs / 1000d : SupportedAttackSeconds(player, skillId);
                         double until = activeAt + Math.Max(FrameSeconds, duration);
-                        {
-                            var skills = SkillsFor(player);
-                            if (skills.IsWarcry(gem.Effect))
-                                until = activeAt + WarcryCastSeconds(player, gem.Effect, AreaPlayerStats(player), paymentGem.Stats);
-                            else if (!locationInstant && skills.IsAttack(gem.Effect))
-                                until = (swingAt ?? cooldownUse?.Attack?.At ?? activeAt)
-                                    + GemAttackContactDelay(player, gem.Effect, SupportedAttackSeconds(player, skillId, sequence), out _, out _);
-                            else if (!locationInstant)
-                                until = activeAt + duration * Animations.SpellAreaRelease(skills.ClassFor(player.Character.ClassRow).AnimatedObject);
-                        }
+                        var skills = SkillsFor(player);
+                        if (skills.IsWarcry(gem.Effect))
+                            until = activeAt + WarcryCastSeconds(player, gem.Effect, AreaPlayerStats(player), paymentGem.Stats);
+                        else if (!locationInstant && skills.IsAttack(gem.Effect))
+                            until = (swingAt ?? cooldownUse?.Attack?.At ?? activeAt)
+                                + GemAttackContactDelay(player, gem.Effect, SupportedAttackSeconds(player, skillId, sequence), out _, out _);
+                        else if (!locationInstant)
+                            until = activeAt + duration * Animations.SpellAreaRelease(skills.ClassFor(player.Character.ClassRow).AnimatedObject);
                         RetaliationWindups.AddOrUpdate(player, new(action, player.ActionInterruptionGeneration,
                             player.ProjectileEpoch, until));
                     }

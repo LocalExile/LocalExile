@@ -67,6 +67,8 @@ public static class CharacterStats
         public bool ImpalesNearbyEnemies { get; init; }
         public bool HalveColdAndLightningResistance { get; init; }
         public int ChaosResistancePerLightningResistance { get; init; }
+        public bool ImmuneToAllyBuffAuras { get; init; }
+        public bool BuffAurasDoNotReachAllies { get; init; }
         public int? AttackSpeedIncreasedPct { get; init; }
         public int AttackSpeedMorePct { get; init; }
 

@@ -79,6 +79,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Warden shocks, failed freezes and ignite replacement now use their own ailment rules. See the combat roadmap.
+
 - Vaal Immortal Call protects the last point of Life from on-kill Life loss while active.
 - Aura-dependent recovery, mana-spent charges and the wearer's Withered hit modifiers resolve on the server.
 - The equipped weapon and the target's pre-hit ailments govern qualified hit recovery and debuffs.

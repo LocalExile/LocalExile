@@ -49,6 +49,16 @@ public static partial class Game
             + (m.Life * 2L <= m.MaxLife ? m.Curses[Stat.DamageTakenPlusPctOnLowLife] : 0))
         * MonsterToughnessFactor(m.Effects);
 
+    static MonsterElementalAilments.ShockRules MonsterShockRules(Func<uint, int> get) =>
+        new(get(Stat.RaiderShockMaximumEffectOverridePct), get(Stat.RaiderShocksYouApplyCanStackUpTo50Times) != 0 ? 50 : 0);
+
+    static MonsterElementalAilments.HitRules MonsterHitAilmentRules(Func<uint, int> get)
+    {
+        bool buildup = get(Stat.HoarfrostOnNonFreezingFreezingHit) != 0;
+        return new(MonsterShockRules(get), new(buildup ? 20 : 0, buildup ? 10 : 0,
+            get(Stat.EnemiesChillAsUnfrozen) != 0 ? 30 : 0));
+    }
+
     static int MaledictionPct(SpawnedMonster monster, double now) =>
         monster.HasCurses && monster.Curses.Malediction(now) ? 10 : 0;
 
@@ -151,7 +161,8 @@ public static partial class Game
                 }
         }
         if (Get(Stat.EnemyShockOnKill) != 0)
-            InflictedLocked(player, m, m.Ailments.ShockOnKill(now, Get, name => m.Effects[name], AilmentArea(Get, _ => 0, spell: false)));
+            InflictedLocked(player, m, m.Ailments.ShockOnKill(now, Get, name => m.Effects[name],
+                AilmentArea(Get, _ => 0, spell: false), MonsterShockRules(Get)));
     }
 
     /// <summary>The chills and shocks without damage (MonsterElementalAilments.WithoutDamage) a monster hit that lands on
@@ -182,7 +193,8 @@ public static partial class Game
         if (RandomRolls.Chance(playerStats(Stat.ChillAttackersFor4SecondsOnBlockPctChance), 100, random))
             InflictedLocked(player, m, m.Ailments.WithoutDamage(Kind.Chill, 4, now, playerStats, Target, area));
         if (RandomRolls.Chance(playerStats(Stat.ShockAttackersFor4SecondsOnBlockPctChance), 100, random))
-            InflictedLocked(player, m, m.Ailments.WithoutDamage(Kind.Shock, 4, now, playerStats, Target, area));
+            InflictedLocked(player, m, m.Ailments.WithoutDamage(Kind.Shock, 4, now, playerStats, Target, area,
+                stated: null, rules: MonsterShockRules(playerStats)));
     }
 
     /// <summary>The area of effect modifier a hit's shock spreads by (SkillArea.Modifier): the player's panel total
@@ -481,7 +493,7 @@ public static partial class Game
         }
         var added = m.Ailments.Inflict(taken, critical, AilmentThresholdOf(m), now, Attacker, name => m.Effects[name], random,
             AilmentArea(Player, Skill, spell), coldTakenFromChill: Player(Stat.KeystoneColdPurist) != 0,
-            freezeDamageMultiplier: Math.Max(0, 1 + glacialFreezeMore / 100.0));
+            freezeDamageMultiplier: Math.Max(0, 1 + glacialFreezeMore / 100.0), rules: MonsterHitAilmentRules(Attacker));
         if (!spell && m.Hostile && !m.Dead && m.Life > 0 && !m.Invulnerable
             && Skill(Stat.LocalChillOnHitMsIfInOffHand) is > 0 and var chillMs
             && !MonsterElementalAilments.CannotInflict("chill", Attacker)
@@ -688,7 +700,7 @@ public static partial class Game
         }
         var a = m.Ailments;
         const ushort HoarfrostBuffRow = 2513;
-        if (a.HoarfrostChanged(m.Dead || m.Life == 0 ? double.PositiveInfinity : now, out double hoarfrostRemaining))
+        if (a.FreezeBuildupChanged(m.Dead || m.Life == 0 ? double.PositiveInfinity : now, out double hoarfrostRemaining))
         {
             if (hoarfrostRemaining > 0)
                 player.Area.Buffs.Set(id, BuffRows.Spec(HoarfrostBuffRow, id, null, hoarfrostRemaining));

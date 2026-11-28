@@ -8,8 +8,8 @@ sealed partial class VendorRecipes
 {
     readonly ItemCatalog _catalog;
     readonly ItemRolls _rolls;
-    readonly Lazy<UniqueCatalog> _uniques;
-    readonly Lazy<ItemDrops> _scarabDrops;
+    readonly UniqueCatalog _uniques;
+    readonly ItemDrops _scarabDrops;
     readonly HashSet<int> _scarabRows;
     readonly Dictionary<ushort, int[]> _sellTypes = [];
     readonly Dictionary<ushort, string> _sellFamilies = [];
@@ -20,12 +20,12 @@ sealed partial class VendorRecipes
     readonly Dictionary<string, ItemCatalog.BaseType> _byId;
     readonly Dictionary<string, ItemCatalog.BaseType> _byName;
 
-    public VendorRecipes(ItemCatalog catalog, string folder = "data")
+    public VendorRecipes(ItemCatalog catalog, string folder = "data", UniqueCatalog? uniques = null, ItemDrops? scarabDrops = null)
     {
         _catalog = catalog;
         _rolls = new(catalog, folder);
-        _uniques = new(() => new UniqueCatalog(catalog, folder));
-        _scarabDrops = new(() => new ItemDrops(catalog, _rolls, folder));
+        _uniques = uniques ?? new UniqueCatalog(catalog, folder);
+        _scarabDrops = scarabDrops ?? new ItemDrops(catalog, _rolls, folder, uniques: _uniques);
         _scarabRows = Read("Scarabs").SelectMany(r => r.Ints("Items")).ToHashSet();
         _types = [];
         _byId = new(StringComparer.Ordinal);
@@ -108,7 +108,7 @@ sealed partial class VendorRecipes
                 entry.Left -= used;
                 if (entry.Left == 0) cursor++;
             }
-            if (_scarabDrops.Value.Scarab(rng, level: 0, mods: null, factors: excluded) is not { } scarab)
+            if (_scarabDrops.Scarab(rng, level: 0, mods: null, factors: excluded) is not { } scarab)
                 throw new InvalidOperationException("No eligible Scarab reward for the submitted types.");
             rewards.Add(scarab.Item);
             recipes.Add("three scarabs for a different scarab");
@@ -532,7 +532,7 @@ sealed partial class VendorRecipes
     {
         var offered = pool.Where(i => i.Item.Rarity == ItemRarity.Unique && Empty(i.Item)).ToArray();
         if (offered.Length < 2) return;
-        var uniques = _uniques.Value;
+        var uniques = _uniques;
         Ingredient? FindNamed(string name)
         {
             if (uniques.Find(name) is not { } definition || definition.Name != name

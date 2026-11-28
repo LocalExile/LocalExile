@@ -384,7 +384,7 @@ public static partial class Game
                 }
                 var hitRolls = HitRollsFor(playerStats);
                 var damageRoll = WithExertedAttackRollModifiers(
-                    (hitRolls with { DamageMorePct = 0 }).ForSkill(Stat, spell: false, finalRepeat: repeat == totalRepeats,
+                    (hitRolls.WithoutDamageScaling()).ForSkill(Stat, spell: false, finalRepeat: repeat == totalRepeats,
                         intelligence: player.Pools.Intelligence), cryExerted, totalExertWarcries, playerStats, skillStats).ForWeapon(local);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,

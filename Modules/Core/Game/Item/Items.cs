@@ -1936,7 +1936,7 @@ public static partial class Game
                 ? CurrencyEffects.Tainted(type.Id, target, taintedType, RollsFor(player), random)
                 : null,
             _ when isEssence => EssencesFor(player).Apply(type!.Hash, target, random),
-            _ when type is not null && ItemsFor(player).CurrencyAction(type) == "apply_affliction_reward" =>
+            _ when type is not null && DeliriumScarabs.IsDeliriumOrb(ItemsFor(player), type) =>
                 DeliriumScarabs.ApplyOrb(target, ItemsFor(player), type),
             // Rows the Id list above does not name, by their CurrencyItems.Action (CurrencyEffects.TryAction): the map
             // chisels (add_map_alt_quality, Cartographer's and the Maven's ones) and any future row with that action.
@@ -2037,7 +2037,7 @@ public static partial class Game
                     $"sockets {target.Item.Sockets.Count}, roll cap {CurrencyEffects.MaximumSockets(target.Item, refusedType)}, " +
                     $"base cap {CurrencyEffects.SocketCapacity(target.Item, refusedType)}, gems {target.Item.Sockets.Count(s => s.Gem is not null)}");
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? $"0x{used.Item.TypeHash:x8}"} on item {use.TargetId}: " +
-                (type is not null && CurrencyEffects.Recognizes(ItemsFor(player), type, isEssence)
+                (type is not null && RecognizedItemCurrency(ItemsFor(player), type, isEssence)
                     ? "target refused (corrupted / mirrored / identified / wrong rarity / no explicit mods / unsupported sockets / maximum sockets / socketed gems / protected links / fixed defence bases)" : $"not handled: {hex}"));
             return;
         }
@@ -2085,11 +2085,14 @@ public static partial class Game
     // The item error a handled currency gets from its target's state, or null: a mirrored item takes no currency (a
     // Reflective Oil is not modelled), a corrupted one only a Scroll of Wisdom and Tainted currency. An item the server
     // does not handle keeps its "not handled" log instead of a reason. Vestigial items have no known string and stay silent.
+    static bool RecognizedItemCurrency(ItemCatalog catalog, ItemCatalog.BaseType type, bool essence) =>
+        CurrencyEffects.Recognizes(catalog, type, essence) || DeliriumScarabs.IsDeliriumOrb(catalog, type);
+
     public static ushort? RefusedByState(Player player, Item currency, Item target)
     {
         if (!target.Mirrored && !target.Corrupted || ItemsFor(player).ByHash(currency.TypeHash) is not { } type
             || type.Id is not (CurrencyEffects.MirrorOfKalandra or CurrencyEffects.HinekorasLock)
-                && !CurrencyEffects.Recognizes(ItemsFor(player), type, EssencesFor(player).Contains(type.Hash)))
+                && !RecognizedItemCurrency(ItemsFor(player), type, EssencesFor(player).Contains(type.Hash)))
             return null;
         if (target.Mirrored) return InstanceItems.ItemErrorItemMirrored;
         return type.Id == "Metadata/Items/Currency/CurrencyIdentification" || CurrencyEffects.TaintedIds.Contains(type.Id)

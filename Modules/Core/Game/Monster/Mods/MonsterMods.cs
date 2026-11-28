@@ -604,7 +604,8 @@ public static partial class Game
 
     static double EnemyRegenWindowFactor(SpawnedMonster monster, double from, double now)
     {
-        if (!EnemyRegenWindows.TryGetValue(monster, out var windows)) return 1;
+        if (!EnemyRegenWindows.TryGetValue(monster, out var windows)) return FrostBombRegenerationFactor(monster, from, now);
+        FrostBombDebuffs.TryGetValue(monster, out var frostBomb);
         double factorSeconds = 0, cursor = from;
         while (cursor < now)
         {
@@ -620,11 +621,22 @@ public static partial class Game
                     if (Math.Abs((long)window.Percent) > Math.Abs((long)strongest)) strongest = window.Percent;
                 }
             }
-            factorSeconds += (next - cursor) * Math.Max(0, 1 + strongest / 100d);
+            double frostFactor = 1;
+            if (frostBomb is not null && cursor < frostBomb.Until)
+            {
+                if (cursor < frostBomb.Started) next = Math.Min(next, frostBomb.Started);
+                else
+                {
+                    next = Math.Min(next, frostBomb.Until);
+                    frostFactor = Math.Clamp(1 + frostBomb.Regeneration / 100d, 0, 1);
+                }
+            }
+            factorSeconds += (next - cursor) * Math.Max(0, 1 + strongest / 100d) * frostFactor;
             cursor = next;
         }
         windows.RemoveAll(window => window.Until <= now);
         if (windows.Count == 0) EnemyRegenWindows.Remove(monster);
+        if (frostBomb is not null && frostBomb.Until <= now) FrostBombDebuffs.Remove(monster);
         return factorSeconds / (now - from);
     }
 
@@ -694,7 +706,7 @@ public static partial class Game
             perSecond *= 1 - recently / seconds * (1 - Math.Max(0, 1 + onHitPct / 100.0));
         }
         if (perSecond > 0 && seconds > 0)
-            perSecond *= EnemyRegenWindowFactor(m, now - seconds, now) * FrostBombRegenerationFactor(m, now - seconds, now);
+            perSecond *= EnemyRegenWindowFactor(m, now - seconds, now);
         if (perSecond <= 0 && spreadRecovery <= 0 && leechRecovery <= 0) return;
         double total = m.Regen + Math.Max(0, perSecond) * seconds + spreadRecovery + leechRecovery;
         uint whole = (uint)Math.Truncate(total);

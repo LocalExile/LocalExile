@@ -76,6 +76,9 @@ public static class DeliriumScarabs
         return WithLayers(item, mods, layer, count);
     }
 
+    public static bool IsDeliriumOrb(ItemCatalog catalog, ItemCatalog.BaseType type) =>
+        OrbRewards.ContainsKey(type.Id) && catalog.CurrencyAction(type) == "apply_affliction_reward";
+
     public static Item? ApplyOrb(Item item, ItemCatalog catalog, ItemCatalog.BaseType orb)
     {
         if (!OrbRewards.TryGetValue(orb.Id, out int reward) || stacks is not { } layer

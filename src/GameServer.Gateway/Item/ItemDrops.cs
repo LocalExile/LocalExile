@@ -825,7 +825,14 @@ public sealed class ItemDrops
     public IReadOnlyList<Drop> Roll(int monsterLevel, MonsterRarity rarity, Random rng, int increasedRarity,
         double quantityMultiplier, double rarityMultiplier, int mapTier, MapMods? mods, string? areaId,
         double scarabQuantity = 1, int? characterLevel = null, int? areaLevel = null, DropWeights? weights = null,
-        DropContext? context = null, int equipmentLevelBonus = 0)
+        DropContext? context = null) =>
+        Roll(monsterLevel, rarity, rng, increasedRarity, quantityMultiplier, rarityMultiplier, mapTier, mods, areaId,
+            scarabQuantity, characterLevel, areaLevel, weights, context, equipmentLevelBonus: 0);
+
+    public IReadOnlyList<Drop> Roll(int monsterLevel, MonsterRarity rarity, Random rng, int increasedRarity,
+        double quantityMultiplier, double rarityMultiplier, int mapTier, MapMods? mods, string? areaId,
+        double scarabQuantity, int? characterLevel, int? areaLevel, DropWeights? weights, DropContext? context,
+        int equipmentLevelBonus)
     {
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill, rarity, isBoss: false, areaId: areaId);

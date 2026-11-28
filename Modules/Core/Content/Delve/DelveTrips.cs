@@ -108,11 +108,13 @@ public sealed partial class DelveModule
         await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.Orientation(state.Crawler, trip.CableHeading(0), locked: false), null);
         await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.Orientation(state.Crawler, trip.CableHeading(0), locked: true), null);
         Console.WriteLine($"[gateway] {player.Connection.Remote} Delve trip armed (smooth motion + trail): {rail.Points.Count} rail points, {trip.Length:0.0} cells, cost {cost}, monster level {level}");
-        _ = RunTrip(module, modPlayer, state, trip, level, rail.Encounters, attempt);
+        _ = RunTrip(module, modPlayer, state, trip, depthScale, rail.Encounters, attempt);
     }
 
-    async Task RunTrip(IModuleContext module, IPlayer modPlayer, State state, DelveJourney trip, byte level, IReadOnlyList<DelveRailRoute.Encounter> encounters, Attempt attempt)
+    async Task RunTrip(IModuleContext module, IPlayer modPlayer, State state, DelveJourney trip,
+        DelveMine.DepthScale depthScale, IReadOnlyList<DelveRailRoute.Encounter> encounters, Attempt attempt)
     {
+        byte level = depthScale.Level;
         var player = PlayerOf(modPlayer);
         var character = WorldOf(modPlayer).CharacterData;
         int epoch = player.ProjectileEpoch;

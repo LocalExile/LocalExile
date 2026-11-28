@@ -36,7 +36,7 @@ public sealed class RuleAilments
             double strongest = 0, strongestExtra = 0, secondExtra = 0;
             foreach (var e in instances)
             {
-                if (e.Kind != kind || e.From > now || now >= e.Until) continue;
+                if (e.Kind != kind || !(e.From <= now && now < e.Until)) continue;
                 if (!e.AllowsExtraInstance) strongest = Math.Max(strongest, e.Magnitude);
                 else if (e.Magnitude >= strongestExtra) (strongestExtra, secondExtra) = (e.Magnitude, strongestExtra);
                 else secondExtra = Math.Max(secondExtra, e.Magnitude);
@@ -67,7 +67,10 @@ public sealed class RuleAilments
     /// <summary>Adds an instance starting at <paramref name="now"/> that lasts <paramref name="seconds"/> (already
     /// through the rules' duration modifiers) at the current expiry rate. Returns it, or null when its magnitude or
     /// duration is not positive.</summary>
-    public Instance? Add(int kind, double now, double seconds, double magnitude, bool allowsExtraInstance = false)
+    public Instance? Add(int kind, double now, double seconds, double magnitude) =>
+        Add(kind, now, seconds, magnitude, allowsExtraInstance: false);
+
+    public Instance? Add(int kind, double now, double seconds, double magnitude, bool allowsExtraInstance)
     {
         if (!(magnitude > 0) || !(seconds > 0) || double.IsNaN(now)) return null;
         lock (instances)

@@ -48,6 +48,11 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         * Math.Max(0, 1 + DebilitateDamagePct / 100d)
         * Math.Max(0, 1 + SappedDamagePct / 100d);
 
+    internal HitRollModifiers WithoutDamageScaling() => this with
+    {
+        DamageMorePct = 0, DebilitateDamagePct = 0, SappedDamagePct = 0,
+    };
+
     internal HitRollModifiers ForCriticalStrike(bool critical, IReadOnlyDictionary<uint, int> caster,
         IReadOnlyDictionary<uint, int>? skill) => critical ? WithCriticalDoubleDamage(CriticalDoubleDamageOf(caster, skill)) : this;
 
