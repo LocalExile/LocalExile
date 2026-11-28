@@ -27,7 +27,14 @@ public static partial class Game
         foreach (var (path, row) in ObjectTypes.All())
         {
             if (!path.StartsWith("Metadata/Projectiles/", StringComparison.OrdinalIgnoreCase)) continue;
-            if (ObjectTypes.Components(row) is [.., "Projectile", "StateMachine"]
+            // The client reads StateMachine whenever it is inside the type's read prefix (components up to `read`),
+            // not only when the prefix ends [..., Projectile, StateMachine]: the old rule left the other such types'
+            // creates short of the bytes their read expects.
+            var components = ObjectTypes.Components(row);
+            int stateMachineAt = -1;
+            for (int i = 0; i < components.Count; i++)
+                if (components[i] == "StateMachine") { stateMachineAt = i; break; }
+            if (stateMachineAt >= 0 && stateMachineAt < (row.IntOrNull("read") ?? components.Count)
                 && ObjectTypes.StateMachine(row, states) is { } machine)
                 machines[path] = machine;
         }
