@@ -544,7 +544,7 @@ public class DeliriumHeistTests
     }
 
     static async Task<(DeliriumMirrorEncounter Encounter, InstanceState Instance, Player Player, TcpListener Listener, TcpClient Writer, TcpClient Reader, MemoryStream Capture, Task Drain, byte[] Key, MirrorTestContext Context)>
-        OpenDeliriumPlayer(string namePrefix, uint seed, byte keyFill, uint life)
+        OpenDeliriumPlayer(string namePrefix, uint seed, byte keyFill, uint life, Dictionary<uint, int>? areaStatsOverride = null)
     {
         AfflictionRuleset.LoadGameData();
         var context = new MirrorTestContext();
@@ -552,10 +552,11 @@ public class DeliriumHeistTests
         encounter.Attach(context);
 
         var beachHash = AreaTransitionCatalog.HashOf("MapWorldsBeach")!.Value;
+        var areaStats = areaStatsOverride ?? new Dictionary<uint, int> { [Stat.MapAfflictionLeague] = 1 };
         var beachStats = new AreaStatsRequest("Exile", "Standard", beachHash, null)
         {
             Seed = seed,
-            AreaStats = new Dictionary<uint, int> { [Stat.MapAfflictionLeague] = 1 },
+            AreaStats = areaStats,
         };
         var terrain = Assert.Single(DeliriumMirrorEncounter.PlanTerrain(beachStats)!);
         var layout = new AreaLayout(beachHash, "MapWorldsBeach", 138, 69, 20, 24, (_, _) => true, []);
@@ -694,6 +695,231 @@ public class DeliriumHeistTests
             Assert.True(wire.AsSpan().IndexOf(InstanceEnvironments.Data((fogRow, 2f), (ritualRow, -1e-7f))) >= 0);
             Assert.True(wire.AsSpan().IndexOf(AfflictionRuleset.EncounterPause(0f, paused: true)!) >= 0);
             Assert.True(wire.AsSpan().IndexOf(AfflictionRuleset.EncounterPause(0f, paused: false)!) >= 0);
+        }
+        finally
+        {
+            Program.InGame.TryRemove(player, out _);
+            player.Closed = true;
+            writer.Dispose();
+            reader.Dispose();
+            listener.Stop();
+        }
+    }
+
+    [Fact]
+    public async Task Delirious_enchanted_map_activates_permanently_drops_tiers_immediately_and_replays_reentry()
+    {
+        using var fixture = new TriggeredSummonTests.Fixture();
+        DeliriumModule.LoadData();
+
+        var noGems = new HashSet<int>();
+        var stackableIncubator = Program.Items.Find("Metadata/Items/Currency/CurrencyIncubationEssenceStackable")!;
+        Assert.Equal("IncubatorStackable", stackableIncubator.Class);
+        Assert.True(DeliriumModule.Eligible(22, stackableIncubator, noGems));
+        Assert.DoesNotContain(Program.Items.All, t => t.Class == "Incubator" && DeliriumModule.Eligible(22, t, noGems));
+
+        var beachHash = AreaTransitionCatalog.HashOf("MapWorldsBeach")!.Value;
+        var deliriousStats = new Dictionary<uint, int>
+        {
+            [Stat.MapEndgameFogDepth] = 80,
+            [Stat.MapEndgameAfflictionReward1] = 1,  // 1-based -> 0 (Currency)
+            [Stat.MapEndgameAfflictionReward2] = 23, // 1-based -> 22 (Legion/Incubators)
+            [Stat.MapDisableDeliriumFromChance] = 1,
+        };
+        var req = new AreaStatsRequest("Exile", "Standard", beachHash, null) { Seed = 777111, AreaStats = deliriousStats };
+        Assert.Single(DeliriumMirrorEncounter.PlanTerrain(req)!);
+        Assert.Null(DeliriumMirrorEncounter.PlanTerrain(req with
+        {
+            AreaStats = new Dictionary<uint, int>(deliriousStats) { [Stat.MapDisableLeagues] = 1 << LeagueChances.Delirium },
+        }));
+
+        var peer = await OpenDeliriumPlayer("DeliriousMap", 777111, 0x44, 2000, deliriousStats);
+        using var context = peer.Context;
+        var (encounter, instance, player, listener, writer, reader, capture, drain, key, _) = peer;
+
+        var listener2 = new TcpListener(IPAddress.Loopback, 0);
+        listener2.Start();
+        TcpClient? writer2 = null, reader2 = null;
+        Player? reenter = null;
+        try
+        {
+            var entryMsg = Assert.Single(encounter.BeforeEnterMessages(player));
+            Assert.Equal(1, entryMsg.Message[5]); // started
+            Assert.Equal(0, entryMsg.Message[6]); // not ended
+            var state = encounter.For(player);
+            Assert.True(state.IsDeliriousMap);
+            Assert.Equal(DeliriumMirrorEncounter.MirrorStage.Active, state.Stage);
+            Assert.Equal(80, state.DepthPercent);
+            Assert.Equal(0u, state.EntityId);
+            Assert.Null(encounter.EntryObject(player));
+            Assert.True(state.Wave.NeverDissipates);
+            Assert.True(state.IsCellInFog(999, 999));
+            Assert.Equal([0, 22], state.Rewards);
+
+            await encounter.OnPlayerEntered(player);
+            ushort fogRow = AfflictionRuleset.FogEnvironmentRow!.Value;
+            Assert.Equal(InstanceEnvironments.Data((fogRow, 2f)), AreaEnvironments.BuildPacket(player));
+            var pStats = encounter.PlayerStats(player, []);
+            Assert.Equal(1, pStats[Stat.AffectedByDelirium]);
+            Assert.Equal(1, pStats[Stat.IsInAfflictionFog]);
+
+            await encounter.OnTick(player, 0.25);
+            Assert.Equal(0, state.LastTimerSeconds);
+            Assert.Equal(DeliriumMirrorEncounter.MirrorStage.Active, state.Stage);
+            Assert.False(await encounter.OnEndRequested(player));
+
+            var dummy = new SpawnedMonster("Test", player.NewMonsterWalk(1, 20, 24, 10, 2, false), 60, 2, 100)
+            {
+                ObjectId = 90001,
+                Rarity = MonsterRarity.Rare,
+            };
+            for (int i = 0; i < 10 && state.RewardCounts[0] == 0; i++)
+            {
+                var kill = new KillContext(player, dummy, "Metadata/Monsters/LeagueAffliction/AfflictionMinion1", (20, 24));
+                encounter.OnKill(kill);
+                foreach (var later in kill.Afterwards) await later();
+            }
+            Assert.True(state.RewardCounts[0] > 0);
+            Assert.NotEmpty(instance.Ground.All());
+
+            // Simulate death + re-entry with cleared cached regions on a fresh connection.
+            state.Regions = null;
+            var accept2 = listener2.AcceptTcpClientAsync();
+            writer2 = new TcpClient();
+            await writer2.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener2.LocalEndpoint).Port);
+            reader2 = await accept2;
+            var capture2 = new MemoryStream();
+            var drain2 = reader2.GetStream().CopyToAsync(capture2);
+            var key2 = Enumerable.Repeat((byte)0x55, 64).ToArray();
+            reenter = new Player(player.Layout, 2, player.Seed)
+            {
+                Instance = instance,
+                PlayerLife = 2000,
+                LeagueModule = player.LeagueModule,
+                Character = { Name = "DeliriousReenter-" + Guid.NewGuid().ToString("N"), Experience = CharacterStats.ExperienceFor(90) },
+                Pools = new(90, 2000, 2000, 2, 0),
+                Connection = { LockstepClient = false, PlayerSent = true, Session = new("reenter", writer2.GetStream(), new ConnectionCiphers(key2, false)) },
+            };
+            reenter.Connection.Outbox = (bytes, log) => Program.Send(reenter, bytes, log);
+            reenter.Clock.Start();
+            instance.AddPlayer(reenter);
+            Program.InGame[reenter] = 0;
+
+            var reentrySnap = Assert.Single(encounter.BeforeEnterMessages(reenter)).Message;
+            Assert.NotNull(state.Regions);
+            Assert.NotEmpty(state.Regions);
+            Assert.Equal(1, reentrySnap[5]);
+            Assert.Equal(0, reentrySnap[6]);
+
+            await encounter.OnPlayerEntered(reenter);
+            reenter.Closed = true;
+            writer2.Dispose();
+            await drain2;
+            byte[] wire2 = capture2.ToArray();
+            new ConnectionCiphers(key2, true).Receive.Process(wire2);
+            byte[] expectedTiles = AfflictionRuleset.EncounterRewardTiles(
+            [
+                new(0, (uint)state.RewardPoints[0], (uint)state.GoalForTile(0), (uint)state.RewardCounts[0]),
+                new(22, (uint)state.RewardPoints[1], (uint)state.GoalForTile(1), (uint)state.RewardCounts[1]),
+            ])!;
+            Assert.True(wire2.AsSpan().IndexOf(AfflictionRuleset.FogEnvironment(true)!) >= 0);
+            Assert.True(wire2.AsSpan().IndexOf(expectedTiles) >= 0);
+
+            player.Closed = true;
+            writer.Dispose();
+            await drain;
+        }
+        finally
+        {
+            if (reenter is not null)
+            {
+                Program.InGame.TryRemove(reenter, out _);
+                reenter.Closed = true;
+            }
+            writer2?.Dispose();
+            reader2?.Dispose();
+            listener2.Stop();
+            Program.InGame.TryRemove(player, out _);
+            player.Closed = true;
+            writer.Dispose();
+            reader.Dispose();
+            listener.Stop();
+        }
+    }
+
+    [Fact]
+    public async Task Delirium_pack_pods_and_ambient_doodads_spawn_clusters_and_trigger_independently()
+    {
+        using var fixture = new TriggeredSummonTests.Fixture();
+        foreach (string path in DeliriumVolatiles.PackPodPaths
+            .Concat(DeliriumVolatiles.BloodBagPodPaths)
+            .Concat(DeliriumVolatiles.AmbientDoodadPaths))
+        {
+            Assert.True(Game.Monsters.Find(path) is { Supported: true }, $"Expected supported Delirium doodad variety: {path}");
+        }
+
+        var peer = await OpenDeliriumPlayer("DeliriumPods", 515151, 0x66, 2000);
+        using var context = peer.Context;
+        var (encounter, instance, player, listener, writer, reader, capture, drain, key, _) = peer;
+
+        try
+        {
+            Assert.NotEmpty(encounter.BeforeEnterMessages(player));
+            var state = encounter.For(player);
+            player.Walk.Place(state.MirrorX, state.MirrorY, Game.AreaTime(player));
+            await encounter.OnTick(player, 0.1);
+            Assert.Equal(DeliriumMirrorEncounter.MirrorStage.Active, state.Stage);
+
+            // Advance fog past activation delay so IsCellInFog is true and OnTick pre-populates doodad clusters.
+            state.OuterElapsed = 5f;
+            await encounter.OnTick(player, 0.1);
+            Assert.NotEmpty(state.Volatiles.Pods);
+            Assert.NotEmpty(state.Volatiles.AmbientIds);
+
+            foreach (var p in state.Volatiles.Pods)
+            {
+                Assert.True(player.Area.Monsters.TryGetValue(p.Id, out var pm) && !pm.Dead && pm.Life > 0);
+                var sm = instance.World.MonsterOrigins[p.Id].Object.StateMachine!;
+                Assert.Equal(1, sm.SharedStates[sm.IndexOf("visible")]);
+                Assert.Equal(0, sm.SharedStates[sm.IndexOf("blocking")]);
+                Assert.False(instance.World.MonsterOrigins[p.Id].Object.Blocking);
+            }
+            foreach (uint aid in state.Volatiles.AmbientIds)
+            {
+                Assert.True(player.Area.Monsters.TryGetValue(aid, out var am) && !am.Dead && am.Life > 0);
+                var sm = instance.World.MonsterOrigins[aid].Object.StateMachine!;
+                Assert.Equal(1, sm.SharedStates[sm.IndexOf("visible")]);
+                Assert.Equal(0, sm.SharedStates[sm.IndexOf("blocking")]);
+                Assert.False(instance.World.MonsterOrigins[aid].Object.Blocking);
+            }
+
+            // Re-entry preserves unpopped pods and ambient doodads in Area.Monsters and MonsterOrigins.
+            Assert.NotEmpty(encounter.BeforeEnterMessages(player));
+            await encounter.OnPlayerEntered(player);
+            Assert.All(state.Volatiles.Pods, p => Assert.True(player.Area.Monsters.ContainsKey(p.Id) && instance.World.MonsterOrigins.ContainsKey(p.Id)));
+            Assert.All(state.Volatiles.AmbientIds, id => Assert.True(player.Area.Monsters.ContainsKey(id) && instance.World.MonsterOrigins.ContainsKey(id)));
+
+            // Stepping on a pack pod spawns monsters even when periodic state.Spawning is true and periodic caps are full.
+            int podX = Math.Clamp(state.MirrorX + 6, 4, player.Layout.GridW - 5);
+            int podY = Math.Clamp(state.MirrorY + 2, 4, player.Layout.GridH - 5);
+            double t0 = Game.AreaTime(player);
+            uint packPodId = await DeliriumVolatiles.SpawnPodAt(player, state, DeliriumVolatiles.PackPodPaths[^1], podX, podY, 68, t0);
+            Assert.NotEqual(0u, packPodId);
+
+            state.Spawning = true;
+            state.Spawned = 160;
+            for (uint dummyId = 80000; dummyId < 80030; dummyId++) state.Monsters.Add(dummyId);
+            int monstersBefore = state.Monsters.Count;
+
+            player.Walk.Place(podX + 1, podY, t0);
+            await DeliriumVolatiles.Tick(player, state, t0 + 0.05, 0.05f, activeLifetime: true,
+                (px, py, path) => encounter.SpawnPodPack(player, state, (px, py), path));
+
+            var triggered = Assert.Single(state.Volatiles.Pods, p => p.Id == packPodId);
+            Assert.True(triggered.Popped);
+            Assert.True(state.PodSpawned > 0);
+            Assert.True(state.Monsters.Count > monstersBefore);
+            Assert.Equal(160, state.Spawned);
         }
         finally
         {
