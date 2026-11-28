@@ -202,12 +202,18 @@ public static partial class Game
         }
     }
 
+    static long LinkTimingEffectIncrease(Player player, LinkSkills.Link link, IReadOnlyDictionary<uint, int> casterStats, double now)
+    {
+        int half = now >= link.HalfAt ? casterStats.GetValueOrDefault(Stat.LinkEffectPlusPctWhen50PctExpired) : 0;
+        int recent = casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPctIfLinkedTargetRecently);
+        return (long)half + (recent != 0 && player.RecentEvents.LastWindow(LinkedTargetRecent) is { } window
+            && window.From <= now && now < window.Until ? recent : 0);
+    }
+
     static long LinkBuffPercent(Player player, GolemState.Golem fighter, LinkSkills.Link link,
         IReadOnlyDictionary<uint, int> casterStats, double now) =>
         Math.Max(0, 100L + casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPct)
-            + (now >= link.HalfAt ? casterStats.GetValueOrDefault(Stat.LinkEffectPlusPctWhen50PctExpired) : 0)
-            + (casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPctIfLinkedTargetRecently) is int recent and not 0
-                && player.RecentEvents.LastWindow(LinkedTargetRecent) is { } window && window.From <= now && now < window.Until ? recent : 0)
+            + LinkTimingEffectIncrease(player, link, casterStats, now)
             + fighter.InheritedMods.Effects[Stat.LinkBuffEffectOnSelfPlusPct]
             + (fighter.Definition.Kind == "AnimatedGuardian" ? casterStats.GetValueOrDefault(Stat.LinkBuffEffectPlusPctOnAnimateGuardian) : 0));
 

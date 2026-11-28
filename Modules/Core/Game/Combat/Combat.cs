@@ -3449,7 +3449,8 @@ public static partial class Game
         TectonicFissureUse? tectonic = null;
         int frostboltCap = ring ? Stat(global::Stat.IceNovaNumberOfFrostBoltsToCastOn) : 0;
         double frostboltMore = 1;
-        bool hexblast = IsHexblastEffect(SkillsFor(player).EffectId(gem.Effect));
+        bool consumesShock = effectId == "LightningConduit";
+        bool hexblast = IsHexblastEffect(effectId);
         bool hexblastExpanded = false;
         bool reaveGained = false;
         ReaveArc? reaveArc = null;
@@ -4005,6 +4006,9 @@ public static partial class Game
                                 && triggeredCurrent is null && !PlayerActionCurrent(player, action))) break;
                     if (m.Dead || m.Life == 0 || !m.Hostile
                         || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) continue;
+                    double shockForConduit = consumesShock
+                        ? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, ProjectileWorldTime(player)) : 0;
+                    if (consumesShock && shockForConduit <= 0) continue;
                     bool freshPlayer = playerStats is null;
                     if (playerStats is null)
                     {
@@ -4179,6 +4183,9 @@ public static partial class Game
                     }
                     var fullLifeStrike = dualStrikeBonuses.Against(m);
                     double profileMore = phaseDamageMore * hitAndAilmentMore * fullLifeStrike.DamageMore;
+                    if (consumesShock)
+                        profileMore *= Math.Max(0, 1 + Math.Floor(shockForConduit / 5)
+                            * Stat(global::Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) / 100);
                     if (boneshatter is not null)
                     {
                         profileMore *= boneshatter.More;
@@ -4477,6 +4484,7 @@ public static partial class Game
                             DevourOnKill(player, m, skillStats);
                             if (!spell && SkillsFor(player).IsAttack(gem.Effect)) CaptureAttackKillExplosionLocked(m, playerStats);
                         }
+                        if (consumesShock) m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Shock, at);
                         AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, multiplier, playerStats, ailmentSkillStats!, at,
                             AreaRng(player), sourceEffect: gem.Effect, reflected: ownerContact ? reflected : null,
                             poison: profile.Poison, sourceSkill: skillId,

@@ -361,7 +361,8 @@ public static partial class Game
                             key => chill.GetValueOrDefault(key), key => monster.Effects[key],
                             chill.GetValueOrDefault(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var magnitude
                                 ? magnitude : null,
-                            coldTakenFromChill: chill.GetValueOrDefault(Stat.KeystoneColdPurist) != 0);
+                            coldTakenFromChill: chill.GetValueOrDefault(Stat.KeystoneColdPurist) != 0
+                                || chill.GetValueOrDefault(Stat.SupportChillingAreasAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0);
                         ground.Chilled.Add(monster);
                     }
                     if (ground.Dps <= 0) continue;

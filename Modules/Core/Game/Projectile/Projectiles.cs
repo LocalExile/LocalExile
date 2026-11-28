@@ -1027,7 +1027,6 @@ public static partial class Game
                 ? CriticalChanceOn(Player, contact.Target.Id, second, formCrit?.VsBlinded, formCrit?.VsGround)
                 : CriticalChanceOn(Player, contact.Target.Id, shot.CriticalChance, shot.VsBlindedCriticalChance,
                     shot.VsGroundCriticalChance);
-            var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             bool critical = RollCriticalStrike(Player, WeaponCriticalChanceOverride(chance, weaponLocal), shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)

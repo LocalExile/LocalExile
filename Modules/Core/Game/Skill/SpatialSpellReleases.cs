@@ -28,7 +28,7 @@ public static partial class Game
 
     static bool SpatialSpellEffect(string? effect) =>
         IsPurifyingFlame(effect) || IsWaveOfConviction(effect) || IsGroundBladeBlast(effect) || IsBladeBlastOfUnloading(effect)
-            || IsCracklingLance(effect) || effect is "LightningConduitAltX" or ManabondEffect or "VortexAltX"
+            || IsCracklingLance(effect) || effect is "LightningConduit" or "LightningConduitAltX" or ManabondEffect or "VortexAltX"
             or "FlameSurge" or "FlameSurgeAltX" or ArcSurgingEffect or TrarthanBargain
             || ShockNovaEffect(effect) || GlacialCascadeEffect(effect) || effect == DivineRetributionEffect;
 
@@ -106,6 +106,8 @@ public static partial class Game
                             repeat: repeat, damageMore: damageMore, radiusOverride: radius, criticalRoll: critical,
                             sacrifice: sacrifice, triggeredCurrent: CurrentSource, brandedTarget: brandedTarget,
                             hitAndAilmentMore: scale * beidatMore)), repeat);
+                else if (effect == "LightningConduit")
+                    Hit(SpellCentre(Player, gem.Effect, from, aim), Radius(SkillArea.BaseRadius(effect, Own)));
                 else if (effect == "LightningConduitAltX")
                 {
                     int radius = Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius));

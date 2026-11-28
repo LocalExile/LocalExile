@@ -936,9 +936,8 @@ public static partial class Game
         foreach (var item in itemBonuses)
         {
             if (catalog.ByHash(item.TypeHash)?.Class != "Ring") continue;
-            var local = PlainItemSum(item, catalog.Mods);
-            ringSpeed *= Math.Max(.01, 1 + local.GetValueOrDefault(Stat.LocalRingAttackSpeedPlusPctFinal) / 100d);
-            ringBurning *= Math.Max(0, 1 + local.GetValueOrDefault(Stat.LocalRingBurningDamagePlusPctFinal) / 100d);
+            ringSpeed *= Math.Max(.01, 1 + ItemModStats.LocalValue(item, catalog.Mods, Stat.LocalRingAttackSpeedPlusPctFinal) / 100d);
+            ringBurning *= Math.Max(0, 1 + ItemModStats.LocalValue(item, catalog.Mods, Stat.LocalRingBurningDamagePlusPctFinal) / 100d);
             if (item.Mods.Any(mod => catalog.Mods.ByHash(mod.Hash)?.BuffTemplate == OriginalSinAuraTemplate))
                 sources[Stat.LocalDisplayNearbyEnemyNoChaosDamageResistance] = 1;
         }

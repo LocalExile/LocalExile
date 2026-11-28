@@ -183,8 +183,12 @@ public static partial class Game
             Stat.GlobalMinimumAddedChaosDamage, Stat.GlobalMaximumAddedChaosDamage),
     ];
 
-    static bool HasAilmentTargetFlatDamage(Func<uint, int> get) =>
-        AilmentTargetDamageStats.Any(entry => get(entry.ConditionalMin) != 0 || get(entry.ConditionalMax) != 0);
+    static bool HasAilmentTargetFlatDamage(Func<uint, int> get)
+    {
+        foreach (var (_, minimum, maximum, _, _) in AilmentTargetDamageStats)
+            if (get(minimum) != 0 || get(maximum) != 0) return true;
+        return false;
+    }
 
     static DamagePacket? AilmentTargetFlatDamage(Func<uint, int> get, SpawnedMonster target, double now)
     {

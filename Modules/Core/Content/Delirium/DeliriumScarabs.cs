@@ -64,7 +64,7 @@ public static class DeliriumScarabs
         var layer = stacks;
         if (chance <= 0 || layer is null || rewards.Length < 5 || item.Rarity == ItemRarity.Unique
             || catalog.ByHash(item.TypeHash) is not { Class: "Map" or "MapKey" } type
-            || !CurrencyEffects.IsMap(item, type)
+            || !CurrencyEffects.IsMap(item, type) || global::Game.MapDevices?.Atlas?.IsSpecialKey(type.Hash) == true
             || item.Mods.Any(mod => mod.Hash == layer.Hash) || IsBlighted(item, catalog)
             || !RandomRolls.Chance(chance, 100, rng)) return item;
         // The client gives the 20% layer and nine reward slots, but not the distribution of found layers/types.

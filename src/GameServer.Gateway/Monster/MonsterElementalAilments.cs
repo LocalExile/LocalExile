@@ -373,7 +373,7 @@ public sealed class MonsterElementalAilments
             EffectModifier(Kind.Chill, attacker, target), ChillCap(attacker), attacker(Stat.ChillMinimumSlowPct)))
         {
             MoreTaken = attacker(Stat.EnemiesChilledByHitsTakeDamageIncreasedByChillEffect) != 0,
-            ColdTaken = coldTakenFromChill || attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
+            ColdTaken = coldTakenFromChill,
             LessDealt = attacker(Stat.EnemiesChilledByHitsDealDamageLessenedByChillEffect) != 0,
             Spread = SpreadRadius(Kind.Chill, attacker, area), Source = source,
         }, attacker, target);
@@ -459,7 +459,12 @@ public sealed class MonsterElementalAilments
     /// the same duration modifiers, threshold, minimum and immunity as a hit's, spreading by the player's area modifier
     /// <paramref name="area"/>.</summary>
     public Effect? Freeze(double seconds, double now, Func<uint, int> attacker, Func<uint, int> target, double area = 1) =>
-        Apply(new(Kind.Freeze, now, now + seconds, 100) { Spread = SpreadRadius(Kind.Freeze, attacker, area) }, attacker, target);
+        Freeze(seconds, now, attacker, target, area, default);
+
+    public Effect? Freeze(double seconds, double now, Func<uint, int> attacker, Func<uint, int> target,
+        double area, FreezeRules rules) =>
+        Apply(new(Kind.Freeze, now, now + seconds, 100) { Spread = SpreadRadius(Kind.Freeze, attacker, area) },
+            attacker, target, new(default, rules));
 
     /// <summary>Shatter: the monster left no corpse, so its ailments end with it (the next presentation takes their buffs
     /// off) and none spreads.</summary>
@@ -494,8 +499,8 @@ public sealed class MonsterElementalAilments
         int? stated, bool coldTakenFromChill, ShockRules rules)
     {
         if (Apply(new(kind, now, now + seconds, BaseWithoutDamage(kind, attacker, target, stated, rules))
-            { AuraSource = source, ColdTaken = kind == Kind.Chill && (coldTakenFromChill
-                || attacker(Stat.SupportChillingAreasAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) > 0) }, attacker, target, new(rules, default)) is null)
+            { AuraSource = source, ColdTaken = kind == Kind.Chill && coldTakenFromChill },
+            attacker, target, new(rules, default)) is null)
             RemoveAura(kind, source);
     }
 
@@ -612,7 +617,7 @@ public sealed class MonsterElementalAilments
             bool canBuildUp = rules.Freeze.BuildupDurationIncrease > 0 && rules.Freeze.BuildupSeconds > 0;
             if (seconds < .3 || canBuildUp && seconds <= .3)
             {
-                if (canBuildUp)
+                if (canBuildUp && seconds >= .001)
                 {
                     freezeBuildupStacks = buildup < int.MaxValue ? buildup + 1 : buildup;
                     freezeBuildupUntil = now + rules.Freeze.BuildupSeconds;

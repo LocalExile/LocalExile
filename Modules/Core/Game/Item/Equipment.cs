@@ -264,7 +264,7 @@ public static partial class Game
         : null;
 
     static bool UsesBothHandSlots(Item item, ModCatalog mods) => item.Rarity == ItemRarity.Unique
-        && item.Components.Contains("Weapon") && ItemModStats.Local(item, mods).GetValueOrDefault(Stat.LocalWeaponUsesBothHands) != 0;
+        && item.Components.Contains("Weapon") && ItemModStats.LocalValue(item, mods, Stat.LocalWeaponUsesBothHands) != 0;
 
     // The weapon type of an equipment row's item (its BaseItemTypes row), or null: the active (not inactive) item.
     public static ItemCatalog.BaseType? HandType(Player player, byte row) =>

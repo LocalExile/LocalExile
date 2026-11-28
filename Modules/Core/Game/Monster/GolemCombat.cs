@@ -1018,8 +1018,8 @@ public static partial class Game
         double ailmentArea = golemRaw(Stat.ElementalStatusEffectAuraRadius) > 0
             ? SkillArea.Modifier(golemRaw, a.Attack.Spell) : 1;
         target.Ailments.Inflict(mitigated, critical, target.MaxLife, now, Golem,
-            n => target.Effects[n], AreaRng(player), ailmentArea, coldTakenFromChill: false,
-            freezeDamageMultiplier: 1, rules: MonsterHitAilmentRules(Golem));
+            n => target.Effects[n], AreaRng(player), ailmentArea,
+            coldTakenFromChill: Golem(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0);
         CommitMinionHitLocked(player, id, target, hit, damage, now, $"golem {g.Id:x} {a.Id}", stun, g.Monster, g.Own, g);
         MinionHitChargesLocked(player, g, target, supported.Stats, critical, hit.Life == 0, now, random);
         if (g.Definition.Kind == "Spectre" && damage > 0) SpectreRoleOnHitLocked(player, g, a, id, target, now);
