@@ -16,6 +16,10 @@ public sealed class SparkLegs : IProjectileLegs
     readonly bool unpredictable;
     readonly ushort sequence;
     readonly int index;
+    readonly uint repeatsLeft;
+    readonly uint owner;
+    double effectiveBaseSpeed;
+    bool started;
     float heading;
 
     public SparkLegs(ushort sequence, int index, uint owner, double lifeSeconds, int randomDurationPercent, double baseSpeed,
@@ -26,7 +30,9 @@ public sealed class SparkLegs : IProjectileLegs
     {
         random = new([sequence, (uint)(index + 2), repeatsLeft, owner]);
         this.sequence = sequence; this.index = index;
+        this.repeatsLeft = repeatsLeft; this.owner = owner;
         this.baseSpeed = baseSpeed;
+        effectiveBaseSpeed = baseSpeed;
         this.unpredictable = unpredictable;
         float life = (float)lifeSeconds, spread = life * Math.Min(randomDurationPercent, 100) / 100f;
         Lifetime = Draw(life - spread, life + spread);
@@ -34,8 +40,19 @@ public sealed class SparkLegs : IProjectileLegs
 
     public double Lifetime { get; }
 
+    public ProjectileLeg First(ProjectileVector from, ProjectileVector aim, double launchSpeed)
+    {
+        // On return (after the first leg has already begun), retail Spark::FirstLeg (0x141b384a0) re-seeds TinyMT32
+        // without re-drawing Lifetime and steers its next wander leg toward the return target at the return base speed.
+        if (started)
+            random = new([sequence, (uint)(index + 2), repeatsLeft, owner]);
+        effectiveBaseSpeed = launchSpeed > 0 ? launchSpeed : baseSpeed;
+        return First(from, aim);
+    }
+
     public ProjectileLeg First(ProjectileVector from, ProjectileVector aim)
     {
+        started = true;
         float length = Length();
         var (x, y) = Cell(from);
         int dx = (int)Math.Floor(aim.X) - x, dy = (int)Math.Floor(aim.Y) - y;
@@ -65,7 +82,7 @@ public sealed class SparkLegs : IProjectileLegs
     double Speed()
     {
         float variation = unpredictable ? .9f : .2f;
-        return Draw(1 - variation, 1 + variation) * (float)baseSpeed;
+        return Draw(1 - variation, 1 + variation) * (float)effectiveBaseSpeed;
     }
 
     // The client's cell is its integer position; a leg that arrived sits exactly on its target.

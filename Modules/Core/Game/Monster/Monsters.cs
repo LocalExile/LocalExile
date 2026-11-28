@@ -1326,11 +1326,14 @@ public static partial class Game
                     m.LastTarget = null;
                     AlertPackLocked(player, m, (mx, my), now);
                 }
+                if (m.ClientSwingAt is not null
+                    && (!player.Connection.LockstepClient || m.ClientSwingAction != m.ActionGeneration || m.SwingGeneration is not null || !m.Aggro))
+                    m.ClientSwingAt = null;
                 // A boss's or multi-skill monster's kit (BossKits): only evaluated once aggroed (idle monsters skip
                 // skill selection completely), and never while a swing or arrived lockstep walk-up swing still runs:
                 // the attack an order names must stay the one its hit is applied with, and switching skills must close
                 // any open melee walk-up so StepWalkUp never tests a melee chase against a newly chosen ranged reach.
-                if (m.Aggro && m.Kit.Count > 0 && now >= m.BusyUntil && m.ClientSwingAt is null && !cadence.SwingPending(m))
+                if (m.Aggro && m.Kit.Count > 0 && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
                 {
                     var chosen = BossKits.Choose(player, id, m, now, d, cachedAreaLists: true);
                     if (chosen?.SkillId != m.Attack?.SkillId) m.ClientChase = null;
@@ -1353,6 +1356,9 @@ public static partial class Game
                     m.SwingGeneration = null;
                     m.LastTarget = null;
                     m.ClientChase = null;
+                    m.ClientChaseAttack = null;
+                    m.ClientSwingAt = null;
+                    cadence.ClearPendingSwing(m);
                     if (CanLeashReturn(player, id, m) && Dist((mx, my), m.SpawnAnchor) > 6 && !m.Walk.MovementBlocked(now))
                     {
                         m.ReturningHome = true;
@@ -1398,6 +1404,7 @@ public static partial class Game
                         if (player.Connection.LockstepClient) NextPlannedAction(m);
                         else plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, (mx, my), now), (mx, my), "is frozen"));
                     }
+                    m.ClientSwingAt = null;
                     m.LastTarget = null;
                     continue;
                 }
@@ -1420,6 +1427,7 @@ public static partial class Game
                             m.KnockbackPending = (mx, my);
                         }
                     }
+                    m.ClientSwingAt = null;
                     m.LastTarget = null;
                     continue;
                 }
@@ -1432,6 +1440,7 @@ public static partial class Game
                     {
                         m.FleeTo = m.LastTarget = null;
                         m.SwingGeneration = null;
+                        m.ClientSwingAt = null;
                         plan.Moves.Add((id, m, NextPlannedAction(m), PlaceMove(plan, m, flee, now), flee, "flees"));
                         continue;
                     }
@@ -1528,7 +1537,6 @@ public static partial class Game
                         // The swing is the chase order's skill, whatever the kit chose while the monster walked: it hits as
                         // that attack, and that is what the kit records as used.
                         if (m.ClientChaseAttack is { } chased) m.Attack = chased;
-                        if (m.Attack is { } swung) BossKits.Consume(m, swung, begun);
                         if (ServerTrace.Ai) Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) walk-up swing is skill 0x{m.Attack?.SkillId ?? 0:x4}");
                         m.BusyUntil = begun + MonsterSwingSeconds(player, m, begun) / action + player.LockstepActionTail;
                         m.LastTarget = null;
@@ -1568,6 +1576,17 @@ public static partial class Game
                 // Any non-lobbed ranged attack or spell (with or without a projectile object) requires line of sight.
                 bool blockedShot = m.Hostile && m.Attack is { Ranged: true, Summon: null } shot && shot.Projectile?.Lobbed != true && d <= shot.Range
                     && player.Layout.Sight is { } sight && GameServer.Core.World.ClientPathfinder.LineBelow((mx, my), (px, py), sight, 1);
+                if (blockedShot && m.Kit.Count > 1 && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
+                {
+                    var unblocked = BossKits.Choose(player, id, m, now, d, cachedAreaLists: true, rangedBlocked: true);
+                    if (unblocked is not null && unblocked.SkillId != m.Attack?.SkillId)
+                    {
+                        m.ClientChase = null;
+                        m.Attack = unblocked;
+                        blockedShot = m.Attack is { Ranged: true, Summon: null } altShot && altShot.Projectile?.Lobbed != true && d <= altShot.Range
+                            && player.Layout.Sight is { } altSight && GameServer.Core.World.ClientPathfinder.LineBelow((mx, my), (px, py), altSight, 1);
+                    }
+                }
                 // Stand, then act: an action played where the monster stands (an in-place skill, a summon) is ordered only
                 // once its walk has ended. The client's in-place action leaves a Move's pathing running (07 §6, "A walk
                 // under an in-place action"), so a shot ordered mid-walk flew while the monster walked on, and the next
@@ -1599,6 +1618,11 @@ public static partial class Game
                 // attack's reach (max range reach - 1, the player's size as the tolerance: 0x141e95400, 0x141e81950).
                 if (m.Hostile && m.Attack is { InPlace: false } melee)
                 {
+                    // Standing in reach of a melee skill that is still on cooldown must wait (or let BossKits switch)
+                    // rather than queueing a lockstep walk-up chase that would swing on arrival regardless of cooldown.
+                    if (inReach && (!BossKits.Ready(m, melee, now) || !SummonReadyLocked(player, id, m, melee, now)
+                        || (m.Kit.Count == 0 && !MonsterAiCadence.Due(now, m.CooldownReadyAt))))
+                        continue;
                     // A steady walker (MonsterMovement.ReorderSeconds): while it is on its way it is ordered again at most this
                     // often, as an order restarts its walk clip (live, Izaro: every 200 ms he walked in steps).
                     bool steady = m.Movement.ReorderSeconds is not null;
@@ -1793,27 +1817,42 @@ public static partial class Game
             ReleaseDamageTakenTriggers(player, ProjectilesFor(player));
         // Advance the projectile runtime first: decisions and committed projectile contacts share one game time and pose.
         using (ProjectileMutation(player, phase: "ai")) plan = PlanMonsterAi(player, cadence, Math.Max(ProjectileWorldTime(player), AreaTime(player)));
-        foreach (var (packet, log) in plan.Ailments) await Send(player, packet, log);
-        foreach (uint id in plan.EndedActions)
-            await SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), ServerTrace.Ai ? $"0x01ac monster 0x{id:x} action ended" : null);
-        await SendMonsterAiOrders(player, plan);
-        foreach (var (id, m) in plan.BossBars)
+        bool swingsDispatched = false;
+        try
         {
-            if (!MonsterPresent(player, id, m)) continue; BossBars(player).Add(id);
-            await ShowBossLifeBar(id, m, player);
+            foreach (var (packet, log) in plan.Ailments) await Send(player, packet, log);
+            foreach (uint id in plan.EndedActions)
+                await SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), ServerTrace.Ai ? $"0x01ac monster 0x{id:x} action ended" : null);
+            await SendMonsterAiOrders(player, plan);
+            foreach (var (id, m) in plan.BossBars)
+            {
+                if (!MonsterPresent(player, id, m)) continue; BossBars(player).Add(id);
+                await ShowBossLifeBar(id, m, player);
+            }
+            if (!CurrentGameWork) return;
+            swingsDispatched = true;
+            foreach (var (id, m, action) in plan.Swings)
+                _ = RunPlannedMonsterSwing(player, cadence, id, m, action);
+            foreach (var (id, m, action, begun) in plan.ArrivedSwings)
+                _ = RunPlannedMonsterSwing(player, cadence, id, m, action, begun);
+            foreach (var attack in plan.MinionSwings)
+                StartMinionSwing(player, attack);
+            foreach (var (id, m, action, target, weapon) in plan.WeaponSwings)
+                _ = RunPlannedRampageWeaponSwing(player, cadence, id, m, action, target, weapon);
+            foreach (var (id, m, action, totem) in plan.DecoySwings)
+                _ = RunDecoySwing(player, cadence, id, m, action, totem);
+            player.Connection.Performance.MaybeLog(player.Connection.Remote);
         }
-        if (!CurrentGameWork) return;
-        foreach (var (id, m, action) in plan.Swings)
-            _ = RunPlannedMonsterSwing(player, cadence, id, m, action);
-        foreach (var (id, m, action, begun) in plan.ArrivedSwings)
-            _ = RunPlannedMonsterSwing(player, cadence, id, m, action, begun);
-        foreach (var attack in plan.MinionSwings)
-            StartMinionSwing(player, attack);
-        foreach (var (id, m, action, target, weapon) in plan.WeaponSwings)
-            _ = RunPlannedRampageWeaponSwing(player, cadence, id, m, action, target, weapon);
-        foreach (var (id, m, action, totem) in plan.DecoySwings)
-            _ = RunDecoySwing(player, cadence, id, m, action, totem);
-        player.Connection.Performance.MaybeLog(player.Connection.Remote);
+        finally
+        {
+            if (!swingsDispatched)
+            {
+                foreach (var (_, m, action) in plan.Swings) cadence.CompleteSwing(m, action);
+                foreach (var (_, m, action, _) in plan.ArrivedSwings) cadence.CompleteSwing(m, action);
+                foreach (var (_, m, action, _, _) in plan.WeaponSwings) cadence.CompleteSwing(m, action);
+                foreach (var (_, m, action, _) in plan.DecoySwings) cadence.CompleteSwing(m, action);
+            }
+        }
     }
 
     /// <summary>The orders of an AI pass (its moves, chases and legs), each as the record it writes when its turn comes:
