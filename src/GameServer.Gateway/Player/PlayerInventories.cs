@@ -105,6 +105,7 @@ public sealed partial class PlayerInventories
     private readonly Lock _lock = new();
     private readonly GemSourceLifetimes.SourceStore _gemSourceLifetimes = new();
     private string? _owner;   // the character whose save this is; null while the start kit is being built
+    private Guid? _characterId;  // immutable account_characters.id this cached inventory belongs to
     private ModCatalog? _mods;  // to save mods by their Mods.dat Id
     private Item? _startWeapon;
     CharacterSaves.OpeningTutorial? newTutorial;
@@ -1450,20 +1451,31 @@ public sealed partial class PlayerInventories
     public Action? Changed;
 
     private static readonly ConcurrentDictionary<string, int> ClassRows = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, Guid> CharacterIds = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The character's class (Characters.dat row), for its start kit: set when it connects, before its items
-    /// are first used. Items kept in memory without a save file belonged to a deleted character of the same name (Auth
-    /// sets the save aside, and every character's items are saved as soon as they exist), so they are dropped.</summary>
-    public static void SetClass(string character, int characterRow)
+    /// <summary>The character's class (Characters.dat row) and immutable id, set when it connects before its items are
+    /// first used. Cached per-name state belonging to a deleted or renamed character of the same name (missing save or a
+    /// different <paramref name="characterId"/>) is dropped so a rename/delete+reuse never serves another character's items.</summary>
+    public static void SetClass(string character, int characterRow, Guid? characterId = null)
     {
         ClassRows[character] = characterRow;
-        if (CharacterSaves.Load(character) is not null) return;
-        CharacterSaves.ForgetExperience(character);   // a deleted character's, if any
+        bool identityChanged = false;
+        if (characterId is Guid id)
+        {
+            if (CharacterIds.TryGetValue(character, out var previousId) && previousId != id)
+                identityChanged = true;
+            if (ByCharacter.TryGetValue(character, out var existing) && existing._characterId is Guid ownerId && ownerId != id)
+                identityChanged = true;
+            CharacterIds[character] = id;
+        }
+        if (!identityChanged && CharacterSaves.Load(character) is not null) return;
+        CharacterSaves.ForgetExperience(character);   // a deleted or renamed character's, if any
+        CharacterEquipmentState.Replaced(character);
         if (ByCharacter.TryRemove(character, out var gone))
         {
             gone._stale = true;
             gone._gemSourceLifetimes.RetireOwner();
-            Console.WriteLine($"[gateway] {character}: no save any more (deleted?), items start over");
+            Console.WriteLine($"[gateway] {character}: {(identityChanged ? "character identity changed" : "no save any more (deleted?)")}, items reloaded");
         }
     }
 
@@ -1512,6 +1524,7 @@ public sealed partial class PlayerInventories
             var saved = FromSave(name, catalog);
             var inv = saved ?? StartKit(catalog, folder, ClassRows.GetValueOrDefault(name, 1));
             inv._owner = name;
+            inv._characterId = CharacterIds.TryGetValue(name, out var cid) ? cid : null;
             inv._mods = catalog.Mods;
             if (saved is null) Saves.Atomically(() =>
             {
