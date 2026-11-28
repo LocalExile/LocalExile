@@ -897,6 +897,7 @@ public static partial class Game
                 Scripted = scripted || !friendly && atlas,
                 NonBlocking = nonBlocking || noBodyUntilReleased,
                 AlliedMinion = isAlliedMinion,
+                OwnerId = isAlliedMinion ? player.Id : null,
                 Life = initialLife, Stage = stageSkill is null ? null : stage, States = monster.StateMachine,
                 HitAnimations = Monsters.TakeHit(variety.Id), Mods = mods, SpeedRoll = speedRoll,
                 Threshold = QuestsOf(player).ThresholdOf(player.Layout.Id, variety.Id),
@@ -1245,7 +1246,8 @@ public static partial class Game
                 // A lockstep client's monster takes no order before the frame after the one its hit recovery ends in
                 // (TakeHitPacket): one sent earlier waits and starts after the player's steps of that frame, or a frame
                 // or more after the estimate's walk.
-                if (m.Dead || m.Life == 0 || m.OwnerId is not null || m.StageRunning || m.LifePhases?.Active == true || m.WorldHidden || SolarisLunaris.Held(player, m) || m.Scripted || m.Asleep || OwnedFighter(player, id) is not null
+                if (m.Dead || m.Life == 0 || (m.OwnerId is uint ownerId && (ownerId != player.Id || !player.Minions.Owns(id, m)))
+                    || m.StageRunning || m.LifePhases?.Active == true || m.WorldHidden || SolarisLunaris.Held(player, m) || m.Scripted || m.Asleep || OwnedFighter(player, id) is not null
                     || !MonsterAiCadence.Due(double.IsNaN(plan.FrameStart) ? now : plan.FrameStart, m.FlinchUntil)) continue;
                 // Asleep for this client (its own wake zone, KeepWakeZone): no order and no boss bar about an object the
                 // client has put to sleep; the boss life bar for one crashed the client (live 2026-11-05).

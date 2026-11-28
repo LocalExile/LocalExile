@@ -79,7 +79,7 @@ static partial class Game
                 fighter.Pulses.RemoveAll(p => p.Follows);
                 fighter.RecallUntil = now + duration; fighter.RecallRate = rate;
             }
-            player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(minion.Id, at.X, at.Y), "Convocation recall", minion.Id, m));
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(minion.Id, at.X, at.Y), "Convocation recall", minion.Id, m, WorldId: minion.Id));
         }
     }
 
@@ -150,7 +150,7 @@ static partial class Game
                 RemoveSummonLocked(player, zombie, now);
             }
             else if (!corpse.CreatedAsCorpse)
-                player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(id), "Offering corpse consumed"));
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(id), "Offering corpse consumed", WorldId: id, RemovesObject: true));
             QueueUtilityEffect(player, corpseAt, burstAo, 1.5, "Offering corpse burst");
         }
         QueueUtilityEffect(player, centre, castAo, 1.5, "Offering souls effect");

@@ -154,7 +154,7 @@ public static partial class Game
         if (!Current()) return;
         var a = m.Attack!;
         if (!attack.Started)
-            await Send(player, [],
+            await SendWorldRecord(player, id, [],
                 $"0x01ab minion 0x{id:x} ({m.Label}) attacks monster 0x{target.Id:x}, attack time {a.Seconds:0.00} s", atGate: () =>
                 {
                     if (!Current() || attack.Started) return null;
