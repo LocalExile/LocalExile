@@ -224,6 +224,21 @@ public static class DeepwaterProgression
         return DeepwaterSpeech.ValVesperCallout(player, scene.VesperId, scene.BelowValerieId);
     }
 
+    /// <summary>ValerieTutorial.ot <c>FirstWildCallout</c>'s <c>FacePlayer()</c>: the Coast's Valerie turns to the player as
+    /// she calls out (S→C 0x1b9; Positioned faces -Y at 0 and +X at pi/2).</summary>
+    public static Task FacePlayer(Player player, uint npcId)
+    {
+        if (npcId == 0 || player.Closed || player.LeavingArea) return Task.CompletedTask;
+        SpawnedNpc? npc;
+        lock (player.Npcs) player.Npcs.TryGetValue(npcId, out npc);
+        if (npc is null) return Task.CompletedTask;
+        var here = player.Walk.Position(AreaTime(player));
+        if (here.X == npc.X && here.Y == npc.Y) return Task.CompletedTask;
+        float facing = MathF.Atan2(here.X - npc.X, npc.Y - here.Y);
+        return global::Game.SendWorldRecord(PlayerOf(player), npcId, InstanceProtocol.Orientation(npcId, facing),
+            $"0x01b9 {npc.Npc.Name} 0x{npcId:x} faces the player ({facing:0.00} rad)");
+    }
+
     /// <summary>The below-deck Vesper's object id on this player's deck, or 0.</summary>
     public static uint VesperObject(Player player) => Scenes.TryGetValue(player, out var scene) ? scene.VesperId : 0;
 
@@ -343,9 +358,13 @@ public static class DeepwaterProgression
         await SpawnBelowDeckValerie(module, player, scene, lines);
     }
 
+    /// <summary>The below-deck Valerie for this progression. After Vesper's awakening (LQF 1859) she stays by his tank
+    /// as ValerieBelowDeckAfterFairgraves at give_flame 1: its .ot maps that state to the per-player league flag
+    /// (per_player_league_flag_state_give_flame_1) and has a create_state_give_flame_01 pose, so the client expects her
+    /// there on a later entry (G: how long she stays is not in the data).</summary>
     static string? DesiredBelowDeckValerie(Player player)
     {
-        if (HasLeagueFlag(player, VesperFlameGivenLqf)) return null;
+        if (HasLeagueFlag(player, VesperFlameGivenLqf)) return ValerieAfterFairgraves;
         if (HasLeagueFlag(player, ValAllflameHeldSeenLqf) && HasLeagueFlag(player, CraftingTutorialCompletedLqf))
             return ValerieAfterFairgraves;
         if (HasLeagueFlag(player, CraftingTutorialStartedLqf) || HasLeagueFlag(player, ValAllflameHeldSeenLqf))
@@ -367,7 +386,7 @@ public static class DeepwaterProgression
             return;
         }
         if (type == ValerieAfterFairgraves && npc.StateMachine is { } sm)
-            npc = npc with { StateMachine = sm.Set("give_flame", 0) };
+            npc = npc with { StateMachine = sm.Set("give_flame", HasLeagueFlag(player, VesperFlameGivenLqf) ? 1 : 0) };
         scene.BelowValerieId = await SpawnNpc(player, npc, at.X, at.Y, at.Rot);
         scene.BelowValerieNpc = npc;
         await AnimateValerie(player, scene.BelowValerieId, type);
@@ -378,8 +397,10 @@ public static class DeepwaterProgression
     public static async Task RefreshHubNpcs(IModuleContext module, Player player)
     {
         if (!DeepwaterModule.IsOnDeck(player) || !Scenes.TryGetValue(player, out var scene)) return;
+        // Never swap her once LQF 1859 is set, so give_flame = 1's beam and ValVesperReleaseConvo play uninterrupted (and
+        // #792, who can also hand the flame over, stays for the scene): the next entry places the after-flame Valerie.
+        if (HasLeagueFlag(player, VesperFlameGivenLqf)) return;
         string? desired = DesiredBelowDeckValerie(player);
-        // Never despawn #791 right after LQF 1859 so her give_flame = 1 beam & ValVesperReleaseConvo play uninterrupted.
         if (desired is null) return;
         if (scene.BelowValerieNpc?.Id == desired) return;
         if (scene.BelowValerieId != 0 && player.TalkingTo == scene.BelowValerieId) return;
