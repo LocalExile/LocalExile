@@ -401,6 +401,7 @@ public static partial class Game
             int originX = portal.X, originY = portal.Y;
             var transfer = new PendingTransfer(destArea, targetInstance, newInstance, ArriveAt: arriveAt)
             {
+                TransitionType = InstanceTransfer.TransitionMapPortal,
                 Done = response =>
                 {
                     if (!response.Ok || response.Instance == 0) return;

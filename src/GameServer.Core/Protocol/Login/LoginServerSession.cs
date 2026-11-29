@@ -87,12 +87,12 @@ public sealed class LoginServerSession(AccountService accounts)
         if (Session is null) return [];
         var characters = accounts.Characters(Session.AccountId);
         if (characters.Count == 0) return [];
-        // The u32 is probably the character's index on the character screen (0 for the first, the only one tested).
-        var chosen = characters[(int)Math.Min(play.Value, (uint)characters.Count - 1)];
+        // The u32 is the character's index in the 0x15 list (official servers: the character that enters is that entry).
+        var chosen = characters[(int)Math.Min(play.CharacterIndex, (uint)characters.Count - 1)];
         // Void characters are listed and cannot be entered, nor can those of a league that has ended or is not loaded.
         if (!HardcoreDeathRules.CanEnter(chosen) || !Leagues.CanEnter(chosen.League))
             return [CharacterList(), new U16Message(0x0f, ResultLeagueDoesNotExist)];
-        // Last played now: the character screen selects it next time (CharacterList's B28).
+        // Last played now: the character screen selects it next time (CharacterList's LastPlayed).
         accounts.Touch(Session.AccountId, chosen.Id, chosen.AreaId);
         lock (_activeCharacterLock)
         {
@@ -187,8 +187,8 @@ public sealed class LoginServerSession(AccountService accounts)
                 new LeagueList(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Leagues.Entries(), false, false)];
     }
 
-    /// <summary>0x15: the characters, then B28 (→ character screen +0x280: the index of the character it selects, the
-    /// last played one here; verified live 2026-10-22) and B29, the character slots (login+0xe81 → character screen
+    /// <summary>0x15: the characters, then LastPlayed (→ character screen +0x280: the index of the character it selects, the
+    /// last played one here; verified live 2026-10-22) and CharacterSlots, the character slots (login+0xe81 → character screen
     /// +0x281): its Create Character button is enabled only while the account has fewer characters than that
     /// (0x140d17cf0; 0 kept it greyed out, live 2026-10-18).</summary>
     private List15 CharacterList() => new(CharacterEntries(), LastPlayedIndex(), (byte)Math.Clamp(accounts.MaxCharacters, 0, 255), []);

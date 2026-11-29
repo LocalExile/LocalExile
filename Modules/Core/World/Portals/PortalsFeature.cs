@@ -115,6 +115,7 @@ static class PortalsFeature
             + (spot is { } own ? $", at the player's own portal ({own.X}, {own.Y})" : ""));
         await ChangeArea(player, new PendingTransfer(map.Area.Hash16, map.Instance, map.Instance == 0, ArriveAt: spot)
         {
+            TransitionType = InstanceTransfer.TransitionMapPortal,
             Map = MapDevice.Run.Of(character, map),
             Done = r =>
             {
@@ -329,13 +330,14 @@ static class PortalsFeature
             if (AreaInstances.RecreatedOnEntry(origin.Area) && origin.Instance != 0)
                 gone = await AreaInstances.Gone(player, origin.Area, origin.Instance);
             if (!PlayerActionCurrent(player, action)) return;   // the instance list took a moment
-            await ChangeArea(player, ReturnTransfer(origin, gone),
+            await ChangeArea(player, ReturnTransfer(origin, gone) with { TransitionType = InstanceTransfer.TransitionMapPortal },
                 gone ? "return to the map device: its instance is gone, a new one" : "return to the map device");
         }
         else if (town != 0)
-            await ChangeArea(player, new PendingTransfer(town, 0, false, AtSpawn: true), "portal to town");
+            await ChangeArea(player, new PendingTransfer(town, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionTownPortal },
+                "portal to town");
         else
-            await WarpToHideout(player, "map portal back");
+            await WarpToHideout(player, "map portal back", InstanceTransfer.TransitionMapPortal);
     }
 
     internal static async Task UseEndgameTownMapDevice(Player player,
