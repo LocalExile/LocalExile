@@ -48,6 +48,26 @@ public sealed class StrikeSupportCooldownFixesTests
             Assert.True(primary.Life < primary.MaxLife, "Primary target should be hit by Heavy Strike.");
             Assert.Equal(bystander.MaxLife, bystander.Life);
 
+            // Out-of-reach targeted Heavy Strike must not bypass melee reach.
+            var farTarget = new SpawnedMonster("out of reach", new(65, 100, 0), 0, 0, 100_000) { ObjectId = 905, Hostile = true, NoRewards = true };
+            player.Area.Monsters[905] = farTarget;
+            player.Area.Grid.Set(new(905), (65, 100));
+            clock.At = Math.Max(clock.At + .2, player.NextAttackAt + .05);
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            await Game.AreaSkillHit(player, heavyId, Game.GemSkillEffects(player).Single(g => g.Id == heavyId),
+                (100, 100), (65, 100), immediate: true, targetId: 905);
+            Assert.Equal(farTarget.MaxLife, farTarget.Life);
+            player.Area.Monsters.Remove(905);
+
+            // Criticals6 (+150% increased crit vs full life) is additive with SpellCriticalStrikeChancePlusPct, not a 2.5x MORE multiplier.
+            var spellFullLifeStats = new Dictionary<uint, int>
+            {
+                [Stat.SpellCriticalStrikeChancePlusPct] = 400,
+                [Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct] = 150,
+            };
+            var fullLifeMonster = new SpawnedMonster("full", new(106, 100, 0), 0, 0, 1000) { Life = 1000 };
+            Assert.Equal(3900, Game.TargetStateCriticalChance(player, fullLifeMonster, 3000, spellFullLifeStats, null, spell: true, includeFullLifeIncrease: true));
+
             // Ground-aimed Heavy Strike near bystander hits only 1 target (bystander), leaving primary untouched.
             uint primaryBefore = primary.Life;
             clock.At = Math.Max(clock.At + .2, player.NextAttackAt + .05);

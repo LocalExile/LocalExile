@@ -283,9 +283,9 @@ public static partial class Game
     // its ObjectSize - 1) widening it, with the line to the monster's body on the projectile grid at the order's precision.
     // Target-life-dependent critical strike chance (Criticals6 full-life +% and Assassin low-life / not-low-life %_final)
     // and multiplier (Assassin low-life / not-low-life +multi).
-    internal static int TargetStateCriticalChance(SpawnedMonster target, int chance,
+    internal static int TargetStateCriticalChance(Player player, SpawnedMonster target, int chance,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
-        bool includeFullLifeIncrease)
+        bool spell, bool includeFullLifeIncrease)
     {
         if (chance <= 0 || target.MaxLife == 0) return chance;
         long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0);
@@ -293,7 +293,13 @@ public static partial class Game
         if (includeFullLifeIncrease && target.Life >= target.MaxLife
             && Sum(Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct) is long fullLifeInc and not 0)
         {
-            long baseInc = 100L + Sum(Stat.CriticalStrikeChancePlusPct);
+            var weapons = WeaponProfileFor(player, activeSet: true);
+            long baseInc = 100L + (spell
+                ? Sum(Stat.CriticalStrikeChancePlusPct) + Sum(Stat.SpellCriticalStrikeChancePlusPct)
+                    + (weapons.Staff ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0)
+                    + (weapons.Bow ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
+                    + (weapons.Shield ? Sum(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
+                : AttackBaseCriticalStrike.IncreasedSum(weapons, Sum));
             if (baseInc > 0) scaled *= Math.Max(0, (baseInc + fullLifeInc) / (double)baseInc);
         }
         bool lowLife = target.Life * 2 <= target.MaxLife;
@@ -742,11 +748,11 @@ public static partial class Game
                     damageRoll.RollBeforeCritical(hit, AreaRng(player), criticalDoubleDamage));
                 int defaultExertedBaseCrit = ActorScale.Saturate((long)ExertedAttackBonusCritPermyriad(defaultTotalWarcries, playerStats, ownPenetration)
                     + criticalRoll.AmbushBaseCrit);
-                int defaultCritChance = TargetStateCriticalChance(m, CriticalChanceOn(player, targetId,
+                int defaultCritChance = TargetStateCriticalChance(player, m, CriticalChanceOn(player, targetId,
                     HandAttackCriticalChance(player, hand, playerStats, defaultExertedBaseCrit),
                     AttackCriticalChanceVsBlinded(player, playerStats, release: false, hand, defaultExertedBaseCrit),
                     AttackCriticalChanceVsGround(player, playerStats, release: false, hand, defaultExertedBaseCrit)),
-                    playerStats, ownPenetration, includeFullLifeIncrease: true);
+                    playerStats, ownPenetration, spell: false, includeFullLifeIncrease: true);
                 critical = RollCriticalStrike(player, defaultCritChance,
                         ownPenetration, skillRoll: criticalRoll)
                     && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
@@ -4188,7 +4194,7 @@ public static partial class Game
                     && EligibleStrike(targetId, targeted))
                 {
                     var targetedAt = targeted.Walk.Position(now);
-                    if (SwingInReach(player, targeted, from, targetedAt, strikeReach) || Dist(targetedAt, centre) <= reachLimit)
+                    if (SwingInReach(player, targeted, from, targetedAt, strikeReach))
                         primary = (targetId, targeted, targetedAt, Dist(targetedAt, to));
                 }
                 if (primary.Value is null)
@@ -4821,9 +4827,9 @@ public static partial class Game
                     // The shared roll meets each target's current chance: a source can change between targets.
                     if (!linkedSource && retainedAttack is { } source)
                     {
-                        int capturedChance = TargetStateCriticalChance(m,
+                        int capturedChance = TargetStateCriticalChance(player, m,
                             CriticalChanceOn(player, id, source.CriticalChance, source.CriticalVsBlind, source.CriticalVsGround),
-                            playerStats, skillStats, includeFullLifeIncrease: true);
+                            playerStats, skillStats, spell: false, includeFullLifeIncrease: true);
                         critical = RollCriticalStrike(player, capturedChance, skillStats, attack: true, skillRoll: criticalRoll, playerStats: playerStats)
                             && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
                     }
@@ -4846,7 +4852,7 @@ public static partial class Game
                             SupportedCriticalChanceVsGround(player, skillId, release: false, swingCritical, extraIncrease: targetExtraCrit, extraBaseCrit: exertedCritBonus));
                         if (flurryBonus.CriticalMore != 0)
                             criticalChance = Math.Min(10_000, (int)(criticalChance * flurryBonus.CriticalMore));
-                        criticalChance = TargetStateCriticalChance(m, criticalChance, playerStats, skillStats, includeFullLifeIncrease: false);
+                        criticalChance = TargetStateCriticalChance(player, m, criticalChance, playerStats, skillStats, spell, includeFullLifeIncrease: false);
                         int targetChance = forceCritical || shatteringCritical ? 10_000 : fullLifeStrike.CriticalChance(criticalChance);
                         critical = RollCriticalStrike(player, targetChance, skillStats,
                                 attack: !spell, skillRoll: criticalRoll, playerStats: playerStats)
