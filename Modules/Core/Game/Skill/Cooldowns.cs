@@ -380,7 +380,7 @@ public static partial class Game
             (uint Mana, uint Life)? paid = null;
             if (payer is ushort accepted && (plan is not null || attack is not null))
             {
-                if (!PayMana(player, accepted, out uint mana, out uint life, 100, cooldownBypass: bypass)) return false;
+                if (!PayMana(player, accepted, out uint mana, out uint life, 100, cooldownBypass: bypass, triggered: triggered)) return false;
                 paid = (mana, life);
             }
             else if (reserve && bypass is { } unpaidBypass && !ChargesOf(player).Spend(unpaidBypass)) return false;

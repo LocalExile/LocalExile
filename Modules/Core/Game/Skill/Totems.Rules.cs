@@ -985,7 +985,8 @@ public static partial class Game
         var weaponLocal = attack && !SkillsFor(player).RequiresShield(skill.Effect)
             ? HandWeapon(player, AttackHand.Main).LocalSources : null;
         var ailmentSkillStats = attack ? WithWeaponAilmentStats(skill.Stats, weaponLocal) : skill.Stats;
-        var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack)
+        var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
+            elementalSkill: IsElementalSkill(player, skill.Effect))
             .ForWeapon(weaponLocal);
         bool hexblast = hexblastTarget != 0;
         bool splash = false;

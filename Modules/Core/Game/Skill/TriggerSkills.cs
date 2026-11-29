@@ -239,15 +239,19 @@ public static partial class Game
         readyAt = 0;
         if (!current()) return false;
         var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: triggerTarget);
-        if (release is null || !PayMana(player, skillId, out uint mana, out uint life)) return false;
+        if (release is null || !PayMana(player, skillId, out uint mana, out uint life, 100, triggered: true)) return false;
         var playerStats = CharacterPlayerStats(player);
         int milliseconds = Math.Max(SkillsFor(player).CooldownMs(gem.Effect, gem.Level),
             support is { } trigger ? SkillsFor(player).CooldownMs(trigger.Gem.Effect, trigger.Gem.Level) : 0);
         if (gem.Stats.GetValueOrDefault(Stat.SpellCastTimeAddedToCooldownIfTriggered) != 0)
             milliseconds += SkillsFor(player).CastTimeMs(gem.Effect);
-        double rate = Math.Max(0, 1 + ((long)playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
+        long speedPct = (long)playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
             + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
-            + gem.Stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)) / 100d);
+            + gem.Stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct);
+        if (SkillsFor(player).IsSpell(gem.Effect))
+            speedPct += (long)playerStats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct)
+                + gem.Stats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct);
+        double rate = Math.Max(0, 1 + speedPct / 100d);
         readyAt = milliseconds == 0 ? now : rate > 0 ? now + milliseconds / 1000d / rate : double.PositiveInfinity;
         LinkedTriggersOf(player).ReadyAt[gem.Effect] = readyAt;
         release();
@@ -329,7 +333,7 @@ public static partial class Game
                 var release = PrepareTriggeredPayload(player, session, spellId, aim, Current);
                 if (release is null) continue;
 
-                if (!PayMana(player, spellId, out uint cost, out uint lifeCost))
+                if (!PayMana(player, spellId, out uint cost, out uint lifeCost, 100, triggered: true))
                 {
                     state.Rotation[key] = (null, (idx + 1) % candidates.Count);
                     break;

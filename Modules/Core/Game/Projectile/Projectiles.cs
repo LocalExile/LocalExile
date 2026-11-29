@@ -1059,7 +1059,8 @@ public static partial class Game
             var hitRolls = HitRollsFor(player);
             var damageRoll = WithExertedAttackRollModifiers((hitRolls with { DamageMorePct = 0 })
                 .ForSkill(name => name is var k ? shot.SkillStats.GetValueOrDefault(k) : 0, shot.Spell,
-                    finalRepeat: contact.Projectile.Use.RepeatsLeft == 0), shot.IntimidatingCryExerted,
+                    finalRepeat: contact.Projectile.Use.RepeatsLeft == 0,
+                    elementalSkill: IsElementalSkill(Player, shot.Effect)), shot.IntimidatingCryExerted,
                 shotExertWarcries, player, shot.SkillStats).ForWeapon(shot.WeaponLocal);
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(player, shot.SkillStats);
             var rolled = WithConditionalSupportDamageLocked(Player, shot.SkillStats, !shot.Spell, target,
@@ -1177,6 +1178,9 @@ public static partial class Game
                 && !shot.FromTrapOrMine && !shot.FromTotem && !shot.Mirage
                 && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
                 CaptureAttackKillExplosionLocked(target, player, wand: shot.WeaponClass == "Wand");
+            if (ownHit && !immune && !shot.Spell && target.Hostile
+                && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
+                ReflectAttackSelfHitLocked(Player, player, at);
             if (!immune)
             {
                 var emitterTotem = shot.FromTotem
