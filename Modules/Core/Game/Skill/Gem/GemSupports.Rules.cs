@@ -1058,6 +1058,20 @@ public static partial class Game
             ? SupportedAttackDamage.Raw(attackWeapon, Get, new(attackAccuracy),
                 coefficients.Base, coefficients.Added, melee: types.Contains(19) && !SkillsFor(player).RequiresShield(gem.Effect))
             : DamageStats.RawAdded(spellBase, Get, spell: true, addedDamageEffectiveness);
+        if (attackWeapon is not null && !secondary
+            && gem.Stats.GetValueOrDefault(Stat.BloodPriceGainPctMaximumLifeAsAddedPhysicalDamageWithWeaponsWhileOnLowLife)
+                is > 0 and var bloodthirst
+            && !totem && !placed.Trap && !placed.Mine && CriticalOnLowLife(player, caster))
+        {
+            if (WeaponAttributeDamage.Armed(attackWeapon) && !skills.RequiresShield(gem.Effect))
+            {
+                double physical = (long)player.PlayerMaxLife * bloodthirst / 100d * addedDamageEffectiveness;
+                raw = raw.Add(DamageType.Physical, new(physical, physical));
+            }
+            int qualityDamage = gem.Stats.GetValueOrDefault(Stat.DamagePlusPctWhenOnLowLife);
+            if (qualityDamage != 0)
+                stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, Get(Stat.DamagePlusPct), qualityDamage);
+        }
         if (traumaMeleeMore != 0 && traumaStacks > 0)
             raw = raw.Scale(Math.Max(0, 1 + (long)traumaMeleeMore * traumaStacks / 100d));
         if (!attack && !secondary && gem.Stats.GetValueOrDefault(Stat.SpellBaseFireDamagePctMaximumLife) is int lifePct and > 0)

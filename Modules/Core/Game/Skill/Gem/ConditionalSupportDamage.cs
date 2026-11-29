@@ -73,16 +73,7 @@ public static partial class Game
             double roll = min + AreaRng(player).NextDouble() * (Math.Max(min, max) - min);
             packet = packet.Add(DamageType.Fire, new(roll, roll));
         }
-        // Bloodthirst: "gain X% of Maximum Life as added Physical Damage with Weapons while on Low Life".
-        if (player.PlayerLife < player.PlayerMaxLife * 0.35)
-        {
-            int percent = Get(Stat.BloodPriceGainPctMaximumLifeAsAddedPhysicalDamageWithWeaponsWhileOnLowLife);
-            if (percent > 0)
-            {
-                double flat = player.PlayerMaxLife * percent / 100.0;
-                packet = packet.Add(DamageType.Physical, new(flat, flat));
-            }
-        }
+
         // Inspiration: "Supported Skills deal (3-7)% more Elemental Damage per Inspiration Charge".
         int charges = player.SupportGems.InspirationCharges;
         int perCharge = Get(Stat.ElementalDamagePlusPctFinalPerRighteousCharge);
