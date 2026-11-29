@@ -46,16 +46,56 @@ internal static class DeepwaterLoot
     const string BottleItem = "Metadata/Items/Deepwater/DeepwaterBottledItem";
     const uint ResourceFound = Stat.MapDeepwaterLeagueResourceFoundPlusPct;
 
-    static readonly string[] TreasureAnchorChests =
-    [
-        Chests + "CurrencyTreasureChestOpulent",
-        Chests + "DeepwaterChestStackedDecks",
-        Chests + "DeepwaterChestScarabs",
-        Chests + "DeepwaterAnchorUniqueArmour",
-        Chests + "DeepwaterAnchorUniqueWeapon",
-        Chests + "DeepwaterAnchorUniqueJewellery",
-        Chests + "DeepwaterChestRareJewellery",
-    ];
+    /// <summary>The anchors: <c>DeepwaterAnchor*</c> objects are server-only spawn points (no model, state <c>located</c>)
+    /// that MiscObjects names after the chest each holds (<c>DeepwaterAnchorChestRareBoots</c> is DeepwaterAnchorBoots,
+    /// <c>DeepwaterAnchorChestUniqueMixed</c> DeepwaterAnchorUniques, <c>DeepwaterAnchorLarge</c> DeepwaterAnchorHigh...).
+    /// Anchorfield's rooms (#19-20) place 17 DeepwaterAnchorHigh each (the wiki: "many Sunken Loot chests"); the Treasure
+    /// Anchors a chart adds (<c>chart_contains_x_additional_treasure_anchors</c>) are the chest anchors below (G: picked
+    /// uniformly; the High/Medium/Low ones are the Sunken Loot tiers).</summary>
+    const string Anchor = Objects + "DeepwaterAnchor";
+    static readonly string[] TreasureAnchors =
+        [.. new[] { "Boots", "Helmets", "Gloves", "BodyArmour", "MeleeWeapon", "RangedWeapon", "Shield", "Jewellery", "Mixed", "Uniques", "EndgameChests" }.Select(n => Anchor + n)];
+    static readonly string[] RareClasses = ["Boots", "Helmets", "Gloves", "BodyArmour", "MeleeWeapon", "RangedWeapon", "Shield", "Jewellery"];
+    static readonly string[] UniqueChests = ["DeepwaterAnchorUniqueArmour", "DeepwaterAnchorUniqueWeapon", "DeepwaterAnchorUniqueJewellery"];
+    static readonly string[] EndgameChests = ["DeepwaterChestMaps", "DeepwaterChestScarabs", "DeepwaterChestStackedDecks", "DeepwaterChestAllflameEmbers"];
+
+    /// <summary>The chest an anchor spawn point holds: Low / Medium / High (Large) the Sunken Loot tiers
+    /// (CurrencyTreasureChestLow / Medium / CurrencyTreasureChest), each rare-class anchor its DeepwaterChestRare row,
+    /// Mixed one of those, Uniques one of the Encrusted Ancient chests, EndgameChests one of the map, scarab, deck and
+    /// ember chests (the picks weighted by their Chests rows' <c>__col7</c>, G); a hard-mode league or anchor takes the
+    /// row's HardMode variant where one exists. Null for anything else or a chest that is not written.</summary>
+    static string? AnchorChest(string marker, bool hardMode, Random random)
+    {
+        if (!marker.StartsWith(Anchor, StringComparison.Ordinal)) return null;
+        string name = marker[Anchor.Length..];
+        if (name.EndsWith("HardMode", StringComparison.Ordinal)) (name, hardMode) = (name[..^"HardMode".Length], true);
+        string? chest = name switch
+        {
+            "Low" => "CurrencyTreasureChestLow",
+            "Medium" => "CurrencyTreasureChestMedium",
+            "High" or "Large" => "CurrencyTreasureChest",
+            "Mixed" => WeightedChest(RareClasses.Select(c => "DeepwaterChestRare" + c), random),
+            "Uniques" => WeightedChest(UniqueChests, random),
+            "EndgameChests" => WeightedChest(EndgameChests, random),
+            _ when RareClasses.Contains(name) => "DeepwaterChestRare" + name,
+            _ => null,
+        };
+        if (chest is null) return null;
+        string type = Chests + chest;
+        if (hardMode && ChestRows.ContainsKey(type + "HardMode")) type += "HardMode";
+        return Info(type) is not null ? type : null;
+    }
+
+    static string WeightedChest(IEnumerable<string> names, Random random)
+    {
+        var list = names.ToList();
+        return list[PickIndex([.. list.Select(n => Math.Max(1, ChestRows.TryGetValue(Chests + n, out var row) ? row.Weight : 1))], random)];
+    }
+
+    /// <summary>An anchor's chest kind: the Sunken Loot tiers are Sunken Loot (their reward and Anchorfield's Kishara's
+    /// Ducat), the others Treasure Anchor chests.</summary>
+    static Kind AnchorKind(string chest) =>
+        chest.Contains("CurrencyTreasureChest", StringComparison.Ordinal) ? Kind.SunkenLoot : Kind.TreasureAnchor;
 
     /// <summary>The Sulphur nodes by size and the world.db <c>system_settings</c> key of their share (G, server policy);
     /// each type's own <c>base_resource_multiplier</c> (50/100/150/200) sets its amount.</summary>
@@ -221,12 +261,15 @@ internal static class DeepwaterLoot
         foreach (var o in layout.Level?.RoomObjects ?? [])
         {
             Kind kind;
+            string type = o.Type;
             if (o.Type == RotmothersStashType) kind = Kind.RotmothersStash;
             else if (Scattered.FirstOrDefault(s => s.Type == o.Type) is { Type: not null } s && (!s.VoyageOnly || run.Voyage)) kind = s.Kind;
+            // An anchor spawn point holds its chest (G: every one of the room's anchors does).
+            else if (AnchorChest(o.Type, hardMode, random) is { } chest) (kind, type) = (AnchorKind(chest), chest);
             else continue;
-            if (run.Board.CellAt((o.X, o.Y)) is not { } cell || Info(o.Type) is null) continue;
-            things.Add(new Thing { Kind = kind, Type = o.Type, X = o.X, Y = o.Y, Cell = cell.Index, Rotation = o.Rotation, Model = ModelOf(o.Type, random), FromRoom = true,
-                Pose = IsCorpse(o.Type) ? poses.Next(PosesOf(o.Type)) : 0, Id = player.TakeObjectId() });
+            if (run.Board.CellAt((o.X, o.Y)) is not { } cell || Info(type) is null) continue;
+            things.Add(new Thing { Kind = kind, Type = type, X = o.X, Y = o.Y, Cell = cell.Index, Rotation = o.Rotation, Model = ModelOf(type, random), FromRoom = true,
+                Pose = IsCorpse(type) ? poses.Next(PosesOf(type)) : 0, Id = player.TakeObjectId() });
             taken.Add((o.X, o.Y));
         }
         if (things.Count > 0) notes.Add($"{things.Count} from rooms");
@@ -235,9 +278,6 @@ internal static class DeepwaterLoot
             .Select(s => (s.Kind, s.Type, Weight: ChestRows.TryGetValue(s.Type, out var row) && row.Weight > 0 ? row.Weight : Setting(s.Fallback)))
             .Where(s => s.Weight > 0).ToList();
         var nodes = Nodes.Where(n => Info(n.Type) is not null).Select(n => (n.Type, Share: Setting(n.Share))).Where(n => n.Share > 0).ToList();
-        var anchorTypes = TreasureAnchorChests
-            .Select(t => hardMode && t == Chests + "DeepwaterChestScarabs" ? Chests + "DeepwaterChestScarabsHardMode" : t)
-            .Where(t => Info(t) is not null).ToArray();
         string? izaroType = Info(IzaroAltarType) is not null ? IzaroAltarType : Info(IzaroChestFallback) is not null ? IzaroChestFallback : null;
         string? cageType = Info(TormentCageType) is not null ? TormentCageType : null;
 
@@ -296,8 +336,9 @@ internal static class DeepwaterLoot
                 int anchors = Math.Clamp(hardMode
                     ? cellStats.GetValueOrDefault(Stat.ChartContainsXAdditionalTreasureAnchorsHardMode)
                     : cellStats.GetValueOrDefault(Stat.ChartContainsXAdditionalTreasureAnchors), 0, 10);
-                for (int i = 0; i < anchors && anchorTypes.Length > 0; i++)
-                    placedObjects += PlaceFixed(cell, Kind.TreasureAnchor, anchorTypes[random.Next(anchorTypes.Length)], 1);
+                for (int i = 0; i < anchors; i++)
+                    if (AnchorChest(TreasureAnchors[random.Next(TreasureAnchors.Length)], hardMode, random) is { } chest)
+                        placedObjects += PlaceFixed(cell, AnchorKind(chest), chest, 1);
                 placedObjects += PlaceFixed(cell, Kind.IzaroAltar, izaroType, Math.Clamp(cellStats.GetValueOrDefault(Stat.ChartExtraIzaroObject), 0, 10));
                 placedObjects += PlaceFixed(cell, Kind.TormentCage, cageType, Math.Clamp(cellStats.GetValueOrDefault(Stat.ChartExtraTormentCages), 0, 10));
 
@@ -762,6 +803,35 @@ internal static class DeepwaterLoot
     {
         var rng = AreaRng(player);
         var drops = new List<ItemDrops.Drop>();
+        // The rare-class chests ("Waterlogged Boots Chest"...): G 2-3 rolls of their class at +100% rarity, as the
+        // jewellery chest below, and the currency.
+        if (RareChestClasses(chestType) is { } classes)
+        {
+            drops.AddRange(DropsFor(player).Container(level, rng.Next(2, 4), 100, rng, t => classes.Contains(t.Class)));
+            drops.AddRange(RollSunkenCurrency(catalog, level, rng));
+            return drops;
+        }
+        if (chestType.Contains("DeepwaterChestMaps", StringComparison.Ordinal))
+        {
+            // G: 2-3 maps of the run's tier (area level 68 is tier 1), each a sure drop.
+            int tier = Math.Clamp(level - 67, 1, 16);
+            for (int i = rng.Next(2, 4); i > 0; i--)
+                if (DropsFor(player).Map(level, MonsterRarity.Unique, tier, rng, chanceFactor: 1000) is { } map) drops.Add(map);
+            if (drops.Count == 0) drops.AddRange(RollSunkenCurrency(catalog, level, rng));
+            return drops;
+        }
+        if (chestType.EndsWith("AllflameEmbers", StringComparison.Ordinal))
+        {
+            // "Glowing Allflame Chest": a random Allflame Ember (NecropolisPacks base types), G one.
+            var embers = catalog.All.Where(t => t.Supported && t.Id.StartsWith("Metadata/Items/NecropolisPacks/", StringComparison.Ordinal)).ToList();
+            if (embers.Count > 0)
+            {
+                var ember = embers[rng.Next(embers.Count)];
+                drops.Add(new(ItemCatalog.Create(ember) with { ItemLevel = (byte)level }, ember));
+            }
+            else drops.AddRange(RollSunkenCurrency(catalog, level, rng));
+            return drops;
+        }
         if (chestType.EndsWith("StackedDecks", StringComparison.Ordinal))
         {
             if (catalog.Find(DeepwaterChartStats.StackedDeckId) is { Supported: true } deck)
@@ -824,6 +894,27 @@ internal static class DeepwaterLoot
                 drops.Add(new(ItemCatalog.Create(ducatType) with { StackSize = 1, ItemLevel = (byte)level }, ducatType));
         }
         return drops;
+    }
+
+    /// <summary>The item classes of a <c>DeepwaterChestRare*</c> chest (its name: "Waterlogged Boots", "Sopping
+    /// Weaponry", "Sopping Artillery", "Saturated Protection"...), or null for another chest.</summary>
+    static string[]? RareChestClasses(string chestType)
+    {
+        const string Rare = Chests + "DeepwaterChestRare";
+        if (!chestType.StartsWith(Rare, StringComparison.Ordinal)) return null;
+        return chestType[Rare.Length..] switch
+        {
+            "Boots" => ["Boots"],
+            "Helmets" => ["Helmet"],
+            "Gloves" => ["Gloves"],
+            "BodyArmour" => ["Body Armour"],
+            "Shield" => ["Shield"],
+            "MeleeWeapon" => ["One Hand Sword", "Thrusting One Hand Sword", "One Hand Axe", "One Hand Mace", "Sceptre", "Dagger", "Rune Dagger", "Claw",
+                "Two Hand Sword", "Two Hand Axe", "Two Hand Mace", "Staff", "Warstaff"],
+            "RangedWeapon" => ["Bow", "Wand", "Quiver"],
+            "Jewellery" => null,
+            _ => null,
+        };
     }
 
     // G: 3-6 currency items by the server's currency weights (ItemDrops.Currency) at the run's level.
