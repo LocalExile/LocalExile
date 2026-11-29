@@ -12,7 +12,7 @@ namespace GameServer.Modules.Deepwater;
 /// counts, size mix, weights and amounts are guesses (marked G) where the client data gives none.</summary>
 internal static class DeepwaterLoot
 {
-    public enum Kind { Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker, DrownedOffering, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor }
+    public enum Kind { Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker, DrownedOffering, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor, Prop }
 
     /// <summary>A node, chest or interactable of the run: its type and place, its object id now (an opened chest is created
     /// again under a new id, as Chest has no update reader), a node's Sulphur, and whether it was collected or used.</summary>
@@ -41,6 +41,14 @@ internal static class DeepwaterLoot
     const string TormentCageType = Objects + "DeepwaterTormentedSpiritEncounter";
     const string IzaroAltarType = Objects + "DeepwaterIzaroObject";
     const string IzaroChestFallback = "Metadata/Chests/Labyrinth/Izaro/IzaroChest1";
+    /// <summary>Room props the server must create (BaseEvents server_only) and nothing uses: Hazardous Depths' barnacle
+    /// clusters (BarnacleTrapPlacementController: <c>TriggerBracket( set_animated, this.RandomAO )</c> over
+    /// GiantBarnaclesBlocking01-04 and a random yaw) and Lost Shipment's crate (LostShipmentProxy,
+    /// arms_supply_crate_v04_01.ao). The traps the barnacle and sea-mine controllers stand for are Actor objects with a
+    /// skill (DeepwaterBarnacleTrap's GSBarnacleTrapChomp), which this module does not write.</summary>
+    const string BarnacleController = Objects + "BarnacleTrapPlacementController", LostShipment = Objects + "LostShipmentProxy";
+    const int BarnacleModels = 4;
+    static readonly uint RandomAOVariable = QuestObject.VariableHash("RandomAO");
     const string OfferingToTheGoddessId = "Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess";
     const string LeagueMonsters = "Metadata/Monsters/DeepwaterLeague/";
     const string BottleItem = "Metadata/Items/Deepwater/DeepwaterBottledItem";
@@ -266,10 +274,11 @@ internal static class DeepwaterLoot
             else if (Scattered.FirstOrDefault(s => s.Type == o.Type) is { Type: not null } s && (!s.VoyageOnly || run.Voyage)) kind = s.Kind;
             // An anchor spawn point holds its chest (G: every one of the room's anchors does).
             else if (AnchorChest(o.Type, hardMode, random) is { } chest) (kind, type) = (AnchorKind(chest), chest);
+            else if (o.Type is BarnacleController or LostShipment) kind = Kind.Prop;
             else continue;
             if (run.Board.CellAt((o.X, o.Y)) is not { } cell || Info(type) is null) continue;
             things.Add(new Thing { Kind = kind, Type = type, X = o.X, Y = o.Y, Cell = cell.Index, Rotation = o.Rotation, Model = ModelOf(type, random), FromRoom = true,
-                Pose = IsCorpse(type) ? poses.Next(PosesOf(type)) : 0, Id = player.TakeObjectId() });
+                Pose = IsCorpse(type) ? poses.Next(PosesOf(type)) : type == BarnacleController ? poses.Next(BarnacleModels) : 0, Id = player.TakeObjectId() });
             taken.Add((o.X, o.Y));
         }
         if (things.Count > 0) notes.Add($"{things.Count} from rooms");
@@ -447,6 +456,8 @@ internal static class DeepwaterLoot
             TransitionState: (byte)(thing.Done ? info.States : 1), Opened: thing.Done) { StateMachine = states };
         if (IsCorpse(thing.Type))
             obj = obj with { IntVariables = new Dictionary<uint, int> { [DeepwaterConstants.RandomNumberVariable] = thing.Pose } };
+        else if (thing.Type == BarnacleController)
+            obj = obj with { IntVariables = new Dictionary<uint, int> { [RandomAOVariable] = thing.Pose } };
         return obj.Blob();
     }
 
@@ -597,7 +608,7 @@ internal static class DeepwaterLoot
     public static async Task<bool> Use(IModuleContext module, Player player, DeepwaterRun run, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         Thing? thing;
-        lock (run.Gate) thing = run.Things.FirstOrDefault(t => t.Id == use.TargetId && t.Kind != Kind.Node);
+        lock (run.Gate) thing = run.Things.FirstOrDefault(t => t.Id == use.TargetId && t.Kind is not (Kind.Node or Kind.Prop));
         if (thing is null) return false;
         var modPlayer = PlayerOf(player);
         // A failed run's instance is dead: nothing in it opens any more.
