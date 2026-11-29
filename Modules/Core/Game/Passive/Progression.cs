@@ -300,17 +300,22 @@ public static partial class Game
         afterConditionCapture?.Invoke();
         // The sum below is a pure function of these inputs (items are immutable records), and the combat paths ask for
         // it many times a second (every monster hit): reuse the last result while none of them changed.
+        long extraModsRev = GameEvents.ItemExtraMods.Revision;
+        long grantedPassivesRev = GameEvents.GrantedPassives.Revision;
         var sourcesKey = new StatSourcesKey([.. nodes], masteries, worn, player.Character.ClassRow, player.God, level ?? player.Pools.Level,
             before, [.. player.Character.ClusterPassives.Order()], player.Character.TattooRevision, [.. exemptions.Order()],
             auraEffects, recentEvents, recentExpiry, strength, dexterity, intelligence, life, mana, energyShield,
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player));
-        if (player.StatSourcesCache is { } cached && cached.Key.Matches(sourcesKey))
+        if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
+            && cached.GrantedPassivesRevision == grantedPassivesRev && cached.Key.Matches(sourcesKey))
         {
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
             return (new(cached.Sources), cached.Attributes, new(cached.Inactive), cached.Worn);
         }
-        string missed = probe == 0 ? "" : player.StatSourcesCache is { } previous ? previous.Key.Difference(sourcesKey) : "first build";
+        string missed = probe == 0 ? "" : player.StatSourcesCache is not { } previous ? "first build"
+            : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev ? "mod hooks"
+            : previous.Key.Difference(sourcesKey);
         // A timeless jewel replaces (or augments) the stats of allocated ordinary nodes in its radius. The item is a
         // normal jewel in an ordinary tree socket; its local alternate-tree stats are read by TimelessJewelCatalog.
         var tree = PassivesFor(player);
@@ -583,11 +588,15 @@ public static partial class Game
         // Forbidden Flame + Forbidden Flesh: a matching pair of the character's class allocates their ascendancy notable,
         // once, unless it is already allocated (ForbiddenJewels.Granted). Its stats go through the ascendancy policy as
         // an allocated ascendancy node's do.
+        ushort? forbiddenGranted = null;
         if (ForbiddenJewels.Granted(treeJewels.Select(i => i.Item), catalog.Mods, player.Character.ClassRow, allocated) is ushort forbidden
             && tree.Find(forbidden) is { IsAscendancy: true } forbiddenPassive)
+        {
+            forbiddenGranted = forbidden;
             foreach (var (key, value) in selectedDefinition is not null
                 ? AscendancyPolicies.NodeStats(player, selectedDefinition, forbidden, forbiddenPassive.Stats) : forbiddenPassive.Stats)
                 passives[key] = ActorScale.Add(key, passives.GetValueOrDefault(key), value);
+        }
         foreach (var (key, value) in TattooCountingStats(tattoos, allocated.Where(n => !suppressedNotables.Contains(n) && !suppressedSmalls.Contains(n)).ToHashSet(), effectPct))
             passives[key] = ActorScale.Add(key, passives.GetValueOrDefault(key), value);
         foreach (var (key, value) in scalingStats)
@@ -796,6 +805,44 @@ public static partial class Game
         // whose stats become the character's, before the raw attributes and the item sum read it.
         active = WithQuiverModifierEffect(active, catalog, passives);
         var itemBonuses = ItemBonuses(active);
+        // Additional passives granted by active items or mod rules (deduplicated against the allocated tree and Forbidden
+        // Flame/Flesh; shortcut: attributes from these granted passives apply after equipment qualification, not inside it).
+        if (GameEvents.CollectGrantedPassives(player, itemBonuses) is { Count: > 0 } extraPassives)
+        {
+            List<ushort>? appliedGranted = null;
+            foreach (ushort graphId in extraPassives)
+            {
+                if (allocated.Contains(graphId) || graphId == forbiddenGranted || tree.Find(graphId) is not { } passive)
+                    continue;
+                var stats = passive.IsAscendancy && selectedDefinition is not null
+                    ? AscendancyPolicies.NodeStats(player, selectedDefinition, graphId, passive.Stats) : passive.Stats;
+                foreach (var (key, value) in stats)
+                {
+                    passives[key] = ActorScale.Add(key, passives.GetValueOrDefault(key), value);
+                    if (AttributeModifiers.IsInput(key))
+                        passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
+                }
+                (appliedGranted ??= []).Add(graphId);
+            }
+            if (appliedGranted is not null)
+            {
+                bool hardMode = LeagueFor(player).HardMode;
+                var grantedBuffs = PassiveBuffAuras.SelfBuffsFor(appliedGranted, hardMode);
+                if (grantedBuffs.Count > 0)
+                {
+                    var alreadyApplied = PassiveBuffAuras.SelfBuffsFor(nodes, hardMode);
+                    foreach (var buff in grantedBuffs)
+                    {
+                        bool seen = false;
+                        for (int b = 0; b < alreadyApplied.Count; b++)
+                            if (alreadyApplied[b].Template == buff.Template) { seen = true; break; }
+                        if (seen) continue;
+                        foreach (var (key, value) in buff.Stats)
+                            passives[key] = (int)Math.Clamp((long)passives.GetValueOrDefault(key) + value, int.MinValue, int.MaxValue);
+                    }
+                }
+            }
+        }
         var rawAttributes = RawAttributes(active);
         // Qualification for this exact build is now known. Re-evaluate reservation-only conditions from that active set,
         // so an item's first action after a requirement change cannot use the previous inactive cache.
@@ -980,7 +1027,8 @@ public static partial class Game
                     sources.GetValueOrDefault(Stat.BaseCriticalStrikeMultiplierPlus)
                     + Math.Min(40L, (long)count * perMineMultiplier));
         }
-        player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems);
+        player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
+            extraModsRev, grantedPassivesRev);
         PublishQualifiedItemLifeReservationPercent(player, qualifiedItemReservationPercent);
         player.Connection.Performance.LookupMiss(probe, missed);
         return (sources, attributes, inactive, wornItems);
@@ -1232,7 +1280,7 @@ public static partial class Game
     }
 
     public sealed record StatSourcesResult(StatSourcesKey Key, Dictionary<uint, int> Sources, AttributeModifiers Attributes,
-        HashSet<uint> Inactive, List<ItemModStats.Worn> Worn);
+        HashSet<uint> Inactive, List<ItemModStats.Worn> Worn, long ItemExtraModsRevision = 0, long GrantedPassivesRevision = 0);
 
     // Only raw attribute keys are inputs. A final pool/panel attribute must never feed the flat bucket on a rebuild.
     public static AttributeModifiers AttributeInputs(IReadOnlyDictionary<uint, long> raw) =>
@@ -2934,7 +2982,7 @@ public static partial class Game
     static bool HasBlueSocketXpMod(Item item, ItemCatalog catalog)
     {
         if (item.Sockets.Count == 0) return false;
-        foreach (var m in item.Mods)
+        foreach (var m in ItemModStats.AllMods(item))
             if (catalog.Mods.ByHash(m.Hash) is { } mod)
                 foreach (var s in mod.Stats)
                     if (s.Id == Stat.LocalSocketedGemsInBlueSocketsExperienceGainedPlusPct)
