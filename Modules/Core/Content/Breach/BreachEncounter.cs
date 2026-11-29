@@ -75,7 +75,8 @@ public sealed class BreachWorldHost
             string areaId = start.Layout.Id;
             if (areaId == BossAreaId) return (player, dt) => Bosses.Step(player, dt);
             if (areaId == FortressAreaId) return (player, dt) => Fortresses.Step(player, dt);
-            if (!MapDevices.IsMapArea(start.Layout.Hash)) return null;
+            bool campaignPart2 = areaId.StartsWith("2_", StringComparison.Ordinal) && !IsNonCombatHub(start);
+            if (!MapDevices.IsMapArea(start.Layout.Hash) && !campaignPart2) return null;
             return async (player, dt) =>
             {
                 await Unstable.Step(player);
@@ -250,9 +251,14 @@ public sealed class BreachEncounter
         var (components, states, _) = initiator;
         var layout = player.Layout;
         if (layout.Id is FortressAreaId or BossAreaId or MonasteryAreaId) return "Breach sub-area";
-        if (!MapDevices.IsMapArea(layout.Hash)) return "not a map";
+        bool isMap = MapDevices.IsMapArea(layout.Hash);
+        bool campaignPart2 = !isMap && layout.Id.StartsWith("2_", StringComparison.Ordinal) && !IsNonCombatHub(player);
+        if (!isMap && !campaignPart2) return "not a map or Part 2 combat area";
         if (layout.Walkable is null) return "no walk map";
         var (count, roll) = Count(area);
+        if (count <= 0 && campaignPart2 && layout.Id == "2_6_2"
+            && !player.Character.LeagueQuestFlags.Contains(BreachHub.LqfLeagueAreaUnlocked))
+            (count, roll) = (1, "Act 6 Coast Breach introduction");
         if (count <= 0) return $"the roll gave none ({roll})";
         var rng = new Random(unchecked(area.Seed ^ (int)RollSalt));
         var atlas = BreachAtlas.From(player);
@@ -764,6 +770,7 @@ public sealed class BreachEncounter
         int baseBlood = stabilised ? 75 + Math.Min(100, breach.Kills * 2) : 20 + Math.Min(50, breach.Kills);
         foreach (var member in members)
         {
+            await BreachHub.UnlockMonasteryForAsync(member);
             await GiveHiveblood(member, atlas.ScaleHiveblood(member, baseBlood, enragedBonus: stabilised));
             if (stabilised)
             {

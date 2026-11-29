@@ -596,6 +596,7 @@ public static class StatConditions
         ("gained_frenzy_charge", GainedFrenzyCharge, false), ("gained_power_charge", GainedPowerCharge, false),
         ("gained_endurance_charge", GainedEnduranceCharge, false),
         ("used_a_skill", UsedSkill, false), ("spent_mana", SpentMana, false), ("spent_life", SpentLife, false),
+        ("have_used_a_minion_skill", UsedMinionSkill, false), ("used_a_minion_skill", UsedMinionSkill, false),
         ("player_minion_died", OwnedMinionDied, false), ("crit_with_a_herald_skill", CritWithHerald, false),
         ("cast_a_mark_spell", CastMarkSpell, false), ("cast_a_spell", CastSpell, false), ("cast_spell", CastSpell, false),
         ("attacked", Attacked, false), ("impaled", Impaled, false), ("taken_damage", TakenDamage, false),
@@ -615,6 +616,7 @@ public static class StatConditions
         TakenDamage = "Item.DamagedByHit", InflictedExposure = "inflicted_exposure",
         StunnedEnemy = "stunned_an_enemy", CastMarkSpell = "cast_a_mark_spell";
     public const string OwnedMinionDied = "player_minion_died";
+    public const string UsedMinionSkill = "used_minion_skill";
     public const string SpentLife = "spent_life";
     public const string CritWithHerald = "crit_with_a_herald_skill";
     public const string HitEnemy = "hit_enemy", KilledEnemy = "killed_enemy", KilledCursedEnemy = "killed_cursed_enemy",

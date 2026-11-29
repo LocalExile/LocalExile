@@ -8,6 +8,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     int DoubleDamageChance = 0, int SpellDoubleDamageChance = 0, bool ElementalTripleDamage = false)
 {
     public int EnemyPhysicalExtraRolls { get; init; }
+    public int NecromancerAuraMorePct { get; init; }
 
     public static HitRollModifiers From(Func<uint, int> get) => new(
         get(Stat.BaseExtraDamageRolls), get(Stat.BaseEnemyExtraDamageRolls),
@@ -52,11 +53,12 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     public double DamageFactor => Math.Max(0, (100.0 + DamageMorePct) / 100.0)
         * Math.Max(0, 1 + DebilitateDamagePct / 100d)
-        * Math.Max(0, 1 + SappedDamagePct / 100d);
+        * Math.Max(0, 1 + SappedDamagePct / 100d)
+        * Math.Max(0, (100.0 + NecromancerAuraMorePct) / 100.0);
 
     internal HitRollModifiers WithoutDamageScaling() => this with
     {
-        DamageMorePct = 0, DebilitateDamagePct = 0, SappedDamagePct = 0,
+        DamageMorePct = 0, DebilitateDamagePct = 0, SappedDamagePct = 0, NecromancerAuraMorePct = 0,
     };
 
     internal HitRollModifiers Against(SpawnedMonster target, double now) =>

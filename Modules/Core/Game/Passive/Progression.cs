@@ -90,6 +90,7 @@ public static partial class Game
         player.Character.QuestFlags = [.. save?.QuestFlags ?? [], .. initialFlags.Where(f => !(Quests.EndgameOnly.Contains(f) && player.Character.UnearnedQuestFlags.Contains(f)))];
         // The league's (SetLeagueQuestFlags): every character of the account in this league shares them.
         player.Character.LeagueQuestFlags.UnionWith(PersonalStashOf(player).LeagueQuestFlags);
+        SyncAccountUnlocksAndBackfill(player, save);
         player.Character.ExtraPassivePoints = save?.ExtraPassivePoints ?? 0;
         player.Character.RefundPoints = save?.RefundPoints ?? 0;
         // The chosen Pantheon gods (the Pantheon module chooses and applies them; the Player object shows them).
@@ -134,6 +135,85 @@ public static partial class Game
         RestoreRememberedAuras(player, save?.ActiveAuras ?? []);
         player.ApplyMovementSpeed();
         return level;
+    }
+
+    /// <summary>Marks Scion as unlocked account-wide in <c>auth.db</c> when freed in Act 3 Upper Sceptre of God.</summary>
+    public static void UnlockAccountScion(Player player)
+    {
+        if (!Saves.IsOpen || string.IsNullOrWhiteSpace(player.Character.Account)) return;
+        try
+        {
+            var store = new GameServer.Storage.SqliteAccountStore(Saves.Db);
+            if (store.FindAccount(player.Character.Account) is { ScionUnlocked: false } account)
+                store.UpdateAccount(account with { ScionUnlocked = true });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[gateway] UnlockAccountScion({player.Character.Account}): {ex.Message}");
+        }
+    }
+
+    // Account-wide hideout unlocks carry across all leagues (matching retail PoE), while legacy pre-PR saves that
+    // already visited hubs / completed quests keep their earned access without pre-granting anything on fresh accounts.
+    public static void SyncAccountUnlocksAndBackfill(Player player, CharacterSaves.Save? save)
+    {
+        var added = new List<int>();
+        void EnsureLqf(int id)
+        {
+            if (player.Character.LeagueQuestFlags.Add(id)) added.Add(id);
+        }
+
+        // Account-wide hideout unlock propagation across leagues.
+        var unlockedHideouts = AccountUnlockedHideouts(player);
+        var home = HomeHideout(player);
+        if (unlockedHideouts.Count > 0) EnsureLqf(Quests.League.UnlockedHideouts);
+        if (home is not null)
+        {
+            EnsureLqf(Quests.League.UnlockedHideouts);
+            EnsureLqf(Quests.League.HaveHideout);
+        }
+
+        if (save is not null)
+        {
+            var visited = player.Character.Visited;
+            if (visited.Contains(WaypointCatalog.MenagerieHub))
+            {
+                EnsureLqf(Quests.League.EinharMissionComplete);
+                EnsureLqf(Quests.League.MenagerieUnlocked);
+            }
+            if (visited.Contains(WaypointCatalog.DelveHub))
+            {
+                EnsureLqf(Quests.League.NikoHaveMinedSulphite);
+                EnsureLqf(Quests.League.DelveSulphiteUnlocked);
+            }
+            if (visited.Contains(WaypointCatalog.HeistHub))
+                EnsureLqf(Quests.League.HeistVisitedHub);
+            if (visited.Contains(WaypointCatalog.Kingsmarch))
+                EnsureLqf(Quests.League.VillageKingsmarchUnlocked);
+            if (visited.Contains(WaypointCatalog.ChayulaHub))
+            {
+                EnsureLqf(Quests.League.ChayulaLeagueAreaUnlocked);
+                EnsureLqf(Quests.League.ChayulaGraftLockerUnlocked);
+            }
+
+            if (player.Character.HasQuestFlag("a6q4-AreaCleared") || player.Character.HasQuestFlag("a6q4-QuestRewardTaken"))
+                EnsureLqf(Quests.League.LillyHideoutUnlocked);
+
+            if (player.Character.HasQuestFlag(Quests.EndGameAvailable)
+                && (save.AtlasPassivePoints > 0 || player.Character.AtlasPassivePoints > 0))
+            {
+                EnsureLqf(Quests.League.AtlasUnlocked);
+                EnsureLqf(Quests.League.UsedMapDevice);
+                EnsureLqf(Quests.League.UnlockedMapDevice);
+                EnsureLqf(Quests.League.KiracUnlocked);
+            }
+
+            if (player.Character.HasQuestFlag("ScionUnlocked"))
+                UnlockAccountScion(player);
+        }
+
+        if (added.Count > 0 && !HardcoreProgressBlocked(player))
+            PersonalStashOf(player).ChangeLeagueQuestFlags(added, on: true);
     }
 
     // The character's stats from its allocated passives and the global mods of its active equipped items (ItemModStats),
@@ -196,6 +276,9 @@ public static partial class Game
         if (sources.GetValueOrDefault(Stat.AdditiveModifiersToMinionAttackSpeedAlsoAffectYou) != 0)
             sources[Stat.AttackSpeedPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.AttackSpeedPlusPct)
                 + sources.GetValueOrDefault(Stat.MinionAttackSpeedPlusPct) + sources.GetValueOrDefault(Stat.MinionAttackAndCastSpeedPlusPct));
+        if (sources.GetValueOrDefault(Stat.AdditiveModifiersToMinionCastSpeedAlsoAffectYou) != 0)
+            sources[Stat.BaseCastSpeedPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseCastSpeedPlusPct)
+                + sources.GetValueOrDefault(Stat.MinionCastSpeedPlusPct) + sources.GetValueOrDefault(Stat.MinionAttackAndCastSpeedPlusPct));
         if (sources.GetValueOrDefault(Stat.OnWeaponGlobalDamagePlusPct) is int weaponGlobalDamage and not 0)
             sources[Stat.DamagePlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.DamagePlusPct) + weaponGlobalDamage);
         int lightRadius = sources.GetValueOrDefault(Stat.LightRadiusPlusPct);

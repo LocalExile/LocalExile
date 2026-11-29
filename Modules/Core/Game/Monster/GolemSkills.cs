@@ -15,7 +15,6 @@ public static partial class Game
     const uint FreshMeatDurationPercent = Stat.SupportRecentMinionsEffectDurationIsPctSummonDuration;
     const uint WakenedFuryChance = Stat.SupportRecentMinionsAdditionalCriticalStrikeChanceFromWakenedFury;
     const uint WakenedFuryMultiplier = Stat.SupportRecentMinionsAdditionalCriticalStrikeMultiplierFromWakenedFury;
-    const string UsedMinionSkillRecently = "used_minion_skill";
     static readonly DamageType[] AvatarOfFireConversionSources = [DamageType.Physical, DamageType.Cold, DamageType.Lightning];
 
     static double FreshMeatSeconds(IReadOnlyDictionary<uint, int> own, double summonSeconds)
@@ -53,9 +52,12 @@ public static partial class Game
     static bool MinionCreatedRecently(GolemState.Golem golem, double now) =>
         !golem.RestoredInArea && now >= golem.SummonedAt && now < golem.SummonedAt + RecentEvents.WindowSeconds;
 
+    static bool MinionRecentlySummonedImmune(GolemState.Golem g, double now) =>
+        MinionCreatedRecently(g, now) && GolemStat(g.Player, Stat.MinionSummonedRecentlyCannotBeDamaged) != 0;
+
     static bool OwnerUsedMinionSkillRecently(Player player, IReadOnlyDictionary<uint, int> stats, double now) =>
         GolemStat(stats, Stat.MinionDamagePlusPctIfHaveUsedAMinionSkillRecently) != 0
-        && player.RecentEvents.Happened(UsedMinionSkillRecently, now);
+        && player.RecentEvents.Happened(StatConditions.UsedMinionSkill, now);
 
     static int PlaguebringerArea(Player player, IReadOnlyDictionary<uint, int> stats, double now) =>
         GolemStat(stats, Stat.AreaOfEffectPlusPctForYouAndMinionsIfConsumedCorpseRecently) is int area and not 0
@@ -103,10 +105,9 @@ public static partial class Game
                     "spell_suppression_chance_%" => Stat.BaseSpellSuppressionChancePct,
                     "additional_physical_damage_reduction_%" => Stat.BaseAdditionalPhysicalDamageReductionPct,
                     "chance_to_impale_on_attack_hit_%" => Stat.AttacksImpaleOnHitPctChance,
-                    "attack_hits_knockback_chance_%" => Stat.MinionAttackHitsKnockbackChancePct,
-                    "chance_to_ignite_%" => Stat.BaseChanceToIgnitePct,
                     "skill_area_of_effect_+%" or "area_of_effect_+%" => Stat.BaseSkillAreaOfEffectPlusPct,
                     "actor_scale_+%" => Stat.BaseActorScalePlusPct,
+                    "chance_to_ignite_%" => Stat.BaseChanceToIgnitePct,
                     var plain => Stat.Of(plain),
                 };
             else if (key is Stat.EnergyShieldPlusPctFinalForMinion or Stat.MinionsHaveNoArmourOrEnergyShield)
@@ -130,9 +131,7 @@ public static partial class Game
                     Stat.MinionMaximumAllElementalResistancesPct => Stat.AdditionalMaximumAllElementalResistancesPct,
                     Stat.MinionChaosResistancePct => Stat.BaseChaosDamageResistancePct,
                     Stat.MinionChanceToImpaleOnAttackHitPct => Stat.AttacksImpaleOnHitPctChance,
-                    Stat.MinionAttackHitsKnockbackChancePct => key,
                     Stat.MinionSpellSuppressionChancePct => Stat.BaseSpellSuppressionChancePct,
-                    Stat.MinionChanceToIgnitePct => Stat.BaseChanceToIgnitePct,
                     Stat.MinionActorScalePlusPct => Stat.BaseActorScalePlusPct,
                     _ => Stat.Of(name),
                 };
@@ -281,7 +280,7 @@ public static partial class Game
         // grant and are left out.
         bool skeletonWeaponMight = golem.SkeletonWeapon is not null
             && GolemStat(golem.Gear, Stat.BaseShouldHaveUnholyMight) > 0;
-        if (values.GetValueOrDefault(Stat.HasUnholyMight) > 0 || skeletonWeaponMight)
+        if (values.GetValueOrDefault(Stat.HasUnholyMight) > 0 || skeletonWeaponMight || now < golem.UnholyMightUntil)
         {
             uint chaos = Stat.Of("physical_damage_%_to_convert_to_chaos");
             values[chaos] = values.GetValueOrDefault(chaos) + 100;
@@ -864,6 +863,7 @@ public static partial class Game
         hash.Add(FreshMeatActive(golem, now));
         hash.Add(ExemplarAttackCriticals(player, golem, now));
         hash.Add(now < golem.OnslaughtUntil);
+        hash.Add(now < golem.UnholyMightUntil);
         hash.Add(HearsWhispers(golem, now));
         EndMinionUtilityFlasksLocked(player, golem, now);
         ReconcileLinkedMinionModifiersLocked(player, golem, now);

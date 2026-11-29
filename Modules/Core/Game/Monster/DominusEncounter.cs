@@ -213,6 +213,7 @@ public static class DominusEncounter
         {
             if (ClientHasQuestFlag(player, ScionUnlockedFlag)) return;
             await SetQuestFlags(player, [ScionUnlockedFlag]);
+            UnlockAccountScion(player);
             var previousView = Program.ViewOf.Value;
             Program.ViewOf.Value = player;
             try

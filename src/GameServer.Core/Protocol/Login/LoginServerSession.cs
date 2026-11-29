@@ -21,7 +21,7 @@ public sealed class LoginServerSession(AccountService accounts)
     public bool Failed { get; private set; }
 
     /// <summary>0x04 Flags0 bits (0x142145ae0 case 4).</summary>
-    public const byte FlagVerified = 0x20;
+    public const byte FlagScionUnlocked = 0x01, FlagVerified = 0x20;
 
     /// <summary>The leagues sent in 0x1b after login: the create screen offers them (with none its Create button stays
     /// disabled).</summary>
@@ -183,7 +183,8 @@ public sealed class LoginServerSession(AccountService accounts)
         // Data (login+0xe30) is the account name in UTF-8: listener 0x140d0fd50 hands it to the item filter manager, which
         // needs it to fetch the online filter list when Options opens; that fetch is what rescans the local filter folder.
         byte[] accountName = System.Text.Encoding.UTF8.GetBytes(Account?.Name ?? m.Account);
-        return [new LoginResult(ResultOk, "", remembered, FlagVerified, 0, accountName),
+        byte flags0 = (byte)(FlagVerified | (accounts.IsScionUnlocked(Session.AccountId) ? FlagScionUnlocked : 0));
+        return [new LoginResult(ResultOk, "", remembered, flags0, 0, accountName),
                 new LeagueList(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Leagues.Entries(), false, false)];
     }
 

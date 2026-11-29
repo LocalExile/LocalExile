@@ -249,6 +249,8 @@ public sealed class HeistCacheEncounter
             await Present(player, box);
         }
         finally { state.Gate.Release(); }
+        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
+            await SetLeagueQuestFlags(player, [Quests.League.HeistFoundCoin]);
         await DropLoot(player, box);
         return true;
     }

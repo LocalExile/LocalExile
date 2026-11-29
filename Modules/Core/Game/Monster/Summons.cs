@@ -1031,8 +1031,7 @@ public static partial class Game
 
     static void RetireSummonWithDeathEffectsLocked(Player player, GolemState.Golem fighter, double now)
     {
-        if (player.Summons.Until.TryGetValue(fighter.Id, out double until) && double.IsFinite(until)
-            && !fighter.Monster.Dead && fighter.Monster.Life > 0)
+        if (!fighter.Monster.Dead && fighter.Monster.Life > 0 && fighter.Definition.Kind != VolatileAnomalyFamily)
         {
             OwnedMinionDeathEffectsLocked(player, fighter, now);
             RemoveSummonLocked(player, fighter, now, dies: true);
@@ -1086,7 +1085,7 @@ public static partial class Game
         int capacity = spectres.Max(g => g.Limit);
         if (spectres.Length <= capacity) return false;
         foreach (var excess in spectres.OrderBy(g => g.SummonedAt).Take(spectres.Length - capacity))
-            RemoveSummonLocked(player, excess, now);
+            RetireSummonWithDeathEffectsLocked(player, excess, now);
         return true;
     }
 
@@ -1119,7 +1118,7 @@ public static partial class Game
             int surplus = family.Count() - family.Max(fighter => fighter.Limit);
             foreach (var fighter in family.OrderBy(fighter => fighter.SummonedAt).Take(surplus))
             {
-                RemoveSummonLocked(player, fighter, now);
+                RetireSummonWithDeathEffectsLocked(player, fighter, now);
                 changed = true;
             }
         }
@@ -1218,7 +1217,16 @@ public static partial class Game
             finally { guard.Restoring = false; }
             if (!state.Restored) return;
         }
-        if (state.Fighters.Count == 0 && state.HolyBuff == 0) return;
+        if (state.Fighters.Count == 0 && state.HolyBuff == 0)
+        {
+            if (HasPendingCorpsePactAura(player))
+                using (ProjectileMutation(player))
+                {
+                    if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
+                    CorpsePactAuraTickLocked(player, now);
+                }
+            return;
+        }
         bool changed = false;
         var rescaled = new List<(GolemState.Golem Old, SummonCatalog.Definition Definition,
             Dictionary<byte, Item>? Equipment, string Variety, (int X, int Y) Aim)>();
@@ -1226,6 +1234,7 @@ public static partial class Game
         using (ProjectileMutation(player))
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
+            CorpsePactAuraTickLocked(player, now);
             if (state.HolyBuff != 0 && now >= state.HolyRegenerationUntil)
             {
                 player.Area.Buffs.ClearRow(player.Id, 1181);
@@ -1249,7 +1258,7 @@ public static partial class Game
                         int limit = SummonLimit(state.Definitions[newest.Id], skill.Stats, playerStats);
                         for (int i = limit; i < zombies.Count; i++)
                         {
-                            RemoveSummonLocked(player, zombies[i], now);
+                            RetireSummonWithDeathEffectsLocked(player, zombies[i], now);
                             changed = true;
                         }
                     }
@@ -1296,17 +1305,17 @@ public static partial class Game
                 if (playerStats is null) { GolemStepLocked(player, fighter, now); continue; }
                 if (state.Definitions[fighter.Id] is { Id: "SummonSkeletons", Persistent: true } definition
                     && !PermanentSkeletonWarriors(definition, playerStats))
-                { RemoveSummonLocked(player, fighter, now); changed = true; continue; }
+                { RetireSummonWithDeathEffectsLocked(player, fighter, now); changed = true; continue; }
                 var gem = SupportedSkill(player, fighter.Source);
                 if (fighter.Definition.Kind == "Phantasm") gem = PhantasmGem(player, gem);
                 if (fighter.Definition.Kind == LivingLightningFamily)
                 {
                     if (LivingLightningDefinition(player, gem) is null)
-                    { RemoveSummonLocked(player, fighter, now); changed = true; continue; }
+                    { RetireSummonWithDeathEffectsLocked(player, fighter, now); changed = true; continue; }
                     gem = LivingLightningGem(player, gem);
                 }
                 if (fighter.Definition.Kind == "Phantasm" && GolemStat(gem.Stats, Stat.BaseNumberOfSupportGhostsAllowed) <= 0)
-                { RemoveSummonLocked(player, fighter, now); changed = true; continue; }
+                { RetireSummonWithDeathEffectsLocked(player, fighter, now); changed = true; continue; }
                 if (fighter.SourceIdentity is not null && (fighter.Definition.Kind == "Phantasm" || SentinelNativeType(fighter.Definition.Kind) != 0)
                     && (gem.SourceGem is null || !ReferenceEquals(fighter.SourceIdentity, PlayerInventories.GemIdentity(gem.SourceGem)))
                     || SkillsFor(player).EffectId(gem.Effect) != fighter.Definition.Id || !gem.RequirementsMet)
@@ -1316,7 +1325,7 @@ public static partial class Game
                 int liveLimit = spiritGuards ? RangedAnimatedWeaponLimit(playerStats) : SummonLimit(player, state.Definitions[fighter.Id], gem);
                 if (liveLimit <= 0 || state.Fighters.Values.Count(g => g.Definition.Kind == fighter.Definition.Kind && !g.Monster.Dead
                     && SpiritGuardsAnimatedWeapon(g) == spiritGuards) > liveLimit)
-                { RemoveSummonLocked(player, fighter, now); changed = true; continue; }
+                { RetireSummonWithDeathEffectsLocked(player, fighter, now); changed = true; continue; }
                 int actorLevel = GolemStat(gem.Stats, fighter.Definition.Kind == "Spectre" ? Stat.RaisedSpectreLevel : Stat.BaseDisplayMinionActorLevel);
                 if (actorLevel <= 0 && (fighter.Definition.Kind.StartsWith("Dominating", StringComparison.Ordinal) || fighter.Definition.Kind == "VaalDomination"))
                     actorLevel = SkillsFor(player).PlayerLevelReq(gem.Effect, gem.Level);

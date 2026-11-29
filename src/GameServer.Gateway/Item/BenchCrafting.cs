@@ -16,6 +16,7 @@ public sealed class BenchCrafting
         this.folder = folder;
         _all = Load(catalog, folder);
         _recipeUnlocks = LoadRecipeUnlocks();
+        _unlockObjects = LoadUnlockObjects(_recipeUnlocks);
     }
 
     public sealed record Recipe(int Row, string Name, ModCatalog.Mod? Mod, ModCatalog.Mod? Enchant,
@@ -23,14 +24,20 @@ public sealed class BenchCrafting
         IReadOnlyList<(uint Currency, int Amount)> Costs, IReadOnlyList<int> Unlocks);
     public sealed record Result(Item Item, IReadOnlyList<(uint Currency, int Amount)> Costs);
     public sealed record RecipeUnlock(int Row, int RecipeId, string Description, int? UnlockAreaRow, string? UnlockAreaId);
+    public sealed record RecipeUnlockObject(int Row, int WorldAreaRow, string AreaId, string ObjectType, int RecipeId, string Description);
     readonly IReadOnlyList<Recipe> _all;
     readonly IReadOnlyList<RecipeUnlock> _recipeUnlocks;
+    readonly IReadOnlyList<RecipeUnlockObject> _unlockObjects;
     public IReadOnlyList<Recipe> All => _all;
     public IReadOnlyList<RecipeUnlock> RecipeUnlocks => _recipeUnlocks;
+    public IReadOnlyList<RecipeUnlockObject> UnlockObjects => _unlockObjects;
     public IEnumerable<int> UnlockFlags => All.SelectMany(r => r.Unlocks).Where(i => i > 0).Distinct();
+    public IReadOnlyList<RecipeUnlockObject> UnlockObjectsForArea(string areaId) =>
+        [.. UnlockObjects.Where(u => u.RecipeId > 0 && string.Equals(u.AreaId, areaId, StringComparison.OrdinalIgnoreCase))];
     public IReadOnlyList<int> UnlocksForArea(string areaId) =>
-        [.. RecipeUnlocks.Where(u => u.RecipeId > 0 && string.Equals(u.UnlockAreaId, areaId, StringComparison.OrdinalIgnoreCase))
-            .Select(u => u.RecipeId).Distinct()];
+        [.. UnlockObjectsForArea(areaId).Select(u => u.RecipeId)
+            .Concat(RecipeUnlocks.Where(u => u.RecipeId > 0 && string.Equals(u.UnlockAreaId, areaId, StringComparison.OrdinalIgnoreCase)).Select(u => u.RecipeId))
+            .Distinct()];
     public RecipeUnlock? UnlockByRecipeId(int recipeId) => RecipeUnlocks.FirstOrDefault(u => u.RecipeId == recipeId);
     public Recipe? Find(int row) => All.FirstOrDefault(r => r.Row == row);
     public bool IsCrafted(ItemMod mod) => mod.Section == ModSection.Explicit && catalog.Mods.ByHash(mod.Hash)?.Domain == 9;
@@ -224,6 +231,26 @@ public sealed class BenchCrafting
             int? areaRow = r.IntOrNull("UnlockArea");
             string? areaId = areaRow is >= 0 and int row && areas is not null && row < areas.Count ? areas[row].Text("Id") : null;
             result.Add(new(r.Index, recipeId, r.Text("Description") ?? "", areaRow, areaId));
+        }
+        return result;
+    }
+
+    static IReadOnlyList<RecipeUnlockObject> LoadUnlockObjects(IReadOnlyList<RecipeUnlock> displays)
+    {
+        if (!ClientTables.Has("RecipeUnlockObjects") || !ClientTables.Has("WorldAreas")) return [];
+        var areas = ClientTables.Table("WorldAreas");
+        var descById = displays.GroupBy(d => d.RecipeId).ToDictionary(g => g.Key, g => g.First().Description);
+        var result = new List<RecipeUnlockObject>();
+        foreach (var r in ClientTables.Table("RecipeUnlockObjects"))
+        {
+            int recipeId = r.Int("RecipeId");
+            int? areaRow = r.IntOrNull("WorldAreasKey");
+            string? objectType = r.TextOrNull("InheritsFrom");
+            if (recipeId <= 0 || areaRow is not (>= 0 and int row) || row >= areas.Count
+                || string.IsNullOrEmpty(objectType))
+                continue;
+            if (areas[row].TextOrNull("Id") is not { Length: > 0 } areaId) continue;
+            result.Add(new(r.Index, row, areaId, objectType, recipeId, descById.GetValueOrDefault(recipeId, "")));
         }
         return result;
     }

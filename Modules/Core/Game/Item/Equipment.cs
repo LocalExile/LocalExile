@@ -384,6 +384,7 @@ public static partial class Game
             () => PlayerStatsOffFrames(player),
             "0x01b3 player stats (equipment)");
         await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (equipment)");
+        await RunMinionDeathHits(player);
         await CheckEquipmentAchievements(player, items);
     }
 
