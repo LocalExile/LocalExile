@@ -34,6 +34,28 @@ public sealed class MercenaryTests
         Assert.Equal(MercenaryWire.DuelChoice, payload);
     }
 
+    // The Atlas's Mercenary notables: the House and alignment ones weight which class is placed (the class table names the
+    // stats), and Trarthan Vapours / Faith in Arms reach the player's own Mercenary as its stats.
+    [Fact]
+    public void The_Atlas_Mercenary_notables_weight_the_class_and_reach_the_allied_Mercenary()
+    {
+        MercenaryModule.LoadData();
+        var keita = MercenaryTables.Classes.First(c => c.House == "House Keita" && c.SpawnChanceStats.Contains(Stat.MapMercenaryStrengthAlignedChancePlusPct));
+        var cyaxan = MercenaryTables.Classes.First(c => c.House == "House Cyaxan");
+        var absentWarriors = new Dictionary<uint, int> { [Stat.MapMercenaryStrengthAlignedChancePlusPct] = -75 };
+        Assert.Equal(0.25, MercenaryTables.SpawnWeight(keita, absentWarriors), 3);
+        Assert.Equal(1.0, MercenaryTables.SpawnWeight(cyaxan, absentWarriors), 3);
+        var keitanSupremacy = new Dictionary<uint, int> { [Stat.MapMercenaryHouseKeitaChancePlusPct] = 100 };
+        Assert.Equal(2.0, MercenaryTables.SpawnWeight(keita, keitanSupremacy), 3);
+
+        var stats = new Dictionary<uint, int> { [Stat.AttackSpeedPlusPct] = 10 };
+        MercenaryEquipment.AddMapMercenaryStats(stats, new Dictionary<uint, int>
+            { [Stat.MapMercenaryHaveOnslaught] = 1, [Stat.MapMercenaryCooldownSpeedPlusPct] = 30, [Stat.MapMercenaryAuraEffectPlusPct] = 20 });
+        Assert.Equal(30, stats[Stat.AttackSpeedPlusPct]);
+        Assert.Equal(30, stats[Stat.BaseCooldownSpeedPlusPct]);
+        Assert.Equal(20, stats[Stat.AuraEffectPlusPct]);
+    }
+
     // One mercenary of a new map instance, from the roll to the hire: placed once for the instance, given to a player who enters
     // later, pressed, chosen, replaced by its hostile duel opponent after the countdown, and left as the hired one when that dies.
     [GameFilesFact]

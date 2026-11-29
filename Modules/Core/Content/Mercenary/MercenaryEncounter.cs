@@ -129,7 +129,7 @@ public sealed partial class MercenaryModule
                 bool infamous = stats.GetValueOrDefault(Stat.MapMercenariesAreInfamous) > 0
                     || rng.Next(10000) < InfamousChanceBasisPoints(isMap ? MapRunOf(player)?.Area.Tier ?? 0 : 0,
                         stats.GetValueOrDefault(Stat.MapMercenaryInfamousChancePlusPct));
-                pick = MercenaryTables.Pick(rng, infamous) ?? MercenaryTables.Pick(rng, false);
+                pick = MercenaryTables.Pick(rng, infamous, stats) ?? MercenaryTables.Pick(rng, false, stats);
             }
 
             if (pick is { } chosen && AreaPopulation.EncounterSpot(area, area.Taken, rng) is { } at)
@@ -191,7 +191,8 @@ public sealed partial class MercenaryModule
         if (run.Equipment.Count == 0)
         {
             run.Equipment = MercenaryEquipment.WithInfamousModifier(MercenaryEquipment.Roll(kind, build, level, rng,
-                stats.GetValueOrDefault(Stat.MapMercenaryAllUniqueItems) > 0, UniquesFor(player)), build, level, rng);
+                stats.GetValueOrDefault(Stat.MapMercenaryAllUniqueItems) > 0, UniquesFor(player),
+                stats.GetValueOrDefault(Stat.MapMercenaryUniqueItemChancePlusPct)), build, level, rng);
         }
 
         if (run.GearItems.Count == 0)

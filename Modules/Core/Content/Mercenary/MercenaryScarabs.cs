@@ -112,11 +112,12 @@ public sealed partial class MercenaryModule
             // mercenaries" with the rewards of regular ones, so they roll Infamous at the ordinary chance.
             bool infamous = rng.Next(10000) < InfamousChanceBasisPoints(MapRunOf(player)?.Area.Tier ?? 0,
                 stats.GetValueOrDefault(Stat.MapMercenaryInfamousChancePlusPct));
-            if (MercenaryTables.Pick(rng, infamous) is not { } pick
+            if (MercenaryTables.Pick(rng, infamous, stats) is not { } pick
                 || Monsters.Find(pick.Kind.Path) is not { Supported: true } variety) continue;
             var at = player.Layout.Near(aim);
             var equipment = MercenaryEquipment.WithInfamousModifier(MercenaryEquipment.Roll(pick.Kind, pick.Build, area.Level, rng,
-                stats.GetValueOrDefault(Stat.MapMercenaryAllUniqueItems) > 0, UniquesFor(player)), pick.Build, area.Level, rng);
+                stats.GetValueOrDefault(Stat.MapMercenaryAllUniqueItems) > 0, UniquesFor(player),
+                stats.GetValueOrDefault(Stat.MapMercenaryUniqueItemChancePlusPct)), pick.Build, area.Level, rng);
             var fallback = MercenaryGear.Of(pick.Kind, pick.Build, area.Level, new Random(unchecked(area.Seed * 397 ^ pick.Build.Row)));
             var wildIdentity = MercenaryTables.RollIdentity(pick.Build, area.Level, rng);
             string wildName = MercenaryTables.FormatName(wildIdentity.FirstNameHash32, wildIdentity.SecondNameHash32) ?? pick.Build.Name;

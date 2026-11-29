@@ -57,7 +57,7 @@ public static class MercenaryEquipment
         { "Azadi Crest", "Binds of Bloody Vengeance", "The Ghastly Theatre", "Hand of Heresy", "Howlcrack", "Scornflux" };
 
     public static List<Worn> Roll(MercenaryTables.Class kind, MercenaryTables.Build build, int level, Random rng,
-        bool allUnique, UniqueCatalog uniques)
+        bool allUnique, UniqueCatalog uniques, int uniqueChancePlusPct = 0)
     {
         var result = new List<Worn>();
         var looks = MercenaryGear.Of(kind, build, level, rng);
@@ -107,7 +107,7 @@ public static class MercenaryEquipment
             Item? item = null;
             bool forceThis = look.Slot == forcedUnique || (needInfamousUnique && !rolledUnique && forcedUnique is null && look.Slot != MercenaryGear.Body);
             bool wantUnique = allUnique || forceThis
-                || look.Slot != MercenaryGear.Body && rng.Next(100) < UniqueChancePct;
+                || look.Slot != MercenaryGear.Body && rng.Next(10000) < UniqueChancePct * Math.Max(0, 100 + uniqueChancePlusPct);
             if (wantUnique)
             {
                 var candidates = UniqueCandidates(pool);
@@ -428,6 +428,29 @@ public static class MercenaryEquipment
         return new([], [], new MonsterModEffects(stats));
     }
 
+    /// <summary>The map's stats on the player's own Mercenary (the Atlas's Faith in Arms, Trarthan Vapours and Aura Effect /
+    /// Cooldown Recovery nodes): aura effect, cooldown recovery, and Onslaught's 20% increased attack, cast and movement
+    /// speed. Outside a map the area stats are empty and nothing is added.</summary>
+    public static void AddMapMercenaryStats(Dictionary<uint, int> stats, IReadOnlyDictionary<uint, int> area)
+    {
+        void Add(uint key, int value)
+        {
+            if (value != 0) stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
+        }
+        Add(Stat.AuraEffectPlusPct, area.GetValueOrDefault(Stat.MapMercenaryAuraEffectPlusPct));
+        Add(Stat.BaseCooldownSpeedPlusPct, area.GetValueOrDefault(Stat.MapMercenaryCooldownSpeedPlusPct));
+        // Contract Killers: kept under its own key; the per-hit offence reads it against Mercenary and Rogue Exile targets.
+        Add(Stat.MapAlliedMercenaryDamagePlusPctFinalVsMercenariesAndRogueExiles,
+            area.GetValueOrDefault(Stat.MapAlliedMercenaryDamagePlusPctFinalVsMercenariesAndRogueExiles));
+        // shortcut: Onslaught is applied as its stats, with no buff icon on the Mercenary; send the buff if the client should show it.
+        if (area.GetValueOrDefault(Stat.MapMercenaryHaveOnslaught) > 0)
+        {
+            Add(Stat.AttackSpeedPlusPct, 20);
+            Add(Stat.CastSpeedPlusPct, 20);
+            Add(Stat.BaseMovementVelocityPlusPct, 20);
+        }
+    }
+
     /// <summary>Computes live server combat modifiers and client <c>0x1b3</c> Defence/Luminary stats for a hired mercenary.</summary>
     public static ComputedStats ComputeStats(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
@@ -586,6 +609,8 @@ public static class MercenaryEquipment
         {
             clientStats.Add((Stat.IsPermanentMercenary, 0));
         }
+
+        AddMapMercenaryStats(stats, AreaLeagueStats(player));
 
         // Compute effective Life, ES, Armour, Evasion, and Resistances for client Defence tab (0x1405a8620)
         var variety = Monsters.Find(kind.AlliedPath) ?? Monsters.Find(kind.Path);
