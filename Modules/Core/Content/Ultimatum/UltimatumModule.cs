@@ -308,9 +308,6 @@ public sealed class UltimatumModule : IModule
     {
         var channel = PlayerOf(p);
         await channel.Send(InstanceUltimatum.Encounter(live.Encounter));
-        uint npc;
-        lock (p.Npcs) npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
-        if (npc != 0) await channel.Send(InstanceRulesets.Event("altar_wake", npc));
         await channel.Send(InstanceInventories.RemoveInventory(PreviewInventory, manager: 1));
         if (live.Run.Current is UltimatumRun.Stage.Waiting or UltimatumRun.Stage.Choosing)
         {
@@ -319,6 +316,9 @@ public sealed class UltimatumModule : IModule
                 items: [new(1, 0, 0, reward)]));
             await channel.Send(InstanceUltimatum.RewardInventory(PreviewInventory));
         }
+        uint npc;
+        lock (p.Npcs) npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
+        if (npc != 0) await channel.Send(InstanceRulesets.Event("altar_wake", npc));
         uint stage = live.Run.Current switch
         {
             UltimatumRun.Stage.Waiting => 0, UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Complete => 1,
