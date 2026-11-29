@@ -82,15 +82,21 @@ def writer(fa):
 
 def integer_fields(text):
     """Read simple integer constant fields used by the packet catalog."""
-    if "const" not in text:
+    if not re.search(r"const\s*(?:/|(?:ushort|int|byte)\b)", text):
         return
     # Braces and declarations inside comments or C# literals do not open or close a type.
     literals = r"""(?P<raw>"{3,}).*?(?P=raw)|@\$?"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"""
     text = re.sub(r"//[^\n]*|/\*.*?\*/|" + literals, " ", text, flags=re.S)
+    if text.count("{") != text.count("}"):
+        raise ValueError("unbalanced braces while reading C# constants")
+    # Most protocol files put their fields above long reader and writer methods.
+    last_const = text.rfind("const")
     scopes = []
     tokens = (r"\b(?:record(?:\s+(?:class|struct))?|class|struct)\s+(\w+)[^;{}]*([;{])"
               r"|[{}]|\bconst\s+(?:ushort|int|byte)\s+([^;{}]+);")
     for token in re.finditer(tokens, text):
+        if token.start() > last_const:
+            break
         owner, terminator, fields = token.groups()
         if owner:
             if terminator == "{":
@@ -106,8 +112,6 @@ def integer_fields(text):
                 pair = re.fullmatch(r"\s*(\w+)\s*=\s*(\w+(?:\.\w+)?)\s*", field)
                 if pair:
                     yield f"{scopes[-1]}.{pair[1]}", pair[2]
-    if scopes:
-        raise ValueError("unclosed scope while reading C# constants")
 
 
 def gateway_framing():
