@@ -419,6 +419,42 @@ public sealed class MapMechanicsBatchTests
         Assert.NotNull(bossFolderChosen);
         Assert.Equal((8 * 23 + 14, 1 * 23 + 16), (bossFolderChosen!.Value.X, bossFolderChosen.Value.Y));
 
+        // 1b. boss_entry.arm must NOT bypass boss filtering over entrance1.arm, and Elder/Primordial arena + filler keeps arena spawn.
+        var bossEntry = new PlacedRoom(
+            MakeRoom("Metadata/Terrain/EndGame/MapCourtyardUnique/Rooms/Unique/boss_entry.arm", "boss", 4, 4,
+                new NamedPoint(10, 10, 0, "default")),
+            1, 1, 4, 4, []);
+        var numberedEntrance = new PlacedRoom(
+            MakeRoom("Metadata/Terrain/EndGame/MapCourtyardUnique/Rooms/Unique/entrance1.arm", "generic", 4, 4,
+                new NamedPoint(15, 17, 0, "default")),
+            9, 1, 4, 4, ["default"]);
+        var vinktarGen = new GenerationResult(new TileGrid(16, 16), new LevelRandom(3), new TopologyInfo("test", [0]), [],
+            [new DoodadRecord(0, 0, 16, 16, new(), "", [bossEntry, numberedEntrance])]);
+        var vinktarChosen = AreaObjects.Entrance(vinktarGen);
+        Assert.NotNull(vinktarChosen);
+        Assert.Equal((9 * 23 + 15, 1 * 23 + 17), (vinktarChosen!.Value.X, vinktarChosen.Value.Y));
+
+        var elderArena = new PlacedRoom(
+            MakeRoom("Metadata/Terrain/EndGame/MapElder/Rooms/Unique/arena_1_1.arm", "arena", 6, 6,
+                new NamedPoint(22, 24, 0, "default")),
+            2, 2, 6, 6, []);
+        var outerFill = new PlacedRoom(
+            MakeRoom("Metadata/Terrain/EndGame/MapElder/Rooms/Unique/outer_fill.arm", "fill", 4, 4),
+            10, 2, 4, 4, []);
+        var elderGen = new GenerationResult(new TileGrid(16, 16), new LevelRandom(4), new TopologyInfo("test", [0]), [],
+            [new DoodadRecord(0, 0, 16, 16, new(), "", [outerFill, elderArena])]);
+        var elderChosen = AreaObjects.Entrance(elderGen);
+        Assert.NotNull(elderChosen);
+        Assert.Equal((2 * 23 + 22, 2 * 23 + 24), (elderChosen!.Value.X, elderChosen.Value.Y));
+
+        // AreaLayouts.For prefers generated entrance over legacy LoadPoints when both are available (e.g. MapWorldsPalace).
+        var palaceHash = AreaTransitionCatalog.HashOf("MapWorldsPalace") ?? 0x3335;
+        var palaceLayout = AreaLayouts.For(palaceHash, 1);
+        Assert.NotNull(palaceLayout.Level?.Entrance);
+        Assert.Equal((palaceLayout.Level!.Entrance!.Value.X, palaceLayout.Level.Entrance.Value.Y),
+            (palaceLayout.SpawnX, palaceLayout.SpawnY));
+        Assert.True(palaceLayout.Walkable!(palaceLayout.SpawnX, palaceLayout.SpawnY));
+
         // 2. MapWorldsShrine ("Portal" into pietycircle) & MapWorldsSanctuary (boss_01.arm) keep checkpoint outside arena.
         var pietyOuter = new PlacedRoom(
             MakeRoom("Metadata/Terrain/Temple/Rooms_BloodWalkway/Unique/map_pietyfight_1.arm", "piety", 6, 6,

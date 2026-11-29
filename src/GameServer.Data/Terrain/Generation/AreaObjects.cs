@@ -172,11 +172,11 @@ public static class AreaObjects
 
     /// <summary>The best non-feature placed room's <c>default</c> point: prefers explicit entrance rooms
     /// (<c>entrance</c>, <c>map_entrance</c>, <c>mapentrance</c>, or <c>default</c> node description) and never picks a
-    /// <c>boss</c>/<c>arena</c>/<c>pietycircle</c>/<c>organ_</c> room's <c>default</c> point when any non-boss room exists;
-    /// null without one.</summary>
+    /// <summary>The best <c>default</c> spawn point across non-feature rooms: prefers non-boss entrance rooms
+    /// (ranked by <see cref="EntranceRoomTier"/>), falling back to a boss/arena <c>default</c> point only when no
+    /// non-boss room carries one (e.g. Elder Guardian or Primordial boss arenas).</summary>
     public static (int X, int Y, float Angle)? Entrance(GenerationResult result)
     {
-        bool anyNonBossRoom = false;
         (int X, int Y, float Angle)? best = null;
         int bestTier = int.MaxValue;
 
@@ -185,10 +185,8 @@ public static class AreaObjects
             if (record.FeatureWorldArea >= 0) continue;
             foreach (var placed in record.Rooms)
             {
-                bool bossRoom = IsBossOrArenaEntranceCandidate(placed);
-                if (!bossRoom) anyNonBossRoom = true;
                 if (placed.Room.Points.FirstOrDefault(p => p.Name == "default") is not { } entry) continue;
-                int tier = bossRoom ? 3 : EntranceRoomTier(placed);
+                int tier = IsBossOrArenaEntranceCandidate(placed) ? 3 : EntranceRoomTier(placed);
                 if (tier < bestTier)
                 {
                     bestTier = tier;
@@ -197,8 +195,12 @@ public static class AreaObjects
                 }
             }
         }
-        return anyNonBossRoom && bestTier >= 3 ? null : best;
+        return best;
     }
+
+    static bool MatchesNumberedPrefix(string value, string prefix) =>
+        value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+        && (value.Length == prefix.Length || value[prefix.Length] == '_' || char.IsAsciiDigit(value[prefix.Length]));
 
     static int EntranceRoomTier(PlacedRoom placed)
     {
@@ -211,11 +213,9 @@ public static class AreaObjects
         string path = placed.Room.Path ?? "";
         string file = System.IO.Path.GetFileNameWithoutExtension(path);
         string tag = placed.Room.Tag ?? "";
-        bool namedEntrance = file.Equals("entrance", StringComparison.OrdinalIgnoreCase)
-            || file.StartsWith("entrance_", StringComparison.OrdinalIgnoreCase)
-            || file.Equals("map_entrance", StringComparison.OrdinalIgnoreCase)
-            || file.StartsWith("map_entrance_", StringComparison.OrdinalIgnoreCase)
-            || file.Equals("mapentrance", StringComparison.OrdinalIgnoreCase)
+        bool namedEntrance = MatchesNumberedPrefix(file, "entrance")
+            || MatchesNumberedPrefix(file, "map_entrance")
+            || MatchesNumberedPrefix(file, "mapentrance")
             || tag.Equals("entrance", StringComparison.OrdinalIgnoreCase)
             || tag.Equals("mapentrance", StringComparison.OrdinalIgnoreCase)
             || tag.Equals("map_entrance", StringComparison.OrdinalIgnoreCase);
@@ -230,8 +230,7 @@ public static class AreaObjects
         string file = System.IO.Path.GetFileNameWithoutExtension(path);
         string tag = placed.Room.Tag ?? "";
         if (file.EndsWith("_exit", StringComparison.OrdinalIgnoreCase)
-            || file.Contains("entrance", StringComparison.OrdinalIgnoreCase)
-            || file.Contains("entry", StringComparison.OrdinalIgnoreCase))
+            || file.Contains("entrance", StringComparison.OrdinalIgnoreCase))
             return false;
         static bool HasToken(string value) =>
             value.Contains("boss", StringComparison.OrdinalIgnoreCase)
