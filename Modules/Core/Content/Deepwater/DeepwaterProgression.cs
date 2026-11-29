@@ -172,6 +172,10 @@ public static class DeepwaterProgression
         _ => null,
     };
 
+    // RE SEAM (blocked: shared StateMachine timers): ValerieTutorial/Valerie/ValeriePostStory define the shared timers
+    // npc_timer and otter_timer, whose handlers play her and the otter's relaxed idles and re-arm themselves
+    // (StartStateTimer 10 s / 12 s); the first start must come from the server, but StateMachineData.Write sends every
+    // timer as zero. Once the timer fields are decoded, start both here after spawn.
     /// <summary>Sends Valerie's looping idle animation (<c>0x01b2</c>) immediately after spawn so she never T-poses.</summary>
     public static Task AnimateValerie(Player player, uint id, string npcType)
     {
