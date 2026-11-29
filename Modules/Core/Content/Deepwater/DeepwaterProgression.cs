@@ -131,6 +131,11 @@ public static class DeepwaterProgression
         public readonly Dictionary<uint, (int X, int Y)> GuildStashes = [];
         /// <summary>"The Allflame's Power" ended in this scene (its states were sent).</summary>
         public bool VesperAwakened;
+        public (int X, int Y) VesperAt;
+        /// <summary>Below deck, near Vesper (TickBelowDeck), when his greeting next may play, and whether the crafting
+        /// tutorial's callout played in this scene.</summary>
+        public bool NearVesper, TutorialCalloutPlayed;
+        public double NextVesperGreeting;
     }
 
     static readonly ConditionalWeakTable<Player, HubScene> Scenes = new();
@@ -187,6 +192,36 @@ public static class DeepwaterProgression
         }
         if (valerieId != 0) await AnimateValerie(player, valerieId, ValerieTutorial);
         return valerieId;
+    }
+
+    // Below deck: within this many cells of Vesper's tank (the stairs' arrival is about 113 away, the upper deck 160 or
+    // more), and further than the second distance to count as having left (G: the client data has no trigger for these).
+    const long NearVesperCells = 130, LeftVesperCells = 150;
+    /// <summary>Seconds before Vesper greets again (G).</summary>
+    const double VesperGreetingCooldown = 90;
+
+    /// <summary>Each deck tick: on coming below deck near Vesper, his greeting once awake (VesperCrafting.ot
+    /// <c>VesperCallout_Full</c>, at most every 90 s), or during the crafting tutorial its callout once per entry
+    /// (ValerieBelowDeckCraftingTutorial.ot <c>ValVesperCallout</c>). The client runs these functions only on a server
+    /// CallOnClient, which is not mapped, so the lines go as 0x01c7. No allocation.</summary>
+    public static Task TickBelowDeck(Player player)
+    {
+        if (!Scenes.TryGetValue(player, out var scene) || scene.VesperId == 0 || player.Closed || player.LeavingArea) return Task.CompletedTask;
+        var here = player.Walk.Position(AreaTime(player));
+        long dx = here.X - scene.VesperAt.X, dy = here.Y - scene.VesperAt.Y, d2 = dx * dx + dy * dy;
+        if (d2 > LeftVesperCells * LeftVesperCells) { scene.NearVesper = false; return Task.CompletedTask; }
+        if (scene.NearVesper || d2 > NearVesperCells * NearVesperCells) return Task.CompletedTask;
+        scene.NearVesper = true;
+        if (HasLeagueFlag(player, VesperFlameGivenLqf))
+        {
+            double now = AreaTime(player);
+            if (now < scene.NextVesperGreeting) return Task.CompletedTask;
+            scene.NextVesperGreeting = now + VesperGreetingCooldown;
+            return DeepwaterSpeech.VesperEnterBelowDecks(player, scene.VesperId);
+        }
+        if (scene.TutorialCalloutPlayed || scene.BelowValerieId == 0 || scene.BelowValerieNpc?.Row != ValerieCraftingTutorialRow) return Task.CompletedTask;
+        scene.TutorialCalloutPlayed = true;
+        return DeepwaterSpeech.ValVesperCallout(player, scene.VesperId, scene.BelowValerieId);
     }
 
     /// <summary>The below-deck Vesper's object id on this player's deck, or 0.</summary>
@@ -301,6 +336,7 @@ public static class DeepwaterProgression
                 vesperNpc = vesperNpc with { StateMachine = vsm.Set("cansee", vesperAwake ? 1 : 0) };
             scene.VesperId = await SpawnNpc(player, vesperNpc, vesperAt.X, vesperAt.Y, vesperAt.Rot);
             scene.VesperNpc = vesperNpc;
+            scene.VesperAt = (vesperAt.X, vesperAt.Y);
         }
 
         // 4. Below-deck Valerie (#791 after Fairgraves + craft, or #792 during crafting tutorial) while !LQF 1859.

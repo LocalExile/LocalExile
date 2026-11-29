@@ -239,6 +239,7 @@ public sealed partial class DeepwaterModule
     {
         if (!_states.TryGetValue(PlayerOf(player), out var state)) return;
         await TickPortal(player, state);
+        if (state.DeckSpawned) await DeepwaterProgression.TickBelowDeck(player);
         // A map owner who left hands the deck to a player still on it (every 2 s, not every tick).
         double now = AreaTime(player);
         if (IsOnDeck(player) && now >= state.NextOwnerCheck)

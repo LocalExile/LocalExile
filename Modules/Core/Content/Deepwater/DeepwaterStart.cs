@@ -151,7 +151,16 @@ public sealed partial class DeepwaterModule
         await SetQuestFlags(player, [DeepwaterConstants.EnterTheChart]);
         await Arm(module, player, state, plan, active.Item.Rarity);
         await DeepwaterSpeech.ClimbInCallout(player);
+        await EmbarkingLine(player);
     }
+
+    /// <summary>Vesper's word on a run's start once he is awake, after Valerie's line (G: the moment and the delay).</summary>
+    static Task EmbarkingLine(Player player) =>
+        DeepwaterUpgrades.VesperAwake(player)
+            ? DeepwaterSpeech.VesperEmbarking(player, DeepwaterProgression.VesperObject(player), EmbarkingLineDelayMs)
+            : Task.CompletedTask;
+
+    const uint EmbarkingLineDelayMs = 2500;
 
     // ---- op 0: a Voyage ----
 
@@ -226,6 +235,8 @@ public sealed partial class DeepwaterModule
             + (upgrades > 0 ? $", {upgrades} ship upgrades" : "")
             + (velkaArena ? ", Kishara's Rest -> Boss Arena (#30)" : ""));
         await Arm(module, player, state, plan, ItemRarity.Normal);
+        await DeepwaterSpeech.VoyageActivate(player);
+        await EmbarkingLine(player);
     }
 
     // ---- the Bathysphere ----
