@@ -1220,13 +1220,7 @@ public static partial class Game
                 var stash = StashOf(player);
                 var (usedSpot, currency) = Locate(items, stash, currencyInventory, currencyId);
                 var (targetSpot, target) = Locate(items, stash, targetInventory, targetId);
-                Item? rawPreview = currency is not null && target is not null && target.Item.Foreseeing
-                    && !(usedSpot.Tab is int pubTab && stash.IsPublic(pubTab))
-                    && !RefusedOnWorn(player, currency.Item, targetSpot)
-                    ? CurrencyResult(player, target.Item, currency.Item.TypeHash,
-                        ItemRolls.ForeseeRandom(target.Item, currency.Item.TypeHash))
-                    : null;
-                Item? preview = rawPreview is null ? null : ItemRolls.ClearForesee(rawPreview);
+                Item? preview = await ComputeForesightPreview(player, usedSpot, currency, targetSpot, target, stash);
                 player.ForesightRequest = (key, currencyInventory, currencyId, targetInventory, targetId,
                     target?.Item.ForeseeSeed ?? 0, preview);
                 await Send(player, InstanceItems.CurrencyApplicationForesightResult(
@@ -1239,13 +1233,32 @@ public static partial class Game
         }
     }
 
-    static Item? ComputeForesightPreview(Player player, ItemMoves.Spot usedSpot, InventoryItem? currency, ItemMoves.Spot targetSpot, InventoryItem? target, AccountStash stash)
+    static async Task<Item?> ComputeForesightPreview(Player player, ItemMoves.Spot usedSpot, InventoryItem? currency, ItemMoves.Spot targetSpot, InventoryItem? target, AccountStash stash)
     {
         if (currency is null || target is null || !target.Item.Foreseeing) return null;
         if (usedSpot.Tab is int pubTab && stash.IsPublic(pubTab)) return null;
+        if (target.Item.MercenaryLocked || (targetSpot.Tab is null && targetSpot.Row == PlayerInventories.MercenaryTemporary)) return null;
         if (RefusedOnWorn(player, currency.Item, targetSpot)) return null;
-        Item? raw = CurrencyResult(player, target.Item, currency.Item.TypeHash,
-            ItemRolls.ForeseeRandom(target.Item, currency.Item.TypeHash));
+        if (GameEvents.FirstCurrencyRefusal(player, target.Item, currency.Item.TypeHash) is not null) return null;
+        var random = ItemRolls.ForeseeRandom(target.Item, currency.Item.TypeHash);
+        string? currencyId = ItemsFor(player).ByHash(currency.Item.TypeHash)?.Id;
+        Item? raw;
+        if (!target.Item.Mirrored && !target.Item.Vestigial
+            && currencyId is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
+            && GameEvents.CurrencyUse.Any)
+        {
+            var currencyContext = new CurrencyUseContext(player, currency.Item, target.Item, random, preview: true);
+            if (await GameEvents.RunCurrencyUse(currencyContext))
+                raw = currencyContext.Refusal is not null ? null : currencyContext.Result;
+            else
+                raw = RefusedByState(player, currency.Item, target.Item) is not null ? null
+                    : CurrencyResult(player, target.Item, currency.Item.TypeHash, random);
+        }
+        else
+            raw = RefusedByState(player, currency.Item, target.Item) is not null ? null
+                : CurrencyResult(player, target.Item, currency.Item.TypeHash, random);
+        if (raw is not null && currencyId != CurrencyEffects.HinekorasLock)
+            raw = GameEvents.ResolveCurrencyCrafted(player, target.Item, raw, currency.Item.TypeHash, random, currency.Item, preview: true);
         return raw is null ? null : ItemRolls.ClearForesee(raw);
     }
 
@@ -1290,7 +1303,7 @@ public static partial class Game
         var stash = StashOf(player);
         var (usedSpot, currency) = currencyId != 0 ? Locate(items, stash, currencyInventory, currencyId) : default;
         var (targetSpot, target) = Locate(items, stash, targetInventory, targetId);
-        Item? preview = ComputeForesightPreview(player, usedSpot, currency, targetSpot, target, stash);
+        Item? preview = await ComputeForesightPreview(player, usedSpot, currency, targetSpot, target, stash);
         player.ForesightRequest = (key, currencyInventory, currencyId, targetInventory, targetId,
             target?.Item.ForeseeSeed ?? 0, preview);
         await Send(player, InstanceItems.CurrencyApplicationForesightResult(
@@ -1308,11 +1321,11 @@ public static partial class Game
         var (firstSpot, first) = Locate(items, stash, req.FirstTargetInventory, req.FirstTargetId);
         var (secondSpot, second) = Locate(items, stash, req.SecondTargetInventory, req.SecondTargetId);
         var previews = new List<Item>(2);
-        Item? firstPreview = ComputeForesightPreview(player, usedSpot, currency, firstSpot, first, stash);
+        Item? firstPreview = await ComputeForesightPreview(player, usedSpot, currency, firstSpot, first, stash);
         if (firstPreview is not null) previews.Add(firstPreview);
         if (req.SecondTargetId != 0 && (req.SecondTargetId != req.FirstTargetId || req.SecondTargetInventory != req.FirstTargetInventory))
         {
-            Item? secondPreview = ComputeForesightPreview(player, usedSpot, currency, secondSpot, second, stash);
+            Item? secondPreview = await ComputeForesightPreview(player, usedSpot, currency, secondSpot, second, stash);
             if (secondPreview is not null) previews.Add(secondPreview);
         }
         Item? primary = firstPreview ?? previews.FirstOrDefault();

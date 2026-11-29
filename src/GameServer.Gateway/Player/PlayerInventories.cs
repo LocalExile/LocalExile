@@ -370,6 +370,7 @@ public sealed partial class PlayerInventories
             if (inTheWay.Any(i => _offered.ContainsKey(i.Id))) { why = "an item offered for sale is in the way"; return null; }
             bool canMerge = inTheWay is [var mergeTarget] && mergeTarget.Item.TypeHash == held.Item.TypeHash
                 && held.Item.MercenaryContract is null && mergeTarget.Item.MercenaryContract is null
+                && held.Item.ContentData is not { Count: > 0 } && mergeTarget.Item.ContentData is not { Count: > 0 }
                 && shape.MaxStack > 1 && mergeTarget.Item.StackSize < shape.MaxStack;
             if (!allowDisplace && inTheWay.Count > 0 && !canMerge) { why = "cell is occupied"; return null; }
             if (inTheWay is [var lockedTarget] && lockedTarget.Item.MercenaryLocked && !IsPermanentMercenaryRow(row))
@@ -380,6 +381,7 @@ public sealed partial class PlayerInventories
             int amount = one ? 1 : held.Item.StackSize;
             if (inTheWay is [var under] && under.Item.TypeHash == held.Item.TypeHash
                 && held.Item.MercenaryContract is null && under.Item.MercenaryContract is null
+                && held.Item.ContentData is not { Count: > 0 } && under.Item.ContentData is not { Count: > 0 }
                 && shape.MaxStack > 1 && under.Item.StackSize < shape.MaxStack)
             {
                 int moved = Math.Min(amount, shape.MaxStack - under.Item.StackSize);
@@ -1304,8 +1306,8 @@ public sealed partial class PlayerInventories
         int max = Math.Max((int)shape.MaxStack, 1), left = item.StackSize;
         var changed = new List<InventoryItem>();
         var added = new List<InventoryItem>();
-        if (max > 1 && item.MercenaryContract is null)
-            foreach (var s in items.Where(i => i.Item.MercenaryContract is null && i.Item.TypeHash == item.TypeHash && i.Item.StackSize < max).OrderByDescending(i => i.Item.StackSize).ToList())
+        if (max > 1 && item.MercenaryContract is null && item.ContentData is not { Count: > 0 })
+            foreach (var s in items.Where(i => i.Item.MercenaryContract is null && i.Item.ContentData is not { Count: > 0 } && i.Item.TypeHash == item.TypeHash && i.Item.StackSize < max).OrderByDescending(i => i.Item.StackSize).ToList())
             {
                 if (left == 0) break;
                 int take = Math.Min(left, max - s.Item.StackSize);
