@@ -7,11 +7,17 @@ public static partial class Game
 
         public double Elapsed(double now) => Math.Max(0, now - Started);
 
+        public bool PeriodActiveAt(double now, double interval, double duration)
+        {
+            double elapsed = Elapsed(now);
+            return elapsed >= interval && elapsed % interval < duration;
+        }
+
         public bool PeriodActive(Player player, double interval, double duration)
         {
-            double now = ResourceEffectsTime(player), elapsed = Elapsed(now);
-            double within = elapsed % interval;
-            bool active = elapsed >= interval && within < duration;
+            double now = ResourceEffectsTime(player);
+            double within = Elapsed(now) % interval;
+            bool active = PeriodActiveAt(now, interval, duration);
             StatsChangeAt(now + (active ? duration : interval) - within, () => ResourceEffectsTime(player));
             return active;
         }
