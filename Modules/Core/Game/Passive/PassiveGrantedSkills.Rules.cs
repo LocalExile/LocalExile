@@ -79,7 +79,7 @@ public static partial class Game
         var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
         return [.. catalog.For(nodes)
             .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
-                || g.EffectId == RaiseSpidersEffect
+                || g.EffectId is RaiseSpidersEffect or "SummonHarbingerOfDirectionsUber"
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
             .. catalog.For(player.Character.DescendancyNodes).Where(g => IsPassiveSpectralCompanion(g.EffectId))];
     }
