@@ -140,12 +140,16 @@ public static partial class Game
         ("ValakosEmbraceOnKillUnique__1", Stat.ChanceToGainValakosEmbracePctOnKill),
     ];
 
+    // The frame publishes a new stats dictionary when its values change.
+    static readonly RuleTable<Player, IReadOnlyDictionary<uint, int>> NoHonouredAllianceChance = new();
+
     public static void HonouredAllianceOnKill(KillContext kill)
     {
         var player = kill.Player;
         if (!CurrentGameWork || !kill.PlayerKill || !kill.Monster.Hostile || player.PlayerLife == 0
             || player.Closed || player.LeavingArea) return;
         var stats = PlayerStatValues(player);
+        if (NoHonouredAllianceChance.TryGetValue(player, out var previous) && ReferenceEquals(previous, stats)) return;
         IReadOnlyList<(byte Row, InventoryItem Item)>? equipment = null;
         IReadOnlyList<WornGrantedSkills.Grant>? grants = null;
         foreach (var (modifier, trigger) in HonouredAllianceTriggers)
@@ -160,13 +164,15 @@ public static partial class Game
                 if (RandomRolls.Chance(chance, 100, AreaRng(player))
                     && StartSpiritChieftainLocked(player, grant.EffectId, grant.Effect, grant.Level, trigger, stats))
                 {
-                    kill.Later(() => SendSpiritChieftain(player));
+                    var owner = player;
+                    kill.Later(() => SendSpiritChieftain(owner));
                     return;
                 }
                 // Matching copies have already contributed to the aggregated chance.
                 break;
             }
         }
+        if (equipment is null) NoHonouredAllianceChance.AddOrUpdate(player, stats);
     }
 
     static bool StartSpiritChieftainLocked(Player player, string skill, int effect, int level, uint trigger,
