@@ -118,15 +118,16 @@ public static partial class Game
         }
 
         SuspendedAreaSpell? CaptureSuspendedAreaSpell(ushort skill, SupportedGem spell, bool area, int addedChaos,
-            DischargeUse? discharge = null)
+            DischargeUse? discharge = null, long criticalIncrease = 0)
         {
             if (SupportedHitInputsFor(Player, skill, area: area, charges: discharge?.Charges, capturedGem: spell)
                 is not { } inputs) return null;
             inputs = WithSuspendedChaos(inputs, addedChaos);
             inputs.Caster.Remove(Stat.KeystoneAncestralBond);
             inputs.Caster.Remove(Stat.DealNoDamageYourself);
-            return new(spell, inputs, SupportedCriticalChance(Player, skill),
-                SupportedCriticalChanceVsBlinded(Player, skill, false), SupportedCriticalChanceVsGround(Player, skill, false),
+            return new(spell, inputs, SupportedCriticalChanceFor(Player, skill, release: false, extraIncrease: criticalIncrease),
+                SupportedCriticalChanceVsBlinded(Player, skill, false, weaponCritical: null, extraIncrease: criticalIncrease),
+                SupportedCriticalChanceVsGround(Player, skill, false, weaponCritical: null, extraIncrease: criticalIncrease),
                 SupportedCriticalMultiplier(Player, skill), CriticalExtraRollsFor(Player, inputs.Caster, spell.Stats),
                 ArcExtraRolls(Player, SkillsFor(Player).EffectId(spell.Effect), inputs.Caster));
         }

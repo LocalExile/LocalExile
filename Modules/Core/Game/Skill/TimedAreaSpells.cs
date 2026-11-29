@@ -67,7 +67,9 @@ public static partial class Game
                 }
                 if (IsBladeVortex(effect))
                 {
-                    ReleaseBladeVortex(Player.Id, gem.Id, SkillArtVariation(Player, gem.Gem), source, CharacterPlayerStats(Player), Current,
+                    if (CaptureBladeVortex(source, CharacterPlayerStats(Player)) is not { } pattern) return;
+                    int art = SkillArtVariation(Player, gem.Gem);
+                    ReleaseBladeVortex(Player.Id, gem.Id, art, source, pattern, RollVortexBlades(pattern), Current,
                         (radius, scale, critIncrease) =>
                         {
                             var at = Player.Walk.Position(ProjectileWorldTime(Player));
@@ -80,6 +82,8 @@ public static partial class Game
                             if (!task.IsCompleted) throw new InvalidOperationException("Blade Vortex contact must not yield.");
                             task.GetAwaiter().GetResult();
                         });
+                    if (suspendExtraAreas is not null && !sacrifice.Triggered)
+                        SuspendBladeVortex(gem, source, Player.Walk.Position(now), aim, art, pattern, sacrifice);
                     return;
                 }
                 if (VolatileDeadEffect(effect))
