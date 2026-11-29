@@ -211,7 +211,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   [RE terminal geometry](../docs/re/projectiles/tornado-geometry.md).
 - Kinetic Bolt's zig-zags (including multi-projectile volley parity). Docs: [11](../docs/protocol/11-skills.md) Â§10.
 - Mirage Archer spawns non-blocking on the client (`Positioned.blocking = false`, `flags1 0x08`) so it does not trap
-  player movement onto diagonals. Docs: [11](../docs/protocol/11-skills.md) Â§10.
+  player movement onto diagonals. Its attacks select the nearest eligible target within 80 cells through the area grid.
+  Docs: [11](../docs/protocol/11-skills.md) Â§10.
 - Ice Nova of Frostbolts expands from up to two active player Frostbolt projectiles near the aimed point with its native
   more-damage multiplier (not checked live). Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Double Strike of Momentum gains stages per started pair of swings, including Multistrike repeats. The stage counter,
