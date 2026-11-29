@@ -177,6 +177,12 @@ public readonly record struct ChatAvailability(bool Afk, string AfkMessage, bool
 /// <summary>Where the framework hands over to the league's code, the modules and the mods.</summary>
 public static class GameEvents
 {
+    static GameEvents()
+    {
+        Item.ModsWireOf = ResolveItemModsWire;
+        Item.ExtraModsOf = ResolveItemExtraMods;
+    }
+
     /// <summary>Adjust an entity's walking speed (cells/second) before its movement is resolved and presented.</summary>
     public static readonly GameEvent<Func<Player, uint, double, double>> MovementSpeed = new();
 
@@ -801,9 +807,34 @@ public static class GameEvents
     /// <summary>A currency orb is about to craft a target item: return a replacement crafted item to override the default roll,
     /// or null to leave the default crafting roll unchanged.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, Random, Task<Item?>>> CurrencyCrafting = new();
+    /// <summary>A currency item applied to (or previewed via Hinekora's Lock on) a target item, carrying the full
+    /// currency <see cref="Item"/> (for <see cref="Item.GemExperience"/> / <see cref="Item.ContentData"/>). Runs before
+    /// vanilla corrupted-target gates so mods can handle custom currencies on corrupted items; stops once a subscriber
+    /// sets <see cref="CurrencyUseContext.Result"/> or <see cref="CurrencyUseContext.Refusal"/>.</summary>
+    public static readonly GameEvent<Func<CurrencyUseContext, Task>> CurrencyUse = new();
+    /// <summary>A currency craft transformed a target item (normal crafting, Hinekora's Lock foresight preview, or
+    /// bench rolls such as Ancient Orb / Vaal corruption). Runs after the result is built so mods can carry,
+    /// revalidate, or strip their own <see cref="Item.ContentData"/> keys across base, unique, or rarity changes.</summary>
+    public static readonly GameEvent<Action<CurrencyCraftedContext>> CurrencyCrafted = new();
     /// <summary>Why this currency (its type HASH32) may not be used on the target item, for the log; null for no
     /// objection. The first objection wins, before anything is spent.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
+    /// <summary>Optional <c>Mods</c>-component wire extension for an item (flag-only bits, bit-6 bytes before
+    /// <c>RelicStyle</c>, and bit-7 bytes between <c>MagicProperties</c> and <c>MemoryStrands</c>). Filtered by the
+    /// active league (<see cref="GameArea.Current"/> / <see cref="Program.ViewOf"/> / <see cref="Program.ActingPlayer"/>;
+    /// league-only subscribers are skipped when no league context is active); subscribers should still check their own
+    /// <see cref="Item.ContentData"/> key for fast early-out.</summary>
+    public static readonly GameEvent<Func<Item, ItemModsWireExtension>> ItemModsWire = new();
+    /// <summary>Extra modifiers derived for an item (sent in <c>MagicProperties</c> and included in item stats,
+    /// requirements, modifier scaling and item-granted skills/supports without mutating <see cref="Item.Mods"/> or
+    /// persisting derived rows). Filtered by the active league (<see cref="GameArea.Current"/> / <see cref="Program.ViewOf"/>
+    /// / <see cref="Program.ActingPlayer"/>; league-only subscribers are skipped when no league context is active);
+    /// subscribers should still check their own <see cref="Item.ContentData"/> key and return a cached list when possible.</summary>
+    public static readonly GameEvent<Func<Item, IReadOnlyList<ItemMod>?>> ItemExtraMods = new();
+    /// <summary>Additional passive skill graph ids granted to a player from their active items or mod state,
+    /// deduplicated against allocated passives and applied with their stats, attributes (including equipment
+    /// qualification) and self-buffs during equipment stat resolution.</summary>
+    public static readonly GameEvent<Action<Player, IReadOnlyList<Item>, ISet<ushort>>> GrantedPassives = new();
     /// <summary>Adjust the death experience penalty percentage (0..100) before XP is deducted.</summary>
     public static readonly GameEvent<Func<Player, decimal, Task<decimal>>> DeathPenaltyPct = new();
     /// <summary>Fired after player death presentation has been sent.</summary>
@@ -1065,6 +1096,126 @@ public static class GameEvents
                 return answer;
         }
         return null;
+    }
+
+    public static async Task<bool> RunCurrencyUse(CurrencyUseContext context)
+    {
+        if (!CurrencyUse.Any) return false;
+        foreach (var (owner, run) in CurrencyUse.Subscribers(context.Player))
+        {
+            await GameEventOwners.Guard(owner, nameof(CurrencyUse), () => run(context));
+            if (context.Refusal is not null || context.Result is not null) return true;
+        }
+        return false;
+    }
+
+    public static Item ResolveCurrencyCrafted(Player player, Item before, Item result, uint currencyTypeHash,
+        Random random, Item? currency = null, bool preview = false)
+    {
+        if (!CurrencyCrafted.Any) return result;
+        var context = new CurrencyCraftedContext(player, before, result, currencyTypeHash, random, currency, preview);
+        foreach (var (owner, run) in CurrencyCrafted.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(CurrencyCrafted), () => run(context));
+        return context.Result;
+    }
+
+    /// <summary>The active league for ambient item hooks (<see cref="ItemModsWire"/>, <see cref="ItemExtraMods"/>):
+    /// checks the explicit viewer/acting player first, then the current thread's <see cref="GameArea"/>.</summary>
+    internal static LeagueRuntime? CurrentLeague() =>
+        (Program.ViewOf.Value ?? Program.ActingPlayer.Value) is { } player ? Program.LeagueFor(player)
+        : GameArea.Current?.League;
+
+    /// <summary>Temporarily binds <see cref="Program.ActingPlayer"/> on a synchronous path when ambient item hooks are
+    /// subscribed and no league context is active (for example, direct off-frame calls). Zero-allocation fast path when
+    /// no ambient item hook has subscribers.</summary>
+    public readonly ref struct ItemLeagueScope
+    {
+        readonly Player? _previous;
+        readonly bool _active;
+
+        public ItemLeagueScope(Player player)
+        {
+            if ((ItemExtraMods.Any || ItemModsWire.Any) && CurrentLeague() is null)
+            {
+                _previous = Program.ActingPlayer.Value;
+                Program.ActingPlayer.Value = player;
+                _active = true;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_active) Program.ActingPlayer.Value = _previous;
+        }
+    }
+
+    public static ItemModsWireExtension ResolveItemModsWire(Item item)
+    {
+        var subscribers = ItemModsWire.Snapshot;
+        if (subscribers.IsEmpty) return default;
+        var league = CurrentLeague();
+        ushort extraFlags = 0;
+        byte[]? beforeRelic = null;
+        byte[]? afterMagic = null;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (league is not null ? !subscriber.AppliesTo(league)
+                : subscriber.Rank is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank)
+                continue;
+            ItemModsWireExtension ext;
+            try { ext = subscriber.Run(item); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(ItemModsWire), ex); continue; }
+            extraFlags |= ext.ExtraFlags;
+            if (beforeRelic is null && ext.BeforeRelic is { Length: > 0 } br) beforeRelic = br;
+            if (afterMagic is null && ext.AfterMagicProperties is { Length: > 0 } am) afterMagic = am;
+        }
+        return new(extraFlags, beforeRelic, afterMagic);
+    }
+
+    public static IReadOnlyList<ItemMod>? ResolveItemExtraMods(Item item)
+    {
+        var subscribers = ItemExtraMods.Snapshot;
+        if (subscribers.IsEmpty) return null;
+        var league = CurrentLeague();
+        IReadOnlyList<ItemMod>? single = null;
+        List<ItemMod>? combined = null;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (league is not null ? !subscriber.AppliesTo(league)
+                : subscriber.Rank is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank)
+                continue;
+            IReadOnlyList<ItemMod>? added;
+            try { added = subscriber.Run(item); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(ItemExtraMods), ex); continue; }
+            if (added is not { Count: > 0 }) continue;
+            if (single is null) { single = added; continue; }
+            if (combined is null)
+            {
+                combined = new List<ItemMod>(single.Count + added.Count);
+                for (int k = 0; k < single.Count; k++) combined.Add(single[k]);
+            }
+            for (int k = 0; k < added.Count; k++) combined.Add(added[k]);
+        }
+        return combined ?? single;
+    }
+
+    public static HashSet<ushort>? CollectGrantedPassives(Player player, IReadOnlyList<Item> activeItems)
+    {
+        var subscribers = GrantedPassives.Snapshot;
+        if (subscribers.IsEmpty) return null;
+        var league = Program.LeagueFor(player);
+        HashSet<ushort>? granted = null;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            granted ??= [];
+            try { subscriber.Run(player, activeItems, granted); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(GrantedPassives), ex); }
+        }
+        return granted is { Count: > 0 } ? granted : null;
     }
 
     public static async Task<decimal> ResolveDeathPenaltyPct(Player player, decimal percent)

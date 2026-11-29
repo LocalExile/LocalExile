@@ -471,3 +471,60 @@ public sealed class VendorRecipeContext
         if (any && !string.IsNullOrWhiteSpace(recipeName)) _recipes.Add(recipeName);
     }
 }
+
+/// <summary>A currency item being applied to (or previewed via Hinekora's Lock on) a target item (<see cref="GameEvents.CurrencyUse"/>).</summary>
+public sealed class CurrencyUseContext(
+    Player player,
+    GameServer.Core.Protocol.Instance.Item currency,
+    GameServer.Core.Protocol.Instance.Item target,
+    Random random,
+    bool preview = false)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    /// <summary>The currency item being used (carries <c>TypeHash</c>, <c>GemExperience</c>, <c>ContentData</c>, etc.).</summary>
+    public GameServer.Core.Protocol.Instance.Item Currency { get; } = currency;
+    public GameServer.Core.Protocol.Instance.Item Target { get; } = target;
+    public Random Random { get; } = random;
+    /// <summary>True when computing a Hinekora's Lock foresight preview (must be pure: spend nothing and perform no side effects).</summary>
+    public bool Preview { get; } = preview;
+    /// <summary>Replacement target item returned by a subscriber; setting this claims the currency use.</summary>
+    public GameServer.Core.Protocol.Instance.Item? Result { get; set; }
+    /// <summary>Optional refusal reason; when set, blocks crafting without consuming the currency.</summary>
+    public string? Refusal { get; set; }
+    /// <summary>Optional client item-error code (<c>ClientStrings</c> row + 1) sent when <see cref="Refusal"/> is set.</summary>
+    public ushort? ErrorCode { get; set; }
+}
+
+/// <summary>A currency craft that transformed a target item (<see cref="GameEvents.CurrencyCrafted"/>). Subscribers may
+/// inspect <see cref="Before"/> and <see cref="Result"/> and assign an adjusted <see cref="Result"/> (for example,
+/// preserving, revalidating, or stripping their own <see cref="GameServer.Core.Protocol.Instance.Item.ContentData"/>
+/// keys across base, unique, or rarity changes).</summary>
+public sealed class CurrencyCraftedContext(
+    Player player,
+    GameServer.Core.Protocol.Instance.Item before,
+    GameServer.Core.Protocol.Instance.Item result,
+    uint currencyTypeHash,
+    Random random,
+    GameServer.Core.Protocol.Instance.Item? currency = null,
+    bool preview = false)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    /// <summary>The target item before the currency was applied.</summary>
+    public GameServer.Core.Protocol.Instance.Item Before { get; } = before;
+    /// <summary>The currency item applied, when crafted from an inventory/stash stack (null for virtual bench rolls).</summary>
+    public GameServer.Core.Protocol.Instance.Item? Currency { get; } = currency;
+    /// <summary>The <c>BaseItemTypes</c> HASH32 of the currency applied.</summary>
+    public uint CurrencyTypeHash { get; } = currencyTypeHash;
+    public Random Random { get; } = random;
+    /// <summary>True when computing a Hinekora's Lock foresight preview (must be pure: spend nothing and perform no side effects).</summary>
+    public bool Preview { get; } = preview;
+    /// <summary>The transformed item; subscribers may replace it (null assignments are ignored so the item cannot be dropped).</summary>
+    public GameServer.Core.Protocol.Instance.Item Result
+    {
+        get => _result;
+        set { if (value is not null) _result = value; }
+    }
+    GameServer.Core.Protocol.Instance.Item _result = result;
+}
