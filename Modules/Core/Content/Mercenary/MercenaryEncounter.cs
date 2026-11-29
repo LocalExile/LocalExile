@@ -761,7 +761,7 @@ public sealed partial class MercenaryModule
                 ownedLooks: looks, extraMods: MercenaryEquipment.Effects(wild.Equipment, wild.Difficulty),
                 ownedKit: KitOf(player, variety, build, run.Level, run.Seed), shape: o => o with
                 {
-                    Name = wild.Name, MercenaryBuild = build.Hash16,
+                    Name = wild.Name, MercenaryBuild = build.Hash16, HideMinimapIcon = true, // as when idle (PlaceWilds)
                     StateMachine = States(variety, MercenaryWire.DuelStates), HasDialogue = false, NpcFlags = 0,
                     Skills = WithPortalOut(player, variety, run.Level, o.Skills),
                 });
