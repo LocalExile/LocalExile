@@ -33,8 +33,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Generic Rage (#281), including effective-Rage scaling (`rage_effect_+%`) for per-Rage attack speed (Crave the Slaughter), armour, movement speed and stun threshold. Docs: [26](../docs/protocol/26-rage.md).
 - Berserk requires and drains Rage, scales its effects, and holds its cooldown until the buff ends.
 - Withering Step grants Elusive and Phasing, Withers each enemy once per use, and holds Blink recovery while active.
-- Plague Bearer stores damage from the caster's poisons and spends it on a moving chaos aura that returns to
-  incubation when depleted.
+- Plague Bearer displays its stored value in the native buff. Infection damage and drain use the value at the start
+  of infection. It returns to incubation when depleted.
 - Corrupting Fever applies stacking Corrupted Blood on the caster's hits and refreshes after enough Life is spent.
 - Energy Blade transforms active swords and preserves their sockets. Its lightning damage follows maximum Energy
   Shield, including fixed Life-based shield values.

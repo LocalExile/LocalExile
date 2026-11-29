@@ -9,6 +9,7 @@ public static partial class Game
     internal const ushort PlagueBearerAuraBuffRow = 1382; // BuffDefinitions corrosive_shroud_aura
     internal const ushort PlagueBearerAtMaxBuffRow = 1417; // BuffDefinitions corrosive_shroud_at_max_damage
     internal const int PlagueBearerBaseRadius = 24;
+    const uint PlagueBearerRing = 3434; // MiscAnimated.CorrosiveShroudRadiusEffect
 
     internal enum PlagueBearerMode { Off, Incubating, Infecting }
 
@@ -16,8 +17,9 @@ public static partial class Game
     {
         public PlagueBearerMode Mode;
         public ushort Skill;
-        public int Effect, Epoch, LastShownPercent = -1;
-        public double Stored, MaxStored, GainPct, RatePct, LessPoisonPct, LastTickAt;
+        public int Effect, Epoch, Radius;
+        public (uint Stored, uint Maximum, uint Mode, uint Radius)? LastShown;
+        public double Stored, MaxStored, GainPct, RatePct, LessPoisonPct, LastTickAt, InfectionStartValue;
         public object? Rules;
         public GemSourceLifetimes.SourceLifetime? Source;
         public readonly Dictionary<uint, double> AuraCarry = [];
@@ -91,6 +93,7 @@ public static partial class Game
 
         var state = PlagueBearers.GetValue(player, static _ => new());
         bool current = PlagueBearerCurrentLocked(player, state);
+        state.Radius = SkillRadius(player, PlagueBearerBaseRadius, gem.Stats, spell: true, gem.Effect, playerStats);
         if (!current)
         {
             state.Mode = PlagueBearerMode.Incubating;
@@ -105,7 +108,7 @@ public static partial class Game
             state.RatePct = ratePct;
             state.LessPoisonPct = lessPoisonPct;
             state.LastTickAt = now;
-            state.LastShownPercent = -1;
+            state.LastShown = null;
             PresentPlagueBearerBuffsLocked(player, state, force: true);
             MarkPlayerStats(player, PlayerStatStep.Sources);
             ProjectilesFor(player).Enqueue(() => SendCharacterStats(player, PlayerStatChange.Sources));
@@ -122,6 +125,7 @@ public static partial class Game
         {
             if (automated ? state.Stored < state.MaxStored - 1e-6 : state.Stored <= 0) return false;
             state.Mode = PlagueBearerMode.Infecting;
+            state.InfectionStartValue = state.Stored;
             state.LastTickAt = now;
             PresentPlagueBearerBuffsLocked(player, state, force: true);
             MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -160,17 +164,16 @@ public static partial class Game
 
     static void PresentPlagueBearerBuffsLocked(Player player, PlagueBearerState state, bool force = false)
     {
-        int percent = state.MaxStored > 0
-            ? Math.Clamp((int)Math.Floor(100.0 * state.Stored / state.MaxStored + 1e-9), 0, 100) : 0;
-        if (!force && percent == state.LastShownPercent) return;
-        state.LastShownPercent = percent;
-        var activeSkill = SkillsFor(player).ActionHash(state.Effect) is ushort action
-            ? (state.Skill, action) : ((ushort, ushort)?)null;
         bool infecting = state.Mode == PlagueBearerMode.Infecting;
+        uint maximum = (uint)Math.Clamp(state.MaxStored, 0, uint.MaxValue);
+        uint stored = (uint)Math.Clamp(infecting ? Math.Ceiling(state.Stored) : Math.Floor(state.Stored), 0, maximum);
+        var shown = (Stored: stored, Maximum: maximum, Mode: infecting ? 1u : 0u, Radius: (uint)state.Radius);
+        if (!force && state.LastShown == shown) return;
+        state.LastShown = shown;
         bool atMax = !infecting && state.MaxStored > 0 && state.Stored >= state.MaxStored - 1e-6;
+        // The native CorrosiveShroudBuff reads five words from its list.
         player.Area.Buffs.Set(player.Id, new(PlagueBearerBuffRow, player.Id, state.Skill,
-            ActiveSkill: activeSkill, DisplayState: (byte)(infecting ? 1 : 0),
-            Stacks: (ushort)percent, KeepInstance: true));
+            List: [shown.Stored, shown.Maximum, shown.Mode, shown.Radius, PlagueBearerRing], KeepInstance: true));
         if (infecting)
         {
             player.Area.Buffs.Clear(player.Id, PlagueBearerAccumulatingBuffRow, player.Id);
@@ -198,7 +201,7 @@ public static partial class Game
         ClearPlagueBearerAuraMarksLocked(player, state);
         state.Mode = PlagueBearerMode.Off;
         state.Stored = 0;
-        state.LastShownPercent = -1;
+        state.LastShown = null;
         player.Area.Buffs.Clear(player.Id, PlagueBearerBuffRow, player.Id);
         player.Area.Buffs.Clear(player.Id, PlagueBearerAccumulatingBuffRow, player.Id);
         player.Area.Buffs.Clear(player.Id, PlagueBearerAtMaxBuffRow, player.Id);
@@ -225,12 +228,12 @@ public static partial class Game
         return true;
     }
 
-    internal static void PlagueBearerOnPoisonInflictedLocked(Player player, double perSecond, double seconds, int count)
+    internal static void PlagueBearerOnPoisonInflictedLocked(Player player, double expectedPoisonDamage)
     {
-        if (perSecond <= 0 || seconds <= 0 || count <= 0) return;
+        if (expectedPoisonDamage <= 0) return;
         if (!PlagueBearers.TryGetValue(player, out var state) || state.Mode != PlagueBearerMode.Incubating) return;
         if (!PlagueBearerCurrentLocked(player, state) || state.Stored >= state.MaxStored) return;
-        double added = perSecond * seconds * count * (state.GainPct / 100d);
+        double added = expectedPoisonDamage * (state.GainPct / 100d);
         if (added <= 0) return;
         bool wasMax = state.Stored >= state.MaxStored - 1e-6;
         state.Stored = Math.Min(state.MaxStored, state.Stored + added);
@@ -258,7 +261,7 @@ public static partial class Game
             var gem = SupportedSkill(player, state.Skill);
             var playerStats = CharacterPlayerStats(player);
             ReadPlagueBearerStats(player, gem, playerStats, out state.MaxStored, out state.GainPct, out state.RatePct, out state.LessPoisonPct);
-            double dps = state.MaxStored * (state.RatePct / 100d);
+            double dps = state.InfectionStartValue * (state.RatePct / 100d);
             if (dps <= 0 || state.Stored <= 0)
             {
                 state.Stored = 0;
@@ -269,7 +272,7 @@ public static partial class Game
             double effectiveDt = drained / dps;
             state.Stored = Math.Max(0, state.Stored - drained);
 
-            int radius = SkillRadius(player, PlagueBearerBaseRadius, gem.Stats, spell: true, gem.Effect, playerStats);
+            int radius = state.Radius = SkillRadius(player, PlagueBearerBaseRadius, gem.Stats, spell: true, gem.Effect, playerStats);
             var origin = player.Walk.Position(now);
             var seen = new HashSet<uint>();
             if (!InGracePeriod(player))
