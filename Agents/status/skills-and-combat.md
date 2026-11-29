@@ -5,6 +5,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Black Zenith's socketed Fireball gains hit damage and an ordinary stored-use cooldown, and its Spark has shorter skill duration.
 - Bloodthirst uses the shared Low Life condition for added physical weapon damage and its quality bonus.
 - Replica Stampede's socketed travel damage modifier applies to hits, ailments and Flame Dash burning ground.
 - Item Rarity and Item Quantity on degeneration deaths follow the oldest active effect among ignite, bleed, poison,

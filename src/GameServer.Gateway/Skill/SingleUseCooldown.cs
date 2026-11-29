@@ -21,7 +21,7 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
             : (Get(own, Stat.SkillCooldownIs4Seconds) != 0 || Get(player, Stat.SkillCooldownIs4Seconds) != 0)
                 ? 4000
                 : native;
-        int ms = ActorScale.Saturate((long)baseMs + additionalMilliseconds
+        int ms = ActorScale.Saturate((long)baseMs + additionalMilliseconds + Get(own, Stat.ProjectileSpellCooldownModifierMs)
             + Get(player, Stat.VirtualCooldownModifierMs) + Get(own, Stat.VirtualCooldownModifierMs));
         long uses = skills.CooldownUses(effect, level);
         if (uses <= 0 && ms > 0) uses = 1;
