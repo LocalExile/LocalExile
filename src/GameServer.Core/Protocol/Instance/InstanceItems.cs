@@ -63,6 +63,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public byte Intangibility { get; init; }
     public byte? RelicStyle { get; init; }
 
+    /// <summary>A Crucible weapon tree, written as the Mods component's flag bit 7 record after the magic properties.
+    /// Null sends no tree; the client's reader never runs and the item shows none.</summary>
+    public WeaponTree? WeaponTree { get; init; }
+
     /// <summary>The AlternateQualityTypes row, for catalysts or map chisels. Null uses ordinary quality;
     /// an alternate type carries its amount in ObjectMagicProperties, not the ordinary Quality component.</summary>
     public byte? AlternateQualityType { get; init; }
@@ -310,15 +314,27 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     ItemModsWireExtension ext = ModsWireOf is { } modsWire ? modsWire(this) : default;
                     byte[]? beforeRelic = ext.BeforeRelic is { Length: > 0 } br ? br : null;
                     byte[]? afterMagic = ext.AfterMagicProperties is { Length: > 0 } am ? am : null;
+                    // A Crucible tree rides in the same place: flag bit 7, right after the magic properties. One record
+                    // fits there, so a mod's extension bytes win and the tree is left out rather than shifting the
+                    // trailing bytes the client reads next.
+                    WeaponTree? tree = afterMagic is null ? WeaponTree : null;
+                    // The client writes a real tree only for an identified, non-foreseeing item (0x1421e5fc8 tests
+                    // Identified and !Foreseeing before 0x1424bd880); an unidentified one carries the record's balance
+                    // row and progress with the flag at 0, no bitsets and no nodes, and shows none of their stats.
+                    bool revealTree = tree is not null && Identified && !Foreseeing;
                     ushort flags = (ushort)((Mirrored ? 0x2 : 0) | (Split ? 0x4 : 0) | (Synthesised ? 0x20 : 0)
                         | (Foreseeing ? 0x100 : 0) | (Foulborn ? 0x200 : 0) | (RelicStyle is not null ? 0x10 : 0)
-                        | (Vestigial ? 0x400 : 0) | (beforeRelic is not null ? 0x40 : 0) | (afterMagic is not null ? 0x80 : 0)
+                        | (Vestigial ? 0x400 : 0) | (beforeRelic is not null ? 0x40 : 0)
+                        | (afterMagic is not null || tree is not null ? 0x80 : 0)
                         | (ext.ExtraFlags & ~coreAndSlotFlags));
                     w.U8(ItemLevel).U8((byte)Math.Clamp(RequiredLevel ?? LevelRequirementOf?.Invoke(this) ?? 0, 0, 255)).U16(flags);
                     if (beforeRelic is not null) w.Bytes(beforeRelic);
                     if (RelicStyle is byte relic) w.U8(relic);
-                    MagicProperties(w);
+                    // The tree record draws the tree; the same nodes must also sit in the hidden mod list, because that
+                    // is what the stat calculation reads (the tree record itself only renders).
+                    MagicProperties(w, revealTree ? tree!.AllocatedMods : null);
                     if (afterMagic is not null) w.Bytes(afterMagic);
+                    else tree?.Write(w, revealTree);
                     w.U8(MemoryStrands).U8(Intangibility);
                     break;
                 }
@@ -411,11 +427,14 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// bit 5. A mod (0x142436e50): u16 Mods.dat HASH16 (unknown → "Deserialised a mod that we don't recognise"), then a
     /// signed compact (0x141e4c7e0) per stat of the row.
     /// </summary>
-    void MagicProperties(BlobWriter w)
+    /// <param name="treeNodes">The weapon tree's allocated nodes, if the record is being sent: they are hidden mods the
+    /// tooltip does not print but the client counts, which is how an allocated node shows its effect.</param>
+    void MagicProperties(BlobWriter w, IReadOnlyList<ItemMod>? treeNodes)
     {
         IReadOnlyList<ItemMod> mods = Mods;
         if (ExtraModsOf?.Invoke(this) is { Count: > 0 } extra)
             mods = mods.Count == 0 ? extra : [.. mods, .. extra];
+        if (treeNodes is { Count: > 0 }) mods = [.. mods, .. treeNodes];
         global::GameServer.Core.Protocol.Instance.MagicProperties.Write(w, (byte)Rarity, Identified, mods, nameWords: NameWords, customName: CustomName, u7a: FracturedCount,
             alternateQualityType: AlternateQualityType, alternateQuality: Quality);
     }

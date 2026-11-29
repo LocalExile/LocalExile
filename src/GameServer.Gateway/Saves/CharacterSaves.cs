@@ -21,6 +21,13 @@ public static class CharacterSaves
     /// in and its stat values.</summary>
     public sealed record SavedMod(string Id, ModSection Section, List<int> Values);
 
+    /// <summary>A Crucible weapon tree: the record the client draws (see <see cref="WeaponTree"/>), plus one
+    /// <see cref="SavedMod"/> per set bit of <see cref="NodeMask"/>, in slot order. Node mods keep their Id, so a save
+    /// made before game data moved still reads back by name; an unknown one stops the login instead of losing the tree.
+    /// A save without a tree predates Crucible support and carries none.</summary>
+    public sealed record SavedWeaponTree(uint BalanceRow, uint Progress, ushort NodeMask, ushort AllocatedMask,
+        ushort LeftMask, ushort RightMask, List<byte>? TierPicks = null, List<SavedMod>? Nodes = null);
+
     /// <summary>Mods: null in saves from before mods (the item gets its type's implicits again), else every mod.
     /// A missing defence roll keeps the old minimum (zero); raw 32 preserves the native special state. Saves from before
     /// influences, split and synthesised read as none of them.</summary>
@@ -50,6 +57,7 @@ public static class CharacterSaves
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Foulborn { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public MercenaryContractData? MercenaryContract { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool MercenaryLocked { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SavedWeaponTree? WeaponTree { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Note { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? CustomName { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? SkillBarGemId { get; init; }
@@ -816,7 +824,23 @@ public static class CharacterSaves
             BrequelFruitLevel = i.BrequelFruitLevel, Foulborn = i.Foulborn,
             MercenaryContract = i.MercenaryContract, MercenaryLocked = i.MercenaryLocked,
             Note = i.Note, CustomName = i.CustomName, SkillBarGemId = i.SkillBarGemId,
-            ContentData = i.ContentData is { Count: > 0 } data ? new(data, StringComparer.Ordinal) : null, MapKey = i.MapKey };
+            ContentData = i.ContentData is { Count: > 0 } data ? new(data, StringComparer.Ordinal) : null, MapKey = i.MapKey,
+            WeaponTree = i.WeaponTree is null ? null : ToSaved(i.WeaponTree, mods) };
+
+    /// <summary>A tree as the save holds it: one SavedMod per node, by Id so the tree survives a game-data refresh.</summary>
+    static SavedWeaponTree ToSaved(WeaponTree t, ModCatalog? mods) => new(t.BalanceRow, t.Progress, t.NodeMask,
+        t.AllocatedMask, t.LeftMask, t.RightMask, [.. t.TierPicks],
+        [.. t.Nodes.Select(m => new SavedMod(mods?.ByHash(m.Hash)?.Id ?? $"0x{m.Hash:x4}", m.Section, [.. m.Values]))]);
+
+    /// <summary>The tree again. A node the game data no longer knows stops the login through
+    /// <see cref="FromSaved(SavedMod, ModCatalog)"/>, so a stale save never loses its tree silently.</summary>
+    static WeaponTree FromSaved(SavedWeaponTree t, ModCatalog mods) => new()
+    {
+        BalanceRow = t.BalanceRow, Progress = t.Progress, NodeMask = t.NodeMask, AllocatedMask = t.AllocatedMask,
+        LeftMask = t.LeftMask, RightMask = t.RightMask,
+        TierPicks = t.TierPicks is { Count: 5 } tiers ? [.. tiers] : [0xff, 0xff, 0xff, 0xff, 0xff],
+        Nodes = t.Nodes is null ? [] : [.. t.Nodes.Select(m => FromSaved(m, mods))],
+    };
 
     /// <summary>The item again, with its socketed gems and mods. A type, gem or mod the game data doesn't know throws
     /// <see cref="UnknownSavedItemException"/>: dropping it would lose it at the next save.</summary>
@@ -851,6 +875,7 @@ public static class CharacterSaves
             RelicStyle = s.RelicStyle, ScryingAreaHash = s.ScryingAreaHash, Note = s.Note, CustomName = s.CustomName, SkillBarGemId = s.SkillBarGemId,
             ContentData = s.ContentData is { Count: > 0 } data ? new Dictionary<string, string>(data, StringComparer.Ordinal) : null,
             MapKey = s.MapKey,
+            WeaponTree = s.WeaponTree is null ? null : FromSaved(s.WeaponTree, catalog.Mods),
         };
         if (s.Mods is not null) item = item with { Mods = [.. s.Mods.Select(m => FromSaved(m, catalog.Mods))] };
         // Repair the missing base socket on old ordinary items only if the saved implicit still grants it.

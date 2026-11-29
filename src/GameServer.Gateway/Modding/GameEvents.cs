@@ -1175,10 +1175,17 @@ public static class GameEvents
 
     public static IReadOnlyList<ItemMod>? ResolveItemExtraMods(Item item)
     {
+        // A Crucible tree adds the item's allocated nodes to every list the stat calculation reads. The record itself
+        // only draws the tree (Agents/docs/protocol/13-items.md §2g), and an unidentified or foreseeing item shows no
+        // tree at all, so its nodes are not counted either.
+        IReadOnlyList<ItemMod>? tree = item.WeaponTree is { } weaponTree && item.Identified && !item.Foreseeing
+            ? weaponTree.AllocatedMods : null;
+        if (tree is { Count: 0 }) tree = null;
+
         var subscribers = ItemExtraMods.Snapshot;
-        if (subscribers.IsEmpty) return null;
+        if (subscribers.IsEmpty) return tree;
         var league = CurrentLeague();
-        IReadOnlyList<ItemMod>? single = null;
+        IReadOnlyList<ItemMod>? single = tree;
         List<ItemMod>? combined = null;
         for (int i = 0; i < subscribers.Length; i++)
         {
