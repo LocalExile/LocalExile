@@ -218,7 +218,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   `EASMercenaryPortalOut` exit (`portal_out_01`) is sent before removal; its portal is not yet confirmed visible live.
   Encounters are rolled before generation and declared with `MercenaryPlugin` (one byte, the MercenaryClasses row), so
   both sides build the class's camp room; the Mercenary stands on its spawn marker, Scarab of Infamy escorts on its two
-  party markers.
+  party markers, without map icons. Rucksack items fill from cell (0,0), the cell the client's Take Item checks.
+  A duel won in the campaign recruits for that area and the next two (the map only in maps). A hired Mercenary is the
+  owner's minion of kind `0x49` under the default attack, which shows its portrait and life bar top-left.
   Verified live on 3.29.3d.
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Ritual: maps and Act 2 campaign altars, waves, Tribute, Favour window, Vessels, Scarabs, Atlas, and Omens.
