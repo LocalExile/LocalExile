@@ -21,9 +21,14 @@ public static partial class Game
         Stat.MinimumAddedPhysicalDamageTaken, Stat.MaximumAddedPhysicalDamageTaken, Stat.LifeGrantedWhenHitByAttacks, Stat.ManaGrantedWhenHitByAttacks,
         Stat.EnemyGrantXRageOnStun, Stat.EnemyChanceToDoubleStunDurationPctVsSelf,
         Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad, Stat.ManaLeechOnAnyDamageWhenHitByAttackPermyriad,
-        Stat.AlchemistsMarkGrantAttackerXFlaskChargesWhenHitOncePer3s,
+        Stat.PenanceMarkSummonPhantasmsWhenHit, Stat.AlchemistsMarkGrantAttackerXFlaskChargesWhenHitOncePer3s,
         Stat.AlchemistsMarkIgniterCreatesBurningGroundPctIgniteDamage, Stat.AlchemistsMarkPoisonerCreatesCausticGroundPctPoisonDamage
     ];
+
+    const string PacifyEffect = "Pacify";
+
+    internal static bool MonsterDamageSuppressed(SpawnedMonster m, double now) =>
+        m.HasCurses && m.Curses.DelayedStat(Stat.BaseDealNoDamage, now) > 0;
 
     static readonly RuleTable<SkillCatalog, IReadOnlyDictionary<uint, int>> TemporalChainsOnHitStats = new();
 
@@ -129,7 +134,8 @@ public static partial class Game
             n => GolemStat(playerStats, n) + (n == SkillDurationModifiers.IncreasedDuration ? Get(Stat.CurseDurationPlusPct) + Get(Stat.CurseSkillEffectDurationPlusPct) : 0),
             n => Own(n) + (n == SkillDurationModifiers.IncreasedDuration ? Own(Stat.BaseCurseDurationPlusPct) : 0));
         bool temporalChains = effect == "TemporalChains";
-        double rate = RecipientEffectTime.Rate(5, n => recipientEffects[n], temporalChains);
+        bool pacify = Own(Stat.CursePacifiesAfter60Pct) != 0;
+        double rate = pacify ? 1 : RecipientEffectTime.Rate(5, n => recipientEffects[n], temporalChains);
         seconds *= Math.Max(0, 1 + Own(Stat.HextouchSupportCurseDurationPlusPctFinal) / 100d);
         uint caster = casterId ?? auraSource ?? player.Id;
         int damageTaken = GolemStat(playerStats, Stat.EnemiesDamageTakenPlusPctWhileCursed);
@@ -162,6 +168,17 @@ public static partial class Game
             if (radius > 0)
                 transfer = new(effect, radius, curseStats, playerStats, addedEffect, effectMultiplier);
         }
+        var later = transferred?.Delayed;
+        if (transferred is null && pacify && double.IsFinite(until) && until > now
+            && Math.Max(0, 1 + increased / 100d) * more > 0)
+        {
+            const ushort pacifiedBuff = 2340;
+            later = new(pacifiedBuff, now + (until - now) * .6, new Dictionary<uint, int>
+            {
+                [Stat.BaseDealNoDamage] = 1,
+                [Stat.EnemiesPacifiedByYouTakePlusPctDamage] = Get(Stat.EnemiesPacifiedByYouTakePlusPctDamage),
+            });
+        }
         var curse = new MonsterCurses.Curse(caster, effect, skill, definition.Buff, player.NextBuff++, now, until, aura, definition.Mark, stats)
         {
             RemainsOnDeath = !aura && Get(Stat.CursesYouInflictRemainAfterDeath) != 0,
@@ -173,8 +190,12 @@ public static partial class Game
             Transfer = transfer,
             Rate = rate,
             UsesBaseExpiryRate = temporalChains,
+            FixedExpiryRate = pacify,
+            Delayed = later,
             AmplifiesAt = amplified ? double.PositiveInfinity : amplifiesAt,
             AmplifiedStats = amplify == 0 || amplified ? null : RecipientStats(amplify),
+            SkillEffectSeconds = effect == PenanceMarkEffect
+                ? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), n => GolemStat(playerStats, n), Own) : 0,
             AlchemistGround = effect == "AlchemistsMark" ? AlchemistGroundFor(player, curseStats, playerStats) : null,
             TriggerOnEnd = endTrigger,
             BuffCaster = buffCaster ?? caster,
@@ -509,7 +530,7 @@ public static partial class Game
                 if (m.Curses.Presented.Count > 0)
                 {
                     var changed = m.Curses.Presented.Values.Where(c => !m.Curses.All.TryGetValue((c.Caster, c.Effect), out var next)
-                        || next.Buff != c.Buff || next.Until != c.Until || !Visible(next)).ToArray();
+                        || next.Buff != c.Buff || next.Until != c.Until || next.VisibleRow(now) != c.Row || !Visible(next)).ToArray();
                     foreach (var old in changed)
                     { player.Area.Buffs.Clear(id, old.Row, old.BuffCaster, tag: old.Buff); m.Curses.Presented.Remove((old.Caster, old.Effect)); }
                 }
@@ -518,9 +539,10 @@ public static partial class Game
                     foreach (var curse in m.Curses.All.Values)
                     {
                         if (!Visible(curse) || m.Curses.Presented.ContainsKey((curse.Caster, curse.Effect))) continue;
-                        player.Area.Buffs.Set(id, new(curse.Row, curse.BuffCaster, curse.Skill, Tag: curse.Buff,
+                        ushort row = curse.VisibleRow(now);
+                        player.Area.Buffs.Set(id, new(row, curse.BuffCaster, curse.Skill, Tag: curse.Buff,
                             U68: double.IsFinite(curse.Until) ? Buff.Seconds(curse.Until - now) : null));
-                        m.Curses.Presented[(curse.Caster, curse.Effect)] = curse;
+                        m.Curses.Presented[(curse.Caster, curse.Effect)] = row == curse.Row ? curse : curse with { Row = row };
                     }
                 ReleaseEndedDoomBlastsLocked(player, m, now);
             }

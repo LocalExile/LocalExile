@@ -370,8 +370,8 @@ public static partial class Game
             int criticalMultiplierBase = SupportedCriticalMultiplier(player, skillId, swingWeapon);
             var accuracy = SupportedAccuracy(player, skillId, hand, ExertedAttackAccuracyIncrease(totalExertWarcries, playerStats, skillStats));
             var leech = HitLeechSources(playerStats, true, skillStats, local, melee: true);
-            var impale = WeaponImpaleSettings(playerStats, Stats, true, skillStats, attackSource);
-            var criticalImpale = WeaponImpaleSettings(playerStats, Stats, true, skillStats, attackSource, critical: true);
+            var impale = WeaponImpaleRules(playerStats, Stats, true, skillStats, attackSource, melee: true);
+            var criticalImpale = WeaponImpaleRules(playerStats, Stats, true, skillStats, attackSource, critical: true, melee: true);
             var ignite = SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased);
             var bleed = SupportedBleed(player, skillId, spell: false, playerStats, swingWeapon, melee: true, exertedIncreased);
             var poison = SupportedPoison(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased);
