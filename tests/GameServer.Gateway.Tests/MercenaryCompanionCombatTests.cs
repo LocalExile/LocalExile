@@ -328,6 +328,7 @@ public sealed class MercenaryCompanionCombatTests
         player.PlayerMana = 1000;
         player.Pools = new(85, 3000, 1000, 500, 0, Strength: 200, Dexterity: 200, Intelligence: 200);
         player.LeagueModule = new(new League("Standard", "Standard", false, false), new HashSet<string>(["Game", "Mercenary"]));
+        player.Clock.Start();
         player.Walk.Teleport(100, 100, 0);
         AllocateLuminaryFollower(player);
 
