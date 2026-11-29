@@ -37,8 +37,11 @@ public static partial class Game
                 }
                 if (effect == FlameWallEffect)
                 {
-                    ReleaseFlameWall(Player.Id, gem.Effect, source.Stats, CharacterPlayerStats(Player),
-                        origin ?? Player.Walk.Position(now), aim, more * beidatMore);
+                    var from = origin ?? Player.Walk.Position(now);
+                    double scale = more * beidatMore;
+                    if (suspendExtraAreas is not null && !sacrifice.Triggered)
+                        SuspendFlameWall(gem, source, from, aim, suspendExtraAreas, scale);
+                    ReleaseFlameWall(Player.Id, gem.Effect, source.Stats, CharacterPlayerStats(Player), from, aim, scale);
                     return;
                 }
                 if (IsFrostWall(effect))
@@ -98,8 +101,10 @@ public static partial class Game
                 }
                 if (VoidSphereEffect(effect))
                 {
-                    ReleaseVoidSphere(Player.Id, gem.Effect, source.Stats, aim, Current,
-                        (at, radius, time) => Hit(at, radius, time));
+                    if (CaptureVoidSphere(gem.Effect, source.Stats) is not { } pattern) return;
+                    if (suspendExtraAreas is not null && !sacrifice.Triggered)
+                        SuspendVoidSphere(gem, source, origin ?? Player.Walk.Position(now), aim, pattern, more, beidatMore);
+                    ReleaseVoidSphere(Player.Id, pattern, aim, Current, (at, radius, time) => Hit(at, radius, time));
                     return;
                 }
                 if (HydrosphereEffect(effect))
