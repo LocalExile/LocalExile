@@ -145,6 +145,20 @@ public sealed class KillingBlowImpaleTests
             var (reflectedMitigated, _, _) = Game.WithImpaleHitLocked(scene.Player, monster, 0, rolled, false, 150, ignoreTrigger);
             Assert.Equal(5, reflectedMitigated);
 
+            // The two stored 10s trigger one hit of 20. Against 100 armour its reduction is 50%.
+            var armoured = scene.Spawn(902, 115);
+            armoured.EncounterStats = new Dictionary<uint, int> { [Stat.BasePhysicalDamageReductionRating] = 100 };
+            foreach (var (secondCreator, expectedDamage) in new[]
+            {
+                (plainCreator, 10), (ignoreCreator, 15), (plainCreator with { OverwhelmPhysReductionPct = 20 }, 12),
+            })
+            {
+                armoured.Impale.Clear();
+                Game.WithImpaleHitLocked(scene.Player, armoured, 0, rolled, false, 150, plainCreator);
+                Game.WithImpaleHitLocked(scene.Player, armoured, 0, rolled, false, 150, secondCreator);
+                Assert.Equal(expectedDamage, Game.WithImpaleHitLocked(scene.Player, armoured, 0, rolled, false, 150, plainTrigger).Damage);
+            }
+
             // Debuff presentation + corpse stack preservation + live CastGemSkill 2H dispatch.
             monster.Impale.Clear();
             var settings = new ImpaleStats.Settings(Chance: 100);

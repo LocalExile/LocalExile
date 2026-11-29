@@ -31,10 +31,29 @@ public static partial class Game
         MonsterTakesMitigated(target, DamagePacket.Of(DamageType.Physical, stored, stored), spell: false, now,
             ignorePhysicalReduction: ignorePhysicalReduction, overwhelmPhysicalReduction: overwhelmPhysicalReduction);
 
-    static double MonsterImpaleDamageRaw(SpawnedMonster target, double stored, double now,
-        bool ignorePhysicalReduction, int overwhelmPhysicalReduction) =>
-        MonsterTakesMitigatedRaw(target, DamagePacket.Of(DamageType.Physical, stored, stored), spell: false, now,
-            ignorePhysicalReduction: ignorePhysicalReduction, overwhelmPhysicalReduction: overwhelmPhysicalReduction);
+    static int MonsterImpaleDamage(SpawnedMonster target, List<ImpaleState.ReflectedStack> triggered, double now, Random random)
+    {
+        if (triggered.Count == 0) return 0;
+        double stored = 0;
+        bool hasCreatorModifiers = false;
+        foreach (var stack in triggered)
+        {
+            stored += stack.Stored;
+            hasCreatorModifiers |= stack.IgnorePhysicalReductionChance > 0 || stack.OverwhelmPhysicalReductionPct > 0;
+        }
+        if (!hasCreatorModifiers) return MonsterImpaleDamage(target, stored, now);
+
+        // Armour sees one reflected hit. Each creator's ignore or overwhelm applies only to that creator's share.
+        double reduction = MonsterPhysicalReduction(target, stored, now);
+        double afterReduction = 0;
+        foreach (var stack in triggered)
+        {
+            bool ignore = stack.IgnorePhysicalReductionChance > 0 && RandomRolls.Chance(stack.IgnorePhysicalReductionChance, 100, random);
+            afterReduction += PhysicalAfterReduction(stack.Stored, reduction, ignore, stack.OverwhelmPhysicalReductionPct);
+        }
+        return MonsterTakesMitigatedCore(target, DamagePacket.Of(DamageType.Physical, stored, stored), spell: false, now,
+            additionalTakenPct: 0, ignorePhysicalReduction: false, random: null, physicalAfterReduction: afterReduction);
+    }
 
     static void NotifyMonsterImpaleChanged(Player player, SpawnedMonster target)
     {
@@ -97,19 +116,10 @@ public static partial class Game
         bool consumeAll = rules.ConsumeAllChance > 0 && RandomRolls.Chance(rules.ConsumeAllChance, 100, random);
         bool consumeHit = !consumeAll && (rules.DoNotConsumeHitChance <= 0 || !RandomRolls.Chance(rules.DoNotConsumeHitChance, 100, random));
         target.Impale.Trigger(at, consumeAll, consumeHit, triggered);
-        double reflectedTotal = 0;
-        for (int i = 0; i < triggered.Count; i++)
-        {
-            var entry = triggered[i];
-            bool ignorePdr = entry.IgnorePhysicalReductionChance > 0
-                && RandomRolls.Chance(entry.IgnorePhysicalReductionChance, 100, random);
-            reflectedTotal += MonsterImpaleDamageRaw(target, entry.Stored, mitigationAt,
-                ignorePdr, entry.OverwhelmPhysicalReductionPct);
-        }
+        int reflected = MonsterImpaleDamage(target, triggered, mitigationAt, random);
         bool applied = physical > 0 && rules.Base.Chance > 0
             && RandomRolls.Chance(rules.Base.Chance, 100, random)
             && InflictImpaleLocked(target, physical, at, rules, random, wasNonImpaled);
-        int reflected = (int)Math.Round(reflectedTotal);
         return (ImpaleStats.AddReflected(directDamage, reflected), reflected, applied);
     }
 
