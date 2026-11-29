@@ -164,18 +164,79 @@ public static class AreaObjects
     public static (int X, int Y, float Angle)? Start(GenerationResult result) =>
         result.Start is { } room && room.Room.Points.FirstOrDefault(p => p.Name == "default") is { } p ? Place(room, p.X, p.Y, p.Angle) : null;
 
-    /// <summary>The first non-feature placed room's <c>default</c> point: the arrival when neither a start room nor the
-    /// room fit gives one (a map beside a Sacred Grove); null without one.</summary>
+    /// <summary>The best non-feature placed room's <c>default</c> point: prefers explicit entrance rooms
+    /// (<c>entrance</c>, <c>map_entrance</c>, <c>mapentrance</c>, or <c>default</c> node description) and never picks a
+    /// <c>boss</c>/<c>arena</c>/<c>pietycircle</c>/<c>organ_</c> room's <c>default</c> point when any non-boss room exists;
+    /// null without one.</summary>
     public static (int X, int Y, float Angle)? Entrance(GenerationResult result)
     {
+        bool anyNonBossRoom = false;
+        (int X, int Y, float Angle)? best = null;
+        int bestTier = int.MaxValue;
+
         foreach (var record in result.Records)
         {
             if (record.FeatureWorldArea >= 0) continue;
             foreach (var placed in record.Rooms)
-                if (placed.Room.Points.FirstOrDefault(p => p.Name == "default") is { } entry)
-                    return Place(placed, entry.X, entry.Y, entry.Angle);
+            {
+                bool bossRoom = IsBossOrArenaEntranceCandidate(placed);
+                if (!bossRoom) anyNonBossRoom = true;
+                if (placed.Room.Points.FirstOrDefault(p => p.Name == "default") is not { } entry) continue;
+                int tier = bossRoom ? 3 : EntranceRoomTier(placed);
+                if (tier < bestTier)
+                {
+                    bestTier = tier;
+                    best = Place(placed, entry.X, entry.Y, entry.Angle);
+                    if (bestTier == 0) return best;
+                }
+            }
         }
-        return null;
+        return anyNonBossRoom && bestTier >= 3 ? null : best;
+    }
+
+    static int EntranceRoomTier(PlacedRoom placed)
+    {
+        bool hasDefaultDesc = false;
+        for (int i = 0; i < placed.Descriptions.Count; i++)
+        {
+            string d = placed.Descriptions[i];
+            if (d.Equals("default", StringComparison.OrdinalIgnoreCase)) { hasDefaultDesc = true; break; }
+        }
+        string path = placed.Room.Path ?? "";
+        string file = System.IO.Path.GetFileNameWithoutExtension(path);
+        string tag = placed.Room.Tag ?? "";
+        bool namedEntrance = file.Equals("entrance", StringComparison.OrdinalIgnoreCase)
+            || file.StartsWith("entrance_", StringComparison.OrdinalIgnoreCase)
+            || file.Equals("map_entrance", StringComparison.OrdinalIgnoreCase)
+            || file.StartsWith("map_entrance_", StringComparison.OrdinalIgnoreCase)
+            || file.Equals("mapentrance", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("entrance", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("mapentrance", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("map_entrance", StringComparison.OrdinalIgnoreCase);
+        if (hasDefaultDesc && namedEntrance) return 0;
+        if (hasDefaultDesc || namedEntrance) return 1;
+        return 2;
+    }
+
+    static bool IsBossOrArenaEntranceCandidate(PlacedRoom placed)
+    {
+        string path = placed.Room.Path ?? "";
+        string file = System.IO.Path.GetFileNameWithoutExtension(path);
+        string tag = placed.Room.Tag ?? "";
+        if (file.EndsWith("_exit", StringComparison.OrdinalIgnoreCase)
+            || file.Contains("entrance", StringComparison.OrdinalIgnoreCase)
+            || file.Contains("entry", StringComparison.OrdinalIgnoreCase))
+            return false;
+        static bool HasToken(string value) =>
+            value.Contains("boss", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("arena", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("pietycircle", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("organ_", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("organ1", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("organ2", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("organ3", StringComparison.OrdinalIgnoreCase);
+
+        return HasToken(file) || HasToken(tag);
     }
 
     const string DoodadType = "Metadata/MiscellaneousObjects/Doodad";
