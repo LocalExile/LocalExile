@@ -264,7 +264,6 @@ public sealed partial class DeepwaterModule : IModule
                 && !coastState.CoastIntroPlayed && ClientHasQuestFlag(player, "DeepwaterNPCSeen"))
             {
                 coastState.CoastIntroPlayed = true;
-                await DeepwaterProgression.FacePlayer(player, coastState.CoastValerie);
                 await DeepwaterSpeech.CoastIntro(player, coastState.CoastValerie);
             }
             await TickDeck(player);

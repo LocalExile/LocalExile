@@ -308,8 +308,8 @@ public sealed partial class DeepwaterModule
     /// <summary>GameEvents.NpcOptionPicked for Valerie's device rows ("Chart Area" opens 0x7b 0x67, "Plan Voyage" opens
     /// 0x7b 0x6a after FinishNPCChat; "Take Chart" 3930 opens the device alongside its reward window and again once taken).
     /// League-flag filtering and <c>LeagueFlagsSet</c> application are handled by <c>Npcs.RunNpcOption</c> via
-    /// <see cref="DeepwaterProgression.UsesLeagueFlags"/>. <c>CallOnClient( ChartCallout )</c> (a voice line) has no known
-    /// message and is skipped.</summary>
+    /// <see cref="DeepwaterProgression.UsesLeagueFlags"/>. <c>CallOnClient( ChartCallout )</c> is
+    /// <see cref="DeepwaterSpeech.ChartCallout"/>.</summary>
     async Task<bool> ValerieOption(IModuleContext module, Player player, NpcCatalog.Talk talk)
     {
         if (Array.IndexOf(ValerieNpcs, talk.Npc) < 0) return true;

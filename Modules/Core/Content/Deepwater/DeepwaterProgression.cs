@@ -241,8 +241,8 @@ public static class DeepwaterProgression
 
     /// <summary>Each deck tick: on coming below deck near Vesper, his greeting once awake (VesperCrafting.ot
     /// <c>VesperCallout_Full</c>, at most every 90 s), or during the crafting tutorial its callout once per entry
-    /// (ValerieBelowDeckCraftingTutorial.ot <c>ValVesperCallout</c>). The client runs these functions only on a server
-    /// CallOnClient, which is not mapped, so the lines go as 0x01c7. No allocation.</summary>
+    /// (ValerieBelowDeckCraftingTutorial.ot <c>ValVesperCallout</c>), each called as the client Function (0x285). No
+    /// allocation on a tick that calls nothing.</summary>
     public static Task TickBelowDeck(Player player)
     {
         if (!Scenes.TryGetValue(player, out var scene) || scene.VesperId == 0 || player.Closed || player.LeavingArea) return Task.CompletedTask;
@@ -277,6 +277,11 @@ public static class DeepwaterProgression
         return global::Game.SendWorldRecord(PlayerOf(player), npcId, InstanceProtocol.Orientation(npcId, facing),
             $"0x01b9 {npc.Npc.Name} 0x{npcId:x} faces the player ({facing:0.00} rad)");
     }
+
+    /// <summary>The deck Valerie's object id and type on this player's deck, or (0, null).</summary>
+    public static (uint Id, string? Type) DeckValerie(Player player) =>
+        Scenes.TryGetValue(player, out var scene) && scene.DeckValerieId != 0 && scene.DeckValerieNpc is { } npc
+            ? (scene.DeckValerieId, npc.Id) : (0, null);
 
     /// <summary>The below-deck Vesper's object id on this player's deck, or 0.</summary>
     public static uint VesperObject(Player player) => Scenes.TryGetValue(player, out var scene) ? scene.VesperId : 0;

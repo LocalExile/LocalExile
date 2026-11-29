@@ -301,11 +301,11 @@ public sealed partial class DeepwaterModule
                 await SetQuestFlags(player, [placedFlag]);
         }
         if (placed < total)
-            await DeepwaterSpeech.LanternPlaced(player, placed);
+            await DeepwaterSpeech.LanternPlaced(player, placed, lantern.Id);
         if (placed == total)
         {
             await DeepwaterUpgrades.GrantFinalLanternAdrenaline(module, player);
-            if (run.Voyage) await DeepwaterSpeech.LanternPlaced(player, placed);
+            if (run.Voyage) await DeepwaterSpeech.LanternPlaced(player, placed, lantern.Id);
         }
     }
 
@@ -345,7 +345,7 @@ public sealed partial class DeepwaterModule
             // The tracker's "return and extract" (QuestFlags 3570) for whoever had its "place lanterns".
             await SetQuestFlags(member, member.Character.HasQuestFlag(DeepwaterConstants.PlaceLanterns)
                 ? [DeepwaterConstants.CanExtract, DeepwaterConstants.ReturnToSurface] : [DeepwaterConstants.CanExtract]);
-            await DeepwaterSpeech.LanternsShrinking(member);
+            await DeepwaterSpeech.LanternsShrinking(member, run);
         }
         // The Bathysphere can be used now: its hatch opens.
         await DeepwaterExtraction.OpenHatch(player, run);

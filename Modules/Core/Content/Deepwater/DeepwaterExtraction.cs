@@ -590,7 +590,7 @@ internal static class DeepwaterExtraction
                 return !(cell is not null && cell.Contains((l.X, l.Y)) || dx * dx + dy * dy <= (long)DeepwaterConstants.BaseLanternRadius * DeepwaterConstants.BaseLanternRadius);
             }, null))
                 // Valerie's warning, as at a Chart's collapse (lantern.ot LanternShrinkDialogueSubsequent).
-                foreach (var member in DeepwaterLoot.Members(player)) await DeepwaterSpeech.LanternsShrinking(member);
+                foreach (var member in DeepwaterLoot.Members(player)) await DeepwaterSpeech.LanternsShrinking(member, run);
         });
     }
 
