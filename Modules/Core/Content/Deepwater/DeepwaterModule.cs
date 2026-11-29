@@ -140,6 +140,8 @@ public sealed partial class DeepwaterModule : IModule
         module.Lifetime.Own(Quests.Register(id, [new DeepwaterQuests()]));
         // The league monsters' more life (DeepwaterLifeScalingPerLevel) and Cursed Ducat toughness more life, as Harvest's grove monsters.
         module.Lifetime.Own(MonsterModEffects.HandOverMore([DeepwaterMonsters.LevelMoreLife, DeepwaterCursedDucats.CursedMoreLife], []));
+        // Velka's and Cressie's kit filter (staged sub-steps) and their combat barks (DeepwaterVelka.Speech.cs).
+        module.Lifetime.Own(DeepwaterVelka.RegisterHooks());
         // Clear weak tables on hot-reload so live Gateway objects never pin this collectible ALC.
         module.Lifetime.Own(new UnloadCleanup(() =>
         {
