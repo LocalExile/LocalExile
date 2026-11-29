@@ -22,11 +22,24 @@ public static partial class Game
         public double Stored, MaxStored, GainPct, RatePct, LessPoisonPct, LastTickAt, InfectionStartValue;
         public object? Rules;
         public GemSourceLifetimes.SourceLifetime? Source;
+        public GameArea? InfectingArea;
+        public KillLootSupport Loot;
         public readonly Dictionary<uint, double> AuraCarry = [];
-        public readonly HashSet<uint> AuraMarked = [];
+        public readonly Dictionary<uint, double> AuraMarked = [];
     }
 
     static readonly RuleTable<Player, PlagueBearerState> PlagueBearers = new();
+    static readonly RuleTable<GameArea, HashSet<PlagueBearerState>> InfectingPlagueBearers = new();
+
+    static DegenLootSource? EarliestPlagueBearerLootAt(GameArea area, SpawnedMonster monster, double at)
+    {
+        if (!InfectingPlagueBearers.TryGetValue(area, out var infecting)) return null;
+        DegenLootSource? earliest = null;
+        foreach (var state in infecting)
+            if (state.AuraMarked.TryGetValue(monster.ObjectId, out double start) && start <= at)
+                earliest = DegenLootSource.Earliest(earliest, new(start, state.Loot));
+        return earliest;
+    }
 
     internal static (PlagueBearerMode Mode, double Stored, double MaxStored) PlagueBearerStatus(Player player) =>
         PlagueBearers.TryGetValue(player, out var state) && state.Mode != PlagueBearerMode.Off
@@ -126,6 +139,9 @@ public static partial class Game
             if (automated ? state.Stored < state.MaxStored - 1e-6 : state.Stored <= 0) return false;
             state.Mode = PlagueBearerMode.Infecting;
             state.InfectionStartValue = state.Stored;
+            state.InfectingArea = player.Area;
+            state.Loot = KillLootSupport.Read(gem.Stats);
+            InfectingPlagueBearers.GetOrCreateValue(player.Area).Add(state);
             state.LastTickAt = now;
             PresentPlagueBearerBuffsLocked(player, state, force: true);
             MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -155,7 +171,10 @@ public static partial class Game
 
     static void ClearPlagueBearerAuraMarksLocked(Player player, PlagueBearerState state)
     {
-        foreach (uint id in state.AuraMarked)
+        if (state.InfectingArea is { } area && InfectingPlagueBearers.TryGetValue(area, out var infecting))
+            infecting.Remove(state);
+        state.InfectingArea = null;
+        foreach (uint id in state.AuraMarked.Keys)
             player.Area.Buffs.Clear(id, PlagueBearerAuraBuffRow, player.Id);
         state.AuraMarked.Clear();
         state.AuraCarry.Clear();
@@ -285,7 +304,7 @@ public static partial class Game
                     if (Dist(origin, pos) > radius) continue;
                     if (player.Layout.Sight is not null && !MeleeArcSight(player, origin, pos)) continue;
                     seen.Add(id);
-                    if (state.AuraMarked.Add(id))
+                    if (state.AuraMarked.TryAdd(id, now))
                         player.Area.Buffs.Set(id, new(PlagueBearerAuraBuffRow, player.Id, state.Skill));
                     // Plague Bearer's chaos DoT is unaffected by player damage modifiers (KillNoDamageModifiers);
                     // only enemy chaos resistance and damage-taken modifiers apply.
@@ -300,6 +319,7 @@ public static partial class Game
                     m.Aggro = m.Life > 0;
                     if (m.Life == 0)
                     {
+                        RecordDegenLoot(player.Area, m, now);
                         m.Dead = true;
                         CleanupDeadMonsterLocked(player.Area, id, m);
                         CollectVaalSoulAtDeathLocked(player, m);
@@ -311,7 +331,7 @@ public static partial class Game
                     if (stageStarts) CommitBossStage(player, id, m, now);
                 }
             }
-            foreach (uint id in state.AuraMarked.ToArray())
+            foreach (uint id in state.AuraMarked.Keys.ToArray())
             {
                 if (seen.Contains(id)) continue;
                 state.AuraMarked.Remove(id);
