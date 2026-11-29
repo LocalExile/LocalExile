@@ -367,6 +367,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) §13, [Paladin](../docs/game/paladin.md).
 - Critical hits summon wolves from Pack Mentality or the Cleave/Reave weapon passive, and tigers from Huntleader.
 - Item and passive Raise Spiders share nearby corpse selection, including corpses removed from the live monster index.
+- Radiant Crusade's Sentinel of Radiance arrives when the summon cast releases in Standard and Ruthless.
+- Spirit Chieftain Leadership scales with allocated tattoos of its own tribe.
+- Honoured Alliance rolls one of ten Spirit Chieftain grants. Their on-kill effects share the Spirit cooldown.
+- Barkskin supplies the stack visual's previous count and resumes Bark gain after four seconds without an enemy attack hit.
 - The Shattered Divinity ascendancy passive summons the Greater Harbinger of Directions with its projectile buffs.
 - Equipment-granted Bear Trap, Wintertide Brand, Decoy Totem, Smite, Frostblink, Summon Stone Golem, Convocation,
   Enduring Cry and Intimidating Cry use their existing skill actions. A restored golem retains its equipment source.
@@ -621,6 +625,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Hexes and marks: Punishment Debilitate, Alchemist's/Sniper's/Poacher's Marks, Mark on Hit, Impending Doom,
   Cursed Ground, Hex Bloom's on-death transfer, Hextoad Bursting Toad and Royale hexes/marks.
   Docs: [11](../docs/protocol/11-skills.md) §12.
+- Penance Mark spawns hostile, level-matched Shackled Phantasms on hit, with a shared one-second interval per target.
+- Pacify uses a fixed expiry rate and prevents the cursed enemy's outgoing damage during the last 40% of its duration.
 - Totems: Rejuvenation, Arc, projectile spells, supported summons, ballistas, Shockwave, Devouring and Decoy Totem
   (ordinary monster AI), with totem limit, range, duration and Lockstep placement timing. Eligible placements can summon
   two totems. Skill bars without a saved attack-in-place mask use each bound skill's default.
