@@ -157,6 +157,10 @@ public sealed class AtlasAndMapEntryTests
             Assert.Equal(0, Game.PassivesMessage(player).Bytes[11] & InstanceEntities.PassiveFreeResetFlag);
 
             // Delve return-area filtering: towns & own hideout allowed; maps, pinnacle bosses, Labyrinth, Delve Hub/Mine rejected.
+            // Fresh account has no hideout yet -> ResolveReturnWorldArea falls back to Lioneye's Watch.
+            Assert.Null(Game.HomeHideout(player));
+            Assert.Equal((AreaLayouts.LioneyesWatch, 0UL), Game.ResolveReturnWorldArea(player, (beach.Hash16, 42UL), 0x8b9b));
+            Game.CreateAccountHideout(player, HideoutCatalog.Default!.AreaId);
             var homeHideout = Game.HomeHideout(player)!;
             Assert.True(Game.IsReturnableWorldArea(player, AreaLayouts.LioneyesWatch));
             Assert.True(Game.IsReturnableWorldArea(player, homeHideout.AreaHash16));

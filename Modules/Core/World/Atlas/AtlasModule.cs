@@ -464,8 +464,6 @@ public static class AtlasFeature
     /// Atlas tree unlock/active flags are put on the connection here, before <c>PlayerForCreation</c> reads them.</summary>
     internal static IEnumerable<(string Log, byte[] Message)> Restore(Player player)
     {
-        // Unlocked5th/6thMapDeviceSlot: nothing earns them, so every character keeps them as on main (in memory, unsaved).
-        player.Character.LeagueQuestFlags.UnionWith(DeviceSlotLeagueFlags);
         global::Game.EnsureAccountAtlasMigrated(player);
         ApplyTreeFlags(player);
         var modPlayer = PlayerOf(player);
@@ -515,11 +513,26 @@ public static class AtlasFeature
     {
         bool changed = false;
         var data = WorldOf(PlayerOf(player)).AccountData;
-        int completedCount = AtlasProgress.Completed(data).Count;
+        var completed = AtlasProgress.Completed(data);
+        int completedCount = completed.Count;
         int bonusCount = AtlasProgress.BonusCompleted(data).Count;
         changed |= completedCount > 0
             ? player.Character.LeagueQuestFlags.Add(CompletedMapFlag)
             : player.Character.LeagueQuestFlags.Remove(CompletedMapFlag);
+        // Retail 3.25-3.29 5th & 6th Map Device slots: 1st milestone unlocks 5th slot (LQF 6), 2nd unlocks 6th (LQF 7).
+        // Milestones: (1) complete a non-Valdo T17 Nightmare map, (2) complete Maven's Invitation: The Atlas (10-way, LQF 983).
+        bool hasT17 = AtlasProgress.Maps.Any(n => n.IsNightmareMap && completed.Contains(n.Id));
+        bool hasMaven10 = player.Character.LeagueQuestFlags.Contains(983);
+        int slotMilestones = (hasT17 ? 1 : 0) + (hasMaven10 ? 1 : 0);
+        var savedLqfs = Saves.IsOpen ? PersonalStashOf(player).LeagueQuestFlags : [];
+        bool slot5 = slotMilestones >= 1 || savedLqfs.Contains(Quests.League.Unlocked5thMapDeviceSlot);
+        bool slot6 = slotMilestones >= 2 || savedLqfs.Contains(Quests.League.Unlocked6thMapDeviceSlot);
+        changed |= slot5
+            ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked5thMapDeviceSlot)
+            : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked5thMapDeviceSlot);
+        changed |= slot6
+            ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked6thMapDeviceSlot)
+            : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked6thMapDeviceSlot);
         int active = AtlasActivePreset(player);
         for (int tree = 1; tree < TreeFlags.Length; tree++)
         {
