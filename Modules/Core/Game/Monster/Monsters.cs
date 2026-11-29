@@ -3165,7 +3165,10 @@ public static partial class Game
         bool suppressed = suppressionChangesRoll && RollSuppression();
         if (suppressed && hitRolls.EnemyDamageExtraRolls >= 0)
             hitRolls = hitRolls with { EnemyDamageExtraRolls = hitRolls.EnemyDamageExtraRolls - 1 };
-        var rolled = hitRolls.RollIncomingHit(hitDamage, player.IncomingHitRandom);
+        var rolled = BoneFeederHitUnlucky(m, now)
+            ? hitDamage.Roll(player.IncomingHitRandom, UnluckyDamageRolls(hitRolls.EnemyDamageExtraRolls),
+                UnluckyDamageRolls(ActorScale.Saturate((long)hitRolls.EnemyDamageExtraRolls + hitRolls.EnemyPhysicalExtraRolls)))
+            : hitRolls.RollIncomingHit(hitDamage, player.IncomingHitRandom);
         int baseCritPermyriad = a.Secondary ? 0
             : spellHit ? (a.Effect is int eff ? SkillsFor(player).SpellCritChance(eff, m.Level) ?? 0 : 0)
             : MonsterBaseCritChancePermyriad;

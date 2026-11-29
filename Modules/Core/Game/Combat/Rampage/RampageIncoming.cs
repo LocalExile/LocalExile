@@ -89,8 +89,9 @@ public static partial class Game
                 ? StatSourceValues(player) : null;
             accuracy = MonsterBlindRating(player, id, attacker, accuracy, now, sources);
             if (!RampageAttackHits(player, targetId, weapon, accuracy, now, AreaRng(player), sources)) return null;
-            var packet = MonsterModHit(attacker, attack.Damage.Roll(AreaRng(player)), weapon.Life,
-                weapon.MaxLife, AreaRng(player), out bool critical, now: now).Scale(SappedDamageFactor(attacker, now));
+            var random = AreaRng(player);
+            var packet = MonsterModHit(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
+                weapon.Life, weapon.MaxLife, random, out bool critical, now: now).Scale(SappedDamageFactor(attacker, now));
             var (damage, _) = MonsterDamage(weapon, packet, critical, true, default);
             weapon.Life = (uint)Math.Max(0, (long)weapon.Life - damage);
             if (weapon.Life == 0) weapon.Dead = true;

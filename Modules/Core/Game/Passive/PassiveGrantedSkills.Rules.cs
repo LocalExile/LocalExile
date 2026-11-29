@@ -82,16 +82,18 @@ public static partial class Game
             }
         }
         await TickTriggerbots(player, now);
+        await TickBoneFeeders(player, now);
         await TickTawhoasChosen(player, now);
         if (statsChanged && !player.Closed && !player.LeavingArea)
             await SendCharacterStats(player, PlayerStatChange.Sources);
     }
 
-    static Task OnPassiveSkillsPlayerEntered(Player player)
+    static async Task OnPassiveSkillsPlayerEntered(Player player)
     {
         double now = AreaTime(player);
         TickPrimalAegisLocked(player, now);
-        return TickTriggerbots(player, now);
+        await TickTriggerbots(player, now);
+        await TickBoneFeeders(player, now);
     }
 
     static async Task OnPassiveSkillsPlayerStatsChanged(Player player)
@@ -100,6 +102,7 @@ public static partial class Game
         double now = AreaTime(player);
         TickPrimalAegisLocked(player, now);
         await TickTriggerbots(player, now);
+        await TickBoneFeeders(player, now);
     }
 
     static Task OnPassiveSkillsPlayerLeaving(Player player, string _)
@@ -113,6 +116,7 @@ public static partial class Game
         ClearPrimalAegis(player);
         ClearSentinelBurningAuraLocked(player);
         ClearTriggerbots(player);
+        ClearBoneFeeders(player);
         ClearWardenAscendancySkills(player);
         ClearTawhoasChosen(player);
     }
