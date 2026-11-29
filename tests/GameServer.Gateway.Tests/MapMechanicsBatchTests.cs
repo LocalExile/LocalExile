@@ -447,14 +447,6 @@ public sealed class MapMechanicsBatchTests
         Assert.NotNull(elderChosen);
         Assert.Equal((2 * 23 + 22, 2 * 23 + 24), (elderChosen!.Value.X, elderChosen.Value.Y));
 
-        // AreaLayouts.For prefers generated entrance over legacy LoadPoints when both are available (e.g. MapWorldsPalace).
-        var palaceHash = AreaTransitionCatalog.HashOf("MapWorldsPalace") ?? 0x3335;
-        var palaceLayout = AreaLayouts.For(palaceHash, 1);
-        Assert.NotNull(palaceLayout.Level?.Entrance);
-        Assert.Equal((palaceLayout.Level!.Entrance!.Value.X, palaceLayout.Level.Entrance.Value.Y),
-            (palaceLayout.SpawnX, palaceLayout.SpawnY));
-        Assert.True(palaceLayout.Walkable!(palaceLayout.SpawnX, palaceLayout.SpawnY));
-
         // 2. MapWorldsShrine ("Portal" into pietycircle) & MapWorldsSanctuary (boss_01.arm) keep checkpoint outside arena.
         var pietyOuter = new PlacedRoom(
             MakeRoom("Metadata/Terrain/Temple/Rooms_BloodWalkway/Unique/map_pietyfight_1.arm", "piety", 6, 6,
@@ -843,6 +835,14 @@ public sealed class MapMechanicsBatchTests
             Assert.Equal(arrival, Game.LocalGateCheckpointOf(player));
             Assert.Equal((arrival.X, arrival.Y, "the last local gate"), Game.ResolveCheckpoint(player, inTown: false));
         }
+
+        // AreaLayouts.For prefers generated entrance over legacy LoadPoints when both are available (e.g. MapWorldsPalace).
+        var palaceHash = AreaTransitionCatalog.HashOf("MapWorldsPalace") ?? 0x3335;
+        var palaceLayout = AreaLayouts.For(palaceHash, 1);
+        Assert.NotNull(palaceLayout.Level?.Entrance);
+        Assert.Equal((palaceLayout.Level!.Entrance!.Value.X, palaceLayout.Level.Entrance.Value.Y),
+            (palaceLayout.SpawnX, palaceLayout.SpawnY));
+        Assert.True(palaceLayout.Walkable!(palaceLayout.SpawnX, palaceLayout.SpawnY));
     }
 
     readonly record struct CapturedPacket(ushort Id, uint EntityId);

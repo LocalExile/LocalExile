@@ -420,9 +420,9 @@ public sealed class DeliriumMirrorEncounter
                     await PlayerOf(player).Send(tilesPacket, isDelirious
                         ? "0x02c9 ruleset AfflictionEndGameRules mode 1 (reward tiles on entry)"
                         : "0x02c9 ruleset AfflictionEncounterRules mode 1 (reward tiles on entry)");
-                if (fogPaused && AfflictionRuleset.EncounterPause(pauseTimer, true) is { } pausePacket)
+                if (!isDelirious && fogPaused && AfflictionRuleset.EncounterPause(pauseTimer, true) is { } pausePacket)
                     await PlayerOf(player).Send(pausePacket, "0x02c9 Delirium fog paused on entry");
-                if (timerSeconds > 0)
+                if (!isDelirious && timerSeconds > 0)
                     await PlayerOf(player).Send(InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Affliction, (uint)timerSeconds),
                         $"0x0163 Delirium fog timer {timerSeconds}s");
             }

@@ -359,7 +359,7 @@ public sealed class SettlersTests
     }
 
     [Fact]
-    public void MapOre_fungal_spawners_match_preloaded_1_to_4_and_unknown_decos_are_skipped()
+    public void MapOre_fungal_spawners_and_petrified_wood_addon_state_machine_work()
     {
         var spawners = GameServer.Modules.Settlers.MapOres.MapOreTables.FungalSpawnerObjects;
         Assert.Equal(4, spawners.Length);
@@ -385,11 +385,7 @@ public sealed class SettlersTests
             "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner5", out _));
         Assert.False(GameServer.Modules.Settlers.MapOres.MapOreEncounter.TryGetDecoSpawnerComponents(
             "Metadata/Unknown/Spawner", out _));
-    }
 
-    [Fact]
-    public void PetrifiedWood_addon_merges_StateMachine_component_and_visible_state()
-    {
         foreach (string id in new[]
         {
             "Metadata/Monsters/LeagueKalguur/PetrifiedWood/PetrifiedWoodFungusZombie_",
