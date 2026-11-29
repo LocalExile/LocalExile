@@ -6112,7 +6112,7 @@ public static partial class Game
     public static async Task DropLoot(Player player, SpawnedMonster m, (int X, int Y) at, bool firstBossKill = false)
     {
         var rng = AreaRng(player);
-        var stacked = RollKillLoot(player, m, at, rng, firstBossKill);
+        var stacked = RollKillLoot(player, m, at, rng, firstBossKill, award: true);
         if (stacked.Count == 0) return;
         foreach (var drop in stacked)
         {

@@ -131,16 +131,24 @@ public sealed partial class DeliriumModule
     public static List<Item> RollMirrorRewards(Player player, byte level, IReadOnlyList<int> rewards, IReadOnlyList<int> counts, int splinters)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return [];
-        var rolls = new RewardRolls(player, level);
-        int orbChance = AreaLeagueStats(player).GetValueOrDefault(Stat.MapAfflictionRewardsPlusPctChanceToDropDeliriumOrbs);
-        var result = new List<Item>();
+        bool hasTileRewards = false;
         for (int i = 0; i < rewards.Count; i++)
         {
-            int count = i < counts.Count ? counts[i] : 0;
-            for (int n = 0; n < count; n++)
-                if (rolls.Kind(rewards[i], orbChance) is { } earned) result.Add(earned);
+            if (i < counts.Count && counts[i] > 0) { hasTileRewards = true; break; }
         }
-        if (splinters > 0 && rolls.Catalog.Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
+        var result = new List<Item>();
+        if (hasTileRewards)
+        {
+            var rolls = new RewardRolls(player, level);
+            int orbChance = AreaLeagueStats(player).GetValueOrDefault(Stat.MapAfflictionRewardsPlusPctChanceToDropDeliriumOrbs);
+            for (int i = 0; i < rewards.Count; i++)
+            {
+                int count = i < counts.Count ? counts[i] : 0;
+                for (int n = 0; n < count; n++)
+                    if (rolls.Kind(rewards[i], orbChance) is { } earned) result.Add(earned);
+            }
+        }
+        if (splinters > 0 && ItemsFor(player).Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } shard)
         {
             int remaining = splinters;
             while (remaining > 0)
@@ -170,7 +178,7 @@ public sealed partial class DeliriumModule
         15 => t.Id.Contains("/CurrencyDelveCrafting", StringComparison.Ordinal),
         19 => t.Class == "Amulet" && t.Id.Contains("Talisman", StringComparison.Ordinal),
         20 => t.Id.Contains("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
-        22 => t.Class is "Incubator" or "IncubatorStackable" || t.Id.Contains("CurrencyLegion", StringComparison.Ordinal),
+        22 => t.Class == "IncubatorStackable" || t.Id.Contains("CurrencyLegion", StringComparison.Ordinal),
         23 => t.Class == "StackableCurrency" && (BasicOilRows.Contains(t.Row)
             || t.Id == "Metadata/Items/Currency/CurrencyExtractOil"),
         25 => t.Cluster is not null || (t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)

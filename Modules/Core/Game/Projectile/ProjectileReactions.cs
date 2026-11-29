@@ -268,7 +268,7 @@ public static partial class Game
         var player = session.Player;
         if (!session.Active) return;
         var random = AreaRng(player);
-        var stacked = RollKillLoot(player, monster, position, random, firstBossKill);
+        var stacked = RollKillLoot(player, monster, position, random, firstBossKill, award: true);
         if (stacked.Count == 0) return;
         foreach (var drop in stacked)
         {

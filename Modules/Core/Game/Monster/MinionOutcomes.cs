@@ -188,7 +188,7 @@ public static partial class Game
                 KillChargesPct = BleedingKillFlaskChargesPct(player, monster.BleedSourcesAtDeath?.Contains(player.Id) == true),
             });
         var rng = AreaRng(player);
-        var stacked = RollKillLoot(player, monster, at, rng, firstBossKill);
+        var stacked = RollKillLoot(player, monster, at, rng, firstBossKill, award: true);
         if (stacked.Count == 0) return;
         foreach (var drop in stacked)
         {
