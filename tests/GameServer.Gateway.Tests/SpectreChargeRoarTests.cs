@@ -56,7 +56,14 @@ public sealed class SpectreChargeRoarTests
     }
 
     [Fact]
-    public async Task Unending_hunger_threshold_grants_spectre_soul_eater_on_kill_and_expires()
+    public async Task Spectre_unending_hunger_skill_filter_and_popular_kits_work()
+    {
+        await Unending_hunger_threshold_grants_spectre_soul_eater_on_kill_and_expires();
+        await Spectre_filter_blocks_unplayable_and_range_clamping_stubs_with_zero_hot_path_alloc();
+        await Druidic_alchemist_flask_launches_chaos_projectile_and_harpy_screech_hits_nearby();
+    }
+
+    static async Task Unending_hunger_threshold_grants_spectre_soul_eater_on_kill_and_expires()
     {
         using var f = new MinionUtilityTests.Fixture();
         f.Equip(("Raise Spectre", 20));
@@ -121,8 +128,7 @@ public sealed class SpectreChargeRoarTests
         Assert.False(player.Area.Buffs.HasRow(spectre.Id, Game.SoulEaterBuffRow));
     }
 
-    [Fact]
-    public async Task Spectre_filter_blocks_unplayable_and_range_clamping_stubs_with_zero_hot_path_alloc()
+    static async Task Spectre_filter_blocks_unplayable_and_range_clamping_stubs_with_zero_hot_path_alloc()
     {
         using var f = new MinionUtilityTests.Fixture();
         f.Equip(("Raise Spectre", 20));
@@ -165,8 +171,7 @@ public sealed class SpectreChargeRoarTests
         Assert.Equal(0, after - before);
     }
 
-    [Fact]
-    public async Task Druidic_alchemist_flask_launches_chaos_projectile_and_harpy_screech_hits_nearby()
+    static async Task Druidic_alchemist_flask_launches_chaos_projectile_and_harpy_screech_hits_nearby()
     {
         using var f = new MinionUtilityTests.Fixture();
         var clock = new TestClock { At = 1 };

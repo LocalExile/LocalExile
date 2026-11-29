@@ -1,11 +1,98 @@
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
 public sealed class MinionAuditFixesTests
 {
+    static async Task Drain(Game.ProjectileSession session)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Enqueue(() => { done.TrySetResult(); return Task.CompletedTask; });
+        await done.Task;
+    }
+
+    static InstanceMicrotransactions.Record FindSkillMtxForGem(ItemCatalog.BaseType gemType, int variation) =>
+        Game.Mtx.Owned.First(r =>
+        {
+            var fx = Game.MtxEffects.Of(r.MtxTypeHash);
+            return fx?.Skill is { } skill
+                && (skill.Gems.Contains(gemType.Row) || skill.Classes.Contains(gemType.ClassRow))
+                && fx.Stats.Any(s => s.Stat == Stat.SkillArtVariation && s.Value == variation);
+        });
+
     [Fact]
-    public async Task Renewal_does_not_double_count_full_life_double_damage()
+    public async Task Minion_offerings_visuals_ascendancy_and_mtx_skins_work()
+    {
+        await Offerings_retrigger_while_active_clean_up_created_corpses_and_skip_triggers_without_corpses();
+        await Renewal_does_not_double_count_full_life_double_damage();
+        await Hit_summons_and_infernal_legion_apply_visual_buffs();
+        Desecration_ground_kind_and_vaal_skeleton_cosmetic_variants_resolve();
+        await Guardian_time_of_need_bastion_of_hope_and_inspiring_bond_work();
+        Art_monster_variety_resolves_golem_herald_absolution_and_spider_skins();
+        await Carrion_golem_and_herald_mtx_apply_on_spawn_and_refresh_live();
+    }
+
+    static async Task Offerings_retrigger_while_active_clean_up_created_corpses_and_skip_triggers_without_corpses()
+    {
+        var clock = new TestClock { At = 10 };
+        using var f = new TriggeredSummonTests.Fixture(clock);
+        var prev = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(f.Lifetime, clock);
+        try
+        {
+            var ids = f.Equip(("Arc", 20), ("Bone Offering", 20), ("Flesh Offering", 20), ("Desecrate", 20));
+            ushort boneId = ids[1], fleshId = ids[2];
+            var boneGem = Game.SupportedSkill(f.Player, boneId);
+            var fleshGem = Game.SupportedSkill(f.Player, fleshId);
+            var variety = new MonsterCatalog().Find("Metadata/Monsters/Zombies/Zombie")!;
+            var pos = f.Player.Walk.Position(clock.At);
+
+            // No corpses: triggered Offering prepares no payload, spends no mana, and leaves cooldown untouched.
+            Assert.False(Game.CanTriggerOfferingLocked(f.Player, boneGem, pos, 0, clock.At));
+            Assert.Null(Game.PrepareTriggeredPayload(f.Player, f.Session, boneId, pos, () => true));
+
+            uint AddCorpse(uint id, bool created)
+            {
+                f.Player.Area.Monsters[id] = new("corpse", new(pos.X + 2, pos.Y, 1), 100, 8, 1000)
+                    { Hostile = true, Dead = true, Life = 0, Variety = variety, Level = 70, CreatedAsCorpse = created };
+                if (created) f.Player.Summons.Corpses.Enqueue(id);
+                return id;
+            }
+            uint c1 = AddCorpse(901, created: true);
+
+            // 1st Offering while none active: consumes corpse, removes CreatedAsCorpse from Area.Monsters, emits RemoveObject.
+            Assert.True(Game.StartOfferingLocked(f.Player, boneId, boneGem, "BoneOffering", pos, 0, clock.At, selfCast: true));
+            Assert.False(f.Player.Area.Monsters.ContainsKey(c1));
+            Assert.Contains(f.Player.Minions.OutputQueue, o => o.RemovesObject && o.WorldId == c1);
+            Assert.Single(f.Player.Summons.Offerings, o => o.Effect == "BoneOffering");
+            double firstUntil = f.Player.Summons.Offerings[0].Until;
+
+            // Advance clock deterministically while Bone Offering is active, then re-trigger Bone Offering!
+            clock.At += 0.1;
+            uint c2 = AddCorpse(902, created: true);
+            uint c3 = AddCorpse(903, created: true);
+            var triggeredBone = Game.PrepareTriggeredPayload(f.Player, f.Session, boneId, pos, () => true);
+            Assert.NotNull(triggeredBone);
+            triggeredBone!();
+            await Drain(f.Session);
+            Assert.Single(f.Player.Summons.Offerings);
+            Assert.Equal("BoneOffering", f.Player.Summons.Offerings[0].Effect);
+            Assert.True(f.Player.Summons.Offerings[0].Until > firstUntil);
+            Assert.False(f.Player.Area.Monsters.ContainsKey(c2));
+            Assert.False(f.Player.Area.Monsters.ContainsKey(c3));
+
+            // Casting/triggering Flesh Offering while Bone Offering is still active overwrites it cleanly (default cap = 1).
+            uint c4 = AddCorpse(904, created: false);
+            Assert.True(Game.StartOfferingLocked(f.Player, fleshId, fleshGem, "FleshOffering", pos, 0, clock.At, selfCast: true));
+            Assert.Single(f.Player.Summons.Offerings);
+            Assert.Equal("FleshOffering", f.Player.Summons.Offerings[0].Effect);
+            Assert.False(f.Player.Area.Monsters.ContainsKey(c4));
+        }
+        finally { Game.AreaUpdateContext.Value = prev; }
+    }
+
+    static async Task Renewal_does_not_double_count_full_life_double_damage()
     {
         using var f = new TriggeredSummonTests.Fixture();
         f.Equip(("Summon Carrion Golem", 20));
@@ -28,8 +115,7 @@ public sealed class MinionAuditFixesTests
         Assert.Equal(7, Game.MinionDoubleDamageChanceLocked(f.Player, golem, minionFullLife: true, 10));
     }
 
-    [Fact]
-    public async Task Hit_summons_and_infernal_legion_apply_visual_buffs()
+    static async Task Hit_summons_and_infernal_legion_apply_visual_buffs()
     {
         using var f = new TriggeredSummonTests.Fixture();
         var ids = f.Equip(("Absolution", 20), ("Dominating Blow", 20), ("Summon Skeletons", 20), ("Infernal Legion Support", 20));
@@ -61,8 +147,7 @@ public sealed class MinionAuditFixesTests
         Assert.True(f.Player.Area.Buffs.HasRow(mobBurn, 1403));
     }
 
-    [Fact]
-    public void Desecration_ground_kind_and_vaal_skeleton_cosmetic_variants_resolve()
+    static void Desecration_ground_kind_and_vaal_skeleton_cosmetic_variants_resolve()
     {
         var kind = Game.GroundKindOf("Desecration");
         Assert.NotNull(kind);
@@ -72,8 +157,7 @@ public sealed class MinionAuditFixesTests
         Assert.NotNull(Game.Monsters.Find("Metadata/Monsters/RaisedSkeletons/RaisedSkeletonCelestialSpellcaster1Army_"));
     }
 
-    [Fact]
-    public async Task Guardian_time_of_need_bastion_of_hope_and_inspiring_bond_work()
+    static async Task Guardian_time_of_need_bastion_of_hope_and_inspiring_bond_work()
     {
         using var f = new TriggeredSummonTests.Fixture();
         var ids = f.Equip(("Heavy Strike", 20), ("Arc", 20), ("Summon Skeletons", 20));
@@ -120,5 +204,86 @@ public sealed class MinionAuditFixesTests
         f.Player.RecentEvents.Record(StatConditions.LinkedTarget, now);
         var linkStats = new Dictionary<uint, int> { [Stat.LinkSkillBuffEffectPlusPctIfLinkedTargetRecently] = 20 };
         Assert.Equal(120, Game.LinkBuffPercent(f.Player, fighter, linkStats));
+    }
+
+    static void Art_monster_variety_resolves_golem_herald_absolution_and_spider_skins()
+    {
+        foreach (var (artId, variations) in new (string, int[])[]
+        {
+            ("flame_golem", [-4, -3, -2, -1, 1]),
+            ("ice_golem", [-4, -3, -2, -1, 1]),
+            ("lightning_golem", [-4, -3, -2, -1, 1]),
+            ("stone_golem", [-4, -3, -2, -1]),
+            ("chaos_golem", [-4, -3, -2, -1]),
+            ("bone_golem", [1, 2, 3]),
+            ("agony_crawler", [10, 11, 15, 20]),
+            ("purity_champion", [10, 11, 15, 21]),
+            ("absolution_blast", [2]),
+            ("vaal_absolution_blast", [2]),
+            ("triggered_summon_spider", [1]),
+        })
+        {
+            foreach (int v in variations)
+            {
+                string? path = Game.Art.MonsterVariety(artId, v);
+                Assert.False(string.IsNullOrEmpty(path), $"{artId}@{v}");
+                Assert.True(Game.Monsters.Find(path!)?.Supported == true, $"{artId}@{v} -> {path}");
+            }
+        }
+    }
+
+    static async Task Carrion_golem_and_herald_mtx_apply_on_spawn_and_refresh_live()
+    {
+        using var f = new TriggeredSummonTests.Fixture();
+        var player = f.Player;
+        f.Equip(("Summon Carrion Golem", 20), ("Herald of Agony", 20), ("Herald of Purity", 20));
+        var gems = Game.GemSkillEffects(player).ToDictionary(g => Program.Skills.EffectId(g.Effect)!, g => g);
+
+        var carrionGemEntry = gems["SummonCarrionGolem"];
+        var carrionBase = Program.Items.FindGem("Summon Carrion Golem")!.Value.Type;
+        var stygian = FindSkillMtxForGem(carrionBase, 1);
+        var celestial = FindSkillMtxForGem(carrionBase, 3);
+
+        CharacterSaves.SetSkillCosmetic(Program.CharacterName(player), carrionGemEntry.Gem, 0,
+            new CharacterSaves.SavedCosmetic(stygian.Id, 0, stygian.MtxTypeHash));
+        uint golemId = await Game.SummonGolem(player, carrionGemEntry.Id,
+            Game.GolemData.Find("SummonCarrionGolem")!, (100, 100));
+        Assert.NotEqual(0u, golemId);
+        Assert.Equal("Metadata/Monsters/StygianBoneGolem/StygianBoneGolem",
+            player.Golems.All[golemId].Monster.Variety?.Id);
+
+        CharacterSaves.SetSkillCosmetic(Program.CharacterName(player), carrionGemEntry.Gem, 0,
+            new CharacterSaves.SavedCosmetic(celestial.Id, 0, celestial.MtxTypeHash));
+        await Game.RefreshSummonCosmetics(player, carrionGemEntry.Gem);
+        var swapped = Assert.Single(player.Golems.All.Values);
+        Assert.Equal("Metadata/Monsters/CelestialCarrionGolem/CelestialBoneGolem", swapped.Monster.Variety?.Id);
+
+        var agonyGem = gems["HeraldOfAgony"];
+        var agonyBase = Program.Items.FindGem("Herald of Agony")!.Value.Type;
+        var agonyMtx = FindSkillMtxForGem(agonyBase, 10);
+        CharacterSaves.SetSkillCosmetic(Program.CharacterName(player), agonyGem.Gem, 0,
+            new CharacterSaves.SavedCosmetic(agonyMtx.Id, 0, agonyMtx.MtxTypeHash));
+        Assert.Equal(Game.Art.MonsterVariety("agony_crawler", 10),
+            Game.ResolveReservationMinionCosmeticVariety(player, agonyGem.Id, "Agony"));
+
+        var purityGem = gems["HeraldOfPurity"];
+        var purityBase = Program.Items.FindGem("Herald of Purity")!.Value.Type;
+        var purityMtx = FindSkillMtxForGem(purityBase, 21);
+        CharacterSaves.SetSkillCosmetic(Program.CharacterName(player), purityGem.Gem, 0,
+            new CharacterSaves.SavedCosmetic(purityMtx.Id, 0, purityMtx.MtxTypeHash));
+        Assert.Equal(Game.Art.MonsterVariety("purity_champion", 21),
+            Game.ResolveReservationMinionCosmeticVariety(player, purityGem.Id, "Purity"));
+    }
+
+    sealed class TestClock : IPlayerUpdateSchedule
+    {
+        public double At = 10;
+        public double Now(Player player) => At;
+        public Task Wait(int milliseconds, CancellationToken stopping)
+        {
+            stopping.ThrowIfCancellationRequested();
+            At += milliseconds / 1000d;
+            return Task.CompletedTask;
+        }
     }
 }
