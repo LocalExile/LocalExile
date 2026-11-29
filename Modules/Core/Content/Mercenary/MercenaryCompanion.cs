@@ -208,6 +208,7 @@ public sealed partial class MercenaryModule
 
         // Ensure client gets initial Defence & Luminary stats on entity
         SetStats(player, id, computed.ClientStats);
+        await SendCompanionMinion(player, id, listed: true);
         context.Log($"{player.Layout.Id}: spawned {(merc.IsPermanent ? "permanent" : "temporary")} mercenary {build.Name} (key {key}, lvl {merc.Level}, {actorSkills.Count} skills) as 0x{id:x}");
     }
 
@@ -239,9 +240,21 @@ public sealed partial class MercenaryModule
         {
             foreach (uint objId in cleanupIds)
                 await SendWorldRemoval(player, objId, $"0x02bd despawn mercenary object 0x{objId:x}");
+            await SendCompanionMinion(player, entityId, listed: false);
             await SendWorldRemoval(player, entityId, $"0x02bd despawn mercenary companion 0x{entityId:x}");
         }
     }
+
+    /// <summary>Kind of a hired Mercenary in the owner's Actor minion list (0x0100). The client's party-frame update
+    /// (0x140227800) draws the top-left Mercenary portrait and life bar (MercPartyMember, MercLife) for a minion of
+    /// this kind whose source skill's action is Melee (0xb188): the default attack, PlayerMelee at FirstSkillId. It
+    /// then takes the Mercenary from the 0xa2 roster: the invited key, else the temporary key 3.</summary>
+    const ushort MercenaryMinionType = 0x49;
+
+    Task SendCompanionMinion(Player player, uint entityId, bool listed) =>
+        Send(player, InstanceEntities.PlayerMinionsChange(player.Id,
+            [new(entityId, listed ? SkillCatalog.FirstSkillId : (ushort)0, MercenaryMinionType)], CanDetonateMines(player)),
+            $"0x02bc player minion {(listed ? "add" : "remove")} mercenary 0x{entityId:x}");
 
     async Task OnPlayerLeaving(Player player, string why)
     {
@@ -2179,6 +2192,7 @@ public sealed partial class MercenaryModule
             }
             await Send(player, InstanceMercenaries.AreaSetDead(comp.Mercenary.Key),
                 $"0x02c9 ruleset 0xa2 sub 5 mercenary key {comp.Mercenary.Key} died");
+            await SendCompanionMinion(player, comp.EntityId, listed: false);
             await SendWorldRemoval(player, comp.EntityId, $"0x02bd remove dead mercenary 0x{comp.EntityId:x}");
         }
         return taken;
