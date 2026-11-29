@@ -260,6 +260,7 @@ public sealed partial class DeepwaterModule : IModule
             await DeepwaterCollapse.Tick(module, player, run);
             await DeepwaterExtraction.Tick(module, player, run, failRun);
             await DeepwaterVelka.Tick(module, player, run);
+            await DeepwaterSpawners.Tick(module, player, run);
             await TickAutoLantern(module, player, run);
             await DeepwaterDredge.Tick(module, player);
         }));
