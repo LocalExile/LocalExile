@@ -93,6 +93,7 @@ public static partial class Game
         loot = DegenLootSource.Earliest(loot, monster.EssenceDrain.EarliestLootAt(at));
         loot = DegenLootSource.Earliest(loot, monster.Contagion.EarliestLootAt(at));
         loot = DegenLootSource.Earliest(loot, EarliestDamageAuraLootAt(area, monster, at));
+        loot = DegenLootSource.Earliest(loot, ProjectileSession.EarliestDamageGroundLootAt(area, monster, at));
         if (loot is { } source) source.Loot.Record(monster);
     }
 

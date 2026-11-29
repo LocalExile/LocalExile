@@ -1287,9 +1287,9 @@ public static partial class Game
                 Enqueue(() => onEnd((x, y)));
             // Caustic Arrow's caustic ground is placed once on End by CausticGroundAtEnd (CausticGround.cs) using the
             // real multi-piece GroundArt and rig clips; only non-CausticArrow callers use CausticClouds directly.
-            if (valid && value.Kind == ProjectileEventKind.Area && p.Use.Payload is ProjectileOffense { CausticCloud: { } cloud }
+            if (valid && value.Kind == ProjectileEventKind.Area && p.Use.Payload is ProjectileOffense { CausticCloud: { } cloud } cloudShot
                 && SkillsFor(Player).EffectId(p.Use.Payload is ProjectileOffense o ? o.Effect : -1)?.StartsWith("CausticArrow", StringComparison.Ordinal) != true)
-                PlaceCausticCloud(value.Position, cloud);
+                PlaceCausticCloud(value.Position, cloud, KillLootSupport.Read(cloudShot.SkillStats));
             if (valid && presentation.EventEffect?.Invoke(value) is { } eventEffect)
             {
                 bool spawn = value.Kind == ProjectileEventKind.Spawn;
