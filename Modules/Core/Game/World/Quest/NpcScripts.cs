@@ -190,9 +190,12 @@ public static partial class Game
         // The probe needs neither FinishesChat nor the absence of a screen: a row that only dispatches an event
         // (Jun 1921, no FinishNPCChat) probes too, and only a screen the server knows (ScriptScreens) keeps the
         // old order, because the client expects that screen's OpenUi after Talk(0).
+        // A row that unlocks or creates a hideout never probes: it keeps main's order.
         bool opensKnownScreen = talk.OpensScreen is { } knownScreen && ScriptScreens.ContainsKey(knownScreen);
         bool probe = fromClick && !opensKnownScreen && talk.AreaTransition is null
             && !talk.GoToKingsmarch && talk.ScriptTextAudios.Count == 0 && talk.PlayAnimations.Count == 0
+            && !talk.UnlocksHideout && !talk.CreatesHideout
+            && !talk.RulesetEvents.Any(e => string.Equals(e, "create_hideout", StringComparison.OrdinalIgnoreCase))
             && (talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0);
         Dictionary<string, bool>? mavenHandled = null;
         bool probeHandled = false;
