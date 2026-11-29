@@ -276,12 +276,17 @@ public static partial class Game
                 // On the click itself a script that only ends the talk shows nothing: FinishNPCChat with a screen or an
                 // event of a system the server does not have (Einhar's BestiaryScreen). The caller lists the options.
                 if (onClick && talk.NextChat is null && talk.AreaTransition is null && !talk.GoToKingsmarch
-                    && !(talk.OpensScreen is { } screen && ScriptScreens.ContainsKey(screen)))
+                    && !(talk.OpensScreen is { } screen && ScriptScreens.ContainsKey(screen))
+                    && talk.RulesetEvents.Count == 0 && talk.MavenDialogs.Count == 0
+                    && talk.ScriptTextAudios.Count == 0 && talk.PlayAnimations.Count == 0)
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} npc option {talk.Category} \"{talk.Option}\": its script shows nothing here ({talk.Script.Trim()})");
                     return false;
                 }
-                if (await EndTalkScript(player, id, npc, talk)) return true;
+                if (await EndTalkScript(player, id, npc, talk, fromClick: onClick)) return true;
+                // A row whose script only has post actions ran them above; the caller lists the options as before.
+                if (talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0
+                    || talk.ScriptTextAudios.Count > 0 || talk.PlayAnimations.Count > 0) return false;
             }
         }
         // What an option does is a module's (Modules/Core/npcdialogue); one nothing answers does nothing.

@@ -164,7 +164,7 @@ public static partial class Game
     /// (DoNPCChat), or the end of the dialogue (FinishNPCChat) with the screen it opens or the area it moves to. True when
     /// the script decided what comes next (the option list does not come back).</summary>
     public static async Task<bool> EndTalkScript(Player player, uint npcId,
-        SpawnedNpc npc, NpcCatalog.Talk talk)
+        SpawnedNpc npc, NpcCatalog.Talk talk, bool fromClick = false)
     {
         if (await BanditChoices.OpenVote(player, npcId, npc, talk)) return true;
         if (talk.NextChat is int next && Npcs.TalkOf(npc.Npc, next) is { } page)
@@ -182,6 +182,24 @@ public static partial class Game
         bool hasPostActions = talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0
             || talk.ScriptTextAudios.Count > 0 || talk.PlayAnimations.Count > 0;
         if (!closes && !hasPostActions) return false;
+        // A row clicked from the option list whose script only ends the talk goes through only when something handles one
+        // of its ruleset events or Maven dialogs; otherwise the caller lists the options. The dispatch is the only probe
+        // the subscriber model offers, so for that row the events run here, once, before Talk(0). Every other row (and
+        // every row after its text, C->S 0x85) keeps the order below: Talk(0), the talk script, then the events.
+        bool probe = fromClick && talk.FinishesChat && talk.AreaTransition is null && talk.OpenScreenRequest is null
+            && !talk.GoToKingsmarch && talk.ScriptTextAudios.Count == 0 && talk.PlayAnimations.Count == 0
+            && (talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0);
+        Dictionary<string, bool>? mavenHandled = null;
+        if (probe)
+        {
+            bool anyHandled = false;
+            foreach (string ev in talk.RulesetEvents)
+                anyHandled |= await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, ev);
+            mavenHandled = [];
+            foreach (string dialogId in talk.MavenDialogs)
+                anyHandled |= mavenHandled[dialogId] = await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialogId);
+            if (!anyHandled) return false;
+        }
         if (closes)
         {
             player.TalkingTo = 0;
@@ -192,12 +210,15 @@ public static partial class Game
             await Send(player, InstanceNpcs.Talk(0), $"0x0084 object 0: {npc.Npc.Name}'s dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
         }
         if (await GameEvents.RunNpcTalkScript(player, npcId, npc, talk)) return true;
-        foreach (string ev in talk.RulesetEvents)
-            await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, ev);
+        if (!probe)
+            foreach (string ev in talk.RulesetEvents)
+                await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, ev);
         foreach (string dialogId in talk.MavenDialogs)
         {
-            if (!await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialogId)
-                && FindMavenDialogAudioRow(dialogId) is int audioRow)
+            bool handled = mavenHandled is not null
+                ? mavenHandled.GetValueOrDefault(dialogId)
+                : await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialogId);
+            if (!handled && FindMavenDialogAudioRow(dialogId) is int audioRow)
             {
                 int speakerRow = Npcs.Find("Metadata/NPC/Epilogue/Maven")?.Row ?? npc.Npc.Row;
                 await Send(player, InstanceNpcs.TextAudio(npcId, (ushort)speakerRow, (ushort)audioRow),
