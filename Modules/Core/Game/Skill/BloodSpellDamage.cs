@@ -179,7 +179,8 @@ public static partial class Game
         if (player.Lifetap.Until > now) more *= Factor(Own(Lifetap.DamageStat));
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
-        double dps = baseDps * Factor(increased) * more * Math.Max(0, multiplier);
+        double dps = baseDps * Factor(increased) * more * Math.Max(0, multiplier)
+            * DamageStats.EssenceSkillDotMore(DamageType.Physical, Get);
         var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Physical, dps, duration));
         return damage.DamagePerSecond > 0 ? new(player, skill, damage.DamagePerSecond, duration, reap, reap && !totem && mine is null) : null;
 

@@ -53,7 +53,8 @@ public static partial class Game
         foreach (uint modifier in SearingBondDamageMore) more *= Math.Max(0, 1 + Get(modifier) / 100d);
         double dot = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d);
         double dps = source.Stats.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d
-            * Math.Max(0, 1 + increased / 100d) * more * dot;
+            * Math.Max(0, 1 + increased / 100d) * more * dot
+            * DamageStats.EssenceSkillDotMore(DamageType.Fire, Get);
         return new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, 1)).DamagePerSecond;
     }
 
