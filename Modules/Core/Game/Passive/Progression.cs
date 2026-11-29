@@ -140,12 +140,19 @@ public static partial class Game
     public static (Dictionary<uint, int> Stats, AttributeModifiers Attributes) CharacterStatSources(Player player,
         IEnumerable<ushort>? nodes = null, int? level = null)
     {
+        var (sources, attributes, _) = ResolveCharacterStatSources(player, nodes, level);
+        return (sources, attributes);
+    }
+
+    static (Dictionary<uint, int> Stats, AttributeModifiers Attributes, AttributeResolution? Resolution)
+        ResolveCharacterStatSources(Player player, IEnumerable<ushort>? nodes = null, int? level = null)
+    {
         var before = InactiveItems.GetValueOrDefault(CharacterName(player));
         var exemptions = GameEvents.ExemptItems(player);
         if (exemptions.Count > 0)
             before = new HashSet<uint>((before ?? []).Where(id => !exemptions.Contains(id)));
         var equipment = ItemsOf(player).EquipmentSnapshot();
-        var (sources, attributes, inactive, worn) = EquipmentStatSources(player, equipment, nodes, level);
+        var (sources, attributes, inactive, worn, resolution) = ResolveEquipmentStatSources(player, equipment, nodes, level);
         if (!player.Closed && !player.LeavingArea && !player.RageRetired)
         {
             // A queued old-area calculation must not replace the new connection's qualification snapshot.
@@ -203,7 +210,7 @@ public static partial class Game
         player.UtilityFlaskEffects.SetExpiryRate(now, RecipientEffectTime.Rate(16, Get));
         player.ElementalAilments.SetExpiryRate(now, RecipientEffectTime.Rate(2, Get));
         MadnessExpiryRateLocked(player, AreaTime(player), RecipientEffectTime.Rate(2, Get));
-        return (sources, attributes);
+        return (sources, attributes, resolution);
     }
 
     // Shared equipment/passive resolver. The requirement snapshot uses this without publishing caches or pools.
@@ -217,6 +224,16 @@ public static partial class Game
         List<ItemModStats.Worn> Worn) EquipmentStatSources(
         Player player, IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
         IEnumerable<ushort>? nodes, int? level, Action? afterConditionCapture)
+    {
+        var (sources, attributes, inactive, worn, _) =
+            ResolveEquipmentStatSources(player, equipment, nodes, level, afterConditionCapture);
+        return (sources, attributes, inactive, worn);
+    }
+
+    static (Dictionary<uint, int> Sources, AttributeModifiers Attributes, HashSet<uint> Inactive,
+        List<ItemModStats.Worn> Worn, AttributeResolution? Resolution) ResolveEquipmentStatSources(
+        Player player, IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
+        IEnumerable<ushort>? nodes = null, int? level = null, Action? afterConditionCapture = null)
     {
         var wornEquipment = equipment is StatEquipment ? null : equipment;
         equipment = EquipmentForStats(player, equipment);
@@ -301,22 +318,36 @@ public static partial class Game
         // it many times a second (every monster hit): reuse the last result while none of them changed.
         long extraModsRev = GameEvents.ItemExtraMods.Revision;
         long grantedPassivesRev = GameEvents.GrantedPassives.Revision;
+        long attributeResolutionRev = GameEvents.AttributeResolution.Revision;
         var sourcesKey = new StatSourcesKey([.. nodes], masteries, worn, player.Character.ClassRow, player.God, level ?? player.Pools.Level,
             before, [.. player.Character.ClusterPassives.Order()], player.Character.TattooRevision, [.. exemptions.Order()],
             auraEffects, recentEvents, recentExpiry, strength, dexterity, intelligence, life, mana, energyShield,
             conditionFlags, recentAmounts, poisonStacks, ItemsFor(player));
         if (player.StatSourcesCache is { } cached && cached.ItemExtraModsRevision == extraModsRev
-            && cached.GrantedPassivesRevision == grantedPassivesRev && cached.Key.Matches(sourcesKey))
+            && cached.GrantedPassivesRevision == grantedPassivesRev
+            && cached.AttributeResolutionRevision == attributeResolutionRev && cached.Key.Matches(sourcesKey))
         {
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
-            return (new(cached.Sources), cached.Attributes, new(cached.Inactive), cached.Worn);
+            return (new(cached.Sources), cached.Attributes, new(cached.Inactive), cached.Worn, cached.Resolution);
         }
         using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
         var selectedDefinition = selection is null ? null : Ascendancies.Find(selection);
         string missed = probe == 0 ? "" : player.StatSourcesCache is not { } previous ? "first build"
-            : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev ? "mod hooks"
+            : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev
+                || previous.AttributeResolutionRevision != attributeResolutionRev ? "mod hooks"
             : previous.Key.Difference(sourcesKey);
+        List<(string Owner, AttributeResolutionRule Rule)>? attributeRules = null;
+        HashSet<uint>? additionalAttributeKeys = null;
+        if (GameEvents.AttributeResolution.Any)
+            foreach (var (owner, run) in GameEvents.AttributeResolution.Subscribers(player))
+            {
+                AttributeResolutionRule? rule = null;
+                GameEventOwners.Guard(owner, nameof(GameEvents.AttributeResolution), () => rule = run(player));
+                if (rule is null) continue;
+                (attributeRules ??= []).Add((owner, rule));
+                (additionalAttributeKeys ??= []).UnionWith(rule.AdditionalInputKeys);
+            }
         // A timeless jewel replaces (or augments) the stats of allocated ordinary nodes in its radius. The item is a
         // normal jewel in an ordinary tree socket; its local alternate-tree stats are read by TimelessJewelCatalog.
         var tree = PassivesFor(player);
@@ -614,7 +645,7 @@ public static partial class Game
         foreach (var (key, value) in clusterStats)
         {
             passives[key] = passives.GetValueOrDefault(key) + value;
-            if (AttributeModifiers.IsInput(key))
+            if (AttributeModifiers.IsInput(key) || additionalAttributeKeys?.Contains(key) == true)
                 clusterAttributes[key] = clusterAttributes.GetValueOrDefault(key) + value;
         }
         // Threshold jewels: Path of Building's Threshold pass sums the attributes of every ordinary passive in
@@ -680,12 +711,12 @@ public static partial class Game
                 && masteries.TryGetValue(node, out ushort effect) ? tree.FindEffect(effect)?.Stats : null;
             foreach (var (key, value) in (nodeStats.GetValueOrDefault(node) ?? []).Concat(effects ?? []))
             {
-                if (AttributeModifiers.IsInput(key))
+                if (AttributeModifiers.IsInput(key) || additionalAttributeKeys?.Contains(key) == true)
                     passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
             }
         }
         foreach (var (key, value) in scalingStats.Concat(copiedSmallStats))
-            if (AttributeModifiers.IsInput(key))
+            if (AttributeModifiers.IsInput(key) || additionalAttributeKeys?.Contains(key) == true)
                 passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
         foreach (var (key, value) in MasteryCounts.Apply(passives, nodes, tree))
             passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
@@ -701,11 +732,25 @@ public static partial class Game
                 ? activeItems.Where(item => !ReferenceEquals(item, shield)).ToArray()
                 : activeItems;
 
+        int god = player.God ? 1000 : 0;
+        AttributeResolution? ResolveAttributes(IReadOnlyDictionary<uint, long> raw)
+        {
+            if (attributeRules is null) return null;
+            var input = new AttributeResolutionInput((c.Strength, c.Dexterity, c.Intelligence), god, raw);
+            foreach (var (owner, rule) in attributeRules)
+            {
+                AttributeResolution? result = null;
+                GameEventOwners.Guard(owner, nameof(GameEvents.AttributeResolution), () => result = rule.Resolve(input));
+                if (result is not null) return result;
+            }
+            return null;
+        }
+
         StatConditions.Subject ConditionSubject(IReadOnlyDictionary<uint, long> raw, IReadOnlyList<Item>? activeItems = null,
             IReadOnlyCollection<Item>? influencedEquipment = null)
         {
-            var attributes = AttributeInputs(raw).Apply(c.Strength + (player.God ? 1000 : 0),
-                c.Dexterity + (player.God ? 1000 : 0), c.Intelligence + (player.God ? 1000 : 0));
+            var attributes = ResolveAttributes(raw)?.Actual
+                ?? AttributeInputs(raw).Apply(c.Strength + god, c.Dexterity + god, c.Intelligence + god);
             var equipmentValues = EquipmentConditionValues(equipment, catalog, activeItems);
             var itemFlags = QualifiedEquipmentItemFlags(conditionFlags, equipment, catalog, activeItems);
             var weapons = WeaponProfileFor(player);
@@ -727,7 +772,8 @@ public static partial class Game
         }
 
         static Dictionary<uint, long>? GrantedPassiveAttributes(Player player, PassiveTree tree, HashSet<ushort> allocated,
-            ushort? forbiddenGranted, IReadOnlyList<Item> activeBonuses, HashSet<ushort>? precollected = null)
+            ushort? forbiddenGranted, IReadOnlyList<Item> activeBonuses, IReadOnlySet<uint>? additionalKeys,
+            HashSet<ushort>? precollected = null)
         {
             var extraPassives = precollected ?? (GameEvents.GrantedPassives.Any ? GameEvents.CollectGrantedPassives(player, activeBonuses) : null);
             if (extraPassives is not { Count: > 0 }) return null;
@@ -746,7 +792,7 @@ public static partial class Game
                 var stats = passive.IsAscendancy && ascDef is not null
                     ? AscendancyPolicies.NodeStats(player, ascDef, graphId, passive.Stats) : passive.Stats;
                 foreach (var (key, value) in stats)
-                    if (AttributeModifiers.IsInput(key))
+                    if (AttributeModifiers.IsInput(key) || additionalKeys?.Contains(key) == true)
                     {
                         grantedAttrs ??= [];
                         grantedAttrs[key] = grantedAttrs.GetValueOrDefault(key) + value;
@@ -759,8 +805,9 @@ public static partial class Game
         {
             var items = active.ToArray();
             var itemBonuses = ItemBonuses(items);
-            var grantedAttrs = GrantedPassiveAttributes(player, tree, allocated, forbidden, itemBonuses, precollectedGranted);
-            var raw = ItemModStats.RawAttributes(itemBonuses, ItemsFor(player).Mods);
+            var grantedAttrs = GrantedPassiveAttributes(player, tree, allocated, forbidden, itemBonuses,
+                additionalAttributeKeys, precollectedGranted);
+            var raw = ItemModStats.RawAttributes(itemBonuses, catalog.Mods, default, null, additionalAttributeKeys);
             foreach (var (name, value) in passiveAttributes) raw[name] = raw.GetValueOrDefault(name) + value;
             if (grantedAttrs is not null)
                 foreach (var (name, value) in grantedAttrs) raw[name] = raw.GetValueOrDefault(name) + value;
@@ -768,7 +815,8 @@ public static partial class Game
             // Keep wide attribute inputs and use the same conditional view for qualification and final pools.
             for (int pass = 0; pass < 4; pass++)
             {
-                var next = ItemModStats.RawAttributes(itemBonuses, ItemsFor(player).Mods, ConditionSubject(raw, items), Stats.Has);
+                var next = ItemModStats.RawAttributes(itemBonuses, catalog.Mods, ConditionSubject(raw, items), Stats.Has,
+                    additionalAttributeKeys);
                 foreach (var (name, value) in passiveAttributes) next[name] = next.GetValueOrDefault(name) + value;
                 if (grantedAttrs is not null)
                     foreach (var (name, value) in grantedAttrs) next[name] = next.GetValueOrDefault(name) + value;
@@ -778,7 +826,6 @@ public static partial class Game
             }
             return raw;
         }
-        int god = player.God ? 1000 : 0;
         int requirementsPct = AttributeRequirementsStat is var reqKey ? passives.GetValueOrDefault(reqKey) : 0;
         int Req(int value) => ScaledRequirement(value, requirementsPct);
         // A worn item needs the most any of its socketed gems needs too, as the client shows it: a gem the character is too
@@ -823,9 +870,9 @@ public static partial class Game
                 var ids = active.Select(w => w.Id).ToHashSet();
                 var candidateItems = WithQuiverModifierEffect(AbyssJewels.Sources(active.Select(w => w.Item)
                     .Concat(RingReflections(equipment, i => ids.Contains(i.Id), catalog.Mods)), catalog).ToArray(), catalog, passives);
-                var (str, dex, intel) = AttributeInputs(RawAttributes(candidateItems, resolveForbidden))
-                    .Apply(c.Strength + god, c.Dexterity + god, c.Intelligence + god);
-                return (str, dex, intel);
+                var raw = RawAttributes(candidateItems, resolveForbidden);
+                return ResolveAttributes(raw)?.Requirements
+                    ?? AttributeInputs(raw).Apply(c.Strength + god, c.Dexterity + god, c.Intelligence + god);
             }, before, ItemsFor(player).Mods);
         }
         // Exempt items must join the active list as well as leave the inactive set, so their mods reach the stats.
@@ -989,7 +1036,7 @@ public static partial class Game
         ApplyMinionSocketConversions(active, catalog, sources);
         // Clamp only this outgoing integer view; the authoritative attribute inputs remain wide beside it.
         foreach (var (name, value) in rawAttributes)
-            sources[name] = AttributeModifiers.Signed(value);
+            if (AttributeModifiers.IsInput(name)) sources[name] = AttributeModifiers.Signed(value);
         AbyssJewels.Count(active, catalog, Stats, sources);
         // Per-empty-socket modifiers (The Untouched Soul: Red -> Life, Green -> Accuracy, Blue -> Mana,
         // White -> All Elemental Resistances) multiply by empty sockets on genuine active equipped items.
@@ -1020,8 +1067,12 @@ public static partial class Game
             && !WeaponProfileFrom(row => items.Items(row), inactive.Contains, catalog, activeSet: true, () => false).Dagger)
             sources.Remove(daggerCrit);
         var attributes = AttributeInputs(rawAttributes);
-        var finalAttributes = attributes.Apply(c.Strength + (player.God ? 1000 : 0),
-            c.Dexterity + (player.God ? 1000 : 0), c.Intelligence + (player.God ? 1000 : 0));
+        var resolution = ResolveAttributes(rawAttributes);
+        var finalAttributes = resolution?.Actual
+            ?? attributes.Apply(c.Strength + god, c.Dexterity + god, c.Intelligence + god);
+        if (resolution?.AdditionalStats is { } additionalStats)
+            foreach (var (name, value) in additionalStats)
+                sources[name] = ActorScale.Add(name, sources.GetValueOrDefault(name), value);
         AttributeOffenceSources.Apply(sources, Stats,
             finalAttributes.Strength, finalAttributes.Dexterity, finalAttributes.Intelligence);
         AttributeDefenceSources.Apply(sources, Stats, finalAttributes.Strength);
@@ -1067,10 +1118,13 @@ public static partial class Game
                     + Math.Min(40L, (long)count * perMineMultiplier));
         }
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
-            extraModsRev, grantedPassivesRev);
+            extraModsRev, grantedPassivesRev)
+        {
+            Resolution = resolution, AttributeResolutionRevision = attributeResolutionRev,
+        };
         PublishQualifiedItemLifeReservationPercent(player, qualifiedItemReservationPercent);
         player.Connection.Performance.LookupMiss(probe, missed);
-        return (sources, attributes, inactive, wornItems);
+        return (sources, attributes, inactive, wornItems, resolution);
     }
 
     /// <summary>Moves a conditional passive stat onto its plain name when its condition holds, exactly as an item mod
@@ -1319,7 +1373,11 @@ public static partial class Game
     }
 
     public sealed record StatSourcesResult(StatSourcesKey Key, Dictionary<uint, int> Sources, AttributeModifiers Attributes,
-        HashSet<uint> Inactive, List<ItemModStats.Worn> Worn, long ItemExtraModsRevision = 0, long GrantedPassivesRevision = 0);
+        HashSet<uint> Inactive, List<ItemModStats.Worn> Worn, long ItemExtraModsRevision = 0, long GrantedPassivesRevision = 0)
+    {
+        public AttributeResolution? Resolution { get; init; }
+        public long AttributeResolutionRevision { get; init; }
+    }
 
     // Only raw attribute keys are inputs. A final pool/panel attribute must never feed the flat bucket on a rebuild.
     public static AttributeModifiers AttributeInputs(IReadOnlyDictionary<uint, long> raw) =>
@@ -1355,11 +1413,11 @@ public static partial class Game
         conditional.AppliedPoisonStacks = player.IncomingAilments.PoisonStacks(conditionalNow);
         conditional.AppliedTotemPlacementCritical = player.RecentEvents.Happened(TotemPlacementCriticalEvent, conditionalNow);
         // The stat sources first: they decide which worn items are inactive, which the weapon profile reads.
-        var snapshot = CharacterStatSources(player, level: level);
+        var snapshot = ResolveCharacterStatSources(player, level: level);
         // Cat starts its Stealth phase in the same build that first sees its accepted root aura. Re-read sources because
         // Bite's conditional base critical chance becomes qualified only once the exact root owner exists.
         if (CatAspectReconcileLocked(player, AreaTime(player), snapshot.Stats) && CatAspectRootActiveLocked(player))
-            snapshot = CharacterStatSources(player, level: level);
+            snapshot = ResolveCharacterStatSources(player, level: level);
         var sources = new Dictionary<uint, int>(snapshot.Stats);
         if (Stat.BaseMovementVelocityPlusPct is var cryMovement)
             sources[cryMovement] = ActorScale.Saturate((long)sources.GetValueOrDefault(cryMovement) + IntimidatingCryMovement(player));
@@ -1377,7 +1435,7 @@ public static partial class Game
         // A module's own per-attribute pool stats (GameEvents.PoolSources), on the final attributes the pools will have.
         if (GameEvents.PoolSources.Any)
         {
-            (int Strength, int Dexterity, int Intelligence)? attributes = null;
+            var attributes = snapshot.Resolution?.Actual;
             foreach (var run in GameEvents.PoolSources.For(player))
             {
                 if (attributes is null)
@@ -1390,6 +1448,8 @@ public static partial class Game
             }
         }
         var bonus = PassiveBonus(sources, weapons, snapshot.Attributes);
+        if (snapshot.Resolution is { } resolution)
+            bonus = bonus with { ResolvedAttributes = resolution.Actual };
         int rageSpeed = sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPer5Rage);
         int rageArmour = sources.GetValueOrDefault(Stat.ArmourPlusPctPerRage);
         if (rageSpeed != 0 || rageArmour != 0)
@@ -1903,6 +1963,7 @@ public static partial class Game
         return pools with
         {
             IgnoreAttributeRequirements = ignoreAttributeRequirements,
+            RequirementAttributes = snapshot.Resolution?.Requirements,
             FixedMovementVelocity = fixedMovement > 0,
             EvasionBasedOnWard = EquipmentInput(Stat.KeystoneVoranasAdaption) != 0,
             ImpalesNearbyEnemies = EquipmentInput(Stat.KeystoneImpale) != 0,

@@ -225,11 +225,16 @@ public static class ItemModStats
 
     /// <summary>Wide per-key attribute totals: retain them until complete raw-key replacement and bucket scaling.</summary>
     public static Dictionary<uint, long> RawAttributes(IEnumerable<Item> items, ModCatalog mods,
-        StatConditions.Subject subject = default, Func<string, bool>? statExists = null)
+        StatConditions.Subject subject = default, Func<string, bool>? statExists = null) =>
+        RawAttributes(items, mods, subject, statExists, null);
+
+    public static Dictionary<uint, long> RawAttributes(IEnumerable<Item> items, ModCatalog mods,
+        StatConditions.Subject subject, Func<string, bool>? statExists, IReadOnlySet<uint>? additionalKeys)
     {
         var raw = new Dictionary<uint, long>();
         foreach (var (id, value) in Values(items, mods, false, subject, statExists, Program.GameLogicOrNull))
-            if (AttributeModifiers.IsInput(id)) raw[id] = raw.GetValueOrDefault(id) + value;
+            if (AttributeModifiers.IsInput(id) || additionalKeys?.Contains(id) == true)
+                raw[id] = raw.GetValueOrDefault(id) + value;
         return raw;
     }
 

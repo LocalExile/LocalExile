@@ -712,6 +712,11 @@ public static class GameEvents
     /// what it runs (the Pantheon's "pantheon").</summary>
     public static readonly GameEvent<Action<Player, System.Text.Json.Nodes.JsonObject>> StateBuilding = new();
     public static readonly GameEvent<Func<Player, Dictionary<uint, int>, Dictionary<uint, int>>> PlayerStatSources = new();
+    /// <summary>Resolve attributes before item qualification and pool construction. The first rule that
+    /// returns a result for a candidate set supplies its attributes. A provider can select a rule for the
+    /// connection's league. Keep the selection stable while the provider is registered; the answer is cached
+    /// with the active equipment and the other attribute sources.</summary>
+    public static readonly GameEvent<Func<Player, AttributeResolutionRule?>> AttributeResolution = new();
     /// <summary>The stat sources the player's pools (life, mana, energy shield) are about to be built from, with the final
     /// attributes: a module turns its own per-attribute stats into the ordinary pool stats they are, on the sources. Only the
     /// pools take the change.</summary>

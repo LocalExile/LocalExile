@@ -22,13 +22,12 @@ public static partial class Game
         IReadOnlyList<(byte Row, InventoryItem Item)>? equipment = null)
     {
         equipment ??= ItemsOf(player).EquipmentSnapshot();
-        var (sources, attributes, inactive, _) = EquipmentStatSources(player, equipment);
+        var (sources, attributes, inactive, _, resolution) = ResolveEquipmentStatSources(player, equipment);
         var cls = SkillsFor(player).ClassFor(player.Character.ClassRow);
         int god = player.God ? 1000 : 0;
-        var (str, dex, intel) = attributes.Apply(cls.Strength + god, cls.Dexterity + god, cls.Intelligence + god);
-        return new(player.Pools.Level, RequirementAttribute(player, Stat.Strength, str),
-            RequirementAttribute(player, Stat.Dexterity, dex),
-            RequirementAttribute(player, Stat.Intelligence, intel), equipment, inactive)
+        var (str, dex, intel) = resolution?.Requirements
+            ?? attributes.Apply(cls.Strength + god, cls.Dexterity + god, cls.Intelligence + god);
+        return new(player.Pools.Level, str, dex, intel, equipment, inactive)
         {
             IgnoreAttributeRequirements = sources.GetValueOrDefault(Stat.KeystoneSupremeProdigy) != 0
         };

@@ -1349,12 +1349,15 @@ public static partial class Game
         return (level, str, dex, intel);
     }
 
-    // The value the client's requirement checks compare (virtual_*_for_requirements, 13-items.md §2d): what /set_stat set,
-    // else the character's attribute.
-    public static int RequirementAttribute(Player player, uint attribute, int value)
-    {
-        return value;
-    }
+    // The equipment and gem checks compare these values, also sent as virtual_*_for_requirements.
+    public static int RequirementAttribute(Player player, uint attribute, int value) =>
+        player.Pools.RequirementAttributes is { } requirements ? attribute switch
+        {
+            Stat.Strength => requirements.Strength,
+            Stat.Dexterity => requirements.Dexterity,
+            Stat.Intelligence => requirements.Intelligence,
+            _ => value,
+        } : value;
 
     // Actor restrictions use the actual caster's current sources, never a skill overlay (which may replace a key).
     // CharacterPlayerStats does not build PlayerSkills or call GemDisabled, so this cannot recurse through admission.

@@ -173,9 +173,9 @@ public static partial class Game
                 stats[Stat.VirtualDexterityForRequirements] = IgnoredAttributeRequirement;
                 stats[Stat.VirtualIntelligenceForRequirements] = IgnoredAttributeRequirement;
             }
-            stats.TryAdd(Stat.VirtualStrengthForRequirements, Get(Stat.Strength));
-            stats.TryAdd(Stat.VirtualDexterityForRequirements, Get(Stat.Dexterity));
-            stats.TryAdd(Stat.VirtualIntelligenceForRequirements, Get(Stat.Intelligence));
+            stats.TryAdd(Stat.VirtualStrengthForRequirements, pools.RequirementAttributes?.Strength ?? Get(Stat.Strength));
+            stats.TryAdd(Stat.VirtualDexterityForRequirements, pools.RequirementAttributes?.Dexterity ?? Get(Stat.Dexterity));
+            stats.TryAdd(Stat.VirtualIntelligenceForRequirements, pools.RequirementAttributes?.Intelligence ?? Get(Stat.Intelligence));
             // Client player light (0x141659b80 / 0x141656e50) reads virtual_light_radius_+% (0x1e59, calculator
             // 0x142745510: light_radius_+% + light_radius_+%_while_phased while phased) and
             // virtual_blind_does_not_affect_light_radius (0x2fa8, calculator 0x1428b52f0: keystone_blind_monk ||

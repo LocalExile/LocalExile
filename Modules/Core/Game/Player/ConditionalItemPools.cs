@@ -277,6 +277,7 @@ public static partial class Game
         public bool HasConditionalPools;
         public bool HasBeastCompanions;
         public long ItemStatRevision = GameEvents.ItemStatSources.Revision;
+        public long AttributeResolutionRevision = GameEvents.AttributeResolution.Revision;
     }
 
     static readonly Store<Player, ConditionalItemPoolState> ConditionalItemPools = new();
@@ -354,7 +355,9 @@ public static partial class Game
             == player.RecentEvents.Happened(TotemPlacementCriticalEvent, now);
         var elusive = ElusivePanelState(player);
         long itemStatRevision = GameEvents.ItemStatSources.Revision;
-        bool providersChanged = state.ItemStatRevision != itemStatRevision;
+        long attributeResolutionRevision = GameEvents.AttributeResolution.Revision;
+        bool providersChanged = state.ItemStatRevision != itemStatRevision
+            || state.AttributeResolutionRevision != attributeResolutionRevision;
         // Fast path: when equipment, passives, level, god mode, and StatSourcesCache are unchanged, and no worn item
         // carries a conditional pool modifier or beast companion, skip rebuilding EquipmentStatSources on every incoming hit.
         // The poison count is compared against the pools' own record (AppliedPoisonStacks), not the cached key:
@@ -374,6 +377,7 @@ public static partial class Game
             && samePoison && sameTotemCritical)
             return false;
         state.ItemStatRevision = itemStatRevision;
+        state.AttributeResolutionRevision = attributeResolutionRevision;
         EquipmentStatSources(player, EquipmentForStats(player));
         ReconcileBeastCompanionsLocked(player);
         var current = player.StatSourcesCache;
@@ -419,6 +423,8 @@ public static partial class Game
             && samePoison && sameTotemCritical
             && (before is null && !conditionalEquipment
             || before is not null && before.Attributes == current.Attributes
+            && before.Resolution?.Actual == current.Resolution?.Actual
+            && before.Resolution?.Requirements == current.Resolution?.Requirements
             && before.Inactive.SetEquals(current.Inactive)
             && before.Sources.Count == current.Sources.Count
             && before.Sources.All(p => current.Sources.TryGetValue(p.Key, out int value) && value == p.Value))) return false;
