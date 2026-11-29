@@ -351,6 +351,40 @@ public sealed class ExpeditionEncounter : IDisposable
     public (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player) =>
         StateOf(player) is { } state && Placed(player, state) && ExpeditionTables.RulesetRow is { } row ? (row, null) : null;
 
+    /// <summary>Makes the encounter's plan synchronously when the entry messages need it before 0x21. Only the plan and the
+    /// explosives left are set: the detonator's object id is taken by <see cref="Ensure"/>, which fills it in when the plan
+    /// was made here. Makes the plan once per instance; it is deterministic for the layout and seed, so the same call later
+    /// makes the same plan.</summary>
+    static bool EnsurePlan(Player player, State state)
+    {
+        lock (state)
+        {
+            if (state.Made || state.Failed) return state.Made;
+            var plan = MakePlan(player, AreaLevel(player));
+            if (plan is null)
+            {
+                state.Failed = true;
+                return false;
+            }
+            state.Plan = plan;
+            state.Left = plan.Explosives;
+            state.Made = true;
+            return true;
+        }
+    }
+
+    /// <summary>The entry records of the encounter as it stands, sent before 0x21 with the area entry list (<see cref="OnPlayerEntered"/>
+    /// no longer sends them). The official's entry sends the first four row-116 records (00 state, 04 dirt, 03 summary,
+    /// 08 box) before the 0x21 that carries the area; the plan is made synchronously here, so the same call later makes the
+    /// same plan. No 0x001f: the ruleset is in the 0x1d header (<see cref="HeaderRuleset"/>).</summary>
+    public IEnumerable<(string Log, byte[] Message)> EntryRecords(Player player)
+    {
+        if (StateOf(player) is not { } state || !Placed(player, state)) yield break;
+        if (!EnsurePlan(player, state) || state.Plan is not { } plan) yield break;
+        foreach (var (what, message) in Replay(state, plan))
+            yield return (what, message);
+    }
+
     static byte AreaLevel(Player player) =>
         (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
 
@@ -385,8 +419,8 @@ public sealed class ExpeditionEncounter : IDisposable
         finally { Persist(player, state); state.Gate.Release(); }
     }
 
-    /// <summary>A player entered: the monster types the markers can raise, and the ruleset's messages as the encounter stands.
-    /// The objects reach the player through the area's object records.</summary>
+    /// <summary>A player entered: the monster types the markers can raise. The ruleset's records went out before 0x21,
+    /// with the area entry list; the objects reach the player through the area's object records.</summary>
     public async Task OnPlayerEntered(Action<string> log, Player player)
     {
         if (StateOf(player) is not { } state || !Placed(player, state)) return;
@@ -403,7 +437,6 @@ public sealed class ExpeditionEncounter : IDisposable
             if (types.Count > 0) await Send(player, InstanceEntities.MonsterTypes(types), "0x0020 Expedition monsters");
             await SpawnLeader(log, player, state, plan, level);
             RegisterLeader(player, state);
-            foreach (var (what, message) in Replay(state, plan)) await Send(player, message, what);
         }
         finally { Persist(player, state); state.Gate.Release(); }
     }
@@ -448,19 +481,28 @@ public sealed class ExpeditionEncounter : IDisposable
 
     async Task Ensure(Action<string> log, Player player, State state)
     {
-        if (!state.Made && !state.Failed)
+        // The plan may already have been made synchronously by the entry messages (before 0x21); in that case only the
+        // detonator's object id is still missing. The lock keeps the two makers from racing each other.
+        lock (state)
         {
-            var plan = MakePlan(player, AreaLevel(player));
-            if (plan is null)
+            if (!state.Made && !state.Failed)
             {
-                log($"{player.Layout.Id}: no Expedition site in this layout");
-                state.Failed = true;
-                return;
+                var plan = MakePlan(player, AreaLevel(player));
+                if (plan is null)
+                {
+                    log($"{player.Layout.Id}: no Expedition site in this layout");
+                    state.Failed = true;
+                    return;
+                }
+                state.Plan = plan;
+                state.Left = plan.Explosives;
+                state.DetonatorId = player.TakeObjectId();
+                state.Made = true;
             }
-            state.Plan = plan;
-            state.Left = plan.Explosives;
-            state.DetonatorId = player.TakeObjectId();
-            state.Made = true;
+            else if (state.Made && state.DetonatorId == 0)
+            {
+                state.DetonatorId = player.TakeObjectId();
+            }
         }
         // A new area of the instance (every one of its clients left and it was generated again) has none of the objects.
         if (state.Made && !ReferenceEquals(state.Area, player.Area))

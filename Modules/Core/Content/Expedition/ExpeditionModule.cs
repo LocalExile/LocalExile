@@ -28,6 +28,8 @@ public sealed class ExpeditionModule : IModule
         InstanceEvents.TerrainPluginStates.Add(id, PlanTerrain);
         // ExpeditionRules in the area header (0x1d), as the official lists it, so the client has it on area entry.
         GameEvents.AreaRuleset.Add(id, encounter.HeaderRuleset);
+        // The entry records go out with the area entry list, before 0x21, as the official entry sends its first four row-116 records (00 state, 04 dirt, 03 summary, 08 box).
+        GameEvents.BeforeEnterMessages.Add(id, encounter.EntryRecords);
         // The client places explosives only with IsMapOwner: the owner of the instance has it in this area.
         GameEvents.AreaQuestFlags.Add(id, encounter.QuestFlags);
         GameEvents.AreaGenerated.Add(id, player => encounter.OnAreaGenerated(module.Log, player));

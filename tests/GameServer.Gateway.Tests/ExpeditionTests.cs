@@ -127,6 +127,12 @@ public sealed class ExpeditionTests
         }
         Assert.Equal(ExpeditionTables.RulesetRow, encounter.HeaderRuleset(second.Player)?.Row);
 
+        // The entry list goes out before the area entry (0x21), as the official sends the first four row-116 records to the
+        // entering player; the 0x0020 monster types and the faction leader go out after, in OnPlayerEntered.
+        foreach (var (log, m) in encounter.EntryRecords(first.Player)) await Program.Send(first.Player, m, log);
+        foreach (var (log, m) in encounter.EntryRecords(second.Player)) await Program.Send(second.Player, m, log);
+        Assert.NotEmpty(encounter.EntryRecords(first.Player));
+
         await encounter.OnAreaGenerated(_ => { }, first.Player);
         await encounter.OnPlayerEntered(_ => { }, first.Player);
         await encounter.OnPlayerEntered(_ => { }, second.Player);
