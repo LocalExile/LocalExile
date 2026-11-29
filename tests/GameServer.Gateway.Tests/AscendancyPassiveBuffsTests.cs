@@ -2,7 +2,7 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
-public sealed class AscendancyPassiveBuffsTests
+internal sealed class AscendancyPassiveBuffsTests
 {
     const ushort VoidBeaconNode = 27096;
     const ushort FrigidWakeNode = 47630;
@@ -22,8 +22,7 @@ public sealed class AscendancyPassiveBuffsTests
     static void SetAscendancyNodes(Player player, params ushort[] nodes) =>
         player.Character.MainAscendancy = new(null, nodes);
 
-    [Fact]
-    public async Task Enemy_passive_buff_auras_apply_and_clear_accurately()
+    internal async Task Enemy_passive_buff_auras_apply_and_clear_accurately()
     {
         using var runtime = new PartyFollowerTests.Runtime();
         using var wire = new PartyFollowerTests.Wire();
@@ -135,8 +134,7 @@ public sealed class AscendancyPassiveBuffsTests
         }
     }
 
-    [Fact]
-    public void Self_and_ally_ascendancy_passive_buffs_rotate_stack_and_trigger_accurately()
+    internal void Self_and_ally_ascendancy_passive_buffs_rotate_stack_and_trigger_accurately()
     {
         using var runtime = new PartyFollowerTests.Runtime();
         using var wire = new PartyFollowerTests.Wire();

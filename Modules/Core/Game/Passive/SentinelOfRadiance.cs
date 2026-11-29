@@ -29,8 +29,12 @@ public static partial class Game
 
     sealed class SentinelBurningField
     {
+        public uint SentinelId;
         public double LastAt;
         public readonly HashSet<uint> BuffedTargets = [];
+        public readonly HashSet<uint> CurrentlyBurning = [];
+        public readonly List<uint> StaleBuffs = [];
+        public readonly List<uint> StaleCarry = [];
         public readonly Dictionary<uint, (SpawnedMonster Target, double Remainder)> Carry = new();
     }
 
@@ -215,24 +219,33 @@ public static partial class Game
         }
         if (!SentinelBurningFields.TryGetValue(player, out var field))
         {
-            SentinelBurningFields.GetOrCreateValue(player).LastAt = now;
+            field = SentinelBurningFields.GetOrCreateValue(player);
+            field.SentinelId = sentinel.Id;
+            field.LastAt = now;
             return;
         }
+        if (field.SentinelId != 0 && field.SentinelId != sentinel.Id)
+        {
+            foreach (uint oldId in field.BuffedTargets)
+                player.Area.Buffs.Clear(oldId, RadiantSentinelBurningAuraBuffRow, field.SentinelId);
+            field.BuffedTargets.Clear();
+        }
+        field.SentinelId = sentinel.Id;
         double elapsed = Math.Max(0, now - field.LastAt);
         field.LastAt = Math.Max(field.LastAt, now);
         if (elapsed == 0) return;
 
         var origin = sentinel.Monster.Walk.Position(now);
         uint dpmValue = (uint)Math.Clamp(Math.Round(dps * 60.0), 1, uint.MaxValue);
-        var currentlyBurning = new HashSet<uint>();
+        field.CurrentlyBurning.Clear();
 
-        foreach (var (id, target) in player.Area.Monsters.ToArray())
+        foreach (var (id, target) in player.Area.MonstersNear(origin, radius + 16))
         {
             if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.Asleep) continue;
             var at = target.Walk.Position(now);
             if (Dist(origin, at) > radius + LivingCollision.Size(target)) continue;
 
-            currentlyBurning.Add(id);
+            field.CurrentlyBurning.Add(id);
             if (field.BuffedTargets.Add(id))
                 player.Area.Buffs.Set(id, new(RadiantSentinelBurningAuraBuffRow, sentinel.Id, Values: [dpmValue]));
 
@@ -262,25 +275,36 @@ public static partial class Game
                 ResolveCursedMinionKillLocked(player, id, target, sentinel.Monster, sentinel.Own, now);
         }
 
-        foreach (uint oldId in field.BuffedTargets.ToArray())
-            if (!currentlyBurning.Contains(oldId))
-            {
-                player.Area.Buffs.Clear(oldId, RadiantSentinelBurningAuraBuffRow, sentinel.Id);
-                field.BuffedTargets.Remove(oldId);
-            }
-        foreach (var (id, carry) in field.Carry.ToArray())
+        field.StaleBuffs.Clear();
+        foreach (uint oldId in field.BuffedTargets)
+            if (!field.CurrentlyBurning.Contains(oldId))
+                field.StaleBuffs.Add(oldId);
+        for (int i = 0; i < field.StaleBuffs.Count; i++)
+        {
+            uint oldId = field.StaleBuffs[i];
+            player.Area.Buffs.Clear(oldId, RadiantSentinelBurningAuraBuffRow, sentinel.Id);
+            field.BuffedTargets.Remove(oldId);
+        }
+        field.StaleCarry.Clear();
+        foreach (var (id, carry) in field.Carry)
             if (carry.Target.Dead || player.Area.Monsters.GetValueOrDefault(id) != carry.Target)
-                field.Carry.Remove(id);
+                field.StaleCarry.Add(id);
+        for (int i = 0; i < field.StaleCarry.Count; i++)
+            field.Carry.Remove(field.StaleCarry[i]);
     }
 
     static void ClearSentinelBurningAuraLocked(Player player)
     {
         if (!SentinelBurningFields.TryGetValue(player, out var field)) return;
-        if (player.Area is not null)
+        if (player.Area is not null && field.SentinelId != 0)
             foreach (uint id in field.BuffedTargets)
-                player.Area.Buffs.Clear(id, RadiantSentinelBurningAuraBuffRow);
+                player.Area.Buffs.Clear(id, RadiantSentinelBurningAuraBuffRow, field.SentinelId);
         field.BuffedTargets.Clear();
+        field.CurrentlyBurning.Clear();
+        field.StaleBuffs.Clear();
+        field.StaleCarry.Clear();
         field.Carry.Clear();
+        field.SentinelId = 0;
         SentinelBurningFields.Remove(player);
     }
 }

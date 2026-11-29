@@ -448,12 +448,16 @@ public static class BlightAnointing
         return true;
     }
 
+    static bool CanAnointInteract(Player player) =>
+        !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.Trade is null && player.Sale is null;
+
     /// <summary>Handles C→S 0x00f4: Ctrl + click between main/expanded inventory and Cassia's anoint window
     /// (<see cref="InputRow"/> row 36 and <see cref="ItemRow"/> row 37).</summary>
     public static async Task<bool> HandleQuickMove(Player player, byte[] bytes)
     {
         if (bytes.Length < InstanceBlight.AnointMoveLength) return false;
         if (WorldOf(player).OpenWindowOwner != WindowOwner) return false;
+        if (!CanAnointInteract(player)) return true;
         var move = InstanceBlight.ReadAnointMove(bytes);
         var items = ItemsOf(player);
 
@@ -520,19 +524,23 @@ public static class BlightAnointing
         // Ctrl + click oil out of row 36 back into main inventory (stack onto existing stack first, else free cell).
         var takenOut = Saves.Atomically<(uint RemovedId, InventoryItem? Changed, InventoryItem? Added)?>(() =>
         {
-            if (items.Items(InputRow).FirstOrDefault(i => i.Id == move.ItemId) is not { } oilItem
+            if (items.RowOf(move.ItemId) != InputRow
+                || items.Items(InputRow).FirstOrDefault(i => i.Id == move.ItemId) is not { } oilItem
                 || ShapeOf(oilItem.Item) is not { } shape) return null;
             ushort maxStack = Math.Max((ushort)1, shape.MaxStack);
             if (maxStack > 1)
             {
                 var stack = items.Items(PlayerInventories.MainInventory).FirstOrDefault(i =>
-                    i.Item.TypeHash == oilItem.Item.TypeHash && i.Item.StackSize + oilItem.Item.StackSize <= maxStack);
+                    items.RowOf(i.Id) == PlayerInventories.MainInventory && i.Item.TypeHash == oilItem.Item.TypeHash
+                    && i.Item.StackSize + oilItem.Item.StackSize <= maxStack);
                 if (stack is not null)
                 {
-                    if (items.Remove(InputRow, move.ItemId) is null) return null;
                     var merged = items.Change(PlayerInventories.MainInventory, stack.Id,
                         it => it with { StackSize = (ushort)(it.StackSize + oilItem.Item.StackSize) });
-                    return merged is null ? null : ((uint RemovedId, InventoryItem? Changed, InventoryItem? Added)?)(move.ItemId, merged, null);
+                    if (merged is null) return null;
+                    if (items.Remove(InputRow, move.ItemId) is null)
+                        throw new InvalidOperationException($"Blight anoint quick-move refused to remove oil {move.ItemId}");
+                    return ((uint RemovedId, InventoryItem? Changed, InventoryItem? Added)?)(move.ItemId, merged, null);
                 }
             }
             if (items.FreeCell(PlayerInventories.MainInventory, shape.Width, shape.Height, ShapeOf) is not var (fx, fy))
@@ -574,7 +582,7 @@ public static class BlightAnointing
 
     static async Task AnointInCassiaWindow(Player player)
     {
-        if (WorldOf(player).OpenWindowOwner != WindowOwner) return;
+        if (WorldOf(player).OpenWindowOwner != WindowOwner || !CanAnointInteract(player)) return;
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
         var rng = AreaRng(player);
@@ -625,6 +633,7 @@ public static class BlightAnointing
 
     static async Task AnointInBlightStash(Player player, uint targetInvId)
     {
+        if (!CanAnointInteract(player)) return;
         var (stash, tab) = ResolveBlightTab(player, targetInvId);
         if (stash is null || tab < 0) return;
 
@@ -685,7 +694,8 @@ public static class BlightAnointing
                 if (personal.InventoryOf(t) == targetInvId && personal.TabType(t) == StashRules.Blight)
                     return (personal, t);
         }
-        if (player.GuildStashOpen && !player.Character.Ssf && GuildStashOf(player) is { } guild)
+        if (player.GuildStashOpen && !player.Character.Ssf && GameEvents.CanManageGuildStash(player)
+            && GuildStashOf(player) is { } guild)
             for (int t = 0; t < guild.Count; t++)
                 if (guild.InventoryOf(t) == targetInvId && guild.TabType(t) == StashRules.Blight)
                     return (guild, t);

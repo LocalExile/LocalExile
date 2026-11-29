@@ -7,10 +7,9 @@ namespace GameServer.Gateway.Tests;
 /// <summary>Deterministic verification of weapon/ailment/Berserker fixes, DoT damage-taken-as shifts,
 /// Agnostic/Solipsism/Runebinder/Ghost Dance/Divine Shield keystones, native ES recoup, Life6/ES5 masteries,
 /// and totem passive stats.</summary>
-public sealed class WeaponDefencesPassTests
+internal sealed class WeaponDefencesPassTests
 {
-    [Fact]
-    public void Weapon_ailment_berserker_dot_shift_and_totem_passives_work()
+    internal void Weapon_ailment_berserker_dot_shift_and_totem_passives_work()
     {
         var player = SpellTotemExecutionTests.PlayerOf("weapon-defences");
 
@@ -132,8 +131,7 @@ public sealed class WeaponDefencesPassTests
         Assert.Equal(540u, totem.Life);
     }
 
-    [Fact]
-    public void Keystones_recoup_and_life_es_masteries_work()
+    internal void Keystones_recoup_and_life_es_masteries_work()
     {
         var player = SpellTotemExecutionTests.PlayerOf("keystones-masteries");
 

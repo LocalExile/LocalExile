@@ -588,9 +588,11 @@ public static partial class Game
             if (state.HeartstopperShownPhase == 1) player.Area.Buffs.Clear(player.Id, HeartstopperHitBuffRow, player.Id);
             else if (state.HeartstopperShownPhase == 2) player.Area.Buffs.Clear(player.Id, HeartstopperDotBuffRow, player.Id);
             if (wantedPhase == 1)
-                player.Area.Buffs.Set(player.Id, new(HeartstopperHitBuffRow, player.Id, U68: Buff.Seconds(hsRemaining)));
+                player.Area.Buffs.Set(player.Id, new(HeartstopperHitBuffRow, player.Id,
+                    U68: Buff.Seconds(hsRemaining), Values: [unchecked((uint)heartstopper!.Value.HitPct)]));
             else if (wantedPhase == 2)
-                player.Area.Buffs.Set(player.Id, new(HeartstopperDotBuffRow, player.Id, U68: Buff.Seconds(hsRemaining)));
+                player.Area.Buffs.Set(player.Id, new(HeartstopperDotBuffRow, player.Id,
+                    U68: Buff.Seconds(hsRemaining), Values: [unchecked((uint)heartstopper!.Value.DotPct)]));
             state.HeartstopperShownPhase = wantedPhase;
             if (wantedPhase == 0) state.HeartstopperStartedAt = double.NegativeInfinity;
             statsDirty = true;
@@ -609,10 +611,13 @@ public static partial class Game
 
         // 3. Player + nearby ally buff icons (Tailwind, Master of Metal, Replenishing Presence).
         var allyAuras = CollectAllyPassiveAuras(player, now, player.StatSourcesCache?.Sources);
-        SyncToggleBuff(player, TailwindBuffRow, allyAuras.HasTailwind, ref state.ShownTailwind, ref statsDirty);
-        SyncToggleBuff(player, MasterOfMetalBuffRow, allyAuras.ImpaleMaxPhys > 0, ref state.ShownMasterOfMetal, ref statsDirty);
+        SyncToggleBuff(player, TailwindBuffRow, allyAuras.HasTailwind, ref state.ShownTailwind, ref statsDirty,
+            allyAuras.HasTailwind ? [unchecked((uint)allyAuras.TailwindActionSpeedMinusPct)] : null);
+        SyncToggleBuff(player, MasterOfMetalBuffRow, allyAuras.ImpaleMaxPhys > 0, ref state.ShownMasterOfMetal, ref statsDirty,
+            allyAuras.ImpaleMaxPhys > 0 ? [(uint)allyAuras.ImpaleMinPhys, (uint)allyAuras.ImpaleMaxPhys] : null);
         SyncToggleBuff(player, ReplenishingPresenceBuffRow, allyAuras.ReplenishingLifeRegenPerMin > 0,
-            ref state.ShownReplenishingPresence, ref statsDirty);
+            ref state.ShownReplenishingPresence, ref statsDirty,
+            allyAuras.ReplenishingLifeRegenPerMin > 0 ? [(uint)allyAuras.ReplenishingLifeRegenPerMin] : null);
 
         // 4. Periodic Occultist pulses (Frigid Wake 4s freeze, Withering Presence 1s wither) & stationary aura transitions.
         int frigidChance = 0, witherMs = 0, settlingAshSeconds = 0;
@@ -687,11 +692,12 @@ public static partial class Game
         if (nearbyDirty) PresentNearby(player);
     }
 
-    static void SyncToggleBuff(Player player, ushort buffRow, bool active, ref bool shown, ref bool statsDirty)
+    static void SyncToggleBuff(Player player, ushort buffRow, bool active, ref bool shown, ref bool statsDirty,
+        uint[]? values = null)
     {
         if (active == shown) return;
         shown = active;
-        if (active) player.Area.Buffs.Set(player.Id, new(buffRow, player.Id));
+        if (active) player.Area.Buffs.Set(player.Id, new(buffRow, player.Id, Values: values));
         else player.Area.Buffs.Clear(player.Id, buffRow, player.Id);
         statsDirty = true;
     }

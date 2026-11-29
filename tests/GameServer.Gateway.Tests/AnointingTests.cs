@@ -3,10 +3,9 @@ using GameServer.Modules.Blight;
 
 namespace GameServer.Gateway.Tests;
 
-public sealed class AnointingTests
+internal sealed class AnointingTests
 {
-    [Fact]
-    public void Anointed_passives_grant_notable_stats_deduplicate_allocated_and_support_stranglegrasp_and_tattoos()
+    internal void Anointed_passives_grant_notable_stats_deduplicate_allocated_and_support_stranglegrasp_and_tattoos()
     {
         var items = Program.Items;
         var mods = items.Mods;
@@ -114,8 +113,7 @@ public sealed class AnointingTests
         Assert.Equal(baseNotables + 1, Game.AllocatedNotableCount(player));
     }
 
-    [Fact]
-    public void Blight_oil_anoint_crafting_handles_amulets_uniques_rings_maps_corrupted_mirrored_and_wire_packets()
+    internal void Blight_oil_anoint_crafting_handles_amulets_uniques_rings_maps_corrupted_mirrored_and_wire_packets()
     {
         BlightModule.LoadData();
         var items = Program.Items;

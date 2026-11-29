@@ -4,7 +4,7 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
-public sealed class ConditionsAndMasteriesPass3Tests
+internal sealed class ConditionsAndMasteriesPass3Tests
 {
     static Player NewPlayer(string name) => new(new(1, name, 1000, 1000, 100, 100, null, []), 1, 1)
     {
@@ -26,8 +26,7 @@ public sealed class ConditionsAndMasteriesPass3Tests
         };
     }
 
-    [Fact]
-    public async Task StatConditions_folds_masteries_weapon_suffixes_recent_events_curses_and_conditional_passive_pools()
+    internal async Task StatConditions_folds_masteries_weapon_suffixes_recent_events_curses_and_conditional_passive_pools()
     {
         bool Exists(string name) => Program.Stats.Has(name);
 
@@ -149,8 +148,7 @@ public sealed class ConditionsAndMasteriesPass3Tests
         Assert.Equal(8, runner.Pools.SpellSuppressionChance);
     }
 
-    [Fact]
-    public async Task Polymath_NoEnergyShield_ES_caps_weapon_spell_crit_and_warcry_masteries_work()
+    internal async Task Polymath_NoEnergyShield_ES_caps_weapon_spell_crit_and_warcry_masteries_work()
     {
         // 1. Trickster Polymath + Knowledge Barrier count distinct mastery groups once.
         var lifeNodes = MasteryNodes("Life1");

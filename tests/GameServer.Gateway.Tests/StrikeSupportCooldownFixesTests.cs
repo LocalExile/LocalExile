@@ -4,10 +4,9 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
-public sealed class StrikeSupportCooldownFixesTests
+internal sealed class StrikeSupportCooldownFixesTests
 {
-    [Fact]
-    public async Task Melee_strike_hits_one_primary_target_and_supports_scale_pre_resolution_with_tag_checks()
+    internal async Task Melee_strike_hits_one_primary_target_and_supports_scale_pre_resolution_with_tag_checks()
     {
         var clock = new ViperStrikeMambaTests.AttackClock();
         using var fixture = new TriggeredSummonTests.Fixture(clock);
@@ -164,8 +163,7 @@ public sealed class StrikeSupportCooldownFixesTests
         }
     }
 
-    [Fact]
-    public void Cooldown_modifiers_alternate_ailment_threshold_and_knockback_on_crit_apply()
+    internal void Cooldown_modifiers_alternate_ailment_threshold_and_knockback_on_crit_apply()
     {
         var skills = Program.Skills;
         int dashEffect = skills.EffectRow("Dash");

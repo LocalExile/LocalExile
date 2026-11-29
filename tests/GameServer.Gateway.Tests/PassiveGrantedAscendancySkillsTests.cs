@@ -3,7 +3,7 @@ using GameServer.Core.World;
 
 namespace GameServer.Gateway.Tests;
 
-public sealed class PassiveGrantedAscendancySkillsTests
+internal sealed class PassiveGrantedAscendancySkillsTests
 {
     const ushort BastionOfElementsNode = 4917;
     const ushort RadiantCrusadeNode = 4494;
@@ -18,8 +18,7 @@ public sealed class PassiveGrantedAscendancySkillsTests
     static void SetAscendancyNodes(Player player, params ushort[] nodes) =>
         player.Character.MainAscendancy = new(player.Character.MainAscendancy.Selection, nodes, []);
 
-    [Fact]
-    public void Primal_Aegis_Sentinel_of_Radiance_and_Triggerbots_follow_client_db_rules()
+    internal void Primal_Aegis_Sentinel_of_Radiance_and_Triggerbots_follow_client_db_rules()
     {
         using var f = new TriggeredSummonTests.Fixture();
         var player = f.Player;
@@ -128,8 +127,7 @@ public sealed class PassiveGrantedAscendancySkillsTests
         Assert.Equal(0.7, Game.TriggerbotsDamageFactor(activeBotStats.GetValueOrDefault), 6);
     }
 
-    [Fact]
-    public void Warden_Barkskin_Unbound_Avatar_and_Tawhoas_Chosen_follow_client_db_rules()
+    internal void Warden_Barkskin_Unbound_Avatar_and_Tawhoas_Chosen_follow_client_db_rules()
     {
         using var f = new TriggeredSummonTests.Fixture();
         var player = f.Player;

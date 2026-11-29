@@ -68,7 +68,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   threshold, per-dagger suppression and the shield, claw and dual-wield effects.
   Staff Mastery can recover life from blocked attacks while wielding the staff.
   Not checked live: the socket, ring and amulet conditions, Claw2, Leech2 and Reservation2.
-- Hierophant (8/8 nodes, including Brand damage and Sign of Purpose recall/activation). Docs: [Hierophant](../docs/game/hierophant.md).
+- Hierophant (8/8 nodes; Brand damage and Sign of Purpose recall). Docs: [Hierophant](../docs/game/hierophant.md).
 - Main-tree keystones The Agnostic, Solipsism, Runebinder (-1 maximum summoned totems), Ghost Dance and Divine Shield
   (not checked live). Docs: [15](../docs/protocol/15-progression.md) §2.
 - Blight oil anointing (not checked live): passive allocation from equipped Amulets, Blight Uniques, Stranglegrasp

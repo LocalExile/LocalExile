@@ -253,7 +253,10 @@ public static partial class Game
             byte level = (byte)Math.Clamp(player.Pools.Level, 1, 100);
             for (int slot = 0; slot < TriggerbotCount && Current(); slot++)
             {
-                if (state.Bots.Any(b => b.Slot == slot)) continue;
+                bool occupied;
+                using (ProjectileMutation(player, advance: false))
+                    occupied = state.Bots.Any(b => b.Slot == slot);
+                if (occupied) continue;
                 var at = NextToPlayer(player, 0);
                 int capturedSlot = slot;
                 await SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y,
@@ -263,25 +266,34 @@ public static partial class Game
                     ownedCurrent: Current,
                     owned: (actorId, monster) =>
                     {
-                        monster.NoRewards = true;
-                        monster.EntranceGrace = true;
-                        monster.Attack = null;
-                        state.Bots.Add(new TriggerbotActor
+                        using (ProjectileMutation(player, advance: false))
                         {
-                            Id = actorId,
-                            Monster = monster,
-                            Slot = capturedSlot,
-                            MoveOrderAt = AreaTime(player),
-                        });
+                            monster.NoRewards = true;
+                            monster.EntranceGrace = true;
+                            monster.Attack = null;
+                            state.Bots.Add(new TriggerbotActor
+                            {
+                                Id = actorId,
+                                Monster = monster,
+                                Slot = capturedSlot,
+                                MoveOrderAt = AreaTime(player),
+                            });
+                        }
                     });
             }
-            if (Current() && state.Bots.Count > 0 && !state.BuffShown)
+            bool sendBuffStats = false;
+            using (ProjectileMutation(player, advance: false))
             {
-                state.BuffShown = true;
-                player.Area.Buffs.Set(player.Id, new(TriggerbotsBuffRow, player.Id));
-                MarkPlayerStats(player, PlayerStatStep.Sources);
-                await SendCharacterStats(player, PlayerStatChange.Sources);
+                if (Current() && state.Bots.Count > 0 && !state.BuffShown)
+                {
+                    state.BuffShown = true;
+                    player.Area.Buffs.Set(player.Id, new(TriggerbotsBuffRow, player.Id));
+                    MarkPlayerStats(player, PlayerStatStep.Sources);
+                    sendBuffStats = true;
+                }
             }
+            if (sendBuffStats)
+                await SendCharacterStats(player, PlayerStatChange.Sources);
         }
         finally
         {
