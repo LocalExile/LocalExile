@@ -207,13 +207,30 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
     /// <summary>Changes to every item the kill drops (the server's own, <see cref="Items"/> and <see cref="RolledItems"/>),
     /// in order: each takes a drop and returns what drops in its place (the drop itself, changed, or several of them).
     /// A change tells the drops it leaves alone by their type.</summary>
-    public List<Func<ItemDrops.Drop, Random, IEnumerable<ItemDrops.Drop>>> Changes { get; } = [];
+    public List<Func<ItemDrops.Drop, Random, IEnumerable<ItemDrops.Drop>>> Changes => _changes ??= [];
+    List<Func<ItemDrops.Drop, Random, IEnumerable<ItemDrops.Drop>>>? _changes;
 
     /// <summary>The drops after every change.</summary>
     public IEnumerable<ItemDrops.Drop> Changed(IEnumerable<ItemDrops.Drop> drops, Random rng)
     {
-        foreach (var change in Changes) drops = drops.SelectMany(d => change(d, rng)).ToList();
+        if (_changes is not null)
+            foreach (var change in _changes) drops = drops.SelectMany(d => change(d, rng)).ToList();
         return drops;
+    }
+
+    Action? _onAward;
+
+    /// <summary>Registers a reward to grant when gameplay commits this kill's loot.</summary>
+    public void OnAward(Action reward) => _onAward += reward;
+
+    /// <summary>Grants pending rewards once. Inspecting or transforming drops leaves them pending.</summary>
+    public void Award()
+    {
+        if (_onAward is null) return;
+        var awards = Interlocked.Exchange(ref _onAward, null);
+        if (awards is null) return;
+        foreach (var award in Delegate.EnumerateInvocationList(awards))
+            GameEventOwners.Guard(nameof(DropRoll), nameof(Award), award);
     }
 
     Action<List<ItemDrops.Drop>>? _transforms;

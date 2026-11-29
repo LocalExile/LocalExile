@@ -784,11 +784,15 @@ public sealed class ExpeditionEncounter : IDisposable
         }
 
         // 2. Monster artifact drops (MapExpeditionArtifactQuantityPlusPct scales monster drops).
+        Dictionary<uint, int>? artifacts = null;
         void AddArtifact(ItemCatalog.BaseType type, int baseCount)
         {
             int count = ScaledCount(baseCount, artifactScale, rng);
             if (count > 0)
-                roll.Made.Add(ItemCatalog.Create(type) with { StackSize = (ushort)Math.Min(count, type.MaxStack), ItemLevel = (byte)level });
+            {
+                artifacts ??= [];
+                artifacts[type.Hash] = checked(artifacts.GetValueOrDefault(type.Hash) + count);
+            }
         }
 
         if (rng.NextDouble() < (reward.Runic ? 0.55 : 0.14) && PickArtifactType(pools, factionIdx, level,
@@ -811,6 +815,12 @@ public sealed class ExpeditionEncounter : IDisposable
                     AddArtifact(extraArt, rng.Next(2, 5));
             }
         }
+
+        if (artifacts is not null)
+            AwardOnSettlement(roll, artifacts);
+
+        static void AwardOnSettlement(DropRoll roll, Dictionary<uint, int> amounts) =>
+            roll.OnAward(() => ExpeditionArtifacts.Credit(roll.Player, amounts));
 
         // 3. Monster vendor refresh currency drops and monster-only Logbook conversion.
         double rerollChance = (reward.Runic ? 0.10 : 0.015) * rerollScale;
@@ -1107,10 +1117,12 @@ public sealed class ExpeditionEncounter : IDisposable
     /// remnant chest reward modifiers destroyed before it was dug.</summary>
     static async Task DropReward(Player player, State state, Chest chest, uint chestId)
     {
+        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
         var rng = Rng(player, (int)chestId);
         int level = AreaLevel(player);
         string factionId = state.Plan?.FactionId ?? FactionIdFromChest(chest.Type);
-        var items = RollChestRewards(player, factionId, chest.Tier, chest.Mods, level, rng);
+        var items = RollChestRewards(player, factionId, chest.Tier, chest.Mods, level, rng, out var artifacts);
+        ExpeditionArtifacts.Credit(player, artifacts);
         var layout = player.Layout;
         for (int i = 0; i < items.Count; i++)
         {
@@ -1151,7 +1163,7 @@ public sealed class ExpeditionEncounter : IDisposable
             if (tiers[j] is { } t && t.DropLevel <= level) return t;
         for (int j = 0; j < tiers.Length; j++)
             if (tiers[j] is { } t && t.DropLevel <= level) return t;
-        return tiers.FirstOrDefault(t => t is not null);
+        return null;
     }
 
     static int ScaledCount(int baseCount, double scale, Random rng)
@@ -1161,10 +1173,16 @@ public sealed class ExpeditionEncounter : IDisposable
         return rng.NextDouble() < scaled - whole ? whole + 1 : whole;
     }
 
-    /// <summary>Rolls all reward items for an unearthed Expedition chest at <paramref name="level"/>.</summary>
+    /// <summary>The physical drops of an unearthed chest.</summary>
     public static List<Item> RollChestRewards(Player player, string factionId, ExpeditionTables.ChestTier tier,
-        IReadOnlyList<(uint Stat, int Value)> mods, int level, Random rng)
+        IReadOnlyList<(uint Stat, int Value)> mods, int level, Random rng) =>
+        RollChestRewards(player, factionId, tier, mods, level, rng, out _);
+
+    /// <summary>Rolls an unearthed chest's physical drops and automatically collected artifact amounts.</summary>
+    public static List<Item> RollChestRewards(Player player, string factionId, ExpeditionTables.ChestTier tier,
+        IReadOnlyList<(uint Stat, int Value)> mods, int level, Random rng, out Dictionary<uint, int> artifacts)
     {
+        artifacts = [];
         level = Math.Clamp(level, 1, 100);
         var catalog = ItemsFor(player);
         var drops = DropsFor(player);
@@ -1192,7 +1210,7 @@ public sealed class ExpeditionEncounter : IDisposable
             rolled.Add(new(ItemCatalog.Create(type) with { StackSize = (ushort)Math.Clamp(count, 1, type.MaxStack), ItemLevel = (byte)level }, type));
         }
 
-        // Single artifact payout stack for the chest's faction (remnant chest faction mods fold into 1 stack per faction).
+        // A chest rolls one artifact tier per rewarded faction, including remnant bonuses.
         int mainArtifactCount = ScaledCount(tier switch
         {
             ExpeditionTables.ChestTier.High => rng.Next(8, 17),
@@ -1208,6 +1226,7 @@ public sealed class ExpeditionEncounter : IDisposable
             (3, Stat.ExpeditionChestPctToDropVendorcurrencyfaction4),
         ];
         Span<int> extraFactionCounts = stackalloc int[ExpeditionTables.FactionIds.Length];
+        extraFactionCounts.Clear();
         foreach (var (f, stat) in factionStats)
         {
             for (int rem = StatOf(mods, stat); rem > 0; rem -= 100)
@@ -1221,10 +1240,10 @@ public sealed class ExpeditionEncounter : IDisposable
             }
         }
         if (mainArtifactCount > 0 && PickArtifactType(pools, factionIdx, level, tier, rng) is { } mainArt)
-            AddStackable(mainArt, mainArtifactCount);
+            artifacts[mainArt.Hash] = mainArtifactCount;
         for (int f = 0; f < extraFactionCounts.Length; f++)
             if (extraFactionCounts[f] > 0 && PickArtifactType(pools, f, level, tier, rng) is { } extraArt)
-                AddStackable(extraArt, extraFactionCounts[f]);
+                artifacts[extraArt.Hash] = extraFactionCounts[f];
 
         // Chest vendor refresh currency drops directly (MapExpeditionVendorCurrencyDropAsLogbook applies to monsters only).
         double baseRerollChance = tier switch
@@ -1377,7 +1396,11 @@ public sealed class ExpeditionEncounter : IDisposable
         });
 
         if (mapStat(Stat.MapExpeditionChestDoubleDropsChancePct) is int doubleChance && doubleChance > 0 && rng.Next(100) < doubleChance)
+        {
             rolled.AddRange(rolled.ToArray());
+            foreach (uint hash in artifacts.Keys)
+                artifacts[hash] = checked(artifacts[hash] * 2);
+        }
 
         return [.. ItemDrops.Stacked(rolled).Select(d => d.Item)];
     }

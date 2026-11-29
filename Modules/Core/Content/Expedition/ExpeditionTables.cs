@@ -264,28 +264,6 @@ public static class ExpeditionTables
     static Dictionary<string, (IReadOnlyList<string>, StateMachineData?)> ObjectTypeRows = [];
     static HashSet<string> ChestPathRows = [];
 
-    /// <summary>Faction reroll currencies indexed by faction 0..3 (Gwennen, Tujen, Rog, Dannig).</summary>
-    public static readonly string[] RerollCurrencyIds =
-    [
-        "Metadata/Items/Currency/CurrencyRefreshGambler",
-        "Metadata/Items/Currency/CurrencyRefreshBarter",
-        "Metadata/Items/Currency/CurrencyRefreshDealer",
-        "Metadata/Items/Currency/CurrencyRefreshSaga",
-    ];
-
-    /// <summary>Faction artifact ids indexed by [faction 0..3][tier 0..3] (Lesser, Greater, Grand, Exceptional).</summary>
-    public static readonly string[][] ArtifactIds =
-    [
-        ["Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction1_1", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction1_2",
-         "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction1_3", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction1_4"],
-        ["Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_1", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_2",
-         "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_3", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_4"],
-        ["Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction3_1", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction3_2",
-         "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction3_3", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction3_4"],
-        ["Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction4_1", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction4_2",
-         "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction4_3", "Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction4_4"],
-    ];
-
     static readonly HashSet<string> ArmourClasses = new(StringComparer.Ordinal) { "Body Armour", "Helmet", "Gloves", "Boots", "Shield" };
     static readonly HashSet<string> JewelleryClasses = new(StringComparer.Ordinal) { "Ring", "Amulet", "Belt" };
 
@@ -315,22 +293,21 @@ public static class ExpeditionTables
 
         public RewardPools(ItemCatalog catalog)
         {
-            var artifacts = new ItemCatalog.BaseType?[FactionIds.Length][];
+            Artifacts = new ItemCatalog.BaseType?[FactionIds.Length][];
+            Rerolls = new ItemCatalog.BaseType?[FactionIds.Length];
             for (int f = 0; f < FactionIds.Length; f++)
-                artifacts[f] = new ItemCatalog.BaseType?[4];
+                Artifacts[f] = new ItemCatalog.BaseType?[4];
+
+            var npcs = ClientTables.TableOrEmpty("ExpeditionNPCs");
+            foreach (var npc in npcs)
+                if (npc.IntOrNull("Faction") is int faction && (uint)faction < Rerolls.Length
+                    && npc.IntOrNull("RerollItem") is int baseRow && catalog.Row(baseRow) is { Supported: true } type)
+                    Rerolls[faction] = type;
             foreach (var row in ClientTables.TableOrEmpty("ExpeditionCurrency"))
-            {
-                if (row.IntOrNull("NPC") is int npc && npc >= 0 && npc < FactionIds.Length
-                    && row.IntOrNull("Tier") is int tier && tier >= 1 && tier <= 4
-                    && row.IntOrNull("BaseItemType") is int baseRow
-                    && catalog.Row(baseRow) is { Supported: true } baseType)
-                    artifacts[npc][tier - 1] = baseType;
-            }
-            for (int f = 0; f < FactionIds.Length; f++)
-                for (int t = 0; t < 4; t++)
-                    artifacts[f][t] ??= catalog.Find(ArtifactIds[f][t]) is { Supported: true } fallback ? fallback : null;
-            Artifacts = artifacts;
-            Rerolls = [.. RerollCurrencyIds.Select(id => catalog.Find(id) is { Supported: true } t ? t : null)];
+                if (row.IntOrNull("NPC") is int npc && npcs.Row(npc)?.IntOrNull("Faction") is int faction
+                    && (uint)faction < Artifacts.Length && row.IntOrNull("Tier") is int tier && tier is >= 1 and <= 4
+                    && row.IntOrNull("BaseItemType") is int baseRow && catalog.Row(baseRow) is { Supported: true } type)
+                    Artifacts[faction][tier - 1] = type;
             StackedDeck = catalog.Find("Metadata/Items/DivinationCards/DivinationCardDeck") is { Supported: true } sd ? sd : null;
             DeliriumSplinter = catalog.Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } ds ? ds : null;
             RitualSplinter = catalog.Find("Metadata/Items/Currency/CurrencyRitualSplinter") is { Supported: true } rs ? rs : null;

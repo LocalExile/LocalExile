@@ -161,7 +161,7 @@ public sealed class ExpeditionTests
             var clientCiphers = new ConnectionCiphers(new byte[64], true);
             var player = new Player(layout, 1, seed)
             {
-                Character = { Name = name }, Instance = instance, PlayerLife = 5000,
+                Character = { Name = name, Account = name, League = "Standard" }, Instance = instance, PlayerLife = 5000,
                 Connection = { PlayerSent = true, Session = new("expedition-test", writer.GetStream(), new ConnectionCiphers(new byte[64], false)) },
             };
             var drain = Task.Run(async () =>
@@ -267,8 +267,48 @@ public sealed class ExpeditionTests
     [GameFilesFact]
     public async Task Extreme_archaeology_chest_rewards_and_logbook_area_level()
     {
+        VerifyArtifactBalances();
         await VerifyExtremeArchaeologyKeystoneAndPlacement();
         await VerifyUnearthedChestRewardsAndLogbookAreaLevel();
+    }
+
+    static void VerifyArtifactBalances()
+    {
+        static Player Character(string name, string account, string league) =>
+            new(new(1, "Expedition", 100, 100, 100, 100, null, []), 1, 1) { Character = { Name = name, Account = account, League = league } };
+
+        var owner = Character("Excavator", "ExpeditionBalance", "Standard");
+        var alt = Character("Collector", "ExpeditionBalance", "Standard");
+        var otherLeague = Character("ExcavatorHC", "ExpeditionBalance", "Hardcore");
+        var otherAccount = Character("Neighbor", "OtherExpeditionBalance", "Standard");
+        uint lesser = Program.Items.ById("Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_1")!.Hash;
+        uint greater = Program.Items.ById("Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_2")!.Hash;
+        var amounts = new Dictionary<uint, int> { [lesser] = 5, [greater] = 2 };
+        var path = Path.Combine(Path.GetTempPath(), $"expedition-artifacts-{Guid.NewGuid():N}.db");
+        Saves.Open(path);
+        try
+        {
+            Saves.PinSession("Excavator", "ExpeditionBalance", "Standard");
+            try
+            {
+                Parallel.For(0, 16, i => ExpeditionArtifacts.Credit(i % 2 == 0 ? owner : alt, amounts));
+                Assert.Equal(80L, ExpeditionArtifacts.Balance(alt, lesser));
+            }
+            finally { Saves.UnpinAndFlushSession("Excavator", "ExpeditionBalance", "Standard"); }
+
+            AccountStash.Forget(AccountStash.Key("ExpeditionBalance", "Standard"));
+            Saves.Open(path);
+            Assert.Equal(80L, ExpeditionArtifacts.Balance(alt, lesser));
+            Assert.Equal(32L, ExpeditionArtifacts.Balance(alt, greater));
+            Assert.Equal(0L, ExpeditionArtifacts.Balance(otherLeague, lesser));
+            Assert.Equal(0L, ExpeditionArtifacts.Balance(otherAccount, lesser));
+        }
+        finally
+        {
+            foreach (var player in new[] { owner, otherLeague, otherAccount })
+                AccountStash.Forget(AccountStash.Key(player.Character.Account!, player.Character.League));
+            TestEnvironment.ReleaseSaves(path);
+        }
     }
 
     static async Task VerifyExtremeArchaeologyKeystoneAndPlacement()
@@ -374,8 +414,7 @@ public sealed class ExpeditionTests
         Assert.NotEmpty(prepared.ExpeditionSaga.Areas);
         Assert.Equal((byte)1, ExpeditionLogbooks.Create(0, new Random(1), false)!.ExpeditionSaga!.AreaLevel);
 
-        // 2. Chest rewards pay out a single artifact stack for the chest's faction, honor logbook chance,
-        //    Stacked Decks, IncubatorStackable-only incubators, real Influenced/Fractured items, and do NOT apply monster-only logbook conversion.
+        // Each rewarded faction contributes one artifact denomination. The rest of the chest contains physical items.
         var rewardMods = new (uint Stat, int Value)[]
         {
             (Stat.ExpeditionChestPctToDropVendorcurrencyfaction2, 100),
@@ -385,8 +424,14 @@ public sealed class ExpeditionTests
             (Stat.ExpeditionChestPctToDropInfluencedItem, 100),
             (Stat.ExpeditionChestPctToDropFracturedItem, 100),
         };
-        var rolled = ExpeditionEncounter.RollChestRewards(wire.Player, "Faction2", ExpeditionTables.ChestTier.High, rewardMods, 80, new Random(7));
-        Assert.Equal(1, rolled.Count(i => Program.Items.ByHash(i.TypeHash)?.Id.StartsWith("Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_", StringComparison.Ordinal) == true));
+        var artifactTypes = ExpeditionTables.RewardsFor(Program.Items).Artifacts.SelectMany(t => t).Select(t => t!.Hash).ToHashSet();
+        Assert.Equal(16, artifactTypes.Count);
+        long Balance(Player player) => artifactTypes.Sum(t => ExpeditionArtifacts.Balance(player, t));
+        var rolled = ExpeditionEncounter.RollChestRewards(wire.Player, "Faction2", ExpeditionTables.ChestTier.High, rewardMods, 80, new Random(7), out var grants);
+        var grant = Assert.Single(grants);
+        Assert.StartsWith("Metadata/Items/Expedition/ExpeditionVendorCurrencyFaction2_", Program.Items.ByHash(grant.Key)!.Id);
+        Assert.InRange(grant.Value, 10, 21);
+        Assert.DoesNotContain(rolled, i => artifactTypes.Contains(i.TypeHash));
         Assert.Contains(rolled, i => Program.Items.ByHash(i.TypeHash)?.Id == ExpeditionLogbooks.Type && i.ExpeditionSaga is { AreaLevel: 80 });
         Assert.Contains(rolled, i => Program.Items.ByHash(i.TypeHash)?.Class == "IncubatorStackable");
         Assert.DoesNotContain(rolled, i => Program.Items.ByHash(i.TypeHash)?.Class == "Incubator");
@@ -395,17 +440,33 @@ public sealed class ExpeditionTests
         Assert.Contains(rolled, i => i.FracturedCount > 0 && i.Mods.Any(m => m.Section == ModSection.Explicit));
 
         var convertInstance = new InstanceState();
-        convertInstance.OpenedWith(new MapDevice.Run("ExpeditionOwner", mapArea,
-            new MapMods(AreaStatsOf((Stat.MapExpeditionVendorCurrencyDropAsLogbook, 100), (Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct, 1000)))));
+        var monsterBonuses = AreaStatsOf((Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct, 100));
+        convertInstance.OpenedWith(new MapDevice.Run("ExpeditionOwner", mapArea, new MapMods(monsterBonuses)));
         await using var convertWire = await Wire.Open(layout, seed, convertInstance, "ExpeditionOwner");
-        var chestWithConvertMod = Enumerable.Range(1, 25)
-            .SelectMany(s => ExpeditionEncounter.RollChestRewards(convertWire.Player, "Faction2", ExpeditionTables.ChestTier.High, [], 80, new Random(s)))
-            .ToList();
-        Assert.Contains(chestWithConvertMod, i => Program.Items.ByHash(i.TypeHash)?.Id == "Metadata/Items/Currency/CurrencyRefreshBarter");
-        Assert.DoesNotContain(chestWithConvertMod, i => Program.Items.ByHash(i.TypeHash)?.Id == ExpeditionLogbooks.Type
-            && i.ExpeditionSaga is { AreaLevel: 80 } && chestWithConvertMod.Count(x => Program.Items.ByHash(x.TypeHash)?.Id == ExpeditionLogbooks.Type) > 15);
+        uint refreshType = Program.Items.ById("Metadata/Items/Currency/CurrencyRefreshBarter")!.Hash;
+        int[] RefreshCounts(Player player) => Enumerable.Range(1, 64)
+            .Select(s => ExpeditionEncounter.RollChestRewards(player, "Faction2", ExpeditionTables.ChestTier.High, [], 80, new Random(s))
+                .Where(i => i.TypeHash == refreshType).Sum(i => (int)i.StackSize)).ToArray();
+        var baseline = RefreshCounts(wire.Player);
+        Assert.True(baseline.Sum() > 0);
+        Assert.Equal(baseline, RefreshCounts(convertWire.Player));
+        monsterBonuses[Stat.MapExpeditionVendorCurrencyDropAsLogbook] = 100;
+        monsterBonuses[Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct] = 1000;
+        monsterBonuses[Stat.MapExpeditionArtifactQuantityPlusPct] = 100;
+        Assert.Equal(baseline, RefreshCounts(convertWire.Player));
 
-        // 3. Unearthed chest opens cleanly on OnUse within widened reach (8) and drops rewards onto instance ground.
+        var twoFactions = new[] { (Stat.ExpeditionChestPctToDropVendorcurrencyfaction4, 100) };
+        ExpeditionEncounter.RollChestRewards(wire.Player, "Faction2", ExpeditionTables.ChestTier.High, twoFactions, 80, new Random(7), out var single);
+        Assert.Equal(2, single.Count);
+        monsterBonuses[Stat.MapExpeditionChestDoubleDropsChancePct] = 100;
+        ExpeditionEncounter.RollChestRewards(convertWire.Player, "Faction2", ExpeditionTables.ChestTier.High, twoFactions, 80, new Random(7), out var doubled);
+        Assert.Equal(single.Count, doubled.Count);
+        Assert.All(single, entry => Assert.Equal(entry.Value * 2, doubled[entry.Key]));
+        ExpeditionEncounter.RollChestRewards(convertWire.Player, "Faction2", ExpeditionTables.ChestTier.High,
+            [(Stat.ExpeditionChestCurrencyDropQuantityPlusPct, -100)], 80, new Random(7), out var zero);
+        Assert.Empty(zero);
+
+        // Open the unearthed chest at six cells with a full backpack.
         var previousLogic = Program.GameLogicOrNull;
         var previousLifetime = Game.CombatLifetime;
         var lifetime = new ModuleLifetime("Game");
@@ -455,10 +516,22 @@ public sealed class ExpeditionTests
             Assert.NotEqual(0u, chestId);
             var stand = layout.Near((chestCell.X + 6, chestCell.Y));
             wire.Player.Walk.Teleport(stand.X, stand.Y, 0);
+            var pack = Game.ItemsOf(wire.Player);
+            var scroll = ItemCatalog.Create(Program.Items.ById("Metadata/Items/Currency/CurrencyIdentification")!);
+            while (pack.FreeCell(PlayerInventories.MainInventory, 1, 1, Game.ShapeOf) is { } cell)
+                pack.Add(PlayerInventories.MainInventory, cell.X, cell.Y, scroll);
+            var fullPack = pack.Items(PlayerInventories.MainInventory).ToArray();
+            long before = Balance(wire.Player);
             Assert.True(await encounter.OnUse(wire.Player, new(chestId, 0x266, 2, 0) { Started = true }, 0));
             using (var saved = System.Text.Json.JsonDocument.Parse(instance.ContentState["Expedition.encounter.v1"]))
                 Assert.True(saved.RootElement.GetProperty("Chests").GetProperty(chestId.ToString()).GetProperty("Opened").GetBoolean());
             Assert.NotEmpty(instance.Ground.All());
+            Assert.DoesNotContain(instance.Ground.All(), g => artifactTypes.Contains(g.Item.Item.TypeHash));
+            Assert.Equal(fullPack, pack.Items(PlayerInventories.MainInventory).ToArray());
+            long paid = Balance(wire.Player);
+            Assert.InRange(paid - before, 3, 6);
+            await encounter.OpenNear(wire.Player, chestCell, 0);
+            Assert.Equal(paid, Balance(wire.Player));
             Assert.Equal((byte)1, ExpeditionWire.Object(chestMarker.ChestType, chestCell, 0, level: 80, opened: true)![19]);
 
             using var convertEncounter = new ExpeditionEncounter();
@@ -484,11 +557,34 @@ public sealed class ExpeditionTests
                 Assert.True(await convertEncounter.OnUse(convertWire.Player, new(cDetId, 0x266, 1, 0) { Started = true }, 0));
                 await cTick(convertWire.Player, 5.0);
                 await cTick(convertWire.Player, 5.0);
-                var elite = Assert.Single(convertWire.Player.Area.Monsters.Values.Where(m => m.Hostile).Take(1));
-                var dropRoll = new DropRoll(convertWire.Player, Game.ModMonster(elite, elite.Walk.Position(0)));
+                using var dug = System.Text.Json.JsonDocument.Parse(convertInstance.ContentState["Expedition.encounter.v1"]);
+                uint eliteId = dug.RootElement.GetProperty("Bodies").EnumerateArray().First(b => b.GetProperty("Reward").GetProperty("Runic").GetBoolean()).GetProperty("Id").GetUInt32();
+                var elite = convertWire.Player.Area.Monsters[eliteId];
+                elite.SetTemporaryStats("Artifact remnant", AreaStatsOf((Stat.ExpeditionElitePctToDropVendorcurrencyfaction4, 100)));
+                long DannigBalance() => ExpeditionTables.RewardsFor(Program.Items).Artifacts[3].Sum(t => ExpeditionArtifacts.Balance(convertWire.Player, t!.Hash));
+                long starting = DannigBalance();
+                var at = elite.Walk.Position(0);
+                var dropRoll = new DropRoll(convertWire.Player, Game.ModMonster(elite, at));
                 convertEncounter.Drops(dropRoll);
                 Assert.Contains(dropRoll.Made, i => Program.Items.ByHash(i.TypeHash)?.Id == ExpeditionLogbooks.Type);
                 Assert.DoesNotContain(dropRoll.Made, i => Program.Items.ByHash(i.TypeHash)?.Id.StartsWith("Metadata/Items/Currency/CurrencyRefresh", StringComparison.Ordinal) == true);
+                Assert.DoesNotContain(dropRoll.Made, i => artifactTypes.Contains(i.TypeHash));
+                Assert.Equal(starting, DannigBalance());
+                dropRoll.Award();
+                long awarded = DannigBalance();
+                Assert.Contains(awarded - starting, new long[] { 4, 6, 8 });
+                dropRoll.Award();
+                Assert.Equal(awarded, DannigBalance());
+
+                using var dropScope = GameEvents.Drops.Add("Expedition", convertEncounter.Drops);
+                Game.RollKillLoot(convertWire.Player, elite, at, new Random(7));
+                Assert.Equal(awarded, DannigBalance());
+                using (GameEvents.LootAllowed.Add("Expedition", _ => false))
+                    await Game.DropLoot(convertWire.Player, elite, at);
+                Assert.Equal(awarded, DannigBalance());
+                await Game.DropLoot(convertWire.Player, elite, at);
+                Assert.Contains(DannigBalance() - awarded, new long[] { 4, 6, 8 });
+                Assert.DoesNotContain(convertInstance.Ground.All(), g => artifactTypes.Contains(g.Item.Item.TypeHash));
             }
             finally
             {
