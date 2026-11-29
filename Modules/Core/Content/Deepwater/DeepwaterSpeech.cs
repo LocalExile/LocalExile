@@ -5,7 +5,7 @@ namespace GameServer.Modules.Deepwater;
 
 /// <summary>Valerie's tutorial and encounter voice lines (<c>S→C 0x01c7</c> <see cref="InstanceNpcs.TextAudio"/>),
 /// resolved by <c>NPCTextAudio.Id</c> from <c>client.db</c> at load time so row numbers never drift across client builds.</summary>
-internal static class DeepwaterSpeech
+internal static partial class DeepwaterSpeech
 {
     sealed record Lines(
         ushort? IntroCallout,
@@ -66,6 +66,7 @@ internal static class DeepwaterSpeech
             ReachOceanFloor: [.. reachOceanFloor],
             PlaceLantern: [.. placeLantern],
             LanternsShrinking: [.. shrinking]);
+        LoadHubLines();
     }
 
     static bool Tutorial(Player player) =>

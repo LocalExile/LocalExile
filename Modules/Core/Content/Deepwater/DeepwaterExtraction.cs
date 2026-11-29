@@ -569,6 +569,8 @@ internal static class DeepwaterExtraction
 
     static async Task SendCount(Player player)
     {
+        // Ruleset 171 is only in the encounter areas (03 §8); The Sovereign's CollectionChest has no count to follow.
+        if (!DeepwaterGrid.IsEncounter(PlayerOf(player).AreaId)) return;
         int count = ItemsOf(player).Items(CollectionRow).Count;
         if (DeepwaterRuleset.CollectionCount((uint)count) is { } message)
             await PlayerOf(player).Send(message, $"0x02c9 ruleset DeepwaterRules mode 4: collection {count} items");

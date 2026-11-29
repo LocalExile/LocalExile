@@ -102,6 +102,12 @@ public sealed partial class DeepwaterModule : IModule
         public bool CoastIntroPlayed;
         // The deck's Chart Locker and Bathysphere (DeepwaterHub / PseudoHub).
         public uint Locker, Portal;
+        /// <summary>The Bathysphere's minimap locator (ChartPortalLocator), mirroring the portal's <c>ready</c>.</summary>
+        public uint Locator;
+        /// <summary>The standalone Sovereign's CollectionChest (the run's deck has its own, DeepwaterExtraction).</summary>
+        public uint Chest;
+        public (int X, int Y) ChestAt;
+        public int ChestReach;
         public (int X, int Y) LockerAt, PortalAt;
         public int LockerReach, PortalReach;
         public bool LockerOpen, DeckSpawned;
@@ -208,6 +214,7 @@ public sealed partial class DeepwaterModule : IModule
             try
             {
                 await SpawnRowboat(module, player);
+                await SpawnCoastBathysphere(module, player);
                 var modPlayer = PlayerOf(player);
                 var enterState = _states.GetOrCreateValue(modPlayer);
                 enterState.CoastValerie = await DeepwaterProgression.AnimateCoastValerie(player);
@@ -252,6 +259,7 @@ public sealed partial class DeepwaterModule : IModule
                 && !coastState.CoastIntroPlayed && ClientHasQuestFlag(player, "DeepwaterNPCSeen"))
             {
                 coastState.CoastIntroPlayed = true;
+                await DeepwaterProgression.FacePlayer(player, coastState.CoastValerie);
                 await DeepwaterSpeech.CoastIntro(player, coastState.CoastValerie);
             }
             await TickDeck(player);
