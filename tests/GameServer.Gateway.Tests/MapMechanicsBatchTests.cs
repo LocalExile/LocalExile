@@ -404,6 +404,21 @@ public sealed class MapMechanicsBatchTests
         Assert.NotNull(chosenEntrance);
         Assert.Equal((12 * 23 + 12, 1 * 23 + 18), (chosenEntrance!.Value.X, chosenEntrance.Value.Y));
 
+        // Ancestor folder names containing "boss"/"arena" (e.g. MapAtlasExiles_Boss5) must not demote entrance rooms.
+        var bossFolderBoss = new PlacedRoom(
+            MakeRoom("Metadata/Terrain/EndGame/MapAtlasExiles_Boss5/Rooms/Unique/boss_01.arm", "boss", 4, 4,
+                new NamedPoint(10, 10, 0, "default")),
+            1, 1, 4, 4, []);
+        var bossFolderEntrance = new PlacedRoom(
+            MakeRoom("Metadata/Terrain/EndGame/MapAtlasExiles_Boss5/Rooms/Unique/entrance_01.arm", "entrance", 4, 4,
+                new NamedPoint(14, 16, 0, "default")),
+            8, 1, 4, 4, ["default"]);
+        var bossFolderGen = new GenerationResult(new TileGrid(16, 16), new LevelRandom(2), new TopologyInfo("test", [0]), [],
+            [new DoodadRecord(0, 0, 16, 16, new(), "", [bossFolderBoss, bossFolderEntrance])]);
+        var bossFolderChosen = AreaObjects.Entrance(bossFolderGen);
+        Assert.NotNull(bossFolderChosen);
+        Assert.Equal((8 * 23 + 14, 1 * 23 + 16), (bossFolderChosen!.Value.X, bossFolderChosen.Value.Y));
+
         // 2. MapWorldsShrine ("Portal" into pietycircle) & MapWorldsSanctuary (boss_01.arm) keep checkpoint outside arena.
         var pietyOuter = new PlacedRoom(
             MakeRoom("Metadata/Terrain/Temple/Rooms_BloodWalkway/Unique/map_pietyfight_1.arm", "piety", 6, 6,
@@ -538,15 +553,20 @@ public sealed class MapMechanicsBatchTests
             var corePlayer = CreateConnectedPlayer(fixture, coreLayout, new InstanceState(), 12 * 23 + 50, 1 * 23 + 50, "core65");
             await MalachaiEncounter.OnPlayerEntered(corePlayer);
             Assert.True(MalachaiEncounter.IsGateLocked(corePlayer, coreToBoss1));
+            Assert.False(Game.TransitionShown(corePlayer, 0x3001u, coreToBoss1));
             Assert.True(MalachaiEncounter.IsGateLocked(corePlayer, boss1ToBoss2));
+            Assert.False(Game.TransitionShown(corePlayer, 0x3002u, boss1ToBoss2));
             Assert.False(MalachaiEncounter.IsGateLocked(corePlayer, boss2Return));
+            Assert.True(Game.TransitionShown(corePlayer, 0x3003u, boss2Return));
 
             var doedre = corePlayer.Area.Monsters.Values.Single(m => m.Variety?.Id == MalachaiEncounter.DoedreOrgan);
             (doedre.Dead, doedre.Life) = (true, 0);
             await MalachaiEncounter.OnMonsterKilled(new(corePlayer, Game.ModMonster(doedre, (6 * 23 + 30, 1 * 23 + 30))));
             Assert.False(MalachaiEncounter.IsGateLocked(corePlayer, coreToBoss1));
+            Assert.True(Game.TransitionShown(corePlayer, 0x3001u, coreToBoss1));
             Assert.True(MalachaiEncounter.AllowCoreGate(corePlayer, coreToBoss1));
             Assert.True(MalachaiEncounter.IsGateLocked(corePlayer, boss1ToBoss2));
+            Assert.False(Game.TransitionShown(corePlayer, 0x3002u, boss1ToBoss2));
 
             uint p1Id = await Game.SpawnMonster(corePlayer, p1Variety, 78, MonsterRarity.Unique, 12 * 23 + 60, 1 * 23 + 60, unrisen: false);
             var p1Boss = corePlayer.Area.Monsters[p1Id];
@@ -555,10 +575,18 @@ public sealed class MapMechanicsBatchTests
             Assert.Equal(0, p1Boss.Effects[Stat.BaseCannotBeDamaged]);
             Assert.Contains(corePlayer.Area.Monsters.Values, m => m.Variety?.Id == MalachaiEncounter.MapPietyAlly && !m.Hostile);
 
-            p1Boss.Life = Math.Max(1u, p1Boss.MaxLife * 65 / 100);
+            // 100% -> 65% hit goes through TakeDamageLocked + QuestThreshold (same threshold path as Act 4).
+            int hit35Pct = (int)Math.Max(1u, p1Boss.MaxLife * 35 / 100);
+            p1Boss.Life = Game.TakeDamageLocked(p1Boss, hit35Pct).Life;
+            Assert.True(p1Boss.Life > 0);
+            Assert.True(p1Boss.ThresholdReached);
+            await Game.QuestThreshold(corePlayer, p1Id, p1Boss);
             await MalachaiEncounter.Tick(corePlayer);
 
             Assert.False(MalachaiEncounter.IsGateLocked(corePlayer, boss1ToBoss2));
+            Assert.True(Game.TransitionShown(corePlayer, 0x3002u, boss1ToBoss2));
+            Assert.False(corePlayer.Area.Objects.Has(0x3001u));
+            Assert.False(corePlayer.Area.Objects.Has(0x3002u));
             var p2Boss = Assert.Single(corePlayer.Area.Monsters.Values, m => m.Variety?.Id == MalachaiEncounter.MalachaiMapP2);
             Assert.Equal((20 * 23 + 50, 1 * 23 + 50), p2Boss.Walk.Position(Game.AreaTime(corePlayer)));
         }
@@ -597,6 +625,7 @@ public sealed class MapMechanicsBatchTests
 
             p1A.Life = Game.TakeDamageLocked(p1A, 999_999_999).Life;
             Assert.True(p1A.Life > 0);
+            Assert.True(p1A.ThresholdReached);
             await Game.QuestThreshold(corePlayer, p1IdA, p1A);
             await MalachaiEncounter.Tick(corePlayer);
 
@@ -605,6 +634,7 @@ public sealed class MapMechanicsBatchTests
 
             p1B.Life = Game.TakeDamageLocked(p1B, 999_999_999).Life;
             Assert.True(p1B.Life > 0);
+            Assert.True(p1B.ThresholdReached);
             await Game.QuestThreshold(corePlayer, p1IdB, p1B);
             await MalachaiEncounter.Tick(corePlayer);
 

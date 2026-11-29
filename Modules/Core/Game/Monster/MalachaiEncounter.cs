@@ -177,15 +177,18 @@ public static class MalachaiEncounter
     static bool IsCorePhase2Gate(AreaLayout layout, AreaTransitionObject transition) =>
         IsCoreMapArea(layout.Id) && LabelHashOf("MalachaiArenaName2") is uint h && transition.Label == h;
 
-    public static bool IsGateLocked(Player player, AreaTransitionObject transition)
+    public static bool? GateShown(Player player, AreaTransitionObject transition)
     {
-        if (player.Instance is null || !IsCoreMapArea(player.Layout.Id)) return false;
+        if (player.Instance is null || !IsCoreMapArea(player.Layout.Id)) return null;
         if (IsCoreEntranceGate(player.Layout, transition))
-            return !player.Instance.HasState(CoreUnlockedFlag);
+            return player.Instance.HasState(CoreUnlockedFlag);
         if (IsCorePhase2Gate(player.Layout, transition))
-            return !player.Instance.HasState(CoreP1DoneFlag);
-        return false;
+            return player.Instance.HasState(CoreP1DoneFlag);
+        return null;
     }
+
+    public static bool IsGateLocked(Player player, AreaTransitionObject transition) =>
+        GateShown(player, transition) == false;
 
     public static bool AllowCoreGate(Player player, AreaTransitionObject transition) =>
         player.Instance is not null
@@ -386,53 +389,59 @@ public static class MalachaiEncounter
                 (updates ??= []).Add((id, transition, unlocked));
             }
         }
-        if (updates is not null)
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
         {
-            foreach (var (id, transition, shouldShow) in updates)
+            if (updates is not null)
             {
-                if (shouldShow)
+                foreach (var (id, transition, shouldShow) in updates)
                 {
-                    await SendWorldCreate(player, id,
-                        () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob()),
-                        $"0x02bb unlock Core gate 0x{id:x}", wake: true, awaitBirth: false);
-                }
-                else
-                {
-                    await Game.SendWorldRemoval(player, id, $"0x02bd lock Core gate 0x{id:x}");
+                    if (shouldShow)
+                    {
+                        await SendWorldCreate(player, id,
+                            () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob()),
+                            $"0x02bb unlock Core gate 0x{id:x}", wake: true, awaitBirth: false);
+                    }
+                    else
+                    {
+                        await Game.SendWorldRemoval(player, id, $"0x02bd lock Core gate 0x{id:x}");
+                    }
                 }
             }
-        }
 
-        if (player.Layout.Level is { } level)
-        {
-            bool entranceOpen = player.Instance.HasState(CoreUnlockedFlag);
-            byte mouthState = (byte)(entranceOpen ? 2 : 1);
-            PlacedTileObject? mouth = null;
-            foreach (var o in level.TileQuestObjects)
-                if (o.Type == CoreMouthType) { mouth = o; break; }
-            if (mouth is not null && QuestObjectTypes.Find(CoreMouthType) is { } info && QuestObject.CanSerialize(info.Components))
+            if (player.Layout.Level is { } level)
             {
-                int trIdx = QuestObject.TransitionableIndex(info.Components);
-                uint mouthId;
-                if (!MouthIds.TryGetValue(player, out var mouthBox))
+                bool entranceOpen = player.Instance.HasState(CoreUnlockedFlag);
+                byte mouthState = (byte)(entranceOpen ? 2 : 1);
+                PlacedTileObject? mouth = null;
+                foreach (var o in level.TileQuestObjects)
+                    if (o.Type == CoreMouthType) { mouth = o; break; }
+                if (mouth is not null && QuestObjectTypes.Find(CoreMouthType) is { } info && QuestObject.CanSerialize(info.Components))
                 {
-                    mouthId = player.TakeObjectId();
-                    MouthIds.AddOrUpdate(player, new MouthBox(mouthId));
-                    var model = string.IsNullOrEmpty(mouth.Model) ? info.Model : mouth.Model;
-                    var blob = new QuestObject(mouth.X, mouth.Y, info.Components, mouth.Rotation,
-                        float.IsNaN(mouth.Z) ? null : mouth.Z, model, TransitionState: mouthState).Blob();
-                    await SendWorldCreate(player, mouthId,
-                        () => InstanceEntities.CreateObject(mouthId, InstanceEntities.ObjectTypeHash(CoreMouthType), blob),
-                        $"0x02bb CoreMouth 0x{mouthId:x} state={mouthState}", wake: true, awaitBirth: false);
-                }
-                else if (trIdx >= 0)
-                {
-                    mouthId = mouthBox.Id;
-                    await SendWorldRecord(player, mouthId,
-                        InstanceEntities.TransitionableUpdate(mouthId, (byte)trIdx, mouthState), null);
+                    int trIdx = QuestObject.TransitionableIndex(info.Components);
+                    uint mouthId;
+                    if (!MouthIds.TryGetValue(player, out var mouthBox))
+                    {
+                        mouthId = player.TakeObjectId();
+                        MouthIds.AddOrUpdate(player, new MouthBox(mouthId));
+                        var model = string.IsNullOrEmpty(mouth.Model) ? info.Model : mouth.Model;
+                        var blob = new QuestObject(mouth.X, mouth.Y, info.Components, mouth.Rotation,
+                            float.IsNaN(mouth.Z) ? null : mouth.Z, model, TransitionState: mouthState).Blob();
+                        await SendWorldCreate(player, mouthId,
+                            () => InstanceEntities.CreateObject(mouthId, InstanceEntities.ObjectTypeHash(CoreMouthType), blob),
+                            $"0x02bb CoreMouth 0x{mouthId:x} state={mouthState}", wake: true, awaitBirth: false);
+                    }
+                    else if (trIdx >= 0)
+                    {
+                        mouthId = mouthBox.Id;
+                        await SendWorldRecord(player, mouthId,
+                            InstanceEntities.TransitionableUpdate(mouthId, (byte)trIdx, mouthState), null);
+                    }
                 }
             }
         }
+        finally { Program.ViewOf.Value = previousView; }
     }
 
     sealed record RuneTrap(uint EffectId, (int X, int Y) At, double ArmedAt, double ExpiresAt);
@@ -599,7 +608,8 @@ public static class MalachaiEncounter
         static void ArmCoreP1Boss(SpawnedMonster boss)
         {
             boss.NoRewards = true;
-            boss.LifePhases ??= new([70]);
+            if (boss.Threshold is null)
+                boss.LifePhases ??= new([70]);
         }
 
         public async Task OnCoreP1Killed(Player runner, uint monsterId, (int X, int Y) pos, byte level = 0)
@@ -641,11 +651,15 @@ public static class MalachaiEncounter
         bool NeedsOrganCheck(GameArea currentArea)
         {
             if (organPlacements.Count == 0) return true;
-            for (int i = 0; i < organIdCount; i++)
+            if (organIdCount > 0)
             {
-                uint oid = organIds[i];
-                if (oid != 0 && currentArea.Monsters.TryGetValue(oid, out var om) && Alive(om))
-                    return false;
+                for (int i = 0; i < organIdCount; i++)
+                {
+                    uint oid = organIds[i];
+                    if (oid != 0 && currentArea.Monsters.TryGetValue(oid, out var om) && Alive(om))
+                        return false;
+                }
+                return true;
             }
             return currentArea.Monsters.Count != checkedOrganCount || currentArea.MonstersVersion != checkedOrganVersion;
         }
@@ -775,11 +789,17 @@ public static class MalachaiEncounter
         void RefreshBossIds(double now, out SpawnedMonster? p1, out SpawnedMonster? p2)
         {
             p1 = null;
-            if (p1BossId != 0 && area.Monsters.TryGetValue(p1BossId, out var cachedP1)
-                && IsP1Variety(cachedP1.Variety?.Id) && Alive(cachedP1))
-                p1 = cachedP1;
-            else
-                p1BossId = 0;
+            if (p1BossId != 0)
+            {
+                if (area.Monsters.TryGetValue(p1BossId, out var cachedP1)
+                    && IsP1Variety(cachedP1.Variety?.Id) && Alive(cachedP1))
+                    p1 = cachedP1;
+                else
+                {
+                    p1BossId = 0;
+                    scannedMonsterVersion = -1;
+                }
+            }
 
             p2 = null;
             if (p2BossId != 0 && area.Monsters.TryGetValue(p2BossId, out var cachedP2)

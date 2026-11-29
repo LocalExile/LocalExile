@@ -171,18 +171,17 @@ public static class MapVaultMechanism
         if (!IsVaultArea(player.Layout.Id) || player.Instance is null || !CurrentGameWork
             || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
             return Task.CompletedTask;
-        return TickCore(player);
+        if (Areas.TryGetValue(player.Instance, out var area) && Presented.TryGetValue(player, out _))
+        {
+            if (player.Instance.HasState(BossDeadFlag) || !IsMonsterRunner(player))
+                return Task.CompletedTask;
+            return TickBossCheckAsync(player, area);
+        }
+        return EnsureAndPresent(player);
     }
 
-    static async Task TickCore(Player player)
+    static async Task TickBossCheckAsync(Player player, VaultArea area)
     {
-        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area)
-            || !Presented.TryGetValue(player, out _))
-        {
-            await EnsureAndPresent(player);
-            return;
-        }
-        if (player.Instance.HasState(BossDeadFlag)) return;
         await area.Gate.WaitAsync();
         try
         {
@@ -202,6 +201,8 @@ public static class MapVaultMechanism
         {
             if (!IsActualVaultBoss(player.Layout.Id, area, kill.Monster.VarietyId))
                 return;
+            if (Monsters.Find(kill.Monster.VarietyId) is { } killedVariety)
+                area.KilledBossRows.Add(killedVariety.Row);
             await CheckBossDefeatedLocked(player, area);
         }
         finally { area.Gate.Release(); }
@@ -687,8 +688,16 @@ public static class MapVaultMechanism
         var bossRows = area.BossRows ??= ResolveVaultBossRows(player.Layout.Id);
         if (bossRows.Count == 0) return false;
         bool alive = false;
-        foreach (var m in player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values))
+        foreach (var pair in player.Area.Monsters)
         {
+            var m = pair.Value;
+            if (!m.Hostile || m.Variety is not { } v || !bossRows.Contains(v.Row)) continue;
+            if (m.Dead || m.Life <= 0) area.KilledBossRows.Add(v.Row);
+            else alive = true;
+        }
+        foreach (var pair in player.Area.DormantMonsters)
+        {
+            var m = pair.Value;
             if (!m.Hostile || m.Variety is not { } v || !bossRows.Contains(v.Row)) continue;
             if (m.Dead || m.Life <= 0) area.KilledBossRows.Add(v.Row);
             else alive = true;

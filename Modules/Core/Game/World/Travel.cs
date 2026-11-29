@@ -588,7 +588,7 @@ public static partial class Game
             || value.Equals("organ1", StringComparison.OrdinalIgnoreCase)
             || value.Equals("organ2", StringComparison.OrdinalIgnoreCase)
             || value.Equals("organ3", StringComparison.OrdinalIgnoreCase);
-        return HasToken(file) || HasToken(tag) || HasToken(path);
+        return HasToken(file) || HasToken(tag);
     }
 
     static bool RoomHasBossSpawnPoint(PlacedRoom? room)

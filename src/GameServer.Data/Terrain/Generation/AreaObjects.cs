@@ -220,6 +220,13 @@ public static class AreaObjects
 
     static bool IsBossOrArenaEntranceCandidate(PlacedRoom placed)
     {
+        string path = placed.Room.Path ?? "";
+        string file = System.IO.Path.GetFileNameWithoutExtension(path);
+        string tag = placed.Room.Tag ?? "";
+        if (file.EndsWith("_exit", StringComparison.OrdinalIgnoreCase)
+            || file.Contains("entrance", StringComparison.OrdinalIgnoreCase)
+            || file.Contains("entry", StringComparison.OrdinalIgnoreCase))
+            return false;
         static bool HasToken(string value) =>
             value.Contains("boss", StringComparison.OrdinalIgnoreCase)
             || value.Contains("arena", StringComparison.OrdinalIgnoreCase)
@@ -229,10 +236,7 @@ public static class AreaObjects
             || value.Equals("organ2", StringComparison.OrdinalIgnoreCase)
             || value.Equals("organ3", StringComparison.OrdinalIgnoreCase);
 
-        string path = placed.Room.Path ?? "";
-        string file = System.IO.Path.GetFileNameWithoutExtension(path);
-        string tag = placed.Room.Tag ?? "";
-        return HasToken(file) || HasToken(tag) || HasToken(path);
+        return HasToken(file) || HasToken(tag);
     }
 
     const string DoodadType = "Metadata/MiscellaneousObjects/Doodad";
