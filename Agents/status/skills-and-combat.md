@@ -351,6 +351,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Holy Strike summons weapon copies ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Holy Relic nova reaches allies ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Behead steals one rare modifier from a player melee weapon strike kill and refreshes it on supported hits.
+- Communion adds flat physical damage to supported spell hits per living permanent minion.
 - Standard and Royale Summon Phantasm Support use their own trigger chances and gem levels.
 - Phantasmal Might follows active Phantasms ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Equipped summons use active sources ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).

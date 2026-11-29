@@ -1015,6 +1015,16 @@ public static partial class Game
             plan = plan with { SpellBase = plan.SpellBase.Add(GameServer.Core.World.DamageType.Lightning, new(lightning, lightning)) };
         }
         if (!plan.CanHit) return null;
+        if (plan.Kind == SkillHitKind.Spell
+            && gem.Stats.TryGetValue(Stat.SpellMinimumAddedPhysicalDamagePerActivePermanentMinion, out int communionMinimum)
+            && caster.GetValueOrDefault(Stat.NumberOfActivePermanentMinions) is > 0 and var permanentMinions)
+        {
+            int communionMaximum = gem.Stats.GetValueOrDefault(Stat.SpellMaximumAddedPhysicalDamagePerActivePermanentMinion);
+            stats[Stat.SpellMinimumAddedPhysicalDamage] = ActorScale.Saturate(
+                (long)stats.GetValueOrDefault(Stat.SpellMinimumAddedPhysicalDamage) + (long)communionMinimum * permanentMinions);
+            stats[Stat.SpellMaximumAddedPhysicalDamage] = ActorScale.Saturate(
+                (long)stats.GetValueOrDefault(Stat.SpellMaximumAddedPhysicalDamage) + (long)communionMaximum * permanentMinions);
+        }
         bool secondary = plan.Kind == SkillHitKind.Secondary;
         var attackWeapon = attack ? weapon ?? WeaponFor(player) : null;
         var coefficients = SkillsFor(player).DamageCoefficients(gem.Effect, gem.Level);
