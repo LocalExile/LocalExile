@@ -1527,6 +1527,12 @@ public static partial class Game
         double more = WintertideDotSupportMore.Aggregate(
             DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
             (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
+        if (Get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
+            more *= Math.Max(0, 1 + berserkerMore / 100.0);
+        if (Get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0)
+            more *= Math.Max(0, 1 + (double)perMastery * Get(Stat.NumberOfDifferentMasteries) / 100);
+        if (Get(Stat.OccultistColdDamagePlusPctFinal) is var occultistCold and not 0)
+            more *= Math.Max(0, 1 + occultistCold / 100.0);
         if (placement is not null)
         {
             increased += (double)Get(placement.Device.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)

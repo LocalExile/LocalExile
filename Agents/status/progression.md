@@ -35,8 +35,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   radius rules and the vendor recipe are missing.
   Small-passive stats and notable IDs with punctuation are recognized.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
-- Timeless jewels: the alternate tree in radius and Militant Faith's Devotion mods; conqueror keystone mechanics are
-  missing. Docs: [timeless jewels](../docs/game/timeless-jewels.md).
+- Timeless jewels: the alternate tree in radius, Militant Faith's Devotion mods, and 15 of 18 conqueror keystones
+  (1 partial; Chainbreaker and Second Sight remain open). Docs: [timeless jewels](../docs/game/timeless-jewels.md).
 - Radius unique jewels: 42 implemented (including Thread of Hope donut mod, Variable/Massive variants, and legacy save
   migration) and the 33 threshold jewels; skill-specific consumers are partial.
   Docs: [radius jewels](../docs/game/radius-jewels.md), [list](../docs/game/radius-jewel-list.md).
@@ -50,10 +50,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   projectiles off terrain, add physical damage after a recent critical strike and explode bleeding kills (phasing on
   kill waits for the client to be told it phases); Primal Wisps found waits for the Wildwood Wisp system. Docs: [15](../docs/protocol/15-progression.md) §2,
   [16](../docs/protocol/16-waypoints.md) §3, [05](../docs/protocol/05-inventories-and-ui.md).
-- Elementalist Shaper of Flames. Docs: [20](../docs/protocol/20-damage.md) §3.
+- Elementalist (5/8 nodes: Shaper of Flames, Shaper of Winter, Shaper of Storms, Mastermind of Discord, Liege of the
+  Primordial, plus Bastion of Elements / Primal Aegis). Docs: [20](../docs/protocol/20-damage.md) §3.
 - Antiquarian. Docs: [Antiquarian](../docs/game/antiquarian.md).
 - Juggernaut. Docs: [Juggernaut](../docs/game/juggernaut.md).
-- Slayer, except Impact's melee range. Docs: [Slayer](../docs/game/slayer.md).
+- Slayer (including Impact's melee range; Brutal Fervour scales the per-instance leech cap via
+  `maximum_life_leech_amount_per_leech_+%`). Docs: [Slayer](../docs/game/slayer.md).
 - Gambler. Docs: [Gambler](../docs/game/gambler.md).
 
 ## Partly working
@@ -66,7 +68,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   threshold, per-dagger suppression and the shield, claw and dual-wield effects.
   Staff Mastery can recover life from blocked attacks while wielding the staff.
   Not checked live: the socket, ring and amulet conditions, Claw2, Leech2 and Reservation2.
-- Hierophant, except the Brand nodes. Docs: [Hierophant](../docs/game/hierophant.md).
+- Hierophant (8/8 nodes; Brand damage and Sign of Purpose recall). Docs: [Hierophant](../docs/game/hierophant.md).
+- Main-tree keystones The Agnostic, Solipsism, Runebinder (-1 maximum summoned totems), Ghost Dance and Divine Shield
+  (not checked live). Docs: [15](../docs/protocol/15-progression.md) §2.
+- Blight oil anointing (not checked live): passive allocation from equipped Amulets, Blight Uniques, Stranglegrasp
+  (up to 4 distinct anoints), Cowl helmets (2), and `local_can_be_anointed` items (`mod_granted_passive_hash*`,
+  deduplicated against allocated tree nodes and reflecting tattooed notables), plus oil crafting for Amulets/Blight
+  Uniques, Rings, and Blighted/Blight-ravaged Maps via Cassia's window (`0x7b` kind `0x28`, `0x00f4`, `0x026b`) and
+  the Blight stash tab (`0x026b`), including Tainted and Reflective Oils.
 - Behemoth through the `phreciaascendancies` mod. Docs: [Behemoth](../docs/game/behemoth.md).
 - Whisperer through the same mod. Docs: [Whisperer](../docs/game/whisperer.md).
 - Aristocrat (not checked live). Docs: [Aristocrat](../docs/game/aristocrat.md).

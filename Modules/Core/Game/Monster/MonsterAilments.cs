@@ -397,11 +397,14 @@ public static partial class Game
     /// Freeze stops actions, while Unstoppable floors the final factor at the base value without discarding haste.</summary>
     public static double MonsterActionFactor(SpawnedMonster m, double now) => MonsterActionFactor(m, now, freeze: true);
 
-    static double MonsterActionFactor(SpawnedMonster m, double now, bool freeze) =>
-        Math.Max(m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0,
-            freeze && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0 ? 0
-                : (1 - (m.Effects[Stat.ActionSpeedMinusPct] + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)) / 100.0)
-                    * (now < m.ReceivedActionUntil ? m.ReceivedActionFactor : 1));
+    static double MonsterActionFactor(SpawnedMonster m, double now, bool freeze)
+    {
+        double factor = freeze && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0 ? 0
+            : (1 - (m.Effects[Stat.ActionSpeedMinusPct] + m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)) / 100.0)
+                * (now < m.ReceivedActionUntil ? m.ReceivedActionFactor : 1);
+        if (m.Effects[Stat.ActionSpeedIsAtMost90Pct] > 0) factor = Math.Min(factor, 0.9);
+        return Math.Max(m.Effects[Stat.ActionSpeedCannotBeReducedBelowBase] > 0 || m.ReceivedActionFloor ? 1 : 0, factor);
+    }
 
     /// <summary>Maim's relative walk factor and the movement_velocity_+% the client should hold. Maim adds -30 into the
     /// monster's existing increased/reduced movement bucket; it never overwrites the speed roll or another modifier.</summary>
@@ -531,6 +534,24 @@ public static partial class Game
                 || skill?.GetValueOrDefault(Stat.KnockbackOnCritWithProjectileDamage) > 0);
         if (criticalProjectileKnockback && skill?.GetValueOrDefault(Stat.BaseIsProjectile, 1) == 0)
             criticalProjectileKnockback = false;
+        bool criticalKnockback = critical && (Player(Stat.GlobalKnockbackOnCrit) != 0 || Skill(Stat.GlobalKnockbackOnCrit) != 0
+            || Player(Stat.VirtualGlobalKnockbackOnCrit) != 0 || Skill(Stat.VirtualGlobalKnockbackOnCrit) != 0);
+        if (!criticalKnockback && critical && !spell && owned
+            && (Player(Stat.KnockbackOnCritWithBow) != 0 || Skill(Stat.KnockbackOnCritWithBow) != 0
+                || Player(Stat.KnockbackOnCritWithStaff) != 0 || Skill(Stat.KnockbackOnCritWithStaff) != 0
+                || Player(Stat.KnockbackOnCritWithWand) != 0 || Skill(Stat.KnockbackOnCritWithWand) != 0))
+        {
+            bool hasWeaponTypes = playerStats.TryGetValue(Stat.MainHandWeaponType, out int mainType);
+            int offType = playerStats.GetValueOrDefault(Stat.OffHandWeaponType, WeaponTypeStats.EmptyHand);
+            bool bow = hasWeaponTypes ? mainType == WeaponTypeStats.Bow : WeaponProfileFor(player, activeSet: true).Bow;
+            bool staff = hasWeaponTypes ? WeaponTypeDamage.FamilyOf(mainType) == "staff" : WeaponProfileFor(player, activeSet: true).Staff;
+            bool wand = hasWeaponTypes
+                ? WeaponTypeDamage.FamilyOf(mainType) == "wand" || WeaponTypeDamage.FamilyOf(offType) == "wand"
+                : WeaponProfileFor(player, activeSet: true).Wand;
+            criticalKnockback = bow && (Player(Stat.KnockbackOnCritWithBow) != 0 || Skill(Stat.KnockbackOnCritWithBow) != 0)
+                || staff && (Player(Stat.KnockbackOnCritWithStaff) != 0 || Skill(Stat.KnockbackOnCritWithStaff) != 0)
+                || wand && (Player(Stat.KnockbackOnCritWithWand) != 0 || Skill(Stat.KnockbackOnCritWithWand) != 0);
+        }
         bool ownMeleeHit = !spell && !projectileDamage && (ownHit ?? playerHit)
             && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect));
         bool meleeKnockback = ownMeleeHit && (Player(Stat.MeleeKnockback) != 0
@@ -545,7 +566,7 @@ public static partial class Game
             && (!limitCascadeKnockback || !CascadeKnockbacks.TryGetValue(m, out var last) || now >= last.ReadyAt)
             && KnockbackOnHitLocked(player, m, playerStats, skill, now, random, hitOrigin,
                 attackerSize: attackerSize, attackerHasReversedStat: attackerHasReversedStat,
-                guaranteed: criticalProjectileKnockback || meleeKnockback || shockedCriticalKnockback || closeRangeBowKnockback,
+                guaranteed: criticalProjectileKnockback || criticalKnockback || meleeKnockback || shockedCriticalKnockback || closeRangeBowKnockback,
                 area: areaHit, spell: spell)
             && limitCascadeKnockback)
             CascadeKnockbacks.GetValue(m, static _ => new()).ReadyAt = now + 1;
@@ -635,6 +656,7 @@ public static partial class Game
             added.Add(weaponChill);
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
         var alternate = AlternateAilmentsOnHitLocked(m, taken, critical, now, Attacker, random);
+        if (playerHit) RecordUnboundFuryAilmentsLocked(player, added, alternate, now);
         foreach (var effect in added)
         {
             if (playerAilmentOwned) InflictedLocked(player, m, effect);
@@ -716,7 +738,48 @@ public static partial class Game
         if (playerHit) CorruptingFeverOnHitLocked(player, targetId, m, playerStats, now, random);
         int poisonStacksBefore = m.Poisons.Stacks(now);
         double poisonUntilBefore = m.Poisons.Until;
-        if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, poison, now, random,
+        var effectivePoison = poison;
+        if (effectivePoison.Seconds > 0 && (effectivePoison.Max > 0 || effectivePoison.CriticalMax > 0))
+        {
+            double poisonScale = 1;
+            if (poisonStacksBefore == 0
+                && (long)Player(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) + Skill(Stat.PoisonOnNonPoisonedEnemiesDamagePlusPct) is long freshPct and not 0)
+            {
+                long baseIncreased = 100L + Player(Stat.DamagePlusPct) + Skill(Stat.DamagePlusPct)
+                    + Player(Stat.DamageOverTimePlusPct) + Skill(Stat.DamageOverTimePlusPct)
+                    + Player(Stat.BaseAilmentDamagePlusPct) + Skill(Stat.BaseAilmentDamagePlusPct)
+                    + Player(Stat.ChaosDamagePlusPct) + Skill(Stat.ChaosDamagePlusPct)
+                    + Player(Stat.ChaosDamageOverTimePlusPct) + Skill(Stat.ChaosDamageOverTimePlusPct)
+                    + Player(Stat.BasePoisonDamagePlusPct) + Skill(Stat.BasePoisonDamagePlusPct)
+                    + (!spell ? (long)Player(Stat.AttackAilmentDamagePlusPct) + Skill(Stat.AttackAilmentDamagePlusPct) : 0);
+                if (baseIncreased > 0)
+                    poisonScale *= Math.Max(0, (baseIncreased + freshPct) / (double)baseIncreased);
+            }
+            double nonCritScale = poisonScale, critScale = poisonScale;
+            if (m.Bleeds.IgnitedAt(now) && Player(Stat.KeystoneAilmentCrit) == 0 && Skill(Stat.KeystoneAilmentCrit) == 0
+                && (long)Player(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) + Skill(Stat.PoisonDotMultiplierPlusVsBleedingEnemies) is long bleedMulti and not 0)
+            {
+                long baseMulti = 100L + Player(Stat.DotMultiplierPlus) + Skill(Stat.DotMultiplierPlus)
+                    + Player(Stat.ChaosDotMultiplierPlus) + Skill(Stat.ChaosDotMultiplierPlus)
+                    + Player(Stat.AilmentDotMultiplierPlus) + Skill(Stat.AilmentDotMultiplierPlus)
+                    + Player(Stat.PoisonDotMultiplierPlus) + Skill(Stat.PoisonDotMultiplierPlus)
+                    + (spell ? (long)Player(Stat.PoisonDotMultiplierPlusWithSpells) + Skill(Stat.PoisonDotMultiplierPlusWithSpells) : 0);
+                long critBonus = Player(Stat.KeystoneElementalOverload) == 0 && Skill(Stat.KeystoneElementalOverload) == 0
+                    ? (long)Player(Stat.CriticalAilmentDotMultiplierPlus) + Skill(Stat.CriticalAilmentDotMultiplierPlus)
+                        + Player(Stat.CriticalPoisonDotMultiplierPlus) + Skill(Stat.CriticalPoisonDotMultiplierPlus) : 0;
+                if (baseMulti > 0) nonCritScale *= Math.Max(0, (baseMulti + bleedMulti) / (double)baseMulti);
+                if (baseMulti + critBonus > 0) critScale *= Math.Max(0, (baseMulti + critBonus + bleedMulti) / (double)(baseMulti + critBonus));
+            }
+            if (nonCritScale != 1 || critScale != 1)
+                effectivePoison = effectivePoison with
+                {
+                    Min = effectivePoison.Min * nonCritScale,
+                    Max = effectivePoison.Max * nonCritScale,
+                    CriticalMin = effectivePoison.CriticalMin * critScale,
+                    CriticalMax = effectivePoison.CriticalMax * critScale,
+                };
+        }
+        if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
             poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned))
             {
                 player.Area.ActivePoisonMonsters.Add(targetId);
@@ -849,7 +912,8 @@ public static partial class Game
         bool elementalIdle = a.Idle && now >= m.ReceivedActionUntil;
         bool lowLifeMove = MonsterOnLowLife(m) && m.Effects[Stat.MovementVelocityPlusPctWhenOnLowLife] != 0;
         if (elementalIdle && groundHinder == 0 && !TimedWalkDebuff(now, m) && SpiderHinder(m, now) == 0 && vines == 1 && trap == 1 && snare == 1
-            && m.Effects[Stat.ActionSpeedMinusPct] == 0 && a.WalkFactor == 1 && a.SentActionSpeed == 0 && !m.MaimedMovementShown && !lowLifeMove) return;
+            && m.Effects[Stat.ActionSpeedMinusPct] == 0 && m.Effects[Stat.ActionSpeedIsAtMost90Pct] == 0
+            && a.WalkFactor == 1 && a.SentActionSpeed == 0 && !m.MaimedMovementShown && !lowLifeMove) return;
         if (!elementalIdle)
         {
             foreach (var (kind, removed, added, magnitude, source) in a.PresentWithSource(now))
