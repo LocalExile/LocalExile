@@ -173,6 +173,7 @@ public static partial class Game
             * Factor(Own(Stat.SupportCastOnCritSpellDamagePlusPctFinal))
             * Factor(Own(Stat.CastOnDamageTakenDamagePlusPctFinal))
             * Factor(Own(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal))
+            * Factor(Own(Stat.UniqueRingSupportEffectDamagePlusPctFinal))
             * Factor(Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal))
             * Factor(Get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal))
             * Factor(Get(Stat.DeliriumAuraDamageOverTimePlusPctFinal));

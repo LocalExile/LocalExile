@@ -90,7 +90,8 @@ public static partial class Game
             {
                 using var scope = new PlayerStatScope(player, fresh: true);
                 var live = new Dictionary<uint, int>(CharacterPlayerStats(player));
-                double dps = ScaleRighteousFireDps(baseDps, live, gem.Stats) * paid.PactDamageMore;
+                double dps = ScaleRighteousFireDps(baseDps, live, gem.Stats) * paid.PactDamageMore
+                    * Math.Max(0, 1 + Own(Stat.UniqueRingSupportEffectDamagePlusPctFinal) / 100d);
                 var damage = new DamageOverTime(DamageType.Fire, dps, interval);
                 return (new SkillDamageContext(SkillHitKind.Spell, live).OverTime(damage), live, KillLootSupport.Read(gem.Stats));
             },
