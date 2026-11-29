@@ -122,18 +122,11 @@ internal static class DeepwaterEntrances
         {
             case Entrance.Emerge:
                 if (global::Game.Emerges?.SkillId is not ushort skill) return 0;
-                bool sent = false;
-                // As the opening's zombie bite (Rules.Quests): 0x1ab + 0x1ac in place, aimed at itself, in the area's frame.
-                await global::Game.SendWorldRecord(player, id, [], log is null ? null : $"0x01ab {log} 0x{id:x} emerges ({seconds:0.00} s)", atGate: () =>
-                {
-                    if (player.Closed || m.Dead || player.Area.Monsters.GetValueOrDefault(id) != m) return null;
-                    var at = m.Walk.Position(AreaTime(player));
-                    m.BusyUntil = Math.Max(m.BusyUntil is double.PositiveInfinity ? 0 : m.BusyUntil, AreaTime(player) + seconds);
-                    global::Game.EmergeStartsLocked(player, m, seconds);
-                    sent = true;
-                    return InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y, skill, m.NextSequence(), 0x0800, id);
-                });
-                return sent ? seconds : 0;
+                // As the opening's zombie bite (Rules.Quests): 0x1ab + 0x1ac in place, aimed at itself, in the area's frame;
+                // a held set piece's hold ends with the clip.
+                var at = m.Walk.Position(AreaTime(player));
+                return await DeepwaterBossActions.Play(player, id, m, skill, at, at, seconds, log is null ? null : $"{log}'s Emerge", endsHold: true)
+                    ? seconds : 0;
             case Entrance.Revive:
                 await Change(player, id, m, "reviving", 1, seconds, log);
                 return seconds;

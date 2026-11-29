@@ -90,16 +90,18 @@ internal static class DeepwaterBossActions
 
     /// <summary>Plays <paramref name="skill"/> on the monster at <paramref name="at"/> aimed at <paramref name="aim"/> (S→C
     /// 0x1ab + 0x1ac in one record, as Game.Emerge), once for the area (a world record reaches every client of it), and
-    /// keeps the monster busy for <paramref name="seconds"/> so the AI neither moves it nor swings meanwhile.</summary>
+    /// keeps the monster busy for <paramref name="seconds"/> so the AI neither moves it nor swings meanwhile (a hold for
+    /// good stays, unless <paramref name="endsHold"/>: then it ends with the clip). A null <paramref name="label"/> logs
+    /// nothing.</summary>
     public static async Task<bool> Play(Player player, uint id, SpawnedMonster m, ushort skill, (int X, int Y) at,
-        (int X, int Y) aim, double seconds, string label)
+        (int X, int Y) aim, double seconds, string? label, bool endsHold = false)
     {
         if (player.Closed || player.LeavingArea || m.Dead) return false;
         double now = AreaTime(player);
-        m.BusyUntil = Math.Max(m.BusyUntil, now + seconds);
+        m.BusyUntil = endsHold && m.BusyUntil is double.PositiveInfinity ? now + seconds : Math.Max(m.BusyUntil, now + seconds);
         bool sent = false;
         await global::Game.SendWorldRecord(player, id, [],
-            $"0x01ab Allflame {m.Label} 0x{id:x} plays {label} (0x{skill:x4}, {seconds:0.00} s) at ({at.X}, {at.Y})",
+            label is null ? null : $"0x01ab Allflame {m.Label} 0x{id:x} plays {label} (0x{skill:x4}, {seconds:0.00} s) at ({at.X}, {at.Y})",
             atGate: () =>
             {
                 if (player.Closed || m.Dead || player.Area.Monsters.GetValueOrDefault(id) != m) return null;
