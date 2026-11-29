@@ -999,8 +999,16 @@ public static partial class Game
             if (!TotemTargetable(m) || cascade is not null && m.WorldHidden || MonsterAsleep(player, id) || Dist(targetAt, centre) > radius
                 || hexblast && !SpellTotemTargetable(player, id, m)
                 || covers?.Invoke(targetAt) == false || targetFilter?.Invoke(id, targetAt) == false) return;
-            if (attack && !accuracy.CannotBeEvaded && !m.AttackEvasion.Hits(
-                AttackHitChanceAt(player, id, m, now, accuracy, caster), now, player.AttackAccuracyRandom)) return;
+            // The hit chance is worked out once and shared by the hit roll and the critical confirmation below:
+            // an attack that rolled to hit confirms its critical against the same chance with
+            // EvasionEntropy.ConfirmsCritical, as the projectile path does (Projectiles.cs). A spell always hits, and
+            // CannotBeEvaded rolls no hit, so both keep hitChance 100, which ConfirmsCritical passes without a draw.
+            int hitChance = 100;
+            if (attack && !accuracy.CannotBeEvaded)
+            {
+                hitChance = AttackHitChanceAt(player, id, m, now, accuracy, caster);
+                if (!m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) return;
+            }
             if (MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, attacker: caster)) return;
             var addedPhysical = PoachersAddedPhysical(m, now);
             var contactHit = hit;
@@ -1017,7 +1025,8 @@ public static partial class Game
             int chance = CriticalChanceOn(player, id,
                 SupportedCriticalChanceFor(player, totem.SkillId, release: false, extraIncrease: extraCriticalIncrease),
                 SupportedCriticalChanceVsBlinded(player, totem.SkillId, false), SupportedCriticalChanceVsGround(player, totem.SkillId, false));
-            bool crit = RollCriticalStrike(player, chance, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster);
+            bool crit = RollCriticalStrike(player, chance, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster)
+                && (!attack || EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
             rolled = hitRolls.ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance, penetration,
                 hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player));

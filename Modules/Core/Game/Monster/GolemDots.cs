@@ -233,8 +233,7 @@ public static partial class Game
             * Math.Max(0, 1 + effects[Stat.MonsterPoisonDamagePlusPctFinal] / 100.0);
         double poisonSeconds = Ailments.PoisonDurationSeconds
             * Math.Max(0, 1 + effects[Stat.BasePoisonDurationPlusPct] / 100.0)
-            * MonsterPoisons.SelfDuration(name => victim[name])
-            * IncomingDamagingAilments.SelfDuration(name => victim[name], bleed: false);
+            * MonsterPoisons.SelfDuration(name => victim[name]);
         if (poisonChance > 0 && poisonDamage > 0)
         {
             var settings = new MonsterPoisons.Settings(poisonChance, poisonDamage, poisonDamage,

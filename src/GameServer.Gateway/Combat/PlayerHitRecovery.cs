@@ -1,7 +1,8 @@
-/// <summary>Ordinary physical monster melee stun eligibility and bounded native TakeHit recovery.
-/// PoB CalcDefence: physical hits count 25% extra, chance = 200 * effective damage / threshold, only above 20%.
-/// Monster.ot adds 20% more melee stun duration to the 350 ms base; recovery rounds up to a 33 ms tick.
-/// Special threshold substitutions, conditional immunity and monster-specific modifiers are outside this slice.</summary>
+/// <summary>Incoming monster hit stun / block recovery eligibility and bounded native TakeHit recovery.
+/// Retail PoE / Monster.ot: melee hits get +25% stun multiplier, non-physical gets -25%, non-melee gets 25% less;
+/// chance = 200 * effective damage / threshold, ignored at 20% or less; current Energy Shield > 0 grants a separate
+/// multiplicative 50% chance to avoid stun. Monster.ot adds 20% more melee stun duration to the 350 ms base;
+/// block recovery uses the 350 ms base scaled by virtual_block_recovery_+%; recovery rounds up to a 33 ms tick.</summary>
 public sealed class PlayerHitRecovery
 {
     public const byte TakeHitAnimation = 5;
@@ -12,6 +13,14 @@ public sealed class PlayerHitRecovery
     public bool BlocksInput(double requestedAt, double now) => Active(now) || requestedAt < Until;
     public void Clear() => Until = double.NegativeInfinity;
 
+    public readonly record struct HitContext(bool Melee, double PhysicalShare,
+        bool Attack = true, bool Spell = false, bool Suppressed = false, bool OnlyPhysical = true,
+        bool Blocked = false, bool HasCurrentEnergyShield = false, bool AlwaysStun = false)
+    {
+        public static readonly HitContext Default = new(Melee: true, PhysicalShare: 1.0);
+        public HitContext() : this(Melee: true, PhysicalShare: 1.0) { }
+    }
+
     public bool Begin(double now, float seconds)
     {
         if (Active(now) || !float.IsFinite(seconds) || seconds <= 0) return false;
@@ -20,13 +29,21 @@ public sealed class PlayerHitRecovery
         return true;
     }
 
-    public static double Chance(int damage, uint maximumLife, Func<uint, int> get)
+    public static double Chance(int damage, uint maximumLife, Func<uint, int> get) =>
+        Chance(damage, maximumLife, get, HitContext.Default);
+
+    public static double Chance(int damage, uint maximumLife, Func<uint, int> get, HitContext hit)
     {
-        if (damage <= 0 || maximumLife == 0 || get(Stat.CannotBeStunned) != 0
-            || get(Stat.CannotBeStunnedByAttacks) != 0 || get(Stat.CannotBeStunnedByHitsOfOnlyPhysicalDamage) != 0
+        if ((damage <= 0 && !hit.AlwaysStun) || maximumLife == 0
+            || get(Stat.CannotBeStunned) != 0 || get(Stat.BaseCannotBeStunned) != 0
+            || hit.Attack && get(Stat.CannotBeStunnedByAttacks) != 0
+            || hit.Spell && get(Stat.CannotBeStunnedBySpells) != 0
+            || hit.Suppressed && get(Stat.CannotBeStunnedBySuppressedSpellDamage) != 0
+            || hit.OnlyPhysical && get(Stat.CannotBeStunnedByHitsOfOnlyPhysicalDamage) != 0
+            || hit.Blocked && get(Stat.CannotBeStunnedByBlockedHits) != 0
             // Unwavering Stance: "Cannot be Stunned".
             || get(Stat.KeystoneUnwaveringStance) != 0
-            || EnergyShieldPresent(get) || get(Stat.MaximumLifeIsOne) != 0
+            || get(Stat.MaximumLifeIsOne) != 0
             || get(Stat.AvoidInterruptionPct) != 0) return 0;
         // These need their own threshold calculation. Do not silently use life for a substituted threshold.
         if (get(Stat.StunThresholdBasedOnPctManaInsteadOfLife) != 0
@@ -34,10 +51,28 @@ public sealed class PlayerHitRecovery
             || get(Stat.StunThresholdBasedOnEnergyShieldInsteadOfLife) != 0
             || get(Stat.OccultistStunThresholdIsBasedOnEnergyShieldInsteadOfLife) != 0
             || get(Stat.AdditionalStunThresholdBasedOnPctOfEnergyShield) != 0) return 0;
-        double threshold = maximumLife * (1 + get(Stat.StunThresholdPlusPct) / 100.0);
-        if (threshold <= 0) return 0;
-        double chance = Math.Min(100, 200 * (damage * 1.25) / threshold);
-        return chance <= 20 ? 0 : chance * (100 - Math.Clamp(get(Stat.AvoidStunPct), 0, 100)) / 100;
+        double chance;
+        if (hit.AlwaysStun)
+        {
+            chance = 100;
+        }
+        else
+        {
+            double threshold = maximumLife * (1 + get(Stat.StunThresholdPlusPct) / 100.0);
+            if (threshold <= 0) return 0;
+            double physShare = Math.Clamp(hit.PhysicalShare, 0.0, 1.0);
+            double inherent = hit.Melee ? 1.25 : 1.0;
+            double effectiveDamage = damage * (physShare * inherent + (1.0 - physShare) * (inherent - 0.25))
+                * (hit.Melee ? 1.0 : 0.75);
+            chance = Math.Min(100, 200 * effectiveDamage / threshold);
+            if (chance <= 20) return 0;
+        }
+        int avoidPct = get(Stat.AvoidStunPct);
+        if (avoidPct == 0) avoidPct = get(Stat.BaseAvoidStunPct);
+        chance = chance * (100 - Math.Clamp(avoidPct, 0, 100)) / 100.0;
+        // Retail PoE: having > 0 current Energy Shield when hit grants a multiplicative 50% chance to avoid stun.
+        if (hit.HasCurrentEnergyShield) chance *= 0.5;
+        return chance;
     }
 
     public static bool EnergyShieldPresent(Func<uint, int> get, int equippedBase = 0) =>
@@ -64,14 +99,38 @@ public sealed class PlayerHitRecovery
         || id is Stat.StunThresholdPlus or Stat.StunThresholdIncreasedByOvercappedFireResistance
             or Stat.LocalFlaskStunRecoveryPlusPctWhileHealing or Stat.BlockAndStunPlusPctRecoveryPerFortification;
 
-    public static float Duration(Func<uint, int> get, double actionSpeed = 1)
+    public static float Duration(Func<uint, int> get, double actionSpeed = 1) =>
+        Duration(get, actionSpeed, melee: true);
+
+    public static float Duration(Func<uint, int> get, double actionSpeed, bool melee)
     {
-        double recovery = 1 + get(Stat.StunRecoveryPlusPct) / 100.0;
+        int stunRecovery = get(Stat.StunRecoveryPlusPct);
+        if (stunRecovery == 0) stunRecovery = get(Stat.BaseStunRecoveryPlusPct);
+        double recovery = 1 + stunRecovery / 100.0;
         double duration = 1 + get(Stat.StunDurationOnSelfPlusPct) / 100.0;
         if (recovery <= 0 || duration <= 0 || !double.IsFinite(actionSpeed) || actionSpeed <= 0) return 0;
         // Action speed also scales the recovery animation; stun_recovery_+% is the separate, additive stun stat.
-        double seconds = Math.Ceiling(.35 * 1.2 * duration / recovery / actionSpeed / .033) * .033;
+        // Monster.ot adds 20% more melee stun duration (object_inherent_melee_hit_stun_duration_+%_final = 20).
+        double seconds = Math.Ceiling(.35 * (melee ? 1.2 : 1.0) * duration / recovery / actionSpeed / .033) * .033;
         // Do not let malformed developer stats create an unrepresentable native time or an unbounded input lockout.
+        return seconds is > 0 and <= 60 ? (float)seconds : 0;
+    }
+
+    public static int BlockRecoveryPct(Func<uint, int> get)
+    {
+        int total = get(Stat.VirtualBlockRecoveryPlusPct);
+        if (total != 0) return total;
+        int stun = get(Stat.StunRecoveryPlusPct);
+        return get(Stat.BlockRecoveryPlusPct) + (stun != 0 ? stun : get(Stat.BaseStunRecoveryPlusPct));
+    }
+
+    public static float BlockDuration(Func<uint, int> get, double actionSpeed = 1)
+    {
+        double recovery = 1 + BlockRecoveryPct(get) / 100.0;
+        if (recovery <= 0 || !double.IsFinite(actionSpeed) || actionSpeed <= 0) return 0;
+        // Retail PoE / PoB CalcDefence: base block recovery is 350 ms scaled by 1 / (1 + block_recovery_+% / 100)
+        // and action speed, rounded up to a 33 ms tick.
+        double seconds = Math.Ceiling(.35 / recovery / actionSpeed / .033) * .033;
         return seconds is > 0 and <= 60 ? (float)seconds : 0;
     }
 }

@@ -35,7 +35,15 @@ public static class DamageStats
     public static double AttackIncrease(Func<uint, int> get, DamageType type, bool melee,
         bool area = false, bool projectile = false, bool wieldingWand = false, bool retaliation = false) =>
         (double)get(Stat.DamagePlusPct) + get(Stat.AttackDamagePlusPct) + get(Stat.Of($"{type.ToString().ToLowerInvariant()}_damage_+%"))
-        + (DamageTypes.IsElemental(type) ? get(Stat.ElementalDamagePlusPct) : 0)
+        + (DamageTypes.IsElemental(type)
+            ? (double)get(Stat.ElementalDamagePlusPct) + get(Stat.ElementalDamageWithAttackSkillsPlusPct)
+                + get(type switch
+                {
+                    DamageType.Fire => Stat.FireDamageWithAttackSkillsPlusPct,
+                    DamageType.Cold => Stat.ColdDamageWithAttackSkillsPlusPct,
+                    _ => Stat.LightningDamageWithAttackSkillsPlusPct,
+                })
+            : 0)
         + (melee ? get(Stat.MeleeDamagePlusPct) : 0)
         + (type == DamageType.Physical ? (double)get(Stat.PhysicalAttackDamagePlusPct)
             + (melee ? get(Stat.MeleePhysicalDamagePlusPct) : 0) : 0)

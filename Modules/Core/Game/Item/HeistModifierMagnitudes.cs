@@ -11,7 +11,7 @@ static class HeistModifierMagnitudes
         long enchantEffect = 0;
         long implicitEffect = 0;
         bool hasEffectStat = false;
-        foreach (var mod in item.Mods)
+        foreach (var mod in ItemModStats.AllMods(item))
             if (mods.ByHash(mod.Hash) is { } row)
                 for (int index = 0; index < row.Stats.Count && index < mod.Values.Count; index++)
                 {

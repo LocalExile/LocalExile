@@ -25,6 +25,13 @@ public static class Owned
         return copy;
     }
 
+    [return: NotNullIfNotNull(nameof(map))]
+    public static IReadOnlyDictionary<string, string>? StringMap(IReadOnlyDictionary<string, string>? map)
+    {
+        if (map is null or Dictionary<string, string> || !map.GetType().IsCollectible) return map;
+        return new Dictionary<string, string>(map, StringComparer.Ordinal);
+    }
+
     /// <summary>A list of keyed lists (a skill's additional stat sets): the outer list and each inner one.</summary>
     public static IReadOnlyList<(TKey Key, IReadOnlyList<T> Values)> Lists<TKey, T>(IReadOnlyList<(TKey Key, IReadOnlyList<T> Values)> lists)
     {

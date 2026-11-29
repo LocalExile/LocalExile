@@ -311,7 +311,28 @@ public static partial class Game
             bonus += Val(Stat.MeleeRangePlusWithOneHanded);
         if (OffhandWeaponFor(player) is not null) bonus += Val(Stat.MeleeRangePlusWhileDualWielding);
         else if (ActiveOffHand(player)?.Type?.Class == "Shield") bonus += Val(Stat.MeleeRangePlusWhileWieldingShield);
+        if (Val(Stat.MeleeRangePlusWhileAtLeast5EnemiesNearby) is int nearbyBonus and not 0
+            && HasAtLeastNearbyHostileEnemies(player, 5, Slayer.NearbyRadius))
+            bonus += nearbyBonus;
         return Math.Max(1, weapon.Range + bonus);
+    }
+
+    static bool HasAtLeastNearbyHostileEnemies(Player player, int required, int radius)
+    {
+        if (required <= 0) return true;
+        double now = AreaTime(player);
+        var here = player.Walk.Position(now);
+        int count = 0;
+        foreach (var (id, m) in player.Area.Monsters)
+        {
+            if (m is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
+                || MonsterAsleep(player, id)
+                || player.Instance is not null && !MonsterShown(player, id))
+                continue;
+            if (Dist(m.Walk.Position(now), here) <= radius && ++count >= required)
+                return true;
+        }
+        return false;
     }
 
     static double MeleeAreaSwingReach(Player player, SkillCatalog.Unarmed weapon, int effect,
@@ -579,9 +600,9 @@ public static partial class Game
         double contact = DefaultAttackContactDelay(player, duration, here, stop, departedAt, arrive, use.Sequence);
         await AreaDelay(player, started ? Math.Max(0, begun + contact - AreaTime(player)) : contact);
         await WhilePaused(player);
-        // One use, one Fortification and one Rage gain (as one AreaSkillHit sweep), whichever of its hits lands first.
-        bool fortified = false, raged = false;
-        var splashOrigins = weapon.Melee ? new List<(int X, int Y)>(1) : null;
+        // One use, one Fortification, one Rage gain and one once-per-use charge roll, whichever of its hits lands first.
+        bool fortified = false, raged = false, primaryCharged = false;
+        var splashOrigins = weapon.Melee ? new List<(uint SourceId, (int X, int Y) At)>(1) : null;
         if (!await HitTarget(use.TargetId, m, target)) return;
         List<(uint Id, SpawnedMonster M, (int X, int Y) At)> extras;
         double now2 = AreaTime(player);
@@ -601,13 +622,13 @@ public static partial class Game
             if (MeleeSplash.Settings(key => merged.GetValueOrDefault(key)) is { } splash)
             {
                 double splashNow = AreaTime(player);
-                var struck = new HashSet<uint> { use.TargetId };
-                foreach (var (extraId, _, _) in extras) struck.Add(extraId);
                 var splashTargets = new List<(uint Id, SpawnedMonster M, (int X, int Y) At)>();
-                foreach (var splashAt in splashOrigins)
-                    foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius))
-                        if (sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
-                            && sm.Walk.Position(splashNow) is var smAt && Dist(smAt, splashAt) <= splash.Radius && struck.Add(sid))
+                foreach (var (sourceId, splashAt) in splashOrigins)
+                    foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
+                        if (sid != sourceId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
+                            && sm.Walk.Position(splashNow) is var smAt
+                            && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
+                            && MeleeArcSight(player, splashAt, smAt))
                             splashTargets.Add((sid, sm, smAt));
                 foreach (var (sid, sm, smAt) in splashTargets)
                     if (!await HitTarget(sid, sm, smAt, splash.More, isSplash: true)) return;
@@ -693,7 +714,7 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {player.Connection.Remote} attack on 0x{targetId:x} ({m.Label}) blocked");
                     return true;
                 }
-                if (!isSplash) splashOrigins?.Add(m.Walk.Position(contactAt));
+                if (!isSplash) splashOrigins?.Add((targetId, m.Walk.Position(contactAt)));
                 var pen = Penetration.Of(playerStats, Stats, attack: true, ownPenetration, weapon.LocalSources);
                 var resistanceMods = HitResistMods(playerStats, ownPenetration);
                 var hit = prehit.Hit;
@@ -803,9 +824,12 @@ public static partial class Game
                     && IgniteOnHitLocked(player, targetId, m, prehit.Ignite,
                         critical, at, attackGains: AttackAilmentGains.Capture(playerStats, attack: true)) is { } packets)
                     (ignited, igniteLog) = (packets, IgnitedLog(targetId, m, critical, at));
-                if (life > 0 && ownRolled[DamageType.Physical].Max > 0
-                    && BleedOnHitLocked(player, targetId, m, prehit.Bleed, critical, at,
-                        BleedReflected(playerStats)) is { } cut)
+                if (life > 0 && (ownRolled[DamageType.Physical].Max > 0 || m.Bleeds.Burning)
+                    && BleedOnHitLocked(player, targetId, m,
+                        ownRolled[DamageType.Physical].Max > 0
+                            ? prehit.Bleed
+                            : prehit.Bleed with { Min = 0, Max = 0, CriticalMin = 0, CriticalMax = 0 },
+                        critical, at, BleedReflected(playerStats)) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(targetId, m, critical, at));
                 TriggerElementalRelicLocked(player, m, hit: damage > 0, killed: life == 0);
                 if (!isSplash) ExertedMeleeHitLocked(player, warcryTriggers, target, at);
@@ -815,7 +839,8 @@ public static partial class Game
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 if (player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
             }
-            ChargesOnHit(player, m, critical, spell: false);
+            ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
+            primaryCharged = true;
             if (critical) _ = GainFlaskChargesOnCrit(player);   // the hit landed
             if (critical) await MaybeCreateProfaneGround(player, target);
             // At 0 the client's Life tick (0x141e70730) stops notifying its listeners, so the mini life bar would keep the last
@@ -857,6 +882,106 @@ public static partial class Game
     /// <summary>The immutable hit and damaging-ailment outputs chosen for one AreaSkillHit victim.</summary>
     public sealed record AreaSkillDamageProfile(DamagePacket Hit, MonsterIgnites.Settings Ignite,
         MonsterIgnites.Settings Bleed, MonsterPoisons.Settings Poison);
+
+    static MonsterIgnites.Settings SupportedHandIgnite(Player player, ushort skillId, bool spell, string hand,
+        IReadOnlyDictionary<uint, int> playerStats, SupportedHitInputs inputs, long additionalIncreased)
+    {
+        if (spell || hand == "main_hand")
+            return SupportedIgnite(player, skillId, spell, playerStats, null, additionalIncreased, inputs);
+        var get = SupportedAilmentStats(player, skillId, playerStats, inputs);
+        NoteIgniteArt(player, skillId);
+        var settings = IgniteWithTargetCondition(SupportedAilmentRowsFrom(inputs, hand, additionalIncreased),
+            inputs, hand, get, additionalIncreased);
+        int per = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinal);
+        if (per > 0)
+        {
+            int cap = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinalMaximum);
+            int recent = RecentlyIgnitedCount(player, ProjectileWorldTime(player));
+            settings = settings.ScaleDamage(ControlledBlazeIgniteFactor(per, cap, recent));
+        }
+        return WithOverheat(player, skillId,
+            WithIgniteSpread(settings, playerStats, SupportedSkill(player, skillId).Stats, spell: false, hand));
+    }
+
+    static MonsterIgnites.Settings SupportedHandBleed(Player player, ushort skillId, bool spell, string hand,
+        IReadOnlyDictionary<uint, int> playerStats, SkillCatalog.Unarmed? weapon, bool melee,
+        SupportedHitInputs inputs, long additionalIncreased)
+    {
+        if (spell) return MonsterIgnites.Settings.None;
+        if (hand == "main_hand")
+            return SupportedBleed(player, skillId, false, playerStats, weapon, melee, additionalIncreased, inputs);
+        var get = SupportedAilmentStats(player, skillId, playerStats, inputs);
+        var rows = SupportedAilmentRowsFrom(inputs, hand, additionalIncreased);
+        return WithOverheat(player, skillId, BleedSettings(rows, hand, get, weapon?.LocalSources, melee, inputs.WieldingBow));
+    }
+
+    static MonsterPoisons.Settings SupportedHandPoison(Player player, ushort skillId, bool spell, string hand,
+        IReadOnlyDictionary<uint, int> playerStats, SkillCatalog.Unarmed? weapon,
+        SupportedHitInputs inputs, long additionalIncreased)
+    {
+        if (spell || hand == "main_hand")
+            return SupportedPoison(player, skillId, spell, playerStats, weapon, additionalIncreased, inputs);
+        var get = SupportedAilmentStats(player, skillId, playerStats, inputs);
+        var rows = SupportedAilmentRowsFrom(inputs, hand, additionalIncreased);
+        return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get, weapon?.LocalSources));
+    }
+
+    static MonsterIgnites.Settings MergeSwingAilment(MonsterIgnites.Settings main, MonsterIgnites.Settings? off,
+        double mainMore, double dualMore)
+    {
+        if (off is not { } second)
+            return mainMore * dualMore == 1 ? main : main.ScaleDamage(mainMore * dualMore);
+        static MonsterIgnites.DamageRanges Combine(MonsterIgnites.DamageRanges a, MonsterIgnites.DamageRanges b,
+            double aMore, double totalMore) =>
+            new((a.Min * aMore + b.Min) * totalMore, (a.Max * aMore + b.Max) * totalMore,
+                (a.CriticalMin * aMore + b.CriticalMin) * totalMore, (a.CriticalMax * aMore + b.CriticalMax) * totalMore);
+        int agg = Math.Max(main.Aggravate, second.Aggravate);
+        int critAgg = Math.Max(main.CriticalAggravate, second.CriticalAggravate);
+        bool aggravated = main.Aggravated || second.Aggravated;
+        var merged = main.Seconds > 0 ? main : second;
+        if (merged.Seconds <= 0)
+            return agg > 0 || critAgg > 0
+                ? main with { Min = 0, Max = 0, CriticalMin = 0, CriticalMax = 0, Seconds = 0, Aggravate = agg, CriticalAggravate = critAgg }
+                : MonsterIgnites.Settings.None;
+        var chilled = main.ChilledTarget is not null || second.ChilledTarget is not null
+            ? Combine(main.ChilledTarget ?? main.Ranges, second.ChilledTarget ?? second.Ranges, mainMore, dualMore)
+            : (MonsterIgnites.DamageRanges?)null;
+        return merged.WithRanges(Combine(main.Ranges, second.Ranges, mainMore, dualMore)) with
+        {
+            Chance = Math.Max(main.Chance, second.Chance),
+            CriticalChance = Math.Max(main.CriticalChance, second.CriticalChance),
+            Aggravate = agg,
+            CriticalAggravate = critAgg,
+            Aggravated = aggravated,
+            ChilledTarget = chilled,
+        };
+    }
+
+    static MonsterPoisons.Settings MergeSwingPoison(MonsterPoisons.Settings main, MonsterPoisons.Settings? off,
+        double mainMore, double dualMore)
+    {
+        if (off is not { } second)
+        {
+            double factor = mainMore * dualMore;
+            return factor == 1 ? main : main with
+            {
+                Min = main.Min * factor, Max = main.Max * factor,
+                CriticalMin = main.CriticalMin * factor, CriticalMax = main.CriticalMax * factor,
+            };
+        }
+        var merged = main.Seconds > 0 ? main : second;
+        if (merged.Seconds <= 0) return MonsterPoisons.Settings.None;
+        return merged with
+        {
+            Min = (main.Min * mainMore + second.Min) * dualMore,
+            Max = (main.Max * mainMore + second.Max) * dualMore,
+            CriticalMin = (main.CriticalMin * mainMore + second.CriticalMin) * dualMore,
+            CriticalMax = (main.CriticalMax * mainMore + second.CriticalMax) * dualMore,
+            WeaponChance = Math.Max(main.WeaponChance, second.WeaponChance),
+            AllDamageWithWeapon = main.AllDamageWithWeapon || second.AllDamageWithWeapon,
+            AdditionalWithWeapon = Math.Max(main.AdditionalWithWeapon, second.AdditionalWithWeapon),
+        };
+    }
 
     // Build the default melee contact's damage and ailment inputs from one saved weapon and caster snapshot. The caller
     // holds Monsters and uses the result through the contact without reading the player or weapon again.
@@ -1013,7 +1138,8 @@ public static partial class Game
         bool shieldCharge = chargeBonus != 0;
         bool immediateAttack = gem.Name is not null && !thrown && !IsTotemSkill(player, use.SkillId)
             && SkillsFor(player).IsAttack(gem.Effect) && (!SkillsFor(player).IsMovement(gem.Effect)
-                || shieldCharge || IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect)));
+                || shieldCharge || IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect))
+                || SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action);
         if (immediateAttack && !AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double immediateAttackSeconds, use.Sequence))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name} on 0x{use.TargetId:x}: ignored, the previous attack is still running (attack time {immediateAttackSeconds:0.00} s) (t={AreaTime(player):0.000})");
@@ -1043,7 +1169,7 @@ public static partial class Game
                 still: () => dashAcknowledged = dashUse.ConfirmNativeUse(player));
             if (!dashAcknowledged) return;
             await SendNativeCooldownRefresh(player);
-            ResyncAfter(player, MovementSeconds(player, gem.Effect, gem.Level), gem.Name);
+            ResyncAfter(player, MovementSeconds(player, gem.Effect, gem.Level, use.SkillId), gem.Name);
             return;
         }
         // Flicker Strike's client action strikes without moving the player: the server teleports it (FlickerStrike).
@@ -1313,6 +1439,8 @@ public static partial class Game
             if (player.ProjectileRuntime is { Active: true } stormRuntime) stormRuntime.StormOrbOnLightningUse(effect, acceptedAt);
             if (CastingSpell(player, effect) && !SkillsFor(player).IsInstant(effect))
                 RecordNonInstantSpellUseLocked(player, effect, acceptedAt);
+            double dashDuration = SkillsFor(player).CastTimeMs(effect) / 1000.0 / PlayerActionFactor(player);
+            RecordActiveSkillImmunity(player, action, supported.Stats, acceptedAt, dashDuration);
             receipt = new(player, CombatLifetime!, skillId, effect, source.Identity, action, player.ProjectileEpoch,
                 acceptedAt, from, to, state, state.UseVersion, manaCost, lifeCost)
             {
@@ -1623,14 +1751,27 @@ public static partial class Game
         // A link gem (Soul Link …) links its target at the end of its cast; it has no upfront cost, only its cost over time.
         void RecordSpellWindup()
         {
-            if (actionToken is null || locationInstant || placedAdmission is not null || spellCastMs is not > 0
+            if (actionToken is null || locationInstant || placedAdmission is not null
                 || SkillsFor(player).IsInstant(gem.Effect) || SkillsFor(player).IsChannelled(gem.Effect)
                 || IsTotemSkill(player, skillId)) return;
-            if (CharacterPlayerStats(player).GetValueOrDefault(Stat.AvoidInterruptionWhileCastingPct) <= 0) return;
-
-            double duration = spellCastMs.Value / 1000d * (1d + SpellRepeats(player, skillId, gem.Effect));
-            SpellWindups.AddOrUpdate(player, new(action, player.ActionInterruptionGeneration, player.ProjectileEpoch,
-                AreaTime(player) + duration));
+            double now = AreaTime(player);
+            var supportedStats = SupportedSkill(player, skillId).Stats;
+            if (spellCastMs is > 0)
+            {
+                double duration = spellCastMs.Value / 1000d * (1d + SpellRepeats(player, skillId, gem.Effect));
+                if (CharacterPlayerStats(player).GetValueOrDefault(Stat.AvoidInterruptionWhileCastingPct) > 0)
+                    SpellWindups.AddOrUpdate(player, new(action, player.ActionInterruptionGeneration, player.ProjectileEpoch,
+                        now + duration));
+                double contact = spellCastMs.Value / 1000d
+                    * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+                RecordActiveSkillImmunity(player, action, supportedStats, now, duration, contact);
+            }
+            else if (SkillsFor(player).IsAttack(gem.Effect))
+            {
+                double attackSeconds = SupportedAttackSeconds(player, skillId, sequence);
+                double contact = GemAttackContactDelay(player, gem.Effect, attackSeconds, out _, out _);
+                RecordActiveSkillImmunity(player, action, supportedStats, now, attackSeconds, contact);
+            }
         }
         if (gem.Name is not null && IsLinkSkill(player, gem.Effect))
         {
@@ -3665,6 +3806,7 @@ public static partial class Game
         bool immolation = effectId == "InfernalBlowAltX";
         bool pestilentStrike = IsPestilentStrike(effectId);
         bool katabasisStrike = effectId == "FrostBladesAltX";
+        bool flickerStrike = !spell && areaAction == FlickerStrike.Action;
         bool holyPath = !spell && !immediate && strikeIndex == 0 && IsConsecratedPath(effectId);
         double phaseDamageMore = divineBlast && immediate && scheduledSession is not null
             ? Math.Max(0, 1 + Stat(global::Stat.DiscusSlamDamagePlusPctFinalForShockwave) / 100d)
@@ -3718,7 +3860,7 @@ public static partial class Game
         // still lands in front of the player, and a sweep around it (MeleeAreaCentre); a self-targeted spell goes off
         // around the caster.
         var centre = shieldWaves is { } shieldArea ? shieldArea.Origin
-            : katabasisStrike || contactTargets is not null || infernalBlast is not null
+            : katabasisStrike || flickerStrike || contactTargets is not null || infernalBlast is not null
                 || swordstorm && retainedAttack is not null || IsSmite(gem.Effect) && singleStrikeTarget is null ? to
             : wave || vaalSlam || bladestorm || effectId == "VaalSweep" ? from
             : spell ? SpellCentre(player, gem.Effect, from, to)
@@ -3819,7 +3961,10 @@ public static partial class Game
         List<(uint Id, SpawnedMonster M)> targets;
         int sweep;
         // Melee Splash victims and their damage multiplier (see MeleeSplash).
+        // Per-victim index map allows overlapping splashes from distinct Ancestral Call spirit strikes without
+        // misclassifying a struck monster's own direct hit as splash damage.
         var splashMore = new Dictionary<uint, double>();
+        Dictionary<int, double>? splashIndexMore = null;
         // Ice Nova's ring reaches each victim in turn (IceNovaRing) and Ground Slam's wave does the same by distance
         // (GroundSlamWave). Incinerate sweeps immediately while held and travels on release.
         bool ring = !immediate && SkillsFor(player).ActionHash(gem.Effect) == IceNovaRing.Action;
@@ -4123,6 +4268,34 @@ public static partial class Game
                         && SwingInReach(player, entry.Value, from, entry.At, strikeReach))
                     .OrderBy(entry => entry.Distance).ThenBy(entry => entry.Key).Take(1).ToList();
             }
+            else if (flickerStrike && singleStrikeTarget is null)
+            {
+                // Flicker Strike is a single-target melee Strike: only the teleported/clicked target (or nearest
+                // hostile within melee strike reach when untargeted / on repeats after target death) is struck.
+                int strikeReach = MeleeSkillReach(player, weapon, gem.Effect, skillStats) + 2;
+                bool Eligible(uint id, SpawnedMonster monster, (int X, int Y) pos) =>
+                    id != excludeMonster && monster.Hostile && !monster.Dead && monster.Life > 0
+                    && monster.OwnerId is null && !monster.WorldHidden
+                    && SwingInReach(player, monster, from, pos, strikeReach)
+                    && (strikeIndex > 0 ? !SkillMultiStrike.WasHitBeforeUse(alreadyHit, id) : once?.Contains(id) != true)
+                    && (targetFilter is null || targetFilter(id, pos));
+                uint requested = targetId;
+                if (requested != 0 && player.Area.Monsters.TryGetValue(requested, out var selected)
+                    && !selected.Dead && selected.Life > 0)
+                {
+                    var selectedAt = selected.Walk.Position(now);
+                    centre = selectedAt;
+                    found = Eligible(requested, selected, selectedAt) ? [(requested, selected, selectedAt, 0d)] : [];
+                }
+                else if (requested != 0 && repeat == 0)
+                    found = [];
+                else
+                    found = player.Area.Monsters
+                        .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
+                        .Where(e => Eligible(e.Key, e.Value, e.At))
+                        .Select(e => (e.Key, e.Value, e.At, Distance: Dist(e.At, centre)))
+                        .OrderBy(e => e.Distance).ThenBy(e => e.Key).Take(1).ToList();
+            }
             else
             {
                 var candidates = centres is null ? TargetsAt(centre) : centres.SelectMany(TargetsAt);
@@ -4206,7 +4379,9 @@ public static partial class Game
                 elementalHitStruck = struck;
                 elementalHitContacts = targets.Count;
             }
-            // Melee Splash: each struck enemy splashes onto the enemies around it (Melee Strike skills only).
+            // Melee Splash: each distinct struck enemy splashes onto the enemies around it (Melee Strike skills only).
+            // Each strike's splash excludes only its own strike target so distinct Ancestral Call spirit strikes can
+            // overlap their splashes onto the same enemies (retail PoE behavior).
             if (!spell && hammer is null && allowMeleeSplash && boneshatter?.Pulse != true && infernalBlast is null
                 && (targets.Count > 0 || elementalHit)
                 && SkillsFor(player).IsStrike(gem.Effect) && MeleeAttack(player, gem.Effect))
@@ -4215,15 +4390,17 @@ public static partial class Game
                 int SplashStat(uint key) => merged.GetValueOrDefault(key);
                 if (elementalHit) elementalHitSplash = MeleeSplash.Settings(SplashStat);
                 else if (MeleeSplash.Settings(SplashStat) is { } splash)
-                    foreach (var (_, m) in targets.ToArray())
+                    foreach (var (strikeId, m) in targets.ToArray())
                     {
                         var splashAt = m.Walk.Position(now);
-                        foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius))
-                            if (sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
-                                && Dist(sm.Walk.Position(now), splashAt) <= splash.Radius && struck.Add(sid))
+                        foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
+                            if (sid != strikeId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
+                                && sm.Walk.Position(now) is var smAt
+                                && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
+                                && MeleeArcSight(player, splashAt, smAt))
                             {
+                                (splashIndexMore ??= [])[targets.Count] = splash.More;
                                 targets.Add((sid, sm));
-                                splashMore[sid] = splash.More;
                                 once?.Add(sid);
                             }
                     }
@@ -4347,6 +4524,7 @@ public static partial class Game
             }
         }
 
+        bool primaryChargeUsed = false;
         try
         {
             for (int victim = 0; ; victim++)
@@ -4378,6 +4556,9 @@ public static partial class Game
                 }
                 if (hexblast && victim > 0 && !hexblastExpanded) break;
                 var (id, m) = targets[victim];
+                double splashScale = 1;
+                bool isSplashVictim = (splashIndexMore?.TryGetValue(victim, out splashScale) == true)
+                    || splashMore.TryGetValue(id, out splashScale);
                 bool sunderShockwave = sunder?.IsShockwave == true;
                 // A ring and a wave arrive over time: the victim nearest the caster (or the player) first, each one when its
                 // front reaches it. A retired wave (death, area change, a closed connection) stops the rest of the sweep.
@@ -4448,7 +4629,7 @@ public static partial class Game
                             is not { } capturedInputs) break;
                         var bothOff = shield is null && hand == AttackHand.Both ? OffhandWeaponFor(player) : null;
                         var offInputs = bothOff is not null
-                            ? SupportedHitInputsFor(player, skillId, weapon: bothOff, charges: discharge?.Charges, capturedGem: admittedGem)
+                            ? SupportedHitInputsFor(player, skillId, weapon: bothOff, charges: discharge?.Charges, capturedGem: admittedGem, area: hitArea)
                             : null;
                         if (weaponAttack && offInputs is not null)
                         {
@@ -4484,11 +4665,26 @@ public static partial class Game
                                     ? offInputs : capturedInputs, suppress: true, additionalIncreased: increased));
                             if (ruthless != 1) hit = hit.Scale(ruthless);
                             if (scaledBlastChaos > 0) hit = hit.Add(DamageType.Chaos, new(scaledBlastChaos, scaledBlastChaos));
+                            var (handMain, handDual) = !spell && shield is null
+                                ? HandDamageMore(player, admittedGem.Stats) : (1d, 1d);
+                            if (hand == AttackHand.Off) handMain = 1;
+                            bool isMelee = SkillsFor(player).IsMelee(gem.Effect);
+                            string primaryHand = spell ? "spell" : hand == AttackHand.Off ? "off_hand" : "main_hand";
+                            var mainIgnite = SupportedHandIgnite(player, skillId, spell, primaryHand, playerStats, capturedInputs, increased);
+                            var mainBleed = SupportedHandBleed(player, skillId, spell, primaryHand, playerStats, swingWeapon, isMelee, capturedInputs, increased);
+                            var mainPoison = SupportedHandPoison(player, skillId, spell, primaryHand, playerStats, swingWeapon, capturedInputs, increased);
+                            MonsterIgnites.Settings? offIgnite = null, offBleed = null;
+                            MonsterPoisons.Settings? offPoison = null;
+                            if (!spell && shield is null && offInputs is not null && bothOff is not null)
+                            {
+                                offIgnite = SupportedHandIgnite(player, skillId, false, "off_hand", playerStats, offInputs, increased);
+                                offBleed = SupportedHandBleed(player, skillId, false, "off_hand", playerStats, bothOff, isMelee, offInputs, increased);
+                                offPoison = SupportedHandPoison(player, skillId, false, "off_hand", playerStats, bothOff, offInputs, increased);
+                            }
                             return new(hit,
-                                SupportedIgnite(player, skillId, spell, playerStats, swingWeapon, increased, capturedInputs),
-                                SupportedBleed(player, skillId, spell, playerStats, swingWeapon,
-                                    melee: SkillsFor(player).IsMelee(gem.Effect), increased, capturedInputs),
-                                SupportedPoison(player, skillId, spell, playerStats, swingWeapon, increased, capturedInputs));
+                                MergeSwingAilment(mainIgnite, offIgnite, handMain, handDual),
+                                MergeSwingAilment(mainBleed, offBleed, handMain, handDual),
+                                MergeSwingPoison(mainPoison, offPoison, handMain, handDual));
                         }
                         sweepProfile = Profile(exertedIncreased);
                         double targetEffectiveness = AddedEffectiveness(player, admittedGem.Effect, admittedGem.Level);
@@ -4576,14 +4772,21 @@ public static partial class Game
                         var woven = SpiderDamageProfile(spider, webs, blinded, targetIgnited, bleeding,
                             lowLife, maimed, close, conditionalDamage);
                         var conditionalHit = mainHandMore == 1 ? woven.Hit : woven.Hit.Scale(mainHandMore);
+                        PlacedSkills.DamageProfile? offWoven = null;
                         if (sweepOffSpider is { } off)
-                            conditionalHit = conditionalHit.Add(SpiderDamageProfile(off, webs, blinded, targetIgnited, bleeding,
+                        {
+                            offWoven = SpiderDamageProfile(off, webs, blinded, targetIgnited, bleeding,
                                 lowLife, maimed, close, ContactDamage(player, m, hitAt, off.Stats, off.Local)
-                                    with { AddedPhysical = addedPhysical }).Hit);
+                                    with { AddedPhysical = addedPhysical });
+                            conditionalHit = conditionalHit.Add(offWoven.Hit);
+                        }
                         double contactMore = ruthless * dualWieldMore;
                         if (contactMore != 1) conditionalHit = conditionalHit.Scale(contactMore);
                         if (scaledBlastChaos > 0) conditionalHit = conditionalHit.Add(DamageType.Chaos, new(scaledBlastChaos, scaledBlastChaos));
-                        profile = new(conditionalHit, woven.Ignite, woven.Bleed, woven.Poison);
+                        profile = new(conditionalHit,
+                            MergeSwingAilment(woven.Ignite, offWoven?.Ignite, mainHandMore, dualWieldMore),
+                            MergeSwingAilment(woven.Bleed, offWoven?.Bleed, mainHandMore, dualWieldMore),
+                            MergeSwingPoison(woven.Poison, offWoven?.Poison, mainHandMore, dualWieldMore));
                     }
                     var fullLifeStrike = dualStrikeBonuses.Against(m);
                     double profileMore = phaseDamageMore * hitAndAilmentMore * fullLifeStrike.DamageMore;
@@ -4782,7 +4985,7 @@ public static partial class Game
                     }
                     if (ReferenceEquals(brandedTarget, m))
                         more *= Math.Max(0, 1 + GolemStat(skillStats, global::Stat.TriggerBrandSupportHitDamagePlusPctFinalVsBrandedEnemy) / 100.0);
-                    if (splashMore.TryGetValue(id, out double splashScale)) more *= splashScale;
+                    if (isSplashVictim) more *= splashScale;
                     if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
                     int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, at, damage, takenRules);
                     if (ownerContact) LeechOnHitTargetLocked(player, m, taken, damage, leech!, id);
@@ -4818,7 +5021,7 @@ public static partial class Game
                     bool pyreTarget = pyreSupport && m.Ignites.IgnitedAt(at);
                     uint lifeBefore = m.Life;
                     var cull = Cull.Of(playerStats, skillStats, critical, spell).WithWeapon(weaponLocal);
-                    if (shatterFrozen && !splashMore.ContainsKey(id)) cull = cull with { ShatterFrozen = true };
+                    if (shatterFrozen && !isSplashVictim) cull = cull with { ShatterFrozen = true };
                     applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, rampagePlayer, allyAt: null,
                         cull: cull, cullPlayer: playerStats, chaosDamage: chaosDamage,
                         ignoresProximityShield: Stat(global::Stat.IgnoresProximityShield) != 0);
@@ -4856,7 +5059,7 @@ public static partial class Game
                         {
                             var use = new InfernalBlowUse(skillId, gem, admittedGem, criticalRoll, sequence, ruthless,
                                 repeat, cryExerted == true);
-                            ApplyInfernalBlowContact(player, id, m, use, immolation, !immolation && splashMore.ContainsKey(id), playerStats, at);
+                            ApplyInfernalBlowContact(player, id, m, use, immolation, !immolation && isSplashVictim, playerStats, at);
                             gainedImmolationCharge |= immolation;
                         }
                         else if (infernalBlast is not null && !immolation
@@ -4865,7 +5068,7 @@ public static partial class Game
                                     + Stat(global::Stat.InfernalBlowExplosionAppliesUnchargedDebuffOnHitPctChance), 100, AreaRng(player))))
                             ApplyInfernalBlowContact(player, id, m, infernalBlast, immolation: false,
                                 splash: true, playerStats, at);
-                        if (pestilentStrike && !splashMore.ContainsKey(id))
+                        if (pestilentStrike && !isSplashVictim)
                             MarkPestilentStrike(player, id, m, gem.Effect, skillStats, playerStats, at);
                         if (hammer is null) hammerTargets.Add((id, m.Walk.Position(at)));
                         // Item Quantity Support: the kill's loot rolls read the supported skill's share.
@@ -4931,9 +5134,12 @@ public static partial class Game
                                 ProjectilesFor(player).PlaceFlameSurgeGround(m, gem.Effect, combusting: true, at,
                                     igniteDps * flameSurgeNewIgnite / 100d, skillStats, playerStats);
                         }
-                        if (m.Life > 0 && rolled[DamageType.Physical].Max > 0
-                            && BleedOnHitLocked(player, id, m, profile.Bleed, critical, at,
-                                BleedReflected(playerStats)) is { } cut)
+                        if (m.Life > 0 && !spell && (rolled[DamageType.Physical].Max > 0 || m.Bleeds.Burning)
+                            && BleedOnHitLocked(player, id, m,
+                                rolled[DamageType.Physical].Max > 0
+                                    ? profile.Bleed
+                                    : profile.Bleed with { Min = 0, Max = 0, CriticalMin = 0, CriticalMax = 0 },
+                                critical, at, BleedReflected(playerStats)) is { } cut)
                             (bled, bleedLog) = (cut, BleedingLog(id, m, critical, at));
                         if (hex is not null)
                         {
@@ -4963,7 +5169,7 @@ public static partial class Game
                             skillStats, playerStats: playerStats, secondWeaponClass: secondSweepWeaponClass, target: m);
                         if (!spell && SkillsFor(player).IsMelee(gem.Effect))
                         {
-                            if (warcryTriggers is not null && !splashMore.ContainsKey(id))
+                            if (warcryTriggers is not null && !isSplashVictim)
                                 ExertedMeleeHitLocked(player, warcryTriggers, m.Walk.Position(at), at);
                             if (shockwaveSupport)
                                 TriggerShockwaveLocked(player, skillId, admittedGem, hand, weapon, offCritical, m.Walk.Position(at), at);
@@ -4979,14 +5185,14 @@ public static partial class Game
                     }
                 }
                 if (applied is not { } hit) continue;
-                if (!wildStrike || !splashMore.ContainsKey(id)) onHit?.Invoke(id);
-                if (onDirectHit is not null && !sunderShockwave && !splashMore.ContainsKey(id)) onDirectHit(id);
-                if (reave && !reaveGained && !splashMore.ContainsKey(id))
+                if (!wildStrike || !isSplashVictim) onHit?.Invoke(id);
+                if (onDirectHit is not null && !sunderShockwave && !isSplashVictim) onDirectHit(id);
+                if (reave && !reaveGained && !isSplashVictim)
                 {
                     reaveGained = true;
                     GainReaveStage(player, Stat);
                 }
-                if (boneshatter is { Pulse: false } traumaStrike && !splashMore.ContainsKey(id))
+                if (boneshatter is { Pulse: false } traumaStrike && !isSplashVictim)
                 {
                     traumaStrike.DirectHits.Add(id);
                     var source = m.Walk.Position(ProjectileWorldTime(player));
@@ -4997,7 +5203,10 @@ public static partial class Game
                     using (ProjectileMutation(player, advance: false))
                     {
                         if (ownerContact)
-                            ChargesOnHit(player, m, critical, spell, gem.Effect, gem.Level, gem.Quality, primary: victim == 0, skillStats: skillStats);
+                        {
+                            ChargesOnHit(player, m, critical, spell, gem.Effect, gem.Level, gem.Quality, primary: !primaryChargeUsed, skillStats: skillStats);
+                            primaryChargeUsed = true;
+                        }
                         if (reflected.Count > 0 && playerStats is not null)
                             ReflectPendingAilmentsLocked(player, reflected, ProjectileWorldTime(player), playerStats, AreaRng(player));
                         if (singleStrikeTarget is not null && hit.Life == 0) SetAcceptedKillSkill(player, skillStats);
@@ -5025,7 +5234,8 @@ public static partial class Game
                     knockback: nativeKnockback);
                 await SendDotBuff(player, ignited, igniteLog);
                 await SendDotBuff(player, bled, bleedLog);
-                ChargesOnHit(player, m, critical, spell, gem.Effect, gem.Level, gem.Quality, primary: id == targets[0].Id, skillStats: skillStats);
+                ChargesOnHit(player, m, critical, spell, gem.Effect, gem.Level, gem.Quality, primary: !primaryChargeUsed, skillStats: skillStats);
+                primaryChargeUsed = true;
             }
         }
         finally
@@ -5527,6 +5737,54 @@ public static partial class Game
     sealed record SpellWindup(int Action, int Recovery, int Epoch, double Until);
     static readonly RuleTable<Player, SpellWindup> SpellWindups = new();
 
+    sealed record ActiveSkillImmunity(int Action, int Recovery, int Epoch, double Until, double StunUntil,
+        bool CannotBeInterrupted, bool CannotBeKnockedBack);
+    static readonly RuleTable<Player, ActiveSkillImmunity> ActiveSkillImmunities = new();
+
+    static void RecordActiveSkillImmunity(Player player, int action, IReadOnlyDictionary<uint, int> skillStats,
+        double now, double durationSeconds, double? contactSeconds = null)
+    {
+        if (durationSeconds <= 0) return;
+        bool noStun = skillStats.GetValueOrDefault(Stat.SkillCannotBeStunned) != 0;
+        bool noStunBeforeContact = !noStun && skillStats.GetValueOrDefault(Stat.SkillCannotBeStunnedBeforeContactPoint) != 0;
+        bool noInterrupt = skillStats.GetValueOrDefault(Stat.SkillCannotBeInterrupted) != 0;
+        bool noKnockback = skillStats.GetValueOrDefault(Stat.SkillCannotBeKnockedBack) != 0;
+        if (!noStun && !noStunBeforeContact && !noInterrupt && !noKnockback) return;
+        double stunUntil = noStun ? now + durationSeconds
+            : noStunBeforeContact ? now + Math.Max(0, contactSeconds ?? durationSeconds)
+            : double.NegativeInfinity;
+        ActiveSkillImmunities.AddOrUpdate(player, new(action, player.ActionInterruptionGeneration,
+            player.ProjectileEpoch, now + durationSeconds, stunUntil, noInterrupt, noKnockback));
+    }
+
+    static ActiveSkillImmunity? CurrentActiveSkillImmunity(Player player, double now) =>
+        ActiveSkillImmunities.TryGetValue(player, out var active)
+            && now < active.Until && active.Action == player.ActionCount
+            && active.Recovery == player.ActionInterruptionGeneration && active.Epoch == player.ProjectileEpoch
+            ? active : null;
+
+    static bool PaidChannelHasSkillStat(Player player, uint stat) =>
+        player.PaidChannel is { } channel && PaidChannelCurrent(player, channel)
+            && SupportedSkill(player, channel.Skill).Stats.GetValueOrDefault(stat) != 0;
+
+    /// <summary>Whether the player is actively executing a skill that cannot be stunned
+    /// (<c>skill_cannot_be_stunned</c> or <c>skill_cannot_be_stunned_before_contact_point</c>).</summary>
+    public static bool ActiveSkillCannotBeStunned(Player player, double now) =>
+        (CurrentActiveSkillImmunity(player, now) is { } active && now < active.StunUntil)
+        || PaidChannelHasSkillStat(player, Stat.SkillCannotBeStunned);
+
+    /// <summary>Whether the player is actively executing a skill that cannot be interrupted
+    /// (<c>skill_cannot_be_interrupted</c>).</summary>
+    public static bool ActiveSkillCannotBeInterrupted(Player player, double now) =>
+        (CurrentActiveSkillImmunity(player, now) is { CannotBeInterrupted: true })
+        || PaidChannelHasSkillStat(player, Stat.SkillCannotBeInterrupted);
+
+    /// <summary>Whether the player is actively executing a skill that cannot be knocked back
+    /// (<c>skill_cannot_be_knocked_back</c>).</summary>
+    public static bool ActiveSkillCannotBeKnockedBack(Player player, double now) =>
+        (CurrentActiveSkillImmunity(player, now) is { CannotBeKnockedBack: true })
+        || PaidChannelHasSkillStat(player, Stat.SkillCannotBeKnockedBack);
+
     static bool InSpellCast(Player player, double now) =>
         player.PaidChannel is { } channel && CastingSpell(player, channel.Effect) && PaidChannelCurrent(player, channel)
         || SpellWindups.TryGetValue(player, out var windup)
@@ -5551,12 +5809,10 @@ public static partial class Game
         if (stats.FirstOrDefault(s => s.Value != 0 && s.Key != Stat.StunThresholdPlusPctPerRage
                 && PlayerHitRecovery.UnsupportedStat(s.Key)) is { Key: > 0 } unsupported)
         { Trace("unsupported stat " + Stats.Name(unsupported.Key)); return null; }
-        // Skill immunity can depend on a native action's contact phase, which this server does not track yet.
-        // Conservatively skip builds with any equipped skill carrying it, rather than stun an uninterruptible phase.
-        if (GemSkillEffects(player).Any(g => SkillsFor(player).EffectStats(g.Effect, g.Level, g.Quality)
-            .Any(s => s.Item2 != 0 && s.Item1 == Stat.SkillCannotBeStunned)))
-        { Trace("unsupported skill immunity"); return null; }
-        if (PlayerHasEnergyShieldForRecovery(player, Get)) { Trace("energy shield present"); return null; }
+        // Only grant skill stun immunity while actively executing a skill carrying skill_cannot_be_stunned
+        // (e.g. during Dash's 150 ms cast), never permanently just for having the gem socketed.
+        if (ActiveSkillCannotBeStunned(player, now))
+        { Trace("active skill cannot be stunned"); return null; }
         // A freeze already holds the player, and its action factor would stretch the recovery a hundredfold.
         if (player.ElementalAilments.ActionFactor(now) == 0) { Trace("frozen"); return null; }
         // Soul of the Brine King: cannot be stunned if stunned or blocked a stunning hit in the past 2 seconds.
@@ -5564,6 +5820,7 @@ public static partial class Game
             && now - player.LastStunnedOrBlockedStunAt < 2.0)
         { Trace("brine king stun immunity"); return null; }
         double chance = PlayerHitRecovery.Chance(damage, player.PlayerMaxLife, Get);
+        if (chance > 0 && player.EnergyShield.Current > 0) chance *= 0.5;
         int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
             chance *= (100 - Math.Min(ignoreWhileCasting, 100)) / 100d;
@@ -5576,19 +5833,23 @@ public static partial class Game
         player.RecentEvents.Record(StatConditions.BeenStunned, now);
         player.WardBreak.Stunned(now, PanelStats.ZealotsOath(Get) ? player.Pools.EnergyShield : player.PlayerMaxLife,
             Get(WardBreakEffects.StunRecoverySource));
-        CancelMeleeRepeats(player, now);
-        int action = Interlocked.Increment(ref player.ActionCount);
+        bool uninterruptible = ActiveSkillCannotBeInterrupted(player, now);
+        int action = uninterruptible ? player.ActionCount : Interlocked.Increment(ref player.ActionCount);
         bool wasCharging = IsShieldChargeActive(player);
-        EndShieldChargeIfInterrupted(player);
-        player.ChannelSkill = 0; player.NextAttackAt = now;
-        player.LockstepActionBackswingUntil = 0;
-        player.LockstepActionScheduledAt = 0;
-        // A predictive client stops for the recovery and then goes on with its walk (live 2026-11-01: 30 cells apart when
-        // this ended it). A lockstep one ends its walk in the frame the 0x1d1 reaches it (PlayerHitRecoveryRecordLocked).
-        if (!player.Connection.LockstepClient)
+        if (!uninterruptible)
         {
-            if (wasCharging) player.Walk.Cancel(now);
-            else player.Walk.Pause(now, seconds);
+            CancelMeleeRepeats(player, now);
+            EndShieldChargeIfInterrupted(player);
+            player.ChannelSkill = 0; player.NextAttackAt = now;
+            player.LockstepActionBackswingUntil = 0;
+            player.LockstepActionScheduledAt = 0;
+            // A predictive client stops for the recovery and then goes on with its walk (live 2026-11-01: 30 cells apart when
+            // this ended it). A lockstep one ends its walk in the frame the 0x1d1 reaches it (PlayerHitRecoveryRecordLocked).
+            if (!player.Connection.LockstepClient)
+            {
+                if (wasCharging) player.Walk.Cancel(now);
+                else player.Walk.Pause(now, seconds);
+            }
         }
         RecordIncomingHitTriggers(player, 0, now, stunned: true, attacker: attacker);
         return new(player.ProjectileEpoch, action, player.HitRecovery.Until, seconds);
@@ -6038,7 +6299,7 @@ public static partial class Game
     public static async Task DropLoot(Player player, SpawnedMonster m, (int X, int Y) at, bool firstBossKill = false)
     {
         var rng = AreaRng(player);
-        var stacked = RollKillLoot(player, m, at, rng, firstBossKill);
+        var stacked = RollKillLoot(player, m, at, rng, firstBossKill, award: true);
         if (stacked.Count == 0) return;
         foreach (var drop in stacked)
         {
