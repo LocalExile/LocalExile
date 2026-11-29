@@ -162,7 +162,8 @@ public static partial class Game
             {
                 // Player base increased area is already included in the panel total. Lay the skill's own
                 // supported stats over the area-specific player snapshot, then scale each base radius once.
-                var areaStats = SkillAreaStats(context.Player, SupportedSkill(context.Player, context.SkillId).Stats, context.Gem.Effect);
+                var own = context.CapturedStats ?? SupportedSkill(context.Player, context.SkillId).Stats;
+                var areaStats = SkillAreaStats(context.Player, own, context.Gem.Effect);
                 int Get(uint id) => areaStats.GetValueOrDefault(id);
                 use = use with { Profile = GatewayProjectileSkillProfiles.ScaleAreas(use.Profile, effect, Get,
                     !Skills.IsAttack(context.Gem.Effect)) };

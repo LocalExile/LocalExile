@@ -39,7 +39,9 @@ public static partial class Game
         return use with { Profile = profile, ProjectileTargets = targets, Payload = shot with { Presentation = presentation } };
     }
 
-    sealed record EnemyMineAura(GameArea Area, Player Owner, PlacedSkills.Placed Mine, Zone Zone, int Exposure, int DamageTaken);
+    const ushort HighImpactMineBuff = 1402;
+    sealed record EnemyMineAura(GameArea Area, Player Owner, PlacedSkills.Placed Mine, Zone Zone,
+        int Exposure, int DamageTaken, int DoubleDamage);
     static readonly RuleTable<GameArea, Dictionary<uint, EnemyMineAura>> EnemyMineAuras = new();
     static readonly RuleTable<SpawnedMonster, Dictionary<uint, EnemyMineAura>> EnemyMineAuraRecipients = new();
 
@@ -49,39 +51,47 @@ public static partial class Game
         if (EnemyMineAuras.TryGetValue(area, out var current) && current.ContainsKey(mine.Id)) return;
         int exposure = pyroclast ? mine.Own.GetValueOrDefault(Stat.PyroclastMineAuraFireExposurePctToApply) : 0;
         int damageTaken = pyroclast ? 0 : mine.Own.GetValueOrDefault(Stat.LightningExplosionMineAuraDamageTakenPlusPct);
-        if (exposure >= 0 && damageTaken <= 0) return;
+        int doubleDamage = pyroclast ? 0 : mine.Own.GetValueOrDefault(Stat.SupportRemoteMine2ChanceToDealDoubleDamagePctAgainstEnemiesNearMines);
+        if (exposure >= 0 && damageTaken <= 0 && doubleDamage <= 0) return;
         var stats = CharacterPlayerStats(player);
         int Get(uint key) => GolemStat(stats, key) + GolemStat(mine.Own, key);
         double increased = (double)Get(Stat.AuraEffectPlusPct) + Get(Stat.NonCurseAuraEffectPlusPct)
-            + Get(Stat.NonCurseAuraEffectPlusPctVsEnemies) + Get(Stat.MineAuraEffectPlusPct)
-            + Get(Stat.StormblastIciclePyroclastMineAuraEffectPlusPct);
+            + Get(Stat.NonCurseAuraEffectPlusPctVsEnemies) + Get(Stat.MineAuraEffectPlusPct);
+        if (doubleDamage > 0)
+            doubleDamage = (int)Math.Clamp(doubleDamage * Math.Max(0, 1 + increased / 100), 0, 100);
+        increased += Get(Stat.StormblastIciclePyroclastMineAuraEffectPlusPct);
         if (pyroclast)
             exposure = InflictedExposure(Get, DamageType.Fire, (int)Math.Clamp(Math.Truncate(exposure
                 * Math.Max(0, 1 + increased / 100)), int.MinValue, 0));
         else
             damageTaken = (int)Math.Clamp(Math.Truncate(damageTaken
                 * Math.Max(0, 1 + (increased + Get(Stat.LightningExplosionMineAuraEffectPlusPct)) / 100)), 0, int.MaxValue);
-        if (exposure >= 0 && damageTaken <= 0) return;
+        if (exposure >= 0 && damageTaken <= 0 && doubleDamage <= 0) return;
 
         var scaling = SkillAreaStats(player, mine.Own, mine.Effect, stats);
         int radius = SkillArea.Radius(35, key => scaling.GetValueOrDefault(key)
-            + (key == SkillArea.Increase ? player.Pools.AuraAreaPct : 0), spell: true);
+            + (key == SkillArea.Increase ? player.Pools.AuraAreaPct : 0),
+            spell: doubleDamage <= 0 || !SkillsFor(player).IsAttack(mine.Effect));
         EnemyMineAura? aura = null;
         var zone = new Zone
         {
             At = mine.At,
-            Radius = () => radius,
+            // Changing the radius wakes zone membership when the mine arms beside a stationary enemy.
+            Radius = () => doubleDamage <= 0 || EnemyMineAuraActive(aura!, area.Time) ? radius : -1,
             Reach = id => area.Monsters.GetValueOrDefault(id.Value) is
                 { Dead: false, Life: > 0, OwnerId: null } monster
-                && (!pyroclast || monster.Hostile && monster.Mods.Effects[Stat.ImmuneToExposure] == 0) ? 0 : null,
+                && (!pyroclast || monster.Hostile && monster.Mods.Effects[Stat.ImmuneToExposure] == 0)
+                && (doubleDamage <= 0 || monster.Hostile && EnemyMineAuraActive(aura!, area.Time)) ? 0 : null,
             Entered = id =>
             {
-                if (area.Monsters.GetValueOrDefault(id.Value) is { } target)
-                    EnemyMineAuraRecipients.GetOrCreateValue(target)[mine.Id] = aura!;
+                if (area.Monsters.GetValueOrDefault(id.Value) is not { } target) return;
+                EnemyMineAuraRecipients.GetOrCreateValue(target)[mine.Id] = aura!;
+                if (doubleDamage > 0)
+                    area.Buffs.Keep(id.Value, new(HighImpactMineBuff, mine.Id, 0x4000, Values: [(uint)doubleDamage]));
             },
             Left = id => DropRecipient(area, mine.Id, id),
         };
-        aura = new(area, player, mine, zone, exposure, damageTaken);
+        aura = new(area, player, mine, zone, exposure, damageTaken, doubleDamage);
         (current ?? EnemyMineAuras.GetOrCreateValue(area)).Add(mine.Id, aura);
         area.Zones.Add(zone, CombatLifetime);
     }
@@ -91,7 +101,8 @@ public static partial class Game
         if (area.Monsters.GetValueOrDefault(id.Value) is { } target
             && EnemyMineAuraRecipients.TryGetValue(target, out var sources))
         {
-            sources.Remove(mineId);
+            if (sources.Remove(mineId, out var aura) && aura.DoubleDamage > 0)
+                area.Buffs.Clear(id.Value, HighImpactMineBuff, mineId);
             if (sources.Count == 0) EnemyMineAuraRecipients.Remove(target);
         }
     }
@@ -132,6 +143,20 @@ public static partial class Game
         foreach (var aura in auras.Values)
             if (aura.Exposure < exposure && EnemyMineAuraActive(aura, now)) exposure = aura.Exposure;
         return exposure;
+    }
+
+    internal static int HighImpactDoubleDamage(SpawnedMonster monster, double now)
+    {
+        if (!EnemyMineAuraRecipients.TryGetValue(monster, out var auras)
+            || monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null }) return 0;
+        int chance = 0;
+        foreach (var aura in auras.Values)
+            if (aura.DoubleDamage > 0 && EnemyMineAuraActive(aura, now))
+            {
+                chance += aura.DoubleDamage;
+                if (chance >= 100) return 100;
+            }
+        return chance;
     }
 
     static int StormblastDamageTaken(SpawnedMonster monster, double now)

@@ -86,10 +86,7 @@ public static partial class Game
                 packet = packet.Add(DamageType.Fire, new(roll, roll));
             }
         }
-        // Bonechill: "Chills also grant Cold Damage Taken +% equal to the Slow amount" for the hit's cold part.
-        double chillMagnitude = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now);
-        if (Get(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0 && chillMagnitude > 0)
-            packet = packet.Select((type, range) => type == DamageType.Cold ? range.Scale(1 + chillMagnitude / 100.0) : range);
+
         // Inspiration: "Supported Skills deal (3-7)% more Elemental Damage per Inspiration Charge".
         int charges = player.SupportGems.InspirationCharges;
         int perCharge = Get(Stat.ElementalDamagePlusPctFinalPerRighteousCharge);

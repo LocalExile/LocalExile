@@ -1108,13 +1108,19 @@ public static partial class Game
             ? SupportedAttackDamage.Raw(attackWeapon, Get, new(attackAccuracy),
                 coefficients.Base, coefficients.Added, melee: types.Contains(19) && !SkillsFor(player).RequiresShield(gem.Effect))
             : DamageStats.RawAdded(spellBase, Get, spell: true, addedDamageEffectiveness);
-        // Bloodthirst: "Added Physical Damage with Weapons equal to X% of Maximum Life while on Low Life".
-        if (attackWeapon is not null && !secondary && WeaponAttributeDamage.Armed(attackWeapon)
-            && CriticalOnLowLife(player, stats) && player.PlayerMaxLife > 0
-            && stats.GetValueOrDefault(Stat.BloodPriceGainPctMaximumLifeAsAddedPhysicalDamageWithWeaponsWhileOnLowLife) is int bloodthirstPct and > 0)
+        if (attackWeapon is not null && !secondary
+            && gem.Stats.GetValueOrDefault(Stat.BloodPriceGainPctMaximumLifeAsAddedPhysicalDamageWithWeaponsWhileOnLowLife)
+                is > 0 and var bloodthirst
+            && !totem && !placed.Trap && !placed.Mine && CriticalOnLowLife(player, caster))
         {
-            double flat = (double)player.PlayerMaxLife * bloodthirstPct / 100.0;
-            raw = raw.Add(DamageType.Physical, new DamageRange(flat, flat).Scale(addedDamageEffectiveness));
+            if (WeaponAttributeDamage.Armed(attackWeapon) && !skills.RequiresShield(gem.Effect) && player.PlayerMaxLife > 0)
+            {
+                double physical = (long)player.PlayerMaxLife * bloodthirst / 100d * addedDamageEffectiveness;
+                raw = raw.Add(DamageType.Physical, new(physical, physical));
+            }
+            int qualityDamage = gem.Stats.GetValueOrDefault(Stat.DamagePlusPctWhenOnLowLife);
+            if (qualityDamage != 0)
+                stats[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, Get(Stat.DamagePlusPct), qualityDamage);
         }
         if (traumaMeleeMore != 0 && traumaStacks > 0)
             raw = raw.Scale(Math.Max(0, 1 + (long)traumaMeleeMore * traumaStacks / 100d));

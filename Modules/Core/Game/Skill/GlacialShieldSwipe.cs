@@ -9,7 +9,7 @@ public static partial class Game
 
     static void ScheduleGlacialShieldSwipeLocked(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
-        SkillCriticalRoll critical, (int X, int Y) aim, ushort sequence, double now, int radius, double damageMore, double ruthless)
+        SkillCriticalRoll critical, (int X, int Y) aim, ushort sequence, double now, int radius, double damageMore, RuthlessUse ruthless)
     {
         if (radius <= 0 || ShieldWeapon(player, gem.Id) is not { } shield) return;
         var origin = player.Walk.Position(now);

@@ -48,7 +48,7 @@ public static partial class Game
     static void SchedulePerforateLocked(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) from, (int X, int Y) to, ushort sequence, int repeat, AttackHand hand, SkillCatalog.Unarmed weapon,
-        int? offCritical, SkillCriticalRoll critical, double radiusMore, double damageMore, double ruthless,
+        int? offCritical, SkillCriticalRoll critical, double radiusMore, double damageMore, RuthlessUse ruthless,
         bool exerted, bool seismicExerted, double now, int? rallyingDamage = null)
     {
         var session = ProjectilesFor(player);

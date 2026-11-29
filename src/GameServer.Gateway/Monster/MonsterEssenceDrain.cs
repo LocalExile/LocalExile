@@ -13,6 +13,7 @@ public sealed class MonsterEssenceDrain
         Player? Caster = null)
     {
         public int LossPermyriad { get; init; }
+        public KillLootSupport Loot { get; init; }
     }
 
     // Each hit's instance counts from Start (when it landed) to Until.
@@ -23,6 +24,16 @@ public sealed class MonsterEssenceDrain
 
     /// <summary>The strongest instance affecting the monster at the last advance; null when none is.</summary>
     public Cast? Active => Strongest(last)?.Cast;
+    public DegenLootSource? DamageLoot { get; private set; }
+    public double DamageLootAt { get; private set; }
+
+    public DegenLootSource? EarliestLootAt(double now)
+    {
+        DegenLootSource? earliest = null;
+        foreach (var effect in instances)
+            earliest = DegenLootSource.Include(earliest, effect.Start, effect.Until, now, effect.Cast.Loot);
+        return earliest;
+    }
 
     public Cast? ForHitSpread(double now) => Strongest(now) is { } active
         ? active.Cast with { Seconds = active.Until - now } : null;
@@ -67,8 +78,13 @@ public sealed class MonsterEssenceDrain
         Advance(now, factor, dealt, null);
 
     public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
-        Func<double, double, double>? factorBetween)
+        Func<double, double, double>? factorBetween) =>
+        Advance(now, factor, dealt, factorBetween, double.PositiveInfinity);
+
+    public (int Damage, double Leech) Advance(double now, double factor, Action<Cast, double, double>? dealt,
+        Func<double, double, double>? factorBetween, double damageToKill)
     {
+        DamageLoot = null;
         if (instances.Count == 0 || !(now > last)) return (0, 0);
         double damage = carry, leech = 0, t = last;
         while (t < now)
@@ -84,6 +100,11 @@ public sealed class MonsterEssenceDrain
             if (Strongest(t) is { } strongest)
             {
                 double segment = strongest.Cast.DamagePerSecond * (next - t) * Math.Max(0, factorBetween?.Invoke(t, next) ?? factor);
+                if (segment > 0 && damage < damageToKill)
+                {
+                    DamageLoot = EarliestLootAt(t);
+                    DamageLootAt = t + (next - t) * Math.Min(1, (damageToKill - damage) / segment);
+                }
                 double share = segment * strongest.Cast.LeechPermyriad / 10000.0;
                 damage += segment;
                 leech += share;
