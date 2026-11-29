@@ -5,7 +5,7 @@ $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile(
     (Join-Path $PSScriptRoot 'live.ps1'), [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-foreach ($name in @('Need', 'Read-Conf', 'Get-Stack', 'Get-SessionName', 'Test-Here', 'Get-OwnClients', 'Get-OwnServers', 'Select-LocalGateway',
+foreach ($name in @('Need', 'Read-Conf', 'Get-Stack', 'Get-SessionName', 'Test-Here', 'Test-ServerHere', 'Get-OwnClients', 'Get-OwnServers', 'Select-LocalGateway',
         'Get-OwnLaunchers', 'Get-RenamedClientIds', 'Get-GlobalSlotHolders', 'Assert-GlobalSlot', 'Start-SessionLauncher',
         'Read-PortBase', 'Find-FreePortBase', 'Get-AgentStack')) {
     $definition = $ast.Find({ param($node)
@@ -228,6 +228,27 @@ try {
     Assert (($own -join ',') -eq '10,11,20,21,22,23,24') "own servers: $($own -join ',')"
     $own = @(Get-OwnServers 'Auth' | ForEach-Object { $_.ProcessId } | Sort-Object)
     Assert (($own -join ',') -eq '10,11') "own Auth only: $($own -join ',')"
+
+    # Parent age and absolute server paths each decide ownership independently.
+    $launcher = P 65 1 'powershell.exe' "powershell -File `"$repo\scripts\dev\live.ps1`""
+    foreach ($line in 'C:\dotnet\dotnet.exe src\GameServer.Gateway\GameServer.Gateway.dll',
+        'cmd.exe /c dotnet src\GameServer.Gateway\GameServer.Gateway.dll', 'dotnet ./src/GameServer.Gateway/GameServer.Gateway.dll') {
+        $name = if ($line.StartsWith('cmd.exe')) { 'cmd.exe' } else { 'dotnet.exe' }
+        $script:processes = @($launcher, (P 70 65 $name $line), (P 6 65 $name $line))
+        Assert ((@(Get-OwnServers 'Gateway').ProcessId -join ',') -eq '70') "only the newer relative-path server belongs here: $line"
+    }
+    foreach ($line in 'dotnet "C:\Other Checkout\src\GameServer.Gateway\GameServer.Gateway.dll"',
+        'dotnet "\\store\Other Checkout\src\GameServer.Gateway\GameServer.Gateway.dll"') {
+        $script:processes = @($launcher, (P 70 65 'dotnet.exe' $line))
+        Assert (@(Get-OwnServers 'Gateway').Count -eq 0) "an explicit foreign server cannot inherit ownership: $line"
+    }
+    $localDll = $repo.Replace('\', '/') + '/src/GameServer.Gateway/GameServer.Gateway.dll'
+    $script:processes = @((P 70 1 'dotnet.exe' "dotnet `"$localDll`""))
+    Assert ((@(Get-OwnServers 'Gateway').ProcessId -join ',') -eq '70') 'a local absolute path can use forward slashes'
+    $linuxChild = P 70 65 'dotnet.exe' '/usr/bin/dotnet /Other Checkout/src/GameServer.Gateway/GameServer.Gateway.dll'
+    $linuxChild | Add-Member ArgumentList @('/usr/bin/dotnet', '/Other Checkout/src/GameServer.Gateway/GameServer.Gateway.dll')
+    $script:processes = @($launcher, $linuxChild)
+    Assert (@(Get-OwnServers 'Gateway').Count -eq 0) 'Linux preserves spaces within an absolute server argument'
 
     # Session clients start through nullifier.py; its record names the launcher by PID, start time and command line.
     Remove-Item (Join-Path $clients '*.json') -ErrorAction SilentlyContinue
