@@ -3096,6 +3096,15 @@ public static partial class Game
     public static double FocusedChannelMore(double seconds, int perSecond) =>
         1 + Math.Clamp(Math.Floor(seconds) * perSecond, 0, 60) / 100d;
 
+    // Focused Channelling's other half: "Supported Skills have 20% more Cost per second Channelled, up to a maximum of
+    // 100%" (poewiki; the client constant support_focus_channel_cost_+%_final_per_second_channelling_up_to_100% is 20 at
+    // every level). A paid channel tick passes it to PayMana as the cost percent, so Mana, Life, Energy Shield and Rage
+    // costs all scale. The seconds are whole seconds since the channel started, the same clock FocusedChannelMore uses
+    // for the damage; the client's own step is not checked. The cast's own payment is at 0 s (100%), and spells released
+    // by Cast while Channelling pay their own cost (poewiki: they gain neither more damage nor more cost).
+    public static int FocusedChannelCostPercent(double seconds, int perSecond) =>
+        100 + (int)Math.Clamp(Math.Floor(seconds) * perSecond, 0, 100);
+
     public const double ChannelSilenceSeconds = 1.0;
 
     sealed class ChannelEndTracker { public int FinishedGeneration = -1; }
@@ -3263,7 +3272,9 @@ public static partial class Game
                     cost = lifeCost = 0;
                     firstStagePaid = false;
                 }
-                else if (!PayMana(player, skillId, out cost, out lifeCost, 100, useSpell: false, triggered: true))
+                else if (!PayMana(player, skillId, out cost, out lifeCost, FocusedChannelCostPercent(now - channelStarted,
+                             GolemStat(SupportedSkill(player, skillId).Stats, Stat.SupportFocusChannelCostPlusPctFinalPerSecondChannellingUpTo100Pct)),
+                             useSpell: false, triggered: true))
                 {
                     if (dash is not null || divineIre || stormbind || incinerate is not null || stormBurst) await EndPaidChannel(now);
                     else
