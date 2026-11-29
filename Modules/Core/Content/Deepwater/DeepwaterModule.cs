@@ -101,6 +101,9 @@ public sealed partial class DeepwaterModule : IModule
         public int BoatReach;
         public uint CoastValerie;
         public bool CoastIntroPlayed;
+        /// <summary>Area time until which the Coast's Valerie is looked for again: the quest engine (QuestObjects, whose
+        /// PlayerEntered runs after this module's) creates her after this module's entry handler has run.</summary>
+        public double CoastLookupUntil;
         // The deck's Chart Locker and Bathysphere (DeepwaterHub / PseudoHub).
         public uint Locker, Portal;
         /// <summary>The Bathysphere's minimap locator (ChartPortalLocator), mirroring the portal's <c>ready</c>.</summary>
@@ -223,7 +226,8 @@ public sealed partial class DeepwaterModule : IModule
                 var modPlayer = PlayerOf(player);
                 var enterState = _states.GetOrCreateValue(modPlayer);
                 enterState.CoastValerie = await DeepwaterProgression.AnimateCoastValerie(player);
-                enterState.CoastIntroPlayed = enterState.CoastValerie == 0 || ClientHasQuestFlag(player, "DeepwaterNPCSeen");
+                enterState.CoastIntroPlayed = ClientHasQuestFlag(player, "DeepwaterNPCSeen");
+                enterState.CoastLookupUntil = enterState.CoastValerie == 0 && modPlayer.AreaId == Coast ? AreaTime(player) + 10 : 0;
                 await SpawnDeck(module, player);
                 await StartRun(module, player);
                 await DeepwaterFairgraves.Enter(module, player);
@@ -260,7 +264,12 @@ public sealed partial class DeepwaterModule : IModule
             await DeepwaterProgression.TickQuestPickups(player);
             await DeepwaterFairgraves.Tick(module, player);
             await DeepwaterEncounters.Tick(module, player);
-            if (_states.TryGetValue(PlayerOf(player), out var coastState) && coastState.CoastValerie != 0
+            if (_states.TryGetValue(PlayerOf(player), out var coastState) && coastState.CoastLookupUntil > 0)
+            {
+                if (AreaTime(player) > coastState.CoastLookupUntil) coastState.CoastLookupUntil = 0;
+                else if ((coastState.CoastValerie = await DeepwaterProgression.AnimateCoastValerie(player)) != 0) coastState.CoastLookupUntil = 0;
+            }
+            if (coastState is not null && coastState.CoastValerie != 0
                 && !coastState.CoastIntroPlayed && ClientHasQuestFlag(player, "DeepwaterNPCSeen"))
             {
                 coastState.CoastIntroPlayed = true;
