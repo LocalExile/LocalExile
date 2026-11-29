@@ -89,7 +89,8 @@ public static partial class Game
                         projectile.Augmentation = augment;
                 },
             };
-            ProjectileSurfaces.GetOrCreateValue(area).Add(surface);
+            var surfaces = ProjectileSurfaces.GetOrCreateValue(area);
+            lock (surfaces) surfaces.Add(surface);
             var wall = new FlameWall(area, id, primary, secondary, surface);
             flameWalls.Add(wall);
 
@@ -114,7 +115,8 @@ public static partial class Game
             if (wall.Ended) return;
             wall.Ended = true;
             flameWalls.Remove(wall);
-            if (ProjectileSurfaces.TryGetValue(wall.Area, out var surfaces)) surfaces.Remove(wall.Surface);
+            if (ProjectileSurfaces.TryGetValue(wall.Area, out var surfaces))
+                lock (surfaces) surfaces.Remove(wall.Surface);
             wall.Primary.End = Math.Min(wall.Primary.End, at);
             wall.Secondary.End = Math.Min(wall.Secondary.End, at);
             RemoveTemporaryWallObject(wall.Area, wall.Id);

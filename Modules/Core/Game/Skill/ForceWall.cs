@@ -50,7 +50,7 @@ public static partial class Game
                 Depleted = () => EndForceWall(wall),
             };
             forceWalls.Add(wall);
-            surfaces.Add(wall.Surface);
+            lock (surfaces) surfaces.Add(wall.Surface);
 
             double spacing = length / (double)count;
             for (int i = 0; i < count; i++)
@@ -80,7 +80,7 @@ public static partial class Game
             if (wall.Ended) return;
             wall.Ended = true;
             forceWalls.Remove(wall);
-            wall.Surfaces.Remove(wall.Surface);
+            lock (wall.Surfaces) wall.Surfaces.Remove(wall.Surface);
             foreach (uint id in wall.Objects) RemoveTemporaryWallObject(wall.Area, id);
         }
 

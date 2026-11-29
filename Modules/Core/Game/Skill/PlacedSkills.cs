@@ -1357,8 +1357,11 @@ public static partial class Game
         bool hexblast = hexblastTarget.HasValue;
         string? effect = SkillsFor(player).EffectId(placed.Effect);
         bool shockConduit = ConsumesConduitShock(effect);
+        bool reap = IsReap(effect);
         var bloodDebuff = spell && IsBloodSpell(effect)
-            ? CaptureBloodSpell(player, placed.Skill, IsReap(effect), playerStats, placed.Own, damageMore, now, mine: placed.Mine)
+            ? CaptureBloodSpell(player, placed.Skill, reap, playerStats, placed.Own,
+                reap ? damageMore * BloodChargeDamageMore(player, placed.Own.GetValueOrDefault) : damageMore,
+                now, mine: placed.Mine)
             : null;
         int conduitHitPct = shockConduit ? placed.Own.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool targetedSpell = spatialSpell || hexblast || arcSplit is not null || shockNova is not null || cascade is not null || ruinSession is not null;

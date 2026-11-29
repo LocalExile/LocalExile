@@ -991,8 +991,10 @@ public static partial class Game
         bool hexblast = hexblastTarget != 0;
         string? effect = SkillsFor(player).EffectId(skill.Effect);
         bool shockConduit = ConsumesConduitShock(effect);
+        bool reap = IsReap(effect);
         var bloodDebuff = !attack && IsBloodSpell(effect)
-            ? CaptureBloodSpell(player, totem.SkillId, IsReap(effect), caster, skill.Stats, damageMore,
+            ? CaptureBloodSpell(player, totem.SkillId, reap, caster, skill.Stats,
+                reap ? damageMore * BloodChargeDamageMore(player, skill.Stats.GetValueOrDefault) : damageMore,
                 ProjectileWorldTime(player), totem: true)
             : null;
         ushort feedbackSequence = ConduitFeedbackSequence(effect, sequence);

@@ -59,7 +59,7 @@ public sealed class MonsterContagionTests
     static Player Player(string name) => new(new(1, name, 1000, 1000, 100, 100, null, []), 1, 1);
 
     [Fact]
-    public void Contagion_and_transference_keep_their_own_spread_while_only_the_strongest_deals_damage()
+    public void Contagion_spreads_the_time_it_had_left_once()
     {
         var normal = new MonsterContagion.Cast(300, 5, 20);
         var transference = new MonsterContagion.Cast(100, 4, 24) { SpreadOnHitChance = 100 };
@@ -80,11 +80,7 @@ public sealed class MonsterContagionTests
         strongerHitSpread.Died(1);
         Assert.Equal(normal with { Seconds = 3 }, strongerHitSpread.TakeSpread(2));
         Assert.Null(strongerHitSpread.TakeSpread(2));
-    }
 
-    [Fact]
-    public void Contagion_spreads_the_time_it_had_left_once()
-    {
         // Killed by a hit at t = 1 of a 4 s cast: 3 s left spread.
         var hit = new MonsterContagion();
         hit.Apply(0, new(100, 4, 18));

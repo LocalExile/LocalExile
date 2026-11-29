@@ -30,7 +30,8 @@ public static partial class Game
     static void AttachFrostWallBlockers(Player player)
     {
         if (!FrostWallsByArea.TryGetValue(player.Area, out var walls)) return;
-        foreach (var wall in walls) wall.Attach(player);
+        lock (walls)
+            foreach (var wall in walls) wall.Attach(player);
     }
 
     internal sealed record FrostWallContact((int X, int Y) At, int Radius, double More,
@@ -61,15 +62,19 @@ public static partial class Game
             double spacing = length / (double)count;
             var area = Player.Area;
             var wall = new FrostWall(area, actor, Runtime.Now + ProjectileRuntime.Time(seconds));
+            var areaWalls = FrostWallsByArea.GetOrCreateValue(area);
             frostWalls.Add(wall);
-            FrostWallsByArea.GetOrCreateValue(area).Add(wall);
-            foreach (var viewer in Player.Frames.Players()) wall.Attach(viewer);
-            wall.Attach(Player);
+            lock (areaWalls)
+            {
+                areaWalls.Add(wall);
+                foreach (var viewer in Player.Frames.Players()) wall.Attach(viewer);
+                wall.Attach(Player);
+            }
 
             var struck = new HashSet<uint>();
             int perWall = own.GetValueOrDefault(Stat.FrostWallDamagePlusPctFinalPerActiveWall);
-            double more = 1 + perWall * .01 * frostWalls.Count(active => active.Actor == actor
-                && active.Sections.Count > 0 && active.End > Runtime.Now);
+            double more = 1 + perWall * .01 * frostWalls.Count(active => !ReferenceEquals(active, wall)
+                && active.Actor == actor && active.Sections.Count > 0 && active.End > Runtime.Now);
             long started = Runtime.Now;
             // Emerge from the aim towards the ends, one section per interval.
             foreach (var (index, order) in Enumerable.Range(0, count)
@@ -93,11 +98,15 @@ public static partial class Game
                 {
                     Team = 2, StartsAt = Runtime.Now, EndsAt = wall.End,
                 };
-                wall.Sections.Add((at, surface));
-                ProjectileSurfaces.GetOrCreateValue(area).Add(surface);
-                foreach (var viewer in wall.Viewers)
-                    if (!viewer.Closed && !viewer.LeavingArea && ReferenceEquals(viewer.Area, area))
-                        viewer.SetObjectBlocker(id, at.X, at.Y, FrostWallBlocker, actorOrChest: false);
+                var surfaces = ProjectileSurfaces.GetOrCreateValue(area);
+                lock (surfaces) surfaces.Add(surface);
+                lock (areaWalls)
+                {
+                    wall.Sections.Add((at, surface));
+                    foreach (var viewer in wall.Viewers)
+                        if (!viewer.Closed && !viewer.LeavingArea && ReferenceEquals(viewer.Area, area))
+                            viewer.SetObjectBlocker(id, at.X, at.Y, FrostWallBlocker, actorOrChest: false);
+                }
 
                 Player.TrackProjectileObject(id);
                 Create(id, () => wall.Ended ? null : InstanceEntities.CreateObject(id,
@@ -145,16 +154,25 @@ public static partial class Game
             if (wall.Ended) return;
             wall.Ended = true;
             frostWalls.Remove(wall);
-            if (FrostWallsByArea.TryGetValue(wall.Area, out var all)) all.Remove(wall);
-            var surfaces = ProjectileSurfaces.GetOrCreateValue(wall.Area);
-            foreach (var (_, surface) in wall.Sections)
+            var areaWalls = FrostWallsByArea.GetOrCreateValue(wall.Area);
+            (ProjectileInteraction Surface, uint Id)[] sections;
+            Player[] viewers;
+            lock (areaWalls)
             {
-                surfaces.Remove(surface);
-                uint id = (uint)surface.Id;
-                foreach (var viewer in wall.Viewers) viewer.RemoveBlocker(id);
+                areaWalls.Remove(wall);
+                sections = [.. wall.Sections.Select(s => (s.Surface, (uint)s.Surface.Id))];
+                viewers = [.. wall.Viewers];
+                wall.Viewers.Clear();
+            }
+            var surfaces = ProjectileSurfaces.GetOrCreateValue(wall.Area);
+            lock (surfaces)
+                foreach (var (surface, _) in sections)
+                    surfaces.Remove(surface);
+            foreach (var (_, id) in sections)
+            {
+                foreach (var viewer in viewers) viewer.RemoveBlocker(id);
                 RemoveTemporaryWallObject(wall.Area, id);
             }
-            wall.Viewers.Clear();
         }
 
         void ClearFrostWalls()
