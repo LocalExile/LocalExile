@@ -127,7 +127,7 @@ public class LoginServerSessionTests
         Assert.IsType<LeagueList>(login[1]);
 
         var list = Assert.IsType<List15>(Assert.Single(session.Handle(new EmptyMessage(0x18))));
-        Assert.Equal(24, list.B29); // character slots: the Create Character button needs a free one
+        Assert.Equal(24, list.CharacterSlots); // character slots: the Create Character button needs a free one
         var e = Assert.Single(list.Entries);
         Assert.Equal(("CarolWitch", "Standard", (byte)1, (byte)CharacterClass.Witch), (e.Name, e.Text, e.B48, e.B4a));
 

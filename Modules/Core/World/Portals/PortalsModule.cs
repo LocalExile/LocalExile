@@ -87,8 +87,8 @@ public sealed class PortalsModule : IModule
                     return true;
                 }
                 if (PlayerActionCurrent(player, homeAction) && OpenPortals.TryGetValue(CharacterName(player), out var current) && current == origin)
-                    await ChangeArea(player, new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y)),
-                        "back through the town portal");
+                    await ChangeArea(player, new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y))
+                        { TransitionType = InstanceTransfer.TransitionTownPortal }, "back through the town portal");
                 return true;
             }
             if (player.ReturnPortal is { } back && use.TargetId == back.Id)
