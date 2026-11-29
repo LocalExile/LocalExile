@@ -31,8 +31,10 @@ public class HinekoraLockTests
         Assert.True(locked.Foreseeing);
         Assert.NotEqual(0u, locked.ForeseeSeed);
 
-        Assert.Null(Rolls.ApplyLock(ItemCatalog.Create(Wand), new Random(1)));
-        Assert.Null(Rolls.ApplyLock(ItemCatalog.Create(Wand) with { Rarity = ItemRarity.Magic }, new Random(1)));
+        // Any rarity takes the Lock (CurrencyItems: "left click an item"); uniques are its main use (Vaal previews).
+        Assert.NotNull(Rolls.ApplyLock(ItemCatalog.Create(Wand), new Random(1)));
+        Assert.NotNull(Rolls.ApplyLock(ItemCatalog.Create(Wand) with { Rarity = ItemRarity.Magic }, new Random(1)));
+        Assert.NotNull(Rolls.ApplyLock(ItemCatalog.Create(Wand) with { Rarity = ItemRarity.Unique }, new Random(1)));
         var gem = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Gems/SkillGemFireball")!);
         Assert.Null(Rolls.ApplyLock(gem, new Random(1)));
         Assert.Null(Rolls.ApplyLock(FourModWand() with { Corrupted = true }, new Random(1)));
