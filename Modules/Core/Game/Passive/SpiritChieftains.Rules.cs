@@ -126,24 +126,46 @@ public static partial class Game
         return false;
     }
 
-    public static void AkoyaItemOnKill(KillContext kill)
+    static readonly (string Modifier, uint Chance)[] HonouredAllianceTriggers =
+    [
+        ("NgamahusEmbraceOnKillUnique__1", Stat.ChanceToGainNgamahusEmbracePctOnKill),
+        ("KitavasEmbraceOnKillUnique__1", Stat.ChanceToGainKitavasEmbracePctOnKill),
+        ("TukohamasEmbraceOnKillUnique__1", Stat.ChanceToGainTukohamasEmbracePctOnKill),
+        ("RongokuraisEmbraceOnKillUnique__1", Stat.ChanceToGainRongokuraisEmbracePctOnKill),
+        ("TasaliosEmbraceOnKillUnique__1", Stat.ChanceToGainTasaliosEmbracePctOnKill),
+        ("ArohonguisEmbraceOnKillUnique__1", Stat.ChanceToGainArohonguisEmbracePctOnKill),
+        ("RamakosEmbraceOnKillUnique__1", Stat.ChanceToGainRamakosEmbracePctOnKill),
+        ("HinekorasEmbraceOnKillUnique__1", Stat.ChanceToGainHinekorasEmbracePctOnKill),
+        ("TawhoasEmbraceOnKillUnique__1", Stat.ChanceToGainTawhoasEmbracePctOnKill),
+        ("ValakosEmbraceOnKillUnique__1", Stat.ChanceToGainValakosEmbracePctOnKill),
+    ];
+
+    public static void HonouredAllianceOnKill(KillContext kill)
     {
         var player = kill.Player;
         if (!CurrentGameWork || !kill.PlayerKill || !kill.Monster.Hostile || player.PlayerLife == 0
             || player.Closed || player.LeavingArea) return;
-        const uint trigger = Stat.ChanceToGainTukohamasEmbracePctOnKill;
         var stats = PlayerStatValues(player);
-        int chance = stats.GetValueOrDefault(trigger);
-        if (chance <= 0) return;
-        var equipment = ItemsOf(player).EquipmentSnapshot();
-        foreach (var grant in AllWornGrantedSkillsOf(player, equipment))
+        IReadOnlyList<(byte Row, InventoryItem Item)>? equipment = null;
+        IReadOnlyList<WornGrantedSkills.Grant>? grants = null;
+        foreach (var (modifier, trigger) in HonouredAllianceTriggers)
         {
-            if (grant.ModId != "TukohamasEmbraceOnKillUnique__1" || grant.EffectId != "TriggerSummonedAncestorAkoya"
-                || !WornSupportedSkill(player, grant, equipment, null).RequirementsMet) continue;
-            if (RandomRolls.Chance(chance, 100, AreaRng(player))
-                && StartSpiritChieftainLocked(player, grant.EffectId, grant.Effect, grant.Level, trigger, stats))
-                kill.Later(() => SendSpiritChieftain(player));
-            return;
+            int chance = stats.GetValueOrDefault(trigger);
+            if (chance <= 0) continue;
+            equipment ??= ItemsOf(player).EquipmentSnapshot();
+            grants ??= AllWornGrantedSkillsOf(player, equipment);
+            foreach (var grant in grants)
+            {
+                if (grant.ModId != modifier || !WornSupportedSkill(player, grant, equipment, null).RequirementsMet) continue;
+                if (RandomRolls.Chance(chance, 100, AreaRng(player))
+                    && StartSpiritChieftainLocked(player, grant.EffectId, grant.Effect, grant.Level, trigger, stats))
+                {
+                    kill.Later(() => SendSpiritChieftain(player));
+                    return;
+                }
+                // Matching copies have already contributed to the aggregated chance.
+                break;
+            }
         }
     }
 
