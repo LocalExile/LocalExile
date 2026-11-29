@@ -194,33 +194,166 @@ public sealed partial class MercenaryModule
                 lock (player.Npcs) player.Npcs.Remove(oldId);
             }
         }
-        if (roster.Slots.Count == 0) return;
+        // A visitor's entry leaves the owner's hideout banners alone (and puts no Mercenaries of its own at them).
+        bool inHideout = HideoutCatalog.Hideouts.Any(h => h.AreaId == player.Layout.Id);
+        if (inHideout && !OwnHideout(player)) return;
+        // 3.29 (wiki, Mercenary): a temporary Mercenary leaves with its area; only permanent ones wait here, each at its spot.
+        var spots = MercenarySpots(player);
+        ForgetBattleStandards(player, spots);
+        var banners = hideoutBanners.GetValue(player, _ => []);
+        lock (banners) banners.Clear();
+        if (spots.Count == 0) return;
+        var hideout = HideoutCatalog.Hideouts.FirstOrDefault(h => h.AreaId == player.Layout.Id);
         var map = loadoutNpcs.GetOrCreateValue(player);
-        var baseAt = player.Walk.Position(AreaTime(player));
-        int index = 0;
-        foreach (var merc in roster.Slots.Values.OrderBy(m => m.Key))
+        foreach (var merc in roster.Slots.Values.Where(m => m.IsPermanent && m.Key < spots.Count).OrderBy(m => m.Key))
         {
             if (MercenaryTables.ClassOf(merc.ClassRow) is not { } kind || MercenaryTables.BuildOf(merc.BuildRow) is not { } build) continue;
             if (Monsters.Find(kind.AlliedPath) is not { Supported: true } allied) continue;
-            var offset = index switch { 0 => (8, -6), 1 => (-8, -6), 2 => (8, 6), _ => (-8, 6) };
-            index++;
-            var at = player.Layout.Near((baseAt.X + offset.Item1, baseAt.Y + offset.Item2));
-            await SpawnTownMercenaryOne(player, merc, kind, build, allied, at, map);
+            if (hideout is null)
+            {
+                var at = player.Layout.Near(spots[merc.Key]);
+                await SpawnTownMercenaryOne(player, merc, kind, build, allied, at, map);
+                await SpawnBattleStandard(player, merc.Key, StandardCell(at));
+                continue;
+            }
+            // A hideout's banner is its MercenaryBanner decoration, moved in the editor like the stash; its Mercenary stands in front.
+            var place = HideoutBannerPlacement(player, hideout, merc.Key);
+            if (await SpawnHideoutBanner(player, merc.Key, place) is uint bannerId)
+                lock (banners) banners[bannerId] = merc.Key;
+            await SpawnTownMercenaryOne(player, merc, kind, build, allied, InFrontOf(place), map, place.Rotation);
         }
         RecordPlayerSnapshot(player);
     }
 
-    async Task SpawnTownMercenaryOne(Player player, HiredMercenary merc, MercenaryTables.Class kind, MercenaryTables.Build build,
-        MonsterCatalog.Variety allied, (int X, int Y) at, Dictionary<uint, byte> map)
+    /// <summary>The hideout banners this player's entry created, by object id: the Mercenary key standing at each.</summary>
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, Dictionary<uint, byte>> hideoutBanners = new();
+
+    static string BannerEditorKey(byte key) => $"mercenary-banner-{key + 1}";
+
+    /// <summary>Where a hideout banner stands: where the character moved it (its editor key's saved placement), else the
+    /// layout's "First/Second/Third Mercenary".</summary>
+    static HideoutPlacement HideoutBannerPlacement(Player player, HideoutCatalog.Hideout hideout, byte key)
     {
-        if (States(allied, MercenaryWire.HiredStates) is not { } hired) return;
+        if (SavedHideoutPlacements(player)?.GetValueOrDefault(BannerEditorKey(key)) is { } moved) return moved;
+        var d = hideout.Doodads.First(d => d.Name == HideoutBanners[key]);
+        return new HideoutPlacement(d.X, d.Y, d.Rotation);
+    }
+
+    // 3 cells ahead of the banner along its facing (Positioned's atan2(dx, −dy): rotation θ faces (sin θ, −cos θ)), the town's
+    // spacing. Not snapped to a walkable cell: the pair is rigid, and the editor already keeps the banner inside the hideout.
+    static (int X, int Y) InFrontOf(HideoutPlacement banner) =>
+        (banner.X + (int)MathF.Round(3 * MathF.Sin(banner.Rotation)), banner.Y - (int)MathF.Round(3 * MathF.Cos(banner.Rotation)));
+
+    /// <summary>A hideout's Mercenary banner as the decoration itself (MercenaryBannerOne/Two/Three, HideoutDoodad), registered
+    /// with the hideout editor under its own key so the character can move it inside the hideout.</summary>
+    async Task<uint?> SpawnHideoutBanner(Player player, byte key, HideoutPlacement at)
+    {
+        var banner = HideoutCatalog.Hideouts.FirstOrDefault()?.Doodads.FirstOrDefault(d => d.Name == HideoutBanners[key]);
+        if (banner is null || HideoutCatalog.DoodadByHash(banner.Hash) is not ({ } type, { Length: > 0 } models)
+            || HideoutCatalog.TypeOf(type) is not var (components, states) || !HideoutObject.CanSerialize(components)) return null;
+        uint id = player.TakeObjectId();
+        // One value per shared state: the client refuses a StateMachine whose count differs from its type's.
+        var obj = new HideoutObject(at.X, at.Y, at.Rotation, components, new HideoutDoodad(banner.Hash, 0), [.. states.Select(_ => 0)], models[0]);
+        await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), obj.Blob()),
+            $"0x02bb mercenary banner 0x{id:x} (key {key}) at ({at.X}, {at.Y})");
+        await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 mercenary banner 0x{id:x} enters wake zone");
+        await RegisterStationaryCollision(player, id, type, at.X, at.Y, at.Rotation, BannerEditorKey(key), models[0]);
+        return id;
+    }
+
+    /// <summary>GameEvents.HideoutObjectMoved: a banner moved or turned in the editor takes its Mercenary along rigidly: in front of
+    /// it at the same distance, facing the same way (the editor's Positioned rotation update, sent to the Mercenary too).</summary>
+    async Task BannerMoved(Player player, uint objectId, HideoutPlacement at)
+    {
+        if (!hideoutBanners.TryGetValue(player, out var banners)) return;
+        byte key;
+        lock (banners) if (!banners.TryGetValue(objectId, out key)) return;
+        uint? mercId = null;
+        if (loadoutNpcs.TryGetValue(player, out var map))
+            lock (map) foreach (var (id, k) in map) if (k == key) { mercId = id; break; }
+        if (mercId is not uint mid || !player.Area.Monsters.TryGetValue(mid, out var m)) return;
+        var to = InFrontOf(at);
+        m.Walk = player.NewMonsterWalk(mid, to.X, to.Y, m.Walk.Speed, LivingCollision.Size(m), false);
+        m.ActionGeneration++;
+        lock (player.Npcs)
+            if (player.Npcs.TryGetValue(mid, out var npc)) player.Npcs[mid] = npc with { X = to.X, Y = to.Y };
+        await SendWorldRecord(player, mid, InstanceProtocol.Teleport(mid, to.X, to.Y),
+            $"mercenary key {key} 0x{mid:x} follows its banner to ({to.X}, {to.Y})");
+        await SendWorldRecord(player, mid, InstanceHideoutEditing.Rotation(mid, at.Rotation),
+            $"mercenary key {key} 0x{mid:x} turns with its banner to {at.Rotation:0.###}");
+    }
+
+    static readonly string[] HideoutBanners = ["First Mercenary", "Second Mercenary", "Third Mercenary"];
+
+    /// <summary>Puts a Mercenary's battle standard (the 3.29 banner decoration MercenaryBannerOne/Two/Three's art: BannerBase_0N.ao
+    /// carrying MercBanner_0N.ao) straight behind it, facing the same way.
+    /// The art goes on a PermanentServerEffect: the decoration's own HideoutDoodad object closes a town client with
+    /// "Number of shared states is different on client and server" (live 2026-11-29, The Forest Encampment).</summary>
+    async Task SpawnBattleStandard(Player player, byte key, (int X, int Y) cell)
+    {
+        var banner = HideoutCatalog.Hideouts.FirstOrDefault()?.Doodads.FirstOrDefault(d => d.Name == HideoutBanners[key]);
+        if (banner is null || HideoutCatalog.DoodadByHash(banner.Hash) is not (_, { Length: > 0 } models)) return;
+        var (x, y) = cell;
+        uint id = player.TakeObjectId();
+        var blob = new EffectObject(x, y, models[0]) { Flags0 = EffectObject.FixedRotation }.Blob();
+        await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
+            $"0x02bb mercenary battle standard 0x{id:x} (key {key}, {models[0]}) at ({x}, {y})");
+        await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 mercenary battle standard 0x{id:x} enters wake zone");
+    }
+    // A town Mercenary is spawned at rotation 0, which faces grid −y (Positioned's atan2(dx, −dy)): straight behind it is +y.
+    static (int X, int Y) StandardCell((int X, int Y) at) => (at.X, at.Y + 3);
+
+    static readonly uint StandardType = InstanceEntities.ObjectTypeHash(EffectObject.TypePath);
+    static readonly uint DecorationType = InstanceEntities.ObjectTypeHash("Metadata/MiscellaneousObjects/HideoutDoodad");
+    static readonly byte[] BannerArt = System.Text.Encoding.Unicode.GetBytes("Hideout/Mercenaries/BannerBase_");
+
+    /// <summary>Drops, from what the area re-sends to a client that joins, the banners an earlier visit left (each visit makes
+    /// them again): in the owner's hideout all of them, in a town those beside its standard spots. Nothing is sent: a client
+    /// that joins never had them, and one already here keeps its copy until it leaves.</summary>
+    static void ForgetBattleStandards(Player player, IReadOnlyList<(int X, int Y)> spots)
+    {
+        bool hideout = HideoutCatalog.Hideouts.Any(h => h.AreaId == player.Layout.Id);
+        var near = spots.Select(s => player.Layout.Near(s)).ToArray();
+        foreach (var (id, type, blob) in player.Area.Objects.SnapshotCreates())
+        {
+            if ((type != StandardType && type != DecorationType) || blob.Length < 10 || blob.AsSpan().IndexOf(BannerArt) < 0) continue;
+            var at = (System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(blob.AsSpan(2)),
+                System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(blob.AsSpan(6)));
+            // MercenaryBannerOne/Two/Three are fixed hideout furniture, not in the decorations panel: every one is this module's.
+            bool forget = hideout ? type == DecorationType
+                : type == StandardType && near.Any(n => Math.Abs(n.X - at.Item1) <= 6 && Math.Abs(n.Y - at.Item2) <= 6);
+            if (!forget) continue;
+            player.Area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
+            Console.WriteLine($"[mercenary] {player.Layout.Id}: forgot an earlier battle standard 0x{id:x} at {at}");
+        }
+    }
+
+    const string TownStandard = "Metadata/MiscellaneousObjects/MercenaryMarker";
+
+    /// <summary>Where permanent Mercenaries keys 0–2 stand: a hideout's MercenaryBannerOne/Two/Three (its layout's
+    /// "First/Second/Third Mercenary"), or, for a Luminary only, the town room's three battle standards (MercenaryMarker).</summary>
+    static IReadOnlyList<(int X, int Y)> MercenarySpots(Player player)
+    {
+        if (HideoutCatalog.Hideouts.FirstOrDefault(h => h.AreaId == player.Layout.Id) is { } hideout)
+        {
+            var banners = HideoutBanners.Select(n => hideout.Doodads.FirstOrDefault(d => d.Name == n)).ToArray();
+            return banners.All(b => b is not null) ? [.. banners.Select(b => (b!.X, b.Y))] : [];
+        }
+        if (!CanHavePermanentFollower(player)) return [];
+        return [.. (player.Layout.Level?.RoomObjects ?? []).Where(o => o.Type == TownStandard).Select(o => (o.X, o.Y))];
+    }
+
+    async Task SpawnTownMercenaryOne(Player player, HiredMercenary merc, MercenaryTables.Class kind, MercenaryTables.Build build,
+        MonsterCatalog.Variety allied, (int X, int Y) at, Dictionary<uint, byte> map, float rotation = 0)
+    {
+        if (States(allied, MercenaryWire.WaitingStates) is not { } hired) return;
         var invRow = PlayerInventories.MercenaryRowForKey(merc.Key);
         var items = invRow is byte row ? ItemsOf(player).Items(row) : [];
         var looks = MercenaryEquipment.VisualsFromItems(kind, build, items);
         var computed = MercenaryEquipment.ComputeStats(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent, merc.Skills);
         string displayName = MercenaryTables.FormatName(merc.FirstNameHash32, merc.SecondNameHash32) ?? build.Name;
         uint id = await SpawnMonster(player, allied, merc.Level, MonsterRarity.Unique, at.X, at.Y,
-            friendly: true, instanceOwned: false, scripted: true, ownedLooks: looks,
+            rotation: rotation, friendly: true, instanceOwned: false, scripted: true, ownedLooks: looks,
             extraStats: computed.ClientStats,
             owned: (_, _) => { },
             ownedBaseData: self => [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SelfKey, 1, self)],

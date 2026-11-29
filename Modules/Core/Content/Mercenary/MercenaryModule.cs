@@ -135,6 +135,7 @@ public sealed partial class MercenaryModule : IModule
         });
         GameEvents.AreaPopulated.Add(id, Place);
         GameEvents.PlayerEntered.Add(id, Enter);
+        GameEvents.HideoutObjectMoved.Add(id, BannerMoved);
         GameEvents.AreaTick.Add(id, _ => (player, seconds) => Tick(player, seconds));
         GameEvents.CompanionTick.Add(id, TickCompanion);
         GameEvents.AreaQuestFlags.Add(id, EncounterQuestFlags);
