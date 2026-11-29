@@ -129,6 +129,8 @@ public static class DeepwaterProgression
         public uint CorpseBatteryId;
         public readonly Dictionary<uint, (int X, int Y)> Stashes = [];
         public readonly Dictionary<uint, (int X, int Y)> GuildStashes = [];
+        /// <summary>"The Allflame's Power" ended in this scene (its states were sent).</summary>
+        public bool VesperAwakened;
     }
 
     static readonly ConditionalWeakTable<Player, HubScene> Scenes = new();
@@ -192,6 +194,7 @@ public static class DeepwaterProgression
     /// and syncs Deepwater quest-item flags.</summary>
     public static async Task SpawnHub(IModuleContext module, Player player)
     {
+        if (DeepwaterModule.IsOnDeck(player) && !player.Closed && !player.LeavingArea) await FinishInterruptedHandIns(player);
         await SyncQuestItemFlags(player);
         if (!DeepwaterModule.IsOnDeck(player)) return;
         var scene = new HubScene();
@@ -453,7 +456,7 @@ public static class DeepwaterProgression
     /// "The Allflame's Power" (#3964/#3972), "Velka's Allflame" (#3975), and Vesper's "Velka's Barrier" (#3911) buff cue.
     /// Returns false when handled here, true to pass through to <c>RunNpcOption</c>.</summary>
     public static async Task<bool> OnNpcOption(IModuleContext module, Player player, NpcCatalog.Talk talk,
-        bool isHubOwner, Func<Player, Task>? onVesperAwoke = null)
+        bool isHubOwner)
     {
         if (talk.Npc is < ValerieRow or > VesperCraftingRow) return true;
         var modPlayer = PlayerOf(player);
@@ -509,48 +512,54 @@ public static class DeepwaterProgression
                 requiredLqf: DeepwaterConstants.FirstVoyageLeagueFlag, refusedLqf: 1825,
                 setLqfs: [PurifierFallbackSeenLqf]);
 
-        // 5. "The Allflame's Power" (#3964 on #792, #3972 on #791): consume Fairgraves' Allflame, complete Q210 (LQF 1859),
-        //    unlock Vesper's tutorial rewards (LQF 1891), play give_flame = 1 + Vesper cansee = 1 + Stage1 disable_targetable = 1.
+        // 5. "The Allflame's Power" (#3964 on #792, #3972 on #791), "Velka's Allflame" (#3975 on #793) and Vesper's
+        //    "Velka's Barrier" (#3911): the row plays (its text and voice; the client runs its Script2: the WildEnd line, the
+        //    interlude, Vesper's beam), and what its Script does after FinishNPCChat runs when the talk ends (OnTalkEnded).
+        //    The generic flow sets the row's league flags (1859, 1885 and 1888, 1889) as it is picked.
+        if (talk.Row is 3964 or 3972 && HasLeagueFlag(player, VesperFlameGivenLqf))
+        {
+            module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": refused (Vesper already awakened)");
+            return false;
+        }
+        if (talk.Row == 3975 && HasLeagueFlag(player, VelkaFlameGivenLqf))
+        {
+            module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": refused (Vesper already revived)");
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary><c>GameEvents.NpcTalkScript</c>: a Deepwater row's talk ended (FinishNPCChat already closed it). Runs what
+    /// its Script does then: "The Allflame's Power" (#3964/#3972) hands in Fairgraves' Allflame, completes Q210 (LQF 1859,
+    /// 1891) and plays give_flame = 1, Vesper's cansee = 1 and the Stage 1 bench's disable_targetable = 1 (the
+    /// DirtyStateMachine calls); "Velka's Allflame" (#3975) hands in Velka's Allflame, completes Q211 (LQF 1885, 1888) and
+    /// plays revive_vesper = 1 and the CorpseBattery's open = 1; "Velka's Barrier" (#3911) adds VelkaFightableBuff for 2 s
+    /// after 0.5 s. False for any other row.</summary>
+    public static async Task<bool> OnTalkEnded(IModuleContext module, Player player, NpcCatalog.Talk talk, Func<Player, Task>? onVesperAwoke = null)
+    {
+        if (talk.Npc is < ValerieRow or > VesperCraftingRow) return false;
+        var modPlayer = PlayerOf(player);
         if (talk.Row is 3964 or 3972)
         {
-            if (HasLeagueFlag(player, VesperFlameGivenLqf))
-            {
-                module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": refused (Vesper already awakened)");
-                return false;
-            }
-            await RemoveCarriedQuestItem(player, FairgravesAllflameHash, "handed in to awaken Vesper");
-            if (ClientHasQuestFlag(player, HaveAllflameFlag))
-                await SetQuestFlags(player, [HaveAllflameFlag], on: false);
-            await SetLeagueQuestFlags(player, [VesperFlameGivenLqf, ReturnTheFavourLqf]);
-            ClearTalk(player);
-            await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: The Allflame's Power (NPCTalk {talk.Row})");
+            if (player.Closed || player.LeavingArea || Scenes.TryGetValue(player, out var done) && done.VesperAwakened) return true;
+            await AwakenVesper(player);
             if (Scenes.TryGetValue(player, out var scene))
             {
+                scene.VesperAwakened = true;
                 if (scene.BelowValerieId != 0 && scene.BelowValerieNpc?.Row == ValerieAfterFairgravesRow)
                     scene.BelowValerieNpc = await SendNpcState(player, scene.BelowValerieId, scene.BelowValerieNpc, "give_flame", 1);
                 if (scene.VesperId != 0 && scene.VesperNpc is not null)
                     scene.VesperNpc = await SendNpcState(player, scene.VesperId, scene.VesperNpc, "cansee", 1);
             }
             if (onVesperAwoke is not null) await onVesperAwoke(player);
-            module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": Q210 complete (LQF {VesperFlameGivenLqf}, {ReturnTheFavourLqf}), Vesper awakened");
-            return false;
+            module.Log($"{modPlayer.Character}: NPCTalk {talk.Row} \"{talk.Option}\" ended: Q210 complete (LQF {VesperFlameGivenLqf}, {ReturnTheFavourLqf}), Vesper awakened");
+            return true;
         }
-
-        // 6. "Velka's Allflame" (#3975 on ValerieVesperRevive #793): consume Velka's Allflame, complete Q211 (LQF 1885, 1888),
-        //    play Valerie revive_vesper = 1 beam + CorpseBattery open = 1 tank animation.
         if (talk.Row == 3975)
         {
-            if (HasLeagueFlag(player, VelkaFlameGivenLqf))
-            {
-                module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": refused (Vesper already revived)");
-                return false;
-            }
-            await RemoveCarriedQuestItem(player, VelkaAllflameHash, "handed in to revive Vesper");
-            if (ClientHasQuestFlag(player, HaveBossAllflameFlag))
-                await SetQuestFlags(player, [HaveBossAllflameFlag], on: false);
-            await SetLeagueQuestFlags(player, [VelkaFlameGivenLqf, VesperRevivedLqf]);
-            ClearTalk(player);
-            await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: Velka's Allflame (NPCTalk {talk.Row})");
+            if (player.Closed || player.LeavingArea) return true;
+            await ReviveVesper(player);
             if (Scenes.TryGetValue(player, out var scene))
             {
                 if (scene.DeckValerieId != 0 && scene.DeckValerieNpc?.Row == ValerieVesperReviveRow)
@@ -565,33 +574,65 @@ public static class DeepwaterProgression
                             $"0x02bc CorpseBattery 0x{scene.CorpseBatteryId:x} open = 1");
                 }
             }
-            module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": Q211 complete (LQF {VelkaFlameGivenLqf}, {VesperRevivedLqf}), Vesper revived");
-            return false;
+            module.Log($"{modPlayer.Character}: NPCTalk {talk.Row} \"{talk.Option}\" ended: Q211 complete (LQF {VelkaFlameGivenLqf}, {VesperRevivedLqf}), Vesper revived");
+            return true;
         }
-
-        // 7. Vesper "Velka's Barrier" (#3911): pass through so RunNpcOption sets QF 3610 + LQF 1889 & plays dialogue,
-        //    plus grant optional 2s VelkaFightableBuff (BuffDefinitions#2799) cue.
         if (talk.Row == 3911)
         {
-            ushort buff = player.NextBuff++;
+            // Script: FinishNPCChat(); Delay( 0.5, { triggerer.AddBuff( VelkaFightableBuff, 2 ); } ).
             var instance = player.Instance;
-            await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.AddBuff(player.Id, buff, VelkaFightableBuff),
-                $"0x01c1 VelkaFightableBuff ({VelkaFightableBuff}) from Vesper NPCTalk 3911");
             _ = Task.Run(async () =>
             {
                 try
                 {
+                    await AreaDelay(player, 0.5);
+                    if (player.Closed || player.LeavingArea || player.Instance != instance) return;
+                    ushort buff = player.NextBuff++;
+                    await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.AddBuff(player.Id, buff, VelkaFightableBuff),
+                        $"0x01c1 VelkaFightableBuff ({VelkaFightableBuff}) from Vesper NPCTalk 3911");
                     await AreaDelay(player, 2.0);
                     if (!player.Closed && !player.LeavingArea && player.Instance == instance)
                         await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, buff),
                             "0x01c2 VelkaFightableBuff ends");
                 }
-                catch { }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
             });
             return true;
         }
+        return false;
+    }
 
-        return true;
+    /// <summary>Q210's hand-in: Fairgraves' Allflame leaves the bags, QF 3583 goes and LQF 1859 and 1891 are set (also on
+    /// a later deck entry when the talk was left unfinished after the row set 1859).</summary>
+    static async Task AwakenVesper(Player player)
+    {
+        await RemoveCarriedQuestItem(player, FairgravesAllflameHash, "handed in to awaken Vesper");
+        if (ClientHasQuestFlag(player, HaveAllflameFlag))
+            await SetQuestFlags(player, [HaveAllflameFlag], on: false);
+        var missing = new List<int>(2);
+        if (!HasLeagueFlag(player, VesperFlameGivenLqf)) missing.Add(VesperFlameGivenLqf);
+        if (!HasLeagueFlag(player, ReturnTheFavourLqf)) missing.Add(ReturnTheFavourLqf);
+        if (missing.Count > 0) await SetLeagueQuestFlags(player, missing);
+    }
+
+    /// <summary>Q211's hand-in: Velka's Allflame leaves the bags, QF 3607 goes and LQF 1885 and 1888 are set.</summary>
+    static async Task ReviveVesper(Player player)
+    {
+        await RemoveCarriedQuestItem(player, VelkaAllflameHash, "handed in to revive Vesper");
+        if (ClientHasQuestFlag(player, HaveBossAllflameFlag))
+            await SetQuestFlags(player, [HaveBossAllflameFlag], on: false);
+        var missing = new List<int>(2);
+        if (!HasLeagueFlag(player, VelkaFlameGivenLqf)) missing.Add(VelkaFlameGivenLqf);
+        if (!HasLeagueFlag(player, VesperRevivedLqf)) missing.Add(VesperRevivedLqf);
+        if (missing.Count > 0) await SetLeagueQuestFlags(player, missing);
+    }
+
+    /// <summary>A hand-in whose row was picked (setting its league flag) but whose talk never ended (a logout, an area
+    /// change): the Allflame still carried is handed in on the next deck entry, so the item and the flags agree.</summary>
+    static async Task FinishInterruptedHandIns(Player player)
+    {
+        if (HasLeagueFlag(player, VesperFlameGivenLqf) && CarriesQuestItem(player, FairgravesAllflameHash)) await AwakenVesper(player);
+        if (HasLeagueFlag(player, VelkaFlameGivenLqf) && CarriesQuestItem(player, VelkaAllflameHash)) await ReviveVesper(player);
     }
 
     static async Task<bool> OpenNormalRingOffer(IModuleContext module, Player player, NpcCatalog.Talk talk, int offer)

@@ -37,13 +37,15 @@ public sealed partial class DeepwaterModule
         GameEvents.NpcOptionPicked.Add(id, async (player, talk) =>
             await DeepwaterUpgrades.TryTurnIn(module, player, talk)
             && await DeepwaterCrafting.TryOpenOption(module, player, talk, HubOwner(player))
-            && await DeepwaterProgression.OnNpcOption(module, player, talk, HubOwner(player),
-                onVesperAwoke: async c =>
-                {
-                    await DeepwaterUpgrades.UpdateStage1Bench(c, disableTargetable: true);
-                    await DeepwaterUpgrades.TryGrantHubPieces(module, c);
-                })
+            && await DeepwaterProgression.OnNpcOption(module, player, talk, HubOwner(player))
             && await ValerieOption(module, player, talk));
+        // A row's talk ended: the hand-ins and cues that its Script runs after FinishNPCChat (DeepwaterProgression).
+        GameEvents.NpcTalkScript.Add(id, (player, _, _, talk) => DeepwaterProgression.OnTalkEnded(module, player, talk,
+            onVesperAwoke: async c =>
+            {
+                await DeepwaterUpgrades.UpdateStage1Bench(c, disableTargetable: true);
+                await DeepwaterUpgrades.TryGrantHubPieces(module, c);
+            }));
         // Offer 130 (Valerie's tutorial chart): the chart device opens with the reward window, as her 3930's script says
         // (FinishNPCChat, open_deepwater_device_1x1). The client lets the chart be picked from the reward window only while
         // the device's window is open (live 2026-11-19: no C→S 0x88 or 0x8a without it, and the pick and 0x88 with it).
