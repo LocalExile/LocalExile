@@ -873,7 +873,7 @@ public static partial class Game
                 var raw = RawAttributes(candidateItems, resolveForbidden);
                 return ResolveAttributes(raw)?.Requirements
                     ?? AttributeInputs(raw).Apply(c.Strength + god, c.Dexterity + god, c.Intelligence + god);
-            }, before, ItemsFor(player).Mods);
+            }, before, ItemsFor(player).Mods, recoverAfterDeactivation: attributeRules is not null);
         }
         // Exempt items must join the active list as well as leave the inactive set, so their mods reach the stats.
         if (exemptions.Count > 0)

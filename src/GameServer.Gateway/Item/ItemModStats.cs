@@ -402,10 +402,16 @@ public static class ItemModStats
     /// <summary>Resolve the same staged policy with final attributes recalculated from the active raw sources.</summary>
     public static (HashSet<uint> Inactive, IReadOnlyList<Item> Active) ResolveEquipment(
         IReadOnlyList<Worn> worn, int level, Func<IReadOnlyList<Worn>, (int Str, int Dex, int Int)> finalAttributes,
-        IReadOnlySet<uint>? previous = null, ModCatalog? mods = null)
+        IReadOnlySet<uint>? previous = null, ModCatalog? mods = null) =>
+        ResolveEquipment(worn, level, finalAttributes, previous, mods, recoverAfterDeactivation: false);
+
+    /// <summary>Allow another activation pass when removing an item can restore the attribute rule's requirements.</summary>
+    public static (HashSet<uint> Inactive, IReadOnlyList<Item> Active) ResolveEquipment(
+        IReadOnlyList<Worn> worn, int level, Func<IReadOnlyList<Worn>, (int Str, int Dex, int Int)> finalAttributes,
+        IReadOnlySet<uint>? previous, ModCatalog? mods, bool recoverAfterDeactivation)
     {
         if (mods is not null) worn = worn.Select(w => ApplyBaseRequirementOverrides(w, mods)).ToArray();
-        var inactive = Inactive(worn, level, finalAttributes, previous);
+        var inactive = Inactive(worn, level, finalAttributes, previous, recoverAfterDeactivation);
         return (inactive, worn.Where(w => !inactive.Contains(w.Id)).Select(w => w.Item).ToArray());
     }
 
@@ -421,7 +427,12 @@ public static class ItemModStats
     }
 
     public static HashSet<uint> Inactive(IReadOnlyList<Worn> worn, int level,
-        Func<IReadOnlyList<Worn>, (int Str, int Dex, int Int)> finalAttributes, IReadOnlySet<uint>? previous = null)
+        Func<IReadOnlyList<Worn>, (int Str, int Dex, int Int)> finalAttributes, IReadOnlySet<uint>? previous = null) =>
+        Inactive(worn, level, finalAttributes, previous, recoverAfterDeactivation: false);
+
+    static HashSet<uint> Inactive(IReadOnlyList<Worn> worn, int level,
+        Func<IReadOnlyList<Worn>, (int Str, int Dex, int Int)> finalAttributes, IReadOnlySet<uint>? previous,
+        bool recoverAfterDeactivation)
     {
         var inactive = worn.Where(w => previous?.Contains(w.Id) == true).Select(w => w.Id).ToHashSet();
         (int, int, int) Totals() => finalAttributes(worn.Where(w => !inactive.Contains(w.Id)).ToArray());
@@ -433,13 +444,34 @@ public static class ItemModStats
             if (worn.FirstOrDefault(w => inactive.Contains(w.Id) && Meets(w, Totals())) is { } back) { inactive.Remove(back.Id); changed = true; }
         }
         // 2. Off, one at a time, in equipment order, recounting after each.
+        bool removed = false;
         for (bool changed = true; changed;)
         {
             changed = false;
             var totals = Totals();
-            if (worn.FirstOrDefault(w => !inactive.Contains(w.Id) && !Meets(w, totals)) is { } off) { inactive.Add(off.Id); changed = true; }
+            if (worn.FirstOrDefault(w => !inactive.Contains(w.Id) && !Meets(w, totals)) is { } off)
+            {
+                inactive.Add(off.Id);
+                changed = removed = true;
+            }
+        }
+        // 3. A rule can lower requirements again when an item is disabled. Restore each now-eligible item only if
+        // its return preserves the whole active set, including its own requirements.
+        while (recoverAfterDeactivation && removed && inactive.Count > 0)
+        {
+            var totals = Totals();
+            var back = worn.FirstOrDefault(w => inactive.Contains(w.Id) && Meets(w, totals) && StableWith(w));
+            if (back is null) break;
+            inactive.Remove(back.Id);
         }
         return inactive;
+
+        bool StableWith(Worn candidate)
+        {
+            var active = worn.Where(w => w.Id == candidate.Id || !inactive.Contains(w.Id)).ToArray();
+            var totals = finalAttributes(active);
+            return active.All(w => Meets(w, totals));
+        }
     }
 
     /// <summary>The attributes an item's global mods give (additional_strength, all attributes, the pairs …).</summary>
