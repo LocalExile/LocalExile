@@ -14,6 +14,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Innervate grants timed global added lightning damage when a supported hit kills a shocked enemy.
 - Bonechill increases cold damage taken while its chill lasts. Supported chilling areas remove that bonus on leave.
 - Multistrike reselects targets for the player's repeat swings using the first aim and targets picked earlier.
+- Tawhoa's Felling triggers Tawhoa's Chosen from the active weapon on non-Vaal Slams and Strikes near an enemy.
+  The mirage repeats the attack under the shared trigger cooldown.
 - Arc and nova spell proxies use the supported skill and current time for enemy block and Overpowered.
 - Storm Call: each landing sets a marker that strikes when the duration ends and calls down the others.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
