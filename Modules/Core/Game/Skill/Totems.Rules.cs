@@ -463,6 +463,8 @@ public static partial class Game
             BindFocusedBallista(player, placed);
             if (flamewood is not null) FlamewoodTotems.Add(placed, flamewood with { });
             var replaced = player.Totems.Place(placed, limit, now, singleTotem ? null : ordinaryLimit, perEffectLimit);
+            if (replaced.Count == 0 && playerStats.GetValueOrDefault(Stat.TotemsNearbyEnemiesDamageTakenPlusPct) != 0)
+                PresentNearby(player);
             // The owner's minion roster lists a placed totem, as the official servers do; the client's totem counter counts
             // these. Written where the totem enters its state, so a cancelled placement never lists one, and in the same
             // batch as the removal of a replaced one (TotemRecords).

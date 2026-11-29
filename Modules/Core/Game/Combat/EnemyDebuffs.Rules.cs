@@ -145,7 +145,7 @@ public static partial class Game
     {
         public readonly Lock Gate = new();
         public int Scope;
-        public bool Stepped, HadCursedCorpses;
+        public bool Stepped, HadCursedCorpses, HadSurveillanceTotems;
         public readonly HashSet<uint> Changed = [];
         public readonly Dictionary<uint, SpawnedMonster> NearbyChills = [];
         // Nearby chill writes to monsters that survive reload. The previous generation can clear its own aura even
@@ -222,7 +222,7 @@ public static partial class Game
     const ZoneKind EnemyAuraZones = ZoneKind.EnemyAuras;
     const uint FleshZone = 0x10000, BlindZone = 0x10001, AegisBlindZone = 0x10002, DoryaniZone = 0x10003, CurseZone = 0x20000;
     const uint NearbyChillZone = 0x10004, NearbyFireExposureZone = 0x10005;
-    const uint FortifyTakenZone = 0x10006, OriginalSinZone = 0x10007, SurveillanceZone = 0x8000_0000;
+    const uint FortifyTakenZone = 0x10006, OriginalSinZone = 0x10007;
     const int OriginalSinAuraTemplate = 280, OriginalSinAuraRadius = 60;
     const string OriginalSinZeroChaosResistance = "original_sin_zero_chaos_resistance";
     const string FortifyPhysicalTaken = "nearby_enemies_physical_damage_taken_+%_per_2fortification_on_you";
@@ -364,6 +364,10 @@ public static partial class Game
         int fortifyDamageTaken = perPair == 0 ? 0 : ActorScale.Saturate((long)perPair
             * (EvaluateFortificationLocked(player, now, playerStats).Value.Current / 2));
         TotemState.Totem[] surveillance = totemDamageTaken == 0 ? [] : [.. player.Totems.Living(now)];
+        if (surveillance.Length > 0 || steps.HadSurveillanceTotems)
+            SyncZones(player, player.Id, ZoneKind.SurveillanceTotems, surveillance.Select(t => (t.Id, 30, t.At)),
+                new(ReachesHostileMonsters(player, body: false), Changed: id => MonsterDebuffsChanged(player, id.Value)));
+        steps.HadSurveillanceTotems = surveillance.Length > 0;
         bool zeroChaosResistance = cursing && playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemyNoChaosDamageResistance) != 0;
         // Who each aura reaches follows the walkers' moves; entering or leaving one steps that monster.
         SyncZones(player, player.Id, EnemyAuraZones, !alive ? []
@@ -375,7 +379,6 @@ public static partial class Game
                 .. blindRadius is int blindAt and > 0 ? [(BlindZone, blindAt, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. aegisReach > 0 ? [(AegisBlindZone, aegisReach, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. nearbyFireExposure < 0 ? [(NearbyFireExposureZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
-                .. surveillance.Select(totem => (SurveillanceZone | totem.Id, 30, totem.At)),
                 .. fortifyDamageTaken != 0 ? [(FortifyTakenZone, 30, here)] : Array.Empty<(uint, int, (int, int))>(),
                 .. cursing ? curses.Select(c => (CurseZone + c.Aura.SkillId, c.Radius, here)) : Array.Empty<(uint, int, (int, int))>()],
             new(ReachesHostileMonsters(player, body: false), new EntityId(player.Id), id => MonsterDebuffsChanged(player, id.Value)));
@@ -604,7 +607,7 @@ public static partial class Game
         int nearbyTotems = 0;
         if (living)
             foreach (var totem in scope.SurveillanceTotems)
-                if (totem.Alive(now) && In(SurveillanceZone | totem.Id)) nearbyTotems++;
+                if (totem.Alive(now) && InZone(player, player.Id, ZoneKind.SurveillanceTotems, totem.Id, id)) nearbyTotems++;
         m.SetSourceValue(player.Id, SurveillanceDamageTaken, ActorScale.Saturate((long)nearbyTotems * scope.TotemDamageTaken));
         m.SetSourceValue(player.Id, FortifyPhysicalTaken, living && scope.FortifyDamageTaken != 0 && In(FortifyTakenZone)
             ? scope.FortifyDamageTaken : 0);

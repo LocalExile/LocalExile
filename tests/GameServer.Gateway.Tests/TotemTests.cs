@@ -21,6 +21,51 @@ public sealed class TotemTests
         ["ShockwaveTotem", "HolyFlameTotem", "AncestorTotemSlash", "SearingBond", "WbFlameTotem"];
 
     [Fact]
+    public async Task Surveillance_counts_each_living_totem_at_its_own_position()
+    {
+        using var runtime = new PartyFollowerTests.Runtime();
+        using var wire = new PartyFollowerTests.Wire();
+        var player = runtime.PlayerOf(new(), wire);
+        player.Clock.Stop();
+        player.Walk.Teleport(118, 104, 0);
+        using var stats = GameEvents.PlayerStatSources.Add("Game", (owner, sources) =>
+            ReferenceEquals(owner, player)
+                ? new Dictionary<uint, int>(sources) { [Stat.TotemsNearbyEnemiesDamageTakenPlusPct] = 1 }
+                : sources);
+        const uint targetId = 10;
+        var target = new SpawnedMonster("surveillance-test", new(100, 100, 0), 0, 0, 1000) { Hostile = true };
+        player.Area.Monsters[targetId] = target;
+        player.Area.Grid.Set(new(player.Id), (118, 104));
+        player.Area.Grid.Set(new(targetId), (100, 100));
+        double now = Game.AreaTime(player);
+
+        async Task ExpectDamageTaken(double expected, bool moved = false)
+        {
+            await Game.EnemyDebuffsTick(player, now);
+            player.Area.Zones.Update(moved);
+            await Game.EnemyDebuffsTick(player, now);
+            Assert.Equal(expected, Game.MonsterDamageTaken(target, spell: true, now, hit: true), precision: 6);
+        }
+
+        await ExpectDamageTaken(1);
+        var first = new TotemState.Totem(0x04000001, 1, (92, 100), 100, now + 60, null);
+        var second = new TotemState.Totem(0x04000002, 1, (108, 100), 100, now + 60, null);
+        player.Totems.Place(first, 2, now);
+        await ExpectDamageTaken(1.01);
+        player.Totems.Place(second, 2, now);
+        await ExpectDamageTaken(1.02);
+        var far = new TotemState.Totem(0x04000003, 1, (136, 104), 100, now + 60, null);
+        Assert.Same(first, Assert.Single(player.Totems.Place(far, 2, now)));
+        await ExpectDamageTaken(1.01);
+
+        player.Walk.Teleport(150, 100, now);
+        player.Area.Grid.Set(new(player.Id), (150, 100));
+        await ExpectDamageTaken(1.01, moved: true);
+        second.Relocate((135, 100));
+        await ExpectDamageTaken(1);
+    }
+
+    [Fact]
     public async Task Holy_flame_placement_does_not_start_a_paid_player_channel()
     {
         using var f = new AnimatedAdmissionTests.Fixture();
