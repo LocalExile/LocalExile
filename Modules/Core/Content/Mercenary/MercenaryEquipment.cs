@@ -467,13 +467,17 @@ public static class MercenaryEquipment
     /// <summary>Computes live server combat modifiers and client <c>0x1b3</c> Defence/Luminary stats for a hired mercenary.</summary>
     public static ComputedStats ComputeStats(Player player, MercenaryTables.Class kind, MercenaryTables.Build build,
         byte mercLevel, byte areaLevel, IReadOnlyList<InventoryItem> items, bool isPermanent,
-        IReadOnlyList<MercenaryTables.RolledSkill>? skills = null)
+        IReadOnlyList<MercenaryTables.RolledSkill>? skills = null, IReadOnlyDictionary<uint, int>? receivedAuras = null)
     {
         var stats = MercenaryTables.EvaluateExtraStats(build, mercLevel, areaLevel);
         var equipped = items.Select(i => i.Item).ToArray();
         var modStats = ItemModStats.Sum(equipped, Program.Items.Mods);
         foreach (var (k, v) in modStats)
             stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
+        // The players' auras reaching it (Game.AllyAuraStats): part of its stats, so its combat and its Defence panel agree.
+        if (receivedAuras is not null)
+            foreach (var (k, v) in receivedAuras)
+                stats[k] = ActorScale.Saturate((long)stats.GetValueOrDefault(k) + v);
 
         // Local armour / evasion / energy shield from equipped Armour items, and local weapon/quiver/shield stats
         int gearArmour = 0, gearEvasion = 0, gearEs = 0, gearBlock = 0;
@@ -638,12 +642,14 @@ public static class MercenaryEquipment
         int baseArmour = stats.GetValueOrDefault(Stat.BasePhysicalDamageReductionRating);
         int incArmour = stats.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct)
             + stats.GetValueOrDefault(Stat.CombinedArmourAndEvasionRatingPlusPct);
-        int finalArmour = Math.Max(0, (int)Math.Round(baseArmour * Math.Max(0, 1 + incArmour / 100.0)));
+        int finalArmour = Math.Max(0, (int)Math.Round(baseArmour * Math.Max(0, 1 + incArmour / 100.0)
+            * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.DeterminationAuraArmourPlusPctFinal) / 100.0)));
 
         int baseEvasion = (Monsters.BaseEvasion(mercLevel) ?? 0) + stats.GetValueOrDefault(Stat.BaseEvasionRating);
         int incEvasion = stats.GetValueOrDefault(Stat.EvasionRatingPlusPct)
             + stats.GetValueOrDefault(Stat.CombinedArmourAndEvasionRatingPlusPct);
-        int finalEvasion = Math.Max(0, (int)Math.Round(baseEvasion * Math.Max(0, 1 + incEvasion / 100.0)));
+        int finalEvasion = Math.Max(0, (int)Math.Round(baseEvasion * Math.Max(0, 1 + incEvasion / 100.0)
+            * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.GraceAuraEvasionRatingPlusPctFinal) / 100.0)));
 
         int allEle = stats.GetValueOrDefault(Stat.BaseResistAllElementsPct);
         int maxAllEle = stats.GetValueOrDefault(Stat.AdditionalMaximumAllElementalResistancesPct);

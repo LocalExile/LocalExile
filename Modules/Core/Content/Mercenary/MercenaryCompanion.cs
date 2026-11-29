@@ -28,6 +28,14 @@ public sealed partial class MercenaryModule
         public PlayerMinions.Aura[] SharedAuras { get; set; } = [];
         public List<BlasphemyAura> BlasphemyAuras { get; set; } = [];
         public readonly List<ActiveSelfBuff> ActiveSelfBuffs = [];
+        /// <summary>The player auras reaching it (its owner's and other players'), and their buff-bar icons.</summary>
+        public Dictionary<uint, int>? AuraStats;
+        public List<(ushort Row, uint Source)> AuraIcons = [];
+        public double LastAuraSync = double.NegativeInfinity;
+        /// <summary>The enemy it fights, kept until it dies or gets out of reach.</summary>
+        public uint? TargetId;
+        /// <summary>How many attack pool skills it has used, for the every-third secondary turn.</summary>
+        public int AttackPoolActions;
         public readonly List<CompanionDelayedStrike> ActiveStrikes = [];
         public readonly List<CompanionTrap> ActiveTraps = [];
         public readonly List<CompanionGround> ActiveGrounds = [];
@@ -328,6 +336,9 @@ public sealed partial class MercenaryModule
             if (b.BuffRow > 0)
                 player.Area.Buffs.Clear(comp.EntityId, b.BuffRow, comp.EntityId, tag: b.Tag);
         comp.ActiveSelfBuffs.Clear();
+        foreach (var (row, source) in comp.AuraIcons) player.Area.Buffs.Clear(comp.EntityId, row, source);
+        comp.AuraIcons = [];
+        comp.AuraStats = null;
         comp.Monster.BuffStats = null;
         comp.GuardPoolRemaining = 0;
         comp.GuardUntil = double.NegativeInfinity;
@@ -375,6 +386,13 @@ public sealed partial class MercenaryModule
                     OwnAuraEffectPct = ownAuraBonus,
                 };
                 sharedAuras.Add(aura);
+                // An attack whose hits grant the aura (Smite) is also one of its attacks: the Warpriest's main one.
+                if (skills.IsAttack(effect) && !combatEffects.Contains(effect))
+                {
+                    combatEffects.Add(effect);
+                    effectToSkillRow[effect] = rolled.SkillRow;
+                    supportStatsByEffect[effect] = suppStats;
+                }
             }
             else if (MercenaryTables.IsBlasphemyCurse(skills, effect)
                 && MercenaryTables.CanonicalCurseName(skills.EffectId(effect)) is { } blasphemyName)
@@ -930,6 +948,7 @@ public sealed partial class MercenaryModule
         List<(uint Id, byte[] Create, byte[] Wake)>? spawns = null;
         List<(uint Id, byte[] Packet)>? trapDetonations = null;
         bool launchedProjectile = false;
+        byte? auraRefreshKey = null;
 
         using (ProjectileMutation(player))
         {
@@ -963,6 +982,11 @@ public sealed partial class MercenaryModule
             // 3. Non-curse aura sharing (scaled by Bestowed Knighthood) + Blasphemy curse auras
             if (comp.SharedAuras.Length > 0 && player.Companion is { } ac && ac.EntityId == comp.EntityId)
                 SyncCompanionSharedAuras(player, ac, comp.SharedAuras, now, scaleByLuminary: true);
+            if (now - comp.LastAuraSync >= 0.25)
+            {
+                comp.LastAuraSync = now;
+                if (SyncReceivedAurasLocked(player, comp)) auraRefreshKey = comp.Mercenary.Key;
+            }
             if (comp.BlasphemyAuras.Count > 0 && now - comp.LastBlasphemySync >= 0.4)
             {
                 comp.LastBlasphemySync = now;
@@ -1008,6 +1032,7 @@ public sealed partial class MercenaryModule
                 m.Walk = player.NewMonsterWalk(comp.EntityId, dest.X, dest.Y, m.Walk.Speed, LivingCollision.Size(m), false);
                 m.ActionGeneration++;
                 m.LastTarget = null;
+                comp.TargetId = null;
                 player.Minions.OutputQueue.Add(new(
                     InstanceProtocol.Teleport(comp.EntityId, dest.X, dest.Y),
                     "mercenary teleports to player", comp.EntityId, m, WorldId: comp.EntityId));
@@ -1021,7 +1046,7 @@ public sealed partial class MercenaryModule
             }
 
             // 7. Find nearest hostile target within aggro/owner leash range
-            var target = FindCompanionTargetLocked(player, here, ownerAt, now);
+            var target = FindCompanionTargetLocked(player, comp, here, ownerAt, now);
             if (target is not { } tgt)
             {
                 FollowOwnerLocked(player, comp, here, ownerAt, now);
@@ -1066,6 +1091,8 @@ public sealed partial class MercenaryModule
         }
         if (launchedProjectile)
             ProjectilesFor(player).Advance();
+        if (auraRefreshKey is byte refreshKey && !player.Closed && !player.LeavingArea)
+            await RefreshMercenaryAppearanceAndStats(player, refreshKey, equipmentChanged: false);
     }
 
     static void ExpireCompanionSelfBuffsLocked(Player player, CompanionRuntime comp, double now)
@@ -1087,6 +1114,62 @@ public sealed partial class MercenaryModule
             changed = true;
         }
         if (changed) RebuildCompanionBuffStatsLocked(comp);
+    }
+
+    /// <summary>[ESTIMATE] How near (cells) the hired Mercenary must be to its owner to share a shrine buff: about a screen.</summary>
+    const double CompanionShrineShareRange = 60.0;
+
+    /// <summary>A map shrine's buff on the owner also goes to their hired Mercenary when it is nearby, with the owner's final
+    /// values (shrine buff effect and duration modifiers such as Syncretism included), for the same duration.</summary>
+    Task ShareShrineBuff(Player player, ushort buffRow, IReadOnlyList<(uint Key, int Value)> stats, double seconds)
+    {
+        if (seconds <= 0 || player.Closed || player.LeavingArea) return Task.CompletedTask;
+        using (ProjectileMutation(player))
+        {
+            if (!companions.TryGetValue(player, out var comp) || comp.Closed || comp.Monster.Dead || comp.Monster.Life == 0)
+                return Task.CompletedTask;
+            double now = AreaTime(player);
+            if (Dist(comp.Monster.Walk.Position(now), player.Walk.Position(now)) > CompanionShrineShareRange)
+                return Task.CompletedTask;
+            int key = -1 - buffRow; // its own slot among the self-buffs, which skill buffs key by GrantedEffects row
+            for (int i = comp.ActiveSelfBuffs.Count - 1; i >= 0; i--)
+            {
+                var old = comp.ActiveSelfBuffs[i];
+                if (old.Effect != key) continue;
+                comp.ActiveSelfBuffs.RemoveAt(i);
+                player.Area.Buffs.Clear(comp.EntityId, old.BuffRow, comp.EntityId, tag: old.Tag);
+            }
+            var values = stats.GroupBy(s => s.Key).ToDictionary(g => g.Key, g => ActorScale.Saturate(g.Sum(s => (long)s.Value)));
+            ushort tag = player.NextBuff++;
+            comp.ActiveSelfBuffs.Add(new ActiveSelfBuff(key, buffRow, tag, values, now + seconds));
+            RebuildCompanionBuffStatsLocked(comp);
+            player.Area.Buffs.Set(comp.EntityId, global::BuffRows.Spec(buffRow, comp.EntityId, values, seconds, tag: tag));
+            context.Log($"{player.Layout.Id}: mercenary 0x{comp.EntityId:x} shares shrine buff {buffRow} for {seconds:0.#} s");
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Retail: a player's auras affect "you and nearby allies", and a hired Mercenary is an ally, so every
+    /// non-curse aura of its owner and of the other players whose radius reaches it applies to it, at the caster's aura
+    /// effect, with the caster's buff icon on it. The radius is each aura's own (its skill's, with area modifiers).
+    /// Returns whether the stats changed: the caller then recomputes its stats (<see cref="RefreshMercenaryAppearanceAndStats"/>)
+    /// outside the lock, so its combat, its regeneration and its Defence panel all include them.</summary>
+    bool SyncReceivedAurasLocked(Player player, CompanionRuntime comp)
+    {
+        var values = global::Game.AllyAuraStats(player, comp.EntityId, comp.Monster, out var icons);
+        var next = values.Where(p => p.Value != 0).ToDictionary(p => p.Key, p => p.Value);
+        bool same = comp.AuraStats is { } old ? old.Count == next.Count && old.All(p => next.TryGetValue(p.Key, out int v) && v == p.Value)
+            : next.Count == 0;
+        foreach (var (row, source) in comp.AuraIcons)
+            if (!icons.Contains((row, source))) player.Area.Buffs.Clear(comp.EntityId, row, source);
+        foreach (var (row, source) in icons)
+            if (!comp.AuraIcons.Contains((row, source))) player.Area.Buffs.Set(comp.EntityId, new(row, source));
+        comp.AuraIcons = icons;
+        if (same) return false;
+        comp.AuraStats = next.Count == 0 ? null : next;
+        context.Log($"{player.Layout.Id}: mercenary 0x{comp.EntityId:x} receives {icons.Count} aura(s) [{string.Join(", ", icons.Select(i => i.Row))}], "
+            + $"{next.Count} stat(s)");
+        return true;
     }
 
     static void RebuildCompanionBuffStatsLocked(CompanionRuntime comp)
@@ -1223,7 +1306,7 @@ public sealed partial class MercenaryModule
             if (now < s.NextActAt) continue;
             s.NextActAt = now + Math.Max(0.4, s.BodyAttack.Seconds);
 
-            var tgt = FindCompanionTargetLocked(player, s.At, player.Walk.Position(now), now);
+            var tgt = NearestCompanionTargetLocked(player, s.At, player.Walk.Position(now), now, CompanionAggroRange, CompanionOwnerMaxRange);
             if (tgt is not { } enemy) continue;
             if (Dist(s.At, enemy.At) > Math.Max(45, s.BodyAttack.Range) + LivingCollision.Size(enemy.Monster)) continue;
 
@@ -1301,8 +1384,29 @@ public sealed partial class MercenaryModule
             null, comp.EntityId, m, WorldId: comp.EntityId));
     }
 
+    /// <summary>Retail: an allied Mercenary is an aggressive ally. Its MonsterVarieties row gives MinAgroRange 105 and
+    /// MaxAgroRange 200 (a Raised Zombie: 45 and 45), so it notices an enemy within 105 cells of itself and keeps chasing
+    /// the one it fights until that enemy is 200 cells away (<see cref="Game.MonsterNoticeRange"/>,
+    /// <see cref="Game.MonsterLeashRange"/>), instead of switching to whatever is nearest. Neither may lead it past the
+    /// distance at which it teleports back to its owner.</summary>
     static (uint Id, SpawnedMonster Monster, (int X, int Y) At)? FindCompanionTargetLocked(
-        Player player, (int X, int Y) here, (int X, int Y) ownerAt, double now)
+        Player player, CompanionRuntime comp, (int X, int Y) here, (int X, int Y) ownerAt, double now)
+    {
+        var m = comp.Monster;
+        int notice = global::Game.MonsterNoticeRange(m), leash = global::Game.MonsterLeashRange(m);
+        if (comp.TargetId is uint held && player.Area.Monsters.TryGetValue(held, out var current) && MinionMayTarget(current))
+        {
+            var at = current.Walk.Position(now);
+            if (Dist(here, at) <= leash && Dist(ownerAt, at) <= CompanionTeleportDistance) return (held, current, at);
+        }
+        var best = NearestCompanionTargetLocked(player, here, ownerAt, now, notice, CompanionTeleportDistance);
+        comp.TargetId = best?.Id;
+        return best;
+    }
+
+    // The nearest enemy within `reach` of `here` and `ownerReach` of the owner (the Mercenary's summons use the shorter ones).
+    static (uint Id, SpawnedMonster Monster, (int X, int Y) At)? NearestCompanionTargetLocked(
+        Player player, (int X, int Y) here, (int X, int Y) ownerAt, double now, double reach, double ownerReach)
     {
         (uint Id, SpawnedMonster Monster, (int X, int Y) At)? best = null;
         double bestDist = double.MaxValue;
@@ -1311,17 +1415,30 @@ public sealed partial class MercenaryModule
             if (!MinionMayTarget(enemy)) continue;
             var at = enemy.Walk.Position(now);
             double d = Dist(here, at);
-            if (d >= bestDist || d > CompanionAggroRange || Dist(ownerAt, at) > CompanionOwnerMaxRange) continue;
+            if (d >= bestDist || d > reach || Dist(ownerAt, at) > ownerReach) continue;
             bestDist = d;
             best = (id, enemy, at);
         }
         return best;
     }
 
-    /// <summary>Preferred engagement distance from primary build skills: ranged/caster mercs stay at range rather than
-    /// collapsing into melee because of a fallback swing.</summary>
+    /// <summary>Retail 3.29 builds give their set-up skills (curses, marks, warcries, Frost Bomb, Ensnaring Arrow) a
+    /// cooldown in GrantedEffectsPerLevel and their damage skills none, so the no-cooldown skills are the attack pool.
+    /// This is one of those, not the melee fallback.</summary>
+    static bool IsAttackPoolSkill(MonsterKitSkill k) =>
+        k.TriggerThreshold <= 0 && k.Attack.Use is null && k.Attack.Summon is null && k.CooldownSeconds <= 0
+        && k.Effect != MercenaryTables.MeleeFallbackEffect;
+
+    /// <summary>The attack pool skill dealing the most average damage per second of use time: its main attack.</summary>
+    static MonsterKitSkill? PrimaryCompanionAttack(CompanionRuntime comp) =>
+        comp.Kit.Where(IsAttackPoolSkill).MaxBy(k => k.Attack.Damage.AverageTotal / Math.Max(0.2, k.Attack.Seconds));
+
+    /// <summary>Preferred engagement distance: its main attack's reach, so a melee Mercenary closes in and a ranged one
+    /// keeps its distance. Without an attack pool, the longest build skill's reach (a fallback swing never decides).</summary>
     static double DesiredCompanionRange(CompanionRuntime comp)
     {
+        if (PrimaryCompanionAttack(comp) is { } primary)
+            return Math.Min(Math.Max(primary.Attack.Range, 5), CompanionAggroRange - 5);
         double bestNonFallback = 0;
         double anyFallback = 0;
         foreach (var k in comp.Kit)
@@ -1412,11 +1529,13 @@ public sealed partial class MercenaryModule
                 return (skill, null);
         }
 
-        // 4. Offensive skills in range: separate cooldown specials vs 0-cd skills (rotate 0-cd by LRU; never let melee fallback beat build skills)
+        // 4. Offensive skills in range: cooldown set-up skills (MercenaryBuilds Skills1 first, then Skills2 and Skills3, least
+        // recently used among equals) and the no-cooldown attack pool, led by its main attack. Never let the melee
+        // fallback beat build skills.
         MonsterKitSkill? bestSpecial = null;
-        double bestSpecialUsed = double.MaxValue;
+        (int Tier, double Used) bestSpecialRank = (int.MaxValue, double.MaxValue);
         MonsterKitSkill? bestPlain = null;
-        double bestPlainUsed = double.MaxValue;
+        var attackPool = new List<MonsterKitSkill>();
         MonsterKitSkill? fallbackMelee = null;
         bool hasRangedOffensiveInReach = false;
 
@@ -1435,23 +1554,31 @@ public sealed partial class MercenaryModule
             if (skill.Attack.Ranged || skill.Attack.Projectile is not null)
                 hasRangedOffensiveInReach = true;
 
-            double usedAt = comp.LastUsedAt.GetValueOrDefault(skill.Effect, double.NegativeInfinity);
             if (skill.CooldownSeconds > 0)
             {
-                if (bestSpecial is null || usedAt < bestSpecialUsed)
+                var rank = (MercenaryTables.SkillTier(comp.Build, skill.Effect),
+                    comp.LastUsedAt.GetValueOrDefault(skill.Effect, double.NegativeInfinity));
+                if (bestSpecial is null || rank.CompareTo(bestSpecialRank) < 0)
                 {
                     bestSpecial = skill;
-                    bestSpecialUsed = usedAt;
+                    bestSpecialRank = rank;
                 }
             }
             else
-            {
-                if (bestPlain is null || usedAt < bestPlainUsed)
-                {
-                    bestPlain = skill;
-                    bestPlainUsed = usedAt;
-                }
-            }
+                attackPool.Add(skill);
+        }
+
+        // The main attack (most damage per second) leads the pool; every third pool action goes to the secondary attack
+        // used least recently, so the others still come up.
+        if (attackPool.Count > 0)
+        {
+            var primary = PrimaryCompanionAttack(comp);
+            var others = attackPool.Where(s => s.Effect != primary?.Effect)
+                .OrderBy(s => comp.LastUsedAt.GetValueOrDefault(s.Effect, double.NegativeInfinity)).ToList();
+            bool primaryInReach = primary is not null && attackPool.Any(s => s.Effect == primary.Effect);
+            bestPlain = primaryInReach && (comp.AttackPoolActions % 3 != 2 || others.Count == 0)
+                ? attackPool.First(s => s.Effect == primary!.Effect)
+                : others.FirstOrDefault() ?? attackPool[0];
         }
 
         // 5. Travel / Gap-closer (Leap Slam, Shield Charge, Flicker Strike, Flame Dash, Frostblink) when target is at mid/far range
@@ -1472,7 +1599,10 @@ public sealed partial class MercenaryModule
         if (bestSpecial is not null && (bestPlain is null || !comp.LastActionWasSpecial))
             return (bestSpecial, null);
         if (bestPlain is not null)
+        {
+            comp.AttackPoolActions++;
             return (bestPlain, null);
+        }
         if (bestSpecial is not null)
             return (bestSpecial, null);
         if (fallbackMelee is not null)
