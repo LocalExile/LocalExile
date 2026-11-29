@@ -123,7 +123,7 @@ public class CurrencyExtensionTests
     }
 
     [Fact]
-    public void Utility_flask_mana_cost_sign_flips_and_cospris_triggers_by_swinging_hand()
+    public async Task Utility_flask_mana_cost_sign_flips_and_cospris_triggers_by_swinging_hand()
     {
         // Utility flask "reduced Mana Cost of Skills during Effect": negative local stat flips to positive BaseManaCostMinusPct and scales.
         Assert.Equal(UtilityFlasks.Support.Modelled, UtilityFlasks.SupportOf(Stat.BaseManaCostMinusPct));
@@ -201,18 +201,39 @@ public class CurrencyExtensionTests
             writer.Connect((System.Net.IPEndPoint)listener.LocalEndpoint);
             using var reader = listener.AcceptTcpClient();
             player.Connection.Session = new("cospri-test", writer.GetStream(), new ConnectionCiphers(new byte[64], false));
-            var session = new Game.ProjectileSession(player);
+            using var reading = new CancellationTokenSource();
+            var inbox = new ClientInbox();
+            player.Frames.Attach(player, inbox, reading);
             try
             {
-                Assert.False(Game.ReleaseItemCriticalTrigger(player, session, bothHands, critical: false, hostile: true, (20, 0), 10));
-                Assert.False(Game.ReleaseItemCriticalTrigger(player, session, bothHands, critical: true, hostile: false, (20, 0), 10));
-                Assert.True(Game.ReleaseItemCriticalTrigger(player, session, bothHands, critical: true, hostile: true, (20, 0), 10));
-                session.AdvanceTo(0);
-                var releasedSkills = session.Runtime.Projectiles.Select(p => ((ProjectileOffense)p.Use.Payload!).SourceSkill).ToHashSet();
-                Assert.Contains(bothHands[0].Spells[0].Skill, releasedSkills);
-                Assert.Contains(bothHands[1].Spells[0].Skill, releasedSkills);
+                await player.Frames.Run(async () =>
+                {
+                    // Release and its asynchronous output both read the area's stat stores.
+                    var session = new Game.ProjectileSession(player);
+                    try
+                    {
+                        Assert.False(Game.ReleaseItemCriticalTrigger(player, session, bothHands, critical: false, hostile: true, (20, 0), 10));
+                        Assert.False(Game.ReleaseItemCriticalTrigger(player, session, bothHands, critical: true, hostile: false, (20, 0), 10));
+                        Assert.True(Game.ReleaseItemCriticalTrigger(player, session, bothHands, critical: true, hostile: true, (20, 0), 10));
+                        session.AdvanceTo(0);
+                        var releasedSkills = session.Runtime.Projectiles.Select(p => ((ProjectileOffense)p.Use.Payload!).SourceSkill).ToHashSet();
+                        Assert.Contains(bothHands[0].Spells[0].Skill, releasedSkills);
+                        Assert.Contains(bothHands[1].Spells[0].Skill, releasedSkills);
+                    }
+                    finally
+                    {
+                        session.Invalidate();
+                        await session.OutputCompleted;
+                    }
+                });
             }
-            finally { session.Invalidate(); player.Connection.WorldOutput.Close(); }
+            finally
+            {
+                player.Closed = true;
+                inbox.Complete();
+                player.Frames.Detach(player);
+                player.Connection.WorldOutput.Close();
+            }
         }
         finally
         {
