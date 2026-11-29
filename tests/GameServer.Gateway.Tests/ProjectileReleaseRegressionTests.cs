@@ -8,9 +8,10 @@ namespace GameServer.Gateway.Tests;
 public sealed class ProjectileReleaseRegressionTests
 {
     [Fact]
-    public void Spectral_throw_approach_uses_the_equipped_variant_and_projectile_speed_modifiers()
+    public async Task Spectral_throw_approach_uses_the_equipped_variant_and_projectile_speed_modifiers()
     {
-        using var fixture = new TriggeredSummonTests.Fixture();
+        var clock = new Clock();
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
         var player = Prepare(fixture, 1, "Rusted Sword");
         (int Range, int Precision)? Reach(params (string Name, int Level)[] gems)
         {
@@ -58,6 +59,36 @@ public sealed class ProjectileReleaseRegressionTests
             Assert.Equal((87, 4), Reach(("Spectral Throw of Materialising", 1)));
         Assert.Null(Reach(("Double Strike", 1)));
         Assert.Null(Reach(("Molten Strike", 1)));
+
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            ushort skill = fixture.Equip(("Spectral Throw", 1), ("Faster Projectiles Support", 1)).First();
+            Assert.True(await Game.CastGemSkill(player, skill, (100, 100), (197, 100), sequence: 0x8001));
+            clock.At += 1.1;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            var flight = Assert.Single(fixture.Session.Runtime.Projectiles);
+            // 138 cells/s, decelerating at 100 cells/s²: the supported weapon reaches 95.22 cells
+            // from its muzzle in 1.38 s, placing the target inside the real outgoing sweep.
+            fixture.Session.AdvanceTo(flight.CreatedAt + ProjectileRuntime.Time(1.37));
+            Assert.Equal(0, flight.Phase);
+            Assert.InRange(flight.Position.X - flight.Use.Origin.X, 95.10, 95.23);
+            fixture.Session.AdvanceTo(flight.CreatedAt + ProjectileRuntime.Time(1.381));
+            Assert.Equal(1, flight.Phase);
+            Assert.InRange(flight.Position.X - flight.Use.Origin.X, 95.15, 95.23);
+
+            var wall = new ProjectileRuntime(new Arena(wall: true));
+            wall.Release(flight.Use with { ReturnPoint = new(100, 100) });
+            wall.AdvanceTo(ProjectileRuntime.Time(.8));
+            var blocked = Assert.Single(wall.Projectiles);
+            Assert.Equal(0, blocked.Phase);
+            Assert.InRange(blocked.Position.X, 124.49, 124.51);
+            wall.AdvanceTo(ProjectileRuntime.Time(1.45));
+            Assert.Equal(1, blocked.Phase);
+            Assert.True(blocked.Position.X < 124.49);
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
     }
 
     [Theory]

@@ -287,15 +287,24 @@ public static partial class Game
         {
             bool materialising = effect == "SpectralThrowAltX";
             double thrown = use.Profile.Speed;
-            double deceleration = Math.Max(.01, SpectralThrowDeceleration(Get) / 100d);
+            float deceleration = selfThrown ? Math.Max(0, SpectralThrowDeceleration(Get)) : 0;
+            double trapDeceleration = spectralTrap ? Math.Max(.01, 1 + Get(Stat.SpectralThrowProjectileDecelerationPlusPct) / 100d) : 1;
+            int variation = selfThrown ? Get(Stat.ProjectileSpeedVariationPlusPctFinalWithMeleeWeaponAttacks) : 0;
+            int nominal = variation != 0 ? SpectralThrowSpeedPercent(Player, Own) : 0;
+            IProjectileLegs Weapon(int index)
+            {
+                int varied = SpectralThrowVariedSpeed(nominal, variation, sequence, (uint)index + 2, use.Emitter.Id, repeatsLeft);
+                double factor = (1 + .01f * varied) / (1 + .01f * nominal);
+                return new SelfThrownWeapon(thrown, factor, deceleration, materialising);
+            }
             return use with
             {
                 // Its hits showed no blood or particles without the 0x1af the ordinary arrow sends (live 2026-11-02).
                 Payload = selfThrown ? (ProjectileOffense)use.Payload! with { HitPacket = true, ActionSequence = sequence } : use.Payload,
                 Profile = use.Profile with
                 {
-                    Legs = _ => new SpectralThrowLegs(thrown, deceleration, returnAtWall: materialising),
-                    LegLeash = SpectralThrowLegs.Leash(thrown, deceleration), ReturnOvershoot = 0,
+                    Legs = selfThrown ? Weapon : _ => new SpectralThrowLegs(thrown, trapDeceleration),
+                    LegLeash = selfThrown ? 0 : SpectralThrowLegs.Leash(thrown, trapDeceleration), ReturnOvershoot = 0,
                     ReturnSpeedMultiplier = use.Profile.ReturnSpeedMultiplier * SpectralThrowLegs.ReturnSpeedMultiplier
                 }
             };

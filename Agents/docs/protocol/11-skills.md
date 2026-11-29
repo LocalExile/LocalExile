@@ -2156,7 +2156,9 @@ Native flight/contact logic resides in action/Positioned paths, not this small c
   Spectral Throw's row is `Metadata/Projectiles/ThrownWeapon` (1000). Its action (ThrownWeaponProjectile, HASH16
   0xcf7b) draws its own weapon, as a spell does, so the server sends none. Frida 2026-11-02
   (`scripts/re/frida/trace-projectile-path.js`, Positioned path of the client's object): the weapon slows evenly to a
-  stop 42 cells out over 0.85 s whatever the aim, rests 0.26 s, then speeds back to the thrower in about 0.84 s.
+  stop roughly 42 cells out on a stock throw, then speeds back to the thrower. The 3.29.3d outbound position is
+  initial speed times elapsed time minus half the deceleration times elapsed time squared. Faster Projectiles
+  therefore extends both the outward distance and the time to turn. The flight turns early at 130 cells.
   The release is not a throw clip: the class ACTs map `SpectralThrow = "@Melee"`, and with a one-handed sword, mace or
   axe and a shield (there is no one-handed mace or axe stance) that Melee alternates the views
   `attack_sword_shield_01a`/`01b` of `doublestrike_sword_shield`. Each view plays at its length over its ACT

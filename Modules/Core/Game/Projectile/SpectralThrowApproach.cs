@@ -17,22 +17,25 @@ public static partial class Game
         int Get(uint key) => PlayerStat(key) + Own(key);
         int speedPct = SpectralThrowSpeedPercent(PlayerStat, Own);
         int variation = Get(Stat.ProjectileSpeedVariationPlusPctFinalWithMeleeWeaponAttacks);
-        if (variation != 0)
-        {
-            // The approach belongs to the root action, before a projectile or repeat gets its derived id.
-            var random = new AnimationVariantSelector.NativeRandom([sequence, 0, player.Id, 0, 0, 0, 0, 0]);
-            float t = random.Uniform(2001) / 2000f;
-            float factor = 1 + (-variation + (2f * variation) * t) / 100f;
-            speedPct = Math.Max(-99, (int)MathF.Floor((100f + speedPct) * factor + .5f) - 100);
-        }
+        speedPct = SpectralThrowVariedSpeed(speedPct, variation, sequence, 0, player.Id, 0);
         float speed = row.Value.Int("ProjectileSpeed") * .092f * (1 + speedPct * .01f);
         float deceleration = SpectralThrowDeceleration(Get);
         // Preserve the native float operations at integer reach boundaries. A zero deceleration yields
         // no representable turnaround range and the Actor normalizes that range to its minimum of one.
-        float time = speed / deceleration;
-        float reach = speed * time - .5f * deceleration * time * time + 2.76f;
+        float reach = SelfThrownWeapon.DistanceAt(speed, deceleration, speed / deceleration) + 2.76f;
         int range = float.IsFinite(reach) ? (int)Math.Clamp((double)reach, 1, int.MaxValue) : 1;
         return (range, row.Value.Int("CollisionRadius") + 2);
+    }
+
+    // Common speed helper 0x141bb6080 seeds a fresh draw from this action's identity. The root uses
+    // derived id zero; each detached projectile uses 2 + its index and the enclosing repeat count.
+    static int SpectralThrowVariedSpeed(int speedPct, int variation, ushort sequence, uint derived, uint owner, uint repeats)
+    {
+        if (variation == 0) return speedPct;
+        var random = new AnimationVariantSelector.NativeRandom([sequence, derived, owner, repeats, 0, 0, 0, 0]);
+        float t = random.Uniform(2001) / 2000f;
+        float factor = 1 + (-variation + (2f * variation) * t) / 100f;
+        return (int)Math.Clamp((double)MathF.Floor((100f + speedPct) * factor + .5f) - 100, -99, int.MaxValue);
     }
 
     // Both the selected skill record and its approach read this integer. Include character equipment,
