@@ -101,7 +101,9 @@ public static class ChargeGains
 
     static readonly Rule[] LegacyHitChances =
     [
-        new(Stat.AddFrenzyChargeOnSkillHitPct, ChargeType.Frenzy, (e, _) => e is ChargeEvent.Hit),
+        // Once per skill use (primary hit only): Flicker Strike's 15% and other on-skill-hit frenzy chances
+        // cannot grant multiple charges from one swing hitting several enemies (Ancestral Call + Melee Splash).
+        new(Stat.AddFrenzyChargeOnSkillHitPct, ChargeType.Frenzy, (e, _) => e is ChargeEvent.Hit { Primary: true }),
         new(Stat.AddPowerChargeOnHitPct, ChargeType.Power, (e, _) => e is ChargeEvent.Hit),
         new(Stat.AddPowerChargeOnSkillHitPct, ChargeType.Power, (e, _) => e is ChargeEvent.Hit),
     ];
@@ -233,6 +235,8 @@ public static class ChargeGains
         foreach (var rule in rules)
         {
             if (!rule.When(e, weapon)) continue;
+            // Once-per-skill-use cap for add_frenzy_charge_on_skill_hit_% across both world fx_rules and legacy rules.
+            if (e is ChargeEvent.Hit { Primary: false } && rule.Stat == Stat.AddFrenzyChargeOnSkillHitPct) continue;
             int value = get(rule.Stat) + (skill?.Invoke(rule.Stat) ?? 0);
             int chance = rule.Flag ? (value != 0 ? 100 : 0) : value;
             if (!Rolls(chance, rng)) continue;

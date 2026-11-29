@@ -220,6 +220,7 @@ public sealed class AreaFrames
             if (!seeded)
             {
                 if (Area is null) Area = new GameArea(player.Seed); else Area.Seed = player.Seed;
+                Area.League = Program.LeagueFor(player);
                 Rng = new AreaSeededRandom(player.Seed);
                 areaReady.TrySetResult(started = Area);
                 seeded = true;

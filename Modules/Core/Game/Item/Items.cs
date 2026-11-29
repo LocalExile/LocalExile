@@ -2004,54 +2004,81 @@ public static partial class Game
             await SendItemError(player, InstanceItems.ItemErrorItemEquipped);
             return;
         }
-        if (RefusedByState(player, used.Item, target.Item) is ushort stateError)
-        {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is {(target.Item.Mirrored ? "mirrored" : "corrupted")}{where}");
-            await SendItemError(player, stateError);
-            return;
-        }
-        if (GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is { } refusal)
-        {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, {refusal}{where}");
-            return;
-        }
-        bool isEssence = type is not null && EssencesFor(player).Contains(type.Hash);
-        // Mirror of Kalandra: a mirrored copy of the target goes onto the (empty) cursor, as if picked up, for the player to
-        // place; the target stays as it was and its place gets no message.
-        if (type?.Id == CurrencyEffects.MirrorOfKalandra)
-        {
-            if (CurrencyEffects.Mirror(target.Item, RollsFor(player)) is not { } copy || items.Items(PlayerInventories.Cursor).Count > 0)
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Mirror of Kalandra on item {target.Id}: refused (corrupted / mirrored / unique / unsupported class or map tier / unmodifiable / no mods / cursor not empty){where}");
-                return;
-            }
-            if (await CommitUse(player, items, stash, usedSpot, targetSpot, type.Name, null, copy) is not { Held: { } held }) return;
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Mirror of Kalandra ({used.Id}) on item {target.Id}: copy {held.Id} on the cursor{where}");
-            return;
-        }
-        // What the currency makes of the target, or null (nothing happens, nothing is spent).
-        // A corrupted item takes no currency but a Scroll of Wisdom and Tainted currency (which needs one). A mirrored item takes
-        // no currency at all: the wiki says a mirrored copy cannot be altered in any way except a Reflective Oil, which
-        // is not modelled.
         bool foreseeing = target.Item.Foreseeing;
         var random = foreseeing ? ItemRolls.ForeseeRandom(target.Item, used.Item.TypeHash) : AreaRng(player);
-        Item? result = type?.Id == CurrencyEffects.HinekorasLock
-            ? RollsFor(player).ApplyLock(target.Item, random)
-            : target.Item.Mirrored || target.Item.Vestigial ? null
-            : target.Item.Corrupted && type?.Id != Wisdom && !CurrencyEffects.TaintedIds.Contains(type?.Id ?? "") ? null
-            : type?.Id == CurrencyEffects.FacetorsLens
-                ? (ItemsFor(player).ByHash(target.Item.TypeHash) is { } lensGemType
-                    ? CurrencyEffects.ApplyFacetorsLens(target.Item, ItemsFor(player).Gem(lensGemType), used.Item.GemExperience)
-                    : null)
-            : (!foreseeing && await GameEvents.ResolveCurrencyCrafting(player, target.Item, used.Item.TypeHash, random) is { } crafted
-                ? crafted
-                : CurrencyResult(player, target.Item, used.Item.TypeHash, random));
+        Item? result = null;
+        bool handledByCurrencyUse = false;
+        if (!target.Item.Mirrored && !target.Item.Vestigial
+            && type?.Id is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
+            && GameEvents.CurrencyUse.Any
+            && GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is null)
+        {
+            var currencyContext = new CurrencyUseContext(player, used.Item, target.Item, random, preview: false);
+            if (await GameEvents.RunCurrencyUse(currencyContext))
+            {
+                if (currencyContext.Refusal is { } modRefusal)
+                {
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, {modRefusal}{where}");
+                    if (currencyContext.ErrorCode is ushort errorCode) await SendItemError(player, errorCode);
+                    return;
+                }
+                result = currencyContext.Result;
+                handledByCurrencyUse = true;
+            }
+        }
+        bool isEssence = type is not null && EssencesFor(player).Contains(type.Hash);
+        if (!handledByCurrencyUse)
+        {
+            if (RefusedByState(player, used.Item, target.Item) is ushort stateError)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, target is {(target.Item.Mirrored ? "mirrored" : "corrupted")}{where}");
+                await SendItemError(player, stateError);
+                return;
+            }
+            if (GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is { } refusal)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? "item"} on item {use.TargetId}: refused, {refusal}{where}");
+                return;
+            }
+            // Mirror of Kalandra: a mirrored copy of the target goes onto the (empty) cursor, as if picked up, for the player to
+            // place; the target stays as it was and its place gets no message.
+            if (type?.Id == CurrencyEffects.MirrorOfKalandra)
+            {
+                if (CurrencyEffects.Mirror(target.Item, RollsFor(player)) is not { } copy || items.Items(PlayerInventories.Cursor).Count > 0)
+                {
+                    Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Mirror of Kalandra on item {target.Id}: refused (corrupted / mirrored / unique / unsupported class or map tier / unmodifiable / no mods / cursor not empty){where}");
+                    return;
+                }
+                if (await CommitUse(player, items, stash, usedSpot, targetSpot, type.Name, null, copy) is not { Held: { } held }) return;
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 Mirror of Kalandra ({used.Id}) on item {target.Id}: copy {held.Id} on the cursor{where}");
+                return;
+            }
+            // What the currency makes of the target, or null (nothing happens, nothing is spent).
+            // A corrupted item takes no currency but a Scroll of Wisdom and Tainted currency (which needs one). A mirrored item takes
+            // no currency at all: the wiki says a mirrored copy cannot be altered in any way except a Reflective Oil, which
+            // is not modelled.
+            result = type?.Id == CurrencyEffects.HinekorasLock
+                ? RollsFor(player).ApplyLock(target.Item, random)
+                : target.Item.Mirrored || target.Item.Vestigial ? null
+                : target.Item.Corrupted && type?.Id != Wisdom && !CurrencyEffects.TaintedIds.Contains(type?.Id ?? "") ? null
+                : type?.Id == CurrencyEffects.FacetorsLens
+                    ? (ItemsFor(player).ByHash(target.Item.TypeHash) is { } lensGemType
+                        ? CurrencyEffects.ApplyFacetorsLens(target.Item, ItemsFor(player).Gem(lensGemType), used.Item.GemExperience)
+                        : null)
+                : (!foreseeing && await GameEvents.ResolveCurrencyCrafting(player, target.Item, used.Item.TypeHash, random) is { } crafted
+                    ? crafted
+                    : CurrencyResult(player, target.Item, used.Item.TypeHash, random));
+        }
+        bool hasCachedForesight = foreseeing && type?.Id != CurrencyEffects.HinekorasLock
+            && player.ForesightRequest is { } foresightReq && foresightReq.TargetId == target.Id
+            && foresightReq.CurrencyId == used.Id && foresightReq.Seed == target.Item.ForeseeSeed;
+        if (!hasCachedForesight && result is not null && type?.Id != CurrencyEffects.HinekorasLock)
+            result = GameEvents.ResolveCurrencyCrafted(player, target.Item, result, used.Item.TypeHash, random, used.Item, preview: false);
         // Hinekora's Lock: the next currency commits exactly the previewed result (from 0x29d/0x2a0) and clears the
         // state; without a stored preview the seeded result is the same item. A refused currency keeps the state.
         if (foreseeing && type?.Id != CurrencyEffects.HinekorasLock)
         {
-            Item? preview = player.ForesightRequest is { } request && request.TargetId == target.Id && request.CurrencyId == used.Id
-                && request.Seed == target.Item.ForeseeSeed ? request.Preview : result;
+            Item? preview = hasCachedForesight ? player.ForesightRequest!.Value.Preview : result;
             player.ForesightRequest = null;
             result = preview is null ? null : ItemRolls.ClearForesee(preview);
         }

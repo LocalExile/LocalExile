@@ -223,6 +223,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   assembly.
 
 - Expedition in maps and Acts 6-10 supports placing explosives, detonating markers and opening excavated chests.
+  Chests and unearthed monsters credit artifacts to the account in the current league. Vendor refresh currency and
+  logbooks drop on the ground. Expedition vendor purchases and the locker's artifact display are still pending.
   The installed client produced chest loot in Forbidden Woods in Lockstep and on the Act 6 Coast in Predictive.
 - Expedition's faction leader (Tujen, Dannig) stands at an encounter and can be talked to; the other factions place
   none yet (ExpeditionEncounter.cs).
