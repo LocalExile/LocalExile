@@ -8,8 +8,9 @@ public static partial class Game
 
     static void OwnedMinionDeathEffectsLocked(Player player, GolemState.Golem dead, double now)
     {
-        if (dead.DeathEffectsApplied || !GolemCurrent(player, dead) || player.PlayerLife == 0
-            || dead.Definition.Kind is ItemHarbingerFamily or "DoedresEffigy" || SpectreGroundHex(dead.Definition.Kind) is not null) return;
+        if (dead.DeathEffectsApplied || !GolemCurrent(player, dead) || player.PlayerLife == 0 || InTown(player)
+            || dead.Definition.Kind is ItemHarbingerFamily or "DoedresEffigy" or VolatileAnomalyFamily
+            || SpectreGroundHex(dead.Definition.Kind) is not null) return;
         dead.DeathEffectsApplied = true;
         player.RecentEvents.Record(StatConditions.OwnedMinionDied, now);
         var stats = PlayerStatValues(player);

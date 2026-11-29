@@ -41,6 +41,7 @@ public sealed class WardloopAndCwdtMechanicsTests
     {
         await AssertOlrothProgenesisAndWardloopTimingAsync();
         await AssertAnnihilatingLightAndSelfHitUniquesTriggerCwdtAsync();
+        await AssertSpectralSpiritsAndPermanentMinionRetirementTriggerHeartboundAsync();
         await AssertSyndicateOperativeDaggerVolleyAsync();
         await AssertRedemptionSentryTrickshotAsync();
     }
@@ -519,6 +520,116 @@ public sealed class WardloopAndCwdtMechanicsTests
         {
             Game.AreaUpdateContext.Value = outer;
         }
+    }
+
+    static async Task AssertSpectralSpiritsAndPermanentMinionRetirementTriggerHeartboundAsync()
+    {
+        var clock = new TestClock { At = 10 };
+        using var f = new TriggeredSummonTests.Fixture(clock);
+        var player = f.Player;
+        var previous = Game.AreaUpdateContext.Value;
+        player.ProjectileRuntimeState = f.Session;
+        player.Connection.LockstepClient = false;
+        player.Connection.PlayerObjectCreated = true;
+        player.Walk.Teleport(100, 100, clock.At);
+        Game.AreaUpdateContext.Value = new(f.Lifetime, clock);
+
+        try
+        {
+            var items = Game.ItemsOf(player);
+            items.Remove(PlayerInventories.Weapon1, items.Items(PlayerInventories.Weapon1).Single().Id);
+
+            // Equip Heartbound Loop (350 physical damage taken on minion death) + Essence of Insanity weapon (3 Spectral Spirits).
+            var ring = ModItem("Moonstone Ring", ItemRarity.Unique, ("PhysicalDamageToSelfOnMinionDeathUniqueRing33", [350]));
+            items.Add(PlayerInventories.Ring1, 0, 0, ring);
+            var insanityWand = ModItem("Driftwood Wand", ItemRarity.Rare, ("SpiritMinionEssence1", [3]));
+            var wandSlot = items.Add(PlayerInventories.Weapon1, 0, 0, insanityWand);
+
+            using var lifeSub = GameEvents.PlayerStatSources.Add("Game", (p, s) =>
+                ReferenceEquals(p, player)
+                    ? new Dictionary<uint, int>(s) { [Stat.BaseMaximumLife] = s.GetValueOrDefault(Stat.BaseMaximumLife) + 10_000 }
+                    : s);
+            Game.RecomputePoolsAndSpeed(player);
+            player.PlayerLife = player.PlayerMaxLife;
+
+            // PlayerMinionsTick runs TickEquippedItemMinions and spawns 3 permanent Spectral Spirits.
+            await Game.PlayerMinionsTick(player, clock.At);
+            Assert.Equal(3, player.Summons.Fighters.Count(kv => kv.Value.Definition.Kind == "SpectralSpirit"));
+
+            // 1. Weapon swap retires all 3 Spectral Spirits and immediately deals 3 * 350 = 1050 physical self-damage.
+            uint lifeBeforeSwap = player.PlayerLife;
+            await Game.OnClientMessages([(InstanceProtocol.SwapWeaponsId, [0x00, (byte)InstanceProtocol.SwapWeaponsId, 1])], [], player);
+            await Drain(f.Session);
+            Assert.Empty(player.Summons.Fighters);
+            Assert.Equal(lifeBeforeSwap - 1050u, player.PlayerLife);
+
+            // Swap back -> re-spawn 3 Spectral Spirits -> direct unequip via SendEquipment also triggers 3 * 350 = 1050 damage.
+            await Game.OnClientMessages([(InstanceProtocol.SwapWeaponsId, [0x00, (byte)InstanceProtocol.SwapWeaponsId, 0])], [], player);
+            await Game.PlayerMinionsTick(player, clock.At + 0.1);
+            Assert.Equal(3, player.Summons.Fighters.Count(kv => kv.Value.Definition.Kind == "SpectralSpirit"));
+
+            uint lifeBeforeUnequip = player.PlayerLife;
+            IReadOnlyList<Game.PlayerSkillSource> beforeSpiritUnequip;
+            using (Game.ProjectileMutation(player, advance: false))
+                beforeSpiritUnequip = Game.CaptureGemSourceRowsLocked(player);
+            items.Remove(PlayerInventories.Weapon1, wandSlot.Id);
+            using (Game.ProjectileMutation(player, advance: false))
+                Game.ReconcileEquipmentSourceLifetimesLocked(player, beforeSpiritUnequip);
+            await Game.SendEquipment(player, items);
+            await Drain(f.Session);
+            Assert.Empty(player.Summons.Fighters);
+            Assert.Equal(lifeBeforeUnequip - 1050u, player.PlayerLife);
+
+            // 2. Permanent Stone Golem retirement triggers Heartbound Loop immediately via SendEquipment.
+            var socketed = ItemCatalog.Create(Program.Items.Find("Driftwood Wand")!) with
+            {
+                Sockets = [new(SocketColour.White, SocketedGem("Summon Stone Golem", 1))],
+                Links = [1],
+            };
+            var gemWand = items.Add(PlayerInventories.Weapon1, 0, 0, socketed);
+            await Game.SendEquipment(player, items);
+            ushort golemSkill = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "SummonStoneGolem").Id;
+            uint golemId = await Game.SummonGolem(player, golemSkill, Game.GolemData.Find("SummonStoneGolem")!, (100, 100));
+            Assert.NotEqual(0u, golemId);
+            Assert.Single(player.Golems.All);
+
+            uint lifeBeforeGolemSwap = player.PlayerLife;
+            IReadOnlyList<Game.PlayerSkillSource> beforeGolemUnequip;
+            using (Game.ProjectileMutation(player, advance: false))
+                beforeGolemUnequip = Game.CaptureGemSourceRowsLocked(player);
+            items.Remove(PlayerInventories.Weapon1, gemWand.Id);
+            using (Game.ProjectileMutation(player, advance: false))
+                Game.ReconcileEquipmentSourceLifetimesLocked(player, beforeGolemUnequip);
+            await Game.SendEquipment(player, items);
+            await Drain(f.Session);
+            Assert.Empty(player.Golems.All);
+            Assert.Equal(lifeBeforeGolemSwap - 350u, player.PlayerLife);
+
+            // 3. In Town, unequipping a minion gem MUST NOT trigger Heartbound Loop self-damage.
+            clock.At += 10.0;
+            var townWand = items.Add(PlayerInventories.Weapon1, 0, 0, socketed);
+            await Game.SendEquipment(player, items);
+            ushort townGolemSkill = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "SummonStoneGolem").Id;
+            uint townGolemId = await Game.SummonGolem(player, townGolemSkill, Game.GolemData.Find("SummonStoneGolem")!, (100, 100));
+            Assert.NotEqual(0u, townGolemId);
+            Assert.Single(player.Golems.All);
+
+            player.Use(new(0x235c, "1_1_town", 400, 400, 100, 100, (_, _) => true, []) { Sight = (_, _) => 2 });
+            Assert.True(Game.InTown(player));
+
+            uint lifeInTown = player.PlayerLife;
+            IReadOnlyList<Game.PlayerSkillSource> beforeTownUnequip;
+            using (Game.ProjectileMutation(player, advance: false))
+                beforeTownUnequip = Game.CaptureGemSourceRowsLocked(player);
+            items.Remove(PlayerInventories.Weapon1, townWand.Id);
+            using (Game.ProjectileMutation(player, advance: false))
+                Game.ReconcileEquipmentSourceLifetimesLocked(player, beforeTownUnequip);
+            await Game.SendEquipment(player, items);
+            await Drain(f.Session);
+            Assert.Empty(player.Golems.All);
+            Assert.Equal(lifeInTown, player.PlayerLife);
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
     }
 
     sealed class TestClock : IPlayerUpdateSchedule
