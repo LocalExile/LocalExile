@@ -45,8 +45,8 @@ public class SaveFilesTests : IDisposable
         // Only Windows lets a holder stop a replace: elsewhere the rename succeeds and the holder keeps the old file.
         SaveFiles.Write(Save, "old");
 
-        // Held for longer than SaveFiles waits: the write gives up.
-        using (FileHold.For(Save, FileShare.None, 4000))
+        // Keep the file locked through the entire write, including the flush before replacement.
+        using (File.Open(Save, FileMode.Open, FileAccess.Read, FileShare.None))
             Assert.ThrowsAny<Exception>(() => SaveFiles.Write(Save, "new"));
 
         Assert.Equal("old", File.ReadAllText(Save));
