@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Gateway.Tests;
@@ -118,5 +119,111 @@ public sealed class SpectreChargeRoarTests
         Game.GolemStepLocked(player, spectre, 22.5);
         Assert.False(player.Area.Buffs.HasRow(spectre.Id, Game.SoulEaterAuraRow));
         Assert.False(player.Area.Buffs.HasRow(spectre.Id, Game.SoulEaterBuffRow));
+    }
+
+    [Fact]
+    public async Task Spectre_filter_blocks_unplayable_and_range_clamping_stubs_with_zero_hot_path_alloc()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        f.Equip(("Raise Spectre", 20));
+        ushort skill = Game.GemSkillEffects(f.Player).Single().Id;
+        var definition = Game.SummonData.Find("RaiseSpectre")!;
+
+        uint scoutId = await Game.SummonFighter(f.Player, skill, definition, (100, 100),
+            restoredVariety: "Metadata/Monsters/LeagueHeist/Robot/RobotClockworkGolemColdSpectre");
+        var scout = f.Player.Summons.Fighters[scoutId];
+        var stubNothing = scout.Abilities.Single(a => a.Id == "DoLiterallyNothing");
+        var stubStance = scout.Abilities.Single(a => a.Id == "ChangeToStance1Heist");
+        var bolt = scout.Abilities.Single(a => a.Id == "MPSHeistRobotClockworkGolemBasicProjectile");
+        Assert.False(Game.SpectreActionAllowed(scout, stubNothing, false, false, 40));
+        Assert.False(Game.SpectreActionAllowed(scout, stubStance, false, false, 40));
+        Assert.True(Game.SpectreActionAllowed(scout, bolt, false, false, 40));
+
+        uint archmageId = await Game.SummonFighter(f.Player, skill, definition, (100, 100),
+            restoredVariety: "Metadata/Monsters/Axis/AxisCasterSolarisChampion");
+        var archmage = f.Player.Summons.Fighters[archmageId];
+        var triggeredInferno = archmage.Abilities.Single(a => a.Id == "MonsterWordOfInferno");
+        var fireball = archmage.Abilities.Single(a => a.Id == "MonsterFireball3Parallel");
+        Assert.False(Game.SpectreActionAllowed(archmage, triggeredInferno, false, false, 40));
+        Assert.True(Game.SpectreActionAllowed(archmage, fireball, false, false, 40));
+
+        uint blasphemerId = await Game.SummonFighter(f.Player, skill, definition, (100, 100),
+            restoredVariety: "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/GeofriMid_");
+        var blasphemer = f.Player.Summons.Fighters[blasphemerId];
+        var smite = blasphemer.Abilities.Single(a => a.Id == "AzmeriGeofriSmite");
+        Assert.True(Game.SpectreActionAllowed(blasphemer, smite, false, false, 10));
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+        {
+            _ = Game.SpectreActionAllowed(scout, stubNothing, false, false, 40);
+            _ = Game.SpectreActionAllowed(scout, bolt, false, false, 40);
+            _ = Game.SpectreActionAllowed(archmage, triggeredInferno, false, false, 40);
+            _ = Game.SpectreActionAllowed(blasphemer, smite, false, false, 10);
+        }
+        long after = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(0, after - before);
+    }
+
+    [Fact]
+    public async Task Druidic_alchemist_flask_launches_chaos_projectile_and_harpy_screech_hits_nearby()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        var clock = new TestClock { At = 1 };
+        var outer = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(Game.CombatLifetime!, clock);
+        try
+        {
+            var session = Game.ProjectilesFor(f.Player);
+            f.Equip(("Raise Spectre", 20));
+            ushort skill = Game.GemSkillEffects(f.Player).Single().Id;
+            var definition = Game.SummonData.Find("RaiseSpectre")!;
+            f.Player.Walk.Teleport(100, 100, 0);
+
+            uint druidId = await Game.SummonFighter(f.Player, skill, definition, (100, 100),
+                restoredVariety: "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/FlaskloverHigh");
+            var druid = f.Player.Summons.Fighters[druidId];
+            var flaskCast = druid.Abilities.Single(a => a.Id == "MPSAncestralDruidFlask");
+            var flaskExplode = druid.Abilities.Single(a => a.Id == "GSAncestralDruidFlaskExplode");
+            Assert.True(Game.SpectreActionAllowed(druid, flaskCast, false, false, 30));
+            Assert.False(Game.SpectreActionAllowed(druid, flaskExplode, false, false, 30));
+
+            var target1 = new SpawnedMonster("Target", new(125, 100, 0), 100, 3, 5000) { Hostile = true };
+            f.Player.Area.Monsters[940] = target1;
+            Assert.True(Game.ReleaseSpectreRoleLocked(f.Player, druid,
+                new GolemState.Action(flaskCast, 940, target1, (125, 100), clock.At, 1), clock.At));
+            session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            Assert.Contains(session.Runtime.Projectiles, p => p.Use.Emitter.Id == druid.Id);
+
+            uint harpyId = await Game.SummonFighter(f.Player, skill, definition, (100, 100),
+                restoredVariety: "Metadata/Monsters/LeagueHellscape/DemonFaction/HellscapeDemonElite1Spectre");
+            var harpy = f.Player.Summons.Fighters[harpyId];
+            var screechCast = harpy.Abilities.Single(a => a.Id == "EASHellscapeDemonElite1Screech");
+            var screechImpact = harpy.Abilities.Single(a => a.Id == "GSHellscapeDemonElite1Screech");
+            Assert.True(Game.SpectreActionAllowed(harpy, screechCast, false, false, 15));
+            Assert.False(Game.SpectreActionAllowed(harpy, screechImpact, false, false, 15));
+
+            var target2 = new SpawnedMonster("Target", new(112, 100, 0), 100, 3, 5000) { Hostile = true };
+            f.Player.Area.Monsters[941] = target2;
+            Assert.True(Game.ReleaseSpectreRoleLocked(f.Player, harpy,
+                new GolemState.Action(screechCast, 941, target2, (112, 100), clock.At, 1), clock.At));
+            Assert.True(target2.Life < 5000);
+        }
+        finally
+        {
+            Game.AreaUpdateContext.Value = outer;
+        }
+    }
+
+    sealed class TestClock : IPlayerUpdateSchedule
+    {
+        public double At = 1;
+        public double Now(Player player) => At;
+        public Task Wait(int milliseconds, CancellationToken stopping)
+        {
+            stopping.ThrowIfCancellationRequested();
+            At += milliseconds / 1000d;
+            return Task.CompletedTask;
+        }
     }
 }
