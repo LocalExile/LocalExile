@@ -761,9 +761,11 @@ public static partial class Game
         {
             var items = active.ToArray();
             var itemBonuses = ItemBonuses(items);
-            var grantedAttrs = GrantedPassiveAttributes(player, tree, allocated, forbidden, itemBonuses, precollectedGranted);
+            var extraGranted = precollectedGranted ?? (GameEvents.GrantedPassives.Any ? GameEvents.CollectGrantedPassives(player, itemBonuses) : null);
+            var grantedAttrs = GrantedPassiveAttributes(player, tree, allocated, forbidden, itemBonuses, extraGranted);
             var raw = ItemModStats.RawAttributes(itemBonuses, ItemsFor(player).Mods);
             foreach (var (name, value) in passiveAttributes) raw[name] = raw.GetValueOrDefault(name) + value;
+            AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, raw, extraGranted);
             if (grantedAttrs is not null)
                 foreach (var (name, value) in grantedAttrs) raw[name] = raw.GetValueOrDefault(name) + value;
             // Independent equipment-count modifiers settle before comparisons that read those final attributes.
@@ -772,6 +774,7 @@ public static partial class Game
             {
                 var next = ItemModStats.RawAttributes(itemBonuses, ItemsFor(player).Mods, ConditionSubject(raw, items), Stats.Has);
                 foreach (var (name, value) in passiveAttributes) next[name] = next.GetValueOrDefault(name) + value;
+                AnointPassives.AddAttributes(items, catalog.Mods, tree, allocated, tattoos, next, extraGranted);
                 if (grantedAttrs is not null)
                     foreach (var (name, value) in grantedAttrs) next[name] = next.GetValueOrDefault(name) + value;
                 bool same = raw.Count == next.Count && raw.All(p => next.TryGetValue(p.Key, out long value) && p.Value == value);
@@ -841,6 +844,7 @@ public static partial class Game
         // Keep the actual active equipment set before Kalandra's Touch reflection or Necromantic Aegis filtering
         // so influence thresholds (Bound By Destiny) count genuine equipped items without double-counting reflections.
         var equippedActive = active;
+        var anointedNodes = AnointPassives.Apply(equippedActive, catalog.Mods, tree, allocated, tattoos, passives, LeagueFor(player).HardMode);
         // Kalandra's Touch: the opposite active ring's modifiers once more (RingReflections).
         active = AbyssJewels.Sources(active.Concat(RingReflections(equipment, i => !inactive.Contains(i.Id), catalog.Mods)),
             catalog).ToArray();
@@ -848,16 +852,17 @@ public static partial class Game
         // whose stats become the character's, before the raw attributes and the item sum read it.
         active = WithQuiverModifierEffect(active, catalog, passives);
         var itemBonuses = ItemBonuses(active);
-        // Additional passives granted by active items or mod rules (deduplicated against the allocated tree and Forbidden
-        // Flame/Flesh). Their attribute inputs already participated in ResolveEquipment via RawAttributes; pass the
-        // collected set into the final RawAttributes call below so it is neither re-collected nor double-counted.
+        // Additional passives granted by active items or mod rules (deduplicated against the allocated tree, anointed
+        // equipment passives, and Forbidden Flame/Flesh). Their attribute inputs already participated in ResolveEquipment
+        // via RawAttributes; pass the collected set into the final RawAttributes call below so it is neither re-collected nor double-counted.
         var extraPassives = GameEvents.CollectGrantedPassives(player, itemBonuses);
         if (extraPassives is { Count: > 0 })
         {
             List<ushort>? appliedGranted = null;
             foreach (ushort graphId in extraPassives)
             {
-                if (allocated.Contains(graphId) || graphId == forbiddenGranted || tree.Find(graphId) is not { } passive)
+                if (allocated.Contains(graphId) || graphId == forbiddenGranted || anointedNodes.Contains(graphId)
+                    || tree.Find(graphId) is not { } passive)
                     continue;
                 var stats = passive.IsAscendancy && selectedDefinition is not null
                     ? AscendancyPolicies.NodeStats(player, selectedDefinition, graphId, passive.Stats) : passive.Stats;
@@ -892,9 +897,10 @@ public static partial class Game
         foreach (var (key, value) in ConditionalRings(equipment, active).Flags) qualifiedSlotFlags[key] = value;
         conditionFlags = qualifiedSlotFlags;
         var curseInputs = SelfCurseConditionInputs(player, itemBonuses, passives, conditionNow, recentEvents);
-        bool cursed = Stat.CursedByVulnerability is var cursedKey && curseInputs.GetValueOrDefault(cursedKey) != 0;
+        bool cursedByVulnerability = Stat.CursedByVulnerability is var cursedKey && curseInputs.GetValueOrDefault(cursedKey) != 0;
+        bool cursed = PlayerIsCursed(player, curseInputs, conditionNow, cursedByVulnerability);
         auraEffects = StatConditions.AuraSet(AffectingAuras(player).Where(a => a.EffectId != "Vulnerability").Select(a => a.EffectId)
-            .Concat(cursed ? ["Vulnerability"] : []));
+            .Concat(cursedByVulnerability ? ["Vulnerability"] : []));
         bool lowLife = CriticalOnLowLife(player, curseInputs);
         conditionFlags = new Dictionary<string, bool>(conditionFlags)
         {
@@ -902,7 +908,7 @@ public static partial class Game
             ["_while_not_low_life"] = player.PlayerLife > 0 && !lowLife,
             ["_while_not_on_low_life"] = player.PlayerLife > 0 && !lowLife,
             ["_while_on_full_life"] = CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, curseInputs),
-            ["cursed_by_vulnerability"] = cursed,
+            ["cursed_by_vulnerability"] = cursedByVulnerability,
             ["_while_cursed"] = player.PlayerLife > 0 && cursed,
             ["_while_not_cursed"] = player.PlayerLife > 0 && !cursed,
             ["_while_blinded"] = conditionFlags.GetValueOrDefault("_while_blinded")
@@ -950,7 +956,7 @@ public static partial class Game
         // four seconds (RecentEvents), and the attributes an "if you have at least N X" id compares. A condition it
         // cannot answer stays unmodelled and keeps its previous behaviour rather than counting wrongly.
         var conditionSubject = ConditionSubject(rawAttributes, active, equippedActive);
-        var sources = ItemModStats.Plus(FoldPassiveConditions(passives, conditionSubject),
+        var sources = ItemModStats.Plus(FoldPassiveConditions(passives, conditionSubject, out bool hasConditionalPassives),
             ItemModStats.Global(itemBonuses, ItemsFor(player).Mods, Stats, conditionSubject));
         // The tree's base_devotion and the item's ..._per_10_devotion stats meet here: replace the latter with their
         // normal stat at floor(Devotion / 10) steps before the pools and panels read this view.
@@ -972,7 +978,7 @@ public static partial class Game
             // Keep the read set across the replacement: the new map is a requalification of the same build.
             conditionFlags = conditionFlags is ReadFlags recorded ? recorded.Rewrap(chargeFlags) : chargeFlags;
             var passSubject = ConditionSubject(rawAttributes, active, equippedActive);
-            sources = ItemModStats.Plus(FoldPassiveConditions(passives, passSubject),
+            sources = ItemModStats.Plus(FoldPassiveConditions(passives, passSubject, out hasConditionalPassives),
                 ItemModStats.Global(itemBonuses, ItemsFor(player).Mods, Stats, passSubject));
             DevotionStats.Apply(sources, Stats, conditionFlags);
             GrandSpectrum.Apply(sources, Stats);
@@ -1069,7 +1075,10 @@ public static partial class Game
                     + Math.Min(40L, (long)count * perMineMultiplier));
         }
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
-            extraModsRev, grantedPassivesRev);
+            extraModsRev, grantedPassivesRev)
+        {
+            HasConditionalPassives = hasConditionalPassives,
+        };
         PublishQualifiedItemLifeReservationPercent(player, qualifiedItemReservationPercent);
         player.Connection.Performance.LookupMiss(probe, missed);
         return (sources, attributes, inactive, wornItems);
@@ -1081,14 +1090,24 @@ public static partial class Game
     /// answer, a stat with a consumer of its own (<c>DedicatedConsumers</c>) and an id whose plain name this build does
     /// not know all keep their previous behaviour, so nothing that counted before stops counting.</summary>
     internal static Dictionary<uint, int> FoldPassiveConditions(IReadOnlyDictionary<uint, int> passives,
-        StatConditions.Subject subject)
+        StatConditions.Subject subject) => FoldPassiveConditions(passives, subject, out _);
+
+    internal static Dictionary<uint, int> FoldPassiveConditions(IReadOnlyDictionary<uint, int> passives,
+        StatConditions.Subject subject, out bool hasConditionalPassives)
     {
+        hasConditionalPassives = false;
         var folded = new Dictionary<uint, int>(passives.Count);
         void Add(uint key, int value) => folded[key] = ActorScale.Add(key, folded.GetValueOrDefault(key), value);
         foreach (var (key, raw) in passives)
         {
             if (Stats.Name(key) is not { } name) { Add(key, raw); continue; }
             var state = StatConditions.Of(name, subject);
+            if (state is StatConditions.State.Holds or StatConditions.State.Fails
+                || StatConditions.IsActiveNonVaalSkillMinionCoefficient(name)
+                || OwnedCountItemStats.IsCoefficient(key)
+                || IsFlaggedItemStat(key)
+                || key is Stat.MovementSpeedPlusPctWhileNotUsingFlask or Stat.OnslaughtEffectPlusPct)
+                hasConditionalPassives = true;
             if (!StatConditions.Counts(state)) continue;
             int value = StatConditions.Counted(name, raw, state, subject, Stats.Has, out var targets);
             if (targets is null) Add(key, value);
@@ -1321,7 +1340,10 @@ public static partial class Game
     }
 
     public sealed record StatSourcesResult(StatSourcesKey Key, Dictionary<uint, int> Sources, AttributeModifiers Attributes,
-        HashSet<uint> Inactive, List<ItemModStats.Worn> Worn, long ItemExtraModsRevision = 0, long GrantedPassivesRevision = 0);
+        HashSet<uint> Inactive, List<ItemModStats.Worn> Worn, long ItemExtraModsRevision = 0, long GrantedPassivesRevision = 0)
+    {
+        public bool HasConditionalPassives { get; init; }
+    }
 
     // Only raw attribute keys are inputs. A final pool/panel attribute must never feed the flat bucket on a rebuild.
     public static AttributeModifiers AttributeInputs(IReadOnlyDictionary<uint, long> raw) =>
@@ -1559,7 +1581,11 @@ public static partial class Game
         }
         int RawCritical(uint name) => (int)Math.Clamp(RawCriticalSum(name), int.MinValue, int.MaxValue);
         long attackIncrease = AttackBaseCriticalStrike.IncreasedSum(activeWeapon, RawCriticalSum);
-        long spellIncrease = RawCriticalSum(Stat.CriticalStrikeChancePlusPct) + RawCriticalSum(Stat.SpellCriticalStrikeChancePlusPct);
+        long spellIncrease = RawCriticalSum(Stat.CriticalStrikeChancePlusPct)
+            + RawCriticalSum(Stat.SpellCriticalStrikeChancePlusPct)
+            + (activeWeapon.Shield ? RawCriticalSum(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
+            + (activeWeapon.Bow ? RawCriticalSum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
+            + (activeWeapon.Staff ? RawCriticalSum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0);
         long groundAccuracy = OwnConsecratedGroundAccuracy(player, sources.GetValueOrDefault);
         long RawAccuracy(uint name)
         {
@@ -2008,7 +2034,10 @@ public static partial class Game
         // Unconditional critical strike chance and multiplier passives: generic, attack/melee/weapon-shape and spell.
         // Timed or enemy-state conditions are not modelled.
         long criticalChance = AttackBaseCriticalStrike.IncreasedSum(weapons, name => Get(name));
-        long spellCriticalChance = (long)Get(Stat.CriticalStrikeChancePlusPct) + Get(Stat.SpellCriticalStrikeChancePlusPct);
+        long spellCriticalChance = (long)Get(Stat.CriticalStrikeChancePlusPct) + Get(Stat.SpellCriticalStrikeChancePlusPct)
+            + (weapons.Shield ? Get(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
+            + (weapons.Bow ? Get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
+            + (weapons.Staff ? Get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0);
         int criticalMultiplier = Get(Stat.BaseCriticalStrikeMultiplierPlus)
             + (weapons.Melee ? Get(Stat.Of("melee_critical_strike_multiplier_+")) + Get(Stat.MeleeWeaponCriticalStrikeMultiplierPlus) : 0)
             + (weapons.OneHandMelee ? Get(Stat.OneHandedMeleeCriticalStrikeMultiplierPlus) : 0)
@@ -2024,7 +2053,9 @@ public static partial class Game
             + (weapons.Staff ? Get(Stat.StaffCriticalStrikeMultiplierPlus) + Get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0)
             + (Get(Stat.TinctureApplied) != 0 ? Get(Stat.CriticalStrikeMultiplierPlusWithTincturedWeapons) : 0);
         int spellCriticalMultiplier = Get(Stat.BaseCriticalStrikeMultiplierPlus)
-            + Get(Stat.BaseSpellCriticalStrikeMultiplierPlus) + Get(Stat.SpellCriticalStrikeMultiplierPlus);
+            + Get(Stat.BaseSpellCriticalStrikeMultiplierPlus) + Get(Stat.SpellCriticalStrikeMultiplierPlus)
+            + (weapons.Bow ? Get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingBow) : 0)
+            + (weapons.Staff ? Get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0);
         // Overwhelm's per-nearby-enemy multiplier joins the generic one (client 0x14276e1f0), for attacks and spells.
         int nearbyMultiplier = (int)Slayer.CritMultiplierFromNearby(Get);
         criticalMultiplier += nearbyMultiplier;
@@ -2179,7 +2210,8 @@ public static partial class Game
         {
             ConvertSuppressionToSpellDodge = Get(Stat.KeystoneAcrobatics) != 0,
             BaseSpellDodgeChance = Get(Stat.ChanceToDodgeSpellsPct),
-            NoEnergyShield = Get(Stat.KeystoneMiracleOfThaumaturgy) != 0 || Get(Stat.KeystoneVoranasAdaption) != 0,
+            NoEnergyShield = Get(Stat.KeystoneMiracleOfThaumaturgy) != 0 || Get(Stat.KeystoneVoranasAdaption) != 0
+                || Get(Stat.NoEnergyShield) != 0,
             NoEnergyShieldFromIntelligence = Get(Stat.KeystoneSolipsism) != 0,
         };
     }

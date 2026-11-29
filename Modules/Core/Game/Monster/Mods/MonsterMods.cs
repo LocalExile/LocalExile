@@ -551,6 +551,9 @@ public static partial class Game
     {
         if (m.Effects[Stat.BaseCannotBeDamaged] > 0) return 0;
         var resistance = MonsterHitResistance(m, type, default, now);
+        // Ramako, Sun's Light: nearby enemies' Fire Resistance against Damage over Time is -20% (0% in Hardmode) while stationary.
+        if (type == DamageType.Fire && RamakoFireDotResistance(m) is int ramakoResist)
+            resistance = resistance with { Value = ramakoResist };
         double increasedTaken = type switch
         {
             DamageType.Physical => (double)m.Effects[Stat.PhysicalDamageTakenPlusPct] + MaimedPhysicalTaken(m, now),
@@ -630,8 +633,10 @@ public static partial class Game
             if (perSecond > 0)
                 recovery = perSecond * Integrate(static (first, last) => Math.Max(0, last - first));
             if (m.PeriodicLifeRegenStarted is double start)
-                periodicRecovery = (double)m.MaxLife * periodic / 6000 * Integrate((first, last) => last > first
-                    ? PeriodicRegenSeconds(last - start) - PeriodicRegenSeconds(first - start) : 0);
+                periodicRecovery = (double)m.MaxLife * periodic / 6000
+                    * Math.Max(0, 1 + m.Effects[Stat.LifeRegenerationRatePlusPct] / 100.0)
+                    * Integrate((first, last) => last > first
+                        ? PeriodicRegenSeconds(last - start) - PeriodicRegenSeconds(first - start) : 0);
 
             double Integrate(Func<double, double, double> window)
             {

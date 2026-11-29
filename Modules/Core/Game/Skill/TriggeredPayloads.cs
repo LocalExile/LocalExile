@@ -40,6 +40,8 @@ public static partial class Game
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
         if (skill.Name is null || !TriggerPayloadAvailable(player, gem)) return null;
+        if (brandOrigin is null && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease))
+            return botRelease;
         uint preferredTarget = triggerTarget != 0 ? triggerTarget : brandedTarget?.ObjectId ?? 0;
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
             return PrepareTriggeredAmbush(player, session, gem, id, preferredTarget, aim, current);

@@ -220,7 +220,7 @@ public sealed class WarcryExertionTests
             if (ReferenceEquals(owner, player)) stats[Stat.GlobalAlwaysHit] = 1;
             return stats;
         });
-        var near = new SpawnedMonster("inside either wave", new(115, 100, 0), 0, 0, 1_000_000);
+        var near = new SpawnedMonster("inside either wave", new(110, 100, 0), 0, 0, 1_000_000);
         var far = new SpawnedMonster("outside the regular wave", new(167, 100, 0), 0, 0, 1_000_000);
         player.Area.Monsters.Add(901, near);
         player.Area.Monsters.Add(902, far);
@@ -248,7 +248,7 @@ public sealed class WarcryExertionTests
 
             player.NextAttackAt = 0;
             uint previousLife = near.Life;
-            Assert.True(await Game.CastGemSkill(player, strike.Id, origin, (115, 100), 901));
+            Assert.True(await Game.CastGemSkill(player, strike.Id, origin, (110, 100), 901));
             Assert.True(near.Life < previousLife);
             for (int i = 0; i < 6; i++) await Slam(true);
             await Slam(false);
