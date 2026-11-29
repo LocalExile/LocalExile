@@ -12,7 +12,7 @@ public sealed class Act11EnvoyMavenTests
     {
         using var fixture = new TriggeredSummonTests.Fixture();
         var player = fixture.Player;
-        var data = Program.WorldOf(player).CharacterData;
+        var data = Program.WorldOf(player).AccountData;
 
         // 1. Pick three distinct witnessable Atlas maps and persist them as Maven-witnessed.
         var witnessable = AtlasProgress.Maps.Where(n => n.IsWitnessable && n.AreaHashes.Count > 0).Take(3).ToList();

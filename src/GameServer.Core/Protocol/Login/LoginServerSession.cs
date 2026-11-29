@@ -94,8 +94,11 @@ public sealed class LoginServerSession(AccountService accounts)
             return [CharacterList(), new U16Message(0x0f, ResultLeagueDoesNotExist)];
         // Last played now: the character screen selects it next time (CharacterList's B28).
         accounts.Touch(Session.AccountId, chosen.Id, chosen.AreaId);
-        CharacterName = chosen.Name;
-        CharacterId = chosen.Id;
+        lock (_activeCharacterLock)
+        {
+            _characterName = chosen.Name;
+            _characterId = chosen.Id;
+        }
         CharacterLeague = Leagues.ResolveSavedLeague(chosen.League);
         CharacterClass = chosen.Class;
         CharacterLevel = chosen.Level;
@@ -109,9 +112,24 @@ public sealed class LoginServerSession(AccountService accounts)
         return [InstanceAssignment(0x235c, Keyring.NewTicket())];
     }
 
+    private readonly Lock _activeCharacterLock = new();
+    private string? _characterName;
+    private Guid? _characterId;
+
     /// <summary>The character chosen with Play (0x0e), once in game.</summary>
-    public string? CharacterName { get; private set; }
-    public Guid? CharacterId { get; private set; }
+    public string? CharacterName { get { lock (_activeCharacterLock) return _characterName; } }
+    public Guid? CharacterId { get { lock (_activeCharacterLock) return _characterId; } }
+
+    /// <summary>Clears the active character once Auth confirms its latest instance connection left.</summary>
+    public void ClearActiveCharacter(string name)
+    {
+        lock (_activeCharacterLock)
+        {
+            if (!string.Equals(_characterName, name, StringComparison.OrdinalIgnoreCase)) return;
+            _characterName = null;
+            _characterId = null;
+        }
+    }
 
     /// <summary>The chosen character's offered or historical league (null if neither catalog knows it).</summary>
     public League? CharacterLeague { get; private set; }
@@ -210,7 +228,7 @@ public sealed class LoginServerSession(AccountService accounts)
     /// <summary>Called with the deleted character's name (GameServer.Auth: sets its save aside).</summary>
     public Action<string>? CharacterDeleted { get; init; }
 
-    /// <summary>True when the named character currently has an active login link, ticket or instance and cannot be renamed.</summary>
+    /// <summary>True when the named character currently has an active login link, ticket or instance and cannot be renamed, deleted or migrated.</summary>
     public Func<string, bool>? IsCharacterActive { get; init; }
 
     /// <summary>Called with (oldName, newName) after a character rename commits (GameServer.Auth: migrates any legacy JSON save).</summary>
@@ -273,7 +291,12 @@ public sealed class LoginServerSession(AccountService accounts)
     {
         if (Session is null) return [];
         var c = accounts.Characters(Session.AccountId).FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
-        if (c is null || !accounts.DeleteCharacter(Session.AccountId, c.Id).Ok)
+        if (c is null)
+            return [new U16Message(DeleteCharacterResultId, ResultCharacterDoesNotExist)];
+        if (string.Equals(CharacterName, c.Name, StringComparison.OrdinalIgnoreCase)
+            || IsCharacterActive?.Invoke(c.Name) == true)
+            return [new U16Message(DeleteCharacterResultId, ResultCharacterNameInvalid)];
+        if (!accounts.DeleteCharacter(Session.AccountId, c.Id).Ok)
             return [new U16Message(DeleteCharacterResultId, ResultCharacterDoesNotExist)];
         CharacterDeleted?.Invoke(c.Name);
         return [CharacterList(), new U16Message(DeleteCharacterResultId, ResultOk)];

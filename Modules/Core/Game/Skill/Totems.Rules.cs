@@ -963,7 +963,8 @@ public static partial class Game
         int extraShockChance = 0, CascadePulse? cascade = null, long baseChaos = 0,
         Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onHit = null, SkillCriticalRoll? sharedCritical = null,
         SupportedGem? capturedGem = null,
-        uint hexblastTarget = 0, double? ailmentDamageMore = null)
+        uint hexblastTarget = 0, double? ailmentDamageMore = null,
+        IReadOnlyList<KeyValuePair<uint, SpawnedMonster>>? selected = null)
     {
         var skill = capturedGem ?? SupportedSkill(player, totem.SkillId);
         uint? sourceLife = SkillsFor(player).EffectId(skill.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect ? totem.MaxLife : null;
@@ -985,9 +986,20 @@ public static partial class Game
         var weaponLocal = attack && !SkillsFor(player).RequiresShield(skill.Effect)
             ? HandWeapon(player, AttackHand.Main).LocalSources : null;
         var ailmentSkillStats = attack ? WithWeaponAilmentStats(skill.Stats, weaponLocal) : skill.Stats;
-        var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack)
+        var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
+            elementalSkill: IsElementalSkill(player, skill.Effect))
             .ForWeapon(weaponLocal);
         bool hexblast = hexblastTarget != 0;
+        string? effect = SkillsFor(player).EffectId(skill.Effect);
+        bool shockConduit = ConsumesConduitShock(effect);
+        bool reap = IsReap(effect);
+        var bloodDebuff = !attack && IsBloodSpell(effect)
+            ? CaptureBloodSpell(player, totem.SkillId, reap, caster, skill.Stats,
+                reap ? damageMore * BloodChargeDamageMore(player, skill.Stats.GetValueOrDefault) : damageMore,
+                ProjectileWorldTime(player), totem: true)
+            : null;
+        ushort feedbackSequence = ConduitFeedbackSequence(effect, sequence);
+        int conduitHitPct = shockConduit ? skill.Stats.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool splash = false;
         bool specificAilments = hexblast || ailmentDamageMore.HasValue;
         var ignite = specificAilments ? SupportedIgnite(player, totem.SkillId, spell: true, caster, capturedInputs: inputs) : default;
@@ -996,12 +1008,23 @@ public static partial class Game
         {
             double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
             var targetAt = m.Walk.Position(now);
-            if (!TotemTargetable(m) || cascade is not null && m.WorldHidden || MonsterAsleep(player, id) || Dist(targetAt, centre) > radius
+            if (!TotemTargetable(m) || cascade is not null && m.WorldHidden || MonsterAsleep(player, id)
+                || selected is null && Dist(targetAt, centre) > radius
                 || hexblast && !SpellTotemTargetable(player, id, m)
                 || covers?.Invoke(targetAt) == false || targetFilter?.Invoke(id, targetAt) == false) return;
-            if (attack && !accuracy.CannotBeEvaded && !m.AttackEvasion.Hits(
-                AttackHitChanceAt(player, id, m, now, accuracy, caster), now, player.AttackAccuracyRandom)) return;
-            if (MonsterBlocks(m, AreaRng(player), spell: !attack, now: 0, skill: null, attacker: caster)) return;
+            double conduitShock = shockConduit ? m.Ailments.Magnitude(ConduitShock, now) : 0;
+            if (shockConduit && (conduitShock <= 0 || !ConduitTarget(player, id, m))) return;
+            // The hit chance is worked out once and shared by the hit roll and the critical confirmation below:
+            // an attack that rolled to hit confirms its critical against the same chance with
+            // EvasionEntropy.ConfirmsCritical, as the projectile path does (Projectiles.cs). A spell always hits, and
+            // CannotBeEvaded rolls no hit, so both keep hitChance 100, which ConfirmsCritical passes without a draw.
+            int hitChance = 100;
+            if (attack && !accuracy.CannotBeEvaded)
+            {
+                hitChance = AttackHitChanceAt(player, id, m, now, accuracy, caster);
+                if (!m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) return;
+            }
+            if (MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, attacker: caster)) return;
             var addedPhysical = PoachersAddedPhysical(m, now);
             var contactHit = hit;
             if (!addedPhysical.IsZero)
@@ -1011,13 +1034,15 @@ public static partial class Game
             }
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
                 GameEvents.WithOutgoingDamage(player, caster, m, contactHit.Roll(AreaRng(player))), now);
+            if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
             var hex = hexblast ? HexblastHex(m, now) : null;
             if (hex is not null)
                 rolled = rolled.Scale(Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastHitDamagePlusPctFinalIfHexed) / 100d));
             int chance = CriticalChanceOn(player, id,
                 SupportedCriticalChanceFor(player, totem.SkillId, release: false, extraIncrease: extraCriticalIncrease),
                 SupportedCriticalChanceVsBlinded(player, totem.SkillId, false), SupportedCriticalChanceVsGround(player, totem.SkillId, false));
-            bool crit = RollCriticalStrike(player, chance, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster);
+            bool crit = RollCriticalStrike(player, chance, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster)
+                && (!attack || EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
             rolled = hitRolls.ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance, penetration,
                 hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player));
@@ -1032,6 +1057,7 @@ public static partial class Game
                     sourceMultiplier + FullLifeCriticalMultiplier(m, caster, skill.Stats), settings).Damage;
             }
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: totem.At) is not { } accepted) return;
+            if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, now);
             onHit?.Invoke(id);
             if (!attack) ArcaneSurgeOnSpellHitLocked(player, ownerStats, m);
             if (skill.Stats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
@@ -1059,11 +1085,12 @@ public static partial class Game
                 if (id == hexblastTarget) splash = true;
                 TryConsumeHexblastHex(player, id, m, hex, skill.Stats.GetValueOrDefault(Stat.HexblastPctChanceToNotConsumeHex));
             }
+            if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
             byte hitCode = HitCode(mitigated, damage, m.MaxLife, crit || accepted.Life == 0);
             ushort hitFlags = (ushort)(0x4200 | HitTypeFlag(hitCode) | (crit ? 0x0020 : 0));
             byte hitKind = 3, hitAngle = HitAngle(targetAt.X - totem.At.X, targetAt.Y - totem.At.Y);
             ConsumeNativeKnockbackLocked(m, ref hitFlags, ref hitKind, ref hitAngle, out ushort u3c, out ushort u3e);
-            session.World(totem.Id, InstanceProtocol.ActionHit(totem.Id, sequence, id, flags: hitFlags,
+            session.World(totem.Id, InstanceProtocol.ActionHit(totem.Id, feedbackSequence, id, flags: hitFlags,
                 kind: hitKind, code: hitCode, angle: hitAngle, u3c: u3c, u3e: u3e));
             TotemKillLocked(m, accepted.Life);
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, "totem", playerKill: false);
@@ -1078,7 +1105,7 @@ public static partial class Game
             Contact(hexblastTarget, primary);
             if (!splash) return;
         }
-        foreach (var (id, target) in player.Area.MonstersNear(centre, radius).ToArray())
+        foreach (var (id, target) in selected ?? player.Area.MonstersNear(centre, radius).ToArray())
         {
             if (id == hexblastTarget) continue;
             if (ringArt is not int variation) { Contact(id, target); continue; }

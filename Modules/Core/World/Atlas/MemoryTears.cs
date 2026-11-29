@@ -316,7 +316,7 @@ public static class MemoryTears
     public static Task SendMemoryLines(Player player)
     {
         var modPlayer = PlayerOf(player);
-        var data = WorldOf(modPlayer).CharacterData;
+        var data = WorldOf(modPlayer).AccountData;
         var slots = AtlasFeature.SlotsOf(modPlayer);
         var (tangle, cleansing) = AtlasFeature.PrimordialTrackerCounts(data);
         var lines = ActiveLinesWire(data);
@@ -392,7 +392,7 @@ public static class MemoryTears
     {
         if (request.Campaign) return;
         var player = request.Player;
-        var data = WorldOf(PlayerOf(player)).CharacterData;
+        var data = WorldOf(PlayerOf(player)).AccountData;
 
         // 1. Handle C→S 0x0297 Memory Line device activation or MemoryLine items placed in the Map Device.
         bool isMemoryDevice = request.Target == MemoryLineActivateTarget;
@@ -447,7 +447,9 @@ public static class MemoryTears
 
     static void ResolveMemoryLineItemOpening(MapOpening request, MapDevice.Slot slot)
     {
-        var layout = MapDevices.Atlas?.Selected(CharacterName(request.Player)) ?? MapDevices.Atlas?.Default;
+        var layout = (global::Game.SelectedAtlasLayout(request.Player) is { } accId ? MapDevices.Atlas?.Find(accId) : null)
+            ?? MapDevices.Atlas?.Selected(CharacterName(request.Player))
+            ?? MapDevices.Atlas?.Default;
         if (layout is null)
         {
             request.Reason = "No Atlas layout is available for this Memory Line.";
@@ -753,7 +755,7 @@ public static class MemoryTears
     /// <summary>Activates the next Memory Line chain when a player opens a Memory Tear in a map.</summary>
     public static async Task<SavedMemoryLine?> ActivateMemoryTearChain(Player player, int stage)
     {
-        var data = WorldOf(PlayerOf(player)).CharacterData;
+        var data = WorldOf(PlayerOf(player)).AccountData;
         var currentNode = AtlasProgress.OfArea(player.Layout.Id);
         string typeId = stage switch
         {
@@ -787,7 +789,7 @@ public static class MemoryTears
         // EagonWild NPCTalk 3672 ("Thread Coordinates"): unlocks EagonHideout (LQF 1492) and ensures Chain 1 exists.
         if (talk.Row == 3672)
         {
-            var data = WorldOf(PlayerOf(player)).CharacterData;
+            var data = WorldOf(PlayerOf(player)).AccountData;
             if (LoadLines(data).Count == 0 && !player.Character.LeagueQuestFlags.Contains(LqfNeglectDefeated))
                 await ActivateMemoryTearChain(player, 1);
             if (!player.Character.LeagueQuestFlags.Contains(LqfEagonHideoutUnlocked))
@@ -991,7 +993,7 @@ public static class MemoryTears
             || !uint.TryParse(lineIdStr, out uint lineId))
             return;
 
-        var data = WorldOf(PlayerOf(player)).CharacterData;
+        var data = WorldOf(PlayerOf(player)).AccountData;
         int? readyLqf = null;
         bool changed = Saves.Atomically(() =>
         {
@@ -1031,7 +1033,7 @@ public static class MemoryTears
     static async Task OnMonsterKilled(Player player, MonsterInfo monster)
     {
         string vid = monster.VarietyId;
-        var data = WorldOf(PlayerOf(player)).CharacterData;
+        var data = WorldOf(PlayerOf(player)).AccountData;
 
         switch (vid)
         {

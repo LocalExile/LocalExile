@@ -36,6 +36,9 @@ public static partial class Game
     static SummonCatalog.Definition PhantasmDefinition(string effect) => new(effect, "Phantasm",
         "Metadata/Monsters/SummonedPhantasm/SummonedPhantasm", Stat.BaseNumberOfSupportGhostsAllowed, 0);
 
+    static bool IsPhantasmSupport(string effect) =>
+        effect is "SupportSummonPhantasm" or "SupportSummonPhantasmRoyale";
+
     static SupportedGem PhantasmGem(Player player, SupportedGem source)
     {
         if (source.WornGrant is { } item && TriggeredItemMinion(item) == ItemSoulwrestPhantasm)
@@ -43,7 +46,7 @@ public static partial class Game
             {
                 [Stat.BaseDisplayMinionActorLevel] = SkillsFor(player).PlayerLevelReq(source.Effect, source.Level),
             } };
-        var support = source.Supports.FirstOrDefault(s => s.Effect.Id == "SupportSummonPhantasm");
+        var support = source.Supports.FirstOrDefault(s => IsPhantasmSupport(s.Effect.Id));
         var stats = new Dictionary<uint, int>(source.Stats);
         void Set(uint name, int value) { if (name is var key) stats[key] = value; }
         Set(Stat.BaseSkillEffectDuration, GolemStat(stats, Stat.SupportGhostBaseDuration));
@@ -64,7 +67,7 @@ public static partial class Game
             && (!rareOrUnique || GolemStat(knownStats, Stat.ChanceToSummonSupportGhostOnHittingRareOrUniquePct) <= 0)
             && (!killed || GolemStat(knownStats, Stat.ChanceToSummonSupportGhostOnKillingBlowPct) <= 0)) return;
         var gem = SupportedSkill(player, source);
-        if (!gem.RequirementsMet || !gem.Supports.Any(s => s.Effect.Id == "SupportSummonPhantasm")) return;
+        if (!gem.RequirementsMet || !gem.Supports.Any(s => IsPhantasmSupport(s.Effect.Id))) return;
         var target = player.Area.Monsters.FirstOrDefault(p => ReferenceEquals(p.Value, victim));
         if (target.Value is null) return;
         void Roll(uint stat)

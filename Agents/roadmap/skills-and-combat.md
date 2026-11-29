@@ -56,7 +56,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
 - **Character panel (#75)** ([11](../docs/protocol/11-skills.md) §14):
   - Regeneration: other conversions than Zealot's Oath, named conditional/more modifiers and other recovery systems.
   - Charges: Brand attachment/cap enforcement, the Affliction non-damaging effect and Absorption recoup consumers.
-    Reap's damage over time debuff, Vaal Reap's temporary Blood Charge maximum, and executing the secondary hits
+    Executing the secondary hits
     beyond Bear Trap's hit (Herald of Ice, Bear Trap's immobilise and decaying debuff).
     The charge gains, triggers, per-charge targets and charge types [11](../docs/protocol/11-skills.md) §15 lists as
     not modelled (Divine, Brine, Crab, Fanatic and Celestial Charges, and stealing).
@@ -131,7 +131,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     `CooldownGroup`), `monster-contacts` v9 clip events, `EmptyAction*` combos (`MonsterCombos`), and `.ot`
     `StateMachine` visibility/state plumbing (`MonsterStateMachine`, `object_type_state_meta`) are implemented with
     automated coverage; live real-client verification and remaining unmapped projectile/combo families stay open.
-  - Player stun: ES avoidance, substituted thresholds, conditional defences and monster-specific modifiers.
+  - Player stun: substituted thresholds, remaining conditional defences and monster-specific modifiers.
   - Verify the missing-Energy-Shield Armour Mastery against incoming physical hits in the supported client.
   - Criticals: other conditional more chance, guaranteed-critical effects, off-hand chance/multiplier publication and
     execution, Focus/curse lifecycles. The off-hand range/timing publication has no critical fields: do not infer

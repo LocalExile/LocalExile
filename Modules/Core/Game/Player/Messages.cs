@@ -307,7 +307,7 @@ public static partial class Game
                         still: () => dashAcknowledged = dashUse.ConfirmNativeUse(player));
                     if (!dashAcknowledged) continue;
                     await SendNativeCooldownRefresh(player);
-                    ResyncAfter(player, MovementSeconds(player, gem.Effect, gem.Level), gem.Name);
+                    ResyncAfter(player, MovementSeconds(player, gem.Effect, gem.Level, use.SkillId), gem.Name);
                     continue;
                 }
                 Mark("ready");
@@ -891,6 +891,7 @@ public static partial class Game
                         swapItems.SwapWeaponSets();
                         swapItems.WeaponSet = wanted;
                         finalWeaponSet = wanted;
+                        player.Summons.RefreshAt = 0;
                         RemoveRallyingCryOnWeaponSwapLocked(player);
                         using (new PlayerStatScope(player, fresh: true))
                         {
@@ -913,6 +914,7 @@ public static partial class Game
                 await Send(player, InstanceProtocol.WeaponSet(finalWeaponSet == 1),
                     $"0x00de weapon set {finalWeaponSet + 1}");
                 await SendEquipment(player, swapItems);
+                await RunMinionDeathHits(player);
             }
             else if (id == InstanceStash.RenameTabId)
             {

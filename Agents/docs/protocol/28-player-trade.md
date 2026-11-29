@@ -81,6 +81,7 @@ containing both inventory saves. Failed settlement leaves both durable inventori
 1. **0xba:** both sides get 0xa7 about the other and the two offer inventories; the requester gets 0xb8 flags 0x01
    (waiting), the other player 0xb8 flags 0x02 with the requester's name.
 2. **0xb0:** the pending request becomes a `PlayerTrade`; both get 0xb8 flags 0x13 (the window).
+   Both offer grids are created by `0x00c0` with initial client `Inventory+0x1e8` revision `1` (`0x1421f4753`), so `PlayerTrade.Revisions` starts at `(1, 1)`.
 3. **Offers:** an item is reserved in its owner's inventory (`PlayerInventories.Offer`, hidden from that client as in a
    sale), shown in the owner's offer (`mine`) and in the other's (`theirs`) under an id from the other player's id space.
    Taking it back restores it. Every change clears both acceptances.

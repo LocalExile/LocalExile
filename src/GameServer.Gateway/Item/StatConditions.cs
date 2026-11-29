@@ -72,6 +72,7 @@ public static class StatConditions
         "accuracy_rating_while_dual_wielding_+%",
         "add_frenzy_charge_on_kill_%_chance_while_dual_wielding",
         "attack_speed_while_dual_wielding_+%",
+        "off_hand_attack_speed_+%_while_dual_wielding",
         "consecrated_ground_enemy_damage_taken_+%_while_affected_by_zealotry",
         // Evil Eye's condition is on the recipient of a curse; the caster need not be cursed.
         "enemies_damage_taken_+%_while_cursed",

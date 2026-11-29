@@ -34,12 +34,16 @@ public sealed class WardState
 
     public static uint Max(decimal flat, int increased) => Max(flat, increased, 0, 0);
 
-    public static uint Max(decimal flat, int increased, decimal equipmentWard, int equipmentIncreased)
+    public static uint Max(decimal flat, int increased, decimal equipmentWard, int equipmentIncreased) =>
+        Max(flat, increased, equipmentWard, equipmentIncreased, 0m);
+
+    public static uint Max(decimal flat, int increased, decimal equipmentWard, int equipmentIncreased, decimal morePct)
     {
         long globalFactor = Math.Max(0L, 100L + increased);
         long equipmentFactor = Math.Max(0L, 100L + increased + equipmentIncreased);
         decimal ward = (Math.Max(0, flat + equipmentWard) * globalFactor
             + equipmentWard * (equipmentFactor - globalFactor)) / 100m;
+        ward *= Math.Max(0m, (100m + morePct) / 100m);
         return (uint)Math.Clamp(decimal.Truncate(ward), 0, int.MaxValue);
     }
 
