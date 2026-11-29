@@ -49,26 +49,34 @@ public static partial class Game
         RecordHardcoreDeath(player);
     }
 
+    const int MaxImmediateSelfHitDepth = 16;
+    [ThreadStatic] static int ImmediateSelfHitDepth;
+
     static void ApplyImmediateSelfHitLocked(Player player, DamagePacket hit, double now, string deathReason,
-        bool reflectedPhysical = false, bool acquireMutation = false)
+        bool reflectedPhysical = false)
     {
-        if (player.PlayerLife == 0 || hit.MaxTotal <= 0) return;
-        using var mutation = acquireMutation ? ProjectileMutation(player, advance: false) : null;
+        if (player.PlayerLife == 0 || hit.MaxTotal <= 0 || ImmediateSelfHitDepth >= MaxImmediateSelfHitDepth) return;
+        using var mutation = ProjectileMutation(player, advance: false);
         if (player.PlayerLife == 0) return;
-        uint lifeBefore = player.PlayerLife;
-        ApplySelfHitLocked(player, hit, now, reflectedPhysical: reflectedPhysical);
-        if (!CurrentGameWork) return;
-        var session = ProjectilesFor(player);
-        if (lifeBefore > 0 && player.PlayerLife == 0)
+        ImmediateSelfHitDepth++;
+        try
         {
-            int deathEpoch = player.IncomingHitEpoch;
-            session.Enqueue(() => PlayerDiedAtEpoch(player, deathReason, deathEpoch));
-            return;
+            uint lifeBefore = player.PlayerLife;
+            ApplySelfHitLocked(player, hit, now, reflectedPhysical: reflectedPhysical);
+            if (!CurrentGameWork) return;
+            var session = ProjectilesFor(player);
+            if (lifeBefore > 0 && player.PlayerLife == 0)
+            {
+                int deathEpoch = player.IncomingHitEpoch;
+                session.Enqueue(() => PlayerDiedAtEpoch(player, deathReason, deathEpoch));
+                return;
+            }
+            player.Frames.Area?.Life.Changed(player);
+            if (player.Frames.Area is null)
+                session.World(player.Id, PlayerLifeUpdate(player), deathReason);
+            ReleaseDamageTakenTriggers(player, session);
         }
-        player.Frames.Area?.Life.Changed(player);
-        if (player.Frames.Area is null)
-            session.World(player.Id, PlayerLifeUpdate(player), deathReason);
-        ReleaseDamageTakenTriggers(player, session);
+        finally { ImmediateSelfHitDepth--; }
     }
 
     static void ReflectAttackSelfHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now)

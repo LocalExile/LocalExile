@@ -663,7 +663,7 @@ public static partial class Game
             if (physical > 0)
                 ApplyImmediateSelfHitLocked(player,
                     GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, physical, physical),
-                    AreaTime(player), "death from Scold's Bridle self-damage", acquireMutation: true);
+                    AreaTime(player), "death from Scold's Bridle self-damage");
         }
         return true;
     }

@@ -10,6 +10,7 @@ public static partial class Game
         public readonly object? Rules = rules;
         public readonly Dictionary<ushort, TriggerCounter> Counters = [];
         public readonly Queue<(ushort Skill, TriggerCounter Counter, (int X, int Y) Aim, double At, uint Target)> Pending = [];
+        public int ReleaseDepth;
     }
     sealed class TriggerCounter(SupportedGem gem)
     {
@@ -199,6 +200,8 @@ public static partial class Game
         ReleaseIncomingHitTriggers(player, session, stunned: true);
     }
 
+    const int MaxIncomingTriggersPerPass = 32;
+
     static void ReleaseIncomingHitTriggers(Player player, ProjectileSession session, bool stunned)
     {
         var triggers = stunned ? StunTriggers : DamageTriggers;
@@ -206,30 +209,41 @@ public static partial class Game
         if (!CurrentGameRules || !ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch
             || player.Closed || player.LeavingArea || player.PendingTransfer is not null || player.PlayerLife == 0)
         { triggers.Remove(player); return; }
-        if (player.Paused) return;
-        while (state.Pending.TryDequeue(out var request))
+        if (player.Paused || state.ReleaseDepth > 0) return;
+        state.ReleaseDepth++;
+        try
         {
-            ushort skillId = request.Skill;
-            var counter = request.Counter; counter.Pending = false;
-            var gem = SupportedSkill(player, request.Skill);
-            double now = Math.Max(request.At, AreaTime(player));
-            if (now < LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(gem.Effect)) continue;
-            if (!state.Counters.TryGetValue(request.Skill, out var current) || !ReferenceEquals(current, counter)
-                || !SameTriggerSource(counter.Gem, gem)
-                || GemSkillInstanceDisabled(player, gem.Effect, request.Skill, triggered: true) is not null
-                || !TriggerPayloadAvailable(player, gem)) continue;
-            var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == request.Skill);
-            if (skill.Name is null) continue;
-            var support = IncomingTriggerSupport(gem, stunned);
-            if (support is null) continue;
-            bool Current() => state.Epoch == player.ProjectileEpoch && CurrentGameRules
-                && ReferenceEquals(state.Rules, CombatLifetime) && session.Active && !player.Paused
-                && player.PlayerLife > 0 && !player.LeavingArea && player.PendingTransfer is null
-                && SameTriggerSource(gem, SupportedSkill(player, skillId));
-            if (TryReleaseAutomaticPayload(player, session, skillId, gem, support, request.Aim, Current, now,
-                stunned ? "Cast when Stunned" : "CWDT", out double readyAt, request.Target))
-                counter.ReadyAt = readyAt;
+            int dispatched = 0;
+            while (dispatched < MaxIncomingTriggersPerPass && state.Pending.TryDequeue(out var request))
+            {
+                ushort skillId = request.Skill;
+                var counter = request.Counter; counter.Pending = false;
+                var gem = SupportedSkill(player, request.Skill);
+                double now = Math.Max(request.At, AreaTime(player));
+                if (now < LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(gem.Effect)) continue;
+                if (!state.Counters.TryGetValue(request.Skill, out var current) || !ReferenceEquals(current, counter)
+                    || !SameTriggerSource(counter.Gem, gem)
+                    || GemSkillInstanceDisabled(player, gem.Effect, request.Skill, triggered: true) is not null
+                    || !TriggerPayloadAvailable(player, gem)) continue;
+                var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == request.Skill);
+                if (skill.Name is null) continue;
+                var support = IncomingTriggerSupport(gem, stunned);
+                if (support is null) continue;
+                bool Current() => state.Epoch == player.ProjectileEpoch && CurrentGameRules
+                    && ReferenceEquals(state.Rules, CombatLifetime) && session.Active && !player.Paused
+                    && player.PlayerLife > 0 && !player.LeavingArea && player.PendingTransfer is null
+                    && SameTriggerSource(gem, SupportedSkill(player, skillId));
+                if (TryReleaseAutomaticPayload(player, session, skillId, gem, support, request.Aim, Current, now,
+                    stunned ? "Cast when Stunned" : "CWDT", out double readyAt, request.Target))
+                {
+                    counter.ReadyAt = readyAt;
+                    dispatched++;
+                }
+            }
+            if (dispatched >= MaxIncomingTriggersPerPass)
+                while (state.Pending.TryDequeue(out var dropped)) dropped.Counter.Pending = false;
         }
+        finally { state.ReleaseDepth--; }
     }
 
     static bool TryReleaseAutomaticPayload(Player player, ProjectileSession session, ushort skillId, SupportedGem gem,

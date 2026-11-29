@@ -547,18 +547,20 @@ public static class DeliriumVolatiles
                 if (fogPaused) continue;
                 if (alive.Any(a => Distance(a.Pos, (vanish.X, vanish.Y)) <= VanishTriggerRadius))
                 {
-                    vanish.Vanished = true;
-                    vanish.RemoveAt = now + PodRemoveDelaySeconds;
-                    vm.Dead = true;
-                    vm.Life = 0;
-                    vm.NoRewards = true;
-                    if (vm.States is { } states && states.IndexOf("visible") >= 0
-                        && vm.Variety?.ComponentsOrBase.ToList().IndexOf("StateMachine") is int smIdx and >= 0)
+                    byte[]? hidePacket = null;
+                    using (ProjectileMutation(player, advance: false))
                     {
-                        var hidden = states.Set("visible", 0);
-                        vm.States = hidden;
-                        await SendWorldRecord(player, vanish.Id, InstanceEntities.StateMachineUpdate(vanish.Id, (byte)smIdx, hidden), null);
+                        if (!player.Area.Monsters.TryGetValue(vanish.Id, out var currentVm) || !ReferenceEquals(currentVm, vm) || vm.Dead || vm.Life == 0)
+                            continue;
+                        vanish.Vanished = true;
+                        vanish.RemoveAt = now + PodRemoveDelaySeconds;
+                        vm.Dead = true;
+                        vm.Life = 0;
+                        vm.NoRewards = true;
+                        MonsterStateMachine.TrySet(player, vanish.Id, vm, "visible", 0, out hidePacket);
                     }
+                    if (hidePacket is not null)
+                        await SendWorldRecord(player, vanish.Id, hidePacket, null);
                 }
             }
             else if (now >= vanish.RemoveAt)
@@ -621,25 +623,25 @@ public static class DeliriumVolatiles
     static async Task TriggerPod(Player player, DeliriumMirrorEncounter.MirrorState state, PodEntry pod,
         SpawnedMonster pm, byte level, double now, Func<int, int, string, Task>? spawnPackAt)
     {
-        pod.Popped = true;
-        pod.RemoveAt = now + PodRemoveDelaySeconds;
-        pm.Dead = true;
-        pm.Life = 0;
-        pm.NoRewards = true;
-        pm.ActionGeneration++;
+        byte[]? hidePacket = null;
+        using (ProjectileMutation(player, advance: false))
+        {
+            pod.Popped = true;
+            pod.RemoveAt = now + PodRemoveDelaySeconds;
+            pm.Dead = true;
+            pm.Life = 0;
+            pm.NoRewards = true;
+            pm.ActionGeneration++;
+            MonsterStateMachine.TrySet(player, pod.Id, pm, "visible", 0, out hidePacket);
+        }
 
         if (pod.NovaSkillId is ushort novaSkill)
             await SendWorldRecord(player, pod.Id,
                 InstanceProtocol.ActionStarted(pod.Id, pod.X, pod.Y, pod.X, pod.Y, novaSkill, pm.NextSequence(), player.MonsterOrderFlags),
                 $"0x01ab Delirium pod 0x{pod.Id:x} AfflictionMinionSpawnNova");
 
-        if (pm.States is { } states && states.IndexOf("visible") >= 0
-            && pm.Variety?.ComponentsOrBase.ToList().IndexOf("StateMachine") is int smIdx and >= 0)
-        {
-            var hidden = states.Set("visible", 0);
-            pm.States = hidden;
-            await SendWorldRecord(player, pod.Id, InstanceEntities.StateMachineUpdate(pod.Id, (byte)smIdx, hidden), null);
-        }
+        if (hidePacket is not null)
+            await SendWorldRecord(player, pod.Id, hidePacket, null);
 
         if (pod.IsPack)
         {
@@ -710,13 +712,16 @@ public static class DeliriumVolatiles
 
     static void RemoveEntity(Player player, uint id)
     {
-        if (player.Area.Monsters.Remove(id, out var monster))
+        using (ProjectileMutation(player, advance: false))
         {
-            monster.Dead = true;
-            monster.Life = 0;
-            monster.NoRewards = true;
-            monster.ActionGeneration++;
+            if (player.Area.Monsters.Remove(id, out var monster))
+            {
+                monster.Dead = true;
+                monster.Life = 0;
+                monster.NoRewards = true;
+                monster.ActionGeneration++;
+            }
+            player.Instance.World.MonsterOrigins.TryRemove(id, out _);
         }
-        player.Instance.World.MonsterOrigins.TryRemove(id, out _);
     }
 }

@@ -373,7 +373,7 @@ public static partial class Game
         int physical = (int)Math.Clamp((long)player.PlayerMaxLife * pct * totalWarcries / 100, 0, int.MaxValue);
         if (physical > 0)
             ApplyImmediateSelfHitLocked(player, GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, physical, physical),
-                now, "death from Echoes of Creation self-damage", acquireMutation: true);
+                now, "death from Echoes of Creation self-damage");
     }
 
     static bool WarcryCanExert(Player player, ushort skill, int effect)

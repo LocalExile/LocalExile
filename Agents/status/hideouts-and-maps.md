@@ -59,8 +59,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   The selected layout is kept in the character save (an AtlasNode Id, `CharacterSaves.SelectedAtlasLayout`, chosen with
   `/atlas <layout>`), and a restarted Gateway reads it back instead of resetting to the starting node (#382). Generic
   maps use their tier as the area level (tier + 67). Layouts marked for a specific item require their designated map key or named map, and special map keys are refused on ordinary layouts.
-  Atlas progress (2026-11-01): killing the map's final WorldAreas boss completes its AtlasNode, saved per
-  character; S→C 0x1a4 and one chat line mark it the first time only. Area entry sends one 0x1a3 carrying saved completed
+  Atlas progress (2026-11-29): killing the map's final WorldAreas boss completes its AtlasNode, shared per
+  account and league (migrated from legacy saves); S→C 0x1a4 and one chat line mark it the first time only. Area entry
+  sends one 0x1a3 carrying saved completed
   maps in the revealed mask and bonus-completed maps in the bonus mask so uncompleted maps stay fogged and uncounted,
   along with the 0x3d presets and 0x3c tree names before 0x21, so login does not announce every saved map. First map
   completion also grants league quest flag 295 (`CompletedMap`) so the Atlas opens zoomed out to scale 0.5. A completion
