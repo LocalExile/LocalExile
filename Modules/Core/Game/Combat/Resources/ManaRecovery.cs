@@ -12,7 +12,7 @@ public static class ManaRecoveryRules
         // while generic/skill Cost Efficiency reduces both Mana and Life costs.
         if (!ConvertsManaToLife(player))
         {
-            scaled = ApplyManaStaffReduction(scaled, player);
+            scaled = ApplyManaFinalMultipliers(scaled, player);
             long efficiency = (long)player(Stat.BaseSkillCostEfficiencyPlusPct)
                 + (applyManaEfficiency ? player(ItemChargeCosts.ManaEfficiency) : 0);
             if (efficiency != 0)
@@ -51,11 +51,14 @@ public static class ManaRecoveryRules
         return scaled;
     }
 
-    static decimal ApplyManaStaffReduction(decimal scaled, Func<uint, int> player)
+    static decimal ApplyManaFinalMultipliers(decimal scaled, Func<uint, int> player)
     {
-        int reduction = player(Stat.SkillManaCostPlusPctFinalFromManaInfusedStaff);
-        return reduction == 0 ? scaled
-            : decimal.Round(scaled * Math.Max(0m, 100m + reduction) / 100m, 0, MidpointRounding.AwayFromZero);
+        int staff = player(Stat.SkillManaCostPlusPctFinalFromManaInfusedStaff);
+        int vertex = player(Stat.SupportVertexManaCostPlusPctFinal);
+        if (staff == 0 && vertex == 0) return scaled;
+        // The Vertex's item-granted support and the infused staff each multiply the Mana portion.
+        decimal multiplier = Math.Max(0m, 100m + staff) / 100m * (Math.Max(0m, 100m + vertex) / 100m);
+        return decimal.Round(scaled * multiplier, 0, MidpointRounding.AwayFromZero);
     }
 
     public static decimal ApplyCostEfficiency(decimal scaled, long efficiency)
@@ -94,7 +97,7 @@ public static class ManaRecoveryRules
         decimal scaledMana = scaled - scaledLife;
         long flatLife = (long)decimal.Round(flat * (decimal)split / 100m, 0, MidpointRounding.AwayFromZero);
         long flatMana = flat - flatLife;
-        decimal reducedMana = ApplyManaStaffReduction(scaledMana, player);
+        decimal reducedMana = ApplyManaFinalMultipliers(scaledMana, player);
         int preEfficiencyMana = rawMana == 0 ? 0 : (int)Math.Clamp(rawMana - (scaledMana - reducedMana), 0m, int.MaxValue);
 
         long skillEfficiency = player(Stat.BaseSkillCostEfficiencyPlusPct);
