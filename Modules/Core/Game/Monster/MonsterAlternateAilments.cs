@@ -160,8 +160,15 @@ public static partial class Game
     /// <summary>The Scorch, Brittle and Sap a player's hit inflicts on a monster (<see cref="AlternateAilmentsOnHit"/>),
     /// none during an encounter's grace (SpawnedMonster.EntranceGrace). Under the Monsters lock.</summary>
     public static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHitLocked(SpawnedMonster m,
-        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random) =>
-        m.EntranceGrace ? [] : AlternateAilmentsOnHit(m.RuleAilments, damage, critical, m.MaxLife, now, attacker, name => m.Effects[name], random);
+        DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random)
+    {
+        if (m.EntranceGrace) return [];
+        double thresholdScale = MonsterAilmentThresholdScaling;
+        double threshold = thresholdScale > 0 && m.Variety is not null
+            ? Math.Max(1L, (long)Math.Round(Monsters.AilmentThreshold(m.Variety, m.Level, m.MaxLife) * thresholdScale))
+            : m.MaxLife;
+        return AlternateAilmentsOnHit(m.RuleAilments, damage, critical, threshold, now, attacker, name => m.Effects[name], random);
+    }
 
     /// <summary>A Scorch, Brittle or Sap from a source that is no hit ("Scorch Enemies when you Block their Damage"):
     /// the ailment's set effect (10%, +2%, 6%) through the effect modifiers, up to its cap, for 4 s.</summary>
@@ -261,7 +268,8 @@ public static partial class Game
             return;
         double seconds = AlternateAilmentSeconds
             * Math.Max(0, 1 - (get(Stat.SelfElementalStatusDurationMinusPct) - get(Stat.BaseAllAilmentDurationOnSelfPlusPct)) / 100.0);
-        player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude);
+        if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude) is not null && a.Kind == AlternateKind.Scorch)
+            MarkPlayerStats(player, PlayerStatStep.OvercapCrit);
     }
 
     /// <summary>Mirrored: the Scorch and Brittle a hit added act on the player as well, the effect they landed with
@@ -273,6 +281,13 @@ public static partial class Game
         foreach (var (a, instance) in added)
             AlternateOnPlayerLocked(player, a, Math.Min(a.Cap, Math.Floor(instance.Magnitude * AlternateEffectOnSelf(a, playerStats))),
                 now, playerStats, random);
+    }
+
+    static void RemovePlayerAlternateElementalAilments(Player player, double now)
+    {
+        foreach (var ailment in AlternateAilments)
+            if (player.RuleAilments.RemoveActive((int)ailment.Kind, now) && ailment.Kind == AlternateKind.Scorch)
+                MarkPlayerStats(player, PlayerStatStep.OvercapCrit);
     }
 
     /// <summary>Scorch on the player: its fire, cold and lightning resistances lowered by its strongest scorch.</summary>

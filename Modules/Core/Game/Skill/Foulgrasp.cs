@@ -126,7 +126,7 @@ public static partial class Game
             state.FoulgraspHands.RemoveAt(i);
             bytes.Remove(hand.Object);
             SpawnTempEffectLocked(player, state, hand.At, FoulgraspBurstAo, now + .5, bytes, hand.Radius / 15f);
-            var multipliers = BrandHitMultipliers(playerStats, hand.Gem);
+            var multipliers = BrandHitMultipliers(player, playerStats, hand.Gem);
             foreach (var (id, target) in targets)
                 DealBrandSpellHitLocked(player, hand.Skill, hand.Gem, playerStats, multipliers, id, target, now,
                     hitMore: 1, ailmentMore: 1, label: "Foulgrasp");

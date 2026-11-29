@@ -4,7 +4,7 @@ using GameServer.Modules.Blight;
 namespace GameServer.Gateway.Tests;
 
 /// <summary>
-/// Full Blight Oil Anointing (all 576 recipes, Amulets, Rings, Blighted &amp; Blight-ravaged maps, Stranglegasp 4x,
+/// Full Blight Oil Anointing (all 576 recipes, Amulets, Rings, Blighted &amp; Blight-ravaged maps, Stranglegrasp 4x,
 /// Cowls 2x, Prismatic Oil, Tainted Oil on corrupted, Reflective Oil on mirrored), passive allocation in Progression.cs
 /// (with zero-allocation hot-path guarantee &amp; no double-counting), Oil Extractor, Cassia window, and Blight Unique spores.
 /// </summary>
@@ -31,6 +31,7 @@ public sealed class BlightAnointingAndSporesTests
         var catalog = Game.ItemsFor(area.A);
         var tree = Game.PassivesFor(area.A);
         var uniques = Game.UniquesFor(area.A);
+        var rng = new Random(42);
 
         // Verify complete 3.29.3c Blight crafting catalog loaded.
         Assert.True(BlightTables.Recipes.Count >= 550, $"Expected ~576 BlightCraftingRecipes, got {BlightTables.Recipes.Count}");
@@ -48,10 +49,9 @@ public sealed class BlightAnointingAndSporesTests
         var amulet = ItemCatalog.Create(amuletBase) with { ItemLevel = 68, Rarity = ItemRarity.Normal, Mods = [] };
         var beefOils = beefRecipe.OilRows.Select(r => MakeOil(catalog, r)).ToArray();
 
-        Assert.True(BlightAnointing.TryAnoint(amulet, beefOils, catalog, out var anointedAmulet, out var consumed, out _));
+        Assert.True(BlightAnointing.TryCraft(amulet, beefOils, catalog, rng, out var anointedAmulet, out _));
         Assert.NotNull(anointedAmulet);
-        Assert.Equal(3, consumed.Count);
-        Assert.Contains(beefRecipe.PassiveGraphId, Game.ItemGrantedPassiveIds(anointedAmulet!, catalog.Mods));
+        Assert.Contains(beefRecipe.PassiveGraphId, ItemAnoints.Read(anointedAmulet!, catalog.Mods));
 
         // Equip anointed amulet: inactive at level 1 (Amulet1 DropLevel=5), active at level 68 -> grants the notable's Strength.
         var (baseSources, baseAttrs, _, _) = Game.EquipmentStatSources(area.A, [], level: 68);
@@ -72,7 +72,7 @@ public sealed class BlightAnointingAndSporesTests
         var (bothSources, _, _, _) = Game.EquipmentStatSources(area.A, equip, nodes: [beefRecipe.PassiveGraphId], level: 68);
         Assert.Equal(anointSources.GetValueOrDefault(Stat.BaseStrength), bothSources.GetValueOrDefault(Stat.BaseStrength));
 
-        // 2. Stranglegasp: up to 4 distinct simultaneous anoints; refuses duplicate notable; replaces oldest on 5th.
+        // 2. Stranglegrasp: up to 4 distinct simultaneous anoints; refuses duplicate notable; replaces one on 5th.
         var stranglegasp = uniques.Create("Stranglegasp", new Random(1))!;
         var fourRecipes = BlightTables.Recipes
             .Where(r => r.CraftingType == BlightAnointing.TypeAmuletOrUnique && r.PassiveGraphId != 0 && tree.Find(r.PassiveGraphId) is not null)
@@ -80,39 +80,39 @@ public sealed class BlightAnointingAndSporesTests
         var current = stranglegasp;
         for (int i = 0; i < 4; i++)
         {
-            Assert.True(BlightAnointing.TryAnoint(current, [.. fourRecipes[i].OilRows.Select(r => MakeOil(catalog, r))], catalog, out var next, out _, out string err), err);
+            Assert.True(BlightAnointing.TryCraft(current, [.. fourRecipes[i].OilRows.Select(r => MakeOil(catalog, r))], catalog, rng, out var next, out string? err), err);
             current = next!;
         }
-        Assert.Equal(4, Game.ItemGrantedPassiveIds(current, catalog.Mods).Length);
+        Assert.Equal(4, ItemAnoints.Read(current, catalog.Mods).Count);
         // Duplicate notable refused.
-        Assert.False(BlightAnointing.TryAnoint(current, [.. fourRecipes[0].OilRows.Select(r => MakeOil(catalog, r))], catalog, out _, out _, out _));
-        // 5th distinct notable replaces oldest (still 4 total).
-        Assert.True(BlightAnointing.TryAnoint(current, [.. fourRecipes[4].OilRows.Select(r => MakeOil(catalog, r))], catalog, out var fifth, out _, out _));
-        Assert.Equal(4, Game.ItemGrantedPassiveIds(fifth!, catalog.Mods).Length);
-        Assert.Contains(fourRecipes[4].PassiveGraphId, Game.ItemGrantedPassiveIds(fifth!, catalog.Mods));
+        Assert.False(BlightAnointing.TryCraft(current, [.. fourRecipes[0].OilRows.Select(r => MakeOil(catalog, r))], catalog, rng, out _, out _));
+        // 5th distinct notable replaces an existing enchant (still 4 total).
+        Assert.True(BlightAnointing.TryCraft(current, [.. fourRecipes[4].OilRows.Select(r => MakeOil(catalog, r))], catalog, rng, out var fifth, out _));
+        Assert.Equal(4, ItemAnoints.Read(fifth!, catalog.Mods).Count);
+        Assert.Contains(fourRecipes[4].PassiveGraphId, ItemAnoints.Read(fifth!, catalog.Mods));
 
         // 3. Corrupted items require Tainted Oil (UseType 1); Mirrored items require Reflective Oil (UseType 2) + StashRules cell 78.
         var corruptedAmulet = amulet with { Corrupted = true };
-        Assert.False(BlightAnointing.TryAnoint(corruptedAmulet, beefOils, catalog, out _, out _, out _));
+        Assert.False(BlightAnointing.TryCraft(corruptedAmulet, beefOils, catalog, rng, out _, out _));
         var taintedOil = MakeOilByUseType(catalog, 1);
-        Assert.True(BlightAnointing.TryAnoint(corruptedAmulet, [.. beefOils, taintedOil], catalog, out var anointedCorrupted, out var consumedTainted, out _));
-        Assert.Equal(4, consumedTainted.Count);
+        Assert.True(BlightAnointing.TryCraft(corruptedAmulet, [.. beefOils, taintedOil], catalog, rng, out var anointedCorrupted, out _));
+        Assert.Contains(beefRecipe.PassiveGraphId, ItemAnoints.Read(anointedCorrupted!, catalog.Mods));
 
         var mirroredAmulet = amulet with { Mirrored = true };
-        Assert.False(BlightAnointing.TryAnoint(mirroredAmulet, beefOils, catalog, out _, out _, out _));
+        Assert.False(BlightAnointing.TryCraft(mirroredAmulet, beefOils, catalog, rng, out _, out _));
         var reflectiveOil = MakeOilByUseType(catalog, 2);
-        Assert.True(BlightAnointing.TryAnoint(mirroredAmulet, [.. beefOils, reflectiveOil], catalog, out _, out var consumedRefl, out _));
-        Assert.Equal(4, consumedRefl.Count);
+        Assert.True(BlightAnointing.TryCraft(mirroredAmulet, [.. beefOils, reflectiveOil], catalog, rng, out var anointedMirrored, out _));
+        Assert.Contains(beefRecipe.PassiveGraphId, ItemAnoints.Read(anointedMirrored!, catalog.Mods));
         Assert.Equal([78], catalog.Stash.AnointInputs(StashRules.Blight, reflectiveOil.TypeHash));
 
         // 4. Ring Anointing (2 oils -> BlightEnchantment* mod).
         var ringRecipe = BlightTables.Recipes.First(r => r.CraftingType == BlightAnointing.TypeRing && r.ModHash != 0);
         var ring = ItemCatalog.Create(catalog.Find("Metadata/Items/Rings/Ring1")!) with { ItemLevel = 68, Mods = [] };
-        Assert.True(BlightAnointing.TryAnoint(ring, [.. ringRecipe.OilRows.Select(r => MakeOil(catalog, r))], catalog, out var anointedRing, out _, out _));
+        Assert.True(BlightAnointing.TryCraft(ring, [.. ringRecipe.OilRows.Select(r => MakeOil(catalog, r))], catalog, rng, out var anointedRing, out _));
         Assert.Contains(anointedRing!.Mods, m => m.Section == ModSection.Enchant && m.Hash == ringRecipe.ModHash);
 
         // 5. Blighted Map (cap 3) & Blight-ravaged Map (cap 9, max 3 of the same oil!), plus unidentified rejection.
-        Assert.False(BlightAnointing.TryAnoint(amulet with { Identified = false }, beefOils, catalog, out _, out _, out _));
+        Assert.False(BlightAnointing.TryCraft(amulet with { Identified = false }, beefOils, catalog, rng, out _, out _));
         var mapBase = catalog.All.First(t => t.Supported && CurrencyEffects.IsMap(t));
         var plainMap = ItemCatalog.Create(mapBase) with { ItemLevel = 83, Mods = [] };
         var blightedMap = BlightChests.MakeBlightedMap(plainMap, uber: false, randomAnoints: false, new Random(1), catalog.Mods);
@@ -120,15 +120,15 @@ public sealed class BlightAnointingAndSporesTests
         var oilA = MakeOil(catalog, mapRecipes[0].OilRows[0]);
         var oilB = MakeOil(catalog, mapRecipes[1].OilRows[0]);
         var oilC = MakeOil(catalog, mapRecipes[2].OilRows[0]);
-        Assert.True(BlightAnointing.TryAnoint(blightedMap, [oilA, oilA, oilA], catalog, out var bmap3, out _, out _));
-        Assert.False(BlightAnointing.TryAnoint(bmap3!, [oilB], catalog, out _, out _, out _)); // cap 3 reached
+        Assert.True(BlightAnointing.TryCraft(blightedMap, [oilA, oilA, oilA], catalog, rng, out var bmap3, out _));
+        Assert.False(BlightAnointing.TryCraft(bmap3!, [oilB], catalog, rng, out _, out _)); // cap 3 reached
 
         var uberMap = BlightChests.MakeBlightedMap(plainMap, uber: true, randomAnoints: false, new Random(1), catalog.Mods);
-        Assert.True(BlightAnointing.TryAnoint(uberMap, [oilA, oilA, oilA], catalog, out var u3, out _, out _));
-        Assert.False(BlightAnointing.TryAnoint(u3!, [oilA], catalog, out _, out _, out _)); // max 3 of same oil on Blight-ravaged!
-        Assert.True(BlightAnointing.TryAnoint(u3!, [oilB, oilB, oilB], catalog, out var u6, out _, out _));
-        Assert.True(BlightAnointing.TryAnoint(u6!, [oilC, oilC, oilC], catalog, out var u9, out _, out _));
-        Assert.False(BlightAnointing.TryAnoint(u9!, [MakeOil(catalog, mapRecipes[3].OilRows[0])], catalog, out _, out _, out _)); // cap 9 reached
+        Assert.True(BlightAnointing.TryCraft(uberMap, [oilA, oilA, oilA], catalog, rng, out var u3, out _));
+        Assert.False(BlightAnointing.TryCraft(u3!, [oilA], catalog, rng, out _, out _)); // max 3 of same oil on Blight-ravaged!
+        Assert.True(BlightAnointing.TryCraft(u3!, [oilB, oilB, oilB], catalog, rng, out var u6, out _));
+        Assert.True(BlightAnointing.TryCraft(u6!, [oilC, oilC, oilC], catalog, rng, out var u9, out _));
+        Assert.False(BlightAnointing.TryCraft(u9!, [MakeOil(catalog, mapRecipes[3].OilRows[0])], catalog, rng, out _, out _)); // cap 9 reached
 
         // 6. Oil Extractor works on corrupted anointed jewellery/uniques, returns a real recipe oil, and refuses plain/mirrored/unidentified/maps.
         Assert.True(BlightAnointing.TryExtractOil(anointedCorrupted!, catalog, new Random(1), out var extracted, out _));
@@ -150,19 +150,20 @@ public sealed class BlightAnointingAndSporesTests
         var sword = ItemCatalog.Create(catalog.All.First(t => t.Supported && t.Class == "One Hand Sword")) with { ItemLevel = 68 };
 
         // Inventory placement validation on Cassia's crafting inventories (36 = oils only, 37 = anointable items only).
-        Assert.NotNull(BlightAnointing.ValidateCraftingPlacement(new(area.A, BlightAnointing.CraftingInputRow, amulet, null)));
-        Assert.Null(BlightAnointing.ValidateCraftingPlacement(new(area.A, BlightAnointing.CraftingInputRow, MakeOil(catalog, recipe.OilRows[0]), null)));
-        Assert.NotNull(BlightAnointing.ValidateCraftingPlacement(new(area.A, BlightAnointing.CraftingItemRow, sword, null)));
-        Assert.Null(BlightAnointing.ValidateCraftingPlacement(new(area.A, BlightAnointing.CraftingItemRow, amulet, null)));
+        Assert.NotNull(BlightAnointing.ValidateCraftingPlacement(new(area.A, BlightAnointing.InputRow, amulet, null)));
+        Assert.Null(BlightAnointing.ValidateCraftingPlacement(new(area.A, BlightAnointing.InputRow, MakeOil(catalog, recipe.OilRows[0]), null)));
+        Assert.NotNull(BlightAnointing.ValidateCraftingPlacement(new(area.A, BlightAnointing.ItemRow, sword, null)));
+        Assert.Null(BlightAnointing.ValidateCraftingPlacement(new(area.A, BlightAnointing.ItemRow, amulet, null)));
 
-        // Cassia window atomic anoint (row 37 item + row 36 oils consumed).
-        items.Put(BlightAnointing.CraftingItemRow, new InventoryItem(0, 0, 0, amulet));
+        // Cassia window atomic anoint (row 37 item + row 36 oils consumed via real S→C 0x7b kind 0x28 window state).
+        await Program.WorldOf(area.A).OpenWindow(BlightAnointing.WindowOwner, InstanceBlight.CraftingWindowUi, "test open BlightCraftingWindow");
+        items.Put(BlightAnointing.ItemRow, new InventoryItem(0, 0, 0, amulet));
         for (int i = 0; i < recipe.OilRows.Length; i++)
-            items.Put(BlightAnointing.CraftingInputRow, new InventoryItem(0, (byte)i, 0, MakeOil(catalog, recipe.OilRows[i])));
-        Assert.True(await BlightAnointing.AnointFromCassiaWindow(area.A));
-        var crafted = Assert.Single(items.Items(BlightAnointing.CraftingItemRow));
-        Assert.Contains(recipe.PassiveGraphId, Game.ItemGrantedPassiveIds(crafted.Item, catalog.Mods));
-        Assert.Empty(items.Items(BlightAnointing.CraftingInputRow));
+            items.Put(BlightAnointing.InputRow, new InventoryItem(0, (byte)i, 0, MakeOil(catalog, recipe.OilRows[i])));
+        Assert.True(await BlightAnointing.AnointInCassiaWindow(area.A));
+        var crafted = Assert.Single(items.Items(BlightAnointing.ItemRow));
+        Assert.Contains(recipe.PassiveGraphId, ItemAnoints.Read(crafted.Item, catalog.Mods));
+        Assert.Empty(items.Items(BlightAnointing.InputRow));
 
         // Breathstealer Spore aura spawning (exact data-driven BuffDefinitions stats) + Sporeguard Fungal Ground bonuses.
         Assert.Equal(9, BlightTables.SporeAuras.Count);

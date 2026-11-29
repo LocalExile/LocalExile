@@ -161,7 +161,8 @@ public static class ExpeditionWire
     /// </summary>
     public static byte[]? Object(string type, (int X, int Y) cell, double rotation, byte level = 0,
         string? ao = null, byte animated = 0x00, byte interaction = 0x00, float scale = 0,
-        IReadOnlyList<ItemMod>? mods = null, IReadOnlyList<int>? stateValues = null, Beam? beam = null, byte[]? baseData = null)
+        IReadOnlyList<ItemMod>? mods = null, IReadOnlyList<int>? stateValues = null, Beam? beam = null, byte[]? baseData = null,
+        bool hideMinimapIcon = false, bool opened = false)
     {
         var (components, states) = ExpeditionTables.ObjectType(type);
         if (components.Count == 0 || !components.All(Writable.Contains)) return null;
@@ -181,7 +182,7 @@ public static class ExpeditionWire
                     else w.U8(animated);
                     break;
                 case "InteractionAction": w.U8((byte)(interaction & ~0x04)); break; // u8 flags (bit 2 adds a u8 and a u16)
-                case "MinimapIcon": w.U8(0x00); break;
+                case "MinimapIcon": w.U8((byte)(hideMinimapIcon ? 0x06 : 0x00)); break;
                 // No stat pair, then the 9 bytes every Stats segment of an official create ends with: u32 0, f32 3.0, u8 1
                 // (all 13 remnant and 24 chest creates).
                 case "Stats": w.U8(0x00).U32(0).F32(3.0f).U8(0x01); break;
@@ -203,8 +204,8 @@ public static class ExpeditionWire
                         w.F32(wx).F32(wy).U32(end.Id).U32(kind);
                     }
                     break;
-                // The area level in the middle of three bytes (the official chest's 00 49 00 at level 73).
-                case "Chest": w.U8(0x00).U8(level).U8(0x00); break;
+                // The area level in the middle of three bytes (the official chest's 00 49 00 at level 73), with bit 0 = opened.
+                case "Chest": w.U8((byte)(opened ? 0x01 : 0x00)).U8(level).U8(0x00); break;
                 case "Transitionable": w.U8(0x01); break;
                 // BaseEvents, LimitedLifespan, Functions, Preload, Render, Targetable, WorldDescription: no data.
             }

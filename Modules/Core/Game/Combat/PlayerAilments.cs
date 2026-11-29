@@ -54,8 +54,9 @@ public static partial class Game
             }
         }
         double durationFactor = LetheShadeAilmentDuration(Get);
+        var defences = PlayerElementalDefencesAt(player, now, Get);
         ApplyPlayerAilmentsLocked(player, now, ailments =>
-            ailments.Apply(ailmentBase, taken, critical, player.PlayerMaxLife, now, Get, player.IncomingHitRandom, settings, source,
+            ailments.Apply(ailmentBase, taken, critical, player.PlayerMaxLife, now, defences, player.IncomingHitRandom, settings, source,
                 durationFactor));
     }
 
@@ -92,6 +93,14 @@ public static partial class Game
         if (previousAction != player.ElementalAilments.ActionFactor(now)) player.ApplyMovementSpeed();
     }
 
+    static bool PaidChannelSuppressesShock(Player player) => player.PaidChannel is { } paid && !player.Paused
+        && PlayerStat(player, Stat.UnaffectedByShockWhileChannelling) != 0
+        && ReferenceEquals(paid.Rules, CombatLifetime) && paid.Rules.IsActive
+        && ChannelCurrent(player, paid.Skill, paid.Action, paid.Generation);
+
+    public static double PlayerAilmentDamageTakenFactor(Player player, double now, int increasedPct = 0) =>
+        player.ElementalAilments.DamageTakenFactor(now, increasedPct, PaidChannelSuppressesShock(player));
+
     public static int AdvancePlayerAilmentsLocked(Player player, double from, double until,
         IReadOnlyDictionary<uint, int> stats)
     {
@@ -99,6 +108,7 @@ public static partial class Game
         {
             player.ElementalAilments.Clear();
             player.IncomingAilments.Clear();
+            ClearFlaskMovementImmunity(player);
             ClearPlayerDecay(player);
             ClearCorruptedBlood(player);
             ClearEssenceAuraExposure(player);
@@ -122,36 +132,125 @@ public static partial class Game
         dotStart = Math.Max(dotStart, PlayerRemnantAuraStarted(player));
         double letheFactor = Get(Stat.KeystoneLetheShade) != 0 && until - dotStart < 1 ? .5 : 1;
         int damage = 0, lifeDamage = auraDamage;
+        bool cannotBeDamaged = player.Immune || Get(Stat.BaseCannotBeDamaged) > 0;
         if (player.ElementalAilments.HasEffects)
         {
-            damage = player.ElementalAilments.Advance(from, until, Get, Resistance(player, DamageType.Fire),
-                MaxResistance(player, DamageType.Fire), immunities.Contains(DamageType.Fire),
-                source => DamageTakenFromBlindedPct(player, source, stats)
-                    + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats), letheFactor);
-            if (Get(Stat.BaseCannotBeDamaged) > 0) damage = 0;
-            damage = IncomingResourceDefences.TakenOverTime(damage, Get, ref player.NonChaosDotTakenCarry,
-                IncomingResourceDefences.LessTakenPct(player.Pools, Get));
-            lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + (player.Immune ? 0 : IncomingResourceDefences.DamageOverTime(player.EnergyShield,
-                damage, Get(IncomingResourceDefences.BypassStat), until, ref player.NonChaosDotBypassCarry)));
+            if (HasOverTimeShift(DamageType.Fire, Get, out _))
+            {
+                double rawIgnite = player.ElementalAilments.AdvanceRaw(from, until, Get,
+                    source => DamageTakenFromBlindedPct(player, source, stats)
+                        + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats),
+                    letheFactor, PaidChannelSuppressesShock(player));
+                if (cannotBeDamaged) rawIgnite = 0;
+                int shiftedLife = ApplyShiftedOverTimeDamageLocked(player, DamageType.Fire, rawIgnite, from, until,
+                    stats, immunities, out damage);
+                lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + shiftedLife);
+            }
+            else
+            {
+                damage = player.ElementalAilments.Advance(from, until, Get, Resistance(player, DamageType.Fire),
+                    MaxResistance(player, DamageType.Fire), immunities.Contains(DamageType.Fire), GuardDamageOverTime(player, DamageType.Fire),
+                    source => DamageTakenFromBlindedPct(player, source, stats)
+                        + DamageTakenFromMonster(player.Area.Monsters.GetValueOrDefault(source), stats), letheFactor,
+                    PaidChannelSuppressesShock(player));
+                if (Get(Stat.BaseCannotBeDamaged) > 0) damage = 0;
+                damage = IncomingResourceDefences.TakenOverTime(damage, Get, ref player.NonChaosDotTakenCarry,
+                    IncomingResourceDefences.LessTakenPct(player.Pools, Get));
+                lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + (player.Immune ? 0
+                    : DamagePlayerNonChaosOverTime(player, DamageType.Fire, damage, until, Get)));
+            }
         }
+        bool physShifted = HasOverTimeShift(DamageType.Physical, Get, out var physUnitShift);
+        bool chaosShifted = HasOverTimeShift(DamageType.Chaos, Get, out var chaosUnitShift);
+        var physProfile = physShifted ? OverTimeShiftProfile(player, physUnitShift, Get, immunities) : default;
+        var chaosProfile = chaosShifted ? OverTimeShiftProfile(player, chaosUnitShift, Get, immunities) : default;
         if (player.PlayerLife > 0 && !player.IncomingAilments.Idle)
         {
             var physical = DamageType.Physical;
             var chaos = DamageType.Chaos;
+            int bleedRes = Resistance(player, physical), bleedMaxRes = MaxResistance(player, physical);
+            bool bleedImmune = immunities.Contains(physical);
+            Func<uint, int> ailmentGet = Get;
+            if (physShifted)
+            {
+                bleedImmune = physProfile.Factor <= 0;
+                double basePhys = BaseOverTimeFactor(physical, Get, inCausticCloud: false);
+                if (!bleedImmune && basePhys > 0)
+                {
+                    bleedRes = (int)Math.Clamp(Math.Round((1.0 - physProfile.Factor / basePhys) * 100.0),
+                        DamageModel.ResistFloor, DamageModel.MaxResistCap);
+                    bleedMaxRes = DamageModel.MaxResistCap;
+                }
+                if (physProfile.ChaosShare > 0)
+                {
+                    int chaosBypass = Get(Stat.KeystoneDivineFlesh) != 0 ? 100 : ChaosEnergyShieldBypassPct(player, stats);
+                    int nonChaosBypass = Get(IncomingResourceDefences.BypassStat);
+                    int effectiveBypass = (int)Math.Clamp(Math.Round(
+                        (1.0 - physProfile.ChaosShare) * nonChaosBypass + physProfile.ChaosShare * chaosBypass), 0, 100);
+                    ailmentGet = key => key == IncomingResourceDefences.BypassStat ? effectiveBypass : Get(key);
+                }
+            }
             int chaosDotRes = Resistance(player, chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct);
+            int poisonRes = chaosDotRes, poisonMaxRes = MaxResistance(player, chaos);
+            bool poisonImmune = immunities.Contains(chaos);
+            Func<int, double, int> routePoison = (poisonDmg, poisonAt) => DamagePlayerChaosOverTime(player, poisonDmg, poisonAt, stats);
+            if (chaosShifted)
+            {
+                poisonImmune = chaosProfile.Factor <= 0;
+                double baseChaosNoRes = BaseOverTimeFactor(chaos, Get, player.InCausticCloud);
+                if (!poisonImmune && baseChaosNoRes > 0)
+                {
+                    poisonRes = (int)Math.Clamp(Math.Round((1.0 - chaosProfile.Factor / baseChaosNoRes) * 100.0),
+                        DamageModel.ResistFloor, DamageModel.MaxResistCap);
+                    poisonMaxRes = DamageModel.MaxResistCap;
+                }
+                if (chaosProfile.ChaosShare < 1.0 - 1e-9)
+                {
+                    double chaosShare = chaosProfile.ChaosShare;
+                    DamageType primaryNonChaos = chaosProfile.PrimaryNonChaos;
+                    routePoison = (poisonDmg, poisonAt) =>
+                    {
+                        int chaosPart = (int)Math.Round(poisonDmg * chaosShare);
+                        int nonChaosPart = poisonDmg - chaosPart;
+                        int life = 0;
+                        if (chaosPart > 0) life += DamagePlayerChaosOverTime(player, chaosPart, poisonAt, stats);
+                        if (nonChaosPart > 0) life += DamagePlayerNonChaosOverTime(player, primaryNonChaos, nonChaosPart, poisonAt, Get);
+                        return life;
+                    };
+                }
+            }
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + player.IncomingAilments.Advance(from, until,
-                player.Pools, player.EnergyShield, Get, Resistance(player, physical), MaxResistance(player, physical),
-                chaosDotRes, MaxResistance(player, chaos), player.Immune || Get(Stat.BaseCannotBeDamaged) > 0,
-                immunities.Contains(physical), immunities.Contains(chaos), player.Walk.MovingSeconds,
-                ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, letheFactor,
-                (poisonDmg, poisonAt) => DamagePlayerChaosOverTime(player, poisonDmg, poisonAt, stats),
-                inCausticCloud: player.InCausticCloud));
+                player.Pools, player.EnergyShield, ailmentGet, bleedRes, bleedMaxRes,
+                poisonRes, poisonMaxRes, cannotBeDamaged,
+                bleedImmune, poisonImmune, player.Walk.MovingSeconds,
+                ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry, GuardDamageOverTime(player, physical), letheFactor,
+                routePoison, inCausticCloud: player.InCausticCloud));
+        }
+        bool decayImmune = immunities.Contains(DamageType.Chaos);
+        double decayFactor = letheFactor;
+        if (chaosShifted)
+        {
+            decayImmune = chaosProfile.Factor <= 0;
+            int chaosDotRes = Resistance(player, DamageType.Chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct);
+            double baseDecay = DamageModel.Mitigate(1.0, chaosDotRes, MaxResistance(player, DamageType.Chaos))
+                * BaseOverTimeFactor(DamageType.Chaos, Get, player.InCausticCloud);
+            decayFactor = !decayImmune && baseDecay > 0 ? letheFactor * (chaosProfile.Factor / baseDecay) : 0;
         }
         lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvancePlayerDecayLocked(player, until, stats,
-            immunities.Contains(DamageType.Chaos), letheFactor));
+            decayImmune, decayFactor));
         if (blood is not null)
+        {
+            bool cbImmune = immunities.Contains(DamageType.Physical);
+            double cbFactor = letheFactor;
+            if (physShifted)
+            {
+                cbImmune = physProfile.Factor <= 0;
+                double basePhys = BaseOverTimeFactor(DamageType.Physical, Get, inCausticCloud: false);
+                cbFactor = !cbImmune && basePhys > 0 ? letheFactor * (physProfile.Factor / basePhys) : 0;
+            }
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + AdvanceCorruptedBlood(player, blood, until, stats,
-                immunities.Contains(DamageType.Physical), letheFactor));
+                cbImmune, cbFactor));
+        }
         uint lifeAfter = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - lifeDamage), until);
         RecordRechargeLifeDamage(player, (long)player.PlayerLife - lifeAfter, until, stats);
         player.PlayerLife = lifeAfter;
@@ -177,20 +276,27 @@ public static partial class Game
     /// </summary>
     public static void ApplyMonsterDamagingAilmentsLocked(Player player, uint source, SpawnedMonster m,
         DamagePacket hit, bool blocked, double now, bool attack = true, IReadOnlyDictionary<uint, int>? prepared = null,
-        int skillPoisonChance = 0, double skillPoisonSeconds = 0, bool critical = false)
+        int skillPoisonChance = 0, double skillPoisonSeconds = 0, bool critical = false) =>
+        ApplyMonsterDamagingAilmentsLocked(player, source, m, hit, blocked, now, attack, prepared, skillPoisonChance,
+            skillPoisonSeconds, critical, skillAlwaysBleeds: false);
+
+    static void ApplyMonsterDamagingAilmentsLocked(Player player, uint source, SpawnedMonster m,
+        DamagePacket hit, bool blocked, double now, bool attack, IReadOnlyDictionary<uint, int>? prepared,
+        int skillPoisonChance, double skillPoisonSeconds, bool critical, bool skillAlwaysBleeds)
     {
         if (blocked || player.PlayerLife == 0 || player.Closed || player.LeavingArea || InGracePeriod(player)) return;
         var effects = m.Mods.Effects;
         var playerStats = prepared ?? CharacterPlayerStats(player);
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int critAvoid = critical ? Math.Max(0, Player(Stat.AvoidAilmentsPctFromCrit)) : 0;
-        int bleedChance = Math.Max(effects[Stat.GlobalBleedOnHit] != 0 ? 100 : 0,
+        int bleedChance = Math.Max(skillAlwaysBleeds || effects[Stat.GlobalBleedOnHit] != 0 ? 100 : 0,
             attack ? effects[Stat.BleedOnHitWithAttacksPct] : 0);
         if (attack) bleedChance += Player(Stat.ReceiveBleedingChancePctWhenHitByAttack);
         int poisonChance = Math.Max(Math.Max(effects[Stat.GlobalPoisonOnHit] != 0 ? 100 : 0,
             effects[Stat.BaseChanceToPoisonOnHitPct]), skillPoisonChance);
         if (attack) poisonChance = Math.Max(poisonChance,
             effects[Stat.BaseAttacksPoison] != 0 ? 100 : effects[Stat.ChanceToPoisonOnHitWithAttacksPct]);
+        poisonChance = ActorScale.Saturate((long)poisonChance + Player(Stat.ChanceToBePoisonedPct));
         if (bleedChance <= 0 && poisonChance <= 0) return;
         // Damaging ailments roll their base independently of the hit's roll, before victim mitigation.
         var rolled = hit.Roll(player.IncomingHitRandom);
@@ -313,9 +419,20 @@ public static partial class Game
         extra += get(Stat.ActionSpeedPlusPctWhileAffectedByHaste);
         int mapSpeed = MapSkillActionSpeedPerUse(player);
         if (mapSpeed != 0) extra += (double)mapSpeed * player.RecentEvents.Amount(StatConditions.UsedSkill, now);
+        bool unaffectedByTc = get(Stat.UnaffectedByTemporalChains) != 0
+            || get(Stat.VirtualUnaffectedByTemporalChains) != 0
+            || get(Stat.UnaffectedByCurses) != 0
+            || get(Stat.VirtualUnaffectedByCurses) != 0
+            || get(Stat.Hexproof) != 0
+            || get(Stat.VirtualHexproof) != 0
+            || get(Stat.UnaffectedByTemporalChainsWhileAffectedByHaste) != 0
+                && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Haste")
+            || get(Stat.UnaffectedByCursesWhileAffectedByZealotry) != 0
+                && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Zealotry");
         double factor = player.ElementalAilments.TotalActionFactor(now, get(Stat.ActionSpeedMinusPct) - extra)
-            * TemporalChainsActionFactor(get(Stat.TemporalChainsActionSpeedPlusPctFinal));
+            * (unaffectedByTc ? 1 : TemporalChainsActionFactor(get(Stat.TemporalChainsActionSpeedPlusPctFinal)));
         if (get(Stat.ActionSpeedCannotBeReducedBelowBase) != 0) factor = Math.Max(1, factor);
+        else if (get(Stat.ActionSpeedIsAtLeast90Pct) != 0) factor = Math.Max(0.9, factor);
         // Rakiata's Leadership: action speed cannot be modified below 100% + this value (the level 1 spirit's 10 is
         // the wiki's "at least 110% of base value").
         int minimum = get(Stat.ActionSpeedPlusPctMinimumValueFromRakiatasLeadership);
@@ -326,4 +443,99 @@ public static partial class Game
 
     // The client clamps the curse's own action-speed modifier at -75 before multiplying other slow effects.
     static double TemporalChainsActionFactor(double modifier) => 1 + Math.Max(-75, modifier) / 100;
+
+    static bool HasOverTimeShift(DamageType source, Func<uint, int> get, out DamagePacket unitShift)
+    {
+        unitShift = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(source, 1, 1), get);
+        int count = 0;
+        bool sameUnit = false;
+        foreach (var (type, range) in unitShift.Components)
+        {
+            count++;
+            sameUnit = count == 1 && type == source && Math.Abs(range.Min - 1.0) < 1e-9;
+        }
+        return !sameUnit;
+    }
+
+    static int TypedDotIncreasedPct(DamageType type, Func<uint, int> get, bool inCausticCloud = false) => type switch
+    {
+        DamageType.Physical => get(Stat.PhysicalDamageTakenPlusPct),
+        DamageType.Fire => get(Stat.FireDamageTakenPlusPct) + get(Stat.ElementalDamageTakenPlusPct),
+        DamageType.Cold => get(Stat.ColdDamageTakenPlusPct) + get(Stat.ElementalDamageTakenPlusPct),
+        DamageType.Lightning => get(Stat.LightningDamageTakenPlusPct) + get(Stat.ElementalDamageTakenPlusPct),
+        DamageType.Chaos => get(Stat.ChaosDamageTakenPlusPct)
+            + (inCausticCloud ? get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0),
+        _ => 0,
+    };
+
+    static double BaseOverTimeFactor(DamageType type, Func<uint, int> get, bool inCausticCloud)
+    {
+        long inc = (long)get(Stat.BaseDamageTakenPlusPct) + get(Stat.DegenEffectPlusPct)
+            + TypedDotIncreasedPct(type, get, inCausticCloud);
+        double factor = Math.Max(0, 1 + inc / 100.0);
+        if (type == DamageType.Physical)
+            factor *= Math.Max(0, 1 - Math.Clamp(ChargeEffects.Reduction(get).Physical, 0, 100) / 100.0);
+        if (type is DamageType.Physical or DamageType.Chaos)
+            factor *= Math.Max(0, 1 + get(IncomingResourceDefences.UnhingedSaneDamageFinal) / 100.0);
+        return factor;
+    }
+
+    static (double Factor, double ChaosShare, DamageType PrimaryNonChaos) OverTimeShiftProfile(
+        Player player, DamagePacket unitShift, Func<uint, int> get, HashSet<DamageType> immunities)
+    {
+        double total = 0, chaos = 0, bestNonChaos = 0;
+        DamageType primaryNonChaos = DamageType.Physical;
+        foreach (var (type, range) in unitShift.Components)
+        {
+            if (range.Min <= 0 || immunities.Contains(type)) continue;
+            double part = range.Min;
+            if (type != DamageType.Physical)
+            {
+                int res = Resistance(player, type) + (type == DamageType.Chaos
+                    ? get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0);
+                part = DamageModel.Mitigate(part, res, MaxResistance(player, type));
+            }
+            part *= BaseOverTimeFactor(type, get, type == DamageType.Chaos && player.InCausticCloud);
+            if (part <= 0) continue;
+            total += part;
+            if (type == DamageType.Chaos) chaos += part;
+            else if (part > bestNonChaos) { bestNonChaos = part; primaryNonChaos = type; }
+        }
+        return (total, total > 0 ? chaos / total : 0, primaryNonChaos);
+    }
+
+    static int ApplyShiftedOverTimeDamageLocked(Player player, DamageType source, double rawDamage,
+        double from, double until, IReadOnlyDictionary<uint, int> stats, HashSet<DamageType> immunities, out int mitigatedTotal)
+    {
+        mitigatedTotal = 0;
+        if (rawDamage <= 0) return 0;
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        var shifted = PlayerDamageTaken.ShiftOverTime(DamagePacket.Of(source, rawDamage, rawDamage), Get);
+        int less = IncomingResourceDefences.LessTakenPct(player.Pools, Get);
+        double interval = until - from;
+        long totalMitigated = 0, lifeDamage = 0;
+        foreach (var (type, range) in shifted.Components)
+        {
+            if (range.Min <= 0 || immunities.Contains(type)) continue;
+            double guardRatio = interval > 0 ? GuardDamageOverTime(player, type).Seconds(from, until) / interval : 1;
+            double part = range.Min * guardRatio;
+            if (type != DamageType.Physical)
+            {
+                int res = Resistance(player, type) + (type == DamageType.Chaos
+                    ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0);
+                part = DamageModel.Mitigate(part, res, MaxResistance(player, type));
+            }
+            int whole = IncomingResourceDefences.TakenOverTime(part, Get, ref player.NonChaosDotTakenCarry, less,
+                typedIncreasedPct: TypedDotIncreasedPct(type, Get, type == DamageType.Chaos && player.InCausticCloud),
+                reductionPct: type == DamageType.Physical ? ChargeEffects.Reduction(Get).Physical : 0,
+                finalTakenPct: type is DamageType.Physical or DamageType.Chaos ? Get(IncomingResourceDefences.UnhingedSaneDamageFinal) : 0);
+            if (whole <= 0) continue;
+            totalMitigated += whole;
+            lifeDamage += type == DamageType.Chaos
+                ? DamagePlayerChaosOverTime(player, whole, until, stats)
+                : DamagePlayerNonChaosOverTime(player, type, whole, until, Get);
+        }
+        mitigatedTotal = (int)Math.Min(int.MaxValue, totalMitigated);
+        return (int)Math.Min(int.MaxValue, lifeDamage);
+    }
 }

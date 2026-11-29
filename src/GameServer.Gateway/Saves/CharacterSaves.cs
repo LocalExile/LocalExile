@@ -44,9 +44,17 @@ public static class CharacterSaves
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ushort? ScryingAreaHash { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ChartData? Chart { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public RitualEncounterData? RitualEncounter { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public IncursionTempleData? IncursionTemple { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ExpeditionSagaData? ExpeditionSaga { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public uint? BrequelFruitLevel { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool Foulborn { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public MercenaryContractData? MercenaryContract { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool MercenaryLocked { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Note { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? CustomName { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Guid? SkillBarGemId { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<string, string>? ContentData { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public MapKeyData? MapKey { get; init; }
     }
 
     public sealed record SavedPlacement(uint Id, byte X, byte Y, SavedItem Item);
@@ -186,13 +194,17 @@ public static class CharacterSaves
     public static string? ModuleData(string character, string key) => Look(character) is not { } save ? null
         : save.ModuleData?.GetValueOrDefault(key) ?? (key == "delve.sulphite" ? save.Sulphite?.ToString() : null);
 
-    /// <summary>Changes a module's saved text; a null result changes nothing.</summary>
-    public static bool ChangeModuleData(string character, string key, Func<string?, string?> change)
+    /// <summary>Changes a module's saved text atomically; a null result changes nothing.</summary>
+    public static bool ChangeModuleData(string character, string key, Func<string?, string?> change) => Saves.Atomically(() =>
     {
-        if (change(ModuleData(character, key)) is not { } next) return false;
-        Update(character, s => s with { ModuleData = new(s.ModuleData ?? []) { [key] = next } });
+        var current = Load(character);
+        string? existing = current is null ? null
+            : current.ModuleData?.GetValueOrDefault(key) ?? (key == "delve.sulphite" ? current.Sulphite?.ToString() : null);
+        if (change(existing) is not { } next) return false;
+        var save = current ?? new Save([]);
+        Write(character, save with { ModuleData = new(save.ModuleData ?? []) { [key] = next } });
         return true;
-    }
+    });
 
     /// <summary>Removes a module's saved key atomically; true when the key existed and was removed.</summary>
     public static bool RemoveModuleData(string character, string key) => Saves.Atomically(() =>
@@ -522,6 +534,20 @@ public static class CharacterSaves
         string League, string AreaId, string? LastTown, DateTimeOffset CreatedUtc, DateTimeOffset LastPlayedUtc,
         bool HardcoreDead, bool PermanentlyDead, string? Ascendancy, string? AscendancyFamily = null);
 
+    /// <summary>Looks up the owning account name for <paramref name="character"/> from <c>account_characters</c>, or null if unknown.</summary>
+    public static string? AccountOf(string character)
+    {
+        if (string.IsNullOrWhiteSpace(character) || !Saves.IsOpen) return null;
+        return Saves.Db.Read(() =>
+        {
+            using var c = Saves.Db.Command(
+                "SELECT a.name FROM accounts a JOIN account_characters ac ON ac.account_id = a.id WHERE ac.name = $v LIMIT 1",
+                ("$v", character.Trim()));
+            using var r = c.ExecuteReader();
+            return r.Read() ? r.GetString(0) : null;
+        });
+    }
+
     /// <summary>Lists an account's characters in <paramref name="league"/> (exact league/SSF isolation). Dead or voided
     /// Hardcore characters are excluded unless <paramref name="includeDead"/> is true.</summary>
     public static IReadOnlyList<LeagueCharacterInfo> GetLeagueCharacters(string account, string league, bool includeDead = false)
@@ -800,7 +826,11 @@ public static class CharacterSaves
         i.OriginalItem is null ? null : ToSaved(i.OriginalItem, mods), i.Vestigial, i.HeistBlueprint)
         { SkinTransferSource = i.SkinTransferSource is null ? null : ToSaved(i.SkinTransferSource, mods), MemoryStrands = i.MemoryStrands, Intangibility = i.Intangibility, RequiredLevel = i.RequiredLevel,
             RelicStyle = i.RelicStyle, ScryingAreaHash = i.ScryingAreaHash, Chart = i.Chart, RitualEncounter = i.RitualEncounter,
-            Note = i.Note, CustomName = i.CustomName, SkillBarGemId = i.SkillBarGemId };
+            IncursionTemple = i.IncursionTemple, ExpeditionSaga = i.ExpeditionSaga,
+            BrequelFruitLevel = i.BrequelFruitLevel, Foulborn = i.Foulborn,
+            MercenaryContract = i.MercenaryContract, MercenaryLocked = i.MercenaryLocked,
+            Note = i.Note, CustomName = i.CustomName, SkillBarGemId = i.SkillBarGemId,
+            ContentData = i.ContentData is { Count: > 0 } data ? new(data, StringComparer.Ordinal) : null, MapKey = i.MapKey };
 
     /// <summary>The item again, with its socketed gems and mods. A type, gem or mod the game data doesn't know throws
     /// <see cref="UnknownSavedItemException"/>: dropping it would lose it at the next save.</summary>
@@ -810,22 +840,31 @@ public static class CharacterSaves
             throw new UnknownSavedItemException($"item type 0x{s.Type:x8}" + (catalog.Error is { } e ? $" ({e})" : ""));
         bool emptyResonator = ItemCatalog.ResonatorSockets(t) > 0 && (s.Sockets ?? []).All(k => k.Gem is null);
         if (emptyResonator) t = catalog.EmptyResonatorType(t);
+        ItemCatalog.BaseType? fragmentUpgrade = !s.Corrupted && !s.Mirrored && s.Mods is not { Count: > 0 } && s.Sockets is not { Count: > 0 }
+            ? catalog.NormalizedFragment(t) : null;
+        if (fragmentUpgrade is not null) t = fragmentUpgrade;
         var item = ItemCatalog.Create(t, defenceBaseRoll: s.DefenceBaseRoll) with
         {
-            VisualIdentity = s.Visual ?? t.VisualIdentity,
+            VisualIdentity = (fragmentUpgrade is not null ? null : s.Visual) ?? t.VisualIdentity,
             DefenceBaseRoll = s.DefenceBaseRoll,
-            ItemLevel = s.ItemLevel, Quality = s.Quality, Charges = s.Charges, StackSize = s.StackSize, GemExperience = s.GemExperience, GemVariant = s.GemVariant, GemFlags = s.GemFlags,
+            ItemLevel = s.ItemLevel, Quality = s.Quality, Charges = s.Charges,
+            StackSize = fragmentUpgrade is not null ? Math.Clamp(s.StackSize, (ushort)1, Math.Max((ushort)1, t.MaxStack)) : s.StackSize,
+            GemExperience = s.GemExperience, GemVariant = s.GemVariant, GemFlags = s.GemFlags,
             Sockets = emptyResonator ? ItemCatalog.ResonatorSocketList(t)
                 : [.. (s.Sockets ?? []).Select(k => new ItemSocket(k.Colour, k.Gem is null ? null : FromSaved(k.Gem, catalog)))],
             Links = emptyResonator ? null : s.Links, Rarity = s.Rarity, Identified = s.Identified, NameWords = s.Name ?? [], Corrupted = s.Corrupted, FracturedCount = s.Fractured, Mirrored = s.Mirrored,
             OriginalItem = s.OriginalItem is null ? null : FromSaved(s.OriginalItem, catalog),
             SkinTransferSource = s.SkinTransferSource is not { } source ? null : source.SkinTransferSource is null
                 ? FromSaved(source, catalog) : throw new InvalidDataException("Nested skin transfers are not supported"),
-            Influences = s.Influences, Split = s.Split, Synthesised = s.Synthesised, Vestigial = s.Vestigial,
+            Influences = s.Influences, Split = s.Split, Synthesised = s.Synthesised, Vestigial = s.Vestigial, Foulborn = s.Foulborn,
             HeistBlueprint = s.HeistBlueprint, Chart = s.Chart, RitualEncounter = s.RitualEncounter,
+            IncursionTemple = s.IncursionTemple, ExpeditionSaga = s.ExpeditionSaga, BrequelFruitLevel = s.BrequelFruitLevel,
+            MercenaryContract = s.MercenaryContract, MercenaryLocked = s.MercenaryLocked,
             Foreseeing = s.Foreseeing, ForeseeSeed = s.ForeseeSeed, AlternateQualityType = s.AlternateQualityType,
             MemoryStrands = s.MemoryStrands, Intangibility = s.Intangibility,
             RelicStyle = s.RelicStyle, ScryingAreaHash = s.ScryingAreaHash, Note = s.Note, CustomName = s.CustomName, SkillBarGemId = s.SkillBarGemId,
+            ContentData = s.ContentData is { Count: > 0 } data ? new Dictionary<string, string>(data, StringComparer.Ordinal) : null,
+            MapKey = s.MapKey,
         };
         if (s.Mods is not null) item = item with { Mods = [.. s.Mods.Select(m => FromSaved(m, catalog.Mods))] };
         // Repair the missing base socket on old ordinary items only if the saved implicit still grants it.
@@ -850,7 +889,8 @@ public static class CharacterSaves
             if (local.GetValueOrDefault(Stat.LocalHasXAbyssSockets) > 0 && !local.ContainsKey(Stat.LocalHasNoSockets))
                 item = AbyssJewels.EquipmentSockets(item, t, catalog, local, new Random(item.TypeHash.GetHashCode()));
         }
-        return ImpossibleEscapeCatalogue.Migrate(item, catalog.Mods);
+        item = ImpossibleEscapeCatalogue.Migrate(item, catalog.Mods);
+        return RadiusJewelCatalogue.Migrate(item, catalog.Mods);
     }
 
     /// <summary>The mod again, by Id, or by an "0x…" hash when Mods.dat was not loaded at save time.</summary>

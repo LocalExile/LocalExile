@@ -10,7 +10,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [Idols](../docs/game/idols.md).
 - Heist Locker is placed in each hideout and opens its native window (0x7b kind 0x37).
   The native window handler and visible state were verified through the real client.
-  Its placement supports the hideout editor; storage transfers were not added by this change.
+  Its placement supports the hideout editor; 0x00fc quick-move and 0x002a HeistStorageLayout region guards are wired.
   See [21](../docs/protocol/21-hideouts.md), Heist Locker.
 - Horticrafting Station (2026-10-27): placed beside the ordinary bench in every selected hideout; interaction opens
   the native recipe browser (0x7b kind 0x39).
@@ -59,8 +59,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   The selected layout is kept in the character save (an AtlasNode Id, `CharacterSaves.SelectedAtlasLayout`, chosen with
   `/atlas <layout>`), and a restarted Gateway reads it back instead of resetting to the starting node (#382). Generic
   maps use their tier as the area level (tier + 67). Layouts marked for a specific item require their designated map key or named map, and special map keys are refused on ordinary layouts.
-  Atlas progress (2026-11-01): killing the map's final WorldAreas boss completes its AtlasNode, saved per
-  character; S→C 0x1a4 and one chat line mark it the first time only. Area entry sends one 0x1a3 carrying saved completed
+  Atlas progress (2026-11-29): killing the map's final WorldAreas boss completes its AtlasNode, shared per
+  account and league (migrated from legacy saves); S→C 0x1a4 and one chat line mark it the first time only. Area entry
+  sends one 0x1a3 carrying saved completed
   maps in the revealed mask and bonus-completed maps in the bonus mask so uncompleted maps stay fogged and uncounted,
   along with the 0x3d presets and 0x3c tree names before 0x21, so login does not announce every saved map. First map
   completion also grants league quest flag 295 (`CompletedMap`) so the Atlas opens zoomed out to scale 0.5. A completion
@@ -76,6 +77,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   `/atlas_complete <map | all>` and `/atlas_reset` (dev).
   Live: 0x1a4 for Chateau showed it completed and opened Springs and Arachnid Nest; a native Beach boss kill also sent
   the completion and refreshed the Atlas state. Voidstones, map stash placement and official drop pools remain open.
+  All 133 exposed 3.29 Atlas maps (110 normal, 23 unique) are server-generated (`server_level_areas`, including
+  Colosseum and Marshes with verified seed-1 fallbacks and 64-seed retry budget), with multi-gate same-room portals
+  (Forking River, Laboratory) and overlapping room-authored doors (The Twilight Temple) resolved (`AreaExits`; verified
+  live in 3.29.3d).
   Code: `AtlasCatalog.cs`, `AtlasPassives.cs`, `AtlasProgress.cs`, `MapDevice.cs`, `ItemDrops.cs`, `InstanceItems.cs`.
   Docs: [21](../docs/protocol/21-hideouts.md), [re/013](../docs/re/013-atlas-progress.md), [maps](../docs/game/maps.md), [05](../docs/protocol/05-inventories-and-ui.md).
 - Portal Scroll and the Portal skill (its 2.5 s cast): outside towns and hideouts a portal opens beside the player,
@@ -102,6 +107,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   its remaining portals and says so in chat, instead of spending a portal on a transfer that cannot arrive (2026-11-18);
   guests share that portal pool, map rules and return destination, and see the owner's saved furniture.
   Visiting another hideout preserves the visitor's own home; only the owner activates its device or edits its furniture.
+  A visitor sees the HUD's own Leave Hideout button (0x1d B20 = 11), which sends `/hideout`.
+  Code: `AreaInstance.UnownedHideoutKind`, Gateway (`UnownedHideout`).
   `C→S 0x17a` resolves named online targets for party members, friends and `0x179` invitees (live check pending).
   The instance keeps the map's level and mods for its whole life (after its last portal or another
   activation, and for guests); 0x1d sends the map's area stats (its mods, tier and atlas) and the Gateway generates
@@ -128,6 +135,21 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- **Settlers of Kalguur / Kingsmarch (`Modules/Core/Content/Settlers`, verified live in 3.29.3d):** Karui Shores
+  Johan/Faustus intro & tutorial quests, native `kingsmarch.arm` `0x02bb` hub (349 objects, zero client patches),
+  ruleset `0x9b` town/workers/production/shipping/mapping/disenchanting/dual-mode recombinator, all 6 map ore/dust
+  encounters, Lost Shipments, Kalguuran Scarabs, Refiner's Bargain, Prospecting Astrolabe integration, 3 boss arenas
+  (Black Knight, Admiral Valerius, Sasan), SQLite persistence (`settlers_village.sql`), and Waypoint tunables
+  (`settings.json`, retail `1.0` defaults); see [30](../docs/protocol/30-settlers-kingsmarch.md).
+- Act 11 Atlas endgame progression (verified live in 3.29.3d): unconditional endgame flag bypass removed (kept as
+  `/atlas_unlock`), Karui Shores War Room Map Device works for `a11q1`, and Eagon stands in hideouts once unlocked.
+  `0x01a3` carries Tangle/Cleansing 28-map counts and sections `0x04` (Maven witnessed), `0x08` (Memory Lines), and
+  `0x10` (Astrolabe Shaped Regions); `0x01a4` bit `0x04` marks incremental witnessing.
+  Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112), Eldritch influence packs and
+  Altars (`0x028e`, Ruleset 99), Zana/Eagon Memory Tears (`0x7b` `0x42`, `0x0297`), Astrolabes (`0x0075`/`0x0076`),
+  Memory Vaults, 3.29 Atlas Anomalies, all nine Atlas Books of Skill (138-point retail budget), and Merciless/Eternal
+  Labyrinth (`labyrinth_a11`) are implemented.
+  See [21](../docs/protocol/21-hideouts.md).
 - Hideout template export and import (`0x0213`) save and restore doodads and music per account; live check pending.
 - Crafting bench close (`0x02b1`) and Horticrafting quick-move (`0x00f8`) update bench balance and slot state.
 - Guild hideouts (`0x7b` `0x22` arg 1, `0x1f2`/`0x1f5` guild bit, `0x254` bit 15, `Hideout2`): offline verified.
@@ -135,8 +157,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Rogue Harbour: NPCs and stashes at the room's cells; Heist screens open (0x34, 0x35, 0x36), no contract start yet.
 - Tier 17 Marked for Death follows rare/unique kills; monster impales detonate on the fifth stack (checked offline).
 - Rogue Harbour: PlanningNPCs, 0x27c/0x164, 0x279/0x27d–0x27f planning ([21](../docs/protocol/21-hideouts.md)).
-- Map Delirium Mirror: all five scarabs, Mania depth/counter growth, Paranoia types, Neuroses bosses/kill types,
-  Delusions found-map enchants, shared reload/reentry and single payout ([boundaries](../docs/game/league-encounters.md#delirium-scarabs)).
+- Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
+  depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
+  and single payout ([boundaries](../docs/game/league-encounters.md#delirium-scarabs)).
 - Nightmare maps apply their levelled hexes while the player is in the map.
 - Map and Atlas modifiers govern scarab drops, monster combat and player recovery, skill area, defences, accuracy and aura effect.
   The Tier 17 block, suppression, monster Energy Shield and recipient curse modifiers are checked offline.
@@ -148,10 +171,27 @@ Part of [Status](../Status.md); what to build next in this area is in
   The client still refuses them: on their own Atlas node it shows "The device requires a map" and sends no 0x00d8, and an
   ordinary node does not take them (live 2026-11-22; a WorldAreas HASH16 in MapKey flag bit 1 did not change it).
   Their fixed unique modifiers are not applied.
-- Named scarabs: Domination/Cloister, Ambush boxes, Essence release/Ascent/Calcification/Stability and Terrors bosses;
-  Delirium, Shaper/Elder influence, Legion, Abyss and Mercenary inputs use their existing encounter paths
+- Valdo's Puzzle Box (Atlas module, `ValdoMaps`): right-click opens a foil, rare Valdo Map (tier 17, level 84) from
+  world.db `valdo_box_outcomes` (poewiki's trade-observed outcomes, weighted by the reward's `unique_weights`), with
+  4–7 MapSupporter modifiers and a 25% Void modifier (G). The device opens its layout without the Atlas tree; 90% of
+  monsters and every rare/unique dead raises a Singular Reliquary holding the Celestial foil unique and completes
+  Valdo's Oubliette (live 2026-11-27: box, mods, name/layout/reward lines). Of the modifiers, the "contains …" bosses,
+  inhabitants, extra packs, extra random mods, rare-mods-on-kill and the player/monster stat ones act; the daemons,
+  apparitions, Maven, fatal timer, portal decay, solo mode, Void on death and league-completion requirements do not.
+- Voidborn Reliquary (Atlas module, `VoidbornReliquary`): the key's recipe opens `ClassicTreasury_Cosmic`, where a Relic
+  Vault (`ForgottenReliquaryCosmic`) drops one foil unique (item level 75) from world.db `voidborn_reliquary_outcomes`
+  (poewiki's trade-observed list, weighted by entries x `unique_weights`). Not checked live; the other reliquary keys'
+  vaults stay empty.
+- Named scarabs: Domination/Cloister, Ambush boxes, Essence release/Ascent/Calcification/Stability, Terrors bosses,
+  Bestiary's additional red beasts/family lures/Shadowed Crow/capture copies and Sulphite's owner yield/Fumes.
+  Delirium, Shaper/Elder influence, Legion, Abyss, Mercenary, Expedition, Incursion, Betrayal and Pandemonium inputs
+  use their existing encounter paths
   ([encounters](../docs/game/league-encounters.md)); remaining families still report provider diagnostics.
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
+  Bestiary captures persist per account and league; mission identities and claims survive module reload.
+  The Bestiary book, itemisation and Blood Altar remain unimplemented; capture storage alone does not expose those UIs.
+  Selection weights, party capture chance, full-store replacement and Fumes placement retain local approximations
+  ([encounter boundaries](../docs/game/league-encounters.md#bestiary-and-sulphite-scarab-boundaries)).
   Essence supports Vaal corruption, Adaptation transfers, low-life enrage, Decay, Toughness (damage-taken, not life),
   the imprisoned pack (mini monoliths release magic guards with the rare), encased preview monsters (+0x104 panel),
   the 3.29 Atlas cluster (CoreLeagues count, additional/higher-tier/max-tier/Remnant/Essence-Rare-Chance rolls, Crystal
@@ -188,6 +228,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   assembly.
 
 - Expedition in maps and Acts 6-10 supports placing explosives, detonating markers and opening excavated chests.
+  Chests and unearthed monsters credit artifacts to the account in the current league. Vendor refresh currency and
+  logbooks drop on the ground. Expedition vendor purchases and the locker's artifact display are still pending.
   The installed client produced chest loot in Forbidden Woods in Lockstep and on the Act 6 Coast in Predictive.
 - Expedition's faction leader (Tujen, Dannig) stands at an encounter and can be talked to; the other factions place
   none yet (ExpeditionEncounter.cs).
@@ -216,13 +258,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   selector). Not compared with a retail capture: Oshabi's state sequence (soul tree progression, interactable, emerge, energy and colour stages, death; her emerge,
   travelling and repeat_fight states).
 
-- Legion (partial): one or more Timeless Monoliths per area (`LegionInitiator` 7-state progression, General link
-  `0xec72e38c`, `LegionFlashLight`, `LegionRules` `0x2c9` modes 0/1/5, `0xdf` world/battle/post-battle environments),
-  timer, two armies in stasis (`LegionBreakout` action with `present`/`owning_initiator`), full
-  combat damage break-out via a non-lethal life floor (hits, DoTs/Contagion, minions, totems, brands, traps, mines,
-  culling), release wave, seamless wake, post-battle fade-out and war chests with floating 3D reward symbols opening at
-  release. Scarab inputs, repeated breakouts and reward drops have native verification; retail reward weights and
-  difficulty need calibration. The Domain and remaining Atlas rules are separate work. Docs: [Legion](../docs/game/legion.md).
+- Legion (partial): the Timeless Monolith with its timer, two armies in stasis, break-out on damage, release wave and war chests;
+  rewards (symbols, rolled drops, splinters, Ruthless scaling), the scarabs and the Atlas passives. The Domain of Timeless Conflict
+  follows 3.29: ghosts, revival waves in the control zone, the 100-crystal tracker, the generals' lines and recipe portals. The army
+  fills the arena; Aukuna fights mounted and dismounts on the mount's death; Hyrri is her Fish with the rider and water clones;
+  Generals and Sergeants use the S6 combo hooks. Scarab inputs, repeated breakouts and reward drops have native verification;
+  the rest is not checked in the client, and retail reward weights and difficulty need calibration.
+  Docs: [Legion](../docs/game/legion.md).
 
 - Blight: pump, lanes, foundations, Fast-Forward (`0x0264`), all 30 towers (exact `_buff1..3` Empowering scaling, 91
   ring anoints, native cast/buff packets, `-99%` type resistance + bypasses, Meteor burning ground, minions, controls),
@@ -230,8 +272,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   chest scaling), all 9 Scarabs, Atlas passives (`Cassia's Pride`, `Blightspawn`, `Templar Ingenuity`, `Fungal Horizons`,
   `Sturdy Construction`, `Epidemiology`, `Immune Response`), Sister Cassia (wild & hideout), Oil Anointing (576 recipes,
   Tainted/Reflective/Prismatic, `GrantedPassive..5` allocation), Oil Extractor, and Breathstealer/Sporeguard spores
-  (checked offline; HUD packets `0x0266`–`0x0269`, `BlightCraftingWindow` `0x007b` kind, and live client verification
-  pending). Docs: [Blight](../docs/game/blight.md).
+  (checked offline; HUD packets `0x0266`–`0x0269` and live client verification pending). Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.
   Per-type reward bars drive the native HUD via `AfflictionEndGameRules` (S→C 0x1f row 103 + S→C 0x2c9 mode 1; live
@@ -241,7 +282,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Starting a wave destroys every item on the ground, as the client warns.
   Its arenas use their encounter rules independently of the owner's Atlas preset.
   Scheduled bosses spawn before a scaled wave can award its rewards.
-- Simulacrum's flask drain and map hit effects work offline. See [map hits](../docs/game/maps.md#monster-hit-modifiers).
+- Simulacrum waves apply their rolled hit and defence modifiers.
+  See [map hits](../docs/game/maps.md#monster-hit-modifiers).
 
 - **Waypoint arrival.** Hideout entry uses the exact saved waypoint cell for spawn and movement origin,
   including login and returns from other areas.
@@ -382,8 +424,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Ducat socketing and reclaim, and Message in a Bottle reveal.
   Ship upgrades (`DeepwaterUpgrades` rows 0–4: `+1` lantern, Sulphur scaling, extra scattered objects, final-lantern
   Adrenaline, all five upgrade pieces with Vesper turn-ins `#3920–3924` unlocking copy-cap tiers and
-  `GhostflameCraftingBenchProps_Stage1..6`), Act 1 Deepwater Fairgraves (`1_1_9` with `FlameBarrier1` and
-  `AllFlameLanternDeepwater`), and Kishara's Rest (`#29` barrier → `#30` imbued level ≥ 83 boss arena with two-phase
+  `GhostflameCraftingBenchProps_Stage1..6`), Act 1 Deepwater Fairgraves (`1_1_9` with dynamic `FlameBarrier1` and
+  `AllFlameLanternDeepwater`, crediting minion/totem/trap/mine kills too), and Kishara's Rest (`#29` barrier → `#30` imbued level ≥ 83 boss arena with two-phase
   Cressie and Velka, guaranteed unique + 8% Coursing Current Support + first-kill quest drops, and
   `VelkaDescensionObject` opening Velka Bloodline `Descendancy#15`) work
   ([03](../docs/protocol/03-area-and-world.md) §8, [12](../docs/protocol/12-quests.md) §5,

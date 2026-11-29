@@ -79,7 +79,57 @@ public sealed record GambleOffer(ItemCatalog.BaseType Shown, uint Gold, Func<Ran
 public sealed record InventoryPlacement(Player Player, byte Row, GameServer.Core.Protocol.Instance.Item Item,
     GameServer.Core.Protocol.Instance.InventoryItem? Replaced)
 {
+    /// <summary>Target cell X within the inventory row (0 for single-item rows or callers without grid coordinates).</summary>
+    public byte X { get; init; }
+    /// <summary>Target cell Y within the inventory row.</summary>
+    public byte Y { get; init; }
     public IPlayer ModPlayer => Program.PlayerOf(Player);
+}
+
+/// <summary>An optional area encounter evaluating whether and at what level to spawn (<see cref="GameEvents.EncounterSpawn"/>).</summary>
+public sealed class EncounterSpawnRequest(Player player, string kind, byte level, long chance, bool allowed)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    /// <summary>Lowercase encounter kind identifier (e.g. <c>"mercenary"</c>).</summary>
+    public string Kind { get; } = kind;
+    /// <summary>Encounter level to spawn at (defaults to area level).</summary>
+    public byte Level { get; set; } = level;
+    /// <summary>Spawn chance percentage (0..100+).</summary>
+    public long Chance { get; set; } = chance;
+    /// <summary>Whether the current area is eligible to spawn this encounter.</summary>
+    public bool Allowed { get; set; } = allowed;
+    /// <summary>When true, guarantees spawning without a random roll.</summary>
+    public bool Force { get; set; }
+}
+
+/// <summary>Evaluates companion follower eligibility and equipment rule overrides (<see cref="GameEvents.CompanionRules"/>).</summary>
+public sealed class CompanionRuleCheck(Player player, bool canHavePermanentFollower)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    /// <summary>Whether the player may hire and bring a permanent companion follower.</summary>
+    public bool CanHavePermanentFollower { get; set; } = canHavePermanentFollower;
+    /// <summary>When true, permanent companions ignore per-slot unique item restrictions (retaining disabled-unique,
+    /// level, armour tag, weapon class, and socket checks).</summary>
+    public bool AllowAllUniqueSlots { get; set; }
+}
+
+/// <summary>Evaluates whether a companion may equip an item in an equipment slot (<see cref="GameEvents.CompanionEquip"/>).</summary>
+public sealed class CompanionEquipCheck(Player player, byte equipmentRow, GameServer.Core.Protocol.Instance.Item item,
+    int companionLevel, bool isPermanent)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    /// <summary>Equipment slot row (<see cref="PlayerInventories.BodyArmour"/>..<see cref="PlayerInventories.Belt"/>).</summary>
+    public byte EquipmentRow { get; } = equipmentRow;
+    public GameServer.Core.Protocol.Instance.Item Item { get; } = item;
+    public int CompanionLevel { get; } = companionLevel;
+    public bool IsPermanent { get; } = isPermanent;
+    /// <summary>When true, waives per-slot unique item restrictions for this placement.</summary>
+    public bool AllowUnique { get; set; }
+    /// <summary>Optional refusal reason; non-null blocks equipping.</summary>
+    public string? Refusal { get; set; }
 }
 
 /// <summary>What an area's first message carries for a module: terrain data, achievement sets.</summary>
@@ -157,13 +207,30 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
     /// <summary>Changes to every item the kill drops (the server's own, <see cref="Items"/> and <see cref="RolledItems"/>),
     /// in order: each takes a drop and returns what drops in its place (the drop itself, changed, or several of them).
     /// A change tells the drops it leaves alone by their type.</summary>
-    public List<Func<ItemDrops.Drop, Random, IEnumerable<ItemDrops.Drop>>> Changes { get; } = [];
+    public List<Func<ItemDrops.Drop, Random, IEnumerable<ItemDrops.Drop>>> Changes => _changes ??= [];
+    List<Func<ItemDrops.Drop, Random, IEnumerable<ItemDrops.Drop>>>? _changes;
 
     /// <summary>The drops after every change.</summary>
     public IEnumerable<ItemDrops.Drop> Changed(IEnumerable<ItemDrops.Drop> drops, Random rng)
     {
-        foreach (var change in Changes) drops = drops.SelectMany(d => change(d, rng)).ToList();
+        if (_changes is not null)
+            foreach (var change in _changes) drops = drops.SelectMany(d => change(d, rng)).ToList();
         return drops;
+    }
+
+    Action? _onAward;
+
+    /// <summary>Registers a reward to grant when gameplay commits this kill's loot.</summary>
+    public void OnAward(Action reward) => _onAward += reward;
+
+    /// <summary>Grants pending rewards once. Inspecting or transforming drops leaves them pending.</summary>
+    public void Award()
+    {
+        if (_onAward is null) return;
+        var awards = Interlocked.Exchange(ref _onAward, null);
+        if (awards is null) return;
+        foreach (var award in Delegate.EnumerateInvocationList(awards))
+            GameEventOwners.Guard(nameof(DropRoll), nameof(Award), award);
     }
 
     Action<List<ItemDrops.Drop>>? _transforms;
@@ -403,4 +470,61 @@ public sealed class VendorRecipeContext
         }
         if (any && !string.IsNullOrWhiteSpace(recipeName)) _recipes.Add(recipeName);
     }
+}
+
+/// <summary>A currency item being applied to (or previewed via Hinekora's Lock on) a target item (<see cref="GameEvents.CurrencyUse"/>).</summary>
+public sealed class CurrencyUseContext(
+    Player player,
+    GameServer.Core.Protocol.Instance.Item currency,
+    GameServer.Core.Protocol.Instance.Item target,
+    Random random,
+    bool preview = false)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    /// <summary>The currency item being used (carries <c>TypeHash</c>, <c>GemExperience</c>, <c>ContentData</c>, etc.).</summary>
+    public GameServer.Core.Protocol.Instance.Item Currency { get; } = currency;
+    public GameServer.Core.Protocol.Instance.Item Target { get; } = target;
+    public Random Random { get; } = random;
+    /// <summary>True when computing a Hinekora's Lock foresight preview (must be pure: spend nothing and perform no side effects).</summary>
+    public bool Preview { get; } = preview;
+    /// <summary>Replacement target item returned by a subscriber; setting this claims the currency use.</summary>
+    public GameServer.Core.Protocol.Instance.Item? Result { get; set; }
+    /// <summary>Optional refusal reason; when set, blocks crafting without consuming the currency.</summary>
+    public string? Refusal { get; set; }
+    /// <summary>Optional client item-error code (<c>ClientStrings</c> row + 1) sent when <see cref="Refusal"/> is set.</summary>
+    public ushort? ErrorCode { get; set; }
+}
+
+/// <summary>A currency craft that transformed a target item (<see cref="GameEvents.CurrencyCrafted"/>). Subscribers may
+/// inspect <see cref="Before"/> and <see cref="Result"/> and assign an adjusted <see cref="Result"/> (for example,
+/// preserving, revalidating, or stripping their own <see cref="GameServer.Core.Protocol.Instance.Item.ContentData"/>
+/// keys across base, unique, or rarity changes).</summary>
+public sealed class CurrencyCraftedContext(
+    Player player,
+    GameServer.Core.Protocol.Instance.Item before,
+    GameServer.Core.Protocol.Instance.Item result,
+    uint currencyTypeHash,
+    Random random,
+    GameServer.Core.Protocol.Instance.Item? currency = null,
+    bool preview = false)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    /// <summary>The target item before the currency was applied.</summary>
+    public GameServer.Core.Protocol.Instance.Item Before { get; } = before;
+    /// <summary>The currency item applied, when crafted from an inventory/stash stack (null for virtual bench rolls).</summary>
+    public GameServer.Core.Protocol.Instance.Item? Currency { get; } = currency;
+    /// <summary>The <c>BaseItemTypes</c> HASH32 of the currency applied.</summary>
+    public uint CurrencyTypeHash { get; } = currencyTypeHash;
+    public Random Random { get; } = random;
+    /// <summary>True when computing a Hinekora's Lock foresight preview (must be pure: spend nothing and perform no side effects).</summary>
+    public bool Preview { get; } = preview;
+    /// <summary>The transformed item; subscribers may replace it (null assignments are ignored so the item cannot be dropped).</summary>
+    public GameServer.Core.Protocol.Instance.Item Result
+    {
+        get => _result;
+        set { if (value is not null) _result = value; }
+    }
+    GameServer.Core.Protocol.Instance.Item _result = result;
 }

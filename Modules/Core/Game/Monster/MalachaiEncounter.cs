@@ -1,32 +1,54 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using GameServer.Data.Terrain.Generation;
 using static CampaignBossHelpers;
 using static Game;
 using static Program;
 
 /// <summary>
-/// Act 4 — The Harvest (<c>1_4_6_3</c>) Malachai encounter controller:
+/// Act 4 — The Harvest (<c>1_4_6_3</c>) and Core map (<c>MapWorldsCore</c> / <c>MapAtlasCore</c>) Malachai encounter controller:
 /// <list type="bullet">
-/// <item><b>Phase 1 (Core entrance, <c>boss_1.arm</c>)</b>: Malachai starts shielded (<c>BaseCannotBeDamaged</c> +
-/// <c>malachai_invulnerable</c> buff 435) as soon as detected while corrupted Piety (<c>PietyMalachaiConverted</c>)
-/// fights the player. Defeating corrupted Piety cleanses her into friendly <c>PietyMalachaiAlly</c>
-/// (<c>instanceOwned: true</c>), stripping Malachai's shield with her beam (<c>piety_ally_beam</c> buff 436). At 70% HP,
-/// <c>Act4.cs</c>'s <c>On.Threshold</c> + <c>On.Forms</c> retreats Malachai into the Black Core and spawns
-/// <c>MalachaiBoss2</c>.</item>
+/// <item><b>Core Map Organ Unlock (<c>organ_1..3.arm</c> -&gt; <c>map_core_entrance.arm</c>)</b>: Spawns the three organ
+/// guardians (<c>DoedreMapBoss</c>, <c>MaligaroMapBoss</c>, <c>ShavronneMapBoss</c>) in their organ rooms when present
+/// and keeps <c>CoreTransition</c> (<c>MalachaiArenaName1</c>) locked until all present organ guardians are defeated
+/// (or absent).</item>
+/// <item><b>Phase 1 (<c>boss_1.arm</c> / <c>map_boss_1.arm</c>)</b>: In <c>1_4_6_3</c>, Malachai starts shielded
+/// (<c>BaseCannotBeDamaged</c> + <c>malachai_invulnerable</c> buff 435) while corrupted Piety (<c>PietyMalachaiConverted</c>)
+/// fights the player until cleansed into <c>PietyMalachaiAlly</c>. In <c>MapWorldsCore</c>/<c>MapAtlasCore</c>,
+/// <c>MapPietyMalachaiAlly</c> assists as a friendly ally with her beam without permanently shielding
+/// <c>MalachaiMapBoss</c>; at 70% HP, <c>MalachaiMapBoss</c> retires, unlocks the <c>MalachaiArenaName2</c> transition
+/// into <c>boss_2.arm</c>, and spawns <c>MalachaiMapBoss2</c> at <c>mapboss2</c>.</item>
 /// <item><b>Phase 2 (Black Core, <c>boss_2.arm</c>)</b>: Three-Heart invulnerability cycle at 75% / 50% / 25% HP
 /// activating <c>BeastHeart1</c>, <c>BeastHeart2</c>, and <c>BeastHeart3</c> in order; destroying the active Heart
-/// drops Malachai's invulnerability and advances the fight, alongside Malachai's rune circle traps, tri-bomb
-/// telegraphs, Flayed adds, and teleport slams. Survives portal re-entry by re-syncing <c>LifePhases</c> and
-/// remaining uncompleted Hearts.</item>
+/// drops Malachai's invulnerability and advances the fight, alongside rune circle traps, tri-bomb telegraphs, Flayed
+/// adds, and teleport slams. Survives portal re-entry by re-syncing <c>LifePhases</c> and uncompleted Hearts.</item>
 /// </list>
 /// </summary>
 public static class MalachaiEncounter
 {
     public const string Area = "1_4_6_3";
+    public const string MapWorldsCore = "MapWorldsCore";
+    public const string MapAtlasCore = "MapAtlasCore";
+    public static readonly string[] Areas = [Area, MapWorldsCore, MapAtlasCore];
+
     public const string MalachaiP1 = "Metadata/Monsters/Malachai/MalachaiBoss";
     public const string MalachaiP2 = "Metadata/Monsters/Malachai/MalachaiBoss2";
+    public const string MalachaiMapP1 = "Metadata/Monsters/Malachai/MalachaiMapBoss";
+    public const string MalachaiMapP2 = "Metadata/Monsters/Malachai/MalachaiMapBoss2";
+
     public const string PietyCorrupted = "Metadata/Monsters/Axis/PietyMalachaiConverted";
     public const string PietyAlly = "Metadata/Monsters/Axis/PietyMalachaiAlly";
+    public const string MapPietyAlly = "Metadata/Monsters/Axis/MapPietyMalachaiAlly";
+
+    public const string DoedreOrgan = "Metadata/Monsters/Doedre/DoedreMapBoss";
+    public const string MaligaroOrgan = "Metadata/Monsters/Maligaro/MaligaroMapBoss";
+    public const string ShavronneOrgan = "Metadata/Monsters/Shavronne/ShavronneMapBoss";
+
+    public const string CoreTransitionType = "Metadata/QuestObjects/Act4/CoreTransition";
+    public const string CoreTransitionMapType = "Metadata/QuestObjects/Act4/CoreTransitionMap";
+    public const string CoreMouthType = "Metadata/QuestObjects/Act4/CoreMouth";
+
     public static readonly string[] BeastHearts =
     [
         "Metadata/Monsters/Malachai/BeastHeart1",
@@ -46,36 +68,380 @@ public static class MalachaiEncounter
     const string TriBombExplosionArt = "Metadata/Effects/Spells/monsters_effects/act4/Malachai/tribomb/tribombexplosion.ao";
     const string GroundSlamArt = "Metadata/Effects/Spells/monsters_effects/act4/Malachai/ground_slam/groundslam.ao";
 
-    static readonly RuleTable<InstanceState, Fight> Fights = new();
+    static readonly string CoreUnlockedFlag = Quests.InstanceFlag("core-map-unlocked");
+    static readonly string CoreP1DoneFlag = Quests.InstanceFlag("core-map-p1-done");
+    static readonly string CoreP1ThresholdFlag = Quests.InstanceFlag("core-map-p1-threshold");
+    static readonly string CoreOrgansSpawnedFlag = Quests.InstanceFlag("core-map-organs-spawned");
+    static string OrganDeadFlag(string varietyId) => Quests.InstanceFlag($"core-map-organ-dead:{varietyId}");
 
-    public static async Task Tick(Player player)
+    sealed class MouthBox(uint id) { public uint Id { get; } = id; }
+    sealed class BossScanStamp { public int Count = -1; public int Version = -1; public bool Found; }
+
+    sealed class CoreMalachaiQuests : Quests.Act
     {
-        if (player.Layout.Id != Area || !CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
-            return;
-        if (!Fights.TryGetValue(player.Instance, out var fight))
+        public override int Number => 100;
+        public override IReadOnlyList<Quests.Quest> Table { get; } =
+        [
+            new Quests.Quest("CoreMapMalachai")
+            {
+                Quests.On.Threshold(MapWorldsCore, MalachaiMapP1, 70, CoreP1ThresholdFlag),
+                Quests.On.Threshold(MapAtlasCore, MalachaiMapP1, 70, CoreP1ThresholdFlag),
+            },
+        ];
+    }
+
+    static readonly RuleTable<InstanceState, Fight> Fights = new();
+    static readonly RuleTable<InstanceState, BossScanStamp> Act4BossScans = new();
+    static readonly RuleTable<Player, MouthBox> MouthIds = new();
+    static object? labelCacheKey;
+    static uint? arena1LabelHash;
+    static uint? arena2LabelHash;
+    static IDisposable? coreQuestRegistration;
+
+    public static bool IsEncounterArea(string? areaId) => areaId is Area or MapWorldsCore or MapAtlasCore;
+    public static bool IsCoreMapArea(string? areaId) => areaId is MapWorldsCore or MapAtlasCore;
+
+    static bool IsP1Variety(string? id) => id is MalachaiP1 or MalachaiMapP1;
+    static bool IsP2Variety(string? id) => id is MalachaiP2 or MalachaiMapP2;
+    static bool IsOrganVariety(string? id) => id is DoedreOrgan or MaligaroOrgan or ShavronneOrgan;
+
+    static uint? LabelHashOf(string key)
+    {
+        if (!ReferenceEquals(labelCacheKey, ClientTables.CacheKey)) LoadLabelHashes();
+        return key switch
         {
-            bool hasMalachai = player.Area.Monsters.Values.Any(m => m.Variety?.Id is MalachaiP1 or MalachaiP2);
-            if (!hasMalachai) return;
-            fight = Fights.GetValue(player.Instance, _ => new Fight(player.Area, player.Seed));
+            "MalachaiArenaName1" => arena1LabelHash,
+            "MalachaiArenaName2" => arena2LabelHash,
+            _ => null,
+        };
+    }
+
+    static void LoadLabelHashes()
+    {
+        labelCacheKey = ClientTables.CacheKey;
+        arena1LabelHash = AreaTransitionCatalog.LabelHash("MalachaiArenaName1");
+        arena2LabelHash = AreaTransitionCatalog.LabelHash("MalachaiArenaName2");
+        if (arena1LabelHash.HasValue && arena2LabelHash.HasValue) return;
+        if (!ClientTables.Has("ClientStrings")) return;
+        foreach (var r in ClientTables.Table("ClientStrings"))
+        {
+            if (r.Text("Id") is not { Length: > 0 } id) continue;
+            if (id == "MalachaiArenaName1")
+            {
+                if (!arena1LabelHash.HasValue && r.LongOrNull("HASH32") is long h) arena1LabelHash = (uint)h;
+            }
+            else if (id == "MalachaiArenaName2")
+            {
+                if (!arena2LabelHash.HasValue && r.LongOrNull("HASH32") is long h) arena2LabelHash = (uint)h;
+            }
+            else continue;
+            if (arena1LabelHash.HasValue && arena2LabelHash.HasValue) break;
         }
+    }
+
+    public static void LoadGameData()
+    {
+        LoadLabelHashes();
+        var prev = Interlocked.Exchange(ref coreQuestRegistration, Quests.Register("Game", [new CoreMalachaiQuests()]));
+        prev?.Dispose();
+    }
+
+    static string? RoomFileAt(AreaLayout layout, (int X, int Y)? at)
+    {
+        if (at is not { } p || layout.Level is not { } level) return null;
+        foreach (var record in level.Records)
+            foreach (var room in record.Rooms)
+            {
+                if (p.X >= room.X * 23 && p.X < (room.X + room.Width) * 23
+                    && p.Y >= room.Y * 23 && p.Y < (room.Y + room.Height) * 23)
+                    return Path.GetFileName(room.Room.Path);
+            }
+        return null;
+    }
+
+    static bool IsCoreEntranceGate(AreaLayout layout, AreaTransitionObject transition)
+    {
+        if (!IsCoreMapArea(layout.Id)) return false;
+        if (transition.SourceType is CoreTransitionType or CoreTransitionMapType) return true;
+        if (LabelHashOf("MalachaiArenaName1") is uint h && transition.Label == h)
+        {
+            string? fromFile = RoomFileAt(layout, (transition.GridX, transition.GridY));
+            string? toFile = RoomFileAt(layout, transition.TeleportTo);
+            if (string.Equals(fromFile, "boss_2.arm", StringComparison.OrdinalIgnoreCase)) return false;
+            if (string.Equals(toFile, "map_boss_1.arm", StringComparison.OrdinalIgnoreCase)) return true;
+            return string.Equals(fromFile, "map_core_entrance.arm", StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
+    }
+
+    static bool IsCorePhase2Gate(AreaLayout layout, AreaTransitionObject transition) =>
+        IsCoreMapArea(layout.Id) && LabelHashOf("MalachaiArenaName2") is uint h && transition.Label == h;
+
+    public static bool? GateShown(Player player, AreaTransitionObject transition)
+    {
+        if (player.Instance is null || !IsCoreMapArea(player.Layout.Id)) return null;
+        if (IsCoreEntranceGate(player.Layout, transition))
+            return player.Instance.HasState(CoreUnlockedFlag);
+        if (IsCorePhase2Gate(player.Layout, transition))
+            return player.Instance.HasState(CoreP1DoneFlag);
+        return null;
+    }
+
+    public static bool IsGateLocked(Player player, AreaTransitionObject transition) =>
+        GateShown(player, transition) == false;
+
+    public static bool AllowCoreGate(Player player, AreaTransitionObject transition) =>
+        player.Instance is not null
+        && IsCoreMapArea(player.Layout.Id)
+        && IsCoreEntranceGate(player.Layout, transition)
+        && player.Instance.HasState(CoreUnlockedFlag);
+
+    public static async Task OnPlayerEntered(Player player)
+    {
+        if (!IsCoreMapArea(player.Layout.Id) || player.Instance is null) return;
+        var fight = Fights.GetValue(player.Instance, _ => new Fight(player.Area, player.Layout.Id, player.Seed, player.Layout.Level));
         await fight.Gate.WaitAsync();
         try
         {
-            if (IsMonsterRunner(player))
-                await fight.Step(player, AreaTime(player));
+            fight.BindPlayer(player);
+            await fight.EnsureCoreOrgansAndState(player);
+            fight.ArmCorePhase1Bosses(player);
         }
         finally { fight.Gate.Release(); }
+        await SyncCoreTransitions(player);
     }
 
-    public static Task Leaving(Player player) => Task.CompletedTask;
+    public static async Task OnMonsterKilled(MonsterKill kill)
+    {
+        var player = kill.Player;
+        if (!IsCoreMapArea(player.Layout.Id) || player.Instance is null) return;
+        string varietyId = kill.Monster.VarietyId;
+        if (IsOrganVariety(varietyId))
+        {
+            player.Instance.SetState(OrganDeadFlag(varietyId));
+            if (!Fights.TryGetValue(player.Instance, out var organFight)) return;
+            await organFight.Gate.WaitAsync();
+            try
+            {
+                await organFight.CheckOrgansUnlocked(player);
+            }
+            finally { organFight.Gate.Release(); }
+            return;
+        }
+        if (IsP1Variety(varietyId))
+        {
+            var fight = Fights.GetValue(player.Instance, _ => new Fight(player.Area, player.Layout.Id, player.Seed, player.Layout.Level));
+            await fight.Gate.WaitAsync();
+            try
+            {
+                await fight.OnCoreP1Killed(player, kill.Monster.ObjectId, (kill.Monster.X, kill.Monster.Y),
+                    kill.Monster.Level > 0 ? (byte)Math.Clamp(kill.Monster.Level, 1, 100) : (byte)0);
+            }
+            finally { fight.Gate.Release(); }
+        }
+    }
+
+    public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        if (!IsCoreMapArea(player.Layout.Id)) return false;
+        AreaTransitionObject? transition = null;
+        foreach (var entry in player.Layout.AreaTransitions)
+            if (entry.Id == use.TargetId) { transition = entry.Transition; break; }
+        if (transition is null || !IsGateLocked(player, transition)) return false;
+        int current = player.ActionCount;
+        await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+            still: () => PlayerActionCurrent(player, current));
+        return true;
+    }
+
+    public static Task Tick(Player player)
+    {
+        if (!IsEncounterArea(player.Layout.Id) || !CurrentGameWork || !player.Connection.PlayerSent
+            || player.Closed || player.LeavingArea || player.Paused || player.Instance is null
+            || !IsMonsterRunner(player))
+            return Task.CompletedTask;
+
+        bool isCoreMap = IsCoreMapArea(player.Layout.Id);
+        if (!Fights.TryGetValue(player.Instance, out var fight))
+        {
+            if (!isCoreMap && !HasAct4Malachai(player.Instance, player.Area))
+                return Task.CompletedTask;
+            fight = GetOrCreateFight(player);
+        }
+        return RunFightStep(fight, player);
+    }
+
+    static Fight GetOrCreateFight(Player player) =>
+        Fights.GetValue(player.Instance!, _ => new Fight(player.Area, player.Layout.Id, player.Seed, player.Layout.Level));
+
+    static bool HasAct4Malachai(InstanceState instance, GameArea area)
+    {
+        var stamp = Act4BossScans.GetValue(instance, static _ => new BossScanStamp());
+        int count = area.Monsters.Count;
+        int version = area.MonstersVersion;
+        if (stamp.Count == count && stamp.Version == version)
+            return stamp.Found;
+        bool found = false;
+        foreach (var pair in area.Monsters)
+        {
+            string? id = pair.Value.Variety?.Id;
+            if (IsP1Variety(id) || IsP2Variety(id))
+            {
+                found = true;
+                break;
+            }
+        }
+        stamp.Count = count;
+        stamp.Version = version;
+        stamp.Found = found;
+        return found;
+    }
+
+    static Task RunFightStep(Fight fight, Player player)
+    {
+        if (!fight.Gate.Wait(0))
+            return WaitAndRunFightStepAsync(fight, player);
+        bool handedOff = false;
+        try
+        {
+            var stepTask = fight.Step(player, AreaTime(player));
+            if (stepTask.IsCompleted)
+                return stepTask;
+            handedOff = true;
+            return ReleaseAfterStepAsync(fight, stepTask);
+        }
+        finally
+        {
+            if (!handedOff)
+                fight.Gate.Release();
+        }
+    }
+
+    static async Task ReleaseAfterStepAsync(Fight fight, Task stepTask)
+    {
+        try
+        {
+            await stepTask;
+        }
+        finally
+        {
+            fight.Gate.Release();
+        }
+    }
+
+    static async Task WaitAndRunFightStepAsync(Fight fight, Player player)
+    {
+        await fight.Gate.WaitAsync();
+        try
+        {
+            await fight.Step(player, AreaTime(player));
+        }
+        finally
+        {
+            fight.Gate.Release();
+        }
+    }
+
+    public static Task Leaving(Player player)
+    {
+        MouthIds.Remove(player);
+        if (player.Instance is { } instance && Fights.TryGetValue(instance, out var fight))
+            fight.UnbindPlayer(player);
+        return Task.CompletedTask;
+    }
 
     public static IDisposable CleanupOnUnload() => new Cleanup();
     sealed class Cleanup : IDisposable
     {
         public void Dispose()
         {
+            Interlocked.Exchange(ref coreQuestRegistration, null)?.Dispose();
             foreach (var pair in Fights) pair.Value.StopAndClear();
+            MouthIds.Clear();
+            Act4BossScans.Clear();
         }
+    }
+
+    static async Task SyncCoreTransitions(Player player)
+    {
+        if (!IsCoreMapArea(player.Layout.Id) || !player.Connection.PlayerSent || player.Closed || player.LeavingArea)
+            return;
+        List<(uint Id, AreaTransitionObject Transition, bool ShouldShow)>? updates = null;
+        lock (player.Connection.ShownTransitions)
+        {
+            foreach (var (id, transition) in player.Layout.AreaTransitions)
+            {
+                bool isEntrance = IsCoreEntranceGate(player.Layout, transition);
+                bool isP2 = IsCorePhase2Gate(player.Layout, transition);
+                if (!isEntrance && !isP2) continue;
+                bool unlocked = !IsGateLocked(player, transition);
+                bool shown = player.Connection.ShownTransitions.Contains(id);
+                if (unlocked == shown) continue;
+                if (unlocked)
+                {
+                    player.Connection.ShownTransitions.Add(id);
+                    player.Connection.ScriptShownTransitions.Add(id);
+                }
+                else
+                {
+                    player.Connection.ShownTransitions.Remove(id);
+                }
+                (updates ??= []).Add((id, transition, unlocked));
+            }
+        }
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            if (updates is not null)
+            {
+                foreach (var (id, transition, shouldShow) in updates)
+                {
+                    if (shouldShow)
+                    {
+                        await SendWorldCreate(player, id,
+                            () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(transition.Type), transition.Blob()),
+                            $"0x02bb unlock Core gate 0x{id:x}", wake: true, awaitBirth: false);
+                    }
+                    else
+                    {
+                        await Game.SendWorldRemoval(player, id, $"0x02bd lock Core gate 0x{id:x}");
+                    }
+                }
+            }
+
+            if (player.Layout.Level is { } level)
+            {
+                bool entranceOpen = player.Instance.HasState(CoreUnlockedFlag);
+                byte mouthState = (byte)(entranceOpen ? 2 : 1);
+                PlacedTileObject? mouth = null;
+                foreach (var o in level.TileQuestObjects)
+                    if (o.Type == CoreMouthType) { mouth = o; break; }
+                if (mouth is not null && QuestObjectTypes.Find(CoreMouthType) is { } info && QuestObject.CanSerialize(info.Components))
+                {
+                    int trIdx = QuestObject.TransitionableIndex(info.Components);
+                    uint mouthId;
+                    if (!MouthIds.TryGetValue(player, out var mouthBox))
+                    {
+                        mouthId = player.TakeObjectId();
+                        MouthIds.AddOrUpdate(player, new MouthBox(mouthId));
+                        var model = string.IsNullOrEmpty(mouth.Model) ? info.Model : mouth.Model;
+                        var blob = new QuestObject(mouth.X, mouth.Y, info.Components, mouth.Rotation,
+                            float.IsNaN(mouth.Z) ? null : mouth.Z, model, TransitionState: mouthState).Blob();
+                        await SendWorldCreate(player, mouthId,
+                            () => InstanceEntities.CreateObject(mouthId, InstanceEntities.ObjectTypeHash(CoreMouthType), blob),
+                            $"0x02bb CoreMouth 0x{mouthId:x} state={mouthState}", wake: true, awaitBirth: false);
+                    }
+                    else if (trIdx >= 0)
+                    {
+                        mouthId = mouthBox.Id;
+                        await SendWorldRecord(player, mouthId,
+                            InstanceEntities.TransitionableUpdate(mouthId, (byte)trIdx, mouthState), null);
+                    }
+                }
+            }
+        }
+        finally { Program.ViewOf.Value = previousView; }
     }
 
     sealed record RuneTrap(uint EffectId, (int X, int Y) At, double ArmedAt, double ExpiresAt);
@@ -85,6 +451,8 @@ public static class MalachaiEncounter
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         readonly GameArea area;
+        readonly string areaId;
+        readonly bool isCoreMap;
         readonly List<TimedEffect> effects = [];
         readonly List<RuneTrap> runes = [];
         readonly List<DelayedBurst> bursts = [];
@@ -92,12 +460,22 @@ public static class MalachaiEncounter
         readonly HashSet<uint> p2Adds = [];
         readonly uint[] heartIds = new uint[3];
         readonly (int X, int Y)? pietyPlacement;
+        readonly (int X, int Y)? mapBoss2Placement;
         readonly (int X, int Y)?[] heartPlacements = new (int X, int Y)?[3];
-        readonly List<(int X, int Y)> bloodWormSpawners;
-        readonly List<(int X, int Y)> flayedSpawners;
+        readonly List<(string VarietyId, int X, int Y)> organPlacements = [];
+        readonly List<(int X, int Y)> bloodWormSpawners = [];
+        readonly List<(int X, int Y)> flayedSpawners = [];
+        readonly List<Player> trackedPlayers = [];
+        readonly List<Player> activePlayersBuf = [];
+        readonly uint[] organIds = new uint[3];
+        int organIdCount;
+        int checkedOrganCount = -1, checkedOrganVersion = -1;
+        int scannedMonsterCount = -1, scannedMonsterVersion = -1;
 
-        bool p1ShieldApplied, p1Initialized, p1PietyCleansed, p1Cleaned;
+        bool p1ShieldApplied, p1Initialized, p1PietyCleansed, p1Cleaned, p1Seen, p2SpawnTriggered;
         uint p1BossId, p1PietyCorruptedId, p1PietyAllyId;
+        byte lastP1Level;
+        (int X, int Y) lastP1Pos;
         double nextRuneAt, nextTriBombAt, nextTeleportSlamAt, nextAddAt;
 
         bool p2Initialized, p2Cleaned;
@@ -106,15 +484,70 @@ public static class MalachaiEncounter
         int activeHeartIndex = -1;
         bool stopped;
 
-        public Fight(GameArea area, uint seed)
+        public Fight(GameArea area, string areaId, uint seed, ServerLevels.Level? existingLevel = null)
         {
             this.area = area;
-            var placements = LoadAreaPlacements(Area, seed);
-            pietyPlacement = placements.Of(PietyAlly).FirstOrDefault() is { } p ? (p.X, p.Y) : null;
-            for (int i = 0; i < 3; i++)
-                heartPlacements[i] = placements.Of(BeastHearts[i]).FirstOrDefault() is { } h ? (h.X, h.Y) : null;
-            bloodWormSpawners = [.. placements.Of("Metadata/Monsters/BloodWorm/BloodWormSpawnerMalachai").Select(s => (s.X, s.Y))];
-            flayedSpawners = [.. placements.Of("Metadata/Monsters/Flayed/FlayedSpawnerMalachai").Select(s => (s.X, s.Y))];
+            this.areaId = areaId;
+            isCoreMap = IsCoreMapArea(areaId);
+            int defaultLevel = ServerLevels.AreaLevel(areaId);
+            lastP1Level = (byte)Math.Clamp(defaultLevel > 0 ? defaultLevel : 75, 1, 100);
+
+            if ((existingLevel ?? ServerLevels.For(areaId, seed)) is { } level)
+            {
+                var seenRooms = new HashSet<(string, int, int, int)>();
+                foreach (var record in level.Records)
+                    foreach (var room in record.Rooms)
+                    {
+                        if (room.Orientation is < 0 or > 7) continue;
+                        if (!seenRooms.Add((room.Room.Path.ToLowerInvariant(), room.X, room.Y, room.Orientation))) continue;
+                        foreach (var p in room.Room.Points)
+                        {
+                            if (string.IsNullOrEmpty(p.Name)) continue;
+                            var (px, py, _) = AreaObjects.Place(room, p.X, p.Y, p.Angle);
+                            if (p.Name == PietyAlly || p.Name == MapPietyAlly)
+                                pietyPlacement ??= (px, py);
+                            else if (p.Name == "mapboss2")
+                                mapBoss2Placement ??= (px, py);
+                            else if (IsOrganVariety(p.Name))
+                                organPlacements.Add((p.Name, px, py));
+                            else if (p.Name == "Metadata/Monsters/BloodWorm/BloodWormSpawnerMalachai")
+                                bloodWormSpawners.Add((px, py));
+                            else if (p.Name == "Metadata/Monsters/Flayed/FlayedSpawnerMalachai")
+                                flayedSpawners.Add((px, py));
+                            else
+                            {
+                                for (int i = 0; i < 3; i++)
+                                    if (p.Name == BeastHearts[i])
+                                        heartPlacements[i] ??= (px, py);
+                            }
+                        }
+                        foreach (var d in room.Room.Doodads)
+                        {
+                            if (d.Type == "Metadata/Monsters/BloodWorm/BloodWormSpawnerMalachai")
+                            {
+                                var (dx, dy, _) = AreaObjects.Place(room, d.X, d.Y, d.Angle);
+                                bloodWormSpawners.Add((dx, dy));
+                            }
+                            else if (d.Type == "Metadata/Monsters/Flayed/FlayedSpawnerMalachai")
+                            {
+                                var (dx, dy, _) = AreaObjects.Place(room, d.X, d.Y, d.Angle);
+                                flayedSpawners.Add((dx, dy));
+                            }
+                        }
+                    }
+            }
+
+            if (pietyPlacement is null || heartPlacements.Any(h => h is null) || bloodWormSpawners.Count == 0 || flayedSpawners.Count == 0)
+            {
+                var placements = LoadAreaPlacements(areaId, seed);
+                pietyPlacement ??= placements.Of(isCoreMap ? MapPietyAlly : PietyAlly).FirstOrDefault() is { } p ? (p.X, p.Y) : null;
+                for (int i = 0; i < 3; i++)
+                    heartPlacements[i] ??= placements.Of(BeastHearts[i]).FirstOrDefault() is { } h ? (h.X, h.Y) : null;
+                if (bloodWormSpawners.Count == 0)
+                    bloodWormSpawners.AddRange(placements.Of("Metadata/Monsters/BloodWorm/BloodWormSpawnerMalachai").Select(s => (s.X, s.Y)));
+                if (flayedSpawners.Count == 0)
+                    flayedSpawners.AddRange(placements.Of("Metadata/Monsters/Flayed/FlayedSpawnerMalachai").Select(s => (s.X, s.Y)));
+            }
         }
 
         public void StopAndClear()
@@ -134,42 +567,387 @@ public static class MalachaiEncounter
             }
         }
 
-        public async Task Step(Player runner, double now)
+        public void BindPlayer(Player player)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
-            await ExpireEffects(runner, effects, now);
-            await StepRunesAndBursts(runner, now);
+            lock (trackedPlayers)
+            {
+                if (!trackedPlayers.Contains(player))
+                    trackedPlayers.Add(player);
+            }
+        }
 
-            var p1Entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == MalachaiP1);
-            if (p1Entry.Value is { } p1 && Alive(p1))
-                await StepPhase1(runner, p1Entry.Key, p1, now);
-            else if (p1Initialized && !p1Cleaned)
-                await CleanupPhase1(runner);
+        public void UnbindPlayer(Player player)
+        {
+            lock (trackedPlayers)
+                trackedPlayers.Remove(player);
+        }
 
-            var p2Entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == MalachaiP2);
-            if (p2Entry.Value is { } p2)
+        public void ArmCorePhase1Bosses(Player runner)
+        {
+            if (!isCoreMap) return;
+            if (MapRunOf(runner) is { Area.Level: > 0 } run)
+                lastP1Level = (byte)Math.Clamp(run.Area.Level, 1, 100);
+            double now = AreaTime(runner);
+            foreach (var pair in area.Monsters)
+            {
+                var m = pair.Value;
+                if (!IsP1Variety(m.Variety?.Id)) continue;
+                p1Seen = true;
+                lastP1Level = m.Level;
+                lastP1Pos = m.Walk.Position(now);
+                if (Alive(m))
+                {
+                    ArmCoreP1Boss(m);
+                    if (p1BossId == 0) p1BossId = pair.Key;
+                }
+            }
+            scannedMonsterCount = area.Monsters.Count;
+            scannedMonsterVersion = area.MonstersVersion;
+        }
+
+        static void ArmCoreP1Boss(SpawnedMonster boss)
+        {
+            boss.NoRewards = true;
+            if (boss.Threshold is null)
+                boss.LifePhases ??= new([70]);
+        }
+
+        public async Task OnCoreP1Killed(Player runner, uint monsterId, (int X, int Y) pos, byte level = 0)
+        {
+            if (!isCoreMap || runner.Instance is null) return;
+            p1Seen = true;
+            lastP1Pos = pos;
+            if (level > 0)
+                lastP1Level = level;
+            else if (MapRunOf(runner) is { Area.Level: > 0 } run)
+                lastP1Level = (byte)Math.Clamp(run.Area.Level, 1, 100);
+            if (p1BossId == monsterId) p1BossId = 0;
+            if (HasLivingP1Boss(runner.Area) || p2SpawnTriggered) return;
+            await CompleteCoreP1ToP2(runner, lastP1Level, lastP1Pos);
+        }
+
+        public async Task EnsureCoreOrgansAndState(Player runner)
+        {
+            if (!isCoreMap || runner.Instance is null) return;
+            if (runner.Instance.SetState(CoreOrgansSpawnedFlag) && organPlacements.Count > 0)
+            {
+                byte level = (byte)Math.Clamp(MapRunOf(runner) is { Area.Level: > 0 } run ? run.Area.Level : ServerLevels.AreaLevel(areaId), 1, 100);
+                lastP1Level = level;
+                foreach (var (varietyId, ox, oy) in organPlacements)
+                {
+                    if (runner.Instance.HasState(OrganDeadFlag(varietyId))) continue;
+                    bool alreadyPresent = HasLivingMonsterVariety(area, varietyId)
+                        || HasLivingHeldBackVariety(runner.Instance.World.HeldBackMonsters, varietyId);
+                    if (alreadyPresent) continue;
+                    if (Monsters.Find(varietyId) is not { Supported: true } v || v.Id != varietyId) continue;
+                    var spot = WalkableNear(runner, (ox, oy));
+                    await SpawnMonster(runner, v, level, MonsterRarity.Unique, spot.X, spot.Y,
+                        instanceOwned: true, ownedCurrent: () => !stopped);
+                }
+            }
+            await CheckOrgansUnlocked(runner);
+        }
+
+        bool NeedsOrganCheck(GameArea currentArea)
+        {
+            if (organPlacements.Count == 0) return true;
+            if (organIdCount > 0)
+            {
+                for (int i = 0; i < organIdCount; i++)
+                {
+                    uint oid = organIds[i];
+                    if (oid != 0 && currentArea.Monsters.TryGetValue(oid, out var om) && Alive(om))
+                        return false;
+                }
+                return true;
+            }
+            return currentArea.Monsters.Count != checkedOrganCount || currentArea.MonstersVersion != checkedOrganVersion;
+        }
+
+        public async Task CheckOrgansUnlocked(Player runner)
+        {
+            if (!isCoreMap || runner.Instance is null || runner.Instance.HasState(CoreUnlockedFlag)) return;
+            bool anyAlive = false;
+            organIdCount = 0;
+            foreach (var pair in area.Monsters)
+            {
+                var m = pair.Value;
+                string? vid = m.Variety?.Id;
+                if (!IsOrganVariety(vid)) continue;
+                if (Alive(m))
+                {
+                    anyAlive = true;
+                    if (organIdCount < organIds.Length)
+                        organIds[organIdCount++] = pair.Key;
+                }
+                else
+                {
+                    runner.Instance.SetState(OrganDeadFlag(vid!));
+                }
+            }
+            checkedOrganCount = area.Monsters.Count;
+            checkedOrganVersion = area.MonstersVersion;
+            if (!anyAlive && runner.Instance.World.HeldBackMonsters is { Count: > 0 } held)
+            {
+                for (int i = 0; i < held.Count; i++)
+                {
+                    var h = held[i];
+                    var v = Monsters.Find(h.Variety.ToString());
+                    if (IsOrganVariety(v?.Id) && h.Life > 0) { anyAlive = true; break; }
+                }
+            }
+            if (anyAlive) return;
+            for (int i = 0; i < organPlacements.Count; i++)
+                if (!runner.Instance.HasState(OrganDeadFlag(organPlacements[i].VarietyId))) return;
+
+            if (runner.Instance.SetState(CoreUnlockedFlag))
+            {
+                Console.WriteLine($"[gateway] Malachai Core map: organ guardians defeated; Core arena entrance unlocked");
+                foreach (var p in runner.Instance.PlayersExcept(runner.Id).Prepend(runner))
+                    await SyncCoreTransitions(p);
+            }
+        }
+
+        public Task Step(Player runner, double now)
+        {
+            if (stopped || !CurrentGameWork || runner.Paused) return Task.CompletedTask;
+
+            bool needOrgans = isCoreMap
+                && (!runner.Instance.HasState(CoreOrgansSpawnedFlag)
+                    || (!runner.Instance.HasState(CoreUnlockedFlag) && NeedsOrganCheck(runner.Area)));
+            if (needOrgans || effects.Count > 0 || runes.Count > 0 || bursts.Count > 0)
+                return StepSlowAsync(runner, now, needOrgans);
+
+            return StepEncounters(runner, now);
+        }
+
+        async Task StepSlowAsync(Player runner, double now, bool needOrgans)
+        {
+            if (needOrgans)
+                await EnsureCoreOrgansAndState(runner);
+            if (effects.Count > 0)
+                await ExpireEffects(runner, effects, now);
+            if (runes.Count > 0 || bursts.Count > 0)
+                await StepRunesAndBursts(runner, now);
+            await StepEncounters(runner, now);
+        }
+
+        Task StepEncounters(Player runner, double now)
+        {
+            RefreshBossIds(now, out var p1, out var p2);
+            if (p1 is not null)
+            {
+                lastP1Level = p1.Level;
+                lastP1Pos = p1.Walk.Position(now);
+                if (isCoreMap && CoreThresholdReached(p1))
+                    return TriggerCoreP1ToP2AndStepP2Async(runner, p1BossId, p1, now);
+                return StepPhase1Fast(runner, p1BossId, p1, now);
+            }
+            if (!p1Cleaned && (p1Initialized || (isCoreMap && !p2SpawnTriggered && (p1Seen || runner.Instance.HasState(CoreP1ThresholdFlag)))))
+            {
+                if (isCoreMap && !p2SpawnTriggered)
+                    return CompleteCoreP1ToP2AndStepP2Async(runner, lastP1Level, lastP1Pos, now);
+                return CleanupPhase1(runner);
+            }
+
+            if (p2 is not null)
             {
                 if (Alive(p2))
-                    await StepPhase2(runner, p2Entry.Key, p2, now);
+                    return StepPhase2(runner, p2BossId, p2, now);
+                if (!p2Cleaned)
+                    return CleanupPhase2(runner);
+            }
+            return Task.CompletedTask;
+        }
+
+        async Task TriggerCoreP1ToP2AndStepP2Async(Player runner, uint bossId, SpawnedMonster boss, double now)
+        {
+            await TriggerCoreP1ToP2(runner, bossId, boss, now);
+            RefreshBossIds(now, out _, out var p2);
+            if (p2 is not null)
+            {
+                if (Alive(p2))
+                    await StepPhase2(runner, p2BossId, p2, now);
                 else if (!p2Cleaned)
                     await CleanupPhase2(runner);
             }
         }
 
-        async Task StepPhase1(Player runner, uint bossId, SpawnedMonster boss, double now)
+        async Task CompleteCoreP1ToP2AndStepP2Async(Player runner, byte level, (int X, int Y) fallbackPos, double now)
+        {
+            await CompleteCoreP1ToP2(runner, level, fallbackPos);
+            RefreshBossIds(now, out _, out var p2);
+            if (p2 is not null)
+            {
+                if (Alive(p2))
+                    await StepPhase2(runner, p2BossId, p2, now);
+                else if (!p2Cleaned)
+                    await CleanupPhase2(runner);
+            }
+        }
+
+        void RefreshBossIds(double now, out SpawnedMonster? p1, out SpawnedMonster? p2)
+        {
+            p1 = null;
+            if (p1BossId != 0)
+            {
+                if (area.Monsters.TryGetValue(p1BossId, out var cachedP1)
+                    && IsP1Variety(cachedP1.Variety?.Id) && Alive(cachedP1))
+                    p1 = cachedP1;
+                else
+                {
+                    p1BossId = 0;
+                    scannedMonsterVersion = -1;
+                }
+            }
+
+            p2 = null;
+            if (p2BossId != 0 && area.Monsters.TryGetValue(p2BossId, out var cachedP2)
+                && IsP2Variety(cachedP2.Variety?.Id))
+                p2 = cachedP2;
+            else
+                p2BossId = 0;
+
+            int count = area.Monsters.Count;
+            int version = area.MonstersVersion;
+            if (count == scannedMonsterCount && version == scannedMonsterVersion)
+                return;
+
+            foreach (var pair in area.Monsters)
+            {
+                var m = pair.Value;
+                string? vid = m.Variety?.Id;
+                if (IsP1Variety(vid))
+                {
+                    p1Seen = true;
+                    lastP1Level = m.Level;
+                    lastP1Pos = m.Walk.Position(now);
+                    if (Alive(m))
+                    {
+                        if (isCoreMap) ArmCoreP1Boss(m);
+                        if (p1 is null)
+                        {
+                            p1 = m;
+                            p1BossId = pair.Key;
+                        }
+                    }
+                }
+                else if (IsP2Variety(vid))
+                {
+                    if (p2 is null || (Alive(m) && !Alive(p2)))
+                    {
+                        p2 = m;
+                        p2BossId = pair.Key;
+                    }
+                }
+            }
+            scannedMonsterCount = count;
+            scannedMonsterVersion = version;
+        }
+
+        static bool HasLivingMonsterVariety(GameArea area, string varietyId)
+        {
+            foreach (var pair in area.Monsters)
+                if (pair.Value.Variety?.Id == varietyId && Alive(pair.Value))
+                    return true;
+            return false;
+        }
+
+        static bool HasLivingHeldBackVariety(List<SavedMonster> held, string varietyId)
+        {
+            for (int i = 0; i < held.Count; i++)
+                if (held[i].Life > 0 && Monsters.Find(held[i].Variety.ToString())?.Id == varietyId)
+                    return true;
+            return false;
+        }
+
+        static bool HasLivingP1Boss(GameArea area)
+        {
+            foreach (var pair in area.Monsters)
+                if (IsP1Variety(pair.Value.Variety?.Id) && Alive(pair.Value))
+                    return true;
+            return false;
+        }
+
+        static bool HasP2Boss(GameArea area)
+        {
+            foreach (var pair in area.Monsters)
+                if (IsP2Variety(pair.Value.Variety?.Id))
+                    return true;
+            return false;
+        }
+
+        static bool CoreThresholdReached(SpawnedMonster boss) =>
+            boss.ThresholdReached || (boss.MaxLife > 0 && (ulong)boss.Life * 100 <= (ulong)boss.MaxLife * 70);
+
+        async Task TriggerCoreP1ToP2(Player runner, uint bossId, SpawnedMonster boss, double now)
+        {
+            byte level = boss.Level;
+            var pos = boss.Walk.Position(now);
+            await RetireMonsters(runner, [bossId]);
+            if (p1BossId == bossId) p1BossId = 0;
+            // Support twinned MalachaiMapBoss: wait until all living P1 bosses have retreated before spawning P2.
+            if (HasLivingP1Boss(runner.Area))
+                return;
+            await CompleteCoreP1ToP2(runner, level, pos);
+        }
+
+        async Task CompleteCoreP1ToP2(Player runner, byte level, (int X, int Y) fallbackPos)
+        {
+            if (p2SpawnTriggered) return;
+            p2SpawnTriggered = true;
+            await CleanupPhase1(runner);
+            runner.Instance.SetState(CoreP1DoneFlag);
+            foreach (var p in runner.Instance.PlayersExcept(runner.Id).Prepend(runner))
+                await SyncCoreTransitions(p);
+
+            bool hasP2 = HasP2Boss(runner.Area);
+            if (!hasP2 && Monsters.Find(MalachaiMapP2) is { Supported: true } p2Variety && p2Variety.Id == MalachaiMapP2)
+            {
+                var where = runner.LaterFormPoints.TryGetValue(MalachaiMapP2, out var formPt)
+                    ? WalkableNear(runner, formPt)
+                    : (mapBoss2Placement is { } pt ? WalkableNear(runner, pt) : fallbackPos);
+                await SpawnMonster(runner, p2Variety, level, MonsterRarity.Unique, where.X, where.Y);
+                Console.WriteLine($"[gateway] Malachai Core map P1->P2: spawned {MalachaiMapP2} at ({where.X}, {where.Y})");
+            }
+        }
+
+        Task StepPhase1Fast(Player runner, uint bossId, SpawnedMonster boss, double now)
         {
             p1BossId = bossId;
             boss.NoRewards = true;
             var pos = boss.Walk.Position(now);
 
-            // Arm Malachai's P1 shield immediately upon detection (before target enters aggro) so offscreen hits cannot bypass it.
-            if (!p1PietyCleansed && (!p1ShieldApplied || boss.Effects[Stat.BaseCannotBeDamaged] == 0))
+            if (isCoreMap)
             {
+                ArmCoreP1Boss(boss);
+                if (p1ShieldApplied || boss.Effects[Stat.BaseCannotBeDamaged] > 0)
+                {
+                    p1ShieldApplied = false;
+                    SetInvulnerable(runner, bossId, boss, false, MalachaiInvulnBuff);
+                }
+                p1PietyCleansed = true;
+                if (p1PietyAllyId == 0 || !runner.Area.Monsters.ContainsKey(p1PietyAllyId))
+                    return StepPhase1ActiveAsync(runner, bossId, boss, pos, now, target: null);
+            }
+            else if (!p1PietyCleansed && (!p1ShieldApplied || boss.Effects[Stat.BaseCannotBeDamaged] == 0))
+            {
+                // Arm Malachai's P1 shield immediately upon detection (before target enters aggro) so offscreen hits cannot bypass it.
                 p1ShieldApplied = true;
                 SetInvulnerable(runner, bossId, boss, true, MalachaiInvulnBuff);
             }
 
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
+            var target = FindNearestTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
+            if (target is null) return Task.CompletedTask;
+            return StepPhase1ActiveAsync(runner, bossId, boss, pos, now, target);
+        }
+
+        async Task StepPhase1ActiveAsync(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) pos, double now, Player? target)
+        {
+            if (isCoreMap)
+                await EnsureMapPietyAlly(runner, bossId, boss.Level, pos);
+
+            target ??= FindNearestTarget(runner, pos, now, maxRange: 120, awakeId: bossId);
             if (target is null) return;
 
             if (!p1Initialized)
@@ -179,7 +957,11 @@ public static class MalachaiEncounter
                 nextTriBombAt = now + 9;
                 nextTeleportSlamAt = now + 13;
                 nextAddAt = now + 11;
-                if (!p1PietyCleansed)
+                if (isCoreMap)
+                {
+                    await EnsureMapPietyAlly(runner, bossId, boss.Level, pos);
+                }
+                else if (!p1PietyCleansed)
                 {
                     var pietySpot = pietyPlacement ?? RingSpot(runner, pos, 0.5, 16);
                     p1PietyCorruptedId = await SpawnAdd(runner, PietyCorrupted, boss.Level, pietySpot, bossId, p1Adds,
@@ -188,8 +970,7 @@ public static class MalachaiEncounter
                 }
             }
 
-            // Re-spawn corrupted Piety if instance was restored from SavedMonsters before cleansing.
-            if (!p1PietyCleansed && (p1PietyCorruptedId == 0 || !runner.Area.Monsters.ContainsKey(p1PietyCorruptedId)))
+            if (!isCoreMap && !p1PietyCleansed && (p1PietyCorruptedId == 0 || !runner.Area.Monsters.ContainsKey(p1PietyCorruptedId)))
             {
                 if (p1PietyCorruptedId == 0)
                 {
@@ -199,7 +980,7 @@ public static class MalachaiEncounter
                 }
             }
 
-            if (!p1PietyCleansed)
+            if (!isCoreMap && !p1PietyCleansed)
             {
                 bool pietyDefeated = p1PietyCorruptedId != 0
                     && (!runner.Area.Monsters.TryGetValue(p1PietyCorruptedId, out var cp)
@@ -243,8 +1024,11 @@ public static class MalachaiEncounter
             if (now >= nextAddAt)
             {
                 nextAddAt = now + 14;
-                int livingWorms = p1Adds.Count(id => id != p1PietyCorruptedId && id != p1PietyAllyId
-                    && runner.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
+                int livingWorms = 0;
+                foreach (uint id in p1Adds)
+                    if (id != p1PietyCorruptedId && id != p1PietyAllyId
+                        && runner.Area.Monsters.TryGetValue(id, out var m) && Alive(m))
+                        livingWorms++;
                 if (livingWorms < 5)
                 {
                     var rng = AreaRng(runner);
@@ -254,6 +1038,38 @@ public static class MalachaiEncounter
                     await SpawnAdd(runner, BloodWorm, boss.Level, spot, bossId, p1Adds,
                         ownedCurrent: () => !stopped && !p1Cleaned);
                 }
+            }
+        }
+
+        async Task EnsureMapPietyAlly(Player runner, uint bossId, byte level, (int X, int Y) pos)
+        {
+            if (p1PietyAllyId != 0 && runner.Area.Monsters.ContainsKey(p1PietyAllyId)) return;
+            uint existingId = 0;
+            SpawnedMonster? preplaced = null;
+            foreach (var pair in runner.Area.Monsters)
+            {
+                if (pair.Value.Variety?.Id == MapPietyAlly && Alive(pair.Value))
+                {
+                    existingId = pair.Key;
+                    preplaced = pair.Value;
+                    break;
+                }
+            }
+            if (preplaced is not null)
+            {
+                p1PietyAllyId = existingId;
+                p1Adds.Add(p1PietyAllyId);
+                SetInvulnerable(runner, p1PietyAllyId, preplaced, true);
+                runner.Area.Buffs.Set(p1PietyAllyId, new(PietyAllyBeamBuff, p1PietyAllyId));
+                return;
+            }
+            var allySpot = pietyPlacement ?? RingSpot(runner, pos, 0.5, 16);
+            p1PietyAllyId = await SpawnAdd(runner, MapPietyAlly, level, allySpot, bossId, p1Adds,
+                friendly: true, rarity: MonsterRarity.Unique, ownedCurrent: () => !stopped && !p1Cleaned);
+            if (p1PietyAllyId != 0 && runner.Area.Monsters.TryGetValue(p1PietyAllyId, out var ally))
+            {
+                SetInvulnerable(runner, p1PietyAllyId, ally, true);
+                runner.Area.Buffs.Set(p1PietyAllyId, new(PietyAllyBeamBuff, p1PietyAllyId));
             }
         }
 
@@ -294,7 +1110,6 @@ public static class MalachaiEncounter
                     nextTeleportSlamAt = now + 11;
                     nextAddAt = now + 10;
                 }
-                // Spawn or re-spawn any uncompleted Beast Hearts lost across portal re-entry.
                 await EnsureRemainingHearts(runner, bossId, boss, pos);
                 if (activeHeartIndex is >= 0 and < 3)
                 {
@@ -302,6 +1117,10 @@ public static class MalachaiEncounter
                         boss.LifePhases.Begin(0, 1);
                     SetInvulnerable(runner, bossId, boss, true, MalachaiInvulnBuff);
                     await ActivateHeart(runner, bossId, boss, activeHeartIndex, pos);
+                }
+                else
+                {
+                    SetInvulnerable(runner, bossId, boss, false, MalachaiInvulnBuff);
                 }
                 Console.WriteLine($"[gateway] Malachai P2: Black Core synced for 0x{bossId:x} ({p2HeartsCompleted}/3 hearts done)");
             }
@@ -324,7 +1143,7 @@ public static class MalachaiEncounter
                 }
             }
 
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
+            var target = FindNearestTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
             if (target is null) return;
 
             if (!phases.Active && phases.Completed < 3 && phases.Begin(boss.Life, boss.MaxLife))
@@ -381,7 +1200,10 @@ public static class MalachaiEncounter
                 Console.WriteLine($"[gateway] Malachai P2: Heart {index + 1}/3 (0x{hid:x}) activated; Malachai shielded");
             }
             var rng = AreaRng(runner);
-            int living = p2Adds.Count(id => runner.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
+            int living = 0;
+            foreach (uint id in p2Adds)
+                if (runner.Area.Monsters.TryGetValue(id, out var m) && Alive(m))
+                    living++;
             for (int i = 0; i < 2 && living + i < 6; i++)
             {
                 var spot = flayedSpawners.Count > 0
@@ -402,7 +1224,10 @@ public static class MalachaiEncounter
                 double angle = rng.NextDouble() * Math.Tau;
                 double dist = 4 + rng.NextDouble() * 16;
                 var spot = RingSpot(runner, aim, angle, dist);
-                if (runes.Any(r => Distance(r.At, spot) < 4)) continue;
+                bool tooClose = false;
+                for (int r = 0; r < runes.Count; r++)
+                    if (Distance(runes[r].At, spot) < 4) { tooClose = true; break; }
+                if (tooClose) continue;
                 uint fx = await SpawnTimedEffect(runner, effects, spot, RuneTrapArt, now + 9.0, scale: 1.0f);
                 runes.Add(new(fx, spot, now + 0.7, now + 8.5));
             }
@@ -429,17 +1254,113 @@ public static class MalachaiEncounter
             bursts.Add(new(now + 1.4, dest, 15, GroundSlamArt, DamageType.Physical, 1.75, bossId, boss));
         }
 
+        Player? FindNearestTarget(Player runner, (int X, int Y) origin, double now, double maxRange, uint? awakeId)
+        {
+            int memberCount = runner.Frames.MemberCount;
+            if (memberCount <= 0) return null;
+            if (memberCount == 1)
+            {
+                var single = runner.Frames.View;
+                return IsValidTarget(single, runner.Instance, origin, now, maxRange, awakeId) ? single : null;
+            }
+            lock (trackedPlayers)
+            {
+                RefreshTrackedPlayersLocked(runner, memberCount);
+                Player? best = null;
+                double bestDist = maxRange;
+                for (int i = 0; i < trackedPlayers.Count; i++)
+                {
+                    var p = trackedPlayers[i];
+                    if (!IsValidTarget(p, runner.Instance, origin, now, maxRange, awakeId)) continue;
+                    double d = Distance(origin, p.Walk.Position(now));
+                    if (d <= bestDist)
+                    {
+                        bestDist = d;
+                        best = p;
+                    }
+                }
+                return best;
+            }
+        }
+
+        void RefreshTrackedPlayersLocked(Player runner, int memberCount)
+        {
+            bool valid = trackedPlayers.Count == memberCount;
+            if (valid)
+            {
+                var instance = runner.Instance;
+                for (int i = 0; i < trackedPlayers.Count; i++)
+                {
+                    var p = trackedPlayers[i];
+                    if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent || !ReferenceEquals(p.Instance, instance))
+                    {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+            if (valid) return;
+            trackedPlayers.Clear();
+            foreach (var p in runner.Frames.Players())
+                trackedPlayers.Add(p);
+        }
+
+        static bool IsValidTarget(Player? p, InstanceState instance, (int X, int Y) origin, double now, double maxRange, uint? awakeId)
+        {
+            if (p is null || p.Closed || p.LeavingArea || !p.Connection.PlayerSent || !ReferenceEquals(p.Instance, instance))
+                return false;
+            if (p.PlayerLife == 0 || p.Paused || InGracePeriod(p))
+                return false;
+            if (awakeId is uint mid && (!MonsterShown(p, mid) || MonsterAsleep(p, mid)))
+                return false;
+            return Distance(origin, p.Walk.Position(now)) <= maxRange;
+        }
+
+        void FillActiveHazardPlayers(Player runner)
+        {
+            activePlayersBuf.Clear();
+            int memberCount = runner.Frames.MemberCount;
+            if (memberCount <= 0) return;
+            if (memberCount == 1)
+            {
+                var single = runner.Frames.View;
+                if (single is not null && !single.Closed && !single.LeavingArea && single.Connection.PlayerSent
+                    && ReferenceEquals(single.Instance, runner.Instance)
+                    && single.PlayerLife > 0 && !single.Paused && !InGracePeriod(single))
+                    activePlayersBuf.Add(single);
+                return;
+            }
+            lock (trackedPlayers)
+            {
+                RefreshTrackedPlayersLocked(runner, memberCount);
+                for (int i = 0; i < trackedPlayers.Count; i++)
+                {
+                    var p = trackedPlayers[i];
+                    if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent
+                        && ReferenceEquals(p.Instance, runner.Instance)
+                        && p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p))
+                        activePlayersBuf.Add(p);
+                }
+            }
+        }
+
         async Task StepRunesAndBursts(Player runner, double now)
         {
-            var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
+            FillActiveHazardPlayers(runner);
             for (int i = runes.Count - 1; i >= 0; i--)
             {
                 var r = runes[i];
                 bool expired = now >= r.ExpiresAt;
-                bool stepped = now >= r.ArmedAt && players.Any(p => Distance(p.Walk.Position(now), r.At) <= 6);
+                bool stepped = false;
+                if (now >= r.ArmedAt)
+                {
+                    for (int j = 0; j < activePlayersBuf.Count; j++)
+                        if (Distance(activePlayersBuf[j].Walk.Position(now), r.At) <= 6) { stepped = true; break; }
+                }
                 if (!expired && !stepped) continue;
                 runes.RemoveAt(i);
-                effects.RemoveAll(e => e.Id == r.EffectId);
+                for (int e = effects.Count - 1; e >= 0; e--)
+                    if (effects[e].Id == r.EffectId) effects.RemoveAt(e);
                 await SendWorldRemoval(runner, r.EffectId, null);
                 if (stepped)
                 {
@@ -448,8 +1369,8 @@ public static class MalachaiEncounter
                     if (srcId != 0 && runner.Area.Monsters.TryGetValue(srcId, out var src))
                     {
                         var atk = ElementalSpellAttack(src, DamageType.Fire, 1.25, radius: 11);
-                        foreach (var p in players)
-                            await ArenaHazards.Hit(p, srcId, src, atk, at => Distance(at, r.At) <= 11, () => !stopped);
+                        for (int j = 0; j < activePlayersBuf.Count; j++)
+                            await ArenaHazards.Hit(activePlayersBuf[j], srcId, src, atk, at => Distance(at, r.At) <= 11, () => !stopped);
                     }
                 }
             }
@@ -464,17 +1385,19 @@ public static class MalachaiEncounter
                 var atk = b.Element == DamageType.Physical
                     ? PhysicalAttack(b.Source, b.Scale, b.Radius)
                     : ElementalSpellAttack(b.Source, b.Element, b.Scale, b.Radius);
-                foreach (var p in players)
-                    await ArenaHazards.Hit(p, b.SourceId, b.Source, atk, at => Distance(at, b.Spot) <= b.Radius, () => !stopped);
+                for (int j = 0; j < activePlayersBuf.Count; j++)
+                    await ArenaHazards.Hit(activePlayersBuf[j], b.SourceId, b.Source, atk, at => Distance(at, b.Spot) <= b.Radius, () => !stopped);
             }
         }
 
         async Task ClearRunes(Player runner)
         {
-            foreach (var r in runes.ToArray())
+            for (int i = runes.Count - 1; i >= 0; i--)
             {
-                effects.RemoveAll(e => e.Id == r.EffectId);
-                await SendWorldRemoval(runner, r.EffectId, null);
+                uint effectId = runes[i].EffectId;
+                for (int e = effects.Count - 1; e >= 0; e--)
+                    if (effects[e].Id == effectId) effects.RemoveAt(e);
+                await SendWorldRemoval(runner, effectId, null);
             }
             runes.Clear();
         }

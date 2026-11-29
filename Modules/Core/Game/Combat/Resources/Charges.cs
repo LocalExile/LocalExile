@@ -25,6 +25,7 @@ public static partial class Game
             _ => StatConditions.GainedEnduranceCharge,
         }, at), () => ResourceEffectsTime(player), (from, until) => player.Walk.MovingSeconds(from, until))
         {
+            DegenerationDamageTime = () => GuardDamageOverTime(player, DamageType.Fire),
             OnslaughtFromFrenzy = (at, seconds) =>
             {
                 if (player.PlayerLife == 0 || !KillOnslaughtOf(player).Gain(at, seconds)) return;
@@ -64,17 +65,10 @@ public static partial class Game
             });
         }
         double now = ProjectileWorldTime(player);
-        bool frozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0;
-        bool bleeding = m.Bleeds.Burning;
-        // "your Marked Enemy": a Mark this player cast, not another player's on the same monster.
-        bool marked = false;
-        foreach (var curse in m.Curses.All.Values)
-            if (curse.Mark && curse.Caster == player.Id) { marked = true; break; }
-        bool selfBleeding = player.IncomingAilments.Bleeding(now);
-        bool selfPoisoned = player.IncomingAilments.PoisonStacks(now) > 0;
+        var facts = ChargeHitFacts(player, m, now);
         ChargesOf(player).Enqueue(new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
-            skill, Killed: m.Dead || m.Life == 0, Primary: primary, Frozen: frozen, Bleeding: bleeding, Marked: marked,
-            SelfBleeding: selfBleeding, SelfPoisoned: selfPoisoned));
+            skill, Killed: m.Dead || m.Life == 0, Primary: primary, Frozen: facts.Frozen, Bleeding: facts.Bleeding, Marked: facts.Marked,
+            SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned) { NoArmour = facts.NoArmour });
         CurseCharges(player, m, death: false, now);
         PlayerGrantsNearbyChargesLocked(player, kill: false, now);
     }
@@ -119,6 +113,19 @@ public static partial class Game
             type => Charges.Converted(type, PlayerStat), ChargeScaling.Rules, MaxOf, includePhysicalReduction: false);
     }
 
+    // The target's and the player's state at a hit, as the "on hit" charge rules read it.
+    internal static (bool Frozen, bool Bleeding, bool Marked, bool SelfBleeding, bool SelfPoisoned, bool NoArmour) ChargeHitFacts(
+        Player player, SpawnedMonster m, double now)
+    {
+        bool marked = false;
+        // "your Marked Enemy": a Mark this player cast, not another player's on the same monster.
+        foreach (var curse in m.Curses.All.Values)
+            if (curse.Mark && curse.Caster == player.Id) { marked = true; break; }
+        return (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0, m.Bleeds.Burning, marked,
+            player.IncomingAilments.Bleeding(now), player.IncomingAilments.PoisonStacks(now) > 0,
+            m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0) == 0);
+    }
+
     // A hostile monster the player killed (MonsterKilled): its "on kill" gains, "on Killing a Frozen Enemy" too when the
     // corpse kept a freeze (its killing hit's included) or shattered.
     public static void ChargesOnKill(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skillStats = null)
@@ -133,8 +140,13 @@ public static partial class Game
         TryGainElusiveLocked(player, critical: false, kill: true, now);
         Func<uint, int>? skill = skillStats is { Count: > 0 } own ? key => own.GetValueOrDefault(key) : null;
         ChargesOf(player).Enqueue(new ChargeEvent.Kill(m.Rarity, frozen, poisons, skill));
+        // Only an existing projectile session can hold Cold Snap grounds; a kill never starts one.
+        if (player.ProjectileRuntime is { Active: true } projectiles) projectiles.ColdSnapFrenzyOnKill(m, now);
         SpiritChargeOnKill(player, AreaTime(player));
         SelfBuffsOnKill(player);
+        var stats = PlayerStatValues(player);
+        if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.EnergyShieldRechargesOnKillPct), 100, AreaRng(player)))
+            player.EnergyShield.StartRecharge(AreaTime(player), stats.GetValueOrDefault);
         CurseCharges(player, m, death: true, now);
         PlayerGrantsNearbyChargesLocked(player, kill: true, now);
     }
@@ -290,6 +302,8 @@ public static partial class Game
         stats ??= CharacterPlayerStats(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         var reduction = ChargeEffects.Reduction(Get);
+        if (Get(Stat.NoPhysicalDamageReduction) != 0)
+            return (0, reduction.Elemental);
         int perMinion = Get(Stat.AdditionalPhysicalDamageReductionPctPerMinionUpTo10Pct);
         long minionReduction = perMinion <= 0 ? 0 : Math.Min(10,
             (long)perMinion * player.Minions.All.Count(minion => !minion.Monster.Dead && minion.Monster.Life > 0
@@ -356,7 +370,7 @@ public static partial class Game
             + PlayerDamageTaken.Flat(type, attack, Get));
         if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, ranged, Get);
         double now = AreaTime(player);
-        return (int)Math.Round(value * player.ElementalAilments.DamageTakenFactor(now, increased)
+        return (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now, increased)
             * WindDancerHitFactor(player, attack, now, stats));
     }
 
@@ -393,6 +407,8 @@ public static partial class Game
         double castSeconds = WarcryCastSeconds(player, effect, playerStats, own);
         double until = AreaTime(player) + castSeconds;
         int epoch = player.ProjectileEpoch;
+        var bonespire = !triggered && skillId != 0 && Own(Stat.SupportTriggerSeizeTheFleshOnWarcryChancePct) > 0
+            ? SupportedSkill(player, skillId) : null;
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own, DurationKinds(player, effect))
             * SkillDurationModifiers.CallToArmsMore(Player);
         bool suppressBuffs = Own(Stat.WarcriesDoNotApplyBuffsToSelfOrAllies) != 0
@@ -403,21 +419,37 @@ public static partial class Game
             // A triggered warcry has no cast windup. Ordinary casts still release on the area clock.
             while (!triggered && !player.Closed && AreaTime(player) < until) await AreaDelay(player, 0.016);
             if (!player.ProjectileActive(epoch) || player.PlayerLife == 0) return;
-            double taunt = TauntSeconds(Player);
-            foreach (var (k, v) in own) playerStats[k] = v;
+            int Combined(uint key) => ActorScale.Saturate((long)Player(key) + Own(key));
+            double taunt = TauntSeconds(Combined);
             int radius = SkillRadius(player, WarcryRadius, own, spell: false, effect);
             double now = AreaTime(player);
             var here = player.Walk.Position(now);
-            int taunted = TauntLocked(player, here, radius, now, taunt);
+            bool intimidating = effectId == "IntimidatingCry";
+            int taunted = intimidating
+                ? ApplyIntimidatingCryLocked(player, own, CharacterPlayerStats(player), now, !suppressBuffs, skillId, radius)
+                : TauntLocked(player, here, radius, now, taunt, fromWarcry: true);
             Console.WriteLine($"[gateway] {effectId}: taunts {taunted} monster(s) within {radius} cells for {taunt:0.##} s");
-            if (effectId == "IntimidatingCry")
-                ApplyIntimidatingCryLocked(player, own, CharacterPlayerStats(player), now, applyMovementBuff: !suppressBuffs);
-            else if (!suppressBuffs)
-                ApplyWarcryBuffLocked(player, effectId, own, playerStats, here, radius, now, duration, buffEffect);
+            int affectedAllies = 0;
+            if (!intimidating && !suppressBuffs)
+                affectedAllies = GrantWarcryBuffLocked(player, effectId, own, playerStats, here, radius, now, duration, buffEffect);
+            else if (effectId == "RallyingCry")
+                affectedAllies = RallyingCryNearbyAlliesLocked(player, here, radius, now);
             if (effectId == "SeismicCry")
-                GrantSeismicCryExertsLocked(player, own, playerStats);
+                GrantSeismicCryExertsLocked(player, own, playerStats, skillId);
             else if (effectId == "AncestralCry")
-                GrantAncestralCryExertsLocked(player, own, playerStats);
+                GrantAncestralCryExertsLocked(player, own, playerStats, skillId);
+            else if (effectId == "RallyingCry")
+                GrantRallyingCryExertsLocked(player, own, playerStats, affectedAllies, skillId);
+            else if (effectId == "InfernalCry")
+            {
+                GrantInfernalCryExertsLocked(player, skillId, own, playerStats);
+                ApplyInfernalCryDebuffLocked(player, skillId, effect, own, here, radius, now);
+            }
+            else if (effectId == "BattlemagesCry")
+                GrantBattlemagesCryExertsLocked(player, skillId, own, playerStats);
+            ReleaseCorruptingCryLocked(player, skillId, effect, effectId, own, playerStats, here, radius, now);
+            if (bonespire is not null)
+                TriggerBonespireLocked(player, skillId, bonespire, here, now);
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)
                 ? GeneralsCryReleased(player, skillId, here, radius, epoch)
                 : Task.CompletedTask;
@@ -508,7 +540,7 @@ public static partial class Game
                     inTown: InTown(player), AreaRng(player),
                     mineDetonatedRecently: player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)));
                 presentationPending = ChargePresentationPending(session);
-                ChargeSideEffectsLocked(player, session);
+                ChargeSideEffectsLocked(player, session, now);
                 var refresh = ChargePoolRefreshes.GetOrCreateValue(player);
                 if (refresh.Pending) step = step with { CountsChanged = true };
                 refresh.Pending = false;
@@ -545,7 +577,7 @@ public static partial class Game
 
     // Under the Monsters lock, after a step: the Life the loss triggers granted (Kingsguard), recovered as instant leech
     // is and sent with the next vitals update.
-    static void ChargeSideEffectsLocked(Player player, ChargeSession session)
+    internal static void ChargeSideEffectsLocked(Player player, ChargeSession session, double now)
     {
         int life = session.TakeLifeGained();
         if (life > 0 && player.PlayerLife > 0)
@@ -555,6 +587,10 @@ public static partial class Game
             player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, life, ref leech.LifeInstantCarry, minimum: 1);
             leech.InstantLifeChanged |= before != player.PlayerLife;
         }
+        int selfCold = session.TakeSelfColdDamage();
+        if (selfCold > 0 && player.PlayerLife > 0)
+            ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Cold, selfCold, selfCold), now,
+                "death from Replica Tulfall self-damage");
     }
 
     // The stats after a charge count changed: 0x1b3 and the skills' stats (the client swings and casts with the speed in

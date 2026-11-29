@@ -177,6 +177,12 @@ public readonly record struct ChatAvailability(bool Afk, string AfkMessage, bool
 /// <summary>Where the framework hands over to the league's code, the modules and the mods.</summary>
 public static class GameEvents
 {
+    static GameEvents()
+    {
+        Item.ModsWireOf = ResolveItemModsWire;
+        Item.ExtraModsOf = ResolveItemExtraMods;
+    }
+
     /// <summary>Adjust an entity's walking speed (cells/second) before its movement is resolved and presented.</summary>
     public static readonly GameEvent<Func<Player, uint, double, double>> MovementSpeed = new();
 
@@ -313,6 +319,9 @@ public static class GameEvents
     /// <summary>The player's hideout is being furnished: place stations here.</summary>
     public static readonly GameEvent<Func<Player, Task>> HideoutReady = new();
 
+    /// <summary>The hideout editor moved or turned an object and saved its placement: the object id and where it stands now.</summary>
+    public static readonly GameEvent<Func<Player, uint, HideoutPlacement, Task>> HideoutObjectMoved = new();
+
     /// <summary>Messages sent as the player enters an area, before its objects: a log line and the message.</summary>
     public static readonly GameEvent<Func<Player, IEnumerable<(string Log, byte[] Message)>>> EnterMessages = new();
 
@@ -411,6 +420,27 @@ public static class GameEvents
     /// <summary>Whether anything subscribes to client messages with this opcode.</summary>
     public static bool WantsPacket(ushort opcode) => Packets.TryGetValue(opcode, out var packet) && packet.Any;
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<byte, GameEvent<Func<Player, ReadOnlyMemory<byte>, Task<bool>>>> RulesetActions = new();
+
+    /// <summary>A client ruleset action (<c>C→S 0x02ca</c>) for <paramref name="rulesetId"/> (the <c>Rulesets.dat</c> row).
+    /// Subscribers receive only that ruleset's payload bytes and return true when handled, never hijacking other rulesets.</summary>
+    public static GameEvent<Func<Player, ReadOnlyMemory<byte>, Task<bool>>> RulesetAction(byte rulesetId) =>
+        RulesetActions.GetOrAdd(rulesetId, _ => new());
+
+    /// <summary>Dispatches a <c>C→S 0x02ca</c> ruleset payload to subscribers registered for <paramref name="rulesetId"/>.
+    /// Returns true as soon as one subscriber consumes it.</summary>
+    public static async Task<bool> RunRulesetAction(Player player, byte rulesetId, ReadOnlyMemory<byte> payload)
+    {
+        if (!RulesetActions.TryGetValue(rulesetId, out var evt) || !evt.Any) return false;
+        foreach (var (owner, run) in evt.Subscribers(player))
+        {
+            bool handled = false;
+            if (await GameEventOwners.Guard(owner, $"RulesetAction(0x{rulesetId:x2})", async () => handled = await run(player, payload)) && handled)
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>A chat command, <c>/name args…</c>, through <see cref="CommandsBuilding"/>. The Gateway's own commands, and those added
     /// before it, keep their name. One that throws tells the player it failed, and the error is in the Gateway's log.</summary>
     public static IDisposable Command(string owner, string name, string usage, Func<Player, string[], Task> run, params string[] arguments) =>
@@ -505,6 +535,12 @@ public static class GameEvents
     public static async Task RunHideoutReady(Player player)
     {
         foreach (var (owner, run) in HideoutReady.Subscribers(player)) await GameEventOwners.Guard(owner, nameof(HideoutReady), () => run(player));
+    }
+
+    public static async Task RunHideoutObjectMoved(Player player, uint objectId, HideoutPlacement at)
+    {
+        foreach (var (owner, run) in HideoutObjectMoved.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(HideoutObjectMoved), () => run(player, objectId, at));
     }
 
     public static List<(string Log, byte[] Message)> RunEnterMessages(Player player)
@@ -718,6 +754,18 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, IReadOnlyList<ushort>, Task>> MessagesHandled = new();
     public static readonly GameEvent<Func<Player, InstanceItems.PickUpItem, Task<bool>>> InventoryPick = new();
     public static readonly GameEvent<Func<Player, InstanceItems.PlaceItem, Task<bool>>> InventoryPlace = new();
+    /// <summary>A held item clicked onto an item in an inventory (C→S 0x4a); true when handled.</summary>
+    public static readonly GameEvent<Func<Player, InstanceItems.ItemAction, Task<bool>>> InventoryItemAction = new();
+    /// <summary>Fired after an inventory row's items changed (pickup, place, swap, or quick-move).</summary>
+    public static readonly GameEvent<Func<Player, byte, Task>> InventoryChanged = new();
+    /// <summary>Fired after the player's rebuilt stats have been published (passive, equipment, or mod change).</summary>
+    public static readonly GameEvent<Func<Player, Task>> PlayerStatsChanged = new();
+    /// <summary>Allows modules or mods to adjust whether and at what level an optional area encounter spawns.</summary>
+    public static readonly GameEvent<Action<EncounterSpawnRequest>> EncounterSpawn = new();
+    /// <summary>Allows modules or mods to adjust companion follower eligibility and global unique-slot rules.</summary>
+    public static readonly GameEvent<Action<CompanionRuleCheck>> CompanionRules = new();
+    /// <summary>Allows modules or mods to inspect, waive unique checks for, or refuse a companion item equip.</summary>
+    public static readonly GameEvent<Action<CompanionEquipCheck>> CompanionEquip = new();
     /// <summary>How one of the player's inventories is registered with the client on entering an area (S→C 0xc0): the
     /// Inventories row's own slot, or another kind or flags for it. The client's panels bind to the first registration
     /// of a row, so this is where a row's kind is chosen. The first answer wins; null for no opinion. The size the
@@ -768,6 +816,34 @@ public static class GameEvents
     /// <summary>A currency orb is about to craft a target item: return a replacement crafted item to override the default roll,
     /// or null to leave the default crafting roll unchanged.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, Random, Task<Item?>>> CurrencyCrafting = new();
+    /// <summary>A currency item applied to (or previewed via Hinekora's Lock on) a target item, carrying the full
+    /// currency <see cref="Item"/> (for <see cref="Item.GemExperience"/> / <see cref="Item.ContentData"/>). Runs before
+    /// vanilla corrupted-target gates so mods can handle custom currencies on corrupted items; stops once a subscriber
+    /// sets <see cref="CurrencyUseContext.Result"/> or <see cref="CurrencyUseContext.Refusal"/>.</summary>
+    public static readonly GameEvent<Func<CurrencyUseContext, Task>> CurrencyUse = new();
+    /// <summary>A currency craft transformed a target item (normal crafting, Hinekora's Lock foresight preview, or
+    /// bench rolls such as Ancient Orb / Vaal corruption). Runs after the result is built so mods can carry,
+    /// revalidate, or strip their own <see cref="Item.ContentData"/> keys across base, unique, or rarity changes.</summary>
+    public static readonly GameEvent<Action<CurrencyCraftedContext>> CurrencyCrafted = new();
+    /// <summary>Why this currency (its type HASH32) may not be used on the target item, for the log; null for no
+    /// objection. The first objection wins, before anything is spent.</summary>
+    public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
+    /// <summary>Optional <c>Mods</c>-component wire extension for an item (flag-only bits, bit-6 bytes before
+    /// <c>RelicStyle</c>, and bit-7 bytes between <c>MagicProperties</c> and <c>MemoryStrands</c>). Filtered by the
+    /// active league (<see cref="GameArea.Current"/> / <see cref="Program.ViewOf"/> / <see cref="Program.ActingPlayer"/>;
+    /// league-only subscribers are skipped when no league context is active); subscribers should still check their own
+    /// <see cref="Item.ContentData"/> key for fast early-out.</summary>
+    public static readonly GameEvent<Func<Item, ItemModsWireExtension>> ItemModsWire = new();
+    /// <summary>Extra modifiers derived for an item (sent in <c>MagicProperties</c> and included in item stats,
+    /// requirements, modifier scaling and item-granted skills/supports without mutating <see cref="Item.Mods"/> or
+    /// persisting derived rows). Filtered by the active league (<see cref="GameArea.Current"/> / <see cref="Program.ViewOf"/>
+    /// / <see cref="Program.ActingPlayer"/>; league-only subscribers are skipped when no league context is active);
+    /// subscribers should still check their own <see cref="Item.ContentData"/> key and return a cached list when possible.</summary>
+    public static readonly GameEvent<Func<Item, IReadOnlyList<ItemMod>?>> ItemExtraMods = new();
+    /// <summary>Additional passive skill graph ids granted to a player from their active items or mod state,
+    /// deduplicated against allocated passives and applied with their stats, attributes (including equipment
+    /// qualification) and self-buffs during equipment stat resolution.</summary>
+    public static readonly GameEvent<Action<Player, IReadOnlyList<Item>, ISet<ushort>>> GrantedPassives = new();
     /// <summary>Adjust the death experience penalty percentage (0..100) before XP is deducted.</summary>
     public static readonly GameEvent<Func<Player, decimal, Task<decimal>>> DeathPenaltyPct = new();
     /// <summary>Fired after player death presentation has been sent.</summary>
@@ -776,6 +852,14 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, int, Task>> PlayerLevelUp = new();
     /// <summary>Request opening a town portal at (x, y) on behalf of a player (e.g., on-death or item effects); true when handled.</summary>
     public static readonly GameEvent<Func<Player, int, int, string, Task<bool>>> PortalRequested = new();
+    /// <summary>An NPCTalk script dispatched a ruleset event (<c>DispatchRulesetEvent(...)</c>) or scripted world action:
+    /// (player, npcObjectId, npc, talk, eventName). True when handled by this subscriber.</summary>
+    public static readonly GameEvent<Func<Player, uint, SpawnedNpc, NpcCatalog.Talk, string, Task<bool>>> RulesetEvent = new();
+    /// <summary>The player interacted with a Map Device (hideout or Karui Shores) right before the Map Device window opens.</summary>
+    public static readonly GameEvent<Func<Player, Task>> MapDeviceOpened = new();
+
+    /// <summary>An NPCTalk row's end script ran (e.g. a custom script verb or screen action); return true when handled.</summary>
+    public static readonly GameEvent<Func<Player, uint, SpawnedNpc, NpcCatalog.Talk, Task<bool>>> NpcTalkScript = new();
 
     public static async Task<bool> AnyNpcTalk(Player player, uint id, SpawnedNpc npc)
     {
@@ -844,6 +928,23 @@ public static class GameEvents
         return true;
     }
 
+    public static async Task<bool> DispatchRulesetEvent(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk, string eventName)
+    {
+        bool handled = false;
+        foreach (var (owner, run) in RulesetEvent.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(RulesetEvent), async () =>
+            {
+                if (await run(player, npcId, npc, talk, eventName)) handled = true;
+            });
+        return handled;
+    }
+
+    public static async Task RunMapDeviceOpened(Player player)
+    {
+        foreach (var (owner, run) in MapDeviceOpened.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(MapDeviceOpened), () => run(player));
+    }
+
     public static bool UsesNpcLeagueFlags(Player player, NpcCatalog.Npc npc)
     {
         foreach (var (owner, run) in NpcUsesLeagueFlags.Subscribers(player))
@@ -872,6 +973,58 @@ public static class GameEvents
         return false;
     }
 
+    public static async Task<bool> AnyInventoryItemAction(Player player, InstanceItems.ItemAction action)
+    {
+        if (!InventoryItemAction.Any) return false;
+        foreach (var (owner, run) in InventoryItemAction.Subscribers(player))
+        {
+            bool taken = false;
+            if (await GameEventOwners.Guard(owner, nameof(InventoryItemAction), async () => taken = await run(player, action)) && taken)
+                return true;
+        }
+        return false;
+    }
+
+    public static async Task RunInventoryChanged(Player player, byte row)
+    {
+        if (!InventoryChanged.Any) return;
+        foreach (var (owner, run) in InventoryChanged.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(InventoryChanged), () => run(player, row));
+    }
+
+    public static async Task RunPlayerStatsChanged(Player player)
+    {
+        if (!PlayerStatsChanged.Any) return;
+        foreach (var (owner, run) in PlayerStatsChanged.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(PlayerStatsChanged), () => run(player));
+    }
+
+    public static void ResolveEncounterSpawn(EncounterSpawnRequest request)
+    {
+        if (!EncounterSpawn.Any) return;
+        foreach (var (owner, run) in EncounterSpawn.Subscribers(request.Player))
+            GameEventOwners.Guard(owner, nameof(EncounterSpawn), () => run(request));
+    }
+
+    public static CompanionRuleCheck ResolveCompanionRules(Player player, bool canHavePermanentFollower)
+    {
+        var check = new CompanionRuleCheck(player, canHavePermanentFollower);
+        if (!CompanionRules.Any) return check;
+        foreach (var (owner, run) in CompanionRules.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(CompanionRules), () => run(check));
+        return check;
+    }
+
+    public static CompanionEquipCheck ResolveCompanionEquip(Player player, byte equipmentRow, Item item,
+        int companionLevel, bool isPermanent)
+    {
+        var check = new CompanionEquipCheck(player, equipmentRow, item, companionLevel, isPermanent);
+        if (!CompanionEquip.Any) return check;
+        foreach (var (owner, run) in CompanionEquip.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(CompanionEquip), () => run(check));
+        return check;
+    }
+
     public static InstanceInventories.Slot ResolveInventorySlot(Player player, InstanceInventories.Slot slot)
     {
         foreach (var (owner, run) in InventorySlot.Subscribers(player))
@@ -884,9 +1037,12 @@ public static class GameEvents
     }
 
     public static string? FirstInventoryRefusal(Player player, byte row, Item item) =>
-        FirstInventoryRefusal(player, row, item, null);
+        FirstInventoryRefusal(player, row, item, null, 0, 0);
 
-    public static string? FirstInventoryRefusal(Player player, byte row, Item item, InventoryItem? replaced)
+    public static string? FirstInventoryRefusal(Player player, byte row, Item item, InventoryItem? replaced) =>
+        FirstInventoryRefusal(player, row, item, replaced, 0, 0);
+
+    public static string? FirstInventoryRefusal(Player player, byte row, Item item, InventoryItem? replaced, byte x, byte y)
     {
         foreach (var (owner, run) in InventoryRefusal.Subscribers(player))
         {
@@ -895,7 +1051,7 @@ public static class GameEvents
             if (answer is not null) return answer;
         }
         if (!InventoryPlacementRefusal.Any) return null;
-        var placement = new InventoryPlacement(player, row, item, replaced);
+        var placement = new InventoryPlacement(player, row, item, replaced) { X = x, Y = y };
         foreach (var (owner, run) in InventoryPlacementRefusal.Subscribers(player))
         {
             string? answer = null;
@@ -927,6 +1083,18 @@ public static class GameEvents
         return false;
     }
 
+    public static string? FirstCurrencyRefusal(Player player, Item target, uint currencyTypeHash)
+    {
+        if (!CurrencyRefusal.Any) return null;
+        foreach (var (owner, run) in CurrencyRefusal.Subscribers(player))
+        {
+            string? answer = null;
+            GameEventOwners.Guard(owner, nameof(CurrencyRefusal), () => answer = run(player, target, currencyTypeHash));
+            if (answer is not null) return answer;
+        }
+        return null;
+    }
+
     public static async Task<Item?> ResolveCurrencyCrafting(Player player, Item target, uint currencyTypeHash, Random random)
     {
         if (!CurrencyCrafting.Any) return null;
@@ -937,6 +1105,126 @@ public static class GameEvents
                 return answer;
         }
         return null;
+    }
+
+    public static async Task<bool> RunCurrencyUse(CurrencyUseContext context)
+    {
+        if (!CurrencyUse.Any) return false;
+        foreach (var (owner, run) in CurrencyUse.Subscribers(context.Player))
+        {
+            await GameEventOwners.Guard(owner, nameof(CurrencyUse), () => run(context));
+            if (context.Refusal is not null || context.Result is not null) return true;
+        }
+        return false;
+    }
+
+    public static Item ResolveCurrencyCrafted(Player player, Item before, Item result, uint currencyTypeHash,
+        Random random, Item? currency = null, bool preview = false)
+    {
+        if (!CurrencyCrafted.Any) return result;
+        var context = new CurrencyCraftedContext(player, before, result, currencyTypeHash, random, currency, preview);
+        foreach (var (owner, run) in CurrencyCrafted.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(CurrencyCrafted), () => run(context));
+        return context.Result;
+    }
+
+    /// <summary>The active league for ambient item hooks (<see cref="ItemModsWire"/>, <see cref="ItemExtraMods"/>):
+    /// checks the explicit viewer/acting player first, then the current thread's <see cref="GameArea"/>.</summary>
+    internal static LeagueRuntime? CurrentLeague() =>
+        (Program.ViewOf.Value ?? Program.ActingPlayer.Value) is { } player ? Program.LeagueFor(player)
+        : GameArea.Current?.League;
+
+    /// <summary>Temporarily binds <see cref="Program.ActingPlayer"/> on a synchronous path when ambient item hooks are
+    /// subscribed and no league context is active (for example, direct off-frame calls). Zero-allocation fast path when
+    /// no ambient item hook has subscribers.</summary>
+    public readonly ref struct ItemLeagueScope
+    {
+        readonly Player? _previous;
+        readonly bool _active;
+
+        public ItemLeagueScope(Player player)
+        {
+            if ((ItemExtraMods.Any || ItemModsWire.Any) && CurrentLeague() is null)
+            {
+                _previous = Program.ActingPlayer.Value;
+                Program.ActingPlayer.Value = player;
+                _active = true;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_active) Program.ActingPlayer.Value = _previous;
+        }
+    }
+
+    public static ItemModsWireExtension ResolveItemModsWire(Item item)
+    {
+        var subscribers = ItemModsWire.Snapshot;
+        if (subscribers.IsEmpty) return default;
+        var league = CurrentLeague();
+        ushort extraFlags = 0;
+        byte[]? beforeRelic = null;
+        byte[]? afterMagic = null;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (league is not null ? !subscriber.AppliesTo(league)
+                : subscriber.Rank is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank)
+                continue;
+            ItemModsWireExtension ext;
+            try { ext = subscriber.Run(item); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(ItemModsWire), ex); continue; }
+            extraFlags |= ext.ExtraFlags;
+            if (beforeRelic is null && ext.BeforeRelic is { Length: > 0 } br) beforeRelic = br;
+            if (afterMagic is null && ext.AfterMagicProperties is { Length: > 0 } am) afterMagic = am;
+        }
+        return new(extraFlags, beforeRelic, afterMagic);
+    }
+
+    public static IReadOnlyList<ItemMod>? ResolveItemExtraMods(Item item)
+    {
+        var subscribers = ItemExtraMods.Snapshot;
+        if (subscribers.IsEmpty) return null;
+        var league = CurrentLeague();
+        IReadOnlyList<ItemMod>? single = null;
+        List<ItemMod>? combined = null;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (league is not null ? !subscriber.AppliesTo(league)
+                : subscriber.Rank is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank)
+                continue;
+            IReadOnlyList<ItemMod>? added;
+            try { added = subscriber.Run(item); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(ItemExtraMods), ex); continue; }
+            if (added is not { Count: > 0 }) continue;
+            if (single is null) { single = added; continue; }
+            if (combined is null)
+            {
+                combined = new List<ItemMod>(single.Count + added.Count);
+                for (int k = 0; k < single.Count; k++) combined.Add(single[k]);
+            }
+            for (int k = 0; k < added.Count; k++) combined.Add(added[k]);
+        }
+        return combined ?? single;
+    }
+
+    public static HashSet<ushort>? CollectGrantedPassives(Player player, IReadOnlyList<Item> activeItems)
+    {
+        var subscribers = GrantedPassives.Snapshot;
+        if (subscribers.IsEmpty) return null;
+        var league = Program.LeagueFor(player);
+        HashSet<ushort>? granted = null;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league)) continue;
+            granted ??= [];
+            try { subscriber.Run(player, activeItems, granted); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(GrantedPassives), ex); }
+        }
+        return granted is { Count: > 0 } ? granted : null;
     }
 
     public static async Task<decimal> ResolveDeathPenaltyPct(Player player, decimal percent)
@@ -1199,6 +1487,18 @@ public static class GameEvents
             if (subscriber.Rank != GameEventOwners.ModRank) continue;
             bool allowed = false;
             if (GameEventOwners.Guard(subscriber.Owner, nameof(MapDeviceAcceptsItem), () => allowed = subscriber.Run(null, typeHash, itemClass)) && allowed)
+                return true;
+        }
+        return false;
+    }
+
+    public static async Task<bool> RunNpcTalkScript(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk)
+    {
+        if (!NpcTalkScript.Any) return false;
+        foreach (var (owner, run) in NpcTalkScript.Subscribers(player))
+        {
+            bool handled = false;
+            if (await GameEventOwners.Guard(owner, nameof(NpcTalkScript), async () => handled = await run(player, npcId, npc, talk)) && handled)
                 return true;
         }
         return false;

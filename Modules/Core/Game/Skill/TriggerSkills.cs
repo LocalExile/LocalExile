@@ -10,6 +10,7 @@ public static partial class Game
         public readonly object? Rules = rules;
         public readonly Dictionary<ushort, TriggerCounter> Counters = [];
         public readonly Queue<(ushort Skill, TriggerCounter Counter, (int X, int Y) Aim, double At, uint Target)> Pending = [];
+        public int ReleaseDepth;
     }
     sealed class TriggerCounter(SupportedGem gem)
     {
@@ -37,6 +38,10 @@ public static partial class Game
 
     public static string? TriggerOnlyReason(SupportedGem gem)
     {
+        if (gem.Granted && gem.Stats.GetValueOrDefault(Stat.TriggerOnWardBreakPctChance) > 0)
+            return "this spell can only trigger when Ward breaks";
+        if (gem.Stats.GetValueOrDefault(Stat.SpellslingerTriggerOnWandAttackPct) > 0)
+            return "this spell can only trigger when Spellslinger fires it";
         if (CooldownTriggerSupport(gem) is { } timed)
             return timed.Effect.Id == AutoexertionSupport
                 ? "this warcry can only be triggered by Autoexertion" : "this spell can only be triggered by Automation";
@@ -72,6 +77,28 @@ public static partial class Game
             return "Foulgrasp triggers when a supported Brand is recalled";
         if (GolemStat(gem.Stats, Stat.TriggeredPrismaticBurst) != 0)
             return "Prismatic Burst triggers on a supported attack hit";
+        if (GolemStat(gem.Stats, Stat.TriggeredHextoad) != 0)
+            return "Bursting Toad triggers from a supported cursed ground";
+        if (GolemStat(gem.Stats, Stat.TriggeredByInfernalCry) != 0)
+            return "Combust triggers on an attack exerted by Infernal Cry";
+        if (GolemStat(gem.Stats, Stat.TriggeredByShockwaveSupport) != 0)
+            return "this Shockwave triggers on supported melee hits";
+        if (GolemStat(gem.Stats, Stat.TriggeredByPyreSupport) != 0)
+            return "Call the Pyre triggers on supported melee hits against ignited enemies";
+        if (GolemStat(gem.Stats, Stat.TriggeredByBonespireSupport) != 0)
+            return "Seize the Flesh triggers on use of a supported warcry";
+        if (GolemStat(gem.Stats, Stat.TriggeredByKineticInstabilitySupport) != 0)
+            return "Kinetic Flux triggers from attacks supported by Kinetic Instability";
+        if (GolemStat(gem.Stats, Stat.TriggeredByVoidstormSupport) != 0)
+            return "Voidstorm triggers when a supported ranged attack lands";
+        if (GolemStat(gem.Stats, Stat.TriggeredBySupportMovement) != 0)
+            return "Windburst triggers on a supported attack hit after moving";
+        if (GolemStat(gem.Stats, Stat.TriggeredByHivebornSupport) != 0)
+            return "Summon Hiveborn triggers when you use a supported offering";
+        if (gem.WornGrant is { EffectId: GoreShockwaveEffect })
+            return "Gore Shockwave triggers on melee hits with at least 150 Strength";
+        if (GolemStat(gem.Stats, Stat.TriggeredByDivineCry) != 0)
+            return "this spell triggers on an attack exerted by Battlemage's Cry";
         if (GolemStat(gem.Stats, Stat.InfernalBoltTriggeredWhenTotemWithThisSkillHitByEnemy) != 0)
             return "Avenging Flame triggers when its totem is hit by an enemy";
         if (GolemStat(gem.Stats, Stat.TriggerOnSkillUsePctIfYouHaveASpiritCharge) > 0)
@@ -79,6 +106,7 @@ public static partial class Game
         if (gem.Effect >= 0)
         {
             string effect = Skills.EffectId(gem.Effect) ?? "";
+            if (IsDoomBlastEffect(effect)) return "Doom Blast triggers when a supported hex ends";
             if (effect == SummonSacredWispEffect) return "Sacred Wisps are summoned by a supported wand hit";
             if (IsRelicSkill(effect)) return "Summon Elemental Relic triggers automatically; manual use is unavailable";
         }
@@ -97,7 +125,8 @@ public static partial class Game
 
     // Every payload needs an independent executor; unsupported mechanics stay unavailable.
     static bool TriggeredSpellExecutable(Player player, ushort id, SupportedGem gem) => SkillsFor(player).IsSpell(gem.Effect)
-        && !SkillsFor(player).IsAttack(gem.Effect) && !SkillsFor(player).IsTravel(gem.Effect)
+        && !SkillsFor(player).IsAttack(gem.Effect) && (!SkillsFor(player).IsTravel(gem.Effect)
+            || SkillsFor(player).EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect)
         && !SkillsFor(player).IsRetaliation(gem.Effect)
         && Supports.Of(gem.Effect)?.Types.Contains(47) != true && PlacedKind(gem) is (false, false)
         && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1
@@ -173,6 +202,8 @@ public static partial class Game
         ReleaseIncomingHitTriggers(player, session, stunned: true);
     }
 
+    const int MaxIncomingTriggersPerPass = 32;
+
     static void ReleaseIncomingHitTriggers(Player player, ProjectileSession session, bool stunned)
     {
         var triggers = stunned ? StunTriggers : DamageTriggers;
@@ -180,48 +211,63 @@ public static partial class Game
         if (!CurrentGameRules || !ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch
             || player.Closed || player.LeavingArea || player.PendingTransfer is not null || player.PlayerLife == 0)
         { triggers.Remove(player); return; }
-        if (player.Paused) return;
-        while (state.Pending.TryDequeue(out var request))
+        if (player.Paused || state.ReleaseDepth > 0) return;
+        state.ReleaseDepth++;
+        try
         {
-            ushort skillId = request.Skill;
-            var counter = request.Counter; counter.Pending = false;
-            var gem = SupportedSkill(player, request.Skill);
-            double now = Math.Max(request.At, AreaTime(player));
-            if (now < LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(gem.Effect)) continue;
-            if (!state.Counters.TryGetValue(request.Skill, out var current) || !ReferenceEquals(current, counter)
-                || !SameTriggerSource(counter.Gem, gem)
-                || GemSkillInstanceDisabled(player, gem.Effect, request.Skill, triggered: true) is not null
-                || !TriggerPayloadAvailable(player, gem)) continue;
-            var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == request.Skill);
-            if (skill.Name is null) continue;
-            var support = IncomingTriggerSupport(gem, stunned);
-            if (support is null) continue;
-            bool Current() => state.Epoch == player.ProjectileEpoch && CurrentGameRules
-                && ReferenceEquals(state.Rules, CombatLifetime) && session.Active && !player.Paused
-                && player.PlayerLife > 0 && !player.LeavingArea && player.PendingTransfer is null
-                && SameTriggerSource(gem, SupportedSkill(player, skillId));
-            if (TryReleaseAutomaticPayload(player, session, skillId, gem, support, request.Aim, Current, now,
-                stunned ? "Cast when Stunned" : "CWDT", out double readyAt, request.Target))
-                counter.ReadyAt = readyAt;
+            int dispatched = 0;
+            while (dispatched < MaxIncomingTriggersPerPass && state.Pending.TryDequeue(out var request))
+            {
+                ushort skillId = request.Skill;
+                var counter = request.Counter; counter.Pending = false;
+                var gem = SupportedSkill(player, request.Skill);
+                double now = Math.Max(request.At, AreaTime(player));
+                if (now < LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(gem.Effect)) continue;
+                if (!state.Counters.TryGetValue(request.Skill, out var current) || !ReferenceEquals(current, counter)
+                    || !SameTriggerSource(counter.Gem, gem)
+                    || GemSkillInstanceDisabled(player, gem.Effect, request.Skill, triggered: true) is not null
+                    || !TriggerPayloadAvailable(player, gem)) continue;
+                var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == request.Skill);
+                if (skill.Name is null) continue;
+                var support = IncomingTriggerSupport(gem, stunned);
+                if (support is null) continue;
+                bool Current() => state.Epoch == player.ProjectileEpoch && CurrentGameRules
+                    && ReferenceEquals(state.Rules, CombatLifetime) && session.Active && !player.Paused
+                    && player.PlayerLife > 0 && !player.LeavingArea && player.PendingTransfer is null
+                    && SameTriggerSource(gem, SupportedSkill(player, skillId));
+                if (TryReleaseAutomaticPayload(player, session, skillId, gem, support, request.Aim, Current, now,
+                    stunned ? "Cast when Stunned" : "CWDT", out double readyAt, request.Target))
+                {
+                    counter.ReadyAt = readyAt;
+                    dispatched++;
+                }
+            }
+            if (dispatched >= MaxIncomingTriggersPerPass)
+                while (state.Pending.TryDequeue(out var dropped)) dropped.Counter.Pending = false;
         }
+        finally { state.ReleaseDepth--; }
     }
 
     static bool TryReleaseAutomaticPayload(Player player, ProjectileSession session, ushort skillId, SupportedGem gem,
-        GemSupports.Applied support, (int X, int Y) aim, Func<bool> current, double now, string label, out double readyAt,
+        GemSupports.Applied? support, (int X, int Y) aim, Func<bool> current, double now, string label, out double readyAt,
         uint triggerTarget = 0)
     {
         readyAt = 0;
         if (!current()) return false;
         var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: triggerTarget);
-        if (release is null || !PayMana(player, skillId, out uint mana, out uint life)) return false;
+        if (release is null || !PayMana(player, skillId, out uint mana, out uint life, 100, triggered: true)) return false;
         var playerStats = CharacterPlayerStats(player);
         int milliseconds = Math.Max(SkillsFor(player).CooldownMs(gem.Effect, gem.Level),
-            SkillsFor(player).CooldownMs(support.Gem.Effect, support.Gem.Level));
+            support is { } trigger ? SkillsFor(player).CooldownMs(trigger.Gem.Effect, trigger.Gem.Level) : 0);
         if (gem.Stats.GetValueOrDefault(Stat.SpellCastTimeAddedToCooldownIfTriggered) != 0)
             milliseconds += SkillsFor(player).CastTimeMs(gem.Effect);
-        double rate = Math.Max(0, 1 + ((long)playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
+        long speedPct = (long)playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
             + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
-            + gem.Stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)) / 100d);
+            + gem.Stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct);
+        if (SkillsFor(player).IsSpell(gem.Effect))
+            speedPct += (long)playerStats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct)
+                + gem.Stats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct);
+        double rate = Math.Max(0, 1 + speedPct / 100d);
         readyAt = milliseconds == 0 ? now : rate > 0 ? now + milliseconds / 1000d / rate : double.PositiveInfinity;
         LinkedTriggersOf(player).ReadyAt[gem.Effect] = readyAt;
         release();
@@ -303,7 +349,7 @@ public static partial class Game
                 var release = PrepareTriggeredPayload(player, session, spellId, aim, Current);
                 if (release is null) continue;
 
-                if (!PayMana(player, spellId, out uint cost, out uint lifeCost))
+                if (!PayMana(player, spellId, out uint cost, out uint lifeCost, 100, triggered: true))
                 {
                     state.Rotation[key] = (null, (idx + 1) % candidates.Count);
                     break;

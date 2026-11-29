@@ -21,11 +21,17 @@ static partial class PortalsRules
             }
             try
             {
-                foreach (uint id in ids)
+                var previousView = Program.ViewOf.Value;
+                Program.ViewOf.Value = visitor;
+                try
                 {
-                    await SendMapPortals(visitor, MapDeviceHere(visitor)?.Id ?? 0, run.Area.Hash16, closed: id);
-                    await global::Game.SendWorldRemoval(visitor, id, $"map portal {index} used");
+                    foreach (uint id in ids)
+                    {
+                        await SendMapPortals(visitor, MapDeviceHere(visitor)?.Id ?? 0, run.Area.Hash16, closed: id);
+                        await global::Game.SendWorldRemoval(visitor, id, $"map portal {index} used");
+                    }
                 }
+                finally { Program.ViewOf.Value = previousView; }
             }
             catch (Exception e) when (e is IOException or ObjectDisposedException) { } // A departing observer cannot stop entry.
         }
@@ -102,6 +108,8 @@ static partial class PortalsRules
                     Rotation: PortalAngle(x, y, index)).Blob()), log, wake: true, awaitBirth: false);
         _ = AreaFrames.Start(async () =>
         {
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = player;
             try
             {
                 if (firstAfterMs > 0) await AreaDelay(player, firstAfterMs / 1000.0);
@@ -142,11 +150,12 @@ static partial class PortalsRules
                     return;
                 }
                 int n = 0, made = 0;
+                int interPortalDelayMs = Math.Max(0, MapPortalGapMs - MapPortalListMs);
                 foreach (int index in open.Left)
                 {
                     if (!Current()) return;
                     if (made >= most) break;
-                    if (n++ > 0) await AreaDelay(player, MapPortalGapMs / 1000.0);
+                    if (n++ > 0 && interPortalDelayMs > 0) await AreaDelay(player, interPortalDelayMs / 1000.0);
                     if (!Current()) return;
                     if (!Available(index)) continue;
                     uint id = player.TakeObjectId();
@@ -180,6 +189,7 @@ static partial class PortalsRules
                 if (Current()) await SendMapPortals(player, deviceId, open.Area.Hash16);
             }
             catch (Exception e) when (e is IOException or ObjectDisposedException) { } // The visitor left during the sequence.
+            finally { Program.ViewOf.Value = previousView; }
         });
         return Task.CompletedTask;
     }
@@ -206,10 +216,16 @@ static partial class PortalsRules
             lock (player.MapPortals) { ids = [.. player.MapPortals.Keys]; player.MapPortals.Clear(); }
         }
         uint deviceId = MapDeviceHere(player)?.Id ?? 0;
-        if (ids.Count > 0 && deviceId != 0)
-            await Send(player, InstanceMapDevice.Portals(deviceId, [.. ids.Select(id => new InstanceMapDevice.Portal(id, 0))]),
-                $"0x008f map device 0x{deviceId:x}: {ids.Count} portal(s) closed");
-        foreach (uint id in ids) await global::Game.SendWorldRemoval(player, id, $"0x{InstanceProtocol.RemoveObjectId:x4} remove map portal 0x{id:x}");
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            if (ids.Count > 0 && deviceId != 0)
+                await Send(player, InstanceMapDevice.Portals(deviceId, [.. ids.Select(id => new InstanceMapDevice.Portal(id, 0))]),
+                    $"0x008f map device 0x{deviceId:x}: {ids.Count} portal(s) closed");
+            foreach (uint id in ids) await global::Game.SendWorldRemoval(player, id, $"0x{InstanceProtocol.RemoveObjectId:x4} remove map portal 0x{id:x}");
+        }
+        finally { Program.ViewOf.Value = previousView; }
     }
 
     // A hideout's instance is gone six minutes after its last player leaves (InstanceRegistry.Lifetime), and the device

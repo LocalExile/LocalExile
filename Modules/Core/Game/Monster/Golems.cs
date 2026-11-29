@@ -220,6 +220,7 @@ public static partial class Game
         target.FlinchUntil = old.FlinchUntil;
         target.StunImmuneUntil = old.StunImmuneUntil;
         replacement.OnslaughtUntil = oldGolem.OnslaughtUntil;
+        replacement.UnholyMightUntil = oldGolem.UnholyMightUntil;
         if (double.IsFinite(old.BusyUntil) && old.BusyUntil > now) target.BusyUntil = old.BusyUntil;
         if (oldGolem.HolyRegenerationUntil > now)
         {
@@ -261,9 +262,15 @@ public static partial class Game
             stats[mines] = player.Placed.All.Values.Count(p => p.Mine);
         if (Stat.NumberOfActiveTraps is var traps)
             stats[traps] = player.Placed.All.Values.Count(p => !p.Mine);
-        if (player.PlayerLife > 0)
-            foreach (var (key, value) in player.Golems.OwnerStats)
-                stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
+        if (player.PlayerLife == 0) return;
+        foreach (var (key, value) in player.Golems.OwnerStats)
+            stats[key] = ActorScale.Saturate((long)stats.GetValueOrDefault(key) + value);
+        if (stats.GetValueOrDefault(Stat.DamagePlusPctPerActiveGolem) is int damagePerGolem and not 0)
+        {
+            int living = player.Golems.All.Values.Count(g => !g.Monster.Dead && g.Monster.Life > 0);
+            stats[Stat.DamagePlusPct] = ActorScale.Saturate(
+                (long)stats.GetValueOrDefault(Stat.DamagePlusPct) + (long)damagePerGolem * living);
+        }
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, object> MinionSaveLocks = new();
@@ -356,13 +363,13 @@ public static partial class Game
 
     internal static Task<bool> CastGolem(Player player,
         ushort source, GolemCatalog.Definition definition, (int X, int Y) aim, int recovery, Func<bool> current,
-        bool triggered = false, bool atProxy = false)
+        bool triggered = false, bool atProxy = false, (int X, int Y)? casterAt = null)
     {
         int onslaughtMs = triggered ? 0 : GolemStat(SupportedSkill(player, source).Stats,
             Stat.LocalDisplaySocketedGolemSkillGrantsOnslaughtWhenSummoned);
         return RepeatSummonCast(player, source, recovery, current, triggered, async () =>
         {
-            uint id = await SummonGolem(player, source, definition, aim, current: current, atProxy: atProxy);
+            uint id = await SpawnGolem(player, source, definition, aim, current: current, atProxy: atProxy, casterAt: casterAt);
             if (id == 0) return false;
             if (onslaughtMs > 0)
             {
@@ -378,12 +385,21 @@ public static partial class Game
         });
     }
 
-    public static async Task<uint> SummonGolem(Player player,
+    public static Task<uint> SummonGolem(Player player,
         ushort source, GolemCatalog.Definition definition, (int X, int Y) aim, double life = 1, bool arrival = false,
         Func<bool>? current = null, double summonedSecondsRemaining = 0,
         GolemState.MinionResourceSnapshot? resources = null, bool legacyArrival = false,
         GolemState.Golem? replacingOld = null, GemSourceLifetimes.SourceLifetime? retainedSource = null,
-        bool claimActivation = true, bool atProxy = false)
+        bool claimActivation = true, bool atProxy = false) =>
+        SpawnGolem(player, source, definition, aim, life, arrival, current, summonedSecondsRemaining,
+            resources, legacyArrival, replacingOld, retainedSource, claimActivation, atProxy);
+
+    static async Task<uint> SpawnGolem(Player player,
+        ushort source, GolemCatalog.Definition definition, (int X, int Y) aim, double life = 1, bool arrival = false,
+        Func<bool>? current = null, double summonedSecondsRemaining = 0,
+        GolemState.MinionResourceSnapshot? resources = null, bool legacyArrival = false,
+        GolemState.Golem? replacingOld = null, GemSourceLifetimes.SourceLifetime? retainedSource = null,
+        bool claimActivation = true, bool atProxy = false, (int X, int Y)? casterAt = null)
     {
         if (replacingOld is null && Monsters.Find(definition.Variety) is { Supported: true } preVariety)
         {
@@ -436,6 +452,7 @@ public static partial class Game
             Limit = limit, SummonedAt = summonedAt, Utility = MinionOfferingStats(player, preparedNow),
             FreshMeatUntil = replacingOld?.FreshMeatUntil ?? (freshMeat > 0 ? preparedNow + freshMeat : 0),
         };
+        ApplyMinionRadiantFaith(player, probe, preparedNow);
         var mods = GolemModifiers(player, probe, playerStats, preparedNow);
         var pools = GolemPools.Calculate(Monsters, variety, level, probe, playerStats, mods.Effects);
         uint transportMaximum = pools.Fatal ? 1 : pools.MaximumLife;
@@ -458,8 +475,18 @@ public static partial class Game
         }
         var at = !arrival && (atProxy || definition.Kind == "Flame" && definition.Special)
             ? aim : NextToPlayer(player, Math.Clamp(variety.ObjectSize - 1, 0, 127));
+        var placement = MonsterPlacement.Proposed;
+        if (!arrival && Own(Stat.GolemCanSummonedWithinRange) != 0)
+        {
+            var from = casterAt ?? (atProxy ? aim : player.Walk.Position(preparedNow));
+            var landing = RangedGolemLanding(player, from, aim, Own(Stat.GolemSummonDistancePlus),
+                Math.Clamp(variety.ObjectSize - 1, -1, 127));
+            if (landing is null) return 0;
+            at = landing.Value;
+            placement = MonsterPlacement.Established;
+        }
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Normal, at.X, at.Y,
-            friendly: true, mods: mods, unrisen: false, extraStats: MinionStats,
+            friendly: true, mods: mods, unrisen: false, extraStats: MinionStats, placement: placement,
             ownedSkills: probe.Skills, ownedMaximumLife: transportMaximum, ownedMaximumEnergyShield: maximumEnergyShield,
             ownedEnergyShield: energyShield,
             damagedLife: wireLife,
@@ -508,7 +535,11 @@ public static partial class Game
                 m.NoRewards = true; m.Aggro = true;
                 if (!arrival) player.Golems.LastSummoned = committed;
                 player.Golems.RefreshAt = 0;
-                if (!pools.Fatal) PresentTransferredGolemDotBuffsLocked(player, probe, committed);
+                if (!pools.Fatal)
+                {
+                    PresentTransferredGolemDotBuffsLocked(player, probe, committed);
+                    TrackMinionRadiantFaith(player, probe);
+                }
                 if (pools.Fatal) GolemDieLocked(player, probe, committed, emitLife: false);
                 else ReconcileGuardianBlessingLocked(player);
             });
@@ -523,8 +554,38 @@ public static partial class Game
         return id;
     }
 
+    static (int X, int Y)? RangedGolemLanding(Player player, (int X, int Y) from, (int X, int Y) aim,
+        int range, int bodySize)
+    {
+        range = Math.Max(0, range);
+        double dx = (double)aim.X - from.X, dy = (double)aim.Y - from.Y;
+        double distance = Math.Sqrt(dx * dx + dy * dy);
+        if (distance > range)
+            aim = (from.X + (int)(dx * range / distance), from.Y + (int)(dy * range / distance));
+
+        double rangeSquared = (double)range * range;
+        int clearance = Math.Max(0, bodySize);
+        var layout = player.Layout;
+        bool Floor(int x, int y)
+        {
+            double xFromCaster = (double)x - from.X, yFromCaster = (double)y - from.Y;
+            return xFromCaster * xFromCaster + yFromCaster * yFromCaster <= rangeSquared
+                && layout.WalkableFor(x, y, clearance) && !player.Barrier.Contains((x, y));
+        }
+        var blockers = bodySize < 0 ? [] : player.MonsterPlacementBlockers(0);
+        return CollisionEscape.Clear(aim, layout.GridW, layout.GridH, Floor, blockers, clearance)
+            ? aim : CollisionEscape.Find(aim, layout.GridW, layout.GridH, Floor, blockers, moverSize: clearance);
+    }
+
     // dies: the body of a summon that ended in play stays for SummonBodySeconds with its life at 0 (RemoveMinionBodiesLocked
     // takes it away); otherwise it is removed at once.
+    static void RetireGolemWithDeathEffectsLocked(Player player, GolemState.Golem golem, double now)
+    {
+        if (!golem.Monster.Dead && golem.Monster.Life > 0)
+            OwnedMinionDeathEffectsLocked(player, golem, now);
+        RemoveGolemLocked(player, golem, now);
+    }
+
     static void RemoveGolemLocked(Player player, GolemState.Golem golem, double now, bool reconcileBlessing = true) =>
         RemoveGolemBodyLocked(player, golem, now, reconcileBlessing, dies: false);
 
@@ -535,6 +596,7 @@ public static partial class Game
         ClearMinionFlasksLocked(player, golem, now);
         ReconcileLinkedMinionModifiersLocked(player, golem, now, dead: true);
         player.Golems.All.Remove(golem.Id); player.Minions.Remove(golem.Id);
+        UntrackMinionRadiantFaith(player, golem);
         MarkPlayerStats(player, PlayerStatStep.Golems);   // the active-minion counts
         MinionLifeLeeches.Remove(golem);
         MinionShieldLeeches.Remove(golem);
@@ -687,15 +749,16 @@ public static partial class Game
             foreach (var golem in player.Golems.All.Values.ToArray())
             {
                 if (!sources.TryGetValue(golem.Source, out int effect) || effect != golem.Definition.Effect)
-                { RemoveGolemLocked(player, golem, now); changed = true; continue; }
+                { RetireGolemWithDeathEffectsLocked(player, golem, now); changed = true; continue; }
                 var gem = SupportedSkill(player, golem.Source);
                 if (!gem.RequirementsMet || !MinionFamilyAllowed(n => GolemStat(playerStats, n), "Golem"))
-                { RemoveGolemLocked(player, golem, now); changed = true; continue; }
+                { RetireGolemWithDeathEffectsLocked(player, golem, now); changed = true; continue; }
                 if (golem.Monster.Dead)
                 {
                     continue;
                 }
                 golem.Own = new(gem.Stats); golem.GemLevel = gem.Level; golem.Quality = gem.Quality;
+                ApplyMinionRadiantFaith(player, golem, now);
                 golem.Limit = GolemRosterLimit(gem.Stats, playerStats);
                 int level = GolemStat(gem.Stats, Stat.BaseDisplayMinionActorLevel);
                 if (level != golem.Monster.Level)
@@ -706,7 +769,7 @@ public static partial class Game
             }
             int limit = player.Golems.All.Values.Select(g => g.Limit).DefaultIfEmpty(0).Max();
             foreach (var surplus in player.Golems.All.Values.OrderByDescending(g => g.SummonedAt).Skip(limit).ToArray())
-            { RemoveGolemLocked(player, surplus, now); changed = true; }
+            { RetireGolemWithDeathEffectsLocked(player, surplus, now); changed = true; }
             await RefreshGolemBuffs(player);
         }
         foreach (var golem in rebuild)

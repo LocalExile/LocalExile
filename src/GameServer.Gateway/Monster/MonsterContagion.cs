@@ -1,8 +1,8 @@
 /// <summary>
 /// The player's Contagion on a monster (BuffDefinitions row 504 <c>contagion</c>): one chaos damage over time. Contagion does
 /// not stack: each application keeps its own duration and only the strongest active one deals damage, so a weaker cast
-/// never lengthens a stronger one and takes over when it ends. When the monster dies while affected, the strongest
-/// application spreads (Game.SpreadContagion) with the time it had left, as in PoE1 (the spread does not refresh it).
+/// never lengthens a stronger one and takes over when it ends. Each spread event uses the strongest application eligible
+/// for that event with the time it had left. Transference spreads on a hit and the other variants spread on death.
 /// </summary>
 public sealed class MonsterContagion
 {
@@ -15,6 +15,7 @@ public sealed class MonsterContagion
         string? SpreadAo = null, Player? Caster = null)
     {
         public int SpreadOnHitChance { get; init; }
+        public KillLootSupport Loot { get; init; }
     }
 
     // Each application counts from Start (when it landed) to Until.
@@ -27,6 +28,16 @@ public sealed class MonsterContagion
 
     /// <summary>The strongest application affecting the monster at the last advance; null when none is.</summary>
     public Cast? Active => Strongest(instances, last)?.Cast;
+
+    public DegenLootSource? EarliestLootAt(double now)
+    {
+        DegenLootSource? earliest = null;
+        foreach (var effect in instances)
+            earliest = DegenLootSource.Include(earliest, effect.Start, effect.Until, now, effect.Cast.Loot);
+        foreach (var effect in ended)
+            earliest = DegenLootSource.Include(earliest, effect.Start, effect.Until, now, effect.Cast.Loot);
+        return earliest;
+    }
 
     public (Cast Cast, double Until)? ApplicationAt(double now) => Strongest(instances, now) is { } active
         ? (active.Cast, active.Until) : null;
@@ -42,8 +53,7 @@ public sealed class MonsterContagion
 
     public Cast? ForHitSpread(double now)
     {
-        var active = Strongest(instances, now);
-        return active is { Cast.SpreadOnHitChance: > 0 } hit ? hit.Cast with { Seconds = hit.Until - now } : null;
+        return Strongest(instances, now, spreadsOnHit: true) is { } hit ? hit.Cast with { Seconds = hit.Until - now } : null;
     }
 
     /// <summary>The native <c>contagion</c> buff instance on the monster.</summary>
@@ -82,11 +92,13 @@ public sealed class MonsterContagion
                 instances[i] = existing with { Until = Math.Max(existing.Until, until) };
                 return;
             }
-            if (existing.Until <= last || (existing.Start == start && existing.Cast.DamagePerSecond <= cast.DamagePerSecond
-                && existing.Until <= until))
+            // A stronger application can replace a weaker one of the same spread type, but it cannot stand in for a
+            // different spread event while the weaker debuff is still active.
+            bool replaced = (existing.Cast.SpreadOnHitChance > 0) == (cast.SpreadOnHitChance > 0)
+                && existing.Until <= until && existing.Cast.DamagePerSecond <= cast.DamagePerSecond;
+            if (existing.Until <= last || replaced && existing.Start == start)
                 instances.RemoveAt(i);
-            else if (existing.Start < start && existing.Until > start && existing.Until <= until
-                && existing.Cast.DamagePerSecond <= cast.DamagePerSecond)
+            else if (replaced && existing.Start < start && existing.Until > start)
                 instances[i] = existing with { Until = start };
         }
         instances.Add((cast, start, until));
@@ -95,7 +107,11 @@ public sealed class MonsterContagion
     /// <summary>The whole chaos damage dealt from the last advance to <paramref name="now"/> by the strongest application at
     /// each moment, multiplied by the monster's chaos mitigation <paramref name="factor"/>; the fraction carries to the next
     /// advance. Ended applications are dropped.</summary>
-    public int Advance(double now, double factor)
+    public int Advance(double now, double factor) => Advance(now, factor, null);
+
+    public int Advance(double now, Func<double, double, double> factor) => Advance(now, 0, factor);
+
+    int Advance(double now, double factor, Func<double, double, double>? factorBetween)
     {
         ended.Clear();
         if (instances.Count == 0 || !(now > last)) return 0;
@@ -110,7 +126,7 @@ public sealed class MonsterContagion
                 if (i.Start > t) next = Math.Min(next, i.Start);
             }
             if (Strongest(instances, t) is { } strongest)
-                damage += strongest.Cast.DamagePerSecond * (next - t) * Math.Max(0, factor);
+                damage += strongest.Cast.DamagePerSecond * (next - t) * Math.Max(0, factorBetween?.Invoke(t, next) ?? factor);
             t = next;
         }
         previous = last;
@@ -124,9 +140,11 @@ public sealed class MonsterContagion
 
     /// <summary>The application that dealt the last Advance's damage at <paramref name="fraction"/> of its interval (the
     /// strongest then, also one that ended in that Advance): the one whose damage killed the monster.</summary>
+    public double SampleTime(double fraction) => previous + Math.Clamp(fraction, 0, 1) * (last - previous);
+
     public Cast? WinnerAt(double fraction)
     {
-        double at = previous + Math.Clamp(fraction, 0, 1) * (last - previous);
+        double at = SampleTime(fraction);
         // At an application's very end it is no longer active; the one dealing just before then won.
         var all = instances.Concat(ended);
         return (Strongest(all, at) ?? Strongest(all, Math.BitDecrement(at)))?.Cast;
@@ -136,38 +154,39 @@ public sealed class MonsterContagion
     /// on death, with the time it had left then.</summary>
     public void Clear() => Clear(last);
 
-    /// <summary>The monster died of the damage the last Advance returned, <paramref name="fraction"/> of the way through that
-    /// Advance's interval (its life before the tick over the tick's damage). The application affecting it at that moment
-    /// spreads with the time it had left then, also when the same Advance ended it; nothing spreads when none was left.</summary>
+    /// <summary>The monster died during the last Advance. Retain the strongest death-spreading application that was still
+    /// active at <paramref name="fraction"/> of that Advance (its life before the tick over the tick's damage).</summary>
     public void Died(double fraction = 1) => Clear(previous + Math.Clamp(fraction, 0, 1) * (last - previous));
 
     void Clear(double at)
     {
-        var strongest = Strongest(instances.Concat(ended), at);
+        var strongest = Strongest(instances.Concat(ended), at, spreadsOnHit: false);
         if (strongest is { } s && s.Until > at) diedWith = s.Cast with { Seconds = s.Until - at };
         instances.Clear();
         ended.Clear();
         carry = 0;
     }
 
-    /// <summary>The cast to spread on death, once, with its remaining duration as Seconds: the strongest application now, else
-    /// the one it died with; null when none had time left.</summary>
+    /// <summary>The cast to spread on death, once, with its remaining duration as Seconds: the strongest eligible application
+    /// now or the one it died with.</summary>
     public Cast? TakeSpread(double now)
     {
-        var current = Strongest(instances, now);
+        var current = Strongest(instances, now, spreadsOnHit: false);
         var cast = current is { } c ? c.Cast with { Seconds = c.Until - now } : diedWith;
         diedWith = null;
         instances.Clear();
         ended.Clear();
         carry = 0;
-        return cast is { Seconds: > 0, SpreadOnHitChance: 0 } ? cast : null;
+        return cast;
     }
 
-    static (Cast Cast, double Start, double Until)? Strongest(IEnumerable<(Cast Cast, double Start, double Until)> list, double t)
+    static (Cast Cast, double Start, double Until)? Strongest(IEnumerable<(Cast Cast, double Start, double Until)> list,
+        double t, bool? spreadsOnHit = null)
     {
         (Cast Cast, double Start, double Until)? best = null;
         foreach (var i in list)
-            if (i.Start <= t && i.Until > t && (best is null || i.Cast.DamagePerSecond > best.Value.Cast.DamagePerSecond)) best = i;
+            if (i.Start <= t && i.Until > t && (best is null || i.Cast.DamagePerSecond > best.Value.Cast.DamagePerSecond)
+                && (spreadsOnHit is null || (i.Cast.SpreadOnHitChance > 0) == spreadsOnHit.Value)) best = i;
         return best;
     }
 }

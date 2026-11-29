@@ -122,6 +122,11 @@ public sealed class RitualEncounter
 
         public List<RitualFavours.Offer> Offers = [];
         public readonly HashSet<uint> ShopSentTo = [];
+        // Players the 0x0167 -> 0x0166 entry pair already went out to: via EnterMessages on re-entry /
+        // join, via Placed on first entry, or via the Entered safety net on concurrent entry. The pair
+        // carries no 0x00c0 stock; stock is sent only when the favour window opens (HandleOpen) or on
+        // reroll for players who already received it.
+        public readonly HashSet<uint> EntryPairSentTo = [];
         public double Now;
         public double ScanAt;
         public double RevealAt;
@@ -137,6 +142,9 @@ public sealed class RitualEncounter
     readonly ConditionalWeakTable<InstanceState, State> _states = new();
 
     public void Clear() => _states.Clear();
+
+    public bool IsActivePause(Player player) =>
+        player.Instance is { } instance && _states.TryGetValue(instance, out var state) && Volatile.Read(ref state.Run) is not null;
 
     public State? Of(Player player) => player.Instance is { } instance && _states.TryGetValue(instance, out var state) ? state : null;
 
@@ -271,7 +279,7 @@ public sealed class RitualEncounter
         if (player.Instance is not { } instance) return "no instance";
         if (_states.TryGetValue(instance, out _)) return "the instance has its Ritual already";
         var layout = player.Layout;
-        if (InTown(player) || HideoutCatalog.ByArea(layout.Hash) is not null) return "town or hideout";
+        if (IsNonCombatHub(player)) return "town, hideout, or hub";
         if (layout.Walkable is null || !RitualTables.Loaded) return "no walk map or no Ritual tables";
 
         bool isMap = MapDevices.IsMapArea(layout.Hash);
@@ -385,14 +393,27 @@ public sealed class RitualEncounter
         return null;
     }
 
-    public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player) =>
-        Of(player) is { Altars.Count: > 0 } state ? Entry(state) : [];
-
-    static IEnumerable<(string Log, byte[] Message)> Entry(State state)
+    public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player)
     {
-        yield return ($"0x167 Ritual tribute {state.Tribute}", RitualWire.Tribute(state.Tribute));
-        yield return ($"0x166 Ritual favours ({state.Completed}/{state.Altars.Count} done)",
-            RitualWire.Favours(state.Tribute, state.RerollsUsed, RitualFavours.BuildRows(state), state.Altars.Count, state.Completed));
+        if (Of(player) is not { Altars.Count: > 0 } state) return [];
+        // Re-entry / join: the state already exists when SendPlayer gathers this list, so the pair goes
+        // out here. Mark it so Placed / Entered do not send it again for this player.
+        // EnterMessages runs on the joiner's connection, Placed on the populating one: the set is shared, so lock it.
+        lock (state.EntryPairSentTo) state.EntryPairSentTo.Add(player.Id);
+        return Entry(state);
+    }
+
+    static (string Log, byte[] Message)[] Entry(State state)
+    {
+        int tribute = state.Tribute;
+        int completed = state.Completed;
+        int altars = state.Altars.Count;
+        return
+        [
+            ($"0x167 Ritual tribute {tribute}", RitualWire.Tribute(tribute)),
+            ($"0x166 Ritual favours ({completed}/{altars} done)",
+                RitualWire.Favours(tribute, state.RerollsUsed, RitualFavours.BuildRows(state), altars, completed)),
+        ];
     }
 
     public async Task Placed(Player player)
@@ -402,7 +423,15 @@ public sealed class RitualEncounter
         if (IsOwner(player, state))
             await SendPlayerQuestFlags(player, "0x02bc player quest flags (Ritual owner)");
         await RitualFavours.SyncSavedRewardsInventory(player);
-        await RitualFavours.SendShopState(player, state, openWindow: false);
+        // First entry only: SendPlayer gathered EnterMessages before PopulateArea created the state, so
+        // Entry sent nothing. Send the official pair (0x0167 -> 0x0166, once each) here, without the
+        // 0x00c0 stock. Placed runs only when Populate creates the state, so on re-entry / join this
+        // never runs; the Add guard is a second lock against a double send.
+        bool first;
+        lock (state.EntryPairSentTo) first = state.EntryPairSentTo.Add(player.Id);
+        if (first)
+            foreach (var (log, message) in Entry(state))
+                await Send(player, message, log);
     }
 
     static Altar MakeAltar((int X, int Y) cell, RitualTables.Rune rune, int level, Random rng)
@@ -424,8 +453,15 @@ public sealed class RitualEncounter
         {
             await Sync(player, state);
             await RitualFavours.SyncSavedRewardsInventory(player);
-            if (!state.ShopSentTo.Contains(player.Id))
-                await RitualFavours.SendShopState(player, state, openWindow: false);
+            // Safety net only (e.g. concurrent co-op join before Populate published state): send the
+            // entry pair (0x0167 -> 0x0166, without 0x00c0 stock) if this player got neither the pair
+            // nor a previous shop state.
+            bool needPair;
+            lock (state.EntryPairSentTo)
+                needPair = !state.ShopSentTo.Contains(player.Id) && state.EntryPairSentTo.Add(player.Id);
+            if (needPair)
+                foreach (var (log, message) in Entry(state))
+                    await Send(player, message, log);
             foreach (var altar in state.Altars)
                 if (altar.Shown && altar.Interactable != 0 && altar.State >= Ready)
                     await Send(player, RitualWire.AltarState(altar.Interactable, altar.Cell, altar.State),
@@ -435,7 +471,10 @@ public sealed class RitualEncounter
                 var runningAltar = state.Altars[run.Altar];
                 player.SetRingBlocker(run.Blocker, runningAltar.Cell.X, runningAltar.Cell.Y, RitualTables.RadiusCells);
                 if (runningAltar.Rune.Environment is int env)
-                    await Send(player, InstanceEnvironments.Data(((ushort)env, 0)), $"0xdf Ritual environment {env} on");
+                {
+                    AreaEnvironments.EnsureState(player, "ritual", ((ushort)env, 0f));
+                    await AreaEnvironments.Sync(player, $"0xdf Ritual environment {env} on");
+                }
             }
         }
         finally { state.Gate.Release(); }
@@ -946,7 +985,7 @@ public sealed class RitualEncounter
 
         await Broadcast(player, RitualWire.AltarState(altar.Interactable, altar.Cell, Running), $"0x165 Ritual altar 0x{altar.Interactable:x} starts");
         if (altar.Rune.Environment is int env)
-            await Broadcast(player, InstanceEnvironments.Data(((ushort)env, 0)), $"0xdf Ritual environment {env} on");
+            await AreaEnvironments.Set(player, "ritual", (ushort)env, 0f, $"0xdf Ritual environment {env} on");
         await States(player, altar, 0, [2, 0], 2);
         await Create(player, run.Blocker, BlockerType, RitualWire.Blocker(altar.Cell, RitualTables.RadiusCells), $"0x2bb Ritual blocker 0x{run.Blocker:x}");
     }
@@ -1126,7 +1165,7 @@ public sealed class RitualEncounter
 
         await Broadcast(player, RitualWire.AltarState(altar.Interactable, altar.Cell, Done), $"0x165 Ritual altar 0x{altar.Interactable:x} done");
         if (altar.Rune.Environment is int env)
-            await Broadcast(player, InstanceEnvironments.Data(((ushort)env, RitualTables.EndEnvironmentSeconds)), $"0xdf Ritual environment {env} off");
+            await AreaEnvironments.Clear(player, "ritual", (float)RitualTables.EndEnvironmentSeconds, $"0xdf Ritual environment {env} off", fallbackRows: [(ushort)env]);
         await Broadcast(player, RitualWire.Favours(state.Tribute, state.RerollsUsed, RitualFavours.BuildRows(state), state.Altars.Count, state.Completed),
             $"0x166 Ritual favours ({state.Completed}/{state.Altars.Count} done)");
         await Broadcast(player, RitualWire.Tribute(state.Tribute), $"0x167 Ritual tribute {state.Tribute}");

@@ -110,7 +110,7 @@ internal static class DeepwaterLocker
         Saves.Atomically(() =>
         {
             var live = items.Items(from).FirstOrDefault(i => i.Id == it.Id);
-            if (live is null) return;
+            if (live is null || items.IsOffered(live.Id)) return;
             int count = live.Item.StackSize;
             if (shape.MaxStack > 1)
                 foreach (var stack in items.Items(LockerRow).Where(s => s.Item.TypeHash == live.Item.TypeHash && s.Item.StackSize < shape.MaxStack
@@ -125,8 +125,17 @@ internal static class DeepwaterLocker
                 placed = items.Put(LockerRow, taken with { X = cell.X, Y = cell.Y, Item = taken.Item with { StackSize = (ushort)count } });
                 emptied = true;
             }
-            else if (count == 0) emptied = items.Remove(from, live.Id) is not null;
-            else if (count < live.Item.StackSize) left = items.SetStackSize(from, live.Id, count);
+            else if (count == 0)
+            {
+                if (items.Remove(from, live.Id) is null)
+                    throw new InvalidOperationException($"chart locker store refused to remove source item {live.Id}");
+                emptied = true;
+            }
+            else if (count < live.Item.StackSize)
+            {
+                left = items.SetStackSize(from, live.Id, count)
+                    ?? throw new InvalidOperationException($"chart locker store refused to shrink source item {live.Id}");
+            }
         });
         if (changed.Count == 0 && placed is null) return false;
         var modPlayer = PlayerOf(player);

@@ -9,7 +9,11 @@ public sealed class BlightModule : IModule
     sealed class Cleanup(Action clean) : IDisposable { public void Dispose() => clean(); }
 
     /// <summary>This module's game data, built when it loads, before the Gateway listens. Tests that use the module call it once.</summary>
-    public static void LoadData() => BlightTables.Load();
+    public static void LoadData()
+    {
+        BlightTables.Load();
+        BlightAnointing.LoadData();
+    }
 
     public void Load(IModuleContext module)
     {
@@ -23,10 +27,11 @@ public sealed class BlightModule : IModule
             BlightEncounter.ClearBlightreach();
             BlightSpores.ClearAll();
         }));
+        module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
         GameEvents.MapOpening.Add(id, BlightEncounter.OnMapOpening);
         GameEvents.HideoutReady.Add(id, BlightCassia.SpawnInHideout);
         GameEvents.NpcTalk.Add(id, BlightCassia.OnNpcTalk);
-        GameEvents.NpcOption.Add(id, BlightCassia.OnNpcOption);
+        GameEvents.NpcOption.Add(id, BlightAnointing.OnNpcOption);
         GameEvents.PlayerEntered.Add(id, encounter.Enter);
         // Pump defence tick only runs in maps or areas with a BlightPump; spore/fungal tick skips in O(1) when unused.
         GameEvents.AreaTick.Add(id, start =>
@@ -41,7 +46,8 @@ public sealed class BlightModule : IModule
         GameEvents.ObjectUse.Add(id, encounter.Use);
         GameEvents.Packet(InstanceBlight.TowerBuildId).Add(id, (player, bytes) => encounter.Build(player, bytes));
         GameEvents.Packet(InstanceBlight.FastForwardId).Add(id, (player, bytes) => encounter.FastForward(player, bytes));
-        GameEvents.Packet(InstanceBlight.AnointId).Add(id, BlightAnointing.HandleAnointPacket);
+        GameEvents.Packet(InstanceBlight.AnointId).Add(id, BlightAnointing.HandleAnoint);
+        GameEvents.Packet(InstanceBlight.AnointMoveId).Add(id, BlightAnointing.HandleQuickMove);
         GameEvents.Packet(InstanceItems.UseItemOnId).Add(id, BlightAnointing.HandleOilExtractorPacket);
         GameEvents.InventoryPlacementRefusal.Add(id, BlightAnointing.ValidateCraftingPlacement);
         GameEvents.Kill.Add(id, kill =>

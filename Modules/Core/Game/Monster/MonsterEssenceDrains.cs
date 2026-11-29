@@ -11,7 +11,7 @@ static partial class Game
         Stat.SupportControlledDestructionSpellDamagePlusPctFinal, Stat.SupportVoidManipulationChaosDamagePlusPctFinal,
         Stat.SupportRapidDecayDamageOverTimePlusPctFinal, Stat.SupportEfficacySpellDamagePlusPctFinal,
         Stat.SupportEfficacyDamageOverTimePlusPctFinal, Stat.SupportPhysChaosProjectileChaosDamageOverTimePlusPctFinal,
-        Stat.CrueltyDamageOverTimePlusPctFinal,
+        Stat.CrueltyDamageOverTimePlusPctFinal, Stat.SupportDivineCryDamagePlusPctFinal,
     ];
 
     /// <summary>Essence Drain (GrantedEffects <c>EssenceDrain</c>) and its transfigured versions: the debuff one projectile
@@ -46,6 +46,7 @@ static partial class Game
             * Math.Max(0, 1 + Get(Stat.SiphonDurationPlusPct) / 100.0);
         return new(dps, seconds, Math.Max(0, Get(Stat.SiphonLifeLeechFromDamagePermyriad)), skillId, player)
         {
+            Loot = KillLootSupport.Read(own),
             LossPermyriad = id == "EssenceDrainAltX" ? Math.Max(0, Own(Stat.EssenceDrainLoseLifeFromDamagePermyriad)) : 0,
         };
     }
@@ -156,24 +157,31 @@ static partial class Game
                 }
                 // The kill belongs to the instance whose damage crossed the monster's remaining life.
                 double before = m.Life, sum = 0;
-                MonsterEssenceDrain.Cast? winner = null;
+                bool shieldProtects = m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0
+                    || m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] != 0;
+                double damageToKill = before + (shieldProtects ? MonsterEnergyShieldOf(m).Current : 0);
+                MonsterEssenceDrain.Cast? winner = null, lastDamaging = null;
                 List<(MonsterEssenceDrain.Cast Cast, double Damage)>? losses = null;
                 var (damage, leech) = m.EssenceDrain.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now),
                     (cast, dealt, life) =>
                     {
                         double actual = Math.Min(dealt, Math.Max(0, before - sum));
                         sum += dealt;
+                        if (dealt > 0) lastDamaging = cast;
                         if (winner is null && sum >= before) winner = cast;
                         if (cast.LossPermyriad > 0 && actual > 0 && !m.Invulnerable)
                             (losses ??= []).Add((cast, actual));
                         CreditSiphonLeechLocked(player, cast.Caster, m, life);
-                    });
+                    }, MaimDotTaken.TryGetValue(m, out _)
+                        ? (from, until) => MonsterDotTakenOver(m, DamageType.Chaos, from, until, now)
+                        : null, damageToKill);
                 if (damage <= 0)
                 {
                     ApplyLosses(1);
                     continue;
                 }
                 leeched += leech;
+                if (winner is null && damage >= before) winner = lastDamaging;
                 // Its damage, Rampage, Vaal soul and kill go to that instance's owner, never to this connection for running
                 // the world; with the owner gone, the death without any player's on-kill effects.
                 var owner = DotOwner(player, winner?.Caster);
@@ -184,6 +192,9 @@ static partial class Game
                 m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
+                    if (owner is null) CaptureLootAilmentsAtDeath(m, now);
+                    var loot = m.EssenceDrain.DamageLoot;
+                    RecordDegenLoot(player.Area, m, loot is null ? now : m.EssenceDrain.DamageLootAt, loot);
                     m.Dead = true;
                     CleanupDeadMonsterLocked(player.Area, id, m);
                     m.LastHitBy = owner;

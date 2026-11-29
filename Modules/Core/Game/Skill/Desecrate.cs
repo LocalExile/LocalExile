@@ -91,7 +91,7 @@ public static partial class Game
             int radius = SkillRadius(Player, 20, gem.Stats, spell: true, gem.Effect, caster);
             if (damage.DamagePerSecond > 0 && seconds > 0 && radius > 0)
                 AddDamageGround(Vector(aim), radius, seconds, DamageType.Chaos, damage.DamagePerSecond,
-                    Runtime.Now, desecrated: true);
+                    Runtime.Now, desecrated: true, loot: KillLootSupport.Read(gem.Stats));
         }
     }
 
@@ -106,6 +106,8 @@ public static partial class Game
                 corpse.CreatedAsCorpse = corpse.Dead = true;
                 corpse.Life = 0;
                 corpse.NoRewards = true;
+                double now = AreaTime(player);
+                NotePlayerSpawnedCorpseLocked(player, id, corpse.Walk.Position(now), now);
                 corpses.Enqueue(id);
                 while (corpses.Count > maximum)
                 {

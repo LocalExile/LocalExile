@@ -13,7 +13,8 @@ public static partial class Game
                 || Get(Stat.PhasingIfBlockedRecently) > 0 && recent.Contains(StatConditions.Blocked)
                 || Get(Stat.GainPhasingWhileYouHaveOnslaught) > 0 && captured.GetValueOrDefault("_while_have_onslaught")
                 || Get(Stat.GainPhasingWhileAtMaximumFrenzyCharges) > 0 && captured.GetValueOrDefault("_while_at_maximum_frenzy_charges")
-                || Get(Stat.GainPhasingWhileAffectedByHaste) > 0 && auras.Contains("haste"));
+                || Get(Stat.GainPhasingWhileAffectedByHaste) > 0 && auras.Contains("haste")
+                || Get(Stat.GainPhasingIfSuppressedSpellRecently) > 0 && recent.Contains(StatConditions.SuppressedSpell));
         bool phase = source || player.Phasing || now < player.PhasingUntil || player.Reservations.CatPhasing;
         return WithFlags(captured, ("source_phasing", source), ("_while_phasing", phase), ("_while_you_have_phasing", phase));
     }

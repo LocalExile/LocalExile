@@ -102,20 +102,6 @@ public static class BlightCassia
         return false; // Let standard NPCTalk dialogue and options open normally.
     }
 
-    /// <summary>GameEvents.NpcOption: handles Cassia's "Anoint Items" option (script OpenBlightCraftingWindow).</summary>
-    public static async Task<bool> OnNpcOption(NpcOption option)
-    {
-        if (!option.Npc.Contains("Cassia", StringComparison.OrdinalIgnoreCase)) return false;
-        bool isAnoint = option.Option.Contains("Anoint", StringComparison.OrdinalIgnoreCase)
-            || option.Script.Contains("BlightCrafting", StringComparison.OrdinalIgnoreCase)
-            || option.Category.Contains("Blight", StringComparison.OrdinalIgnoreCase);
-        if (!isAnoint) return false;
-        await GrantFlags(option.Player, [BlightTables.QuestFlagIds.AnointingUnlocked]);
-        // BlightCraftingWindow S→C 0x007b kind byte is pending Game.exe verification; track window open state cleanly.
-        option.Player.ModuleWindow = "BlightCrafting";
-        return true;
-    }
-
     /// <summary>Sets any unset Blight QuestFlags on <paramref name="player"/> (ignoring flags missing from QuestFlags.dat).</summary>
     public static async Task GrantFlags(Player player, IEnumerable<string> flags)
     {

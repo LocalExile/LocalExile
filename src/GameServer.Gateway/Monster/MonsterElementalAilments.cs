@@ -26,7 +26,23 @@ public sealed class MonsterElementalAilments
         public double Duration { get; init; }
     }
     readonly List<Effect> effects = [];
+    List<(object Owner, Kind Kind, double From, Func<double, bool> Current)>? expiryHolds;
     double expiryRate = 1;
+    public void HoldExpiry(object owner, Kind kind, double now, Func<double, bool> current)
+    {
+        expiryHolds ??= [];
+        double from = now;
+        foreach (var hold in expiryHolds)
+            if (hold.Kind == kind && hold.Current(now)) from = Math.Min(from, hold.From);
+        expiryHolds.Add((owner, kind, from, current));
+    }
+
+    public void ReleaseExpiry(object owner) => expiryHolds?.RemoveAll(hold => ReferenceEquals(hold.Owner, owner));
+
+    bool Expired(Effect effect, double now) => effect.Until <= now
+        && (expiryHolds is null || !expiryHolds.Any(hold => hold.Kind == effect.Kind
+            && hold.From < effect.Until && hold.Current(now)));
+
     public void SetExpiryRate(double now, double rate)
     {
         rate = Math.Max(.25, rate);
@@ -36,6 +52,7 @@ public sealed class MonsterElementalAilments
     }
     // The strongest of each kind another enemy's proliferation puts on this one, set again on every AI tick.
     readonly Dictionary<Kind, Effect> spread = [];
+    Effect? coldTakenSpread;
     // What the client was last sent: each kind's magnitude, the action speed stat and the factor its walk speed carries.
     readonly Dictionary<Kind, int> shown = [];
     public int SentActionSpeed;
@@ -48,6 +65,7 @@ public sealed class MonsterElementalAilments
         target.effects.AddRange(effects);
         target.spread.Clear();
         foreach (var (kind, effect) in spread) target.spread[kind] = effect;
+        target.coldTakenSpread = coldTakenSpread;
         target.expiryRate = expiryRate;
         target.Shattered = Shattered;
         target.shown.Clear();
@@ -56,6 +74,7 @@ public sealed class MonsterElementalAilments
 
         effects.Clear();
         spread.Clear();
+        coldTakenSpread = null;
         expiryRate = 1;
         Shattered = false;
         shown.Clear();
@@ -66,7 +85,7 @@ public sealed class MonsterElementalAilments
     public bool Idle => effects.Count == 0 && spread.Count == 0 && shown.Count == 0 && SentActionSpeed == 0 && WalkFactor == 1;
 
     IEnumerable<Effect> Active(Kind kind, double now) => (spread.Count == 0 ? effects : effects.Concat(spread.Values))
-        .Where(e => e.Kind == kind && e.From <= now && now < e.Until);
+        .Where(e => e.Kind == kind && e.From <= now && !Expired(e, now));
 
     // The AI asks every living monster each tick, and most have no ailment: that case allocates nothing.
     public double Magnitude(Kind kind, double now) =>
@@ -78,6 +97,7 @@ public sealed class MonsterElementalAilments
         if (Magnitude(kind, now) <= 0) return false;
         effects.RemoveAll(e => e.Kind == kind && e.From <= now);
         spread.Remove(kind);
+        if (kind == Kind.Chill) coldTakenSpread = null;
         return true;
     }
 
@@ -105,7 +125,12 @@ public sealed class MonsterElementalAilments
     }
 
     /// <summary>Seconds until the last active effect of <paramref name="kind"/> ends (0 when none).</summary>
-    public double Remaining(Kind kind, double now) => Active(kind, now).Select(e => (e.Until - now) * expiryRate).DefaultIfEmpty().Max();
+    public double Remaining(Kind kind, double now) => Active(kind, now).Select(e => Math.Max(0, e.Until - now) * expiryRate).DefaultIfEmpty().Max();
+
+    public double AppliedUntil(Kind kind, uint source, double now) => effects
+        .Where(effect => effect.Kind == kind && effect.AuraSource is null && effect.Source == source
+            && effect.From <= now && now < effect.Until)
+        .Select(effect => effect.Until).DefaultIfEmpty(now).Max();
 
     public void RefreshChillAndShock(double now)
     {
@@ -130,7 +155,7 @@ public sealed class MonsterElementalAilments
         foreach (var effect in effects)
             if (effect.Kind == Kind.Chill && effect.ColdTaken && effect.From <= now && now < effect.Until)
                 strongest = Math.Max(strongest, effect.Magnitude);
-        if (spread.TryGetValue(Kind.Chill, out var copy) && copy.ColdTaken && copy.From <= now && now < copy.Until)
+        if (coldTakenSpread is { } copy && copy.From <= now && now < copy.Until)
             strongest = Math.Max(strongest, copy.Magnitude);
         return strongest;
     }
@@ -180,15 +205,20 @@ public sealed class MonsterElementalAilments
     /// radius (wiki Elemental proliferation), so a weaker one with a wider radius still reaches the enemies beyond a
     /// stronger one's.</summary>
     public IEnumerable<Effect> Spreading(double now) => effects.Count == 0 ? [] : effects
-        .Where(e => e.Spread > 0 && e.From <= now && now < e.Until);
+        .Where(e => e.Spread > 0 && e.From <= now && !Expired(e, now));
 
     /// <summary>Proliferation (wiki Elemental proliferation): the strongest spreading ailment of a kind whose radius
     /// reaches this monster affects it at the same effect until that one ends, like an aura; the copy does not spread
     /// again and is not a new ailment. Null, or a monster immune to the kind, takes it off.</summary>
-    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target)
+    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target) =>
+        Proliferated(kind, source, target, source is { ColdTaken: true } ? source : null);
+
+    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken)
     {
-        if (source is null || Immune(kind, target)) spread.Remove(kind);
-        else spread[kind] = source with { Spread = 0, OnKill = false };
+        bool applies = source is not null && !Immune(kind, target);
+        if (applies) spread[kind] = source! with { Spread = 0, OnKill = false };
+        else spread.Remove(kind);
+        if (kind == Kind.Chill) coldTakenSpread = applies ? coldTaken : null;
     }
 
     /// <summary>Chill and shock effect: floor(50 × (damage / threshold)^0.4 × effect modifiers), up to the cap, and none
@@ -238,9 +268,11 @@ public sealed class MonsterElementalAilments
         if (attacker(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (attacker(Stat.KeystoneAilmentCrit) != 0 && !critical) return added;
         void Add(Effect effect) { if (Apply(effect, attacker, target) is { } e) added.Add(e); }
+        bool guaranteedByCritical = critical && attacker(Stat.CriticalStrikesDoNotAlwaysApplyNonDamagingAilments) == 0;
         double chilling = Inflicting("chill", DamageType.Cold, damage, attacker, critical);
         double freezing = Inflicting("freeze", DamageType.Cold, damage, attacker, critical);
         double shocking = Inflicting("shock", DamageType.Lightning, damage, attacker, critical);
+        bool chillIncreasesColdTaken = coldTakenFromChill || attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
         // "X% chance to Freeze Enemies which are Chilled" (Hypothermia) counts the target's chill from earlier hits, not
         // the one this hit is about to add.
         bool wasChilled = Magnitude(Kind.Chill, now) > 0;
@@ -249,7 +281,7 @@ public sealed class MonsterElementalAilments
                 EffectModifier(Kind.Chill, attacker, target), ChillCap(attacker), attacker(Stat.ChillMinimumSlowPct)))
             {
                 MoreTaken = attacker(Stat.EnemiesChilledByHitsTakeDamageIncreasedByChillEffect) != 0,
-                ColdTaken = coldTakenFromChill,
+                ColdTaken = chillIncreasesColdTaken,
                 LessDealt = attacker(Stat.EnemiesChilledByHitsDealDamageLessenedByChillEffect) != 0,
                 Spread = SpreadRadius(Kind.Chill, attacker, area),
             });
@@ -257,13 +289,19 @@ public sealed class MonsterElementalAilments
         int freezeChance = (int)Math.Clamp((long)attacker(Stat.ChanceToFreezePct)
             + (wasChilled ? attacker(Stat.AdditionalChanceToFreezeChilledEnemiesPct) : 0)
             + target(Stat.ChanceToBeFrozenPct), int.MinValue, int.MaxValue);
-        if (freezing > 0 && (critical || RandomRolls.Chance(freezeChance, 100, random))
+        if (freezing > 0 && (guaranteedByCritical || RandomRolls.Chance(freezeChance, 100, random))
             && !CannotInflict("freeze", attacker))
-            Add(new(Kind.Freeze, now, now + Math.Min(3, 6 * freezing * AsThough(Kind.Freeze, attacker) * freezeDamageMultiplier / threshold), 100)
+        {
+            if (wasChilled)
+                freezeDamageMultiplier *= Math.Max(0, 1 + attacker(Stat.FreezeChilledEnemiesAsThoughDealtDamagePlusPct) / 100d);
+            double duration = 6 * freezing * AsThough(Kind.Freeze, attacker) * freezeDamageMultiplier / threshold;
+            Add(new(Kind.Freeze, now, now + Math.Min(3, duration), 100)
                 { Spread = SpreadRadius(Kind.Freeze, attacker, area) });
-        int shockChance = (int)Math.Clamp((long)attacker(Stat.ChanceToShockPct) + target(Stat.ChanceToBeShockedPct),
+        }
+        int shockChance = (int)Math.Clamp((long)attacker(Stat.ChanceToShockPct) + target(Stat.ChanceToBeShockedPct)
+            + (wasChilled ? attacker(Stat.ChanceToShockChilledEnemiesPct) : 0),
             int.MinValue, int.MaxValue);
-        if (shocking > 0 && (critical || attacker(Stat.AlwaysShock) != 0
+        if (shocking > 0 && (guaranteedByCritical || attacker(Stat.AlwaysShock) != 0
                 || RandomRolls.Chance(shockChance, 100, random))
             && !CannotInflict("shock", attacker))
             Add(new(Kind.Shock, now, now + 2, Effectiveness(shocking * AsThough(Kind.Shock, attacker), threshold,
@@ -278,7 +316,8 @@ public sealed class MonsterElementalAilments
         if (added.LastOrDefault(e => e.Kind == Kind.Shock) is { } shock
             && attacker(Stat.InflictEquivalentChillOnInflictingShockWithHits) != 0
             && !CannotInflict("chill", attacker))
-            Add(new(Kind.Chill, now, now + 2, shock.Magnitude) { Spread = SpreadRadius(Kind.Chill, attacker, area) });
+            Add(new(Kind.Chill, now, now + 2, shock.Magnitude)
+                { ColdTaken = chillIncreasesColdTaken, Spread = SpreadRadius(Kind.Chill, attacker, area) });
         return added;
     }
 
@@ -370,6 +409,7 @@ public sealed class MonsterElementalAilments
     {
         effects.Clear();
         spread.Clear();
+        coldTakenSpread = null;
         Shattered = true;
     }
 
@@ -379,17 +419,25 @@ public sealed class MonsterElementalAilments
     public Effect? WithoutDamage(Kind kind, double seconds, double now, Func<uint, int> attacker, Func<uint, int> target,
         double area = 1, int? stated = null) =>
         Apply(new(kind, now, now + seconds, BaseWithoutDamage(kind, attacker, target, stated))
-            { Spread = SpreadRadius(kind, attacker, area) }, attacker, target);
+            {
+                Spread = SpreadRadius(kind, attacker, area),
+                ColdTaken = kind == Kind.Chill && attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
+            }, attacker, target);
 
     public void ApplyAura(Kind kind, ulong source, double seconds, double now, Func<uint, int> attacker, Func<uint, int> target,
         int? stated = null) => ApplyAura(kind, source, seconds, now, attacker, target, stated, coldTakenFromChill: false);
 
     public void ApplyAura(Kind kind, ulong source, double seconds, double now, Func<uint, int> attacker, Func<uint, int> target,
-        int? stated, bool coldTakenFromChill)
+        int? stated, bool coldTakenFromChill) =>
+        ApplyAuraEffect(kind, source, seconds, now, attacker, target, stated, coldTakenFromChill, 0);
+
+    public Effect? ApplyAuraEffect(Kind kind, ulong source, double seconds, double now, Func<uint, int> attacker,
+        Func<uint, int> target, int? stated, bool coldTakenFromChill, uint owner)
     {
-        if (Apply(new(kind, now, now + seconds, BaseWithoutDamage(kind, attacker, target, stated))
-            { AuraSource = source, ColdTaken = kind == Kind.Chill && coldTakenFromChill }, attacker, target) is null)
-            RemoveAura(kind, source);
+        var effect = Apply(new(kind, now, now + seconds, BaseWithoutDamage(kind, attacker, target, stated))
+            { AuraSource = source, Source = owner, ColdTaken = kind == Kind.Chill && coldTakenFromChill }, attacker, target);
+        if (effect is null) RemoveAura(kind, source);
+        return effect;
     }
 
     /// <summary>Keep a permanent aura at its current magnitude while its source covers the target.</summary>
@@ -483,10 +531,11 @@ public sealed class MonsterElementalAilments
         if (kind == Kind.Freeze) seconds = Math.Max(seconds, attacker(Stat.FreezeMinimumDurationXMs) / 1000.0);
         effect = effect with { Until = now + seconds / expiryRate, Duration = seconds,
             Source = effect.Source != 0 ? effect.Source : Program.ActingPlayer.Value?.Id ?? 0 };
-        // A weaker one of the same sort that also ends sooner can never be the strongest again.
-        effects.RemoveAll(e => e.Until <= now || e.Kind == kind && e.Magnitude <= effect.Magnitude && e.Until <= effect.Until
+        // Preserve a different owner's Chill for source-specific duration and refresh rules.
+        effects.RemoveAll(e => Expired(e, now) || e.Kind == kind && e.Magnitude <= effect.Magnitude && e.Until <= effect.Until
             && e.ColdTaken == effect.ColdTaken
             && (e.MoreTaken, e.LessDealt, e.Spread) == (effect.MoreTaken, effect.LessDealt, effect.Spread)
+            && (kind != Kind.Chill || e.Source == effect.Source)
             && e.AuraSource == effect.AuraSource);
         effects.Add(effect);
         Interlocked.Increment(ref anyAdded);
@@ -509,9 +558,9 @@ public sealed class MonsterElementalAilments
     /// <summary><see cref="Present"/>, with the source (<see cref="Effect.Source"/>) of each kind's strongest effect.</summary>
     public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude, uint Source)> PresentWithSource(double now)
     {
-        effects.RemoveAll(e => e.Until <= now);
+        effects.RemoveAll(e => Expired(e, now));
         for (var kind = Kind.Chill; kind <= Kind.Shock; kind++)
-            if (spread.TryGetValue(kind, out var copy) && copy.Until <= now) spread.Remove(kind);
+            if (spread.TryGetValue(kind, out var copy) && Expired(copy, now)) spread.Remove(kind);
         var changes = new List<(Kind, ushort?, ushort?, int, uint)>();
         foreach (var kind in Enum.GetValues<Kind>())
         {

@@ -238,6 +238,12 @@ public sealed class BlightEncounter
         return AreaLeagueStats(player);
     }
 
+    public bool IsActivePause(Player player)
+    {
+        if (player.Instance is not { } instance || !Runs.TryGetValue(instance, out var run)) return false;
+        lock (run.Gate) return run.Defences.Any(d => d.Phase is Phase.Building or Phase.Running);
+    }
+
     /// <summary>GameEvents.MapOpening: claims "Blight", disables Atlas passives on Blighted/Blight-ravaged maps,
     /// and enforces <c>map_item_level_override</c> (level 85 on Blight-ravaged maps).</summary>
     public static void OnMapOpening(MapOpening request)

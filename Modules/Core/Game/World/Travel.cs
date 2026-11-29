@@ -1,6 +1,9 @@
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using GameServer.Data.Terrain.Generation;
 using PlayerWalk = GameServer.Core.World.PlayerWalk;
 
 public static partial class Game
@@ -77,28 +80,31 @@ public static partial class Game
             else if (target.Hostile) await Attack(player, use, target, requestedAt);   // not the player's own minion
             return;
         }
-        // A self-cast skill (Righteous Fire) targets the player itself: echo it in place, then cast.
-        if (use.TargetId == player.Id && SkillsFor(player).IsGemSkill(use.SkillId))
+        // Self-casts and links to another player are stationary actions on a player entity.
+        var recipient = !SkillsFor(player).IsGemSkill(use.SkillId) ? null
+            : use.TargetId == player.Id ? player : LivePlayerLinkTarget(player, use.TargetId, use.SkillId);
+        if (recipient is not null)
         {
             var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
             double at = AreaTime(player);
-            (int X, int Y) self = default;
+            (int X, int Y) self = default, aim = default;
             if (!TryBeginSkillCooldownUse(player, use.SkillId, gem.Effect,
                 gem.Name is null ? null : CooldownForSkill(player, use.SkillId), false,
                 () =>
                 {
                     Interlocked.Increment(ref player.ActionCount);
                     self = player.Walk.Position(at);
+                    aim = recipient.Walk.Position(at);
                     player.Walk.Order(self.X, self.Y, at);
                 }, out var cooldownUse, requestedAt: requestedAt)) return;
             bool acknowledged = false;
-            await SendWorldRecord(player, player.Id, InstanceProtocol.ActionStarted(player.Id, self.X, self.Y, self.X, self.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: player.Id),
-                $"0x01ab player skill 0x{use.SkillId:x4} cast on itself at ({self.X}, {self.Y})",
+            await SendWorldRecord(player, player.Id, InstanceProtocol.ActionStarted(player.Id, self.X, self.Y, aim.X, aim.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
+                $"0x01ab player skill 0x{use.SkillId:x4} cast on player 0x{use.TargetId:x} at ({aim.X}, {aim.Y})",
                 still: () => acknowledged = SkillAcknowledgementAllowed(player, gem.Effect, use.SkillId,
                     () => cooldownUse?.CommitNativeUse(player, use.SkillId) ?? true));
             if (!acknowledged) return;
             await SendNativeCooldownRefresh(player);
-            await CastGemSkill(player, use.SkillId, self, self, player.Id, sequence: use.Sequence,
+            await CastGemSkill(player, use.SkillId, self, aim, use.TargetId, sequence: use.Sequence,
                 actionToken: cooldownUse?.ActionToken, cooldownUse: cooldownUse);
             return;
         }
@@ -148,7 +154,8 @@ public static partial class Game
         transition = KitavaActTen.PortalFor(player, transition);
         ushort dest = transition.DestinationHash16;
         // A quest can close an exit: The Twilight Strand's way into Lioneye's Watch needs Hillock dead (a1q1).
-        if (!TransitionShown(player, transitionId, transition))
+        if ((!TransitionShown(player, transitionId, transition) && !MalachaiEncounter.AllowCoreGate(player, transition))
+            || MalachaiEncounter.IsGateLocked(player, transition))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 area transition 0x{use.TargetId:x} to {AreaTransitionCatalog.IdOf(dest)}: closed " +
                 $"(quest flag {TransitionFlag(player, transition)})");
@@ -173,7 +180,7 @@ public static partial class Game
             {
                 if (!PlayerActionCurrent(player, action)) return;
                 player.Walk.Teleport(tx, ty, ProjectileWorldTime(player));
-                ShakariEncounter.RememberGateCheckpoint(player, transition, (tx, ty));
+                RememberLocalGateCheckpoint(player, transition, stop, (tx, ty));
             }
             await SendTransitionFade(player, (tx, ty), $"the gate 0x{use.TargetId:x}");
             if (await SendWorldRecord(player, player.Id, () => InstanceProtocol.Teleport(player.Id, tx, ty),
@@ -205,7 +212,7 @@ public static partial class Game
         return supported.Effect >= 0 && (IsTotemSkill(player, skillId) || PlacedKind(supported) is (true, _) or (_, true));
     }
 
-    static (int X, int Y)? ResolveObjectAimCell(Player player, uint targetId, SpawnedMonster? monster, double now)
+    internal static (int X, int Y)? ResolveObjectAimCell(Player player, uint targetId, SpawnedMonster? monster, double now)
     {
         if (monster is not null) return monster.Walk.Position(now);
         if (targetId == player.Id) return player.Walk.Position(now);
@@ -377,6 +384,349 @@ public static partial class Game
         return layout.Near(pair);
     }
 
+    // Reverse ClientStrings lookup (HASH32 -> Id) used to classify intra-area transition labels without hardcoding hashes.
+    static Dictionary<uint, string> ClientStringKeys = new();
+
+    public static void LoadLocalCheckpointData()
+    {
+        var map = new Dictionary<uint, string>();
+        foreach (var row in ClientTables.TableOrEmpty("ClientStrings"))
+            if (row.Text("Id") is { } id && row.LongOrNull("HASH32") is long h && h is >= 0 and <= uint.MaxValue)
+                map.TryAdd((uint)h, id);
+        ClientStringKeys = map;
+    }
+
+    sealed class InstanceCheckpoints
+    {
+        readonly object gate = new();
+        readonly Dictionary<string, (int X, int Y)> byCharacter = new(StringComparer.OrdinalIgnoreCase);
+        readonly ConditionalWeakTable<Player, BoxedPoint> byPlayer = new();
+        sealed record BoxedPoint((int X, int Y) At);
+
+        public void Set(Player player, (int X, int Y) point)
+        {
+            lock (gate)
+            {
+                if (!string.IsNullOrEmpty(player.Character.Name))
+                    byCharacter[player.Character.Name] = point;
+                else
+                    byPlayer.AddOrUpdate(player, new(point));
+            }
+        }
+
+        public (int X, int Y)? Get(Player player)
+        {
+            lock (gate)
+            {
+                if (!string.IsNullOrEmpty(player.Character.Name))
+                    return byCharacter.TryGetValue(player.Character.Name, out var at) ? at : null;
+                return byPlayer.TryGetValue(player, out var boxed) ? boxed.At : null;
+            }
+        }
+
+        public void Clear(Player player)
+        {
+            lock (gate)
+            {
+                if (!string.IsNullOrEmpty(player.Character.Name))
+                    byCharacter.Remove(player.Character.Name);
+                else
+                    byPlayer.Remove(player);
+            }
+        }
+    }
+
+    static readonly RuleTable<InstanceState, InstanceCheckpoints> LocalGateCheckpoints = new();
+
+    /// <summary>Updates the player's in-instance checkpoint when crossing an intra-area transition: entering a boss room
+    /// or combat arena records the walkable exterior cell just outside the entrance gate; leaving an arena or moving
+    /// into a passageway/corridor/hub records the walkable arrival cell so the checkpoint never stays inside a boss room.</summary>
+    public static void RememberLocalGateCheckpoint(Player player, AreaTransitionObject transition,
+        (int X, int Y) departure, (int X, int Y) arrival, bool allowUnpaired = false)
+    {
+        if (player.Instance is not { } instance) return;
+        var layout = player.Layout;
+        if (InTown(player) || HideoutCatalog.ByArea(layout.Hash) is not null) return;
+        bool isFeatureLink = transition.Feature is not null;
+        if (!isFeatureLink && ((!allowUnpaired && transition.TeleportTo is null) || transition.DestinationHash16 != layout.Hash))
+            return;
+
+        bool enteringArena = IsEnteringArena(player, transition, departure, arrival);
+        var preferred = enteringArena ? departure : arrival;
+        var fallback = enteringArena ? (transition.GridX, transition.GridY) : (transition.TeleportTo ?? arrival);
+        if (VerifiedWalkableCheckpointCell(layout, preferred, fallback, player.Barrier) is { } cell
+            && !IsBossArenaRoom(layout, RoomAt(layout, cell)))
+            LocalGateCheckpoints.GetOrCreateValue(instance).Set(player, cell);
+    }
+
+    /// <summary>The player's current intra-area gate checkpoint in this instance, verified walkable on the layout, or null.</summary>
+    public static (int X, int Y)? LocalGateCheckpointOf(Player player)
+    {
+        if (player.Instance is not { } instance
+            || !LocalGateCheckpoints.TryGetValue(instance, out var table)
+            || table.Get(player) is not { } point)
+            return null;
+        return VerifiedWalkableCheckpointCell(player.Layout, point, point, player.Barrier);
+    }
+
+    /// <summary>Clears the player's in-instance intra-area gate checkpoint (used on non-portal arrival and when newly
+    /// activating the area's waypoint).</summary>
+    public static void ClearLocalGateCheckpoint(Player player)
+    {
+        if (player.Instance is { } instance && LocalGateCheckpoints.TryGetValue(instance, out var table))
+            table.Clear(player);
+    }
+
+    /// <summary>Resolves where "Resurrect at Checkpoint" revives within the current area: the last intra-area gate
+    /// checkpoint when set (e.g. just outside a boss arena's entrance), else the activated waypoint, else the arrival point.</summary>
+    public static (int X, int Y, string Reason) ResolveCheckpoint(Player player, bool inTown)
+    {
+        bool activated;
+        lock (player.Character.Waypoints)
+            activated = WaypointCatalog.Areas.Find(player.Layout.Hash) is { } entry && player.Character.Waypoints.Contains(entry.Id);
+        var gateCheckpoint = !inTown ? LocalGateCheckpointOf(player) ?? ShakariEncounter.CheckpointOf(player) : null;
+        if (gateCheckpoint is { } checkpoint)
+            return (checkpoint.X, checkpoint.Y, "the last local gate");
+        var (x, y) = player.Layout.Checkpoint(activated);
+        return (x, y, activated && player.Layout.Waypoint is not null ? "the activated waypoint" : "the arrival point");
+    }
+
+    static bool IsEnteringArena(Player player, AreaTransitionObject transition, (int X, int Y) departure, (int X, int Y) arrival)
+    {
+        var layout = player.Layout;
+
+        // ExtraTerrainFeatures links (Sacred Grove, Betrayal Lab, Expedition side areas): entering the sub-area keeps
+        // checkpoint outside its portal; returning to the main area lands outside its portal.
+        if (transition.Feature is not null)
+            return transition.DestinationHash16 != layout.Hash
+                || (InFeatureSubArea(layout, arrival) && !InFeatureSubArea(layout, departure));
+
+        // Explicit return / exit objects always land on the exterior side.
+        if (transition.SourceType is
+            "Metadata/QuestObjects/Piety/PietyArenaPortal2"
+            or "Metadata/QuestObjects/Piety/PietyArenaPortal2Blue"
+            or "Metadata/QuestObjects/Act4/MalachaiDepthsReturn"
+            or "Metadata/QuestObjects/Act9/MalachaiDepthsReturn"
+            or "Metadata/MiscellaneousObjects/PortalToggleable")
+            return false;
+
+        // Explicit boss arena entrance objects always enter a boss room.
+        if (transition.SourceType is
+            "Metadata/QuestObjects/BossArenaEntranceTransition"
+            or "Metadata/QuestObjects/Piety/PietyArenaPortal1"
+            or "Metadata/QuestObjects/Piety/PietyArenaPortal1Blue"
+            or "Metadata/Terrain/Mountain/Belly/Objects/BellyArenaTransition"
+            or "Metadata/QuestObjects/Act9/HarvestFinalBossTransition")
+            return true;
+
+        // Labelled transitions (ClientStrings key from transition.Label). %areaname% produces Label == null.
+        string? labelKey = transition.Label is uint hash && ClientStringKeys.TryGetValue(hash, out var key) ? key : null;
+        if (labelKey is not null)
+        {
+            if (labelKey is
+                "GrandArenaInterior"
+                or "AreaTransitionCankerousSoreExit"
+                or "MapStairAlternativeSewerOutlet"
+                or "MapStairAlternativeLadder"
+                or "MapStairAlternativePassage"
+                or "MapStairAlternativeTunnel"
+                or "AreaTransitionName"
+                or "ArenaNameAbberath2"
+                or "EternalLaboratoryName"
+                or "ObjectDisplayTextAreaTransitionOssuary"
+                or "UnholySubBossDomainDoedre"
+                or "UnholySubBossDomainMaligaro"
+                or "UnholySubBossDomainShavronne")
+                return false;
+        }
+
+        if (DestinationIsSafeRoomOrReturn(layout, departure, arrival, labelKey))
+            return false;
+
+        if (labelKey is not null && (labelKey.Contains("Arena", StringComparison.OrdinalIgnoreCase)
+            || labelKey is "AreaTransitionCankerousSoreEntrance" or "PrivateBathEntrance" or "ObjectDisplayTextSanctumLibrary"))
+            return true;
+
+        var fromRoom = RoomAt(layout, departure);
+        var toRoom = RoomAt(layout, arrival);
+        if (toRoom is not null && !ReferenceEquals(fromRoom, toRoom)
+            && (IsBossArenaRoom(layout, toRoom) || RoomHasBossSpawnPoint(toRoom)))
+            return true;
+
+        // Unlabelled or generic gates (e.g. "Portal" in MapWorldsSanctuary / MapWorldsShrine, or dormant/unrisen bosses):
+        // treat as entering a boss room if the destination holds an active or held-back unique/campaign boss.
+        return DestinationHasActiveBoss(player, departure, arrival);
+    }
+
+    static bool InFeatureSubArea(AreaLayout layout, (int X, int Y) at)
+    {
+        if (layout.Level is not { } level) return false;
+        foreach (var record in level.Records)
+            if (record.FeatureRow is not null && record.Rooms.Any(room => RoomContains(room, at)))
+                return true;
+        return false;
+    }
+
+    static bool IsBossArenaRoom(AreaLayout layout, PlacedRoom? room)
+    {
+        if (room is null) return false;
+        string path = room.Room.Path ?? "";
+        string file = Path.GetFileNameWithoutExtension(path);
+        string tag = room.Room.Tag ?? "";
+        if (file.EndsWith("_exit", StringComparison.OrdinalIgnoreCase)
+            || file.Contains("entrance", StringComparison.OrdinalIgnoreCase)
+            || file.Contains("entry", StringComparison.OrdinalIgnoreCase))
+            return false;
+        // Act 9 The Rotting Core (2_9_10_2): boss_2.arm is the safe Sin/Lilly Black Core hub room, not a boss arena.
+        if (layout.Id == DepravedTrinity.Area && file.Equals("boss_2", StringComparison.OrdinalIgnoreCase))
+            return false;
+        static bool HasToken(string value) =>
+            value.Contains("boss", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("arena", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("pietycircle", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("organ_", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("organ1", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("organ2", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("organ3", StringComparison.OrdinalIgnoreCase);
+        return HasToken(file) || HasToken(tag);
+    }
+
+    static bool RoomHasBossSpawnPoint(PlacedRoom? room)
+    {
+        if (room is null) return false;
+        foreach (var p in room.Room.Points)
+        {
+            if (string.IsNullOrEmpty(p.Name)) continue;
+            if (p.Name.StartsWith("mapboss", StringComparison.OrdinalIgnoreCase)
+                || p.Name.Equals("force:mapboss", StringComparison.OrdinalIgnoreCase)
+                || p.Name.Equals("ritual_boss_spawn_override", StringComparison.OrdinalIgnoreCase)
+                || AreaPopulation.BossPoint(p.Name) is not null)
+                return true;
+        }
+        return false;
+    }
+
+    static bool DestinationIsSafeRoomOrReturn(AreaLayout layout, (int X, int Y) departure, (int X, int Y) arrival, string? labelKey)
+    {
+        // Act 9 The Rotting Core (2_9_10_2): "The Black Core" (MalachaiArenaName1) is the safe Sin/Lilly hub room.
+        if (labelKey == "MalachaiArenaName1" && layout.Id == DepravedTrinity.Area)
+            return true;
+
+        // Act 6 Shavronne's Tower (2_6_7_2): "The Warden's Chambers" (BrutusArenaName) is the post-fight exit room.
+        if (labelKey == "BrutusArenaName" && layout.Id == "2_6_7_2")
+            return true;
+
+        var fromRoom = RoomAt(layout, departure);
+        var toRoom = RoomAt(layout, arrival);
+        if (toRoom is not null && toRoom.Room.Path.EndsWith("_exit.arm", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // Leaving an explicit boss/arena room back into a non-arena room (e.g. MapWorldsShrine "Portal" out of pietycircle
+        // or MapWorldsSanctuary boss -> boss_entrance_01) returns to the exterior checkpoint side.
+        if (fromRoom is not null && toRoom is not null && !ReferenceEquals(fromRoom, toRoom)
+            && IsBossArenaRoom(layout, fromRoom) && !IsBossArenaRoom(layout, toRoom))
+            return true;
+
+        // Multi-phase boss room return: leaving phase 2 (boss2 / boss_2) back to phase 1 (boss1 / boss_1 / map_boss_1),
+        // e.g. Act 9 The Oasis (boss2.arm -> boss1.arm), Act 4 The Harvest, or MapWorldsCore (boss_2.arm -> map_boss_1.arm).
+        if (fromRoom is not null && toRoom is not null && !ReferenceEquals(fromRoom, toRoom))
+        {
+            string fromName = Path.GetFileName(fromRoom.Room.Path);
+            string toName = Path.GetFileName(toRoom.Room.Path);
+            if ((fromName.Equals("boss2.arm", StringComparison.OrdinalIgnoreCase)
+                    || fromName.Equals("boss_2.arm", StringComparison.OrdinalIgnoreCase))
+                && (toName.Equals("boss1.arm", StringComparison.OrdinalIgnoreCase)
+                    || toName.Equals("boss_1.arm", StringComparison.OrdinalIgnoreCase)
+                    || toName.Equals("map_boss_1.arm", StringComparison.OrdinalIgnoreCase)))
+                return true;
+        }
+        return false;
+    }
+
+    static bool DestinationHasActiveBoss(Player player, (int X, int Y) departure, (int X, int Y) arrival)
+    {
+        var layout = player.Layout;
+        var fromRoom = RoomAt(layout, departure);
+        var toRoom = RoomAt(layout, arrival);
+        bool distinctRooms = fromRoom is not null && toRoom is not null && !ReferenceEquals(fromRoom, toRoom);
+        double now = AreaTime(player);
+
+        static bool IsBossVariety(MonsterCatalog.Variety? variety, MonsterRarity rarity) =>
+            rarity == MonsterRarity.Unique || variety?.BossHealthBar == true || BossKits.IsCampaignBoss(variety);
+
+        bool AtDestination((int X, int Y) pos)
+        {
+            if (distinctRooms) return RoomContains(toRoom!, pos);
+            double distToArrival = Dist(pos, arrival);
+            return distToArrival <= 120 && distToArrival + 20 < Dist(pos, departure);
+        }
+
+        foreach (var monster in player.Area.Monsters.Values)
+        {
+            if (!monster.Hostile || monster.OwnerId is not null || monster.Dead || monster.Life == 0) continue;
+            if (!IsBossVariety(monster.Variety, monster.Rarity)) continue;
+            if (AtDestination(monster.Walk.Position(now))) return true;
+        }
+        if (player.Instance?.World.HeldBackMonsters is { Count: > 0 } heldBack)
+        {
+            foreach (var held in heldBack)
+            {
+                if (!held.Hostile || held.Life == 0) continue;
+                var variety = Monsters.Find(held.Variety.ToString());
+                if (!IsBossVariety(variety, held.Rarity)) continue;
+                if (AtDestination((held.X, held.Y))) return true;
+            }
+        }
+        return false;
+    }
+
+    static PlacedRoom? RoomAt(AreaLayout layout, (int X, int Y) at)
+    {
+        if (layout.Level is not { } level) return null;
+        PlacedRoom? withDescription = null, any = null;
+        foreach (var record in level.Records)
+            foreach (var room in record.Rooms)
+            {
+                if (!RoomContains(room, at)) continue;
+                any = room;
+                if (room.Descriptions.Count > 0) withDescription = room;
+            }
+        return withDescription ?? any;
+    }
+
+    static bool RoomContains(PlacedRoom room, (int X, int Y) at) =>
+        at.X >= room.X * 23 && at.X < (room.X + room.Width) * 23
+        && at.Y >= room.Y * 23 && at.Y < (room.Y + room.Height) * 23;
+
+    static (int X, int Y)? VerifiedWalkableCheckpointCell(AreaLayout layout, (int X, int Y) preferred, (int X, int Y) fallbackOrigin,
+        IReadOnlySet<(int X, int Y)>? barrier = null)
+    {
+        bool Valid(int x, int y) =>
+            x >= 0 && y >= 0
+            && (layout.GridW <= 0 || x < layout.GridW)
+            && (layout.GridH <= 0 || y < layout.GridH)
+            && layout.WalkableFor(x, y, 1)
+            && barrier?.Contains((x, y)) != true;
+
+        if (Valid(preferred.X, preferred.Y)) return preferred;
+        // Prefer an adjacent walkable cell on the same side of any thin arena wall before wider radial search.
+        for (int r = 1; r <= 5; r++)
+            for (int dy = -r; dy <= r; dy++)
+                foreach (int dx in new[] { -r, r })
+                {
+                    if (Valid(preferred.X + dx, preferred.Y + dy)) return (preferred.X + dx, preferred.Y + dy);
+                    if (Valid(preferred.X + dy, preferred.Y + dx)) return (preferred.X + dy, preferred.Y + dx);
+                }
+        var near = layout.Near(preferred);
+        if (Valid(near.X, near.Y)) return near;
+        if (fallbackOrigin != preferred)
+        {
+            near = layout.Near(fallbackOrigin);
+            if (Valid(near.X, near.Y)) return near;
+        }
+        return null;
+    }
+
     // The destination's instances (0xae) for the client's instance chooser; its pick (0xaf) changes area.
     public static async Task ShowInstances(Player player, ushort dest, bool atWaypoint,
         int? arrivalEntrance = null)
@@ -421,6 +771,7 @@ public static partial class Game
         if (WaypointCatalog.Areas.Find(player.Layout.Hash) is not { } entry) return;
         if (HardcoreProgressBlocked(player)) return;
         lock (player.Character.Waypoints) if (!player.Character.Waypoints.Add(entry.Id)) return;
+        ClearLocalGateCheckpoint(player);
         CharacterSaves.AddWaypoints(CharacterName(player), [entry.Id]);
         await SendWaypointList(player, $"waypoint of {entry.Name} ({entry.Id}) activated: {why}");
     }
@@ -498,6 +849,12 @@ public static partial class Game
         string[] endgame;
         endgame = [.. Quests.EndgameOnly.Where(player.Character.UnearnedQuestFlags.Contains)];
         if (endgame.Length > 0 && (inHideout || MapDevices.IsMapArea(player.Layout.Hash))) own.UnionWith(endgame);
+        // The client requires IsMapOwner (QuestFlags row 2020) for map-owner HUD controls such as the Delirium and
+        // Blight skip-delay (>>) buttons, regardless of which side encounters spawned in the map.
+        if (MapDevices.IsMapArea(player.Layout.Hash)
+            && (MapRunOf(player) is not { } run || string.IsNullOrEmpty(run.Owner)
+                || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)))
+            own.Add("IsMapOwner");
         // What a module grants for this area alone (GameEvents.AreaQuestFlags): the client has it while it is here.
         if (GameEvents.RunAreaQuestFlags(player) is { } granted) own.UnionWith(granted);
         lock (player.Character.Waypoints)
@@ -529,12 +886,13 @@ public static partial class Game
             $"u32 0x{travel.U32:x}{(travel.Ctrl ? ", Ctrl" : "")}{(activated ? "" : ": not activated, ignored")}");
         if (!activated) return;
         if (travel.Ctrl) await ShowInstances(player, travel.AreaHash16, atWaypoint: true);
-        else await ChangeArea(player, new PendingTransfer(travel.AreaHash16, 0, false, AtWaypoint: true), $"waypoint to {entry!.Name}");
+        else await ChangeArea(player, new PendingTransfer(travel.AreaHash16, 0, false, AtWaypoint: true)
+            { TransitionType = InstanceTransfer.TransitionWaypoint }, $"waypoint to {entry!.Name}");
     }
 
     // To the character's hideout (21-hideouts.md §3): "/hideout" (C→S 0x16 command 45) or the World panel's Hideout button
     // (C→S 0x17a). Its own instance (Auth re-enters the live one), arriving next to its waypoint.
-    public static async Task WarpToHideout(Player player, string why)
+    public static async Task WarpToHideout(Player player, string why, byte transitionType = InstanceTransfer.TransitionExit)
     {
         if (HomeHideout(player) is not { } hideout)
         {
@@ -542,7 +900,8 @@ public static partial class Game
             return;
         }
         if (player.Layout.Hash == hideout.AreaHash16 && OwnHideout(player)) { Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: already in the {hideout.Name}"); return; }
-        await ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true), $"{why}: {hideout.Name}");
+        await ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
+            { TransitionType = transitionType }, $"{why}: {hideout.Name}");
     }
 
     // C→S 0x17a: visit a named character's hideout (self, same party, friend, or invited via 0x179).
@@ -912,6 +1271,7 @@ public static partial class Game
             CarryRampage(player, r.Ticket);
             CarryResourceEffects(player, r.Ticket);
             CarryWardBreak(player, r.Ticket);
+            CarryCooldownTriggers(player, r.Ticket);
             CarryRage(player, r.Ticket);
             CarryVaalSouls(player, r.Ticket);
             player.Retire();
@@ -927,7 +1287,8 @@ public static partial class Game
             }
             string host = GatewayEndpoint.Host;
             ushort port = GatewayEndpoint.Port;
-            await Send(player, InstanceTransfer.ConnectInstance(host, port, r.Ticket, r.Area, player.Connection.TicketKey(r.Ticket), data8: player.Connection.TicketData8(r.Ticket)),
+            await Send(player, InstanceTransfer.ConnectInstance(host, port, r.Ticket, r.Area, player.Connection.TicketKey(r.Ticket), data8: player.Connection.TicketData8(r.Ticket),
+                transitionType: t.TransitionType),
                 $"0x0027 connect to instance {r.Instance} of area 0x{r.Area:x4} (seed {prepared.Seed}) at {host}:{port}, ticket 0x{r.Ticket:x8}");
         }).ConfigureAwait(false);
         if (abandoned)

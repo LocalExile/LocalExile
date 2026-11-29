@@ -112,6 +112,10 @@ public static partial class Game
             int Get(uint k) => cullStats.GetValueOrDefault(k);
             int lifeGained = Get(Stat.LifeGainedOnCull);
             int manaGained = Get(Stat.ManaGainedOnCull);
+            if (m.Hostile && player.PlayerLife > 0
+                && Get(Stat.OnslaughtBuffDurationOnCullingStrikeMs) is > 0 and var onslaughtMs
+                && KillOnslaughtOf(player).Gain(AreaTime(player), onslaughtMs / 1000d))
+                Marked(player, PlayerStatStep.Onslaught);
             if (!cannotRecoverLife && lifeGained > 0 && player.PlayerLife > 0)
             {
                 // The same capped recovery the other instant Life sources use: reserved Life and Petrified Blood apply.
@@ -140,18 +144,12 @@ public static partial class Game
     static bool BurningTarget(Player player, SpawnedMonster m, double? at = null)
     {
         double now = at ?? ProjectileWorldTime(player);
-        if (m.Ignites.IgnitedAt(now) || m.HeraldBurns.IgnitedAt(now)
+        if (m.Ignites.IgnitedAt(now) || m.HeraldBurns.IgnitedAt(now) || TrarthusBurning(m, now) || ConflagrationBurning(m, now)
             || ProjectileSession.OnBurningDamageGround(player.Area, m, now)
             || InfernalLegionFields.TryGetValue(player, out var field) && field.Burning.Contains(m)) return true;
         foreach (var other in player.Instance?.Presence.PlayersExcept(player.Id) ?? [])
             if (other.PlayerLife > 0 && other.Instance == player.Instance
                 && InfernalLegionFields.TryGetValue(other, out var otherField) && otherField.Burning.Contains(m)) return true;
-        if (player.Placed.Grounds.Count > 0)
-        {
-            var position = m.Walk.Position(now);
-            foreach (var ground in player.Placed.Grounds)
-                if (now < ground.Until && Dist(position, ground.At) <= ground.Radius) return true;
-        }
         return player.RighteousFire is { } rf && player.Area.Monsters.Any(pair =>
             pair.Value == m && rf.Auras.ContainsKey(pair.Key));
     }

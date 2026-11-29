@@ -23,7 +23,7 @@ public static partial class Game
         internal void ScheduleFirestorm((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) aim, double windup, Func<bool> current, SacrificeUse sacrifice, SkillCriticalRoll? critical,
             int repeat = 0, double damageMore = 1, SpawnedMonster? brandedTarget = null, PlacedAreaHit? placedHit = null,
-            bool triggered = false)
+            bool triggered = false, IReadOnlyDictionary<uint, int>? placedArea = null)
         {
             if (!Active || !current()) return;
             var source = SupportedSkill(Player, gem.Id);
@@ -35,7 +35,8 @@ public static partial class Game
                 var playerStats = CharacterPlayerStats(Player);
                 int Own(uint key) => source.Stats.GetValueOrDefault(key);
                 int Caster(uint key) => playerStats.GetValueOrDefault(key);
-                int radius = SkillRadius(Player, source.Stats, spell: true, gem.Effect);
+                var area = placedArea ?? source.Stats;
+                int radius = SkillRadius(Player, area, spell: true, gem.Effect);
                 string? effect = SkillsFor(Player).EffectId(gem.Effect);
                 bool emitArt = triggered || placedHit is not null;
                 if (effect == "FirestormAltX")
@@ -52,7 +53,7 @@ public static partial class Game
                     1 + (Own(Stat.FireStormFireballDelayPlusPct) + Caster(Stat.FireStormFireballDelayPlusPct)) / 100d);
                 int limit = Own(Stat.FirestormMaxNumberOfStorms);
                 if (duration <= 0 || interval <= 0 || limit <= 0) return;
-                int spread = SkillRadius(Player, FirestormSpreadRadius, source.Stats, spell: true, gem.Effect, playerStats);
+                int spread = SkillRadius(Player, FirestormSpreadRadius, area, spell: true, gem.Effect, playerStats);
                 int firstRadius = (int)Math.Round(radius * SkillArea.RadiusMultiplier(Own(Stat.FirestormInitialImpactAreaOfEffectPlusPctFinal)));
                 double firstDamage = Math.Max(0, 1 + Own(Stat.FirestormInitialImpactDamagePlusPctFinal) / 100d);
                 var run = new FirestormRun();
