@@ -66,6 +66,9 @@ public class CrucibleWeaponTreeTests : IDisposable
         // from the item, not from a cache that a `with` copy could carry over.
         Assert.Equal(plainStats.Count, ItemModStats.AllMods(item with { WeaponTree = tree with { AllocatedMask = 0 } }).Count);
         Assert.Equal(1, HiddenCount(item));
+        // The nodes are joined in the stat view, never in the extra-mod hook: that hook also feeds the serialised
+        // magic properties, so a tree there would put every allocated node on the wire twice.
+        Assert.Null(GameEvents.ResolveItemExtraMods(item));
     }
 
     [Fact]

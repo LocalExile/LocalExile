@@ -34,9 +34,27 @@ public static class ItemModStats
         }
     }
 
-    /// <summary>All modifiers that count for <paramref name="item"/>: its persisted <see cref="Item.Mods"/> plus any
-    /// derived modifiers supplied by <see cref="GameEvents.ItemExtraMods"/>.</summary>
-    public static ItemModList AllMods(Item item) => new(item.Mods, GameEvents.ResolveItemExtraMods(item));
+    /// <summary>All modifiers that count for <paramref name="item"/>: its persisted <see cref="Item.Mods"/>, any
+    /// derived modifiers supplied by <see cref="GameEvents.ItemExtraMods"/>, and the allocated nodes of a Crucible
+    /// tree (<see cref="WeaponTree.AllocatedMods"/>): the record only draws the tree, so a node's effect travels as a
+    /// hidden mod and is read here like any other mod.</summary>
+    /// <remarks>An item without a tree, or with a tree whose nodes are all dark, hands back the same list it would
+    /// have had without one, so a stat build allocates nothing new for the many items that have none.
+    /// <para>An unidentified or foreseeing item shows no tree at all: the client is sent no nodes for one
+    /// (<see cref="WeaponTree.Write"/>) and its tooltip shows none of their stats, so they are left out here too.</para>
+    /// <para>The nodes are joined here rather than returned from <see cref="GameEvents.ItemExtraMods"/> because that
+    /// list is also appended to the serialised magic properties (<c>Item.ExtraModsOf</c>), which would then carry every
+    /// node twice: once from the hook and once from the tree record's own expansion.</para></remarks>
+    public static ItemModList AllMods(Item item) => new(item.Mods, Extras(item));
+
+    static IReadOnlyList<ItemMod>? Extras(Item item)
+    {
+        IReadOnlyList<ItemMod>? hooked = GameEvents.ResolveItemExtraMods(item);
+        if (item.WeaponTree is not { } tree || !item.Identified || item.Foreseeing) return hooked;
+        IReadOnlyList<ItemMod> nodes = tree.AllocatedMods;
+        if (nodes.Count == 0) return hooked;
+        return hooked is null ? nodes : [.. hooked, .. nodes];
+    }
 
     /// <summary>The equipment rows whose items count: body armour, the first weapon set, helmet, amulet, rings, gloves,
     /// boots and belt (Inventories.dat rows 1-10), and the third ring slot (row 102, Ring3, shown by The Unseen Hand's
