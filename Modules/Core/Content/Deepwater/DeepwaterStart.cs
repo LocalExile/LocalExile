@@ -50,6 +50,9 @@ public sealed partial class DeepwaterModule
     /// <summary>Seconds from the Bathysphere's opening (ready 1) to open (ready 2): the opening plays and it is targetable
     /// after 1.3 s (G: 1.5 s).</summary>
     const double PortalOpening = 1.5;
+    /// <summary>Seconds between the Bathysphere's closing (ready 0) and the entry's area change, so its close is seen
+    /// before the loading screen (G: the real game's beat is not in the data).</summary>
+    const double PortalClosing = 0.8;
 
     DeepwaterPlan? PlanOf(MapDevice.Run? run) => run is not null && _plans.TryGetValue(run, out var plan) ? plan : null;
 
@@ -265,6 +268,18 @@ public sealed partial class DeepwaterModule
         if (state.Armed is not { } run || state.ArmedPlan is not { } plan) return;
         (state.Armed, state.ArmedPlan, state.PortalOpenAt) = (null, null, 0);
         await SetPortalReady(player, 0);
+        // A short beat for the close: nothing is taken yet, so a player gone meanwhile loses nothing (a Chart's chart goes
+        // back from 109 at the next entry, ReturnActive).
+        if (state.Portal != 0)
+        {
+            var instance = player.Instance;
+            await AreaDelay(player, PortalClosing);
+            if (player.Closed || player.LeavingArea || player.Instance != instance)
+            {
+                module.Log($"{plan.Owner}: left during the Bathysphere's close; the run is not entered");
+                return;
+            }
+        }
         if (plan.Voyage && !await TakeCharts(module, player, plan)) return;
         // The Chart's chart is in its run from here: a run left by a crash or a relog loses it (ReturnActive).
         if (!plan.Voyage) CharacterSaves.ChangeModuleData(plan.Owner, EnteredChartKey, _ => plan.ChartItem.ToString());
