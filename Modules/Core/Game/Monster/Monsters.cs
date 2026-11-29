@@ -3089,6 +3089,21 @@ public static partial class Game
     public static ushort MonsterHitFlags(bool blocked, bool critical) =>
         (ushort)(0x4201 | (blocked ? 0x0040 : 0) | (critical ? 0x0020 : 0));
 
+    static DamagePacket RollModifiedMonsterHit(DamagePacket hit, Random random, HitRollModifiers rolls,
+        int lightningExtraRolls, bool unlucky)
+    {
+        int normal = rolls.EnemyDamageExtraRolls;
+        int physical = ActorScale.Saturate((long)normal + rolls.EnemyPhysicalExtraRolls);
+        int lightning = ActorScale.Saturate((long)normal + lightningExtraRolls);
+        if (unlucky)
+        {
+            normal = UnluckyDamageRolls(normal);
+            physical = UnluckyDamageRolls(physical);
+            lightning = UnluckyDamageRolls(lightning);
+        }
+        return hit.Roll(random, normal, physical, lightning);
+    }
+
     /// <summary>What a monster's hit on the player did (CommitMonsterHitLocked), for the packets that present it.</summary>
     public sealed record MonsterHitOutcome(byte[] HitPacket, uint Life, uint Mana, uint ManaBefore, int Damage, int RawDamage,
         bool Blocked, bool Critical, PlayerRecoveryIntent? Recovery, RecentEnemyHits.Decision Armour, bool Spirit = false)
@@ -3177,10 +3192,11 @@ public static partial class Game
         int conditionalLightningRolls = StatOf(Stat.EnemiesExtraDamageRollsWithLightningDamageWhileYouAreShocked);
         bool lightningLuckChanged = conditionalLightningRolls != 0
             && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0;
-        var rolled = lightningLuckChanged
-            ? hitDamage.Roll(player.IncomingHitRandom, hitRolls.EnemyDamageExtraRolls, DamageType.Lightning,
-                ActorScale.Saturate((long)hitRolls.EnemyDamageExtraRolls + conditionalLightningRolls))
-            : hitRolls.RollIncomingHit(hitDamage, player.IncomingHitRandom);
+        bool unlucky = BoneFeederHitUnlucky(m, now);
+        var rolled = !lightningLuckChanged && !unlucky
+            ? hitRolls.RollIncomingHit(hitDamage, player.IncomingHitRandom)
+            : RollModifiedMonsterHit(hitDamage, player.IncomingHitRandom, hitRolls,
+                lightningLuckChanged ? conditionalLightningRolls : 0, unlucky);
         int baseCritPermyriad = a.Secondary ? 0
             : spellHit ? (a.Effect is int eff ? SkillsFor(player).SpellCritChance(eff, m.Level) ?? 0 : 0)
             : MonsterBaseCritChancePermyriad;

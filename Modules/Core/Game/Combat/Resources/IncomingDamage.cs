@@ -366,6 +366,7 @@ public static partial class Game
         int total = (int)Math.Min(int.MaxValue, (long)nonChaos + chaos);
         AdvanceWardLocked(player, now);
         bool wasBroken = player.Ward.Broken;
+        uint wardBefore = player.Ward.Current;
         int WardStat(uint key)
         {
             int value = Get(key);
@@ -383,6 +384,7 @@ public static partial class Game
         int physicalAbsorbed = Math.Min(physicalEligible, nonChaosAbsorbed);
         if (!wasBroken && player.Ward.Broken)
         {
+            WardShatterOnBreakLocked(player, wardBefore, now);
             if (player.WardBreak.GrantAdrenaline(now, Get(WardBreakEffects.AdrenalineSource)))
             {
                 player.Pools = PoolsFor(player, player.Pools.Level);

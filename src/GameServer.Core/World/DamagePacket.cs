@@ -207,15 +207,24 @@ public sealed class DamagePacket
     public DamagePacket Roll(Random random, int extraRolls, int physicalExtraRolls) =>
         Roll(random, extraRolls, DamageType.Physical, physicalExtraRolls);
 
-    public DamagePacket Roll(Random random, int extraRolls, DamageType? extraRollType, int typeExtraRolls)
+    public DamagePacket Roll(Random random, int extraRolls, DamageType? extraRollType, int typeExtraRolls) =>
+        Roll(random, extraRolls, extraRollType, typeExtraRolls, null, 0);
+
+    public DamagePacket Roll(Random random, int extraRolls, int physicalExtraRolls, int lightningExtraRolls) =>
+        Roll(random, extraRolls, DamageType.Physical, physicalExtraRolls, DamageType.Lightning, lightningExtraRolls);
+
+    DamagePacket Roll(Random random, int extraRolls, DamageType? extraRollType, int typeExtraRolls,
+        DamageType? secondType, int secondTypeRolls)
     {
         int changed = extraRollType is DamageType type ? (int)type : -1;
+        int second = secondType is DamageType otherType ? (int)otherType : -1;
         var ranges = new DamageRange[5];
         var physicalOrigin = _physicalOrigin is null ? null : new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++)
         {
             var range = _ranges[i];
-            int roll = range.Roll(random, i == changed ? typeExtraRolls : extraRolls);
+            int count = i == changed ? typeExtraRolls : i == second ? secondTypeRolls : extraRolls;
+            int roll = range.Roll(random, count);
             ranges[i] = new(roll, roll);
             if (physicalOrigin is null || _physicalOrigin![i].IsZero) continue;
             var physical = _physicalOrigin[i];

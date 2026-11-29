@@ -19,6 +19,10 @@ public static class InstanceTransfer
     public const ushort UseSkillOnObjectId = 0x24, ChangeAreaId = 0x2b4, CancelChangeAreaId = 0x2b5,
         InstanceListId = 0xae, LeaveAreaAckId = 0x2cd, ConnectInstanceId = 0x27, ChooseInstanceId = 0xaf;
 
+    /// <summary>0x27's transition type (+0x89) as official servers send it; the client plays <c>PortalEnter</c> for the two
+    /// portals (0x140d57090).</summary>
+    public const byte TransitionExit = 0, TransitionTownPortal = 1, TransitionWaypoint = 2, TransitionMapPortal = 5;
+
     /// <summary>The length of a C→S 0x2cd at the start of <paramref name="data"/> (writer 0x141fa6480): u16 id, u16 BE byte
     /// count, then that many bytes (u16 6 and 0x360 bytes: 870 in all). Null until its header has arrived.</summary>
     public static int? LeaveAreaAckLength(ReadOnlySpan<byte> data) =>
@@ -91,17 +95,22 @@ public static class InstanceTransfer
 
     /// <summary>
     /// S→C 0x27 (class vtable 0x1435e7180, write 0x1421a4760, read 0x1421a4900; dispatcher case 0xe): connect to another
-    /// instance. Fields in wire order: str host (+0x10), u16 port (+0x86), u32 IPv4 (+0x30), u32 (+0x34, not passed on),
-    /// u16 area HASH16 (+0x84), u32 ticket (+0x38), u8 (+0x88), u8 (+0x89), 64-byte instance key (+0x3c), 8 bytes
-    /// (+0x7c). The handler builds the same instance-details object as login 0x14 (0x142179ff0: host, port, ip, ticket,
+    /// instance. Fields in wire order: str host (+0x10), u16 port (+0x86), u32 IPv4 (+0x30), u32 (+0x34, unused: never
+    /// passed on, GGG sends 0), u16 area HASH16 (+0x84), u32 ticket (+0x38), u8 (+0x88, unused the same way), u8 transition type (+0x89),
+    /// 64-byte instance key (+0x3c), 8-byte Data8 (+0x7c: key bytes 8..15 of the C→S 0x0E SipHash digest). The handler
+    /// builds the same instance-details object as login 0x14 (0x142179ff0: host, port, ip, ticket,
     /// area, key, data8, u8 +0x89) and hands it to the game state's listener at instance+0xa00, which calls
     /// 0x140d57090 ("Got Instance Details from login server") and opens the new instance connection.
+    /// <paramref name="transitionType"/> (+0x89, details +0x84) is how the player leaves: the listener plays the
+    /// <c>PortalEnter</c> sound for 1 and 5 (0x140d57090). Official servers send 0 through an exit, 1 a town portal,
+    /// 2 a waypoint and 5 a map-device portal.
     /// </summary>
-    public static byte[] ConnectInstance(string host, ushort port, uint ticket, ushort areaHash16, byte[] key64, byte[]? data8 = null)
+    public static byte[] ConnectInstance(string host, ushort port, uint ticket, ushort areaHash16, byte[] key64, byte[]? data8 = null,
+        byte transitionType = 0)
     {
         uint ip = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(System.Net.IPAddress.Parse(host).GetAddressBytes());
         return new LoginWriter().U16(ConnectInstanceId).Str(host).U16(port).U32(ip).U32(0).U16(areaHash16).U32(ticket)
-            .U8(0).U8(0).Fixed(key64, 64).Fixed(data8 ?? new byte[8], 8).ToArray();
+            .U8(0).U8(transitionType).Fixed(key64, 64).Fixed(data8 ?? new byte[8], 8).ToArray();
     }
 
     /// <summary>One row of the instance chooser (ClientInstanceListEntry, 0x28 bytes in the client). Live 2026-10-16: the

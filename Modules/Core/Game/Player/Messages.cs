@@ -1071,7 +1071,10 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00af chose {(isNew ? "a new instance" : $"instance {instance}")} of 0x{chooser.Area:x4}");
                 await ChangeArea(player,
                     new PendingTransfer(chooser.Area, instance, isNew, AtWaypoint: chooser.AtWaypoint)
-                    { ArrivalEntrance = chooser.ArrivalEntrance }, $"chooser row {row}");
+                    {
+                        ArrivalEntrance = chooser.ArrivalEntrance,
+                        TransitionType = chooser.AtWaypoint ? InstanceTransfer.TransitionWaypoint : InstanceTransfer.TransitionExit,
+                    }, $"chooser row {row}");
             }
             else if (id == InstanceWaypoints.TravelId)
                 _ = TravelByWaypoint(player, InstanceWaypoints.ReadTravel(bytes));

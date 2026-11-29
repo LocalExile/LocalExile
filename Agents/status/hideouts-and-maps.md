@@ -77,6 +77,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   `/atlas_complete <map | all>` and `/atlas_reset` (dev).
   Live: 0x1a4 for Chateau showed it completed and opened Springs and Arachnid Nest; a native Beach boss kill also sent
   the completion and refreshed the Atlas state. Voidstones, map stash placement and official drop pools remain open.
+  All 133 exposed 3.29 Atlas maps (110 normal, 23 unique) are server-generated (`server_level_areas`, including
+  Colosseum and Marshes with verified seed-1 fallbacks and 64-seed retry budget), with multi-gate same-room portals
+  (Forking River, Laboratory) and overlapping room-authored doors (The Twilight Temple) resolved (`AreaExits`; verified
+  live in 3.29.3d).
   Code: `AtlasCatalog.cs`, `AtlasPassives.cs`, `AtlasProgress.cs`, `MapDevice.cs`, `ItemDrops.cs`, `InstanceItems.cs`.
   Docs: [21](../docs/protocol/21-hideouts.md), [re/013](../docs/re/013-atlas-progress.md), [maps](../docs/game/maps.md), [05](../docs/protocol/05-inventories-and-ui.md).
 - Portal Scroll and the Portal skill (its 2.5 s cast): outside towns and hideouts a portal opens beside the player,

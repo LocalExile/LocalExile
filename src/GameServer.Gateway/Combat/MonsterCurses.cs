@@ -19,6 +19,7 @@ public sealed class MonsterCurses(Action? changed = null)
         public double MaledictionAt { get; init; } = double.PositiveInfinity;
         public IReadOnlyDictionary<uint, int>? AmplifiedStats { get; init; }
         public int ExpandedCapacity { get; init; }
+        public bool IgnoresLimit { get; init; }
         public (int Radius, double Seconds, int FireArt, int CausticArt)? AlchemistGround { get; init; }
         public EndTrigger? TriggerOnEnd { get; init; }
         public uint BuffCaster { get; init; } = Caster;
@@ -75,16 +76,16 @@ public sealed class MonsterCurses(Action? changed = null)
 
     public void Put(Curse curse, int limit)
     {
-        if (limit < 1 && curse.ExpandedCapacity < 1) return;
+        if (limit < 1 && curse.ExpandedCapacity < 1 && !curse.IgnoresLimit) return;
         var key = (curse.Caster, curse.Effect);
         if (All.GetValueOrDefault(key) is { TriggerOnEnd: not null } previous && previous.Until <= curse.Applied)
             (endedTriggers ??= []).Add(previous);
         All[key] = curse;
         if (curse.Mark)
             foreach (var old in All.Values.Where(c => c.Mark && c.Effect != curse.Effect).ToArray()) End((old.Caster, old.Effect));
-        if (All.Count > limit)
+        if (!curse.IgnoresLimit && All.Count > limit)
         {
-            var ordinaryCurses = All.Values.Where(c => c.ExpandedCapacity == 0);
+            var ordinaryCurses = All.Values.Where(c => !c.IgnoresLimit && c.ExpandedCapacity == 0);
             var ordinary = curse.ExpandedCapacity == 0 ? PreferredEffects(ordinaryCurses, limit)
                 : ordinaryCurses.Select(c => c.Effect).ToHashSet();
             if (curse.ExpandedCapacity == 0)
@@ -93,7 +94,7 @@ public sealed class MonsterCurses(Action? changed = null)
 
             // The extra slots belong to the emitter that granted them. Ordinary spells still use the caster's limit.
             if (hasExpandedCurse || curse.ExpandedCapacity > 0)
-                foreach (var emitter in All.Values.Where(c => c.ExpandedCapacity > 0).GroupBy(c => c.Caster).ToArray())
+                foreach (var emitter in All.Values.Where(c => !c.IgnoresLimit && c.ExpandedCapacity > 0).GroupBy(c => c.Caster).ToArray())
                 {
                     int specialSlots = Math.Max(0, emitter.Max(c => c.ExpandedCapacity) - ordinary.Count);
                     var keep = PreferredEffects(emitter.Where(c => !ordinary.Contains(c.Effect)), specialSlots);
