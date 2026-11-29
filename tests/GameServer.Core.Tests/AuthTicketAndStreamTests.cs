@@ -92,9 +92,19 @@ public sealed class AuthTicketAndStreamTests
             Assert.False(expired.Ok);
             Assert.False(directory.IsCharacterActive("TicketHero"));
 
-            // 6. gateway_started clears stale links/tickets/latest so characters are not stuck active after restart.
+            // Retrying Play after a timeout keeps the new town membership and can transfer normally.
+            var olderPlay = Assert.IsType<InstanceInfo>(Assert.Single(session.Handle(new U8U32(0, 0))));
+            Assert.True(directory.Handle(new() { Op = "resolve", Ticket = olderPlay.U32_38 }).Ok);
+            session.Handle(new U8U32(0, 0));
+            clock.Advance(directory.TicketLifetime + TimeSpan.FromSeconds(1));
             var play4 = Assert.IsType<InstanceInfo>(Assert.Single(session.Handle(new U8U32(0, 0))));
-            Assert.True(directory.Handle(new() { Op = "resolve", Ticket = play4.U32_38 }).Ok);
+            Assert.True(directory.Handle(new() { Op = "logout", Ticket = olderPlay.U32_38 }).Ok);
+            var retry = directory.Handle(new() { Op = "resolve", Ticket = play4.U32_38 });
+            Assert.True(retry.Ok);
+            Assert.Contains("TicketHero", registry.Get(retry.Instance)!.Players);
+            Assert.Equal(retry.CharacterId, session.CharacterId);
+            Assert.True(directory.Handle(new() { Op = "transfer", Ticket = play4.U32_38, Area = 0x2222 }).Ok);
+            // 6. gateway_started clears stale links/tickets/latest so characters are not stuck active after restart.
             Assert.True(directory.IsCharacterActive("TicketHero"));
             Assert.True(directory.Handle(new() { Op = "gateway_started" }).Ok);
             Assert.False(directory.IsCharacterActive("TicketHero"));
