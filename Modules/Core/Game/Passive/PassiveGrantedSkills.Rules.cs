@@ -286,7 +286,7 @@ public static partial class Game
                 || CurseCatalog.All.ContainsKey(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
             .. catalog.For(player.Character.DescendancyNodes)
-                .Where(g => g.EffectId == MistyReflectionEffect || IsPassiveSpectralCompanion(g.EffectId))];
+                .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect || IsPassiveSpectralCompanion(g.EffectId))];
     }
 
     static bool IsPassiveGrantedActiveSkill(string effectId) =>

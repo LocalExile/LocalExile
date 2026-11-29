@@ -16,6 +16,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Multistrike reselects targets for the player's repeat swings using the first aim and targets picked earlier.
 - Tawhoa's Felling triggers Tawhoa's Chosen from the active weapon on non-Vaal Slams and Strikes near an enemy.
   The mirage repeats the attack under the shared trigger cooldown.
+- Olroth's Volatile Runes triggers Ward Shatter from Ward available before the hit. Enervation slows hit monsters
+  and stops their Life and Energy Shield recovery until it expires.
 - Arc and nova spell proxies use the supported skill and current time for enemy block and Overpowered.
 - Storm Call: each landing sets a marker that strikes when the duration ends and calls down the others.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
