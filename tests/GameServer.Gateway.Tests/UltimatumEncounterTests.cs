@@ -59,6 +59,13 @@ public sealed class UltimatumEncounterTests
         }
         Assert.Equal(UltimatumRun.Stage.Complete, full.Current);
         Assert.Equal(10, full.Claim()!.Count);
+        Game.LoadMonsterModsData();
+        for (int seed = 0; seed < 8; seed++)
+        {
+            var rare = UltimatumModule.LethalRareModifiers(UltimatumTables.Monsters[0], 83, seed);
+            Assert.InRange(rare.Affixes.Count(), 4, 6);
+            Assert.All(rare.Affixes, mod => Assert.NotNull(Program.Items.Mods.ByHash(mod.Hash)));
+        }
     }
 
     [Fact]

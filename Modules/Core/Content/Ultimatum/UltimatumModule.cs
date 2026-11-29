@@ -207,9 +207,12 @@ public sealed class UltimatumModule : IModule
             var proposed = (live.X + rng.Next(-30, 31), live.Y + rng.Next(-30, 31));
             var at = p.Layout.Near(proposed);
             if (Distance(at, (live.X, live.Y)) > Radius(p, live) || !p.Layout.WalkableFor(at.Item1, at.Item2, Math.Clamp(variety.ObjectSize - 1, 0, 4))) continue;
-            uint id = await SpawnMonster(p, variety, live.Level,
-                live.Run.BossRound ? MonsterRarity.Unique : i % 8 == 0 ? MonsterRarity.Rare : MonsterRarity.Normal,
-                at.Item1, at.Item2, extraMods: mods, instanceOwned: true,
+            var rarity = live.Run.BossRound ? MonsterRarity.Unique : i % 8 == 0 ? MonsterRarity.Rare : MonsterRarity.Normal;
+            var rareMods = rarity == MonsterRarity.Rare
+                && live.Run.Active.Any(h => UltimatumTables.Find(h)?.Id == "MonsterExtraRareModifiers")
+                ? LethalRareModifiers(variety, live.Level, rng.Next(), S(p, "map_rare_monster_num_additional_modifiers")) : null;
+            uint id = await SpawnMonster(p, variety, live.Level, rarity,
+                at.Item1, at.Item2, mods: rareMods, extraMods: mods, instanceOwned: true,
                 owned: (_, body) => { body.EntranceGrace = true; });
             if (id != 0)
             {
@@ -228,6 +231,14 @@ public sealed class UltimatumModule : IModule
         Keep(p, live);
         foreach (uint id in spawned)
             if (p.Area.Monsters.TryGetValue(id, out var monster)) monster.EntranceGrace = false;
+    }
+
+    /// <summary>Lethal Rare Monsters' client description adds two modifiers; the ordinary pool owns weights and caps.</summary>
+    public static MonsterModSet LethalRareModifiers(MonsterCatalog.Variety variety, byte level, int seed, int mapExtra = 0)
+    {
+        var rng = new Random(seed);
+        int count = MonsterModCatalog.AffixCount(MonsterRarity.Rare, level, rng) + 2 + Math.Max(0, mapExtra);
+        return MonsterModRolls.Roll(variety, level, MonsterRarity.Rare, rng, alone: true, count: count);
     }
 
     static MonsterModSet WaveModifiers(Player p, Live live)
