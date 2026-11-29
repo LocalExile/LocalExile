@@ -1310,6 +1310,19 @@ public sealed record ProjectileObject(string TypePath, int GridX, int GridY, flo
 {
     public string? AnimatedObject { get; init; }
     public StateMachineData? StateMachine { get; init; }
+    /// <summary>Whether StateMachine precedes Animated in the type's read order (DeceleratingProjectilesKitavaStationary,
+    /// KalguurArcherStickyBomb, PetRockRock): the StateMachine bytes are written before the Animated byte, not after it.</summary>
+    public bool StateMachineBeforeAnimated { get; init; }
+    /// <summary>Whether the type reads an Animated component (StormflayLightningSlash does not):
+    /// false writes no Animated byte.</summary>
+    public bool HasAnimated { get; init; } = true;
+    /// <summary>The Transitionable state to write (the type's row's own create state, see LoadProjectileTransitionables),
+    /// or null when the type does not read Transitionable (or its row says not to serialise it): no byte then.</summary>
+    public byte? Transitionable { get; init; }
+    /// <summary>Whether Transitionable follows StateMachine in the type's read order: true only for the types that
+    /// read StateMachine before Transitionable (Metadata/Projectiles/SynthesisGuardianProjectile1Object and its 2
+    /// and 3; every other Transitionable type reads it before StateMachine, or reads no StateMachine).</summary>
+    public bool TransitionableAfterStateMachine { get; init; }
     /// <summary>Animated in the object's component order (Positioned, Animated, BaseEvents).</summary>
     public const byte AnimatedComponentIndex = 1;
 
@@ -1322,9 +1335,18 @@ public sealed record ProjectileObject(string TypePath, int GridX, int GridY, flo
         // made the arrow invisible (it never drew because the blob was 30 bytes and the components no longer lined up).
         w.I32(GridX).I32(GridY).F32(Rotation).U16(Team).U8((byte)(Height is null ? 0 : 0x04)).U8(0);
         if (Height is int h) w.I32(-h).F32(h * 7.8125f);           // h = z / 7.8125 (z points down): i32 -h, f32 z
-        if (AnimatedObject is null) w.U8(0x40);                    // Animated: Projectiles.dat AOFiles
-        else w.U8(1).WStr32(AnimatedObject);                        // Explicit art, the same Animated reader as effects.
-        StateMachine?.Write(w);                                    // Derived projectile types may append this component.
+        if (StateMachineBeforeAnimated) StateMachine?.Write(w);     // StateMachine before Animated, in the type's read order.
+        if (HasAnimated)
+        {
+            if (AnimatedObject is null) w.U8(0x40);                // Animated: Projectiles.dat AOFiles
+            else w.U8(1).WStr32(AnimatedObject);                    // Explicit art, the same Animated reader as effects.
+        }
+        // Transitionable (the monster writer's one-u8 body): in the type's own read order, which puts it
+        // after StateMachine for SynthesisGuardianProjectile1Object{,2,3} and before it (or with no
+        // StateMachine at all) for every other Transitionable type.
+        if (Transitionable is byte transitionable && !TransitionableAfterStateMachine) w.U8((byte)(transitionable & 0x7f));
+        if (!StateMachineBeforeAnimated) StateMachine?.Write(w);    // Derived projectile types may append this component.
+        if (Transitionable is byte after && TransitionableAfterStateMachine) w.U8((byte)(after & 0x7f));
         w.U8(0);                                                   // tasks
         return w.ToArray();
     }

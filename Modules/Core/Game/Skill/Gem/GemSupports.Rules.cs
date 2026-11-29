@@ -400,8 +400,15 @@ public static partial class Game
                 || source.WornGrant?.ModId == hungryLoopSupport && source.Level == support.Gem.Level));
     }
 
-    static bool HasModStat(Player player, Item item, uint stat) =>
-        item.Mods.Any(m => ItemsFor(player).Mods.ByHash(m.Hash)?.Stats.Any(s => s.Id == stat) == true);
+    static bool HasModStat(Player player, Item item, uint stat)
+    {
+        var mods = ItemsFor(player).Mods;
+        foreach (var m in ItemModStats.AllMods(item))
+            if (mods.ByHash(m.Hash) is { } row)
+                for (int i = 0; i < row.Stats.Count; i++)
+                    if (row.Stats[i].Id == stat) return true;
+        return false;
+    }
 
     /// <summary>The skill's final stats (the player's with its own laid over), not to be changed: kept with the skills
     /// (ActiveSkills) by skill and Blood Charge cost, the stats its use reads (cost, area, speed).</summary>
@@ -450,12 +457,13 @@ public static partial class Game
     }
 
     [Flags]
-    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64, Mine = 128 }
+    enum SkillCostScope { None = 0, Spell = 1, Curse = 2, Spectre = 4, Minion = 8, Trap = 16, Mark = 32, Lightning = 64, Mine = 128, Attack = 256 }
 
     static SkillCostScope SkillCostScopeFor(SkillCatalog skills, SupportedGem skill)
     {
         var placed = PlacedKind(skill);
         return (skills.IsSpell(skill.Effect) ? SkillCostScope.Spell : SkillCostScope.None)
+            | (skills.IsAttack(skill.Effect) ? SkillCostScope.Attack : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "AppliesCurse") ? SkillCostScope.Curse : SkillCostScope.None)
             | (skills.HasType(skill.Effect, "Mark") ? SkillCostScope.Mark : SkillCostScope.None)
             | (skills.EffectId(skill.Effect) is "RaiseSpectre" or "RaiseSpectreAltX" ? SkillCostScope.Spectre : SkillCostScope.None)
@@ -544,6 +552,11 @@ public static partial class Game
             + ((scope & (SkillCostScope.Trap | SkillCostScope.Mine)) != 0 ? read(Stat.BaseManaCostEfficiencyPlusPctOfTrapAndMineSkills) : 0);
         if (conditionalEfficiency != 0)
             write(ItemChargeCosts.ManaEfficiency, ActorScale.Saturate(read(ItemChargeCosts.ManaEfficiency) + conditionalEfficiency));
+        long conditionalSkillEfficiency = ((scope & SkillCostScope.Attack) != 0 ? (long)read(Stat.BaseAttackSkillCostEfficiencyPlusPct) : 0)
+            + ((scope & SkillCostScope.Spell) != 0 ? read(Stat.BaseSpellSkillCostEfficiencyPlusPct) : 0);
+        if (conditionalSkillEfficiency != 0)
+            write(Stat.BaseSkillCostEfficiencyPlusPct,
+                ActorScale.Saturate(read(Stat.BaseSkillCostEfficiencyPlusPct) + conditionalSkillEfficiency));
         if (Stat.ManaCost is var mana && own.TryGetValue(mana, out int baseCost))
         {
             long scopedCost = ((scope & SkillCostScope.Spectre) != 0 ? (long)read(Stat.RaiseSpectreManaCostPlusPct) : 0)
@@ -570,7 +583,12 @@ public static partial class Game
             if (gain > 0 && Stat.ManaCost is var manaKey && own.TryGetValue(manaKey, out int baseMana))
                 baseEs += (long)Math.Floor(Math.Max(0, baseMana) * gain / 100.0);
             if (baseEs > 0)
-                write(esKey, (int)Math.Clamp(decimal.Floor(baseEs * Math.Max(0m, 100m + read(Stat.BaseCostPlusPct)) / 100m), 0, int.MaxValue));
+            {
+                decimal scaledEs = Math.Clamp(decimal.Floor(baseEs * Math.Max(0m, 100m + read(Stat.BaseCostPlusPct)) / 100m), 0m, int.MaxValue);
+                if (read(Stat.BaseSkillCostEfficiencyPlusPct) is int esEfficiency and not 0)
+                    scaledEs = ManaRecoveryRules.ApplyCostEfficiency(scaledEs, esEfficiency);
+                write(esKey, (int)Math.Clamp(scaledEs, 0m, int.MaxValue));
+            }
         }
     }
 
@@ -703,6 +721,8 @@ public static partial class Game
         {
             double factor = 1 + InherentAttackSpeedMore(profile, Get) / 100d;
             int skillSpeed = gem.Stats.GetValueOrDefault(raw) + TaggedAttackAndCastSpeedPct(skills, gem.Effect, Get);
+            if (offHand is not null)
+                skillSpeed = ActorScale.Saturate((long)skillSpeed + OffHandAttackSpeedBonus(profile, Get));
             if (Get(Stat.AttackSpeedPlusPctWithMovementSkills) is int movementSpeed and not 0
                 && SkillsFor(player).IsMovement(gem.Effect))
                 skillSpeed = ActorScale.Saturate((long)skillSpeed + movementSpeed);
@@ -802,9 +822,9 @@ public static partial class Game
             return (SkillAttackTiming.Seconds(weapon.AttackMs, speed, more, additional,
                 proxy ? 1 : PlayerActionFactor(player), clampToTick), speed, more);
         }
-        int baseSpeed = offHand is null ? WeaponFor(player).IncreasedAttackSpeed(stats)
-            : SkillCatalog.Unarmed.OffHandAttackSpeedPct(stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct),
-                WeaponProfileFor(player, activeSet: true).LocalAttackSpeedPct);
+        // ItemWeaponStats already includes each hand's local speed in AttackMs; MainHandAttackSpeedPlusPct never
+        // carries LocalAttackSpeedPct, so the off hand must not divide it back out.
+        int baseSpeed = (offHand ?? WeaponFor(player)).IncreasedAttackSpeed(stats);
         if (!clampToTick && offHand is not null)
             return (SkillAttackTiming.Seconds(offHand.AttackMs, baseSpeed, more,
                 actionSpeed: proxy ? 1 : PlayerActionFactor(player), clampToTick: false), baseSpeed, more);
@@ -1015,6 +1035,16 @@ public static partial class Game
             plan = plan with { SpellBase = plan.SpellBase.Add(GameServer.Core.World.DamageType.Lightning, new(lightning, lightning)) };
         }
         if (!plan.CanHit) return null;
+        if (plan.Kind == SkillHitKind.Spell
+            && gem.Stats.TryGetValue(Stat.SpellMinimumAddedPhysicalDamagePerActivePermanentMinion, out int communionMinimum)
+            && caster.GetValueOrDefault(Stat.NumberOfActivePermanentMinions) is > 0 and var permanentMinions)
+        {
+            int communionMaximum = gem.Stats.GetValueOrDefault(Stat.SpellMaximumAddedPhysicalDamagePerActivePermanentMinion);
+            stats[Stat.SpellMinimumAddedPhysicalDamage] = ActorScale.Saturate(
+                (long)stats.GetValueOrDefault(Stat.SpellMinimumAddedPhysicalDamage) + (long)communionMinimum * permanentMinions);
+            stats[Stat.SpellMaximumAddedPhysicalDamage] = ActorScale.Saturate(
+                (long)stats.GetValueOrDefault(Stat.SpellMaximumAddedPhysicalDamage) + (long)communionMaximum * permanentMinions);
+        }
         bool secondary = plan.Kind == SkillHitKind.Secondary;
         var attackWeapon = attack ? weapon ?? WeaponFor(player) : null;
         var coefficients = SkillsFor(player).DamageCoefficients(gem.Effect, gem.Level);

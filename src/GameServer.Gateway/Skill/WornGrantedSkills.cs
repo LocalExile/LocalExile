@@ -35,12 +35,19 @@ public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool
         foreach (var (_, item) in equipment.OrderBy(e => e.Row))
         {
             int sourceSlot = 0;
-            for (int modIndex = 0; modIndex < item.Item.Mods.Count; modIndex++)
+            var allMods = ItemModStats.AllMods(item.Item);
+            for (int modIndex = 0; modIndex < allMods.Count; modIndex++)
             {
-                if (!_byHash.TryGetValue(item.Item.Mods[modIndex].Hash, out var templates)) continue;
+                if (!_byHash.TryGetValue(allMods[modIndex].Hash, out var templates)) continue;
                 foreach (var template in templates)
                 {
-                    if (template.PreferredMod is ushort preferred && item.Item.Mods.Any(mod => mod.Hash == preferred)) continue;
+                    if (template.PreferredMod is ushort preferred)
+                    {
+                        bool hasPreferred = false;
+                        for (int j = 0; j < allMods.Count; j++)
+                            if (allMods[j].Hash == preferred) { hasPreferred = true; break; }
+                        if (hasPreferred) continue;
+                    }
                     // One synthetic socket per host/GEPL occurrence. It is unaffected by another host, active gem
                     // socket or passive node and is unique even if an item carries the same mod twice.
                     int socket = -1 - sourceSlot++;

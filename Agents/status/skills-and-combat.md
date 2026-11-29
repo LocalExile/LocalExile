@@ -5,6 +5,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Arc and nova spell proxies use the supported skill and current time for enemy block and Overpowered.
 - Storm Call: each landing sets a marker that strikes when the duration ends and calls down the others.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Holy Sweep's art: base `skill_art_variation` 2 plus the worn effect's value.
@@ -189,7 +190,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Lifetap Support and Blood Magic publish converted wire `life_cost` / `life_cost_per_minute` (zeroing wire mana cost)
   so the client spends Life only; Blood Magic also removes all Mana, gives 10% more maximum Life and reserves Life
   instead of Mana. Docs: [25](../docs/protocol/25-gem-supports.md).
-- Movement, travel and stance skill cooldowns read their recovery stats. Spell and curse costs read their efficiency.
+- Movement, travel and stance skill cooldowns read their recovery stats.
+  Attack, spell, skill, life and curse costs read their efficiency.
   Mark waivers, Cannibalistic Rite, the Covenant and Rathpith Globe use the server's resource admission.
 - Vile Reinvigoration grants Energy Shield regeneration during the recent-kill window (checked offline).
 - Energy Shield skill costs (Energy Blade, Wild Strike of Extremes, Replica Covenant) and Eldritch Battery: costs paid
@@ -210,7 +212,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   [RE terminal geometry](../docs/re/projectiles/tornado-geometry.md).
 - Kinetic Bolt's zig-zags (including multi-projectile volley parity). Docs: [11](../docs/protocol/11-skills.md) Â§10.
 - Mirage Archer spawns non-blocking on the client (`Positioned.blocking = false`, `flags1 0x08`) so it does not trap
-  player movement onto diagonals. Docs: [11](../docs/protocol/11-skills.md) Â§10.
+  player movement onto diagonals. Its attacks select the nearest eligible target within 80 cells through the area grid.
+  Docs: [11](../docs/protocol/11-skills.md) Â§10.
 - Ice Nova of Frostbolts expands from up to two active player Frostbolt projectiles near the aimed point with its native
   more-damage multiplier (not checked live). Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Double Strike of Momentum gains stages per started pair of swings, including Multistrike repeats. The stage counter,
@@ -306,7 +309,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Passive-triggered skills: Ancestral Commander's Spirit chieftains.
   Docs: [11](../docs/protocol/11-skills.md) Â§10f, [20](../docs/protocol/20-damage.md) Â§2e.
 - Player minions: Conviction novas, Multistrike, Ruthless and Melee Splash. Docs: [11](../docs/protocol/11-skills.md) Â§10h.
-  Infernal Legion causes self-burn and burning damage nearby, and Minion Instability explodes a living minion at Low Life.
+  Infernal Legion causes self-burn and burning damage nearby. The only living minion receives the linked
+  Companionship reduction against self-burn. Minion Instability explodes a living minion at Low Life.
 - Life Recoup. Docs: [20](../docs/protocol/20-damage.md) Â§5.
 - Master Toxicist, Call to Arms, chaos pair resistances, chaos Energy Shield opt-out; Mana Recoup before Ward.
 - Ancestral Commander defences. Docs: [Ancestral Commander](../docs/game/ancestral-commander.md),
@@ -347,6 +351,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Wraithlord counts socketed Ghastly Eyes ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Holy Strike summons weapon copies ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Holy Relic nova reaches allies ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
+- Behead steals one rare modifier from a player melee weapon strike kill and refreshes it on supported hits.
+- Communion adds flat physical damage to supported spell hits per living permanent minion.
+- Standard and Royale Summon Phantasm Support use their own trigger chances and gem levels.
 - Phantasmal Might follows active Phantasms ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Equipped summons use active sources ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
 - Link skills affect allied players in the same instance.
@@ -605,6 +612,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   attack/spell block, suppression, charge and automatic-flask event bookkeeping.
   Blocked monster hits retain flask charge gain from being hit.
   Real and synthetic blocks recover Life, Mana and Energy Shield before damage, with shared recovery caps.
+  Incoming player stuns and block recovery cover melee, ranged, spell and non-physical hits with 50% ES stun avoidance.
+  Melee thorns return damage to melee attackers, and Ring 3 equipping and stats require `enable_ring_slot_3`.
   Docs: [11](../docs/protocol/11-skills.md) Â§5â€“6.
 - Critical-strike elemental resistance rules (Inevitable Judgement). Docs: [20](../docs/protocol/20-damage.md) Â§4.
 - Client Buff descriptor research (#370, #466, offline only).

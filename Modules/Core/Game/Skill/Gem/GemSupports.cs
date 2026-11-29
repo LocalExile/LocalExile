@@ -52,7 +52,7 @@ public sealed class GemSupports
     public IEnumerable<Candidate> ItemCandidates(Item host, ModCatalog mods)
     {
         int source = host.Sockets.Count;
-        foreach (var itemMod in host.Mods)
+        foreach (var itemMod in ItemModStats.AllMods(host))
         {
             if (mods.ByHash(itemMod.Hash) is not { } mod) continue;
             var grants = mod.GrantedEffectLevels.Where(row => row >= 0 && row < _grantedLevels.Length)

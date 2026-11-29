@@ -13,6 +13,8 @@ public readonly record struct StunHit(double Damage, int ThresholdReductionPct =
     public int DoubleDurationChance { get; init; }
     public int FinalDurationPct { get; init; }
     public int LifeGainedOnStun { get; init; }
+    public int AggravateBleedChance { get; init; }
+    public long? AggravateBleedsUpTo { get; init; }
     public Action? OnStun { get; init; }
     public Action<double>? OnStunDuration { get; init; }
 }
@@ -68,6 +70,15 @@ public static class HitReaction
             if (hit.LifeGainedOnStun > 0) Game.GainLifeOnStunLocked(owner, hit.LifeGainedOnStun);
             if (m.Effects[Stat.EnemyGrantXRageOnStun] is > 0 and var rage)
                 Game.RageOnMarkedStunLocked(owner, rage, now);
+        }
+        // Bleeding Mastery ("X% chance to Aggravate Bleeding on targets you Stun with Attack Hits"):
+        // settle elapsed bleed damage before aggravating, and only aggravate bleeds that existed before this hit.
+        if (hit.AggravateBleedChance > 0 && !m.Dead && m.Life > 0 && m.Bleeds.Stacks == 1 && m.Bleeds.Burning)
+        {
+            Game.SettleBleeding(m, now);
+            if (m.Bleeds.HasActiveUpTo(hit.AggravateBleedsUpTo)
+                && RandomRolls.Chance(hit.AggravateBleedChance, 100, random))
+                m.Bleeds.Aggravate(hit.AggravateBleedsUpTo);
         }
         // "Melee Hits which Stun have X% chance to Fortify" (wiki Fortification): a stun from a melee hit that did not
         // already Fortify it rolls the chance once and grants the hit's damage-based stacks. A stun during a running
@@ -177,12 +188,17 @@ public static partial class Game
         }
         bool guaranteed = stunning > 0 && fullLife && (Get(Stat.AlwaysStunEnemiesThatAreOnFullLife) > 0
             || tinctureWeapon && Get(Stat.AlwaysStunEnemiesThatAreOnFullLifeWithTincturedWeapons) > 0);
+        bool attack = !spell && (effect < 0 || SkillsFor(player).IsAttack(effect));
+        int aggravateBleedChance = attack && Get(Stat.KeystoneCrimsonDance) == 0
+            ? Math.Clamp(Get(Stat.AggravateBleedingOnAttackStunChancePct), 0, 100) : 0;
         return new(stunning, ActorScale.Saturate(thresholdReduction), ActorScale.Saturate(duration), melee, player,
             Guaranteed: guaranteed, Skill: own)
         {
             DoubleDurationChance = Get(Stat.ChanceToDoubleStunDurationPct),
             FinalDurationPct = finalDuration,
             LifeGainedOnStun = Get(Stat.GainXLifeOnStun),
+            AggravateBleedChance = aggravateBleedChance,
+            AggravateBleedsUpTo = aggravateBleedChance > 0 ? m.Bleeds.LatestAppliedId : null,
         };
     }
 }

@@ -105,6 +105,7 @@ public sealed partial class PlayerInventories
     private readonly Lock _lock = new();
     private readonly GemSourceLifetimes.SourceStore _gemSourceLifetimes = new();
     private string? _owner;   // the character whose save this is; null while the start kit is being built
+    private Guid? _characterId;  // immutable account_characters.id this cached inventory belongs to
     private ModCatalog? _mods;  // to save mods by their Mods.dat Id
     private Item? _startWeapon;
     CharacterSaves.OpeningTutorial? newTutorial;
@@ -235,6 +236,7 @@ public sealed partial class PlayerInventories
         InventoryItem updated;
         lock (_lock)
         {
+            if (_offered.ContainsKey(itemId)) return null;
             if (!_items.TryGetValue(row, out var list)) return null;
             int at = list.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
@@ -320,6 +322,19 @@ public sealed partial class PlayerInventories
     Placement? PlaceCore(byte row, int x, int y, Func<Item, Shape?> shapeOf, out string why, bool one = false, bool expandedAllowed = false,
         InventoryItem? incoming = null, bool preview = false, bool allowDisplace = true, Player? player = null)
     {
+        if (!preview && player is not null && GameEvents.InventoryRefusal.Any)
+        {
+            Item? candidate = incoming?.Item;
+            if (candidate is null)
+                lock (_lock) candidate = ItemsIn(Cursor).FirstOrDefault()?.Item;
+            if (candidate is not null)
+                foreach (var (owner, run) in GameEvents.InventoryRefusal.Subscribers(player))
+                {
+                    string? refused = null;
+                    GameEventOwners.Guard(owner, nameof(GameEvents.InventoryRefusal), () => refused = run(player, row, candidate));
+                    if (refused is not null) { why = refused; return null; }
+                }
+        }
         lock (_lock)
         {
             why = "";
@@ -367,6 +382,7 @@ public sealed partial class PlayerInventories
             if (inTheWay.Any(i => _offered.ContainsKey(i.Id))) { why = "an item offered for sale is in the way"; return null; }
             bool canMerge = inTheWay is [var mergeTarget] && mergeTarget.Item.TypeHash == held.Item.TypeHash
                 && held.Item.MercenaryContract is null && mergeTarget.Item.MercenaryContract is null
+                && held.Item.ContentData is not { Count: > 0 } && mergeTarget.Item.ContentData is not { Count: > 0 }
                 && shape.MaxStack > 1 && mergeTarget.Item.StackSize < shape.MaxStack;
             if (!allowDisplace && inTheWay.Count > 0 && !canMerge) { why = "cell is occupied"; return null; }
             if (inTheWay is [var lockedTarget] && lockedTarget.Item.MercenaryLocked && !IsPermanentMercenaryRow(row))
@@ -377,6 +393,7 @@ public sealed partial class PlayerInventories
             int amount = one ? 1 : held.Item.StackSize;
             if (inTheWay is [var under] && under.Item.TypeHash == held.Item.TypeHash
                 && held.Item.MercenaryContract is null && under.Item.MercenaryContract is null
+                && held.Item.ContentData is not { Count: > 0 } && under.Item.ContentData is not { Count: > 0 }
                 && shape.MaxStack > 1 && under.Item.StackSize < shape.MaxStack)
             {
                 int moved = Math.Min(amount, shape.MaxStack - under.Item.StackSize);
@@ -846,7 +863,8 @@ public sealed partial class PlayerInventories
         uint[] removed;
         lock (_lock)
         {
-            if (!_items.TryGetValue(row, out var list) || list.Count == 0) return [];
+            if (!_items.TryGetValue(row, out var list) || list.Count == 0
+                || list.Any(i => _offered.ContainsKey(i.Id))) return [];
             removed = [.. list.Select(i => i.Id)];
             list.Clear();
             if (row == Cursor) _heldFrom = null;
@@ -865,6 +883,7 @@ public sealed partial class PlayerInventories
         lock (_lock)
         {
             var list = ItemsIn(row);
+            if (list.Any(i => _offered.ContainsKey(i.Id))) return ([], []);
             removed = [.. list.Select(i => i.Id)];
             list.Clear();
             foreach (var (x, y, item) in items)
@@ -1167,6 +1186,7 @@ public sealed partial class PlayerInventories
     {
         lock (_lock)
         {
+            if (_offered.ContainsKey(itemId)) return null;
             var items = ItemsIn(row);
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
@@ -1202,7 +1222,7 @@ public sealed partial class PlayerInventories
         {
             var items = ItemsIn(row);
             for (int i = 0; i < items.Count; i++)
-                if (!items[i].Item.Identified && items[i].Item.Components.Contains("Mods"))
+                if (!items[i].Item.Identified && !_offered.ContainsKey(items[i].Id) && items[i].Item.Components.Contains("Mods"))
                     identified.Add(items[i] = items[i] with { Item = items[i].Item with { Identified = true } });
         }
         if (identified.Count > 0) Persist();
@@ -1216,6 +1236,7 @@ public sealed partial class PlayerInventories
         InventoryItem? result = null;
         lock (_lock)
         {
+            if (_offered.ContainsKey(itemId)) return null;
             var items = ItemsIn(row);
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
@@ -1296,8 +1317,8 @@ public sealed partial class PlayerInventories
         int max = Math.Max((int)shape.MaxStack, 1), left = item.StackSize;
         var changed = new List<InventoryItem>();
         var added = new List<InventoryItem>();
-        if (max > 1 && item.MercenaryContract is null)
-            foreach (var s in items.Where(i => i.Item.MercenaryContract is null && i.Item.TypeHash == item.TypeHash && i.Item.StackSize < max).OrderByDescending(i => i.Item.StackSize).ToList())
+        if (max > 1 && item.MercenaryContract is null && item.ContentData is not { Count: > 0 })
+            foreach (var s in items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.MercenaryContract is null && i.Item.ContentData is not { Count: > 0 } && i.Item.TypeHash == item.TypeHash && i.Item.StackSize < max).OrderByDescending(i => i.Item.StackSize).ToList())
             {
                 if (left == 0) break;
                 int take = Math.Min(left, max - s.Item.StackSize);
@@ -1450,20 +1471,31 @@ public sealed partial class PlayerInventories
     public Action? Changed;
 
     private static readonly ConcurrentDictionary<string, int> ClassRows = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, Guid> CharacterIds = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The character's class (Characters.dat row), for its start kit: set when it connects, before its items
-    /// are first used. Items kept in memory without a save file belonged to a deleted character of the same name (Auth
-    /// sets the save aside, and every character's items are saved as soon as they exist), so they are dropped.</summary>
-    public static void SetClass(string character, int characterRow)
+    /// <summary>The character's class (Characters.dat row) and immutable id, set when it connects before its items are
+    /// first used. Cached per-name state belonging to a deleted or renamed character of the same name (missing save or a
+    /// different <paramref name="characterId"/>) is dropped so a rename/delete+reuse never serves another character's items.</summary>
+    public static void SetClass(string character, int characterRow, Guid? characterId = null)
     {
         ClassRows[character] = characterRow;
-        if (CharacterSaves.Load(character) is not null) return;
-        CharacterSaves.ForgetExperience(character);   // a deleted character's, if any
+        bool identityChanged = false;
+        if (characterId is Guid id)
+        {
+            if (CharacterIds.TryGetValue(character, out var previousId) && previousId != id)
+                identityChanged = true;
+            if (ByCharacter.TryGetValue(character, out var existing) && existing._characterId is Guid ownerId && ownerId != id)
+                identityChanged = true;
+            CharacterIds[character] = id;
+        }
+        if (!identityChanged && CharacterSaves.Load(character) is not null) return;
+        CharacterSaves.ForgetExperience(character);   // a deleted or renamed character's, if any
+        CharacterEquipmentState.Replaced(character);
         if (ByCharacter.TryRemove(character, out var gone))
         {
             gone._stale = true;
             gone._gemSourceLifetimes.RetireOwner();
-            Console.WriteLine($"[gateway] {character}: no save any more (deleted?), items start over");
+            Console.WriteLine($"[gateway] {character}: {(identityChanged ? "character identity changed" : "no save any more (deleted?)")}, items reloaded");
         }
     }
 
@@ -1512,6 +1544,7 @@ public sealed partial class PlayerInventories
             var saved = FromSave(name, catalog);
             var inv = saved ?? StartKit(catalog, folder, ClassRows.GetValueOrDefault(name, 1));
             inv._owner = name;
+            inv._characterId = CharacterIds.TryGetValue(name, out var cid) ? cid : null;
             inv._mods = catalog.Mods;
             if (saved is null) Saves.Atomically(() =>
             {
@@ -1545,6 +1578,12 @@ public sealed partial class PlayerInventories
                 .Select(i => i with { X = _offered[i.Id].X, Y = _offered[i.Id].Y })];
     }
 
+    /// <summary>Whether <paramref name="itemId"/> is currently locked in an open vendor sale or player trade offer.</summary>
+    public bool IsOffered(uint itemId)
+    {
+        lock (_lock) return _offered.ContainsKey(itemId);
+    }
+
     /// <summary>
     /// Offers an item for sale at (x, y) of the offer window. An item in an inventory stays in its cell, as the greyed
     /// imprint; the held item goes back to the main inventory cell it was picked up from (or the first free one) and waits
@@ -1557,7 +1596,7 @@ public sealed partial class PlayerInventories
         bool moved = false;
         lock (_lock)
         {
-            if (row == MercenaryTemporary || _offered.ContainsKey(itemId) || ItemsIn(row).FirstOrDefault(i => i.Id == itemId) is not { } it
+            if (IsMercenaryRow(row) || _offered.ContainsKey(itemId) || ItemsIn(row).FirstOrDefault(i => i.Id == itemId) is not { } it
                 || it.Item.MercenaryLocked || it.Item.SkinTransferSource is not null || it.Item.Sockets.Any(s => s.Gem is not null)) return null;
             if (row == Cursor)
             {

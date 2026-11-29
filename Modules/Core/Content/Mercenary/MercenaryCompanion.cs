@@ -455,6 +455,11 @@ public sealed partial class MercenaryModule
         return (actorSkills, removed);
     }
 
+    /// <summary>Whether a hit's target is a Mercenary (it was created with a build) or a Rogue Exile.</summary>
+    static bool IsMercenaryOrRogueExile(Player player, SpawnedMonster target) =>
+        player.Instance?.World.MonsterOrigins.TryGetValue(target.ObjectId, out var origin) == true
+        && (origin.Object.MercenaryBuild != 0 || origin.Object.Stats?.Any(s => s.Key == Stat.IsRogueExile && s.Value > 0) == true);
+
     static double ScaleCooldown(double baseSeconds, IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? supp)
     {
         if (baseSeconds <= 0) return 0;
@@ -656,6 +661,10 @@ public sealed partial class MercenaryModule
                 commonMore *= LuminaryBonusesOf(player).MercenaryDamageMoreFactor(computed.EquippedUniqueCount);
 
             static double MulMore(double acc, int pct) => pct != 0 ? acc * Math.Max(0.0, 1.0 + pct / 100.0) : acc;
+
+            if (target is not null && computed.StatValues.GetValueOrDefault(Stat.MapAlliedMercenaryDamagePlusPctFinalVsMercenariesAndRogueExiles)
+                is int vsMercs and not 0 && IsMercenaryOrRogueExile(player, target))
+                commonMore = MulMore(commonMore, vsMercs);
 
             // Avoid double-applying ActiveSkillDamagePlusPctFinal if BossKits.AttackFor already baked it into a fallback hit
             bool rebuiltFromWeapon = isAttack && hand is not null && !hand.LocalDamage.IsZero;
@@ -2230,6 +2239,10 @@ public sealed partial class MercenaryModule
                     $"0x02bd remove dead mercenary object 0x{objId:x}", objId, m, RemovesObject: true));
             player.Minions.OutputQueue.Add(new(InstanceMercenaries.AreaSetDead(key),
                 $"0x02c9 ruleset 0xa2 sub 5 mercenary key {key} died"));
+            player.Minions.OutputQueue.Add(new(
+                InstanceEntities.PlayerMinionsChange(player.Id,
+                    [new(comp.EntityId, 0, MercenaryMinionType)], CanDetonateMines(player)),
+                $"0x02bc player minion remove mercenary 0x{comp.EntityId:x}"));
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(comp.EntityId),
                 $"0x02bd remove dead mercenary 0x{comp.EntityId:x}", comp.EntityId, m, RemovesObject: true));
         }
