@@ -358,6 +358,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Critical hits summon wolves from Pack Mentality or the Cleave/Reave weapon passive, and tigers from Huntleader.
 - Item and passive Raise Spiders share nearby corpse selection, including corpses removed from the live monster index.
 - Radiant Crusade's Sentinel of Radiance arrives when the summon cast releases in Standard and Ruthless.
+- Spirit Chieftain Leadership scales with allocated tattoos of its own tribe.
 - The Shattered Divinity ascendancy passive summons the Greater Harbinger of Directions with its projectile buffs.
 - Equipment-granted Bear Trap, Wintertide Brand, Decoy Totem, Smite, Frostblink, Summon Stone Golem, Convocation,
   Enduring Cry and Intimidating Cry use their existing skill actions. A restored golem retains its equipment source.

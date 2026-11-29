@@ -157,7 +157,9 @@ public static partial class Game
         int Player(uint key) => stats.GetValueOrDefault(key);
         int Own(uint key) => own.GetValueOrDefault(key);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own, minion: true);
-        long effectPct = 100L + (long)Own(Stat.AncestralEmbraceEffectPlusPctPerTukohamaTattoo) * Player(Stat.NumTukohamaTattoos);
+        long effectPct = 100;
+        foreach (var (count, effectPerTattoo) in TribeTattooStats)
+            if (Own(effectPerTattoo) is int perTattoo and not 0) effectPct += (long)perTattoo * Player(count);
         var bonuses = effectPct == 100 ? leadership.Stats : leadership.Stats
             .Select(stat => (stat.Stat, ActorScale.Saturate((long)(stat.Value * (double)effectPct / 100)))).ToArray();
         if (!player.SpiritChieftains.TryTrigger(now, plan, leadership.Row, bonuses, seconds)) return false;
