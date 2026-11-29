@@ -51,7 +51,7 @@ public static partial class Game
             var effects = body.Effects;
             int Skill(uint key) => GolemStat(action.Stats, key);
             int Owner(uint key) => GolemStat(minion.Player, key);
-            if (GolemIgnoresDots(minion) || effects[Stat.BaseCannotBeDamaged] != 0
+            if (GolemIgnoresDots(minion) || MinionRecentlySummonedImmune(minion, now) || effects[Stat.BaseCannotBeDamaged] != 0
                 || effects[Stat.DamageCannotBeReflected] != 0 || Skill(Stat.DamageCannotBeReflected) != 0
                 || Owner(Stat.MinionsDamageCannotBeReflected) != 0
                 || critical && (effects[Stat.CriticalStrikeDamageCannotBeReflected] != 0 || Skill(Stat.CriticalStrikeDamageCannotBeReflected) != 0)
@@ -65,6 +65,8 @@ public static partial class Game
                 + Owner(Stat.MinionsReflectedDamageTakenPlusPct) + Owner(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)) / 100d);
             double reflectable = Math.Max(0, 1 - (Owner(Stat.MinionsHaveMinusPctOfThierDamageCannotBeReflected)
                 + Owner(Stat.PctOfYourAndYourMinionsDamageCannotBeReflected)
+                + Owner(phys ? Stat.PctOfYourAndYourMinionsPhysicalDamageCannotBeReflected
+                    : Stat.PctOfYourAndYourMinionsElementalDamageCannotBeReflected)
                 + (double)Skill(Stat.MinusPctOfYourDamageCannotBeReflected)) / 100d);
             double mitigated = basis;
             if (phys)

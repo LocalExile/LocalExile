@@ -106,6 +106,8 @@ public static partial class Game
                 corpse.CreatedAsCorpse = corpse.Dead = true;
                 corpse.Life = 0;
                 corpse.NoRewards = true;
+                double now = AreaTime(player);
+                NotePlayerSpawnedCorpseLocked(player, id, corpse.Walk.Position(now), now);
                 corpses.Enqueue(id);
                 while (corpses.Count > maximum)
                 {

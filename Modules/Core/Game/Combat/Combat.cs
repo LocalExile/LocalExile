@@ -2275,7 +2275,7 @@ public static partial class Game
         if (SkillsFor(player).HasType(effect, "Mark"))
             player.RecentEvents.Record("cast_a_mark_spell", acceptedAt);
         if (SkillsFor(player).HasType(effect, "Minion"))
-            player.RecentEvents.Record(UsedMinionSkillRecently, acceptedAt);
+            player.RecentEvents.Record(StatConditions.UsedMinionSkill, acceptedAt);
         if (SkillsFor(player).IsBrand(effect))
             RecordBrandSkillUsedLocked(player, acceptedAt);
         SpiritBurstOnSkillUse(player, aim, acceptedAt);

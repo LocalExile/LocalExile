@@ -122,8 +122,10 @@ public static partial class Game
             (long)GolemStat(gem.Stats, Stat.BaseNumberOfChampionsOfLightAllowed)
             + GolemStat(playerStats, Stat.BaseNumberOfChampionsOfLightAllowed), playerStats), 0, 200);
 
-    static void RemoveReservationFighterLocked(Player player, GolemState.Golem fighter, double now)
+    static void RemoveReservationFighterLocked(Player player, GolemState.Golem fighter, double now, bool dies = true)
     {
+        if (dies && !fighter.Monster.Dead && fighter.Monster.Life > 0)
+            OwnedMinionDeathEffectsLocked(player, fighter, now);
         ClearSkitterAuraLocked(fighter);
         player.Reservations.Fighters.Remove(fighter.Id);
         player.Reservations.Until.Remove(fighter.Id);

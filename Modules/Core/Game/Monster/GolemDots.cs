@@ -51,7 +51,8 @@ public static partial class Game
         var m = golem.Monster;
         if (!(to > from) || !GolemCurrent(player, golem) || m.Dead || m.Life == 0) return;
         bool elementalImmune = GolemElementalImmune(golem);
-        bool ignoresDots = GolemIgnoresDots(golem) || m.Effects[Stat.BaseCannotBeDamaged] != 0;
+        bool ignoresDots = GolemIgnoresDots(golem) || m.Effects[Stat.BaseCannotBeDamaged] != 0
+            || MinionRecentlySummonedImmune(golem, to);
         double companionshipReduction = CompanionshipDamageTaken(player, golem, to);
         double supportReduction = GolemMeatShieldDamageFactor(golem) * companionshipReduction;
         double linkDamageTaken = MinionLinkDamageTaken(player, golem, Math.BitDecrement(to));

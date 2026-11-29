@@ -220,6 +220,7 @@ public static partial class Game
         target.FlinchUntil = old.FlinchUntil;
         target.StunImmuneUntil = old.StunImmuneUntil;
         replacement.OnslaughtUntil = oldGolem.OnslaughtUntil;
+        replacement.UnholyMightUntil = oldGolem.UnholyMightUntil;
         if (double.IsFinite(old.BusyUntil) && old.BusyUntil > now) target.BusyUntil = old.BusyUntil;
         if (oldGolem.HolyRegenerationUntil > now)
         {
@@ -578,6 +579,13 @@ public static partial class Game
 
     // dies: the body of a summon that ended in play stays for SummonBodySeconds with its life at 0 (RemoveMinionBodiesLocked
     // takes it away); otherwise it is removed at once.
+    static void RetireGolemWithDeathEffectsLocked(Player player, GolemState.Golem golem, double now)
+    {
+        if (!golem.Monster.Dead && golem.Monster.Life > 0)
+            OwnedMinionDeathEffectsLocked(player, golem, now);
+        RemoveGolemLocked(player, golem, now);
+    }
+
     static void RemoveGolemLocked(Player player, GolemState.Golem golem, double now, bool reconcileBlessing = true) =>
         RemoveGolemBodyLocked(player, golem, now, reconcileBlessing, dies: false);
 
@@ -741,10 +749,10 @@ public static partial class Game
             foreach (var golem in player.Golems.All.Values.ToArray())
             {
                 if (!sources.TryGetValue(golem.Source, out int effect) || effect != golem.Definition.Effect)
-                { RemoveGolemLocked(player, golem, now); changed = true; continue; }
+                { RetireGolemWithDeathEffectsLocked(player, golem, now); changed = true; continue; }
                 var gem = SupportedSkill(player, golem.Source);
                 if (!gem.RequirementsMet || !MinionFamilyAllowed(n => GolemStat(playerStats, n), "Golem"))
-                { RemoveGolemLocked(player, golem, now); changed = true; continue; }
+                { RetireGolemWithDeathEffectsLocked(player, golem, now); changed = true; continue; }
                 if (golem.Monster.Dead)
                 {
                     continue;
@@ -761,7 +769,7 @@ public static partial class Game
             }
             int limit = player.Golems.All.Values.Select(g => g.Limit).DefaultIfEmpty(0).Max();
             foreach (var surplus in player.Golems.All.Values.OrderByDescending(g => g.SummonedAt).Skip(limit).ToArray())
-            { RemoveGolemLocked(player, surplus, now); changed = true; }
+            { RetireGolemWithDeathEffectsLocked(player, surplus, now); changed = true; }
             await RefreshGolemBuffs(player);
         }
         foreach (var golem in rebuild)
