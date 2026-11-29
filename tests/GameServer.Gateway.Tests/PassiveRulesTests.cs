@@ -61,11 +61,20 @@ public sealed class PassiveRulesTests
         Assert.Equal(0, Game.DamagePlayerHitTyped(player, 0, 0, 60, 2, stats, chaos));
         Assert.Equal(140u, player.EnergyShield.Current);
 
-        // Mana recoup counts the damage Ward takes, and pays it over three seconds with Nine Lives' recoup stat.
+        // Mana recoup counts the damage Ward takes, pays it over three seconds with Nine Lives' recoup stat,
+        // and scales with ManaRecoveryRatePlusPct.
         player.Ward.SetMaximum(1000);
         stats[Stat.DamageTakenGoesToManaPct] = 25;
+        stats[Stat.ManaRecoveryRatePlusPct] = 50;
         Assert.Equal(0, Game.DamagePlayerHitTyped(player, 100, 0, 0, 3, stats, DamagePacket.Of(DamageType.Physical, 100, 100)));
-        Assert.Equal(25, Game.ResourceEffectsOf(player).Mana.Take(7), 6);
+        Assert.Equal(37, Game.ResourceEffectsOf(player).Mana.Take(7), 6);
+        stats[Stat.ManaRecoveryRatePlusPct] = -40;
+        Assert.Equal(0, Game.DamagePlayerHitTyped(player, 100, 0, 0, 8, stats, DamagePacket.Of(DamageType.Physical, 100, 100)));
+        Assert.Equal(15, Game.ResourceEffectsOf(player).Mana.Take(12), 6);
+        stats[Stat.ManaRecoveryRatePlusPct] = -100;
+        Assert.Equal(0, Game.DamagePlayerHitTyped(player, 100, 0, 0, 13, stats, DamagePacket.Of(DamageType.Physical, 100, 100)));
+        Assert.Equal(0, Game.ResourceEffectsOf(player).Mana.Take(17), 6);
+        stats.Remove(Stat.ManaRecoveryRatePlusPct);
         Assert.Equal(4, Game.ManaRecoupSeconds(_ => 0));
         Assert.Equal(3, Game.ManaRecoupSeconds(key => key == Stat.RecoupEffectsApplyOver3SecondsInstead ? 1 : 0));
         var quick = new ManaRecoupState();
