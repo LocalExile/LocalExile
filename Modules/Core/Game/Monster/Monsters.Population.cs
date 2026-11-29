@@ -57,7 +57,8 @@ public static partial class Game
     public static void PlanPopulationAhead(Player player)
     {
         if (Environment.GetEnvironmentVariable("Game_MONSTERS") == "0" || player.Instance.Monsters is not null
-            || CaptureTour.Active(CharacterName(player)) || Monsters.Error is not null) return;
+            || CaptureTour.Active(CharacterName(player)) || Monsters.Error is not null
+            || MapModsOf(player)?.Get(Stat.MapNukeEverything) > 0) return;
         var layout = ArrivalLayout(player).Layout;
         if (layout.Walkable is null || layout.Id == Sirus.Area
             || Packs.For(layout.Id) is not { } area || (area.Scattered.Count == 0 && area.Pool.Count == 0 && area.Bosses.Count == 0)) return;

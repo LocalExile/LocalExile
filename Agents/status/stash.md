@@ -107,10 +107,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Crafting cells.** Delve crafting cells accept equipment, support swaps and retain their contents after reload.
   Lioneye's Watch now creates a guild stash beside its personal stash.
   Persistence checks pass; the real client opened the city guild stash and loaded its guild tab.
-- **Blight tab:** oils in their slots, the anoint cell, the oil cells and the 60-cell map row (blighted maps only)
-  take their items and keep them after a relog; Ctrl + click on an oil (`C→S 0xf5`) moves it to the inventory, or one
-  oil to a free oil cell while the anoint cell holds an item, and Ctrl + click on a blighted map fills the map row
-  (live 2026-11-24).
+- **Blight tab:** oils in their slots, the anoint cell, oil cells (incl. Reflective Oil `UseType 2` → cell `78`), and
+  the 60-cell map row (blighted maps only) take items and persist after relog; Ctrl + click (`C→S 0xf5`) routes oils
+  and blighted maps (live 2026-11-24). Anointing from the Blight tab (`C→S 0x026b`) is wired offline (live pending).
   Delve sockets (colour 6) now accept only Fossils and reject skill gems (offline verified; live client check pending).
 
 ## Not working yet
