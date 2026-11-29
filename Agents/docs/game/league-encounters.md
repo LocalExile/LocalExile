@@ -61,6 +61,25 @@ data. Cremation's geyser (CorpseErruption, 3.29.3c 0x141adbae0) drops each proje
 of 10 to twice the skill's radius from the geyser; it does not aim at anyone. Its projectile is a child action's
 (vtable +0x540, 0x141310400), the `...Gore` row when `monster_projectile_variation` is set; the base row is unresolved.
 
+## Ultimatum
+
+The module places one instance-owned kill trial for `map_area_contains_ultimatum` in a map.
+The Trialmaster is each connection's NPC view; trial progress, spawned actors and banked rewards belong to the instance.
+Confirmed `0x016b` choices start a wave; `0x016a` takes rewards from completed rounds once.
+Leaving or dying during a started trial forfeits those rewards and removes its living actors.
+
+The native preview is a manager-1 inventory, created before its ruleset binding and altar-wake event.
+Removing an inventory before its first create throws in the client's `0x141d65a40` path.
+The numeric choices use client modifier rows, including the wave life/damage rows; Lethal Rare Monsters adds two affixes.
+The resistance choice projects the legacy `resist_all_%` into the monster combat model's elemental resistance stat.
+
+This remains partial: survival, altar defence, circles, daemon/player choices, time stop and party voting are absent.
+Inscription conversion, full reward selection and the Trialmaster's authored encounter remain unimplemented.
+The kill population (up to 24 actors), radius (70 cells) and currency/catalyst reward weights are server calibration.
+Ten-round completion, a generated Trialmaster actor and payouts do not establish normal combat or reward parity.
+The thirteen-round Atlas variant needs further modifier executors.
+Unsupported named content remains in map-opening diagnostics; this does not close #505.
+
 ## Abyss
 
 From two official captures (a level 61 and a level 45 area, 72 crack creates). The pieces stand on a lattice of 125 world
