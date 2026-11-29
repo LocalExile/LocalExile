@@ -1009,7 +1009,7 @@ public static partial class Game
                 hitChance = AttackHitChanceAt(player, id, m, now, accuracy, caster);
                 if (!m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) return;
             }
-            if (MonsterBlocks(m, AreaRng(player), spell: !attack, now: 0, skill: null, attacker: caster)) return;
+            if (MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, attacker: caster)) return;
             var addedPhysical = PoachersAddedPhysical(m, now);
             var contactHit = hit;
             if (!addedPhysical.IsZero)
