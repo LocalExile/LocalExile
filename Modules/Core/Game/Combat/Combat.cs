@@ -6003,10 +6003,12 @@ public static partial class Game
             player.ProjectileEpoch, now + durationSeconds, stunUntil, stunAvoidance, noInterrupt, noKnockback));
     }
 
-    static ActiveSkillImmunity? CurrentActiveSkillImmunity(Player player, double now) =>
+    static ActiveSkillImmunity? CurrentActiveSkillImmunity(Player player, double now, bool includeStunAvoidanceRepeats = false) =>
         ActiveSkillImmunities.TryGetValue(player, out var active)
-            && now < active.Until && active.Action == player.ActionCount
+            && active.Action == player.ActionCount
             && active.Recovery == player.ActionInterruptionGeneration && active.Epoch == player.ProjectileEpoch
+            && (now < active.Until || includeStunAvoidanceRepeats && active.StunAvoidancePct != 0
+                && MeleeRepeatUses.TryGetValue(player, out var use) && player.NextAttackAt == use.End && now < use.End)
             ? active : null;
 
     static bool PaidChannelHasSkillStat(Player player, uint stat) =>
@@ -6015,7 +6017,7 @@ public static partial class Game
 
     static int ActiveSkillStunAvoidance(Player player, double now)
     {
-        var active = CurrentActiveSkillImmunity(player, now);
+        var active = CurrentActiveSkillImmunity(player, now, includeStunAvoidanceRepeats: true);
         if (active is not null && now < active.StunUntil) return 100;
         if (player.PaidChannel is { } channel && PaidChannelCurrent(player, channel))
         {
