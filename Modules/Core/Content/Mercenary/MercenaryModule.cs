@@ -111,6 +111,7 @@ public sealed partial class MercenaryModule : IModule
                 if (p.Companion?.EntityId == comp.EntityId) p.Companion = null;
             }
             PendingWarrants.Clear();
+            Plans.Clear();
             runs.Clear();
             toldEncounter.Clear();
             sentEncounterData.Clear();
@@ -133,6 +134,8 @@ public sealed partial class MercenaryModule : IModule
             lock (toldEncounter) toldEncounter.AddOrUpdate(player, new object());
             return (row, null);
         });
+        // The roll, once per instance and before its seed: the camp room is a generation input of both sides.
+        InstanceEvents.TerrainPluginStates.Add(id, PlanTerrain);
         GameEvents.AreaPopulated.Add(id, Place);
         GameEvents.PlayerEntered.Add(id, Enter);
         GameEvents.AreaTick.Add(id, _ => (player, seconds) => Tick(player, seconds));

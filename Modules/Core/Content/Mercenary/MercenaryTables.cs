@@ -82,11 +82,22 @@ public static class MercenaryTables
     static Dictionary<int, (int LevelReq, int AttackSpeedMult)[]> EffectAttackSpeedMultData = [];
 
     public static AreaMeta? AreaOf(string areaId) => AreasById.TryGetValue(areaId, out var meta) ? meta : null;
+    /// <summary>The WorldAreas Id of an area's HASH16, null for none.</summary>
+    public static string? AreaIdOf(ushort hash) => AreaIdsByHash.GetValueOrDefault(hash);
+    static readonly Dictionary<ushort, string> AreaIdsByHash = [];
     public static bool IsTownOrHideout(string areaId) => AreaOf(areaId) is { } m && (m.IsTown || m.IsHideout);
 
     /// <summary>The Rulesets rows of MercenaryEncounterRules (161) and MercenaryAreaRules (162), looked up by Id: a copy without
     /// the client rows then lists neither instead of a wrong row.</summary>
     public static byte? EncounterRulesRow { get; private set; }
+
+    /// <summary>MercenaryPlugin's TerrainPlugins id (<c>__col1</c>), null without the row. Its one-byte state, a
+    /// MercenaryClasses row, adds that class's camp room to the level (LevelGenerator.LeaguePluginFeature).</summary>
+    public static ushort? PluginId { get; private set; }
+
+    /// <summary>The camp room's line the Mercenary stands on, and the two its Trarthan Scarab of Infamy party stands on.</summary>
+    public const string SpawnMarker = "Metadata/Terrain/Leagues/Mercenaries/Objects/MercenarySpawnMarker",
+        PartyMarker = SpawnMarker + "PartyMember";
     public static byte? AreaRulesRow { get; private set; }
 
     /// <summary>The GrantedEffects row of the plain melee hit (MeleeAtAnimationSpeed): the swing a duel opponent falls back
@@ -120,6 +131,10 @@ public static class MercenaryTables
         FlavoursData = LoadFlavours();
         (FirstNamesData, SecondNamesData, WordsByHashData) = LoadWords();
         DisabledUniquesData = LoadDisabledUniques();
+        // Only with the game pack's MercenaryClasses (game-pack 6): the client builds the camp room from the state, so the
+        // Gateway must be able to as well.
+        PluginId = ClientTables.TableOrEmpty("TerrainPlugins").FirstOrDefault(r => r.TextOrNull("Id") == "MercenaryPlugin")
+            is { Table: not null } plugin && plugin.IntOrNull("__col1") is int pluginId && PackHasClasses() ? (ushort)pluginId : null;
         EncounterRulesRow = RulesetRow("MercenaryEncounterRules");
         AreaRulesRow = RulesetRow("MercenaryAreaRules");
         MeleeFallbackEffect = ClientTables.TableOrEmpty("GrantedEffects")
@@ -535,11 +550,17 @@ public static class MercenaryTables
     public static IReadOnlyList<(int Dx, int Dy)> PartyOffsets(int classRow) =>
         PartyOffsetsData.TryGetValue(classRow, out var offsets) ? offsets : [];
 
+    static bool PackHasClasses()
+    {
+        try { return File.Exists(GameServer.Data.Ggpk.GamePack.DefaultFile) && GameServer.Data.Ggpk.GamePack.Default.TryRead("Data/MercenaryClasses.datc64") is not null; }
+        catch (Exception e) when (e is IOException or InvalidDataException) { return false; }
+    }
+
     static IReadOnlyDictionary<int, IReadOnlyList<(int Dx, int Dy)>> LoadPartyOffsets()
     {
         if (!File.Exists(GameServer.Data.Ggpk.GamePack.DefaultFile))
             return new Dictionary<int, IReadOnlyList<(int Dx, int Dy)>>();
-        const string Marker = "Metadata/Terrain/Leagues/Mercenaries/Objects/MercenarySpawnMarker";
+        const string Marker = SpawnMarker;
         var armByFeature = new Dictionary<int, string>();
         foreach (var room in ClientTables.TableOrEmpty("ExtraTerrainFeatures"))
             if (room.Texts("ArmFiles").FirstOrDefault() is { } arm)
@@ -555,7 +576,7 @@ public static class MercenaryTables
                     || pack.TryRead(arm) is not { } bytes) continue;
                 var doodads = GameServer.Data.Terrain.RoomFile.Parse(GameServer.Data.Terrain.TerrainText.Decode(bytes)).Doodads;
                 if (doodads.FirstOrDefault(d => d.Type == Marker) is not { } main) continue;
-                var members = doodads.Where(d => d.Type == Marker + "PartyMember")
+                var members = doodads.Where(d => d.Type == PartyMarker)
                     .Select(d => ((int)MathF.Round(d.X - main.X), (int)MathF.Round(d.Y - main.Y))).ToArray();
                 if (members.Length > 0) offsets[kind.Index] = members;
             }
@@ -857,6 +878,7 @@ public static class MercenaryTables
             if (r.TextOrNull("Id") is not { Length: > 0 } id) continue;
             map[id] = new AreaMeta(id, r.IntOrNull("Act") ?? 0, r.IntOrNull("AreaLevel") ?? 1,
                 r.IntOrNull("IsTown") is > 0, r.IntOrNull("IsHideout") is > 0);
+            if (r.IntOrNull("HASH16") is int hash) AreaIdsByHash.TryAdd((ushort)hash, id);
         }
         return map;
     }
