@@ -43,6 +43,21 @@ public sealed class VillageRewardsService(IOperationsHost host)
     static bool CanAct(Player player) => player.PlayerLife > 0 && !player.Closed && !player.LeavingArea;
 
     readonly ConcurrentDictionary<Player, OpenRewardSession> _sessions = new();
+    readonly Lock _rowIdGate = new();
+    long _lastRowId;
+    static readonly IEqualityComparer<VillageStore.RewardItemRow> RowIdentity =
+        EqualityComparer<VillageStore.RewardItemRow>.Create((left, right) => left == right, row => row.Id.GetHashCode());
+
+    // Open pages can outlive the last row in their slot. Never issue an ID those pages already observed.
+    long ReserveRowIds(long existingMax, int count)
+    {
+        lock (_rowIdGate)
+        {
+            long previous = Math.Max(_lastRowId, existingMax);
+            _lastRowId = checked(previous + count);
+            return previous;
+        }
+    }
 
     public void ClearSession(Player player) => _sessions.TryRemove(player, out _);
 
@@ -53,12 +68,12 @@ public sealed class VillageRewardsService(IOperationsHost host)
         return host.MutateSnapshot(account, league, snap =>
         {
             var existing = snap.RewardItems.ToList();
-            long nextRowId = existing.Count == 0 ? 1 : existing.Max(r => r.Id) + 1;
+            long rowId = ReserveRowIds(existing.Count == 0 ? 0 : existing.Max(r => r.Id), items.Count);
             int added = 0;
             foreach (var item in items)
             {
                 string json = OperationsData.SerializeItem(item, mods);
-                existing.Add(new VillageStore.RewardItemRow(nextRowId++, sourceKind, sourceIndex, 0, 0, json));
+                existing.Add(new VillageStore.RewardItemRow(++rowId, sourceKind, sourceIndex, 0, 0, json));
                 added++;
             }
             return (snap with { RewardItems = existing }, added);
@@ -114,7 +129,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         }
 
         var loaded = new List<(VillageStore.RewardItemRow Row, Item Item)>();
-        var openedRows = new HashSet<VillageStore.RewardItemRow>(ReferenceEqualityComparer.Instance);
+        var openedRows = new HashSet<VillageStore.RewardItemRow>(RowIdentity);
         if (host.ReadSnapshot(account, league) is { } snap)
         {
             foreach (var r in snap.RewardItems)
@@ -125,6 +140,8 @@ public sealed class VillageRewardsService(IOperationsHost host)
                     loaded.Add((r, item));
             }
         }
+
+        if (openedRows.Count > 0) ReserveRowIds(openedRows.Max(r => r.Id), 0);
 
         uint invBase = (cmd.SourceKind == SourceShipping ? ShippingRewardInvBase : MappingRewardInvBase)
             + (uint)(cmd.SlotIndex * MaxPagesPerSlot);
@@ -483,8 +500,6 @@ public sealed class VillageRewardsService(IOperationsHost host)
         }
     }
 
-    // Reward rows are immutable and both town hosts preserve their instances across snapshot copies.
-    // A later shipment can reuse both the numeric ID and the serialized item after the old slot empties.
     bool ClaimOne(Player player, OpenRewardSession session, RewardEntry entry, Func<bool> tryPlace)
     {
         bool refused = false;
@@ -493,7 +508,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
             host.MutateRewardItems(session.Account, session.League, rows =>
             {
                 int index = 0;
-                while (index < rows.Count && !ReferenceEquals(rows[index], entry.Row)) index++;
+                while (index < rows.Count && rows[index] != entry.Row) index++;
                 if (index == rows.Count) return null; // Another session already removed it.
                 if (!tryPlace())
                 {
@@ -524,7 +539,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         {
             host.MutateRewardItems(session.Account, session.League, rows =>
             {
-                var remaining = new HashSet<VillageStore.RewardItemRow>(rows, ReferenceEqualityComparer.Instance);
+                var remaining = new HashSet<VillageStore.RewardItemRow>(rows, RowIdentity);
                 foreach (var entry in candidates)
                 {
                     if (remaining.Contains(entry.Row))

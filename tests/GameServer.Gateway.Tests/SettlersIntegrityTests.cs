@@ -84,6 +84,7 @@ public sealed class SettlersIntegrityTests
 
             var playerA = MakePlayer(account, charA, league);
             var playerB = MakePlayer(account, charB, league);
+            Program.DriveByServer(playerA, charA);
             Program.DriveByServer(playerB, charB);
             var historyB = Program.HistoryFor(playerB.Connection.Session.Ciphers);
             var invA = PlayerInventories.For(charA, catalog);
@@ -95,6 +96,10 @@ public sealed class SettlersIntegrityTests
             Assert.Equal(2, rewards.AddRewards(account, league, VillageRewardsService.SourceShipping, 0, [ring, wisdom], catalog.Mods));
             await rewards.HandleOpenRewardInventoryAsync(playerA, new(VillageRewardsService.SourceShipping, 0));
             await rewards.HandleOpenRewardInventoryAsync(playerB, new(VillageRewardsService.SourceShipping, 0));
+
+            // Hosts can supply fresh immutable records representing exactly the same saved rows.
+            bridge.MutateSnapshot(account, league, snap =>
+                (snap with { RewardItems = snap.RewardItems.Select(r => r with { }).ToArray() }, true), persistNow: false);
 
             // A refused placement keeps the persisted reward rows and their display order intact.
             var before = VillageStore.Load(account, league)!.RewardItems.ToArray();
@@ -129,8 +134,24 @@ public sealed class SettlersIntegrityTests
             Assert.Equal(1, rewards.AddRewards(account, league, VillageRewardsService.SourceShipping, 1, [ring], catalog.Mods));
             await rewards.HandleOpenRewardInventoryAsync(playerA, new(VillageRewardsService.SourceShipping, 1));
             await rewards.HandleOpenRewardInventoryAsync(playerB, new(VillageRewardsService.SourceShipping, 1));
+            // A storage failure keeps the old shipment visible and lets the same open page retry.
+            using (var guard = Saves.Db.Command("CREATE TEMP TRIGGER refuse_reward_delete BEFORE DELETE ON village_reward_items BEGIN SELECT RAISE(ABORT, 'test failure'); END"))
+                guard.ExecuteNonQuery();
+            try
+            {
+                await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => rewards.HandleDiscardAllRewardsAsync(playerA));
+                Assert.True(rewards.HasAnyRewards(account, league, VillageRewardsService.SourceShipping, 1));
+            }
+            finally
+            {
+                using var drop = Saves.Db.Command("DROP TRIGGER refuse_reward_delete");
+                drop.ExecuteNonQuery();
+            }
             await rewards.HandleDiscardAllRewardsAsync(playerA);
-            // A new shipment may contain an identical ring and reuse the previous row ID.
+            var discardPacket = InstanceItems.InventoryChange(0x708, 1, [1], [], NpcShops.Manager);
+            Assert.Contains(Program.HistoryFor(playerA.Connection.Session.Ciphers).Lines(),
+                line => line.EndsWith(Convert.ToHexString(discardPacket), StringComparison.Ordinal));
+            // A new shipment may contain an identical ring while the previous page is still open.
             Assert.Equal(1, rewards.AddRewards(account, league, VillageRewardsService.SourceShipping, 1, [ring], catalog.Mods));
             await rewards.HandleTakeRewardToSlotAsync(playerB, new(0, 1, PlayerInventories.InventoryId(PlayerInventories.MainInventory), 5, 0, 0));
             await rewards.HandleDiscardAllRewardsAsync(playerB);
