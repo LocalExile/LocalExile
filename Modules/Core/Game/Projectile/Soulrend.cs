@@ -59,7 +59,10 @@ public static partial class Game
                     HitRule = new(ProjectileHitScope.Projectile, ProjectileRepeat.Interval, interval),
                 },
             },
-            Payload = shot with { Soulrend = new(damage.DamagePerSecond, seconds, radius, Caster: player) },
+            Payload = shot with
+            {
+                Soulrend = new(damage.DamagePerSecond, seconds, radius, Caster: player) { Loot = KillLootSupport.Read(shot.SkillStats) },
+            },
         };
     }
 

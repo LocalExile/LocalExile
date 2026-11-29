@@ -47,6 +47,7 @@ public static partial class Game
         {
             if (ReferenceEquals(share.Player, host)) continue;
             var other = share.Player;
+            bool inflictedBleed = m.BleedSourcesAtDeath?.Contains(other.Id) == true;
             other.KillShares.Enqueue(async _ =>
             {
                 if (HardcoreProgressBlocked(other)) return;
@@ -59,8 +60,18 @@ public static partial class Game
                     var (xp, gemXp) = ComputeKillExperience(other, m, variety, monster, share.Multiplier);
                     if (gemXp > 0) await GainGemExperience(other, gemXp);
                     if (xp > 0) await GainExperience(other, xp, $"party kill: {m.Rarity} {m.Label} (by {CharacterName(host)})");
-                    // Retail party parity: every living party member within kill range receives kill flask charges.
-                    await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}");
+                }
+                // Retail party parity: every living party member within kill range receives kill flask charges.
+                if (MonsterGrantsKillFlaskCharges(m))
+                    await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}", BleedingKillFlaskChargesPct(other, inflictedBleed));
+                if (!other.Closed && !other.LeavingArea && other.PlayerLife > 0 && !m.CorpseConsumed
+                    && HasGravebind(other) && Dist(other.Walk.Position(AreaTime(other)), at) <= GravebindRadius
+                    && ClaimGravebindPartyKill(m))
+                {
+                    RecordPlayerMonsterKill(other, m, AreaTime(other));
+                    ChargesOnKill(other, m, skillStats: null);
+                    await GameEvents.RunMonsterKilled(new(other, monster));
+                    await ExplodeOnKill(other, id, m, at);
                 }
                 if (QuestsOf(other).LevelAfterKill(other.Layout.Id, variety.Id) is int level and > 1 && level <= CharacterStats.LevelStarts.Count)
                 {
@@ -70,6 +81,24 @@ public static partial class Game
                 }
             });
         }
+    }
+
+    // A hit has an exact killing skill. On a degeneration death, the oldest active effect supplies the loot modifiers.
+    static void RecordDegenLoot(GameArea area, SpawnedMonster monster, double at, DegenLootSource? expiring = null)
+    {
+        var loot = DegenLootSource.Earliest(expiring, monster.Ignites.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, monster.Bleeds.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, monster.Poisons.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, monster.Decay.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, monster.EssenceDrain.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, monster.Contagion.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, EarliestChaosDebuffLootAt(area, monster, at));
+        loot = DegenLootSource.Earliest(loot, EarliestDamageAuraLootAt(area, monster, at));
+        loot = DegenLootSource.Earliest(loot, ProjectileSession.EarliestDamageGroundLootAt(area, monster, at));
+        loot = DegenLootSource.Earliest(loot, EarliestToxicPodLootAt(monster, at));
+        loot = DegenLootSource.Earliest(loot, EarliestPlagueBearerLootAt(area, monster, at));
+        loot = DegenLootSource.Earliest(loot, EarliestCorruptedBloodLootAt(monster, at));
+        if (loot is { } source) source.Loot.Record(monster);
     }
 
     // The 0x1b1 death kind of a monster's life after damage over time: DeathFromDegen at life 0.

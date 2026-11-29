@@ -51,8 +51,10 @@ public sealed class HarvestModule : IModule, IDisposable
     public void Load(IModuleContext module)
     {
         LoadData();
+        module.Lifetime.Own(RegisterDeliriumPauseSource(SacredGrove.IsActivePause));
         GameEvents.HideoutReady.Add(module.Manifest.Id, async player =>
         {
+            if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HarvestOshabiIntroduced)) return;
             var modPlayer = PlayerOf(player);
             if (await WorldOf(modPlayer).SpawnHideoutStation(HideoutSlot.Large, StationType, "harvest", "Horticrafting Station") is { } id)
                 _states.GetOrCreateValue(player.Area).Station = id;

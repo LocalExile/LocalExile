@@ -33,10 +33,17 @@ public sealed class QuestObjectsModule : IModule
     {
         QuestobjectsRules.LoadDivineFontData();
         GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) => npc.Id is
-            "Metadata/NPC/Missions/Hideout/Helena" or "Metadata/NPC/Epilogue/Helena"
+            "Metadata/NPC/Act2/HelenaTown" or "Metadata/NPC/Act7/Helena" or "Metadata/NPC/Missions/HelenaClaim"
+            or "Metadata/NPC/Missions/Hideout/Helena" or "Metadata/NPC/Epilogue/Helena" or "Metadata/NPC/Epilogue/HelenaIntro"
             or "Metadata/NPC/Epilogue/Kirac" or "Metadata/NPC/Epilogue/KiracHideout"
-            or "Metadata/NPC/League/Delve/DelveMinerHub"
-            or "Metadata/NPC/League/Bestiary/EinharMenagerie");
+            or "Metadata/NPC/Epilogue/Envoy" or "Metadata/NPC/Epilogue/EnvoyRandom" or "Metadata/NPC/Epilogue/EnvoyMaven"
+            or "Metadata/NPC/Epilogue/EnvoyTangle" or "Metadata/NPC/Epilogue/EnvoyCleansingFire"
+            or "Metadata/NPC/Epilogue/EnvoyTangleBoss1" or "Metadata/NPC/Epilogue/EnvoyTangleBoss2"
+            or "Metadata/NPC/Epilogue/EnvoyCleansingFireBoss1" or "Metadata/NPC/Epilogue/EnvoyCleansingFireBoss2"
+            or "Metadata/NPC/Epilogue/Eagon" or "Metadata/NPC/Epilogue/EagonHideout" or "Metadata/NPC/Epilogue/EagonWild"
+            or "Metadata/NPC/Epilogue/EagonMap" or "Metadata/NPC/Epilogue/EagonMemoryClaim"
+            or "Metadata/NPC/Epilogue/EagonConversation" or "Metadata/NPC/Epilogue/EagonFragmentedMemory"
+            or "Metadata/NPC/Epilogue/EagonTemplarVault");
         var acts = Acts();
         // The tables run for the leagues that list this module (Quests.For): they are registered under its id.
         module.Lifetime.Own(Quests.Register(module.Manifest.Id, acts));
@@ -88,6 +95,7 @@ public sealed class QuestObjectsModule : IModule
                     await SetQuestFlags(player, ["a3q1-RescuedGirl"]);
                 // The quest engine: quest items synced, entered flags, quest chests and objects, room NPCs, blockers.
                 await StartQuestArea(player);
+                await QuestobjectsRules.SpawnHideoutClaim(player);
                 await SpawnLoreObjects(player);
                 await SpawnTrickChests(player);
                 await TickBeacon(player);
@@ -95,12 +103,14 @@ public sealed class QuestObjectsModule : IModule
             finally { Program.ViewOf.Value = null; }
             await BanditChoices.OnAreaGenerated(player);
         });
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => QuestobjectsRules.TickHideoutClaim(player)));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(Act6Areas.Beacon, TickBeacon));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(TutorialObjects.Strand, SyncTutorialWalls));
         // The quests after a kill's flags: quest drops (Hailrake's Medicine Chest), second forms (Merveil), NPCs that appear
         // or are freed, a fight of several bosses, a cleared area (a1q8).
         GameEvents.Kill.Add(module.Manifest.Id, kill =>
         {
+            QuestobjectsRules.OnHideoutClaimKill(kill);
             if (kill.Monster.Variety is not { } variety) return;
             var player = kill.Player;
             if (kill.Player.Layout.Id == Act5Areas.ChamberOfInnocence && variety.Id == Act5Monsters.Innocence

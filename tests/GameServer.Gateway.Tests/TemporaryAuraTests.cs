@@ -108,7 +108,7 @@ public sealed class TemporaryAuraTests
         f.Set("attack_maximum_added_physical_damage", 100);
         var skill = Game.GemSkillEffects(c).Single();
         void Release() => Game.ReleaseSmite(c, f.Session, skill.Id, skill,
-            (100, 100), (108, 100), 41, new SkillCriticalRoll(10000), 1, 0, 1);
+            (100, 100), (108, 100), 41, new SkillCriticalRoll(10000), 1, 0, Game.RuthlessUse.None);
         Release(); Assert.Empty(c.Auras); // Empty ground draws lightning but grants no buff.
         var near = new SpawnedMonster("near", new(108, 100, 0), 0, 1, 1000000);
         var far = new SpawnedMonster("far", new(125, 100, 0), 0, 1, 1000000);

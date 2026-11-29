@@ -5,9 +5,9 @@ namespace GameServer.Data.Terrain.Generation;
 /// them. Every test reads the area stats the server sent in 0x1d (<see cref="AreaInfo.Stat"/>, 0 without them): with
 /// no stats the rolls are those of a plain campaign area; the server's loads carry the 3.29 league stat (22838)
 /// on every area, map mods and atlas passives, which this port follows in the client's order. The plugins' own feature
-/// rows (world +0xe0 plugins with byte +10, from the server's plugin states) are ported for Expedition only; not ported
-/// here: Ultimatum's and Mercenary's, the generation params' feature list (+0x70), and the layout after a Betrayal fort's
-/// row (its late pass).</summary>
+/// rows (world +0xe0 plugins with byte +10, from the server's plugin states) are ported for Expedition and Mercenary
+/// (LevelGenerator.LeaguePluginFeature); not ported here: Ultimatum's, the generation params' feature list (+0x70), and
+/// the layout after a Betrayal fort's row (its late pass).</summary>
 public static class ExtraTerrainFeatures
 {
     public sealed record Feature(string Name, int Count);

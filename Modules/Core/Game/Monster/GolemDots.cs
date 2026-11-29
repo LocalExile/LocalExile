@@ -33,6 +33,14 @@ public static partial class Game
     static double GolemElementalReductionFactor(MonsterModEffects effects) =>
         (100 - Math.Clamp(effects[Stat.AdditionalElementalDamageReductionPct], 0, DamageModel.DamageReductionCap)) / 100d;
 
+    internal static bool RecoverMinionElementalDamageAsLife(SpawnedMonster minion, long amount)
+    {
+        if (amount <= 0 || minion.Life >= minion.MaxLife || minion.Life == 0
+            || LifeRecovery.NonLeechBlocked(stat => minion.Effects[stat])) return false;
+        minion.Life = (uint)Math.Min((long)minion.MaxLife, minion.Life + amount);
+        return true;
+    }
+
     static void QueueGolemDotPacket(Player player, GolemState.Golem golem, byte[] packet, string? log = null) =>
         player.Minions.OutputQueue.Add(new(packet, log, golem.Id, golem.Monster, WorldId: golem.Id));
 
@@ -43,13 +51,15 @@ public static partial class Game
         var m = golem.Monster;
         if (!(to > from) || !GolemCurrent(player, golem) || m.Dead || m.Life == 0) return;
         bool elementalImmune = GolemElementalImmune(golem);
-        bool ignoresDots = GolemIgnoresDots(golem) || m.Effects[Stat.BaseCannotBeDamaged] != 0;
-        double supportReduction = GolemMeatShieldDamageFactor(golem) * CompanionshipDamageTaken(player, golem, to);
+        bool ignoresDots = GolemIgnoresDots(golem) || m.Effects[Stat.BaseCannotBeDamaged] != 0
+            || MinionRecentlySummonedImmune(golem, to);
+        double companionshipReduction = CompanionshipDamageTaken(player, golem, to);
+        double supportReduction = GolemMeatShieldDamageFactor(golem) * companionshipReduction;
         double linkDamageTaken = MinionLinkDamageTaken(player, golem, Math.BitDecrement(to));
         double fireFactor = elementalImmune || ignoresDots ? 0
             : MonsterDotTaken(m, DamageType.Fire, to) * GolemElementalReductionFactor(m.Effects) * linkDamageTaken;
         int fire = m.Ignites.Advance(to, fireFactor * supportReduction, 0, out double? fireAt);
-        int legion = InfernalLegionSelfDamage(golem, to - from, fireFactor);
+        int legion = InfernalLegionSelfDamage(golem, to - from, fireFactor * companionshipReduction);
         int blessing = ignoresDots ? 0 : (int)(GuardianBlessingMinionDamage(player, golem, from, to) * linkDamageTaken);
         double bleedFactor = ignoresDots ? 0
             : BleedTaken(m, to, m.Effects[Stat.NoExtraBleedDamageWhileMoving] != 0) * supportReduction * linkDamageTaken
@@ -59,13 +69,21 @@ public static partial class Game
         double chaosFactor = ignoresDots ? 0 : MonsterDotTaken(m, DamageType.Chaos, to) * supportReduction * linkDamageTaken;
         int poison = m.Poisons.Advance(to, chaosFactor, out double? poisonAt);
         int whispers = MinionWhispersDamageLocked(player, golem, from, to, chaosFactor);
+        int spiritSelfDamage = RagingSpiritSelfDamage(golem, to - from, chaosFactor);
         if (ignoresDots) fire = bleed = poison = 0;
 
+        bool healed = false;
+        if (m.Effects[Stat.BaseElementalDamageHeals] != 0 && (fire > 0 || legion > 0))
+        {
+            healed = RecoverMinionElementalDamageAsLife(m, (long)fire + legion);
+            fire = legion = 0;
+            fireAt = null;
+        }
         double? lastDamageAt = null;
         foreach (double? at in new[] { fireAt, bleedAt, poisonAt })
             if (at is double value && (lastDamageAt is not double last || value > last))
                 lastDamageAt = value;
-        if (legion > 0 || blessing > 0 || whispers > 0) lastDamageAt = to;
+        if (legion > 0 || blessing > 0 || whispers > 0 || spiritSelfDamage > 0) lastDamageAt = to;
         if (lastDamageAt is double endpoint) golem.ShieldPool.Interrupt(endpoint);
 
         long lifeDamage = 0;
@@ -73,24 +91,41 @@ public static partial class Game
         if (legion > 0) lifeDamage += golem.ShieldPool.Damage(legion, bypass: false, to);
         if (blessing > 0) lifeDamage += golem.ShieldPool.Damage(blessing, bypass: false, to);
         if (bleed > 0) lifeDamage += golem.ShieldPool.Damage(bleed, bypass: false, lastDamageAt!.Value);
-        if (poison > 0 || whispers > 0)
-            lifeDamage += golem.ShieldPool.Damage(ActorScale.Saturate((long)poison + whispers),
+        if (poison > 0 || whispers > 0 || spiritSelfDamage > 0)
+            lifeDamage += golem.ShieldPool.Damage(ActorScale.Saturate((long)poison + whispers + spiritSelfDamage),
                 m.Mods.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0, lastDamageAt!.Value);
 
-        if (lifeDamage > 0)
-        {
-            m.Life = (uint)Math.Max(0, (long)m.Life - lifeDamage);
-            player.Minions.OutputQueue.Add(new([], "golem damage over time", golem.Id, m, PlayerMinions.OutputKind.Life,
+        if (lifeDamage > 0) m.Life = (uint)Math.Max(0, (long)m.Life - lifeDamage);
+        if (lifeDamage > 0 || healed)
+            player.Minions.OutputQueue.Add(new([], "golem life from damage over time", golem.Id, m, PlayerMinions.OutputKind.Life,
                 DeathKind: DotDeathKind(m, m.Life)));
-        }
         if (m.Life == 0 || !GolemCurrent(player, golem))
         {
-            if (m.Life == 0 && GolemCurrent(player, golem)) GolemDieLocked(player, golem, to);
+            if (m.Life == 0 && GolemCurrent(player, golem))
+            {
+                // These ailments on owned fighters come from hostile contact. Keep self-damage and expiry out.
+                if (golem.Definition.Id == MistyReflectionEffect && (fire > 0 || bleed > 0 || poison > 0)
+                    && legion == 0 && blessing == 0 && whispers == 0 && spiritSelfDamage == 0)
+                    MistyReflectionKilled(player, golem, lastDamageAt ?? to);
+                GolemDieLocked(player, golem, to);
+            }
             return;
         }
         if (MinionInstabilityLocked(player, golem, to)) return;
         if (lifeDamage > 0) ShatteringIceGolemBurstLocked(player, golem, to);
         UpdateGolemDotBuffsLocked(player, golem, to);
+    }
+
+    static int RagingSpiritSelfDamage(GolemState.Golem spirit, double seconds, double factor)
+    {
+        if (spirit.Definition.Kind != "RagingSpirit") return 0;
+        int periodic = GolemStat(spirit.Player, Stat.MinionRagingSpiritPctOfMaximumLifeTakenPerMinuteAsChaosDamage);
+        if (periodic <= 0) { spirit.RagingSpiritSelfDamageCarry = 0; return 0; }
+        if (factor <= 0) return 0;
+        double exact = spirit.RagingSpiritSelfDamageCarry + spirit.Monster.MaxLife * (periodic / 6000d) * seconds * factor;
+        double whole = Math.Floor(exact);
+        spirit.RagingSpiritSelfDamageCarry = exact - whole;
+        return (int)Math.Min(int.MaxValue, whole);
     }
 
     static void UpdateGolemDotBuffsLocked(Player player, GolemState.Golem golem, double now)
@@ -206,8 +241,7 @@ public static partial class Game
             * Math.Max(0, 1 + effects[Stat.MonsterPoisonDamagePlusPctFinal] / 100.0);
         double poisonSeconds = Ailments.PoisonDurationSeconds
             * Math.Max(0, 1 + effects[Stat.BasePoisonDurationPlusPct] / 100.0)
-            * MonsterPoisons.SelfDuration(name => victim[name])
-            * IncomingDamagingAilments.SelfDuration(name => victim[name], bleed: false);
+            * MonsterPoisons.SelfDuration(name => victim[name]);
         if (poisonChance > 0 && poisonDamage > 0)
         {
             var settings = new MonsterPoisons.Settings(poisonChance, poisonDamage, poisonDamage,

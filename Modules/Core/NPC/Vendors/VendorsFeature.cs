@@ -275,7 +275,7 @@ static class VendorsFeature
         sale.QuoteError = null;
         VendorRecipes.Quote quote;
         try { quote = VendorSales.Evaluate(offered, Game.AreaRng(player),
-            basicSaleMultiplier: LeagueFor(player).Rules.VendorRewardMultiplier); }
+            basicSaleMultiplier: LeagueFor(player).Rules.VendorRewardMultiplier, player: player); }
         catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException)
         {
             sale.QuoteError = ex.Message;
@@ -389,6 +389,11 @@ static class VendorsFeature
     // (an NPC sale) opens the sell window. Being tested.
     internal static async Task OpenNpcSale(Player player, SpawnedNpc npc)
     {
+        if (player.Trade is not null)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} sell items with {npc.Npc.Name}: refused (player trade is open)");
+            return;
+        }
         player.Shop = null;
         if (player.Sale is not null) await CloseSale(player, accepted: false);
         uint mine = NpcShops.FirstTabId + 0x10, theirs = mine + 1;

@@ -9,26 +9,34 @@ public static partial class Game
     static Task ScheduleSmite(Player player,
         ushort id, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint target, int recovery,
-        CooldownUseTicket? ticket, SkillCriticalRoll critical, ushort sequence, double? swingAt, bool cryExerted = false)
+        CooldownUseTicket? ticket, SkillCriticalRoll critical, ushort sequence, double? swingAt, bool cryExerted = false, int ancestralTargets = 0, int? rallyingDamage = null,
+        TraumaUse? traumaUse = null)
     {
         var session = ProjectilesFor(player);
         session.Advance();
+        double acceptedAt = swingAt ?? ProjectileWorldTime(player);
         double duration = SupportedAttackSeconds(player, id);
         double contact = GemAttackContactDelay(player, gem.Effect, duration, out _, out _);
         int action = player.ActionCount;
         var source = SupportedSkill(player, id);
         int repeats = SkillsFor(player).IsVaal(gem.Effect) ? 0 : MeleeAttackRepeats(player, id);
-        double ruthless = RuthlessBlowMore(player, id, n => GolemStat(source.Stats, n));
+        var repeatTargets = CaptureMeleeRepeatTargets(player, id, source, repeats, sequence, target, aim);
+        RuthlessUse ruthless = CaptureRuthlessUse(player, id, n => GolemStat(source.Stats, n));
         for (int repeat = 0; repeat <= repeats; repeat++)
         {
             int index = repeat;
-            session.Runtime.Schedule(ProjectileRuntime.Time((swingAt ?? ProjectileWorldTime(player)) + contact + repeat * duration), () =>
+            double start = acceptedAt + repeat * duration;
+            bool Valid() => session.Active && player.ActionInterruptionGeneration == recovery && PlayerStateAllowsAction(player)
+                && (index == 0 || player.ActionCount == action) && (ticket?.Current(player) ?? true)
+                && SameTriggerSource(source, SupportedSkill(player, id));
+            ScheduleMeleeRepeatTarget(session, repeatTargets, index, start, Valid);
+            session.Runtime.Schedule(ProjectileRuntime.Time(start + contact), () =>
             {
-                if (!session.Active || player.ActionInterruptionGeneration != recovery || !PlayerStateAllowsAction(player)
-                    || index > 0 && player.ActionCount != action || ticket is not null && !ticket.Current(player)
-                    || !SameTriggerSource(source, SupportedSkill(player, id))) return;
-                ReleaseSmite(player, session, id, gem, from, aim, target,
-                    critical, sequence, index, ruthless, cryExerted);
+                if (!Valid()) return;
+                var hit = index > 0 && repeatTargets is not null
+                    ? repeatTargets.Select(index, ProjectileWorldTime(player)) : new(target, aim);
+                ReleaseSmite(player, session, id, gem, from, hit.At, hit.Target,
+                    critical, sequence, index, ruthless, cryExerted, ancestralTargets, rallyingDamage, traumaUse);
             });
         }
         return Task.CompletedTask;
@@ -37,7 +45,8 @@ public static partial class Game
     internal static void ReleaseSmite(Player player,
         ProjectileSession session, ushort id, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint target, SkillCriticalRoll critical, ushort sequence,
-        int repeat, double ruthless, bool cryExerted = false)
+        int repeat, RuthlessUse ruthless, bool cryExerted = false, int ancestralTargets = 0, int? rallyingDamage = null,
+        TraumaUse? traumaUse = null)
     {
         var skill = SupportedSkill(player, id);
         bool vaal = SkillsFor(player).IsVaal(gem.Effect);
@@ -65,12 +74,25 @@ public static partial class Game
                 immediate: true, sequence: sequence, criticalRoll: critical, targetId: single ?? 0,
                 radiusOverride: single is null ? SkillRadius(player, skill.Stats, false, gem.Effect) : WeaponFor(player).Range + 4,
                 damageMore: MeleeRepeatDamageMore(player, id, repeat), singleStrikeTarget: single,
-                once: once, onHit: victim => { hit = true; once?.Add(victim); }, scheduledSession: session, repeat: repeat, cryExerted: cryExerted);
+                once: once, onHit: victim => { hit = true; once?.Add(victim); }, scheduledSession: session, repeat: repeat, cryExerted: cryExerted,
+                allowMeleeSplash: single is not null, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage, traumaUse: traumaUse);
             if (!task.IsCompleted) throw new InvalidOperationException("Scheduled Smite contact must not yield.");
             task.GetAwaiter().GetResult();
         }
         uint primary = LightningStrikeTarget(player, from, aim, target, now);
         if (primary != 0 && player.Area.Monsters.TryGetValue(primary, out var enemy)) Hit(enemy.Walk.Position(now), primary);
+        if (ancestralTargets > 0)
+        {
+            var (spirits, _, _) = StrikeExtrasLocked(player, id, gem.Effect, skill.Stats, from, aim, sequence, primary, now,
+                exertedTargets: ancestralTargets);
+            foreach (uint extra in spirits)
+                if (player.Area.Monsters.TryGetValue(extra, out var monster))
+                {
+                    var at = monster.Walk.Position(now);
+                    Hit(at, extra);
+                    if (!centres.Contains(at)) centres.Add(at);
+                }
+        }
         int radius = SkillRadius(player, skill.Stats, false, gem.Effect);
         foreach (var at in centres)
         {

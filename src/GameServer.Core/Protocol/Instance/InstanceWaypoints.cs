@@ -8,7 +8,10 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class InstanceWaypoints
 {
-    public const ushort WaypointsId = 0x4c, OpenUiId = 0x7b, TravelId = 0x4d, VisitHideoutId = 0x17a, VisitMenagerieId = 0x17b, VisitDelveHubId = 0x17d, VisitSanctumId = 0x17e, VisitKingsmarchId = 0x181, VisitHeistHubId = 0x184, VisitChayulaHubId = 0x182, VisitDeepwaterHubId = 0x183;
+    public const ushort WaypointsId = 0x4c, OpenUiId = 0x7b, TravelId = 0x4d, VisitHideoutId = 0x17a, VisitMenagerieId = 0x17b, VisitDelveHubId = 0x17d, VisitSanctumId = 0x17e, VisitKingsmarchId = 0x181, VisitChayulaHubId = 0x182, VisitDeepwaterHubId = 0x183, VisitHeistHubId = 0x184, VisitGuildHideoutId = 0x185;
+
+    /// <summary>C→S 0x185: the World panel's Guild Hideout pin (SpecialMapPins GuildHideout), 7 bytes.</summary>
+    public const int VisitGuildHideoutLength = 7;
 
     /// <summary>C→S 0x17d: the World panel's Mine Encampment pin (SpecialMapPins DelveHub), 6 bytes: u32 BE the waypoint
     /// object the panel was opened from (live 2026-10-30: <c>017D 00002F00</c>).</summary>
@@ -131,6 +134,14 @@ public static class InstanceWaypoints
     /// first u32 is the 0-based <c>Descendancy.dat</c> row the client previews (0 = None); the handler
     /// <c>0x142169dd0</c> reads the row and notifies the listeners at instance +0x1af8. Accept sends 0x3a.</summary>
     public const byte DescendancySelectUi = 0x4c;
+
+    /// <summary>S→C 0x7b kind 0x60: <c>MercenaryLoadout</c> (HUD <c>+0xa18</c>, handler <c>0x140ddda80</c> →
+    /// <c>0x1405b0b20(objectId, key)</c>): <c>a = mercenaryEntityId</c>, <c>b = rosterKey (0..3)</c>.</summary>
+    public const byte MercenaryLoadoutUi = 0x60;
+
+    /// <summary>S→C 0x7b kind 0x61: <c>EncounterMercenaryLoadout</c> (HUD <c>+0xa10</c>, handler <c>0x140dddb20</c> →
+    /// <c>0x1405acf80(objectId)</c>): <c>a = encounterMercenaryEntityId</c>. Requires rulesets <c>0xa1</c> and <c>0xa2</c>.</summary>
+    public const byte EncounterMercenaryLoadoutUi = 0x61;
 
     /// <summary>S→C 0x7b kind 0x72: <c>DeepwaterActiveVoyageWindow</c> (<c>CurrentVoyage</c>, <c>0x14216b9a6</c> ->
     /// <c>instance+0x4678</c>). Ignores the four u32 arguments and requires ruleset 172 (<c>DeepwaterHubRules</c>).</summary>

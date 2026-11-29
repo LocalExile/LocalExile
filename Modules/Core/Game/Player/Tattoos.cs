@@ -11,6 +11,21 @@ public static partial class Game
         ("Journey Tattoo of the Soul", Stat.BaseMaximumEnergyShield, 40),
     ];
 
+    // PassiveSkillTattoos.Tribe indexes these ten tribes in this order.
+    static readonly (uint Count, uint LeadershipEffect)[] TribeTattooStats =
+    [
+        (Stat.NumNgamahuTattoos, Stat.AncestralEmbraceEffectPlusPctPerNgamahuTattoo),
+        (Stat.NumKitavaTattoos, Stat.AncestralEmbraceEffectPlusPctPerKitavaTattoo),
+        (Stat.NumTukohamaTattoos, Stat.AncestralEmbraceEffectPlusPctPerTukohamaTattoo),
+        (Stat.NumRongokuraiTattoos, Stat.AncestralEmbraceEffectPlusPctPerRongokuraiTattoo),
+        (Stat.NumTasalioTattoos, Stat.AncestralEmbraceEffectPlusPctPerTasalioTattoo),
+        (Stat.NumArohonguiTattoos, Stat.AncestralEmbraceEffectPlusPctPerArohonguiTattoo),
+        (Stat.NumRamakoTattoos, Stat.AncestralEmbraceEffectPlusPctPerRamakoTattoo),
+        (Stat.NumHinekoraTattoos, Stat.AncestralEmbraceEffectPlusPctPerHinekoraTattoo),
+        (Stat.NumTawhoaTattoos, Stat.AncestralEmbraceEffectPlusPctPerTawhoaTattoo),
+        (Stat.NumValakoTattoos, Stat.AncestralEmbraceEffectPlusPctPerValakoTattoo),
+    ];
+
     /// <summary>The counting tattoos' aggregate stats: Journey Body/Mind/Soul grant their flat pool per allocated
     /// copy, and Ancestral Bloodlines grants recovery per distinct tribe among the allocated tattoos. The marker
     /// stats on each node are ignored by consumers; this pass emits the real stat keys once per character.</summary>
@@ -49,8 +64,12 @@ public static partial class Game
             Add(Stat.ManaRecoveryRatePlusPct, recovery);
             Add(Stat.EnergyShieldRecoveryRatePlusPct, recovery);
         }
-        int grafts = tattoos.Count(kv => allocated.Contains(kv.Key) && TattooCatalogue.Find(kv.Value)?.IsRunegraft == true);
-        if (grafts > 0) Add(Stat.NumberOfRunegraftedMasteries, grafts);
+        foreach (var (node, name) in tattoos)
+        {
+            if (!allocated.Contains(node) || TattooCatalogue.Find(name) is not { } entry) continue;
+            if (entry.IsRunegraft) Add(Stat.NumberOfRunegraftedMasteries, 1);
+            else if ((uint)entry.Tribe < TribeTattooStats.Length) Add(TribeTattooStats[entry.Tribe].Count, 1);
+        }
         return result;
     }
 }

@@ -801,12 +801,12 @@ public class LockstepTests : IDisposable
         player.Area.Stats.Publish();
         Assert.Equal(40, player.Area.Stats.WrittenValue(player.Id, Stat.MovementVelocityPlusPct));
 
-        // Ground melee attack gems (e.g. Double Strike) use LockstepGroundMelee walk-ups (0x141e95400) and defer
+        // Ground melee attack gems (e.g. Double Strike) use LockstepGroundAttack walk-ups (0x141e95400) and defer
         // LockstepBusyUntil until arrival; attack-in-place (flags & 1) and movement attacks (Leap Slam) do not.
         ushort doubleStrikeId = fixture.Equip(("Leap Slam", 1), ("Double Strike", 1))[1];
-        Assert.True(Game.LockstepGroundMelee(player, doubleStrikeId, 0x0408));
-        Assert.False(Game.LockstepGroundMelee(player, doubleStrikeId, 0x0409));
-        Assert.False(Game.LockstepGroundMelee(player, leapId, 0x0408));
+        Assert.True(Game.LockstepGroundAttack(player, doubleStrikeId, 0x0408));
+        Assert.False(Game.LockstepGroundAttack(player, doubleStrikeId, 0x0409));
+        Assert.False(Game.LockstepGroundAttack(player, leapId, 0x0408));
         player.LockstepBusyUntil = 2.0;
         player.LockstepSkill.Press((120, 100), null, doubleStrikeId, 0x0408, repeats: true);
         Game.HoldLockstepSkill(player, 0x8002, 2.0, 2.0);
@@ -843,6 +843,24 @@ public class LockstepTests : IDisposable
         player.Walk.Teleport(100, 100, 3.5);
         Assert.True(Game.TryBeginObjectWalk(player, 3.5, 130, 100, 20, out var objWalk, centreRange: true, tolerance: 1));
         Assert.Equal(3.5, objWalk.Now, 6);
+
+        // Regression: LockstepTrail resets across Walk.Teleport so LockstepClientCell never returns a pre-teleport cell,
+        // and HoldLockstepSkill for an attack holds directly to cut-in without extra +frameLen padding.
+        player.Connection.LockstepTrail.Clear();
+        player.Connection.LockstepTrail.Enqueue((3.4, (100, 100)));
+        player.Connection.LockstepTrailTeleportCount = player.Walk.TeleportCount;
+        player.Walk.Teleport(500, 500, 3.5);
+        Assert.Equal((500, 500), Game.LockstepClientCell(player, 3.5));
+
+        player.LockstepBusyUntil = 4.0;
+        player.NextAttackAt = 4.0;
+        player.LockstepActionBackswingUntil = 0;
+        player.Connection.LockstepFrame = (4.0, 4.033);
+        player.LockstepSkill.Press((520, 500), null, doubleStrikeId, 0x0409, repeats: true);
+        double expectedAttackCutIn = Game.LockstepActionHold(player, doubleStrikeId, 0x8020);
+        Game.HoldLockstepSkill(player, 0x8020, 4.0, 4.0);
+        Assert.Equal(4.0 + expectedAttackCutIn, player.LockstepBusyUntil, 6);
+        player.LockstepSkill.Clear();
 
         // Stale/taken ground item LockstepUse does not allocate a sequence or send a bogus Interaction.
         var goldItem = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Currency/GoldCoin")!) with { StackSize = 15 };
@@ -886,7 +904,7 @@ public class LockstepTests : IDisposable
         Assert.Equal((true, false), Game.PlacedKind(Game.SupportedSkill(player, trapRain)));
         double throwHold = Game.LockstepActionHold(player, trapRain, 0x8001);
         Assert.InRange(throwHold, 0.45, 0.55);
-        Assert.False(Game.LockstepGroundMelee(player, trapRain, 0x0408));
+        Assert.False(Game.LockstepGroundAttack(player, trapRain, 0x0408));
 
         // Ground throw holds for PlacedThrowSeconds, not clamped to weapon attack time.
         player.LockstepBusyUntil = 2.0;

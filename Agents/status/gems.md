@@ -11,9 +11,11 @@ Nothing yet.
 
 - Socketed gem kills emit incremental `0x00c3` XP when exact client math matches, falling back to `0x00bf` otherwise.
 - Icicle Mine variants release their radial or aimed volleys and scale with the detonation chain. Pyroclast
-  variants apply armed mine Fire Exposure, then release a nova and mortars. The Icicle critical aura is open.
+  variants apply armed mine Fire Exposure, then release a nova and mortars. Stormblast Mine applies its enemy
+  damage-taken aura while armed. The Icicle critical aura is open.
 - Trap and mine payloads support Arc chains, Contagion, corpse Offerings, Hexes and Marks, damage brands,
   Storm Call, Firestorm, Frost Bomb and Vortex. Offline checks exercise the paid placement and timed effects.
+  Chain Reaction queues nearby armed traps from the same owner on an accepted trigger.
 - Eye of Winter variants emit their travel and final shards. Creeping Frost and its Floes variant release
   chilling ground that follows enemies. The timings and ground motion were checked offline.
 - Ruthless gems use native primary/companion effect alternatives, requirements and skill rows.
@@ -73,6 +75,9 @@ Nothing yet.
 - **Linked support gems.** Native compatibility, link groups, duplicate families and skill-bar support records
   are implemented; Cyclone with Increased Area of Effect was read successfully by the real client.
   Ordinary hit, area, speed, critical, cost and reservation calculations use linked support stats.
+  Scornful Herald suppresses the linked Herald's persistent buff and retains its reservation and secondary effect.
+  Gluttony builds stacks on self-cast projectile spells. Disgorge adds projectiles and fires them in a circle.
+  Bloodsoaked Banner applies periodic Corrupted Blood in the banner's area based on Valour spent.
   Barrage and Barrage of Volley Fire release ordered projectiles for direct attacks and Ballista Totem Support.
   Offline coverage checks the individual contacts and cancellation between shots.
   Overcharge, Bloodthirst and four more supports scale hits by their more damage ([20](../docs/protocol/20-damage.md)).
@@ -82,6 +87,8 @@ Nothing yet.
   scoped critical multiplier. Herald passives apply to their secondary AoE and damage, and skill timing reads its
   curse, mark, link and retaliation speed bonuses.
   Retaliation hits apply their damage, stun and ailment duration modifiers.
+  Divine Retribution opens after a block, lights its skill button and releases four waves of terrain-limited bursts.
+  Enduring Cry grants Endurance Charges to nearby allied players and regenerates the life of nearby allies.
   A throw takes the trap or mine throwing time, held throws land, and a projectile spell leaves the trap or mine.
   A rain skill (Rain of Arrows, Blast Rain, Toxic Rain) from a trap or mine comes down as the player's own does.
   Several traps or mines scatter around the aim (the supports' circle, or a radius growing with their number), Swift
@@ -114,7 +121,7 @@ Nothing yet.
   Fortification on use for more ailment damage ([25](../docs/protocol/25-gem-supports.md)).
   Multistrike repeats full swings within one paid use, cancels remaining repeats with the action, and keeps
   the native panel's per-hit damage convention.
-  Melee Splash checks the radius of each strike before counting its targets ([25](../docs/protocol/25-gem-supports.md)).
+  Melee Splash checks the radius of each strike before counting its targets, and `melee_splash` (Tribal Fury, items/enchants) plus `melee_splash_area_of_effect_+%` apply to Melee Strike skills only ([25](../docs/protocol/25-gem-supports.md)).
   Maim, Bloodlust for melee physical-origin damage, Pulverise, Rage, Power Charge on Critical, Volatility, Combustion, Item Quantity, Item Rarity,
   Iron Grip and Iron Will apply their stats as well ([25](../docs/protocol/25-gem-supports.md)).
   Manaforged Arrows triggers off paid bow uses and channelled bow ticks and scales supported hit and ailment damage.
@@ -151,9 +158,10 @@ Nothing yet.
   20 degrees apart for Split Arrow in the same capture); the official rain rig stands at the caster's cell and plays
   its up-cast there, then its landing at the target, with the skill's arrow art riding `aux_projectile_attach`,
   documented in [25](../docs/protocol/25-gem-supports.md).
-  CWDT projectile spells execute; other trigger payloads refuse manual use ([25](../docs/protocol/25-gem-supports.md)).
+  CWDT, CoC, CwC, Cast on Melee Kill, Cast when Stunned, Manaforged Arrows, Hextouch and Mark on Hit execute linked
+  skills; Blasphemy, Blessings and Overexertion also execute, while unmodelled trigger payloads refuse manual use
+  ([25](../docs/protocol/25-gem-supports.md)).
   Server-drawn gem projectiles (triggers, totems) play their impact clip, such as Fireball's explosion.
-  Cast on Melee Kill releases linked spells on a linked melee attack's kill; it is not yet checked in the client.
   Special execution mechanics remain incomplete; see [25](../docs/protocol/25-gem-supports.md).
 
 - **Culling Strike.** Melee, area and projectile hits cull at 10% Life; the target-state conditions (burning, frozen,
@@ -163,8 +171,10 @@ Nothing yet.
 
 - **Stable gem skill ids (tested, not yet checked with the real client).** Each gem keeps its skill id while it stays
   socketed (a gem moved through the cursor keeps its own; a gem swapped in never takes the old gem's id), so skill bar
-  keys no longer move when other gems come or go; queued bar refreshes read the latest saved binding at publication; a skill that goes away ends its aura or Righteous Fire;
-  one aura of a kind runs at a time (`GemSkillIds.cs`; [19](../docs/protocol/19-gems.md) §3).
+  keys retain the selected gem through socket moves and relogging.
+  Explicit bindings distinguish duplicate gem effects.
+  Queued bar refreshes read the latest saved binding at publication; a skill that goes away ends its aura or Righteous
+  Fire; one aura of a kind runs at a time (`GemSkillIds.cs`; [19](../docs/protocol/19-gems.md) §3).
 - **Gem levels (tested, level 1 → 2 checked with the real client).** A gem's level comes from its experience up to its
   experience type's cap; its skill uses that level's cost, damage, reservation and cooldown, and its quality stats;
   Transfigured and Trarthan gems grant their own skill.

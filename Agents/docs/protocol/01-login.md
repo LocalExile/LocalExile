@@ -91,7 +91,7 @@ C#: `LoginWire.cs` (`LoginWriter`, `LoginReader`), `LoginMessages.cs` (records +
 | C→S | 0x19 | — | "leagues with progress" (migration), answered with S→C 0x1a |
 | C→S | 0x18 | — | character screen opened (`0x140d13090`) |
 | S→C | 0x15 | vec8⟨Entry15⟩, u8, u8, blob | character list shown on the character screen (`0x140d125c0`); the first u8 (→ screen +0x280) is sent as the index of the last played character (Play updates `LastPlayedUtc`); verified live 2026-10-22: the screen selects it |
-| C→S | 0x0e | u8 realm, u32 | **Play**. The client shows "Contacting Server..." until 0x14 |
+| C→S | 0x0e | u8 realm, u32 character index (in the last 0x15 list) | **Play**. The client shows "Contacting Server..." until 0x14 |
 | S→C | 0x14 | str host, u16 port, u32, u16 area hash, u32 ticket, bytes[64] key, bytes[8], u8 | instance assignment (below) |
 | S→C | 0x17 | u16 reason | disconnect |
 
@@ -172,7 +172,7 @@ every class are created in any league, enter the game right away, and the league
 
 **Character slots.** 0x15's second trailing byte (`B29`, login+0xe81 → character screen +0x281) is the account's
 character slot count. The Create Character button (0x140d17cf0) is enabled only while the account has fewer characters;
-with 0 it stayed greyed out. We send `AccountService.MaxCharacters` (24). `B28` (+0x280) is unknown.
+with 0 it stayed greyed out. We send `AccountService.MaxCharacters` (24). The first trailing byte (+0x280) is the last-played index (above).
 
 **The league list is S→C 0x1b** (login+0xe88, copied by the character screen 0x140d125c0). The create screen's Create
 button (0x140cf9760) needs a non-empty list, a name and a class. A league entry (0xe8 bytes, reader 0x1424f2e40):

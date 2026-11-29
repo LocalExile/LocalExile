@@ -78,7 +78,7 @@ public static partial class MapEssences
                 () => CurrentGameWork && ReferenceEquals(member.Instance, instance));
     }
 
-    static void AddGroundZone(Player conn, Area area, (int X, int Y) at, string art, double radius, double duration,
+    static void AddGroundZone(Player conn, SpawnedMonster source, (int X, int Y) at, string art, double radius, double duration,
         DamagePacket dot, PlayerElementalAilments.Kind? ailment = null, int ailmentMagnitude = 0, float scale = 1f)
     {
         if (conn.Closed || conn.LeavingArea || duration <= 0) return;
@@ -96,7 +96,9 @@ public static partial class MapEssences
                 evicted = zones[0].Art;
                 zones.RemoveAt(0);
             }
-            zones.Add(new(spot, radius, AreaTime(conn) + duration, id, dot, ailment, ailmentMagnitude));
+            double now = AreaTime(conn);
+            if (!dot.IsZero && MonsterDamageSuppressed(source, now)) dot = DamagePacket.Empty;
+            zones.Add(new(spot, radius, now + duration, id, dot, ailment, ailmentMagnitude));
         }
         if (evicted != 0) RemoveEffect(conn, evicted);
     }
@@ -167,11 +169,11 @@ public static partial class MapEssences
         bool needShock = shock > 0 && conn.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, at) < shock;
         if (!needChill && !needShock) return;
         var stats = CharacterPlayerStats(conn);
-        int Stat(uint key) => stats.GetValueOrDefault(key);
+        var defences = PlayerElementalDefencesAt(conn, at, stats.GetValueOrDefault);
         ApplyPlayerAilmentsLocked(conn, at, a =>
         {
-            if (needChill) a.Inflict(PlayerElementalAilments.Kind.Chill, chill, .35, at, Stat, conn.IncomingHitRandom);
-            if (needShock) a.Inflict(PlayerElementalAilments.Kind.Shock, shock, .35, at, Stat, conn.IncomingHitRandom);
+            if (needChill) a.Inflict(PlayerElementalAilments.Kind.Chill, chill, .35, at, defences, conn.IncomingHitRandom);
+            if (needShock) a.Inflict(PlayerElementalAilments.Kind.Shock, shock, .35, at, defences, conn.IncomingHitRandom);
         });
     }
 }

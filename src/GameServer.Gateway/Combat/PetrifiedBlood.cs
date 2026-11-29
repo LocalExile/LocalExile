@@ -211,16 +211,34 @@ public static class PetrifiedBlood
         return (immediate, deferred);
     }
 
-    /// <summary>Applies the buff to a hit's life loss and records the deferred amount. Returns the life loss the
-    /// caller takes at once.</summary>
-    public static int PreventHitLifeLoss(Player player, int lifeLoss, double now)
+    /// <summary>Applies the buff and/or flask deferral (Progenesis) to a hit's life loss and records the deferred
+    /// amount. Returns the life loss the caller takes at once.</summary>
+    public static int PreventHitLifeLoss(Player player, int lifeLoss, double now) =>
+        PreventHitLifeLoss(player, lifeLoss, now, flaskPreventPct: 0);
+
+    public static int PreventHitLifeLoss(Player player, int lifeLoss, double now, int flaskPreventPct)
     {
         var state = player.PetrifiedBlood;
-        if (!state.Active || lifeLoss <= 0) return lifeLoss;
-        var (immediate, deferred) = SplitHitLoss(player.PlayerLife, player.PlayerMaxLife, lifeLoss,
-            state.PreventPct, state.LoseOverTimePct);
-        state.AddDeferred(now, deferred);
-        return immediate;
+        if (lifeLoss <= 0) return lifeLoss;
+        int remaining = lifeLoss;
+        double totalDeferred = 0;
+        int clampedFlaskPct = Math.Clamp(flaskPreventPct, 0, 100);
+        if (clampedFlaskPct > 0)
+        {
+            double prevented = remaining * clampedFlaskPct / 100.0;
+            int immediate = (int)Math.Round(remaining - prevented, MidpointRounding.AwayFromZero);
+            totalDeferred += Math.Max(0, remaining - immediate);
+            remaining = immediate;
+        }
+        if (state.Active && remaining > 0)
+        {
+            var (immediate, deferred) = SplitHitLoss(player.PlayerLife, player.PlayerMaxLife, remaining,
+                state.PreventPct, state.LoseOverTimePct);
+            remaining = immediate;
+            totalDeferred += deferred;
+        }
+        if (totalDeferred > 0) state.AddDeferred(now, totalDeferred);
+        return remaining;
     }
 
     /// <summary>
@@ -229,15 +247,42 @@ public static class PetrifiedBlood
     /// full maximum. Leech instances themselves are not cleared at Low Life: their own cap is maximum unreserved Life,
     /// but the recovery they apply through this function is capped like regeneration and Recoup.
     /// </summary>
-    public static uint RecoverLife(Player player, uint current, double amount, ref double carry, uint minimum = 0)
+    /// <summary>The lowest active life/ES recovery ceiling percentage (1..100), or 100 when no recovery ceiling applies.
+    /// Reads <c>cannot_recover_life_or_energy_shield_above_%</c> and, while <c>is_in_ritual</c> is active,
+    /// <c>map_ritual_cannot_recover_life_or_energy_shield_above_x_%</c> and
+    /// <c>cannot_recover_life_or_energy_shield_above_%_while_in_ritual</c>.</summary>
+    public static int RecoveryCeilingPct(Func<uint, int> get)
     {
-        if (amount > 0 && player.PetrifiedBlood.Active)
+        int cap = 100;
+        int general = get(Stat.CannotRecoverLifeOrEnergyShieldAbovePct);
+        if (general is > 0 and < 100) cap = Math.Min(cap, general);
+        if (get(Stat.IsInRitual) > 0)
         {
-            uint half = LowLifeMaximum(player);
-            uint maximum = Math.Min(player.PlayerUnreservedLife, current >= half ? current : half);
-            return RecoveryPool.Advance(current, maximum, amount, ref carry, minimum);
+            int ritual = get(Stat.MapRitualCannotRecoverLifeOrEnergyShieldAboveXPct);
+            if (ritual is > 0 and < 100) cap = Math.Min(cap, ritual);
+            int ritual2 = get(Stat.CannotRecoverLifeOrEnergyShieldAbovePctWhileInRitual);
+            if (ritual2 is > 0 and < 100) cap = Math.Min(cap, ritual2);
         }
-        return RecoveryPool.Advance(current, player.PlayerUnreservedLife, amount, ref carry, minimum);
+        return cap;
+    }
+
+    public static uint RecoverLife(Player player, uint current, double amount, ref double carry, uint minimum = 0, int ceilingPct = 100)
+    {
+        uint maximum = player.PlayerUnreservedLife;
+        if (amount > 0)
+        {
+            if (player.PetrifiedBlood.Active)
+            {
+                uint half = LowLifeMaximum(player);
+                maximum = Math.Min(maximum, current >= half ? current : half);
+            }
+            if (ceilingPct is > 0 and < 100)
+            {
+                uint ceil = (uint)((long)player.PlayerMaxLife * ceilingPct / 100);
+                maximum = Math.Min(maximum, current >= ceil ? current : ceil);
+            }
+        }
+        return RecoveryPool.Advance(current, maximum, amount, ref carry, minimum);
     }
 
     /// <summary>The life cost a skill adds while the buff runs and the player is not on Low Life: the buff's share of

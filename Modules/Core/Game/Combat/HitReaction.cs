@@ -12,6 +12,9 @@ public readonly record struct StunHit(double Damage, int ThresholdReductionPct =
 {
     public int DoubleDurationChance { get; init; }
     public int FinalDurationPct { get; init; }
+    public int LifeGainedOnStun { get; init; }
+    public int AggravateBleedChance { get; init; }
+    public long? AggravateBleedsUpTo { get; init; }
     public Action? OnStun { get; init; }
     public Action<double>? OnStunDuration { get; init; }
 }
@@ -48,7 +51,8 @@ public static class HitReaction
     }
 
     // Character.ot's object_inherent_melee_hit_stun_duration_+%_final is 50.
-    static double Seconds(StunHit hit, SpawnedMonster m) => (hit.BaseSeconds > 0 ? hit.BaseSeconds : BaseSeconds) * Math.Max(0, 1 + hit.DurationPct / 100.0)
+    static double Seconds(StunHit hit, SpawnedMonster m, double now) => (hit.BaseSeconds > 0 ? hit.BaseSeconds : BaseSeconds)
+        * Math.Max(0, 1 + (hit.DurationPct + (long)Game.IntimidateStunDuration(m, now)) / 100.0)
         * Math.Max(0, 1 + hit.FinalDurationPct / 100.0)
         * (hit.Melee ? 1.5 : 1) / Math.Max(.01, 1 + m.Mods.Effects[Stat.BaseStunRecoveryPlusPct] / 100.0);
 
@@ -63,8 +67,18 @@ public static class HitReaction
         {
             Func<uint, int>? own = hit.Skill is { } skill ? key => skill.GetValueOrDefault(key) : null;
             Game.ChargesOf(owner).Enqueue(new ChargeEvent.Stun(hit.Melee, own));
+            if (hit.LifeGainedOnStun > 0) Game.GainLifeOnStunLocked(owner, hit.LifeGainedOnStun);
             if (m.Effects[Stat.EnemyGrantXRageOnStun] is > 0 and var rage)
                 Game.RageOnMarkedStunLocked(owner, rage, now);
+        }
+        // Bleeding Mastery ("X% chance to Aggravate Bleeding on targets you Stun with Attack Hits"):
+        // settle elapsed bleed damage before aggravating, and only aggravate bleeds that existed before this hit.
+        if (hit.AggravateBleedChance > 0 && !m.Dead && m.Life > 0 && m.Bleeds.Stacks == 1 && m.Bleeds.Burning)
+        {
+            Game.SettleBleeding(m, now);
+            if (m.Bleeds.HasActiveUpTo(hit.AggravateBleedsUpTo)
+                && RandomRolls.Chance(hit.AggravateBleedChance, 100, random))
+                m.Bleeds.Aggravate(hit.AggravateBleedsUpTo);
         }
         // "Melee Hits which Stun have X% chance to Fortify" (wiki Fortification): a stun from a melee hit that did not
         // already Fortify it rolls the chance once and grants the hit's damage-based stacks. A stun during a running
@@ -76,7 +90,7 @@ public static class HitReaction
             if (Game.FortificationOf(fortifier).Revision != revBefore)
                 Game.AfterFortificationGainLocked(fortifier);
         }
-        double seconds = Seconds(hit, m);
+        double seconds = Seconds(hit, m, now);
         int doubleChance = ActorScale.Saturate((long)hit.DoubleDurationChance + m.Effects[Stat.EnemyChanceToDoubleStunDurationPctVsSelf]);
         if (RandomRolls.Chance(doubleChance, 100, random)) seconds *= 2;
         hit.OnStunDuration?.Invoke(seconds);
@@ -104,6 +118,16 @@ public static class HitReaction
 
 public static partial class Game
 {
+    internal static void GainLifeOnStunLocked(Player player, int amount)
+    {
+        uint before = player.PlayerLife;
+        if (before == 0 || before >= LifeCap(player) || LifeRecovery.NonLeechBlocked(PlayerStatValues(player).GetValueOrDefault))
+            return;
+        var leech = LeechOf(player);
+        player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, amount, ref leech.LifeInstantCarry, minimum: 1);
+        if (player.PlayerLife != before) player.Frames.Area?.Life.Changed(player);
+    }
+
     /// <summary>The stun of the player's own hit that dealt <paramref name="damage"/>. A critical strike with cold damage
     /// taken cannot stun (wiki Stun). shortcut: not the wiki's exception for attackers whose critical strikes cannot
     /// inherently freeze, and only the main hand's local reduction, until those sources are in play. Call under the
@@ -132,6 +156,11 @@ public static partial class Game
             + (tinctureWeapon ? Get(Stat.StunDurationPlusPctWithTincturedWeapons) : 0)
             + (fullLife ? Get(Stat.StunDurationPlusPctVsEnemiesThatAreOnFullLife) : 0)
             + (critical ? Get(Stat.StunDurationOnCriticalStrikePlusPct) : 0);
+        if (own?.GetValueOrDefault(Stat.SupportTraumaStunDurationPlusPctPerTrauma) is int traumaStun and not 0)
+        {
+            int traumaStacks = CurrentTraumaCount(player, ProjectileWorldTime(player));
+            if (traumaStacks > 0) duration += (long)traumaStun * traumaStacks;
+        }
         long thresholdReduction = (long)Get(Stat.BaseStunThresholdReductionPlusPct) + local
             + (tinctureWeapon ? Get(Stat.StunThresholdReductionPlusPctWithTincturedWeapons) : 0);
         int lightningReduction = Get(Stat.LightningSkillStunThresholdPlusPct);
@@ -159,11 +188,17 @@ public static partial class Game
         }
         bool guaranteed = stunning > 0 && fullLife && (Get(Stat.AlwaysStunEnemiesThatAreOnFullLife) > 0
             || tinctureWeapon && Get(Stat.AlwaysStunEnemiesThatAreOnFullLifeWithTincturedWeapons) > 0);
+        bool attack = !spell && (effect < 0 || SkillsFor(player).IsAttack(effect));
+        int aggravateBleedChance = attack && Get(Stat.KeystoneCrimsonDance) == 0
+            ? Math.Clamp(Get(Stat.AggravateBleedingOnAttackStunChancePct), 0, 100) : 0;
         return new(stunning, ActorScale.Saturate(thresholdReduction), ActorScale.Saturate(duration), melee, player,
             Guaranteed: guaranteed, Skill: own)
         {
             DoubleDurationChance = Get(Stat.ChanceToDoubleStunDurationPct),
             FinalDurationPct = finalDuration,
+            LifeGainedOnStun = Get(Stat.GainXLifeOnStun),
+            AggravateBleedChance = aggravateBleedChance,
+            AggravateBleedsUpTo = aggravateBleedChance > 0 ? m.Bleeds.LatestAppliedId : null,
         };
     }
 }

@@ -45,9 +45,20 @@ public static partial class Game
     static double ControlledBlazeIgniteFactor(int per, int cap, int recentIgnites) =>
         per <= 0 ? 1 : 1 + Math.Min((long)per * recentIgnites, cap > 0 ? cap : long.MaxValue) / 100d;
 
+    public static DamageRange ImmolateAddedFire(Player player, IReadOnlyDictionary<uint, int>? stats,
+        SpawnedMonster target, double? now = null)
+    {
+        if (stats is null) return default;
+        int min = stats.GetValueOrDefault(Stat.GlobalMinimumAddedFireDamageVsBurningEnemies);
+        int max = stats.GetValueOrDefault(Stat.GlobalMaximumAddedFireDamageVsBurningEnemies);
+        if (min <= 0 && max <= 0) return default;
+        if (!BurningTarget(player, target, now)) return default;
+        return new(min, Math.Max(min, max));
+    }
+
     // Call in the area's frame, after the per-target outgoing damage hooks.
     public static DamagePacket WithConditionalSupportDamageLocked(Player player, IReadOnlyDictionary<uint, int>? skill,
-        bool attack, SpawnedMonster target, DamagePacket rolled, double now)
+        bool attack, SpawnedMonster target, DamagePacket rolled, double now, bool immolateResolved = false)
     {
         int Get(uint name) => skill is not null && name is var k ? skill.GetValueOrDefault(k) : 0;
         bool fullLife = attack && Get(Stat.SupportDamageWhileOnFullLifePlusPctFinal) != 0
@@ -65,28 +76,17 @@ public static partial class Game
         var packet = more == 1 ? rolled : rolled.Scale(more);
         if (attack && target.Bleeds.Burning && Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) is int bloodlust and not 0)
             packet = packet.ScalePhysicalOrigin(1 + bloodlust / 100.0);
-        // Immolate and Fire Trap: added Fire Damage against Burning Enemies (ignite, burning ground, RF, Herald burn).
-        int min = Get(Stat.GlobalMinimumAddedFireDamageVsBurningEnemies);
-        int max = Get(Stat.GlobalMaximumAddedFireDamageVsBurningEnemies);
-        if ((min > 0 || max > 0) && BurningTarget(player, target))
+        // Fallback for callers that have not resolved Immolate pre-resolution (Combat and Projectiles pass immolateResolved: true).
+        if (!immolateResolved)
         {
-            double roll = min + AreaRng(player).NextDouble() * (Math.Max(min, max) - min);
-            packet = packet.Add(DamageType.Fire, new(roll, roll));
-        }
-        // Bloodthirst: "gain X% of Maximum Life as added Physical Damage with Weapons while on Low Life".
-        if (player.PlayerLife < player.PlayerMaxLife * 0.35)
-        {
-            int percent = Get(Stat.BloodPriceGainPctMaximumLifeAsAddedPhysicalDamageWithWeaponsWhileOnLowLife);
-            if (percent > 0)
+            var immolate = ImmolateAddedFire(player, skill, target, now);
+            if (!immolate.IsZero)
             {
-                double flat = player.PlayerMaxLife * percent / 100.0;
-                packet = packet.Add(DamageType.Physical, new(flat, flat));
+                double roll = immolate.Min + AreaRng(player).NextDouble() * (immolate.Max - immolate.Min);
+                packet = packet.Add(DamageType.Fire, new(roll, roll));
             }
         }
-        // Bonechill: "Chills also grant Cold Damage Taken +% equal to the Slow amount" for the hit's cold part.
-        double chillMagnitude = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now);
-        if (Get(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0 && chillMagnitude > 0)
-            packet = packet.Select((type, range) => type == DamageType.Cold ? range.Scale(1 + chillMagnitude / 100.0) : range);
+
         // Inspiration: "Supported Skills deal (3-7)% more Elemental Damage per Inspiration Charge".
         int charges = player.SupportGems.InspirationCharges;
         int perCharge = Get(Stat.ElementalDamagePlusPctFinalPerRighteousCharge);

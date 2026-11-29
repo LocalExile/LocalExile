@@ -81,7 +81,7 @@ public static class AreaExits
     {
         var links = Links(records);
         var rooms = Rooms(files, records.SelectMany(r => r.Rooms), links);
-        return (Resolve(rooms, objects, usable), Entrances(rooms, objects));
+        return (Resolve(rooms, objects, usable), Entrances(rooms, objects, usable));
     }
 
     /// <summary>The first number of the gates <see cref="Links"/> makes up: above any the 3.29 graphs use (22 at most).</summary>
@@ -143,16 +143,23 @@ public static class AreaExits
     /// into (-1 for the sub-area's own room), and the "link" rooms without a partner.</summary>
     internal sealed record LinkRooms(Dictionary<PlacedRoom, (string[] Descriptions, string Row, int Into)> Extra, HashSet<PlacedRoom> Unpaired);
 
-    /// <summary>Where each "entranceN" of the layout is (its slot, else its room's first transition object, else the
-    /// room's centre).</summary>
-    public static List<EntrancePoint> Entrances(IReadOnlyList<LayoutRoom> rooms, IReadOnlyList<PlacedTileObject> objects)
+    /// <summary>Where each "entranceN" of the layout is (its slot, else its room's first usable transition object, else
+    /// the room's centre).</summary>
+    public static List<EntrancePoint> Entrances(IReadOnlyList<LayoutRoom> rooms, IReadOnlyList<PlacedTileObject> objects) =>
+        Entrances(rooms, objects, usable: null);
+
+    /// <inheritdoc cref="Entrances(IReadOnlyList{LayoutRoom}, IReadOnlyList{PlacedTileObject})"/>
+    public static List<EntrancePoint> Entrances(IReadOnlyList<LayoutRoom> rooms, IReadOnlyList<PlacedTileObject> objects,
+        Func<int, int, bool>? usable)
     {
         var points = new List<EntrancePoint>();
         foreach (var room in rooms)
             foreach (var d in room.Descriptions.Where(d => d.Kind == ExitKind.Entrance))
             {
-                var inRoom = objects.FirstOrDefault(o => room.Contains(o.X, o.Y));
                 var slot = room.SlotOf(d);
+                var inRoom = slot is null
+                    ? objects.Where(o => room.Contains(o.X, o.Y)).OrderBy(o => usable?.Invoke(o.X, o.Y) != false ? 0 : 1).FirstOrDefault()
+                    : null;
                 (int X, int Y) at = slot is { } p ? (p.X, p.Y) : inRoom is { } o ? (o.X, o.Y) : room.Centre;
                 points.Add(new EntrancePoint(d.Number, d.Enabled, at.X, at.Y, NamedPoint: slot is not null));
             }
@@ -167,11 +174,17 @@ public static class AreaExits
         var byRoom = new Dictionary<LayoutRoom, List<PlacedTileObject>>();
         foreach (var o in objects)
         {
-            // The room it stands in: of those whose footprint holds it, one whose node names an exit (a background fill
-            // room around The Rogue Harbour's rooms names none), the last placed (rooms placed later lie on top).
-            // An object a few cells outside such a room, in one that names none, is the exit room's (The Cathedral
-            // Rooftop's Kitava ladder, 3 cells off bossentry.arm in a fill room).
-            var room = rooms.LastOrDefault(r => r.Contains(o.X, o.Y) && r.Descriptions.Any(d => !d.IsTelepad))
+            // The room it stands in: if the object was authored by a specific placed room (.arm object line) whose node
+            // names an exit, keep it attached to that room even when another room overlaps it (The Twilight Temple's
+            // Solaris and Lunaris doors sit at the same cell in overlapping sub-graph rooms). Otherwise, of those whose
+            // footprint holds it, pick one whose node names an exit (a background fill room around The Rogue Harbour's
+            // rooms names none), the last placed (rooms placed later lie on top). An object a few cells outside such a
+            // room, in one that names none, is the exit room's (The Cathedral Rooftop's Kitava ladder, 3 cells off
+            // bossentry.arm in a fill room).
+            var room = (o.SourceRoom is { } authored
+                    ? rooms.FirstOrDefault(r => ReferenceEquals(r.Room, authored) && r.Descriptions.Any(d => !d.IsTelepad))
+                    : null)
+                ?? rooms.LastOrDefault(r => r.Contains(o.X, o.Y) && r.Descriptions.Any(d => !d.IsTelepad))
                 ?? rooms.LastOrDefault(r => r.Contains(o.X, o.Y, 23) && r.Descriptions.Any(d => !d.IsTelepad))
                 ?? rooms.LastOrDefault(r => r.Contains(o.X, o.Y));
             if (room is null) { exits.Add(new PlacedExit(o, ExitKind.Unused, 0, false, null, null, null, "in no placed room")); continue; }
@@ -242,13 +255,23 @@ public static class AreaExits
             }
             Place(Descriptions.Where(d => d.Kind == ExitKind.Entrance).OrderBy(d => d.Enabled ? 0 : 1), EntrancePoints, EntrancePointName);
             var telepads = Descriptions.Where(d => d.IsTelepad);
-            // The Cauldron's two generic points are authored as telepad2 (tunnel grate), then telepad3
-            // (the face door that opens on Doedre's death). Its boss node lists them in the opposite order.
-            if (Room.Room.Path.StartsWith("Metadata/Terrain/Act8/Area2Level2/", StringComparison.OrdinalIgnoreCase)
-                && Name.Equals("doedre_boss_room_1.arm", StringComparison.OrdinalIgnoreCase))
+            // Rooms whose generic "telepad" points are authored in ascending telepad-number order while their graph node
+            // lists them descending:
+            // - Act 8 The Cauldron (doedre_boss_room_1.arm): telepad2 (tunnel grate), then telepad3 (face door).
+            // - Act 6 Prisoner's Gate & Summit map Abberath Phase 1 (bossphase1.arm / bossphase1_gauntlet.arm):
+            //   telepad1 (east entrance beside DoorAbberathExterior), then telepad4 (west exit beside locked DoorAbberathPhase1).
+            if (HasAscendingGenericTelepads(Room.Room.Path, Name))
                 telepads = telepads.OrderBy(d => d.Number);
             Place(telepads, TeleportPoints, TeleportPointName);
         }
+
+        static bool HasAscendingGenericTelepads(string path, string name) =>
+            (path.StartsWith("Metadata/Terrain/Act8/Area2Level2/", StringComparison.OrdinalIgnoreCase)
+                && name.Equals("doedre_boss_room_1.arm", StringComparison.OrdinalIgnoreCase))
+            || ((path.StartsWith("Metadata/Terrain/Act6/Area8/", StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith("Metadata/Terrain/EndGame/MapSummit/", StringComparison.OrdinalIgnoreCase))
+                && (name.Equals("bossphase1.arm", StringComparison.OrdinalIgnoreCase)
+                    || name.Equals("bossphase1_gauntlet.arm", StringComparison.OrdinalIgnoreCase)));
 
         // Phase 2, with every room's telepads: a gate stands beside the arrival from the place it leads to: "teleportM"
         // takes the slot of this room's "telepadK" whose "teleportK" stands in the room of "telepadM" (K ≠ M). The
@@ -268,13 +291,48 @@ public static class AreaExits
             {
                 if (teleportPoints.FirstOrDefault(p => Number(p, TeleportPointName) == g.Number) is { } numbered) { _slots[g] = numbered; continue; }
                 var target = RoomOf(d => d.IsTelepad && d.Number == g.Number);
-                var arrival = Descriptions.Where(d => d.IsTelepad && d.Number != g.Number && _slots.ContainsKey(d))
-                    .FirstOrDefault(d => target is not null && ReferenceEquals(RoomOf(t => t.Kind == ExitKind.Teleport && t.Number == d.Number), target));
+                var arrivals = Descriptions.Where(d => d.IsTelepad && d.Number != g.Number && _slots.ContainsKey(d))
+                    .Where(d => target is not null && ReferenceEquals(RoomOf(t => t.Kind == ExitKind.Teleport && t.Number == d.Number), target))
+                    .ToList();
+                // For same-room teleports (target == this), only pair by room when there is a single inverse arrival
+                // (a 2-gate pair such as Grand Promenade's garden2 or Gardens' boss room); multi-gate rooms (Forking
+                // River, Laboratory's boss room, Tukohama's Fortress) would otherwise collapse every gate onto the
+                // first telepad slot.
+                var arrival = ReferenceEquals(target, this)
+                    ? (arrivals.Count == 1 ? arrivals[0] : null)
+                    : arrivals.FirstOrDefault();
                 if (arrival is not null) { _slots[g] = _slots[arrival]; gateTaken.Add(_slots[g]); }
             }
             var generic = teleportPoints.Where(p => Number(p, TeleportPointName) == 0).ToList();
+            var genericAssigned = new List<Description>();
+            RoomPoint? OwnPadSlot(Description g) =>
+                Descriptions.FirstOrDefault(d => d.IsTelepad && d.Number == g.Number) is { } own && _slots.TryGetValue(own, out var s) ? s : null;
             foreach (var g in gates.Where(g => !_slots.ContainsKey(g)))
-                if (generic.FirstOrDefault(p => !gateTaken.Contains(p)) is { } free) { _slots[g] = free; gateTaken.Add(free); }
+            {
+                var ownSlot = OwnPadSlot(g);
+                var free = generic.FirstOrDefault(p => !gateTaken.Contains(p) && !ReferenceEquals(p, ownSlot))
+                    ?? generic.FirstOrDefault(p => !gateTaken.Contains(p));
+                if (free is null) continue;
+                _slots[g] = free;
+                gateTaken.Add(free);
+                // If the last remaining generic point happened to be this gate's own telepad slot, swap with an
+                // earlier generic gate whose own telepad isn't at that slot so neither gate loops onto itself.
+                if (ReferenceEquals(free, ownSlot))
+                {
+                    for (int k = genericAssigned.Count - 1; k >= 0; k--)
+                    {
+                        var prev = genericAssigned[k];
+                        var prevSlot = _slots[prev];
+                        if (!ReferenceEquals(prevSlot, ownSlot) && !ReferenceEquals(free, OwnPadSlot(prev)))
+                        {
+                            _slots[g] = prevSlot;
+                            _slots[prev] = free;
+                            break;
+                        }
+                    }
+                }
+                genericAssigned.Add(g);
+            }
             var taken = new HashSet<RoomPoint>(_slots.Where(s => !s.Key.IsTelepad).Select(s => s.Value), ReferenceEqualityComparer.Instance);
             var left = EntrancePoints.Concat(teleportPoints).Where(p => !taken.Contains(p)).ToList();
             foreach (var d in Descriptions.Where(d => !_slots.ContainsKey(d) && !d.IsTelepad))
@@ -420,8 +478,14 @@ public static class AreaExits
         {
             var e = exits[i];
             if (e.Kind != ExitKind.Teleport || !roomOf.TryGetValue(e.Object, out var from) || PadRoom(e.Number, from) is not { } to) continue;
-            var back = gates.FirstOrDefault(g => g.Number != e.Number && roomOf.TryGetValue(g.Object, out var r) && ReferenceEquals(r, to)
-                && PadRoom(g.Number, to) is { } there && ReferenceEquals(there, from));
+            var candidates = gates.Where(g => g.Number != e.Number && roomOf.TryGetValue(g.Object, out var r) && ReferenceEquals(r, to)
+                && PadRoom(g.Number, to) is { } there && ReferenceEquals(there, from)).ToList();
+            // For same-room teleports (to == from), only snap to the gate back when it is unique (a 2-gate pair);
+            // rooms with >2 same-room gates (Forking River, Laboratory's boss room, Tukohama's Fortress) keep each
+            // gate's own telepad target.
+            var back = ReferenceEquals(to, from)
+                ? (candidates.Count == 1 ? candidates[0] : null)
+                : candidates.FirstOrDefault();
             if (back is not null) exits[i] = e with { Target = (back.Object.X, back.Object.Y) };
         }
     }

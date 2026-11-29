@@ -72,6 +72,7 @@ public static class StatConditions
         "accuracy_rating_while_dual_wielding_+%",
         "add_frenzy_charge_on_kill_%_chance_while_dual_wielding",
         "attack_speed_while_dual_wielding_+%",
+        "off_hand_attack_speed_+%_while_dual_wielding",
         "consecrated_ground_enemy_damage_taken_+%_while_affected_by_zealotry",
         // Evil Eye's condition is on the recipient of a curse; the caster need not be cursed.
         "enemies_damage_taken_+%_while_cursed",
@@ -81,7 +82,22 @@ public static class StatConditions
         "critical_strike_chance_while_dual_wielding_+%",
         "critical_strike_chance_while_wielding_shield_+%",
         "critical_strike_multiplier_while_dual_wielding_+",
+        "global_critical_strike_chance_+%_while_holding_staff",
+        "global_critical_strike_multiplier_+_while_holding_staff",
+        "global_critical_strike_chance_+%_while_holding_bow",
+        "global_critical_strike_multiplier_+_while_holding_bow",
+        "area_of_effect_+%_while_wielding_bow",
+        "additive_spell_damage_modifiers_apply_to_attack_damage_at_%_value_while_wielding_wand",
         "spell_block_while_dual_wielding_%",
+        FullShieldSuppression,
+        // PanelStats.WhileMoving consumes these live from player.Walk.Moving(now).
+        "life_regeneration_rate_per_minute_%_while_moving",
+        "life_regeneration_rate_per_minute_%_while_stationary",
+        "mana_regeneration_rate_+%_while_moving",
+        // Heraldry exposure auras are consumed directly by EnemyDebuffs.Rules.
+        "nearby_enemies_have_fire_exposure_while_you_are_affected_by_herald_of_ash",
+        "nearby_enemies_have_cold_exposure_while_you_are_affected_by_herald_of_ice",
+        "nearby_enemies_have_lightning_exposure_while_you_are_affected_by_herald_of_thunder",
         // The "_while_holding_shield" spelling (the shield/jewel mods) has its own consumers too: the two block stats in
         // Progression's shield block, the shield attack speed in its attack-speed block, and the endurance charge on
         // kill in ChargeGains. Left on their own id so those readers still find them and do not double count.
@@ -103,12 +119,20 @@ public static class StatConditions
         // These permanent Onslaught sources share the source-owned charge/state buff before final pool expansion.
         "gain_onslaught_while_on_low_life", "gain_onslaught_while_not_on_low_mana",
         "gain_onslaught_while_you_have_fortify",
+        // TotemSummonedLocked reads this directly on pre-summon playerStats to grant Onslaught on summon.
+        "has_onslaught_if_totem_summoned_recently",
         // The source-owned phasing producer gates these before publishing the pathing flag.
         "gain_phasing_while_you_have_low_life", "gain_phasing_if_enemy_killed_recently",
         "phasing_if_blocked_recently", "gain_phasing_while_you_have_onslaught",
         "gain_phasing_while_at_maximum_frenzy_charges", "gain_phasing_while_affected_by_haste",
+        "gain_phasing_if_suppressed_spell_recently",
+        // Companion per-unique scaling is evaluated against the companion's own equipped uniques, never the player's.
+        "permanenet_mercenary_damage_+%_final_and_minion_damage_+%_final_per_equipped_unique",
+        "damage_+%_final_per_equipped_unique",
+        "minion_damage_+%_final_per_equipped_unique",
     };
 
+    const string FullShieldSuppression = "spell_damage_%_suppressed_while_on_full_energy_shield";
     public const string DuringAnyFlaskEffect = "_during_any_flask_effect";
 
     static readonly string[] StateSuffixes =
@@ -121,8 +145,10 @@ public static class StatConditions
         "_while_moving", "_while_stationary", "_while_not_moving", "_while_phasing", "_while_you_have_phasing", "_while_affected_by_elusive", "_while_elusive", "_while_you_have_elusive",
         "_while_not_ignited_frozen_shocked", "_while_ignited", "_while_chilled", "_while_frozen", "_while_shocked", "_while_fortified", "_while_you_have_fortify",
         "_while_blinded", "_while_you_are_ignited",
-        "_while_unarmed", "_while_wielding_staff", "_while_wielding_sword",
-        "_while_life_leeching", "_while_mana_leeching", "_while_energy_shield_leeching", "_while_es_leeching", "_while_leeching",
+        "_while_unarmed", "_while_wielding_staff", "_while_holding_staff", "_while_wielding_sword",
+        "_while_wielding_bow", "_while_holding_bow", "_while_wielding_wand",
+        "_while_life_leeching", "_while_mana_leeching", "_while_energy_shield_leeching", "_while_es_leeching",
+        "_while_leeching_energy_shield", "_while_leeching",
         "_while_at_maximum_endurance_charges", "_while_at_maximum_frenzy_charges", "_while_at_maximum_power_charges",
         "_while_using_flask", "_during_flask_effect", DuringAnyFlaskEffect, "_if_affected_by_no_flasks",
         "_while_bleeding", "_while_poisoned", "_while_on_consecrated_ground",
@@ -131,7 +157,7 @@ public static class StatConditions
         {
             $"_while_no_{type}_charges", $"_while_you_have_no_{type}_charges", $"_while_have_any_{type}_charges",
         }),
-        "_while_onslaught_is_active", "_while_have_onslaught", "_while_channelling", "_while_not_channelling",
+        "_while_onslaught_is_active", "_while_have_onslaught", "_during_onslaught", "_while_channelling", "_while_not_channelling",
         "_while_you_have_active_physical_aegis", "_while_you_have_depleted_physical_aegis",
         "_while_unhinged", "_while_not_unhinged",
         "_while_you_have_avatar_of_fire", "_while_you_do_not_have_avatar_of_fire",
@@ -165,7 +191,8 @@ public static class StatConditions
         statId is "energy_shield_leech_does_not_stop_on_full_energy_shield"
             or "energy_shield_leech_from_attacks_does_not_stop_on_full_energy_shield"
             or "minion_chance_to_deal_double_damage_while_on_full_life_%"
-            or "minion_no_extra_bleed_damage_while_moving";
+            or "minion_no_extra_bleed_damage_while_moving"
+            or "no_extra_bleed_damage_while_moving";
 
     static string? StateSuffix(string statId) =>
         IsRecipientRule(statId) ? null : StateSuffixes.FirstOrDefault(s => EndsWithCondition(statId, s));
@@ -334,9 +361,12 @@ public static class StatConditions
             "evasion_rating_plus" => "base_evasion_rating",
             "evasion_rating_+" => "base_evasion_rating",
             "armour_+%" => "physical_damage_reduction_rating_+%",
-            "armour" or "armour_+" or "X_armour" => "base_physical_damage_reduction_rating",
+            "armour" or "armour_+" or "X_armour" or "you_and_nearby_allies_armour_+" => "base_physical_damage_reduction_rating",
             "local_chance_to_bleed_%" => "local_chance_to_bleed_on_hit_%",
             "physical_damage_reduction_rating_%" => "physical_damage_reduction_rating_+%",
+            "chance_to_block_attack_damage_%" or "chance_to_block_attacks_%"
+                or "chance_to_block_attack_damage_+%" or "you_and_allies_additional_block_%" => "additional_block_%",
+            "chance_to_block_spells_%" or "you_and_allies_additional_spell_block_%" => "base_spell_block_%",
             "maximum_es_+%" or "energy_shield_+%" => "maximum_energy_shield_+%",
             "energy_shield_recharge_+%" => "energy_shield_recharge_rate_+%",
             "armour_and_evasion_+%" or "armour_evasion_+%" => "evasion_and_physical_damage_reduction_rating_+%",
@@ -345,7 +375,8 @@ public static class StatConditions
             "spell_damage_taken_+%" => "base_spell_damage_taken_+%",
             "life_regeneration_per_minute" => "base_life_regeneration_rate_per_minute",
             "life_regeneration_rate_per_minute" => "base_life_regeneration_rate_per_minute",
-            "life_regeneration_per_minute_%" => "life_regeneration_rate_per_minute_%",
+            "elemental_ailment_duration_on_self_+%" => "self_elemental_status_duration_-%",
+            "life_regeneration_per_minute_%" or "life_regeneration_%_per_minute" => "life_regeneration_rate_per_minute_%",
             "energy_shield_regeneration_%_per_minute" or "energy_shield_regeneration_rate_per_minute_%"
                 => "base_energy_shield_regeneration_rate_per_minute_%",
             // The historical "recharge" ids on equipment collection conditions describe flat regeneration.
@@ -366,6 +397,9 @@ public static class StatConditions
             "deal_no_damage" => "base_deal_no_damage",
             "critical_strike_multiplier_+" or "global_critical_strike_multiplier_+" => "base_critical_strike_multiplier_+",
             "critical_strike_multiplier_+%" => "base_critical_strike_multiplier_+",
+            "global_critical_strike_chance_+%" => "critical_strike_chance_+%",
+            "damage_over_time_multiplier_+" => "dot_multiplier_+",
+            "enchantment_boots_mana_regeneration_rate_+%" => "mana_regeneration_rate_+%",
             "cooldown_recovery_+%" => "base_cooldown_speed_+%",
             "debuff_time_passed_-%" => "debuff_time_passed_+%",
             "recover_10%_mana_on_skill_use_%_chance" => "recover_10%_of_maximum_mana_on_skill_use_%",
@@ -373,7 +407,7 @@ public static class StatConditions
             "hits_ignore_enemy_fire_resistance" => "virtual_hits_ignore_enemy_fire_resistance",
             "hits_ignore_enemy_chaos_resistance" => "virtual_hits_ignore_enemy_chaos_resistance",
             "action_speed_cannot_be_slowed_below_base" => "action_speed_cannot_be_reduced_below_base",
-            "take_no_extra_damage_from_critical_strikes" => "self_take_no_extra_damage_from_critical_strikes",
+            "take_no_extra_damage_from_critical_strikes" or "cannot_be_crit" => "self_take_no_extra_damage_from_critical_strikes",
             "extra_damage_taken_from_crit_+%" => "base_self_critical_strike_multiplier_-%",
             "additional_critical_strike_chance_permyriad" => "additional_base_critical_strike_chance",
             "critical_strike_chance_+%_for_spells" => "spell_critical_strike_chance_+%",
@@ -415,7 +449,7 @@ public static class StatConditions
             "number_of_additional_chains_for_projectiles" => "number_of_chains",
             "projectiles_pierce_x_additional_targets" => "projectile_number_of_targets_to_pierce",
             "avoid_projectiles_%_chance" => "base_avoid_projectiles_%_chance",
-            "avoid_elemental_ailments_%" => "avoid_all_elemental_status_%",
+            "avoid_elemental_ailments_%" or "avoid_ailments_%" => "avoid_all_elemental_status_%",
             "area_of_effect_+%" => "base_skill_area_of_effect_+%",
             "chaos_resistance_+" => "base_chaos_damage_resistance_%",
             "fire_damage_resistance_%" => "base_fire_damage_resistance_%",
@@ -432,6 +466,8 @@ public static class StatConditions
             "maximum_added_spell_fire_damage" => "spell_maximum_added_fire_damage",
             "minimum_added_spell_cold_damage" => "spell_minimum_added_cold_damage",
             "maximum_added_spell_cold_damage" => "spell_maximum_added_cold_damage",
+            "minimum_added_lightning_damage" => "global_minimum_added_lightning_damage",
+            "maximum_added_lightning_damage" => "global_maximum_added_lightning_damage",
             "minimum_added_spell_lightning_damage" => "spell_minimum_added_lightning_damage",
             "maximum_added_spell_lightning_damage" => "spell_maximum_added_lightning_damage",
             _ => plain,
@@ -486,6 +522,10 @@ public static class StatConditions
             return [.. new[] { "base_cannot_be_shocked", "base_cannot_be_ignited" }.Where(exists)];
         if (plainName == "maximum_life_and_mana_+%")
             return [.. new[] { "maximum_life_+%", "maximum_mana_+%" }.Where(exists)];
+        if (plainName == "life_and_mana_leech_from_attack_damage_permyriad")
+            return [.. new[] { "base_life_leech_from_attack_damage_permyriad", "base_mana_leech_from_attack_damage_permyriad" }.Where(exists)];
+        if (plainName == "attack_cast_movement_speed_+%")
+            return [.. new[] { "attack_speed_+%", "base_cast_speed_+%", "base_movement_velocity_+%" }.Where(exists)];
         if (plainName == "spell_and_attack_block_chance_is_lucky")
             return [.. new[] { "base_block_luck" }.Where(exists)];
         return FoldFromPlain(statId, exists, plainName) is { } plain ? [plain] : [];
@@ -493,7 +533,8 @@ public static class StatConditions
 
     public static int ValueForFold(string statId, int value) => PlainOf(statId) switch
     {
-        "extra_damage_taken_from_crit_+%" or "debuff_time_passed_-%" => ActorScale.Saturate(-(long)value),
+        "extra_damage_taken_from_crit_+%" or "debuff_time_passed_-%"
+            or "elemental_ailment_duration_on_self_+%" => ActorScale.Saturate(-(long)value),
         "intimidate_enemies_on_hit" or "inflict_withered_for_2_seconds_on_hit" or "inflict_fire_exposure"
             or "inflict_cold_exposure" or "inflict_lightning_exposure" => value == 0 ? 0 : 100,
         _ => value,
@@ -549,9 +590,19 @@ public static class StatConditions
         ("taunted_an_enemy", TauntedEnemy, false), ("detonated_mines", DetonatedMine, false),
         ("detonated_mine", DetonatedMine, false),
         ("frozen_enemy", FrozeEnemy, false), ("shocked", ShockedEnemy, false), ("ignited_an_enemy", IgnitedEnemy, false),
+        ("enemy_chilled", ChilledEnemy, false), ("enemy_shocked", ShockedEnemy, false), ("enemy_ignited", IgnitedEnemy, false),
+        ("placed_trap_or_mine", PlacedTrapOrMine, false),
         ("gained_frenzy_charge", GainedFrenzyCharge, false), ("gained_power_charge", GainedPowerCharge, false),
         ("gained_endurance_charge", GainedEnduranceCharge, false),
-        ("used_a_skill", UsedSkill, false), ("spent_mana", SpentMana, false),
+        ("used_a_skill", UsedSkill, false), ("spent_mana", SpentMana, false), ("spent_life", SpentLife, false),
+        ("have_used_a_minion_skill", UsedMinionSkill, false), ("used_a_minion_skill", UsedMinionSkill, false),
+        ("player_minion_died", OwnedMinionDied, false), ("crit_with_a_herald_skill", CritWithHerald, false),
+        ("cast_a_mark_spell", CastMarkSpell, false), ("cast_a_spell", CastSpell, false), ("cast_spell", CastSpell, false),
+        ("attacked", Attacked, false), ("impaled", Impaled, false), ("taken_damage", TakenDamage, false),
+        ("inflicted_exposure", InflictedExposure, false), ("stunned_an_enemy", StunnedEnemy, false),
+        ("enemy_frozen", FrozeEnemy, false),
+        ("swapped_stance", ChangedStance, false), ("changed_stances", ChangedStance, false),
+        ("summoned_a_totem", SummonedTotem, false), ("summoned_totem", SummonedTotem, false), ("totem_summoned", SummonedTotem, false),
         ("crit", Crit, false), ("hit", BeenHit, false),
     ];
 
@@ -559,6 +610,13 @@ public static class StatConditions
     public const string HitEnemyWithWeapon = "hit_enemy_with_weapon";
     public const string HitUniqueEnemy = "hit_unique_enemy";
     public const string SummonedTotem = "summoned_totem";
+    public const string CastSpell = "cast_spell", Attacked = "attacked", Impaled = "impaled",
+        TakenDamage = "Item.DamagedByHit", InflictedExposure = "inflicted_exposure",
+        StunnedEnemy = "stunned_an_enemy", CastMarkSpell = "cast_a_mark_spell";
+    public const string OwnedMinionDied = "player_minion_died";
+    public const string UsedMinionSkill = "used_minion_skill";
+    public const string SpentLife = "spent_life";
+    public const string CritWithHerald = "crit_with_a_herald_skill";
     public const string HitEnemy = "hit_enemy", KilledEnemy = "killed_enemy", KilledCursedEnemy = "killed_cursed_enemy",
         ShatteredEnemy = "shattered_enemy", FrozeEnemy = "froze_enemy", Crit = "crit", Blocked = "blocked",
         BlockedStun = "blocked_stun", TakenSavageHit = "taken_savage_hit", BeenHit = "been_hit", BeenStunned = "been_stunned",
@@ -574,6 +632,7 @@ public static class StatConditions
         GainedFrenzyCharge = "gained_frenzy_charge", GainedPowerCharge = "gained_power_charge",
         GainedEnduranceCharge = "gained_endurance_charge",
         BlockedAttack = "blocked_attack", BlockedSpell = "blocked_spell", ShockedEnemy = "shocked_enemy", IgnitedEnemy = "ignited_enemy";
+    public const string ChilledEnemy = "chilled_enemy", PlacedTrapOrMine = "placed_trap_or_mine";
 
     /// <summary>
     /// The condition of one stat id against one subject.
@@ -624,6 +683,14 @@ public static class StatConditions
                 ? active ? State.Holds : State.Fails : State.NotModelled;
         // Evil Eye tests the recipient of the curse; the caster need not be cursed.
         if (statId == "enemies_damage_taken_+%_while_cursed") return static _ => State.None;
+        // Suppression reads this coefficient at hit time because an earlier hit can empty the shield in the same frame.
+        if (statId == FullShieldSuppression || IsRecipientRule(statId)) return static _ => State.None;
+        // PanelStats.WhileMoving evaluates these live against player.Walk.Moving(now); keep them intact on their own ids.
+        // TotemSummonedLocked reads Sleepless Sentries on pre-summon playerStats before SummonedTotem is recorded.
+        if (statId is "life_regeneration_rate_per_minute_%_while_moving"
+            or "life_regeneration_rate_per_minute_%_while_stationary"
+            or "mana_regeneration_rate_+%_while_moving"
+            or "has_onslaught_if_totem_summoned_recently") return static _ => State.None;
         var property = EquipmentPropertyThresholdId.Match(statId);
         if (property.Success)
         {
@@ -715,7 +782,7 @@ public static class StatConditions
                 return holds ? State.Holds : State.Fails;
             };
         }
-        var equippedAmount = EquipmentAmountId.Match(statId);
+        var equippedAmount = DedicatedConsumers.Contains(statId) ? System.Text.RegularExpressions.Match.Empty : EquipmentAmountId.Match(statId);
         if (equippedAmount.Success)
         {
             string countKey = "equipped_" + equippedAmount.Groups["kind"].Value;
@@ -896,7 +963,7 @@ public static class StatConditions
             long minions = subject.Amounts?.GetValueOrDefault(ActiveNonVaalSkillMinionCount) ?? 0;
             return (int)Int128.Clamp((Int128)value * Math.Max(0, minions), int.MinValue, int.MaxValue);
         }
-        var equipment = EquipmentAmountId.Match(id);
+        var equipment = DedicatedConsumers.Contains(id) ? System.Text.RegularExpressions.Match.Empty : EquipmentAmountId.Match(id);
         if (equipment.Success && subject.Value?.Invoke("equipped_" + equipment.Groups["kind"].Value) is int count)
             return (int)Math.Clamp((long)value * Math.Max(0, count), int.MinValue, int.MaxValue);
         if (!TryRecentAmount(id, out string key, out long unit, out int? cap)

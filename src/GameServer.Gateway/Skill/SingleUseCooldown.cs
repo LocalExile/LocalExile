@@ -4,14 +4,6 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
 {
     public double RecoveryRate => Math.Max(0, 1 + RecoveryPercent / 100.0);
 
-    static readonly uint[] Unsupported = [
-        Stat.VirtualAddedCooldownCount, Stat.QuickDodgeAddedCooldownCount,
-        Stat.ShockwaveSupportAddedCooldownCount, Stat.SupportDoubleNumberOfCooldownUses,
-        Stat.SupportTripleNumberOfCooldownUses, Stat.SkillCooldownTimeOverrideMs, Stat.SkillCooldownIs4Seconds,
-        Stat.VirtualCooldownModifierMs, Stat.BaseCooldownSpeedPlusPctFinal,
-        Stat.ActiveSkillCooldownSpeedPlusPctFinalFromSkillSpecificStat,
-    ];
-
     public static SingleUseCooldown? ForSkill(SkillCatalog skills, StatCatalog catalog, int effect, int level,
         IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own)
         => ForSkill(skills, catalog, effect, level, player, own, additionalMilliseconds: 0);
@@ -19,26 +11,41 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
     public static SingleUseCooldown? ForSkill(SkillCatalog skills, StatCatalog catalog, int effect, int level,
         IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own, int additionalMilliseconds)
     {
+        int Get(IReadOnlyDictionary<uint, int> values, uint name) => name is var key ? values.GetValueOrDefault(key) : 0;
         int native = skills.CooldownMs(effect, level);
-        int ms = ActorScale.Saturate((long)native + additionalMilliseconds);
+        int overrideMs = Get(own, Stat.SkillCooldownTimeOverrideMs) is > 0 and var ownOverride
+            ? ownOverride
+            : Get(player, Stat.SkillCooldownTimeOverrideMs);
+        int baseMs = overrideMs > 0
+            ? overrideMs
+            : (Get(own, Stat.SkillCooldownIs4Seconds) != 0 || Get(player, Stat.SkillCooldownIs4Seconds) != 0)
+                ? 4000
+                : native;
+        int ms = ActorScale.Saturate((long)baseMs + additionalMilliseconds
+            + Get(player, Stat.VirtualCooldownModifierMs) + Get(own, Stat.VirtualCooldownModifierMs));
         long uses = skills.CooldownUses(effect, level);
-        if (uses <= 0 && native <= 0 && ms > 0) uses = 1;
+        if (uses <= 0 && ms > 0) uses = 1;
         // The hidden "Trigger level X Summon Spirit of ..." skills (the Ancestral Spirit options and the Loyalty
         // tattoos) are neither spells, attacks nor warcries, but their shared cooldown is still a plain stored use.
+        string? effectId = skills.EffectId(effect);
         bool warcry = skills.IsWarcry(effect);
-        bool castable = skills.EffectId(effect) == "Unhinge" || skills.IsSpell(effect) || skills.IsAttack(effect) || warcry
-            || skills.EffectId(effect)?.StartsWith("TriggerSummonedAncestor", StringComparison.Ordinal) == true;
+        bool castable = effectId == "Unhinge" || skills.IsSpell(effect) || skills.IsAttack(effect) || warcry
+            || effectId?.StartsWith("TriggerSummonedAncestor", StringComparison.Ordinal) == true;
         if (ms <= 0 || uses <= 0 || skills.CooldownPausesWhileActive(effect) || !castable)
             return null;
-        int Get(IReadOnlyDictionary<uint, int> values, uint name) => name is var key ? values.GetValueOrDefault(key) : 0;
-        if (Unsupported.Any(name => Get(player, name) != 0 || Get(own, name) != 0)) return null;
-        // Echoes of Creation grants this base count to socketed warcries through an item support.
-        int additionalUses = Get(own, Stat.BaseAddedCooldownCount);
-        if (Get(player, Stat.BaseAddedCooldownCount) != 0 || !warcry && additionalUses != 0) return null;
-        uses += additionalUses;
+        uses += (long)Get(player, Stat.BaseAddedCooldownCount) + Get(own, Stat.BaseAddedCooldownCount)
+            + Get(player, Stat.VirtualAddedCooldownCount) + Get(own, Stat.VirtualAddedCooldownCount);
+        if (effectId is "Dash" or "DashHardMode" or "DashArborix" or "DashRoyale")
+            uses += (long)Get(player, Stat.QuickDodgeAddedCooldownCount) + Get(own, Stat.QuickDodgeAddedCooldownCount);
+        if (effectId is "SupportBluntWeaponShockwave" or "TriggeredSupportVoidShockwave" or "GoreShockwave")
+            uses += (long)Get(player, Stat.ShockwaveSupportAddedCooldownCount) + Get(own, Stat.ShockwaveSupportAddedCooldownCount);
         // Second Wind adds a stored use only to a non-instant skill. Its recovery penalty still affects instant skills.
         if (!skills.IsInstant(effect)) uses += Math.Max(0, Get(own, Stat.SupportAddedCooldownCountIfNotInstant));
-        if (uses is < 1 or > 255) return null;
+        if (Get(own, Stat.SupportDoubleNumberOfCooldownUses) != 0 || Get(player, Stat.SupportDoubleNumberOfCooldownUses) != 0)
+            uses *= 2;
+        if (Get(own, Stat.SupportTripleNumberOfCooldownUses) != 0 || Get(player, Stat.SupportTripleNumberOfCooldownUses) != 0)
+            uses *= 3;
+        uses = Math.Clamp(uses, 1, 255);
         // The player's virtual total already includes its base input. Skill inputs are separate, including quality.
         long recovery = (long)Get(player, Stat.VirtualCooldownSpeedPlusPct)
             + Get(own, Stat.BaseCooldownSpeedPlusPct) + Get(own, Stat.VirtualCooldownSpeedPlusPct);
@@ -49,12 +56,26 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
             recovery += (long)Get(player, Stat.MovementSkillsCooldownSpeedPlusPct) + Get(own, Stat.MovementSkillsCooldownSpeedPlusPct);
         if (skills.HasType(effect, "Stance"))
             recovery += (long)Get(player, Stat.StanceSkillCooldownSpeedPlusPct) + Get(own, Stat.StanceSkillCooldownSpeedPlusPct);
-        if (skills.EffectId(effect) is "GeneralsCry" or "GeneralsCryAltX" or "GeneralsCryAltY")
+        if (effectId is "GeneralsCry" or "GeneralsCryAltX" or "GeneralsCryAltY")
             recovery += (long)Get(player, Stat.GeneralsCryCooldownSpeedPlusPct) + Get(own, Stat.GeneralsCryCooldownSpeedPlusPct);
-        if (skills.EffectId(effect) is { } id && id.StartsWith("Summon", StringComparison.Ordinal) && id.Contains("Golem", StringComparison.Ordinal))
+        if (effectId is { } id && id.StartsWith("Summon", StringComparison.Ordinal) && id.Contains("Golem", StringComparison.Ordinal))
             recovery += (long)Get(player, Stat.GolemSkillCooldownRecoveryPlusPct) + Get(own, Stat.GolemSkillCooldownRecoveryPlusPct);
+        int recoveryPercent = (int)Math.Clamp(recovery, -100, int.MaxValue - 100);
+        int finalPlayer = Get(player, Stat.BaseCooldownSpeedPlusPctFinal);
+        int finalOwn = Get(own, Stat.BaseCooldownSpeedPlusPctFinal);
+        int specificPlayer = Get(player, Stat.ActiveSkillCooldownSpeedPlusPctFinalFromSkillSpecificStat);
+        int specificOwn = Get(own, Stat.ActiveSkillCooldownSpeedPlusPctFinalFromSkillSpecificStat);
+        if (finalPlayer != 0 || finalOwn != 0 || specificPlayer != 0 || specificOwn != 0)
+        {
+            double rate = Math.Max(0, 1 + recoveryPercent / 100.0);
+            if (finalPlayer != 0) rate *= Math.Max(0, 1 + finalPlayer / 100.0);
+            if (finalOwn != 0) rate *= Math.Max(0, 1 + finalOwn / 100.0);
+            if (specificPlayer != 0) rate *= Math.Max(0, 1 + specificPlayer / 100.0);
+            if (specificOwn != 0) rate *= Math.Max(0, 1 + specificOwn / 100.0);
+            recoveryPercent = (int)Math.Clamp(Math.Round((rate - 1) * 100), -100, int.MaxValue - 100);
+        }
         // Native construction adds 100 in a signed i32. Zero recovery stalls rather than reversing the clock.
-        return new(ms, (int)Math.Clamp(recovery, -100, int.MaxValue - 100), (int)uses);
+        return new(ms, recoveryPercent, (int)uses);
     }
 }
 
@@ -74,7 +95,9 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
     public ushort NativeSkillId { get; private set; }
     double? nativeRate;
     bool nativeAcknowledged, nativeDirty;
+    long nativeRefreshFrame;
     double spentRate;
+    int useRecoveryBonusPercent;
     double lastAt = at;
     public int Uses { get; private set; } = 1;
     public int SpentUses { get; private set; } = remainingBaseMilliseconds > 0 ? 1 : 0;
@@ -122,6 +145,26 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         Rate = next;
     }
 
+    /// <summary>Settles a stat refresh while retaining the bonus captured for the current use.</summary>
+    public void RefreshForPlan(double now, double rate)
+    {
+        Refresh(now, rate + useRecoveryBonusPercent / 100.0);
+        if (useRecoveryBonusPercent == 0 || !FullyRecovered) return;
+        useRecoveryBonusPercent = 0;
+        Refresh(now, rate);
+    }
+
+    /// <summary>Applies a conditional recovery bonus to the current single-use reservation.</summary>
+    public void ApplyUseRecoveryBonus(double now, int version, int percent)
+    {
+        if (percent <= 0 || version != UseVersion || Uses != 1 || useRecoveryBonusPercent != 0) return;
+        Refresh(now, Rate);
+        if (FullyRecovered) return;
+        useRecoveryBonusPercent = percent;
+        Refresh(now, Rate + percent / 100.0);
+        nativeDirty = true;
+    }
+
     /// <summary>Holds the entry at full while its skill is active: the official client shows that as the skill's own
     /// cooldown at a zero recovery rate (measured 3.00 / 3.00 / rate 0), and this client takes a zero rate on an entry
     /// it did not just predict (the press prediction is replaced by this entry).</summary>
@@ -148,7 +191,7 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
     public double RemainingSeconds => Ready ? 0 : Rate > 0 ? RemainingBaseMilliseconds / (1000 * Rate) : double.PositiveInfinity;
     public bool TryUse(double now, SingleUseCooldown plan)
     {
-        Refresh(now, plan.RecoveryRate);
+        RefreshForPlan(now, plan.RecoveryRate);
         Capacity(plan.Uses);
         if (!Ready) return false;
         if (FullyRecovered) RemainingBaseMilliseconds = plan.BaseMilliseconds;
@@ -158,8 +201,23 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         spentRate = Rate;
         nativeRate = null; // No native entry may be fabricated before the original acknowledgement reaches its gate.
         nativeAcknowledged = nativeDirty = false;
+        nativeRefreshFrame = 0;
         NativeSkillId = 0;
         UseVersion++;
+        return true;
+    }
+
+    /// <summary>Adjusts the reservation of a single use that creates one entity per stored charge.</summary>
+    public bool CompleteReservedUse(double now, int version, int count)
+    {
+        if (UseVersion != version || count < 0) return false;
+        Refresh(now, Rate);
+        int change = count - 1;
+        if (change > Math.Max(0, Uses - SpentUses)) return false;
+        SpentUses = Math.Max(0, SpentUses + change);
+        if (SpentUses == 0) RemainingBaseMilliseconds = 0;
+        if (change > 0 && RemainingBaseMilliseconds == 0) RemainingBaseMilliseconds = TotalBaseMilliseconds;
+        if (change != 0 && nativeAcknowledged) nativeDirty = true;
         return true;
     }
 
@@ -182,6 +240,9 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         nativeDirty = true;
     }
     public bool NeedsNativeRefresh => nativeAcknowledged && nativeDirty;
+    public bool NativeRefreshDue(long frame) => NeedsNativeRefresh && frame >= nativeRefreshFrame;
+    public void DeferNativeRefreshUntil(long frame) => nativeRefreshFrame = Math.Max(nativeRefreshFrame, frame);
+
     public void NativeRefreshed()
     {
         nativeRate = FullyRecovered ? null : Rate;

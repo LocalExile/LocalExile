@@ -126,6 +126,10 @@ public static partial class Quests
         /// <summary>Another room or tile object whose place the NPC takes, for an NPC no room line places (Lady Dialla on
         /// the tower top appears at Dominus' DeathPortalLocator).</summary>
         public string? AtObject { get; init; }
+        /// <summary>League quest flag id whose presence hides this NPC (optional, checked alongside <see cref="GoneWith"/>).</summary>
+        public int? GoneWithLeagueFlag { get; init; }
+        /// <summary>League quest flag id required for this NPC to appear (optional, checked alongside <see cref="ShownBy"/>).</summary>
+        public int? ShownByLeagueFlag { get; init; }
     }
     /// <summary>An object type that exists only from <see cref="From"/> and/or until <see cref="Until"/> is set: its .ot
     /// BaseEvents <c>serialisation_start_flag</c> / <c>serialisation_stop_flag</c> (Lilly on the Cathedral Rooftop after
@@ -248,8 +252,13 @@ public static partial class Quests
         public static Rule SpawnsNear(string area, string objectType, string variety, string? until = null) => new NearSpawnRule(area, objectType, variety, until);
         public static Rule Drops(string area, string variety, string item) => new DropRule(area, variety, item);
         public static Rule Npc(string area, string npcType, string? goneWith, string? transitionedBy = null, string? shownBy = null,
-            string? freedBy = null, string? atObject = null, byte? transitionedTo = null) =>
-            new NpcRule(area, npcType, goneWith, transitionedBy, shownBy) { FreedBy = freedBy, AtObject = atObject, TransitionedTo = transitionedTo };
+            string? freedBy = null, string? atObject = null, byte? transitionedTo = null,
+            int? goneWithLeagueFlag = null, int? shownByLeagueFlag = null) =>
+            new NpcRule(area, npcType, goneWith, transitionedBy, shownBy)
+            {
+                FreedBy = freedBy, AtObject = atObject, TransitionedTo = transitionedTo,
+                GoneWithLeagueFlag = goneWithLeagueFlag, ShownByLeagueFlag = shownByLeagueFlag,
+            };
         public static Rule Exists(string objectType, string? from = null, string? until = null, string? to = null) =>
             new ExistsRule(objectType, from, until) { To = to };
         public static Rule Appears(string area, string variety, string npcType, string? goneWith = null, bool stayAfterReward = false,
@@ -538,9 +547,11 @@ public static partial class Quests
                 .Concat(Of<ExistsRule>().Select(r => r.ObjectType).Where(t => t.StartsWith("Metadata/NPC/", StringComparison.Ordinal))).Distinct();
 
         /// <summary>Whether a room or town NPC of the type stands in the area for a character with these flags.</summary>
-        public bool NpcPresent(string areaId, string npcType, Func<string, bool> has) =>
+        public bool NpcPresent(string areaId, string npcType, Func<string, bool> has, Func<int, bool>? hasLeague = null) =>
             Exists(npcType, has) && In<NpcRule>(areaId).Where(r => r.NpcType == npcType)
-                .All(r => (r.ShownBy is null || has(r.ShownBy)) && (r.GoneWith is null || !has(r.GoneWith)));
+                .All(r => (r.ShownBy is null || has(r.ShownBy)) && (r.GoneWith is null || !has(r.GoneWith))
+                    && (r.ShownByLeagueFlag is not int reqLqf || hasLeague?.Invoke(reqLqf) == true)
+                    && (r.GoneWithLeagueFlag is not int goneLqf || hasLeague?.Invoke(goneLqf) != true));
 
         /// <summary>Whether the NPC stands in its last Transitionable state (<see cref="NpcRule.TransitionedBy"/>).</summary>
         public bool NpcTransitioned(string areaId, string npcType, Func<string, bool> has) =>
@@ -631,7 +642,8 @@ public static partial class Quests
     public static IEnumerable<(string Type, string To)> ExitDestinations() => Everything.ExitDestinations();
     public static bool ManagesNpc(string areaId, string npcType) => Everything.ManagesNpc(areaId, npcType);
     public static IEnumerable<string> PlacedNpcTypes(string areaId) => Everything.PlacedNpcTypes(areaId);
-    public static bool NpcPresent(string areaId, string npcType, Func<string, bool> has) => Everything.NpcPresent(areaId, npcType, has);
+    public static bool NpcPresent(string areaId, string npcType, Func<string, bool> has, Func<int, bool>? hasLeague = null) =>
+        Everything.NpcPresent(areaId, npcType, has, hasLeague);
     public static bool NpcTransitioned(string areaId, string npcType, Func<string, bool> has) => Everything.NpcTransitioned(areaId, npcType, has);
     public static bool Frees(string areaId, string varietyId) => Everything.Frees(areaId, varietyId);
     public static bool NpcFreed(string areaId, string npcType, IReadOnlySet<string> killed) => Everything.NpcFreed(areaId, npcType, killed);
@@ -644,35 +656,22 @@ public static partial class Quests
     public static string? TalkStartFlag(NpcCatalog.Talk talk) => Everything.TalkStartFlag(talk);
     public static bool QuestSpawned(string areaId, string varietyId) => Everything.QuestSpawned(areaId, varietyId);
 
-    /// <summary>Flags every character has from the start (added on login, not a quest's), all for the hideout
-    /// (21-hideouts.md §1): HideoutUnlocked; HASH32 0x2f1b9c25 (row 718, the schema's "HideoutJukeboxEnabled"), which the
-    /// HUD's hideout panel checks (0x1421731f0); CanEditHideout, tested before the Edit button shows (live trace
-    /// 2026-10-20); MapDeviceActive, the map device's per-player "active" state (its .ot:
-    /// per_player_quest_flag_state_active_1). ThisIsMyHideout (row 717): hideout NPCs' own options need it in NPCTalk
-    /// QuestFlag1 (Niko's View Subterranean Chart and Visit Mine Encampment); without it the client lists their
-    /// "not my hideout" rows (717 in QuestFlag2). Every hideout here is the player's own. EndGameAvailable is the
-    /// epilogue flag the client requires before an Atlas map can be activated: until earned it is one of
-    /// <see cref="EndgameOnly"/>.</summary>
-    public static readonly string[] EveryCharacter = ["HideoutUnlocked", "HideoutJukeboxEnabled", "CanEditHideout", "MapDeviceActive",
-        ThisIsMyHideout, EndGameAvailable];
+    /// <summary>Flags every character starts with unconditionally (none in retail 3.29: hideout flags are projected in
+    /// <c>PlayerQuestFlags</c> once <see cref="League.HaveHideout"/> is earned, and <see cref="EndGameAvailable"/> is
+    /// earned by defeating Act 10 Kitava).</summary>
+    public static readonly string[] EveryCharacter = [];
 
-    /// <summary>
-    /// Of <see cref="EveryCharacter"/>, the flags given for the endgame only, until the character earns them (Kitava's
-    /// end sets EndGameAvailable; Player.UnearnedQuestFlags). The client needs EndGameAvailable to activate an Atlas
-    /// map at the map device (live 2026-10-29) and to enter a map area (every map's WorldAreas EndQuestFlags), and every
-    /// character here may run maps from its hideout. But the same flag is Kitava's Act 10 penalty (QuestStaticRewards 39,
-    /// which the client applies from the flags it has), the Epilogue's gate (Karui Shores' and Oriath's EndQuestFlags) and
-    /// the condition of Act 10's last rows (Lilly's "Set Sail from Oriath" 1433, Lani's "Kitava" and "Kitava Reward"
-    /// 1415/1416) and exits (Sin's portal home). So an unearned one is not among the character's flags
-    /// (Player.QuestFlags): the client gets it only in a hideout or a map area (Game.PlayerQuestFlags, as
-    /// ThisIsMyHideout only in a hideout), and every server gate reads the flags the client has, so the campaign's gates
-    /// stay shut until Kitava. In a hideout or a map before Kitava the client's character panel shows the second −30%;
-    /// the server's resistances (Game.ResistancePenalty) count it only once earned.
-    /// </summary>
-    public static readonly string[] EndgameOnly = [EndGameAvailable];
+    /// <summary>Flags previously granted transiently for endgame areas before Kitava (now empty; <see cref="EndGameAvailable"/>
+    /// must be earned by defeating Act 10 Kitava).</summary>
+    public static readonly string[] EndgameOnly = [];
 
-    /// <summary>QuestFlags row 717, sent only while the player is in a hideout (Program.PlayerQuestFlags).</summary>
+    /// <summary>QuestFlags row 717, sent only while the player is in their own hideout or the Mine Encampment.</summary>
     public const string ThisIsMyHideout = "ThisIsMyHideout";
+
+    /// <summary>Hideout session/progression QuestFlags (21-hideouts.md §1): projected dynamically once the account has a hideout.</summary>
+    public const string HideoutUnlocked = "HideoutUnlocked", HideoutJukeboxEnabled = "HideoutJukeboxEnabled",
+        CanEditHideout = "CanEditHideout", HideoutFound = "HideoutFound", HideoutMissionReceived = "HideoutMissionReceived",
+        HideoutCleared = "HideoutCleared", UsedHeistCoin = "UsedHeistCoin";
 
     /// <summary>QuestFlags row 367 (Tutorial.dat row 17 AllTutorials): the tutorials are skipped or disabled. Quest states
     /// that teach (a1q1 after Hillock: "Open the Passive Skill Screen …", FlagsMissing 280/367) give way to the next step
@@ -701,28 +700,34 @@ public static partial class Quests
     /// </summary>
     public static class League
     {
-        public const int HaveGuild = 2, UnlockedHideouts = 3, HaveHideout = 200, CraftedItemAtBench = 201,
-            AtlasUnlocked = 296, UnlockedMapDevice = 350, VisitedMenagerie = 408;
+        public const int HaveGuild = 2, UnlockedHideouts = 3,
+            Unlocked5thMapDeviceSlot = 6, Unlocked6thMapDeviceSlot = 7,
+            NikoMissionReceived1 = 8, NikoHaveMinedSulphite = 9, VisitedDelveMine = 10, NikoMissionReceived2 = 11,
+            EinharMissionComplete = 112,
+            HaveHideout = 200, CraftedItemAtBench = 201, HideoutCraftingMissionReceived = 202,
+            AtlasUnlocked = 296, UsedMapDevice = 348, UnlockedMapDevice = 350, KiracUnlocked = 353,
+            VisitedMenagerie = 408, MenagerieUnlocked = 409,
+            SanctumIntroNewGivenTexts = 414,
+            ChayulaGraftLockerUnlocked = 533,
+            VillageKingsmarchUnlocked = 608, ChayulaLeagueAreaUnlocked = 636,
+            VillageFaustusMet = 683, VillageFaustusMetInKingsmarch = 686,
+            HeistFoundCoin = 734, HeistVisitedHub = 736,
+            HarvestOshabiIntroduced = 880,
+            HaveGuildHideout = 1033, IsGuildLeader = 1034,
+            LillyHideoutUnlocked = 1163;
 
         /// <summary>The client's number of league quest flags (ids 1 to 0x776); a table's league flag column uses 1911 for none.</summary>
         public const int Count = 0x776;
 
-        /// <summary>Kirac's Purchase Items (NPCTalk column 16): the client hides the buy option without it.</summary>
-        public const int UsedMapDevice = 348;
-
-        /// <summary>Niko met in a map: his Delve options (View Subterranean Chart, Visit Mine Encampment) need it. NPCTalk
-        /// columns 15-18 are league quest flag ids (16 required, 18 refused: the first-meeting "Talk to Niko" has 68 there).</summary>
+        /// <summary>Niko's Delve league quest flags (NPCTalk columns 15-18: 16 required, 18 refused).</summary>
         public const int DelveCraftedDynamite = 19, DelveCraftedFlares = 20, DelveSulphiteUnlocked = 23,
             DelveEncounterComplete = 68;
 
-        /// <summary>The World panel's special pins (SpecialMapPins.dat column 2 is the league quest flag id that shows each):
-        /// HaveGuildHideout, MenagerieUnlocked, NikoHaveMinedSulphite (the Mine Encampment), SanctumIntroNewGivenTexts,
-        /// VillageKingsmarchUnlocked, HeistVisitedHub, ChayulaLeagueAreaUnlocked, AncestralHallsOfDeadUnlocked,
-        /// NecropolisAreaUnlocked (0x140aa7530).</summary>
-        public static readonly int[] WorldPanelPins = [1033, 409, 9, 414, 608, 736, 636, 677, 419];
+        /// <summary>World panel special pins are unlocked per league/account via gameplay progression (empty at start).</summary>
+        public static readonly int[] WorldPanelPins = [];
 
-        public static readonly int[] EveryCharacter = [UnlockedHideouts, HaveHideout, AtlasUnlocked, UsedMapDevice, UnlockedMapDevice,
-            DelveSulphiteUnlocked, DelveEncounterComplete, .. WorldPanelPins];
+        /// <summary>League quest flags unconditionally granted to every fresh character (none in retail 3.29).</summary>
+        public static readonly int[] EveryCharacter = [];
 
         /// <summary>The bits the client keeps for these ids (id − 1).</summary>
         public static IEnumerable<int> Bits(IEnumerable<int> ids) => ids.Where(id => id > 0).Select(id => id - 1);

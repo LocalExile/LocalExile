@@ -30,10 +30,61 @@ public class InflictedAilmentTests
         Func<uint, int>? target = null, bool critical = true) =>
         Hit(kind, damage, attacker, target, critical)?.Magnitude ?? 0;
 
+    [Fact]
+    public void An_expiry_hold_preserves_live_shock_through_contact_without_recreating_it()
+    {
+        var target = new MonsterElementalAilments();
+        var cast = new object();
+        var overlapping = new object();
+        bool current = true;
+        target.WithoutDamage(Shock, .2, 0, _ => 0, _ => 0, stated: 30);
+        target.WithoutDamage(Chill, .2, 0, _ => 0, _ => 0, stated: 20);
+        target.HoldExpiry(cast, Shock, .1, _ => current);
+        target.Present(.25);
+        Assert.Equal(30, target.Magnitude(Shock, .25));
+        Assert.Equal(0, target.Magnitude(Chill, .25));
+        target.HoldExpiry(overlapping, Shock, .25, _ => true);
+        current = false;
+        Assert.Equal(30, target.Magnitude(Shock, .3));
+        Assert.True(target.RemoveActive(Shock, .3));
+        Assert.Equal(0, target.Magnitude(Shock, .4));
+        target.ReleaseExpiry(overlapping);
+        target.ReleaseExpiry(cast);
+
+        target.WithoutDamage(Shock, .2, 1, _ => 0, _ => 0, stated: 30);
+        target.HoldExpiry(cast, Shock, 1.25, _ => true);
+        Assert.Equal(0, target.Magnitude(Shock, 1.3));
+        target.ReleaseExpiry(cast);
+    }
+
     // "Shocks/Chills from your Hits always ... by at least X%" raise the base before the effect modifiers (wiki Shock), so
     // a hit too weak for the 5% minimum still applies one, but only with the ailment's damage. "All Damage with Hits can
     // Shock", the one-type forms and the chill and freeze ones make other types count, a cannot keeps one out, "Hits
     // always Shock" needs no chance, and the caps can be raised.
+    [Fact]
+    public void Player_charge_rolls_use_the_freeze_captured_on_kill()
+    {
+        var stats = With(("chance_to_gain_power_charge_on_killing_frozen_enemy_%", 100),
+            ("chance_to_gain_frenzy_charge_on_killing_frozen_enemy_%", 100), ("add_power_charge_on_kill_%_chance", 100));
+        var target = new MonsterElementalAilments();
+        ChargeEvent.Kill KillAt(double now) => new(MonsterRarity.Normal, Frozen: target.FrozenAtDeath(now));
+        void Check(ChargeEvent.Kill kill, params ChargeType[] expected) =>
+            Assert.Equal(expected, ChargeGains.Roll(kill, stats, default, new Random(1)).Select(g => g.Type));
+
+        target.Inflict(Taken(cold: 10), false, 100, 0, With(), With(), new Random(1));
+        Assert.True(target.Magnitude(Chill, .1) > 0);
+        Check(KillAt(.1), ChargeType.Power);
+        target.Inflict(Taken(cold: 10), true, 100, 1, With(), With(), new Random(1));
+        var frozenKill = KillAt(1.1);
+        Check(KillAt(2), ChargeType.Power); // The freeze lasted 0.6 seconds.
+        Check(frozenKill, ChargeType.Power, ChargeType.Power, ChargeType.Frenzy);
+
+        target.Inflict(Taken(cold: 10), true, 100, 3, With(), With(), new Random(1));
+        target.Shatter();
+        Assert.Equal(0, target.Magnitude(Freeze, 3));
+        Check(KillAt(3), ChargeType.Power, ChargeType.Power, ChargeType.Frenzy);
+    }
+
     [Fact]
     public void Minimums_caps_damage_types_and_conditional_penetration_set_what_a_hit_does()
     {

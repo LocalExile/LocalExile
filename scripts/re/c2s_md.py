@@ -80,6 +80,40 @@ def writer(fa):
     branch = re.search(r"\b(if|for|while|do|switch)\b|\?", body)
     return fixed, all_fixed and not calls and not branch
 
+def integer_fields(text):
+    """Read simple integer constant fields used by the packet catalog."""
+    if not re.search(r"const\s*(?:/|(?:ushort|int|byte)\b)", text):
+        return
+    # Braces and declarations inside comments or C# literals do not open or close a type.
+    literals = r"""(?P<raw>"{3,}).*?(?P=raw)|@\$?"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"""
+    text = re.sub(r"//[^\n]*|/\*.*?\*/|" + literals, " ", text, flags=re.S)
+    if text.count("{") != text.count("}"):
+        raise ValueError("unbalanced braces while reading C# constants")
+    # Most protocol files put their fields above long reader and writer methods.
+    last_const = text.rfind("const")
+    scopes = []
+    tokens = (r"\b(?:record(?:\s+(?:class|struct))?|class|struct)\s+(\w+)[^;{}]*([;{])"
+              r"|[{}]|\bconst\s+(?:ushort|int|byte)\s+([^;{}]+);")
+    for token in re.finditer(tokens, text):
+        if token.start() > last_const:
+            break
+        owner, terminator, fields = token.groups()
+        if owner:
+            if terminator == "{":
+                scopes.append(owner)
+        elif token[0] == "{":
+            scopes.append(None)
+        elif token[0] == "}":
+            if not scopes:
+                raise ValueError("unmatched closing brace while reading C# constants")
+            scopes.pop()
+        elif scopes and scopes[-1]:
+            for field in fields.split(","):
+                pair = re.fullmatch(r"\s*(\w+)\s*=\s*(\w+(?:\.\w+)?)\s*", field)
+                if pair:
+                    yield f"{scopes[-1]}.{pair[1]}", pair[2]
+
+
 def gateway_framing():
     """Read the fixed table and the instance IDs with their own framing."""
     constants = {}
@@ -88,15 +122,7 @@ def gateway_framing():
             if not name.endswith(".cs"):
                 continue
             with open(os.path.join(root, name), encoding="utf-8") as source:
-                text = re.sub(r"//[^\n]*", "", source.read())
-            cls = re.search(r"\b(?:class|struct)\s+(\w+)", text)
-            if not cls:
-                continue
-            for declaration in re.findall(r"\bconst\s+(?:ushort|int|byte)\s+([^;]+);", text):
-                for part in declaration.split(","):
-                    pair = re.fullmatch(r"\s*(\w+)\s*=\s*(\w+(?:\.\w+)?)\s*", part)
-                    if pair:
-                        constants[f"{cls[1]}.{pair[1]}"] = pair[2]
+                constants.update(integer_fields(source.read()))
 
     def resolve(token):
         owner, seen = "InstanceProtocol", set()

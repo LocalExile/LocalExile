@@ -90,6 +90,7 @@ public static partial class Game
             return ProjectileHitResult.Miss;
         double now = Math.Max(contact.At / (double)ProjectileRuntime.QuantaPerSecond,
             AreaTime(player));
+        if (MonsterAvoidsProjectile(target, contact.Projectile.RandomSource)) return ProjectileHitResult.Miss;
         if (shot.TemporaryAllyUntil is double until)
         {
             if (now >= until || shot.Monster.TemporaryAllyUntil != until
@@ -100,8 +101,10 @@ public static partial class Game
             || active.Id != shot.MinionId || !ReferenceEquals(active.Monster, shot.Monster))
             return ProjectileHitResult.Miss;
         var landed = MinionHitTargetLocked(player, shot.MinionId, shot.Monster, contact.Target.Id, target, now,
-            contact.Projectile.RandomSource, checkReach: false, shot.Attack, shot.Accuracy);
+            contact.Projectile.RandomSource, checkReach: false, shot.Attack, shot.Accuracy,
+            ProjectileSession.FlameWallAddedFire(contact.Projectile));
         if (landed is not { } accepted) return ProjectileHitResult.Miss;
+        ProjectileSession.ApplyFlameWallBurn(contact, target, player.Area);
         var hit = accepted.Hit;
         if (hit.StageStarts)
         {

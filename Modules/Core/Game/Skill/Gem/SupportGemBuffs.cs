@@ -65,6 +65,7 @@ public static partial class Game
         {
             double prior = player.Lifetap.Until;
             Lifetap.Spend(player, own, life, lifePaidAt ?? now);
+            TransfusionOnLifePaidLocked(player, own, life, now);
             if (prior != player.Lifetap.Until && player.RighteousFire is { ConditionalSupportMore.Lifetap: not 0 } rf)
                 RecordRighteousFireSupportChangeLocked(player, rf, now);
         }
@@ -144,7 +145,9 @@ public static partial class Game
     {
         stats = WithSelfBuffs(player, WithTriggeredGuard(player, stats));
         stats = WithVaalArcticArmour(player, stats);
+        AddVaalRighteousFireStats(player, stats);
         AddMomentumStats(player, stats);
+        AddTraumaStats(player, stats);
         double now = AreaTime(player);
         bool timed = player.SupportGems.ArcaneSurgeActiveAt(now);
         bool fromFlask = stats.GetValueOrDefault(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0 && player.FlaskEffects.AnyMana;
