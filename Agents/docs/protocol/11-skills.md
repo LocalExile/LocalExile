@@ -1236,7 +1236,8 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
     object: Holy Strike on a monster sends 0x25, live 2026-10-25), beyond reach it is an attack-move.
     The client's threshold for that choice is not traced: its action's walk-up (`0x141e95400`) gives MoveTo the range
     less one as the max range with no branch on the kind of target, as for a monster ([07](07-latency-visibility-movement.md)
-    §5), but the Gateway keeps the whole range here (`GroundAttackWalks`) until a trace settles it.
+    §5). The predictive melee estimate keeps the whole range for its initial distance test. A projectile attack uses
+    its root action's maximum range less one for that test in both network modes ([07](07-latency-visibility-movement.md) §6).
     The client spends the skill's mana on every use it starts, including an attack-move it only walks for, so the
     Gateway answers an attack-move with the authoritative mana (S→C 0x1b1, at most four a second); otherwise the orb
     falls behind the server's and recovery flasks are refused as "full" ([13](13-items.md) §8).

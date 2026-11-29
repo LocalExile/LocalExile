@@ -287,7 +287,7 @@ public static partial class Game
         {
             bool materialising = effect == "SpectralThrowAltX";
             double thrown = use.Profile.Speed;
-            double deceleration = Math.Max(.01, 1 + Get(Stat.SpectralThrowProjectileDecelerationPlusPct) / 100d);
+            double deceleration = Math.Max(.01, SpectralThrowDeceleration(Get) / 100d);
             return use with
             {
                 // Its hits showed no blood or particles without the 0x1af the ordinary arrow sends (live 2026-11-02).
@@ -454,9 +454,12 @@ public static partial class Game
         string? effect = SkillsFor(player).EffectId(gem.Effect);
         int baseSpeed = IsSpectralHelix(effect) ? 1500 : SkillsFor(player).Projectile(metadata)?.Speed ?? 1000;
         string? speedOverride = Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED");
-        double speed = SkillsFor(player).EffectId(gem.Effect) == "BallLightningAltX"
+        double speed = effect == "BallLightningAltX"
             ? ProjectileSpeed.SpeedOverride(speedOverride)
                 ?? baseSpeed * .092f * (1 + .01f * OrbitingBallLightningSpeedPercent(Player, Own))
+            : GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect)
+            ? ProjectileSpeed.SpeedOverride(speedOverride)
+                ?? baseSpeed * .092f * (1 + .01f * SpectralThrowSpeedPercent(Player, Own))
             : ProjectileSpeed.CellsPerSecond(baseSpeed, Player, Own, speedOverride);
         bool forbiddenRite = GatewayProjectileSkillProfiles.IsForbiddenRite(SkillsFor(player).EffectId(gem.Effect));
         if (forbiddenRite) speed *= Math.Max(.01, 1 + Get(Stat.ForbiddenRiteProjectileSpeedPlusPct) / 100d);
