@@ -456,6 +456,7 @@ public static partial class Game
         GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at = null,
         GolemOwnerResistances? ownerResistances = null, DamageType prismatic = DamageType.Fire)
     {
+        if (golem.Definition.Id == MistyReflectionEffect) return [];
         var catalog = SkillsFor(player); var result = new List<GolemState.Ability>();
         double now = at ?? AreaTime(player);
         var mods = GolemModifiers(player, golem, playerStats, now, ownerResistances).Effects;

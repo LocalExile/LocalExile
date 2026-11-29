@@ -81,7 +81,7 @@ public static partial class Game
             .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
                 || g.EffectId is RaiseSpidersEffect or "SummonHarbingerOfDirectionsUber"
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
-            .. catalog.For(player.Character.DescendancyNodes).Where(g => IsPassiveSpectralCompanion(g.EffectId))];
+            .. catalog.For(player.Character.DescendancyNodes).Where(g => g.EffectId == MistyReflectionEffect || IsPassiveSpectralCompanion(g.EffectId))];
     }
 
     // A granted triggered skill (InbuiltTrigger) has no bar use: it runs from its trigger and stays out of the skill list.

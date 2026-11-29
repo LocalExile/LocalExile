@@ -22,7 +22,7 @@ public static partial class Game
         int Player(uint name) => GolemStat(player, name);
 
         var inherited = golem.InheritedMods.Effects;
-        double rawBaseLife = (double)(monsters.BaseLife(variety, level) ?? 100)
+        double rawBaseLife = (golem.BaseLifeOverride ?? monsters.BaseLife(variety, level) ?? 100)
             + effects[Stat.BaseMaximumLife]
             + (golem.Definition.Kind == "Zombie" ? Player(Stat.ZombieMaximumLifePlus) : 0);
         int familyLife = golem.Definition.IsGolem ? Player(Stat.GolemMaximumLifePlusPct) : golem.Definition.Kind switch

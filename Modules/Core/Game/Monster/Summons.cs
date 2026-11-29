@@ -582,7 +582,7 @@ public static partial class Game
         }
         if (definition.Id == "SummonSkeletonsAltY") path = $"Metadata/Monsters/RaisedSkeletons/RaisedSkeletonSpellcaster{AreaRng(player).Next(1, 4)}Jewel";
         if (definition.Id == "SummonHolyRelicAltX") path = "Metadata/Monsters/Relic/HolyRelicSkull";
-        if (definition.Family == "Clone" && restoredVariety is null)
+        if ((definition.Family == "Clone" || definition.Id == MistyReflectionEffect) && restoredVariety is null)
         {
             string variant = definition.Id.EndsWith("AltX", StringComparison.Ordinal) ? "RainOfArrows"
                 : definition.Id.EndsWith("AltY", StringComparison.Ordinal) ? "ElementalShot" : "";
@@ -618,7 +618,8 @@ public static partial class Game
             RestoredInArea = replacement?.Old.RestoredInArea ?? reformingSpectre?.RestoredInArea ?? arrival,
             FreshMeatUntil = replacingOld?.FreshMeatUntil ?? (freshMeat > 0 ? AreaTime(player) + freshMeat : 0),
             InheritedMods = inheritedMods ?? MonsterModSet.None, RetainedSkillStats = retainedStats is null ? [] : new(retainedStats),
-            SourceIdentity = gem.SourceGem is null ? null : PlayerInventories.GemIdentity(gem.SourceGem) };
+            SourceIdentity = gem.SourceGem is null ? null : PlayerInventories.GemIdentity(gem.SourceGem),
+            BaseLifeOverride = definition.Id == MistyReflectionEffect ? MistyReflectionBaseLife(player, gem) : null };
         if (animated is not null)
         {
             fighter.Equipment = animated.Equipment;
@@ -662,15 +663,17 @@ public static partial class Game
             : self => consumed is { ObjectId: not 0 }
                 ? [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SourceKey, 0, consumed.ObjectId), (MonsterObject.SelfKey, 1, self)]
                 : [(MonsterObject.OwnerKey, 0, player.Id), (MonsterObject.SelfKey, 1, self)];
+        bool reflection = definition.Id == MistyReflectionEffect;
+        var facing = reflection ? player.Walk.Facing(AreaTime(player)) : default;
         uint id = await SpawnMonster(player, variety, level, rarity, aim.X, aim.Y,
-            friendly: true, mods: mods, unrisen: false,
+            friendly: true, mods: mods, unrisen: false, rotation: reflection ? (float)Math.Atan2(facing.X, -facing.Y) : 0,
             extraStats: damageImmune ? [.. MinionStats, (Stat.BaseCannotBeDamaged, 1)]
                 : LivingZombieCorpse(fighter, playerStats) ? [.. MinionStats, (Stat.IsUsableAsCorpseWhenAlive, 1)] : MinionStats,
             ownedSkills: fighter.Skills, ownedMaximumLife: transportMaximum, ownedMaximumEnergyShield: maximumEnergyShield,
             ownedEnergyShield: energyShield,
             damagedLife: wireLife,
             ownedInitialDeath: pools.Fatal,
-            ownedLooks: SummonLooks(fighter),
+            ownedLooks: reflection ? Looks(player, ItemsOf(player)) : SummonLooks(fighter),
             ownedBaseData: baseData,
             ownedAdmission: () => (replacement is null || SummonReplacementCurrentLocked(player, replacement))
                 && (animated?.GuardianGear is not { } guardian || AnimatedGuardianGearCurrentLocked(player, guardian))
@@ -755,6 +758,7 @@ public static partial class Game
                 { Until = player.Summons.Until[id], OwnerAura = RollDivineSentinelAura(player, fighter, retainedAura) });
                 PresentPhantasmalMightLocked(player, fighter, playerStats, committed);
                 monster.NoRewards = true; monster.Aggro = true;
+                if (definition.Id == MistyReflectionEffect) MistyReflectionAppeared(player, fighter, gem, committed);
                 if (definition.Family == ItemHarbingerFamily || SpectreGroundHex(definition.Family) is not null)
                     monster.DamageImmune = true;
                 if (definition.Id == "RaiseZombieAltY" && fighter.Abilities.FirstOrDefault(a => a.Effect == 7133) is { } fall)
@@ -819,6 +823,8 @@ public static partial class Game
         bool diesHere = dies && !double.IsFinite(fighter.ReviveAt);   // each summon by its own ReviveAt; its children by theirs
         if (fighter.Definition.Kind == "Phantasm")
             player.Area.Buffs.Clear(player.Id, PhantasmalMightBuff, fighter.Id);
+        if (fighter.Definition.Id == MistyReflectionEffect)
+            player.Area.Buffs.Clear(fighter.Id, MirageWarriorDisplayBuffRow);
         if (fighter.Definition.Kind == "Spectre")
         {
             ClearTurtleBoonLocked(player, fighter);
