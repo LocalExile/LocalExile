@@ -7,6 +7,21 @@ public static partial class Game
         => !attack || stats.GetValueOrDefault(Stat.KeystoneWindDancer) == 0 ? 1
             : player.RecentEvents.Happened(EnemyAttackHit, now) ? 1.2 : .8;
 
+    // Infused Channelling Support (3.26+): "While Channelling a Supported Skill, take 12% less Damage from Hits", quality
+    // adding 0.1% per 1% (poewiki). The client's constant support_storm_barrier_damage_taken_when_hit_+%_final_while_channelling
+    // is -12 at every level, and GrantedEffectQualityStats' -100 thousandths per 1% fold into it (SkillCatalog.EffectStats),
+    // so the channelled skill's supported stats hold the whole value. "Channelling" is the paid channel the conditional flag
+    // _while_channelling reads (ConditionalItemPools): from the first paid tick until the channel ends. Enemy hits only
+    // (a monster's hit and the synthetic one that mirrors it). 3.25 removed the Infusion buff and the per-gem-tag damage
+    // types, so there is no type or duration to track.
+    static double InfusedChannellingHitFactor(Player player, double now)
+    {
+        if (player.PaidChannel is not { } paid || !ChannelPaymentActionCurrent(player, paid, now)) return 1;
+        int pct = SupportedSkill(player, paid.Skill).Stats
+            .GetValueOrDefault(Stat.SupportStormBarrierDamageTakenWhenHitPlusPctFinalWhileChannelling);
+        return pct == 0 ? 1 : Math.Max(0, 1 + pct / 100d);
+    }
+
     // Every accepted enemy hit records the same events, whether it came from a monster action or a testing tool.
     // Call in the area's frame after applying damage. Presentation must not create gameplay events a second time.
     static void RecordIncomingHitLocked(Player player, double now, bool spell, bool blocked, bool suppressed,

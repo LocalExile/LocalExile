@@ -52,7 +52,8 @@ public static partial class Game
             {
                 if (immune.Contains(part)) continue;
                 int value = TakenAfterResistance(player, part, (int)Math.Round(range.Min), armour.EffectiveArmour, stats,
-                    attack: !spell, ranged: ranged && !spell, spell: spell);
+                    attack: !spell, ranged: ranged && !spell, spell: spell, additionalIncreased: 0,
+                    hitMore: InfusedChannellingHitFactor(player, now));
                 // A blocked hit deals only its share ("You take X% of Damage from Blocked Hits", 0 by default).
                 if (blocked) value = (int)Math.Round(value * PlayerDamageTaken.BlockedPct(part, stats.GetValueOrDefault) / 100.0);
                 if (suppressed) value = DamageModel.Suppress(value, suppression.Effect);
