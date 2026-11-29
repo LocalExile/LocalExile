@@ -114,13 +114,9 @@ public static partial class Game
             && (effect != "ElementalWeakness" || Get(Stat.ElementalWeaknessIgnoresHexproof) == 0)
             && !RandomRolls.Chance(Get(Stat.ChanceToIgnoreHexproofPct), 100, AreaRng(player))) return false;
         var recipientEffects = monster.Effects;
-        int casterIncreased = Get(Stat.CurseEffectPlusPct) + Get(Stat.Of(definition.Mark ? "mark_effect_+%" : "hex_effect_+%"))
-            + (definition.Mark ? Get(Stat.MarkSkillsCurseEffectPlusPct) : 0)
-            + Get(Stat.Of(ReservationNames.GetValueOrDefault(effect, effect.ToLowerInvariant()) + "_curse_effect_+%"))
-            + addedEffect;
+        int casterIncreased = CasterCurseEffect(effect, definition.Mark, playerStats, curseStats) + addedEffect;
         int increased = casterIncreased + recipientEffects[Stat.CurseEffectOnSelfPlusPct];
-        double casterMore = Math.Max(0, 1 + Own(Stat.SupportBlasphemyCurseEffectPlusPctFinal) / 100.0)
-            * Math.Max(0, 1 + Own(Stat.SupportHextouchCurseEffectPlusPctFinal) / 100.0);
+        double casterMore = CurseSupportEffect(curseStats);
         double more = casterMore
             * Math.Max(0, 1 + recipientEffects[Stat.CurseEffectOnSelfPlusPctFinal] / 100.0)
             * Math.Max(0, 1 + recipientEffects[Stat.MapMonstersCurseEffectOnSelfPlusPctFinal] / 100.0)
@@ -212,6 +208,35 @@ public static partial class Game
         return true;
     }
 
+    static int CasterCurseEffect(string effect, bool mark, IReadOnlyDictionary<uint, int> caster,
+        IReadOnlyDictionary<uint, int> curse)
+    {
+        int Get(uint stat) => caster.GetValueOrDefault(stat) + curse.GetValueOrDefault(stat);
+        return Get(Stat.CurseEffectPlusPct) + Get(Stat.Of(mark ? "mark_effect_+%" : "hex_effect_+%"))
+            + (mark ? Get(Stat.MarkSkillsCurseEffectPlusPct) : 0)
+            + Get(Stat.Of(ReservationNames.GetValueOrDefault(effect, effect.ToLowerInvariant()) + "_curse_effect_+%"));
+    }
+
+    static double CurseSupportEffect(IReadOnlyDictionary<uint, int> curse) =>
+        Math.Max(0, 1 + curse.GetValueOrDefault(Stat.SupportBlasphemyCurseEffectPlusPctFinal) / 100d)
+        * Math.Max(0, 1 + curse.GetValueOrDefault(Stat.SupportHextouchCurseEffectPlusPctFinal) / 100d);
+
+    static double PlayerHexMultiplier(IReadOnlyDictionary<uint, int> curse, IReadOnlyDictionary<uint, int> recipient,
+        int casterIncreased, double casterMore) =>
+        casterMore
+        * Math.Max(0, 1 + (casterIncreased + (long)recipient.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct)) / 100d)
+        * Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal) / 100d)
+        * Math.Max(0, 1 + curse.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
+
+    static Dictionary<uint, int> PlayerHexStats(string effect, IReadOnlyDictionary<uint, int> curse, double factor)
+    {
+        var stats = curse.Where(pair => CurseRecipientStats.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => (int)Math.Truncate(pair.Value * factor));
+        if (Stat.Of("you_are_cursed_with_" + ReservationStatName(effect)) is var flag && flag != 0) stats[flag] = 1;
+        if (effect == "Vulnerability") stats[Stat.CursedByVulnerability] = 1;
+        return stats;
+    }
+
     static readonly RuleTable<Player, Dictionary<ushort, double>> ReflectedHexTimes = new();
 
     static void ReflectSocketedHexLocked(Player player, string effect, ushort row,
@@ -223,14 +248,7 @@ public static partial class Game
         times[row] = now;
 
         var recipient = PlayerStatValues(player);
-        double factor = casterMore
-            * Math.Max(0, 1 + (casterIncreased + (long)recipient.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct)) / 100d)
-            * Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal) / 100d)
-            * Math.Max(0, 1 + curseStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
-        var stats = curseStats.Where(pair => CurseRecipientStats.Contains(pair.Key))
-            .ToDictionary(pair => pair.Key, pair => (int)Math.Truncate(pair.Value * factor));
-        if (Stat.Of("you_are_cursed_with_" + ReservationStatName(effect)) is var flag && flag != 0) stats[flag] = 1;
-        if (effect == "Vulnerability") stats[Stat.CursedByVulnerability] = 1;
+        var stats = PlayerHexStats(effect, curseStats, PlayerHexMultiplier(curseStats, recipient, casterIncreased, casterMore));
         double duration = Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.SelfCurseDurationPlusPct) / 100d);
         if (duration == 0) return;
 
@@ -505,6 +523,50 @@ public static partial class Game
             .Select(a => (Aura: a, Gem: SupportedSkill(player, a.SkillId)))
             .Select(a => new CurseAura(a.Aura, a.Gem, CurseRadius(player, a.Aura.SkillId, true, a.Gem, stats),
                 a.Gem.Stats.GetValueOrDefault(Stat.SupportBlasphemyEnemiesGainMalignantMadnessIfInAuraForXSeconds)))];
+    }
+
+    static bool HasSelfCurseAura(Player player)
+    {
+        if (player.Auras.Count == 0 || player.PlayerLife == 0 || player.Closed || player.LeavingArea
+            || InTown(player) || InGracePeriod(player)) return false;
+        foreach (var aura in player.Auras.Values)
+            if (CurseCatalog.Hex(aura.EffectId)
+                && SupportedSkill(player, aura.SkillId).Stats.GetValueOrDefault(Stat.CurseAurasAlsoAffectYou) != 0)
+                return true;
+        return false;
+    }
+
+    sealed record SelfCurseAura(ushort Skill, IReadOnlyDictionary<uint, int> Source, double Multiplier);
+
+    static bool StepSelfCurseAuras(Player player, PlayerDebuffSet set, double now, bool hasSource)
+    {
+        if (!hasSource) return set.Active.RemoveAll(debuff => debuff.Holder is SelfCurseAura) > 0;
+        var active = CurseAuras(player, out var stats);
+        if (stats is null || PlayerRejectsCurse(player, now, stats))
+            return set.Active.RemoveAll(debuff => debuff.Holder is SelfCurseAura) > 0;
+
+        bool Applies(CurseAura aura) => aura.Gem.Stats.GetValueOrDefault(Stat.CurseAurasAlsoAffectYou) != 0;
+        bool changed = set.Active.RemoveAll(debuff => debuff.Holder is SelfCurseAura source
+            && !active.Any(aura => aura.Aura.SkillId == source.Skill && Applies(aura))) > 0;
+        foreach (var aura in active)
+        {
+            if (!Applies(aura) || !CurseCatalog.All.TryGetValue(aura.Aura.EffectId, out var definition)) continue;
+            string effect = definition.Family ?? aura.Aura.EffectId;
+            var curse = aura.Gem.Stats;
+            int increased = CasterCurseEffect(effect, false, stats, curse) + aura.Aura.PerAuraEffectPct;
+            double more = CurseSupportEffect(curse)
+                * (stats.GetValueOrDefault(Stat.KeystoneHexMaster) + curse.GetValueOrDefault(Stat.KeystoneHexMaster) != 0 ? .8 : 1);
+            double factor = PlayerHexMultiplier(curse, stats, increased, more);
+            var old = set.Active.FirstOrDefault(debuff => debuff.Holder is SelfCurseAura source && source.Skill == aura.Aura.SkillId);
+            if (old?.Holder is SelfCurseAura held && held.Multiplier == factor && ReferenceEquals(held.Source, curse)) continue;
+            var values = PlayerHexStats(effect, curse, factor);
+            if (old is not null && SameStats(old.Stats, values)) continue;
+            if (old is not null) set.Active.Remove(old);
+            set.Active.Add(new(player.NextBuff++, definition.Buff, player.Id, values, double.PositiveInfinity,
+                new SelfCurseAura(aura.Aura.SkillId, curse, factor)) { EndsOnDeath = true });
+            changed = true;
+        }
+        return changed;
     }
 
     // One monster's curses: a mark ends with its monster or caster, a curse aura's with its zone (inAura), and what

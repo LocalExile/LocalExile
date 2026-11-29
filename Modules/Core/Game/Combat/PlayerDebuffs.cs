@@ -98,6 +98,10 @@ public static partial class Game
         return false;
     }
 
+    static bool PlayerRejectsCurse(Player player, double now, IReadOnlyDictionary<uint, int> stats) =>
+        PlayerCurseImmunityAt(player, now, stats.GetValueOrDefault) || player.FlaskGrounds.CurseImmune
+        || WitchbaneImmunityActive(player, now);
+
     static async Task ApplyPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
         double seconds, object? holder, bool endsOnDeath = false)
     {
@@ -128,8 +132,7 @@ public static partial class Game
             else Reflect(player.Area);
         }
         if (defence is not null && (exposure && defence.GetValueOrDefault(Stat.ImmuneToExposure) != 0
-            || isCurse && (PlayerCurseImmunityAt(player, now, defence.GetValueOrDefault) || player.FlaskGrounds.CurseImmune
-                || WitchbaneImmunityActive(player, now)
+            || isCurse && (PlayerRejectsCurse(player, now, defence)
                 || row == SilencePlayerBuffRow && PlayerUnaffectedByCurse(player, defence.GetValueOrDefault, row))))
             return;
         if (exposure && defence?.GetValueOrDefault(Stat.ExposureEffectPlusPct) is int exposureEffect and not 0)
@@ -214,7 +217,13 @@ public static partial class Game
     {
         double now = AreaTime(player);
         int removeCurses = DueChannelCurseRemoval(player, now);
-        if (!DebuffsOf.TryGetValue(player, out var set) || set.Active.Count == 0) return;
+        bool selfCurseAura = HasSelfCurseAura(player);
+        if (!DebuffsOf.TryGetValue(player, out var set))
+        {
+            if (!selfCurseAura) return;
+            set = DebuffsOf.GetValue(player, static _ => new());
+        }
+        if (set.Active.Count == 0 && !selfCurseAura) return;
         bool gluttonyImmune = player.Auras.Values.Any(aura => aura.AffectsSelf && aura.EffectId == GluttonyOfElementsEffect)
             || player.ReceivedAuras.Values.Any(aura => aura.EffectId == GluttonyOfElementsEffect);
         List<PlayerDebuff> gone = [];
@@ -240,9 +249,10 @@ public static partial class Game
             foreach (var curse in curses) set.Active.Remove(curse);
             gone.AddRange(curses);
         }
+        bool selfCursesChanged = StepSelfCurseAuras(player, set, now, selfCurseAura && !gluttonyImmune);
         // The resistances the degeneration is less of can change with anything else the player has.
         RefreshDebuffDegenerationLocked(player, set);
-        if (gone.Count == 0 && !areaChanged) return;
+        if (gone.Count == 0 && !areaChanged && !selfCursesChanged) return;
         await EndPlayerDebuffs(player, set, gone);
     }
 
