@@ -283,7 +283,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Blight: pump, lanes, Fast-Forward (`0x0264`), all 30 towers, themed waves/bosses, Blighted/Blight-ravaged maps
   (`AtlasNode 144` `0xf0bc`), all 9 Scarabs, Atlas passives, Cassia, anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`),
-  Oil Extractor, and spores (offline; HUD `0x0266`–`0x0269` and live check pending). Docs: [Blight](../docs/game/blight.md).
+  Oil Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves, chests, Cassia anointing, and Oil Extractor; HUD `0x0266`–`0x0269` pending). Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.
   Per-type reward bars drive the native HUD via `AfflictionEndGameRules` (S→C 0x1f row 103 + S→C 0x2c9 mode 1; live
