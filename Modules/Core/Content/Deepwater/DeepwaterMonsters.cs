@@ -392,8 +392,13 @@ internal static class DeepwaterMonsters
     // G: the swarm's ring around the player.
     const int SwarmNear = 40, SwarmFar = 70;
 
-    // G: how long a swarm monster's corpse lies before it is taken away, and how often the sweep looks.
+    // G: how long a swarm monster's corpse lies before it is taken away (no dissolve), and how often the sweep looks.
     const double SwarmCorpseSeconds = 6, SwarmSweepSeconds = 2;
+    // The dissolve: DeepwaterBaseWaveOnly.ot's shared timer despawn, started when the sweep finds the corpse (G: 4 s, so
+    // the corpse goes about when it did before), plays corpse_removal/epk/water_skin(_large).epk at zero; the corpse is
+    // removed once that has played (G: corpse_removal/wave.ao's combined_01 timeline is 1.87 s; the .epk is not extracted).
+    const float DissolveDelaySeconds = 4;
+    const double DissolveSeconds = 2;
     // G: a swarm pack's sweep ends after this long even if some of it is still alive (the run is long over by then).
     const double SwarmSweepLimit = 900;
 
@@ -428,16 +433,13 @@ internal static class DeepwaterMonsters
         return 0;
     }
 
-    /// <summary>Takes a swarm pack's corpses away, each <see cref="SwarmCorpseSeconds"/> after the sweep first finds it
-    /// dead. One loop per swarm pack, every 2 s, over its few ids.
-    /// <para>SEAM (corpse dissolve): DeepwaterBaseWaveOnly.ot's shared timer <c>despawn</c> makes the client play
-    /// <c>corpse_removal/epk/water_skin(_large).epk</c> (<c>on_timer_despawn</c>, by <c>size</c>). StateMachineData.Write
-    /// cannot start a shared timer yet (it writes U32(0).U8(0) per timer; reader 0x141e42a90 not traced). Once it can,
-    /// start <c>despawn</c> at the death (Game.SetMonsterStateAsync's snapshot) and remove the corpse when the effect
-    /// is over, instead of this silent removal.</para></summary>
+    /// <summary>Takes a swarm pack's corpses away. When the sweep (every 2 s, over the pack's few ids) first finds one
+    /// dead, its <c>despawn</c> timer starts (DeepwaterBaseWaveOnly.ot <c>on_timer_despawn</c>: the water-skin dissolve) and
+    /// the corpse is removed once the dissolve has played; a type without the timer is removed silently after
+    /// <see cref="SwarmCorpseSeconds"/>.</summary>
     static async Task SweepCorpses(Player player, DeepwaterRun run, uint[] ids, int count)
     {
-        var deadSince = new double[count];
+        var removeAt = new double[count];
         int left = count;
         double until = AreaTime(player) + SwarmSweepLimit;
         while (left > 0 && !player.Closed && !player.LeavingArea && AreaTime(player) < until)
@@ -449,14 +451,32 @@ internal static class DeepwaterMonsters
                 if (id == 0) continue;
                 if (!player.Area.Monsters.TryGetValue(id, out var m)) { ids[i] = 0; left--; continue; }
                 if (!m.Dead) continue;
-                if (deadSince[i] == 0) { deadSince[i] = now; continue; }
-                if (now - deadSince[i] < SwarmCorpseSeconds) continue;
+                if (removeAt[i] == 0)
+                {
+                    removeAt[i] = now + (await StartDissolve(player, id, m) ? DissolveDelaySeconds + DissolveSeconds : SwarmCorpseSeconds);
+                    continue;
+                }
+                if (now < removeAt[i]) continue;
                 ids[i] = 0;
                 left--;
                 await RemoveCorpse(player, id, m);
             }
             if (left > 0) await AreaDelay(player, SwarmSweepSeconds);
         }
+    }
+
+    /// <summary>Starts a swarm corpse's <c>despawn</c> timer with a 0x2bc of the states it has (wave_monster and size
+    /// as they are), sent as the module's other monster-state updates are; the stored states keep the timer idle, so a
+    /// client created later is not given a stale countdown. False (nothing sent) when its type has no such timer.</summary>
+    static async Task<bool> StartDissolve(Player player, uint id, SpawnedMonster m)
+    {
+        if (m.CorpseConsumed || m.Variety is not { } variety || m.States is not { } states || variety.StateMachineComponentIndex < 0)
+            return false;
+        var timed = DeepwaterClientCalls.WithTimer(states, variety.BaseType, "despawn", DissolveDelaySeconds);
+        if (timed.Timers is null) return false;
+        await global::Game.SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)variety.StateMachineComponentIndex, timed),
+            $"0x02bc Allflame swarm corpse 0x{id:x} despawn timer {DissolveDelaySeconds} s");
+        return true;
     }
 
     // A dead swarm monster's corpse leaves the area (as a corpse destroyed on a hit kill does: Unhinged's), for every client
