@@ -68,11 +68,17 @@ public static class BlightCassia
         lock (player.Npcs) player.Npcs[entityId] = new SpawnedNpc(npc, x, y);
     }
 
-    /// <summary>GameEvents.HideoutReady: places Sister Cassia in the player's hideout using her saved Hideout Editor placement or a clear spot.</summary>
+    /// <summary>GameEvents.HideoutReady / PlayerEntered: places Sister Cassia in the player's hideout using her saved Hideout Editor placement or a clear spot.</summary>
     public static async Task SpawnInHideout(Player player)
     {
         if (Npcs.Find(BlightTables.CassiaHideoutNpcId) is not { Supported: true } npc) return;
         if (HideoutFurniture(player) is not { } scene) return;
+        await EnsureAnointingLeagueFlag(player);
+        lock (player.Npcs)
+        {
+            if (player.Npcs.Values.Any(n => n.Npc.Row == BlightTables.CassiaHideoutNpcRow))
+                return;
+        }
         int x, y;
         float rotation;
         if (scene.Saved?.TryGetValue(HideoutEditorKey, out var moved) == true)
@@ -83,8 +89,23 @@ public static class BlightCassia
         }
         else
         {
-            // Place near SmallStation without overlapping existing hideout NPCs.
-            var cell = player.Layout.Near((scene.SmallStation.X + 6, scene.SmallStation.Y - 6));
+            // Place on walkable hideout floor clear of existing NPCs, stations, and stash.
+            var occupied = new List<(int X, int Y)>
+            {
+                (scene.Stash.X, scene.Stash.Y),
+                scene.Guild,
+                (scene.Bench.X, scene.Bench.Y),
+                (scene.Device.X, scene.Device.Y),
+                scene.LargeStation,
+                scene.SmallStation,
+                scene.SmallStation2,
+            };
+            lock (player.Npcs)
+                foreach (var existing in player.Npcs.Values)
+                    occupied.Add((existing.X, existing.Y));
+
+            var anchor = (X: scene.Stash.X + 8, Y: scene.Stash.Y - 12);
+            var cell = FindClearHideoutCell(player, anchor, occupied);
             x = cell.X;
             y = cell.Y;
             rotation = 4.0f;
@@ -92,14 +113,57 @@ public static class BlightCassia
         await SpawnNpc(player, npc, x, y, rotation);
     }
 
-    /// <summary>GameEvents.NpcTalk: talking to Sister Cassia progresses "Strange Growths" and unlocks Blight Stash Tab anointing.</summary>
+    static (int X, int Y) FindClearHideoutCell(Player player, (int X, int Y) anchor, List<(int X, int Y)> occupied)
+    {
+        bool IsClear(int px, int py)
+        {
+            if (px < 4 || py < 4) return false;
+            if (player.Layout.Walkable?.Invoke(px, py) == false) return false;
+            foreach (var (ox, oy) in occupied)
+                if (Math.Abs(ox - px) < 9 && Math.Abs(oy - py) < 9) return false;
+            return true;
+        }
+        for (int r = 0; r <= 64; r += 2)
+            for (int dy = -r; dy <= r; dy += 2)
+                foreach (int dx in r == 0 ? new[] { 0 } : new[] { -r, r })
+                {
+                    if (IsClear(anchor.X + dx, anchor.Y + dy)) return (anchor.X + dx, anchor.Y + dy);
+                    if (IsClear(anchor.X + dy, anchor.Y + dx)) return (anchor.X + dy, anchor.Y + dx);
+                }
+        return player.Layout.Near(anchor);
+    }
+
+    /// <summary>GameEvents.NpcTalk: talking to Sister Cassia progresses "Strange Growths" and unlocks Oil Anointing.</summary>
     public static async Task<bool> OnNpcTalk(Player player, uint id, SpawnedNpc npc)
     {
         if (npc.Npc.Row != BlightTables.CassiaNpcRow && npc.Npc.Row != BlightTables.CassiaHideoutNpcRow
             && !npc.Npc.Name.Contains("Cassia", StringComparison.OrdinalIgnoreCase))
             return false;
+        await EnsureAnointingLeagueFlag(player);
         await GrantFlags(player, [BlightTables.QuestFlagIds.Received, BlightTables.QuestFlagIds.AnointingUnlocked]);
         return false; // Let standard NPCTalk dialogue and options open normally.
+    }
+
+    /// <summary>Ensures LeagueQuestFlag 372 (<c>BlightEncounterComplete</c>) and 373 (<c>BlightQuestReceived</c>) are set so
+    /// Cassia's "Anoint Items" / "Invite to Hideout" dialogue options appear and Ichor Pumps are clickable.</summary>
+    public static async Task EnsureAnointingLeagueFlag(Player player)
+    {
+        if (player.Closed || player.LeavingArea) return;
+        var toSet = new List<int>(2);
+        if (!player.Character.LeagueQuestFlags.Contains(BlightTables.AnointingLeagueQuestFlag))
+            toSet.Add(BlightTables.AnointingLeagueQuestFlag);
+        if (!player.Character.LeagueQuestFlags.Contains(BlightTables.PumpTargetableLeagueQuestFlag))
+            toSet.Add(BlightTables.PumpTargetableLeagueQuestFlag);
+        if (toSet.Count > 0) await SetLeagueQuestFlags(player, toSet);
+    }
+
+    /// <summary>Ensures LeagueQuestFlag 373 (<c>BlightQuestReceived</c>) is set so <c>BlightPump.ot</c>'s
+    /// <c>Targetable.required_league_quest_flag</c> enables clicking the Ichor Pump.</summary>
+    public static async Task EnsurePumpLeagueFlag(Player player)
+    {
+        if (player.Closed || player.LeavingArea) return;
+        if (!player.Character.LeagueQuestFlags.Contains(BlightTables.PumpTargetableLeagueQuestFlag))
+            await SetLeagueQuestFlags(player, [BlightTables.PumpTargetableLeagueQuestFlag]);
     }
 
     /// <summary>Sets any unset Blight QuestFlags on <paramref name="player"/> (ignoring flags missing from QuestFlags.dat).</summary>

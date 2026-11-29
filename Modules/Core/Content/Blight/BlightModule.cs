@@ -32,7 +32,11 @@ public sealed class BlightModule : IModule
         module.Lifetime.Own(GameEvents.HideoutReady.Add(id, BlightCassia.SpawnInHideout));
         module.Lifetime.Own(GameEvents.NpcTalk.Add(id, BlightCassia.OnNpcTalk));
         module.Lifetime.Own(GameEvents.NpcOption.Add(id, BlightAnointing.OnNpcOption));
-        module.Lifetime.Own(GameEvents.PlayerEntered.Add(id, encounter.Enter));
+        module.Lifetime.Own(GameEvents.PlayerEntered.Add(id, async player =>
+        {
+            await BlightCassia.SpawnInHideout(player);
+            await encounter.Enter(player);
+        }));
         // Pump defence tick only runs in maps or areas with a BlightPump; spore/fungal tick skips in O(1) when unused.
         module.Lifetime.Own(GameEvents.AreaTick.Add(id, start =>
         {

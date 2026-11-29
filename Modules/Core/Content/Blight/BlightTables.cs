@@ -61,6 +61,14 @@ public static class BlightTables
         public const string Tutorial = "BlightTutorialEncounter";         // row 2062
     }
 
+    /// <summary>LeagueQuestFlags bits from the client table:
+    /// <list type="bullet">
+    /// <item>372 (<c>BlightEncounterComplete</c>): required by <c>NPCTalk.__col16</c> on Cassia's "Anoint Items" (rows 2181/2197/2209) and "Invite to Hideout" (rows 2180/2196).</item>
+    /// <item>373 (<c>BlightQuestReceived</c>): required by <c>BlightPump.ot</c> <c>Targetable.required_league_quest_flag</c> so the Ichor Pump can be clicked.</item>
+    /// </list></summary>
+    public const int AnointingLeagueQuestFlag = 372;
+    public const int PumpTargetableLeagueQuestFlag = 373;
+
     /// <summary>Salvaged tower chest Ids (Chests rows 1772..1775) for Atlas Notable Templar Ingenuity (Tier I..IV).</summary>
     public static readonly string[] SalvagedTowerChests =
     [

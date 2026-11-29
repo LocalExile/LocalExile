@@ -577,6 +577,7 @@ public sealed class BlightEncounter
     {
         var run = Of(player) ?? Place(player);
         if (run is null) return;
+        await BlightCassia.EnsurePumpLeagueFlag(player);
         List<Defence> defences;
         lock (run.Gate) defences = [.. run.Defences];
         bool changed = false;
@@ -1163,7 +1164,11 @@ public sealed class BlightEncounter
                 BlightTables.QuestFlagIds.AnointingUnlocked,
             };
             if (d.Level >= 68) winFlags.Add(BlightTables.QuestFlagIds.EndgameUnlocked);
-            foreach (var member in members) await BlightCassia.GrantFlags(member, winFlags);
+            foreach (var member in members)
+            {
+                await BlightCassia.EnsureAnointingLeagueFlag(member);
+                await BlightCassia.GrantFlags(member, winFlags);
+            }
         }
         else
         {

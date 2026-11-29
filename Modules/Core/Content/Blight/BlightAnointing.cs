@@ -862,7 +862,7 @@ public static class BlightAnointing
             if (useCursor && items.Items(PlayerInventories.Cursor).Count == 0)
             {
                 oilDestRow = PlayerInventories.Cursor;
-                destAdded.Add(items.Put(PlayerInventories.Cursor, new InventoryItem(0, 0, 0, extracted)));
+                destAdded.Add(items.Add(PlayerInventories.Cursor, 0, 0, extracted));
             }
             else
             {
