@@ -784,15 +784,16 @@ public sealed class ExpeditionEncounter : IDisposable
         }
 
         // 2. Monster artifact drops (MapExpeditionArtifactQuantityPlusPct scales monster drops).
-        double artifactChance = (reward.Runic ? 0.55 : 0.14) * artifactScale;
-        int artifactRolls = (int)Math.Floor(artifactChance) + (rng.NextDouble() < artifactChance - Math.Floor(artifactChance) ? 1 : 0);
-        if (artifactRolls > 0 && PickArtifactType(pools, factionIdx, level,
-            reward.Runic ? ExpeditionTables.ChestTier.High : ExpeditionTables.ChestTier.Low, rng) is { } artType)
+        void AddArtifact(ItemCatalog.BaseType type, int baseCount)
         {
-            int baseCount = reward.Runic ? rng.Next(2, 6) : rng.Next(1, 3);
-            int count = Math.Max(1, (int)Math.Round(baseCount * artifactRolls * Math.Max(0.5, artifactScale)));
-            roll.Made.Add(ItemCatalog.Create(artType) with { StackSize = (ushort)Math.Clamp(count, 1, artType.MaxStack), ItemLevel = (byte)level });
+            int count = ScaledCount(baseCount, artifactScale, rng);
+            if (count > 0)
+                roll.Made.Add(ItemCatalog.Create(type) with { StackSize = (ushort)Math.Min(count, type.MaxStack), ItemLevel = (byte)level });
         }
+
+        if (rng.NextDouble() < (reward.Runic ? 0.55 : 0.14) && PickArtifactType(pools, factionIdx, level,
+            reward.Runic ? ExpeditionTables.ChestTier.High : ExpeditionTables.ChestTier.Low, rng) is { } artType)
+            AddArtifact(artType, reward.Runic ? rng.Next(2, 6) : rng.Next(1, 3));
 
         if (reward.Runic)
         {
@@ -807,7 +808,7 @@ public sealed class ExpeditionEncounter : IDisposable
             {
                 int pct = mStat(eliteStats[f]);
                 if (pct > 0 && rng.Next(100) < pct && PickArtifactType(pools, f, level, ExpeditionTables.ChestTier.Mid, rng) is { } extraArt)
-                    roll.Made.Add(ItemCatalog.Create(extraArt) with { StackSize = (ushort)Math.Clamp(rng.Next(2, 5), 1, extraArt.MaxStack), ItemLevel = (byte)level });
+                    AddArtifact(extraArt, rng.Next(2, 5));
             }
         }
 
@@ -1153,6 +1154,13 @@ public sealed class ExpeditionEncounter : IDisposable
         return tiers.FirstOrDefault(t => t is not null);
     }
 
+    static int ScaledCount(int baseCount, double scale, Random rng)
+    {
+        double scaled = Math.Clamp(baseCount * scale, 0, int.MaxValue);
+        int whole = (int)scaled;
+        return rng.NextDouble() < scaled - whole ? whole + 1 : whole;
+    }
+
     /// <summary>Rolls all reward items for an unearthed Expedition chest at <paramref name="level"/>.</summary>
     public static List<Item> RollChestRewards(Player player, string factionId, ExpeditionTables.ChestTier tier,
         IReadOnlyList<(uint Stat, int Value)> mods, int level, Random rng)
@@ -1177,21 +1185,11 @@ public sealed class ExpeditionEncounter : IDisposable
 
         int mapStat(uint s) => mapMods?.Get(s) ?? 0;
         double currencyScale = Math.Max(0.0, 100.0 + StatOf(mods, Stat.ExpeditionChestCurrencyDropQuantityPlusPct)) / 100.0;
-        double rerollScale = currencyScale * Math.Max(0.0, 100.0 + mapStat(Stat.MapExpeditionVendorRerollCurrencyQuantityPlusPct)) / 100.0;
 
         void AddStackable(ItemCatalog.BaseType? type, int count)
         {
             if (type is null || count <= 0) return;
             rolled.Add(new(ItemCatalog.Create(type) with { StackSize = (ushort)Math.Clamp(count, 1, type.MaxStack), ItemLevel = (byte)level }, type));
-        }
-
-        int ScaledCount(int baseCount, double scale)
-        {
-            if (baseCount <= 0 || scale <= 0) return 0;
-            double v = baseCount * scale;
-            int whole = (int)Math.Floor(v);
-            if (rng.NextDouble() < v - whole) whole++;
-            return whole;
         }
 
         // Single artifact payout stack for the chest's faction (remnant chest faction mods fold into 1 stack per faction).
@@ -1200,7 +1198,7 @@ public sealed class ExpeditionEncounter : IDisposable
             ExpeditionTables.ChestTier.High => rng.Next(8, 17),
             ExpeditionTables.ChestTier.Mid => rng.Next(5, 11),
             _ => rng.Next(3, 7),
-        }, currencyScale);
+        }, currencyScale, rng);
 
         ReadOnlySpan<(int Faction, uint Stat)> factionStats =
         [
@@ -1216,7 +1214,7 @@ public sealed class ExpeditionEncounter : IDisposable
             {
                 if (rem >= 100 || rng.Next(100) < rem)
                 {
-                    int bonus = ScaledCount(rng.Next(2, 6), currencyScale);
+                    int bonus = ScaledCount(rng.Next(2, 6), currencyScale, rng);
                     if (f == factionIdx) mainArtifactCount += bonus;
                     else extraFactionCounts[f] += bonus;
                 }
@@ -1234,7 +1232,7 @@ public sealed class ExpeditionEncounter : IDisposable
             ExpeditionTables.ChestTier.High => 0.45,
             ExpeditionTables.ChestTier.Mid => 0.25,
             _ => 0.12,
-        } * rerollScale;
+        } * currencyScale;
         int rerollCount = (int)Math.Floor(baseRerollChance) + (rng.NextDouble() < baseRerollChance - Math.Floor(baseRerollChance) ? 1 : 0);
         if (rerollCount > 0 && pools.Rerolls[factionIdx] is { } rerollType)
             AddStackable(rerollType, rerollCount);
@@ -1279,7 +1277,7 @@ public sealed class ExpeditionEncounter : IDisposable
 
         ForChance(Stat.ExpeditionChestPctToDropCurrency, () =>
         {
-            int count = Math.Max(1, ScaledCount(1, currencyScale));
+            int count = Math.Max(1, ScaledCount(1, currencyScale, rng));
             for (int c = 0; c < count; c++)
                 if (drops.CurrencyDrop(level, rng, weights: null, context: context) is { } d) rolled.Add(d);
         });
@@ -1288,7 +1286,7 @@ public sealed class ExpeditionEncounter : IDisposable
             if (drops.Scarab(rng, level, mapMods, factors: null, context: context) is { } d) rolled.Add(d);
         });
         ForChance(Stat.ExpeditionChestPctToDropStackeddecks, () =>
-            AddStackable(pools.StackedDeck, Math.Max(1, ScaledCount(rng.Next(1, 3), currencyScale))));
+            AddStackable(pools.StackedDeck, Math.Max(1, ScaledCount(rng.Next(1, 3), currencyScale, rng))));
         ForChance(Stat.ExpeditionChestPctToDropIncubators, () =>
             PickFrom(pools.Incubators, t => AddStackable(t, 1)));
         ForChance(Stat.ExpeditionChestPctToDropMaps, () =>
@@ -1302,23 +1300,23 @@ public sealed class ExpeditionEncounter : IDisposable
             if (drops.Card(rng, level, factors: null, context: context) is { } d) rolled.Add(d);
         });
         ForChance(Stat.ExpeditionChestPctToDropEssences, () =>
-            PickFrom(pools.Essences, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale)))));
+            PickFrom(pools.Essences, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale, rng)))));
         ForChance(Stat.ExpeditionChestPctToDropFossils, () =>
-            PickFrom(pools.Fossils, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale)))));
+            PickFrom(pools.Fossils, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale, rng)))));
         ForChance(Stat.ExpeditionChestPctToDropBlightoils, () =>
-            PickFrom(pools.BlightOils, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale)))));
+            PickFrom(pools.BlightOils, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale, rng)))));
         ForChance(Stat.ExpeditionChestPctToDropBreachsplinters, () =>
-            PickFrom(pools.BreachSplinters, t => AddStackable(t, Math.Max(1, ScaledCount(rng.Next(2, 6), currencyScale)))));
+            PickFrom(pools.BreachSplinters, t => AddStackable(t, Math.Max(1, ScaledCount(rng.Next(2, 6), currencyScale, rng)))));
         ForChance(Stat.ExpeditionChestPctToDropLegionsplinters, () =>
-            PickFrom(pools.LegionSplinters, t => AddStackable(t, Math.Max(1, ScaledCount(rng.Next(2, 6), currencyScale)))));
+            PickFrom(pools.LegionSplinters, t => AddStackable(t, Math.Max(1, ScaledCount(rng.Next(2, 6), currencyScale, rng)))));
         ForChance(Stat.ExpeditionChestPctToDropDeliriumsplinters, () =>
-            AddStackable(pools.DeliriumSplinter, Math.Max(1, ScaledCount(rng.Next(2, 6), currencyScale))));
+            AddStackable(pools.DeliriumSplinter, Math.Max(1, ScaledCount(rng.Next(2, 6), currencyScale, rng))));
         ForChance(Stat.ExpeditionChestPctToDropRitualsplinters, () =>
-            AddStackable(pools.RitualSplinter, Math.Max(1, ScaledCount(rng.Next(2, 6), currencyScale))));
+            AddStackable(pools.RitualSplinter, Math.Max(1, ScaledCount(rng.Next(2, 6), currencyScale, rng))));
         ForChance(Stat.ExpeditionChestPctToDropAtzirifragments, () =>
             PickFrom(pools.AtziriFragments, t => AddStackable(t, 1), respectDropLevel: false));
         ForChance(Stat.ExpeditionChestPctToDropMetamorphcatalysts, () =>
-            PickFrom(pools.Catalysts, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale)))));
+            PickFrom(pools.Catalysts, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale, rng)))));
         ForChance(Stat.ExpeditionChestPctToDropHeistcontracts, () =>
             PickFrom(pools.HeistContracts, t => rolled.Add(new(ItemCatalog.Create(t) with { ItemLevel = (byte)level }, t))));
         ForChance(Stat.ExpeditionChestPctToDropUniques, () =>
