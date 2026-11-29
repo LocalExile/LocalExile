@@ -151,6 +151,7 @@ public sealed partial class DeepwaterModule
             && await SpawnStateObject(module, player, portal, "ready", ready) is { } p)
             (state.Portal, state.PortalAt, state.PortalReach) = (p.Id, (portal.X, portal.Y), OffFloorReach(player, (portal.X, portal.Y), p.Reach));
         await SpawnDeckProps(module, player, state, ready);
+        await SpawnHubChest(module, player, state);
         await DeepwaterCrafting.SpawnVats(module, player, HubOwner(player));
         await DeepwaterProgression.SpawnHub(module, player);
         await DeepwaterUpgrades.SpawnBenchProps(module, player);
@@ -228,6 +229,11 @@ public sealed partial class DeepwaterModule
             return true;
         }
         if (state.Portal != 0 && use.TargetId == state.Portal) return await UsePortal(module, player, state, at);
+        if (state.Chest != 0 && use.TargetId == state.Chest)
+        {
+            await UseHubChest(player, state, at);
+            return true;
+        }
         if (await DeepwaterCrafting.UseVat(module, player, use, at, HubOwner(player))) return true;
         if (await DeepwaterUpgrades.UseStage1Bench(module, player, use, at, HubOwner(player))) return true;
         return false;
@@ -287,6 +293,10 @@ public sealed partial class DeepwaterModule
         if (owner && !player.Character.HasQuestFlag(DeepwaterConstants.MapOwner)) await SetQuestFlags(player, [DeepwaterConstants.MapOwner]);
         if (!player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.BoatUnlockedLeagueFlag))
             await SetLeagueQuestFlags(player, [DeepwaterConstants.BoatUnlockedLeagueFlag]);
+        // QF 3547 is a session flag (the save drops it): the CollectionChest is targetable while 114 holds items.
+        bool stored = ItemsOf(player).Items(DeepwaterExtraction.CollectionRow).Count > 0;
+        if (stored && !player.Character.HasQuestFlag(DeepwaterConstants.StoredItems)) await SetQuestFlags(player, [DeepwaterConstants.StoredItems]);
+        else if (!stored && player.Character.HasQuestFlag(DeepwaterConstants.StoredItems)) clearing.Add(DeepwaterConstants.StoredItems);
         await FourCharts(module, player, live: true);
         await DeepwaterCursedDucats.SyncFlags(player);
         await DeepwaterUpgrades.TryGrantHubPieces(module, player);

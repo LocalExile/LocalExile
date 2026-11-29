@@ -84,6 +84,35 @@ public sealed partial class DeepwaterModule
         return id;
     }
 
+    /// <summary>The deck's CollectionChest (hub.arm, the room line's CollectionChest01.ao): targetable with QF 3547
+    /// DeepwaterStoredItemsInExtractionChest while the collection (114) holds items, and its click opens the Loot window
+    /// (0x7b kind 0x6f) over 114, as the run deck's does. On The Sovereign the chest keeps its line's model: its
+    /// <c>amount_looted</c> follows ruleset 171's mode 4, which this area must not have (03 §8).</summary>
+    const string CollectionChest = "Metadata/Terrain/Leagues/Deepwater/Objects/CollectionChest";
+    const byte CollectionUi = 0x6f;
+
+    /// <summary>The standalone Sovereign's CollectionChest (an encounter's deck gets the run's, DeepwaterExtraction).</summary>
+    async Task SpawnHubChest(IModuleContext module, Player player, State state)
+    {
+        state.Chest = 0;
+        if (PlayerOf(player).AreaId != HubId) return;
+        if ((player.Layout.Level?.RoomObjects ?? []).FirstOrDefault(o => o.Type == CollectionChest) is not { } at) return;
+        uint id = await SpawnProp(module, player, at, null, null, null);
+        if (id == 0) return;
+        var info = QuestObjectTypes.Find(CollectionChest);
+        if (info is { Blocking: true }) player.SetObjectBlocker(id, at.X, at.Y, Math.Max(1, info.Size), info.ActorOrChest);
+        (state.Chest, state.ChestAt, state.ChestReach) = (id, (at.X, at.Y), (info?.Size ?? 1) + 2);
+    }
+
+    /// <summary>A click on the standalone Sovereign's CollectionChest: the Loot window over the collection.</summary>
+    async Task UseHubChest(Player player, State state, double at)
+    {
+        if (!await WorldOf(player).WalkUpTo(state.ChestAt.X, state.ChestAt.Y, state.ChestReach, at)) return;
+        player.ModuleWindow = DeepwaterExtraction.CollectionWindow;
+        await PlayerOf(player).Send(InstanceWaypoints.OpenUi(CollectionUi, state.Chest),
+            $"0x007b open CollectionInventory (kind 0x{CollectionUi:x2}, inventory {DeepwaterExtraction.CollectionRow}) at The Sovereign's CollectionChest 0x{state.Chest:x}");
+    }
+
     /// <summary>The Bathysphere hanging over Valerie's cove on the Deepwater Coast (toisland.arm, MainBathysphereCoast01.ao
     /// at height 223, scale 0.65): server_only, and the rest is the client's (descend_idle_01 with its lights off, then on
     /// its ProximityTrigger the light fade, descend_01 with the TheCoast stings and the DeepwaterCoast interlude).</summary>

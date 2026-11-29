@@ -104,6 +104,10 @@ public sealed partial class DeepwaterModule : IModule
         public uint Locker, Portal;
         /// <summary>The Bathysphere's minimap locator (ChartPortalLocator), mirroring the portal's <c>ready</c>.</summary>
         public uint Locator;
+        /// <summary>The standalone Sovereign's CollectionChest (the run's deck has its own, DeepwaterExtraction).</summary>
+        public uint Chest;
+        public (int X, int Y) ChestAt;
+        public int ChestReach;
         public (int X, int Y) LockerAt, PortalAt;
         public int LockerReach, PortalReach;
         public bool LockerOpen, DeckSpawned;
