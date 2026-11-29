@@ -869,6 +869,8 @@ public static partial class Game
                 PublishVaalSoulInputs(player, playerStats, own, stats);
             if (SkillsFor(player).EffectId(effect) == "BallLightningAltX")
                 stats[Stat.ProjectileSpeedPlusPct] = OrbitingBallLightningSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
+            else if (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(skills.EffectId(effect)))
+                stats[Stat.ProjectileSpeedPlusPct] = SpectralThrowSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
             ApplyProjectilePanelStats(effect, stats);
             // These native actions read the derived fall speed directly from the network skill record.
             var summon = SummonData.Find(effectId);
@@ -1594,6 +1596,13 @@ public static partial class Game
         !SkillsFor(player).IsMovement(effect) && !IsChargedDash(player, effect)
         && !IsTrarthusChainHook(SkillsFor(player).EffectId(effect));
 
+    static bool GroundAttackUsesWalkUp(Player player, int effect)
+    {
+        var skills = SkillsFor(player);
+        return AttackUsesWalkUp(player, effect) && (HasProjectileApproach(skills, effect)
+            || !skills.IsProjectile(effect) && WeaponProfileFor(player, activeSet: true).Melee);
+    }
+
     // An attack gem used at the ground: a point beyond the weapon's reach is an attack-move (the client walks there);
     // within reach it is a swing at the ground that pays the skill's mana even with nothing standing there (§5 of
     // 11-skills.md; live 2026-10-26: every empty point used to be walked, so swinging cost nothing).
@@ -1995,7 +2004,7 @@ public static partial class Game
         foreach (var fighter in player.Summons.Fighters.Values.Where(g => gone.Contains(g.Source)).ToArray())
             RetireSummonWithDeathEffectsLocked(player, fighter, now);
         foreach (var golem in player.Golems.All.Values.Where(g => gone.Contains(g.Source)).ToArray())
-            RemoveGolemLocked(player, golem, now);
+            RetireGolemWithDeathEffectsLocked(player, golem, now);
         player.Golems.Waiting.RemoveAll(w => gone.Contains(w.Saved.Skill));
         foreach (var placed in player.Placed.All.Values.Where(p => gone.Contains(p.Skill)).ToArray())
         {

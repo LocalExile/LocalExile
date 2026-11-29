@@ -834,7 +834,12 @@ public static partial class Game
         Next(m.CoveredInFrostUntil);
         foreach (double until in m.ExposureUntil) Next(until);
         foreach (var stack in m.Withered) Next(stack.Until);
-        foreach (var curse in m.Curses.All.Values) { Next(curse.Until); Next(curse.AmplifiesAt); }
+        foreach (var curse in m.Curses.All.Values)
+        {
+            Next(curse.Until);
+            Next(curse.AmplifiesAt);
+            if (curse.Delayed is { } delayed) Next(delayed.StartsAt);
+        }
         if (scope.Impurities is not null)
             foreach (var (row, until) in scope.Impurities)
                 if (In(row)) Next(until);

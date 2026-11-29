@@ -48,12 +48,10 @@ public static partial class Game
         float rotation, string? editorKey = null, string? model = null)
     {
         var (size, hull) = StationaryCollision.Resolve(type, model);
-        if (size >= 0) player.SetObjectBlocker(id, x, y, size, QuestObjectTypes.Find(type)?.ActorOrChest == true, hull);
+        bool blockedByGuildFlag = StationaryCollision.For(type).BlockingLeagueFlag == "HaveGuild"
+            && !player.Character.LeagueQuestFlags.Contains(Quests.League.HaveGuild);
+        if (size >= 0 && !blockedByGuildFlag) player.SetObjectBlocker(id, x, y, size, QuestObjectTypes.Find(type)?.ActorOrChest == true, hull);
         else player.RemoveBlocker(id);
-        if (StationaryCollision.For(type).BlockingLeagueFlag == "HaveGuild"
-            && player.Character.LeagueQuestFlags.Add(Quests.League.HaveGuild))
-            await SendWorldRecord(player, player.Id, InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id,
-                Quests.League.Bits(player.Character.LeagueQuestFlags)), "guild storage access enables native collision");
         Console.WriteLine($"[gateway] stationary collision 0x{id:x} {type} at ({x},{y}): size {size}, hull {hull?.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) ?? "none"}");
         if (editorKey is not null) player.HideoutEditor.Register(id, editorKey, x, y, rotation, size, hull);
     }

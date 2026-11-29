@@ -72,7 +72,7 @@ public static partial class Game
                     saveSummons = true;
                 }
                 else if (player.Reservations.Fighters.GetValueOrDefault(minion.Id) is { } reservation)
-                    RemoveReservationFighterLocked(player, reservation, now);
+                    RemoveReservationFighterLocked(player, reservation, now, dies: false);
                 else if (player.Beasts.Active is { } beast && beast.Id == minion.Id)
                     RetireBeastCompanionLocked(player, beast, now, output: true);
                 else

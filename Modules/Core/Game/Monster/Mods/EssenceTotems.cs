@@ -54,13 +54,13 @@ public static partial class MapEssences
                 state.NextCast = now + 3.0;
                 int effect = catalog.EffectRow("EssenceTotemCastVortexGroundEffect");
                 var dot = EssenceSkillDot(conn, effect, totem.Level);
-                AddGroundZone(conn, area, aim, SorrowVortexArt, radius: 15, duration: 4.5, dot,
+                AddGroundZone(conn, totem, aim, SorrowVortexArt, radius: 15, duration: 4.5, dot,
                     PlayerElementalAilments.Kind.Chill, 20, scale: 1.3f);
             }
             else
             {
                 state.NextCast = now + 3.5;
-                AddGroundZone(conn, area, aim, SpiteShockedGroundArt, radius: 14, duration: 5.0, DamagePacket.Empty,
+                AddGroundZone(conn, totem, aim, SpiteShockedGroundArt, radius: 14, duration: 5.0, DamagePacket.Empty,
                     PlayerElementalAilments.Kind.Shock, 15, scale: 1.2f);
             }
         }

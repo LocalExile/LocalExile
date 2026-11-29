@@ -93,12 +93,26 @@ Part of [Status](../Status.md); what to build next in this area is in
   while the server runs, being tested 2026-10-23).
   Code: Gateway (`UsePortalScroll`, `UseMapReturnPortal`).
   Docs: [21](../docs/protocol/21-hideouts.md) §5.
-- Hideouts: every character has the hideout unlocked (quest flags HideoutUnlocked, CanEditHideout …;
-  league quest flags UnlockedHideouts, HaveHideout, UnlockedMapDevice in the Player component, sent as bit id − 1) and
-  owns the Lush Hideout; `/hideout` (C→S 0x16 command 45) and the World panel's Hideout button (C→S 0x17a) take the
-  player there (its own instance, seed 1) next to its waypoint;
-  its Waypoint (with HideoutDoodad data), Stash, Nessa and map device come from its decoration (`scripts/re/atlas
-  hideouts` → `data/hideouts.json`); the HUD shows the Edit button;
+- Hideouts and progression unlocks (2026-11-29): fresh accounts start with zero pre-granted quest flags or league quest
+  flags (no World panel hub pins, no hideout, no crafting recipes beyond the 15 defaults, no Map Device, and Scion locked
+  until freed in Act 3 Upper Sceptre of God via `Account.ScionUnlocked` / login `0x04 Flags0` bit 0). Personal hideout
+  access unlocks account-wide via Act 2 *"Safe and Sound"* (`hideout1`: clear `HideoutForest_Claim` in The Dread Thicket
+  and talk to Helena), and the 29 discoverable gameplay hideouts (`UnlockMtx IS NULL`) unlock account-wide when cleared;
+  the 75 MTX hideouts become selectable only after unlocking a personal hideout (`0x01f6` still always sent, empty when
+  none unlocked, to avoid the `0x142174267` null-vector crash). Guild hideouts require guild membership (`HaveGuild` 2),
+  personal hideout unlock, and explicit Leader/Officer creation (`HaveGuildHideout` 1033, `IsGuildLeader` 1034, `0x0185`
+  / `/guild`). Crafting Bench recipes unlock per-league via 139 clickable world `RecipeUnlockObjects` plaques covering all
+  130 gated `RecipeIds` (`Transitionable` 1→2 + `0x02bc` + `0x01d6`), with server-side unlock validation in `CraftBench`.
+  Hideout Map Device (`UnlockedMapDevice` 350), Hideout stations (Horticrafting `880`, Heist Locker `734`/`736`, Wombgift
+  Locker `533`/`636`), and Hideout NPCs (Nessa removed; Niko `68`, Kirac `353`, Lilly `1163`, Einhar `112`, Faustus `683`,
+  Eagon `1492`) appear only once earned. The 5th and 6th Map Device slots (`6`, `7`) unlock from completing a non-Valdo T17
+  Nightmare map and *Maven's Invitation: The Atlas* (LQF `983`), enforced server-side on placement and activation.
+  Currency Exchange (`/exchange` and Faustus) unlocks per-league from Act 6 (`2_6_town`). Legacy pre-PR saves backfill
+  earned unlocks from saved progress evidence without pre-granting anything on fresh accounts.
+  `/hideout` (C→S 0x16 command 45) and the World panel's Hideout button (C→S 0x17a) take the player there (its own instance,
+  seed 1) next to its waypoint once unlocked; its Waypoint (with HideoutDoodad data), Stash and map device come from its
+  decoration (`scripts/re/atlas hideouts` → `data/hideouts.json`); the HUD shows the Edit button (`CanEditHideout`,
+  `HideoutJukeboxEnabled`, `ThisIsMyHideout` projected dynamically in own hideout);
   the map device can be clicked and opens its window (S→C 0x7b kind 5);
   maps go into its slots (dragged, or Ctrl + clicked: C→S 0x00e4 in and 0x00e5 out, live 2026-11-15), Activate
   (C→S 0x00d8) checks them (maps and map fragments only, one map), consumes them and
@@ -108,7 +122,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   guests share that portal pool, map rules and return destination, and see the owner's saved furniture.
   Visiting another hideout preserves the visitor's own home; only the owner activates its device or edits its furniture.
   A visitor sees the HUD's own Leave Hideout button (0x1d B20 = 11), which sends `/hideout`.
-  Code: `AreaInstance.UnownedHideoutKind`, Gateway (`UnownedHideout`).
+  Code: `AreaInstance.UnownedHideoutKind`, Gateway (`UnownedHideout`), `AccountHideout.cs`, `Rules.HideoutClaim.cs`,
+  `BenchModule.cs`, `GuildFeature.cs`, `CurrencyExchangeModule.cs`.
   `C→S 0x17a` resolves named online targets for party members, friends and `0x179` invitees (live check pending).
   The instance keeps the map's level and mods for its whole life (after its last portal or another
   activation, and for guests); 0x1d sends the map's area stats (its mods, tier and atlas) and the Gateway generates
@@ -116,7 +131,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `An Audience With The King` uses its native recipe to open the Crux of Nothingness by itself,
   rejecting extra inputs before consumption (verified in the 3.29.3d client with both inputs preserved); in the map, a
   portal back to the hideout, the map's own monster packs (Maps.dat) and its boss arena
-  gates (teleports); Nessa sells Beach Maps; `/league_flag`, `/hideout_keys` (dev, answered in chat).
+  gates (teleports); `/league_flag`, `/hideout_keys` (dev, answered in chat).
   A run whose device instance is gone (a hideout's instance expires six minutes after its last player leaves) moves to
   the instance the character enters, so its portals left stand at the new device (2026-11-18).
   A click on a portal back into a hideout or town whose instance expired enters a new one of that area, by its
@@ -266,7 +281,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   the rest is not checked in the client, and retail reward weights and difficulty need calibration.
   Docs: [Legion](../docs/game/legion.md).
 
-- Blight: pump, lanes, enemies, foundations; only 17 of 30 towers act (HUD and chests pending).
+- Blight: pump, lanes, Fast-Forward (`0x0264`), all 30 towers, themed waves/bosses, Blighted/Blight-ravaged maps
+  (`AtlasNode 144` `0xf0bc`), all 9 Scarabs, Atlas passives, Cassia, anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`),
+  Oil Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves, chests, Cassia anointing, and Oil Extractor; HUD `0x0266`–`0x0269` pending). Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.
   Per-type reward bars drive the native HUD via `AfflictionEndGameRules` (S→C 0x1f row 103 + S→C 0x2c9 mode 1; live

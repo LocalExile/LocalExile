@@ -22,14 +22,17 @@ sequenceDiagram
 
 ## 1. Unlocking: flags and keys
 
-**All personal templates (2026-10-25).** Every exported Hideouts row is available on the local server
-(103 templates in this client; all have personal eligibility enabled), including UnlockMtx templates.
-0x1f6 sets the campaign unlock bits and the personal 0x1f5 response includes every exported row,
-so MTX entries also pass the purchased-list check. The lists are derived from HideoutCatalog, not a
-hard-coded count or byte range. This expands the picker; changing and persisting its selected template
-remains unimplemented. Guild ownership is unchanged.
+**Progression gating (2026-11-29).** Fresh accounts start with zero pre-granted quest or league quest flags. Personal
+hideouts unlock account-wide across leagues via Act 2 *"Safe and Sound"* (`hideout1`, clearing `HideoutForest_Claim` in
+The Dread Thicket and speaking with Helena); the 29 gameplay-discoverable templates (`UnlockMtx IS NULL`) unlock
+account-wide when cleared (`Rules.HideoutClaim.cs`), while the 75 `UnlockMtx` templates become selectable in `0x1f5` once
+the account has unlocked a personal hideout (`AccountHideout.cs`). `HideoutUnlocked`, `CanEditHideout`,
+`HideoutJukeboxEnabled`, and `ThisIsMyHideout` are projected dynamically by `Game.PlayerQuestFlags` rather than pre-granted
+in `Quests.EveryCharacter`; `UnlockedMapDevice` (350) gates the Hideout Map Device and `MapDeviceActive`; guild hideout
+travel (`C→S 0x185` / `/guild`) requires guild membership (`HaveGuild` 2) and an explicitly created guild hideout
+(`HaveGuildHideout` 1033).
 
-### Campaign unlock mask required by the picker (2026-10-25)
+### Campaign unlock mask required by the picker (2026-10-25; updated 2026-11-29)
 
 S→C **0x1f6** (class 0x1435cb190, writer 0x141fa4ff0) is exactly 16 raw bytes after the
 message id: bit `row` unlocks that Hideouts.dat row (LSB first, zero-based). It is separate from
@@ -37,19 +40,17 @@ message id: bit `row` unlocks that Hideouts.dat row (LSB first, zero-based). It 
 the Hideouts table's size, copies the corresponding mask bits and marks it initialized.
 Without this packet the picker calls `0x1421741b0` with a null vector at session +0xcdf0;
 Windows recorded access violation **0x142174267** on opening Helena's selector.
-SendPlayer now sends the fixed mask before the player object, in every area, with the default
-hideout unlocked. This also covers client-side opens that do not send an NPC option request.
-The mask encoder tests cover empty input, byte/word boundaries, the highest bit and invalid rows.
-Live picker confirmation is pending; choosing/persisting another template remains separate work.
+SendPlayer therefore always sends `0x1f6` before the player object in every area, carrying the
+account's unlocked non-MTX rows (16 zero bytes on a fresh account before Act 2 unlock).
 
 | What | Where | Value |
 |---|---|---|
-| quest flag `HideoutUnlocked` | QuestFlags row 2030, Player +0x1b8 | every character (`Quests.EveryCharacter`, added on login, not saved) |
-| quest flag HASH32 `0x2f1b9c25` | QuestFlags row 718 (the schema names it `HideoutJukeboxEnabled`) | the HUD's hideout panel checks it (`0x1421731f0` → `0x1401ff540`) |
-| quest flag `CanEditHideout` | row 2593 | tested before the Edit button shows (live flag trace); with it the button shows |
-| quest flag `MapDeviceActive` | row 2582 | the map device's per-player "active" state (its `.ot`: `per_player_quest_flag_state_active_1`) |
-| league quest flags `UnlockedHideouts` 3, `HaveHideout` 200, `UnlockedMapDevice` 350 | Player +0x1d0 | every character (`Quests.League`); the map device's Targetable needs `UnlockedMapDevice` |
-| Hideouts keys | Player, two u16 after the 9 raw bytes (→ +0x1f8, +0x208) | the first is the Lush Hideout's Hideouts HASH16 `0xff63`; the second stays 0 |
+| quest flag `HideoutUnlocked` | QuestFlags row 2030, Player +0x1b8 | projected dynamically when LQF `HaveHideout` (200) is set |
+| quest flag HASH32 `0x2f1b9c25` | QuestFlags row 718 (`HideoutJukeboxEnabled`) | projected dynamically in the player's own hideout (`0x1421731f0` → `0x1401ff540`) |
+| quest flag `CanEditHideout` | row 2593 | projected dynamically in the player's own hideout |
+| quest flag `MapDeviceActive` | row 2582 | projected in hideouts only when LQF `UnlockedMapDevice` (350) is set (outside mid-`a11q1`) |
+| league quest flags `UnlockedHideouts` 3, `HaveHideout` 200, `UnlockedMapDevice` 350 | Player +0x1d0 | earned via Act 2 hideout claim / Helena creation / Act 11 Kirac (`a11q1`) |
+| Hideouts keys | Player, two u16 after the 9 raw bytes (→ +0x1f8, +0x208) | personal hideout HASH16 (0 when locked); guild hideout HASH16 (0 until created) |
 
 **League quest flags** are a set of their own, not a table: the client has their names built in, sorted, with ids
 (`0x142fcb390`, 0x776 entries of {UTF-16 name, length, u32 id}; binary search `0x1423f8a70`, wrapper `0x141deb5c0`,
