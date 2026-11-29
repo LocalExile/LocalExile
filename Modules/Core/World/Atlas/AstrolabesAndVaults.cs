@@ -225,7 +225,7 @@ public static class AstrolabesAndVaults
     public static Task SendShapedRegions(Player player)
     {
         var modPlayer = PlayerOf(player);
-        var data = WorldOf(modPlayer).CharacterData;
+        var data = WorldOf(modPlayer).AccountData;
         var slots = AtlasFeature.SlotsOf(modPlayer);
         var (tangle, cleansing) = AtlasFeature.PrimordialTrackerCounts(data);
         var regions = ShapedRegionsWire(data);
@@ -304,7 +304,7 @@ public static class AstrolabesAndVaults
     {
         if (request.Campaign || request.Opening is not { Area.UsesAtlas: true } opening) return;
         if (AtlasProgress.OfArea(opening.Area.Id) is not { } node) return;
-        var data = WorldOf(PlayerOf(request.Player)).CharacterData;
+        var data = WorldOf(PlayerOf(request.Player)).AccountData;
         var regions = LoadShapedRegions(data);
         var region = regions.FirstOrDefault(r => r.RemainingNodeIds.Contains(node.Id));
         if (region is null || !_byMissionRow.TryGetValue(region.MissionTypeRow, out var mission)) return;
@@ -331,7 +331,7 @@ public static class AstrolabesAndVaults
     /// Completing the final map in a Shaped Region unlocks a Memory Vault (<c>LQF 1717</c>).</summary>
     public static async Task OnMapCompleted(Player player, AtlasProgress.Node node)
     {
-        var data = WorldOf(PlayerOf(player)).CharacterData;
+        var data = WorldOf(PlayerOf(player)).AccountData;
         bool regionUpdated = false;
         bool regionCompleted = false;
         byte completedQuadrant = 0;
@@ -408,7 +408,7 @@ public static class AstrolabesAndVaults
         foreach (var vault in Vaults)
             if (!lqfs.Contains(vault.DialogueLqf) && !lqfs.Contains(vault.VisitedLqf))
                 return vault;
-        var data = WorldOf(PlayerOf(player)).CharacterData;
+        var data = WorldOf(PlayerOf(player)).AccountData;
         int cursor = int.TryParse(data.Get(VaultCursorKey), out int c) ? c : 0;
         var chosen = Vaults[Math.Abs(cursor) % Vaults.Count];
         data.Change(VaultCursorKey, _ => ((cursor + 1) % Vaults.Count).ToString());

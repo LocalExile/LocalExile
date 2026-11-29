@@ -64,7 +64,7 @@ public static class UtilityFlasks
         ActorScale.IsInput(stat) || Modelled.Contains(stat) || ElementalAilmentInputs.Contains(stat) || HandedFlag(stat)
             ? Support.Modelled
         : PanelOnly.Contains(stat) ? Support.PanelOnly
-        : stat is Stat.BaseWard or Stat.WardPlusPct ? Support.Ward
+        : stat is Stat.BaseWard or Stat.WardPlusPct or Stat.UniqueExpeditionFlaskWardPlusPctFinal ? Support.Ward
         : Support.Unsupported;
 
     /// <summary>A flask's "during effect" mods (suffixes, utility flasks only in 3.29): the flask's local stat, the
@@ -83,6 +83,9 @@ public static class UtilityFlasks
         (Stat.LocalFlaskCastSpeedPlusPctWhileHealing, Stat.BaseCastSpeedPlusPct, 1, false),
         (Stat.LocalFlaskAttackSpeedPlusPctWhileHealing, Stat.AttackSpeedPlusPct, 1, false),
         (Stat.LocalFlaskWardPlusPctDuringEffect, Stat.WardPlusPct, 1, false),
+        (Stat.LocalFlaskWardDoesNotBreakDuringEffect, Stat.WardDoesNotBreak, 1, true),
+        (Stat.LocalUniqueExpeditionFlaskWardPlusPctFinalDuringFlaskEffect, Stat.UniqueExpeditionFlaskWardPlusPctFinal, 1, false),
+        (Stat.LocalLifeLossPctToPreventDuringFlaskEffectToLoseOverTime, Stat.LifeLossPctToPreventToLoseOverTime, 1, false),
         (Stat.LocalFlaskStunRecoveryPlusPctWhileHealing, Stat.BaseStunRecoveryPlusPct, 1, false),
         (Stat.LocalFlaskAvoidStunChancePctDuringFlaskEffect, Stat.BaseAvoidStunPct, 1, false),
         (Stat.LocalAvoidChillPctDuringFlaskEffect, Stat.BaseAvoidChillPct, 1, false),
@@ -207,6 +210,8 @@ public static class UtilityFlasks
         Stat.AllDamageFromCriticalStrikesCanFreeze,   // Stormblood
         Stat.BaseManaCostMinusPct,   // "reduced Mana Cost of Skills during Effect"
         Stat.RegenerateEnergyShieldInsteadOfLife,   // The Sorrow of the Divine
+        Stat.WardDoesNotBreak,   // Olroth's Resolve
+        Stat.LifeLossPctToPreventToLoseOverTime,   // Progenesis
     };
 
     /// <summary>The flask buff flag that stands for Onslaught (the Silver Flask's flask_utility_haste has no stats of its
@@ -692,6 +697,7 @@ public static class UtilityFlasks
             ChaosMaxResistance = b.ChaosMaxResistance + Get(Stat.BaseMaximumChaosDamageResistancePct),
             Armour = b.Armour + Get(Stat.BasePhysicalDamageReductionRating),
             Ward = b.Ward + Get(Stat.BaseWard), WardPct = b.WardPct + Get(Stat.WardPlusPct),
+            WardMorePct = More(b.WardMorePct, Get(Stat.UniqueExpeditionFlaskWardPlusPctFinal)),
             Evasion = b.Evasion + Get(Stat.BaseEvasionRating),
             ArmourPct = b.ArmourPct + Get(Stat.PhysicalDamageReductionRatingPlusPct),
             EvasionPct = b.EvasionPct + Get(Stat.EvasionRatingPlusPct),
@@ -749,6 +755,8 @@ public static class UtilityFlasks
                 // Recovery flasks supply this flag only while their paid effect is active.
                 Stat.EnergyShieldRechargeNotDelayedByDamage => stat,
                 Stat.RegenerateEnergyShieldInsteadOfLife => stat,   // The Sorrow of the Divine
+                Stat.WardDoesNotBreak => stat,   // Olroth's Resolve
+                Stat.LifeLossPctToPreventToLoseOverTime => stat,   // Progenesis
                 _ when ActorScale.IsInput(stat) || PanelOnly.Contains(stat) || ElementalAilmentInputs.Contains(stat)
                     || HandedFlag(stat) => stat,
                 _ => null,

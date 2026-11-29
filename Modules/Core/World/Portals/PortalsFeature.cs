@@ -662,13 +662,14 @@ static class PortalsFeature
         if (layout is not null && character is not null)
         {
             MapDevices.Atlas!.Select(character, layout);
+            global::Game.SetSelectedAtlasLayout(player, layout.Id);
             CharacterSaves.SetAtlasLayout(character, layout.Id);
-            CharacterSaves.ChangeModuleData(character, "atlas.selectedTarget", _ => "");
+            PersonalStashOf(player).ChangeModuleData("atlas.selectedTarget", _ => "");
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e7 Atlas node 0x{picked.Area:x4} selected: {layout.Name} ({layout.Id}), mode 0x{picked.Mode:x2}");
         }
         else if (picked.Area != 0 && character is not null)
         {
-            CharacterSaves.ChangeModuleData(character, "atlas.selectedTarget", _ => picked.Area.ToString());
+            PersonalStashOf(player).ChangeModuleData("atlas.selectedTarget", _ => picked.Area.ToString());
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e7 Atlas special target 0x{picked.Area:x4} selected, mode 0x{picked.Mode:x2}");
         }
         else Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e7 Atlas node 0x{picked.Area:x4} (mode 0x{picked.Mode:x2}) is not a known layout");

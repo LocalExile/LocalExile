@@ -72,7 +72,7 @@ public static partial class Game
         ushort sequence = NextLockstepSequence(player);
         if (!lockstep) sequence &= 0x7fff;
         int element = PrismaticBurstElementIndex(player.Id, sequence, playerStats, spell.Stats);
-        if (element < 0 || !PayMana(player, child.Id, out uint mana, out uint life)) return;
+        if (element < 0 || !PayMana(player, child.Id, out uint mana, out uint life, 100, triggered: true)) return;
         state.TryUse(now, cooldown);
         player.CooldownSources[child.Effect] = child.Id;
         player.SkillReadyAt[key] = now + state.RemainingSeconds;

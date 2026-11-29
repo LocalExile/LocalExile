@@ -564,6 +564,7 @@ public static partial class Game
         if (eligibleWarcry) SyncExertedAttackBuffsLocked(player);
         int defaultOtherWarcries = (ancestralTargets > 0 ? 1 : 0) + (warcryTriggers?.Count ?? 0);
         int defaultTotalWarcries = (cryExerted ? 1 : 0) + defaultOtherWarcries + (defaultRallying.HasValue ? 1 : 0);
+        ExertedAttackSelfHitLocked(player, defaultTotalWarcries, begun);
         PhaseRunOnSkillUse(player, use.SkillId, duration);
         WitheringStepOnSkillUse(player, use.SkillId);
         SpiritBurstOnSkillUse(player, target, begun);
@@ -838,6 +839,7 @@ public static partial class Game
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 if (player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
+                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, at);
             }
             ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
             primaryCharged = true;
@@ -3187,7 +3189,7 @@ public static partial class Game
                     cost = lifeCost = 0;
                     firstStagePaid = false;
                 }
-                else if (!PayMana(player, skillId, out cost, out lifeCost, 100, useSpell: false))
+                else if (!PayMana(player, skillId, out cost, out lifeCost, 100, useSpell: false, triggered: true))
                 {
                     if (dash is not null || divineIre || stormbind || incinerate is not null || stormBurst) await EndPaidChannel(now);
                     else
@@ -4956,7 +4958,8 @@ public static partial class Game
                     int hitExertWarcries = !attack ? 0 : (cryExerted == true ? 1 : 0) + otherWarcries + (rallyingDamage.HasValue ? 1 : 0);
                     var damageRoll = WithExertedAttackRollModifiers((hitRolls with { DamageMorePct = 0 })
                         .ForSkill(Stat, spell, finalRepeat: repeat == SpellRepeats(player, skillId, gem.Effect),
-                            intelligence: player.Pools.Intelligence), cryExerted == true, hitExertWarcries, playerStats, skillStats)
+                            intelligence: player.Pools.Intelligence, elementalSkill: IsElementalSkill(player, gem.Effect)),
+                        cryExerted == true, hitExertWarcries, playerStats, skillStats)
                         .ForWeapon(weaponLocal).Against(m, ProjectileWorldTime(player));
                     long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                     var rolled = WithConditionalSupportDamageLocked(player, skillStats, !spell, m,
@@ -5241,6 +5244,8 @@ public static partial class Game
                             HallowOnMeleeHit(player, m, skillStats, at);
                             ExcommunicateOnMeleeHit(player, m, skillStats, at);
                         }
+                        if (!spell && SkillsFor(player).IsAttack(gem.Effect) && m.Hostile && !m.Invulnerable)
+                            ReflectAttackSelfHitLocked(player, playerStats, at);
                     }
                 }
                 if (applied is not { } hit) continue;

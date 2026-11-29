@@ -1359,7 +1359,8 @@ public static partial class Game
         double hitMore = (placed.Offense is null ? skitterMore : 1) * damageMore;
         double ailmentMore = skitterMore * (ailmentDamageMore ?? damageMore);
         bool spell = offenseSnapshot?.Spell ?? spellDamage;
-        var hitRolls = HitRollsFor(owner).ForSkill(placed.Own.GetValueOrDefault, spell);
+        var hitRolls = HitRollsFor(owner).ForSkill(placed.Own.GetValueOrDefault, spell,
+            elementalSkill: IsElementalSkill(player, placed.Effect));
         bool attack = SkillsFor(player).IsAttack(placed.Effect);
         int burningMorePct = GolemStat(placed.Own, Stat.FlamethrowerTrapDamagePlusPctFinalVsBurningEnemies);
         int killingBlowImpale = placed.Own.GetValueOrDefault(Stat.ApplyEnemyImpaleDamageToNearbyEnemiesOnKillingBlowPctChance);

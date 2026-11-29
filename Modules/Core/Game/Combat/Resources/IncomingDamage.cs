@@ -49,6 +49,45 @@ public static partial class Game
         RecordHardcoreDeath(player);
     }
 
+    const int MaxImmediateSelfHitDepth = 16;
+    [ThreadStatic] static int ImmediateSelfHitDepth;
+
+    static void ApplyImmediateSelfHitLocked(Player player, DamagePacket hit, double now, string deathReason,
+        bool reflectedPhysical = false)
+    {
+        if (player.PlayerLife == 0 || hit.MaxTotal <= 0 || ImmediateSelfHitDepth >= MaxImmediateSelfHitDepth) return;
+        using var mutation = ProjectileMutation(player, advance: false);
+        if (player.PlayerLife == 0) return;
+        ImmediateSelfHitDepth++;
+        try
+        {
+            uint lifeBefore = player.PlayerLife;
+            ApplySelfHitLocked(player, hit, now, reflectedPhysical: reflectedPhysical);
+            if (!CurrentGameWork) return;
+            var session = ProjectilesFor(player);
+            if (lifeBefore > 0 && player.PlayerLife == 0)
+            {
+                int deathEpoch = player.IncomingHitEpoch;
+                session.Enqueue(() => PlayerDiedAtEpoch(player, deathReason, deathEpoch));
+                return;
+            }
+            player.Frames.Area?.Life.Changed(player);
+            if (player.Frames.Area is null)
+                session.World(player.Id, PlayerLifeUpdate(player), deathReason);
+            ReleaseDamageTakenTriggers(player, session);
+        }
+        finally { ImmediateSelfHitDepth--; }
+    }
+
+    static void ReflectAttackSelfHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now)
+    {
+        if (player.PlayerLife == 0) return;
+        int physical = playerStats.GetValueOrDefault(Stat.MinimumPhysicalDamageToReflectToSelfOnAttack);
+        if (physical <= 0) return;
+        ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Physical, physical, physical), now,
+            "death from reflected attack self-damage", reflectedPhysical: true);
+    }
+
     // The converted part is recovery of Life. It does not pass through Guard, Ward, Energy Shield or recoup.
     static DamagePacket ReplaceElementalDamageWithHealing(Player player, DamagePacket incoming, Func<uint, int> stat)
     {
@@ -179,7 +218,8 @@ public static partial class Game
         // Petrified Blood sees the life loss after Ward, Energy Shield and Mana: it protects Life, not the other pools.
         // Vaal Immortal Call's "you cannot die" holds that Life at 1 (wiki); the hit and its effects still land.
         int lifeDamage = VaalImmortalCallHitLife(player,
-            PetrifiedBlood.PreventHitLifeLoss(player, (int)Math.Min(int.MaxValue, (long)nonChaosLife + chaosLife - fromMana), at), at);
+            PetrifiedBlood.PreventHitLifeLoss(player, (int)Math.Min(int.MaxValue, (long)nonChaosLife + chaosLife - fromMana), at,
+                Get(Stat.LifeLossPctToPreventToLoseOverTime)), at);
         RecordRechargeLifeDamage(player, lifeDamage, at, playerStats);
         return lifeDamage;
     }

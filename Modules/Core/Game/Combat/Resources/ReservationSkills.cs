@@ -282,7 +282,8 @@ public static partial class Game
         bool herald = IsHeraldAura(aura.EffectId);
         int Player(uint n) => GolemStat(playerStats, n);
         int Own(uint n) => GolemStat(skill.Stats, n);
-        var hitRolls = HitRollsFor(playerStats).ForSkill(Own, spell);
+        var hitRolls = HitRollsFor(playerStats).ForSkill(Own, spell,
+            elementalSkill: IsElementalSkill(player, aura.Effect));
         player.Reservations.Secondary = true;
         try
         {

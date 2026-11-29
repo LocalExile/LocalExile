@@ -11,7 +11,7 @@ public sealed class Act11ZanaEagonAtlasTests
     {
         using var fixture = new TriggeredSummonTests.Fixture();
         var player = fixture.Player;
-        var data = Program.WorldOf(player).CharacterData;
+        var data = Program.WorldOf(player).AccountData;
 
         // 1. S→C 0x01a3 section 0x08 (Memory Lines, all fields big-endian).
         var lineWire = new AtlasProgress.MemoryLineWire(0x01020304u, 0xABCD, 0x1234, CurrentStepIndex: 2, TotalSteps: 4);
@@ -87,7 +87,7 @@ public sealed class Act11ZanaEagonAtlasTests
     {
         using var fixture = new TriggeredSummonTests.Fixture();
         var player = fixture.Player;
-        var data = Program.WorldOf(player).CharacterData;
+        var data = Program.WorldOf(player).AccountData;
 
         // 1. Memory Tear qualification stages across T14+ -> T15+ -> T16+ -> repeatable.
         player.Character.QuestFlags.Add(Quests.EndGameAvailable);
