@@ -281,7 +281,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Vaal souls (#308), Vaal Ground Slam's radial wave, Vaal Fireball, Vaal Spark and Vaal Discipline (allied recharge).
   Triumvirate Authority's socketed Vaal damage modifier applies to hits, ailments and skill damage over time. Its soul
   refund modifier rolls on an affordable use and preserves the normal soul gain prevention. Its mitigation bypass
-  applies to socketed Vaal hits.
+  and lucky damage rolls apply to socketed Vaal hits.
   Vaal Sacrifice leaves up to one life and energy shield per use. Vaal Temptation replaces that use's prevention with
   stacking physical damage over time.
   Docs: [27](../docs/protocol/27-vaal-souls.md),

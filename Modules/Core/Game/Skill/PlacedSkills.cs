@@ -1404,6 +1404,7 @@ public static partial class Game
         var penetration = targetedSpell ? Penetration.Of(playerStats, Stats, attack, placed.Own) : default;
         if (placed.Mine) penetration = WithMinePenetration(penetration, playerStats, placed.Own);
         int arcRolls = arcSplit is null ? 0 : ArcExtraRolls(player, ArcSurgingEffect, playerStats);
+        int extraRolls = hitRolls.WithSkillLuck(arcRolls).DamageExtraRolls;
         bool hexblastSplash = false;
         var nearby = selected ?? player.Area.MonstersNear(centre, radius).ToArray();
         var victims = hexblastTarget is { } primary ? nearby.Where(p => p.Key != primary.Key).Prepend(primary) : nearby;
@@ -1436,7 +1437,7 @@ public static partial class Game
             double targetMore = burningMorePct != 0 && BurningTarget(player, m, now)
                 ? Math.Max(0, 1 + burningMorePct / 100d) : 1;
             var rolled = WithConditionalSupportDamageLocked(player, placed.Own, !spell, m,
-                profile.Hit.Scale(hitMore).Roll(AreaRng(player), arcRolls), now);
+                profile.Hit.Scale(hitMore).Roll(AreaRng(player), extraRolls), now);
             if (targetMore != 1) rolled = rolled.Scale(targetMore);
             if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
             var hex = hexblast ? HexblastHex(m, now) : null;
