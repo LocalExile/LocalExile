@@ -127,6 +127,8 @@ public sealed class AtlasProgressTests
     {
         await AssertAtlasSharingAndMigrationAsync();
         await CosmeticsSocialAndLoginTests.AssertOneSidedPlayerTradeAcceptsInitialRevisionOneAsync();
+        AssertOrdinaryMonsterCorpseDetonationKits();
+        AssertKamikazeMonsterDeathExplosionSpecs();
     }
 
     static async Task AssertAtlasSharingAndMigrationAsync()
@@ -232,4 +234,54 @@ public sealed class AtlasProgressTests
         }
     }
 
+    static void AssertOrdinaryMonsterCorpseDetonationKits()
+    {
+        using var f = new TriggeredSummonTests.Fixture();
+
+        // Multi-skill caster with corpse detonation: AxisExperimenter
+        var exp = Game.Monsters.Find("Metadata/Monsters/Axis/AxisExperimenter")!;
+        Assert.True(exp.Supported);
+        var (expKit, _, _) = MonsterKits.ForOrdinary(f.Player, exp, 75, exp.GrantedEffects![0], MonsterModEffects.None);
+        var expDd = Assert.Single(expKit, k => k.Attack.Use is { Shape: MonsterSkillShape.Corpse, OnCorpse: true });
+        Assert.True(expDd.CooldownSeconds >= 3.0);
+        Assert.False(expDd.Attack.Damage.IsZero);
+
+        // Single-effect corpse totem: MapAffixTotemMonsterDetonateDead
+        var totem = Game.Monsters.Find("Metadata/Monsters/Totems/MapAffixTotemMonsterDetonateDead")!;
+        Assert.True(totem.Supported);
+        var (totemKit, _, _) = MonsterKits.ForOrdinary(f.Player, totem, 75, totem.GrantedEffects![0], MonsterModEffects.None);
+        var totemDd = Assert.Single(totemKit);
+        Assert.Equal(MonsterSkillShape.Corpse, totemDd.Attack.Use?.Shape);
+        Assert.True(totemDd.Attack.Use?.OnCorpse);
+        Assert.False(totemDd.Attack.Damage.IsZero);
+
+        // Minion-raising corpse skills (NecromancerRaiseZombie / NecromancerReviveSkeleton) must NOT become Corpse-hit skills.
+        var necro = Game.Monsters.Find("Metadata/Monsters/Necromancer/Necromancer")!;
+        Assert.True(necro.Supported);
+        var necroTemplate = MonsterKits.TemplateFor(f.Player, necro, 70);
+        Assert.DoesNotContain(necroTemplate.BaseKit, k => k.Attack.Use?.Shape == MonsterSkillShape.Corpse);
+    }
+
+    static void AssertKamikazeMonsterDeathExplosionSpecs()
+    {
+        using var f = new TriggeredSummonTests.Fixture();
+
+        foreach (string path in new[]
+        {
+            "Metadata/Monsters/Bandits/BanditMeleeKamikaze",
+            "Metadata/Monsters/Spawn/SpawnKamikaze",
+        })
+        {
+            var variety = Game.Monsters.Find(path)!;
+            Assert.True(variety.Supported, path);
+            var template = MonsterKits.TemplateFor(f.Player, variety, 70);
+            var spec = Assert.Single(template.DeathSkills);
+            Assert.Equal(100, spec.ChancePct);
+            Assert.True(spec.AreaRadius >= 10, path);
+            Assert.False(spec.BaseAttack.Damage.IsZero, path);
+            Assert.True(spec.BaseAttack.Secondary, path);
+            Assert.DoesNotContain(template.BaseKit, k =>
+                (Game.SkillsFor(f.Player).EffectId(k.Effect) ?? "").Contains("SuicideExplosion", StringComparison.Ordinal));
+        }
+    }
 }
