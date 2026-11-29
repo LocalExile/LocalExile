@@ -39,6 +39,7 @@ public static partial class Game
         public bool Active;
         public ushort SkillId;
         public int Stacks;
+        public int StacksBeforeHit;
         public int MaxStacks = DefaultMaxBarkskinStacks;
         public int PhysicalAttackTakenPerStack = -60;
         public int EvadeMorePerMissingStack = 4;
@@ -141,6 +142,7 @@ public static partial class Game
         state.Active = true;
         state.SkillId = skillId;
         state.Stacks = 0;
+        state.StacksBeforeHit = 0;
         state.NextGainAt = now + BarkskinGainIntervalSeconds;
         PresentBarkskinBuffsLocked(player, state);
         MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -179,6 +181,7 @@ public static partial class Game
 
         int next = Math.Max(0, state.Stacks - lose);
         if (next == state.Stacks) return;
+        state.StacksBeforeHit = next > 0 ? state.Stacks : 0;
         state.Stacks = next;
         state.NextGainAt = now + BarkskinGainIntervalSeconds;
         PresentBarkskinBuffsLocked(player, state);
@@ -211,7 +214,7 @@ public static partial class Game
             ]));
         if (stacks > 0)
             buffs.Set(player.Id, new(BarkskinStacksBuffRow, player.Id, state.SkillId,
-                Stacks: (ushort)Math.Clamp(stacks, 0, ushort.MaxValue)));
+                Stacks: (ushort)Math.Clamp(stacks, 0, ushort.MaxValue), List: [(uint)state.StacksBeforeHit]));
         else
             buffs.Clear(player.Id, BarkskinStacksBuffRow, player.Id);
     }
@@ -278,6 +281,11 @@ public static partial class Game
         bool changed = false;
         if (state.Stacks < state.MaxStacks && now >= state.NextGainAt)
         {
+            if (player.RecentEvents.LastWindow(EnemyAttackHit) is { } attack)
+            {
+                state.NextGainAt = Math.Max(state.NextGainAt, attack.Until);
+                if (now < state.NextGainAt) return false;
+            }
             int gained = 1 + (int)Math.Floor((now - state.NextGainAt) / BarkskinGainIntervalSeconds);
             state.Stacks = Math.Min(state.MaxStacks, state.Stacks + gained);
             state.NextGainAt = state.Stacks < state.MaxStacks
