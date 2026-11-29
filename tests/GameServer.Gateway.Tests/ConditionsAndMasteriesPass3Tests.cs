@@ -103,7 +103,10 @@ public sealed class ConditionsAndMasteriesPass3Tests
             new StatConditions.Subject(Recent: new HashSet<string> { StatConditions.ChangedStance })));
         Assert.Equal(StatConditions.State.Holds, StatConditions.Of("attack_speed_+%_if_cast_a_mark_spell_recently",
             new StatConditions.Subject(Recent: new HashSet<string> { StatConditions.CastMarkSpell })));
-        Assert.Equal(StatConditions.State.Holds, StatConditions.Of("has_onslaught_if_totem_summoned_recently",
+        Assert.Equal(StatConditions.State.None, StatConditions.Of("has_onslaught_if_totem_summoned_recently",
+            new StatConditions.Subject(Recent: new HashSet<string>())));
+        Assert.Null(StatConditions.Fold("has_onslaught_if_totem_summoned_recently", Exists));
+        Assert.Equal(StatConditions.State.Holds, StatConditions.Of("damage_+%_if_summoned_a_totem_recently",
             new StatConditions.Subject(Recent: new HashSet<string> { StatConditions.SummonedTotem })));
 
         // 2. _while_cursed activates for ANY active player curse (e.g. Temporal Chains debuff), not only Vulnerability.
@@ -169,8 +172,13 @@ public sealed class ConditionsAndMasteriesPass3Tests
         Assert.Equal(2, passives[Stat.RecoverEnergyShieldPctOnKill]);
         Assert.Equal(12, passives[Stat.EnergyShieldRechargeRatePlusPct]);
 
-        // 2. Stat.NoEnergyShield + Ghost Dance / Divine Shield ES caps.
+        // 2. Stat.NoEnergyShield zeros Max ES, while Ghost Dance / Divine Shield preserve Max ES (recovery ceilings only).
         var witch = Program.Skills.ClassFor(3);
+        var baselineEs = CharacterStats.For(witch, 20, Game.PassiveBonus(new Dictionary<uint, int>
+        {
+            [Stat.BaseMaximumEnergyShield] = 500,
+        }, default, default)).EnergyShield;
+        Assert.True(baselineEs >= 500u);
         var noEsBonus = Game.PassiveBonus(new Dictionary<uint, int>
         {
             [Stat.BaseMaximumEnergyShield] = 500,
@@ -181,11 +189,10 @@ public sealed class ConditionsAndMasteriesPass3Tests
         var ghostDanceBonus = Game.PassiveBonus(new Dictionary<uint, int>
         {
             [Stat.BaseMaximumEnergyShield] = 500,
-            [Stat.BaseEvasionRating] = 185, // +15 base = 200 evasion (ignoring dex % -> check against actual evasion)
+            [Stat.BaseEvasionRating] = 185,
             [Stat.KeystoneGhostDance] = 1,
         }, default, default);
-        var ghostPools = CharacterStats.For(witch, 20, ghostDanceBonus);
-        Assert.Equal((uint)ghostPools.Evasion, ghostPools.EnergyShield);
+        Assert.Equal(baselineEs, CharacterStats.For(witch, 20, ghostDanceBonus).EnergyShield);
 
         var divineShieldBonus = Game.PassiveBonus(new Dictionary<uint, int>
         {
@@ -193,8 +200,7 @@ public sealed class ConditionsAndMasteriesPass3Tests
             [Stat.BasePhysicalDamageReductionRating] = 120,
             [Stat.KeystoneDivineShield] = 1,
         }, default, default);
-        var divinePools = CharacterStats.For(witch, 20, divineShieldBonus);
-        Assert.Equal(120u, divinePools.EnergyShield);
+        Assert.Equal(baselineEs, CharacterStats.For(witch, 20, divineShieldBonus).EnergyShield);
 
         // 3. Weapon-condition global crit applies to spells; attack-only dual-wield crit does not.
         var critStats = new Dictionary<uint, int>

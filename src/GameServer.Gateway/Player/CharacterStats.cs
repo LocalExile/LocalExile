@@ -159,8 +159,6 @@ public static class CharacterStats
         public int BaseSpellDodgeChance { get; init; }
         public bool NoEnergyShield { get; init; }
         public bool NoEnergyShieldFromIntelligence { get; init; }
-        public bool CapEnergyShieldAtEvasion { get; init; }
-        public bool CapEnergyShieldAtArmour { get; init; }
         public int LifeToEnergyShieldPct { get; init; }
         public int EvasionPerTenMaximumLife { get; init; }
         public int ArmourStrengthDivisor { get; init; }
@@ -362,8 +360,6 @@ public static class CharacterStats
             totalEnergyShieldPct, (long)b.ShieldEnergyShieldPct + b.SharedShieldDefencesPct, b.BodyEnergyShieldPct,
             slot: b.HelmetEnergyShield, slotIncrease: b.HelmetEnergyShieldPct,
             extraSlot: b.GlovesBootsEnergyShield, extraSlotIncrease: b.GlovesBootsEnergyShieldPct) + convertedShield);
-        if (b.CapEnergyShieldAtEvasion) energyShield = Math.Min(energyShield, (uint)Math.Max(0, evasion));
-        if (b.CapEnergyShieldAtArmour) energyShield = Math.Min(energyShield, (uint)Math.Max(0, armour));
         int Max(int bonus) => Math.Min(DamageModel.MaxResistCap, DamageModel.DefaultMaxResistance + bonus);
         int maxBlock = Math.Min(DamageModel.BlockChanceCap, DamageModel.DefaultMaxBlockChance + b.BlockChanceMax);
         int maxSpellBlock = Math.Min(DamageModel.BlockChanceCap, DamageModel.DefaultMaxSpellBlockChance + b.SpellBlockChanceMax);

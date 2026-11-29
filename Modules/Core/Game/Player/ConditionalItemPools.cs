@@ -399,6 +399,7 @@ public static partial class Game
             && ReferenceEquals(state.CheckedNodes, cached.Key.Nodes)
             && ReferenceEquals(state.CheckedClusterPassives, cached.Key.ClusterPassives)
             && ReferenceEquals(state.CheckedMasteries, cached.Key.Masteries)
+            && ReferenceEquals(state.CheckedMasteries, player.Character.MasteryEffects)
             && state.CheckedLevel == level
             && state.CheckedGod == god
             && !state.HasConditionalPools
@@ -419,6 +420,7 @@ public static partial class Game
             || !ReferenceEquals(state.CheckedNodes, current?.Key.Nodes)
             || !ReferenceEquals(state.CheckedClusterPassives, current?.Key.ClusterPassives)
             || !ReferenceEquals(state.CheckedMasteries, current?.Key.Masteries)
+            || !ReferenceEquals(state.CheckedMasteries, player.Character.MasteryEffects)
             || state.CheckedLevel != level
             || state.CheckedGod != god
             || !ReferenceEquals(state.Applied, current);

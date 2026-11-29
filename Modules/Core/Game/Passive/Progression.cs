@@ -1831,10 +1831,6 @@ public static partial class Game
         else if (sources.GetValueOrDefault(Stat.StormBladeEnergyShieldPlusPctFinal) is int bladeShield and not 0)
             pools = pools with { EnergyShield = (uint)Math.Min(uint.MaxValue,
                 pools.EnergyShield * Math.Max(0, 100L + bladeShield) / 100) };
-        if (bonus.CapEnergyShieldAtEvasion)
-            pools = pools with { EnergyShield = Math.Min(pools.EnergyShield, (uint)Math.Max(0, pools.Evasion)) };
-        if (bonus.CapEnergyShieldAtArmour)
-            pools = pools with { EnergyShield = Math.Min(pools.EnergyShield, (uint)Math.Max(0, pools.Armour)) };
         if (EquipmentInput(Stat.KeystoneMedvedsExchange) != 0)
             pools = pools with { Ward = (uint)(pools.Ward * 60L / 100) };
         player.Ward.SetMaximum(player.PlayerLife > 0 ? pools.Ward : 0);
@@ -2123,8 +2119,6 @@ public static partial class Game
             NoEnergyShield = Get(Stat.KeystoneMiracleOfThaumaturgy) != 0 || Get(Stat.KeystoneVoranasAdaption) != 0
                 || Get(Stat.NoEnergyShield) != 0,
             NoEnergyShieldFromIntelligence = Get(Stat.KeystoneSolipsism) != 0,
-            CapEnergyShieldAtEvasion = Get(Stat.KeystoneGhostDance) != 0,
-            CapEnergyShieldAtArmour = Get(Stat.KeystoneDivineShield) != 0,
         };
     }
 

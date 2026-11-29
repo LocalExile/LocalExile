@@ -118,6 +118,8 @@ public static class StatConditions
         // These permanent Onslaught sources share the source-owned charge/state buff before final pool expansion.
         "gain_onslaught_while_on_low_life", "gain_onslaught_while_not_on_low_mana",
         "gain_onslaught_while_you_have_fortify",
+        // TotemSummonedLocked reads this directly on pre-summon playerStats to grant Onslaught on summon.
+        "has_onslaught_if_totem_summoned_recently",
         // The source-owned phasing producer gates these before publishing the pathing flag.
         "gain_phasing_while_you_have_low_life", "gain_phasing_if_enemy_killed_recently",
         "phasing_if_blocked_recently", "gain_phasing_while_you_have_onslaught",
@@ -681,9 +683,11 @@ public static class StatConditions
         // Suppression reads this coefficient at hit time because an earlier hit can empty the shield in the same frame.
         if (statId == FullShieldSuppression || IsRecipientRule(statId)) return static _ => State.None;
         // PanelStats.WhileMoving evaluates these live against player.Walk.Moving(now); keep them intact on their own ids.
+        // TotemSummonedLocked reads Sleepless Sentries on pre-summon playerStats before SummonedTotem is recorded.
         if (statId is "life_regeneration_rate_per_minute_%_while_moving"
             or "life_regeneration_rate_per_minute_%_while_stationary"
-            or "mana_regeneration_rate_+%_while_moving") return static _ => State.None;
+            or "mana_regeneration_rate_+%_while_moving"
+            or "has_onslaught_if_totem_summoned_recently") return static _ => State.None;
         var property = EquipmentPropertyThresholdId.Match(statId);
         if (property.Success)
         {
