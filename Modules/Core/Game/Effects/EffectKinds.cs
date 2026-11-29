@@ -197,13 +197,24 @@ public static partial class Game
         // Charges of "type" (endurance, frenzy, power, or random: one of the three, drawn when the rule fires), through
         // the charge rules at their next step, with the maximum and the refresh they give any gain. "does": gain "count"
         // of them (the default), to_maximum, lose_all (down to the minimum) or lose_one.
-        EffectRules.Register(new("charge", ["count"], ["type", "does"], fire =>
+        // Endurance, Frenzy and Power Charges go through the charge system; a counted charge the tables name (Void
+        // Charges) is gained and spent here, and spending one that is not held stops the rest of its rule (Pays).
+        bool Charge(EffectRules.Fire fire)
         {
             string word = fire.Word("type") ?? "";
+            int count = (int)Math.Round(fire.Number("count"));
+            if (IsCountedCharge(word))
+            {
+                switch (fire.Word("does"))
+                {
+                    case "lose_one": return TakeCountedChargeLocked(fire.Conn, word, fire.Now);
+                    case "gain" or null: GainCountedChargesLocked(fire.Conn, word, Math.Max(1, count), fire.Now); return true;
+                    default: return true;
+                }
+            }
             ChargeType type;
             if (word == "random") type = Charges.Types[AreaRng(fire.Conn).Next(Charges.Types.Length)];
-            else if (!Enum.TryParse(word, ignoreCase: true, out type)) return;
-            int count = (int)Math.Round(fire.Number("count"));
+            else if (!Enum.TryParse(word, ignoreCase: true, out type)) return true;
             ChargeGains.Gain? gain = fire.Word("does") switch
             {
                 "to_maximum" => new(type, 1, "effect rule", ToMaximum: true),
@@ -212,11 +223,14 @@ public static partial class Game
                 _ => count > 0 ? new(type, count, "effect rule") : null,
             };
             if (gain is { } gained) ChargesOf(fire.Conn).Enqueue(new ChargeEvent.RuleGain(gained));
-        }, (parameter, word) => parameter == "does" ? word is "gain" or "to_maximum" or "lose_all" or "lose_one"
-            : word == "random" || Enum.TryParse<ChargeType>(word, ignoreCase: true, out ChargeType known))
+            return true;
+        }
+        EffectRules.Register(new("charge", ["count"], ["type", "does"], fire => Charge(fire), (parameter, word) => parameter == "does" ? word is "gain" or "to_maximum" or "lose_all" or "lose_one"
+            : word == "random" || IsCountedCharge(word) || Enum.TryParse<ChargeType>(word, ignoreCase: true, out ChargeType known))
         {
             Defaults = new Dictionary<string, double> { ["count"] = 1 },
             NameDefaults = new Dictionary<string, string> { ["does"] = "gain" },
+            Pays = Charge,
         });
     }
 }

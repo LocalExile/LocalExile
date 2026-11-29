@@ -67,6 +67,41 @@ public static class FxRules
         return result;
     }
 
+    /// <summary>The "interval" rules of a counted charge: a "charge" action whose type is not an Endurance, Frenzy or
+    /// Power Charge and that names the stat of its maximum ({"type":"void","maximum":{"stat":"maximum_void_arrows"}}).
+    /// The rule's stat is the period, its "seconds" the scale ({"from":"roll","scale":0.001} for milliseconds).</summary>
+    public static List<Game.CountedCharge> CountedCharges(IReadOnlyList<GameDataStore.FxRuleRow> rows, Action<string, string>? refused = null)
+    {
+        var result = new List<Game.CountedCharge>();
+        foreach (var row in rows)
+        {
+            if (row.Status == "not built" || row.When.Count != 1 || row.When[0].Trigger != "interval") continue;
+            if (row.Do.Count != 1 || row.Do[0].Action != "charge" || !Object(row.Do[0].Args).ContainsKey("maximum")) continue;
+            try
+            {
+                var with = Object(row.Do[0].Args);
+                string name = with["type"]?.GetValue<string>() ?? throw new FormatException("the action \"charge\" needs \"type\"");
+                if (name == "random" || Enum.TryParse<ChargeType>(name, ignoreCase: true, out _))
+                    throw new FormatException($"\"{name}\" charges are the charge system's: a timed rule for them has no \"maximum\"");
+                if (row.Sources.Count != 1 || row.Sources[0].Kind != "stat") throw new FormatException("a timed rule is turned on by one stat");
+                uint every = Program.Stats.Key(row.Sources[0].Key) ?? throw new FormatException($"unknown stat \"{row.Sources[0].Key}\"");
+                string maximumName = with["maximum"]?["stat"]?.GetValue<string>() ?? throw new FormatException("\"maximum\" names a stat: {\"stat\":...}");
+                uint maximum = Program.Stats.Key(maximumName) ?? throw new FormatException($"unknown stat \"{maximumName}\"");
+                var seconds = Object(row.When[0].Args)["seconds"] as JsonObject ?? throw new FormatException("a counted charge's timer is the stat's value: {\"from\":\"roll\",\"scale\":...}");
+                if (seconds["from"]?.GetValue<string>() != "roll") throw new FormatException("a counted charge's timer is the stat's value (\"from\":\"roll\")");
+                double scale = seconds["scale"]?.GetValue<double>() ?? 1;
+                int count = JsonNode.Parse(row.Do[0].Value) is JsonValue n ? (int)n.GetValue<double>() : 1;
+                if (row.If.Count > 0) throw new FormatException("a counted charge's timer takes no condition so far");
+                result.Add(new(name, every, scale, Math.Max(1, count), maximum));
+            }
+            catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException)
+            {
+                refused?.Invoke(row.Id, e.Message);
+            }
+        }
+        return result;
+    }
+
     /// <summary>The "interval" rules that give or take charges, as the charge system's own timers read them
     /// (ChargeGains.Periodic): the stat, the charge type (null: a random one each), the one condition the timers know,
     /// and the period and count worked out from the stat's value. <paramref name="refused"/> is told each one left out.</summary>
@@ -95,6 +130,8 @@ public static class FxRules
                 var seconds = Number(Object(row.When[0].Args)["seconds"], "\"seconds\"");
                 var with = Object(row.Do[0].Args);
                 string word = with["type"]?.GetValue<string>() ?? throw new FormatException("the action \"charge\" needs \"type\"");
+                // A counted charge (one with a "maximum" stat, such as Void Charges) is CountedCharges' to read.
+                if (with.ContainsKey("maximum")) continue;
                 ChargeType? type = word == "random" ? null
                     : Enum.TryParse(word, ignoreCase: true, out ChargeType known) ? known : throw new FormatException($"unknown charge type \"{word}\"");
                 var count = with["does"]?.GetValue<string>() switch

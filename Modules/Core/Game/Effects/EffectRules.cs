@@ -106,6 +106,9 @@ public static class EffectRules
         public Action<Standing>? Stand { get; init; }
         /// <summary>The kind does nothing for an event: only a "worn" rule may use it.</summary>
         public bool StandOnly { get; init; }
+        /// <summary>Runs the effect and says whether the rest of its rule goes on: false (a charge to spend that is not
+        /// held) stops the effects after it. A kind without it always goes on.</summary>
+        public Func<Fire, bool>? Pays { get; init; }
     }
 
     /// <summary>One effect of a "worn" rule, started for this actor. On: whether the rule still stands (its stat is
@@ -321,6 +324,12 @@ public static class EffectRules
             if (_table.Revision == revision) return _table;
             Game.EnsureEffectKinds();
             var rules = new List<Rule>();
+            // Counted charges (Void Charges) first: a rule's "charge" action may name one. Their timed rules are counted
+            // when looked at (CountedCharges.cs), not kept by the charge system's timers.
+            var counted = FxRules.CountedCharges(GameData.FxRules,
+                (rule, why) => Console.WriteLine($"[rules] left out the timed fx rule {rule}: {why}"));
+            Game.LoadCountedCharges(counted);
+            if (counted.Count > 0) Console.WriteLine($"[rules] {counted.Count} counted charge kind(s) from the fx tables ({string.Join(", ", counted.Select(c => c.Name))})");
             // The fx tables first: a stat they have a rule for is theirs, and its effect_rules rows are left out.
             var fromTables = new HashSet<string>(StringComparer.Ordinal);
             IReadOnlyList<GameDataStore.FxRuleRow> rows = _added.Length == 0 ? GameData.FxRules : [.. GameData.FxRules, .. _added.SelectMany(r => r)];
@@ -599,8 +608,17 @@ public static class EffectRules
                 lock (live)
                     if (!live.TakeUse(rule, now)) continue;
             foreach (var effect in rule.Do)
-                try { effect.Kind.Run(new(player, e, now, effect.Kind, effect.Values, effect.Names, effect.Data) { Source = rule.Source, Stat = rule.Rule.Key }); }
+            {
+                var fire = new Fire(player, e, now, effect.Kind, effect.Values, effect.Names, effect.Data) { Source = rule.Source, Stat = rule.Rule.Key };
+                bool goesOn = true;
+                try
+                {
+                    if (effect.Kind.Pays is { } pays) goesOn = pays(fire);
+                    else effect.Kind.Run(fire);
+                }
                 catch (Exception ex) { Console.WriteLine($"[rules] {rule.Rule.Stat}: the effect {effect.Kind.Name} failed: {ex.Message}"); }
+                if (!goesOn) break;
+            }
             if (Fired.Any)
             {
                 string text = $"{(rule.Source is { } from ? from.Label + ": " : "")}{rule.Rule.Stat} on {WhatNames[what]}: {Describe(rule)}";
