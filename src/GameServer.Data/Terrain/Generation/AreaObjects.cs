@@ -2,8 +2,14 @@ namespace GameServer.Data.Terrain.Generation;
 
 /// <summary>A tile object the server creates itself: an area transition or a waypoint, at a grid cell, with its
 /// object type (.ot), its virtual model, its angle, its height (the record's z, negative is up) and its tile's
-/// orientation code; a room's server object line also its scale and flip flag.</summary>
-public sealed record PlacedTileObject(string Type, string Model, int X, int Y, float Rotation, float Z, int Code = 0, float Scale = 1, bool Flip = false);
+/// orientation code; a room's server object line also its scale, flip flag, and owning <see cref="SourceRoom"/>.</summary>
+public sealed record PlacedTileObject(string Type, string Model, int X, int Y, float Rotation, float Z, int Code = 0, float Scale = 1, bool Flip = false)
+{
+    /// <summary>For an object placed from a room's .arm file (<see cref="AreaObjects.RoomObjects"/>), the placed room
+    /// that authored it; null for tile objects. Used by <see cref="AreaExits"/> to keep overlapping rooms' own objects
+    /// attached to their owning room (e.g. The Twilight Temple's Solaris/Lunaris doors).</summary>
+    public PlacedRoom? SourceRoom { get; init; }
+}
 
 /// <summary>A placed .arm room as scripts/walkmaps captures it (&lt;area&gt;_seed&lt;seed&gt;.rooms.json, the room
 /// loop of the doodad stage <c>0x142046fc0</c>): its origin and its unturned size (room data +0x138 / +0x139) in grid
@@ -129,7 +135,7 @@ public static class AreaObjects
                 int Add(string type, string model, float x, float y, float rawAngle, float z, float scale = 1, bool flip = false)
                 {
                     var (px, py, angle) = Place(room, x, y, rawAngle);
-                    var o = new PlacedTileObject(type, model, px, py, angle, z, code, scale, flip);
+                    var o = new PlacedTileObject(type, model, px, py, angle, z, code, scale, flip) { SourceRoom = room };
                     int at = placed.IndexOf(o);
                     if (at >= 0) return at;
                     placed.Add(o);

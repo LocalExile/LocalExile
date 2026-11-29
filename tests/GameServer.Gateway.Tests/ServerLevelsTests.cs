@@ -65,4 +65,58 @@ public class ServerLevelsTests
         // The lookups without a level (monster packs, heights, projectiles) get the level it is played at.
         Assert.Equal(3728131682u, ServerLevels.For(chateau, chateauSeed)?.TileHash);
     }
+
+    [Fact]
+    public void EveryExposedAtlasMapIsServerGeneratedWithRetryBudget()
+    {
+        var atlas = GameServer.Core.ClientTables.Table("AtlasNode");
+        var worldAreas = GameServer.Core.ClientTables.Table("WorldAreas");
+        var missing = new List<string>();
+        int exposed = 0;
+        foreach (var row in atlas)
+        {
+            if (row.Bool("NotOnAtlas")) continue;
+            if (!row.Bool("IsNormalMap") && !row.Bool("IsUniqueMap")) continue;
+            if (row.IntOrNull("Area1") is not int areaRow || areaRow < 0 || areaRow >= worldAreas.Count) continue;
+            exposed++;
+            string areaId = worldAreas[areaRow].Text("Id") ?? "";
+            if (!ServerLevels.IsSupported(areaId)) missing.Add(areaId);
+        }
+
+        Assert.True(exposed >= 130, $"Expected all 3.29 exposed Atlas maps, found {exposed}");
+        Assert.Empty(missing);
+        Assert.True(ServerLevels.Replacements(1).Count() >= 64);
+    }
+
+    [GameFilesFact]
+    public void ColosseumMarshesForkingRiverAndTwilightTempleResolvePlayableLayoutsAndBossPortals()
+    {
+        var allflame = new Dictionary<uint, int> { [22838] = 1 };
+
+        // Colosseum & Marshes: seed 1 fails generation, so PlayableSeed must redirect to a valid layout.
+        foreach (var (area, level) in new[] { ("MapWorldsColosseum", 69), ("MapWorldsMarshes", 69) })
+        {
+            uint seed = ServerLevels.PlayableSeed(area, 1, level, allflame, 59);
+            var lvl = ServerLevels.For(area, seed, level);
+            Assert.NotNull(lvl);
+            Assert.True(lvl.Width > 0 && lvl.Height > 0);
+            Assert.Contains(lvl.Exits, e => e.Kind == GameServer.Data.Terrain.Generation.ExitKind.Teleport && e.Target.HasValue);
+        }
+
+        // Forking River: Arena entrance teleport5 must land inside the boss arena, not collapse onto gate 0.
+        uint frSeed = ServerLevels.PlayableSeed("MapWorldsForkingRiver", 1, 82, allflame, 59);
+        var fr = ServerLevels.For("MapWorldsForkingRiver", frSeed, 82);
+        Assert.NotNull(fr);
+        var frArenaIn = Assert.Single(fr.Exits, e => e.Kind == GameServer.Data.Terrain.Generation.ExitKind.Teleport && e.Number == 5);
+        var frArenaOut = Assert.Single(fr.Exits, e => e.Kind == GameServer.Data.Terrain.Generation.ExitKind.Teleport && e.Number == 6);
+        Assert.NotEqual((frArenaIn.Object.X, frArenaIn.Object.Y), frArenaIn.Target);
+        Assert.Equal((frArenaOut.Object.X, frArenaOut.Object.Y), frArenaIn.Target);
+
+        // The Twilight Temple: both Solaris (tp1) and Lunaris (tp3) boss arena portals must be wired.
+        uint ttSeed = ServerLevels.PlayableSeed("MapWorldsMoonTempleUnique", 1, 76, allflame, 59);
+        var tt = ServerLevels.For("MapWorldsMoonTempleUnique", ttSeed, 76);
+        Assert.NotNull(tt);
+        Assert.Contains(tt.Exits, e => e.Kind == GameServer.Data.Terrain.Generation.ExitKind.Teleport && e.Number == 1 && e.Target.HasValue);
+        Assert.Contains(tt.Exits, e => e.Kind == GameServer.Data.Terrain.Generation.ExitKind.Teleport && e.Number == 3 && e.Target.HasValue);
+    }
 }
