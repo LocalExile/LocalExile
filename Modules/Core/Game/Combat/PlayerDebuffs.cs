@@ -110,7 +110,7 @@ public static partial class Game
         bool isCurse = curse || row == SilencePlayerBuffRow;
         bool exposure = Array.IndexOf(ExposureBuffRows, row) >= 0;
         var defence = isCurse || exposure ? PlayerStatValues(player) : null;
-        if (holder is null && caster != 0 && curse && !definition.Value.Mark && defence is not null
+        if (holder is null && caster != 0 && caster != player.Id && curse && !definition.Value.Mark && defence is not null
             && defence.GetValueOrDefault(Stat.ReflectHexesChancePct) is > 0 and var reflectChance
             && RandomRolls.Chance(reflectChance, 100, AreaRng(player)))
         {

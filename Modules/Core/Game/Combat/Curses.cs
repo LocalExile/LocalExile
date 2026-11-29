@@ -114,12 +114,14 @@ public static partial class Game
             && (effect != "ElementalWeakness" || Get(Stat.ElementalWeaknessIgnoresHexproof) == 0)
             && !RandomRolls.Chance(Get(Stat.ChanceToIgnoreHexproofPct), 100, AreaRng(player))) return false;
         var recipientEffects = monster.Effects;
-        int increased = Get(Stat.CurseEffectPlusPct) + Get(Stat.Of(definition.Mark ? "mark_effect_+%" : "hex_effect_+%"))
+        int casterIncreased = Get(Stat.CurseEffectPlusPct) + Get(Stat.Of(definition.Mark ? "mark_effect_+%" : "hex_effect_+%"))
             + (definition.Mark ? Get(Stat.MarkSkillsCurseEffectPlusPct) : 0)
             + Get(Stat.Of(ReservationNames.GetValueOrDefault(effect, effect.ToLowerInvariant()) + "_curse_effect_+%"))
-            + recipientEffects[Stat.CurseEffectOnSelfPlusPct] + addedEffect;
-        double more = Math.Max(0, 1 + Own(Stat.SupportBlasphemyCurseEffectPlusPctFinal) / 100.0)
-            * Math.Max(0, 1 + Own(Stat.SupportHextouchCurseEffectPlusPctFinal) / 100.0)
+            + addedEffect;
+        int increased = casterIncreased + recipientEffects[Stat.CurseEffectOnSelfPlusPct];
+        double casterMore = Math.Max(0, 1 + Own(Stat.SupportBlasphemyCurseEffectPlusPctFinal) / 100.0)
+            * Math.Max(0, 1 + Own(Stat.SupportHextouchCurseEffectPlusPctFinal) / 100.0);
+        double more = casterMore
             * Math.Max(0, 1 + recipientEffects[Stat.CurseEffectOnSelfPlusPctFinal] / 100.0)
             * Math.Max(0, 1 + recipientEffects[Stat.MapMonstersCurseEffectOnSelfPlusPctFinal] / 100.0)
             * effectMultiplier * (hexMaster ? .8 : 1);
@@ -181,6 +183,10 @@ public static partial class Game
         };
         monster.Curses.Put(curse, limit);
         if (!ReferenceEquals(monster.Curses.All.GetValueOrDefault((curse.Caster, curse.Effect)), curse)) return false;
+        if (!aura && !curse.Mark && !fromPlacement && caster == player.Id && transferred is null
+            && skill != 0 && Own(Stat.CursesReflectedToSelf) != 0)
+            ReflectSocketedHexLocked(player, effect, definition.Buff, curseStats, now,
+                hexMaster ? double.PositiveInfinity : seconds, casterIncreased, casterMore * effectMultiplier * (hexMaster ? .8 : 1));
         if (curse.Mark)
         {
             foreach (var m in player.Area.Monsters.Values.Where(m => !ReferenceEquals(m, monster) && m.HasCurses))
@@ -204,6 +210,35 @@ public static partial class Game
         }
         if (!aura || casterId is not null) monster.PresentationChanged?.Invoke();
         return true;
+    }
+
+    static readonly RuleTable<Player, Dictionary<ushort, double>> ReflectedHexTimes = new();
+
+    static void ReflectSocketedHexLocked(Player player, string effect, ushort row,
+        IReadOnlyDictionary<uint, int> curseStats, double now, double seconds, int casterIncreased, double casterMore)
+    {
+        // One area cast or simultaneous set of hits can apply the same hex to several enemies at this instant.
+        var times = ReflectedHexTimes.GetValue(player, static _ => new());
+        if (times.TryGetValue(row, out double appliedAt) && appliedAt == now) return;
+        times[row] = now;
+
+        var recipient = PlayerStatValues(player);
+        double factor = casterMore
+            * Math.Max(0, 1 + (casterIncreased + (long)recipient.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct)) / 100d)
+            * Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal) / 100d)
+            * Math.Max(0, 1 + curseStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
+        var stats = curseStats.Where(pair => CurseRecipientStats.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => (int)Math.Truncate(pair.Value * factor));
+        if (Stat.Of("you_are_cursed_with_" + ReservationStatName(effect)) is var flag && flag != 0) stats[flag] = 1;
+        if (effect == "Vulnerability") stats[Stat.CursedByVulnerability] = 1;
+        double duration = Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.SelfCurseDurationPlusPct) / 100d);
+        if (duration == 0) return;
+
+        var area = player.Area;
+        var lifetime = CombatLifetime;
+        _ = player.Frames.Run(() => CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime) && ReferenceEquals(area, player.Area)
+            ? AddPlayerDebuff(player, row, player.Id, stats, seconds * duration, endsOnDeath: true)
+            : Task.CompletedTask);
     }
 
     const string CursedEnemyRecently = "cursed_enemy";
