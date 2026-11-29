@@ -13,7 +13,7 @@ public static partial class Game
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) aim, uint target, double windup, ushort sequence, Func<bool> commit,
             SkillCriticalRoll? critical, SacrificeUse sacrifice, double more, int repeat, (int X, int Y)? origin = null,
-            bool allowDead = false)
+            bool allowDead = false, IReadOnlyList<(int X, int Y)>? suspendExtraAreas = null)
         {
             var intensity = CastingIntensity(Player, gem.Id);
             double beidatMore = CastingBeidatSpell(Player, gem.Id)?.More ?? 1;
@@ -89,7 +89,10 @@ public static partial class Game
                 }
                 if (FrostBombEffect(effect))
                 {
-                    ReleaseFrostBomb(gem.Effect, source.Stats, aim, Current, impact => Hit(impact.Centre, impact.Radius, impact.At,
+                    var pattern = CaptureFrostBomb(gem.Effect, source.Stats, CharacterPlayerStats(Player));
+                    if (suspendExtraAreas is not null && !sacrifice.Triggered)
+                        SuspendFrostBomb(gem, source, aim, suspendExtraAreas, pattern, more, beidatMore);
+                    ReleaseFrostBomb(pattern, aim, Current, impact => Hit(impact.Centre, impact.Radius, impact.At,
                         hitMore: impact.HitMore, ailmentMore: impact.AilmentMore));
                     return;
                 }
