@@ -3257,7 +3257,7 @@ public static partial class Game
         bool isAreaHit = a.AreaRadius > 0 || a.Projectile is { AreaRadius: > 0 } || a.Projectile is { Lobbed: true };
         bool halfAreaDamage = isAreaHit && StatOf(Stat.TakeHalfAreaDamageFromHitPctChance) is int halfAreaChance and > 0
             && GameServer.Core.World.RandomRolls.Chance(halfAreaChance, 100, player.IncomingHitRandom);
-        double reservationFactor = ReservationHitTakenFactor(player, m, now);
+        double reservationFactor = ReservationHitTakenFactor(player, m, now) * RavenousTakenFactor(player, m);
         double windDancer = WindDancerHitFactor(player, attackHit, now, stats);
         foreach (var (type, range) in mitigated.Components)
         {

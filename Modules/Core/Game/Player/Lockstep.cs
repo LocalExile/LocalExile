@@ -97,7 +97,8 @@ public static partial class Game
                 var aim = m?.Walk.Position(AreaTime(player)) ?? here;
                 bool keepCorpse = target != player.Id && m is (null or { Dead: true })
                     && GemSkillEffects(player).FirstOrDefault(g => g.Id == skill) is { Name: not null } gem
-                    && DetonateDeadEffect(SkillsFor(player).EffectId(gem.Effect));
+                    && (SkillsFor(player).EffectId(gem.Effect) is RavenousEffect
+                        || DetonateDeadEffect(SkillsFor(player).EffectId(gem.Effect)));
                 player.LockstepSkill.Press(aim, target, skill, flags,
                     (target != player.Id || SelfCastRepeats(player, skill)) && LockstepRepeats(player, skill),
                     keepObjectTarget: keepCorpse);
@@ -288,7 +289,7 @@ public static partial class Game
                     && !(player.Area.Monsters.TryGetValue(aimedAt, out var m) && !m.Dead && m.Life > 0)
                     && LivePlayerLinkTarget(player, aimedAt, request.Skill) is null)
                 {
-                    // Detonate Dead's explicit corpse stays selected. A consumed corpse ends the held use.
+                    // A skill aimed at an explicit corpse keeps that target until the corpse is gone.
                     if (!request.KeepObjectTarget) request.LoseTarget();
                     else if (m is null) request.Clear(finishChannel: true);
                 }

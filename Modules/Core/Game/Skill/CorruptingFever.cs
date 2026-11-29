@@ -292,7 +292,7 @@ public static partial class Game
                 int damage = 0;
                 if (raw > 0 && !m.Invulnerable)
                 {
-                    double total = cb.Carry + raw * MonsterDotTaken(m, DamageType.Physical, now);
+                    double total = cb.Carry + raw * RavenousDealtFactor(player, m) * MonsterDotTaken(m, DamageType.Physical, now);
                     damage = (int)Math.Min(int.MaxValue, Math.Floor(total));
                     cb.Carry = total - damage;
                 }

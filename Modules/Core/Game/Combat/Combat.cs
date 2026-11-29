@@ -1232,6 +1232,7 @@ public static partial class Game
         // Flicker Strike's client action strikes without moving the player: the server teleports it (FlickerStrike).
         bool flicker = moves && SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action, flickers = false;
         bool ambush = SkillsFor(player).EffectId(gem.Effect) == AmbushEffect;
+        bool ravenous = SkillsFor(player).EffectId(gem.Effect) == RavenousEffect;
         var moveEffect = moves ? SkillsFor(player).EffectId(gem.Effect) : null;
         bool flameDash = IsFlameDashEffect(moveEffect);
         bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
@@ -1309,11 +1310,12 @@ public static partial class Game
                 double t = ProjectileWorldTime(player);
                 return FindAmbushTarget(player, gem.Effect, use.TargetId, m.Walk.Position(t), t) is not null
                     && CanPaySkillCost(player, use.SkillId);
-            } : null);
+            } : ravenous ? () => FindRavenousCorpseLocked(player, default, use.TargetId) is not null : null);
         if (!admitted)
         {
             if (noFlickerTarget) await FlickerRefused(player, gem.Name!);
             else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
+            else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
             return;
         }
         Action? startCharge = null;
@@ -1677,6 +1679,17 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: no corpse in reach");
             await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
             return false;
+        }
+        (uint Id, SpawnedMonster Corpse)? ravenousCorpse = null;
+        if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == RavenousEffect)
+        {
+            using (ProjectileMutation(player, advance: false))
+                ravenousCorpse = FindRavenousCorpseLocked(player, to, targetId);
+            if (ravenousCorpse is null)
+            {
+                await SendPlayerMana(player, "Ravenous: no usable corpse");
+                return false;
+            }
         }
         BodyswapDestination? corporealTarget = null;
         if (SkillsFor(player).EffectId(gem.Effect) == CorpseBodyswapEffect && placedAdmission is null
@@ -2132,6 +2145,9 @@ public static partial class Game
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == DarkEffigyEffect)
             return await RepeatSummonCast(player, skillId, recoveryGeneration, TotemPlacementCurrent, triggered: false,
                 () => ReleaseDarkEffigy(player, skillId, to, TotemPlacementCurrent));
+        if (ravenousCorpse is { } food)
+            return CompleteSupportedUse(await RepeatSummonCast(player, skillId, recoveryGeneration, TotemPlacementCurrent, triggered: false,
+                () => Task.FromResult(ReleaseRavenous(player, skillId, food, TotemPlacementCurrent))));
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == AfflictionEffect)
             return CompleteSupportedUse(await RepeatSummonCast(player, skillId, recoveryGeneration, TotemPlacementCurrent, triggered: false,
                 () => Task.FromResult(ReleaseAffliction(player, SupportedSkill(player, skillId), to, TotemPlacementCurrent))));

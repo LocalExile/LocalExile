@@ -34,6 +34,7 @@ public static partial class Game
                 GameEvents.CompanionTick.Add(owner, TickPassiveGrantedSkills),
                 GameEvents.PlayerStatSources.Add(owner, WithPassiveGrantedSkillStats),
                 GameEvents.OutgoingDamage.Add(owner, UnboundAvatarOutgoingDamage),
+                GameEvents.OutgoingDamage.Add(owner, RavenousOutgoingDamage),
                 GameEvents.PlayerEntered.Add(owner, OnPassiveSkillsPlayerEntered),
                 GameEvents.PlayerStatsChanged.Add(owner, OnPassiveSkillsPlayerStatsChanged),
                 GameEvents.PlayerLeaving.Add(owner, OnPassiveSkillsPlayerLeaving),
@@ -54,7 +55,7 @@ public static partial class Game
         stats = WithTriggerbotsStats(player, stats);
         stats = WithBarkskinStats(player, stats);
         stats = WithUnboundAvatarStats(player, stats);
-        return stats;
+        return WithRavenousStats(player, stats);
     }
 
     static bool NeedsPassiveGrantedSkillLockTick(Player player) =>
@@ -101,6 +102,8 @@ public static partial class Game
     static async Task OnPassiveSkillsPlayerStatsChanged(Player player)
     {
         if (player.Closed || player.LeavingArea) return;
+        if (RavenousBuffOf.TryGetValue(player, out _))
+            using (ProjectileMutation(player, advance: false)) ReconcileRavenousLocked(player);
         double now = AreaTime(player);
         TickPrimalAegisLocked(player, now);
         await TickTriggerbots(player, now);
@@ -120,6 +123,7 @@ public static partial class Game
         ClearTriggerbots(player);
         ClearBoneFeeders(player);
         ClearDarkEffigyForLeaving(player);
+        ClearRavenousLocked(player);
         ClearWardenAscendancySkills(player);
         ClearTawhoasChosen(player);
     }
@@ -293,7 +297,7 @@ public static partial class Game
                 || CurseCatalog.All.ContainsKey(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
             .. catalog.For(player.Character.DescendancyNodes)
-                .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect or DarkEffigyEffect or AfflictionEffect
+                .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect or DarkEffigyEffect or AfflictionEffect or RavenousEffect
                     || IsPassiveSpectralCompanion(g.EffectId))];
     }
 

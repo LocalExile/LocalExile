@@ -86,6 +86,7 @@ public static partial class Game
         if (recipient is not null)
         {
             var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
+            bool ravenous = SkillsFor(player).EffectId(gem.Effect) == RavenousEffect;
             double at = AreaTime(player);
             (int X, int Y) self = default, aim = default;
             if (!TryBeginSkillCooldownUse(player, use.SkillId, gem.Effect,
@@ -96,7 +97,13 @@ public static partial class Game
                     self = player.Walk.Position(at);
                     aim = recipient.Walk.Position(at);
                     player.Walk.Order(self.X, self.Y, at);
-                }, out var cooldownUse, requestedAt: requestedAt)) return;
+                }, out var cooldownUse, requestedAt: requestedAt, admit: ravenous
+                    ? () => FindRavenousCorpseLocked(player, recipient.Walk.Position(ProjectileWorldTime(player)), use.TargetId) is not null
+                    : null))
+            {
+                if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
+                return;
+            }
             bool acknowledged = false;
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionStarted(player.Id, self.X, self.Y, aim.X, aim.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
                 $"0x01ab player skill 0x{use.SkillId:x4} cast on player 0x{use.TargetId:x} at ({aim.X}, {aim.Y})",

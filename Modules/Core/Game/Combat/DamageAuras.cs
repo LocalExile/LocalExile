@@ -117,7 +117,8 @@ public static partial class Game
                         continue;
                     }
                     aura.Applications.TryAdd(id.Value, now);
-                    var (damage, carry) = MonsterBurn(m, damageOverTime, seconds, now);   // its resistance, its shock
+                    double dealt = damageOverTime.DamagePerSecond * RavenousDealtFactor(player, m);
+                    var (damage, carry) = MonsterBurn(m, damageOverTime with { DamagePerSecond = dealt }, seconds, now);
                     m.Burn = carry;
                     if (damage == 0) continue;
                     int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: damageOverTime.Type == DamageType.Chaos, AreaTime(player));
