@@ -143,7 +143,9 @@ public static partial class Game
                     {
                         AilmentsOnHitLocked(Player, id, monster, resisted, spell: false, critical: false, 100,
                             caster, own, now, rng, sourceEffect: supported.Effect, poison: poison, sourceSkill: skill, blind: blind,
-                            hitOrigin: at, playerHit: playerHit, attackerHasReversedStat: playerHit);
+                            hitOrigin: at, playerHit: playerHit, attackerHasReversedStat: playerHit,
+                            decay: totem ? new(DecayActor.Totem)
+                                : device is not null ? new(device.Mine ? DecayActor.Mine : DecayActor.Trap) : default);
                         IgniteOnHitLocked(this, id, monster, ignite, critical: false, now, playerIgnite: playerHit);
                     }
                     finally { Player.Reservations.Secondary = previousSecondary; }

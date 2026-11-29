@@ -26,7 +26,7 @@ public static partial class Game
                 await BleedMonsters(view);
                 await TickPoisons(view);
                 await TickMonsterCorruptedBlood(view);
-                await TickMinionDecays(view);
+                await TickMonsterDecays(view);
                 await TickFrigidBondDamage(view);
                 await TickSearingBondDamage(view);
                 await TickTrarthusBurn(view);

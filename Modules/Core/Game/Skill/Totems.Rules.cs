@@ -1048,7 +1048,8 @@ public static partial class Game
                     sourceEffect: skill.Effect, blind: blind, hitOrigin: cascade?.HitOrigin(targetAt, totem.At) ?? totem.At,
                     playerHit: false, attackerSize: totem.BodySize, attackerHasReversedStat: false,
                     poison: specificAilments ? RepeatAilment(poison, ailmentMore) : default,
-                    extraShockChance: extraShockChance, cascadeBurst: cascade?.Burst ?? CascadeBurst.None);
+                    extraShockChance: extraShockChance, cascadeBurst: cascade?.Burst ?? CascadeBurst.None,
+                    decay: new(DecayActor.Totem, totem.Id));
                 if (specificAilments && (crit ? ignite.CriticalMax : ignite.Max) > 0)
                     foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(ignite, ailmentMore),
                         crit, now, playerIgnite: false) ?? [])
