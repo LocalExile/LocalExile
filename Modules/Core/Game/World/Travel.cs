@@ -892,7 +892,7 @@ public static partial class Game
 
     // To the character's hideout (21-hideouts.md §3): "/hideout" (C→S 0x16 command 45) or the World panel's Hideout button
     // (C→S 0x17a). Its own instance (Auth re-enters the live one), arriving next to its waypoint.
-    public static async Task WarpToHideout(Player player, string why)
+    public static async Task WarpToHideout(Player player, string why, byte transitionType = InstanceTransfer.TransitionExit)
     {
         if (HomeHideout(player) is not { } hideout)
         {
@@ -900,7 +900,8 @@ public static partial class Game
             return;
         }
         if (player.Layout.Hash == hideout.AreaHash16 && OwnHideout(player)) { Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: already in the {hideout.Name}"); return; }
-        await ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true), $"{why}: {hideout.Name}");
+        await ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
+            { TransitionType = transitionType }, $"{why}: {hideout.Name}");
     }
 
     // C→S 0x17a: visit a named character's hideout (self, same party, friend, or invited via 0x179).

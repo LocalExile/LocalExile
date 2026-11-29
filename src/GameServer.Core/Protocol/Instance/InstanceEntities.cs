@@ -1983,9 +1983,9 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
     /// the client computes it from stats (Witch level 1: life 50, mana 40). Live 2026-10-16: sending 50 in both u32 showed
     /// "Life 50/50 Reserved 50" and "Mana 50/40 Reserved 40", i.e. +0x30 is current and +0x10 a reserve clamped to the
     /// maximum.</summary>
-    private static void Pool(BlobWriter w, uint current, uint reserved = 0, ushort reservedPermyriad = 0,
+    private static void Pool(BlobWriter w, uint current, uint reserved = 0, short reservedPermyriad = 0,
         float rechargeDelay = 0) =>
-        w.U32(current).U32(reserved).U16(reservedPermyriad).U32(0).F32(rechargeDelay);
+        w.U32(current).U32(reserved).U16(unchecked((ushort)reservedPermyriad)).U32(0).F32(rechargeDelay);
 }
 
 /// <summary>

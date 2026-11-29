@@ -337,7 +337,7 @@ static class PortalsFeature
             await ChangeArea(player, new PendingTransfer(town, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionTownPortal },
                 "portal to town");
         else
-            await WarpToHideout(player, "map portal back");
+            await WarpToHideout(player, "map portal back", InstanceTransfer.TransitionMapPortal);
     }
 
     internal static async Task UseEndgameTownMapDevice(Player player,
