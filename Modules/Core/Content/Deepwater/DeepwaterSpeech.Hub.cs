@@ -12,9 +12,10 @@ namespace GameServer.Modules.Deepwater;
 // - The client executable names Val_Wild_PlaceChart_Random, Val_Wild_PlaceChartBoss_Random,
 //   Val_AllflameQuest_Wild_PickCraft, Val_Wild_ChartSuccess/ChartFail/VoyageSuccess_Random and Val_Wild_Tut_PlayerReturns:
 //   it picks those itself, so they are never sent.
-// - The lines below have no client trigger (Functions VesperCallout_Full, ValVesperCallout and weak_dialogue need a
-//   server CallOnClient, not mapped; the rest are named nowhere in the client), so the server sends them, as it does for
-//   FirstWildCallout, ChartCallout and ClimbInCallout. Their moments are the module's reading (G).
+// - VesperCallout_Full, ValVesperCallout and weak_dialogue are client Functions the server calls (0x285, as
+//   FirstWildCallout, ChartCallout, ClimbInCallout and the lantern's: DeepwaterClientCalls); the client picks their lines.
+//   The server sends their lines itself only when a call cannot go out. The rest below are named nowhere in the client,
+//   so the server sends them. Their moments are the module's reading (G).
 // A "_Random" row is one of its pool (it has a recording of its own); the server picks among the pool's rows, as the client
 // does for the calls above.
 internal static partial class DeepwaterSpeech
@@ -106,24 +107,31 @@ internal static partial class DeepwaterSpeech
     public static Task VesperEmbarking(Player player, uint vesperId, uint delayMs) =>
         SayAs(player, DeepwaterProgression.VesperCraftingRow, Pick(player, Hub.VesperEmbarking), "Vesper Vesper_OnEmbarkingChart", vesperId, delayMs);
 
-    /// <summary>Vesper's greeting below deck once awake (VesperCrafting.ot <c>VesperCallout_Full</c>).</summary>
-    public static Task VesperEnterBelowDecks(Player player, uint vesperId) =>
-        SayAs(player, DeepwaterProgression.VesperCraftingRow, Pick(player, Hub.VesperEnterBelow), "Vesper Vesper_EnterBelowDecks", vesperId);
+    /// <summary>Vesper's greeting below deck once awake: VesperCrafting.ot's client Function <c>VesperCallout_Full</c> (a
+    /// random Vesper_EnterBelowDecks line), else the server's pick.</summary>
+    public static async Task VesperEnterBelowDecks(Player player, uint vesperId)
+    {
+        if (await DeepwaterClientCalls.CallPrivately(player, vesperId, DeepwaterProgression.VesperCrafting, "VesperCallout_Full", "Vesper")) return;
+        await SayAs(player, DeepwaterProgression.VesperCraftingRow, Pick(player, Hub.VesperEnterBelow), "Vesper Vesper_EnterBelowDecks", vesperId);
+    }
 
-    /// <summary>The crafting tutorial's callout below deck (ValerieBelowDeckCraftingTutorial.ot <c>ValVesperCallout</c>):
-    /// the dormant Vesper's weak line, and Valerie's answer 2 s later.</summary>
+    /// <summary>The crafting tutorial's callout below deck: ValerieBelowDeckCraftingTutorial.ot's client Function
+    /// <c>ValVesperCallout</c> on her (the dormant Vesper's weak line through globals.vespercrafting, and Valerie's answer
+    /// queued 2 s later), else the same from the server.</summary>
     public static async Task ValVesperCallout(Player player, uint vesperId, uint valerieId)
     {
+        if (await DeepwaterClientCalls.CallPrivately(player, valerieId, DeepwaterProgression.ValerieCraftingTutorial, "ValVesperCallout", "Valerie")) return;
         await SayAs(player, DeepwaterProgression.VesperCraftingRow, Pick(player, Hub.VesperWeakEnterBelow), "Vesper Vesper_Weak_EnterBelowdecks", vesperId);
         await Say(player, Hub.TutApproachVesper, "Val_Wild_Tut_ApproachVesper", valerieId, delayMs: 2000);
     }
 
     /// <summary>Vesper's line on a craft: the currency's own (DeepwaterCraftingCurrencies.NPCAudio), else a weighted pick
     /// of the target's item class lines (DeepwaterCraftingDialogueByClass: the generic and the class's own), else the
-    /// generic ones; before he is awake his weak line (VesperCrafting.ot <c>weak_dialogue</c>). G: the selection rule.</summary>
+    /// generic ones; before he is awake his weak line (VesperCrafting.ot's client Function <c>weak_dialogue</c>, called
+    /// after <paramref name="delayMs"/>). G: the selection rule.</summary>
     public static Task VesperCraft(Player player, uint vesperId, int? currencyLine, int? itemClass, bool awake, uint delayMs)
     {
-        if (!awake) return SayAs(player, DeepwaterProgression.VesperCraftingRow, Pick(player, Hub.VesperWeakCraft), "Vesper Vesper_Weak_CraftingGeneric", vesperId, delayMs);
+        if (!awake) return VesperWeakCraft(player, vesperId, delayMs);
         ushort? row = null;
         if (currencyLine is int own and >= 0) row = PickPoolOf(player, own);
         else if (itemClass is int cls && Hub.CraftByClass.TryGetValue(cls, out var lines) && lines.Length > 0)
@@ -139,5 +147,25 @@ internal static partial class DeepwaterSpeech
         }
         row ??= Pick(player, Hub.VesperGenericCraft);
         return SayAs(player, DeepwaterProgression.VesperCraftingRow, row, "Vesper's craft line", vesperId, delayMs);
+    }
+
+    // The dormant Vesper's craft line: weak_dialogue once the delay has passed (the call has none of its own), off the
+    // caller's path; the server's pick, delayed by the client, when the function cannot be called.
+    static Task VesperWeakCraft(Player player, uint vesperId, uint delayMs)
+    {
+        if (!DeepwaterClientCalls.Has(DeepwaterProgression.VesperCrafting, "weak_dialogue") || vesperId == 0)
+            return SayAs(player, DeepwaterProgression.VesperCraftingRow, Pick(player, Hub.VesperWeakCraft), "Vesper Vesper_Weak_CraftingGeneric", vesperId, delayMs);
+        var instance = player.Instance;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (delayMs > 0) await AreaDelay(player, delayMs / 1000.0);
+                if (player.Closed || player.LeavingArea || player.Instance != instance) return;
+                await DeepwaterClientCalls.CallPrivately(player, vesperId, DeepwaterProgression.VesperCrafting, "weak_dialogue", "Vesper");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+        });
+        return Task.CompletedTask;
     }
 }
