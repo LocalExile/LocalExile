@@ -277,8 +277,7 @@ public sealed class BreachEncounter
         if (!isMap && !campaignPart2) return "not a map or Part 2 combat area";
         if (layout.Walkable is null) return "no walk map";
         var (count, roll) = PlannedCount(area);
-        if (count <= 0 && campaignPart2 && layout.Id == "2_6_2"
-            && !player.Character.LeagueQuestFlags.Contains(BreachHub.LqfLeagueAreaUnlocked))
+        if (count <= 0 && CoastIntro(player))
             (count, roll) = (1, "Act 6 Coast Breach introduction");
         if (count <= 0) return $"the roll gave none ({roll})";
         var rng = new Random(unchecked(area.Seed ^ (int)RollSalt));
@@ -362,12 +361,19 @@ public sealed class BreachEncounter
     /// AreaRuleset (頭) と Populate (配置) の両方が同じ答えを読む。同じ種・同じ地形・同じ stat なら同じ数になる。</summary>
     const string PlanKey = "Breach.Plan";
 
+    /// <summary>The Act 6 Coast Breach introduction: one Breach for a player who has not unlocked the league area yet. The head's
+    /// plan and the population both read it, so the area header lists row 164 where the introduction places its Breach.</summary>
+    static bool CoastIntro(Player player) =>
+        !MapDevices.IsMapArea(player.Layout.Hash) && player.Layout.Id == "2_6_2" && !IsNonCombatHub(player)
+        && !player.Character.LeagueQuestFlags.Contains(BreachHub.LqfLeagueAreaUnlocked);
+
     public int PlanCount(Player player)
     {
         if (player.Instance is not { } instance) return 0;
         if (instance.ContentState.TryGetValue(PlanKey, out var text)
             && int.TryParse(text, out int planned)) return planned;
         var (count, _) = Count(unchecked((uint)AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed)), player.Layout.Id, AreaLevel(player), instance.KeptAreaStats);
+        if (count <= 0 && CoastIntro(player)) count = 1;
         instance.ContentState[PlanKey] = count.ToString();
         return count;
     }
