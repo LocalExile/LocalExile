@@ -423,7 +423,7 @@ public partial class Program
                     if (!InGame.Keys.Any(other => !ReferenceEquals(other, left) && !other.Closed
                         && string.Equals(CharacterName(other), leftName, StringComparison.OrdinalIgnoreCase)))
                     {
-                        PlayerInventories.Forget(leftName);
+                        PlayerInventories.Invalidate(leftName);
                         CharacterEquipmentState.Replaced(leftName);
                     }
                 }

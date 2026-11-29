@@ -236,6 +236,7 @@ public sealed partial class PlayerInventories
         InventoryItem updated;
         lock (_lock)
         {
+            if (_offered.ContainsKey(itemId)) return null;
             if (!_items.TryGetValue(row, out var list)) return null;
             int at = list.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
@@ -1185,6 +1186,7 @@ public sealed partial class PlayerInventories
     {
         lock (_lock)
         {
+            if (_offered.ContainsKey(itemId)) return null;
             var items = ItemsIn(row);
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
@@ -1220,7 +1222,7 @@ public sealed partial class PlayerInventories
         {
             var items = ItemsIn(row);
             for (int i = 0; i < items.Count; i++)
-                if (!items[i].Item.Identified && items[i].Item.Components.Contains("Mods"))
+                if (!items[i].Item.Identified && !_offered.ContainsKey(items[i].Id) && items[i].Item.Components.Contains("Mods"))
                     identified.Add(items[i] = items[i] with { Item = items[i].Item with { Identified = true } });
         }
         if (identified.Count > 0) Persist();

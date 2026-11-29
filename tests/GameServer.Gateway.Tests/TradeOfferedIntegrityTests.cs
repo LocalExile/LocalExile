@@ -47,7 +47,13 @@ public sealed class TradeOfferedIntegrityTests
         : null;
 
     [Fact]
-    public async Task Offered_items_cannot_be_duplicated_in_locker_mutated_cleared_or_offered_from_mercenary()
+    public async Task Offered_items_block_locker_duplication_mutation_and_simultaneous_npc_sale_scam()
+    {
+        await AssertLockerMutationAndMercenaryOfferGuards();
+        await AssertSimultaneousTradeNpcSaleAndRollbackGuards();
+    }
+
+    static async Task AssertLockerMutationAndMercenaryOfferGuards()
     {
         TestEnvironment.OpenOwnSaves("trade-offered-integrity");
         string suffix = Guid.NewGuid().ToString("N")[..6];
@@ -75,17 +81,21 @@ public sealed class TradeOfferedIntegrityTests
             inv.ClearRow(PlayerInventories.MainInventory);
 
             var sulphurType = Program.Items.Find("Metadata/Items/Currency/CurrencyDeepwater")!;
+            var wisdomType = Program.Items.Find("Metadata/Items/Currency/CurrencyIdentification")!;
             var ringType = Program.Items.Find("Metadata/Items/Rings/Ring1")!;
             var seedSulphur = inv.Add(PlayerInventories.MainInventory, 0, 0, ItemCatalog.Create(sulphurType) with { StackSize = 5 });
             var offeredSulphur = inv.Add(PlayerInventories.MainInventory, 1, 0, ItemCatalog.Create(sulphurType) with { StackSize = 10 });
+            var unidRing = inv.Add(PlayerInventories.MainInventory, 2, 0, ItemCatalog.Create(ringType) with { Identified = false });
+            var wisdom = inv.Add(PlayerInventories.MainInventory, 3, 0, ItemCatalog.Create(wisdomType) with { StackSize = 2 });
             var mercRing = inv.Add(PlayerInventories.Mercenary1, 9, 0, ItemCatalog.Create(ringType));
 
             // Legitimately store the first 5-stack in the locker so a partial destination stack exists.
             Assert.True(await GameEvents.AnyPacket(player, InstanceItems.LockerMoveId, LockerMovePacket(seedSulphur.Id)));
             Assert.Equal(5, inv.Items(lockerRow).Sum(i => i.Item.StackSize));
 
-            // Offer the 10-stack of Dead Man's Sulphur.
+            // Offer the 10-stack of Dead Man's Sulphur and the unidentified ring.
             Assert.NotNull(inv.Offer(PlayerInventories.MainInventory, offeredSulphur.Id, 0, 0, ShapeOf));
+            Assert.NotNull(inv.Offer(PlayerInventories.MainInventory, unidRing.Id, 1, 0, ShapeOf));
 
             // 1. Locker QuickMove (Store) must not merge an offered stack into the locker and leave the source intact (duplication).
             await GameEvents.AnyPacket(player, InstanceItems.LockerMoveId, LockerMovePacket(offeredSulphur.Id));
@@ -93,11 +103,23 @@ public sealed class TradeOfferedIntegrityTests
             Assert.Equal(10, inv.Items(PlayerInventories.MainInventory).Single(i => i.Id == offeredSulphur.Id).Item.StackSize);
 
             // 2. Unlocked mercenary gear cannot be offered directly from Mercenary1..3.
-            Assert.Null(inv.Offer(PlayerInventories.Mercenary1, mercRing.Id, 0, 0, ShapeOf));
+            Assert.Null(inv.Offer(PlayerInventories.Mercenary1, mercRing.Id, 2, 0, ShapeOf));
 
-            // 3. SetStackSize, StackInto (AddStacked), and ClearRow must not mutate or erase an offered item.
+            // 3. SetStackSize, StackInto (AddStacked), ClearRow, Change, SetItemNote, IdentifyAll, and ItemMoves.Use
+            // must not mutate/erase offered items or consume currency targeting them.
             Assert.Null(inv.SetStackSize(PlayerInventories.MainInventory, offeredSulphur.Id, 5));
             Assert.Equal(10, inv.Items(PlayerInventories.MainInventory).Single(i => i.Id == offeredSulphur.Id).Item.StackSize);
+
+            Assert.Null(inv.Change(PlayerInventories.MainInventory, unidRing.Id, i => i with { Identified = true }));
+            Assert.Null(inv.SetItemNote(PlayerInventories.MainInventory, unidRing.Id, "~price 1 mirror"));
+            Assert.Empty(inv.IdentifyAll(PlayerInventories.MainInventory));
+            var stash = AccountStash.For("Acc" + ch, Program.Items);
+            Assert.Null(ItemMoves.Use(inv, stash,
+                new(null, PlayerInventories.MainInventory, wisdom.Id),
+                new(null, PlayerInventories.MainInventory, unidRing.Id),
+                unidRing.Item with { Identified = true }, null));
+            Assert.False(inv.Items(PlayerInventories.MainInventory).Single(i => i.Id == unidRing.Id).Item.Identified);
+            Assert.Equal(2, inv.Items(PlayerInventories.MainInventory).Single(i => i.Id == wisdom.Id).Item.StackSize);
 
             var incoming = inv.AddStacked(PlayerInventories.MainInventory, ItemCatalog.Create(sulphurType) with { StackSize = 5 }, ShapeOf);
             Assert.Equal(0, incoming.Left);
@@ -108,7 +130,7 @@ public sealed class TradeOfferedIntegrityTests
             Assert.Contains(inv.Items(PlayerInventories.MainInventory), i => i.Id == offeredSulphur.Id);
 
             // 4. Nearest legitimate behavior: after CancelOffers(), QuickMove stores cleanly in the locker and survives reload.
-            Assert.Single(inv.CancelOffers());
+            Assert.Equal(2, inv.CancelOffers().Count);
             await GameEvents.AnyPacket(player, InstanceItems.LockerMoveId, LockerMovePacket(offeredSulphur.Id));
             Assert.Equal(15, inv.Items(lockerRow).Sum(i => i.Item.StackSize));
             Assert.Equal(5, inv.Items(PlayerInventories.MainInventory).Where(i => i.Item.TypeHash == sulphurType.Hash).Sum(i => i.Item.StackSize));
@@ -125,12 +147,12 @@ public sealed class TradeOfferedIntegrityTests
             if (previousLogic is not null) Program.SetGameLogic(previousLogic);
             else Program.SetGameLogic(null!);
             PlayerInventories.Forget(ch);
+            AccountStash.Forget("Acc" + ch);
             TestEnvironment.ReleaseOwnSaves();
         }
     }
 
-    [Fact]
-    public async Task Player_trade_blocks_simultaneous_npc_sale_scam_and_rolls_back_closed_trade_offer()
+    static async Task AssertSimultaneousTradeNpcSaleAndRollbackGuards()
     {
         TestEnvironment.OpenOwnSaves("trade-npc-scam");
         string suffix = Guid.NewGuid().ToString("N")[..6];

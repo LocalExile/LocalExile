@@ -126,13 +126,16 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
     /// <summary>True when <paramref name="character"/> currently has an active login link or live instance presence.</summary>
     public bool IsCharacterActive(string character)
     {
-        if (_links.ContainsKey(character)) return true;
-        if (_latest.TryGetValue(character, out uint ticket)
-            && _tickets.TryGetValue(ticket, out var info)
-            && registry.Get(info.Instance) is { } inst
-            && inst.Players.Contains(character))
-            return true;
-        return false;
+        lock (_lifecycle)
+        {
+            if (_links.ContainsKey(character)) return true;
+            if (_latest.TryGetValue(character, out uint ticket)
+                && _tickets.TryGetValue(ticket, out var info)
+                && registry.Get(info.Instance) is { } inst
+                && inst.Players.Contains(character))
+                return true;
+            return false;
+        }
     }
 
     public sealed record TicketInfo(string Character, ulong Instance, ushort Area, League? League, CharacterClass Class,
