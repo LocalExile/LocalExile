@@ -87,6 +87,7 @@ public sealed class ChainHookTrarthusTests
         Assert.False(run.Attached(observer));
         Assert.Equal(10000u, target.Life);
 
+        run.Player.Walk.Teleport(106, 100, run.Clock.At);
         await run.Cast(run.Attack, (116, 100), target.ObjectId);
         Assert.Equal(1, run.Player.Rage.Read(run.Clock.At, default).Current);
         Assert.InRange(target.Life, 1u, 9999u);
@@ -104,7 +105,7 @@ public sealed class ChainHookTrarthusTests
         run.Step(.3);
         Assert.Equal(afterRange, observer.Life);
 
-        run.Player.Walk.Teleport(100, 100, run.Clock.At);
+        run.Player.Walk.Teleport(106, 100, run.Clock.At);
         await run.Cast(run.Chain, (116, 100));
         Assert.True(run.Attached(target));
         target.Life = 1;

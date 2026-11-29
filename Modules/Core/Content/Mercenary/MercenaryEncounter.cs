@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
@@ -50,8 +51,90 @@ public sealed partial class MercenaryModule
         return (int)Math.Round(2000 * tierScale * Math.Max(0, 100 + increasedPct) / 100.0);
     }
 
-    /// <summary>Evaluates whether a new combat instance (map or campaign) rolls a mercenary encounter, honoring retail 3.29
-    /// Act 3+ campaign rules, Warrant calls, map chances, and <see cref="GameEvents.EncounterSpawn"/> overrides (for Phase 2 mods).</summary>
+    /// <summary>An instance's encounter as decided: whether it is placed, its class and build, its level, whether it is a
+    /// campaign zone's guaranteed one, and the Warrant it answers.</summary>
+    sealed record Plan(bool Placed, int ClassRow, int BuildRow, byte Level, bool Guaranteed, WarrantBlueprint? Warrant);
+
+    /// <summary>The encounters <see cref="PlanTerrain"/> decided, by character and area, until <see cref="Place"/> takes them.</summary>
+    static readonly ConcurrentDictionary<(string Character, ushort Area), Plan> Plans = new();
+
+    static (string, ushort) PlanKey(string character, ushort area) => (character.ToLowerInvariant(), area);
+
+    /// <summary>Decides whether an instance holds a mercenary encounter, honoring retail 3.29 Act 3+ campaign rules, Warrant
+    /// calls, map chances, and <see cref="GameEvents.EncounterSpawn"/> overrides (for Phase 2 mods), and picks its class.</summary>
+    static Plan Decide(Player player, string areaId, ushort areaHash, byte areaLevel, int seed, IReadOnlyDictionary<uint, int> stats,
+        bool hardMode, WarrantBlueprint? warrant, int mapTier)
+    {
+        bool isMap = MapDevices.IsMapArea(areaHash);
+        bool allowed, guaranteed = false, force = warrant is not null;
+        long chance;
+        if (isMap)
+        {
+            allowed = true;
+            chance = force ? 100 : ChanceOf(areaId, hardMode, stats);
+        }
+        else
+        {
+            // Campaign: the area's own WorldAreaLeagueChances column (Act 3 16%, later acts less, 100 in five zones, 0 in
+            // Acts 1-2, labyrinth rooms, side areas and Ruthless), while playerLevel <= areaLevel + 10. The five guaranteed
+            // zones ignore the level gate.
+            var meta = MercenaryTables.AreaOf(areaId);
+            allowed = meta is { IsTown: false, IsHideout: false };
+            chance = allowed ? ChanceOf(areaId, hardMode, stats) : 0;
+            guaranteed = chance >= 100;
+            if (!guaranteed && player.Pools.Level > areaLevel + 10) { allowed = false; chance = 0; }
+            force |= guaranteed;
+        }
+
+        // Allow Phase 2 mods (e.g. 3.26 Mercenaries mod) to enable encounters from Mud Flats onward and scale level
+        var spawnRequest = new EncounterSpawnRequest(player, "mercenary", areaLevel, chance, allowed) { Force = force };
+        GameEvents.ResolveEncounterSpawn(spawnRequest);
+
+        var none = new Plan(false, -1, -1, spawnRequest.Level, guaranteed, null);
+        bool placed = spawnRequest.Allowed && (spawnRequest.Force || spawnRequest.Chance >= 100
+            || spawnRequest.Chance > 0 && new Random(seed ^ RollTag).Next(100) < spawnRequest.Chance);
+        if (!placed) return none;
+
+        if (warrant is not null && MercenaryTables.ClassOf(warrant.ClassRow) is { } wKind && MercenaryTables.BuildOf(warrant.BuildRow) is { } wBuild)
+            return new Plan(true, wKind.Row, wBuild.Row, warrant.Level, guaranteed, warrant);
+        var rng = new Random(seed ^ PlanTag);
+        bool infamous = stats.GetValueOrDefault(Stat.MapMercenariesAreInfamous) > 0
+            || rng.Next(10000) < InfamousChanceBasisPoints(isMap ? mapTier : 0, stats.GetValueOrDefault(Stat.MapMercenaryInfamousChancePlusPct));
+        return (MercenaryTables.Pick(rng, infamous, stats) ?? MercenaryTables.Pick(rng, false, stats)) is { } pick
+            ? new Plan(true, pick.Kind.Row, pick.Build.Row, spawnRequest.Level, guaranteed, null) : none;
+    }
+
+    /// <summary>InstanceEvents.TerrainPluginStates: the encounter of a new instance, decided before its level is generated.
+    /// One that is placed is declared with MercenaryPlugin's state, its class's MercenaryClasses row (one byte): the client
+    /// then generates the class's camp room (MercenaryClasses.TerrainFeature: Witch1.arm's market stalls, candles, fire and
+    /// markers …), and so does the Gateway (LevelGenerator.LeaguePluginFeature). Undecided (null) without the plugin row or
+    /// a player of that name in game: <see cref="Place"/> then decides on its own and the Mercenary stands without a room.</summary>
+    IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)
+    {
+        var key = PlanKey(request.Character, request.Area);
+        Plans.TryRemove(key, out _);
+        if (MercenaryTables.PluginId is not { } plugin || MercenaryTables.AreaIdOf(request.Area) is not { Length: > 0 } areaId
+            || MercenaryTables.IsTownOrHideout(areaId)) return null;
+        var player = InGame.Keys.FirstOrDefault(p => !p.Closed
+            && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
+        if (player is null) return null;
+        byte level = request.Map is { Area.Level: > 0 } map ? (byte)Math.Clamp(map.Area.Level, 1, 100)
+            : (byte)Math.Clamp(MercenaryTables.AreaOf(areaId)?.AreaLevel ?? 1, 1, 100);
+        WarrantBlueprint? warrant = null;
+        if (MapDevices.IsMapArea(request.Area)) PendingWarrants.TryGetValue(request.Character, out warrant);
+        var plan = Decide(player, areaId, request.Area, level, unchecked((int)request.Seed), request.AreaStats ?? new Dictionary<uint, int>(),
+            request.HardMode, warrant, request.Map?.Area.Tier ?? 0);
+        Plans[key] = plan;
+        return plan.Placed && plan.ClassRow is >= 0 and <= byte.MaxValue ? [(plugin, [(byte)plan.ClassRow])] : null;
+    }
+
+    /// <summary>Where the class's camp room the level holds stands the Mercenary (its MercenarySpawnMarker line), or null
+    /// without one.</summary>
+    static (int X, int Y)? CampSpot(Player player) =>
+        player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == MercenaryTables.SpawnMarker) is { } marker ? (marker.X, marker.Y) : null;
+
+    /// <summary>Places a new combat instance's (map or campaign) mercenary encounter: the one <see cref="PlanTerrain"/>
+    /// decided, in its camp room, or one decided now (<see cref="Decide"/>) at an encounter spot.</summary>
     async Task Place(AreaPopulated area)
     {
         var player = area.Player;
@@ -69,71 +152,26 @@ public sealed partial class MercenaryModule
         }
 
         bool isMap = MapDevices.IsMapArea(layout.Hash);
-        var stats = MercenaryEquipment.MapStatsOf(player);
-
         // Check if this map was opened with a Mercenary Warrant rematch blueprint
-        var warrant = ConsumePendingWarrant(player);
+        var warrant = isMap ? ConsumePendingWarrant(player) : null;
+        var plan = Plans.TryRemove(PlanKey(CharacterName(player), layout.Hash), out var planned) ? planned
+            : Decide(player, layout.Id, layout.Hash, area.Level, area.Seed, MercenaryEquipment.MapStatsOf(player), LeagueFor(player).HardMode, warrant,
+                isMap ? MapRunOf(player)?.Area.Tier ?? 0 : 0);
+        if (!isMap) lock (run) run.Guaranteed = plan.Guaranteed;
 
-        bool allowed;
-        long chance;
-        bool force = warrant is not null;
-
-        if (isMap)
+        if (plan.Placed && MercenaryTables.ClassOf(plan.ClassRow) is { } kind && MercenaryTables.BuildOf(plan.BuildRow) is { } build)
         {
-            allowed = true;
-            chance = force ? 100 : ChanceOf(layout.Id, LeagueFor(player).HardMode, stats);
-        }
-        else
-        {
-            // Campaign: the area's own WorldAreaLeagueChances column (Act 3 16%, later acts less, 100 in five zones, 0 in
-            // Acts 1-2, labyrinth rooms, side areas and Ruthless), while playerLevel <= areaLevel + 10. The five guaranteed
-            // zones ignore the level gate.
-            var meta = MercenaryTables.AreaOf(layout.Id);
-            allowed = meta is { IsTown: false, IsHideout: false };
-            chance = allowed ? ChanceOf(layout.Id, LeagueFor(player).HardMode, stats) : 0;
-            bool guaranteed = chance >= 100;
-            if (!guaranteed && player.Pools.Level > area.Level + 10) { allowed = false; chance = 0; }
-            force |= guaranteed;
-            lock (run) run.Guaranteed = guaranteed;
-        }
-
-        // Allow Phase 2 mods (e.g. 3.26 Mercenaries mod) to enable encounters from Mud Flats onward and scale level
-        var spawnRequest = new EncounterSpawnRequest(player, "mercenary", area.Level, chance, allowed) { Force = force };
-        GameEvents.ResolveEncounterSpawn(spawnRequest);
-
-        bool placed = spawnRequest.Allowed && (spawnRequest.Force || spawnRequest.Chance >= 100
-            || spawnRequest.Chance > 0 && new Random(area.Seed ^ RollTag).Next(100) < spawnRequest.Chance);
-
-        var rng = new Random(area.Seed ^ PlanTag);
-        if (placed)
-        {
-            (MercenaryTables.Class Kind, MercenaryTables.Build Build)? pick = null;
-            byte spawnLevel = spawnRequest.Level;
-            if (warrant is not null
-                && MercenaryTables.ClassOf(warrant.ClassRow) is { } wKind
-                && MercenaryTables.BuildOf(warrant.BuildRow) is { } wBuild)
-            {
-                pick = (wKind, wBuild);
-                spawnLevel = warrant.Level;
+            if (plan.Warrant is { } called)
                 lock (run)
                 {
                     run.IsWarrantCall = true;
-                    run.FirstNameHash32 = warrant.FirstNameHash32;
-                    run.SecondNameHash32 = warrant.SecondNameHash32;
-                    run.FlavourHash16 = warrant.FlavourHash16;
-                    run.Skills = warrant.Skills;
+                    run.FirstNameHash32 = called.FirstNameHash32;
+                    run.SecondNameHash32 = called.SecondNameHash32;
+                    run.FlavourHash16 = called.FlavourHash16;
+                    run.Skills = called.Skills;
                 }
-            }
-            else
-            {
-                bool infamous = stats.GetValueOrDefault(Stat.MapMercenariesAreInfamous) > 0
-                    || rng.Next(10000) < InfamousChanceBasisPoints(isMap ? MapRunOf(player)?.Area.Tier ?? 0 : 0,
-                        stats.GetValueOrDefault(Stat.MapMercenaryInfamousChancePlusPct));
-                pick = MercenaryTables.Pick(rng, infamous, stats) ?? MercenaryTables.Pick(rng, false, stats);
-            }
-
-            if (pick is { } chosen && AreaPopulation.EncounterSpot(area, area.Taken, rng) is { } at)
-                await Spawn(player, run, chosen.Kind, chosen.Build, at, spawnLevel, area.Seed);
+            if ((CampSpot(player) ?? AreaPopulation.EncounterSpot(area, area.Taken, new Random(area.Seed ^ PlanTag))) is { } at)
+                await Spawn(player, run, kind, build, at, plan.Level, area.Seed);
         }
         Save(player, run);
     }
@@ -291,7 +329,10 @@ public sealed partial class MercenaryModule
                 ushort stack = (ushort)Math.Clamp(rng.Next(pick.Min, max + 1), 1, Math.Max(1, (int)bt.MaxStack));
                 item = ItemCatalog.Create(bt) with { StackSize = stack, Identified = true };
             }
-            if (item is not null) result.Add(new InventoryItem((uint)(100 + cell), (byte)(cell % 2), (byte)(cell / 2), item));
+            // Packed from the top-left: the client lets Take Item pick the Rucksack only when its cell (0,0) holds an item
+            // (0x140319310 sets the grid's +0x682 from that cell; 0x140319250 fires the pick only with it set).
+            int at = result.Count;
+            if (item is not null) result.Add(new InventoryItem((uint)(100 + at), (byte)(at % 2), (byte)(at / 2), item));
         }
         return result;
     }
@@ -746,7 +787,7 @@ public sealed partial class MercenaryModule
                 ownedLooks: looks, extraMods: MercenaryEquipment.Effects(wild.Equipment, wild.Difficulty, mapStats),
                 ownedKit: KitOf(player, variety, build, run.Level, run.Seed, area: mapStats), shape: o => o with
                 {
-                    Name = wild.Name, MercenaryBuild = build.Hash16,
+                    Name = wild.Name, MercenaryBuild = build.Hash16, HideMinimapIcon = true, // as when idle (PlaceWilds)
                     StateMachine = States(variety, MercenaryWire.DuelStates), HasDialogue = false, NpcFlags = 0,
                     Skills = WithPortalOut(player, variety, run.Level, o.Skills),
                 });
@@ -1107,7 +1148,9 @@ public sealed partial class MercenaryModule
                     Skills = run.Skills,
                     Dead = false,
                     ReviveCost = MercenaryTables.ReviveGoldCost(run.Level, build.Infamous),
-                    RemainingAreas = isMap ? 0 : 3, // Current map only (expires on leaving map), or 3 campaign zones
+                    // 3.29 (wiki, Mercenary: "the current area (and the next two areas during the campaign)"): the map
+                    // only, or this campaign area plus two more; each new combat area spends one, at 0 the next expires it.
+                    RemainingAreas = isMap ? 0 : 2,
                     TemporaryMapOnly = isMap,
                     LastAreaId = player.Layout.Id,
                     LastAreaSeed = player.Seed,

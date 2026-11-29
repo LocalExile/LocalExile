@@ -1170,7 +1170,10 @@ public static class BossKits
                 else if (now - state.StreakAt > .2)
                     (state.StreakCount, state.StreakAt) = (state.StreakCount >= DefaultBurst ? 1 : state.StreakCount + 1, now);
             }
-            double readyAt = now + entry.CooldownSeconds;
+            double cooldown = entry.CooldownSeconds;
+            if (cooldown > 0 && monster.Effects[Stat.BaseCooldownSpeedPlusPct] is int cdr and not 0)
+                cooldown /= Math.Max(0.01, 1 + cdr / 100.0);
+            double readyAt = now + cooldown;
             monster.KitReadyAt[entry.Effect] = readyAt;
             var slots = monster.KitReadyAtSlot;
             if (slots is null || slots.Length != count)

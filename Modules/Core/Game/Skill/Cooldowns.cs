@@ -11,7 +11,6 @@ public static partial class Game
     public static SingleUseCooldown? CooldownFor(Player player, int effect, int level, int quality)
     {
         var skills = SkillsFor(player);
-        if (skills.CooldownMs(effect, level) <= 0 && skills.EffectId(effect) != "SummonSkeletons") return null;
         var sources = GemSkillEffects(player).Where(g => g.Effect == effect).ToArray();
         if (sources.Length == 0)
         {
@@ -124,11 +123,7 @@ public static partial class Game
                 + MadnessSkillValue(player, Stat.EmbraceMadnessAmountOfCooldownToGainMs) };
         long extraUses = trapUses + (frozenLegion ? Bonus(Stat.FrozenLegionAddedCooldownCount) : 0);
         if (extraUses != 0)
-        {
-            long capacity = plan.Uses + extraUses;
-            if (capacity is < 1 or > 255) return null;
-            plan = plan with { Uses = (int)capacity };
-        }
+            plan = plan with { Uses = (int)Math.Clamp(plan.Uses + extraUses, 1, 255) };
         int? shared = skills.CooldownGroup(effect, supported.Level) switch
         {
             9 => 9,   // Blink
@@ -290,6 +285,8 @@ public static partial class Game
             if (skillId is not null && SkillsFor(player).IsGuard(effect)
                 && !GuardReadyFor(player, SkillsFor(player).EffectId(effect), AreaTime(player))) return false;
             if (skillId is ushort selfBuffSkill && SelfBuffRefused(player, effect, selfBuffSkill, triggered) is not null)
+                return false;
+            if (AilmentBearerRefused(player, effect) is not null)
                 return false;
             VaalUseReservation? vaal = null;
             double? vaalAttackDeadline = null;

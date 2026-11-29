@@ -1032,7 +1032,9 @@ public static partial class Game
                 }
                 if (MonsterBlocks(target, random, shot.Spell)) return ProjectileHitResult.Blocked;
                 double hitAt = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
-                var added = PoachersAddedPhysical(target, hitAt).Scale(shot.RampageAddedEffectiveness);
+                var added = PoachersAddedPhysical(target, hitAt)
+                    .Add(MasterOfMetalAddedPhysical(StatSourceValues(Player), target))
+                    .Scale(shot.RampageAddedEffectiveness);
                 var rampagePacket = shot.Hit.Add(DamageType.Physical, added);
                 var wallFire = FlameWallAddedFire(contact.Projectile);
                 if (!wallFire.IsZero)
@@ -1084,7 +1086,13 @@ public static partial class Game
             // Select the profile only for an accepted contact, before this hit can apply Blind or other ailments.
             TargetContact conditional = default;
             var addedPhysical = shot.Spider is not null || shot.ExplosiveBlast is not null
-                ? PoachersAddedPhysical(target, at) : default;
+                ? PoachersAddedPhysical(target, at)
+                    .Add(MasterOfMetalAddedPhysical(shot.Spider?.Stats ?? shot.ActualCaster ?? StatSourceValues(Player), target))
+                : default;
+            var immolateFire = shot.Spider is not null
+                ? ImmolateAddedFire(Player, shot.Spider.Stats, target, at)
+                : shot.SpiderArea is not null
+                    ? ImmolateAddedFire(Player, shot.SpiderArea.Stats, target, at) : default;
             if (shot.Spider is { } spider)
             {
                 if (spider.HasTargetConditions)
@@ -1099,9 +1107,70 @@ public static partial class Game
                     AddedPhysical = addedPhysical, AddedFire = FlameWallAddedFire(contact.Projectile),
                 };
             }
-            shot = shot.Against(Blinded(Player, contact.Target.Id, at), target.SpiderWebs.Count(at),
-                target.Ignites.IgnitedAt(at), target.Bleeds.IgnitedAt(at), EnemyOnLowLife(target), target.MaimedUntil > at,
-                conditional, areaContact: contact.IsArea);
+            bool targetBlinded = Blinded(Player, contact.Target.Id, at);
+            int targetWebs = target.SpiderWebs.Count(at);
+            bool targetIgnited = target.Ignites.IgnitedAt(at);
+            bool targetBleeding = target.Bleeds.IgnitedAt(at);
+            bool targetLowLife = EnemyOnLowLife(target);
+            bool targetMaimed = target.MaimedUntil > at;
+            bool immolateResolved = shot.Spider is not null || shot.SpiderArea is not null;
+            if (!immolateFire.IsZero && immolateResolved)
+            {
+                var cone = contact.IsArea ? shot.ConeAilments : null;
+                var primarySpider = cone is null ? shot.Spider : shot.SpiderArea;
+                if (primarySpider is not null)
+                {
+                    var immolateSpider = primarySpider with
+                    {
+                        Raw = primarySpider.Raw.Add(DamageType.Fire, immolateFire.Scale(primarySpider.AddedDamageEffectiveness)),
+                    };
+                    var profile = SpiderDamageProfile(immolateSpider, targetWebs, targetBlinded, targetIgnited,
+                        targetBleeding, targetLowLife, targetMaimed, contact: conditional);
+                    if (cone is not null)
+                        shot = shot with
+                        {
+                            AreaHit = profile.Hit.Scale(shot.HitProfileMore),
+                            Ignite = profile.Ignite.ScaleDamage(shot.AilmentProfileMore),
+                            Bleed = profile.Bleed.ScaleDamage(shot.AilmentProfileMore),
+                            Poison = profile.Poison with
+                            {
+                                Min = profile.Poison.Min * shot.AilmentProfileMore,
+                                Max = profile.Poison.Max * shot.AilmentProfileMore,
+                                CriticalMin = profile.Poison.CriticalMin * shot.AilmentProfileMore,
+                                CriticalMax = profile.Poison.CriticalMax * shot.AilmentProfileMore,
+                            },
+                        };
+                    else
+                    {
+                        var areaHit = contact.IsArea && shot.SpiderArea is { } areaSpider
+                            ? SpiderDamageProfile(areaSpider with
+                                {
+                                    Raw = areaSpider.Raw.Add(DamageType.Fire, immolateFire.Scale(areaSpider.AddedDamageEffectiveness)),
+                                }, targetWebs, targetBlinded, targetIgnited, targetBleeding, targetLowLife, targetMaimed,
+                                contact: conditional, hitOnly: true).Hit.Scale(shot.HitProfileMore)
+                            : shot.AreaHit;
+                        shot = shot with
+                        {
+                            Hit = profile.Hit.Scale(shot.HitProfileMore),
+                            AreaHit = areaHit,
+                            Ignite = profile.Ignite.ScaleDamage(shot.AilmentProfileMore),
+                            Bleed = profile.Bleed.ScaleDamage(shot.AilmentProfileMore),
+                            Poison = profile.Poison with
+                            {
+                                Min = profile.Poison.Min * shot.AilmentProfileMore,
+                                Max = profile.Poison.Max * shot.AilmentProfileMore,
+                                CriticalMin = profile.Poison.CriticalMin * shot.AilmentProfileMore,
+                                CriticalMax = profile.Poison.CriticalMax * shot.AilmentProfileMore,
+                            },
+                        };
+                    }
+                }
+            }
+            else
+            {
+                shot = shot.Against(targetBlinded, targetWebs, targetIgnited, targetBleeding, targetLowLife, targetMaimed,
+                    conditional, areaContact: contact.IsArea);
+            }
             if (contact.IsArea && !addedPhysical.IsZero && shot.ExplosiveBlast is { } blast)
                 shot = shot with { AreaHit = blast.ExplosionHit(addedPhysical) };
             var steel = shot.LancingSteelHits;
@@ -1162,7 +1231,8 @@ public static partial class Game
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(player, shot.SkillStats);
             var rolled = WithConditionalSupportDamageLocked(Player, shot.SkillStats, !shot.Spell, target,
                 GameEvents.WithOutgoingDamage(Player, player, target,
-                    damageRoll.RollBeforeCritical(packet, random, criticalDoubleDamage)), at);
+                    damageRoll.RollBeforeCritical(packet, random, criticalDoubleDamage)), at,
+                immolateResolved: immolateResolved);
             if (exertedAttack)
                 rolled = WithExertedAttackDamage(rolled, shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions,
                     shot.RallyingDamage, player, ambush: shot.CriticalRoll?.AmbushExerted == true);
@@ -1172,6 +1242,7 @@ public static partial class Game
                 ? CriticalChanceOn(Player, contact.Target.Id, second, formCrit?.VsBlinded, formCrit?.VsGround)
                 : CriticalChanceOn(Player, contact.Target.Id, shot.CriticalChance, shot.VsBlindedCriticalChance,
                     shot.VsGroundCriticalChance);
+            chance = TargetStateCriticalChance(Player, target, chance, player, shot.SkillStats, shot.Spell, includeFullLifeIncrease: true);
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             bool critical = RollCriticalStrike(Player, chance, shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
                 && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
@@ -1179,7 +1250,8 @@ public static partial class Game
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0
                 ? ActorScale.Saturate((long)shot.CriticalMultiplier + bonus) : shot.CriticalMultiplier;
-            int sourceMultiplier = CriticalMultiplierWithWeapon(criticalMultiplier, target, weaponLocal);
+            int sourceMultiplier = TargetStateCriticalMultiplier(target,
+                CriticalMultiplierWithWeapon(criticalMultiplier, target, weaponLocal), player, shot.SkillStats);
             int multiplier = CriticalMultiplierOn(target, sourceMultiplier, shot.TargetCritical, at, shot.NoExtraCriticalDamage);
             bool canBenefitResonance = !shot.FromTrapOrMine && (shot.ActualCaster is null || shot.Mirage);
             bool canGainResonance = canBenefitResonance && !shot.Mirage;
@@ -1217,7 +1289,9 @@ public static partial class Game
                 long impaleMultiplier = shot.NoExtraCriticalDamage ? sourceMultiplier
                     : sourceMultiplier + (target.MaxLife > 0 && target.Life >= target.MaxLife ? shot.TargetCritical.FullLife : 0);
                 double physical = rolled[DamageType.Physical].Min * (critical ? Math.Max(0, impaleMultiplier) / 100d : 1);
-                damage = ApplyPlayerImpaleContact(Player, target, damage, physical, at, at, settings, random).Damage;
+                var impaleResult = ApplyPlayerImpaleContact(Player, target, damage, physical, at, at, settings, random);
+                damage = impaleResult.Damage;
+                if (impaleResult.Applied && ownHit) Player.RecentEvents.Record("impaled", at);
             }
             uint lifeBefore = target.Life;
             var hit = ApplyMonsterHitCoreLocked(Player, target, damage, rampageSource: null, playerStats: player,
@@ -1227,7 +1301,11 @@ public static partial class Game
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune);
             if (hit is null) return ProjectileHitResult.Miss;
             ApplyFlameWallBurn(contact, target, Player.Area);
-            if (shot.FromTotem && !immune) LeechFromTotemHitLocked(Player, target, directDamage, at, player);
+            if (shot.FromTotem && !immune)
+            {
+                LeechFromTotemHitLocked(Player, target, directDamage, at, player);
+                LeechPhysicalAttackFromTotemHitLocked(Player, target, !shot.Spell, mitigated, directDamage, at, player);
+            }
             if (!immune) steel?.Targets.Add(contact.Target);
             if (canGainResonance && !immune && hit.Value.Life < lifeBefore)
                 RecordResonanceHitLocked(Player, target, shot.SkillStats, rolled, at);
@@ -1328,9 +1406,14 @@ public static partial class Game
             if (shot.ActualCaster is null && !shot.FromTotem && !shot.FromTrapOrMine
                 && shot.Trauma is { Gained: false } trauma && shot.TraumaSource is { } traumaSource)
                 TryGainTraumaLocked(Player, this, traumaSource, trauma, at, "Trauma");
-            CommitProjectileHit(this, contact, target, hit.Value, damage, shot, critical,
-                OwnerStun(Player, shot.Effect, target, damage, mitigated, melee: false, shot.Spell, critical, player, shot.SkillStats, lifeBefore,
-                    localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass));
+            var projStun = OwnerStun(Player, shot.Effect, target, damage, mitigated, melee: false, shot.Spell, critical, player, shot.SkillStats, lifeBefore,
+                localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass);
+            if (ownHit)
+            {
+                var priorStun = projStun.OnStunDuration;
+                projStun = projStun with { OnStunDuration = seconds => { priorStun?.Invoke(seconds); Player.RecentEvents.Record("stunned_an_enemy", at); } };
+            }
+            CommitProjectileHit(this, contact, target, hit.Value, damage, shot, critical, projStun);
             if (critical) Enqueue(() => MaybeCreateProfaneGround(Player, target.Walk.Position(at)));
             return ProjectileHitResult.Hit;
         }

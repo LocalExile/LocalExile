@@ -71,7 +71,7 @@ public static class MercenaryEquipment
                 : Program.Items.All.FirstOrDefault(t => t.VisualIdentity == look.VisualIdentity)?.ClassRow ?? -1;
             var pool = Program.Items.All.Where(t => t.Supported && t.CanBeMirrored && t.ClassRow == row && t.DropLevel <= level
                 && !t.Id.Contains("Royale", StringComparison.Ordinal) && !t.Id.Contains("Demigod", StringComparison.Ordinal)
-                && !t.Id.Contains("Talisman", StringComparison.Ordinal)
+                && !t.Id.Contains("Talisman", StringComparison.Ordinal) && !t.Id.Contains("StormBlade", StringComparison.Ordinal)
                 && (!t.Components.Contains("Armour") || kind.AttributeTagIds.Count == 0
                     || t.Tags.Any(tag => kind.AttributeTagIds.Contains(tag))))
                 .OrderBy(t => t.Id, StringComparer.Ordinal).ToArray();
@@ -79,7 +79,8 @@ public static class MercenaryEquipment
             {
                 pool = Program.Items.All.Where(t => t.Supported && t.CanBeMirrored && t.ClassRow == row && t.DropLevel <= level
                     && !t.Id.Contains("Royale", StringComparison.Ordinal) && !t.Id.Contains("Demigod", StringComparison.Ordinal)
-                    && !t.Id.Contains("Talisman", StringComparison.Ordinal)).OrderBy(t => t.Id, StringComparer.Ordinal).ToArray();
+                    && !t.Id.Contains("Talisman", StringComparison.Ordinal) && !t.Id.Contains("StormBlade", StringComparison.Ordinal))
+                .OrderBy(t => t.Id, StringComparer.Ordinal).ToArray();
             }
             if (pool.Length == 0) continue;
             entries.Add((look, row, pool));

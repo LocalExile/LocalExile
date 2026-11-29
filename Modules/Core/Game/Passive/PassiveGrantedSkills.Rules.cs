@@ -10,6 +10,214 @@ public static partial class Game
     public static void LoadPassiveGrantedSkillsRulesData()
     {
         GrantedSkills = NewGrantedSkills(false);
+        RegisterPassiveSkillHooks();
+    }
+
+    static readonly object PassiveSkillHooksLock = new();
+    static List<IDisposable>? PassiveSkillHookSubscriptions;
+
+    /// <summary>
+    /// Registers the GameEvents hooks for passive-granted ascendancy skills (Primal Aegis, Sentinel of Radiance,
+    /// Triggerbots, Barkskin + Lesson of the Seasons, Unbound Avatar, Tawhoa's Chosen, and passive Raise Spiders)
+    /// under owner <c>"Game"</c> so module unload releases them automatically and reloads are idempotent.
+    /// </summary>
+    static void RegisterPassiveSkillHooks()
+    {
+        lock (PassiveSkillHooksLock)
+        {
+            if (PassiveSkillHookSubscriptions is not null)
+                foreach (var sub in PassiveSkillHookSubscriptions) sub.Dispose();
+            const string owner = "Game";
+            PassiveSkillHookSubscriptions =
+            [
+                GameEvents.SkillCastAt.Add(owner, HandlePassiveGrantedSkillCastAt),
+                GameEvents.CompanionTick.Add(owner, TickPassiveGrantedSkills),
+                GameEvents.PlayerStatSources.Add(owner, WithPassiveGrantedSkillStats),
+                GameEvents.OutgoingDamage.Add(owner, UnboundAvatarOutgoingDamage),
+                GameEvents.PlayerEntered.Add(owner, OnPassiveSkillsPlayerEntered),
+                GameEvents.PlayerStatsChanged.Add(owner, OnPassiveSkillsPlayerStatsChanged),
+                GameEvents.PlayerLeaving.Add(owner, OnPassiveSkillsPlayerLeaving),
+                GameEvents.TransientClosing.Add(owner, ClearPassiveGrantedSkillStates),
+                GameEvents.Kill.Add(owner, PassiveRaiseSpidersOnKill),
+            ];
+        }
+    }
+
+    static bool? HandlePassiveGrantedSkillCastAt(Player player, string? effectId, ushort skillId,
+        (int X, int Y) to, Func<bool> current) =>
+        HandleCastSentinelOfRadiance(player, effectId, skillId, to, current)
+        ?? HandleCastBarkskin(player, effectId, skillId, to, current)
+        ?? HandleCastAilmentBearer(player, effectId, skillId, to, current);
+
+    public static Dictionary<uint, int> WithPassiveGrantedSkillStats(Player player, Dictionary<uint, int> stats)
+    {
+        stats = WithTriggerbotsStats(player, stats);
+        stats = WithBarkskinStats(player, stats);
+        stats = WithUnboundAvatarStats(player, stats);
+        return stats;
+    }
+
+    static bool NeedsPassiveGrantedSkillLockTick(Player player) =>
+        HasPrimalAegisTickWork(player)
+        || LivingSentinelOfRadiance(player) is not null
+        || SentinelBurningFields.TryGetValue(player, out _)
+        || (BarkskinStates.TryGetValue(player, out var bark) && (bark.Active || bark.PresentedActive))
+        || (UnboundAvatarStates.TryGetValue(player, out var unbound)
+            && (unbound.HasGrant || unbound.UnboundActive || unbound.Charges > 0
+                || unbound.PresentedUnbound || unbound.PresentedCharges > 0));
+
+    static async Task TickPassiveGrantedSkills(Player player, double now)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
+        bool statsChanged = false;
+        if (NeedsPassiveGrantedSkillLockTick(player))
+        {
+            using (ProjectileMutation(player, advance: false))
+            {
+                if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
+                TickPrimalAegisLocked(player, now);
+                TickSentinelBurningAuraLocked(player, now);
+                statsChanged |= TickBarkskinLocked(player, now);
+                statsChanged |= TickUnboundAvatarLocked(player, now);
+            }
+        }
+        await TickTriggerbots(player, now);
+        await TickTawhoasChosen(player, now);
+        if (statsChanged && !player.Closed && !player.LeavingArea)
+            await SendCharacterStats(player, PlayerStatChange.Sources);
+    }
+
+    static Task OnPassiveSkillsPlayerEntered(Player player)
+    {
+        double now = AreaTime(player);
+        TickPrimalAegisLocked(player, now);
+        return TickTriggerbots(player, now);
+    }
+
+    static async Task OnPassiveSkillsPlayerStatsChanged(Player player)
+    {
+        if (player.Closed || player.LeavingArea) return;
+        double now = AreaTime(player);
+        TickPrimalAegisLocked(player, now);
+        await TickTriggerbots(player, now);
+    }
+
+    static Task OnPassiveSkillsPlayerLeaving(Player player, string _)
+    {
+        ClearPassiveGrantedSkillStates(player);
+        return Task.CompletedTask;
+    }
+
+    static void ClearPassiveGrantedSkillStates(Player player)
+    {
+        ClearPrimalAegis(player);
+        ClearSentinelBurningAuraLocked(player);
+        ClearTriggerbots(player);
+        ClearWardenAscendancySkills(player);
+        ClearTawhoasChosen(player);
+    }
+
+    sealed class PassiveSpiderGrantCache
+    {
+        public int PassivesCount = -1;
+        public int AscendancyCount = -1;
+        public int NodeHash;
+        public bool HardMode;
+        public bool HasGrant;
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, PassiveSpiderGrantCache> PassiveSpiderGrantCaches = new();
+
+    static bool HasPassiveRaiseSpidersGrant(Player player)
+    {
+        var passives = player.Character.Passives;
+        var ascendancy = player.Character.MainAscendancy.Allocated;
+        if (passives.Count == 0 && ascendancy.Count == 0) return false;
+        bool hardMode = LeagueFor(player).HardMode;
+        int hash = PassiveNodesHash(passives, ascendancy);
+        var cache = PassiveSpiderGrantCaches.GetOrCreateValue(player);
+        if (cache.PassivesCount == passives.Count && cache.AscendancyCount == ascendancy.Count
+            && cache.NodeHash == hash && cache.HardMode == hardMode)
+            return cache.HasGrant;
+        ushort[] nodes = [.. passives, .. ascendancy];
+        cache.PassivesCount = passives.Count;
+        cache.AscendancyCount = ascendancy.Count;
+        cache.NodeHash = hash;
+        cache.HardMode = hardMode;
+        cache.HasGrant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
+            .Any(g => g.EffectId == ItemSpider.Id);
+        return cache.HasGrant;
+    }
+
+    static void PassiveRaiseSpidersOnKill(KillContext kill)
+    {
+        var player = kill.Player;
+        if (!kill.PlayerKill || !kill.Monster.Hostile || player.PlayerLife == 0 || player.Closed || player.LeavingArea
+            || InTown(player) || !HasPassiveRaiseSpidersGrant(player)) return;
+        double now = AreaTime(player);
+        foreach (var skill in GemSkillEffects(player))
+        {
+            var gem = SupportedSkill(player, skill.Id);
+            if (!gem.Granted || gem.WornGrant is not null || SkillsFor(player).EffectId(gem.Effect) != ItemSpider.Id) continue;
+            int chance = GolemStat(gem.Stats, Stat.ChanceToCastOnKillPctTargetSelf);
+            if (!RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
+            ushort capturedSkill = skill.Id;
+            int capturedEpoch = player.ProjectileEpoch;
+            var capturedRules = CombatLifetime;
+            var origin = player.Walk.Position(now);
+            kill.Later(() => FirePassiveRaiseSpidersAsync(player, capturedSkill, origin, now, capturedEpoch, capturedRules));
+        }
+    }
+
+    static async Task FirePassiveRaiseSpidersAsync(Player player, ushort skillId, (int X, int Y) from, double now,
+        int epoch, GameServer.Modding.IModuleLifetime? rules)
+    {
+        if (player.Frames.Running && !player.Area.Owned)
+        {
+            await player.Frames.Run(() => FirePassiveRaiseSpidersAsync(player, skillId, from, now, epoch, rules));
+            return;
+        }
+        bool Current() => CurrentGameWork && ReferenceEquals(rules, CombatLifetime)
+            && player.ProjectileActive(epoch) && !player.Paused && player.PlayerLife > 0
+            && SupportedSkill(player, skillId) is { Granted: true } g
+            && SkillsFor(player).EffectId(g.Effect) == ItemSpider.Id;
+        bool AtCap() => player.Summons.Fighters.Values.Count(f => f.Definition.Kind == ItemSpider.Family
+            && !f.Monster.Dead && f.Monster.Life > 0 && GolemCurrent(player, f))
+            >= SummonLimit(player, ItemSpider, SupportedSkill(player, skillId));
+
+        KeyValuePair<uint, SpawnedMonster>[] corpses = [];
+        int remaining = 0;
+        using (ProjectileMutation(player))
+        {
+            if (!Current()) return;
+            var gem = SupportedSkill(player, skillId);
+            if (GemSkillInstanceDisabled(player, gem.Effect, skillId, triggered: true) is not null) return;
+            int limit = SummonLimit(player, ItemSpider, gem);
+            if (limit <= 0) return;
+            int active = player.Summons.Fighters.Values.Count(f => f.Definition.Kind == ItemSpider.Family
+                && !f.Monster.Dead && f.Monster.Life > 0 && GolemCurrent(player, f));
+            remaining = limit - active;
+            if (remaining <= 0) return;
+            corpses = player.Area.MonstersNear(from, SpiderCorpseRadius)
+                .Where(pair => IsCorpse(pair.Value) && !pair.Value.Ailments.Shattered
+                    && Dist(pair.Value.Walk.Position(now), from) <= SpiderCorpseRadius)
+                .OrderBy(pair => Dist(pair.Value.Walk.Position(now), from)).ThenBy(pair => pair.Key)
+                .Take((remaining + 1) / 2).ToArray();
+            if (corpses.Length == 0 || !UseItemMinionCooldown(player, skillId, gem, now)) return;
+        }
+        foreach (var (id, corpse) in corpses)
+        {
+            if (!Current() || remaining <= 0) break;
+            bool CurrentCorpse() => Current() && !AtCap() && IsCorpse(corpse)
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), corpse);
+            if (!CurrentCorpse()) continue;
+            var at = corpse.Walk.Position(now);
+            uint first = await SummonFighterCore(player, skillId, ItemSpider, at, current: CurrentCorpse,
+                triggered: true, consumedCorpse: corpse);
+            if (first == 0) continue;
+            if (--remaining > 0 && await SummonFighterCore(player, skillId, ItemSpider, at,
+                    current: () => Current() && !AtCap(), triggered: true) != 0) remaining--;
+        }
     }
 
     static PassiveGrantedSkills GrantedSkills = default!;
@@ -71,16 +279,20 @@ public static partial class Game
 
     // The skills the player's allocated passives grant, as virtual gem sources after the socketed gems
     // (GemSkillEffectsAt, SupportedSkillAt): same id rules, the granted level, quality 0, no supports.
-    // shortcut: only self auras (AuraCatalog) have an executor; a granted triggered, minion or other skill stays out of
-    // the skill list until its mechanic exists (the client would offer a skill that does nothing).
+    // Only skills with an executor join the skill list (the client would otherwise offer a skill that does nothing).
     static IReadOnlyList<PassiveGrantedSkills.Grant> GrantedSkillsOf(Player player)
     {
         ushort[] nodes;
         nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated];
         return [.. (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
             .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId)
+                || IsPassiveGrantedActiveSkill(g.EffectId) || CurseCatalog.All.ContainsKey(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId)))];
     }
+
+    static bool IsPassiveGrantedActiveSkill(string effectId) =>
+        IsSentinelOfRadianceSkill(effectId)
+        || effectId is BarkskinEffect or AilmentBearerEffect or "RaiseSpiders";
 
     // A granted triggered skill (InbuiltTrigger) has no bar use: it runs from its trigger and stays out of the skill list.
     // Summon Elemental Relic (GEPL 78412 at level 20: Paladin's Elemental Valiance and the Guardian's Unwavering Crusade,

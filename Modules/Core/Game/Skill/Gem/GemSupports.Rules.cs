@@ -155,15 +155,35 @@ public static partial class Game
         var supports = ResolveEquippedSupports(player, selected.Effect, ItemsFor(player).GemLevel(selected.Place.Gem),
             candidates, equipment, requirements?.Inactive ?? inactive, sourceIsGem: true);
         int Value(uint k) => supports.Sum(s => s.Stats.Where(v => v.Key == k).Sum(v => v.Value));
-        // "+1 to Supported <type> Skill Gems" (Awakened supports): every supported_*_skill_gem_level_+ counts, the
-        // generic active-gem one included.
+        // "+1 to Supported <type> Skill Gems" (Awakened supports): active skill gem bonuses apply unconditionally,
+        // while typed bonuses require the active skill gem to carry the matching GemTags entry (or any element for elemental).
+        var selectedType = ItemsFor(player).ByHash(selected.Place.Gem.TypeHash);
+        var selectedGemInfo = selectedType is not null ? ItemsFor(player).Gem(selectedType) : null;
+        int selectedVariant = selectedGemInfo is { Variants.Count: > 0 }
+            ? selectedGemInfo.Variant(selected.Place.Gem.GemVariant).Index : 0;
+        var gemSkills = SkillsFor(player);
+        bool MatchesSupportedLevelStat(uint key)
+        {
+            if (key == Stat.SupportedActiveSkillGemLevelPlus) return true;
+            if (selectedType is null) return false;
+            int gemRow = selectedType.Row;
+            return key switch
+            {
+                Stat.SupportedElementalSkillGemLevelPlus => gemSkills.GemHasTag(gemRow, selectedVariant, "fire")
+                    || gemSkills.GemHasTag(gemRow, selectedVariant, "cold")
+                    || gemSkills.GemHasTag(gemRow, selectedVariant, "lightning"),
+                _ => Stats.Name(key) is { } stat
+                    && stat.StartsWith("supported_", StringComparison.Ordinal)
+                    && stat.EndsWith("_skill_gem_level_+", StringComparison.Ordinal)
+                    && gemSkills.GemHasTag(gemRow, selectedVariant, stat["supported_".Length..^"_skill_gem_level_+".Length]),
+            };
+        }
         int SupportGemLevels()
         {
             int total = 0;
             foreach (var support in supports)
                 foreach (var (key, value) in support.Stats)
-                    if (Stats.Name(key) is { } stat && stat.StartsWith("supported_", StringComparison.Ordinal)
-                        && stat.EndsWith("_skill_gem_level_+", StringComparison.Ordinal))
+                    if (value != 0 && MatchesSupportedLevelStat(key))
                         total += value;
             return total;
         }
@@ -1093,7 +1113,7 @@ public static partial class Game
                 is > 0 and var bloodthirst
             && !totem && !placed.Trap && !placed.Mine && CriticalOnLowLife(player, caster))
         {
-            if (WeaponAttributeDamage.Armed(attackWeapon) && !skills.RequiresShield(gem.Effect))
+            if (WeaponAttributeDamage.Armed(attackWeapon) && !skills.RequiresShield(gem.Effect) && player.PlayerMaxLife > 0)
             {
                 double physical = (long)player.PlayerMaxLife * bloodthirst / 100d * addedDamageEffectiveness;
                 raw = raw.Add(DamageType.Physical, new(physical, physical));
@@ -1165,8 +1185,9 @@ public static partial class Game
             && !Lifetap.ConvertsCostToLife(gem.Stats, stats))
         {
             int manaCost = Math.Max(0, Get(Stat.ManaCost));
-            if (Math.Clamp(Get(Stat.BaseAttackSkillCostLifeInsteadOfManaPct), 0, 100) is int split and > 0
-                && attack && gem.Stats.TryGetValue(Stat.ManaCost, out int baseMana))
+            int split = Math.Clamp(Get(Stat.BaseSkillCostLifeInsteadOfManaPct)
+                + (attack ? Get(Stat.BaseAttackSkillCostLifeInsteadOfManaPct) : 0), 0, 100);
+            if (split > 0 && gem.Stats.TryGetValue(Stat.ManaCost, out int baseMana))
                 (manaCost, _, _) = ManaRecoveryRules.SplitCostToLife(baseMana, Get, skills.IsChannelled(gem.Effect),
                     ScopedManaCostMore(player, SkillCostMore(player, gem.Stats), skills.HasType(gem.Effect, "Lightning"), Get), split);
             if (manaCost > 0)
@@ -1498,6 +1519,7 @@ public static partial class Game
         var placed = PlacedKind(gem);
         if (placed.Trap) extra += Sum(Stat.TrapCriticalStrikeMultiplierPlus);
         if (placed.Mine) extra += Sum(Stat.MineCriticalStrikeMultiplierPlus);
+        if (gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0) extra += Sum(Stat.TotemCriticalStrikeMultiplierPlus);
         bool lightning = skills.HasType(gem.Effect, "Lightning");
         bool fire = skills.HasType(gem.Effect, "Fire");
         bool cold = skills.HasType(gem.Effect, "Cold");
