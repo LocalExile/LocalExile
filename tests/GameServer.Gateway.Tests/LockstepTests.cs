@@ -801,12 +801,12 @@ public class LockstepTests : IDisposable
         player.Area.Stats.Publish();
         Assert.Equal(40, player.Area.Stats.WrittenValue(player.Id, Stat.MovementVelocityPlusPct));
 
-        // Ground melee attack gems (e.g. Double Strike) use LockstepGroundMelee walk-ups (0x141e95400) and defer
+        // Ground melee attack gems (e.g. Double Strike) use LockstepGroundAttack walk-ups (0x141e95400) and defer
         // LockstepBusyUntil until arrival; attack-in-place (flags & 1) and movement attacks (Leap Slam) do not.
         ushort doubleStrikeId = fixture.Equip(("Leap Slam", 1), ("Double Strike", 1))[1];
-        Assert.True(Game.LockstepGroundMelee(player, doubleStrikeId, 0x0408));
-        Assert.False(Game.LockstepGroundMelee(player, doubleStrikeId, 0x0409));
-        Assert.False(Game.LockstepGroundMelee(player, leapId, 0x0408));
+        Assert.True(Game.LockstepGroundAttack(player, doubleStrikeId, 0x0408));
+        Assert.False(Game.LockstepGroundAttack(player, doubleStrikeId, 0x0409));
+        Assert.False(Game.LockstepGroundAttack(player, leapId, 0x0408));
         player.LockstepBusyUntil = 2.0;
         player.LockstepSkill.Press((120, 100), null, doubleStrikeId, 0x0408, repeats: true);
         Game.HoldLockstepSkill(player, 0x8002, 2.0, 2.0);
@@ -904,7 +904,7 @@ public class LockstepTests : IDisposable
         Assert.Equal((true, false), Game.PlacedKind(Game.SupportedSkill(player, trapRain)));
         double throwHold = Game.LockstepActionHold(player, trapRain, 0x8001);
         Assert.InRange(throwHold, 0.45, 0.55);
-        Assert.False(Game.LockstepGroundMelee(player, trapRain, 0x0408));
+        Assert.False(Game.LockstepGroundAttack(player, trapRain, 0x0408));
 
         // Ground throw holds for PlacedThrowSeconds, not clamped to weapon attack time.
         player.LockstepBusyUntil = 2.0;
