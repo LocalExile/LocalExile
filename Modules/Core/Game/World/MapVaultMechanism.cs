@@ -38,7 +38,7 @@ public static class MapVaultMechanism
 
     public const string VaultTreasurePile = "Metadata/Chests/VaultTreasurePile";
     const string DefaultTreasurePileModel = "Metadata/Terrain/Doodads/Cave/treasure_pile_01.ao";
-    const string TreasureGolemPrefix = "Metadata/Monsters/RockGolem/TreasureGolemMapBoss";
+    const string TreasureGolemBoss = "Metadata/Monsters/RockGolem/TreasureGolemMapBoss";
     static readonly string BossDeadFlag = Quests.InstanceFlag("vault-boss-dead");
     const double DoorRemoveDelaySeconds = 1.5;
 
@@ -70,7 +70,8 @@ public static class MapVaultMechanism
         public readonly Dictionary<int, PlacedObj> ByRoomIndex = [];
         public LabyrinthWiring? Wiring;
         public bool Planned;
-        public bool BossSeen;
+        public HashSet<int>? BossRows;
+        public readonly HashSet<int> KilledBossRows = [];
     }
 
     static readonly string[] HandledTypes =
@@ -86,6 +87,7 @@ public static class MapVaultMechanism
 
     static readonly RuleTable<InstanceState, VaultArea> Areas = new();
     static readonly RuleTable<Player, HashSet<uint>> Presented = new();
+    static readonly RuleTable<Player, HashSet<uint>> Barriers = new();
 
     public static bool IsVaultArea(string? areaId) => areaId is MapWorldsVault or MapAtlasVault;
 
@@ -105,10 +107,25 @@ public static class MapVaultMechanism
         _ => 0,
     };
 
-    static bool IsVaultBoss(string? varietyId) =>
-        varietyId is not null && varietyId.StartsWith(TreasureGolemPrefix, StringComparison.OrdinalIgnoreCase);
+    static HashSet<int> ResolveVaultBossRows(string areaId)
+    {
+        var bosses = (Packs.For(areaId)?.Bosses ?? []).Select(row => Monsters.Find(row.ToString()))
+            .OfType<MonsterCatalog.Variety>().ToArray();
+        var rows = bosses.Where(first => !bosses.Any(last => last.Id == first.Id + "2" && last.Name == first.Name))
+            .Select(b => b.Row).ToHashSet();
+        if (rows.Count == 0 && Monsters.Find(TreasureGolemBoss) is { } fallback)
+            rows.Add(fallback.Row);
+        return rows;
+    }
 
-    static bool Alive(SpawnedMonster m) => !m.Dead && m.Life > 0;
+    static bool IsActualVaultBoss(string areaId, VaultArea area, string? varietyId)
+    {
+        if (string.IsNullOrEmpty(varietyId)) return false;
+        var bossRows = area.BossRows ??= ResolveVaultBossRows(areaId);
+        if (Monsters.Find(varietyId) is { } variety)
+            return bossRows.Contains(variety.Row);
+        return string.Equals(varietyId, TreasureGolemBoss, StringComparison.OrdinalIgnoreCase);
+    }
 
     static void EnsureDefsLoaded()
     {
@@ -159,7 +176,8 @@ public static class MapVaultMechanism
 
     static async Task TickCore(Player player)
     {
-        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area))
+        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area)
+            || !Presented.TryGetValue(player, out _))
         {
             await EnsureAndPresent(player);
             return;
@@ -176,33 +194,88 @@ public static class MapVaultMechanism
     public static async Task OnMonsterKilled(MonsterKill kill)
     {
         var player = kill.Player;
-        if (!IsVaultArea(player.Layout.Id) || player.Instance is null || !IsVaultBoss(kill.Monster.VarietyId))
+        if (!IsVaultArea(player.Layout.Id) || player.Instance is null)
             return;
         var area = Areas.GetOrCreateValue(player.Instance);
         await area.Gate.WaitAsync();
         try
         {
-            area.BossSeen = true;
+            if (!IsActualVaultBoss(player.Layout.Id, area, kill.Monster.VarietyId))
+                return;
             await CheckBossDefeatedLocked(player, area);
         }
         finally { area.Gate.Release(); }
     }
 
-    public static void Leave(Player player) => Presented.Remove(player);
+    public static void Leave(Player player)
+    {
+        if (Barriers.TryGetValue(player, out var ids))
+            RemovePlayerBarriers(player, ids);
+        Barriers.Remove(player);
+        Presented.Remove(player);
+    }
 
     public static IDisposable CleanupOnUnload() => new Cleanup();
     sealed class Cleanup : IDisposable
     {
         public void Dispose()
         {
+            ReleaseAllBarriersOnUnload();
+            Barriers.Clear();
             Presented.Clear();
             Areas.Clear();
         }
     }
 
-    static IEnumerable<Player> Members(Player player) => player.Instance.PlayersExcept(player.Id)
-        .Prepend(player)
-        .Where(p => !p.Closed && !p.LeavingArea && p.Instance == player.Instance).Distinct();
+    static void ReleaseAllBarriersOnUnload()
+    {
+        foreach (var (player, ids) in Barriers)
+            RemovePlayerBarriers(player, ids);
+        foreach (var (player, ids) in Presented)
+            RemovePlayerBarriers(player, ids);
+    }
+
+    static void RemovePlayerBarriers(Player player, HashSet<uint> ids)
+    {
+        bool dirty = false;
+        foreach (uint id in ids.ToArray())
+        {
+            player.RemoveBlocker(id);
+            dirty |= player.DoorBarriers.Remove(id);
+            dirty |= player.SightDoorBarriers.Remove(id);
+        }
+        if (dirty) player.UpdateBarrier();
+    }
+
+    static IEnumerable<Player> Members(Player player)
+    {
+        if (player.Instance is not { } instance)
+            return !player.Closed && !player.LeavingArea ? [player] : [];
+        var seen = new HashSet<Player>();
+        var list = new List<Player>();
+        void Add(Player p)
+        {
+            if (!p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance) && seen.Add(p))
+                list.Add(p);
+        }
+        Add(player);
+        foreach (var peer in instance.PlayersExcept(player.Id))
+            Add(peer);
+        foreach (var (presentedPlayer, _) in Presented)
+            Add(presentedPlayer);
+        return list;
+    }
+
+    static bool IsPresented(Player player, uint objectId) =>
+        Presented.TryGetValue(player, out var shown) && shown.Contains(objectId);
+
+    static async Task SendForViewer(Player player, Func<Task> send)
+    {
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try { await send(); }
+        finally { Program.ViewOf.Value = previousView; }
+    }
 
     static async Task EnsureAndPresent(Player player)
     {
@@ -217,6 +290,7 @@ public static class MapVaultMechanism
         {
             if (!area.Planned)
                 Plan(player, area, level);
+            Presented.GetOrCreateValue(player);
             await CheckBossDefeatedLocked(player, area);
             foreach (var o in area.Objects)
                 await Present(player, o);
@@ -333,10 +407,10 @@ public static class MapVaultMechanism
         }
 
         var blob = BuildBlob(player, area, obj);
-        await SendWorldCreate(player, obj.Id,
+        await SendForViewer(player, () => SendWorldCreate(player, obj.Id,
             () => InstanceEntities.CreateObject(obj.Id, InstanceEntities.ObjectTypeHash(obj.Def.Type), blob),
             $"vault object 0x{obj.Id:x} {obj.Def.Type.Split('/')[^1]} at ({obj.X}, {obj.Y}), state={(on ? 2 : 1)}",
-            wake: true, awaitBirth: false);
+            wake: true, awaitBirth: false));
 
         if (obj.Def.IsDoor)
             ApplyDoorBlocking(player, obj, opened: on);
@@ -357,6 +431,7 @@ public static class MapVaultMechanism
         if (cells.Count == 0) return;
         player.DoorBarriers[obj.Id] = cells;
         player.UpdateBarrier();
+        Barriers.GetOrCreateValue(player).Add(obj.Id);
     }
 
     static HashSet<(int X, int Y)> DoorBarrierCells(Player player, PlacedObj door)
@@ -384,6 +459,7 @@ public static class MapVaultMechanism
             bool removed = player.DoorBarriers.Remove(door.Id);
             removed |= player.SightDoorBarriers.Remove(door.Id);
             if (removed) player.UpdateBarrier();
+            if (Barriers.TryGetValue(player, out var tracked)) tracked.Remove(door.Id);
             return;
         }
         var barrier = DoorBarrierCells(player, door);
@@ -400,6 +476,7 @@ public static class MapVaultMechanism
                 player.SightDoorBarriers.Remove(door.Id);
             player.UpdateBarrier();
         }
+        Barriers.GetOrCreateValue(player).Add(door.Id);
     }
 
     public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -549,9 +626,13 @@ public static class MapVaultMechanism
     {
         if (!player.Instance.Transition(obj.Def.Type, obj.X, obj.Y))
             return false;
-        await SendWorldRecord(player, obj.Id,
-            InstanceEntities.TransitionableUpdate(obj.Id, (byte)obj.Def.TransitionableIndex, 2),
-            $"vault {obj.Def.Type.Split('/')[^1]} 0x{obj.Id:x} at ({obj.X}, {obj.Y}) activated");
+        var packet = InstanceEntities.TransitionableUpdate(obj.Id, (byte)obj.Def.TransitionableIndex, 2);
+        string log = $"vault {obj.Def.Type.Split('/')[^1]} 0x{obj.Id:x} at ({obj.X}, {obj.Y}) activated";
+        foreach (var member in Members(player))
+        {
+            if (!IsPresented(member, obj.Id)) continue;
+            await SendForViewer(member, () => SendWorldRecord(member, obj.Id, packet, log));
+        }
         return true;
     }
 
@@ -559,13 +640,22 @@ public static class MapVaultMechanism
     {
         if (!player.Instance.Transition(door.Def.Type, door.X, door.Y))
             return;
-        await SendWorldRecord(player, door.Id,
-            InstanceEntities.TransitionableUpdate(door.Id, (byte)door.Def.TransitionableIndex, 2),
-            $"vault door 0x{door.Id:x} {door.Def.Type.Split('/')[^1]} opens at ({door.X}, {door.Y})");
-        if (door.Def.HasBlockage)
-            await SendWorldRecord(player, door.Id, InstanceEntities.BlockageUpdate(door.Id, false), null);
+        var statePacket = InstanceEntities.TransitionableUpdate(door.Id, (byte)door.Def.TransitionableIndex, 2);
+        string log = $"vault door 0x{door.Id:x} {door.Def.Type.Split('/')[^1]} opens at ({door.X}, {door.Y})";
+        byte[]? blockagePacket = door.Def.HasBlockage ? InstanceEntities.BlockageUpdate(door.Id, false) : null;
         foreach (var member in Members(player))
+        {
+            if (IsPresented(member, door.Id))
+            {
+                await SendForViewer(member, async () =>
+                {
+                    await SendWorldRecord(member, door.Id, statePacket, log);
+                    if (blockagePacket is not null)
+                        await SendWorldRecord(member, door.Id, blockagePacket, null);
+                });
+            }
             ApplyDoorBlocking(member, door, opened: true);
+        }
         if (door.Kind == ObjKind.PuzzleDoor && LabyrinthTrials.GoesWhenOpened(door.Def.Type, door.Model ?? ""))
             _ = RemoveOpenedDoorAfterDelay(player, door);
     }
@@ -575,44 +665,62 @@ public static class MapVaultMechanism
         try
         {
             await AreaDelay(player, DoorRemoveDelaySeconds);
-            if (player.Closed || player.LeavingArea || player.Instance is null) return;
-            await SendWorldRemoval(player, door.Id, $"0x02bd opened vault puzzle door 0x{door.Id:x} removed");
+            if (player.Closed || player.LeavingArea || player.Instance is null || !CurrentGameWork) return;
+            string log = $"0x02bd opened vault puzzle door 0x{door.Id:x} removed";
+            foreach (var member in Members(player))
+            {
+                if (!IsPresented(member, door.Id)) continue;
+                await SendForViewer(member, () => SendWorldRemoval(member, door.Id, log));
+            }
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+    }
+
+    static bool AreVaultBossesDefeated(Player player, VaultArea area)
+    {
+        if (MapDevice.ForInstance(player) is not null)
+            return CurrentMapBossesKilled(player, checkCurrentMonsters: true);
+
+        // Fallback when entered without a Map Device run (e.g. direct/dev entry or isolated unit tests):
+        // mirror Portals.CompletionBosses / MapBossesDefeatedLocked using the area's exact boss rows,
+        // never matching TreasureGolemMapBossStandalone.
+        var bossRows = area.BossRows ??= ResolveVaultBossRows(player.Layout.Id);
+        if (bossRows.Count == 0) return false;
+        bool alive = false;
+        foreach (var m in player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values))
+        {
+            if (!m.Hostile || m.Variety is not { } v || !bossRows.Contains(v.Row)) continue;
+            if (m.Dead || m.Life <= 0) area.KilledBossRows.Add(v.Row);
+            else alive = true;
+        }
+        if (!alive && player.Instance?.World.HeldBackMonsters is { Count: > 0 } held)
+        {
+            foreach (var h in held)
+            {
+                if (h.Life > 0 && bossRows.Contains(h.Variety)) { alive = true; break; }
+            }
+        }
+        return !alive && bossRows.IsSubsetOf(area.KilledBossRows);
     }
 
     static async Task CheckBossDefeatedLocked(Player player, VaultArea area)
     {
         if (player.Instance.HasState(BossDeadFlag)) return;
-        bool bossAlive = false;
-        bool sawBoss = area.BossSeen;
-        foreach (var m in player.Area.Monsters.Values)
-        {
-            if (!IsVaultBoss(m.Variety?.Id)) continue;
-            sawBoss = true;
-            if (Alive(m)) { bossAlive = true; break; }
-        }
-        if (!bossAlive && player.Instance.World.HeldBackMonsters is { Count: > 0 } held)
-        {
-            foreach (var h in held)
-            {
-                var v = Monsters.Find(h.Variety.ToString());
-                if (!IsVaultBoss(v?.Id)) continue;
-                sawBoss = true;
-                if (h.Life > 0) { bossAlive = true; break; }
-            }
-        }
-        area.BossSeen = sawBoss;
-        if (bossAlive || !sawBoss) return;
+        if (!AreVaultBossesDefeated(player, area)) return;
         if (!player.Instance.SetState(BossDeadFlag)) return;
 
+        var members = Members(player).ToArray();
         foreach (var pile in area.Objects)
         {
             if (pile.Kind != ObjKind.TreasurePile || pile.Opened || player.Instance.ChestOpened(pile.X, pile.Y))
                 continue;
-            await SendWorldRecord(player, pile.Id,
-                InstanceEntities.TransitionableUpdate(pile.Id, (byte)pile.Def.TransitionableIndex, 2),
-                $"vault treasure pile 0x{pile.Id:x} unlocked at ({pile.X}, {pile.Y})");
+            var packet = InstanceEntities.TransitionableUpdate(pile.Id, (byte)pile.Def.TransitionableIndex, 2);
+            string log = $"vault treasure pile 0x{pile.Id:x} unlocked at ({pile.X}, {pile.Y})";
+            foreach (var member in members)
+            {
+                if (!IsPresented(member, pile.Id)) continue;
+                await SendForViewer(member, () => SendWorldRecord(member, pile.Id, packet, log));
+            }
         }
     }
 
@@ -654,14 +762,18 @@ public static class MapVaultMechanism
         area.ById.Remove(oldId);
         area.ById[openedId] = pile;
 
-        await SendWorldRemoval(player, oldId, null);
         var blob = BuildBlob(player, area, pile);
-        await SendWorldCreate(player, openedId,
-            () => InstanceEntities.CreateObject(openedId, InstanceEntities.ObjectTypeHash(pile.Def.Type), blob),
-            $"vault treasure pile 0x{openedId:x} opened at ({pile.X}, {pile.Y})",
-            wake: true, awaitBirth: false);
+        string log = $"vault treasure pile 0x{openedId:x} opened at ({pile.X}, {pile.Y})";
         foreach (var member in Members(player))
         {
+            if (!IsPresented(member, oldId)) continue;
+            await SendForViewer(member, async () =>
+            {
+                await SendWorldRemoval(member, oldId, null);
+                await SendWorldCreate(member, openedId,
+                    () => InstanceEntities.CreateObject(openedId, InstanceEntities.ObjectTypeHash(pile.Def.Type), blob),
+                    log, wake: true, awaitBirth: false);
+            });
             var presented = Presented.GetOrCreateValue(member);
             presented.Remove(oldId);
             presented.Add(openedId);
