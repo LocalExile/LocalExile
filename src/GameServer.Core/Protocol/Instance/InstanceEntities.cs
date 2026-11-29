@@ -848,7 +848,8 @@ public static partial class InstanceInventories
     /// S→C 0xc0 (dispatcher case 0x35, class 0x1431b4368, write 0x140b178b0): add an empty inventory. u8 manager
     /// (0x1421713e0: 0 = the player's, at instance+0xc890), u32 inventory id, inventory object (0x1421fb3d0 / reader
     /// 0x1421fb650: u8 kind +0x140, u8 Inventories.dat row +0x144, u8 width, u8 height, u8 flags, compact-int item count),
-    /// u8 +0x28, u8 +0x29. Flags bit 0: <see cref="Slot.SingleItem"/>, bit 1: <see cref="Slot.Equipment"/>. 0x141d65c80 files the id under its row; UI such as the flask bar looks it up by row (row 11).
+    /// u8 +0x28, u8 +0x29 (unused: no reader, GGG sends 0). Flags bit 0: <see cref="Slot.SingleItem"/>, bit 1:
+    /// <see cref="Slot.Equipment"/>. 0x141d65c80 files the id under its row; UI such as the flask bar looks it up by row (row 11).
     /// Each item (0x1421fc010): u32 id, u8 x, u8 y, the item (<see cref="Item.Wire"/>).
     /// </summary>
     public static byte[] AddInventory(uint inventoryId, Slot slot, byte manager = 0, IReadOnlyList<InventoryItem>? items = null,
@@ -1786,6 +1787,10 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
     /// Affliction's Wildwood specialisations and the 3.29 Bloodline classes, 0 = none.</summary>
     public byte Descendancy { get; init; }
 
+    /// <summary>The player's item-allocation key (Player +0x188): a WorldItem whose owner u32 equals it is allocated to
+    /// this player, and the ground label (0x140c998a0) colours others' allocated items while their timer runs. 0 = none.</summary>
+    public uint AllocationKey { get; init; }
+
     /// <summary>The Inventories component's index in the player object's component order (04 §3).</summary>
     public const byte InventoriesComponentIndex = 8;
 
@@ -1835,7 +1840,7 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
         w.WStr32(Name)
          .U8(ClassIndex)     // Characters.dat row; bit5 and bits6-7 are the ascendancy (0x14215d6d0)
          .U32(Experience)    // 0x141e85da0 → +0x18c; the level is derived from it (+0x1ac)
-         .U32(0)
+         .U32(AllocationKey) // +0x188: the item-allocation key (WorldItem owner)
          .U16(PortraitFrame) // +0x1a8: the portrait frame (MicrotransactionSocialFrameVariations Index, 0 = the default)
          .U16(Portrait)      // +0x1aa: the portrait variation (MicrotransactionCharacterPortraitVariations __col1, 0 = the class's)
          ;
@@ -1972,12 +1977,15 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
         foreach (var (_, stats) in s.ExtraStatSets) w.Stats(stats);   // and one stat list per additional set
     }
 
-    /// <summary>One Life pool (0x141e72410): u32 +0x30 current, u32 +0x10 reserved (flat), i16 +0x14 (reserved percent?),
-    /// u32 +0x28, u32 +0x40. The maximum is not in the blob: the client computes it from stats (Witch level 1: life 50,
-    /// mana 40). Live 2026-10-16: sending 50 in both u32 showed "Life 50/50 Reserved 50" and "Mana 50/40 Reserved 40", i.e.
-    /// +0x30 is current and +0x10 a reserve clamped to the maximum.</summary>
-    private static void Pool(BlobWriter w, uint current, uint reserved = 0) =>
-        w.U32(current).U32(reserved).U16(0).U32(0).U32(0);
+    /// <summary>One Life pool (0x141e72410): u32 +0x30 current, u32 +0x10 reserved (flat), i16 +0x14 reserved share in
+    /// 1/100 % (reserved = flat + ceil(max × it / 10000), 0x1401f2340), u32 +0x28, f32 +0x40 recharge delay: seconds
+    /// left before the pool recharges (the tick counts it down and starts the recharge at 0, 0x141e718c0). The maximum is not in the blob:
+    /// the client computes it from stats (Witch level 1: life 50, mana 40). Live 2026-10-16: sending 50 in both u32 showed
+    /// "Life 50/50 Reserved 50" and "Mana 50/40 Reserved 40", i.e. +0x30 is current and +0x10 a reserve clamped to the
+    /// maximum.</summary>
+    private static void Pool(BlobWriter w, uint current, uint reserved = 0, ushort reservedPermyriad = 0,
+        float rechargeDelay = 0) =>
+        w.U32(current).U32(reserved).U16(reservedPermyriad).U32(0).F32(rechargeDelay);
 }
 
 /// <summary>

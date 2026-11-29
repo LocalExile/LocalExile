@@ -87,8 +87,8 @@ public sealed class LoginServerSession(AccountService accounts)
         if (Session is null) return [];
         var characters = accounts.Characters(Session.AccountId);
         if (characters.Count == 0) return [];
-        // The u32 is probably the character's index on the character screen (0 for the first, the only one tested).
-        var chosen = characters[(int)Math.Min(play.Value, (uint)characters.Count - 1)];
+        // The u32 is the character's index in the 0x15 list (official servers: the character that enters is that entry).
+        var chosen = characters[(int)Math.Min(play.CharacterIndex, (uint)characters.Count - 1)];
         // Void characters are listed and cannot be entered, nor can those of a league that has ended or is not loaded.
         if (!HardcoreDeathRules.CanEnter(chosen) || !Leagues.CanEnter(chosen.League))
             return [CharacterList(), new U16Message(0x0f, ResultLeagueDoesNotExist)];
