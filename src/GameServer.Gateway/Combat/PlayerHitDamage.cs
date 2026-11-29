@@ -35,6 +35,7 @@ public static class PlayerHitDamage
             + (melee ? get(Stat.MeleeDamagePlusPct) : 0) + (area ? get(Stat.AreaDamagePlusPct) : 0)
             + (projectile ? get(Stat.ProjectileDamagePlusPct) : 0)
             + (supportTypes.Contains(64) || get(Stat.SkillGetsBrandDamageCritModifiers) != 0 ? get(Stat.SigilDamagePlusPct) : 0)
+            + (spell && get(Stat.IsTotem) != 0 ? get(Stat.TotemSpellsDamagePlusPct) : 0)
             + (spell || secondary ? 0 : DamageStats.SpellAttackIncrease(get, wieldingWand, retaliation))
             + additionalIncreased;
         // Iron Will: Strength's damage bonus applies to spell damage.
@@ -113,6 +114,12 @@ public static class PlayerHitDamage
             // its history, as the other elemental buckets are.
             if ((path.History & DamageTypeHistory.Elemental) != 0)
                 range = range.Scale(elementalMore * Math.Max(0, 1 + get(Stat.KeystoneElementalOverloadDamagePlusPctFinal) / 100.0));
+            if ((path.History & DamageTypeHistory.Cold) != 0
+                && get(Stat.OccultistColdDamagePlusPctFinal) is var occultistCold and not 0)
+                range = range.Scale(Math.Max(0, 1 + occultistCold / 100.0));
+            if ((path.History & DamageTypeHistory.Chaos) != 0
+                && get(Stat.OccultistChaosDamagePlusPctFinal) is var occultistChaos and not 0)
+                range = range.Scale(Math.Max(0, 1 + occultistChaos / 100.0));
             if ((path.History & additional.MaximumMore.History) != 0 && additional.MaximumMore.Percent != 0)
                 range = range with { Max = Math.Max(range.Min,
                     range.Max * Math.Max(0, 100d + additional.MaximumMore.Percent) / 100d) };
@@ -127,6 +134,16 @@ public static class PlayerHitDamage
         // per hit, so the skill's damage stats (its tooltip) carry it too; a totem's hits read its owner's stats.
         if (get(Stat.HierophantPassiveDamagePlusPctFinalPerTotem) is var perTotem and not 0)
             result = result.Scale(Math.Max(0, 1 + (double)perTotem * get(Stat.NumberOfActiveTotems) / 100));
+        // Aspect of Carnage (Berserker 40% / Ascendant 15%): "X% more Damage".
+        if (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
+            result = result.Scale(Math.Max(0, 1 + berserkerMore / 100.0));
+        // Trickster Polymath: "3% more Damage for each different type of Mastery you have Allocated" (1% Ascendant).
+        if (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0)
+            result = result.Scale(Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100));
+        // Saboteur Perfect Crime: triggered spells from Triggerbots deal less damage.
+        if (spell && supportTypes.Contains(36) && get(Stat.TriggeredSkillsTriggerFromTriggerbots) != 0
+            && get(Stat.TriggerbotsDamagePlusPctFinalWithTriggeredSpells) is var triggerbotMore and not 0)
+            result = result.Scale(Math.Max(0, 1 + triggerbotMore / 100.0));
         if (attack && additional.AttackMorePct is int attackMore and not 0)
             result = result.Scale(Math.Max(0, 1 + attackMore / 100d));
         return spell || charges == 1 ? result : result.Scale(charges);

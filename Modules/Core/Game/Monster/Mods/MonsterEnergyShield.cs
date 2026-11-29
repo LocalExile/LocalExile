@@ -196,8 +196,10 @@ public static partial class Game
 
     /// <summary>Unified monster death cleanup for ES, Temporal proximity shield counters, and charge buffs across
     /// hit, default melee, and damage-over-time kills.</summary>
-    public static void CleanupDeadMonsterLocked(GameArea area, uint id, SpawnedMonster m)
+    public static void CleanupDeadMonsterLocked(GameArea area, uint id, SpawnedMonster m, Player? reapHitOwner = null,
+        double? reapDamageEnd = null)
     {
+        SettleReapMarksOnDeathLocked(area, m, reapHitOwner, reapDamageEnd);
         MaimDotTaken.Remove(m);
         ClearMonsterEnergyShieldLocked(area, m);
         ClearMonsterWardLocked(area, id, m);

@@ -81,6 +81,7 @@ public static partial class Game
             changed = life != player.PlayerLife || mana != player.PlayerMana || shield != player.EnergyShield.Current;
             deathEpoch = player.IncomingHitEpoch;
             player.Frames.Area?.Life.Changed(player);
+            if (player.PlayerLife > 0) ReleaseDamageTakenTriggers(player, ProjectilesFor(player));
         }
         if (life > 0 && player.PlayerLife == 0)
             await PlayerDiedAtEpoch(player, "death from minion death damage", deathEpoch);

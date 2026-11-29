@@ -5,7 +5,7 @@ using GameServer.Core.World;
 /// resistance caps or turn a random chance into an average bonus. The caller rolls them once for each hit.</summary>
 public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int EnemyDamageExtraRolls = 0,
     int TripleDamageChance = 0, int DamageMorePct = 0, int InvertElementalResistanceChance = 0, int EnemyHitsNinetyResistanceChance = 0,
-    int DoubleDamageChance = 0, int SpellDoubleDamageChance = 0)
+    int DoubleDamageChance = 0, int SpellDoubleDamageChance = 0, bool ElementalTripleDamage = false)
 {
     public int EnemyPhysicalExtraRolls { get; init; }
 
@@ -14,7 +14,8 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         get(Stat.BaseChanceToDealTripleDamagePct), get(Stat.MarauderHiddenAscendancyDamagePlusPctFinal),
         get(Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance),
         get(Stat.EnemyHitsPctChanceToTreatElementalResistancesAs90Pct),
-        get(Stat.ChanceToDealDoubleDamagePct), get(Stat.SpellChanceToDealDoubleDamagePct))
+        get(Stat.ChanceToDealDoubleDamagePct), get(Stat.SpellChanceToDealDoubleDamagePct),
+        get(Stat.ElementalSkillsDealTripleDamage) != 0)
     {
         EnemyPhysicalExtraRolls = get(Stat.EnemiesExtraDamageRollsWithPhysicalDamage),
         DebilitateDamagePct = get(Stat.DebilitateDamagePlusPctFinal),
@@ -27,12 +28,14 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     /// <summary>One skill's hit: the skill's own chance to deal double damage (Heavy Strike's gem) adds to the player's,
     /// a spell adds spell_chance_to_deal_double_damage_%, and the final repeat of a spell adds Awakened Spell Echo's
     /// spell_echo_plus_chance_double_damage_%_final. Attribute-scaled skill stats use complete groups of ten.</summary>
-    public HitRollModifiers ForSkill(Func<uint, int> skill, bool spell, bool finalRepeat = false, int intelligence = 0) => this with
+    public HitRollModifiers ForSkill(Func<uint, int> skill, bool spell, bool finalRepeat = false, int intelligence = 0,
+        bool elementalSkill = false) => this with
     {
         DoubleDamageChance = ActorScale.Saturate((long)DoubleDamageChance + skill(Stat.ChanceToDealDoubleDamagePct)
             + (long)(Math.Max(0, intelligence) / 10) * skill(Stat.ChanceToDealDoubleDamagePctPer10Intelligence)
             + (spell ? SpellDoubleDamageChance : 0)
             + (spell && finalRepeat ? skill(Stat.SpellEchoPlusChanceDoubleDamagePctFinal) : 0)),
+        TripleDamageChance = ElementalTripleDamage && elementalSkill ? 100 : TripleDamageChance,
     };
 
     /// <summary>"Attacks with this Weapon deal Double Damage" (Paradoxica's weapon-local local_double_damage_with_attacks):

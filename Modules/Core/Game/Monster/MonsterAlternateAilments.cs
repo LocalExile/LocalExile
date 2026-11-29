@@ -212,7 +212,8 @@ public static partial class Game
 
     static List<(AlternateAilment A, RuleAilments.Instance Instance)> AlternateAilmentsOnHitLocked(SpawnedMonster m,
         DamagePacket damage, bool critical, double now, Func<uint, int> attacker, Random random, bool attack) =>
-        m.EntranceGrace ? [] : AlternateAilmentsOnHit(m.RuleAilments, damage, critical, m.MaxLife, now, attacker, name => m.Effects[name], random, attack);
+        m.EntranceGrace ? [] : AlternateAilmentsOnHit(m.RuleAilments, damage, critical, AilmentThresholdOf(m), now,
+            attacker, name => m.Effects[name], random, attack);
 
     /// <summary>A Scorch, Brittle or Sap from a source that is no hit ("Scorch Enemies when you Block their Damage"):
     /// the ailment's set effect (10%, +2%, 6%) through the effect modifiers, up to its cap, for 4 s.</summary>

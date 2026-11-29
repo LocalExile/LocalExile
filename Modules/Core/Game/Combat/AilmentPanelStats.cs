@@ -57,6 +57,7 @@ public static class AilmentPanelStats
         new(Stat.SupportSpiritStrikeDamagePlusPctFinal), new(Stat.SupportStormBarrierDamagePlusPctFinal),
         new(Stat.SupportPureShockDamagePlusPctFinal), new(Stat.SupportBloodThirstDamagePlusPctFinal),
         new(Stat.SupportSpellCascadeDamagePlusPctFinal), new(Stat.SupportBarrageDamagePlusPctFinal),
+        new(Stat.SupportRainProjectileDamagePlusPctFinal),
         new(Stat.SupportTrapDamagePlusPctFinal), new(Stat.SupportTrapAndMineDamagePlusPctFinal),
         new(Stat.SupportClustertrapDamagePlusPctFinal), new(Stat.SupportMultithrowDamagePlusPctFinal),
         new(Stat.SupportGemMineDamagePlusPctFinal), new(Stat.SupportRemoteMine2DamagePlusPctFinal),
@@ -178,6 +179,10 @@ public static class AilmentPanelStats
             more.Add(new(Stat.CorrosiveShroudPoisonDamagePlusPctFinalWhileAccumulatingPoison));
         }
         if (ailmentType == DamageType.Physical) more.Add(new(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
+        if (get(Stat.OccultistColdDamagePlusPctFinal) != 0)
+            more.Add(new(Stat.OccultistColdDamagePlusPctFinal, DamageTypeHistory.Cold));
+        if (get(Stat.OccultistChaosDamagePlusPctFinal) != 0)
+            more.Add(new(Stat.OccultistChaosDamagePlusPctFinal, DamageTypeHistory.Chaos));
         // Elemental Overload: "Ailments never count as being from Critical Strikes" for as long as the keystone is
         // allocated, so the critical rows lose the critical ailment multipliers (the application side rolls the hit's
         // chance instead of a critical strike's guaranteed one, MonsterIgnites.Settings.NeverFromCrit).
@@ -216,7 +221,13 @@ public static class AilmentPanelStats
             * (ailment == "bleeding" ? Math.Max(0, 1 + get(Stat.ActiveSkillBleedingDamagePlusPctFinal) / 100.0)
                 * Math.Max(0, 1 + get(Stat.PunctureBleedingDamagePlusPctFinal) / 100.0) : 1)
             // Crimson Dance: "50% less Damage with Bleeding" (ReminderTextKeystoneCrimsonDance).
-            * (ailment == "bleeding" && get(Stat.KeystoneCrimsonDance) != 0 ? .5 : 1);
+            * (ailment == "bleeding" && get(Stat.KeystoneCrimsonDance) != 0 ? .5 : 1)
+            // Aspect of Carnage (Berserker 40% / Ascendant 15%): "X% more Damage".
+            * (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0
+                ? Math.Max(0, 1 + berserkerMore / 100.0) : 1)
+            // Trickster Polymath: "X% more Damage for each different type of Mastery you have Allocated".
+            * (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0
+                ? Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100) : 1);
         var typed = DamageTypes.ConversionOrder.Select(type => (History: DamageTypes.HistoryOf(type), Increased: get(Stat.Of(Slug(type) + "_damage_+%")))).ToArray();
         int elemental = get(Stat.ElementalDamagePlusPct);
         int attackElemental = attack ? get(Stat.ElementalDamageWithAttackSkillsPlusPct) : 0;

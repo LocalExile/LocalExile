@@ -220,7 +220,7 @@ public static partial class Game
         double spawnTime = AreaTime(player) + 0.3;
         for (int i = 0; i < spawnPoints.Count; i++)
         {
-            while (Current() && AreaTime(player) < spawnTime) await Task.Delay(16);
+            while (Current() && AreaTime(player) < spawnTime) await AreaDelay(player, 0.016);
             if (!Current()) break;
             spawnTime = AreaTime(player) + 0.2;
             var spawnAt = spawnPoints[i];
@@ -590,7 +590,8 @@ public static partial class Game
 
                 var hitRolls = HitRollsFor(playerStats);
                 int SkillStat(uint k) => skillStats.GetValueOrDefault(k);
-                var damageRoll = (hitRolls.WithoutDamageScaling()).ForSkill(SkillStat, spell: false).ForWeapon(local);
+                var damageRoll = hitRolls.WithoutDamageScaling().ForSkill(SkillStat, spell: false,
+                    elementalSkill: IsElementalSkill(player, gem.Effect)).ForWeapon(local);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
                 foreach (var (id, m, targetAt) in victims)

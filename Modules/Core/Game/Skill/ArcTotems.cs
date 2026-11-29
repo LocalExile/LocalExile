@@ -177,7 +177,8 @@ public static partial class Game
         var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
         var penetration = Penetration.Of(caster, Stats, false, skill.Stats);
         var resistance = HitResistMods(caster, skill.Stats);
-        var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: true);
+        var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: true,
+            elementalSkill: IsElementalSkill(player, skill.Effect));
         int range = Get(Stat.ArcChainDistance);
         int chains = Math.Max(0, Get(Stat.NumberOfChains));
         string? effect = SkillsFor(player).EffectId(skill.Effect);
@@ -185,7 +186,7 @@ public static partial class Game
         void Land(uint id, int remaining, (int X, int Y) from)
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;
-            if (m.Invulnerable || MonsterBlocks(m, AreaRng(player), spell: true)) return;
+            if (m.Invulnerable || MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats)) return;
             double more = damageMore * Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
             var addedPhysical = PoachersAddedPhysical(m, now);
             var contactHit = addedPhysical.IsZero ? hit : damageContext.Hit(

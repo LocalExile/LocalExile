@@ -389,6 +389,11 @@ static class VendorsFeature
     // (an NPC sale) opens the sell window. Being tested.
     internal static async Task OpenNpcSale(Player player, SpawnedNpc npc)
     {
+        if (player.Trade is not null)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} sell items with {npc.Npc.Name}: refused (player trade is open)");
+            return;
+        }
         player.Shop = null;
         if (player.Sale is not null) await CloseSale(player, accepted: false);
         uint mine = NpcShops.FirstTabId + 0x10, theirs = mine + 1;

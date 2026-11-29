@@ -115,7 +115,7 @@ public static partial class Game
                 ClientHasQuestFlag(online, "HaveCleansingFireMapDeviceAlteration"));
         }
         var save = CharacterSaves.Load(map.Owner);
-        var stash = AccountStash.For(AccountStash.Key(map.Owner, league), Program.Items);
+        var stash = AccountStash.For(AccountStash.Key(CharacterSaves.AccountOf(map.Owner) ?? map.Owner, league), Program.Items);
         var lqfs = new HashSet<int>(stash.LeagueQuestFlags);
         var qfs = save?.QuestFlags ?? [];
         return ResolveEnvoySpawnStat(map.Area.Tier, map.Mods.MapRarity, lqfs,
@@ -148,11 +148,34 @@ public static partial class Game
         MapMods mods, uint instanceSeed)
     {
         // The atlas: the active preset's nodes (HardMode vectors in a HardMode league), composed by the tree's rules.
-        var presets = CharacterSaves.Load(owner)?.AtlasPassivePresets ?? [];
-        int preset = AtlasActivePreset(owner, presets);
+        IReadOnlyList<IReadOnlyList<ushort>> presets;
+        int preset;
+        var online = Program.InGame.Keys.FirstOrDefault(p =>
+            !p.Closed && string.Equals(Program.CharacterName(p), owner, StringComparison.OrdinalIgnoreCase));
+        if (online is not null)
+        {
+            presets = online.Character.AtlasPassives;
+            preset = AtlasActivePreset(online);
+        }
+        else
+        {
+            var stash = AccountStash.For(AccountStash.Key(CharacterSaves.AccountOf(owner) ?? owner, league), Program.Items);
+            if (LoadAccountAtlasPassives(stash) is { Presets.Count: > 0 } accountPassives)
+            {
+                presets = accountPassives.Presets;
+                preset = AtlasActivePreset(stash, presets);
+            }
+            else
+            {
+                presets = CharacterSaves.Load(owner)?.AtlasPassivePresets ?? [];
+                preset = AtlasActivePreset(owner, presets);
+            }
+        }
         var catalog = ServerLeagues.Resolve(null, league, LeagueCatalog.Startup).HardMode
             ? HardModeAtlasPassives : AtlasPassiveNodes;
-        var nodes = preset >= 0 ? presets[preset].Distinct().Select(id => catalog.Find(id)).OfType<AtlasPassives.Node>().ToList() : [];
+        var nodes = preset >= 0 && preset < presets.Count
+            ? presets[preset].Distinct().Select(id => catalog.Find(id)).OfType<AtlasPassives.Node>().ToList()
+            : [];
         var atlas = global::AtlasStats.Compose(nodes);
         const uint randomNotables = Stat.MapXAdditionalRandomUnallocatedNotables;
         long count = (long)atlas.GetValueOrDefault(randomNotables) + ComposeMapDisplayStats(mods, atlas).GetValueOrDefault(randomNotables);

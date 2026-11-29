@@ -127,11 +127,31 @@ public static class LevelGenerator
     /// (<c>Metadata/Terrain/Leagues/Expedition/encounter.arm</c>). The official 0x1d of an Expedition map sends
     /// <c>04 00</c> (Faction2, the encounter row).
     /// </para>
+    /// <para>
+    /// Ported: MercenaryPlugin (3.29.3d factory <c>0x141d93140</c> → <c>0x141f51610</c>), whose state is exactly one byte,
+    /// a MercenaryClasses row (a row past the table gives none); its push (<c>0x141f517b0</c>) adds that row's
+    /// TerrainFeature (<c>+0x1c</c>), the class's camp room (<c>MercenaryEncounterWitch1</c> … <c>Duelist2</c>), once.
+    /// Without <paramref name="table"/> the row is unknown.
+    /// </para>
     /// </summary>
-    public static string? LeaguePluginFeature(string? pluginId, ReadOnlySpan<byte> state) => pluginId switch
+    public static string? LeaguePluginFeature(string? pluginId, ReadOnlySpan<byte> state, Func<string, RawDat>? table = null)
     {
-        "ExpeditionPlugin" when state.Length >= 2 && (state[0] & 0x03) == 0 && state[0] >> 2 < 4 => "ExpeditionEncounter",
-        _ => null,
+        if (!PortsLeaguePlugin(pluginId, state)) return null;
+        if (pluginId == "ExpeditionPlugin") return "ExpeditionEncounter";
+        if (table is null) return null;
+        var classes = table("MercenaryClasses");
+        if (state[0] >= classes.Count || classes.Ref(state[0], 0x1c) is not (var feature and >= 0)) return null;
+        var features = table("ExtraTerrainFeatures");
+        return feature < features.Count ? features.String(feature, 0) : null;
+    }
+
+    /// <summary>Whether a listed terrain plugin's state is one whose extra terrain feature is ported
+    /// (<see cref="LeaguePluginFeature"/>): the client and the server then build the same level from it.</summary>
+    public static bool PortsLeaguePlugin(string? pluginId, ReadOnlySpan<byte> state) => pluginId switch
+    {
+        "ExpeditionPlugin" => state.Length >= 2 && (state[0] & 0x03) == 0 && state[0] >> 2 < 4,
+        "MercenaryPlugin" => state.Length == 1,
+        _ => false,
     };
 
     // The ordinary Mirror uses the default Affliction terrain variant and leaves the underlying tiles unchanged.
@@ -154,7 +174,11 @@ public static class LevelGenerator
         foreach (var (id, state) in pluginStates ?? new Dictionary<ushort, byte[]>())
         {
             if (SupportsPluginState(id, state, area.TerrainPlugin, area.TerrainPluginId)) continue;
-            if (id != area.TerrainPlugin && LeaguePluginFeature(area.PluginName?.Invoke(id), state) is { } row) { pluginRows.Add(row); continue; }
+            if (id != area.TerrainPlugin && area.PluginName?.Invoke(id) is var name && PortsLeaguePlugin(name, state))
+            {
+                if (LeaguePluginFeature(name, state, area.Table) is { } row) pluginRows.Add(row);
+                continue;
+            }
             throw new NotSupportedException($"{area.Id}: terrain plugin {id}'s state is not ported (the area's plugin is {area.TerrainPluginId ?? "none"})");
         }
         rng ??= new LevelRandom(seed, area.RandomnessDisabled) { Log = [] };

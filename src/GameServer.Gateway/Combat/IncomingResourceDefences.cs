@@ -14,7 +14,11 @@ public static class IncomingResourceDefences
     // Final more/less damage-taken stats modules handed over, in the order they were handed over.
     static volatile uint[] _finalTaken = [];
     static readonly object FinalTakenLock = new();
+    static readonly FinalStatMultipliers HitMultipliers = new();
     static readonly FinalStatMultipliers OverTimeMultipliers = new();
+
+    /// <summary>Registers a stat that applies a final multiplier to incoming hit damage only.</summary>
+    public static IDisposable HandOverHitMoreStat(uint stat) => HitMultipliers.Register(stat);
 
     /// <summary>Registers a stat that applies a final multiplier to incoming damage over time only.</summary>
     public static IDisposable HandOverOverTimeMoreStat(uint stat) => OverTimeMultipliers.Register(stat);
@@ -87,6 +91,8 @@ public static class IncomingResourceDefences
             int pct = get(extra[i]);
             if (pct != 0) value *= Math.Max(0m, 1 + pct / 100m);
         }
+        double hitMore = HitMultipliers.Factor(get);
+        if (hitMore != 1) value *= (decimal)hitMore;
         return (int)Math.Clamp(value, 0, int.MaxValue);
     }
 

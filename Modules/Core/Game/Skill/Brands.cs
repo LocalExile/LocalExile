@@ -1319,7 +1319,7 @@ public static partial class Game
         int attachedMorePct = BrandStat(brand.Gem.Stats, "sigil_attached_target_hit_damage_+%_final");
         int extraPen = BrandStat(playerStats, "storm_brand_attached_target_lightning_penetration_%")
             + BrandStat(playerStats, "sigil_attached_target_lightning_penetration_%");
-        var multipliers = BrandHitMultipliers(playerStats, brand.Gem);
+        var multipliers = BrandHitMultipliers(player, playerStats, brand.Gem);
         foreach (var (id, monster) in victims)
         {
             bool isBranded = id == brand.AttachedMonsterId;
@@ -1372,7 +1372,7 @@ public static partial class Game
         bool bypassPenalty = meteor.FromRecall && meteor.EffectId == "ArmageddonBrandAltY";
         int extraFirePen = BrandStat(playerStats, "armageddon_brand_attached_target_fire_penetration_%")
             + BrandStat(playerStats, "sigil_attached_target_fire_penetration_%");
-        var multipliers = BrandHitMultipliers(playerStats, meteor.Gem);
+        var multipliers = BrandHitMultipliers(player, playerStats, meteor.Gem);
 
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
@@ -1418,7 +1418,7 @@ public static partial class Game
             bool atMax = brand.Energy >= PenanceMaxEnergy;
             SpawnTempEffectLocked(player, state, at, atMax ? PenanceExplosionBigAo : PenanceExplosionSmallAo,
                 now + 0.45, bytes, (float)Math.Clamp(radius / 22.0, 0.5, 3.0));
-            var multipliers = BrandHitMultipliers(playerStats, brand.Gem);
+            var multipliers = BrandHitMultipliers(player, playerStats, brand.Gem);
 
             foreach (var (id, m) in player.Area.Monsters.ToArray())
             {
@@ -1473,7 +1473,7 @@ public static partial class Game
         (int X, int Y) primaryAt, IReadOnlyDictionary<uint, int> playerStats, double now, WorldRecordBuilder bytes)
     {
         int attachedMorePct = BrandStat(brand.Gem.Stats, "sigil_attached_target_hit_damage_+%_final");
-        var multipliers = BrandHitMultipliers(playerStats, brand.Gem);
+        var multipliers = BrandHitMultipliers(player, playerStats, brand.Gem);
 
         void ExplodeAt(uint centreId, SpawnedMonster centreMonster, (int X, int Y) centreAt, int energy)
         {
@@ -1527,6 +1527,12 @@ public static partial class Game
         double more = WintertideDotSupportMore.Aggregate(
             DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
             (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
+        if (Get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
+            more *= Math.Max(0, 1 + berserkerMore / 100.0);
+        if (Get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0)
+            more *= Math.Max(0, 1 + (double)perMastery * Get(Stat.NumberOfDifferentMasteries) / 100);
+        if (Get(Stat.OccultistColdDamagePlusPctFinal) is var occultistCold and not 0)
+            more *= Math.Max(0, 1 + occultistCold / 100.0);
         if (placement is not null)
         {
             increased += (double)Get(placement.Device.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
@@ -1722,7 +1728,7 @@ public static partial class Game
             }
             else
             {
-                if (!PayMana(player, spellSkillId, out mana, out life))
+                if (!PayMana(player, spellSkillId, out mana, out life, 100, triggered: true))
                 {
                     brand.TriggerRotation = (idx + 1) % linked.Count;
                     return;
@@ -1756,7 +1762,7 @@ public static partial class Game
         int radius = (int)Math.Round(SkillRadius(player, surgeGem.Stats, spell: true, surgeGem.Effect) * brand.OverchargeAreaMore);
         SpawnTempEffectLocked(player, state, at, PresentationOf(brand.Family).ExplosionAo, now + 0.55, bytes,
             (float)Math.Clamp(radius / 24.0, 0.7, 3.0));
-        var multipliers = BrandHitMultipliers(playerStats, surgeGem);
+        var multipliers = BrandHitMultipliers(player, playerStats, surgeGem);
 
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
@@ -1824,9 +1830,10 @@ public static partial class Game
     }
 
     static (HitRollModifiers Ordinary, HitRollModifiers Critical) BrandHitMultipliers(
-        IReadOnlyDictionary<uint, int> stats, SupportedGem gem)
+        Player player, IReadOnlyDictionary<uint, int> stats, SupportedGem gem)
     {
-        var ordinary = HitRollsFor(stats).ForSkill(gem.Stats.GetValueOrDefault, spell: true);
+        var ordinary = HitRollsFor(stats).ForSkill(gem.Stats.GetValueOrDefault, spell: true,
+            elementalSkill: IsElementalSkill(player, gem.Effect));
         return (ordinary, ordinary.ForCriticalStrike(true, stats, gem.Stats));
     }
 

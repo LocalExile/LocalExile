@@ -14,10 +14,10 @@ public static partial class Game
     {
         player.Instance?.Ground.Observe(player);
         {
+            PlayerInventories.SetClass(CharacterName(player), player.Character.ClassRow, player.Character.Id);   // before its items or save are first used
             using var availability = AscendancyPolicies.Enter(player,
                 CharacterSaves.Load(CharacterName(player))?.MainAscendancy?.Selection);
             CheckAscendancyClientCompatibility(player);
-            PlayerInventories.SetClass(CharacterName(player), player.Character.ClassRow);   // before its items are first used (start kit)
             ValidateSavedProgress(player, CharacterSaves.Load(CharacterName(player)));
             // Existing items must load successfully before LoadProgress can migrate gold or normalize passives.
             // A new character's start kit is built and saved only after the read-only progress preflight above succeeds.

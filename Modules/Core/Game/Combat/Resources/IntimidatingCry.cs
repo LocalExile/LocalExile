@@ -145,7 +145,7 @@ public static partial class Game
         double now = AreaTime(player);
         int key = CooldownKey(player, source.Effect, source.Level);
         var cooldown = CooldownStateLocked(player, key, plan, now);
-        if (!cooldown.Ready || !PayMana(player, source.Id, out _, out uint lifeCost)) return null;
+        if (!cooldown.Ready || !PayMana(player, source.Id, out _, out uint lifeCost, 100, triggered: true)) return null;
         if (!cooldown.TryUse(now, plan)) return null;
         loss.Consumed = true;
         loss.LifeCost = lifeCost;
@@ -358,7 +358,22 @@ public static partial class Game
             seismicArea = cry.SeismicArea;
         }
         SyncExertedAttackBuffsLocked(player);
+        int totalWarcries = (intimidating ? 1 : 0) + (seismicArea.HasValue ? 1 : 0)
+            + (ancestralTargets > 0 ? 1 : 0) + (rallyingDamage.HasValue ? 1 : 0)
+            + (MeleeWarcryTriggersFor(attack)?.Count ?? 0);
+        ExertedAttackSelfHitLocked(player, totalWarcries, AreaTime(player));
         return (intimidating, seismicArea, ancestralTargets, rallyingDamage);
+    }
+
+    static void ExertedAttackSelfHitLocked(Player player, int totalWarcries, double now)
+    {
+        if (totalWarcries <= 0 || player.PlayerLife == 0) return;
+        int pct = PlayerStatValues(player).GetValueOrDefault(Stat.SelfPhysicalDamageOnSkillUsePctMaxLifePerWarcryExertingAction);
+        if (pct <= 0) return;
+        int physical = (int)Math.Clamp((long)player.PlayerMaxLife * pct * totalWarcries / 100, 0, int.MaxValue);
+        if (physical > 0)
+            ApplyImmediateSelfHitLocked(player, GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, physical, physical),
+                now, "death from Echoes of Creation self-damage");
     }
 
     static bool WarcryCanExert(Player player, ushort skill, int effect)

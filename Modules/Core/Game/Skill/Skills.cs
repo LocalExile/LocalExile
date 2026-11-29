@@ -557,9 +557,14 @@ public static partial class Game
             if (SkillsFor(player).IsSpell(effect) && !SkillsFor(player).IsAttack(effect) && Stat.SpellCriticalStrikeChance is var critKey)
                 stats[critKey] = SupportedCriticalChance(player, id);
             // The skill effects worn in the gem's Cosmetics tab slots: their stats (skill_art_variation …) on this skill only.
+            bool appliedSkillCosmetic = false;
             foreach (var (key, worn) in skillCosmetics)
                 if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(worn) is { } record && MtxEffects.Of(record.MtxTypeHash) is { } fx)
-                    foreach (var (k, v) in fx.Stats) stats[k] = v;
+                    foreach (var (k, v) in fx.Stats)
+                    {
+                        stats[k] = v;
+                        appliedSkillCosmetic = true;
+                    }
             // The derived stats the client reads in place of them (a hit effect, a surge, an ailment's art).
             foreach (var (k, v) in SkillCosmeticDerivedStats(player, stats)) stats[k] = v;
             // A Crucible weapon's "Flicker Strike and Vigilant Strike's Cooldown can be bypassed by Power Charges": the client
@@ -918,8 +923,8 @@ public static partial class Game
             {
                 Publish(Stat.ManaCost, 0);
             }
-            else if (Math.Clamp(Get(Stat.BaseAttackSkillCostLifeInsteadOfManaPct), 0, 100) is int split and > 0
-                && skills.IsAttack(effect) && own.TryGetValue(Stat.ManaCost, out int baseMana))
+            else if (ManaRecoveryRules.LifeCostSplitPct(Get, skills.IsAttack(effect)) is int split and > 0
+                && own.TryGetValue(Stat.ManaCost, out int baseMana))
             {
                 var (remainingMana, _, convertedLife) = ManaRecoveryRules.SplitCostToLife(
                     baseMana, Get, skills.IsChannelled(effect),
@@ -989,6 +994,11 @@ public static partial class Game
                 int ThrowStat(uint key) => GolemStat(supported.Stats, key) + GolemStat(playerStats, key);
                 int throwSpeed = PlacedThrowIncrease(ThrowStat, placed.Mine, frenzy, PlacedWeaponThrowSpeed(player, ThrowStat, placed.Mine));
                 Publish(placed.Mine ? Stat.VirtualMineThrowingSpeedPlusPct : Stat.VirtualTrapThrowingSpeedPlusPct, throwSpeed);
+                string? placedEffect = SkillsFor(player).EffectId(effect);
+                if (IsLightningSpireTrap(placedEffect))
+                    Publish(Stat.LightningTowerTrapIntervalDurationMs, LightningSpireInterval(player, ThrowStat));
+                if (IsSeismicTrap(placedEffect))
+                    Publish(Stat.PhysCascadeTrapIntervalDurationMs, SeismicTrapInterval(player, ThrowStat));
                 if (Get(Stat.TrapTriggerRadiusPlusPct) is int triggerPct and not 0)
                     Publish(Stat.VirtualTrapTriggerRadiusPlusPct, triggerPct);
                 if (Get(Stat.ThrowTrapsInCircleRadius) is int circleRadius and > 0)
@@ -1030,6 +1040,16 @@ public static partial class Game
             }
             if (SkillsFor(player).FindByRow(id, effect, supported.Level, [.. stats.Select(kv => (kv.Key, kv.Value))]) is { } skill)
             {
+                if (appliedSkillCosmetic && Stat.SkillArtVariation is var extraArtKey
+                    && stats.TryGetValue(extraArtKey, out int extraArt) && extraArt != 0 && skill.ExtraStatSets.Count > 0)
+                    skill = skill with
+                    {
+                        ExtraStatSets =
+                        [
+                            .. skill.ExtraStatSets.Select(set => (set.Row,
+                                (IReadOnlyList<(uint, int)>)[.. set.Stats.Where(s => s.Item1 != extraArtKey), (extraArtKey, extraArt)]))
+                        ]
+                    };
                 // Per gem, every time a stat rebuild walks the bar: 1264 lines (up to 64 in one second) in a 3-minute
                 // fight, ~45 KB/s of log, which the rebuild then waited on. Only under Game_TRACE=skills.
                 if (ServerTrace.Skills)
@@ -1986,7 +2006,7 @@ public static partial class Game
         }
         double now = AreaTime(player);
         foreach (var fighter in player.Summons.Fighters.Values.Where(g => gone.Contains(g.Source)).ToArray())
-            RemoveSummonLocked(player, fighter, now);
+            RetireSummonWithDeathEffectsLocked(player, fighter, now);
         foreach (var golem in player.Golems.All.Values.Where(g => gone.Contains(g.Source)).ToArray())
             RemoveGolemLocked(player, golem, now);
         player.Golems.Waiting.RemoveAll(w => gone.Contains(w.Saved.Skill));
@@ -2004,6 +2024,7 @@ public static partial class Game
         }
         foreach (var ground in player.Placed.Grounds.Where(g => gone.Contains(g.Source)).ToArray())
         {
+            ground.Cancelled = true;
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.Object), "placed ground source removed", WorldId: ground.Object, RemovesObject: true));
             player.Placed.Grounds.Remove(ground);
         }

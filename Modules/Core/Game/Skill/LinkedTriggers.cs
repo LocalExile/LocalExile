@@ -172,7 +172,7 @@ public static partial class Game
             if (release is null) continue;
             if (gem.Supports.FirstOrDefault(s => SupportHas(s, spellFlag)
                     && (supportEffect is null || s.Effect.Id == supportEffect)) is not { } trigger) continue;
-            if (!PayMana(player, spell.Skill, out uint mana, out uint life))
+            if (!PayMana(player, spell.Skill, out uint mana, out uint life, 100, triggered: true))
             {
                 state.Rotation[key] = (source.Spells, (index + 1) % source.Spells.Length);
                 return false;

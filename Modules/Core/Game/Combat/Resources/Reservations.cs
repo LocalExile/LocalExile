@@ -102,11 +102,17 @@ public static partial class Game
     public static void ClampReservedResources(Player player)
     {
         int reserved = ReservedMana(player);
-        if (player.Pools.ArmourPctPer50ReservedMana != 0
+        bool radiantChanged = RadiantFaithReservationChanged(player);
+        if (radiantChanged || player.Pools.ArmourPctPer50ReservedMana != 0
             && ReservedManaArmourIncrease(reserved, player.Pools.ArmourPctPer50ReservedMana) != player.Pools.ArmourPctFromReservedMana)
         {
             player.Pools = PoolsFor(player, player.Pools.Level);
             player.AuraStatsDirty = true;
+            if (radiantChanged)
+            {
+                player.EnergyShield.SetMaximum(player.Pools.EnergyShield);
+                MarkPlayerStats(player, PlayerStatStep.Sources);
+            }
         }
         player.PlayerMana = Math.Min(player.PlayerMana, (uint)Math.Max(0, (long)player.Pools.Mana - reserved));
         player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));

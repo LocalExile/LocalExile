@@ -81,7 +81,9 @@ public static partial class Game
         || get(Stat.DamagePlusPctAgainstEnemiesMarkedByYou) != 0
         || get(Stat.LeechMasteryHitDamagePlusPctFinalVsLeechImmune) != 0
         || get(Stat.PassiveMasteryHitAilmentDamagePlusPctFinalVsEnemiesWith5PlusPoisons) != 0
-        || get(Stat.ViperStrikeAttackDamagePerPoisonOnEnemyPlusPct) != 0;
+        || get(Stat.ViperStrikeAttackDamagePerPoisonOnEnemyPlusPct) != 0
+        || get(Stat.MaximumAddedPhysicalDamagePerImpaledOnEnemy) > 0;
+
 
     static int ShieldedEnemyChaosMore(Func<uint, int> get) =>
         get(Stat.PassiveMasteryChaosDamagePlusPctFinalAgainstEnemiesWithEnergyShield) is int mastery and not 0
@@ -103,6 +105,7 @@ public static partial class Game
         }
         internal DamagePacket? AilmentTargetFlatDamage { get; init; }
         internal DamageRange AddedPhysical { get; init; }
+        internal DamageRange AddedFire { get; init; }
         internal double AilmentMore => DamageFactor(OpportunisticMore) * DamageFactor(PoisonMore);
         internal double HitMore => AilmentMore * DamageFactor(LeechImmuneMore);
     }

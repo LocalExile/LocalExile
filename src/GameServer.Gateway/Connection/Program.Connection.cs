@@ -416,7 +416,17 @@ public partial class Program
                 // The character has left the game with its save written (not an area change, whose next connection holds
                 // it already). It is still listed in game here, so a login of it waits on Ended below. Not for a
                 // connection that never loaded it (a refused login): another one may still hold the character.
-                if (saved && prepared && !left.TransferAccepted) await GameEvents.RunCharacterAtRest(left);
+                if (saved && prepared && !left.TransferAccepted)
+                {
+                    await GameEvents.RunCharacterAtRest(left);
+                    string leftName = CharacterName(left);
+                    if (!InGame.Keys.Any(other => !ReferenceEquals(other, left) && !other.Closed
+                        && string.Equals(CharacterName(other), leftName, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        PlayerInventories.Invalidate(leftName);
+                        CharacterEquipmentState.Replaced(leftName);
+                    }
+                }
                 if (InGame.TryRemove(left, out _)) WindowsTimerResolution.Release();
                 ForgetCommands(left);
                 Client.Release(left);
