@@ -694,7 +694,7 @@ public static partial class Game
                 ? LeechSources.Coefficients("energy_shield", LeechStat, !spell, weaponLocal is null ? null : weaponLocal.GetValueOrDefault)
                 : DamagePacket.Empty;
             double addedDamageEffectiveness = catalog.DamageCoefficients(effect, skillLevel).Added / 10000d;
-            bool canAddPhysical = !rawDamage.IsZero && Raw(Stat.BaseDealNoDamage) == 0 && addedDamageEffectiveness > 0;
+            bool canAddDamage = !rawDamage.IsZero && Raw(Stat.BaseDealNoDamage) == 0 && addedDamageEffectiveness > 0;
             var profile = BuildHitProfile(0);
             if (ignitedIncrease != 0 && (modified.MaxTotal > 0 || versusIgnited.MaxTotal > 0))
             {
@@ -735,13 +735,15 @@ public static partial class Game
                 return new(ignite, bleed, poison, chance, AilmentStat(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies),
                     penetration, lifeLeech, shieldLeech)
                 {
-                    HitWithAddedPhysical = canAddPhysical ? WithAddedPhysical : null,
+                    HitWithAddedDamage = canAddDamage ? WithAddedDamage : null,
                 };
 
-                DamagePacket WithAddedPhysical(DamageRange added)
+                DamagePacket WithAddedDamage(DamageRange physical, DamageRange fire)
                 {
-                    var (hit, ignitedHit) = ResolveDamage(rawDamage.Add(DamageType.Physical,
-                        added.Scale(addedDamageEffectiveness)), extraDamage);
+                    var additional = rawDamage;
+                    if (!physical.IsZero) additional = additional.Add(DamageType.Physical, physical.Scale(addedDamageEffectiveness));
+                    if (!fire.IsZero) additional = additional.Add(DamageType.Fire, fire.Scale(addedDamageEffectiveness));
+                    var (hit, ignitedHit) = ResolveDamage(additional, extraDamage);
                     if (extraDamage != 0) hit = ignitedHit;
                     return spell ? hit : Volatility.Apply(hit, name => mods[name] + Raw(name));
                 }

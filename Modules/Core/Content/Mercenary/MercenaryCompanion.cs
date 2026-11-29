@@ -301,6 +301,7 @@ public sealed partial class MercenaryModule
                 }
                 loadoutNpcs.Remove(player);
             }
+            hideoutBanners.Remove(player);
             lastEntitySync.Remove(player);
             lastPlayerSnapshot.Remove(player);
         }

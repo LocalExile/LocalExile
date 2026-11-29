@@ -29,6 +29,7 @@ public static partial class Game
     /// <summary>A player enters: the area's stash, guild stash and bench are theirs to open, and its objects block them.</summary>
     public static async Task EnterAreaFixtures(Player player)
     {
+        AttachFrostWallBlockers(player);
         var fixtures = FixturesOf(player);
         if (fixtures.Stash != 0) (player.StashObject, player.StashAt) = (fixtures.Stash, fixtures.StashAt);
         if (fixtures.GuildStash != 0) (player.GuildStashObject, player.GuildStashAt) = (fixtures.GuildStash, fixtures.GuildStashAt);

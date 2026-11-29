@@ -48,6 +48,8 @@ public static class MercenaryWire
         QuietStates = [7, 0, 0, 1], DuelStates = [2, 0, 0, 1], HiredStates = [0, 1, 0, 1],
         // encounter_state 8, "Party Member idle" in Mercenary.ot: the companions that wait beside the main Mercenary.
         PartyIdleStates = [8, 0, 0, 1],
+        // hired_state 2, "Inactive follower e.g. town or hideout" in Mercenary.ot: a permanent Mercenary at its standard.
+        WaitingStates = [0, 2, 0, 1],
         // encounter_state 3, "Duel failed": the client plays the Mercenary's beat-player line and hides its minimap icon.
         FailedStates = [3, 0, 0, 1];
 

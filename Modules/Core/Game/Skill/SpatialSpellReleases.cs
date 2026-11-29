@@ -28,7 +28,7 @@ public static partial class Game
 
     static bool SpatialSpellEffect(string? effect) =>
         IsPurifyingFlame(effect) || IsWaveOfConviction(effect) || IsGroundBladeBlast(effect) || IsBladeBlastOfUnloading(effect)
-            || IsCracklingLance(effect) || effect is "LightningConduitAltX" or ManabondEffect || IsVortex(effect)
+            || IsCracklingLance(effect) || effect is ConduitOfTheHeavens or ManabondEffect || IsVortex(effect)
             || effect is "FlameSurge" or "FlameSurgeAltX" or ArcSurgingEffect or TrarthanBargain
             || ShockNovaEffect(effect) || GlacialCascadeEffect(effect) || effect == DivineRetributionEffect
             || IsVoltaxicBurst(effect);
@@ -107,16 +107,10 @@ public static partial class Game
                             repeat: repeat, damageMore: damageMore, radiusOverride: radius, criticalRoll: critical,
                             sacrifice: sacrifice, triggeredCurrent: CurrentSource, brandedTarget: brandedTarget,
                             hitAndAilmentMore: scale * beidatMore)), repeat);
-                else if (effect == "LightningConduitAltX")
+                else if (effect == ConduitOfTheHeavens)
                 {
                     int radius = Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius));
-                    double now = ProjectileWorldTime(Player);
-                    var selected = Player.Area.MonstersNear(aim, radius)
-                        .Where(p => p.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, Invulnerable: false,
-                            Asleep: false, WorldHidden: false } && !MonsterAsleep(Player, p.Key))
-                        .Select(p => (Id: p.Key, Distance: Dist(p.Value.Walk.Position(now), aim)))
-                        .Where(p => p.Distance <= radius).OrderBy(p => p.Distance).ThenBy(p => p.Id)
-                        .Take(Math.Max(0, Own(Stat.LightningConduitMaxNumTargets))).Select(p => p.Id).ToHashSet();
+                    var selected = HeavensTargets(Player, aim, radius, Own(Stat.LightningConduitMaxNumTargets), ProjectileWorldTime(Player));
                     if (selected.Count > 0) Hit(aim, radius, targetFilter: (id, _) => selected.Contains(id));
                 }
                 else if (effect == ManabondEffect)
