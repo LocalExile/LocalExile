@@ -102,7 +102,14 @@ public sealed class SettlersIntegrityTests
             Assert.Equal(before, VillageStore.Load(account, league)!.RewardItems.ToArray());
 
             // 1. Both sessions Ctrl-click item 1 (the ring). Only the first claim may succeed; total rings granted across both = 1.
-            await rewards.HandleTakeRewardCtrlClickAsync(playerA, new(1, 0, 0));
+            Saves.PinSession(charA, account, league);
+            try
+            {
+                await rewards.HandleTakeRewardCtrlClickAsync(playerA, new(1, 0, 0));
+                var saved = SaveRows.LoadCharacter(Saves.Db, charA);
+                Assert.Contains(saved!.Inventories![PlayerInventories.MainInventory], i => i.Item.Type == ring.TypeHash);
+            }
+            finally { Saves.UnpinAndFlushSession(charA, account, league); }
             await rewards.HandleTakeRewardCtrlClickAsync(playerB, new(1, 0, 0));
             var removed = InstanceItems.InventoryChange(0x700, 1, [1], [], NpcShops.Manager);
             Assert.Contains(historyB.Lines(), line => line.EndsWith(Convert.ToHexString(removed), StringComparison.Ordinal));

@@ -183,7 +183,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
             : new[] { PlayerInventories.MainInventory };
 
         IReadOnlyDictionary<byte, PlayerInventories.Stacking>? stacked = null;
-        var removed = ClaimAvailable(session, [entry], _ =>
+        var removed = ClaimAvailable(player, session, [entry], _ =>
         {
             var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: true);
             if (preview.Values.Min(s => s.Left) > 0) return false;
@@ -259,7 +259,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         if (row == PlayerInventories.Cursor)
         {
             InventoryItem? added = null;
-            var removed = ClaimAvailable(session, [entry], _ =>
+            var removed = ClaimAvailable(player, session, [entry], _ =>
             {
                 if (items.Items(PlayerInventories.Cursor).Count > 0) return false;
                 added = items.Add(PlayerInventories.Cursor, 0, 0, rewardItem);
@@ -273,7 +273,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         }
 
         PlayerInventories.Placement? placement = null;
-        var removedEntries = ClaimAvailable(session, [entry], _entry =>
+        var removedEntries = ClaimAvailable(player, session, [entry], _entry =>
         {
             placement = items.PlaceIncoming(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, out _, expandedAllowed, allowDisplace);
             return placement is not null;
@@ -337,7 +337,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         }
 
         (InventoryItem Host, InventoryItem? Displaced)? result = null;
-        var removed = ClaimAvailable(session, [entry], _entry =>
+        var removed = ClaimAvailable(player, session, [entry], _entry =>
         {
             result = items.SocketItem(targetRow, cmd.TargetItemId, (int)cmd.SocketIndex, rewardItem, ShapeOf, items.NewItemId, out _);
             return result is not null;
@@ -392,7 +392,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         // Track pre-existing item IDs per row so newly created stacks merged within this batch are never sent in removedIds.
         var preExistingByRow = targetRows.ToDictionary(r => r, r => items.Items(r).Select(i => i.Id).ToHashSet());
 
-        var removedEntries = ClaimAvailable(session, candidates, entry =>
+        var removedEntries = ClaimAvailable(player, session, candidates, entry =>
         {
             var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: true);
             if (preview.Values.Min(s => s.Left) > 0) return false;
@@ -471,7 +471,8 @@ public sealed class VillageRewardsService(IOperationsHost host)
 
     // Reward rows are immutable and both town hosts preserve their instances across snapshot copies.
     // A later shipment can reuse both the numeric ID and the serialized item after the old slot empties.
-    List<RewardEntry> ClaimAvailable(OpenRewardSession session, IReadOnlyList<RewardEntry> candidates, Func<RewardEntry, bool> tryPlace)
+    List<RewardEntry> ClaimAvailable(Player player, OpenRewardSession session,
+        IReadOnlyList<RewardEntry> candidates, Func<RewardEntry, bool> tryPlace)
     {
         var removed = new List<RewardEntry>(candidates.Count);
         var left = new List<RewardEntry>();
@@ -495,6 +496,8 @@ public sealed class VillageRewardsService(IOperationsHost host)
                     removed.Add(entry);
                 }
                 if (remaining.Count == snap.RewardItems.Count) return (null, false);
+                // An active character keeps inventory writes in memory until leaving the area.
+                Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
                 return (snap with { RewardItems = snap.RewardItems.Where(remaining.Contains).ToList() }, true);
             }));
         }
