@@ -121,9 +121,10 @@ public sealed class UltimatumModule : IModule
     {
         if (Of(p) is not { } live || Npcs.Find(UltimatumTables.Trialmaster) is not { Supported: true } npc) return;
         var view = views.GetValue(p, _ => new());
-        // Npcs are private per connection. Re-entry discards its old object, while the shared trial stays in the instance.
+        // A new scene has a new inventory manager even if restored NPC ids happen to match the previous scene.
+        view.Preview = false;
         lock (p.Npcs)
-            if (view.Npc != 0 && !p.Npcs.ContainsKey(view.Npc)) { view.Npc = 0; view.Preview = false; }
+            view.Npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
         if (view.Npc == 0) view.Npc = await SpawnNpc(p, npc, live.X, live.Y, 0);
         // Object construction supplies globals.ultimatum_npc before ClientUltimatum resolves its anchor.
         await PlayerOf(p).Send(InstanceRulesets.Attach(InstanceUltimatum.RulesetRow));
@@ -131,7 +132,8 @@ public sealed class UltimatumModule : IModule
         try
         {
             if (live.Run.Current == UltimatumRun.Stage.Failed) await EndFight(p, live);
-            if (live.Run.Current != UltimatumRun.Stage.Waiting) await Present(p, live);
+            if (live.Run.Current is UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building
+                or UltimatumRun.Stage.Fighting or UltimatumRun.Stage.Complete) await Present(p, live);
         }
         finally { live.Gate.Release(); }
     }
@@ -143,6 +145,7 @@ public sealed class UltimatumModule : IModule
         try
         {
             if (!Owner(p, live)) return true;
+            if (live.Run.Current is UltimatumRun.Stage.Failed or UltimatumRun.Stage.Claimed) return true;
             if (live.Run.Open()) Keep(p, live);
             await Present(p, live);
             return true;
