@@ -629,6 +629,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Hexes and marks: Punishment Debilitate, Alchemist's/Sniper's/Poacher's Marks, Mark on Hit, Impending Doom,
   Cursed Ground, Hex Bloom's on-death transfer, Hextoad Bursting Toad and Royale hexes/marks.
   Docs: [11](../docs/protocol/11-skills.md) §12.
+- Doedre's Skin lowers the wearer's curse effect. The legacy socketed support lowers only the effigy's Hex effect.
 - Penance Mark spawns hostile, level-matched Shackled Phantasms on hit, with a shared one-second interval per target.
 - Pacify uses a fixed expiry rate and prevents the cursed enemy's outgoing damage during the last 40% of its duration.
 - Totems: Rejuvenation, Arc, projectile spells, supported summons, ballistas, Shockwave, Devouring and Decoy Totem

@@ -123,8 +123,10 @@ public static partial class Game
             + (definition.Mark ? Get(Stat.MarkSkillsCurseEffectPlusPct) : 0)
             + Get(Stat.Of(ReservationNames.GetValueOrDefault(effect, effect.ToLowerInvariant()) + "_curse_effect_+%"))
             + recipientEffects[Stat.CurseEffectOnSelfPlusPct] + addedEffect;
+        // Doedre's Skin supplies the curse pillar modifier globally. Its legacy support supplies it on the socketed Hex.
         double more = Math.Max(0, 1 + Own(Stat.SupportBlasphemyCurseEffectPlusPctFinal) / 100.0)
             * Math.Max(0, 1 + Own(Stat.SupportHextouchCurseEffectPlusPctFinal) / 100.0)
+            * Math.Max(0, 1 + Get(Stat.CursePillarCurseEffectPlusPctFinal) / 100.0)
             * Math.Max(0, 1 + recipientEffects[Stat.CurseEffectOnSelfPlusPctFinal] / 100.0)
             * Math.Max(0, 1 + recipientEffects[Stat.MapMonstersCurseEffectOnSelfPlusPctFinal] / 100.0)
             * effectMultiplier * (hexMaster ? .8 : 1);
