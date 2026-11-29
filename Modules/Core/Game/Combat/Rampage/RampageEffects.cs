@@ -156,7 +156,7 @@ public static partial class Game
         {
             double radius = job.Step.Kind == RampageExecution.StepKind.Corpses ? RampageExecution.CorpseRadius
                 : Math.Max(0, own.Get(Stat.ActiveSkillBaseAreaOfEffectRadius) is > 0 and var r ? r : RampageExecution.NearbyRadius)
-                    * Math.Sqrt(Math.Max(0, 100 + own.Get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)) / 100.0)
+                    * Math.Max(0, 1 + own.Get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100.0)
                     * job.Step.RadiusPercent / 100;
             (uint Id, SpawnedMonster Monster)[] targets;
             targets = player.Area.Monsters.Where(p => p.Value.Hostile && !p.Value.Dead
