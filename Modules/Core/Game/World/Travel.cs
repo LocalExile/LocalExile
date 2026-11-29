@@ -455,7 +455,7 @@ public static partial class Game
         var preferred = enteringArena ? departure : arrival;
         var fallback = enteringArena ? (transition.GridX, transition.GridY) : (transition.TeleportTo ?? arrival);
         if (VerifiedWalkableCheckpointCell(layout, preferred, fallback, player.Barrier) is { } cell
-            && !IsBossArenaRoom(RoomAt(layout, cell)))
+            && !IsBossArenaRoom(layout, RoomAt(layout, cell)))
             LocalGateCheckpoints.GetOrCreateValue(instance).Set(player, cell);
     }
 
@@ -550,7 +550,7 @@ public static partial class Game
         var fromRoom = RoomAt(layout, departure);
         var toRoom = RoomAt(layout, arrival);
         if (toRoom is not null && !ReferenceEquals(fromRoom, toRoom)
-            && (IsBossArenaRoom(toRoom) || RoomHasBossSpawnPoint(toRoom)))
+            && (IsBossArenaRoom(layout, toRoom) || RoomHasBossSpawnPoint(toRoom)))
             return true;
 
         // Unlabelled or generic gates (e.g. "Portal" in MapWorldsSanctuary / MapWorldsShrine, or dormant/unrisen bosses):
@@ -567,7 +567,7 @@ public static partial class Game
         return false;
     }
 
-    static bool IsBossArenaRoom(PlacedRoom? room)
+    static bool IsBossArenaRoom(AreaLayout layout, PlacedRoom? room)
     {
         if (room is null) return false;
         string path = room.Room.Path ?? "";
@@ -576,6 +576,9 @@ public static partial class Game
         if (file.EndsWith("_exit", StringComparison.OrdinalIgnoreCase)
             || file.Contains("entrance", StringComparison.OrdinalIgnoreCase)
             || file.Contains("entry", StringComparison.OrdinalIgnoreCase))
+            return false;
+        // Act 9 The Rotting Core (2_9_10_2): boss_2.arm is the safe Sin/Lilly Black Core hub room, not a boss arena.
+        if (layout.Id == DepravedTrinity.Area && file.Equals("boss_2", StringComparison.OrdinalIgnoreCase))
             return false;
         static bool HasToken(string value) =>
             value.Contains("boss", StringComparison.OrdinalIgnoreCase)
@@ -621,7 +624,7 @@ public static partial class Game
         // Leaving an explicit boss/arena room back into a non-arena room (e.g. MapWorldsShrine "Portal" out of pietycircle
         // or MapWorldsSanctuary boss -> boss_entrance_01) returns to the exterior checkpoint side.
         if (fromRoom is not null && toRoom is not null && !ReferenceEquals(fromRoom, toRoom)
-            && IsBossArenaRoom(fromRoom) && !IsBossArenaRoom(toRoom))
+            && IsBossArenaRoom(layout, fromRoom) && !IsBossArenaRoom(layout, toRoom))
             return true;
 
         // Multi-phase boss room return: leaving phase 2 (boss2 / boss_2) back to phase 1 (boss1 / boss_1 / map_boss_1),
