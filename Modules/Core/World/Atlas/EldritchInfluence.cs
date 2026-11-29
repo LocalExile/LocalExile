@@ -730,7 +730,7 @@ public static class EldritchInfluence
         foreach (var peer in peers)
         {
             if (!peer.Character.LeagueQuestFlags.Contains(config.StoryCompleteLeagueFlag)) continue;
-            var data = WorldOf(PlayerOf(peer)).CharacterData;
+            var data = WorldOf(PlayerOf(peer)).AccountData;
             int before = 0, after = 0;
             bool dropMini = false, dropBoss = false;
             Saves.Atomically(() =>
