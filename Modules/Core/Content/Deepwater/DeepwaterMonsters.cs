@@ -372,10 +372,13 @@ internal static class DeepwaterMonsters
         var entrance = DeepwaterEntrances.Of(variety);
         if (wave && entrance != DeepwaterEntrances.Entrance.Framework) entrance = DeepwaterEntrances.Entrance.None;
         var shape = wave ? (Large(variety) ? WaveLargeShape : WaveShape) : DeepwaterEntrances.Shape(entrance);
-        float facing = rotation ?? (Angles.TryGetValue(m, out var angle) ? angle.Value : 0);
+        // A room's set piece stands exactly at its point (a pillar starfish on its column, which is not walkable floor).
+        bool setPiece = Angles.TryGetValue(m, out var angle);
+        float facing = rotation ?? (setPiece ? angle!.Value : 0);
         uint id = await SpawnMonster(player, variety, level, m.Rarity, m.X, m.Y, log: false,
             mods: rolledMods, alone: false, unrisen: DeepwaterEntrances.Unrisen(entrance), rotation: facing,
-            extraStats: LanternMonsterStats, extraMods: extraMods, instanceOwned: true, shape: shape);
+            extraStats: LanternMonsterStats, extraMods: extraMods,
+            placement: setPiece ? MonsterPlacement.Established : MonsterPlacement.Proposed, instanceOwned: true, shape: shape);
         if (id == 0) return 0;
         if (DeepwaterEntrances.Waits(entrance))
         {
