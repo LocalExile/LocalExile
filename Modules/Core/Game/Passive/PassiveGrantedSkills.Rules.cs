@@ -46,8 +46,7 @@ public static partial class Game
 
     static bool? HandlePassiveGrantedSkillCastAt(Player player, string? effectId, ushort skillId,
         (int X, int Y) to, Func<bool> current) =>
-        HandleCastSentinelOfRadiance(player, effectId, skillId, to, current)
-        ?? HandleCastBarkskin(player, effectId, skillId, to, current)
+        HandleCastBarkskin(player, effectId, skillId, to, current)
         ?? HandleCastAilmentBearer(player, effectId, skillId);
 
     public static Dictionary<uint, int> WithPassiveGrantedSkillStats(Player player, Dictionary<uint, int> stats)
@@ -301,8 +300,8 @@ public static partial class Game
                 || CurseCatalog.All.ContainsKey(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
             .. catalog.For(player.Character.DescendancyNodes)
-                .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect or DarkEffigyEffect or AfflictionEffect or RavenousEffect
-                    or BrineTorrentEffect
+                .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect or PenanceMarkEffect
+                    or PacifyEffect or DarkEffigyEffect or AfflictionEffect or RavenousEffect or BrineTorrentEffect
                     || IsPassiveSpectralCompanion(g.EffectId))];
     }
 
