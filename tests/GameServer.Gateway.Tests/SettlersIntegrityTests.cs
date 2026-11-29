@@ -225,18 +225,20 @@ public sealed class SettlersIntegrityTests
             brokenStream.Dispose();
             peer.Close();
 
-            await Assert.ThrowsAnyAsync<Exception>(() => recomb.HandleRecombinateAsync(dropPlayer, UnpredictableExecutePacket()));
+            Saves.PinSession(charDrop, account, league);
+            try
+            {
+                await Assert.ThrowsAnyAsync<Exception>(() => recomb.HandleRecombinateAsync(dropPlayer, UnpredictableExecutePacket()));
 
-            // Reload from SQLite: inputs/Gold/Dust were spent, so the output item MUST already be committed in RecombinatorOutput!
-            PlayerInventories.Forget(charDrop);
-            var reloadedDrop = PlayerInventories.For(charDrop, catalog);
-            Assert.Empty(reloadedDrop.Items(PlayerInventories.RecombinatorInput));
-            Assert.Single(reloadedDrop.Items(PlayerInventories.RecombinatorOutput));
-            AccountStash.Forget(account);
-            stash = AccountStash.For(account, catalog);
-            Assert.Equal(goldCost * 3, stash.Gold);
-            var savedTown = VillageStore.Load(account, league)!;
-            Assert.Equal((long)dustCost * 3, savedTown.Resources.Single(r => r.ResourceId == OperationsData.MagicDustResourceRow).Amount);
+                // Read the rows while the client is still in the area, before disconnect cleanup can flush its save.
+                var rows = SaveRows.LoadCharacter(Saves.Db, charDrop)!.Inventories;
+                Assert.False(rows.ContainsKey(PlayerInventories.RecombinatorInput));
+                Assert.Single(rows[PlayerInventories.RecombinatorOutput]);
+                Assert.Equal(goldCost * 3, SaveRows.LoadStash(Saves.Db, account)!.Gold);
+                var savedTown = VillageStore.Load(account, league)!;
+                Assert.Equal((long)dustCost * 3, savedTown.Resources.Single(r => r.ResourceId == OperationsData.MagicDustResourceRow).Amount);
+            }
+            finally { Saves.UnpinAndFlushSession(charDrop, account, league); }
 
             // 2. Offered items cannot be quick-moved into Recombinator; dead players cannot recombinate.
             var livePlayer = MakePlayer(account, charLive, league);

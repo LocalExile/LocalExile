@@ -444,6 +444,8 @@ public sealed class RecombinatorService(IOperationsHost host)
 
                         if (succeeded && resultItem is not null)
                             placedOutput = inv.Add(PlayerInventories.RecombinatorOutput, 0, 0, resultItem);
+                        // Active players defer their inventory and gold saves. Commit them with the town's dust.
+                        Saves.FlushSession(CharacterName(player), account, league);
                     });
                 }
             }
