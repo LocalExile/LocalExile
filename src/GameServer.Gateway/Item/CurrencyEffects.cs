@@ -66,11 +66,8 @@ public static class CurrencyEffects
     /// the local weighting. An item without both implicits, or with no valid move, is refused before the orb is spent.</summary>
     public static Item? Conflict(Item item, ItemRolls rolls, Random random) => rolls.Conflict(item, random);
 
+    /// <summary>Orb of Dominance: its rules are the Core Game module's (OrbOfDominance, through CurrencyResult).</summary>
     public const string OrbOfDominance = "Metadata/Items/Currency/CurrencyUpgradeInfluenceMod";
-
-    /// <summary>Orb of Dominance (CurrencyItems row 1161, Action upgrade_influence_mod): one influenced mod of an armour
-    /// piece leaves and another is upgraded; see ItemRolls.Dominance for the rules and refusals.</summary>
-    public static Item? Dominance(Item item, ItemRolls rolls, Random random) => rolls.Dominance(item, random);
 
     public const string OrbOfBinding = "Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSockets";
 
@@ -349,7 +346,7 @@ public static class CurrencyEffects
                 or "upgrade_magic_to_rare" or "reroll_socket_colours" or "reroll_socket_links" or "reroll_socket_numbers"
                 or "reroll_mod_values" or "reroll_implicit_mod" or "reroll_variable_defences"
                 or "remove_random_mod" or "fracture_random_mod" or "add_flask_seal" or "add_flask_injector"
-                or "conflict_orb" or "upgrade_influence_mod" or "reroll_rare_eldritch" or "add_mod_to_rare_eldritch"
+                or "conflict_orb" or "reroll_rare_eldritch" or "add_mod_to_rare_eldritch"
                 or "remove_random_mod_eldritch"
                 or "mutated_add_mod_to_magic" or "mutated_upgrade_magic_to_rare" or "mutated_add_mod_to_rare");
 
@@ -361,7 +358,7 @@ public static class CurrencyEffects
             or FoulbornOrbOfAugmentation or FoulbornRegalOrb or FoulbornExaltedOrb
             or ArmourersScrap or SacredOrb or BlacksmithsWhetstone or OrbOfChance or VaalOrb or GlassblowersBauble
             or GemcuttersPrism or FacetorsLens or FracturingOrb or CartographersChisel or EldritchChaosOrb or EldritchExaltedOrb
-            or EldritchAnnulmentOrb or OrbOfBinding or OrbOfUnmaking or OrbOfConflict
+            or EldritchAnnulmentOrb or OrbOfBinding or OrbOfUnmaking or OrbOfConflict or OrbOfDominance
             or TaintedChaosOrb or TaintedExaltedOrb or TaintedChromaticOrb or TaintedOrbOfFusing or TaintedJewellersOrb
             or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst
             or LesserEldritchIchor or GreaterEldritchIchor or GrandEldritchIchor or ExceptionalEldritchIchor
@@ -417,7 +414,6 @@ public static class CurrencyEffects
                 ? Sacred(target, items.Defences(targetType), random) : null,
             "remove_random_mod" => Annulment(target, rolls, random),
             "conflict_orb" => Conflict(target, rolls, random),
-            "upgrade_influence_mod" => Dominance(target, rolls, random),
             "reroll_rare_eldritch" => EldritchChaos(target, rolls, random),
             "add_mod_to_rare_eldritch" => EldritchExalted(target, rolls, random),
             "remove_random_mod_eldritch" => EldritchAnnulment(target, rolls, random),

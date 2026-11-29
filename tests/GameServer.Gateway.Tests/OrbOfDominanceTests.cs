@@ -5,105 +5,118 @@ namespace GameServer.Gateway.Tests;
 /// <summary>Orb of Dominance (CurrencyItems Action upgrade_influence_mod) on influenced armour.</summary>
 public class OrbOfDominanceTests
 {
-    static ItemRolls Rolls => new(Program.Items);
-    static ItemCatalog.BaseType Helmet => Program.Items.Find("Metadata/Items/Armours/Helmets/HelmetStr1")!;
-    static ItemCatalog.BaseType Ring => Program.Items.Find("Metadata/Items/Rings/Ring1")!;
+    static ModCatalog.Mod Mod(int row) => Program.Items.Mods.Row(row)!;
 
-    /// <summary>A helmet influenced family's spawnable tiers (lowest first) and its Elevated mod.</summary>
-    static (List<ModCatalog.Mod> Tiers, ModCatalog.Mod Elevated) Family(string tag, int side, int skip = 0)
-    {
-        static string Key(string id) => System.Text.RegularExpressions.Regex.Replace(id, "Maven|[0-9]+|_+", "");
-        var mods = Program.Items.Mods.All.Where(m => m.GenerationType == side && m.SpawnWeights.Any(w => w.Tag == tag)).ToList();
-        return mods.Where(m => !m.Id.Contains("Maven") && m.SpawnWeights.Any(w => w.Tag == tag && w.Weight > 0))
-            .GroupBy(m => Key(m.Id))
-            .Select(g => (Tiers: g.OrderBy(m => m.Level).ThenBy(m => m.Row).ToList(),
-                Elevated: mods.SingleOrDefault(m => m.Id.Contains("Maven") && Key(m.Id) == g.Key)))
-            .Where(f => f.Tiers.Count >= 2 && f.Elevated is not null)
-            .OrderBy(f => f.Tiers[0].Row).Skip(skip).Select(f => (f.Tiers, f.Elevated!)).First();
-    }
+    // InfluenceModUpgrades rows 82 and 83: two Hunter body armour prefixes and their exact upgrades.
+    const int Curse = 21980, Regeneration = 21981, CurseElevated = 25851, ObsoleteCurseElevated = 25850, RegenerationElevated = 25852;
 
-    static Item Influenced(params ModCatalog.Mod[] mods) => ItemCatalog.Create(Helmet) with
-    {
-        Rarity = ItemRarity.Rare,
-        NameWords = [111u, 222u],
-        ItemLevel = 86,
-        Identified = true,
-        Influences = ItemInfluence.Shaper | ItemInfluence.Elder,
-        Mods = [.. mods.Select(m => m.Roll(ModSection.Explicit, new Random(1)))],
-    };
+    static Item HunterBodyArmour(params int[] rows) =>
+        ItemCatalog.Create(Program.Items.Find("Metadata/Items/Armours/BodyArmours/BodyStr1")!) with
+        {
+            Rarity = ItemRarity.Rare,
+            NameWords = [111u, 222u],
+            ItemLevel = 82,
+            Identified = true,
+            Influences = ItemInfluence.Hunter,
+            Mods = [.. rows.Select(r => Mod(r).Roll(ModSection.Explicit, new Random(1)))],
+        };
 
-    static string[] Ids(Item item) =>
-        [.. item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => Program.Items.Mods.ByHash(m.Hash)!.Id)];
+    static int[] Rows(Item item) =>
+        [.. item.Mods.Where(m => m.Section == ModSection.Explicit).Select(m => Program.Items.Mods.ByHash(m.Hash)!.Row)];
 
     [Fact]
-    public void Dominance_removes_one_influenced_mod_and_upgrades_another_up_to_elevated()
+    public async Task Dominance_through_the_currency_use_upgrades_by_the_client_table_and_spends_one_orb()
     {
-        var (shaper, shaperElevated) = Family("helmet_shaper", ItemRolls.Prefix);
-        var (elder, _) = Family("helmet_elder", ItemRolls.Suffix);
+        using var f = new TriggeredSummonTests.Fixture();
+        var player = f.Player;
+        var items = Game.ItemsOf(player);
+        uint inventory = PlayerInventories.InventoryId(PlayerInventories.MainInventory);
+        var orbs = items.Add(PlayerInventories.MainInventory, 0, 0,
+            ItemCatalog.Create(Program.Items.Find(CurrencyEffects.OrbOfDominance)!) with { StackSize = 200 });
+        int Left() => items.Items(PlayerInventories.MainInventory).Single(i => i.Id == orbs.Id).Item.StackSize;
 
-        // Two influenced mods: one leaves, the other goes one tier up (the table's action is dispatched).
-        var low = Influenced(shaper[0], elder[0]);
-        var orb = Program.Items.Find(CurrencyEffects.OrbOfDominance)!;
-        Assert.Equal("upgrade_influence_mod", Program.Items.CurrencyAction(orb));
-        Assert.True(CurrencyEffects.TryAction(Program.Items, Rolls, low, orb, new Random(3), out var viaTable));
-        var one = Ids(viaTable!);
-        Assert.Single(one);
-        Assert.True(one[0] == shaper[1].Id || one[0] == elder[1].Id);
-
-        // The top tier becomes the family's Elevated mod, and an Elevated mod rerolls in place.
-        for (int seed = 0; seed < 20; seed++)
+        // One use on a fresh copy of the item: its explicit rows after, and how many orbs it took.
+        async Task<(int[] Rows, int Spent)> Use(Item item)
         {
-            var top = Rolls.Dominance(Influenced(shaper[^1], elder[0]), new Random(seed))!;
-            if (Ids(top)[0] == shaperElevated.Id) break;
-            Assert.Equal(elder[1].Id, Ids(top)[0]);
-            Assert.NotEqual(19, seed);
-        }
-        for (int seed = 0; seed < 20; seed++)
-        {
-            var again = Rolls.Dominance(Influenced(shaperElevated, elder[0]), new Random(seed))!;
-            if (Ids(again)[0] == shaperElevated.Id) break;
-            Assert.NotEqual(19, seed);
+            var placed = items.Add(PlayerInventories.MainInventory, 4, 0, item);
+            int before = Left();
+            await Game.UseItemOn(player, new(inventory, orbs.Id, inventory, placed.Id), "");
+            var after = items.Items(PlayerInventories.MainInventory).Single(i => i.Id == placed.Id).Item;
+            items.Remove(PlayerInventories.MainInventory, placed.Id);
+            return (Rows(after), before - Left());
         }
 
-        // Refused, the item unchanged: a single influenced mod, normal and unique rarity, corrupted, mirrored, a fractured
-        // mod (only one eligible left) and another item class.
-        var pair = Influenced(shaper[0], elder[0]);
-        Assert.Null(Rolls.Dominance(Influenced(shaper[0]), new Random(1)));
-        Assert.Null(Rolls.Dominance(pair with { Rarity = ItemRarity.Normal }, new Random(1)));
-        Assert.Null(Rolls.Dominance(pair with { Rarity = ItemRarity.Unique }, new Random(1)));
-        Assert.Null(Rolls.Dominance(pair with { Corrupted = true }, new Random(1)));
-        Assert.Null(Rolls.Dominance(pair with { Mirrored = true }, new Random(1)));
-        Assert.Null(Rolls.Dominance(pair with { FracturedCount = 1 }, new Random(1)));
-        Assert.Null(Rolls.Dominance(pair with { TypeHash = Ring.Hash }, new Random(1)));
-        Assert.Equal([shaper[0].Id, elder[0].Id], Ids(pair));
+        // Both outcomes on the reviewed item, each with the exact row from InfluenceModUpgrades: the curse goes to the
+        // current Elevated 25851 (not the obsolete 25850), and life regeneration to RegenerateLifeOverMaven.
+        // The pick is the area's random, so the item is used until both have happened.
+        var seen = new HashSet<int>();
+        for (int i = 0; i < 64 && seen.Count < 2; i++)
+        {
+            var (rows, spent) = await Use(HunterBodyArmour(Curse, Regeneration));
+            Assert.Equal(1, spent);
+            int survivor = Assert.Single(rows);
+            Assert.Contains(survivor, new[] { CurseElevated, RegenerationElevated });
+            seen.Add(survivor);
+        }
+        Assert.Equal(new[] { CurseElevated, RegenerationElevated }, seen.Order());
+
+        // An Elevated mod rerolls in place, the current row and the obsolete one alike.
+        foreach (int elevated in new[] { CurseElevated, ObsoleteCurseElevated })
+        {
+            var (rows, spent) = await Use(HunterBodyArmour(elevated, Regeneration));
+            Assert.Equal(1, spent);
+            Assert.Contains(Assert.Single(rows), new[] { elevated, RegenerationElevated });
+        }
+
+        // Refused, with no orb spent and the item unchanged: one influenced mod, normal and unique rarity, corrupted,
+        // mirrored, a fractured mod (one eligible left) and another item class.
+        var pair = HunterBodyArmour(Curse, Regeneration);
+        foreach (var refused in new[]
+        {
+            HunterBodyArmour(Curse), pair with { Rarity = ItemRarity.Normal }, pair with { Rarity = ItemRarity.Unique },
+            pair with { Corrupted = true }, pair with { Mirrored = true }, pair with { FracturedCount = 1 },
+            pair with { TypeHash = Program.Items.Find("Metadata/Items/Rings/Ring1")!.Hash },
+        })
+        {
+            var (rows, spent) = await Use(refused);
+            Assert.Equal(0, spent);
+            Assert.Equal(Rows(refused), rows);
+        }
     }
 
     [Fact]
     public void Dominance_picks_the_removed_and_the_upgraded_mod_uniformly()
     {
-        var (a, _) = Family("helmet_shaper", ItemRolls.Prefix);
-        var (b, _) = Family("helmet_shaper", ItemRolls.Prefix, skip: 1);
-        var (c, _) = Family("helmet_elder", ItemRolls.Suffix);
-        var item = Influenced(a[0], b[0], c[0]);
+        // Three spawnable Hunter body armour mods from the client table, each upgrading to a row none of the others is.
+        var upgrades = new List<(int From, int To)>();
+        foreach (var r in GameServer.Core.ClientTables.Table("InfluenceModUpgrades"))
+        {
+            int from = r.Int("InfluenceMod"), to = r.Int("UpgradedMod");
+            if (upgrades.Count < 3 && Mod(from).SpawnWeights.Any(w => w.Tag == "body_armour_basilisk" && w.Weight > 0)
+                && upgrades.All(u => u.To != to && u.From != to && u.To != from))
+                upgrades.Add((from, to));
+        }
+        Assert.Equal(3, upgrades.Count);
+        var item = HunterBodyArmour([.. upgrades.Select(u => u.From)]);
         var random = new Random(12345);
-        var removed = new Dictionary<string, int>();
-        var upgraded = new Dictionary<string, int>();
+        var removed = new Dictionary<int, int>();
+        var upgraded = new Dictionary<int, int>();
         const int Trials = 6000;
         for (int i = 0; i < Trials; i++)
         {
-            var ids = Ids(Rolls.Dominance(item, random)!);
-            Assert.Equal(2, ids.Length);
-            foreach (var (base0, tier1) in new[] { (a[0].Id, a[1].Id), (b[0].Id, b[1].Id), (c[0].Id, c[1].Id) })
+            var rows = Rows(OrbOfDominance.Apply(Program.Items, item, random)!);
+            Assert.Equal(2, rows.Length);
+            foreach (var (from, to) in upgrades)
             {
-                if (!ids.Contains(base0) && !ids.Contains(tier1)) removed[base0] = removed.GetValueOrDefault(base0) + 1;
-                if (ids.Contains(tier1)) upgraded[base0] = upgraded.GetValueOrDefault(base0) + 1;
+                if (!rows.Contains(from) && !rows.Contains(to)) removed[from] = removed.GetValueOrDefault(from) + 1;
+                if (rows.Contains(to)) upgraded[from] = upgraded.GetValueOrDefault(from) + 1;
             }
         }
         // Three eligible mods: each is removed and each is upgraded one time in three (±3 %).
-        foreach (var id in new[] { a[0].Id, b[0].Id, c[0].Id })
+        foreach (var (from, _) in upgrades)
         {
-            Assert.InRange(removed.GetValueOrDefault(id) / (double)Trials, 1 / 3.0 - 0.03, 1 / 3.0 + 0.03);
-            Assert.InRange(upgraded.GetValueOrDefault(id) / (double)Trials, 1 / 3.0 - 0.03, 1 / 3.0 + 0.03);
+            Assert.InRange(removed.GetValueOrDefault(from) / (double)Trials, 1 / 3.0 - 0.03, 1 / 3.0 + 0.03);
+            Assert.InRange(upgraded.GetValueOrDefault(from) / (double)Trials, 1 / 3.0 - 0.03, 1 / 3.0 + 0.03);
         }
     }
 }

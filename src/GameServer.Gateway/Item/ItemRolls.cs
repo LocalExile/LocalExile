@@ -441,68 +441,6 @@ public sealed class ItemRolls
         return item with { Mods = mods };
     }
 
-    /// <summary>Orb of Dominance (CurrencyItems row 1161, Action upgrade_influence_mod): on a magic or rare Body Armour,
-    /// Boots, Gloves or Helmet with at least two eligible influenced explicit mods, one of them is removed and another is
-    /// upgraded, each picked uniformly (the table text, poewiki and craftofexile agree). The upgrade is the next tier of the
-    /// same influenced family whatever the item level; the top tier becomes the family's Elevated mod (Mods.dat
-    /// <c>…Maven</c> rows), and an Elevated mod rerolls its values. Eligible: an influenced mod by positive spawn weight on
-    /// one of the base class's influence tags (InfluenceTags.dat) or an Elevated mod; fractured mods and the side a
-    /// "cannot change prefixes/suffixes" craft locks are not (<see cref="MetacraftRules"/>), nor are legacy tiers (weight 0).
-    /// Refused, with nothing changed: corrupted or mirrored items (the general currency rule, not stated for this orb),
-    /// other classes and rarities, fewer than two eligible mods, and a family whose top tier has no Elevated row.</summary>
-    public Item? Dominance(Item item, Random random)
-    {
-        if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare) || !TryModifiable(item, out var type) ||
-            type.Class is not ("Helmet" or "Body Armour" or "Gloves" or "Boots")) return null;
-        var tags = InfluenceTagsOf(type);
-        var rules = new MetacraftRules(item, catalog.Mods);
-        var eligible = new List<int>();
-        for (int i = 0; i < item.Mods.Count; i++)
-            if (item.Mods[i].Section == ModSection.Explicit && !rules.Protected(i) &&
-                catalog.Mods.ByHash(item.Mods[i].Hash) is { } m && InfluenceTagOf(m, tags) is not null)
-                eligible.Add(i);
-        if (eligible.Count < 2) return null;
-        int removed = eligible[random.Next(eligible.Count)];
-        eligible.Remove(removed);
-        int upgraded = eligible[random.Next(eligible.Count)];
-        var mod = catalog.Mods.ByHash(item.Mods[upgraded].Hash)!;
-        if (DominanceUpgrade(mod, InfluenceTagOf(mod, tags)!) is not { } next) return null;
-        var mods = item.Mods.ToList();
-        mods[upgraded] = next.Roll(ModSection.Explicit, random);
-        mods.RemoveAt(removed);
-        return item with { Mods = mods };
-    }
-
-    /// <summary>The influence tags of a base's item class, one per influence (boots_shaper, boots_elder, …).</summary>
-    IReadOnlySet<string> InfluenceTagsOf(ItemCatalog.BaseType type) =>
-        _influenceTags.Where(e => e.Key.Class == type.ClassRow).Select(e => e.Value).ToHashSet();
-
-    /// <summary>An Elevated mod: the Mods.dat rows Orb of Dominance makes from a top tier (<c>MaximumLifeUberMaven</c>).</summary>
-    static bool IsElevated(ModCatalog.Mod mod) => mod.Id.Contains("Maven", StringComparison.Ordinal);
-
-    /// <summary>The influence tag that makes <paramref name="mod"/> an influenced mod here, or null: a positive spawn weight
-    /// on one of <paramref name="tags"/>, or, for an Elevated mod (which never spawns), the tag being listed at all.</summary>
-    static string? InfluenceTagOf(ModCatalog.Mod mod, IReadOnlySet<string> tags) =>
-        mod.SpawnWeights.FirstOrDefault(w => tags.Contains(w.Tag) && (w.Weight > 0 || IsElevated(mod))).Tag;
-
-    /// <summary>An influenced family's tiers and Elevated mod share the Id once "Maven", digits and underscores are taken
-    /// out (<c>MaximumLifeUber1</c>, <c>MaximumLifeUber2</c>, <c>MaximumLifeUberMaven</c>) as well as the affix side and the
-    /// influence tag; in the 3.29 tables 221 of the 223 armour families with spawnable tiers have exactly one Elevated mod.</summary>
-    static string FamilyKey(string id) => System.Text.RegularExpressions.Regex.Replace(id, "Maven|[0-9]+|_+", "");
-
-    ModCatalog.Mod? DominanceUpgrade(ModCatalog.Mod mod, string tag)
-    {
-        if (IsElevated(mod)) return mod;
-        string key = FamilyKey(mod.Id);
-        var family = catalog.Mods.All.Where(m => m.Domain == mod.Domain && m.GenerationType == mod.GenerationType &&
-            FamilyKey(m.Id) == key && m.SpawnWeights.Any(w => w.Tag == tag)).ToList();
-        var tiers = family.Where(m => !IsElevated(m) && m.SpawnWeights.Any(w => w.Tag == tag && w.Weight > 0))
-            .OrderBy(m => m.Level).ThenBy(m => m.Row).ToList();
-        int at = tiers.FindIndex(m => m.Row == mod.Row);
-        if (at < 0) return null;
-        return at + 1 < tiers.Count ? tiers[at + 1] : family.SingleOrDefault(IsElevated);
-    }
-
     Item? EldritchImplicit(Item item, ItemCatalog.BaseType type, int tier, int influence, int keptInfluence, Random random)
     {
         if (tier is < 1 or > 4 || item.Rarity is not (ItemRarity.Normal or ItemRarity.Magic or ItemRarity.Rare) ||
