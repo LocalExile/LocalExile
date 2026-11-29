@@ -382,6 +382,9 @@ public static class DeepwaterFairgraves
                     // 2: EnableRendering and the transform effect (on_transition_to_2), then his Emerge clip from the paused
                     // pose create_state_1 left; the Engage line with it.
                     await DeepwaterBossActions.Transition(player, bossId, boss, 2, "Deepwater Fairgraves");
+                    // SkeletonBossEmergeDeepwater.ot client Function music_start: the boss music parameter 0 and the
+                    // DeepwaterFairgraves interlude (his death's 2 is the client's own Life on_death).
+                    await DeepwaterClientCalls.CallOnMonster(player, bossId, DeepwaterClientCalls.FairgravesType, "music_start", "Deepwater Fairgraves");
                     double seconds = DeepwaterBossActions.ClipSeconds(FairgravesVariety, "Emerge") ?? EmergeFallbackSeconds;
                     if (global::Game.Emerges?.SkillId is ushort emerge)
                         await DeepwaterBossActions.Play(player, bossId, boss, emerge, at, at, seconds, "Emerge (emerge_sword)");
@@ -400,6 +403,8 @@ public static class DeepwaterFairgraves
                     if (now < nextAt) return;
                     await DeepwaterBossActions.Transition(player, bossId, boss, FairgravesActiveTransitionState, "Deepwater Fairgraves");
                     DeepwaterBossActions.Release(player, boss);
+                    // music_fight: the boss music parameter 1 as he starts fighting.
+                    await DeepwaterClientCalls.CallOnMonster(player, bossId, DeepwaterClientCalls.FairgravesType, "music_fight", "Deepwater Fairgraves");
                     lock (state.Gate) state.RevealStage = 3;
                     module.Log($"{CharacterName(player)}: Deepwater Fairgraves 0x{bossId:x} fights (Transitionable 4)");
                     return;
