@@ -440,7 +440,7 @@ static partial class Game
                 if (m.Life == 0)
                 {
                     if (owner is null) CaptureLootAilmentsAtDeath(m, now);
-                    RecordDegenLoot(m, lootAt ?? now, loot);
+                    RecordDegenLoot(player.Area, m, lootAt ?? now, loot);
                     m.Dead = true;
                     CleanupDeadMonsterLocked(player.Area, id, m);
                     m.LastHitBy = owner;

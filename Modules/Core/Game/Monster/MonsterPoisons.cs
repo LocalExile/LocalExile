@@ -182,7 +182,7 @@ public static partial class Game
                         CleanupDeadMonsterLocked(player.Area, id, m);
                         CollectVaalSoulAtDeathLocked(player, m);
                         m.Poisons.ClearAtDeath(now, poisonDeath: true);
-                        RecordDegenLoot(m, m.Poisons.DeathLootAt ?? now, m.Poisons.DeathLoot);
+                        RecordDegenLoot(player.Area, m, m.Poisons.DeathLootAt ?? now, m.Poisons.DeathLoot);
                     }
                     hits.Add((id, m, m.Life, damage));
                     if (stageStarts) CommitBossStage(player, id, m, now);

@@ -437,7 +437,7 @@ public static partial class Game
                     CleanupDeadMonsterLocked(player.Area, id, m);
                     CollectVaalSoulAtDeathLocked(player, m);
                     EndDot(player, id, ref set.Buff, set.BuffSource);
-                    RecordDegenLoot(m, set.DamageLoot is null ? now : set.DamageLootAt, set.DamageLoot);
+                    RecordDegenLoot(player.Area, m, set.DamageLoot is null ? now : set.DamageLootAt, set.DamageLoot);
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }
