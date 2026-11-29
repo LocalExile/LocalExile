@@ -235,6 +235,13 @@ public sealed class SettlersIntegrityTests
             dropInv.Add(PlayerInventories.RecombinatorInput, 0, 0, ring0);
             dropInv.Add(PlayerInventories.RecombinatorInput, 4, 0, ring1);
 
+            // The last town tick also produced resources which have not reached its periodic checkpoint.
+            var town = VillageTownService.GetState(account, league);
+            lock (town.Gate)
+            {
+                town.Resources[VillageData.ResWheat] = 17;
+                town.Dirty = true;
+            }
             // A failed gold write also rolls back the town's cached dust and the consumed inputs.
             try
             {
@@ -246,6 +253,8 @@ public sealed class SettlersIntegrityTests
             dropInv = PlayerInventories.For(charDrop, catalog);
             Assert.Equal(goldCost * 4, stash.Gold);
             Assert.Equal(dustCost * 4, bridge.GetResource(account, league, OperationsData.MagicDustResourceRow));
+            Assert.True(town.Dirty);
+            Assert.Equal(0L, VillageStore.Load(account, league)!.Resources.Single(r => r.ResourceId == VillageData.ResWheat).Amount);
             Assert.Equal(2, dropInv.Items(PlayerInventories.RecombinatorInput).Count);
             Assert.Empty(dropInv.Items(PlayerInventories.RecombinatorOutput));
 
@@ -265,6 +274,7 @@ public sealed class SettlersIntegrityTests
                 Assert.Equal(goldCost * 3, SaveRows.LoadStash(Saves.Db, account)!.Gold);
                 var savedTown = VillageStore.Load(account, league)!;
                 Assert.Equal((long)dustCost * 3, savedTown.Resources.Single(r => r.ResourceId == OperationsData.MagicDustResourceRow).Amount);
+                Assert.Equal(17L, savedTown.Resources.Single(r => r.ResourceId == VillageData.ResWheat).Amount);
             }
             finally { Saves.UnpinAndFlushSession(charDrop, account, league); }
 

@@ -348,6 +348,16 @@ public static class VillageStore
         }
     });
 
+    /// <summary>Records a resource balance for an existing town inside the caller's save transaction.</summary>
+    public static void SetResourceBalance(SaveDatabase db, string account, string league, int resourceId, uint amount)
+    {
+        using var command = db.Command(
+            "INSERT INTO village_resources (account, league, resource_id, amount, fractional_progress) VALUES ($a, $l, $r, $amt, 0) " +
+            "ON CONFLICT(account, league, resource_id) DO UPDATE SET amount = excluded.amount",
+            ("$a", account), ("$l", league), ("$r", resourceId), ("$amt", (long)amount));
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>Atomically adjusts a single resource balance (e.g. map ore claim or Refiner's Bargain grant)
     /// and ensures a <c>village_towns</c> row exists for the scope.</summary>
     public static long AddResource(string account, string league, int resourceId, long delta) =>

@@ -153,19 +153,26 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             if (amt == 0) continue;
             totals[rid] = (uint)Math.Min((long)totals.GetValueOrDefault(rid) + amt, uint.MaxValue);
         }
-        lock (state.Gate)
+        var db = _dbOverride ?? Saves.Db;
+        lock (state.Gate) return db.Atomically(() =>
         {
-            if ((_dbOverride ?? Saves.Db).InAtomic)
-            {
-                uint[] before = [.. state.Resources];
-                RestoreOnRollback(state, () => before.CopyTo(state.Resources, 0));
-            }
+            uint[] before = [.. state.Resources];
             if (!VillageTownService.TrySpendResourcesLocked(state, totals))
                 return false;
-            VillageTownService.SaveLocked(state, _dbOverride);
-            _dirty.TryRemove(state.Scope, out _);
+            RestoreOnRollback(state, () => before.CopyTo(state.Resources, 0));
+            if (state.Dirty || _dirty.ContainsKey(state.Scope))
+            {
+                // Unflushed production may have supplied the resources being spent.
+                VillageTownService.SaveLocked(state, db);
+                _dirty.TryRemove(state.Scope, out _);
+            }
+            else
+            {
+                foreach (int resourceId in totals.Keys)
+                    VillageStore.SetResourceBalance(db, state.Account, state.League, resourceId, state.Resources[resourceId]);
+            }
             return true;
-        }
+        });
     }
 
     public uint GetTreasuryGold(string account, string league)
