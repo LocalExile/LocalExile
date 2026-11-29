@@ -14,7 +14,8 @@ public sealed class GemSupports
         _effects = Load(folder);
         _grantedLevels = LoadGrantedLevels();
         _levels = LoadLevels();
-        _indexable = LoadIndexable();
+        _indexable = LoadIndexable("IndexableSupportGems");
+        _nonActiveIndexable = LoadIndexable("IndexableNonActiveSupportGems");
     }
 
     public sealed record Effect(int Row, string Id, bool Support, int[] Allowed, int[] Excluded, int[] Added,
@@ -109,14 +110,18 @@ public sealed class GemSupports
     /// GrantedEffect (the normal gem's support effect), or null for an index the table does not have.</summary>
     public int? RandomSupportEffect(int index) => _indexable.TryGetValue(index, out int effect) ? effect : null;
 
-    readonly Dictionary<int, int> _indexable;
+    /// <summary>The same for an IndexableNonActiveSupportGems Index (Pearl of Tsoatha's
+    /// display_indexable_non_active_support).</summary>
+    public int? NonActiveSupportEffect(int index) => _nonActiveIndexable.TryGetValue(index, out int effect) ? effect : null;
 
-    Dictionary<int, int> LoadIndexable()
+    readonly Dictionary<int, int> _indexable, _nonActiveIndexable;
+
+    Dictionary<int, int> LoadIndexable(string table)
     {
         var gems = Read("SkillGems");
         var effects = Read("GemEffects");
         var result = new Dictionary<int, int>();
-        foreach (var row in Read("IndexableSupportGems"))
+        foreach (var row in Read(table))
             if (row.IntOrNull("Index") is int index && row.IntOrNull("SupportGem") is int gem and >= 0 && gem < gems.Count
                 && gems[gem].Ints("GemVariants").FirstOrDefault(-1) is int variant and >= 0 && variant < effects.Count
                 && effects[variant].IntOrNull("GrantedEffect") is int effect and >= 0)

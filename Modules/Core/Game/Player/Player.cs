@@ -602,6 +602,14 @@ public static partial class Game
             life = LowLifeSkillCost(life, lowLifeCost);
         if (cost > 0 && NoManaCostFor(player, Read(Stat.NoManaCost))) cost = 0;
         es = (uint)Math.Max(0, Read(Stat.EsCost));
+        // Whispers of Infinity (base_skills_cost_es_instead_of_mana_life): the final Mana and Life costs, after every
+        // other conversion (Blood Magic, Lifetap, Petrified Blood), are paid as Energy Shield instead.
+        if (Read(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0 && (cost > 0 || life > 0))
+        {
+            es = (uint)Math.Min(uint.MaxValue, (long)es + cost + life);
+            cost = 0;
+            life = 0;
+        }
         rage = ChainbreakerRageCost(Read);
         if (costPercent != 100)
         {
@@ -651,6 +659,9 @@ public static partial class Game
         if (!PayResolvedSkillCostLocked(player, playerStats, manaCost, life, es, fromEs, rage,
                 cooldownBypass, out cost, out lifeCost)) return false;
         ApplyPaidSupportCostsLocked(player, skillId, own, cost, life);
+        if (es > 0 && GameServer.Core.Diagnostics.ServerTrace.Skills
+            && playerStats.GetValueOrDefault(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0)
+            Console.WriteLine($"[gateway] {CharacterName(player)}: skill 0x{skillId:x4} cost paid as Energy Shield (Whispers): es={es} left={player.EnergyShield.Current}");
         if (useSpell) lifeCost += SacrificeItemLifeLocked(player, supported.Effect, playerStats);
         if (lifeCost > 0)
         {

@@ -81,7 +81,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Paradoxica's double damage (main hand only), Yoke of Suffering's damage taken per ailment type its wearer inflicted
   (no scorch, brittle or sap), Forbidden Shako's random supports, Death's Oath (Death Aura, walls block it; on-kill
   degeneration), The Sundered Will's chaos aura effect (Blasphemy hexes too) and hexes' no reservation as an aura
-  (Impresence); most uniques' own mechanics are missing.
+  (Impresence), Whispers of Infinity (Mana and Life costs paid as Energy Shield; per-minute costs still Mana), Pearl of
+  Tsoatha's rolled slot supports (Helmet, Gloves, Boots, Passive Tree skills); most uniques' own mechanics are missing.
   Bino's spreads the strongest poison and regenerates nearby players and allied monsters; fresh client checks are pending.
   Every client unique has a definition (from Path of Building, or the PoE wiki for those it lacks) but the maps,
   Impossible Escape, watchstones and the six unique Heist contracts. Docs: [13](../docs/protocol/13-items.md) §2e, §8a.
