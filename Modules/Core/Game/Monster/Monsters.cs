@@ -3123,6 +3123,11 @@ public static partial class Game
             long evade = (100L - hitChance) * Math.Max(0, 100L + evadeMore) / 100;
             hitChance = (int)Math.Clamp(100 - evade, 5, 100);
         }
+        if (attackHit && !cannotEvade && StatOf(Stat.ChanceToEvadeAttacksPlusPctFinal) is int attackEvadeMore and not 0)
+        {
+            long evade = (100L - hitChance) * Math.Max(0, 100L + attackEvadeMore) / 100;
+            hitChance = (int)Math.Clamp(100 - evade, 5, 100);
+        }
         if (attackHit && !cannotEvade && StatOf(Stat.KeystoneWindDancer) != 0 && player.RecentEvents.Happened(EnemyAttackHit, now))
             hitChance = Math.Max(5, 100 - (100 - hitChance) * 110 / 100);
         if (attackHit && !cannotEvade && EvadesLocked(player, hitChance, now))
@@ -3159,7 +3164,9 @@ public static partial class Game
             : MonsterBaseCritChancePermyriad;
         rolled = MonsterModHitAgainstTarget(m, rolled, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out bool monsterCritical,
             () => SelfCriticalReduction(player),
-            now: now, cannotCrit: VaalOversoul.CannotCrit(m, a), additionalCritical: PlayerBrittleCriticalChance(player, now),
+            now: now, cannotCrit: VaalOversoul.CannotCrit(m, a)
+                || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0),
+            additionalCritical: PlayerBrittleCriticalChance(player, now),
             // Overwhelm's aura lowers the multiplier of a monster in it: -30 base_critical_strike_multiplier_+.
             extraCriticalMultiplier: () => EnemyAuraStatLocked(player, m, here, now, Stat.BaseCriticalStrikeMultiplierPlus),
             baseCritPermyriad: baseCritPermyriad,
@@ -3240,7 +3247,13 @@ public static partial class Game
             // Flat damage taken after resistance and armour, then the multipliers: the increased damage taken adds to the
             // shock's, and a blocked hit deals only its share (PlayerDamageTaken). Monster hits are attacks, and melee
             // unless ranged.
-            if (!immune.Contains(type)) value = Math.Max(0, value + PlayerDamageTaken.Flat(type, attack: attackHit, StatOf));
+            if (!immune.Contains(type))
+            {
+                value = Math.Max(0, value + PlayerDamageTaken.Flat(type, attack: attackHit, StatOf));
+                if (spellHit && StatOf(Stat.SpellDamageTakenPlusPerBarkskinStack) is int perBark and not 0
+                    && StatOf(Stat.CurrentBarkskinStacks) is int barkStacks and > 0)
+                    value = Math.Max(0, value + perBark * barkStacks);
+            }
             if (type == DamageType.Physical)
                 value = WardBreakEffects.RangedPhysical(value, a.Ranged, StatOf);
             int extraTakenPct = sourceTakenPct + (DamageTypes.IsElemental(type) ? pantheonElemTakenPct : 0);
@@ -3275,8 +3288,10 @@ public static partial class Game
             chaosDamage = (int)Math.Round((double)chaosDamage * damage / full);
             physicalDamage = Math.Min((int)Math.Round((double)physicalDamage * damage / full), Math.Max(0, damage - chaosDamage));
         }
-        // Untiring: avoidance, suppression and what a block keeps out count as prevented; damage taken as another type does not.
-        PreventedDamageOf(player).Add(now, shifted[DamageType.Physical].Min - physicalDamage);
+        // Untiring & Divine Shield: avoidance, suppression and what a block keeps out count as prevented; damage taken as another type does not.
+        double preventedPhysical = shifted[DamageType.Physical].Min - physicalDamage;
+        PreventedDamageOf(player).Add(now, preventedPhysical);
+        RecordDivineShieldPreventedLocked(player, now, preventedPhysical, stats);
         if (!blocked) m.HitPlayerAt = now;
         if (StatOf(Stat.BaseElementalDamageHeals) != 0)
         {
@@ -3295,7 +3310,9 @@ public static partial class Game
         if (blocked) RecoverOnBlockLocked(player, stats, now, attackHit);
         // A blocked hit recoups the share it deals (ailmentTaken holds it).
         RecoupHitLocked(player, ailmentTaken.Select((_, r) =>
-            new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats))), now, stats);
+            new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats))), now, stats, suppressed);
+        // Ghost Dance: when Hit, lose 1 Ghost Shroud to recover ES equal to 3% of Evasion Rating before taking the hit.
+        ConsumeGhostShroudOnHitLocked(player, now, stats);
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
             now, stats, ailmentTaken, attacker: id);
