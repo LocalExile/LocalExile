@@ -163,9 +163,11 @@ public sealed class ItemDrops
         "Expedition", "Heist", "Relic", "Basilisk", "Crusader", "Eyrie", "Elder", "Shaper", "Necropolis", "Sanctum", "Ultimatum", "Legion"];
 
     /// <summary>Whether a base can be in the general drop table: not tagged not_for_sale (the atlas bases and basic
-    /// Crimson/Viridian/Cobalt jewels aside), not one of the event and league bases, and with a name and a drop level.</summary>
+    /// Crimson/Viridian/Cobalt jewels aside), not a Heist experimental base (the three Heist belts lack not_for_sale), not
+    /// one of the event and league bases, and with a name and a drop level.</summary>
     public static bool Droppable(ItemCatalog.BaseType type) =>
         type.Supported && type.DropLevel >= 1 && !string.IsNullOrEmpty(type.Name)
+        && !type.Tags.Contains("experimental_base")
         && (!type.Tags.Contains("not_for_sale") || type.Tags.Contains("atlas_base_type") || DroppableJewelBases.Contains(type.Id))
         && !NotDropped.Any(n => type.Id.Contains(n) && !(n == "Atlas" && type.Tags.Contains("atlas_base_type")));
 
