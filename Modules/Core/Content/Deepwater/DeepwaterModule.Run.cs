@@ -148,8 +148,7 @@ public sealed partial class DeepwaterModule
         await DeepwaterExtraction.SyncFlags(player, run);
         await DeepwaterCursedDucats.SyncFlags(player);
         await DeepwaterProgression.SyncQuestItemFlags(player);
-        if (firstOwnerEntry && !run.Voyage)
-            await DeepwaterSpeech.EnterChart(player);
+        if (firstOwnerEntry) Greet(player, run);
         if (run.Phase == DeepwaterRun.RunPhase.Ended && (ClientHasQuestFlag(player, DeepwaterConstants.InPseudoHub)
             || run.Board.OnDeck(player.Walk.Position(AreaTime(player)))))
         {
@@ -184,6 +183,27 @@ public sealed partial class DeepwaterModule
     /// from the Bathysphere (size 12, its entry capsule 16 cells to the east) it stands, so the staff is not inside it.</summary>
     const double FirstLanternWait = 1.0;
     const int FirstLanternBeside = 10;
+
+    /// <summary>Valerie's greeting at the owner's first entry (a Chart's <c>ReachOceanFloorChart</c> or tutorial
+    /// "See that ghostly light?", a Voyage's <c>ReachOceanFloorVoyage</c>): on the owner's first tick in the area, and
+    /// while the first lantern is still to drop, timed after its drop and light.</summary>
+    static void Greet(Player owner, DeepwaterRun run)
+    {
+        var instance = owner.Instance;
+        Func<Player, Task>? greet = null;
+        greet = async ticking =>
+        {
+            if (owner.Closed || owner.LeavingArea || owner.Instance != instance) return;
+            if (!ReferenceEquals(ticking, owner))
+            {
+                run.After(0, greet!);
+                return;
+            }
+            uint delay = 500 + (run.AwaitingFirstLight ? (uint)((FirstLanternWait + DeepwaterLanterns.LightDelay) * 1000) : 0);
+            await (run.Voyage ? DeepwaterSpeech.EnterVoyage(owner, delay) : DeepwaterSpeech.EnterChart(owner, delay));
+        };
+        run.After(0, greet);
+    }
 
     /// <summary>The run's first lantern drops (on every member's connection) and lights at its drop clip's light event.</summary>
     static async Task FirstLantern(IModuleContext module, Player player, DeepwaterRun run, (int X, int Y) at)

@@ -531,11 +531,13 @@ internal static class DeepwaterExtraction
             }
             // The light at the capsule holds (G: the lanterns of its cell and any lighting it); the others collapse.
             var cell = run.Board.CellAt((capsule.X, capsule.Y));
-            await DeepwaterCollapse.Start(module, player, run, l =>
+            if (await DeepwaterCollapse.Start(module, player, run, l =>
             {
                 long dx = l.X - capsule.X, dy = l.Y - capsule.Y;
                 return !(cell is not null && cell.Contains((l.X, l.Y)) || dx * dx + dy * dy <= (long)DeepwaterConstants.BaseLanternRadius * DeepwaterConstants.BaseLanternRadius);
-            }, null);
+            }, null))
+                // Valerie's warning, as at a Chart's collapse (lantern.ot LanternShrinkDialogueSubsequent).
+                foreach (var member in DeepwaterLoot.Members(player)) await DeepwaterSpeech.LanternsShrinking(member);
         });
     }
 
