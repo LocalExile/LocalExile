@@ -371,8 +371,69 @@ public sealed class EquipmentAndUniqueFlaskTests
             Assert.Equal(expectedWard, player.Ward.Current);
             var restoredStats = Game.CharacterPlayerStats(player);
             Assert.Equal(-50, restoredStats.GetValueOrDefault(Stat.DamageTakenOverTimePlusPctFinal));
+
+            await CheckRampageWardContacts(fixture, clock, overrides);
         }
         finally { Game.AreaUpdateContext.Value = previous; }
+    }
+
+    static async Task CheckRampageWardContacts(TriggeredSummonTests.Fixture fixture, CastClock clock,
+        Dictionary<uint, int> overrides)
+    {
+        var player = fixture.Player;
+        var world = player.RampageWorld;
+        // Drive the same per-frame worker as the server, with its clock under test control.
+        Assert.True(player.OwnedCombatWorker.TryStart(player, fixture.Lifetime, world.SourceOwner, world, out _));
+        overrides[RampageSession.KillSource] = 1;
+        world.Enable();
+        void BreakWard()
+        {
+            player.Ward.Restore();
+            Game.AbsorbPlayerWard(player, (int)player.Ward.Maximum, 0, 0, clock.At, Game.CharacterPlayerStats(player));
+            Assert.True(player.Ward.Broken);
+        }
+        uint targetId = player.TakeObjectId();
+        var target = new SpawnedMonster("Rampage target", new(175, 170, 0), 0, 0, 100_000)
+            { ObjectId = targetId, Hostile = true, Level = 1 };
+        player.Area.Monsters[targetId] = target;
+        player.Area.Grid.Set(new(targetId), (175, 170));
+        foreach (var kind in new[] { RampageCatalog.WeaponKind.Dagger, RampageCatalog.WeaponKind.Bow })
+        {
+            var plan = Game.RampageData.AnimatedWeapons.Single(w => w.Kind == kind).Variety;
+            uint id = player.TakeObjectId();
+            var actor = new SpawnedMonster(plan.Id, new(170, 170, 0), 0, 0, 1000)
+                { ObjectId = id, OwnerId = player.Id, Hostile = false, AlliedMinion = true,
+                    Variety = Game.Monsters.Find(plan.Row.ToString()), Level = 100 };
+            player.Area.Monsters[id] = actor;
+            player.Area.Grid.Set(new(id), (170, 170));
+            world.Actors[id] = new(id, world.Epoch, kind, actor.Level, clock.At + 10, clock.At, plan.Skills[0].Row);
+            BreakWard();
+            uint before = target.Life;
+            await Game.AdvanceRampageEffects(player);
+            clock.At += .5;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            await Game.AdvanceRampageEffects(player);
+            Assert.True(target.Life < before, $"Rampage {kind} did not hit the target.");
+            Assert.True(player.Ward.Broken, $"Rampage {kind} restored the owner's Ward.");
+            world.Actors.Remove(id);
+            player.Area.Monsters.Remove(id);
+            player.Area.Grid.Remove(new(id));
+        }
+
+        // Direct Rampage effects use the owner's hit for both the area pulse and the projectile contact.
+        foreach (var kind in new[] { RampageCatalog.Kind.RippleNova, RampageCatalog.Kind.StunNova })
+        {
+            BreakWard();
+            var nova = Game.RampageData.Tiers.Single(t => t.Effect == kind);
+            uint id = player.TakeObjectId();
+            player.Area.Monsters[id] = new(nova.Daemon.Id, new(175, 170, 0), 0, 0, 1000)
+                { ObjectId = id, OwnerId = player.Id, Hostile = false, AlliedMinion = true };
+            world.Jobs.Add(new(clock.At, world.Epoch, id, nova, RampageExecution.Steps(nova, 100)[0], (175, 170), 100));
+            await Game.AdvanceRampageEffects(player);
+            clock.At += .25;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            Assert.False(player.Ward.Broken, $"Direct Rampage {kind} did not restore Ward.");
+        }
     }
 
     sealed class CastClock : IPlayerUpdateSchedule

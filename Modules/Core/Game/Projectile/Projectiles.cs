@@ -1049,7 +1049,8 @@ public static partial class Game
                 int ownedDamage = RampageOwnedDamage(target, raw, crit, !shot.Spell, contactTime, random);
                 if (crit) ownedDamage = DamageModel.CriticalDamage(ownedDamage, CriticalMultiplierOn(target,
                     shot.CriticalMultiplier, shot.TargetCritical, contactTime, shot.NoExtraCriticalDamage));
-                var ownedHit = ApplyMonsterHitLocked(Player, target, ownedDamage, rampageSource: true);
+                var ownedHit = ApplyMonsterHitLocked(Player, target, ownedDamage, rampageSource: true,
+                    allyAt: shot.Spell ? null : RoundCell(contact.Projectile.Use.Origin));
                 if (ownedHit is null) return ProjectileHitResult.Miss;
                 ApplyFlameWallBurn(contact, target, Player.Area);
                 Player.RecentEvents.RecordCriticalOutcome(
