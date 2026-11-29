@@ -180,6 +180,8 @@ public sealed class SpectreChargeRoarTests
         try
         {
             var session = Game.ProjectilesFor(f.Player);
+            f.Player.ProjectileRuntimeState = session;
+            session.AdvanceTo(ProjectileRuntime.Time(clock.At));
             f.Equip(("Raise Spectre", 20));
             ushort skill = Game.GemSkillEffects(f.Player).Single().Id;
             var definition = Game.SummonData.Find("RaiseSpectre")!;
@@ -197,6 +199,7 @@ public sealed class SpectreChargeRoarTests
             f.Player.Area.Monsters[940] = target1;
             Assert.True(Game.ReleaseSpectreRoleLocked(f.Player, druid,
                 new GolemState.Action(flaskCast, 940, target1, (125, 100), clock.At, 1), clock.At));
+            clock.At += 0.05;
             session.AdvanceTo(ProjectileRuntime.Time(clock.At));
             Assert.Contains(session.Runtime.Projectiles, p => p.Use.Emitter.Id == druid.Id);
 

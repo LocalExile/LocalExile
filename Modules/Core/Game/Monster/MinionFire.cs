@@ -8,6 +8,8 @@ public static partial class Game
         public readonly HashSet<SpawnedMonster> Burning = [];
         public readonly Dictionary<uint, (SpawnedMonster Target, double Remainder)> Carry = new();
         public readonly HashSet<uint> SelfBuffed = [];
+        public readonly HashSet<uint> ActiveOwnMinions = [];
+        public readonly List<uint> StaleSelfBuffed = [];
     }
 
     sealed class InfernalLegionSelfBurn { public double Carry; }
@@ -97,7 +99,8 @@ public static partial class Game
             InfernalLegionFields.GetOrCreateValue(player).LastAt = now;
             return;
         }
-        HashSet<uint> activeOwnMinions = [];
+        var activeOwnMinions = state.ActiveOwnMinions;
+        activeOwnMinions.Clear();
         foreach (var f in fields)
             if (f.Owner == player.Id)
             {
@@ -105,12 +108,16 @@ public static partial class Game
                 state.SelfBuffed.Add(f.Minion.Id);
                 player.Area.Buffs.Set(f.Minion.Id, new(1404, player.Id, U68: Buff.Seconds(1)));
             }
-        foreach (uint staleId in state.SelfBuffed.ToArray())
-            if (!activeOwnMinions.Contains(staleId))
-            {
-                state.SelfBuffed.Remove(staleId);
-                player.Area.Buffs.Clear(staleId, 1404, player.Id);
-            }
+        var staleSelfBuffed = state.StaleSelfBuffed;
+        staleSelfBuffed.Clear();
+        foreach (uint bufferedId in state.SelfBuffed)
+            if (!activeOwnMinions.Contains(bufferedId))
+                staleSelfBuffed.Add(bufferedId);
+        foreach (uint staleId in staleSelfBuffed)
+        {
+            state.SelfBuffed.Remove(staleId);
+            player.Area.Buffs.Clear(staleId, 1404, player.Id);
+        }
         double elapsed = Math.Max(0, now - state.LastAt);
         state.LastAt = Math.Max(state.LastAt, now);
         if (elapsed == 0) return;

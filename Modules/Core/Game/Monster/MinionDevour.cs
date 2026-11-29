@@ -86,7 +86,7 @@ public static partial class Game
         return Math.Min(SoulEaterState.MaximumStacks, devoured + spectre);
     }
 
-    static int PresentMinionDevouredSoulsLocked(Player player, GolemState.Golem fighter, double now)
+    internal static int PresentMinionDevouredSoulsLocked(Player player, GolemState.Golem fighter, double now)
     {
         if (SpectreSoulEaters.TryGetValue(fighter, out var window) && now >= window.Until)
         {
@@ -97,6 +97,12 @@ public static partial class Game
         if (fighter.DevouredSouls is { } souls && souls.Stacks(now) == 0)
             fighter.DevouredSouls = null;
         int count = MinionSoulEaterStacksLocked(fighter, now);
+        if (count == 0 && !MinionSoulEaterSent.TryGetValue(fighter, out _))
+        {
+            if (fighter.DevouredSouls is not null)
+                fighter.DevouredSouls.SentStacks = 0;
+            return 0;
+        }
         var sentState = MinionSoulEaterSent.GetValue(fighter, static _ => new());
         if (count != sentState.Stacks)
         {

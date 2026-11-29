@@ -113,6 +113,17 @@ public sealed class MinionAuditFixesTests
         }));
 
         Assert.Equal(7, Game.MinionDoubleDamageChanceLocked(f.Player, golem, minionFullLife: true, 10));
+
+        // Normal minion with 0 devoured/spectre souls must not allocate on per-tick soul presentation checks.
+        _ = Game.PresentMinionDevouredSoulsLocked(f.Player, golem, 10);
+        int nonZero = 0;
+        long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+            if (Game.PresentMinionDevouredSoulsLocked(f.Player, golem, 10 + i * 0.01) != 0)
+                nonZero++;
+        long allocAfter = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(0, nonZero);
+        Assert.Equal(0, allocAfter - allocBefore);
     }
 
     static async Task Hit_summons_and_infernal_legion_apply_visual_buffs()

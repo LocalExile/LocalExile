@@ -361,7 +361,7 @@ public static partial class Game
 
         var replacements = new List<(GolemState.Golem Old, SummonCatalog.Definition Definition, string Variety, (int X, int Y) Aim)>();
         var golemReplacements = new List<(GolemState.Golem Old, GolemCatalog.Definition Definition, string Variety, (int X, int Y) Aim)>();
-        var reservationRefreshes = new List<(AuraCatalog.Aura Aura, string Kind)>();
+        var reservationRefreshes = new Dictionary<(ushort SkillId, string Kind), (AuraCatalog.Aura Aura, int Count)>();
         using (ProjectileMutation(player, advance: false, phase: "summon cosmetic refresh"))
         {
             double now = AreaTime(player);
@@ -389,8 +389,10 @@ public static partial class Game
                 if (string.IsNullOrEmpty(desired) || live.Monster.Variety?.Id == desired) continue;
                 if (!player.Auras.TryGetValue(live.Source, out var aura)) continue;
                 RemoveReservationFighterLocked(player, live, now);
-                if (!reservationRefreshes.Any(r => r.Aura.SkillId == aura.SkillId && r.Kind == live.Definition.Kind))
-                    reservationRefreshes.Add((aura, live.Definition.Kind));
+                var key = (aura.SkillId, live.Definition.Kind);
+                reservationRefreshes[key] = reservationRefreshes.TryGetValue(key, out var existing)
+                    ? (aura, existing.Count + 1)
+                    : (aura, 1);
             }
         }
         foreach (var (old, _, variety, _) in replacements)
@@ -406,10 +408,11 @@ public static partial class Game
             if (await SpawnGolem(player, old.Source, definition, aim, replacingOld: old) != 0)
                 golemReplaced = true;
         if (golemReplaced) SaveGolems(player);
-        foreach (var (aura, kind) in reservationRefreshes)
+        foreach (var ((_, kind), (aura, count)) in reservationRefreshes)
             if (ReservationAura(player, aura.EffectId)?.SkillId == aura.SkillId
                 && (kind != "Agony" || player.Reservations.Virulence > 0))
-                await SummonReservationFighter(player, aura, kind);
+                for (int i = 0; i < count; i++)
+                    await SummonReservationFighter(player, aura, kind);
     }
 
     public static void SaveSummons(Player player)
