@@ -113,6 +113,8 @@ public static partial class Game
                 AddTo(stats, Stat.ChaosDamagePlusPct, Math.Min(80L, (player.Pools.Mana / 100L) * chaosPerMana));
             if (GetIn(stats, Stat.AdditiveArmourModifiersApplyToEnergyShieldRechargeRateAtPctValue) is int rechargeShare and not 0)
                 AddTo(stats, Stat.EnergyShieldRechargeRatePlusPct, (long)player.Pools.ArmourPct * rechargeShare / 100);
+            if (GetIn(stats, Stat.AdditiveEvasionIncreaseModifiersApplyToSpellDamageAtPctValue) is int evasionSpellShare and not 0)
+                AddTo(stats, Stat.SpellDamagePlusPct, (long)player.Pools.EvasionPct * evasionSpellShare / 100);
             int daggerSpeed = GetIn(stats, Stat.ProjectileSpeedPlusPctWithDaggers);
             int poisonMultiplier = GetIn(stats, Stat.PosionDamageOverTimeMultiplierPlusPctWhileWieldingClawsDaggers);
             if (daggerSpeed != 0 || poisonMultiplier != 0)
