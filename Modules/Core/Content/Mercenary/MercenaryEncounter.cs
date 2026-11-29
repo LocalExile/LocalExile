@@ -69,7 +69,7 @@ public sealed partial class MercenaryModule
         }
 
         bool isMap = MapDevices.IsMapArea(layout.Hash);
-        var stats = AreaLeagueStats(player);
+        var stats = MercenaryEquipment.MapStatsOf(player);
 
         // Check if this map was opened with a Mercenary Warrant rematch blueprint
         var warrant = ConsumePendingWarrant(player);
@@ -176,7 +176,7 @@ public sealed partial class MercenaryModule
             return false;
 
         var rng = new Random(unchecked(seed * 397 ^ build.Row));
-        var stats = AreaLeagueStats(player);
+        var stats = MercenaryEquipment.MapStatsOf(player);
 
         if (run.FirstNameHash32 == 0 || run.SecondNameHash32 == 0 || run.FlavourHash16 == 0 || run.Skills.Count == 0)
         {
@@ -608,7 +608,7 @@ public sealed partial class MercenaryModule
             && MapDevices.IsMapArea(player.Layout.Hash))
         {
             await PlaceWilds(player, pending, new AreaPopulated(player, pending.Level, pending.Seed, []),
-                AreaLeagueStats(player), new Random(pending.Seed ^ PlanTag));
+                MercenaryEquipment.MapStatsOf(player), new Random(pending.Seed ^ PlanTag));
             Save(player, pending);
         }
         if (player.Paused || Peek(player) is not { Stage: Stage.Countdown } run || !IsMonsterRunner(player)) return;
@@ -642,19 +642,28 @@ public sealed partial class MercenaryModule
     }
 
     static IReadOnlyList<MonsterKitSkill>? KitOf(Player player, MonsterCatalog.Variety variety, MercenaryTables.Build build,
-        byte level, int seed, IReadOnlyList<MercenaryTables.RolledSkill>? rolled = null)
+        byte level, int seed, IReadOnlyList<MercenaryTables.RolledSkill>? rolled = null, IReadOnlyDictionary<uint, int>? area = null)
     {
         var effects = rolled is { Count: > 0 }
             ? MercenaryTables.EffectsFromRolled(rolled, encounter: true)
             : MercenaryTables.SkillsOf(build, level, new Random(unchecked(seed * 397 ^ build.Row)));
         var kit = BossKits.KitFromEffects(player, variety, level, effects);
-        if (kit.Any(k => k.Attack.Use is null && k.TriggerThreshold == 0)) return kit;
-        if (MercenaryTables.MeleeFallbackEffect >= 0)
+        if (!kit.Any(k => k.Attack.Use is null && k.TriggerThreshold == 0) && MercenaryTables.MeleeFallbackEffect >= 0)
         {
             var fallback = BossKits.KitFromEffects(player, variety, level, [MercenaryTables.MeleeFallbackEffect, .. effects]);
-            if (fallback.Count > 0) return fallback;
+            if (fallback.Count > 0) kit = fallback;
         }
-        return kit.Count > 0 ? kit : null;
+        if (kit.Count == 0) return null;
+        if (area is null) return kit;
+        bool onslaught = area.GetValueOrDefault(Stat.MapMercenaryHaveOnslaught) > 0;
+        int cdr = area.GetValueOrDefault(Stat.MapMercenaryCooldownSpeedPlusPct);
+        if (!onslaught && cdr == 0) return kit;
+        return [.. kit.Select(k => k with
+        {
+            Attack = onslaught ? k.Attack with { Seconds = k.Attack.Seconds / 1.2 } : k.Attack,
+            CooldownSeconds = cdr != 0 && k.CooldownSeconds > 0
+                ? Math.Max(0.2, k.CooldownSeconds / Math.Max(0.2, 1.0 + cdr / 100.0)) : k.CooldownSeconds,
+        })];
     }
 
     async Task<bool> StartDuel(Player player, Run run)
@@ -669,12 +678,13 @@ public sealed partial class MercenaryModule
             old = run.Body;
         }
         string displayName = MercenaryTables.FormatName(run.FirstNameHash32, run.SecondNameHash32) ?? build.Name;
+        var mapStats = MercenaryEquipment.MapStatsOf(player);
         uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, run.X, run.Y,
-            ownedLooks: GearOf(kind, build, run.Level, run.Seed, run), extraMods: MercenaryEquipment.Effects(run.Equipment), shape: m => m with
+            ownedLooks: GearOf(kind, build, run.Level, run.Seed, run), extraMods: MercenaryEquipment.Effects(run.Equipment, area: mapStats), shape: m => m with
             {
                 Name = displayName, StateMachine = duel, MercenaryBuild = build.Hash16, HasDialogue = false, NpcFlags = 0,
                 Skills = WithPortalOut(player, variety, run.Level, m.Skills),
-            }, ownedKit: KitOf(player, variety, build, run.Level, run.Seed, run.Skills));
+            }, ownedKit: KitOf(player, variety, build, run.Level, run.Seed, run.Skills, mapStats));
         if (id == 0) return false;
         bool aborted;
         lock (run)
@@ -718,9 +728,10 @@ public sealed partial class MercenaryModule
             var at = player.Area.Monsters.TryGetValue(oldBody, out var idle) ? idle.Walk.Position(AreaTime(player)) : (wild.X, wild.Y);
             var looks = MercenaryEquipment.Looks(wild.Equipment, MercenaryGear.Of(kind, build, run.Level,
                 new Random(unchecked(run.Seed * 397 ^ build.Row))));
+            var mapStats = MercenaryEquipment.MapStatsOf(player);
             uint id = await SpawnMonster(player, variety, run.Level, MonsterRarity.Unique, at.X, at.Y, instanceOwned: true,
-                ownedLooks: looks, extraMods: MercenaryEquipment.Effects(wild.Equipment, wild.Difficulty),
-                ownedKit: KitOf(player, variety, build, run.Level, run.Seed), shape: o => o with
+                ownedLooks: looks, extraMods: MercenaryEquipment.Effects(wild.Equipment, wild.Difficulty, mapStats),
+                ownedKit: KitOf(player, variety, build, run.Level, run.Seed, area: mapStats), shape: o => o with
                 {
                     Name = wild.Name, MercenaryBuild = build.Hash16,
                     StateMachine = States(variety, MercenaryWire.DuelStates), HasDialogue = false, NpcFlags = 0,
@@ -919,7 +930,7 @@ public sealed partial class MercenaryModule
         if (MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build) return;
 
         // 1. Refund wager gold (+ any map wager return bonus) to duel initiator and any opted-in party members
-        int bonusPct = AreaLeagueStats(player).GetValueOrDefault(Stat.MapMercenaryWagerGoldReturnedPlusPct);
+        int bonusPct = MercenaryEquipment.MapStatsOf(player).GetValueOrDefault(Stat.MapMercenaryWagerGoldReturnedPlusPct);
         if (run.WagerPaidByInitiator > 0)
         {
             uint refund = (uint)Math.Max(0, Math.Round(run.WagerPaidByInitiator * (1.0 + bonusPct / 100.0)));

@@ -35,7 +35,8 @@ public sealed class MercenaryTests
     }
 
     // The Atlas's Mercenary notables: the House and alignment ones weight which class is placed (the class table names the
-    // stats), and Trarthan Vapours / Faith in Arms reach the player's own Mercenary as its stats.
+    // stats), Faith in Arms / Trarthan Vapours apply to Mercenaries found in the map (encounter/wild and temporary hired),
+    // and Contract Killers applies to all allied Mercenaries (temporary and permanent).
     [Fact]
     public void The_Atlas_Mercenary_notables_weight_the_class_and_reach_the_allied_Mercenary()
     {
@@ -47,13 +48,52 @@ public sealed class MercenaryTests
         Assert.Equal(1.0, MercenaryTables.SpawnWeight(cyaxan, absentWarriors), 3);
         var keitanSupremacy = new Dictionary<uint, int> { [Stat.MapMercenaryHouseKeitaChancePlusPct] = 100 };
         Assert.Equal(2.0, MercenaryTables.SpawnWeight(keita, keitanSupremacy), 3);
+        // Zero-weight classes are never selected even across many draws.
+        var noStrOrInt = new Dictionary<uint, int>
+        {
+            [Stat.MapMercenaryStrengthAlignedChancePlusPct] = -100,
+            [Stat.MapMercenaryIntelligenceAlignedChancePlusPct] = -100,
+        };
+        var rng = new Random(1713);
+        for (int i = 0; i < 64; i++)
+        {
+            var picked = MercenaryTables.Pick(rng, false, noStrOrInt);
+            Assert.NotNull(picked);
+            Assert.True(MercenaryTables.SpawnWeight(picked.Value.Kind, noStrOrInt) > 0);
+        }
 
-        var stats = new Dictionary<uint, int> { [Stat.AttackSpeedPlusPct] = 10 };
-        MercenaryEquipment.AddMapMercenaryStats(stats, new Dictionary<uint, int>
-            { [Stat.MapMercenaryHaveOnslaught] = 1, [Stat.MapMercenaryCooldownSpeedPlusPct] = 30, [Stat.MapMercenaryAuraEffectPlusPct] = 20 });
-        Assert.Equal(30, stats[Stat.AttackSpeedPlusPct]);
-        Assert.Equal(30, stats[Stat.BaseCooldownSpeedPlusPct]);
-        Assert.Equal(20, stats[Stat.AuraEffectPlusPct]);
+        var mapStats = new Dictionary<uint, int>
+        {
+            [Stat.MapMercenaryHaveOnslaught] = 1,
+            [Stat.MapMercenaryCooldownSpeedPlusPct] = 30,
+            [Stat.MapMercenaryAuraEffectPlusPct] = 20,
+            [Stat.MapAlliedMercenaryDamagePlusPctFinalVsMercenariesAndRogueExiles] = 100,
+        };
+        // Temporary Mercenary found and hired in the map: receives both found-in-map stats and Contract Killers.
+        var tempStats = new Dictionary<uint, int> { [Stat.AttackSpeedPlusPct] = 10 };
+        MercenaryEquipment.AddMapMercenaryStats(tempStats, mapStats, foundInMap: true, allied: true);
+        Assert.Equal(30, tempStats[Stat.AttackSpeedPlusPct]);
+        Assert.Equal(20, tempStats[Stat.BaseCastSpeedPlusPct]);
+        Assert.Equal(20, tempStats[Stat.BaseMovementVelocityPlusPct]);
+        Assert.Equal(30, tempStats[Stat.BaseCooldownSpeedPlusPct]);
+        Assert.Equal(20, tempStats[Stat.AuraEffectPlusPct]);
+        Assert.Equal(100, tempStats[Stat.MapAlliedMercenaryDamagePlusPctFinalVsMercenariesAndRogueExiles]);
+
+        // Permanent Luminary Mercenary brought from roster: Contract Killers only, not found-in-map buffs.
+        var permStats = new Dictionary<uint, int>();
+        MercenaryEquipment.AddMapMercenaryStats(permStats, mapStats, foundInMap: false, allied: true);
+        Assert.Equal(100, permStats[Stat.MapAlliedMercenaryDamagePlusPctFinalVsMercenariesAndRogueExiles]);
+        Assert.False(permStats.ContainsKey(Stat.AttackSpeedPlusPct));
+        Assert.False(permStats.ContainsKey(Stat.BaseCooldownSpeedPlusPct));
+        Assert.False(permStats.ContainsKey(Stat.AuraEffectPlusPct));
+
+        // Hostile duel/wild Mercenary found in the map: found-in-map Onslaught/CDR/Aura via Effects, not Contract Killers.
+        var hostileMods = MercenaryEquipment.Effects([], 0, mapStats).Effects;
+        Assert.Equal(20, hostileMods[Stat.AttackSpeedPlusPct]);
+        Assert.Equal(20, hostileMods[Stat.BaseCastSpeedPlusPct]);
+        Assert.Equal(20, hostileMods.MovementPct);
+        Assert.Equal(30, hostileMods[Stat.BaseCooldownSpeedPlusPct]);
+        Assert.Equal(0, hostileMods[Stat.MapAlliedMercenaryDamagePlusPctFinalVsMercenariesAndRogueExiles]);
     }
 
     // One mercenary of a new map instance, from the roll to the hire: placed once for the instance, given to a player who enters

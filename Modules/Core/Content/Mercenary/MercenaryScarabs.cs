@@ -132,8 +132,8 @@ public sealed partial class MercenaryModule
                         Skills = WithPortalOut(player, variety, area.Level, o.Skills),
                     })
                 : await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, instanceOwned: true,
-                    ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: MercenaryEquipment.Effects(equipment, difficulty),
-                    ownedKit: KitOf(player, variety, pick.Build, area.Level, area.Seed), shape: o => o with
+                    ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: MercenaryEquipment.Effects(equipment, difficulty, stats),
+                    ownedKit: KitOf(player, variety, pick.Build, area.Level, area.Seed, area: stats), shape: o => o with
                     {
                         Name = wildName, MercenaryBuild = pick.Build.Hash16, StateMachine = States(variety, MercenaryWire.DuelStates), HasDialogue = false, NpcFlags = 0,
                     });
@@ -186,7 +186,7 @@ public sealed partial class MercenaryModule
         }
         Save(player, run);
         if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0" || wild.Equipment.Count == 0) return;
-        var stats = AreaLeagueStats(player);
+        var stats = MercenaryEquipment.MapStatsOf(player);
         var rng = AreaRng(player);
         var pool = wild.Equipment.ToList();
         int count = rng.Next(100) < stats.GetValueOrDefault(Stat.MapMercenaryDropAllItemsChancePct) ? pool.Count

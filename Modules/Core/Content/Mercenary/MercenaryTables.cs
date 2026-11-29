@@ -174,8 +174,14 @@ public static class MercenaryTables
             double total = weights.Sum();
             if (total <= 0) return null;
             double roll = rng.NextDouble() * total;
-            int at = 0;
-            while (at < pool.Count - 1 && (roll -= weights[at]) >= 0) at++;
+            int at = -1;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                if (weights[i] <= 0) continue;
+                at = i;
+                if ((roll -= weights[i]) < 0) break;
+            }
+            if (at < 0) return null;
             kind = pool[at];
         }
         var builds = BuildsOf(kind.Row, infamous);
