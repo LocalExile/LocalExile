@@ -183,16 +183,38 @@ public static partial class Game
         }
     }
 
-    static IEnumerable<ushort> EnumeratePassiveNodes(Player player)
+    static IReadOnlyList<ushort> AllocatedClusterNotableGraphIds(Player player) =>
+        player.Character.ClusterPassives.Count == 0 ? []
+            : ClusterJewelStats.AllocatedNotableGraphIds(player, ItemsOf(player).Items(PlayerInventories.PassiveJewels));
+
+    /// <summary>Zero-allocation fast-out: true only when the character has a passive/ascendancy/descendancy node
+    /// with a <c>PassiveSkillBuffs</c> row or any allocated Cluster Jewel passives.</summary>
+    static bool HasRelevantPassiveBuffs(Player player)
     {
-        var passives = player.Character.Passives;
-        for (int i = 0; i < passives.Count; i++) yield return passives[i];
-        var ascendancy = player.Character.MainAscendancy.Allocated;
-        for (int i = 0; i < ascendancy.Count; i++) yield return ascendancy[i];
+        var c = player.Character;
+        if (c.ClusterPassives.Count > 0) return true;
+        bool hardMode = LeagueFor(player).HardMode;
+        return PassiveBuffAuras.AnyFor(c.Passives, hardMode)
+            || PassiveBuffAuras.AnyFor(c.MainAscendancy.Allocated, hardMode)
+            || PassiveBuffAuras.AnyFor(c.DescendancyNodes, hardMode);
     }
 
-    static bool HasAnyAllocatedPassives(Player player) =>
-        player.Character.Passives.Count > 0 || player.Character.MainAscendancy.Allocated.Count > 0;
+    static bool AnyPeerHasRelevantPassiveBuffs(Player player)
+    {
+        if (player.Instance is not { } instance) return false;
+        var peers = instance.PlayersExcept(player.Id);
+        for (int i = 0; i < peers.Length; i++)
+            if (HasRelevantPassiveBuffs(peers[i])) return true;
+        return false;
+    }
+
+    static IReadOnlyList<PassiveBuffAuras.Aura> PlayerPassiveBuffAuras(Player player)
+    {
+        var c = player.Character;
+        bool hardMode = LeagueFor(player).HardMode;
+        var clusterNodes = AllocatedClusterNotableGraphIds(player);
+        return PassiveBuffAuras.For(c.Passives, c.MainAscendancy.Allocated, c.DescendancyNodes, clusterNodes, hardMode);
+    }
 
     static bool IsSharedAllyAura(PassiveBuffAuras.Aura aura) =>
         SharedAllyAuraTemplates.Contains(aura.Template);
@@ -233,13 +255,19 @@ public static partial class Game
     /// capped at 10 independent stacks; an 11th replaces the earliest-expiring stack).</summary>
     public static void RecordGaleForceSkillUse(Player player, double now)
     {
-        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || !HasAnyAllocatedPassives(player)) return;
+        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || !HasRelevantPassiveBuffs(player)) return;
         var cached = player.StatSourcesCache?.Sources;
-        bool hasGaleSource = cached is not null
-            ? cached.GetValueOrDefault(Stat.TailwindEffectOnSelfPlusPctPerGaleForce) > 0
-                || cached.GetValueOrDefault(Stat.DamageTakenPlusPctFinalPerGaleForce) != 0
-            : PassiveBuffAuras.For(EnumeratePassiveNodes(player), LeagueFor(player).HardMode)
-                .Any(a => a.Template == DeadeyeTailwindTemplate);
+        bool hasGaleSource;
+        if (cached is not null)
+            hasGaleSource = cached.GetValueOrDefault(Stat.TailwindEffectOnSelfPlusPctPerGaleForce) > 0
+                || cached.GetValueOrDefault(Stat.DamageTakenPlusPctFinalPerGaleForce) != 0;
+        else
+        {
+            hasGaleSource = false;
+            var auras = PlayerPassiveBuffAuras(player);
+            for (int i = 0; i < auras.Count; i++)
+                if (auras[i].Template == DeadeyeTailwindTemplate) { hasGaleSource = true; break; }
+        }
         if (!hasGaleSource) return;
         var state = AscendancyBuffStates.GetOrCreateValue(player);
         state.AddGaleForce(now);
@@ -328,29 +356,36 @@ public static partial class Game
 
         void FoldFrom(Player source, bool isSelf, (int X, int Y) here)
         {
-            if (source.PlayerLife == 0 || !HasAnyAllocatedPassives(source)) return;
+            if (source.PlayerLife == 0) return;
+            bool relevant = HasRelevantPassiveBuffs(source);
             double dist = isSelf ? 0 : Dist(here, source.Walk.Position(now));
             bool hardMode = LeagueFor(source).HardMode;
             bool hasMasterOfMetal = false;
-            foreach (var aura in PassiveBuffAuras.AllyAurasFor(EnumeratePassiveNodes(source), hardMode, IsSharedAllyAura))
+            if (relevant)
             {
-                if (!isSelf && dist > aura.Radius) continue;
-                switch (aura.Template)
+                var auras = PlayerPassiveBuffAuras(source);
+                for (int i = 0; i < auras.Count; i++)
                 {
-                    case DeadeyeTailwindTemplate:
-                    case ScionTailwindTemplate:
-                        hasTailwind = true;
-                        int speed = StatValueFrom(aura, Stat.ActionSpeedMinusPct);
-                        if (speed < tailwindSpeed) tailwindSpeed = speed;
-                        break;
-                    case MasterOfMetalTemplate:
-                        hasMasterOfMetal = true;
-                        impaleMin = Math.Max(impaleMin, StatValueFrom(aura, Stat.MinimumAddedPhysicalDamagePerImpaledOnEnemy));
-                        impaleMax = Math.Max(impaleMax, StatValueFrom(aura, Stat.MaximumAddedPhysicalDamagePerImpaledOnEnemy));
-                        break;
-                    case ReplenishingPresenceTemplate:
-                        regenPerMin = Math.Max(regenPerMin, StatValueFrom(aura, Stat.LifeRegenerationRatePerMinutePct));
-                        break;
+                    var aura = auras[i];
+                    if (aura.Radius <= 0 || !aura.AffectsPlayerAndAllies || !IsSharedAllyAura(aura)) continue;
+                    if (!isSelf && dist > aura.Radius) continue;
+                    switch (aura.Template)
+                    {
+                        case DeadeyeTailwindTemplate:
+                        case ScionTailwindTemplate:
+                            hasTailwind = true;
+                            int speed = StatValueFrom(aura, Stat.ActionSpeedMinusPct);
+                            if (speed < tailwindSpeed) tailwindSpeed = speed;
+                            break;
+                        case MasterOfMetalTemplate:
+                            hasMasterOfMetal = true;
+                            impaleMin = Math.Max(impaleMin, StatValueFrom(aura, Stat.MinimumAddedPhysicalDamagePerImpaledOnEnemy));
+                            impaleMax = Math.Max(impaleMax, StatValueFrom(aura, Stat.MaximumAddedPhysicalDamagePerImpaledOnEnemy));
+                            break;
+                        case ReplenishingPresenceTemplate:
+                            regenPerMin = Math.Max(regenPerMin, StatValueFrom(aura, Stat.LifeRegenerationRatePerMinutePct));
+                            break;
+                    }
                 }
             }
             if ((isSelf || dist <= MasterOfMetalArmourRadius) && source.RecentEvents.Happened(ImpaledRecentEvent, now))
@@ -384,10 +419,11 @@ public static partial class Game
     /// <c>(HitPhase, RemainingSeconds, HitPct, DotPct)</c>, or <c>null</c> when Heartstopper is not allocated.</summary>
     public static (bool HitPhase, double RemainingSeconds, int HitPct, int DotPct)? HeartstopperPhaseAt(Player player, double now)
     {
-        if (player.PlayerLife == 0 || !HasAnyAllocatedPassives(player)) return null;
+        if (player.PlayerLife == 0 || !HasRelevantPassiveBuffs(player)) return null;
         PassiveBuffAuras.Aura? template = null;
-        foreach (var buff in PassiveBuffAuras.SelfBuffsFor(EnumeratePassiveNodes(player), LeagueFor(player).HardMode, IsStatefulSelfBuff))
-            if (buff.Template == HeartstopperTemplate) { template = buff; break; }
+        var auras = PlayerPassiveBuffAuras(player);
+        for (int i = 0; i < auras.Count; i++)
+            if (auras[i].Radius == 0 && auras[i].Template == HeartstopperTemplate) { template = auras[i]; break; }
         if (template is null) return null;
         var state = AscendancyBuffStates.GetOrCreateValue(player);
         if (!double.IsFinite(state.HeartstopperStartedAt) || now < state.HeartstopperStartedAt)
@@ -407,10 +443,15 @@ public static partial class Game
     public static Dictionary<uint, int> WithAscendancyBuffStats(Player player, Dictionary<uint, int> sources)
     {
         if (player.PlayerLife == 0) return sources;
+        bool hasSelf = HasRelevantPassiveBuffs(player);
+        bool hasState = AscendancyBuffStates.TryGetValue(player, out var state);
+        bool hasSelfArmour = sources.GetValueOrDefault(Stat.YouAndNearbyAlliesArmourPlusIfHaveImpaledRecently) > 0;
+        if (!hasSelf && !hasState && !hasSelfArmour && !AnyPeerHasRelevantPassiveBuffs(player))
+            return sources;
         double now = AreaTime(player);
-        var heartstopper = HeartstopperPhaseAt(player, now);
+        var heartstopper = hasSelf ? HeartstopperPhaseAt(player, now) : null;
         var allyAuras = CollectAllyPassiveAuras(player, now, sources);
-        int galeStacks = AscendancyBuffStates.TryGetValue(player, out var state) ? state.PruneGaleForce(now) : 0;
+        int galeStacks = hasState ? state!.PruneGaleForce(now) : 0;
 
         bool needsTailwind = allyAuras.HasTailwind && sources.GetValueOrDefault(Stat.HasTailwind) == 0;
         bool needsChange = heartstopper.HasValue || needsTailwind || galeStacks > 0
@@ -521,15 +562,18 @@ public static partial class Game
         return withered;
     }
 
+    static bool NeedsAscendancyTick(Player player) =>
+        AscendancyBuffStates.TryGetValue(player, out _)
+        || HasRelevantPassiveBuffs(player)
+        || (player.PlayerLife > 0 && player.StatSourcesCache?.Sources is { } cached
+            && cached.GetValueOrDefault(Stat.GainAdrenalineForXSecondsOnLowLifeUnlessYouHaveAdrenaline) > 0)
+        || AnyPeerHasRelevantPassiveBuffs(player);
+
     /// <summary>Steps all stateful Ascendancy &amp; Cluster passive buffs for <paramref name="player"/> at area time
     /// <paramref name="now"/>.</summary>
     public static void StepAscendancyBuffsLocked(Player player, double now)
     {
-        if (player.Closed || player.LeavingArea) return;
-        bool hasAny = HasAnyAllocatedPassives(player)
-            || AscendancyBuffStates.TryGetValue(player, out _)
-            || (player.Instance is { } inst && inst.PlayersExcept(player.Id).Any(HasAnyAllocatedPassives));
-        if (!hasAny) return;
+        if (player.Closed || player.LeavingArea || !NeedsAscendancyTick(player)) return;
 
         var state = AscendancyBuffStates.GetOrCreateValue(player);
         bool statsDirty = false;
@@ -573,10 +617,13 @@ public static partial class Game
         // 4. Periodic Occultist pulses (Frigid Wake 4s freeze, Withering Presence 1s wither) & stationary aura transitions.
         int frigidChance = 0, witherMs = 0, settlingAshSeconds = 0;
         bool hasRamako = false;
-        if (player.PlayerLife > 0 && HasAnyAllocatedPassives(player))
+        if (player.PlayerLife > 0 && HasRelevantPassiveBuffs(player))
         {
-            foreach (var buff in PassiveBuffAuras.SelfBuffsFor(EnumeratePassiveNodes(player), LeagueFor(player).HardMode, IsStatefulSelfBuff))
+            var buffs = PlayerPassiveBuffAuras(player);
+            for (int i = 0; i < buffs.Count; i++)
             {
+                var buff = buffs[i];
+                if (buff.Radius != 0 || !IsStatefulSelfBuff(buff)) continue;
                 switch (buff.Template)
                 {
                     case FrigidWakeFreezeTemplate:
@@ -651,11 +698,8 @@ public static partial class Game
 
     static Task TickAscendancyBuffs(Player player, double dt)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea) return Task.CompletedTask;
-        bool hasAny = HasAnyAllocatedPassives(player)
-            || AscendancyBuffStates.TryGetValue(player, out _)
-            || (player.Instance is { } inst && inst.PlayersExcept(player.Id).Any(HasAnyAllocatedPassives));
-        if (!hasAny) return Task.CompletedTask;
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || !NeedsAscendancyTick(player))
+            return Task.CompletedTask;
         return Send(player, [], null, atGate: () =>
         {
             if (CurrentGameWork && !player.Closed && !player.LeavingArea)

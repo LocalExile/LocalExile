@@ -225,9 +225,69 @@ public static class ClusterJewelStats
     /// <summary>The stats of the notable at that position in the jewel's mods.</summary>
     static IEnumerable<(uint Key, int Value)> Notable(Item jewel, int order)
     {
-        var notables = Notables(jewel);
-        if (order >= notables.Count || !NotableIds.TryGetValue(notables[order], out string? id)
-            || Program.Passives.FindById(id) is not { } node) yield break;
+        if (NotableNode(jewel, order) is not { } node) yield break;
         foreach (var (key, value) in node.Stats) yield return (key, value);
+    }
+
+    static PassiveTree.Node? NotableNode(Item jewel, int order)
+    {
+        var notables = Notables(jewel);
+        return order < notables.Count && NotableIds.TryGetValue(notables[order], out string? id)
+            ? Program.Passives.FindById(id) : null;
+    }
+
+    /// <summary>The <c>PassiveSkillGraphId</c>s of allocated Cluster Jewel notables &amp; keystones for
+    /// <paramref name="player"/> (zero allocation when <c>ClusterPassives</c> is empty).</summary>
+    public static IReadOnlyList<ushort> AllocatedNotableGraphIds(Player player, IReadOnlyList<InventoryItem> jewels)
+    {
+        if (player.Character.ClusterPassives.Count == 0 || jewels.Count == 0) return [];
+        List<ushort>? result = null;
+        int known = 0;
+        for (int i = 0; i < jewels.Count; i++)
+        {
+            var item = jewels[i];
+            if (ClusterJewelLayout.For(item.X, item.Item) is not { } layout) continue;
+            int inside = 0;
+            foreach (ushort id in player.Character.ClusterPassives)
+            {
+                if (id < layout.Base || id >= layout.Base + layout.Total) continue;
+                inside++;
+                int offset = id - layout.Base;
+                switch (layout.ByOffset.GetValueOrDefault(offset))
+                {
+                    case ClusterJewelLayout.Kind.Keystone:
+                        if (Keystone(item.Item, Game.PassivesFor(player)) is { } keystone)
+                            (result ??= []).Add(keystone.GraphId);
+                        break;
+                    case ClusterJewelLayout.Kind.Notable:
+                        if (layout.NotableOrders.TryGetValue(offset, out int order)
+                            && NotableNode(item.Item, order) is { } notable)
+                            (result ??= []).Add(notable.GraphId);
+                        break;
+                }
+            }
+            known += inside;
+        }
+        int left = player.Character.ClusterPassives.Count - known;
+        if (left > 0)
+            for (int i = 0; i < jewels.Count && left > 0; i++)
+            {
+                var item = jewels[i];
+                if (ClusterJewelLayout.For(item.X, item.Item) is not null) continue;
+                int taken = Math.Min(left, Game.ClusterNodeBudget(item.Item));
+                int sockets = Game.ClusterSocketCount(item.Item);
+                int passives = Math.Max(0, Game.ClusterNodeBudget(item.Item) - sockets);
+                if (taken >= passives)
+                {
+                    var notables = Notables(item.Item);
+                    for (int order = 0; order < notables.Count; order++)
+                        if (NotableNode(item.Item, order) is { } notable)
+                            (result ??= []).Add(notable.GraphId);
+                    if (Keystone(item.Item, Game.PassivesFor(player)) is { } keystone)
+                        (result ??= []).Add(keystone.GraphId);
+                }
+                left -= taken;
+            }
+        return result is null ? [] : result;
     }
 }

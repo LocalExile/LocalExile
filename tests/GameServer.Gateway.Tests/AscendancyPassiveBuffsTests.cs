@@ -18,7 +18,6 @@ public sealed class AscendancyPassiveBuffsTests
     const ushort WindWardNode = 23169;
     const ushort MasterOfMetalNode = 13374;
     const ushort FirstToStrikeNode = 27604;
-    const ushort ReplenishingPresenceNode = 62634;
 
     static void SetAscendancyNodes(Player player, params ushort[] nodes) =>
         player.Character.MainAscendancy = new(null, nodes);
@@ -209,9 +208,18 @@ public sealed class AscendancyPassiveBuffsTests
             Assert.Equal(0, afterHit.GetValueOrDefault(Stat.GaleForceStacks));
             Assert.Equal(0, afterHit.GetValueOrDefault(Game.WindWardDamageTakenFinalStat));
 
-            // 3. Champion Master of Metal + Cluster Replenishing Presence: shared to nearby ally too.
+            // 3. Champion Master of Metal + real socketed Cluster Jewel Replenishing Presence: shared to nearby ally too.
             SetAscendancyNodes(player, HeartstopperNode, GatheringWindsNode, WindWardNode, MasterOfMetalNode, FirstToStrikeNode);
-            player.Character.Passives.Add(ReplenishingPresenceNode);
+            var mediumClusterType = Program.Items.Find("Medium Cluster Jewel")!;
+            var auraTheme = ClusterJewels.FindTheme(mediumClusterType.Cluster!, "affliction_aura_effect")!;
+            var replenishingMod = Program.Items.Mods.ById("AfflictionNotableReplenishingPresence")!;
+            var clusterJewel = ClusterJewels.Create(mediumClusterType, auraTheme, 5, 1, [replenishingMod])!;
+            var playerItems = Game.ItemsOf(player);
+            playerItems.Add(PlayerInventories.PassiveJewels, 20, 0, clusterJewel);
+            player.Character.Passives.Add(Program.Passives.JewelNodeForSlot(20)!.Value);
+            var clusterLayout = ClusterJewelLayout.For(20, clusterJewel)!;
+            ushort replenishingClusterNode = (ushort)(clusterLayout.Base + Assert.Single(clusterLayout.NotableOrders).Key);
+            player.Character.ClusterPassives.Add(replenishingClusterNode);
             player.RecentEvents.Record("impaled", 0.0);
             var champBase = new Dictionary<uint, int> { [Stat.YouAndNearbyAlliesArmourPlusIfHaveImpaledRecently] = 1000 };
             var champStats = Game.WithAscendancyBuffStats(player, champBase);
