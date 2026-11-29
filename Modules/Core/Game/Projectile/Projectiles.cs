@@ -13,9 +13,52 @@ public static partial class Game
     public static void LoadProjectilesData()
     {
         ProjectileStateMachines = LoadProjectileStateMachines();
+        ProjectileStateMachineFirst = LoadProjectileStateMachineFirst();
+        ProjectileWithoutAnimated = LoadProjectileWithoutAnimated();
+        ProjectileTransitionables = LoadProjectileTransitionables();
     }
 
     static Dictionary<string, StateMachineData> ProjectileStateMachines = default!;
+
+    static Dictionary<string, bool> ProjectileStateMachineFirst = default!;
+
+    // Whether the type reads StateMachine before Animated (DeceleratingProjectilesKitavaStationary,
+    // KalguurArcherStickyBomb, PetRockRock): those types' create must write the StateMachine bytes
+    // before the Animated byte, not after it (ProjectileObject.Blob's fixed order).
+    static Dictionary<string, bool> LoadProjectileStateMachineFirst()
+    {
+        var first = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, row) in ObjectTypes.All())
+        {
+            if (!path.StartsWith("Metadata/Projectiles/", StringComparison.OrdinalIgnoreCase)) continue;
+            var components = ObjectTypes.Components(row);
+            int stateMachineAt = -1, animatedAt = -1;
+            for (int i = 0; i < components.Count; i++)
+            {
+                if (components[i] == "StateMachine") stateMachineAt = i;
+                else if (components[i] == "Animated") animatedAt = i;
+            }
+            if (stateMachineAt >= 0 && animatedAt >= 0) first[path] = stateMachineAt < animatedAt;
+        }
+        return first;
+    }
+
+    static HashSet<string> ProjectileWithoutAnimated = default!;
+
+    // The projectile types with no Animated component (StormflayLightningSlash): their create must not
+    // write the Animated byte at all.
+    static HashSet<string> LoadProjectileWithoutAnimated()
+    {
+        var without = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, row) in ObjectTypes.All())
+        {
+            if (!path.StartsWith("Metadata/Projectiles/", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!ObjectTypes.Components(row).Contains("Animated")) without.Add(path);
+        }
+        return without;
+    }
+
+    static Dictionary<string, (byte State, bool AfterStateMachine)> ProjectileTransitionables = default!;
 
     static Dictionary<string, StateMachineData> LoadProjectileStateMachines()
     {
@@ -24,11 +67,45 @@ public static partial class Game
         foreach (var (path, row) in ObjectTypes.All())
         {
             if (!path.StartsWith("Metadata/Projectiles/", StringComparison.OrdinalIgnoreCase)) continue;
-            if (ObjectTypes.Components(row) is [.., "Projectile", "StateMachine"]
+            // The client reads StateMachine whenever it is inside the type's read prefix (components up to `read`),
+            // not only when the prefix ends [..., Projectile, StateMachine]: the old rule left the other such types'
+            // creates short of the bytes their read expects.
+            var components = ObjectTypes.Components(row);
+            int stateMachineAt = -1;
+            for (int i = 0; i < components.Count; i++)
+                if (components[i] == "StateMachine") { stateMachineAt = i; break; }
+            if (stateMachineAt >= 0 && stateMachineAt < (row.IntOrNull("read") ?? components.Count)
                 && ObjectTypes.StateMachine(row, states) is { } machine)
                 machines[path] = machine;
         }
         return machines;
+    }
+
+    // The Transitionable state each object-path projectile type's create starts at, and whether the component
+    // follows StateMachine in the type's read order: the monster writer's one-u8 body, the
+    // row's own create state — create_transitioned starts at transitionable_num_states, create_untransitioned at 0,
+    // a row that says neither at 1. Built beside LoadProjectileStateMachines, from the same object_types rows.
+    static Dictionary<string, (byte State, bool AfterStateMachine)> LoadProjectileTransitionables()
+    {
+        var transitionables = new Dictionary<string, (byte State, bool AfterStateMachine)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, row) in ObjectTypes.All())
+        {
+            if (!path.StartsWith("Metadata/Projectiles/", StringComparison.OrdinalIgnoreCase)) continue;
+            var components = ObjectTypes.Components(row);
+            int at = -1, stateMachineAt = -1;
+            for (int i = 0; i < components.Count; i++)
+            {
+                if (components[i] == "Transitionable") at = i;
+                else if (components[i] == "StateMachine") stateMachineAt = i;
+            }
+            if (at < 0 || ObjectTypes.Flag(row, "transitionable_no_serialise") == true) continue;
+            int states = row.IntOrNull("transitionable_num_states") ?? 2;
+            byte state = ObjectTypes.Flag(row, "client_transitionable_create_transitioned") == true ? (byte)states
+                : ObjectTypes.Flag(row, "client_transitionable_create_untransitioned") == true ? (byte)0
+                : (byte)1;
+            transitionables[path] = (state, stateMachineAt >= 0 && stateMachineAt < at);
+        }
+        return transitionables;
     }
 
     // Everything a flight object's or an area effect's create sends. A projectile's blob wakes it during the create, so it
@@ -37,6 +114,14 @@ public static partial class Game
     {
         if (obj.StateMachine is null && ProjectileStateMachines.TryGetValue(obj.TypePath, out var machine))
             obj = obj with { StateMachine = machine };
+        if (ProjectileStateMachineFirst.TryGetValue(obj.TypePath, out var stateMachineFirst) && stateMachineFirst)
+            obj = obj with { StateMachineBeforeAnimated = true };
+        if (ProjectileWithoutAnimated.Contains(obj.TypePath))
+            obj = obj with { HasAnimated = false };
+        // A stationary type that reads Transitionable (the object-path projectile types whose read prefix holds it): its create starts at
+        // the row's own state, in the type's own read order (LoadProjectileTransitionables).
+        if (obj.Transitionable is null && ProjectileTransitionables.TryGetValue(obj.TypePath, out var transitionable))
+            obj = obj with { Transitionable = transitionable.State, TransitionableAfterStateMachine = transitionable.AfterStateMachine };
         return InstanceEntities.CreateInWakeZone(id, InstanceEntities.ObjectTypeHash(obj.TypePath), obj.Blob(), headerU32: uint.MaxValue);
     }
 
