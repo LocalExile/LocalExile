@@ -1,0 +1,182 @@
+using GameServer.Core.World;
+using Ailment = MonsterElementalAilments.Kind;
+
+namespace GameServer.Modules.Mercenary;
+
+/// <summary>What a Mercenary's melee strike makes where it hits, as the 3.29 gems do: the client draws none of it for a
+/// server-run actor, so the server flies the projectiles and shows the areas.</summary>
+public sealed partial class MercenaryModule
+{
+    // The rows the players' skills fly (Game: ProjectileSkills, WildStrike), which the Mercenary variants share.
+    const string FrostBladesShot = "Metadata/Projectiles/IceStrikeProjectileNew";
+    const string WildStrikeColdWave = "Metadata/Projectiles/ElementalStrikeColdProjectile";
+    // MiscAnimated ElementalStrikeFireBlast, ElementalStrikeLightningBeamHit and ElementalHitAoe{Fire,Cold,Lightning}.
+    const string WildStrikeFireArt = "Metadata/Effects/Spells/elemental_strike/fire/fire_explode.ao";
+    const string WildStrikeBeamHitArt = "Metadata/Effects/Spells/elemental_strike/lightning/lightning_impact.ao";
+    static readonly string[] ElementalHitArt =
+    [
+        "Metadata/Effects/Spells/elemental_hit_new/fire/aoe/elehit_fire_aoe.ao",
+        "Metadata/Effects/Spells/elemental_hit_new/ice/aoe/elehit_ice_aoe.ao",
+        "Metadata/Effects/Spells/elemental_hit_new/light/aoe/elehit_light_aoe.ao",
+    ];
+    static readonly DamageType[] StrikeElements = [DamageType.Fire, DamageType.Cold, DamageType.Lightning];
+    static readonly uint[] ElementalHitBans =
+        [Stat.ElementalHitCannotRollFireDamage, Stat.ElementalHitCannotRollColdDamage, Stat.ElementalHitCannotRollLightningDamage];
+    // Wild Strike's fire explosion and its beam's reach (Game.ReleaseWildStrike: radius 24, chain range 45).
+    const double WildStrikeFireRadius = 24, WildStrikeBeamRange = 45;
+    // Molten Strike's balls: base radius 9 (GatewayProjectileSkillProfiles).
+    const double MoltenStrikeBallRadius = 9;
+
+    /// <summary>Wild Strike rolls one of the three elements per use, not the one it rolled last (Game.SelectWildStrikeElement).</summary>
+    static DamageType RollWildStrikeElement(Player player, CompanionRuntime comp)
+    {
+        var pool = StrikeElements.Where(e => e != comp.StrikeElement).ToArray();
+        return pool[AreaRng(player).Next(pool.Length)];
+    }
+
+    void StrikeFollowUpLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
+        SpawnedMonster target, (int X, int Y) at, double now)
+    {
+        int effect = pending.Skill.Effect;
+        var catalog = SkillsFor(player);
+        byte level = comp.Mercenary.Level;
+        var stats = GolemData.Skill(catalog, effect, level).Stats;
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        var baseAttack = UnscaledBaseAttack(comp, effect, pending.Skill.Attack);
+        var from = comp.Monster.Walk.Position(now);
+        double areaScale = EvaluateForEffectLocked(player, comp, effect, baseAttack, target, now, pending.UseOffHand).AreaScaleFactor;
+
+        switch (SkillPoisonStats.ActiveSkillId(effect))
+        {
+            case "frost_blades":
+                Volley(Shot(FrostBladesShot), seek: true);
+                break;
+            case "lightning_strike":
+                // Released from the weapon as it swings, in an arc toward the target (wiki: ~85 degrees).
+                Volley(BossKits.ArtShot(catalog, effect, level), fromUser: true);
+                break;
+            case "molten_strike" or "vaal_molten_strike":
+                if (BossKits.ArtShot(catalog, effect, level) is { } ball)
+                    // shortcut: the balls land on a ring 15 cells out rather than on sampled cells, and Vaal's ground
+                    // chains are left out; sample landings like Game.MoltenStrike if they look wrong.
+                    Volley(ball with
+                    {
+                        Lobbed = true, SpreadRadians = Math.Tau,
+                        AreaRadius = MoltenStrikeBallRadius + Get(Stat.ActiveSkillBaseRadiusPlus),
+                    }, reach: 15);
+                break;
+            case "wild_strike":
+                WildStrike();
+                break;
+            case "elemental_hit":
+                ElementalHit();
+                break;
+        }
+
+        SkillCatalog.MonsterProjectileInfo? Shot(string metadata) =>
+            catalog.Projectile(metadata) is { } row && BossKits.ArtShot(catalog, effect, level) is var art
+                ? new(row.Id, row.Speed, false, catalog.ProjectileContactCells(row.Id) ?? 1)
+                    { Count = Math.Max(1, art?.Count ?? Get(Stat.BaseNumberOfProjectiles)) }
+                : null;
+
+        // The projectiles leave the struck enemy away from the Mercenary (or, fromUser, the Mercenary toward it), over the
+        // gem's spread, and pass through it. seek: each flies at a different enemy inside the spread, nearest first, the
+        // rest spread evenly (Game.FrostBladesVolley).
+        void Volley(SkillCatalog.MonsterProjectileInfo? shot, double reach = 60, bool fromUser = false, bool seek = false,
+            string? art = null)
+        {
+            if (shot is null) return;
+            int degrees = Get(Stat.TotalProjectileSpreadAngleOverride) is > 0 and var total ? total : Get(Stat.FixedProjectileSpread);
+            double half = degrees * Math.PI / 360;
+            if (!shot.Lobbed && degrees > 0) shot = shot with { SpreadRadians = degrees * Math.PI / 180 };
+            double dx = at.X - from.X, dy = at.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
+            if (length < 0.5) (dx, dy, length) = (1, 0, 1);
+            var origin = fromUser ? from : at;
+            var aim = ((int)Math.Round(origin.X + dx / length * reach), (int)Math.Round(origin.Y + dy / length * reach));
+            double heading = Math.Atan2(dy, dx);
+            Func<int, double[]>? angles = !seek || half <= 0 ? null : count =>
+            {
+                var toward = player.Area.MonstersNear(origin, reach)
+                    .Where(e => e.Key != pending.TargetId && MinionMayTarget(e.Value))
+                    .Select(e => e.Value.Walk.Position(now))
+                    .Where(p => Dist(origin, p) <= reach)
+                    .OrderBy(p => Dist(origin, p))
+                    .Select(p => Math.IEEERemainder(Math.Atan2(p.Y - origin.Y, p.X - origin.X) - heading, Math.Tau))
+                    .Where(a => Math.Abs(a) <= half).Take(count).ToList();
+                int free = count - toward.Count;
+                for (int i = 0; i < free; i++) toward.Add(free == 1 ? 0 : -half + 2 * half * i / (free - 1));
+                return [.. toward];
+            };
+            // The follow-up is a projectile of the skill: its supports' projectile terms apply (Evaluate: isProjectile).
+            LaunchCompanionProjectileLocked(player, comp, effect, baseAttack with { Projectile = shot }, shot, origin, aim, now,
+                pending.UseOffHand, useOverrideBase: true, excludeTarget: pending.TargetId, volleyAngles: angles,
+                flightVisual: art);
+        }
+
+        void WildStrike()
+        {
+            switch (comp.StrikeElement)
+            {
+                case DamageType.Cold:
+                    Volley(Shot(WildStrikeColdWave));
+                    break;
+                case DamageType.Fire:
+                {
+                    double radius = WildStrikeFireRadius * areaScale;
+                    ApplyCompanionAreaDamageLocked(player, comp, effect, baseAttack, at, radius, now, pending.UseOffHand,
+                        useOverrideBase: true, excludeTarget: pending.TargetId);
+                    PresentAreaImpact(player, WildStrikeFireArt, from, at, radius);
+                    break;
+                }
+                case DamageType.Lightning:
+                {
+                    var offence = EvaluateForEffectLocked(player, comp, effect, baseAttack, target, now, pending.UseOffHand);
+                    int chains = Math.Clamp(Get(Stat.AdditionalBeamOnlyChains) + offence.AdditionalChains, 0, 12);
+                    var seen = new HashSet<uint> { pending.TargetId };
+                    var centre = at;
+                    for (int i = 0; i <= chains; i++)
+                    {
+                        (uint Id, SpawnedMonster Monster, (int X, int Y) At)? next = null;
+                        double best = double.MaxValue;
+                        foreach (var (id, enemy) in player.Area.MonstersNear(centre, WildStrikeBeamRange + 4))
+                        {
+                            if (seen.Contains(id) || !MinionMayTarget(enemy)) continue;
+                            var enemyAt = enemy.Walk.Position(now);
+                            double d = Dist(centre, enemyAt);
+                            if (d <= WildStrikeBeamRange && d < best) (best, next) = (d, (id, enemy, enemyAt));
+                        }
+                        if (next is not { } beam) break;
+                        seen.Add(beam.Id);
+                        var hit = EvaluateForEffectLocked(player, comp, effect, baseAttack, beam.Monster, now, pending.UseOffHand);
+                        CommitCompanionSingleHitLocked(player, comp, beam.Id, beam.Monster, hit, now, isProjectile: false);
+                        PresentAreaImpact(player, WildStrikeBeamHitArt, centre, beam.At, 6);
+                        centre = beam.At;
+                    }
+                    break;
+                }
+            }
+        }
+
+        // Elemental Hit deals its damage in an area around the enemy it hits, wider when that enemy has an ailment of its
+        // element (wiki 3.29: 80% more area radius against an enemy with an ailment of the chosen element).
+        void ElementalHit()
+        {
+            var allowed = Enumerable.Range(0, 3).Where(i => Get(ElementalHitBans[i]) == 0).ToArray();
+            if (allowed.Length == 0) return;
+            // shortcut: an Elemental Hit that may roll several elements shows one at random here, while its damage keeps
+            // the kit's conversion; only the cold-only Mercenary variant is in a build today.
+            int element = allowed[AreaRng(player).Next(allowed.Length)];
+            double radius = (BossKits.AreaRadius(catalog, effect, level) ?? 14) * areaScale;
+            bool ailing = element switch
+            {
+                0 => target.Ignites.IgnitedAt(now),
+                1 => target.Ailments.Magnitude(Ailment.Chill, now) > 0 || target.Ailments.Magnitude(Ailment.Freeze, now) > 0,
+                _ => target.Ailments.Magnitude(Ailment.Shock, now) > 0,
+            };
+            if (ailing && Get(Stat.ElementalHitAreaOfEffectPlus100PctFinalVsEnemyWithAssociatedAilment) != 0) radius *= 1.8;
+            ApplyCompanionAreaDamageLocked(player, comp, effect, baseAttack, at, radius, now, pending.UseOffHand,
+                useOverrideBase: true, excludeTarget: pending.TargetId);
+            PresentAreaImpact(player, ElementalHitArt[element], from, at, radius);
+        }
+    }
+}
