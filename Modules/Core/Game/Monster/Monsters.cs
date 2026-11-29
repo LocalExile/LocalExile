@@ -3031,11 +3031,13 @@ public static partial class Game
         foreach (var golem in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values).ToArray())
             if (!golem.Monster.Dead && Dist(golem.Monster.Walk.Position(now), aim) <= radius)
                 GolemTakeHitLocked(player, golem, id, m, a, now, area: true);
+        if (DarkEffigies.TryGetValue(player, out var effigy) && Dist(effigy.Body.Walk.Position(now), aim) <= radius)
+            DarkEffigyEnemyHitLocked(effigy, id, m, a, now);
         if (player.Companion is { } comp && CompanionAliveInArea(player, comp)
             && Dist(comp.Monster.Walk.Position(now), aim) <= radius)
             CompanionTakeEnemyHitLocked(player, comp, id, m, a, now, area: true);
         double dx = here.X - aim.X, dy = here.Y - aim.Y;
-        if (dx * dx + dy * dy > radius * radius) return null;
+        if (player.PlayerLife == 0 || dx * dx + dy * dy > radius * radius) return null;
         return CommitMonsterHitLocked(player, id, m, a, now, here, aim, checkRange: false, sequence: sequence);
     }
 
@@ -3353,7 +3355,7 @@ public static partial class Game
         bool hadEnergyShield = player.EnergyShield.Current > 0;
         long lifeBefore = player.PlayerLife;
         int lifeDamage = DamagePlayerHitFrom(player, physicalDamage, Math.Max(0, damage - physicalDamage - chaosDamage), chaosDamage,
-            now, stats, ailmentTaken, attacker: id);
+            now, stats, ailmentTaken, attacker: id, enemyHit: m.Hostile);
         player.PlayerLife = (uint)Math.Max(0, lifeBefore - lifeDamage);
         // Culling Strike from the monster: map_kill_enemy_on_hit_if_under_20%_life ("Monsters Kill things with 20% or
         // lower Life on Hit", MapModApply) kills a player the hit leaves at 20% of maximum Life or lower.

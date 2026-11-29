@@ -2129,6 +2129,9 @@ public static partial class Game
         if (corporealTarget is { } body && spellCastMs is int corporealCast)
             return CompleteSupportedUse(ScheduleCorpseBodyswap(player, gem, body, corporealCast, sequence,
                 swingAt, recoveryGeneration, Current, criticalRoll));
+        if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == DarkEffigyEffect)
+            return await RepeatSummonCast(player, skillId, recoveryGeneration, TotemPlacementCurrent, triggered: false,
+                () => ReleaseDarkEffigy(player, skillId, to, TotemPlacementCurrent));
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == ShaperMemoryEffect)
             return CompleteSupportedUse(await CastShaperMemory(player, skillId, to, Current));
         // A summon's mana is paid at the cast's start and its minion arrives after the cast time, as a totem placement's does: the

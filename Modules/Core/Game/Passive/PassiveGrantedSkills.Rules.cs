@@ -61,6 +61,7 @@ public static partial class Game
         HasPrimalAegisTickWork(player)
         || LivingSentinelOfRadiance(player) is not null
         || SentinelBurningFields.TryGetValue(player, out _)
+        || DarkEffigies.TryGetValue(player, out _)
         || (BarkskinStates.TryGetValue(player, out var bark) && (bark.Active || bark.PresentedActive))
         || (UnboundAvatarStates.TryGetValue(player, out var unbound)
             && (unbound.HasGrant || unbound.UnboundActive || unbound.Charges > 0
@@ -77,6 +78,7 @@ public static partial class Game
                 if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
                 TickPrimalAegisLocked(player, now);
                 TickSentinelBurningAuraLocked(player, now);
+                TickDarkEffigyLocked(player, now);
                 statsChanged |= TickBarkskinLocked(player, now);
                 statsChanged |= TickUnboundAvatarLocked(player, now);
             }
@@ -117,6 +119,7 @@ public static partial class Game
         ClearSentinelBurningAuraLocked(player);
         ClearTriggerbots(player);
         ClearBoneFeeders(player);
+        ClearDarkEffigyForLeaving(player);
         ClearWardenAscendancySkills(player);
         ClearTawhoasChosen(player);
     }
@@ -290,7 +293,7 @@ public static partial class Game
                 || CurseCatalog.All.ContainsKey(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
             .. catalog.For(player.Character.DescendancyNodes)
-                .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect
+                .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect or DarkEffigyEffect
                     || IsPassiveSpectralCompanion(g.EffectId))];
     }
 
