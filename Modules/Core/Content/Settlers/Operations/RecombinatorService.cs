@@ -20,6 +20,8 @@ namespace GameServer.Modules.Settlers.Operations;
 /// </summary>
 public sealed class RecombinatorService(IOperationsHost host)
 {
+    sealed class CostUnavailable(ushort code) : Exception { public ushort Code => code; }
+
     const int LeftSlotX = 0;
     const int RightSlotX = 4;
 
@@ -389,64 +391,37 @@ public sealed class RecombinatorService(IOperationsHost host)
                 }
                 else
                 {
-                    host.WithTownTransaction(account, league, () =>
+                    try
                     {
-                        // Claim both input items FIRST; if either disappeared concurrently, restore the other and abort cleanly.
-                        removed0 = inv.Remove(PlayerInventories.RecombinatorInput, slot0.Id);
-                        removed1 = inv.Remove(PlayerInventories.RecombinatorInput, slot1.Id);
-                        if (removed0 is null || removed1 is null)
+                        host.WithTownTransaction(account, league, () =>
                         {
-                            if (removed0 is not null) inv.Put(PlayerInventories.RecombinatorInput, removed0);
-                            if (removed1 is not null) inv.Put(PlayerInventories.RecombinatorInput, removed1);
-                            removed0 = null;
-                            removed1 = null;
-                            errorCode = 1;
-                            return;
-                        }
-                        // Spend Dust, then Gold; rollback inputs + dust if either fails.
-                        if (dustCost > 0 && !host.TrySpendResources(account, league, [(OperationsData.MagicDustResourceRow, dustCost)]))
-                        {
-                            inv.Put(PlayerInventories.RecombinatorInput, removed0);
-                            inv.Put(PlayerInventories.RecombinatorInput, removed1);
-                            removed0 = null;
-                            removed1 = null;
-                            errorCode = 6;
-                            return;
-                        }
-                        if (goldCost > 0)
-                        {
-                            if (PersonalStashOf(player).TrySpendGold(goldCost) is not uint left)
+                            var rng = Random.Shared;
+                            succeeded = !req.PredictableMode || rng.Next(10_000) < chanceBps;
+                            Item? result = null;
+                            if (succeeded)
+                                result = req.PredictableMode
+                                    ? BuildPredictableResult(slot0.Item, slot1.Item, selected, catalog, RollsFor(player), rng)
+                                    : BuildUnpredictableResult(slot0.Item, slot1.Item, catalog, RollsFor(player), rng);
+                            if (!inv.TryExchangePair(PlayerInventories.RecombinatorInput, slot0, slot1,
+                                    PlayerInventories.RecombinatorOutput, result, out placedOutput))
                             {
-                                if (dustCost > 0) host.AddResource(account, league, OperationsData.MagicDustResourceRow, dustCost);
-                                inv.Put(PlayerInventories.RecombinatorInput, removed0);
-                                inv.Put(PlayerInventories.RecombinatorInput, removed1);
-                                removed0 = null;
-                                removed1 = null;
-                                errorCode = 5;
+                                errorCode = 1;
                                 return;
                             }
-                            goldLeftAfter = left;
-                        }
 
-                        var rng = Random.Shared;
-                        Item? resultItem = null;
-                        if (req.PredictableMode)
-                        {
-                            succeeded = rng.Next(10_000) < chanceBps;
-                            if (succeeded)
-                                resultItem = BuildPredictableResult(removed0.Item, removed1.Item, selected, catalog, RollsFor(player), rng);
-                        }
-                        else
-                        {
-                            succeeded = true;
-                            resultItem = BuildUnpredictableResult(removed0.Item, removed1.Item, catalog, RollsFor(player), rng);
-                        }
+                            // A balance can change after the preview checks. Roll the exchange back with the failed charge.
+                            if (dustCost > 0 && !host.TrySpendResources(account, league, [(OperationsData.MagicDustResourceRow, dustCost)]))
+                                throw new CostUnavailable(6);
+                            if (goldCost > 0)
+                                goldLeftAfter = PersonalStashOf(player).TrySpendGold(goldCost) ?? throw new CostUnavailable(5);
 
-                        if (succeeded && resultItem is not null)
-                            placedOutput = inv.Add(PlayerInventories.RecombinatorOutput, 0, 0, resultItem);
-                        // Active players defer their inventory and gold saves. Commit them with the town's dust.
-                        Saves.FlushSession(CharacterName(player), account, league);
-                    });
+                            removed0 = slot0;
+                            removed1 = slot1;
+                            // Active players defer their inventory and gold saves. Commit them with the town's dust.
+                            Saves.FlushSession(CharacterName(player), account, league);
+                        });
+                    }
+                    catch (CostUnavailable e) { errorCode = e.Code; }
                 }
             }
         }
