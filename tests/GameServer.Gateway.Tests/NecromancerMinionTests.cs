@@ -28,7 +28,13 @@ public sealed class NecromancerMinionTests
     }
 
     [Fact]
-    public async Task Essence_glutton_plaguebringer_and_corpse_pact_work_through_production_paths()
+    public async Task Necromancer_ascendancy_corpse_auras_and_minion_masteries_work()
+    {
+        await AssertEssenceGluttonPlaguebringerAndCorpsePactAsync();
+        await AssertMinionMasteriesAndScalingAsync();
+    }
+
+    static async Task AssertEssenceGluttonPlaguebringerAndCorpsePactAsync()
     {
         var clock = new TestClock { At = 10 };
         using var f = new TriggeredSummonTests.Fixture(clock);
@@ -45,22 +51,22 @@ public sealed class NecromancerMinionTests
             player.Pools = Game.PoolsFor(player, 80);
             player.PlayerLife = player.PlayerMaxLife;
 
-            // 1. Cast Desecrate with 0 active minions: Corpse Pact chills (15%) & shocks (15%) nearby enemy on SummonsTick.
+            // 1. Cast Desecrate with 0 active minions: Corpse Pact chills (10% base) & shocks (15% base) within 60 units (6m).
             f.Equip(("Desecrate", 20));
             ushort desecrateId = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "Desecrate").Id;
 
-            var enemy = new SpawnedMonster("plague-witness", new(115, 100, 0), 100, 3, 100_000)
+            var enemy = new SpawnedMonster("plague-witness", new(150, 100, 0), 100, 3, 100_000)
                 { ObjectId = 950, Hostile = true, NoRewards = true };
             player.Area.Monsters[950] = enemy;
-            player.Area.Grid.Set(new(950), (115, 100));
+            player.Area.Grid.Set(new(950), (150, 100));
 
             Assert.Empty(player.Summons.Fighters);
             Assert.True(await Game.CastGemSkill(player, desecrateId, (100, 100), (110, 100)));
             Assert.NotEmpty(player.Summons.Corpses);
 
             await Game.SummonsTick(player, clock.At);
-            Assert.True(enemy.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, clock.At) >= 15);
-            Assert.True(enemy.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, clock.At) >= 15);
+            Assert.Equal(10, enemy.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, clock.At));
+            Assert.Equal(15, enemy.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, clock.At));
 
             // 2. Nearby corpses trigger Essence Glutton player mana/ES regen + Plaguebringer 10% more (player only, not double-counted on minions)
             //    and reduce nearby enemy damage dealt by 10% on both player & minion incoming hits.
@@ -95,9 +101,17 @@ public sealed class NecromancerMinionTests
             Assert.Equal(baseManaPctBefore, afterBurst.GetValueOrDefault(Stat.ManaRegenerationRatePerMinutePct));
             Assert.Equal(baseEsPctBefore, afterBurst.GetValueOrDefault(Stat.BaseEnergyShieldRegenerationRatePerMinutePct));
 
-            // Corpse Pact chill/shock expires cleanly once spawned corpses age past 4s and SummonsTick idles with 0 allocs.
-            clock.At += 3.0;
+            // Corpse Pact aura refreshes cleanly across ticks while corpses remain within 4s, and clears immediately when corpses are consumed.
             await Game.SummonsTick(player, clock.At);
+            Assert.Equal(10, enemy.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, clock.At));
+            Assert.Equal(15, enemy.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, clock.At));
+            foreach (uint id in player.Summons.Corpses)
+                if (player.Area.Monsters.TryGetValue(id, out var c)) c.CorpseConsumed = true;
+            await Game.SummonsTick(player, clock.At + 0.05);
+            Assert.Equal(0, enemy.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, clock.At + 0.05));
+            Assert.Equal(0, enemy.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, clock.At + 0.05));
+
+            // Idle SummonsTick after cleanup allocates almost nothing.
             long beforeAlloc = GC.GetAllocatedBytesForCurrentThread();
             await Game.SummonsTick(player, clock.At + 0.1);
             long afterAlloc = GC.GetAllocatedBytesForCurrentThread();
@@ -106,8 +120,7 @@ public sealed class NecromancerMinionTests
         finally { Game.AreaUpdateContext.Value = outer; }
     }
 
-    [Fact]
-    public async Task Minion_masteries_blessed_rebirth_life_from_death_and_cast_speed_sharing_work()
+    static async Task AssertMinionMasteriesAndScalingAsync()
     {
         var clock = new TestClock { At = 10 };
         using var f = new TriggeredSummonTests.Fixture(clock);

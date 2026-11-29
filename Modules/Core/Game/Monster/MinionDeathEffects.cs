@@ -10,6 +10,7 @@ public static partial class Game
     {
         if (dead.DeathEffectsApplied || !GolemCurrent(player, dead) || player.PlayerLife == 0 || InTown(player)
             || dead.Definition.Kind is ItemHarbingerFamily or "DoedresEffigy" or VolatileAnomalyFamily
+                or "SkitterCold" or "SkitterLightning"
             || SpectreGroundHex(dead.Definition.Kind) is not null) return;
         dead.DeathEffectsApplied = true;
         player.RecentEvents.Record(StatConditions.OwnedMinionDied, now);

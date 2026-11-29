@@ -605,7 +605,31 @@ public sealed class WardloopAndCwdtMechanicsTests
             Assert.Empty(player.Golems.All);
             Assert.Equal(lifeBeforeGolemSwap - 350u, player.PlayerLife);
 
-            // 3. In Town, unequipping a minion gem MUST NOT trigger Heartbound Loop self-damage.
+            // 3. Summon Skitterbots are immortal aura bots: unequipping them in combat MUST NOT trigger Heartbound Loop.
+            var skitterWand = items.Add(PlayerInventories.Weapon1, 0, 0, ItemCatalog.Create(Program.Items.Find("Driftwood Wand")!) with
+            {
+                Sockets = [new(SocketColour.White, SocketedGem("Summon Skitterbots", 1))],
+                Links = [1],
+            });
+            await Game.SendEquipment(player, items);
+            var skitter = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "SummonSkitterbots");
+            player.Auras[skitter.Id] = new(skitter.Id, skitter.Effect, "SummonSkitterbots", "Summon Skitterbots", 1, 0, 0, 0);
+            await Game.PlayerMinionsTick(player, clock.At + 0.2);
+            Assert.Equal(2, player.Reservations.Fighters.Count);
+
+            uint lifeBeforeSkitterUnequip = player.PlayerLife;
+            IReadOnlyList<Game.PlayerSkillSource> beforeSkitterUnequip;
+            using (Game.ProjectileMutation(player, advance: false))
+                beforeSkitterUnequip = Game.CaptureGemSourceRowsLocked(player);
+            items.Remove(PlayerInventories.Weapon1, skitterWand.Id);
+            using (Game.ProjectileMutation(player, advance: false))
+                Game.ReconcileEquipmentSourceLifetimesLocked(player, beforeSkitterUnequip);
+            await Game.SendEquipment(player, items);
+            await Drain(f.Session);
+            Assert.Empty(player.Reservations.Fighters);
+            Assert.Equal(lifeBeforeSkitterUnequip, player.PlayerLife);
+
+            // 4. In Town, unequipping a minion gem MUST NOT trigger Heartbound Loop self-damage.
             clock.At += 10.0;
             var townWand = items.Add(PlayerInventories.Weapon1, 0, 0, socketed);
             await Game.SendEquipment(player, items);

@@ -2,9 +2,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    // Both Necromancer notables check six metres around the caster and count a maximum of ten corpses.
+    // All three Necromancer corpse notables use six metres; Essence Glutton counts up to ten corpses.
     const int NecromancerCorpseRadius = 60, NecromancerCorpseLimit = 10;
-    const double CorpsePactRange = 30.0;
 
     sealed class CorpseAuraSample
     {
@@ -19,25 +18,39 @@ public static partial class Game
         public GameArea? Area;
         public int Epoch;
         public double EssenceGluttonUntil = double.NegativeInfinity;
-        public readonly List<((int X, int Y) At, double AtTime)> RecentSpawnedCorpses = [];
+        public readonly List<(uint Id, (int X, int Y) At, double AtTime)> RecentSpawnedCorpses = [];
+        public HashSet<SpawnedMonster> Covered = [];
+        public HashSet<SpawnedMonster> Current = [];
 
-        public void SyncArea(Player player)
+        public void SyncArea(Player player, double now)
         {
             if (ReferenceEquals(Area, player.Area) && Epoch == player.ProjectileEpoch) return;
+            ClearCovered(player, now);
             Area = player.Area;
             Epoch = player.ProjectileEpoch;
             EssenceGluttonUntil = double.NegativeInfinity;
             RecentSpawnedCorpses.Clear();
+        }
+
+        public void ClearCovered(Player player, double now)
+        {
+            if (Covered.Count == 0) return;
+            ulong source = CorpsePactAuraSource(player);
+            foreach (var monster in Covered) RemoveCorpsePactAura(player, monster, source, now);
+            Covered.Clear();
+            Current.Clear();
         }
     }
 
     static readonly RuleTable<Player, CorpseAuraSample> CorpseAuraSamples = new();
     static readonly RuleTable<Player, NecromancerCorpseState> NecromancerCorpseStates = new();
 
-    static NecromancerCorpseState SyncNecromancerCorpseState(Player player)
+    static ulong CorpsePactAuraSource(Player player) => (1UL << 62) | player.Id;
+
+    static NecromancerCorpseState SyncNecromancerCorpseState(Player player, double now)
     {
         var state = NecromancerCorpseStates.GetOrCreateValue(player);
-        state.SyncArea(player);
+        state.SyncArea(player, now);
         return state;
     }
 
@@ -47,25 +60,30 @@ public static partial class Game
         if (raw.GetValueOrDefault(Stat.RegeneratePctMaximumManaOver2SecondsOnConsumingCorpse) == 0
             && raw.GetValueOrDefault(Stat.RegeneratePctMaximumEnergyShieldOver2SecondsOnConsumingCorpse) == 0)
             return;
-        var state = SyncNecromancerCorpseState(player);
+        var state = SyncNecromancerCorpseState(player, now);
         state.EssenceGluttonUntil = Math.Max(state.EssenceGluttonUntil, now + 2.0);
         MarkPlayerStats(player, PlayerStatStep.Sources);
     }
 
-    internal static void NotePlayerSpawnedCorpseLocked(Player player, (int X, int Y) at, double now)
+    internal static void NotePlayerSpawnedCorpseLocked(Player player, uint corpseId, (int X, int Y) at, double now)
     {
         if (StatSourceValues(player).GetValueOrDefault(Stat.EnemiesNearCorpsesCreatedRecentlyAreShockedAndChilled) == 0)
             return;
-        var state = SyncNecromancerCorpseState(player);
-        PruneRecentSpawnedCorpses(state.RecentSpawnedCorpses, now);
-        state.RecentSpawnedCorpses.Add((at, now));
+        var state = SyncNecromancerCorpseState(player, now);
+        PruneRecentSpawnedCorpses(state.RecentSpawnedCorpses, player.Area, now);
+        state.RecentSpawnedCorpses.Add((corpseId, at, now));
     }
 
-    static void PruneRecentSpawnedCorpses(List<((int X, int Y) At, double AtTime)> list, double now)
+    static void PruneRecentSpawnedCorpses(List<(uint Id, (int X, int Y) At, double AtTime)> list, GameArea area, double now)
     {
         for (int i = list.Count - 1; i >= 0; i--)
-            if (now - list[i].AtTime > RecentEvents.WindowSeconds)
+        {
+            var entry = list[i];
+            if (now - entry.AtTime > RecentEvents.WindowSeconds
+                || !area.Monsters.TryGetValue(entry.Id, out var corpse)
+                || !IsCorpse(corpse) || corpse.Ailments.Shattered)
                 list.RemoveAt(i);
+        }
     }
 
     static int NearbyNecromancerCorpses(Player caster, (int X, int Y) position, double now)
@@ -88,7 +106,7 @@ public static partial class Game
     {
         if (NecromancerCorpseStates.TryGetValue(player, out var state))
         {
-            state.SyncArea(player);
+            state.SyncArea(player, now);
             if (now < state.EssenceGluttonUntil)
             {
                 int mana2s = stats.GetValueOrDefault(Stat.RegeneratePctMaximumManaOver2SecondsOnConsumingCorpse);
@@ -162,42 +180,70 @@ public static partial class Game
     }
 
     internal static bool HasPendingCorpsePactAura(Player player) =>
-        NecromancerCorpseStates.TryGetValue(player, out var state) && state.RecentSpawnedCorpses.Count > 0;
+        NecromancerCorpseStates.TryGetValue(player, out var state)
+        && (state.RecentSpawnedCorpses.Count > 0 || state.Covered.Count > 0);
+
+    static void RemoveCorpsePactAura(Player player, SpawnedMonster monster, ulong source, double now)
+    {
+        double beforeChill = monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now);
+        double beforeShock = monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
+        monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Chill, source);
+        monster.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, source);
+        EndGlacialCageAuraChill(monster, player.Id, source, now);
+        if (beforeChill != monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)
+            || beforeShock != monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now))
+            monster.PresentationChanged?.Invoke();
+    }
 
     internal static void CorpsePactAuraTickLocked(Player player, double now)
     {
         if (!NecromancerCorpseStates.TryGetValue(player, out var state)) return;
-        state.SyncArea(player);
+        state.SyncArea(player, now);
         var spawned = state.RecentSpawnedCorpses;
-        if (spawned.Count == 0 || player.PlayerLife == 0 || InTown(player)) return;
-        PruneRecentSpawnedCorpses(spawned, now);
-        if (spawned.Count == 0) return;
-        if (StatSourceValues(player).GetValueOrDefault(Stat.EnemiesNearCorpsesCreatedRecentlyAreShockedAndChilled) == 0) return;
+        if (spawned.Count == 0 && state.Covered.Count == 0) return;
+        PruneRecentSpawnedCorpses(spawned, player.Area, now);
+        if (spawned.Count == 0 || player.PlayerLife == 0 || InTown(player)
+            || StatSourceValues(player).GetValueOrDefault(Stat.EnemiesNearCorpsesCreatedRecentlyAreShockedAndChilled) == 0)
+        {
+            state.ClearCovered(player, now);
+            return;
+        }
         var playerStats = CharacterPlayerStats(player);
-        int PlayerStat(uint n) => GolemStat(playerStats, n);
+        int AilmentStat(uint n) => PanelStats.Of(n, playerStats.GetValueOrDefault);
+        bool coldTaken = AilmentStat(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
+        int glacialCage = playerStats.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill);
+        ulong source = CorpsePactAuraSource(player);
+        state.Current.Clear();
         foreach (var m in player.Area.Monsters.Values)
         {
             if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable) continue;
             var pos = m.Walk.Position(now);
             bool near = false;
             for (int i = 0; i < spawned.Count; i++)
-                if (Dist(pos, spawned[i].At) <= CorpsePactRange) { near = true; break; }
+                if (Dist(pos, spawned[i].At) <= NecromancerCorpseRadius) { near = true; break; }
             if (!near) continue;
-            bool changed = false;
-            if (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) < 15
-                && m.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, 1.0, now, PlayerStat, n => m.Effects[n], stated: 15) is { } chill)
+            double beforeChill = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now);
+            double beforeShock = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
+            var chill = m.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, source, 0.5, now,
+                AilmentStat, n => m.Effects[n], stated: null, coldTakenFromChill: coldTaken, owner: player.Id);
+            if (chill is not null)
             {
                 InflictedLocked(player, m, AilmentType.Chill, chill.Until);
-                changed = true;
+                player.RecentEvents.Record(StatConditions.ChilledEnemy, now);
             }
-            if (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) < 15
-                && m.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 1.0, now, PlayerStat, n => m.Effects[n], stated: 15) is { } shock)
-            {
-                InflictedLocked(player, m, AilmentType.Shock, shock.Until);
-                changed = true;
-            }
-            if (changed) m.PresentationChanged?.Invoke();
+            RecordGlacialCageAuraChill(m, player.Id, source, now, chill?.Until ?? now, glacialCage);
+            var shock = m.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Shock, source, 0.5, now,
+                AilmentStat, n => m.Effects[n], stated: null, coldTakenFromChill: false, owner: player.Id);
+            if (shock is not null) InflictedLocked(player, m, AilmentType.Shock, shock.Until);
+            if (chill is not null || shock is not null) state.Current.Add(m);
+            if (beforeChill != m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)
+                || beforeShock != m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now))
+                m.PresentationChanged?.Invoke();
         }
+        foreach (var monster in state.Covered)
+            if (!state.Current.Contains(monster)) RemoveCorpsePactAura(player, monster, source, now);
+        (state.Covered, state.Current) = (state.Current, state.Covered);
+        state.Current.Clear();
     }
 
     static void AddMinionNecromancerCorpseAuras(Player owner, GolemState.Golem minion,
