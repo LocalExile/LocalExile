@@ -176,7 +176,15 @@ function Get-OwnServers([string[]]$names) {
         foreach ($s in $names) {
             $server = $p.Name -eq "GameServer.$s.exe" -or ($p.Name -in 'dotnet.exe', 'cmd.exe' -and $line -like "*GameServer.$s*" -and
                 $line -notmatch "GameServer\.$s\.Tests|\s(build|test)\s" -and ($line -like "*GameServer.$s.dll*" -or $line -match '\bwatch\b|DOTNET_WATCH'))
-            if ($server -and ((Test-Here $p) -or (Test-Here $byId[[int]$p.ParentProcessId]))) { $queue.Enqueue($p); break }
+            if (-not $server) { continue }
+            $own = Test-Here $p
+            if (-not $own) {
+                $parent = $byId[[int]$p.ParentProcessId]
+                $explicitOther = "$line|$($p.ExecutablePath)" -match '(?:[A-Za-z]:\\|/)[^\r\n"|]*(?:src[\\/]GameServer\.|logs[\\/]live-)'
+                $own = -not $explicitOther -and $null -ne $parent -and $null -ne $parent.CreationDate -and $null -ne $p.CreationDate -and
+                    $parent.CreationDate -le $p.CreationDate -and (Test-Here $parent)
+            }
+            if ($own) { $queue.Enqueue($p); break }
         }
     }
     $found = @{}

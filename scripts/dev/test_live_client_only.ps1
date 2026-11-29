@@ -53,6 +53,7 @@ function Get-NetTCPConnection {
     $script:checkedPorts += $LocalPort
     if ($LocalPort -ne $script:missingPort) { [pscustomobject]@{ LocalPort = $LocalPort } }
 }
+function Test-LocalPort([int]$port) { $false }
 function dotnet {
     $script:gatewayArgs = @($args)
     if ($args -contains '--login') { $script:events.Add('gateway-write'); $global:LASTEXITCODE = $script:gatewayExit; return }
@@ -218,6 +219,10 @@ try {
         # a worktree nested in this checkout is another checkout
         (P 60 1 'cmd.exe' "cmd.exe /c dotnet src\GameServer.Auth\bin\Debug\net10.0\GameServer.Auth.dll serve 1>`"$repo\.claude\worktrees\x\logs\live-auth.log`"")
         (P 61 60 'dotnet.exe' 'dotnet  src\GameServer.Auth\bin\Debug\net10.0\GameServer.Auth.dll serve')
+        # another checkout's older server whose exited launcher PID was reused by a newer process here (e.g. live.ps1 -Stop)
+        (P 65 1 'powershell.exe' "powershell -File $repo\scripts\dev\live.ps1 -Stop")
+        (P 6 65 'dotnet.exe' "dotnet src\GameServer.Gateway\bin\Release\net10.0\GameServer.Gateway.dll --log `"$repo-b\logs\live-gateway.log`"")
+        (P 7 6 'GameServer.Gateway.exe' "`"$repo-b\src\GameServer.Gateway\bin\Release\net10.0\GameServer.Gateway.exe`"" "$repo-b\src\GameServer.Gateway\bin\Release\net10.0\GameServer.Gateway.exe")
     )
     $own = @(Get-OwnServers 'Auth', 'Gateway' | ForEach-Object { $_.ProcessId } | Sort-Object)
     Assert (($own -join ',') -eq '10,11,20,21,22,23,24') "own servers: $($own -join ',')"
