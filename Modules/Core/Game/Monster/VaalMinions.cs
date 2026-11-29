@@ -102,9 +102,12 @@ public static partial class Game
         }
         if (plan.Body is not { } old) return false;
         var regular=SupportedSkill(player,old.Source);
+        string vaalVariety = plan.Family == "VaalAbsolution"
+            ? Art.MonsterVariety("vaal_absolution_blast", SkillArtVariation(player, GemSkillEffects(player).FirstOrDefault(g => g.Id == source).Gem)) is { } vaalMtx && Monsters.Find(vaalMtx) is { Supported: true }
+                ? vaalMtx : "Metadata/Monsters/TemplarJudge/AbsolutionTemplarJudgeVaal"
+            : "Metadata/Monsters/Axis/AxisEliteSoldierDominatingBlowVaal";
         var definitionVaal=new SummonCatalog.Definition(SkillsFor(player).EffectId(regular.Effect)!,plan.Family,
-            plan.Family=="VaalAbsolution" ? "Metadata/Monsters/TemplarJudge/AbsolutionTemplarJudgeVaal"
-                : "Metadata/Monsters/Axis/AxisEliteSoldierDominatingBlowVaal",
+            vaalVariety,
             plan.Family=="VaalAbsolution" ? Stat.BaseMaxNumberOfVaalAbsolutionSentinels : Stat.BaseMaxNumberOfVaalDominatedMonsters, 0);
         var upgrade=new Dictionary<uint,int>();
         foreach(uint name in new[]{Stat.VaalUpgradeMinionDamagePlusPctFinal,Stat.VaalUpgradeMinionDamageTakenPlusPctFinal})

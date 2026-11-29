@@ -235,7 +235,7 @@ public sealed class CosmeticEffects(string folder = "data")
 public sealed class SkillArt
 {
     readonly (Dictionary<(string, int), string> Animated, Dictionary<(string, int), ushort> BuffVisuals,
-        Dictionary<(string, int), string> Projectiles) _data = Load();
+        Dictionary<(string, int), string> Projectiles, Dictionary<(string, int), string> MonsterVarieties) _data = Load();
     readonly Dictionary<string, int> _radii = Radii();
     readonly Dictionary<string, int> _miscRows = Rows("MiscAnimated")
         .Select(row => (Id: row.TextOrNull("Id"), Row: row.Index))
@@ -292,6 +292,9 @@ public sealed class SkillArt
         return ao;
     }
 
+    /// <summary>The MonsterVarieties Id a variation uses (e.g. flame_golem, agony_crawler, purity_champion), or null when none.</summary>
+    public string? MonsterVariety(string id, int variation) => _data.MonsterVarieties.GetValueOrDefault((id, variation));
+
     readonly Dictionary<(string, int), string> _objectModels = ObjectModels();
 
     /// <summary>The .ao of the object this MiscObjectsArtVariations Id places for the variation (Toxic Rain's
@@ -312,11 +315,12 @@ public sealed class SkillArt
         return result;
     }
 
-    static (Dictionary<(string, int), string>, Dictionary<(string, int), ushort>, Dictionary<(string, int), string>) Load()
+    static (Dictionary<(string, int), string>, Dictionary<(string, int), ushort>, Dictionary<(string, int), string>, Dictionary<(string, int), string>) Load()
     {
         var animated = new Dictionary<(string, int), string>();
         var buffs = new Dictionary<(string, int), ushort>();
         var projectiles = new Dictionary<(string, int), string>();
+        var monsterVarieties = new Dictionary<(string, int), string>();
         var projectileRows = Rows("Projectiles");
         foreach (var row in Rows("ProjectilesArtVariations"))
             if (Int(row, "Variant") is int v && row.Ints("Projectiles") is [int pr, ..] && pr >= 0 && pr < projectileRows.Count
@@ -330,7 +334,12 @@ public sealed class SkillArt
         foreach (var row in Rows("BuffVisualsArtVariations"))
             if (Int(row, "__col2") is int v && row.Ints("BuffVisual") is [int b, ..])
                 buffs.TryAdd((row.Text("Buff") ?? "", v), (ushort)b);
-        return (animated, buffs, projectiles);
+        var varietyRows = Rows("MonsterVarieties");
+        foreach (var row in Rows("MonsterVarietiesArtVariations"))
+            if (Int(row, "__col1") is int v && row.Ints("MonsterVarietiesKeys") is [int mv, ..] && mv >= 0 && mv < varietyRows.Count
+                && varietyRows[mv].Text("Id") is { Length: > 0 } mvid)
+                monsterVarieties.TryAdd((row.Text("Id") ?? "", v), mvid);
+        return (animated, buffs, projectiles, monsterVarieties);
     }
 
     static int? Int(ClientRow row, string name) => row.LongOrNull(name) is long v and >= int.MinValue and <= int.MaxValue ? (int)v : null;
