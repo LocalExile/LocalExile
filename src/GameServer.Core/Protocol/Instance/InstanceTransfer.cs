@@ -19,6 +19,10 @@ public static class InstanceTransfer
     public const ushort UseSkillOnObjectId = 0x24, ChangeAreaId = 0x2b4, CancelChangeAreaId = 0x2b5,
         InstanceListId = 0xae, LeaveAreaAckId = 0x2cd, ConnectInstanceId = 0x27, ChooseInstanceId = 0xaf;
 
+    /// <summary>0x27's transition type (+0x89) as official servers send it; the client plays <c>PortalEnter</c> for the two
+    /// portals (0x140d57090).</summary>
+    public const byte TransitionExit = 0, TransitionTownPortal = 1, TransitionWaypoint = 2, TransitionMapPortal = 5;
+
     /// <summary>The length of a C→S 0x2cd at the start of <paramref name="data"/> (writer 0x141fa6480): u16 id, u16 BE byte
     /// count, then that many bytes (u16 6 and 0x360 bytes: 870 in all). Null until its header has arrived.</summary>
     public static int? LeaveAreaAckLength(ReadOnlySpan<byte> data) =>

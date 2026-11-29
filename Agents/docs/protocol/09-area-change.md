@@ -87,7 +87,7 @@ The listener `0x140d57090` hides the `"Entering <area>"` banner (`InGameUI` `+0x
 | 5 | u16 | +0x84 | area HASH16 (must exist: "Server sent area hash for area that doesn't exist") |
 | 6 | u32 | +0x38 | ticket |
 | 7 | u8 | +0x88 | unused, as +0x34; official servers send 0 |
-| 8 | u8 | +0x89 | **transition type** (details +0x84): the listener plays `PortalEnter` for 1 and 5 (`0x140d57090`). Official servers send 0 through an exit, 1 a town portal, 2 a waypoint, 5 a map-device portal (4 seen twice, back to a hideout) |
+| 8 | u8 | +0x89 | **transition type** (details +0x84): the listener plays `PortalEnter` for 1 and 5 (`0x140d57090`). Official servers send 0 through an exit, 1 a town portal, 2 a waypoint, 5 a map-device portal (4 seen twice, back to a hideout); the Gateway sends the same (`PendingTransfer.TransitionType`) |
 | 9 | 64 bytes | +0x3c | instance key (HMAC-SHA512(secret, ticket), as for login 0x14) |
 | 10 | 8 bytes | +0x7c | `Data8`: key bytes 8..15 of the C→S 0x0E digest ([02](02-instance-connection.md)); official servers send one fixed value |
 

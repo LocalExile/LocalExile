@@ -886,7 +886,8 @@ public static partial class Game
             $"u32 0x{travel.U32:x}{(travel.Ctrl ? ", Ctrl" : "")}{(activated ? "" : ": not activated, ignored")}");
         if (!activated) return;
         if (travel.Ctrl) await ShowInstances(player, travel.AreaHash16, atWaypoint: true);
-        else await ChangeArea(player, new PendingTransfer(travel.AreaHash16, 0, false, AtWaypoint: true), $"waypoint to {entry!.Name}");
+        else await ChangeArea(player, new PendingTransfer(travel.AreaHash16, 0, false, AtWaypoint: true)
+            { TransitionType = InstanceTransfer.TransitionWaypoint }, $"waypoint to {entry!.Name}");
     }
 
     // To the character's hideout (21-hideouts.md §3): "/hideout" (C→S 0x16 command 45) or the World panel's Hideout button
@@ -1285,7 +1286,8 @@ public static partial class Game
             }
             string host = GatewayEndpoint.Host;
             ushort port = GatewayEndpoint.Port;
-            await Send(player, InstanceTransfer.ConnectInstance(host, port, r.Ticket, r.Area, player.Connection.TicketKey(r.Ticket), data8: player.Connection.TicketData8(r.Ticket)),
+            await Send(player, InstanceTransfer.ConnectInstance(host, port, r.Ticket, r.Area, player.Connection.TicketKey(r.Ticket), data8: player.Connection.TicketData8(r.Ticket),
+                transitionType: t.TransitionType),
                 $"0x0027 connect to instance {r.Instance} of area 0x{r.Area:x4} (seed {prepared.Seed}) at {host}:{port}, ticket 0x{r.Ticket:x8}");
         }).ConfigureAwait(false);
         if (abandoned)
