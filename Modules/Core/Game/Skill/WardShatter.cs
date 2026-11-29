@@ -71,10 +71,13 @@ public static partial class Game
         if (player.Area.Monsters.GetValueOrDefault(id) is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null } monster)
             return;
         double duration = EnervationSeconds / monster.RecipientDebuffRate;
-        double start = Enervations.TryGetValue(monster, out var old) && old.Until > now ? old.Started : now;
-        Enervations.AddOrUpdate(monster, new(start, now + duration));
+        double until = now + duration;
+        bool active = Enervations.TryGetValue(monster, out var old) && old.Until > now;
+        if (active && old!.Until >= until) return;
+        Enervations.AddOrUpdate(monster, new(active ? old!.Started : now, until));
         // BuffDefinitions 1911 is timed and not a recovery-format buff.
         player.Area.Buffs.Set(id, new(EnervationBuffRow, U68: Buff.Seconds(duration)));
+        monster.PresentationChanged?.Invoke();
     }
 
     static bool Enervated(SpawnedMonster monster, double now) =>

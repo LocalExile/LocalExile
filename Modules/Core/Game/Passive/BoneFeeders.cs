@@ -147,9 +147,9 @@ public static partial class Game
     static void ForgetBoneFeeder(Player player, BoneFeeder feeder)
     {
         EndBoneFeederAura(player, feeder);
-        if (ReferenceEquals(player.Area.Monsters.GetValueOrDefault(feeder.Id), feeder.Body))
+        if (player.Area is { } area && ReferenceEquals(area.Monsters.GetValueOrDefault(feeder.Id), feeder.Body))
         {
-            player.Area.Monsters.Remove(feeder.Id);
+            area.Monsters.Remove(feeder.Id);
             player.MinionOrigins.TryRemove(feeder.Id, out _);
         }
     }

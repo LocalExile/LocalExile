@@ -97,7 +97,7 @@ public static partial class Game
         feeder.Covered.Clear();
         feeder.AuraUntil = 0;
         feeder.Hex = null;
-        player.Area.Buffs.Clear(feeder.Id, BoneFeederAuraBuff, feeder.Id);
+        player.Area?.Buffs.Clear(feeder.Id, BoneFeederAuraBuff, feeder.Id);
     }
 
     static void RemoveBoneFeederEffect(BoneFeeder feeder, SpawnedMonster enemy)
