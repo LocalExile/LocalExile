@@ -1,8 +1,17 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 public static partial class Game
 {
+    const int MonsterSlamActiveSkillRow = 798;
+
+    static bool IsMonsterSlamEffect(int effect) =>
+        effect == 5590
+        || ClientTables.TableOrNull("GrantedEffects") is { } effects
+            && effects.HasColumn("ActiveSkill")
+            && effects.Row(effect)?.IntOrNull("ActiveSkill") == MonsterSlamActiveSkillRow;
+
     const uint FreshMeatDurationPercent = Stat.SupportRecentMinionsEffectDurationIsPctSummonDuration;
     const uint WakenedFuryChance = Stat.SupportRecentMinionsAdditionalCriticalStrikeChanceFromWakenedFury;
     const uint WakenedFuryMultiplier = Stat.SupportRecentMinionsAdditionalCriticalStrikeMultiplierFromWakenedFury;
@@ -659,7 +668,7 @@ public static partial class Game
             double radius = Raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
             if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
                 : id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
-            bool zombieSlam = effect == 5590 && golem.Definition.Kind == "Zombie";
+            bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
             int areaIncrease = mods[Stat.BaseSkillAreaOfEffectPlusPct] + Raw(Stat.BaseSkillAreaOfEffectPlusPct);
             if (zombieSlam) areaIncrease += Own(Stat.ZombieSlamAreaOfEffectPlusPct);
             radius *= (1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100.0)

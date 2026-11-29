@@ -264,6 +264,7 @@ public static partial class Game
                 }
                 if (auraDamage != 0) AddTo(stats, Stat.DamagePlusPct, auraDamage);
             }
+            SyncRadiantFaithPools(player);
         });
         Step(PlayerStatStep.AuraPenetration, (player, stats, _) =>
         {
