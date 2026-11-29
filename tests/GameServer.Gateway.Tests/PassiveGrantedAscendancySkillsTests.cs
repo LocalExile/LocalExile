@@ -186,11 +186,20 @@ internal sealed class PassiveGrantedAscendancySkillsTests
         // Reach 100 Unbound Fury and activate Unbound (fixed 10s duration, +100% more elemental damage, always freeze/shock/ignite).
         unbound.Charges = 100;
         Assert.Null(Game.AilmentBearerRefused(player, ailmentBearerEffect));
-        Assert.True(Game.ActivateUnboundAvatarLocked(player, skillId: 11, now: 30.0));
+        ushort avatarSkill = Game.GemSkillEffects(player).Single(s => s.Effect == ailmentBearerEffect).Id;
+        var avatarPlan = Game.CooldownForSkill(player, avatarSkill)!.Value;
+        int avatarKey = Game.CooldownKey(player, ailmentBearerEffect, avatarSkill);
+        var avatarCooldown = Game.CooldownStateLocked(player, avatarKey, avatarPlan, now: 30.0);
+        Assert.True(avatarCooldown.TryUse(now: 30.0, avatarPlan));
+        Assert.True(Game.ActivateUnboundAvatarLocked(player, avatarSkill, now: 30.0));
         Assert.True(unbound.UnboundActive);
         Assert.Equal(0, unbound.Charges);
         Assert.Equal(40.0, unbound.UnboundUntil, 6);
         Assert.True(player.Area.Buffs.HasRow(player.Id, Game.UnboundBuffRow));
+        avatarCooldown.Refresh(now: 39.0, avatarPlan.RecoveryRate);
+        Assert.True(avatarCooldown.Held);
+        Assert.False(avatarCooldown.Ready);
+        Assert.Equal(500d, avatarCooldown.RemainingBaseMilliseconds);
         // Cannot gain Unbound Fury while Unbound.
         Assert.False(Game.RecordUnboundFuryLocked(player, Game.UnboundFuryAilment.Shock, now: 35.0));
 

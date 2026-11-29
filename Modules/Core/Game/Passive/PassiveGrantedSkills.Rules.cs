@@ -48,7 +48,7 @@ public static partial class Game
         (int X, int Y) to, Func<bool> current) =>
         HandleCastSentinelOfRadiance(player, effectId, skillId, to, current)
         ?? HandleCastBarkskin(player, effectId, skillId, to, current)
-        ?? HandleCastAilmentBearer(player, effectId, skillId, to, current);
+        ?? HandleCastAilmentBearer(player, effectId, skillId);
 
     public static Dictionary<uint, int> WithPassiveGrantedSkillStats(Player player, Dictionary<uint, int> stats)
     {
@@ -72,6 +72,7 @@ public static partial class Game
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
         bool statsChanged = false;
+        bool unboundChanged = false;
         if (NeedsPassiveGrantedSkillLockTick(player))
         {
             using (ProjectileMutation(player, advance: false))
@@ -81,14 +82,17 @@ public static partial class Game
                 TickSentinelBurningAuraLocked(player, now);
                 TickDarkEffigyLocked(player, now);
                 statsChanged |= TickBarkskinLocked(player, now);
-                statsChanged |= TickUnboundAvatarLocked(player, now);
+                unboundChanged = TickUnboundAvatarLocked(player, now);
             }
         }
         await TickTriggerbots(player, now);
         await TickBoneFeeders(player, now);
         await TickTawhoasChosen(player, now);
-        if (statsChanged && !player.Closed && !player.LeavingArea)
+        if ((statsChanged || unboundChanged) && !player.Closed && !player.LeavingArea)
+        {
             await SendCharacterStats(player, PlayerStatChange.Sources);
+            if (unboundChanged) await SendNativeCooldownRefresh(player);
+        }
     }
 
     static async Task OnPassiveSkillsPlayerEntered(Player player)
