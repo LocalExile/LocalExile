@@ -14,6 +14,7 @@ public static partial class Game
     {
         ProjectileStateMachines = LoadProjectileStateMachines();
         ProjectileStateMachineFirst = LoadProjectileStateMachineFirst();
+        ProjectileWithoutAnimated = LoadProjectileWithoutAnimated();
         ProjectileTransitionables = LoadProjectileTransitionables();
     }
 
@@ -40,6 +41,21 @@ public static partial class Game
             if (stateMachineAt >= 0 && animatedAt >= 0) first[path] = stateMachineAt < animatedAt;
         }
         return first;
+    }
+
+    static HashSet<string> ProjectileWithoutAnimated = default!;
+
+    // The projectile types with no Animated component (StormflayLightningSlash): their create must not
+    // write the Animated byte at all.
+    static HashSet<string> LoadProjectileWithoutAnimated()
+    {
+        var without = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, row) in ObjectTypes.All())
+        {
+            if (!path.StartsWith("Metadata/Projectiles/", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!ObjectTypes.Components(row).Contains("Animated")) without.Add(path);
+        }
+        return without;
     }
 
     static Dictionary<string, (byte State, bool AfterStateMachine)> ProjectileTransitionables = default!;
@@ -100,6 +116,8 @@ public static partial class Game
             obj = obj with { StateMachine = machine };
         if (ProjectileStateMachineFirst.TryGetValue(obj.TypePath, out var stateMachineFirst) && stateMachineFirst)
             obj = obj with { StateMachineBeforeAnimated = true };
+        if (ProjectileWithoutAnimated.Contains(obj.TypePath))
+            obj = obj with { HasAnimated = false };
         // A stationary type that reads Transitionable (the object-path projectile types whose read prefix holds it): its create starts at
         // the row's own state, in the type's own read order (LoadProjectileTransitionables).
         if (obj.Transitionable is null && ProjectileTransitionables.TryGetValue(obj.TypePath, out var transitionable))
