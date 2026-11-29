@@ -38,7 +38,11 @@ public static partial class Game
                         InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, use.X, use.Y, use.SkillId, use.Slot, use.Flags),
                         $"0x01ab ranged attack-move to ({use.X}, {use.Y}) from ({here.X}, {here.Y})",
                         still: () => OrdinaryRangedReleaseCurrent(player, approach, epoch));
-                    if (!await WaitProjectileTime(player, arrive, epoch) || !PlayerActionCurrent(player, approach)) return;
+                    if (!OrdinaryRangedReleaseCurrent(player, approach, epoch)) return;
+                    double remaining = arrive - AreaTime(player);
+                    if (remaining > 0) await AreaDelay(player, remaining);
+                    if (!OrdinaryRangedReleaseCurrent(player, approach, epoch)
+                        || !await WaitProjectileTime(player, arrive, epoch)) return;
                     at = AreaTime(player);
                     if (!player.Walk.InReachOf(player.Walk.Position(at), aim, range, -1)
                         || OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) != projectileId) return;
