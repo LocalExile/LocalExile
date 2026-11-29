@@ -400,8 +400,15 @@ public static partial class Game
                 || source.WornGrant?.ModId == hungryLoopSupport && source.Level == support.Gem.Level));
     }
 
-    static bool HasModStat(Player player, Item item, uint stat) =>
-        item.Mods.Any(m => ItemsFor(player).Mods.ByHash(m.Hash)?.Stats.Any(s => s.Id == stat) == true);
+    static bool HasModStat(Player player, Item item, uint stat)
+    {
+        var mods = ItemsFor(player).Mods;
+        foreach (var m in ItemModStats.AllMods(item))
+            if (mods.ByHash(m.Hash) is { } row)
+                for (int i = 0; i < row.Stats.Count; i++)
+                    if (row.Stats[i].Id == stat) return true;
+        return false;
+    }
 
     /// <summary>The skill's final stats (the player's with its own laid over), not to be changed: kept with the skills
     /// (ActiveSkills) by skill and Blood Charge cost, the stats its use reads (cost, area, speed).</summary>

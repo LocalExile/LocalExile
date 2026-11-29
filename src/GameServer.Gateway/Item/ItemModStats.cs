@@ -12,6 +12,32 @@ public static class ItemModStats
     /// <summary>A rule's replacement for one modifier value, or null to use the existing effect calculation.</summary>
     public delegate int? ModifierValueRule(ItemMod mod, ModCatalog.Mod row, int statIndex, long ordinaryEffect);
 
+    /// <summary>Zero-allocation view over an item's own <see cref="Item.Mods"/> followed by any
+    /// <see cref="GameEvents.ItemExtraMods"/> derived for it.</summary>
+    public readonly struct ItemModList(IReadOnlyList<ItemMod> primary, IReadOnlyList<ItemMod>? extra)
+    {
+        readonly IReadOnlyList<ItemMod> _primary = primary;
+        readonly IReadOnlyList<ItemMod>? _extra = extra;
+
+        public int Count => _primary.Count + (_extra?.Count ?? 0);
+        public ItemMod this[int index] => index < _primary.Count ? _primary[index] : _extra![index - _primary.Count];
+        public Enumerator GetEnumerator() => new(_primary, _extra);
+
+        public struct Enumerator(IReadOnlyList<ItemMod> primary, IReadOnlyList<ItemMod>? extra)
+        {
+            readonly IReadOnlyList<ItemMod> _primary = primary;
+            readonly IReadOnlyList<ItemMod>? _extra = extra;
+            int _index = -1;
+
+            public readonly ItemMod Current => _index < _primary.Count ? _primary[_index] : _extra![_index - _primary.Count];
+            public bool MoveNext() => ++_index < _primary.Count + (_extra?.Count ?? 0);
+        }
+    }
+
+    /// <summary>All modifiers that count for <paramref name="item"/>: its persisted <see cref="Item.Mods"/> plus any
+    /// derived modifiers supplied by <see cref="GameEvents.ItemExtraMods"/>.</summary>
+    public static ItemModList AllMods(Item item) => new(item.Mods, GameEvents.ResolveItemExtraMods(item));
+
     /// <summary>The equipment rows whose items count: body armour, the first weapon set, helmet, amulet, rings, gloves,
     /// boots and belt (Inventories.dat rows 1-10), and the third ring slot (row 102, Ring3, shown by The Unseen Hand's
     /// <c>enable_ring_slot_3</c>). The second weapon set (14, 15) and the flasks (11) do not.</summary>
@@ -97,7 +123,7 @@ public static class ItemModStats
         }
         var effect = Effect(item, mods);
         var rule = game?.ItemModifierValues(item, mods);
-        foreach (var mod in item.Mods)
+        foreach (var mod in AllMods(item))
             if (mods.ByHash(mod.Hash) is { } row)
             {
                 // A mod that displays an aura for other creatures ("Nearby Enemies have 50% increased Fire and Cold
@@ -140,7 +166,7 @@ public static class ItemModStats
     static (long Explicit, long Prefix, long Suffix, long Unveiled) Effect(Item item, ModCatalog mods)
     {
         long explicitAll = 0, prefix = 0, suffix = 0, unveiled = 0;
-        foreach (var mod in item.Mods)
+        foreach (var mod in AllMods(item))
             if (mods.ByHash(mod.Hash) is { } row)
                 for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
                     switch (row.Stats[s].Id)
@@ -230,7 +256,7 @@ public static class ItemModStats
     }
 
     /// <summary>One item's local stats by Stats.dat Id (local_critical_strike_chance_+% …).</summary>
-    sealed record LocalValues(long Revision, Dictionary<uint, int> Stats);
+    sealed record LocalValues(long Revision, long ExtraRevision, LeagueRuntime? League, Dictionary<uint, int> Stats);
     sealed class LocalItems
     {
         public readonly System.Runtime.CompilerServices.ConditionalWeakTable<Item, LocalValues> Items = new();
@@ -255,10 +281,13 @@ public static class ItemModStats
         var rules = LocalCatalogs.GetOrCreateValue(mods);
         var cache = (game is null ? rules.Default : rules.Games.GetOrCreateValue(game)).Items;
         long revision = mods.Revision;
-        if (cache.TryGetValue(item, out var existing) && existing.Revision == revision)
+        long extraRevision = GameEvents.ItemExtraMods.Revision;
+        LeagueRuntime? extraLeague = GameEvents.ItemExtraMods.Any ? GameEvents.CurrentLeague() : null;
+        if (cache.TryGetValue(item, out var existing) && existing.Revision == revision
+            && existing.ExtraRevision == extraRevision && ReferenceEquals(existing.League, extraLeague))
             return existing.Stats;
         var stats = SumValues(Values(item, mods, local: true, subject: default, statExists: null, game: game));
-        cache.AddOrUpdate(item, new LocalValues(revision, stats));
+        cache.AddOrUpdate(item, new LocalValues(revision, extraRevision, extraLeague, stats));
         return stats;
     }
 
@@ -285,10 +314,23 @@ public static class ItemModStats
     /// base implicit and an explicit mod counts once (Queen's Escape).</summary>
     public static (int Str, int Dex, int Int) AttributeRequirements(ItemCatalog items, Item item, ItemCatalog.BaseType type)
     {
-        var local = Local(item, items.Mods);
+        var local = LocalCached(item, items.Mods);
         if (local.GetValueOrDefault(Stat.LocalNoAttributeRequirements) != 0
             || local.GetValueOrDefault(Stat.LocalUniqueTabulaRasaNoRequirementOrEnergyShield) != 0) return (0, 0, 0);
-        int Percent(uint id) => item.Mods.GroupBy(mod => mod.Hash).Sum(group => ValueOf(group.First(), id));
+        var allMods = AllMods(item);
+        int Percent(uint id)
+        {
+            int total = 0;
+            for (int i = 0; i < allMods.Count; i++)
+            {
+                var mod = allMods[i];
+                bool seen = false;
+                for (int j = 0; j < i; j++)
+                    if (allMods[j].Hash == mod.Hash) { seen = true; break; }
+                if (!seen) total += ValueOf(mod, id);
+            }
+            return total;
+        }
         int ValueOf(ItemMod mod, uint id)
         {
             if (items.Mods.ByHash(mod.Hash) is not { } row) return 0;
@@ -413,7 +455,10 @@ public static class ItemModStats
         if (item.RequiredLevel is int recorded) return recorded;
         var local = Sum([item], mods, local: true);
         if (local.GetValueOrDefault(Stat.LocalLevelRequirementOverride) is int over and not 0) return Math.Max(0, over);
-        int required = Math.Max(dropLevel, item.Mods.Select(m => (mods.ByHash(m.Hash)?.Level ?? 0) * 4 / 5).DefaultIfEmpty(0).Max());
+        int required = dropLevel;
+        foreach (var mod in AllMods(item))
+            if (mods.ByHash(mod.Hash) is { } row)
+                required = Math.Max(required, row.Level * 4 / 5);
         return Math.Max(0, required + local.GetValueOrDefault(Stat.LocalLevelRequirementPlus));
     }
 
