@@ -75,6 +75,8 @@ Nothing yet.
 - **Linked support gems.** Native compatibility, link groups, duplicate families and skill-bar support records
   are implemented; Cyclone with Increased Area of Effect was read successfully by the real client.
   Ordinary hit, area, speed, critical, cost and reservation calculations use linked support stats.
+  Scornful Herald suppresses the linked Herald's persistent buff and retains its reservation and secondary effect.
+  Gluttony builds stacks on self-cast projectile spells. Disgorge adds projectiles and fires them in a circle.
   Barrage and Barrage of Volley Fire release ordered projectiles for direct attacks and Ballista Totem Support.
   Offline coverage checks the individual contacts and cancellation between shots.
   Overcharge, Bloodthirst and four more supports scale hits by their more damage ([20](../docs/protocol/20-damage.md)).
