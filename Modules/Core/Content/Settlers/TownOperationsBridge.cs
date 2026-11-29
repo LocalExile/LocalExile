@@ -72,6 +72,7 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
                 }
                 else
                 {
+                    state.Dirty = true;
                     _dirty[state.Scope] = 1;
                 }
             }
@@ -160,7 +161,7 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             if (!VillageTownService.TrySpendResourcesLocked(state, totals))
                 return false;
             RestoreOnRollback(state, () => before.CopyTo(state.Resources, 0));
-            if (state.Dirty || _dirty.ContainsKey(state.Scope))
+            if (state.Dirty)
             {
                 // Unflushed production may have supplied the resources being spent.
                 VillageTownService.SaveLocked(state, db);

@@ -237,11 +237,10 @@ public sealed class SettlersIntegrityTests
 
             // The last town tick also produced resources which have not reached its periodic checkpoint.
             var town = VillageTownService.GetState(account, league);
-            lock (town.Gate)
+            bridge.MutateSnapshot(account, league, snap => (snap with
             {
-                town.Resources[VillageData.ResWheat] = 17;
-                town.Dirty = true;
-            }
+                Resources = snap.Resources.Select(row => row.ResourceId == VillageData.ResWheat ? row with { Amount = 17 } : row).ToArray(),
+            }, true), persistNow: false);
             // A failed gold write also rolls back the town's cached dust and the consumed inputs.
             try
             {
