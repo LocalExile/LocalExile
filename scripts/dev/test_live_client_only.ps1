@@ -250,6 +250,31 @@ try {
     $script:processes = @($launcher, $linuxChild)
     Assert (@(Get-OwnServers 'Gateway').Count -eq 0) 'Linux preserves spaces within an absolute server argument'
 
+    # A restart also checks listeners left on the requested ports after server discovery.
+    & {
+        $loop = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst] -and
+            $n.Variable.VariablePath.UserPath -eq 'port' -and $n.Extent.Text -like '*OwningProcess*Stop-Process*' }, $false)
+        Assert ($null -ne $loop) 'missing restart listener loop'
+        $restart = [scriptblock]::Create($loop.Extent.Text)
+        $ports = @{ Gateway = @(6112) }
+        $servers = @('Gateway')
+        function Get-NetTCPConnection { [pscustomobject]@{ OwningProcess = $listener.ProcessId } }
+        function Get-CimInstance($className, $Filter) {
+            if ($Filter -eq "ProcessId = $($listener.ProcessId)") { $listener } else { $launcher }
+        }
+        $stops = [System.Collections.Generic.List[int]]::new()
+        function Stop-Process([int]$Id, [switch]$Force) { $stops.Add($Id) }
+        $relative = 'dotnet src\GameServer.Gateway\GameServer.Gateway.dll'
+        foreach ($listener in (P 6 65 'dotnet.exe' $relative), (P 70 65 'dotnet.exe' "dotnet $repo-b\src\GameServer.Gateway\GameServer.Gateway.dll")) {
+            $message = $null
+            try { & $restart } catch { $message = $_.Exception.Message }
+            Assert ($message -like '*not this checkout*' -and $stops.Count -eq 0) 'restart must report a foreign listener and leave it running'
+        }
+        $listener = P 70 65 'dotnet.exe' $relative
+        & $restart
+        Assert (($stops -join ',') -eq '70') 'restart can still stop a local relative-path listener'
+    }
+
     # Session clients start through nullifier.py; its record names the launcher by PID, start time and command line.
     Remove-Item (Join-Path $clients '*.json') -ErrorAction SilentlyContinue
     $t0 = [datetime]'2026-10-31T10:00:00'

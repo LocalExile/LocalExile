@@ -672,7 +672,7 @@ foreach ($port in ($servers | ForEach-Object { $ports[$_] })) {
         $proc = Get-CimInstance Win32_Process -Filter "ProcessId = $($c.OwningProcess)" -ErrorAction SilentlyContinue
         if (-not $proc -or [int]$c.OwningProcess -eq 0) { continue }
         $parent = Get-CimInstance Win32_Process -Filter "ProcessId = $($proc.ParentProcessId)" -ErrorAction SilentlyContinue
-        if ($proc.Name -in 'dotnet.exe', 'GameServer.Gateway.exe' -and ((Test-Here $proc) -or (Test-Here $parent))) {
+        if ($proc.Name -in 'dotnet.exe', 'GameServer.Gateway.exe' -and (Test-ServerHere $proc $parent)) {
             Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
         }
         else {
