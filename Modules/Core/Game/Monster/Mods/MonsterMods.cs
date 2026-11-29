@@ -277,8 +277,9 @@ public static partial class Game
     /// (<see cref="MonsterBlocks"/>).
     /// </summary>
     public static int MonsterTakesMitigated(SpawnedMonster m, DamagePacket mitigated, bool spell, double now = double.NaN,
-        bool ignorePhysicalReduction = false, Random? random = null)
-        => MonsterTakesMitigatedCore(m, mitigated, spell, now, 0, ignorePhysicalReduction, random);
+        bool ignorePhysicalReduction = false, Random? random = null, int overwhelmPhysicalReduction = 0)
+        => MonsterTakesMitigatedCore(m, mitigated, spell, now, 0, ignorePhysicalReduction, random,
+            overwhelmPhysicalReduction: overwhelmPhysicalReduction);
 
     static int MonsterTakesMitigated(SpawnedMonster m, DamagePacket mitigated, bool spell, double now,
         int additionalElementalTakenPct, bool ignorePhysicalReduction = false, Random? random = null)
@@ -289,7 +290,14 @@ public static partial class Game
         => MonsterTakesMitigatedCore(m, mitigated, spell, now, BearTrapDamageTaken(m, now), ignorePhysicalReduction, random);
 
     static int MonsterTakesMitigatedCore(SpawnedMonster m, DamagePacket mitigated, bool spell, double now,
-        int additionalTakenPct, bool ignorePhysicalReduction, Random? random, int additionalElementalTakenPct = 0)
+        int additionalTakenPct, bool ignorePhysicalReduction, Random? random, int additionalElementalTakenPct = 0,
+        int overwhelmPhysicalReduction = 0) =>
+        (int)Math.Round(MonsterTakesMitigatedRaw(m, mitigated, spell, now, additionalTakenPct, ignorePhysicalReduction,
+            random, additionalElementalTakenPct, overwhelmPhysicalReduction));
+
+    internal static double MonsterTakesMitigatedRaw(SpawnedMonster m, DamagePacket mitigated, bool spell, double now,
+        int additionalTakenPct = 0, bool ignorePhysicalReduction = false, Random? random = null,
+        int additionalElementalTakenPct = 0, int overwhelmPhysicalReduction = 0)
     {
         // The shrine aura's base_cannot_be_damaged (MonsterAuraEffect, temporary stats by name): the Divine shrine's
         // monsters cannot be damaged while it is unclaimed, as the row's own buff promises.
@@ -299,6 +307,8 @@ public static partial class Game
         double physReduction = HitMitigation.PhysicalReduction(Monsters, m, physical,
             e.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
         if (ignorePhysicalReduction && physReduction > 0) physReduction = 0;
+        else if (overwhelmPhysicalReduction > 0 && physReduction > 0)
+            physReduction = Math.Max(0, physReduction - overwhelmPhysicalReduction);
         double physicalTaken = physical * Math.Max(0, 1 - physReduction / 100.0)
             * (1 + MaimedPhysicalTaken(m, now) / 100.0);
         double total = mitigated.MinTotal - physical + physicalTaken;
@@ -327,7 +337,7 @@ public static partial class Game
             int prevented = Math.Clamp(DamageModel.SpellSuppressionEffect + e[Stat.BaseSpellDamagePctSuppressed], 0, 100);
             damage *= (100 - prevented) / 100d;
         }
-        return (int)Math.Round(damage);
+        return damage;
     }
 
     readonly record struct HitTakenRules(int General, int Elemental, bool IgnorePhysicalReduction);

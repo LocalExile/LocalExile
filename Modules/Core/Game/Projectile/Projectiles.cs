@@ -1285,11 +1285,12 @@ public static partial class Game
                     shot.Leech, contact.Target.Id);
             if (!immune)
             {
-                var settings = (critical ? shot.CriticalImpaleSettings : null) ?? shot.ImpaleSettings ?? new(shot.ImpaleChance);
+                var rules = (critical ? shot.CriticalImpaleRules : null) ?? shot.ImpaleRules
+                    ?? new Game.ImpaleRules((critical ? shot.CriticalImpaleSettings : null) ?? shot.ImpaleSettings ?? new(shot.ImpaleChance));
                 long impaleMultiplier = shot.NoExtraCriticalDamage ? sourceMultiplier
                     : sourceMultiplier + (target.MaxLife > 0 && target.Life >= target.MaxLife ? shot.TargetCritical.FullLife : 0);
                 double physical = rolled[DamageType.Physical].Min * (critical ? Math.Max(0, impaleMultiplier) / 100d : 1);
-                var impaleResult = ApplyPlayerImpaleContact(Player, target, damage, physical, at, at, settings, random);
+                var impaleResult = ApplyPlayerImpaleContact(Player, target, damage, physical, at, at, rules, random);
                 damage = impaleResult.Damage;
                 if (impaleResult.Applied && ownHit) Player.RecentEvents.Record("impaled", at);
             }
