@@ -177,7 +177,7 @@ internal static class DeepwaterLoot
         int seed = AreaPopulation.PopulationSeed(layout.Hash, player.Seed);
         var random = new Random(seed ^ 0x44574c54);
         // The corpses' poses come from their own sequence, so the placement above stays the same. G: uniform over the
-        // .ot's eight set_animated brackets; GGG's distribution is unknown.
+        // type's own set_animated brackets (PosesOf); GGG's distribution is unknown.
         var poses = new Random(seed ^ 0x504f5345);
         var start = run.Board.Cells[0].Point("bathysphere") ?? run.Board.Cells[0].Point("default") ?? (layout.SpawnX, layout.SpawnY);
         int fallbackFound = player.Instance?.KeptAreaStats?.GetValueOrDefault(ResourceFound) is int f ? f : 0;
@@ -196,7 +196,7 @@ internal static class DeepwaterLoot
             else continue;
             if (run.Board.CellAt((o.X, o.Y)) is not { } cell || Info(o.Type) is null) continue;
             things.Add(new Thing { Kind = kind, Type = o.Type, X = o.X, Y = o.Y, Cell = cell.Index, Rotation = o.Rotation, Model = ModelOf(o.Type, random), FromRoom = true,
-                Pose = IsCorpse(o.Type) ? poses.Next(Poses) : 0, Id = player.TakeObjectId() });
+                Pose = IsCorpse(o.Type) ? poses.Next(PosesOf(o.Type)) : 0, Id = player.TakeObjectId() });
             taken.Add((o.X, o.Y));
         }
         if (things.Count > 0) notes.Add($"{things.Count} from rooms");
@@ -244,7 +244,7 @@ internal static class DeepwaterLoot
                 string type = Pick(nodes.Select(n => (n.Type, n.Share)).ToList(), random);
                 int multiplier = States.GetValueOrDefault(type) is { } st && st.IndexOf("base_resource_multiplier") is int m and >= 0 ? st.SharedStates[m] : 100;
                 things.Add(new Thing { Kind = Kind.Node, Type = type, X = at.X, Y = at.Y, Cell = cell.Index, Sulphur = Amount(multiplier, run.Level, cellFound),
-                    Pose = poses.Next(Poses), Id = player.TakeObjectId() });
+                    Pose = poses.Next(PosesOf(type)), Id = player.TakeObjectId() });
                 taken.Add(at);
                 placedNodes++;
             }
@@ -349,8 +349,15 @@ internal static class DeepwaterLoot
 
     // ---- the objects ----
 
-    /// <summary>The Sulphur corpses' poses: <c>set_animated_0..7</c> in <c>ResourceChest*.ot</c>.</summary>
-    const int Poses = 8;
+    /// <summary>A Sulphur corpse's poses: the <c>set_animated_N</c> brackets its .ot defines. ResourceChestSmall and Base
+    /// have eight (DeadGuy01-08), Large three (SmallWhale01-03) and Huge two (LargeWhale01-02); a number with no bracket
+    /// leaves the type's placeholder model (StashChest's Chests.amd, which has no <c>open_01</c>).</summary>
+    static int PosesOf(string type) => type switch
+    {
+        Objects + "ResourceChestLarge" => 3,
+        Objects + "ResourceChestHuge" => 2,
+        _ => 8,
+    };
 
     /// <summary>A Sulphur corpse (ResourceChestSmall/Base/Large/Huge), whose script reads <c>this.RandomNumber</c>.</summary>
     static bool IsCorpse(string type) => type.StartsWith(Objects + "ResourceChest", StringComparison.Ordinal);
