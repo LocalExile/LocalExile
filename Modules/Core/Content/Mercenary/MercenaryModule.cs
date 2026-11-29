@@ -119,6 +119,7 @@ public sealed partial class MercenaryModule : IModule
             toldAreaRules.Clear();
             companions.Clear();
             loadoutNpcs.Clear();
+            hideoutBanners.Clear();
             lastPlayerSnapshot.Clear();
             lastEntitySync.Clear();
             refreshingPlayer.Clear();

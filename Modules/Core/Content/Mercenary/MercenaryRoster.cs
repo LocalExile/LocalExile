@@ -199,7 +199,7 @@ public sealed partial class MercenaryModule
         if (inHideout && !OwnHideout(player)) return;
         // 3.29 (wiki, Mercenary): a temporary Mercenary leaves with its area; only permanent ones wait here, each at its spot.
         var spots = MercenarySpots(player);
-        ForgetBattleStandards(player, spots);
+        await ForgetBattleStandards(player, spots);
         var banners = hideoutBanners.GetValue(player, _ => []);
         lock (banners) banners.Clear();
         if (spots.Count == 0) return;
@@ -273,8 +273,12 @@ public sealed partial class MercenaryModule
             lock (map) foreach (var (id, k) in map) if (k == key) { mercId = id; break; }
         if (mercId is not uint mid || !player.Area.Monsters.TryGetValue(mid, out var m)) return;
         var to = InFrontOf(at);
-        m.Walk = player.NewMonsterWalk(mid, to.X, to.Y, m.Walk.Speed, LivingCollision.Size(m), false);
-        m.ActionGeneration++;
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!player.Area.Monsters.TryGetValue(mid, out var current) || !ReferenceEquals(current, m)) return;
+            m.Walk = player.NewMonsterWalk(mid, to.X, to.Y, m.Walk.Speed, LivingCollision.Size(m), false);
+            m.ActionGeneration++;
+        }
         lock (player.Npcs)
             if (player.Npcs.TryGetValue(mid, out var npc)) player.Npcs[mid] = npc with { X = to.X, Y = to.Y };
         await SendWorldRecord(player, mid, InstanceProtocol.Teleport(mid, to.X, to.Y),
@@ -307,10 +311,9 @@ public sealed partial class MercenaryModule
     static readonly uint DecorationType = InstanceEntities.ObjectTypeHash("Metadata/MiscellaneousObjects/HideoutDoodad");
     static readonly byte[] BannerArt = System.Text.Encoding.Unicode.GetBytes("Hideout/Mercenaries/BannerBase_");
 
-    /// <summary>Drops, from what the area re-sends to a client that joins, the banners an earlier visit left (each visit makes
-    /// them again): in the owner's hideout all of them, in a town those beside its standard spots. Nothing is sent: a client
-    /// that joins never had them, and one already here keeps its copy until it leaves.</summary>
-    static void ForgetBattleStandards(Player player, IReadOnlyList<(int X, int Y)> spots)
+    /// <summary>Removes replaced hideout banners from clients and editor collision, and drops earlier town standards from
+    /// what the area re-sends to joiners without disturbing other Luminaries' active town standards.</summary>
+    static async Task ForgetBattleStandards(Player player, IReadOnlyList<(int X, int Y)> spots)
     {
         bool hideout = HideoutCatalog.Hideouts.Any(h => h.AreaId == player.Layout.Id);
         var near = spots.Select(s => player.Layout.Near(s)).ToArray();
@@ -323,8 +326,20 @@ public sealed partial class MercenaryModule
             bool forget = hideout ? type == DecorationType
                 : type == StandardType && near.Any(n => Math.Abs(n.X - at.Item1) <= 6 && Math.Abs(n.Y - at.Item2) <= 6);
             if (!forget) continue;
-            player.Area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
-            Console.WriteLine($"[mercenary] {player.Layout.Id}: forgot an earlier battle standard 0x{id:x} at {at}");
+            if (hideout)
+            {
+                foreach (var member in player.Frames.Players().Append(player).Distinct())
+                {
+                    member.RemoveBlocker(id);
+                    member.HideoutEditor.Unregister(id);
+                }
+                await SendWorldRemoval(player, id, $"[mercenary] {player.Layout.Id}: removed earlier hideout banner 0x{id:x} at {at}");
+            }
+            else
+            {
+                player.Area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
+                Console.WriteLine($"[mercenary] {player.Layout.Id}: forgot an earlier battle standard 0x{id:x} at {at}");
+            }
         }
     }
 
