@@ -67,6 +67,7 @@ internal static partial class DeepwaterSpeech
             PlaceLantern: [.. placeLantern],
             LanternsShrinking: [.. shrinking]);
         LoadHubLines();
+        LoadRunLines();
     }
 
     static bool Tutorial(Player player) =>
@@ -100,11 +101,12 @@ internal static partial class DeepwaterSpeech
         : Say(player, Pick(player, Data.ActivateChart), "Val_Wild_BathosphereActivateChart");
 
     /// <summary>Valerie's greeting upon reaching the ocean floor in a Chart.</summary>
-    public static Task EnterChart(Player player) => Tutorial(player)
-        ? Say(player, Data.TutEnterUnderseaOne, "Val_Wild_Tut_EnterUnderseaFirstOne", delayMs: 500)
-        : Say(player, Pick(player, Data.ReachOceanFloor), "Val_Wild_ReachOceanFloorChart", delayMs: 500);
+    public static Task EnterChart(Player player, uint delayMs = 500) => Tutorial(player)
+        ? Say(player, Data.TutEnterUnderseaOne, "Val_Wild_Tut_EnterUnderseaFirstOne", delayMs: delayMs)
+        : Say(player, Pick(player, Data.ReachOceanFloor), "Val_Wild_ReachOceanFloorChart", delayMs: delayMs);
 
-    /// <summary>Valerie's callouts when lanterns are placed during a Chart or Voyage.</summary>
+    /// <summary>Valerie's callouts when lanterns are placed during a Chart or Voyage, with lantern.ot's own delays
+    /// (<c>LanternDialogueFirst</c>: Landed 2.5 s after Placed; <c>Second</c> / <c>Third</c>: 0.8 s).</summary>
     public static async Task LanternPlaced(Player player, int placed)
     {
         if (Tutorial(player))
@@ -113,13 +115,13 @@ internal static partial class DeepwaterSpeech
             {
                 case 1:
                     await Say(player, Data.TutLanternPlaced, "Val_Wild_Tut_LanternPlaced");
-                    await Say(player, Data.TutLanternLanded, "Val_Wild_Tut_LanternLanded", delayMs: 1800);
+                    await Say(player, Data.TutLanternLanded, "Val_Wild_Tut_LanternLanded", delayMs: 2500);
                     break;
                 case 2:
-                    await Say(player, Data.TutSecondLanternLanded, "Val_Wild_Tut_SecondLanternLanded", delayMs: 1200);
+                    await Say(player, Data.TutSecondLanternLanded, "Val_Wild_Tut_SecondLanternLanded", delayMs: 800);
                     break;
                 case 3:
-                    await Say(player, Data.TutThirdLanternLanded, "Val_Wild_Tut_ThirdLanternLanded", delayMs: 1200);
+                    await Say(player, Data.TutThirdLanternLanded, "Val_Wild_Tut_ThirdLanternLanded", delayMs: 800);
                     break;
             }
             return;
@@ -128,10 +130,11 @@ internal static partial class DeepwaterSpeech
             await Say(player, Pick(player, Data.PlaceLantern), "Val_Wild_PlaceLantern");
     }
 
-    /// <summary>Valerie's warning when the Chart's lanterns start collapsing.</summary>
+    /// <summary>Valerie's warning when the lanterns start collapsing (a Chart's last lantern, a Voyage's Bathysphere
+    /// call), 0.5 s after as lantern.ot's <c>LanternShrinkDialogue</c> / <c>Subsequent</c> delay it.</summary>
     public static Task LanternsShrinking(Player player) => Tutorial(player)
-        ? Say(player, Data.TutLanternsShrinking, "Val_Wild_Tut_LanternsShrinking")
-        : Say(player, Pick(player, Data.LanternsShrinking), "Val_Wild_LanternsShrinking");
+        ? Say(player, Data.TutLanternsShrinking, "Val_Wild_Tut_LanternsShrinking", delayMs: 500)
+        : Say(player, Pick(player, Data.LanternsShrinking), "Val_Wild_LanternsShrinking", delayMs: 500);
 
     /// <summary>Valerie's first-time warning when stepping out of lantern light.</summary>
     public static Task FirstDrowning(Player player) =>

@@ -16,6 +16,8 @@ internal sealed class DeepwaterLight
     {
         public ushort LightBuff, DrownBuff;
         public double Since;
+        /// <summary>When this connection last heard a drowning line (instance seconds).</summary>
+        public double LastLine = double.NegativeInfinity;
         /// <summary>The action-speed slow now applied (action_speed_-%), 0 when none.</summary>
         public int Slow;
         public bool Killed;
@@ -62,7 +64,8 @@ internal sealed class DeepwaterLight
         var diver = _divers.GetValue(player, _ => new());
         double now = AreaTime(player);
         var at = player.Walk.Position(now);
-        bool safe = player.PlayerLife == 0 || run.Phase == DeepwaterRun.RunPhase.Ended || run.Board.OnDeck(at);
+        // Until the run's first lantern lights (it drops after the arrival) the arrival point is dark but nobody drowns.
+        bool safe = player.PlayerLife == 0 || run.Phase == DeepwaterRun.RunPhase.Ended || run.Board.OnDeck(at) || run.AwaitingFirstLight;
         bool lit = !safe && run.InLight(at, now);
 
         if (lit != (diver.LightBuff != 0))
@@ -89,10 +92,17 @@ internal sealed class DeepwaterLight
             diver.Killed = false;
             await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.AddBuff(player.Id, diver.DrownBuff, DeepwaterConstants.DrowningBuff,
                 u68: BitConverter.SingleToUInt32Bits((float)DeepwaterConstants.DrowningSeconds)), $"0x01c1 deepwater_drowning: out of light at ({at.X}, {at.Y})");
-            if (!ClientHasQuestFlag(player, DeepwaterConstants.FirstDrowningHeard))
+            // Valerie's warning: the first one once per character, a random other one at every later step into the
+            // dark, under the lines' shared cooldown (NPCTextAudio Cooldown 45, Val_Drowning).
+            if (now - diver.LastLine >= DeepwaterSpeech.DrowningCooldownSeconds)
             {
-                await SetQuestFlags(player, [DeepwaterConstants.FirstDrowningHeard]);
-                await DeepwaterSpeech.FirstDrowning(player);
+                diver.LastLine = now;
+                if (!ClientHasQuestFlag(player, DeepwaterConstants.FirstDrowningHeard))
+                {
+                    await SetQuestFlags(player, [DeepwaterConstants.FirstDrowningHeard]);
+                    await DeepwaterSpeech.FirstDrowning(player);
+                }
+                else await DeepwaterSpeech.EnterDrowningAgain(player);
             }
         }
         else if (!dark && diver.DrownBuff != 0)
