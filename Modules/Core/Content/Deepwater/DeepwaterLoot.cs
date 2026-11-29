@@ -433,7 +433,10 @@ internal static class DeepwaterLoot
             things = [.. run.Things];
             stacks = run.GoldenLanterns.GetValueOrDefault(CharacterName(player));
         }
-        foreach (var thing in things) await Create(player, thing, thing.Id);
+        foreach (var thing in things)
+            // A used Golden Lantern is gone: its .ot has no create state for collected (created so, it would show its
+            // idle orb, untargetable); orb_finish played when it was used.
+            if (!(thing.Done && thing.Kind == Kind.GoldenLantern)) await Create(player, thing, thing.Id);
         await SendGauge(player, run);
         GoldenBuffs.Remove(player);
         if (stacks > 0) await SendGoldenBuff(player, stacks);
