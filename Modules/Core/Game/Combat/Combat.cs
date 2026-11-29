@@ -3272,7 +3272,10 @@ public static partial class Game
                     cost = lifeCost = 0;
                     firstStagePaid = false;
                 }
-                else if (!PayMana(player, skillId, out cost, out lifeCost, FocusedChannelCostPercent(now - channelStarted,
+                else if (!PayMana(player, skillId, out cost, out lifeCost, FocusedChannelCostPercent(
+                             // Winter Orb's count belongs to the orb and survives its re-channels (WinterOrbChannelledSeconds).
+                             IsWinterOrb(gem.Effect) && player.OrbRuntime is { } focusOrb
+                                 ? WinterOrbChannelledSeconds(focusOrb, now) : now - channelStarted,
                              GolemStat(SupportedSkill(player, skillId).Stats, Stat.SupportFocusChannelCostPlusPctFinalPerSecondChannellingUpTo100Pct)),
                              useSpell: false, triggered: true))
                 {

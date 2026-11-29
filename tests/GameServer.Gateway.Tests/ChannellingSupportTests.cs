@@ -68,7 +68,7 @@ public sealed class ChannellingSupportTests
     }
 
     [Fact]
-    public async Task Focused_Channelling_adds_20_percent_more_cost_per_whole_second_up_to_double()
+    public async Task Focused_Channelling_ramps_cost_per_whole_second_and_Winter_Orb_keeps_its_count()
     {
         using var f = new TriggeredSummonTests.Fixture();
         var player = f.Player;
@@ -78,47 +78,91 @@ public sealed class ChannellingSupportTests
         player.ProjectileRuntimeState = f.Session;
         try
         {
-            f.Equip(("Blight", 20), ("Focused Channelling Support", 20));
+            f.Equip(("Blight", 20), ("Winter Orb", 20), ("Focused Channelling Support", 20));
             var blight = Game.GemSkillEffects(player).Single(g => g.Name == "Blight");
-            Assert.Equal(20, Game.SupportedSkill(player, blight.Id).Stats
-                .GetValueOrDefault(Stat.SupportFocusChannelCostPlusPctFinalPerSecondChannellingUpTo100Pct));
+            var winterOrb = Game.GemSkillEffects(player).Single(g => g.Name == "Winter Orb");
+            var orbStats = Game.SupportedSkill(player, winterOrb.Id).Stats;
+            Assert.Equal(20, orbStats.GetValueOrDefault(Stat.SupportFocusChannelCostPlusPctFinalPerSecondChannellingUpTo100Pct));
+            Assert.Equal(24, orbStats.GetValueOrDefault(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
+
+            // One channel of a skill for a while; each tick's payment with the seconds since this channel began.
+            async Task<List<(double Elapsed, uint Spent)>> Channel((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+                double seconds)
+            {
+                player.PlayerMana = 10000;
+                int action = ++player.ActionCount;
+                Game.BeginPaidChannel(player, gem.Id, gem.Effect, action, 1);
+                player.NextChannelHitAt = clock.At;
+                double started = clock.At, elapsed = 0;
+                var ticks = new List<(double Elapsed, uint Spent)>();
+                uint before = player.PlayerMana;
+                // Each wait follows one tick's payment, so it closes that tick at the time it paid.
+                clock.BeforeWait = () =>
+                {
+                    ticks.Add((elapsed, before - player.PlayerMana));
+                    before = player.PlayerMana;
+                    if (clock.At - started > seconds) player.ChannelSkill = 0;
+                };
+                clock.AfterWait = () =>
+                {
+                    elapsed = clock.At - started;
+                    player.LastChannelUpdateAt = clock.At;
+                };
+                await Game.RunChannel(player, gem.Id, gem, action, player.Walk.Position(clock.At));
+                clock.BeforeWait = clock.AfterWait = null;
+                Assert.True(ticks.Count > 1, $"{gem.Name}: {ticks.Count} ticks");
+                return ticks;
+            }
+            static uint Paid(int cost, double seconds) => (uint)(cost * (100 + (int)Math.Min(100, Math.Floor(seconds) * 20)) / 100);
+
+            // An ordinary channel: 20% more per whole second of this channel, up to double.
             int cost = Game.SupportedStats(player, blight.Id).GetValueOrDefault(Stat.ManaCost);
             Assert.True(cost > 0);
-
-            player.PlayerMana = 10000;
-            int action = ++player.ActionCount;
-            Game.BeginPaidChannel(player, blight.Id, blight.Effect, action, 1);
-            player.NextChannelHitAt = clock.At;
-            double started = clock.At;
-            var ticks = new List<(double Elapsed, uint Spent)>();
-            uint before = player.PlayerMana;
-            double elapsed = 0;
-            void Close()
-            {
-                ticks.Add((elapsed, before - player.PlayerMana));
-                before = player.PlayerMana;
-            }
-            // Each wait follows one tick's payment, so it closes that tick at the time it paid.
-            clock.BeforeWait = () =>
-            {
-                Close();
-                if (clock.At - started > 7) player.ChannelSkill = 0;
-            };
-            clock.AfterWait = () =>
-            {
-                elapsed = clock.At - started;
-                player.LastChannelUpdateAt = clock.At;
-            };
-            await Game.RunChannel(player, blight.Id, blight, action, player.Walk.Position(clock.At));
-
+            var ticks = await Channel(blight, 7);
             Assert.True(ticks.Count > 10, $"{ticks.Count} ticks");
             foreach (var (at, spent) in ticks)
-            {
-                int percent = 100 + (int)Math.Min(100, Math.Floor(at) * 20);
-                Assert.True(spent == (uint)(cost * percent / 100), $"at {at:0.000}s paid {spent}, expected {cost} x {percent}%");
-            }
+                Assert.True(spent == Paid(cost, at), $"at {at:0.000}s paid {spent}, expected {Paid(cost, at)}");
             Assert.Equal((uint)cost, ticks[0].Spent);
             Assert.Contains(ticks, t => t.Elapsed >= 5 && t.Spent == (uint)(cost * 2));
+            // A second channel starts again at 100%.
+            Assert.Equal((uint)cost, (await Channel(blight, 1))[0].Spent);
+
+            // Winter Orb: the count belongs to the orb. An orb that already exists is reused by the channel, so no firing
+            // loop runs here; the volley's damage factor is read directly.
+            int orbCost = Game.SupportedStats(player, winterOrb.Id).GetValueOrDefault(Stat.ManaCost);
+            var orb = new Game.WinterOrbRuntime { ObjectId = player.TakeObjectId(), Generation = -1 };
+            player.OrbRuntime = orb;
+            Assert.Equal(1, Game.WinterOrbFocusedMore(orb, orbStats, clock.At));
+            foreach (var (at, spent) in await Channel(winterOrb, 2.5))
+                Assert.True(spent == Paid(orbCost, at), $"orb at {at:0.000}s paid {spent}");
+            Assert.False(orb.Channelling);
+            double held = Game.WinterOrbChannelledSeconds(orb, clock.At);
+            Assert.InRange(held, 2.5, 3.5);
+            Assert.Equal(1 + Math.Min(60, Math.Floor(held) * 24) / 100, Game.WinterOrbFocusedMore(orb, orbStats, clock.At), 9);
+
+            // Released, the orb keeps firing with the count it holds; idle time adds nothing.
+            clock.At += 3;
+            Assert.Equal(held, Game.WinterOrbChannelledSeconds(orb, clock.At));
+            Assert.Equal(1 + Math.Min(60, Math.Floor(held) * 24) / 100, Game.WinterOrbFocusedMore(orb, orbStats, clock.At), 9);
+
+            // Channelling the same orb again continues the count, for the damage and the cost, up to the 60% and 100% caps.
+            var again = await Channel(winterOrb, 4);
+            foreach (var (at, spent) in again)
+                Assert.True(spent == Paid(orbCost, held + at), $"re-channel at {held + at:0.000}s paid {spent}");
+            Assert.True(again[0].Spent > (uint)orbCost);
+            Assert.Contains(again, t => t.Spent == (uint)(orbCost * 2));
+            Assert.InRange(Game.WinterOrbChannelledSeconds(orb, clock.At), 6.5, 8);
+            Assert.Equal(1.6, Game.WinterOrbFocusedMore(orb, orbStats, clock.At), 9);
+
+            // When the orb ends, the next one starts from zero.
+            Game.WinterOrbRetire(player);
+            var fresh = new Game.WinterOrbRuntime { ObjectId = player.TakeObjectId(), Generation = -2 };
+            player.OrbRuntime = fresh;
+            Assert.Equal(0, Game.WinterOrbChannelledSeconds(fresh, clock.At));
+            Assert.Equal((uint)orbCost, (await Channel(winterOrb, .5))[0].Spent);
+            double freshCount = Game.WinterOrbChannelledSeconds(fresh, clock.At);
+            Assert.InRange(freshCount, .5, 1.5);
+            Assert.Equal(1 + Math.Floor(freshCount) * 24 / 100, Game.WinterOrbFocusedMore(fresh, orbStats, clock.At), 9);
         }
         finally
         {

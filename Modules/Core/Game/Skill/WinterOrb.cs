@@ -66,7 +66,30 @@ static partial class Game
         public ushort PresentedBuff;
         /// <summary>The count the last 0x1c1 carried: an unchanged count sends no packet.</summary>
         public int PresentedStages = -1;
+        /// <summary>Seconds channelled into this orb before the current channel: Focused Channelling's count, which
+        /// belongs to the orb (see <see cref="WinterOrbChannelledSeconds"/>).</summary>
+        public double FocusHeldSeconds;
+        /// <summary>When the current channel began counting; NaN while the button is up.</summary>
+        public double FocusChannelStartedAt = double.NaN;
     }
+
+    /// <summary>
+    /// Focused Channelling's "per second Channelled" for Winter Orb counts the orb's channelling, not one channel's: it
+    /// is held while the orb fires after the release, so its projectiles keep the bonus, and a re-channel of the same orb
+    /// continues from it; only a new orb starts at zero. Confirmed in play on the official servers; PoB (one
+    /// ChannellingTime input for both its Channelling and Idle parts) and poewiki say nothing either way. The channel's
+    /// cost ramp reads the same count (<see cref="FocusedChannelCostPercent"/>), so a re-channel keeps its cost too;
+    /// that half was not observed and follows the damage for consistency. Other channelled skills count per channel.
+    /// </summary>
+    internal static double WinterOrbChannelledSeconds(WinterOrbRuntime runtime, double now) =>
+        runtime.FocusHeldSeconds + (runtime.Channelling && double.IsFinite(runtime.FocusChannelStartedAt)
+            ? Math.Max(0, now - runtime.FocusChannelStartedAt) : 0);
+
+    /// <summary>Focused Channelling's more damage on a volley of this orb, from the seconds channelled into it (held
+    /// after the release); <paramref name="own"/> is the supported skill's stats.</summary>
+    internal static double WinterOrbFocusedMore(WinterOrbRuntime runtime, IReadOnlyDictionary<uint, int> own, double now) =>
+        FocusedChannelMore(WinterOrbChannelledSeconds(runtime, now),
+            own.GetValueOrDefault(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
 
     static long WinterOrbOrbs;
 
@@ -158,6 +181,9 @@ static partial class Game
         runtime.Action = action;
         runtime.ChannelGeneration = player.ChannelGeneration;
         runtime.PactDamageMore = LyciaDamageMore(player, skillId, runtime.ChannelGeneration);
+        // A repeat use while the button is still held folds the running channel in; an idle orb keeps what it holds.
+        runtime.FocusHeldSeconds = WinterOrbChannelledSeconds(runtime, now);
+        runtime.FocusChannelStartedAt = now;
         runtime.Channelling = true;
         runtime.ExpiresAt = 0;
         runtime.NextDecayAt = 0;
@@ -207,6 +233,8 @@ static partial class Game
             || runtime.Action != action) return;
         double now = AreaTime(player);
         double duration = WinterOrbDuration(player, runtime);
+        runtime.FocusHeldSeconds = WinterOrbChannelledSeconds(runtime, now);
+        runtime.FocusChannelStartedAt = double.NaN;
         runtime.Channelling = false;
         runtime.ExpiresAt = now + duration;
         runtime.DecaySeconds = duration / Math.Max(1, runtime.Stages);
@@ -433,7 +461,7 @@ static partial class Game
         var landings = WinterOrbLandings(from, anchor, count, spacing);
         // One stat sheet for the whole volley: its shots leave together, so its speed cannot change between them.
         float cellsPerSecond = WinterOrbProjectileSpeed(player, runtime, playerStats, own);
-        double damageMore = runtime.PactDamageMore;
+        double damageMore = runtime.PactDamageMore * WinterOrbFocusedMore(runtime, own, AreaTime(player));
         foreach (var landing in landings)
         {
             double seconds = WinterOrbFlightSeconds(cellsPerSecond, from, landing);
