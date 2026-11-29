@@ -52,6 +52,8 @@ public sealed class BlightAnointingAndSporesTests
         Assert.True(BlightAnointing.TryCraft(amulet, beefOils, catalog, rng, out var anointedAmulet, out _));
         Assert.NotNull(anointedAmulet);
         Assert.Contains(beefRecipe.PassiveGraphId, ItemAnoints.Read(anointedAmulet!, catalog.Mods));
+        // Re-anointing the exact same notable on a 1-anoint amulet is refused so oils aren't wasted.
+        Assert.False(BlightAnointing.TryCraft(anointedAmulet!, beefOils, catalog, rng, out _, out _));
 
         // Equip anointed amulet: inactive at level 1 (Amulet1 DropLevel=5), active at level 68 -> grants the notable's Strength.
         var (baseSources, baseAttrs, _, _) = Game.EquipmentStatSources(area.A, [], level: 68);
@@ -111,9 +113,9 @@ public sealed class BlightAnointingAndSporesTests
         Assert.True(BlightAnointing.TryCraft(ring, [.. ringRecipe.OilRows.Select(r => MakeOil(catalog, r))], catalog, rng, out var anointedRing, out _));
         Assert.Contains(anointedRing!.Mods, m => m.Section == ModSection.Enchant && m.Hash == ringRecipe.ModHash);
 
-        // 5. Blighted Map (cap 3) & Blight-ravaged Map (cap 9, max 3 of the same oil!), plus unidentified rejection.
+        // 5. Blighted Map (cap 3) & Blight-ravaged Map (cap 9, max 3 of the same oil!) on 3.29 MapKeyTier16, plus unidentified rejection.
         Assert.False(BlightAnointing.TryCraft(amulet with { Identified = false }, beefOils, catalog, rng, out _, out _));
-        var mapBase = catalog.All.First(t => t.Supported && CurrencyEffects.IsMap(t));
+        var mapBase = catalog.Find("Metadata/Items/Maps/MapKeyTier16") ?? catalog.All.First(t => t.Supported && CurrencyEffects.IsMap(t));
         var plainMap = ItemCatalog.Create(mapBase) with { ItemLevel = 83, Mods = [] };
         var blightedMap = BlightChests.MakeBlightedMap(plainMap, uber: false, randomAnoints: false, new Random(1), catalog.Mods);
         var mapRecipes = BlightTables.Recipes.Where(r => r.CraftingType == BlightAnointing.TypeInfectedMap && r.ModHash != 0).Take(4).ToArray();
@@ -189,5 +191,13 @@ public sealed class BlightAnointingAndSporesTests
         BlightSpores.ApplyStats(area.A, playerStats);
         Assert.Equal(1, playerStats.GetValueOrDefault(Stat.IsOnFungalGround));
         Assert.Equal(-10, playerStats.GetValueOrDefault(Stat.BaseDamageTakenPlusPct));
+
+        // Sporeguard's LocalDisplayTriggerLevelXCreateFungalGroundOnKill (IsLocal = 1) creates Fungal Ground on kill when equipped.
+        var sporeguard = Game.UniquesFor(area.A).Create("Sporeguard", new Random(1))! with { Identified = true };
+        items.Add(PlayerInventories.BodyArmour, 0, 0, sporeguard);
+        var killTarget = new SpawnedMonster("Victim", area.A.Walk, 20, 5, 100);
+        Assert.False(BlightSpores.IsOnFungalGround(area.Instance, (420, 420), now));
+        BlightSpores.OnKill(new KillContext(area.A, killTarget, "Victim", (420, 420)));
+        Assert.True(BlightSpores.IsOnFungalGround(area.Instance, (420, 420), now));
     }
 }

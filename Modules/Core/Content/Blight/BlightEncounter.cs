@@ -244,21 +244,108 @@ public sealed class BlightEncounter
         lock (run.Gate) return run.Defences.Any(d => d.Phase is Phase.Building or Phase.Running);
     }
 
-    /// <summary>GameEvents.MapOpening: claims "Blight", disables Atlas passives on Blighted/Blight-ravaged maps,
-    /// and enforces <c>map_item_level_override</c> (level 85 on Blight-ravaged maps).</summary>
+    /// <summary>GameEvents.MapOpening: claims "Blight", handles <c>AtlasNode 144</c> (<c>BlightedMap</c>, <c>0xf0bc</c>),
+    /// validates <c>MapFragmentMods.__col8</c> fragments on Blighted/Blight-ravaged maps, resolves <c>MapKey.Area</c>,
+    /// disables Atlas passives (<c>UsesAtlas = false</c>) and boss options, and enforces <c>map_item_level_override</c>.</summary>
     public static void OnMapOpening(MapOpening request)
     {
+        if (request.Campaign) return;
         request.HandledContent.Add(Content);
-        if (request.Opening is not { } opening || request.Campaign) return;
-        bool blighted = opening.Mods.Get(Stat.IsBlightedMap) > 0 || opening.Mods.Get(Stat.IsUberBlightedMap) > 0;
-        if (!blighted) return;
-        int levelOverride = opening.Mods.Get(Stat.MapItemLevelOverride);
-        var area = opening.Area with
+
+        var maps = request.Slots.Where(s => s.IsMap).ToList();
+        MapDevice.Slot? blightedSlot = null;
+        foreach (var s in maps)
+            if (s.Mods.Any(m => (BlightTables.InfectedMapModHash != 0 && m.Hash == BlightTables.InfectedMapModHash)
+                || (BlightTables.UberInfectedMapModHash != 0 && m.Hash == BlightTables.UberInfectedMapModHash)))
+            {
+                blightedSlot = s;
+                break;
+            }
+        bool blightedByOpening = request.Opening is { } curOpening
+            && (curOpening.Mods.Get(Stat.IsBlightedMap) > 0 || curOpening.Mods.Get(Stat.IsUberBlightedMap) > 0);
+        bool hasBlighted = blightedSlot is not null || blightedByOpening;
+
+        if (request.Target == BlightTables.BlightedMapNodeHash && !hasBlighted)
         {
+            request.Opening = null;
+            request.Reason = "Place a Blighted or Blight-ravaged Map in this device.";
+            return;
+        }
+        if (!hasBlighted) return;
+
+        if (maps.Count > 1)
+        {
+            request.Opening = null;
+            request.Reason = "Only one map can be activated at a time.";
+            return;
+        }
+
+        if (BlightTables.AllowedBlightedFragments.Count > 0)
+        {
+            foreach (var extra in request.Slots)
+            {
+                if (extra.IsMap) continue;
+                if (!BlightTables.AllowedBlightedFragments.Contains(extra.BaseRow))
+                {
+                    request.Opening = null;
+                    request.Reason = $"{extra.Name} cannot be used with a Blighted Map.";
+                    return;
+                }
+            }
+        }
+
+        MapDevice.Slot? mapSlotOpt = blightedSlot ?? (maps.Count > 0 ? maps[0] : (MapDevice.Slot?)null);
+        if (mapSlotOpt is not { } mapSlot)
+        {
+            // Direct Opening without slots (e.g., synthetic test opening): preserve Area, disable Atlas & BossOption, apply level override.
+            if (request.Opening is { } synthetic)
+            {
+                int ov = synthetic.Mods.Get(Stat.MapItemLevelOverride);
+                request.Opening = synthetic with
+                {
+                    Area = synthetic.Area with { UsesAtlas = false, Level = ov > 0 ? ov : synthetic.Area.Level },
+                    BossOption = 0,
+                };
+            }
+            return;
+        }
+
+        var atlas = MapDevices.Atlas;
+        MapDevice.MapArea? resolvedArea = null;
+        if (mapSlot.SourceItem?.MapKey?.Area is ushort keyArea && keyArea != 0 && atlas?.ByHash16(keyArea) is { } keyLayout)
+            resolvedArea = new MapDevice.MapArea(keyLayout.Hash16, keyLayout.Id, keyLayout.Name, Math.Max(1, atlas.TierOf(mapSlot.TypeHash) ?? 1));
+        else if (MapDevices.AreaOf(mapSlot.TypeHash) is { } legacyArea)
+            resolvedArea = legacyArea;
+        else if (request.Target != BlightTables.BlightedMapNodeHash && request.Opening?.Area is { } existing
+            && (atlas is null || atlas.ByHash16(existing.Hash16) is not { RequiresSpecificItem: true }))
+            resolvedArea = existing;
+        else if (atlas?.Layouts.Where(l => !l.RequiresSpecificItem).ToList() is { Count: > 0 } normalLayouts)
+        {
+            var picked = normalLayouts[AreaRng(request.Player).Next(normalLayouts.Count)];
+            resolvedArea = new MapDevice.MapArea(picked.Hash16, picked.Id, picked.Name, Math.Max(1, atlas.TierOf(mapSlot.TypeHash) ?? 1));
+        }
+        else if (request.Opening?.Area is { } fallbackArea)
+            resolvedArea = fallbackArea;
+
+        if (resolvedArea is null)
+        {
+            request.Opening = null;
+            request.Reason = "No area is available for this Blighted Map.";
+            return;
+        }
+
+        var mods = MapDevices.ModsOf(request.Slots, ItemsFor(request.Player).Mods);
+        int tier = atlas?.TierOf(mapSlot.TypeHash) ?? resolvedArea.Tier;
+        int levelOverride = mods.Get(Stat.MapItemLevelOverride);
+        int level = levelOverride > 0 ? levelOverride : MapDevice.MapLevel(Math.Max(1, tier));
+        var area = resolvedArea with
+        {
+            Tier = Math.Max(1, tier),
             UsesAtlas = false,
-            Level = levelOverride > 0 ? levelOverride : opening.Area.Level,
+            Level = level,
         };
-        request.Opening = opening with { Area = area };
+        request.Opening = new MapDevice.Opening(area, mods, mapSlot.BaseRow) { BossOption = 0 };
+        request.Reason = "";
     }
 
     static double Frames(int frames) => frames * Program.FrameMs / 1000.0;
@@ -326,22 +413,63 @@ public sealed class BlightEncounter
     {
         if (player.Instance is null) return null;
         var pumps = player.Layout.Level?.RoomObjects.Where(o => o.Type == PumpObject).Select(o => (o.X, o.Y, o.Rotation)).ToList() ?? [];
+        var stats = AreaStats(player);
+        bool blighted = stats.GetValueOrDefault(Stat.IsUberBlightedMap) > 0 || stats.GetValueOrDefault(Stat.IsBlightedMap) > 0;
         if (pumps.Count == 0)
         {
-            player.Instance.ContentState[StateKey] = NoPumps;
-            return null;
+            if (blighted)
+            {
+                var center = player.Layout.Near((player.Layout.GridW / 2, player.Layout.GridH / 2));
+                pumps.Add((center.X, center.Y, 0f));
+            }
+            else
+            {
+                player.Instance.ContentState[StateKey] = NoPumps;
+                return null;
+            }
         }
         return Place(player, pumps);
     }
 
+    static (int X, int Y, float Rotation) SelectSingleBlightedPump(Player player, IReadOnlyList<(int X, int Y, float Rotation)> candidates, byte level)
+    {
+        int cx = player.Layout.GridW / 2, cy = player.Layout.GridH / 2;
+        var ordered = candidates
+            .OrderBy(p => (long)(p.X - cx) * (p.X - cx) + (long)(p.Y - cy) * (p.Y - cy))
+            .ToList();
+        bool Walkable(int x, int y) => x >= 0 && y >= 0 && x < player.Layout.GridW && y < player.Layout.GridH && player.Layout.WalkableFor(x, y, 1);
+        foreach (var cand in ordered)
+        {
+            var probeRng = new Random(HashCode.Combine(player.Seed, cand.X, cand.Y));
+            if (BlightLayout.Pick(BlightTables.Topologies, level, probeRng, blighted: true) is { } topo
+                && BlightLayout.Lay(BlightTables.Nodes, topo, (cand.X, cand.Y), Walkable, probeRng).Lanes.Count > 0)
+                return cand;
+        }
+        return ordered[0];
+    }
+
     /// <summary>The instance's defences, one at each of <paramref name="pumps"/> (honoring Blighted/Uber-Blighted,
-    /// BlightBalancePerLevel durability, Sturdy Construction 2x durability, and Valdo's 1 durability).</summary>
+    /// single-pump selection on Blighted/Blight-ravaged maps, BlightBalancePerLevel durability, Sturdy Construction 2x,
+    /// and Valdo's 1 durability).</summary>
     public Run Place(Player player, IEnumerable<(int X, int Y, float Rotation)> pumps)
     {
         byte level = LevelOf(player);
         var stats = AreaStats(player);
         bool uberBlighted = stats.GetValueOrDefault(Stat.IsUberBlightedMap) > 0 || stats.GetValueOrDefault(Stat.IsBlightedMap) >= 9;
         bool blighted = uberBlighted || stats.GetValueOrDefault(Stat.IsBlightedMap) > 0;
+        var list = pumps.ToList();
+        if (blighted)
+        {
+            if (list.Count == 0)
+            {
+                var center = player.Layout.Near((player.Layout.GridW / 2, player.Layout.GridH / 2));
+                list.Add((center.X, center.Y, 0f));
+            }
+            else if (list.Count > 1)
+            {
+                list = [SelectSingleBlightedPump(player, list, level)];
+            }
+        }
         var balance = BlightTables.BalanceFor(level, blighted, uberBlighted);
         int baseDurability = balance.PumpDurability > 0 ? balance.PumpDurability : (blighted ? BlightedMapDurability : MapDurability);
         if (stats.GetValueOrDefault(Stat.MapInchorPumpHasDoubleDurability) > 0) baseDurability *= 2;
@@ -353,7 +481,7 @@ public sealed class BlightEncounter
         return Runs.GetValue(player.Instance, _ =>
         {
             var run = new Run();
-            foreach (var (x, y, rotation) in pumps)
+            foreach (var (x, y, rotation) in list)
             {
                 var d = new Defence(player.Instance.World.TakeObjectId(), (x, y), rotation, level)
                 {
@@ -479,8 +607,9 @@ public sealed class BlightEncounter
             foreach (var chest in chests)
                 await BlightChests.ShowChest(player, chest, Shared, Members);
             bool running;
-            lock (d) running = d.Phase != Phase.Ready;
-            if (running) await SendResource(player, d);
+            uint resource;
+            lock (d) { running = d.Phase != Phase.Ready; resource = d.Resource; }
+            if (running) await Send(player, InstanceBlight.Resource(resource), $"0x026a Blight resource {resource}");
         }
         if (changed) Save(player, run);
     }
@@ -542,6 +671,9 @@ public sealed class BlightEncounter
             if (tierSkills[t] == 0) tierSkills[t] = tierSkills[t - 1];
             if (triggeredTierSkills[t] == 0) triggeredTierSkills[t] = triggeredTierSkills[t - 1];
         }
+        // Only keep EmptyActionSkillId for combo towers that actually dispatch a child triggered projectile (Fireball/Freezebolt),
+        // not towers like LightningStormTower whose primary tiered skills (BlightTowerLightningStorm[_buff1..3]) fire directly.
+        if (triggeredTierSkills[0] == 0) emptyActionId = 0;
         return (skills, tierSkills, emptyActionId, triggeredTierSkills);
     }
 
@@ -683,12 +815,26 @@ public sealed class BlightEncounter
         bool Walkable(int x, int y) => x >= 0 && y >= 0 && x < player.Layout.GridW && y < player.Layout.GridH && player.Layout.WalkableFor(x, y, 1);
         for (int attempt = 0; attempt < 4; attempt++)
         {
-            if (BlightLayout.Pick(BlightTables.Topologies, d.Level, rng, d.Blighted) is not { } topology) return null;
+            if (BlightLayout.Pick(BlightTables.Topologies, d.Level, rng, d.Blighted) is not { } topology) break;
             var plan = BlightLayout.Lay(BlightTables.Nodes, topology, d.Cell, Walkable, rng);
             if (plan.Lanes.Count > 0)
             {
                 d.FirstLane = plan.Lanes.Select((l, i) => (l.Delay, i)).Min().i;
                 return plan;
+            }
+        }
+        // Tight indoor Blighted maps may fail to lay the 20-portal BlightedMapTree1; fall back to standard BlightTopologies so the pump always starts.
+        if (d.Blighted)
+        {
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                if (BlightLayout.Pick(BlightTables.Topologies, d.Level, rng, blighted: false) is not { } topology) break;
+                var plan = BlightLayout.Lay(BlightTables.Nodes, topology, d.Cell, Walkable, rng);
+                if (plan.Lanes.Count > 0)
+                {
+                    d.FirstLane = plan.Lanes.Select((l, i) => (l.Delay, i)).Min().i;
+                    return plan;
+                }
             }
         }
         return null;

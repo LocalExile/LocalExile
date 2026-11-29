@@ -266,13 +266,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   the rest is not checked in the client, and retail reward weights and difficulty need calibration.
   Docs: [Legion](../docs/game/legion.md).
 
-- Blight: pump, lanes, foundations, Fast-Forward (`0x0264`), all 30 towers (exact `_buff1..3` Empowering scaling, 91
-  ring anoints, native cast/buff packets, `-99%` type resistance + bypasses, Meteor burning ground, minions, controls),
-  themed waves with exact boss life scaling, Blighted & Blight-ravaged maps (`UsesAtlas=false`, ilvl 85, 25%/50% IIQ
-  chest scaling), all 9 Scarabs, Atlas passives (`Cassia's Pride`, `Blightspawn`, `Templar Ingenuity`, `Fungal Horizons`,
-  `Sturdy Construction`, `Epidemiology`, `Immune Response`), Sister Cassia (wild & hideout), Oil Anointing (576 recipes,
-  Tainted/Reflective/Prismatic, `GrantedPassive..5` allocation), Oil Extractor, and Breathstealer/Sporeguard spores
-  (checked offline; HUD packets `0x0266`–`0x0269` and live client verification pending). Docs: [Blight](../docs/game/blight.md).
+- Blight: pump, lanes, Fast-Forward (`0x0264`), all 30 towers, themed waves/bosses, Blighted/Blight-ravaged maps
+  (`AtlasNode 144` `0xf0bc`), all 9 Scarabs, Atlas passives, Cassia, anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`),
+  Oil Extractor, and spores (offline; HUD `0x0266`–`0x0269` and live check pending). Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.
   Per-type reward bars drive the native HUD via `AfflictionEndGameRules` (S→C 0x1f row 103 + S→C 0x2c9 mode 1; live

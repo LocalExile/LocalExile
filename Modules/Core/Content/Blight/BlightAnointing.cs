@@ -296,6 +296,11 @@ public static class BlightAnointing
         }
 
         int maxAnoints = Math.Clamp(1 + ItemAnoints.AdditionalEnchantments(target, mods), 1, ItemAnoints.GrantedPassiveModIds.Length);
+        if (ItemAnoints.Read(target, mods).Contains(graphId))
+        {
+            error = "This item already allocates that passive skill.";
+            return false;
+        }
         var modList = new List<ItemMod>(target.Mods);
 
         if (maxAnoints == 1)
@@ -311,13 +316,8 @@ public static class BlightAnointing
             return true;
         }
 
-        // Multi-anoint items (Cowl = 2, Stranglegrasp = 4): prevent duplicate notable on the same item; append into
-        // an unused GrantedPassive{1..5} slot while below cap, or replace a random existing enchantment once full.
-        if (ItemAnoints.Read(target, mods).Contains(graphId))
-        {
-            error = "This item already allocates that passive skill.";
-            return false;
-        }
+        // Multi-anoint items (Cowl = 2, Stranglegrasp = 4): append into an unused GrantedPassive{1..5} slot while
+        // below cap, or replace a random existing enchantment once full.
 
         var enchantIndices = new List<int>();
         for (int i = 0; i < modList.Count; i++)
@@ -827,12 +827,16 @@ public static class BlightAnointing
             return false;
 
         // From here on, this 0x0071 belongs exclusively to Oil Extractor.
-        if (!CanAnointInteract(player)) return true;
+        if (!CanAnointInteract(player) || player.TradeStashOpen) return true;
         var (targetSpot, target) = Locate(items, stash, use.TargetInventoryId, use.TargetId);
         if (target is null) return true;
+        if (player.GuildStashOpen && (usedSpot.Tab is not null || targetSpot.Tab is not null)
+            && !GameEvents.CanManageGuildStash(player))
+            return true;
         if (usedSpot.Tab is int pubTab && stash.IsPublic(pubTab)) return true;
         if (targetSpot.Tab is int tPubTab && stash.IsPublic(tPubTab)) return true;
-        if (Worn(targetSpot)) return true;
+        if (Worn(targetSpot) || target.Item.Vestigial || target.Item.MercenaryLocked) return true;
+        if (GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is not null) return true;
         if (!TryExtractOil(target.Item, catalog, AreaRng(player), out var extracted, out string reason) || extracted is null)
         {
             Console.WriteLine($"[blight] {player.Connection.Remote} <= 0x0071 Oil Extractor on item {target.Id} refused: {reason}");

@@ -28,13 +28,13 @@ public sealed class BlightModule : IModule
             BlightSpores.ClearAll();
         }));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
-        GameEvents.MapOpening.Add(id, BlightEncounter.OnMapOpening);
-        GameEvents.HideoutReady.Add(id, BlightCassia.SpawnInHideout);
-        GameEvents.NpcTalk.Add(id, BlightCassia.OnNpcTalk);
-        GameEvents.NpcOption.Add(id, BlightAnointing.OnNpcOption);
-        GameEvents.PlayerEntered.Add(id, encounter.Enter);
+        module.Lifetime.Own(GameEvents.MapOpening.Add(id, BlightEncounter.OnMapOpening));
+        module.Lifetime.Own(GameEvents.HideoutReady.Add(id, BlightCassia.SpawnInHideout));
+        module.Lifetime.Own(GameEvents.NpcTalk.Add(id, BlightCassia.OnNpcTalk));
+        module.Lifetime.Own(GameEvents.NpcOption.Add(id, BlightAnointing.OnNpcOption));
+        module.Lifetime.Own(GameEvents.PlayerEntered.Add(id, encounter.Enter));
         // Pump defence tick only runs in maps or areas with a BlightPump; spore/fungal tick skips in O(1) when unused.
-        GameEvents.AreaTick.Add(id, start =>
+        module.Lifetime.Own(GameEvents.AreaTick.Add(id, start =>
         {
             bool mayDefend = encounter.MayHaveDefence(start);
             return async (player, dt) =>
@@ -42,30 +42,30 @@ public sealed class BlightModule : IModule
                 if (mayDefend) await encounter.Step(player);
                 await BlightSpores.Tick(player, dt);
             };
-        });
-        GameEvents.ObjectUse.Add(id, encounter.Use);
-        GameEvents.Packet(InstanceBlight.TowerBuildId).Add(id, (player, bytes) => encounter.Build(player, bytes));
-        GameEvents.Packet(InstanceBlight.FastForwardId).Add(id, (player, bytes) => encounter.FastForward(player, bytes));
-        GameEvents.Packet(InstanceBlight.AnointId).Add(id, BlightAnointing.HandleAnoint);
-        GameEvents.Packet(InstanceBlight.AnointMoveId).Add(id, BlightAnointing.HandleQuickMove);
-        GameEvents.Packet(InstanceItems.UseItemOnId).Add(id, BlightAnointing.HandleOilExtractorPacket);
-        GameEvents.InventoryPlacementRefusal.Add(id, BlightAnointing.ValidateCraftingPlacement);
-        GameEvents.Kill.Add(id, kill =>
+        }));
+        module.Lifetime.Own(GameEvents.ObjectUse.Add(id, encounter.Use));
+        module.Lifetime.Own(GameEvents.Packet(InstanceBlight.TowerBuildId).Add(id, (player, bytes) => encounter.Build(player, bytes)));
+        module.Lifetime.Own(GameEvents.Packet(InstanceBlight.FastForwardId).Add(id, (player, bytes) => encounter.FastForward(player, bytes)));
+        module.Lifetime.Own(GameEvents.Packet(InstanceBlight.AnointId).Add(id, BlightAnointing.HandleAnoint));
+        module.Lifetime.Own(GameEvents.Packet(InstanceBlight.AnointMoveId).Add(id, BlightAnointing.HandleQuickMove));
+        module.Lifetime.Own(GameEvents.Packet(InstanceItems.UseItemOnId).Add(id, BlightAnointing.HandleOilExtractorPacket));
+        module.Lifetime.Own(GameEvents.InventoryPlacementRefusal.Add(id, BlightAnointing.ValidateCraftingPlacement));
+        module.Lifetime.Own(GameEvents.Kill.Add(id, kill =>
         {
             BlightSpores.OnKill(kill);
             kill.Later(() => encounter.Killed(kill));
-        });
-        GameEvents.OutgoingDamage.Add(id, encounter.OnOutgoingDamage);
-        GameEvents.Drops.Add(id, encounter.OnDrops);
-        GameEvents.FinalStatsBuilding.Add(id, (player, stats) =>
+        }));
+        module.Lifetime.Own(GameEvents.OutgoingDamage.Add(id, encounter.OnOutgoingDamage));
+        module.Lifetime.Own(GameEvents.Drops.Add(id, encounter.OnDrops));
+        module.Lifetime.Own(GameEvents.FinalStatsBuilding.Add(id, (player, stats) =>
         {
             BlightTowers.ApplyPlayerImbuement(player, stats);
             BlightSpores.ApplyStats(player, stats);
-        });
-        GameEvents.PlayerLeaving.Add(id, async (player, _) =>
+        }));
+        module.Lifetime.Own(GameEvents.PlayerLeaving.Add(id, async (player, _) =>
         {
             await BlightTowers.ClearPlayerImbuement(player);
             await BlightSpores.ClearPlayer(player);
-        });
+        }));
     }
 }

@@ -94,6 +94,12 @@ public static class BlightTables
     public static ushort InfectedMapModHash { get; private set; }
     public static ushort UberInfectedMapModHash { get; private set; }
 
+    /// <summary>AtlasNode row 144 (<c>Id == "BlightedMap"</c>, <c>HASH16 = 0xf0bc</c>, <c>MapDeviceLayout = 4</c>).</summary>
+    public static ushort BlightedMapNodeHash { get; private set; } = 0xf0bc;
+
+    /// <summary><c>BaseItemTypes</c> rows allowed in the Map Device alongside a Blighted/Blight-ravaged map (<c>MapFragmentMods.__col8 == 1</c>).</summary>
+    public static HashSet<int> AllowedBlightedFragments { get; private set; } = [];
+
     /// <summary>Mods HASH16 for `GrantedPassive`..`GrantedPassive5` (rows 21489..21493).</summary>
     public static ushort[] GrantedPassiveModHashes { get; private set; } = [];
 
@@ -219,9 +225,9 @@ public static class BlightTables
             if (r.IntOrNull("HASH16") is not int h || h <= 0) continue;
             ushort hash = (ushort)h;
             modHashByRow[r.Index] = hash;
-            var sIds = new List<uint>(6);
-            foreach (string col in new[] { "StatsKey1", "StatsKey2", "StatsKey3", "StatsKey4", "StatsKey5", "StatsKey6" })
-                if (r.IntOrNull(col) is int sk and >= 0) sIds.Add((uint)sk + 1);
+            var sIds = new List<uint>(8);
+            foreach (string col in new[] { "StatsKey1", "StatsKey2", "StatsKey3", "StatsKey4", "StatsKey5", "StatsKey6", "StatsKey7", "StatsKey8" })
+                if (r.Has(col) && r.IntOrNull(col) is int sk and >= 0) sIds.Add((uint)sk + 1);
             if (sIds.Count > 0) modStatsByRow[r.Index] = [.. sIds];
             string modId = r.Text("Id") ?? "";
             switch (modId)
@@ -320,5 +326,23 @@ public static class BlightTables
         foreach (var r in ClientTables.TableOrEmpty("QuestFlags"))
             if (r.Text("Id") is { Length: > 0 } qid) qflags.Add(qid);
         ValidQuestFlags = qflags;
+
+        ushort blightedNodeHash = 0xf0bc;
+        foreach (var r in ClientTables.TableOrEmpty("AtlasNode"))
+        {
+            if (string.Equals(r.Text("Id"), "BlightedMap", StringComparison.Ordinal)
+                && r.IntOrNull("HASH16") is int h16 and > 0 and <= ushort.MaxValue)
+            {
+                blightedNodeHash = (ushort)h16;
+                break;
+            }
+        }
+        BlightedMapNodeHash = blightedNodeHash;
+
+        var allowedFrags = new HashSet<int>();
+        foreach (var r in ClientTables.TableOrEmpty("MapFragmentMods"))
+            if (r.BoolOrNull("__col8") == true && r.IntOrNull("BaseItemTypesKey") is int baseKey and >= 0)
+                allowedFrags.Add(baseKey);
+        AllowedBlightedFragments = allowedFrags;
     }
 }

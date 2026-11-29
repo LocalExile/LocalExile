@@ -43,6 +43,11 @@ public static class BlightTowers
         int EffectPct, int ExtraDamagePct, int ExtraCritPct, bool GrantsOnslaught, bool GrantsStunImmunity, int TemporalActionMinusPct);
     static readonly ConcurrentDictionary<Player, PlayerAuraState> _playerAuras = new();
 
+    // Cached Temporal slow stat dictionaries + per-monster applied zone-aura state so SetTemporaryStats only runs on change.
+    static readonly ConcurrentDictionary<int, IReadOnlyDictionary<uint, int>> TemporalStatsBySlow = new();
+    sealed class MonsterZoneAuraState { public int SmotheringTier = -1; public int SmotheringKey; public int TemporalSlow; public bool Invigorated; }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, MonsterZoneAuraState> MonsterZoneAuras = new();
+
     static readonly IReadOnlyDictionary<uint, int> ImmobilizedStats =
         new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = 100 };
 
@@ -350,8 +355,12 @@ public static class BlightTowers
             await SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, prev.BuffInstance), "0x01c2 remove Blight Imbuing aura");
     }
 
-    /// <summary>Clears all cached Imbuing states on module unload.</summary>
-    public static void ClearAllImbuements() => _playerAuras.Clear();
+    /// <summary>Clears all cached Imbuing and monster zone-aura states on module unload.</summary>
+    public static void ClearAllImbuements()
+    {
+        _playerAuras.Clear();
+        MonsterZoneAuras.Clear();
+    }
 
     /// <summary>Steps all 30 tower types for one tick: Empowering buff visuals (1406), Scarab of Invigoration (2462),
     /// Imbuing/Smothering/Temporal auras, Meteor burning ground zones, timed controls, minion summoning, and damage towers.</summary>
@@ -869,9 +878,24 @@ public static class BlightTowers
             }
             if (isSentinel && ringStats.GetValueOrDefault(Stat.BlightSentinelTowerMinionsLifeLeechPct) > 0)
             {
-                foreach (uint mid in aliveMinions)
-                    if (player.Area.Monsters.TryGetValue(mid, out var mm) && mm.Life > 0 && mm.Life < mm.MaxLife)
-                        mm.Life = Math.Min(mm.MaxLife, mm.Life + Math.Max(1u, mm.MaxLife / 20));
+                List<(uint Id, uint Life)>? healed = null;
+                using (ProjectileMutation(player))
+                {
+                    foreach (uint mid in aliveMinions)
+                        if (player.Area.Monsters.TryGetValue(mid, out var mm) && !mm.Dead && mm.Life > 0 && mm.Life < mm.MaxLife)
+                        {
+                            uint nextLife = Math.Min(mm.MaxLife, mm.Life + Math.Max(1u, mm.MaxLife / 20));
+                            if (nextLife != mm.Life)
+                            {
+                                mm.Life = nextLife;
+                                (healed ??= []).Add((mid, nextLife));
+                            }
+                        }
+                }
+                if (healed is not null)
+                    foreach (var (mid, life) in healed)
+                        await update(player, mid, () => InstanceProtocol.LifeUpdate(mid, life),
+                            $"0x01c5 Blight Sentinel minion 0x{mid:x} leech heal");
             }
         }
 
@@ -1127,6 +1151,8 @@ public static class BlightTowers
         int smothExtraMs = ringStats.GetValueOrDefault(Stat.BlightSmotheringTowerGrantMovementSpeedPlusPct);
         int smothAilment = ringStats.GetValueOrDefault(Stat.BlightSmotheringTowerFreezeShockIgnitePct);
         double tempMult = Math.Max(0.25, 1.0 + ringStats.GetValueOrDefault(Stat.BlightTemporalTowerBuffEffectPlusPct) / 100.0);
+        int smothKey = HashCode.Combine(smothMult, smothExtraDmg, smothExtraMs, smothAilment);
+        IReadOnlyDictionary<uint, int>?[]? smothByTier = null;
 
         foreach (var (id, lane, m, pos) in living)
         {
@@ -1141,69 +1167,101 @@ public static class BlightTowers
                         bestSmother = empower;
                 }
             }
-            if (bestSmother >= 0)
-            {
-                var sm = new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = (int)Math.Round(25 * smothMult) };
-                int dmgRed = (bestSmother >= 1 ? -20 : 0) + smothExtraDmg;
-                if (dmgRed != 0) sm[Stat.DamagePlusPct] = (int)Math.Round(dmgRed * smothMult);
-                if (smothExtraMs != 0) sm[Stat.BaseMovementVelocityPlusPct] = (int)Math.Round(smothExtraMs * smothMult);
-                if (bestSmother >= 2) sm[Stat.BaseResistAllElementsPct] = (int)Math.Round(-20 * smothMult);
-                if (bestSmother >= 3) sm[Stat.ActionSpeedMinusPct] = (int)Math.Round(15 * smothMult);
-                if (smothAilment > 0) sm[Stat.ChanceToBeFrozenShockedIgnitedPct] = smothAilment;
-                m.SetTemporaryStats(SmotheringStatsKey, sm);
-            }
-            else m.RemoveTemporaryStats(SmotheringStatsKey);
 
             // Temporal Tower aura (ineffective against Physical-type lanes or unaffected_by_temporal_tower; capped below 100% so enemies crawl rather than deadlock).
-            int bestTemporal = -1;
+            int wantTemporalSlow = 0;
             if (temporalTowers.Count > 0 && !IsImmune(d, lane, TowerFamily.Physical) && m.Effects[Stat.UnaffectedByTemporalTower] == 0)
             {
+                int bestTemporal = -1;
                 foreach (var (s, t) in temporalTowers)
                 {
                     int empower = EmpowerTierAt(finished, s.X, s.Y, s.Id, ringStats);
                     if (Dist(s.X, s.Y, pos.X, pos.Y) <= EffectiveRadius(t, empower, ringStats) && empower > bestTemporal)
                         bestTemporal = empower;
                 }
+                if (bestTemporal >= 0)
+                {
+                    int baseSlow = bestTemporal switch { 0 => 35, 1 => 45, 2 => 55, _ => 65 };
+                    wantTemporalSlow = Math.Clamp((int)Math.Round(baseSlow * tempMult), 10, 85);
+                }
             }
-            if (bestTemporal >= 0)
-            {
-                int baseSlow = bestTemporal switch { 0 => 35, 1 => 45, 2 => 55, _ => 65 };
-                int slow = Math.Clamp((int)Math.Round(baseSlow * tempMult), 10, 85);
-                m.SetTemporaryStats(TemporalStatsKey, new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = slow });
-            }
-            else m.RemoveTemporaryStats(TemporalStatsKey);
 
             // Blight Scarab of Invigoration: Empowering towers & upgrades enhance enemies in range (Buff 2462) and boost their drops.
+            bool coveredByInvig = false;
             if (invigorationTowers.Count > 0)
             {
-                bool covered = false;
                 foreach (var (s, t) in invigorationTowers)
                 {
                     int empower = EmpowerTierAt(finished, s.X, s.Y, s.Id, ringStats);
                     if (Dist(s.X, s.Y, pos.X, pos.Y) <= EffectiveRadius(t, empower, ringStats))
                     {
-                        covered = true;
+                        coveredByInvig = true;
                         break;
                     }
                 }
-                if (covered)
+            }
+
+            if (!MonsterZoneAuras.TryGetValue(m, out var state))
+            {
+                if (bestSmother < 0 && wantTemporalSlow == 0 && !coveredByInvig) continue;
+                state = MonsterZoneAuras.GetValue(m, _ => new MonsterZoneAuraState());
+            }
+
+            if (state.SmotheringTier != bestSmother || (bestSmother >= 0 && state.SmotheringKey != smothKey))
+            {
+                state.SmotheringTier = bestSmother;
+                state.SmotheringKey = smothKey;
+                if (bestSmother >= 0)
                 {
-                    m.SetTemporaryStats(InvigorationStatsKey, InvigorationMonsterStats);
-                    ushort addedInst = 0;
-                    lock (d)
+                    int clampedTier = Math.Clamp(bestSmother, 0, 3);
+                    smothByTier ??= new IReadOnlyDictionary<uint, int>?[4];
+                    var sm = smothByTier[clampedTier];
+                    if (sm is null)
                     {
-                        d.EnhancedMonsters.Add(id);
-                        if (!d.InvigoratedBuffInstances.ContainsKey(id))
-                        {
-                            addedInst = ++d.NextTowerBuffInstance;
-                            if (addedInst == 0) addedInst = ++d.NextTowerBuffInstance;
-                            d.InvigoratedBuffInstances[id] = addedInst;
-                        }
+                        var dict = new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = (int)Math.Round(25 * smothMult) };
+                        int dmgRed = (clampedTier >= 1 ? -20 : 0) + smothExtraDmg;
+                        if (dmgRed != 0) dict[Stat.DamagePlusPct] = (int)Math.Round(dmgRed * smothMult);
+                        if (smothExtraMs != 0) dict[Stat.BaseMovementVelocityPlusPct] = (int)Math.Round(smothExtraMs * smothMult);
+                        if (clampedTier >= 2) dict[Stat.BaseResistAllElementsPct] = (int)Math.Round(-20 * smothMult);
+                        if (clampedTier >= 3) dict[Stat.ActionSpeedMinusPct] = (int)Math.Round(15 * smothMult);
+                        if (smothAilment > 0) dict[Stat.ChanceToBeFrozenShockedIgnitedPct] = smothAilment;
+                        sm = smothByTier[clampedTier] = dict;
                     }
-                    if (addedInst != 0)
-                        await update(player, id, () => InstanceEntities.AddBuff(id, addedInst, InvigorationBuffRow),
-                            $"0x01c1 Blight Invigoration buff 2462 on monster 0x{id:x}");
+                    m.SetTemporaryStats(SmotheringStatsKey, sm);
                 }
+                else m.RemoveTemporaryStats(SmotheringStatsKey);
+            }
+
+            if (state.TemporalSlow != wantTemporalSlow)
+            {
+                state.TemporalSlow = wantTemporalSlow;
+                if (wantTemporalSlow > 0)
+                {
+                    var tempStats = TemporalStatsBySlow.GetOrAdd(wantTemporalSlow,
+                        static slow => new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = slow });
+                    m.SetTemporaryStats(TemporalStatsKey, tempStats);
+                }
+                else m.RemoveTemporaryStats(TemporalStatsKey);
+            }
+
+            if (coveredByInvig && !state.Invigorated)
+            {
+                state.Invigorated = true;
+                m.SetTemporaryStats(InvigorationStatsKey, InvigorationMonsterStats);
+                ushort addedInst = 0;
+                lock (d)
+                {
+                    d.EnhancedMonsters.Add(id);
+                    if (!d.InvigoratedBuffInstances.ContainsKey(id))
+                    {
+                        addedInst = ++d.NextTowerBuffInstance;
+                        if (addedInst == 0) addedInst = ++d.NextTowerBuffInstance;
+                        d.InvigoratedBuffInstances[id] = addedInst;
+                    }
+                }
+                if (addedInst != 0)
+                    await update(player, id, () => InstanceEntities.AddBuff(id, addedInst, InvigorationBuffRow),
+                        $"0x01c1 Blight Invigoration buff 2462 on monster 0x{id:x}");
             }
         }
     }
@@ -1213,9 +1271,15 @@ public static class BlightTowers
     {
         foreach (var (id, _, m, _) in living)
         {
-            m.RemoveTemporaryStats(SmotheringStatsKey);
-            m.RemoveTemporaryStats(TemporalStatsKey);
-            m.RemoveTemporaryStats(InvigorationStatsKey);
+            if (MonsterZoneAuras.TryGetValue(m, out var state))
+            {
+                if (state.SmotheringTier >= 0) m.RemoveTemporaryStats(SmotheringStatsKey);
+                if (state.TemporalSlow > 0) m.RemoveTemporaryStats(TemporalStatsKey);
+                if (state.Invigorated) m.RemoveTemporaryStats(InvigorationStatsKey);
+                state.SmotheringTier = -1;
+                state.TemporalSlow = 0;
+                state.Invigorated = false;
+            }
             ushort prev = 0;
             lock (d)
                 if (d.InvigoratedBuffInstances.Remove(id, out prev)) { }

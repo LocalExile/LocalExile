@@ -161,13 +161,16 @@ public static class BlightChests
 
     static QuestObjectTypes.Info? ResolveChestInfo(string chestType)
     {
-        var info = QuestObjectTypes.Find(chestType) ?? QuestObjectTypes.Find(BlightTables.BlightChestBaseType);
+        string fallback = chestType.Contains("BlightTowerChest", StringComparison.OrdinalIgnoreCase)
+            ? BlightTables.BlightTowerChestBaseType
+            : BlightTables.BlightChestBaseType;
+        var info = QuestObjectTypes.Find(chestType) ?? QuestObjectTypes.Find(fallback);
         return info is not null && QuestObject.CanSerialize(info.Components) ? info : null;
     }
 
     static QuestObject BuildChestObject(BlightChestState chest, QuestObjectTypes.Info info) =>
         new(chest.X, chest.Y, info.Components, 0f, null, null,
-            TransitionState: (byte)(chest.Opened ? Math.Max(2, info.States) : 1), Opened: chest.Opened);
+            TransitionState: (byte)Math.Clamp(chest.Opened ? 2 : 1, 1, Math.Max(1, info.States)), Opened: chest.Opened);
 
     /// <summary>Computes chest count for one lane honoring Blighted/Blight-ravaged Map IIQ scaling (25% / 50%),
     /// Violet Oil / Atlas additional chest chance, and flat additional lane chests.</summary>
@@ -303,14 +306,19 @@ public static class BlightChests
         Func<Player, Func<Player, Task>, Task> shared,
         Func<Player, IReadOnlyList<Player>> membersOf)
     {
-        if (player.Area.Objects.Has(chest.Id)) return;
         if (ResolveChestInfo(chest.ChestType) is not { } info) return;
+        if (player.Area.Objects.Has(chest.Id))
+        {
+            if (info.Blocking && !chest.Opened)
+                player.SetObjectBlocker(chest.Id, chest.X, chest.Y, Math.Max(1, info.Size), info.ActorOrChest);
+            return;
+        }
         byte[] blob = BuildChestObject(chest, info).Blob();
         uint hash = InstanceEntities.ObjectTypeHash(chest.ChestType);
         await shared(player, member => SendWorldCreate(member, chest.Id, () => InstanceEntities.CreateObject(chest.Id, hash, blob),
             $"0x02bb Blight chest 0x{chest.Id:x} ({chest.RewardId}{(chest.IsGiga ? ", Giga" : "")}{(chest.IsLucky ? ", Lucky" : "")}) at ({chest.X}, {chest.Y})",
             wake: true, awaitBirth: false));
-        if (info.Blocking)
+        if (info.Blocking && !chest.Opened)
             foreach (var member in membersOf(player))
                 member.SetObjectBlocker(chest.Id, chest.X, chest.Y, Math.Max(1, info.Size), info.ActorOrChest);
     }
@@ -681,7 +689,17 @@ public static class BlightChests
             }
         }
         mods.AddRange(mapItem.Mods);
-        return mapItem with { Mods = mods };
+        MapKeyData? mapKey = mapItem.MapKey;
+        if ((mapKey?.Area is null or 0) && MapDevices.Atlas is { Layouts.Count: > 0 } atlas && atlas.TierOf(mapItem.TypeHash) is not null)
+        {
+            var normalLayouts = atlas.Layouts.Where(l => !l.RequiresSpecificItem).ToList();
+            if (normalLayouts.Count > 0)
+            {
+                var picked = normalLayouts[rng.Next(normalLayouts.Count)];
+                mapKey = (mapKey ?? new MapKeyData()) with { Area = picked.Hash16 };
+            }
+        }
+        return mapItem with { Mods = mods, MapKey = mapKey };
     }
 
     /// <summary>Rolls a Blighted Map (or Blight-ravaged Map if Scarab of Blooming + T14+, or inside a Blighted/Ravaged T14+ map).</summary>

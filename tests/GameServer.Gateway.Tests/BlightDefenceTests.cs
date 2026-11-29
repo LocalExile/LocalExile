@@ -74,12 +74,24 @@ public sealed class BlightDefenceTests
         Assert.False(d.Spots.ContainsKey(foundation));
 
         // Build a Fireball Tower Mk I (row 26) to verify EmptyAction* parent + 4 triggered child projectile skill IDs (0x01ce).
-        d.Resource += 2500;
+        d.Resource += 5000;
         var fireSpot = d.Spots.Values.First(s => s.Row == 0);
         Assert.True(await encounter.Build(area.A, [0x02, 0x65, .. BitConverter.GetBytes(fireSpot.Id).Reverse(), 0, 0, 0, 26]));
         Assert.NotEqual((ushort)0, fireSpot.EmptyActionSkillId);
         Assert.Equal(4, fireSpot.TriggeredSkillIds.Length);
         Assert.Equal(4, fireSpot.TriggeredSkillIds.Distinct().Count());
+
+        // LightningStormTower (row 9) has primary tiered skills (1505..1508) and must not carry a dangling EmptyActionSkillId.
+        var stormSpot = d.Spots.Values.First(s => s.Row == 0);
+        Assert.True(await encounter.Build(area.A, [0x02, 0x65, .. BitConverter.GetBytes(stormSpot.Id).Reverse(), 0, 0, 0, 6]));
+        stormSpot.Raising = 0;
+        Assert.True(await encounter.Build(area.A, [0x02, 0x65, .. BitConverter.GetBytes(stormSpot.Id).Reverse(), 0, 0, 0, 7]));
+        stormSpot.Raising = 0;
+        Assert.True(await encounter.Build(area.A, [0x02, 0x65, .. BitConverter.GetBytes(stormSpot.Id).Reverse(), 0, 0, 0, 8]));
+        stormSpot.Raising = 0;
+        Assert.True(await encounter.Build(area.A, [0x02, 0x65, .. BitConverter.GetBytes(stormSpot.Id).Reverse(), 0, 0, 0, 9]));
+        Assert.Equal((ushort)0, stormSpot.EmptyActionSkillId);
+        Assert.Equal(4, stormSpot.SkillIds.Distinct().Count());
 
         // Build a Summoning Tower Mk I (row 21) and an Imbuing Tower (row 14) on another spot to verify minion + aura towers.
         var second = d.Spots.Values.First(s => s.Row == 0);
@@ -108,29 +120,68 @@ public sealed class BlightDefenceTests
         Assert.True(await encounter.FastForward(area.A, [0x02, 0x64]));
         Assert.Equal(Phase.Running, d.Phase);
 
-        // MapOpening disables Atlas passives on Blighted/Blight-ravaged maps and overrides level to 85 for UberInfectedMap__.
-        var uberMods = new MapMods(new Dictionary<uint, int>
+        // MapOpening: AtlasNode 144 (0xf0bc) rejects non-blighted maps, resolves MapKey.Area even when Opening is null,
+        // rejects Scarabs, allows MapFragmentMods.__col8 Vaal fragments, disables Atlas/BossOption, and sets level 85 for Uber.
+        Assert.Equal((ushort)0xf0bc, BlightTables.BlightedMapNodeHash);
+        Assert.NotEmpty(BlightTables.AllowedBlightedFragments);
+        var itemsCat = Game.ItemsFor(area.A);
+        var keyT16 = itemsCat.Find("Metadata/Items/Maps/MapKeyTier16")!;
+        var plainT16Item = ItemCatalog.Create(keyT16) with { ItemLevel = 83 };
+        var plainT16Slot = new MapDevice.Slot(keyT16.Hash, keyT16.Class, keyT16.Name, keyT16.Row, plainT16Item.Mods, 0)
         {
-            [Stat.IsBlightedMap] = 9,
-            [Stat.IsUberBlightedMap] = 1,
-            [Stat.MapItemLevelOverride] = 85,
-        });
-        var opening = new MapDevice.Opening(new MapDevice.MapArea(53973, "MapWorldsReef", "Reef", 16) { Level = 83, UsesAtlas = true }, uberMods);
-        var mapReq = new MapOpening(area.A, [], campaign: false, opening, "");
-        BlightEncounter.OnMapOpening(mapReq);
-        Assert.Contains(BlightEncounter.Content, mapReq.HandledContent);
-        Assert.False(mapReq.Opening!.Area.UsesAtlas);
-        Assert.Equal(85, mapReq.Opening!.Area.Level);
+            BaseId = keyT16.Id, SourceItem = plainT16Item,
+        };
+        var wrongNodeReq = new MapOpening(area.A, [plainT16Slot], campaign: false, opening: null, "") { Target = BlightTables.BlightedMapNodeHash };
+        BlightEncounter.OnMapOpening(wrongNodeReq);
+        Assert.Null(wrongNodeReq.Opening);
+        Assert.Contains("Blighted", wrongNodeReq.Reason);
 
-        // ScarabBlightNew1..5 emit Stat.MapBlightScarabCount via MapRunCatalog (trailing "New" stripped).
-        var scarabType = Game.ItemsFor(area.A).Find("Metadata/Items/Scarabs/ScarabBlightNew1");
-        Assert.NotNull(scarabType);
-        var runCatalog = MapRunCatalog.Load("data");
-        var scarabSlot = new MapDevice.Slot(scarabType!.Hash, scarabType.Class, scarabType.Name, scarabType.Row, [], 0)
+        var uberKeyItem = BlightChests.MakeBlightedMap(plainT16Item, uber: true, randomAnoints: false, new Random(7), itemsCat.Mods);
+        Assert.NotNull(uberKeyItem.MapKey?.Area);
+        Assert.NotEqual((ushort)0, uberKeyItem.MapKey!.Area);
+        var uberKeySlot = new MapDevice.Slot(keyT16.Hash, keyT16.Class, keyT16.Name, keyT16.Row, uberKeyItem.Mods, 0)
+        {
+            BaseId = keyT16.Id, SourceItem = uberKeyItem,
+        };
+        var scarabType = itemsCat.Find("Metadata/Items/Scarabs/ScarabBlightNew1")!;
+        var scarabSlot = new MapDevice.Slot(scarabType.Hash, scarabType.Class, scarabType.Name, scarabType.Row, [], 0)
         {
             BaseId = scarabType.Id,
         };
-        var parsedScarabMods = runCatalog.Of([scarabSlot], Game.ItemsFor(area.A).Mods);
+        var scarabWithBlightedReq = new MapOpening(area.A, [uberKeySlot, scarabSlot], campaign: false, opening: null, "") { Target = BlightTables.BlightedMapNodeHash };
+        BlightEncounter.OnMapOpening(scarabWithBlightedReq);
+        Assert.Null(scarabWithBlightedReq.Opening);
+        Assert.Contains("cannot be used with a Blighted Map", scarabWithBlightedReq.Reason);
+
+        var sacMidnight = itemsCat.Find("Metadata/Items/MapFragments/CurrencyVaalFragment1_1")!;
+        var sacSlot = new MapDevice.Slot(sacMidnight.Hash, sacMidnight.Class, sacMidnight.Name, sacMidnight.Row, [], 0)
+        {
+            BaseId = sacMidnight.Id,
+        };
+        var validUberReq = new MapOpening(area.A, [uberKeySlot, sacSlot], campaign: false, opening: null, "") { Target = BlightTables.BlightedMapNodeHash };
+        BlightEncounter.OnMapOpening(validUberReq);
+        Assert.Contains(BlightEncounter.Content, validUberReq.HandledContent);
+        Assert.NotNull(validUberReq.Opening);
+        Assert.Equal(uberKeyItem.MapKey!.Area, validUberReq.Opening!.Area.Hash16);
+        Assert.False(validUberReq.Opening!.Area.UsesAtlas);
+        Assert.Equal(0, validUberReq.Opening!.BossOption);
+        Assert.Equal(85, validUberReq.Opening!.Area.Level);
+
+        // Single-pump selection on a Blighted map when ExtraTerrainFeatures emits 7 BlightPump candidates (and 0-pump fallback).
+        var blightedInst = new InstanceState();
+        blightedInst.AreaStats(() => new Dictionary<uint, int> { [Stat.IsBlightedMap] = 1 });
+        var blightedPlayer = new Player(area.A.Layout, 2, 0) { Instance = blightedInst };
+        var sevenPumps = Enumerable.Range(0, 7).Select(i => (100 + i * 60, 100 + i * 60, 0f)).ToArray();
+        var blightedRun = encounter.Place(blightedPlayer, sevenPumps);
+        var singlePump = Assert.Single(blightedRun.Defences);
+        Assert.Equal((280, 280), singlePump.Cell); // Closest to walkable center (300, 300)
+        encounter.Runs.Remove(blightedInst);
+        var fallbackRun = encounter.Place(blightedPlayer, []);
+        Assert.Single(fallbackRun.Defences);
+
+        // ScarabBlightNew1..5 emit Stat.MapBlightScarabCount via MapRunCatalog (trailing "New" stripped).
+        var runCatalog = MapRunCatalog.Load("data");
+        var parsedScarabMods = runCatalog.Of([scarabSlot], itemsCat.Mods);
         Assert.Equal(1, parsedScarabMods.ScarabKinds.GetValueOrDefault("blight"));
 
         // A client that comes back is told the resource and sent no create again (each client gets its own encrypted buffer).
