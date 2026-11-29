@@ -778,30 +778,57 @@ public sealed class WarcryExertionTests
             player.Area.Monsters[991] = corpse;
             player.Area.Monsters[992] = target;
 
-            uint manaBeforeTrigger = player.PlayerMana;
-            Assert.Equal(1, await Game.GeneralsCryReleased(player, generalsCry.Id, origin, Game.WarcryRadius, player.ProjectileEpoch));
-            var warrior = player.Area.Monsters.Values.SingleOrDefault(m => m.NonBlocking && !m.Hostile);
-            Assert.NotNull(warrior);
+            async Task<SpawnedMonster> WaitForMirageWarrior()
+            {
+                var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+                while (DateTime.UtcNow < deadline)
+                {
+                    using (Game.ProjectileMutation(player, advance: false))
+                    {
+                        var found = player.Area.Monsters.Values.SingleOrDefault(m => m.NonBlocking && !m.Hostile);
+                        if (found is not null) return found;
+                    }
+                    await Task.Delay(5);
+                }
+                throw new TimeoutException("Timed out waiting for Autoexertion-triggered Mirage Warrior to spawn.");
+            }
 
+            // Autoexertion triggers General's Cry with a usable corpse and target present, pays its overridden mana cost (10),
+            // spawns a Mirage Warrior armed with the linked Heavy Strike, hits the target, respects cooldown, and triggers again once recovered.
+            uint manaBeforeTrigger = player.PlayerMana;
             uint targetLifeBefore = target.Life;
+            await Game.ReservationSkillsTick(player, clock.At);
+            Assert.Equal(manaBeforeTrigger - 10u, player.PlayerMana);
+
+            var warrior = await WaitForMirageWarrior();
+            Assert.Contains(warrior.SkillIds, s => s.Id == heavyStrike.Id && s.Effect == heavyStrike.Effect);
+            Assert.False(corpse.CorpseConsumed);
+
             double attackAt = clock.At;
             await Game.MirageWarriorsTick(player, attackAt + 0.05);
             await Game.MirageWarriorsTick(player, attackAt + 1.5);
             Assert.True(target.Life < targetLifeBefore);
-
-            // Autoexertion triggers General's Cry on cooldown, pays its overridden mana cost (10), respects cooldown, and triggers again once recovered.
-            Game.MirageWarriorsRetire(player);
-            player.Area.Monsters.Remove(991);
-            await Game.ReservationSkillsTick(player, clock.At);
-            Assert.Equal(manaBeforeTrigger - 10u, player.PlayerMana);
+            await Game.MirageWarriorsTick(player, attackAt + 1.6);
+            Assert.DoesNotContain(player.Area.Monsters.Values, m => m.NonBlocking && !m.Hostile);
 
             clock.At += 0.5;
             await Game.ReservationSkillsTick(player, clock.At);
             Assert.Equal(manaBeforeTrigger - 10u, player.PlayerMana);
+            Assert.DoesNotContain(player.Area.Monsters.Values, m => m.NonBlocking && !m.Hostile);
 
             clock.At += 4.0;
+            uint targetLifeBeforeSecond = target.Life;
             await Game.ReservationSkillsTick(player, clock.At);
             Assert.Equal(manaBeforeTrigger - 20u, player.PlayerMana);
+
+            var secondWarrior = await WaitForMirageWarrior();
+            Assert.NotSame(warrior, secondWarrior);
+            Assert.Contains(secondWarrior.SkillIds, s => s.Id == heavyStrike.Id && s.Effect == heavyStrike.Effect);
+
+            double secondAttackAt = clock.At;
+            await Game.MirageWarriorsTick(player, secondAttackAt + 0.05);
+            await Game.MirageWarriorsTick(player, secondAttackAt + 1.5);
+            Assert.True(target.Life < targetLifeBeforeSecond);
         }
         finally
         {
@@ -818,12 +845,18 @@ public sealed class WarcryExertionTests
 
     sealed class AttackClock : IPlayerUpdateSchedule
     {
-        public double At = 1;
+        readonly Lock gate = new();
+        double at = 1;
+        public double At
+        {
+            get { lock (gate) return at; }
+            set { lock (gate) at = value; }
+        }
         public double Now(Player player) => At;
         public Task Wait(int milliseconds, CancellationToken stopping)
         {
             stopping.ThrowIfCancellationRequested();
-            At += milliseconds / 1000d;
+            lock (gate) at += milliseconds / 1000d;
             return Task.CompletedTask;
         }
     }
