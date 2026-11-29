@@ -13,15 +13,31 @@ public static class MasteryCounts
         (Stat.AdditionalIntelligencePerAllocatedMastery, Stat.AdditionalIntelligence),
     ];
 
-    /// <summary>Adds the per-mastery attributes to the passive sum and drops the Life Mastery's more Life while fewer
-    /// than six Life masteries are allocated. Returns the attributes added, for the wide attribute view.</summary>
+    static readonly (uint PerDifferentMastery, uint Target)[] PerDifferentMasteryStats =
+    [
+        (Stat.RecoverPctLifeOnKillPerDifferentMastery, Stat.RecoverPctMaximumLifeOnKill),
+        (Stat.RecoverPctManaOnKillPerDifferentMastery, Stat.RecoverPctMaximumManaOnKill),
+        (Stat.RecoverPctEsOnKillPerDifferentMastery, Stat.RecoverEnergyShieldPctOnKill),
+        (Stat.EnergyShieldRechargeRatePlusPctPerDifferentMastery, Stat.EnergyShieldRechargeRatePlusPct),
+    ];
+
+    /// <summary>Adds the per-mastery attributes and per-different-mastery bonuses to the passive sum, publishes
+    /// <see cref="Stat.NumberOfDifferentMasteries"/> / <see cref="Stat.NumberOfMasteriesAllocated"/> when active,
+    /// and drops the Life Mastery's more Life while fewer than six Life masteries are allocated. Returns the
+    /// attributes added, for the wide attribute view.</summary>
     public static List<(uint Attribute, long Value)> Apply(Dictionary<uint, int> passives, IEnumerable<ushort> nodes,
         PassiveTree tree)
     {
         var added = new List<(uint, long)>();
         bool lifeMore = passives.ContainsKey(Stat.LifeMasteryCountMaximumLifePlusPctFinal);
-        if (!lifeMore && !PerMasteryAttributes.Any(rule => passives.ContainsKey(rule.PerMastery))) return added;
+        bool tricksterMore = passives.GetValueOrDefault(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) != 0;
+        bool hasPerDifferent = tricksterMore
+            || PerDifferentMasteryStats.Any(rule => passives.GetValueOrDefault(rule.PerDifferentMastery) != 0);
+        bool hasPerAllocated = PerMasteryAttributes.Any(rule => passives.GetValueOrDefault(rule.PerMastery) != 0);
+        if (!lifeMore && !hasPerAllocated && !hasPerDifferent) return added;
         var masteries = nodes.Where(n => tree.Find(n) is { IsMastery: true }).ToArray();
+        if (masteries.Length > 0)
+            passives[Stat.NumberOfMasteriesAllocated] = masteries.Length;
         foreach (var (perMastery, attribute) in PerMasteryAttributes)
             if (passives.GetValueOrDefault(perMastery) is int value and not 0)
             {
@@ -29,6 +45,20 @@ public static class MasteryCounts
                 passives[attribute] = ActorScale.Saturate(passives.GetValueOrDefault(attribute) + total);
                 added.Add((attribute, total));
             }
+        if (hasPerDifferent)
+        {
+            int distinctMasteries = masteries.Select(n => tree.Find(n)!.MasteryGroup).Distinct().Count();
+            if (distinctMasteries > 0)
+            {
+                passives[Stat.NumberOfDifferentMasteries] = distinctMasteries;
+                foreach (var (perDifferent, target) in PerDifferentMasteryStats)
+                    if (passives.GetValueOrDefault(perDifferent) is int value and not 0)
+                    {
+                        long total = (long)value * distinctMasteries;
+                        passives[target] = ActorScale.Saturate(passives.GetValueOrDefault(target) + total);
+                    }
+            }
+        }
         // A Life mastery is one whose group offers this effect.
         if (lifeMore && masteries.Count(n => tree.EffectsFor(n)
                 .Any(e => e.Stats.Any(s => s.Key == Stat.LifeMasteryCountMaximumLifePlusPctFinal))) < LifeMasteriesNeeded)
