@@ -22,6 +22,9 @@ public sealed record PendingTransfer(ushort Area, ulong Instance, bool New, bool
 
     /// <summary>When visiting another player's personal area (such as a hideout): the owner character name.</summary>
     public string? InstanceOwner { get; init; }
+
+    /// <summary>How the player leaves, sent in 0x27 (<c>InstanceTransfer.Transition*</c>): an exit (0) unless set.</summary>
+    public byte TransitionType { get; init; }
 }
 
 // A monster this connection spawned: label for /mobs, the server's estimate of its walk, and its AI state.
@@ -703,6 +706,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int WitherShownStacks;
     public double WitherShownUntil;
     public ushort WitherBuff;
+    // Live impale debuff presentation state (BuffDefinitions row 1217); stacks stay in Impale for Call of Steel.
+    public int ImpaleShownStacks;
+    public double ImpaleShownUntil = double.NegativeInfinity;
+    public ushort ImpaleBuff;
     // By (the player's PeerId, the aura's BuffDefinitions row): each client's buff instance of each player's enemy aura.
     public readonly Dictionary<(uint Peer, ushort Definition), ushort> PlayerAuras = [];
     public (int All, int Elemental, int Physical) TakenFromPlayer;
@@ -1473,6 +1480,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public RageState.Value? SentRage;
     // Reap's Blood Charges held (BloodCharges), the buff instance sent for them and the count it carried; owned by the area's frame.
     public int BloodCharges;
+    public int BloodChargeCapacityBonus;
     public ushort BloodChargeBuff;
     public int SentBloodCharges;
     // Shared Vaal row budgets and native presentation belong to this connection; owned by the area's frame.

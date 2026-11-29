@@ -179,6 +179,14 @@ public sealed class NpcConversationTests
         Assert.Equal([2257], heard);
         Assert.Contains(1035, player.Character.LeagueQuestFlags);
         Assert.Null(player.NpcRewardOffer);
+        // Before activating a map (LQF 348 UsedMapDevice), Kirac's BuyItems (NPCTalk 2255) stays hidden.
+        foreach (ushort modifier in new[] { InstanceTransfer.CtrlFlag, InstanceTransfer.AltFlag,
+                     (ushort)(InstanceTransfer.CtrlFlag | InstanceTransfer.AltFlag) })
+            await Game.OnUseObject(player, new InstanceTransfer.UseSkillOnObject(id, 0x266, 1, (ushort)(0x0408 | modifier)),
+                player.Clock.Elapsed.TotalSeconds);
+        Assert.Equal(["SellItems", "RespecAtlasPassivePointsForGold"], shortcuts);
+        shortcuts.Clear();
+        player.Character.LeagueQuestFlags.Add(Quests.League.UsedMapDevice);
         foreach (ushort modifier in new[] { InstanceTransfer.CtrlFlag, InstanceTransfer.AltFlag,
                      (ushort)(InstanceTransfer.CtrlFlag | InstanceTransfer.AltFlag) })
             await Game.OnUseObject(player, new InstanceTransfer.UseSkillOnObject(id, 0x266, 1, (ushort)(0x0408 | modifier)),

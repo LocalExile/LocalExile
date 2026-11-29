@@ -144,7 +144,10 @@ public sealed class BatchProtocolHudHarvestTests
 
         accounts.CreateCharacter(acc.Id, "SsfChar", CharacterClass.Shadow, inLeague: "SSF Standard");
         accounts.CreateCharacter(acc.Id, "SsfCharTwo", CharacterClass.Templar, inLeague: "SSF Standard");
-        accounts.CreateCharacter(acc.Id, "RuthlessChar", CharacterClass.Scion, inLeague: "Ruthless");
+        // Scion requires freeing her in Act 3 once per account.
+        Assert.Equal(AuthError.InvalidClass, accounts.CreateCharacter(acc.Id, "RuthlessChar", CharacterClass.Scion, inLeague: "Ruthless").Error);
+        Assert.True(accounts.UnlockScion(acc.Id));
+        Assert.True(accounts.CreateCharacter(acc.Id, "RuthlessChar", CharacterClass.Scion, inLeague: "Ruthless").Ok);
         accounts.CreateCharacter(acc.Id, "EndedChar", CharacterClass.Marauder, inLeague: "EndedTemp");
         var progress = Assert.IsType<LeaguesWithProgress>(Assert.Single(session.Handle(new EmptyMessage(0x19))));
         Assert.Equal(0, progress.Leagues.Count % 2);

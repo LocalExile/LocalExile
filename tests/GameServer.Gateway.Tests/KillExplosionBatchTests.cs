@@ -104,10 +104,12 @@ public sealed class KillExplosionBatchTests
                 var groundCorpse = new SpawnedMonster("ground-burning", new(110, 100, 0), 1, 0, 1000)
                     { Hostile = true, Dead = true, Life = 0 };
                 player.Area.Monsters[0xC009] = groundCorpse;
-                player.Placed.Grounds.Add(new(0x9001, 0, (110, 100), 20, 50, now + 5, now));
+                var ground = new PlacedSkills.Ground(0x9001, 0, (110, 100), 20, 50, now + 5, now);
+                player.Placed.Grounds.Add(ground);
+                fixture.Session.AddPlacedBurningGround(ground);
                 Assert.True(await Game.ExplodeOnKill(player, 0xC009, groundCorpse, (110, 100)));
                 Assert.Equal(9800u, target.Life);
-                player.Placed.Grounds.Clear();
+                Game.EndAreaPlacedSkills(player);
             }
 
             // 5) Annihilation Support: triggers ONLY from killing skillStats, NOT global playerStats.

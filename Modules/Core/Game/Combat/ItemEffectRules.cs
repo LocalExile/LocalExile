@@ -148,7 +148,7 @@ public static partial class Game
             if (!gem.RequirementsMet || gem.WornGrant != source.Grant || GemSkillInstanceDisabled(player, effect, source.Skill, triggered: true) is not null)
                 continue;
             var cooldown = CooldownForSkill(player, source.Skill);
-            if (!PayMana(player, source.Skill, out uint mana, out uint life)) continue;
+            if (!PayMana(player, source.Skill, out uint mana, out uint life, 100, triggered: true)) continue;
             int ms = cooldown?.BaseMilliseconds ?? SkillsFor(player).CooldownMs(effect, gem.Level);
             double rate = cooldown?.RecoveryRate ?? 1;
             player.SkillReadyAt[effect] = ms == 0 ? now : rate > 0 ? now + ms / (1000d * rate) : double.PositiveInfinity;

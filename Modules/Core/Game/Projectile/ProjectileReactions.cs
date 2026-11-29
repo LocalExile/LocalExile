@@ -81,8 +81,11 @@ public static partial class Game
         {
             var final = CharacterPlayerStats(player);
             int Get(uint key) => final.GetValueOrDefault(key);
+            charges.Observe(Get);
             var step = charges.Step(now, Get, () => WeaponProfileFor(player), player.PlayerLife > 0,
                 player.Walk.Moving(now), InTown(player), random);
+            foreach (string line in step.Log) Console.WriteLine($"[gateway] {player.Connection.Remote} {line} (projectile hit)");
+            ChargeSideEffectsLocked(player, charges, now);
             if (ChargePresentationPending(charges)) session.PresentCharges();
             if (step.CountsChanged)
             {
@@ -160,7 +163,7 @@ public static partial class Game
             if (HitMarkedMonsters.TryGetValue(monster, out _))
                 HitSummonsOnDeathLocked(player, id, monster, now);
         }
-        TransferMarksOnDeathLocked(player, monster, now);
+        TransferCursesOnDeathLocked(player, monster, now);
         // Match ordinary kills: corpses stay until area teardown, and impales retain their own expiry/hit state.
         if (HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
         // Hit-kill corpse destruction (Axe Mastery, Kitava's Feast, Unhinged, Pyre, Cremator): remove the corpse before

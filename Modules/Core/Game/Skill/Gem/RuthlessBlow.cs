@@ -8,19 +8,31 @@ public static partial class Game
 {
     static readonly Store<Player, Dictionary<ushort, int>> RuthlessCounts = new();
 
-    // This use's more melee hit damage: 1 for a skill without Ruthless or a use that is not its count's last.
-    public static double RuthlessBlowMore(Dictionary<ushort, int> counts, ushort skillId, Func<uint, int> skill)
+    internal readonly record struct RuthlessUse(double HitMore, double AilmentMore, double BaseStunSeconds)
+    {
+        public static readonly RuthlessUse None = new(1, 1, 0);
+    }
+
+    static bool IsRuthlessBlow(Dictionary<ushort, int> counts, ushort skillId, Func<uint, int> skill)
     {
         int max = skill(Stat.SupportRuthlessBigHitMaxCount);
-        if (max <= 0) return 1;
+        if (max <= 0) return false;
         int count = counts.GetValueOrDefault(skillId) + 1;
         bool blow = count >= max;
         counts[skillId] = blow ? 0 : count;
-        return blow ? Math.Max(0, 1 + skill(Stat.SupportRuthlessBigHitDamagePlusPctFinal) / 100.0) : 1;
+        return blow;
     }
 
-    public static double RuthlessBlowMore(Player player, ushort skillId, Func<uint, int> skill)
-    {
-        return RuthlessBlowMore(RuthlessCounts.GetValue(player, _ => []), skillId, skill);
-    }
+    public static double RuthlessBlowMore(Dictionary<ushort, int> counts, ushort skillId, Func<uint, int> skill) =>
+        IsRuthlessBlow(counts, skillId, skill) ? Math.Max(0, 1 + skill(Stat.SupportRuthlessBigHitDamagePlusPctFinal) / 100d) : 1;
+
+    public static double RuthlessBlowMore(Player player, ushort skillId, Func<uint, int> skill) =>
+        RuthlessBlowMore(RuthlessCounts.GetValue(player, _ => []), skillId, skill);
+
+    static RuthlessUse CaptureRuthlessUse(Player player, ushort skillId, Func<uint, int> skill) =>
+        IsRuthlessBlow(RuthlessCounts.GetValue(player, _ => []), skillId, skill)
+            ? new(Math.Max(0, 1 + skill(Stat.SupportRuthlessBigHitDamagePlusPctFinal) / 100d),
+                Math.Max(0, 1 + skill(Stat.SupportRuthlessBlowAilmentDamageFromMeleeHitsPlusPctFinal) / 100d),
+                Math.Max(0, skill(Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs)) / 1000d)
+            : RuthlessUse.None;
 }

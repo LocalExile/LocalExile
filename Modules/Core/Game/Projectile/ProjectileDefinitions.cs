@@ -25,6 +25,7 @@ public static partial class Game
     {
         internal bool NotHandCast { get; init; }
         internal int SteelShardsSpent { get; init; }
+        internal IReadOnlyDictionary<uint, int>? CapturedStats { get; init; }
     }
 
     public sealed record ProjectilePresentation

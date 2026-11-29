@@ -438,7 +438,7 @@ public static class MavenWitnessing
         bool regularWitness = false;
         if (run.BossOption == 1 && lqfs.Contains(EnvoyEncounters.LqfMavenBeacon))
         {
-            var data = WorldOf(PlayerOf(player)).CharacterData;
+            var data = WorldOf(PlayerOf(player)).AccountData;
             var witnessed = WitnessedAreas(data);
             if (!witnessed.Contains(player.Layout.Hash))
             {
@@ -553,7 +553,7 @@ public static class MavenWitnessing
         if (!peer.Character.LeagueQuestFlags.Contains(EnvoyEncounters.LqfMavenBeacon))
             return false;
 
-        var data = WorldOf(PlayerOf(peer)).CharacterData;
+        var data = WorldOf(PlayerOf(peer)).AccountData;
         ushort areaHash = killer.Layout.Hash;
         bool added = AddWitnessedArea(data, areaHash);
         state.Completed = true;
@@ -719,7 +719,7 @@ public static class MavenWitnessing
     {
         var bosses = new List<string>();
         var usedHashes = new List<ushort>();
-        var data = WorldOf(PlayerOf(player)).CharacterData;
+        var data = WorldOf(PlayerOf(player)).AccountData;
         var witnessed = WitnessedAreas(data);
         int need = Math.Max(1, fight?.Count ?? 3);
 
@@ -785,7 +785,7 @@ public static class MavenWitnessing
         {
             try
             {
-                var data = WorldOf(PlayerOf(peer)).CharacterData;
+                var data = WorldOf(PlayerOf(peer)).AccountData;
                 var lqfs = peer.Character.LeagueQuestFlags;
                 bool firstClear = fight is { CompleteLeagueFlag: > 0 } && !lqfs.Contains(fight.CompleteLeagueFlag);
                 anyFirstClear |= firstClear;
@@ -831,6 +831,7 @@ public static class MavenWitnessing
                         $"0x02bc MavenBossRushObject 0x{state.DeviceId:x} current_state={(firstClear ? 2 : 3)} (complete)");
                 }
                 await FlushQuestFlags(peer, "Maven Crucible complete");
+                await AtlasFeature.SyncTreeFlags(peer);
                 await AtlasFeature.Refresh(peer);
                 await PlayMavenDialog(peer, firstClear ? "MavenPassivesWon" : "MavenAllBossesDead");
             }

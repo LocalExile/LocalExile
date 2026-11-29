@@ -318,8 +318,10 @@ public sealed class MonsterModEffects
     /// base_self_critical_strike_multiplier_-% (the panel's extra_damage_taken_from_crit_+%), at least 100%.</summary>
     public static int CriticalMultiplierOnPlayer(int selfCriticalReduction) => Math.Max(100, CriticalMultiplier - selfCriticalReduction);
 
-    /// <summary>Life regenerated per second: life_regeneration_rate_per_minute_% of the maximum.</summary>
-    public double LifeRegenPerSecond(uint maxLife) => maxLife * this[Stat.LifeRegenerationRatePerMinutePct] / 6000.0;
+    /// <summary>Life regenerated per second: life_regeneration_rate_per_minute_% of the maximum, scaled by
+    /// life_regeneration_rate_+% (e.g. Occultist Void Beacon's -100%).</summary>
+    public double LifeRegenPerSecond(uint maxLife) => maxLife * this[Stat.LifeRegenerationRatePerMinutePct] / 6000.0
+        * Math.Max(0, 1 + this[Stat.LifeRegenerationRatePlusPct] / 100.0);
 
     /// <summary>The factor on damage the monster takes: base_damage_taken_+% with <paramref name="increasedPct"/> (its
     /// shock, Glacial Wave's chill and the player's debuffs on it, which add to it) added (increased/reduced), and for

@@ -88,9 +88,15 @@ public sealed partial class MercenaryModule
         var points = new List<(int X, int Y)>();
         if (run.Stage != Stage.None && stats.GetValueOrDefault(Stat.MapMercanaryAccompaniedByParty) > 0)
         {
-            // Retail stands the two on the class's camp party markers (15-26 cells off); 20 either side without them.
-            var offsets = MercenaryTables.PartyOffsets(run.Class) is { Count: >= 2 } camp ? camp : [(20, 0), (-20, 0)];
-            points.AddRange(offsets.Take(2).Select(o => (run.X + o.Dx, run.Y + o.Dy)));
+            // Retail stands the two on the camp room's party markers: the level's own when it holds the room (turned with
+            // it), else the class room's offsets from the Mercenary (15-26 cells off); 20 either side without them.
+            var markers = (player.Layout.Level?.RoomObjects ?? []).Where(o => o.Type == MercenaryTables.PartyMarker).Select(o => (o.X, o.Y)).ToList();
+            if (markers.Count >= 2) points.AddRange(markers.Take(2));
+            else
+            {
+                var offsets = MercenaryTables.PartyOffsets(run.Class) is { Count: >= 2 } camp ? camp : [(20, 0), (-20, 0)];
+                points.AddRange(offsets.Take(2).Select(o => (run.X + o.Dx, run.Y + o.Dy)));
+            }
         }
         int chance = stats.GetValueOrDefault(Stat.MapExileAccompaniedByWildMercenaryChancePct);
         if (chance > 0)
@@ -112,11 +118,12 @@ public sealed partial class MercenaryModule
             // mercenaries" with the rewards of regular ones, so they roll Infamous at the ordinary chance.
             bool infamous = rng.Next(10000) < InfamousChanceBasisPoints(MapRunOf(player)?.Area.Tier ?? 0,
                 stats.GetValueOrDefault(Stat.MapMercenaryInfamousChancePlusPct));
-            if (MercenaryTables.Pick(rng, infamous) is not { } pick
+            if (MercenaryTables.Pick(rng, infamous, stats) is not { } pick
                 || Monsters.Find(pick.Kind.Path) is not { Supported: true } variety) continue;
             var at = player.Layout.Near(aim);
             var equipment = MercenaryEquipment.WithInfamousModifier(MercenaryEquipment.Roll(pick.Kind, pick.Build, area.Level, rng,
-                stats.GetValueOrDefault(Stat.MapMercenaryAllUniqueItems) > 0, UniquesFor(player)), pick.Build, area.Level, rng);
+                stats.GetValueOrDefault(Stat.MapMercenaryAllUniqueItems) > 0, UniquesFor(player),
+                stats.GetValueOrDefault(Stat.MapMercenaryUniqueItemChancePlusPct)), pick.Build, area.Level, rng);
             var fallback = MercenaryGear.Of(pick.Kind, pick.Build, area.Level, new Random(unchecked(area.Seed * 397 ^ pick.Build.Row)));
             var wildIdentity = MercenaryTables.RollIdentity(pick.Build, area.Level, rng);
             string wildName = MercenaryTables.FormatName(wildIdentity.FirstNameHash32, wildIdentity.SecondNameHash32) ?? pick.Build.Name;
@@ -128,11 +135,13 @@ public sealed partial class MercenaryModule
                     {
                         Name = wildName, Team = MercenaryWire.MercenaryTeam, MercenaryBuild = pick.Build.Hash16,
                         StateMachine = States(variety, MercenaryWire.PartyIdleStates), HasDialogue = false, NpcFlags = 0, InteractionFlags = 0,
+                        // An escort is no encounter of its own: without this the client draws Mercenary.ot's default map icon.
+                        HideMinimapIcon = true,
                         Skills = WithPortalOut(player, variety, area.Level, o.Skills),
                     })
                 : await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, instanceOwned: true,
-                    ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: MercenaryEquipment.Effects(equipment, difficulty),
-                    ownedKit: KitOf(player, variety, pick.Build, area.Level, area.Seed), shape: o => o with
+                    ownedLooks: MercenaryEquipment.Looks(equipment, fallback), extraMods: MercenaryEquipment.Effects(equipment, difficulty, stats),
+                    ownedKit: KitOf(player, variety, pick.Build, area.Level, area.Seed, area: stats), shape: o => o with
                     {
                         Name = wildName, MercenaryBuild = pick.Build.Hash16, StateMachine = States(variety, MercenaryWire.DuelStates), HasDialogue = false, NpcFlags = 0,
                     });
@@ -185,7 +194,7 @@ public sealed partial class MercenaryModule
         }
         Save(player, run);
         if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0" || wild.Equipment.Count == 0) return;
-        var stats = AreaLeagueStats(player);
+        var stats = MercenaryEquipment.MapStatsOf(player);
         var rng = AreaRng(player);
         var pool = wild.Equipment.ToList();
         int count = rng.Next(100) < stats.GetValueOrDefault(Stat.MapMercenaryDropAllItemsChancePct) ? pool.Count

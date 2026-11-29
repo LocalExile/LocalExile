@@ -189,14 +189,17 @@ public static partial class Game
         double clock = AreaTime(player);
         if (!totem.Alive(clock)) return false;
         var random = player.IncomingHitRandom;
-        var rolled = MonsterModHit(attacker, attack.Damage.Roll(random), totem.Life, totem.MaxLife, random,
+        var rolled = MonsterModHit(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
+            totem.Life, totem.MaxLife, random,
             out _, now: now, cannotCrit: VaalOversoul.CannotCrit(attacker, attack)).Scale(multiplier * SappedDamageFactor(attacker, now));
         // Totems/Totem.ot (the variety's base type) has -80% inherent damage taken. Its elemental and chaos resistances
         // are from MonsterTypes.
         var variety = Monsters.Find(totem.VarietyId);
+        int eleResBonus = TotemElementalResistanceBonus(CharacterPlayerStats(player));
         var resisted = rolled.Select((type, range) => range.Scale(type == DamageType.Physical
             ? 1 - Math.Clamp(totem.PhysicalDamageReductionPct, 0, 90) / 100d
-            : 1 - DamageModel.Capped(variety is null ? 0 : Monsters.BaseResistance(variety, totem.Level, type) ?? 0) / 100d));
+            : 1 - DamageModel.Capped((variety is null ? 0 : Monsters.BaseResistance(variety, totem.Level, type) ?? 0)
+                + (DamageTypes.IsElemental(type) ? eleResBonus : 0)) / 100d));
         long damage = Math.Max(0, (long)Math.Round(resisted.AverageTotal * .2));
         uint before = totem.Life;
         totem.Life = (uint)Math.Max(0, before - damage);

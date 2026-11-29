@@ -110,7 +110,7 @@ public sealed class MomentumSupportTests
         f.Player.NextAttackAt = 0;
         var chargeStart = f.Player.Walk.Position(f.At);
         Assert.True(await Game.CastGemSkill(f.Player, charge, chargeStart, (chargeStart.X + 30, chargeStart.Y)));
-        Assert.NotEqual(chargeStart, f.Player.Walk.Position(f.At));
+        Assert.NotEqual(chargeStart, f.FinishCharge());
         Assert.Equal(chargeBase, Game.SupportedSkill(f.Player, charge).Stats.GetValueOrDefault(Stat.AttackSpeedPlusPct));
 
         f.Player.NextAttackAt = 0;
@@ -119,7 +119,7 @@ public sealed class MomentumSupportTests
         Assert.Equal(chargeBase + 15, Game.SupportedSkill(f.Player, charge).Stats.GetValueOrDefault(Stat.AttackSpeedPlusPct));
         f.Player.NextAttackAt = 0;
         Assert.True(await Game.CastGemSkill(f.Player, charge, standing, (standing.X - 30, standing.Y)));
-        Assert.NotEqual(standing, f.Player.Walk.Position(f.At));
+        Assert.NotEqual(standing, f.FinishCharge());
         Assert.Equal(chargeBase, Game.SupportedSkill(f.Player, charge).Stats.GetValueOrDefault(Stat.AttackSpeedPlusPct));
     }
 
@@ -157,6 +157,14 @@ public sealed class MomentumSupportTests
         {
             At += seconds;
             fixture.Session.AdvanceTo(ProjectileRuntime.Time(At));
+        }
+
+        public (int X, int Y) FinishCharge()
+        {
+            // The cast admits travel before its asynchronous stat send and hit loop finish.
+            Advance(Math.Max(0, Player.Walk.ArrivesAt - At));
+            Game.ShieldChargeTraveling(Player, At);
+            return Player.Walk.Position(At);
         }
 
         double IPlayerUpdateSchedule.Now(Player player) => At;

@@ -1,0 +1,76 @@
+using GameServer.Core.Projectiles;
+using GameServer.Core.World;
+
+public static partial class Game
+{
+    public const string VaalReapEffect = "VaalReap";
+    const ushort VaalReapCapacityRow = 2194;
+    const int VaalReapGroundVariation = 4;
+
+    // The expiration belongs to this cast, so an overlapping use can refresh without the first timeout clearing it.
+    sealed record VaalReapCapacity(int BaseMaximum, long Expires);
+    static readonly RuleTable<Player, VaalReapCapacity> VaalReapCapacities = new();
+
+    static void ReleasePlayerVaalReapLocked(Player player, SupportedGem gem, ushort skill,
+        (int X, int Y) centre, int radius, double more, double now)
+    {
+        var session = ProjectilesFor(player);
+        using var stats = new PlayerStatScope(player, fresh: true);
+        var caster = CharacterPlayerStats(player);
+        int Own(uint stat) => gem.Stats.GetValueOrDefault(stat);
+        int bonus = Math.Max(0, Own(Stat.VaalReapAdditionalMaximumBloodCharges));
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration),
+            caster.GetValueOrDefault, Own, SkillDurationModifiers.Kinds.Vaal | SkillDurationModifiers.Kinds.Secondary);
+        int baseCapacity = Math.Max(0, BloodChargeMaximum(caster) - player.BloodChargeCapacityBonus);
+        if (bonus > 0 && duration > 0)
+        {
+            var capacity = new VaalReapCapacity(baseCapacity, session.Runtime.Now + ProjectileRuntime.Time(duration));
+            VaalReapCapacities.AddOrUpdate(player, capacity);
+            player.BloodChargeCapacityBonus = bonus;
+            MarkPlayerStats(player, PlayerStatStep.TailPanels);
+            player.Area.Buffs.Set(player.Id, new(VaalReapCapacityRow, player.Id, skill,
+                Values: [(uint)bonus], U68: Buff.Seconds(duration), KeepInstance: true));
+            session.ScheduleContact(capacity.Expires, () => session.Active && VaalReapCapacities.TryGetValue(player, out var current)
+                && ReferenceEquals(current, capacity), () =>
+            {
+                using var expiryStats = new PlayerStatScope(player, fresh: true);
+                int maximum = Math.Max(0, BloodChargeMaximum(CharacterPlayerStats(player)) - player.BloodChargeCapacityBonus);
+                ResetVaalReapCapacity(player);
+                player.BloodCharges = Math.Min(player.BloodCharges, maximum);
+                session.Enqueue(() => SendBloodCharges(player, "Vaal Reap expired", capacityChanged: true));
+            });
+        }
+        if (Own(Stat.VaalReapGainMaximumBloodChargesToOnUse) != 0)
+            player.BloodCharges = ActorScale.Saturate((long)baseCapacity + player.BloodChargeCapacityBonus);
+        session.Enqueue(() => SendBloodCharges(player, "Vaal Reap", capacityChanged: bonus > 0 && duration > 0));
+        PlaceVaalReapGround(player, session, gem, skill, caster, centre, radius,
+            more * BloodChargeDamageMore(player, Own), now);
+    }
+
+    static void ResetVaalReapCapacity(Player player)
+    {
+        if (!VaalReapCapacities.Remove(player)) return;
+        player.BloodChargeCapacityBonus = 0;
+        MarkPlayerStats(player, PlayerStatStep.TailPanels);
+        player.Area.Buffs.Clear(player.Id, VaalReapCapacityRow, player.Id);
+    }
+
+    static void RetireVaalReapCapacity(Player player)
+    {
+        if (player.BloodChargeCapacityBonus == 0 || !VaalReapCapacities.TryGetValue(player, out var capacity)) return;
+        ResetVaalReapCapacity(player);
+        player.BloodCharges = Math.Min(player.BloodCharges, capacity.BaseMaximum);
+    }
+
+    static void PlaceVaalReapGround(Player player, ProjectileSession session, SupportedGem gem, ushort skill,
+        IReadOnlyDictionary<uint, int> caster, (int X, int Y) centre, int radius, double more, double now,
+        bool totem = false, bool? mine = null)
+    {
+        if (CaptureBloodSpell(player, skill, reap: true, caster, gem.Stats, more, now,
+                totem, mine, SkillDurationModifiers.Kinds.Vaal) is not { } blood) return;
+        double linger = Math.Max(0, gem.Stats.GetValueOrDefault(Stat.BloodGroundLeavingAreaLastsForMs)) / 1000d;
+        int variation = gem.Stats.GetValueOrDefault(Stat.GroundBloodArtVariation);
+        session.PlaceDamageGround(ProjectileSession.Vector(centre), radius, blood.Seconds, DamageType.Physical,
+            blood.Dps, session.Runtime.Now, variation > 0 ? variation : VaalReapGroundVariation, linger: linger);
+    }
+}

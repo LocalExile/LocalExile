@@ -106,29 +106,37 @@ public static partial class Game
         bool additionalAllowed = Get(Stat.CannotInflictAdditionalPoisons) == 0;
         int extraOnFreshTarget = additionalAllowed ? Get(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies) : 0;
         int extraWithWeapon = additionalAllowed && !spell && !settings.Secondary ? settings.AdditionalWithWeapon : 0;
-        int stacksBefore = target.Poisons.Stacks(now);
-        if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, doubleChance, random, extraWithWeapon, poisonSkill)) return false;
-        int addedStacks = Math.Max(1, target.Poisons.Stacks(now) - stacksBefore);
+        if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, doubleChance, random,
+            extraWithWeapon, poisonSkill, KillLootSupport.Read(skill))) return false;
         if (playerOwned)
         {
-            PlagueBearerOnPoisonInflictedLocked(player, perSecond, seconds, addedStacks);
+            PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
             InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate);
         }
         ReservationPoisonLocked(player, now);
         return true;
     }
 
-    static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional,
-        int doubleChance = 0, Random? random = null, int additionalAlways = 0, SkillPoisonStats poisonSkill = default)
+    static bool ApplyHitPoisonsLocked(MonsterPoisons target, double now, double perSecond, double seconds, int additional, out double appliedDps,
+        int doubleChance = 0, Random? random = null, int additionalAlways = 0, SkillPoisonStats poisonSkill = default,
+        KillLootSupport loot = default)
     {
         // Decide whether Lethal Dose applies before inserting any poisons from this hit.
         int extra = additional > 0 && target.Stacks(now) == 0 ? additional : 0;
         extra = ActorScale.Saturate((long)extra + Math.Max(0, additionalAlways));
         int totalDouble = Math.Clamp(doubleChance + poisonSkill.DoubleChance, 0, 100);
-        bool AddPoison() => target.Add(now,
-            totalDouble > 0 && random is not null && RandomRolls.Chance(totalDouble, 100, random) ? perSecond * 2 : perSecond, seconds);
+        double totalDps = 0;
+        bool AddPoison()
+        {
+            double dps = totalDouble > 0 && random is not null && RandomRolls.Chance(totalDouble, 100, random)
+                ? perSecond * 2 : perSecond;
+            if (!target.Add(now, dps, seconds, loot)) return false;
+            totalDps += dps;
+            return true;
+        }
         bool applied = AddPoison();
         for (int i = 0; i < extra; i++) applied |= AddPoison();
+        appliedDps = totalDps;
         return applied;
     }
 
@@ -185,6 +193,7 @@ public static partial class Game
                         CleanupDeadMonsterLocked(player.Area, id, m);
                         CollectVaalSoulAtDeathLocked(player, m);
                         m.Poisons.ClearAtDeath(now, poisonDeath: true);
+                        RecordDegenLoot(player.Area, m, m.Poisons.DeathLootAt ?? now, m.Poisons.DeathLoot);
                     }
                     hits.Add((id, m, m.Life, damage));
                     if (stageStarts) CommitBossStage(player, id, m, now);

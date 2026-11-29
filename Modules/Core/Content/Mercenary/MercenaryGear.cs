@@ -140,8 +140,8 @@ public static class MercenaryGear
     static VisibleItem Look(byte slot, ItemCatalog.BaseType type) =>
         new(slot, type.VisualIdentity, type.Stance, type.ClassRow is >= 0 and < 255 ? (byte)(type.ClassRow + 1) : (byte)1);
 
-    // One of the bases of these ItemClasses rows a mercenary of this level can wear: real game bases, no Demigod, Royale or
-    // Talisman art. `prefer` is a tag to take first when any base carries it. Sorted by id so the draw is the same on every run.
+    // One of the bases of these ItemClasses rows a mercenary of this level can wear: real game bases, no Demigod, Royale,
+    // Talisman or Energy Blade (StormBlade, the skill's conjured sword) art. `prefer` is a tag to take first when any base carries it. Sorted by id so the draw is the same on every run.
     static ItemCatalog.BaseType? Pick(IReadOnlyList<int> classRows, int level, Random rng, string prefer = "")
     {
         if (classRows.Count == 0) return null;
@@ -150,7 +150,8 @@ public static class MercenaryGear
                 && t.Id.StartsWith("Metadata/Items/", StringComparison.Ordinal)
                 && !t.Id.Contains("Demigod", StringComparison.Ordinal)
                 && !t.Id.Contains("Royale", StringComparison.Ordinal)
-                && !t.Id.Contains("Talisman", StringComparison.Ordinal))
+                && !t.Id.Contains("Talisman", StringComparison.Ordinal)
+                && !t.Id.Contains("StormBlade", StringComparison.Ordinal))
             .ToList();
         if (prefer.Length > 0 && allowed.Any(t => t.Tags.Contains(prefer)))
             allowed = [.. allowed.Where(t => t.Tags.Contains(prefer))];

@@ -52,6 +52,8 @@ public static partial class Game
             Skill = 0,
             Marks = s.Marks,
             Running = () => s.Live && !player.Closed && ReferenceEquals(player.Area, s.Area),
+            SourceCurrent = () => s.Live && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+                && ReferenceEquals(player.Area, s.Area) && !InGracePeriod(player),
             Active = () =>
             {
                 // The ring: the aura's buff on its source (AuraSource) draws the radius effect, like other auras. The
@@ -85,7 +87,8 @@ public static partial class Game
                     Console.WriteLine($"[gateway] Death Aura: {perSecond:0} chaos/s, radius {s.Radius}, monster-frames hit {s.Hit}, behind walls {s.Blocked}");
                     s.NextLog = now + 1; s.Hit = s.Blocked = 0;
                 }
-                return (new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new DamageOverTime(DamageType.Chaos, perSecond, seconds)), stats);
+                return (new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new DamageOverTime(DamageType.Chaos, perSecond, seconds)),
+                    stats, KillLootSupport.Read(ownStats));
             },
         });
         if (GameServer.Core.Diagnostics.ServerTrace.Skills) Console.WriteLine($"[gateway] Death Aura on (level {g.Level}): base {own.GetValueOrDefault(Stat.BaseChaosDamageToDealPerMinute) / 60d:0} chaos/s, radius {s.Radius}");

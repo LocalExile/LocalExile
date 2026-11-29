@@ -113,7 +113,7 @@ public static partial class Game
         MonsterAttack attack, double now, bool area, bool reflectedPhysical)
     {
         if (!GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
-        if (GolemIgnoresDots(g)) return false;
+        if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)) return false;
         using var scope = new PlayerStatScope(player, fresh: true);
         var currentPlayer = CharacterPlayerStats(player);
         ExpireMinionChargesLocked(player, g, now);
@@ -169,10 +169,12 @@ public static partial class Game
         }
         bool critical = false;
         var rolled = reflectedPhysical ? attack.Damage
-            : MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random).Roll(random), m.Life, m.MaxLife, random, out critical,
+            : MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random).Roll(random, BoneFeederHitUnlucky(source, now) ? -1 : 0),
+            m.Life, m.MaxLife, random, out critical,
             now: now, cannotCrit: VaalOversoul.CannotCrit(source, attack), additionalCritical: BrittleCriticalChance(m, now))
             .Scale(SappedDamageFactor(source, now) * TauntedHitAgainstMinion(player, attacker, source, g, now)
-                * SigilEnemyDamageFactor(player, source, now));
+                * SigilEnemyDamageFactor(player, source, now)
+                * PlaguebringerEnemyDamageFactorLocked(player, source, now));
         bool elementalImmune = GolemElementalImmune(g);
         bool chaosNoBypass = effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0;
         bool spellHit = attack.Spell && !attack.Secondary;
@@ -316,7 +318,11 @@ public static partial class Game
             flags: MonsterHitFlags(blocked: false, critical), kind: 0x03, code: HitCode(mitigated),
             angle: HitAngle(to.X - from.X, to.Y - from.Y)), null, g.Id, m, WorldId: attacker));
         player.Minions.OutputQueue.Add(new([], "golem takes damage", g.Id, m, PlayerMinions.OutputKind.Life));
-        if (m.Life == 0) GolemDieLocked(player, g, now);
+        if (m.Life == 0)
+        {
+            if (source.Hostile && g.Definition.Id == MistyReflectionEffect) MistyReflectionKilled(player, g, now);
+            GolemDieLocked(player, g, now);
+        }
         else if (MinionInstabilityLocked(player, g, now) || ShatteringIceGolemBurstLocked(player, g, now)) return true;
         else if (!attack.Secondary && source.Effects[Stat.CannotStun] == 0
             && !(critical && mitigated[DamageType.Cold].Min > 0)

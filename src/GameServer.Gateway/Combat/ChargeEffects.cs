@@ -288,7 +288,7 @@ public static class ChargeEffects
         foreach (var c in ActiveConditional)
             if (get(c.Stat) is int value and not 0 && (Standard(c.Type) == 0) == c.WhenNone)
                 foreach (uint target in c.Targets) Add(target, value);
-        if (includePhysicalReduction)
+        if (includePhysicalReduction && get(Stat.NoPhysicalDamageReduction) == 0)
             Add(AdditionalPhysicalReduction, (long)get(PhysicalReduction) + added.GetValueOrDefault(PhysicalReduction));
         return added;
     }
@@ -362,6 +362,7 @@ public static class ChargeEffects
     /// resistance (DamageModel.MitigatePhysical, DamageModel.Reduce).
     /// </summary>
     public static (int Physical, int Elemental) Reduction(Func<uint, int> get) =>
-        (Math.Clamp(get(PhysicalReduction), 0, GameServer.Core.World.DamageModel.DamageReductionCap),
+        (get(Stat.NoPhysicalDamageReduction) != 0 ? 0
+            : Math.Clamp(get(PhysicalReduction), 0, GameServer.Core.World.DamageModel.DamageReductionCap),
          Math.Clamp(get(AdditionalElementalReduction), 0, GameServer.Core.World.DamageModel.DamageReductionCap));
 }

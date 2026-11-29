@@ -210,10 +210,14 @@ public sealed class MapOreEncounter
         // 1. Read native ore_node.arm placements from the level generator (ExtraTerrainFeatures row 46 Village).
         var placements = ExtractNativeOrePlacements(layout);
 
+        // The client knows the ore objects' types (OreNode, NodeTypes/*, MineralClaimedMarker) only from an ore_node.arm room
+        // its own level placed: a deposit created in a level without one closes the client ("Unknown object type serialized
+        // by server", MapWorldsStrand seed 510). So no room, no deposit.
+        if (placements.Count == 0) return "no ore room in the level";
+
         // 2. Check if additional slots are needed (Game_LEAGUE_CHANCES, Astrolabe, or terrain couldn't fit all rooms).
         int desired = DesiredDepositCount(area, rawStats, stats, isMap);
         int targetCount = Math.Max(placements.Count, desired);
-        if (targetCount <= 0) return "no ore deposits rolled";
 
         var rng = new Random(unchecked(area.Seed ^ (int)RollSalt ^ 0x4f5245));
         if (placements.Count < targetCount)

@@ -24,13 +24,14 @@ public static partial class Game
             {
                 CurseCharges(player, monster, death: true, now, fighter);
                 MinionOnslaughtOnKillLocked(player, fighter, now);
+                MinionUnholyMightOnKillLocked(player, fighter, now);
                 MinionRecoversFromPoisonedKillLocked(player, fighter, monster, now);
                 QueueGuardianWeaponOnKillLocked(player, fighter, monster.Walk.Position(now), now);
             }
         }
         if (!damageOverTime && monster.Hostile && source is not null)
             LeechFromMinionDamageLocked(player, monster, damage, now, fighter?.Player);
-        CommitAcceptedHitLocked(player, id, monster, hit, damage, now, by, playerKill: false, stun: stun);
+        CommitAcceptedHitLocked(player, id, monster, hit, damage, now, by, playerKill: false, stun: stun, skill: skill);
         if (!damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
             ReleaseIntuitiveLinkLocked(player, fighter, monster.Walk.Position(now), now);
         if (hit.Life == 0 && !damageOverTime && !secondary && monster.Hostile && fighter is { Definition.Kind: "Zombie" }
@@ -77,11 +78,26 @@ public static partial class Game
             player.Area.Buffs.Set(fighter.Id, new(onslaught.BuffRow, fighter.Id, U68: Buff.Seconds(seconds)));
     }
 
+    static void MinionUnholyMightOnKillLocked(Player player, GolemState.Golem fighter, double now)
+    {
+        int chance = fighter.Monster.Effects[Stat.ChanceToGainUnholyMightOnKillFor4SecondsPct];
+        if (chance <= 0 || fighter.Monster.Dead || !GolemCurrent(player, fighter)
+            || !GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player))) return;
+        if (fighter.UnholyMightUntil >= now + 4) return;
+        fighter.UnholyMightUntil = now + 4;
+        fighter.InputHash = 0;
+    }
+
     static void CommitAcceptedHitLocked(Player player, uint id, SpawnedMonster monster, MonsterHit hit, int damage,
-        double now, string by, bool playerKill, bool deferKill = false, StunHit? stun = null, bool damageOverTime = false)
+        double now, string by, bool playerKill, bool deferKill = false, StunHit? stun = null, bool damageOverTime = false,
+        IReadOnlyDictionary<uint, int>? skill = null)
     {
         var state = player.Minions;
-        if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
+        if (hit.Life == 0)
+        {
+            if (skill is not null) KillLootSupport.Read(skill).Record(monster);
+            SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
+        }
         if (!damageOverTime && HitReaction.TryFlinch(monster, stun ?? new(damage), now, AreaRng(player)))
             state.OutputQueue.Add(new([], $"0x01d1 monster 0x{id:x} TakeHit recovery", id, monster,
                 PlayerMinions.OutputKind.Flinch, monster.FlinchUntil, monster.ActionGeneration));
@@ -98,7 +114,7 @@ public static partial class Game
         QueueInfernalBlowDeath(monster, now);
         QueueInfernalCryDeath(victimId, monster, now);
         QueueVoltaxicBurstDeath(victimId, monster, now);
-        TransferMarksOnDeathLocked(player, monster, now);
+        TransferCursesOnDeathLocked(player, monster, now);
         HitSummonsOnDeathLocked(player, victimId, monster, now);
         QueueEssenceDeathSpawnLocked(player, victimId, monster);
         var state = player.Minions;

@@ -58,9 +58,9 @@ public static partial class Game
             (Stat.OffHandAccuracyRating, rating),
             (Stat.OffHandChanceToHitPct, accuracy.Chance(Monsters.BaseEvasion(pools.Level) ?? 0, false, false)),
             (Stat.OffHandChanceToHitEvasiveMonstersPct, accuracy.Chance(Monsters.BaseEvasiveEvasion(pools.Level) ?? 0, false, false)),
-            // The attack's final main-hand speed (the default attack's shared bucket, or the gem's with its supports)
-            // without the main weapon's own local speed, which belongs to that weapon alone.
-            (Stat.OffHandAttackSpeedPlusPct, SkillCatalog.Unarmed.OffHandAttackSpeedPct(mainHandAttackSpeedPct, mainLocal.GetValueOrDefault(Stat.LocalAttackSpeedPlusPct))),
+            // The attack's final off-hand speed: the shared bucket plus off-hand-only increased speed (scaled by any
+            // inherent dual-wield more multiplier). MainHandAttackSpeedPlusPct does not carry local_attack_speed_+%.
+            (Stat.OffHandAttackSpeedPlusPct, DefaultOffHandAttackSpeedPct(pools, profile, player, mainHandAttackSpeedPct)),
             (Stat.OffHandCriticalStrikeChance, chance),
             (Stat.OffHandCriticalStrikeMultiplier, multiplier),
         ];

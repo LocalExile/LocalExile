@@ -18,7 +18,7 @@ public sealed class CurrencyExchangeModule : IModule
         FaustusLine = LoadFaustusLine();
     }
 
-    const string SaveKey = "currency-exchange", Window = "currency-exchange", RatesFile = ExchangeRateStore.File;
+    const string SaveKey = "currency-exchange", UnlockKey = "currency-exchange.act6-unlocked", Window = "currency-exchange", RatesFile = ExchangeRateStore.File;
     const double SettleEverySeconds = 30;
 
     static ExchangeOptions Options => ExchangeRateStore.Options;
@@ -47,6 +47,11 @@ public sealed class CurrencyExchangeModule : IModule
     {
         LoadData();
         _module = module;
+        GameEvents.PlayerEntered.Add(module.Manifest.Id, player =>
+        {
+            RecordAct6UnlockIfReached(player);
+            return Task.CompletedTask;
+        });
         GameEvents.NpcOption.Add(module.Manifest.Id, async talk =>
         {
             if (!talk.Script.Contains("CurrencyExchangeWindow", StringComparison.Ordinal)) return false;
@@ -78,15 +83,55 @@ public sealed class CurrencyExchangeModule : IModule
         }));
     }
 
+    static bool HasAct6Evidence(Player player) =>
+        player.Layout.Id.StartsWith("2_", StringComparison.Ordinal)
+        || MapDevices.IsMapArea(player.Layout.Hash)
+        || ClientHasQuestFlag(player, "Visited-6_town")
+        || ClientHasQuestFlag(player, "EndGameAvailable")
+        || player.Character.LeagueQuestFlags.Contains(Quests.League.LillyHideoutUnlocked)
+        || player.Character.LeagueQuestFlags.Contains(Quests.League.VillageFaustusMet)
+        || player.Character.LeagueQuestFlags.Contains(Quests.League.VillageFaustusMetInKingsmarch);
+
+    static void RecordAct6UnlockIfReached(Player player)
+    {
+        if (!Saves.IsOpen || !HasAct6Evidence(player)) return;
+        var account = WorldOf(PlayerOf(player)).AccountData;
+        if (account.Get(UnlockKey) != "1")
+            account.Change(UnlockKey, _ => "1");
+    }
+
+    public static bool IsUnlocked(Player player)
+    {
+        if (HasAct6Evidence(player))
+        {
+            RecordAct6UnlockIfReached(player);
+            return true;
+        }
+        return Saves.IsOpen && WorldOf(PlayerOf(player)).AccountData.Get(UnlockKey) == "1";
+    }
+
     void Handle(ushort opcode, Func<IPlayer, ReadOnlyMemory<byte>, Task> run) => GameEvents.Packet(opcode).Add(_module.Manifest.Id, async (player, bytes) =>
     {
+        if (!IsUnlocked(player))
+        {
+            await PlayerOf(player).Tell("The Currency Exchange unlocks in Act 6 (Lioneye's Watch).");
+            return true;
+        }
         await run(PlayerOf(player), bytes);
         return true;
     });
 
     Task Light(IPlayer player) => player.Send(Wire.OrdersWaiting(), "0x02fa orders wait to be claimed");
 
-    Task Open(IPlayer player) => WorldOf(player).OpenWindow(Window, Wire.WindowUi, "0x007b open the Currency Exchange");
+    async Task Open(IPlayer player)
+    {
+        if (!IsUnlocked(PlayerOf(player)))
+        {
+            await player.Tell("The Currency Exchange unlocks in Act 6 (Lioneye's Watch).");
+            return;
+        }
+        await WorldOf(player).OpenWindow(Window, Wire.WindowUi, "0x007b open the Currency Exchange");
+    }
 
     ExchangeItems ItemsOf(IPlayer player) => ExchangeItems.For(WorldOf(player).Crafting);
 

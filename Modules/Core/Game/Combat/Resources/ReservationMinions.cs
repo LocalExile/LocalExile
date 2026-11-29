@@ -78,6 +78,7 @@ public static partial class Game
             Player = new(playerStats), Limit = limit,
             FreshMeatUntil = freshMeat > 0 ? preparedNow + freshMeat : 0,
         };
+        ApplyMinionRadiantFaith(player, fighter, preparedNow);
         var mods = GolemModifiers(player, fighter, playerStats, preparedNow);
         var pools = GolemPools.Calculate(Monsters, variety, level, fighter, playerStats, mods.Effects);
         uint transportMaximum = pools.Fatal ? 1 : pools.MaximumLife;
@@ -112,6 +113,7 @@ public static partial class Game
                 MarkPlayerStats(player, PlayerStatStep.Golems);   // the active-minion counts
                 monster.NoRewards = true; monster.Aggro = true;
                 if (pools.Fatal) GolemDieLocked(player, fighter, committed, emitLife: false);
+                else TrackMinionRadiantFaith(player, fighter);
             });
     }
 
@@ -120,8 +122,10 @@ public static partial class Game
             (long)GolemStat(gem.Stats, Stat.BaseNumberOfChampionsOfLightAllowed)
             + GolemStat(playerStats, Stat.BaseNumberOfChampionsOfLightAllowed), playerStats), 0, 200);
 
-    static void RemoveReservationFighterLocked(Player player, GolemState.Golem fighter, double now)
+    static void RemoveReservationFighterLocked(Player player, GolemState.Golem fighter, double now, bool dies = true)
     {
+        if (dies && !fighter.Monster.Dead && fighter.Monster.Life > 0)
+            OwnedMinionDeathEffectsLocked(player, fighter, now);
         ClearSkitterAuraLocked(fighter);
         player.Reservations.Fighters.Remove(fighter.Id);
         player.Reservations.Until.Remove(fighter.Id);
@@ -185,6 +189,7 @@ public static partial class Game
                         }
                     }
                     fighter.Own = ReservationMinionStats(player, aura, fighter.Definition.Kind);
+                    ApplyMinionRadiantFaith(player, fighter, now);
                     RefreshGolemLocked(player, fighter, playerStats!, now);
                 }
                 if (fighter.Monster.Dead || fighter.Monster.Life == 0) continue;

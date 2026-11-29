@@ -9,6 +9,10 @@ public sealed record ProjectileInteraction(long Id, ProjectileInteractionKind Ki
     public int? Team { get; init; }
     public int Capacity { get; set; } = int.MaxValue;
     public double DamageMultiplier { get; init; } = 1;
+    public long StartsAt { get; init; }
+    public long EndsAt { get; init; } = long.MaxValue;
+    public Action? Depleted { get; init; }
+    public Action<ProjectileEntity>? OnAugment { get; init; }
 }
 
 public sealed partial class ProjectileRuntime
@@ -31,21 +35,31 @@ public sealed partial class ProjectileRuntime
         p.Interactions.Add(wall.Id);
         if (wall.Capacity <= 0) return;
         wall.Capacity--;
+        if (wall.Capacity == 0) wall.Depleted?.Invoke();
         p.DamageMultiplier *= wall.DamageMultiplier;
+        if (wall.Kind == ProjectileInteractionKind.Augment) wall.OnAugment?.Invoke(p);
         if (wall.Kind == ProjectileInteractionKind.Solid) End(p, ProjectileEndReason.Terrain);
-        if (wall.Kind == ProjectileInteractionKind.ForceWall)
+        if (wall.Kind != ProjectileInteractionKind.ForceWall) return;
+
+        p.ContactedForceWall = true;
+        var along = wall.End - wall.Start;
+        var normal = new ProjectileVector(-along.Y, along.X).Unit;
+        double incoming = p.Direction.Dot(normal);
+        var face = p.Position - normal * (0.001 * Math.Sign(incoming));
+        var target = p.Profile.CannotChain ? null : Nearby(p, actors).FirstOrDefault(a =>
+            a.CanBeChainTarget && (a.Position(Now) - p.Position).Dot(normal) * incoming < 0
+            && world.TraceTerrain(face, a.Position(Now)) is null);
+        if (target is null)
         {
-            var along = wall.End - wall.Start;
-            var normal = new ProjectileVector(-along.Y, along.X).Unit;
-            var incomingSide = p.Direction.Dot(normal);
-            var target = Nearby(p, actors).FirstOrDefault(a =>
-                (a.Position(Now) - p.Position).Dot(normal) * incomingSide < 0);
-            if (!p.Profile.CannotChain && target is not null)
-            {
-                p.Direction = (target.Position(Now) - p.Position).Unit;
-                Publish(ProjectileEventKind.Redirect, p);
-            }
-            else End(p, ProjectileEndReason.Terrain);
+            End(p, ProjectileEndReason.Terrain);
+            return;
         }
+
+        // The wall supplies this jump without spending a chain that belongs to the projectile.
+        p.CompletedChains++;
+        p.TerrainLeg = null;
+        p.Direction = (target.Position(Now) - p.Position).Unit;
+        p.Remaining = p.Profile.Range;
+        Publish(ProjectileEventKind.Redirect, p);
     }
 }

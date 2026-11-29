@@ -270,11 +270,12 @@ public static partial class Game
                         return true;
                     },
                     Active = () => player.PlayerLife > 0 && !InGracePeriod(player) && !InTown(player),
+                    SourceCurrent = () => standing.On() && !player.Closed && !player.LeavingArea && player.PlayerLife > 0,
                     Damage = seconds =>
                     {
                         using var scope = new PlayerStatScope(player, fresh: true);
                         var stats = new Dictionary<uint, int>(CharacterPlayerStats(player));
-                        return (new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new DamageOverTime(perMinute.Type, perMinute.PerSecond, seconds)), stats);
+                        return (new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new DamageOverTime(perMinute.Type, perMinute.PerSecond, seconds)), stats, default(KillLootSupport));
                     },
                 });
             },

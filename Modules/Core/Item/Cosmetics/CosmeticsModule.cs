@@ -180,14 +180,18 @@ public static class CosmeticsFeature
             await Send(player, InstanceMicrotransactions.Added([], InstanceMicrotransactions.StoreSecond),
                 "0x01f4 microtransactions: the guild's list, empty");
         if (asked.HasFlag(InstanceMicrotransactions.Lists.Hideouts))
-            await Send(player, InstanceMicrotransactions.Hideouts(HideoutCatalog.OwnedRows),
-                $"0x01f5 owned hideouts: all {HideoutCatalog.OwnedRows.Length} templates including MTX");
+        {
+            byte[] personalRows = global::Game.AccountSelectableHideoutRows(player);
+            await Send(player, InstanceMicrotransactions.Hideouts(personalRows),
+                $"0x01f5 owned hideouts: {personalRows.Length} unlocked template(s)");
+        }
         if (asked.HasFlag(InstanceMicrotransactions.Lists.GuildHideouts))
         {
-            byte[] guildRows = GameEvents.ResolveGuildStorageKey(player) is not null ? HideoutCatalog.OwnedRows : [];
+            byte[] guildRows = GameEvents.ResolveGuildStorageKey(player) is not null
+                ? global::Game.AccountSelectableHideoutRows(player) : [];
             await Send(player, InstanceMicrotransactions.Hideouts(guildRows, guild: true),
                 guildRows.Length > 0
-                    ? $"0x01f5 guild hideouts: all {guildRows.Length} templates"
+                    ? $"0x01f5 guild hideouts: {guildRows.Length} template(s)"
                     : "0x01f5 guild hideouts: none");
         }
     }
@@ -232,10 +236,9 @@ public static class CosmeticsFeature
         // A Righteous Fire already burning from this gem takes the new art at once: casting again while it burns does
         // nothing, so it is lit again with the new ring and buff visuals only while the exact pick-time owner still exists.
         await RelightRighteousFire(player, "restyled by the skill pick", expectedRelight, slot.GemHash);
-        // Active reservation skills (Tempest Shield, auras, heralds, Arctic Armour) likewise re-emit their buffs with
-        // the new art variation / hide flag so the pick applies immediately.
+        // Active reservation skills (Tempest Shield, auras, heralds, Arctic Armour) re-emit their buffs with the new
+        // art variation / hide flag so the pick applies immediately; summoned minions and spectres refresh via CosmeticChanged.
         await RefreshReservationCosmetics(player, slot.GemHash);
-        global::Game.RefreshSpectreCosmetics(player, slot.GemHash);
         await GameEvents.RunCosmeticChanged(new(player, slot.SlotType, pick.RecordId, record?.MtxTypeHash ?? 0, GemHash: slot.GemHash));
     }
 

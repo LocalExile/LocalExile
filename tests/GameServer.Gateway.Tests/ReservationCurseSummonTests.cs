@@ -10,6 +10,49 @@ namespace GameServer.Gateway.Tests;
 public sealed partial class ReservationCurseSummonTests
 {
     [Fact]
+    public async Task Pacified_monsters_leave_caustic_ground_without_new_damage()
+    {
+        using var battle = new ArrowRainAndMirageTests.Battle("Caustic Arrow");
+        var player = battle.Player;
+        var enemy = battle.Enemy;
+        var ground = new MonsterGroundSpec("CausticCloud", 0, new Dictionary<uint, int>
+        {
+            [Stat.BaseChaosDamageTakenPerMinute] = 6000,
+            [Stat.IsInCausticCloud] = 1,
+        }, 10, 4);
+        var attack = new MonsterAttack(1, 1, 10, DamagePacket.Empty) { Ground = ground };
+        await Game.LeaveSkillGround(player, 200, attack, (100, 100));
+        var normal = Assert.Single(player.MonsterPlaced.Grounds.Values);
+
+        var skills = Game.SkillsFor(player);
+        int effect = skills.EffectRow("Pacify");
+        var pacify = new Game.SupportedGem(effect, 1, 0, [], skills.EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2));
+        Assert.True(Game.ApplyCurseLocked(player, enemy, 1, Game.AreaTime(player) - 7, false, captured: pacify));
+        await Game.LeaveSkillGround(player, 200, attack, (110, 100));
+        var suppressed = Assert.Single(player.MonsterPlaced.Grounds.Values, g => g.Id != normal.Id);
+        Assert.Equal(0, suppressed.Stats.GetValueOrDefault(Stat.BaseChaosDamageTakenPerMinute));
+        Assert.Equal(1, suppressed.Stats[Stat.IsInCausticCloud]);
+        Assert.Equal(6000, normal.Stats[Stat.BaseChaosDamageTakenPerMinute]);
+    }
+
+    [Fact]
+    public void Limit_free_aura_keeps_its_slot_when_regular_hexes_are_replaced()
+    {
+        var curses = new MonsterCurses();
+        MonsterCurses.Curse Hex(uint caster, string effect, ushort instance) =>
+            new(caster, effect, 0, CurseCatalog.All[effect].Buff, instance, instance, 20, false, false,
+                new Dictionary<uint, int>());
+
+        curses.Put(Hex(1, "Flammability", 1), 1);
+        curses.Put(Hex(2, "Enfeeble", 2) with { Aura = true, IgnoresLimit = true, Until = 10 }, 0);
+        Assert.Equal(2, curses.All.Count);
+        curses.Put(Hex(1, "ElementalWeakness", 3), 1);
+        Assert.Equal(new[] { (1u, "ElementalWeakness"), (2u, "Enfeeble") }, curses.All.Keys.OrderBy(key => key.Caster));
+        curses.Expire(10);
+        Assert.Equal((1u, "ElementalWeakness"), Assert.Single(curses.All.Keys));
+    }
+
+    [Fact]
     public void LifeReservationIsSeparateCappedAndCursesReplaceWithoutMutatingMods()
     {
         var pools = new CharacterStats.Pools(90, 1200, 800, 2, 0, LifeReservationEfficiencyPct: 100);
@@ -53,7 +96,7 @@ public sealed partial class ReservationCurseSummonTests
         curses.Put(Curse(1, "ElementalWeakness", -30, 23) with { Until = 60 }, 2);
         curses.Put(Curse(3, "TemporalChains", -10, 24) with { Aura = true, ExpandedCapacity = 6, Until = 60 }, 1);
         Assert.Equal(3, curses.All.Count);
-        Assert.Equal(14, CurseCatalog.All.Values.Count(curse => curse.Family is null));
+        Assert.Equal(16, CurseCatalog.All.Values.Count(curse => curse.Family is null));
         Assert.False(CurseCatalog.Hex("AssassinsMark"));
         var skitter = new GolemState.Golem(1, null!, new(10825, "SummonSkitterbots", "SkitterCold", "", 0, [], false, false, false), 1)
             { Own = Program.Skills.EffectStats(10825, 20).ToDictionary(p => p.Item1, p => p.Item2) };

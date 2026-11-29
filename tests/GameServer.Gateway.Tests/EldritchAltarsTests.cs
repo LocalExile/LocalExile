@@ -118,7 +118,7 @@ public sealed class EldritchAltarsTests
     {
         using var fixture = new TriggeredSummonTests.Fixture();
         var player = fixture.Player;
-        var data = Program.WorldOf(player).CharacterData;
+        var data = Program.WorldOf(player).AccountData;
 
         // 1. Tangle story progression T9..T16 (AtlasPrimordialBossInfluence rows 0..8).
         player.Character.LeagueQuestFlags.Add(EldritchInfluence.LqfTangleUnlocked); // 351

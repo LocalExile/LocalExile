@@ -51,13 +51,15 @@ public static partial class Game
         var m = golem.Monster;
         if (!(to > from) || !GolemCurrent(player, golem) || m.Dead || m.Life == 0) return;
         bool elementalImmune = GolemElementalImmune(golem);
-        bool ignoresDots = GolemIgnoresDots(golem) || m.Effects[Stat.BaseCannotBeDamaged] != 0;
-        double supportReduction = GolemMeatShieldDamageFactor(golem) * CompanionshipDamageTaken(player, golem, to);
+        bool ignoresDots = GolemIgnoresDots(golem) || m.Effects[Stat.BaseCannotBeDamaged] != 0
+            || MinionRecentlySummonedImmune(golem, to);
+        double companionshipReduction = CompanionshipDamageTaken(player, golem, to);
+        double supportReduction = GolemMeatShieldDamageFactor(golem) * companionshipReduction;
         double linkDamageTaken = MinionLinkDamageTaken(player, golem, Math.BitDecrement(to));
         double fireFactor = elementalImmune || ignoresDots ? 0
             : MonsterDotTaken(m, DamageType.Fire, to) * GolemElementalReductionFactor(m.Effects) * linkDamageTaken;
         int fire = m.Ignites.Advance(to, fireFactor * supportReduction, 0, out double? fireAt);
-        int legion = InfernalLegionSelfDamage(golem, to - from, fireFactor);
+        int legion = InfernalLegionSelfDamage(golem, to - from, fireFactor * companionshipReduction);
         int blessing = ignoresDots ? 0 : (int)(GuardianBlessingMinionDamage(player, golem, from, to) * linkDamageTaken);
         double bleedFactor = ignoresDots ? 0
             : BleedTaken(m, to, m.Effects[Stat.NoExtraBleedDamageWhileMoving] != 0) * supportReduction * linkDamageTaken
@@ -99,7 +101,14 @@ public static partial class Game
                 DeathKind: DotDeathKind(m, m.Life)));
         if (m.Life == 0 || !GolemCurrent(player, golem))
         {
-            if (m.Life == 0 && GolemCurrent(player, golem)) GolemDieLocked(player, golem, to);
+            if (m.Life == 0 && GolemCurrent(player, golem))
+            {
+                // These ailments on owned fighters come from hostile contact. Keep self-damage and expiry out.
+                if (golem.Definition.Id == MistyReflectionEffect && (fire > 0 || bleed > 0 || poison > 0)
+                    && legion == 0 && blessing == 0 && whispers == 0 && spiritSelfDamage == 0)
+                    MistyReflectionKilled(player, golem, lastDamageAt ?? to);
+                GolemDieLocked(player, golem, to);
+            }
             return;
         }
         if (MinionInstabilityLocked(player, golem, to)) return;
@@ -232,8 +241,7 @@ public static partial class Game
             * Math.Max(0, 1 + effects[Stat.MonsterPoisonDamagePlusPctFinal] / 100.0);
         double poisonSeconds = Ailments.PoisonDurationSeconds
             * Math.Max(0, 1 + effects[Stat.BasePoisonDurationPlusPct] / 100.0)
-            * MonsterPoisons.SelfDuration(name => victim[name])
-            * IncomingDamagingAilments.SelfDuration(name => victim[name], bleed: false);
+            * MonsterPoisons.SelfDuration(name => victim[name]);
         if (poisonChance > 0 && poisonDamage > 0)
         {
             var settings = new MonsterPoisons.Settings(poisonChance, poisonDamage, poisonDamage,

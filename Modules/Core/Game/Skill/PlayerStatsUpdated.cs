@@ -14,6 +14,7 @@ public static partial class Game
         player.UtilityFlaskEffects.SetExpiryRate(now, RecipientEffectTime.Rate(16, Get));
         player.EnergyShield.SetRechargeProtection(Get(Stat.KeystoneWickedWard) != 0 ? RecentlySeconds : 0);
         // A periodic charge gain's stat may have come (ChargeSession.Observe): the charges ticker runs while it has work.
+        ChargesOf(player).Observe(Get);
         WakeCharges(player);
         WakeFootsteps(player);
         // What the pools are built of (Adrenaline, Fortification, the aspects and aura reservations, conditional items):

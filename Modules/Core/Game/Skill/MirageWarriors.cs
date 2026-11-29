@@ -220,7 +220,7 @@ public static partial class Game
         double spawnTime = AreaTime(player) + 0.3;
         for (int i = 0; i < spawnPoints.Count; i++)
         {
-            while (Current() && AreaTime(player) < spawnTime) await Task.Delay(16);
+            while (Current() && AreaTime(player) < spawnTime) await AreaDelay(player, 0.016);
             if (!Current()) break;
             spawnTime = AreaTime(player) + 0.2;
             var spawnAt = spawnPoints[i];
@@ -534,8 +534,9 @@ public static partial class Game
                 var ailmentStats = WithWeaponAilmentStats(skillStats, local);
                 var resMods = HitResistMods(playerStats, skillStats);
                 int critMult = SupportedCriticalMultiplier(player, skillId);
-                var impale = WeaponImpaleSettings(playerStats, Stats, attack: true, skillStats, weapon);
-                var critImpale = WeaponImpaleSettings(playerStats, Stats, attack: true, skillStats, weapon, critical: true);
+                bool meleeStrike = SkillsFor(player).IsMelee(gem.Effect);
+                var impale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon, melee: meleeStrike);
+                var critImpale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon, critical: true, melee: meleeStrike);
                 bool isArea = Supports.Of(gem.Effect)?.Types.Contains(7) == true
                     || SkillsFor(player).IsChannelled(gem.Effect);
                 int radius = isArea
@@ -590,7 +591,8 @@ public static partial class Game
 
                 var hitRolls = HitRollsFor(playerStats);
                 int SkillStat(uint k) => skillStats.GetValueOrDefault(k);
-                var damageRoll = (hitRolls with { DamageMorePct = 0 }).ForSkill(SkillStat, spell: false).ForWeapon(local);
+                var damageRoll = (hitRolls with { DamageMorePct = 0 }).ForSkill(SkillStat, spell: false,
+                    elementalSkill: IsElementalSkill(player, gem.Effect)).ForWeapon(local);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
                 foreach (var (id, m, targetAt) in victims)
@@ -605,16 +607,17 @@ public static partial class Game
                     var contactHit = addedPhysical.IsZero ? hitPacket : SupportedHitFrom(capturedInputs, suppress: false,
                         addedPhysical: addedPhysical).Scale(factor);
                     if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
+                    var targetRoll = damageRoll.Against(m, now);
                     var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
                         GameEvents.WithOutgoingDamage(player, playerStats, m,
-                            damageRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now);
+                            targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now);
                     int critChance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
                         SupportedCriticalChanceVsBlinded(player, skillId, release: false, null),
                         SupportedCriticalChanceVsGround(player, skillId, release: false, null));
                     bool critical = RollCriticalStrike(player, fullLifeStrike.CriticalChance(critChance), skillStats,
                         attack: true, skillRoll: criticalRoll, playerStats: playerStats)
                         && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
-                    rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
+                    rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
                     int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
                     var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods, pen,

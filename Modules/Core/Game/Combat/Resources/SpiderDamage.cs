@@ -62,6 +62,8 @@ public static partial class Game
             claw: attack && source.Claw, contact: contact);
         long increased = SpiderDamageIncrease(Get, webs) + (blinded ? Get(PlayerHitDamage.VsBlindedDamageStat) : 0) + source.ExtraIncreased;
         var raw = SpiderRawDamage(source.Raw, Get, webs, source.Effectiveness);
+        if (!contact.AddedFire.IsZero)
+            raw = raw.Add(DamageType.Fire, contact.AddedFire.Scale(source.AddedDamageEffectiveness));
         var hitRaw = contact.AddedPhysical.IsZero ? raw
             : raw.Add(DamageType.Physical, contact.AddedPhysical.Scale(source.AddedDamageEffectiveness));
         int HitStat(uint name)
@@ -88,7 +90,7 @@ public static partial class Game
         if (!contact.AddedPhysical.IsZero && source.Melee && !source.Secondary)
             hit = WithVaalWarchiefBuff(hit, Get);
         if (source.HitIntensityMore != 1) hit = hit.Scale(source.HitIntensityMore);
-        if (!contact.AddedPhysical.IsZero) hit = ApplyRoilingTempest(hit, Get);
+        if (!contact.AddedPhysical.IsZero || !contact.AddedFire.IsZero) hit = ApplyRoilingTempest(hit, Get);
         if (source.Context)
             hit = new SkillDamageContext(source.Secondary ? SkillHitKind.Secondary
                 : source.Attack ? SkillHitKind.Attack : SkillHitKind.Spell, source.Caster).Hit(hit);

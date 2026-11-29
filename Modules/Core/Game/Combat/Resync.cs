@@ -69,11 +69,11 @@ public static partial class Game
     public static (int X, int Y) MovementLanding(Player player, int effect, (int X, int Y) from, (int X, int Y) aim) =>
         MovementLanding(player, effect, from, aim, 0, 0);
 
-    /// <summary>Admits Flame Dash inside the cooldown critical section only when its resolved landing moves the player
-    /// (<c>landing != from</c>, matching client <c>0x141d39830</c>'s <c>dx^2 + dy^2 &gt;= 25</c> check before spending a
-    /// charge), and hands the resolved timing and landing to <paramref name="onAccepted"/> so rejected casts never
+    /// <summary>Admits a travel skill inside the cooldown critical section only when its resolved landing moves the player
+    /// at least five cells, as Flame Dash (0x141d39830) and Misty Reflection (0x141c08830) require before spending a
+    /// charge, and hands the resolved timing and landing to <paramref name="onAccepted"/> so rejected casts never
     /// debit cooldowns, bump <c>ActionCount</c>, or acknowledge <c>0x01ab</c>/<c>0x02bc</c>.</summary>
-    internal static bool TryBeginFlameDashUse(Player player, ushort skillId, int effect, ushort flags,
+    internal static bool TryBeginResolvedTravelUse(Player player, ushort skillId, int effect, ushort flags,
         double requestedAt, Func<double, (int X, int Y)> resolveAim,
         Action<double, (int X, int Y), (int X, int Y), (int X, int Y)> onAccepted, out CooldownUseTicket? ticket)
     {
@@ -90,6 +90,11 @@ public static partial class Game
                 from = player.Walk.Position(acceptedAt);
                 aim = resolveAim(acceptedAt);
                 landing = MovementLanding(player, effect, from, aim, skillId, flags);
+                if (SkillsFor(player).EffectId(effect) == MistyReflectionEffect)
+                {
+                    long dx = (long)landing.X - from.X, dy = (long)landing.Y - from.Y;
+                    if (dx * dx + dy * dy < 25) return false;
+                }
                 return landing != from;
             });
     }
@@ -97,7 +102,7 @@ public static partial class Game
     static (int X, int Y) MovementLanding(Player player, int effect, (int X, int Y) from, (int X, int Y) aim, ushort skill, ushort flags)
     {
         string? id = SkillsFor(player).EffectId(effect);
-        if (player.Layout.Walkable is not { } floor) return IsFlameDashEffect(id) ? from : aim;
+        if (player.Layout.Walkable is not { } floor) return IsFlameDashEffect(id) || id == MistyReflectionEffect ? from : aim;
         bool walkable(int x, int y) => floor(x, y) && !player.Barrier.Contains((x, y));
         if (id == "FrostblinkAltX")
         {
@@ -113,6 +118,20 @@ public static partial class Game
             // [25, 60 * (100 + travel + maxTravel) / 100], checks layer-1 sight along direct travel, falls back with
             // the same layer-0-abort / layer-1-record trace as IceDash, and requires dx^2 + dy^2 >= 25.
             return FlameDashLanding(player, from, aim, skill, minRange: 25);
+        }
+        if (id == MistyReflectionEffect)
+        {
+            // Misty Reflection (3.29.3c 0x141c08dc0) projects 30 cells away from the aim and scales travel distance.
+            if (from == aim)
+            {
+                var (x, y) = player.Walk.Facing(ProjectileWorldTime(player));
+                aim = (from.X + x, from.Y + y);
+            }
+            const uint travelDistance = Stat.SkillTravelDistancePlusPct;
+            int travel = GolemStat(CharacterPlayerStats(player), travelDistance);
+            if (skill != 0) travel += GolemStat(SupportedSkill(player, skill).Stats, travelDistance);
+            return DashLanding(player.Layout, player.Barrier, from, aim, travel, reverse: true,
+                size: 1, sightBarriers: player.SightBarrier);
         }
         if (id == QuickstepEffect)
             return QuickstepLanding(player, from, aim, (flags & 1) != 0);
@@ -278,9 +297,18 @@ public static partial class Game
     const double MovementResyncSeconds = .5;
 
     /// <summary>How long a movement skill's action lasts on the client: its attack time, or its cast time.</summary>
-    public static double MovementSeconds(Player player, int effect, int level, ushort skillId = 0) =>
-        SkillsFor(player).IsAttack(effect) ? skillId == 0 ? SkillAttackSeconds(player, effect, level) : SupportedAttackSeconds(player, skillId)
-            : Math.Max(MovementResyncSeconds, SkillsFor(player).CastTimeMs(effect) / 1000.0 / PlayerActionFactor(player));
+    public static double MovementSeconds(Player player, int effect, int level, ushort skillId = 0)
+    {
+        var skills = SkillsFor(player);
+        if (skills.IsAttack(effect))
+            return skillId == 0 ? SkillAttackSeconds(player, effect, level) : SupportedAttackSeconds(player, skillId);
+        double castSeconds = SpellCastTiming.IsCastTimeUnmodified(skills, effect)
+            ? skills.CastTimeMs(effect) / 1000.0 / PlayerActionFactor(player)
+            : skillId != 0 && CastMs(player, effect, skillId) is int castMs
+                ? castMs / 1000.0
+                : skills.CastTimeMs(effect) / 1000.0 / PlayerActionFactor(player);
+        return Math.Max(MovementResyncSeconds, castSeconds);
+    }
 
     // The server has the player landed while the client is on its way there, so nothing resyncs until the action is over.
     public static void ResyncAfter(Player player, double seconds, string why)

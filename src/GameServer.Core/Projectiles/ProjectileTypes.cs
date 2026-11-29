@@ -101,6 +101,7 @@ public sealed record ProjectileSplitFormRecipe(double SpeedMultiplier, int Pierc
 {
     public string? Metadata { get; init; }
     public bool PreservePierce { get; init; }
+    public bool HidePredictedVisual { get; init; }
     public int? ContactCells { get; init; }
     public ProjectileAreaRecipe? EndArea { get; init; }
 }
@@ -336,6 +337,7 @@ public sealed record ProjectileUse(ProjectileProfile Profile, ProjectileActorKey
     public Func<ProjectileActorKey, long, int>? TargetSplit { get; init; }
     /// <summary>The current recipient grants a pierce without using a point of the projectile's own pierce budget.</summary>
     public Func<ProjectileActorKey, bool>? TargetPierce { get; init; }
+    public bool IgnoreForceWall { get; init; }
     public object? Payload { get; init; }
     /// <summary>Optional initial-projectile snapshots; continuation children inherit their parent's selected payload.</summary>
     public IReadOnlyList<object?>? ProjectilePayloads { get; init; }
@@ -420,6 +422,9 @@ public sealed class ProjectileEntity
     public Random ReactionRandomSource { get; }
     internal readonly HashSet<ProjectileActorKey> Contacts = [];
     internal readonly HashSet<long> Interactions = [];
+    internal bool ContactedForceWall;
+    /// <summary>Host state acquired from an augmenting surface and carried by the continuing flight.</summary>
+    public object? Augmentation { get; set; }
     // The first actor this flight meets (its place in the step's actors, -1 for none, and when), as last worked out
     // (ProjectileRuntime.NextContact), with the runtime's contactEpoch and the flight's path then: kept while both stand.
     internal long ContactEpoch = -1, ContactAt, ContactEnd;

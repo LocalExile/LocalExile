@@ -28,7 +28,7 @@ public sealed class StolenMods
 
     /// <summary>A slain monster's affixes for an explicit duration in seconds.</summary>
     public void Steal(MonsterModSet mods, ModCatalog catalog, double now, double seconds) =>
-        Add(Eligible(mods, catalog), catalog, now + seconds, belt: true);
+        Add(EligibleAffixes(mods, catalog), catalog, now + seconds, belt: true);
 
     public void StealRandom(MonsterModSet mods, ModCatalog catalog, int count, double now, Random random) =>
         StealRandom(mods, catalog, count, now, random, 20);
@@ -36,12 +36,13 @@ public sealed class StolenMods
     public void StealRandom(MonsterModSet mods, ModCatalog catalog, int count, double now, Random random, double seconds)
     {
         if (count <= 0) return;
-        var eligible = Eligible(mods, catalog).ToArray();
+        var eligible = EligibleAffixes(mods, catalog).ToArray();
         random.Shuffle(eligible);
         Add(eligible.Take(count), catalog, now + seconds, belt: false);
     }
 
-    static IEnumerable<ItemMod> Eligible(MonsterModSet mods, ModCatalog catalog) =>
+    /// <summary>The distinct explicit modifiers that a source can steal.</summary>
+    public static IEnumerable<ItemMod> EligibleAffixes(MonsterModSet mods, ModCatalog catalog) =>
         mods.Affixes.Where(affix => catalog.ByHash(affix.Hash) is
             { Name: not ("Fractured" or "Inner Treasure" or "Soul Conduit") }).DistinctBy(affix => affix.Hash);
 

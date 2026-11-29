@@ -39,6 +39,7 @@ public sealed class PlayerWalk
     private (int X, int Y) _rest;
     private double _restSince;
     private (int X, int Y) _target;
+    private (int X, int Y) _facing = (0, -1);
     private int _maxRange, _tolerance = -1;
     // The current order's precision (MoveTo +0x528): the projectile grid value its line to the target needs; 1 again once
     // a search above 1 found nothing (0x141e82010), for the rest of the order.
@@ -155,6 +156,7 @@ public sealed class PlayerWalk
     public void StopAt(double at)
     {
         var here = At(at - 1e-9, out _);
+        _facing = PathFacing(at - 1e-9);
         var kept = new List<Segment>();
         foreach (var s in _segments)
         {
@@ -195,6 +197,7 @@ public sealed class PlayerWalk
     {
         bool atWaypoint = false;
         if (from is { } tick && WaypointIn(tick, until) is { } waypoint) (until, atWaypoint) = (waypoint, true);
+        _facing = PathFacing(until);
         var kept = new List<Segment>();
         double last = _segments.Count > 0 ? _segments[0].T0 : until;
         bool beyond = false;
@@ -319,6 +322,26 @@ public sealed class PlayerWalk
     /// <summary>The walker's cell at <paramref name="now"/> (seconds, any monotonic clock).</summary>
     public (int X, int Y) Position(double now) => At(Frame(now), out _);
 
+    /// <summary>Facing of the path piece at this cell, or the last known facing when standing.</summary>
+    public (int X, int Y) Facing(double now) => PathFacing(Frame(now));
+
+    public void Face((int X, int Y) from, (int X, int Y) target)
+    {
+        if (from != target) _facing = (target.X - from.X, target.Y - from.Y);
+    }
+
+    (int X, int Y) PathFacing(double now)
+    {
+        for (int i = _segments.Count - 1; i >= 0; i--)
+        {
+            var segment = _segments[i];
+            if (now < segment.T0 || segment.Cells.Length == 0) continue;
+            var end = segment.Cells[^1];
+            if (end != segment.From) return (end.X - segment.From.X, end.Y - segment.From.Y);
+        }
+        return _facing;
+    }
+
     /// <summary>Where the current walk has the walker <paramref name="seconds"/> after <paramref name="now"/>: a cell
     /// ahead on its path. <see cref="Position"/> cannot answer that on frames: a time past the current frame reads as the
     /// frame's start (the walker has not stepped there yet).</summary>
@@ -334,7 +357,7 @@ public sealed class PlayerWalk
     public sealed class Snapshot
     {
         readonly List<Segment> _segments;
-        readonly (int X, int Y) _rest, _target;
+        readonly (int X, int Y) _rest, _target, _facing;
         readonly double _restSince;
         readonly (double At, double Moving, int Teleports)? _travel;
         readonly (double At, double Cells) _distance;
@@ -346,6 +369,7 @@ public sealed class PlayerWalk
         {
             _travel = w._travel;
             _distance = w._distance;
+            _facing = w._facing;
             (_segments, _rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision, _reached, _goalReached, _walksThrough, _chargesThrough, _slides) =
                 (w._segments, w._rest, w._target, w._restSince, w._kept, w._maxRange, w._tolerance, w._precision, w.Reached, w._goalReached, w.WalksThrough, w.ChargesThrough, w.Slides);
         }
@@ -357,6 +381,7 @@ public sealed class PlayerWalk
             (w.Reached, w._goalReached, w.WalksThrough, w.ChargesThrough, w.Slides) = (_reached, _goalReached, _walksThrough, _chargesThrough, _slides);
             w._travel = _travel;
             w._distance = _distance;
+            w._facing = _facing;
         }
     }
 
@@ -482,8 +507,9 @@ public sealed class PlayerWalk
 
     private void SettleDistance(double now)
     {
-        if (TrackDistance && now > _distance.At)
-            _distance = (now, _distance.Cells + PathDistance(_distance.At, now));
+        _facing = PathFacing(now);
+        if (!TrackDistance || now <= _distance.At) return;
+        _distance = (now, _distance.Cells + PathDistance(_distance.At, now));
     }
 
     private double PathDistance(double from, double until)

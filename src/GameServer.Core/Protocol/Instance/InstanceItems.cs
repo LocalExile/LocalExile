@@ -643,6 +643,15 @@ public static class InstanceItems
     /// <summary>Commands.dat row 44 (WarpToHideout, "/hideout") + 1: the chat command that goes to the hideout.</summary>
     public const byte WarpToHideoutCommand = 45;
 
+    /// <summary>Commands.dat row 45 (WarpToGuildHideout, "/guild") + 1.</summary>
+    public const byte WarpToGuildHideoutCommand = 46;
+
+    /// <summary>Commands.dat row 47 (WarpToMenagerie, "/menagerie") + 1.</summary>
+    public const byte WarpToMenagerieCommand = 48;
+
+    /// <summary>Commands.dat row 48 (WarpToDelveMineHub, "/delve") + 1.</summary>
+    public const byte WarpToDelveHubCommand = 49;
+
     /// <summary>Commands.dat row 49 (SaveHideout, "/save_hideout") + 1: exports/saves the current hideout layout.</summary>
     public const byte SaveHideoutCommand = 50;
 
@@ -651,6 +660,18 @@ public static class InstanceItems
 
     /// <summary>Commands.dat row 55 (<c>ShowKills</c>, "/kills") + 1.</summary>
     public const byte KillsCommand = 56;
+
+    /// <summary>Commands.dat row 60 (WarpToSanctumEntrance, "/sanctum") + 1.</summary>
+    public const byte WarpToSanctumCommand = 61;
+
+    /// <summary>Commands.dat row 65 (WarpToKingsmarch, "/kingsmarch") + 1.</summary>
+    public const byte WarpToKingsmarchCommand = 66;
+
+    /// <summary>Commands.dat row 67 (WarpToHeistHub, "/heist") + 1.</summary>
+    public const byte WarpToHeistHubCommand = 68;
+
+    /// <summary>Commands.dat row 68 (WarpToBrequelHub, "/monastery") + 1.</summary>
+    public const byte WarpToBrequelHubCommand = 69;
 
     /// <summary>Commands.dat row 70 (WarpToDeepwaterHub, "/boat") + 1: the chat command that goes to The Sovereign.</summary>
     public const byte WarpToDeepwaterHubCommand = 71;

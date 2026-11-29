@@ -512,7 +512,10 @@ public static class RitualFavours
             $"0x00bf RitualSavedRewards1 ({list.Count}/{RitualTables.MaxDeferredItems} deferred)");
     }
 
-    /// <summary>Reveals any newly unlocked offers when an altar finishes, updating every client's Manager-1 shop inventory.</summary>
+    /// <summary>Reveals any newly unlocked offers when an altar finishes, updating the Manager-1 shop inventory
+    /// of every client that already received it (<see cref="RitualEncounter.State.ShopSentTo"/>). A client that
+    /// never opened the favour window has no 0x00c0 stock, so a 0x00bf change on that inventory must not go to it;
+    /// it receives the whole stock with the window (HandleOpen → SendShopState) instead.</summary>
     public static async Task RevealForProgress(Player player, RitualEncounter.State state, Func<Player, IEnumerable<Player>> clients)
     {
         var newlyRevealed = new List<Offer>();
@@ -531,7 +534,10 @@ public static class RitualFavours
         var addedItems = newlyRevealed.Select(o => new InventoryItem(o.ItemId, o.X, o.Y, o.RealItem)).ToList();
         var change = InstanceItems.InventoryChange(RitualWire.ShopInventoryId, rev, removedIds, addedItems, NpcShops.Manager);
         foreach (var peer in clients(player))
+        {
+            if (!state.ShopSentTo.Contains(peer.Id)) continue;
             await Send(peer, change.ToArray(), $"0x00bf Ritual favours reveal {newlyRevealed.Count} item(s)");
+        }
     }
 
     // ---- C→S Packet Handlers -------------------------------------------------------------------------------------------
@@ -648,7 +654,13 @@ public static class RitualFavours
             var tributeMsg = RitualWire.Tribute(state.Tribute);
             foreach (var peer in encounter.InstanceClients(player))
             {
-                await Send(peer, removeShop.ToArray(), $"0x00bf Ritual shop remove 0x{offer.ItemId:x}");
+                // The 0x00bf shop remove touches inventory 0x620: send it only to clients that already
+                // received the stock (ShopSentTo). A client that never opened the window has no stock to
+                // remove from; it receives the whole stock with the window (HandleOpen → SendShopState).
+                // 0x0166 / 0x0167 carry no stock and every client already got the entry pair, so they
+                // still go to everyone, as before.
+                if (state.ShopSentTo.Contains(peer.Id))
+                    await Send(peer, removeShop.ToArray(), $"0x00bf Ritual shop remove 0x{offer.ItemId:x}");
                 await Send(peer, favoursMsg.ToArray(), $"0x0166 Ritual favours after buy");
                 await Send(peer, tributeMsg.ToArray(), $"0x0167 Ritual tribute {state.Tribute}");
             }
@@ -778,8 +790,20 @@ public static class RitualFavours
             state.RerollsUsed++;
             var rng = new Random(HashCode.Combine(state.Seed, state.RerollsUsed, 0x5245524F));
             state.Offers = GeneratePage(player, state, rng, isReroll: true);
+            var favoursMsg = RitualWire.Favours(state.Tribute, state.RerollsUsed, BuildRows(state), state.Altars.Count, state.Completed);
+            var tributeMsg = RitualWire.Tribute(state.Tribute);
             foreach (var peer in encounter.InstanceClients(player))
-                await SendShopState(peer, state, openWindow: ReferenceEquals(peer, player));
+            {
+                // Push 0x00c0 stock only to the opener and peers that already received it; other peers
+                // get only 0x0166/0x0167 until they open the favour window (HandleOpen -> SendShopState).
+                if (ReferenceEquals(peer, player) || state.ShopSentTo.Contains(peer.Id))
+                    await SendShopState(peer, state, openWindow: ReferenceEquals(peer, player));
+                else
+                {
+                    await Send(peer, favoursMsg.ToArray(), "0x0166 Ritual favours after reroll");
+                    await Send(peer, tributeMsg.ToArray(), $"0x0167 Ritual tribute {state.Tribute}");
+                }
+            }
         }
         finally { state.Gate.Release(); }
         return true;

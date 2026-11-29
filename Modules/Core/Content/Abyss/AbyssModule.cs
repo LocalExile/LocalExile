@@ -28,10 +28,13 @@ public sealed class AbyssModule : IModule
             return Task.CompletedTask;
         });
         GameEvents.PlayerEntered.Add(id, _encounter.Entered);
+        GameEvents.PlayerEntered.Add(id, AbyssBloodline.Entered);
         GameEvents.PlayerLeaving.Add(id, (player, _) => _encounter.KeepBodies(player));
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) =>
             _encounter.Of(player) is null ? Task.CompletedTask : _encounter.Advance(player, seconds)));
         GameEvents.Kill.Add(id, _encounter.Killed);
+        GameEvents.Kill.Add(id, AbyssBloodline.Killed);
+        GameEvents.ObjectUse.Add(id, AbyssBloodline.OnUse);
         GameEvents.ObjectUse.Add(id, _encounter.OnUse);
         GameEvents.ChestsOpened.Add(id, _encounter.OpenNear);
     }

@@ -330,6 +330,8 @@ public static partial class Game
         stats ??= CharacterPlayerStats(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         var reduction = ChargeEffects.Reduction(Get);
+        if (Get(Stat.NoPhysicalDamageReduction) != 0)
+            return (0, reduction.Elemental);
         int perMinion = Get(Stat.AdditionalPhysicalDamageReductionPctPerMinionUpTo10Pct);
         long minionReduction = perMinion <= 0 ? 0 : Math.Min(10,
             (long)perMinion * player.Minions.All.Count(minion => !minion.Monster.Dead && minion.Monster.Life > 0
@@ -473,6 +475,7 @@ public static partial class Game
             }
             else if (effectId == "BattlemagesCry")
                 GrantBattlemagesCryExertsLocked(player, skillId, own, playerStats);
+            ReleaseCorruptingCryLocked(player, skillId, effect, effectId, own, playerStats, here, radius, now);
             if (bonespire is not null)
                 TriggerBonespireLocked(player, skillId, bonespire, here, now);
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)
@@ -565,7 +568,7 @@ public static partial class Game
                     inTown: InTown(player), AreaRng(player),
                     mineDetonatedRecently: player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)));
                 presentationPending = ChargePresentationPending(session);
-                ChargeSideEffectsLocked(player, session);
+                ChargeSideEffectsLocked(player, session, now);
                 var refresh = ChargePoolRefreshes.GetOrCreateValue(player);
                 if (refresh.Pending) step = step with { CountsChanged = true };
                 refresh.Pending = false;
@@ -602,7 +605,7 @@ public static partial class Game
 
     // Under the Monsters lock, after a step: the Life the loss triggers granted (Kingsguard), recovered as instant leech
     // is and sent with the next vitals update.
-    static void ChargeSideEffectsLocked(Player player, ChargeSession session)
+    internal static void ChargeSideEffectsLocked(Player player, ChargeSession session, double now)
     {
         int life = session.TakeLifeGained();
         if (life > 0 && player.PlayerLife > 0)
@@ -612,6 +615,10 @@ public static partial class Game
             player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, life, ref leech.LifeInstantCarry, minimum: 1);
             leech.InstantLifeChanged |= before != player.PlayerLife;
         }
+        int selfCold = session.TakeSelfColdDamage();
+        if (selfCold > 0 && player.PlayerLife > 0)
+            ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Cold, selfCold, selfCold), now,
+                "death from Replica Tulfall self-damage");
     }
 
     // The stats after a charge count changed: 0x1b3 and the skills' stats (the client swings and casts with the speed in

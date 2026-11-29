@@ -6,13 +6,14 @@ using GameServer.Modding;
 // (ProjectileReactions.cs), minions/accepted hits (MinionOutcomes.cs), and party kill shares (SharedKills.cs).
 public static partial class Game
 {
-    /// <summary>Whether a monster gives no experience, loot, gold, or kill flask charges (either instance-flagged
+    /// <summary>Whether a monster gives no experience, loot, or gold (either instance-flagged
     /// <see cref="SpawnedMonster.NoRewards"/> or species mod <see cref="BossMods.NoRewards"/>).</summary>
     public static bool MonsterGivesNoRewards(SpawnedMonster m) =>
         m.NoRewards || BossMods.NoRewards(m.Variety);
 
     static bool MonsterGrantsKillFlaskCharges(SpawnedMonster monster) =>
-        !MonsterGivesNoRewards(monster) && monster.Effects[Stat.MonsterGrantsNoFlaskCharges] == 0;
+        (!MonsterGivesNoRewards(monster) || monster.Variety?.Id == PenancePhantasmVariety)
+            && monster.Effects[Stat.MonsterGrantsNoFlaskCharges] == 0;
 
     /// <summary>Whether a monster drops no items or gold (includes <see cref="BossMods.NoDrops"/> and the tutorial zombie).</summary>
     public static bool MonsterGivesNoItems(SpawnedMonster m) =>

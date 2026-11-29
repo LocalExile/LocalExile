@@ -321,6 +321,7 @@ public static partial class Game
         ChargesOnDeath(player);
         ClearOwnerAttacks(player);
         ClearBloodChargesOnDeath(player);
+        ClearGluttonyOnDeath(player);
         ClearSteelBuffsOnDeath(player);
         ClearSmokeMineSpeed(player);
         ClearResonance(player);
@@ -567,8 +568,9 @@ public static partial class Game
                 cost = 0;
                 lifeBasis = 0;
             }
-            else if (Math.Clamp(Read(Stat.BaseAttackSkillCostLifeInsteadOfManaPct), 0, 100) is int split and > 0
-                && skills.IsAttack(effect) && own.TryGetValue(Stat.ManaCost, out int baseMana))
+            else if (ManaRecoveryRules.LifeCostSplitPct(Read, skills.IsAttack(effect)) is int split and > 0
+                && (own.TryGetValue(Stat.ManaCost, out int baseMana)
+                    || (Own(Stat.BaseManaCostPct) > 0 && (baseMana = Read(Stat.BaseManaCost)) > 0)))
             {
                 (int remainingMana, lifeBasis, convertedLife) = ManaRecoveryRules.SplitCostToLife(
                     baseMana, Read, channelled,
@@ -635,7 +637,7 @@ public static partial class Game
         PayMana(player, skillId, out cost, out lifeCost, 100);
 
     internal static bool PayMana(Player player, ushort skillId, out uint cost, out uint lifeCost, int costPercent,
-        bool useSpell = true, ChargeType? cooldownBypass = null)
+        bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false)
     {
         var supported = SupportedSkill(player, skillId);
         var own = supported.Stats;
@@ -656,6 +658,15 @@ public static partial class Game
             PresentStats(player);
         }
         ConsumeCombatRush(player, skillId, supported, AreaTime(player));
+        if (!triggered && cost > 0 && player.PlayerLife > 0
+            && playerStats.GetValueOrDefault(Stat.SelfPhysicalDamageOnSkillUsePctManaCost) is int scoldPct and > 0)
+        {
+            int physical = (int)Math.Clamp((long)cost * scoldPct / 100, 0, int.MaxValue);
+            if (physical > 0)
+                ApplyImmediateSelfHitLocked(player,
+                    GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, physical, physical),
+                    AreaTime(player), "death from Scold's Bridle self-damage");
+        }
         return true;
     }
 
@@ -729,12 +740,19 @@ public static partial class Game
     // A spell's cast time from the player's stats, the skill's own and the two merged (a skill graph's rule reads them).
     static SpellCastTiming? SpellTiming(Player player, int effect, Func<uint, int> playerStat, Func<uint, int> own, Func<uint, int> merged)
     {
-        int speed = playerStat(Stat.CastSpeedPlusPct) + own(Stat.BaseCastSpeedPlusPct);
-        speed += BrandCastSpeedBonusPct(player, effect, playerStat, own)
-            + TaggedCastSpeedBonusPct(player, effect, playerStat, own);
-        speed = FinalCastSpeedPct(merged, player, speed);
+        var skills = SkillsFor(player);
+        bool unmodified = own(Stat.SpellCastTimeCannotBeModified) != 0
+            || SpellCastTiming.IsCastTimeUnmodified(skills, effect);
+        int speed = 0;
+        if (!unmodified)
+        {
+            speed = playerStat(Stat.CastSpeedPlusPct) + own(Stat.BaseCastSpeedPlusPct);
+            speed += BrandCastSpeedBonusPct(player, effect, playerStat, own)
+                + TaggedCastSpeedBonusPct(player, effect, playerStat, own);
+            speed = FinalCastSpeedPct(merged, player, speed);
+        }
         return own(Stat.BaseSpellCastTimeMsOverride) is int basis and > 0
-            ? SpellCastTiming.Calculate(basis, speed) : SpellCastTiming.ForSkill(SkillsFor(player), effect, speed);
+            ? SpellCastTiming.Calculate(basis, speed) : SpellCastTiming.ForSkill(skills, effect, speed);
     }
 
     static int TaggedCastSpeedBonusPct(Player player, int effect, Func<uint, int> playerStat, Func<uint, int> own)
@@ -1407,6 +1425,8 @@ public static partial class Game
                     player.LifeRecoup.Clear();
                     ShieldRecoup.Remove(player);
                     PreventedDamageOf(player).Clear();
+                    ClearDivineShield(player);
+                    ClearGhostDance(player);
                     player.EnergyShield.Empty();
                     KeystoneRecovery.Remove(player);
                     ClearWardBreakOnDeath(player);
@@ -1439,6 +1459,7 @@ public static partial class Game
                         || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) > 0
                         || player.IncomingAilments.Bleeding(now)
                         || player.IncomingAilments.PoisonStacks(now) > 0
+                        || player.ResourceEffectsState is ResourceEffectsState { Temptation.Active: true }
                         || CorruptedBloodStacks(player, now) > 0;
                     if (player.TakingDotLastTick && !takingDotNow)
                     {
@@ -1472,8 +1493,15 @@ public static partial class Game
                     RecordRechargeLifeDamage(player, Math.Max(lifeBurn, lifeTrap), now, recoveryStats);
                     double lifeRecharge = AdvanceKeystoneRecovery(player, recoveryFrom, now, lifeBefore < lifeCap, RecoveryStat);
                     int recoveryCeilingPct = PetrifiedBlood.RecoveryCeilingPct(RecoveryStat);
-                    uint esCeiling = EnergyShieldRecoveryCeiling(player, recoveryCeilingPct);
+                    uint esCeiling = EnergyShieldCapForKeystones(player,
+                        EnergyShieldRecoveryCeiling(player, recoveryCeilingPct), recoveryStats);
+                    uint esBeforeAdvance = player.EnergyShield.Current;
                     player.EnergyShield.Advance(recoveryFrom, now, RecoveryStat, true);
+                    uint esAdvanceCap = Math.Max(esBeforeAdvance, esCeiling);
+                    if (player.EnergyShield.Current > esAdvanceCap)
+                        player.EnergyShield.Spend(player.EnergyShield.Current - esAdvanceCap);
+                    AdvanceGhostDanceLocked(player, now, RecoveryStat);
+                    double divineShieldEs = TakeDivineShieldPreventedLocked(player, recoveryFrom, now, RecoveryStat);
                     double periodicWindow = periodicRegenStart is double start
                         ? PeriodicRegenSeconds(now - start) - PeriodicRegenSeconds(recoveryFrom - start) : 0;
                     double periodicLife = periodicLifePerSecond * periodicWindow;
@@ -1482,7 +1510,7 @@ public static partial class Game
                         ? PeriodicRegenSeconds(now - shieldStart) - PeriodicRegenSeconds(recoveryFrom - shieldStart) : 0;
                     double periodicShield = periodicShieldSeconds > 0 && periodicShieldRegenPerEvasion > 0
                         ? PlayerEvasion(player, recoveryStats) * periodicShieldRegenPerEvasion * periodicShieldSeconds : 0;
-                    player.EnergyShield.Gain(leeched.EnergyShield + esFromLifeRate * seconds + periodicEs + periodicShield, esCeiling);
+                    player.EnergyShield.Gain(leeched.EnergyShield + esFromLifeRate * seconds + periodicEs + periodicShield + divineShieldEs, esCeiling);
                     double fortificationLife = FortificationOf(player).TakeRecovery(AreaTime(player));
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
                     double wardBreakLife = player.WardBreak.TakeRecovery(now) * (noRegeneration ? 0 : mapRecovery);
@@ -1519,6 +1547,11 @@ public static partial class Game
                             || unhingedHitLife > 0 || preventedLife > 0));
                     AdvanceTincturesLocked(player, now, seconds, recoveryStats, out double tinctureManaDrain,
                         out double tinctureLifeDrain, ref deactivatedTinctures);
+                    double baseManaDelta = mana + manaRate * seconds + leeched.Mana
+                        - BladefallManaSpent(player, seconds, waivedManaSeconds) - tinctureManaDrain;
+                    var (agnosticSacrifice, agnosticLife) = AgnosticStep(lifeBefore, player.PlayerMaxLife, lifeCap,
+                        manaBefore, player.Pools.Mana, seconds, recoveryStats, Math.Max(0, baseManaDelta));
+                    if (agnosticLife > 0) { nonFlaskLife += agnosticLife; lifeUnpredicted = true; }
                     uint afterNonFlask = PetrifiedBlood.RecoverLife(player, lifeBefore, nonFlaskLife, ref lifeCarry, minimum: 1, ceilingPct: recoveryCeilingPct);
                     uint afterBurn = (uint)Math.Max(1, (long)afterNonFlask - lifeBurn);
                     if (tinctureLifeDrain > 0)
@@ -1556,8 +1589,7 @@ public static partial class Game
                     }
                     lifeCommitted = player.PlayerLife;
                     bool survived = CompleteResourceRecoveryLocked(player, recoveryFrom, now, recoveryStats,
-                        mana + manaRate * seconds + leeched.Mana - BladefallManaSpent(player, seconds, waivedManaSeconds)
-                            - tinctureManaDrain, manaBefore, manaCap, ref manaCarry);
+                        baseManaDelta - agnosticSacrifice, manaBefore, manaCap, ref manaCarry);
                     lifeAfter = player.PlayerLife;
                     if (survived) CheckTinctureResourceDeactivationLocked(player, now, recoveryStats, ref deactivatedTinctures);
                     // The once-per-transition Loyalty triggers: Energy Shield Recharge started, Low Life reached.
@@ -1640,6 +1672,28 @@ public static partial class Game
         });
     }
 
+    /// <summary>The Agnostic (<c>keystone_miracle_of_thaumaturgy</c>): while not on Full Life, sacrifice 20% of
+    /// Maximum Mana per second to recover that much Life (stopping when Mana is 0 or Life reaches Full Life).</summary>
+    public static (double ManaSacrificed, double LifeRecovered) AgnosticStep(uint currentLife, uint maxLife, uint lifeCap,
+        uint currentMana, uint maxMana, double seconds, IReadOnlyDictionary<uint, int> stats, double availableExtraMana = 0)
+    {
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        if (Get(Stat.KeystoneMiracleOfThaumaturgy) == 0 || currentLife == 0 || maxLife == 0 || maxMana == 0 || seconds <= 0)
+            return (0, 0);
+        if (CountsAsFullLife(currentLife, maxLife, stats)) return (0, 0);
+        double availableMana = Math.Max(0, currentMana + availableExtraMana);
+        if (availableMana <= 0) return (0, 0);
+        double sacrifice = Math.Min(availableMana, maxMana * 0.20 * seconds);
+        if (LifeRecovery.NonLeechBlocked(Get)) return (sacrifice, 0);
+        double scale = Math.Max(0, 1 + Get(Stat.LifeRecoveryRatePlusPct) / 100.0) * PanelStats.MapRecoveryMultiplier(Get);
+        if (scale <= 0) return (sacrifice, 0);
+        int thresholdPct = Get(Stat.FullLifeThresholdPctOverride) is int v and > 0 and < 100 ? v : 100;
+        uint fullTarget = (uint)Math.Ceiling((double)maxLife * thresholdPct / 100.0);
+        if (lifeCap >= fullTarget && currentLife < fullTarget)
+            sacrifice = Math.Min(sacrifice, (fullTarget - currentLife) / scale);
+        return (sacrifice, sacrifice * scale);
+    }
+
     // Called under the combat lock. Advance deadlines and consume accrued recovery without paying it into pools.
     public static void DiscardLoadingRecovery(Player player, double now)
     {
@@ -1649,6 +1703,8 @@ public static partial class Game
         player.Unhinged.HitRecovery.Take(now);
         player.LifeRecoup.Take(now);
         if (ShieldRecoup.TryGetValue(player, out var recoup)) recoup.Take(now);
+        DiscardDivineShieldLoading(player, now);
+        DiscardGhostDanceLoading(player, now);
         DiscardResourceLoadingRecovery(player, now);
     }
 
@@ -1750,15 +1806,18 @@ public static partial class Game
             return false;
         },
         Active = () => player.PlayerLife > 0 && !InGracePeriod(player),
+        SourceCurrent = () => RighteousFireOwnerCurrentLocked(player, rf) && !InGracePeriod(player),
         Damage = seconds =>
         {
             using var scope = new PlayerStatScope(player, fresh: true);
             var stats = new Dictionary<uint, int>(CharacterPlayerStats(player));
-            double perSecond = CurrentRighteousFireSkillLocked(player, rf) is { } supported
-                ? RighteousFireEnemyDps(player, rf, stats, supported.Stats)
+            var supported = CurrentRighteousFireSkillLocked(player, rf);
+            double perSecond = supported is { } gem
+                ? RighteousFireEnemyDps(player, rf, stats, gem.Stats)
                     * RighteousFireTimedSupportFactor(rf, AreaTime(player), seconds)
                 : 0;
-            return (new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new DamageOverTime(DamageType.Fire, perSecond, seconds)), stats);
+            return (new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new DamageOverTime(DamageType.Fire, perSecond, seconds)),
+                stats, KillLootSupport.Read(supported?.Stats));
         },
     });
 
@@ -1939,16 +1998,18 @@ public static partial class Game
     // Devout of Garukhan's while-moving evasion and regeneration as finals, again when a walk starts or ends, for a
     // character with a while-moving stat. The client steps its pools from life/mana_recovery_per_minute and does not
     // derive them from the raw stats (re/recovery-timing.md), so the panel and that prediction follow the walk.
-    static readonly uint[] WhileMovingInputs = [Stat.EvasionRatingPlusPctWhileMoving,
+    static readonly uint[] WhileMovingInputs = [Stat.EvasionRatingPlusPctWhileMoving, Stat.ArmourPlusPctWhileStationary,
         Stat.LifeRegenerationRatePerMinutePctWhileMoving, Stat.ManaRegenerationRatePlusPctWhileMoving];
-    static readonly uint[] WhileMovingFinals = [Stat.EvasionRating, Stat.LifeRecoveryPerMinute,
+    static readonly uint[] WhileMovingFinals = [Stat.PhysicalDamageReductionRating, Stat.PhysicalDamageReductionRatingPlusPct,
+        Stat.EvasionRating, Stat.LifeRecoveryPerMinute,
         Stat.TotalLifeRecoveryPerMinuteFromRegeneration, Stat.ManaRecoveryPerMinute, Stat.TotalManaRecoveryPerMinuteFromRegeneration,
         Stat.EnergyShieldRecoveryPerMinute, Stat.TotalEnergyShieldRecoveryPerMinuteFromRegeneration];
 
     public static Task SendWhileMovingStats(Player player) =>
-        !player.Pools.WhileMovingStats ? Task.CompletedTask : Send(player, [], null, atGate: () =>
+        !player.Pools.WhileMovingStats && !HasMovingConditionalPools(player) ? Task.CompletedTask : Send(player, [], null, atGate: () =>
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return null;
+            EnsureConditionalItemPools(player);
             var stats = CharacterPlayerStats(player);
             // A row the stationary panel omits (no life regeneration) goes as 0, so the client stops predicting it.
             return PlayerStatsUpdateAtGate(player, [.. WhileMovingFinals.Select(n => (n)).OfType<uint>()
@@ -2055,8 +2116,11 @@ public static partial class Game
     public static PendingTransfer? MapCheckpointExit(Player player) =>
         MapDevice.ForInstance(player) is { } map && (map.ReturnTo ?? map.Entrance) is { } origin
             ? new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y))
-            : MapDevices.IsMapArea(player.Layout.Hash) && HomeHideout(player) is { } hideout
-                ? new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true) : null;
+            : MapDevices.IsMapArea(player.Layout.Hash)
+                ? HomeHideout(player) is { } hideout
+                    ? new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
+                    : new PendingTransfer(player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch, 0, false, AtSpawn: true)
+                : null;
 
     // The player in its class: the Characters.dat row's object type (Metadata/Characters/StrInt/StrInt for the Templar), model
     // (AOFile), class byte (IntegerId), attributes and unarmed attack; the name is the character's.
@@ -2139,8 +2203,7 @@ public static partial class Game
         }
         var messages = new List<(string Name, byte[] Bytes)>
         {
-            ("0x01f6 campaign hideout unlocks", InstanceMicrotransactions.HideoutUnlocks(
-                HideoutCatalog.OwnedRows.Where(row => row < 128).Select(row => (int)row))),
+            ("0x01f6 campaign hideout unlocks", InstanceMicrotransactions.HideoutUnlocks(AccountCampaignHideoutRows(player))),
             ("0x0022 local player 0x1000", InstanceEntities.SetLocalPlayer(player.Id)),
             (creationLabel, []),
         };

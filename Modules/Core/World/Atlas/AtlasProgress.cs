@@ -203,7 +203,7 @@ public static class AtlasProgress
     public static void ApplyScry(MapOpening request)
     {
         if (request.Opening is not { Area.UsesAtlas: true } opening || OfArea(opening.Area.Id) is not { } target) return;
-        var data = Program.WorldOf(Program.PlayerOf(request.Player)).CharacterData;
+        var data = Program.WorldOf(Program.PlayerOf(request.Player)).AccountData;
         string? donor = Saves.Atomically(() => ScryLinks(data).FirstOrDefault(p => p.Value == target.Id).Key);
         if (donor is not null && Find(donor)?.Areas.FirstOrDefault() is { } sourceArea)
             request.Opening = opening with { Area = opening.Area with { DivinationCardArea = sourceArea } };

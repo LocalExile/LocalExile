@@ -213,9 +213,20 @@ Part of [Status](../Status.md); what to build next in this area is in
   gem Rucksack, show the `MercenaryEncounter` map icon, and exclude the empty Bladereach build.
   Infamous encounters roll at 20% (1.5x to 2x in T1-T16 maps) with an Infamous modifier from level 68 and at least
   one unique item.
+  Atlas Mercenary notables apply in maps: chance, Infamous, supports, Rucksack, wager, drops, scarabs, House and
+  alignment class weights, unique chance, aura effect, cooldown and Onslaught on map-found Mercenaries, and Contract
+  Killers on allied Mercenaries (not verified live). Faith in Arms' shrine and Civil War's league chance are not read.
   A lost duel (death or leaving the area) keeps the wager; the Mercenary plays its failed state (3) and leaves with
   its Scarab of Infamy escorts, none of them dropping items. Rematch is offered only in maps. Their
   `EASMercenaryPortalOut` exit (`portal_out_01`) is sent before removal; its portal is not yet confirmed visible live.
+  Encounters are rolled before generation and declared with `MercenaryPlugin` (one byte, the MercenaryClasses row), so
+  both sides build the class's camp room; the Mercenary stands on its spawn marker, Scarab of Infamy escorts on its two
+  party markers, without map icons. Rucksack items fill from cell (0,0), the cell the client's Take Item checks.
+  A duel won in the campaign recruits for that area and the next two (the map only in maps). A hired Mercenary is the
+  owner's minion of kind `0x49` under the default attack, which shows its portrait and life bar top-left.
+  Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates): a Luminary's at the town's
+  three `MercenaryMarker` standards with the banner art behind them, and the owner's at the hideout's MercenaryBanner
+  decorations, which the editor moves and turns with their Mercenary in front.
   Verified live on 3.29.3d.
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Ritual: maps and Act 2 campaign altars, waves, Tribute, Favour window, Vessels, Scarabs, Atlas, and Omens.

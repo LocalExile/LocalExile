@@ -228,7 +228,7 @@ public static partial class Game
             TwoHandMelee: all.Any(TwoHandMelee),
             Axe: allTypes || all.Any(t => t.Class is "One Hand Axe" or "Two Hand Axe"),
             Sword: allTypes || all.Any(t => t.Class is "One Hand Sword" or "Thrusting One Hand Sword" or "Two Hand Sword"),
-            Mace: allTypes || all.Any(t => t.Class is "One Hand Mace" or "Two Hand Mace"),
+            Mace: allTypes || all.Any(t => t.Class is "One Hand Mace" or "Two Hand Mace" or "Sceptre"),
             Claw: allTypes || all.Any(t => t.Class == "Claw"),
             Dagger: allTypes || all.Any(t => t.Class is "Dagger" or "Rune Dagger"),
             Wand: all.Any(t => t.Class == "Wand"),
@@ -373,6 +373,7 @@ public static partial class Game
             () => PlayerStatsOffFrames(player),
             "0x01b3 player stats (equipment)");
         await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (equipment)");
+        await RunMinionDeathHits(player);
         await CheckEquipmentAchievements(player, items);
     }
 

@@ -534,6 +534,20 @@ public static class CharacterSaves
         string League, string AreaId, string? LastTown, DateTimeOffset CreatedUtc, DateTimeOffset LastPlayedUtc,
         bool HardcoreDead, bool PermanentlyDead, string? Ascendancy, string? AscendancyFamily = null);
 
+    /// <summary>Looks up the owning account name for <paramref name="character"/> from <c>account_characters</c>, or null if unknown.</summary>
+    public static string? AccountOf(string character)
+    {
+        if (string.IsNullOrWhiteSpace(character) || !Saves.IsOpen) return null;
+        return Saves.Db.Read(() =>
+        {
+            using var c = Saves.Db.Command(
+                "SELECT a.name FROM accounts a JOIN account_characters ac ON ac.account_id = a.id WHERE ac.name = $v LIMIT 1",
+                ("$v", character.Trim()));
+            using var r = c.ExecuteReader();
+            return r.Read() ? r.GetString(0) : null;
+        });
+    }
+
     /// <summary>Lists an account's characters in <paramref name="league"/> (exact league/SSF isolation). Dead or voided
     /// Hardcore characters are excluded unless <paramref name="includeDead"/> is true.</summary>
     public static IReadOnlyList<LeagueCharacterInfo> GetLeagueCharacters(string account, string league, bool includeDead = false)

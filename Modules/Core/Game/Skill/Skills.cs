@@ -195,11 +195,12 @@ public static partial class Game
         {
             var offConversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), off, Get);
             var offHit = AttackHitConverted(off, stats, MeleeAttack(player), offConversion, new(WeaponAccuracyFor(player, off, stats)));
-            list.AddRange(off.OffStats(stats, offHit));
+            int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
+                stats, weapon.IncreasedAttackSpeed(stats));
+            list.AddRange(off.OffStats(stats, offHit, offHandAttackSpeedPct: offSpeed));
             AddHand(offHit, "off_hand");
             // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
             // weighted by its own critical chance and chance to hit (the Off Hand rows, OffHandPanelStats).
-            int offSpeed = list.First(s => s.Item1 == Stat.OffHandAttackSpeedPlusPct).Item2;
             var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(mainHit, weapon.AttackSeconds(stats),
                 offHit, DualWieldPanel.OffHandSeconds(off, offSpeed), damageFactor,
                 OffHandDamageFactor(player, stats, n => n is var key ? stats.GetValueOrDefault(key) : 0, own: null));
@@ -556,9 +557,14 @@ public static partial class Game
             if (SkillsFor(player).IsSpell(effect) && !SkillsFor(player).IsAttack(effect) && Stat.SpellCriticalStrikeChance is var critKey)
                 stats[critKey] = SupportedCriticalChance(player, id);
             // The skill effects worn in the gem's Cosmetics tab slots: their stats (skill_art_variation …) on this skill only.
+            bool appliedSkillCosmetic = false;
             foreach (var (key, worn) in skillCosmetics)
                 if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(worn) is { } record && MtxEffects.Of(record.MtxTypeHash) is { } fx)
-                    foreach (var (k, v) in fx.Stats) stats[k] = v;
+                    foreach (var (k, v) in fx.Stats)
+                    {
+                        stats[k] = v;
+                        appliedSkillCosmetic = true;
+                    }
             // The derived stats the client reads in place of them (a hit effect, a surge, an ailment's art).
             foreach (var (k, v) in SkillCosmeticDerivedStats(player, stats)) stats[k] = v;
             // A Crucible weapon's "Flicker Strike and Vigilant Strike's Cooldown can be bypassed by Power Charges": the client
@@ -576,21 +582,23 @@ public static partial class Game
                 stats[Stat.SkillBehaviourVariation] = 2;
             // The native spell action divides virtual BASE time by cast speed itself. Keep the catalog base
             // intact; only the panel's final casts-per-second stat is adjusted here.
-            int supportCastSpeed = own.GetValueOrDefault(Stat.BaseCastSpeedPlusPct)
+            bool castTimeUnmodified = own.GetValueOrDefault(Stat.SpellCastTimeCannotBeModified) != 0;
+            int supportCastSpeed = castTimeUnmodified ? 0
+                : own.GetValueOrDefault(Stat.BaseCastSpeedPlusPct)
                 + BrandCastSpeedBonusPct(player, effect, playerStats, own)
                 + TaggedCastSpeedBonusPct(player, effect, playerStats.GetValueOrDefault, own.GetValueOrDefault);
-            int castSpeedTotal = FinalCastSpeedPct(player, stats, CastSpeedPct(stats) + supportCastSpeed);
+            int castSpeedTotal = castTimeUnmodified ? 0 : FinalCastSpeedPct(player, stats, CastSpeedPct(stats) + supportCastSpeed);
             var supportedTiming = GolemStat(own, Stat.BaseSpellCastTimeMsOverride) is int castBasis and > 0
                 ? SpellCastTiming.Calculate(castBasis, castSpeedTotal) : SpellCastTiming.ForSkill(SkillsFor(player), effect, castSpeedTotal);
             if (supportedTiming is { } spellTiming)
             {
                 spellTiming.ApplyTo(stats, Stats);
                 // The native action divides by this skill's cast_speed_+% (0x1419e9f10): the total the server wait uses.
-                if (Stat.CastSpeedPlusPct is var castKey && castSpeedTotal != CastSpeedPct(stats))
+                if (Stat.CastSpeedPlusPct is var castKey && (castTimeUnmodified || castSpeedTotal != CastSpeedPct(stats)))
                     stats[castKey] = castSpeedTotal;
             }
             // Preserve the legacy non-spell/attack display path; attack timing is outside this fix.
-            else if ((CastSpeedPct(stats) + supportCastSpeed) is int castSpeed and not 0 && SkillsFor(player).CastMs(effect) is int castMs and > 0)
+            else if (!castTimeUnmodified && (CastSpeedPct(stats) + supportCastSpeed) is int castSpeed and not 0 && SkillsFor(player).CastMs(effect) is int castMs and > 0)
             {
                 int ms = (int)Math.Round(castMs / (1 + castSpeed / 100.0));
                 if (Stat.VirtualBaseSpellCastTimeMs is var vk) stats[vk] = ms;
@@ -769,12 +777,11 @@ public static partial class Game
                         if (dualWieldMore != 1) offHit = offHit.Scale(dualWieldMore);
                         var offRows = offHand.ToDictionary(r => r.Stat, r => r.Value);
                         double offSeconds = SupportedOffHandAttackSeconds(player, id, offWeapon);
-                        if (additionalAttackMs != 0)
-                        {
-                            int offBaseMs = SkillAttackTiming.BaseMilliseconds(offWeapon.AttackMs, additionalAttackMs);
-                            int offSpeed = (int)Math.Round((offBaseMs / (offSeconds * 1000) - 1) * 100);
-                            offHand[offHand.FindIndex(row => row.Stat == Stat.OffHandAttackSpeedPlusPct)] = (Stat.OffHandAttackSpeedPlusPct, offSpeed);
-                        }
+                        int offBaseMs = additionalAttackMs != 0
+                            ? SkillAttackTiming.BaseMilliseconds(offWeapon.AttackMs, additionalAttackMs)
+                            : offWeapon.AttackMs;
+                        int offSpeed = (int)Math.Round((offBaseMs / (offSeconds * 1000) - 1) * 100);
+                        offHand[offHand.FindIndex(row => row.Stat == Stat.OffHandAttackSpeedPlusPct)] = (Stat.OffHandAttackSpeedPlusPct, offSpeed);
                         var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(supportedHit, seconds, offHit,
                             offSeconds, damageFactor,
                             OffHandDamageFactor(player, characterInputs, n => offRows.GetValueOrDefault(n), own),
@@ -862,6 +869,8 @@ public static partial class Game
                 PublishVaalSoulInputs(player, playerStats, own, stats);
             if (SkillsFor(player).EffectId(effect) == "BallLightningAltX")
                 stats[Stat.ProjectileSpeedPlusPct] = OrbitingBallLightningSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
+            else if (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(skills.EffectId(effect)))
+                stats[Stat.ProjectileSpeedPlusPct] = SpectralThrowSpeedPercent(playerStats.GetValueOrDefault, OwnPanel);
             ApplyProjectilePanelStats(effect, stats);
             // These native actions read the derived fall speed directly from the network skill record.
             var summon = SummonData.Find(effectId);
@@ -913,8 +922,8 @@ public static partial class Game
             {
                 Publish(Stat.ManaCost, 0);
             }
-            else if (Math.Clamp(Get(Stat.BaseAttackSkillCostLifeInsteadOfManaPct), 0, 100) is int split and > 0
-                && skills.IsAttack(effect) && own.TryGetValue(Stat.ManaCost, out int baseMana))
+            else if (ManaRecoveryRules.LifeCostSplitPct(Get, skills.IsAttack(effect)) is int split and > 0
+                && own.TryGetValue(Stat.ManaCost, out int baseMana))
             {
                 var (remainingMana, _, convertedLife) = ManaRecoveryRules.SplitCostToLife(
                     baseMana, Get, skills.IsChannelled(effect),
@@ -978,6 +987,11 @@ public static partial class Game
                 int ThrowStat(uint key) => GolemStat(supported.Stats, key) + GolemStat(playerStats, key);
                 int throwSpeed = PlacedThrowIncrease(ThrowStat, placed.Mine, frenzy, PlacedWeaponThrowSpeed(player, ThrowStat, placed.Mine));
                 Publish(placed.Mine ? Stat.VirtualMineThrowingSpeedPlusPct : Stat.VirtualTrapThrowingSpeedPlusPct, throwSpeed);
+                string? placedEffect = SkillsFor(player).EffectId(effect);
+                if (IsLightningSpireTrap(placedEffect))
+                    Publish(Stat.LightningTowerTrapIntervalDurationMs, LightningSpireInterval(player, ThrowStat));
+                if (IsSeismicTrap(placedEffect))
+                    Publish(Stat.PhysCascadeTrapIntervalDurationMs, SeismicTrapInterval(player, ThrowStat));
                 if (Get(Stat.TrapTriggerRadiusPlusPct) is int triggerPct and not 0)
                     Publish(Stat.VirtualTrapTriggerRadiusPlusPct, triggerPct);
                 if (Get(Stat.ThrowTrapsInCircleRadius) is int circleRadius and > 0)
@@ -1019,6 +1033,16 @@ public static partial class Game
             }
             if (SkillsFor(player).FindByRow(id, effect, supported.Level, [.. stats.Select(kv => (kv.Key, kv.Value))]) is { } skill)
             {
+                if (appliedSkillCosmetic && Stat.SkillArtVariation is var extraArtKey
+                    && stats.TryGetValue(extraArtKey, out int extraArt) && extraArt != 0 && skill.ExtraStatSets.Count > 0)
+                    skill = skill with
+                    {
+                        ExtraStatSets =
+                        [
+                            .. skill.ExtraStatSets.Select(set => (set.Row,
+                                (IReadOnlyList<(uint, int)>)[.. set.Stats.Where(s => s.Item1 != extraArtKey), (extraArtKey, extraArt)]))
+                        ]
+                    };
                 // Per gem, every time a stat rebuild walks the bar: 1264 lines (up to 64 in one second) in a 3-minute
                 // fight, ~45 KB/s of log, which the rebuild then waited on. Only under Game_TRACE=skills.
                 if (ServerTrace.Skills)
@@ -1572,6 +1596,13 @@ public static partial class Game
         !SkillsFor(player).IsMovement(effect) && !IsChargedDash(player, effect)
         && !IsTrarthusChainHook(SkillsFor(player).EffectId(effect));
 
+    static bool GroundAttackUsesWalkUp(Player player, int effect)
+    {
+        var skills = SkillsFor(player);
+        return AttackUsesWalkUp(player, effect) && (HasProjectileApproach(skills, effect)
+            || !skills.IsProjectile(effect) && WeaponProfileFor(player, activeSet: true).Melee);
+    }
+
     // An attack gem used at the ground: a point beyond the weapon's reach is an attack-move (the client walks there);
     // within reach it is a swing at the ground that pays the skill's mana even with nothing standing there (§5 of
     // 11-skills.md; live 2026-10-26: every empty point used to be walked, so swinging cost nothing).
@@ -1971,9 +2002,9 @@ public static partial class Game
         }
         double now = AreaTime(player);
         foreach (var fighter in player.Summons.Fighters.Values.Where(g => gone.Contains(g.Source)).ToArray())
-            RemoveSummonLocked(player, fighter, now);
+            RetireSummonWithDeathEffectsLocked(player, fighter, now);
         foreach (var golem in player.Golems.All.Values.Where(g => gone.Contains(g.Source)).ToArray())
-            RemoveGolemLocked(player, golem, now);
+            RetireGolemWithDeathEffectsLocked(player, golem, now);
         player.Golems.Waiting.RemoveAll(w => gone.Contains(w.Saved.Skill));
         foreach (var placed in player.Placed.All.Values.Where(p => gone.Contains(p.Skill)).ToArray())
         {
@@ -1989,6 +2020,7 @@ public static partial class Game
         }
         foreach (var ground in player.Placed.Grounds.Where(g => gone.Contains(g.Source)).ToArray())
         {
+            ground.Cancelled = true;
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.Object), "placed ground source removed", WorldId: ground.Object, RemovesObject: true));
             player.Placed.Grounds.Remove(ground);
         }

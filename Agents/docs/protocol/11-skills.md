@@ -1236,7 +1236,8 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
     object: Holy Strike on a monster sends 0x25, live 2026-10-25), beyond reach it is an attack-move.
     The client's threshold for that choice is not traced: its action's walk-up (`0x141e95400`) gives MoveTo the range
     less one as the max range with no branch on the kind of target, as for a monster ([07](07-latency-visibility-movement.md)
-    §5), but the Gateway keeps the whole range here (`GroundAttackWalks`) until a trace settles it.
+    §5). The predictive melee estimate keeps the whole range for its initial distance test. A projectile attack uses
+    its root action's maximum range less one for that test in both network modes ([07](07-latency-visibility-movement.md) §6).
     The client spends the skill's mana on every use it starts, including an attack-move it only walks for, so the
     Gateway answers an attack-move with the authoritative mana (S→C 0x1b1, at most four a second); otherwise the orb
     falls behind the server's and recovery flasks are refused as "full" ([13](13-items.md) §8).
@@ -2155,7 +2156,9 @@ Native flight/contact logic resides in action/Positioned paths, not this small c
   Spectral Throw's row is `Metadata/Projectiles/ThrownWeapon` (1000). Its action (ThrownWeaponProjectile, HASH16
   0xcf7b) draws its own weapon, as a spell does, so the server sends none. Frida 2026-11-02
   (`scripts/re/frida/trace-projectile-path.js`, Positioned path of the client's object): the weapon slows evenly to a
-  stop 42 cells out over 0.85 s whatever the aim, rests 0.26 s, then speeds back to the thrower in about 0.84 s.
+  stop roughly 42 cells out on a stock throw, then speeds back to the thrower. The 3.29.3d outbound position is
+  initial speed times elapsed time minus half the deceleration times elapsed time squared. Faster Projectiles
+  therefore extends both the outward distance and the time to turn. The flight turns early at 130 cells.
   The release is not a throw clip: the class ACTs map `SpectralThrow = "@Melee"`, and with a one-handed sword, mace or
   axe and a shield (there is no one-handed mace or axe stance) that Melee alternates the views
   `attack_sword_shield_01a`/`01b` of `doublestrike_sword_shield`. Each view plays at its length over its ACT
@@ -4259,20 +4262,25 @@ buffs), `Modules/Core/Game/Combat/Resources/Charges.cs` (the Gateway glue) and `
   `Current_StatsKey` is `current_*_charges` itself) and swaps the buff when the flag changes. Live 2026-10-29 with the
   flags set by `/set_stat` (rows, buff swap and the swap back). Not modelled: the non-damaging ailment effect per
   Affliction Charge and the Absorption recoup (no consumer); no conversion unique is defined yet (#60).
-- **Blood Charges** (Reap; 2026-10-29; `BloodCharges.cs`, `Modules/Core/Game/Combat/Resources/BloodCharges.cs`). ActiveSkills `reap`: a use whose
-  hit leaves any enemy alive gives one charge, and the skill's `lose_blood_scythe_charge_on_kill` takes one per enemy
-  its hit kills (`BloodCharges.Settle`, run by `AreaSkillHit` after the sweep's kills); the maximum is Character.ot's
+- **Blood Charges** (Reap; `Modules/Core/Game/Combat/Resources/BloodCharges.cs`). A player cast, including a triggered
+  cast, gains one charge when it hits enemies and all of them survive. A marked enemy's death takes a charge from its
+  caster. Lethal Reap hits settle once in `AreaSkillHit`. The maximum is Character.ot's
   `maximum_blood_scythe_charges` 5 (PoB Misc.lua) plus the raw stat (the Reap enchantment). Each charge held is the
-  skill's own `blood_scythe_damage_+%_final_per_charge` (15%, +0.25 per quality) more damage on its hits and on its
+  skill's own `blood_scythe_damage_+%_final_per_charge` (15%, +0.25 per quality) more damage on its hits, its debuff and its
   Offence rows (the hit's raw packet is scaled, so the ranges, ailment rows and per-use rows agree), and
-  `blood_scythe_cost_+%_final_per_charge` (20%) more cost at `PayMana` (the server pays Reap's cost
-  from mana), one multiplier of value × charges (pinned PoB act_str.lua). Rows: `current_blood_scythe_charges`,
-  `maximum_blood_scythe_charges` and `show_blood_charge_info` (1 while a socketed gem has the per-charge stat; the Blood
+  `blood_scythe_cost_+%_final_per_charge` (20%) more Life cost, one multiplier of value × charges (pinned PoB act_str.lua).
+  Rows: `current_blood_scythe_charges`, `maximum_blood_scythe_charges` and `show_blood_charge_info` (1 while a socketed gem has the per-charge stat; the Blood
   Charges rows are gated by it); HUD: BuffDefinitions 1822 `blood_scythe_charge` with the count as stacks, re-sent on
-  every change with `SendChargeStats`. Death takes them (`CancelOnDeath`). No game table or PoB gives them a duration,
-  so they stay until a kill or death; an area change does not carry them; Vaal Reap's temporary maximum, Reap's
-  physical damage over time debuff and its life cost are not modelled. Live 2026-10-29 with a socketed Reap (rows,
-  gain, loss, buff).
+  every change with `SendChargeStats`. The server currently holds them until spent, death or area transfer.
+  Charge expiry outside Vaal Reap's temporary maximum remains open. Vaal Reap fills the raised maximum on a player
+  cast. BuffDefinitions row 2194 displays the eight-second increase. Recasting refreshes it, and expiration clamps the
+  held count to the normal maximum. Boiling Blood uses GroundEffects row 130 and samples enemies in its five-second
+  area. Enemies keep taking the strongest applicable ground damage for four seconds after their last exposure.
+- **Exsanguinate and Reap debuffs.** BuffDefinitions rows 1794 and 1823 present the physical damage debuffs.
+  Exsanguinate has up to three applications with separate deadlines. The strongest active Reap application deals damage.
+  Both use the levelled physical damage-per-minute stat and the monster's current physical damage taken.
+  Blood tendrils use the gem's beam count and chain count. The cone currently uses a 30-degree half-angle.
+  The chain search uses the 50-cell base and chaining range adjustment seen in the 3.29.3c beam travel calculation.
 - **Death and area changes.** Death takes every gained charge at once (`PlayerDied`; BuffDefinitions `CancelOnDeath`
   on the three rows), so a pause or Resurrect in Town cannot keep them; the minimum stays. An area change (`Transfer`)
   hands the charges to the destination ticket with the time they had left;

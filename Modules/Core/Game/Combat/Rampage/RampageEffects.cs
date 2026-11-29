@@ -76,7 +76,7 @@ public static partial class Game
                     epoch, actor.Value, tier, step, origin, level));
     }
 
-    static async Task AdvanceRampageEffects(Player player)
+    internal static async Task AdvanceRampageEffects(Player player)
     {
         int[] tiers; List<RampageWorld.Job> due; uint[] removals;
         if (!CurrentRampageWork || player.Paused) return;
@@ -156,7 +156,7 @@ public static partial class Game
         {
             double radius = job.Step.Kind == RampageExecution.StepKind.Corpses ? RampageExecution.CorpseRadius
                 : Math.Max(0, own.Get(Stat.ActiveSkillBaseAreaOfEffectRadius) is > 0 and var r ? r : RampageExecution.NearbyRadius)
-                    * Math.Sqrt(Math.Max(0, 100 + own.Get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)) / 100.0)
+                    * Math.Max(0, 1 + own.Get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100.0)
                     * job.Step.RadiusPercent / 100;
             (uint Id, SpawnedMonster Monster)[] targets;
             targets = player.Area.Monsters.Where(p => p.Value.Hostile && !p.Value.Dead
@@ -171,7 +171,7 @@ public static partial class Game
 
     static async Task<bool> RampageOwnedHit(Player player,
         long epoch, uint id, SpawnedMonster target, DamagePacket packet, RampageCatalog.SkillLevel? own, string label,
-        bool attack = false, int accuracy = 0, double addedEffectiveness = 1)
+        (int X, int Y)? weaponAt = null, int accuracy = 0, double addedEffectiveness = 1)
     {
         MonsterHit? hit; int damage; RampageStunToken? stun;
         using (ProjectileMutation(player))
@@ -179,6 +179,7 @@ public static partial class Game
             if (!RampageEffectCurrent(player, epoch) || player.Paused || target.Dead || !target.Hostile
                 || target.OwnerId is not null || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), target)) return false;
             double now = ProjectileWorldTime(player);
+            bool attack = weaponAt.HasValue;
             int hitChance = 100;
             if (attack)
             {
@@ -192,7 +193,8 @@ public static partial class Game
                 + BrittleCriticalChance(target, now)
                 && (!attack || EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
             var added = PoachersAddedPhysical(target, now).Scale(addedEffectiveness);
-            damage = RampageOwnedDamage(target, packet.Add(DamageType.Physical, added).Roll(AreaRng(player)), critical, attack, now);
+            var random = AreaRng(player);
+            damage = RampageOwnedDamage(target, packet.Add(DamageType.Physical, added).Roll(random), critical, attack, now, random);
             if (critical)
             {
                 var caster = CharacterPlayerStats(player);
@@ -200,7 +202,7 @@ public static partial class Game
                 int multiplier = attack ? CriticalMultiplierOn(target, 150, caster) : CriticalMultiplierOn(target, 150, now, caster);
                 damage = DamageModel.CriticalDamage(damage, multiplier);
             }
-            hit = ApplyMonsterHitLocked(player, target, damage, rampageSource: true); // Proven by this contact's effect guard.
+            hit = ApplyMonsterHitLocked(player, target, damage, rampageSource: true, allyAt: weaponAt);
             if (hit is null) return false;
             player.RecentEvents.RecordCriticalOutcome(ProjectileWorldTime(player), critical);
             if (hit.Value.StageStarts) CommitBossStage(player, id, target, ProjectileWorldTime(player));
@@ -220,8 +222,9 @@ public static partial class Game
     }
 
     // Rampage's existing damage path does not take a general debuff timestamp. The mine aura still uses this contact.
-    static int RampageOwnedDamage(SpawnedMonster target, DamagePacket rolled, bool critical, bool attack, double now) =>
-        ResolveMonsterHit(target, rolled, critical, attack, double.NaN, default,
+    static int RampageOwnedDamage(SpawnedMonster target, DamagePacket rolled, bool critical, bool attack, double now, Random random) =>
+        ResolveMonsterHit(target, default(HitRollModifiers).Against(target, now).ApplyDamageMultiplier(rolled, random),
+            critical, attack, double.NaN, default,
             additionalTakenPct: StormblastDamageTaken(target, now)).Damage;
 
     /// <summary>The chance a Rampage attack has to hit this target, the value its hit roll is taken against. The

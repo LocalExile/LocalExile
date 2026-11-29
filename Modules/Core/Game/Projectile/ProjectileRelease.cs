@@ -223,6 +223,13 @@ public static partial class Game
         var ghorr = CastingGhorrSpell(player, skillId);
         var beidat = CastingBeidatSpell(player, skillId);
         Action? completed = intensity is null ? null : intensity.Complete;
+        bool gluttony = !attack && SupportedSkill(player, skillId).Stats.GetValueOrDefault(Stat.GainXWildshardStacksOnCast) > 0;
+        // The first release completes the cast. Echoes and Unleash reoccurrences do not grant stacks.
+        Action? firstCompleted = gluttony ? () =>
+        {
+            completed?.Invoke();
+            GainGluttonyOnCast(player, skillId);
+        } : completed;
         for (int release = 0; release <= repeats + seals; release++)
         {
             int ordinal = Math.Max(0, release - seals);
@@ -239,9 +246,9 @@ public static partial class Game
                     return ClientDrawnVolley(player, session, skillId, gem,
                         CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, sequence, (uint)left, delay,
                             cryExerted: cryExerted, sacrifice: sacrifice, repeat: ordinal, reoccurrenceMore: more,
-                            hitAndAilmentMore: beidatMore, rallyingDamage: rallyingDamage),
+                            hitAndAilmentMore: beidatMore, rallyingDamage: rallyingDamage, allowDisgorge: gluttony),
                         sequence, (uint)left);
-                }, completed);
+                }, release == 0 ? firstCompleted : completed);
         }
         return Task.CompletedTask;
     }
@@ -280,15 +287,24 @@ public static partial class Game
         {
             bool materialising = effect == "SpectralThrowAltX";
             double thrown = use.Profile.Speed;
-            double deceleration = Math.Max(.01, 1 + Get(Stat.SpectralThrowProjectileDecelerationPlusPct) / 100d);
+            float deceleration = selfThrown ? Math.Max(0, SpectralThrowDeceleration(Get)) : 0;
+            double trapDeceleration = spectralTrap ? Math.Max(.01, 1 + Get(Stat.SpectralThrowProjectileDecelerationPlusPct) / 100d) : 1;
+            int variation = selfThrown ? Get(Stat.ProjectileSpeedVariationPlusPctFinalWithMeleeWeaponAttacks) : 0;
+            int nominal = variation != 0 ? SpectralThrowSpeedPercent(Player, Own) : 0;
+            IProjectileLegs Weapon(int index)
+            {
+                int varied = SpectralThrowVariedSpeed(nominal, variation, sequence, (uint)index + 2, use.Emitter.Id, repeatsLeft);
+                double factor = (1 + .01f * varied) / (1 + .01f * nominal);
+                return new SelfThrownWeapon(thrown, factor, deceleration, materialising);
+            }
             return use with
             {
                 // Its hits showed no blood or particles without the 0x1af the ordinary arrow sends (live 2026-11-02).
                 Payload = selfThrown ? (ProjectileOffense)use.Payload! with { HitPacket = true, ActionSequence = sequence } : use.Payload,
                 Profile = use.Profile with
                 {
-                    Legs = _ => new SpectralThrowLegs(thrown, deceleration, returnAtWall: materialising),
-                    LegLeash = SpectralThrowLegs.Leash(thrown, deceleration), ReturnOvershoot = 0,
+                    Legs = selfThrown ? Weapon : _ => new SpectralThrowLegs(thrown, trapDeceleration),
+                    LegLeash = selfThrown ? 0 : SpectralThrowLegs.Leash(thrown, trapDeceleration), ReturnOvershoot = 0,
                     ReturnSpeedMultiplier = use.Profile.ReturnSpeedMultiplier * SpectralThrowLegs.ReturnSpeedMultiplier
                 }
             };
@@ -351,7 +367,7 @@ public static partial class Game
         if (profile.NativeVolley?.Angles is not null) return profile;
         if (get(Stat.SupportParallelProjectileNumberOfPointsPerSide) == 0 && get(Stat.RandomProjectileDirection) != 0)
             return profile with { NativeVolley = new() { Angles = RandomVolleyAngles(sequence, profile.Count, emitter ?? player.Id, aim, repeatsLeft) } };
-        // 0x141bb5e80 (the Disgorge nova and the action's own flags are not tracked here).
+        // 0x141bb5e80: the profile carries any nova already admitted by the release recipe.
         return NativeVolley(profile, get);
     }
 
@@ -401,7 +417,8 @@ public static partial class Game
         SkillCriticalRoll criticalRoll, AttackHand? weaponHand, ushort sequence = 0, uint repeatsLeft = 0, double releaseDelay = 0,
         TotemState.Totem? totem = null, bool cryExerted = false, int repeat = 0, SacrificeUse? sacrifice = null, double reoccurrenceMore = 1,
         (int X, int Y)? from = null, SupportedGem? capturedSkill = null, double hitAndAilmentMore = 1, int otherWarcryExertions = 0,
-        int? rallyingDamage = null, bool fromMirage = false, bool seismicExerted = false, bool ancestralExerted = false)
+        int? rallyingDamage = null, bool fromMirage = false, bool seismicExerted = false, bool ancestralExerted = false,
+        bool allowDisgorge = false)
     {
         // from: where a placed trap or mine stands, when it and not the player releases the skill.
         // A delayed release reads current combat state once, independently of the input handler's earlier snapshot.
@@ -429,11 +446,12 @@ public static partial class Game
             }
         }
         int extraBeidatProjectiles = CastingBeidatSpell(player, skillId)?.Projectiles ?? 0;
+        int disgorgeProjectiles = allowDisgorge ? DisgorgeProjectiles(player, own) : 0;
         var placed = from is not null ? PlacedKind(admittedGem) : default;
         int extraPlacedChains = placed.Trap || placed.Mine ? merged.GetValueOrDefault(Stat.TrapMineSkillNumOfAdditionalChains) : 0;
         int Get(uint k) => k switch
         {
-            Stat.NumberOfAdditionalProjectiles => merged.GetValueOrDefault(k) + extraBeidatProjectiles,
+            Stat.NumberOfAdditionalProjectiles => merged.GetValueOrDefault(k) + extraBeidatProjectiles + disgorgeProjectiles,
             Stat.NumberOfAdditionalChainsForProjectiles => ActorScale.Add(k, merged.GetValueOrDefault(k), extraPlacedChains),
             _ => merged.GetValueOrDefault(k),
         };
@@ -445,9 +463,12 @@ public static partial class Game
         string? effect = SkillsFor(player).EffectId(gem.Effect);
         int baseSpeed = IsSpectralHelix(effect) ? 1500 : SkillsFor(player).Projectile(metadata)?.Speed ?? 1000;
         string? speedOverride = Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED");
-        double speed = SkillsFor(player).EffectId(gem.Effect) == "BallLightningAltX"
+        double speed = effect == "BallLightningAltX"
             ? ProjectileSpeed.SpeedOverride(speedOverride)
                 ?? baseSpeed * .092f * (1 + .01f * OrbitingBallLightningSpeedPercent(Player, Own))
+            : GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect)
+            ? ProjectileSpeed.SpeedOverride(speedOverride)
+                ?? baseSpeed * .092f * (1 + .01f * SpectralThrowSpeedPercent(Player, Own))
             : ProjectileSpeed.CellsPerSecond(baseSpeed, Player, Own, speedOverride);
         bool forbiddenRite = GatewayProjectileSkillProfiles.IsForbiddenRite(SkillsFor(player).EffectId(gem.Effect));
         if (forbiddenRite) speed *= Math.Max(.01, 1 + Get(Stat.ForbiddenRiteProjectileSpeedPlusPct) / 100d);
@@ -485,8 +506,10 @@ public static partial class Game
         // 3.29.3c client spawn forward offset (0x141ba7840 -> 0x141ba7c30): 30 world units (~2.76 cells) unless
         // projectile_uses_contact_position, projectile_firing_forward_distance_override, or projectiles_not_offset applies.
         double ahead = NativeProjectileForwardCells(Get, release, IsLightningStrike(gem.Effect));
-        bool radialRelease = extraBeidatProjectiles > 0
-            || SkillsFor(player).EffectId(gem.Effect) == "SoulrendAltY" && profile.SequentialDelay > 0;
+        bool disgorgeNova = disgorgeProjectiles > 0 && Get(Stat.SupportParallelProjectileNumberOfPointsPerSide) == 0
+            && Get(Stat.RandomProjectileDirection) == 0;
+        bool radialRelease = extraBeidatProjectiles > 0 || disgorgeNova
+            || effect == "SoulrendAltY" && profile.SequentialDelay > 0;
         // A point closer than the muzzle must not end up behind the released projectile.
         if (!radialRelease && totem is null && from is null && ahead > 0)
             origin += direction * Math.Min(ahead, (target - origin).Length / 2);
@@ -501,7 +524,7 @@ public static partial class Game
             profile = profile with { Speed = Math.Max(0.001, flight / untilLanding) };
         }
         if (!spell) profile = NativeVolley(profile, Get, sequence, target - origin, totem?.Id ?? player.Id, repeatsLeft);
-        else if (extraBeidatProjectiles > 0 && profile.NativeVolley?.Angles is null)
+        else if ((extraBeidatProjectiles > 0 || disgorgeNova) && profile.NativeVolley?.Angles is null)
             profile = profile with { NativeVolley = new() { Nova = true } };
         int variation = SkillArtVariation(player, gem.Gem);
         profile = profile with { Id = Art.Projectile(profile.Id, variation) };
@@ -547,6 +570,10 @@ public static partial class Game
             criticalMultiplier = ActorScale.Add(Stat.BaseCriticalStrikeMultiplier, criticalMultiplier, criticalRoll.AmbushCritMultiplier);
         if (concoction.CriticalMultiplier != 0)
             criticalMultiplier = ActorScale.Add(Stat.BaseCriticalStrikeMultiplier, criticalMultiplier, concoction.CriticalMultiplier);
+        var impale = WeaponImpaleRules(playerStats, Stats, !spell, own, attackSource);
+        var criticalImpale = spell && (Player(Stat.SpellImpaleOnCritPctChance) != 0 || Own(Stat.SpellImpaleOnCritPctChance) != 0)
+            ? WeaponImpaleSettings(playerStats, Stats, attack: false, own, attackSource, critical: true)
+            : impale.Base;
         var shot = new ProjectileOffense(
             hitInputs is null ? DamagePacket.Empty : SupportedHitFrom(hitInputs, suppress: false, additionalIncreased: exertedIncreased),
             spell, rating,
@@ -595,8 +622,7 @@ public static partial class Game
                 && (Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnCriticalStrikePct) > 0
                     || Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnKillPct) > 0) ? admittedGem : null,
             Penetration = Penetration.Of(playerStats, Stats, !spell, own, local), ResistanceMods = HitResistMods(playerStats, own),
-            ImpaleSettings = WeaponImpaleSettings(playerStats, Stats, !spell, own, attackSource),
-            CriticalImpaleSettings = WeaponImpaleSettings(playerStats, Stats, !spell, own, attackSource, critical: true),
+            ImpaleSettings = impale.Base, CriticalImpaleSettings = criticalImpale, ImpaleMasteries = new(impale),
             AccuracyProfile = accuracy, CriticalRoll = criticalRoll,
             Leech = HitLeechSources(playerStats, !spell, own, weaponAttack ? local : null), WeaponLocal = local,
             ImpaleChance = spell ? 0 : Get(Stat.ImpaleOnHitPctChance),
@@ -639,11 +665,13 @@ public static partial class Game
             // its payload arrow is not, so the server still sends that one object.
             // Kinetic Bolt's ZigZagProjectile action creates and zig-zags both primary and secondary projectiles locally.
             // Molten Strike's action spawns its local chunks on melee hit (0x141a6a4b0 -> 0x141ba7c30); server objects would duplicate them.
+            // Splitting Steel's ImpactingSteel action predicts and spawns both the primary bolt and split shards locally.
             ClientPredicted = totem is not null || spell
                 || GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(SkillsFor(player).EffectId(gem.Effect))
                 || effect == SpectralHelixEffect && from is null
                 || SkillsFor(player).EffectId(gem.Effect) is "KineticBolt" or "KineticBoltAltX" or "KineticBoltAltY" || IsLightningStrike(gem.Effect)
-                || GatewayProjectileSkillProfiles.IsMoltenStrike(SkillsFor(player).EffectId(gem.Effect)),
+                || GatewayProjectileSkillProfiles.IsMoltenStrike(SkillsFor(player).EffectId(gem.Effect))
+                || GatewayProjectileSkillProfiles.IsSplittingSteel(SkillsFor(player).EffectId(gem.Effect)) && from is null && !fromMirage,
             // Only where the skill's recipe draws nothing of its own (PresentationFor prefers this one).
             Presentation = rain
                 // Arrow Nova's payload is the support's rain rig: the official server sends no payload object, only
@@ -719,6 +747,7 @@ public static partial class Game
         var use = new ProjectileUse(profile, new(emitter, epoch), new(emitter, epoch), 1, origin, target)
         {
             Payload = shot, ReturnAnchor = new(emitter, epoch), Sequence = sequence, RepeatsLeft = repeatsLeft,
+            IgnoreForceWall = Get(Stat.ProjectilesIgnoreWallOfForce) != 0,
             RadialLaunchOffset = radialRelease && totem is null && from is null ? ahead : 0,
         };
         bool ownerAttack = !spell && totem is null && from is null && !fromMirage
@@ -733,6 +762,7 @@ public static partial class Game
         {
             NotHandCast = totem is not null || from is not null || sacrifice?.Triggered == true,
             SteelShardsSpent = spent,
+            CapturedStats = capturedSkill is null ? null : own,
         };
         if (IsExplosiveArrow(SkillsFor(player).EffectId(gem.Effect)) && areaHitInputs is not null)
             use = use with { Payload = shot with { ExplosiveFuse = CaptureExplosiveFuse(context, areaHitInputs, playerStats, own, hand, local) } };

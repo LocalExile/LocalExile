@@ -61,6 +61,7 @@ public static partial class Game
 
     internal static void EndTimedSkillBuffs(Player player)
     {
+        ClearBeheadBuff(player);
         EndVaalArcticArmour(player);
         EndVaalRighteousFire(player);
         ClearEnergyBlade(player);
@@ -68,12 +69,14 @@ public static partial class Game
         ClearConvergence(player);
         ClearRetributionConflux(player);
         ClearSteelworm(player);
+        ClearInnervation(player);
     }
 
     internal sealed class TimedSkillBuffCleanup : IDisposable
     {
         public void Dispose()
         {
+            foreach (var (player, _) in BeheadBuffs) ClearBeheadBuff(player);
             foreach (var (player, _) in VaalArcticArmours) EndVaalArcticArmour(player);
             foreach (var (player, state) in VaalRighteousFires) EndVaalRighteousFire(player, state);
             foreach (var (player, _) in SelfBuffs)
@@ -86,6 +89,7 @@ public static partial class Game
             foreach (var (player, _) in RetributionConflux) ClearRetributionConflux(player);
             foreach (var (player, _) in AmbushBuffs) ClearAmbush(player);
             ClearAllSteelworms();
+            foreach (var (player, _) in InnervationBuffs) ClearInnervation(player);
         }
     }
 

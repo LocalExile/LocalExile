@@ -96,9 +96,14 @@ public static partial class Game
     static void ReservationWhenHitLocked(Player player, uint attacker, SpawnedMonster monster, bool blocked, double now)
     {
         if (ReservationAura(player, "ArcticArmour") is { } arctic)
+        {
+            var stats = CharacterPlayerStats(player);
+            var own = SupportedSkill(player, arctic.SkillId).Stats;
+            int Raw(uint key) => stats.GetValueOrDefault(key) + own.GetValueOrDefault(key);
             InflictedLocked(player, monster, monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
                 ReservationStat(player, arctic, Stat.ArcticArmourChillWhenHitDuration) / 1000.0, now,
-                n => GolemStat(CharacterPlayerStats(player), n), n => monster.Mods.Effects[n], stated: 30));
+                key => PanelStats.Of(key, Raw), n => monster.Mods.Effects[n], stated: 30));
+        }
         if (blocked && ReservationAura(player, "TempestShield") is { } tempest)
             player.Reservations.Procs.Enqueue(new(tempest.SkillId, monster.Walk.Position(now), attacker));
     }
@@ -277,7 +282,8 @@ public static partial class Game
         bool herald = IsHeraldAura(aura.EffectId);
         int Player(uint n) => GolemStat(playerStats, n);
         int Own(uint n) => GolemStat(skill.Stats, n);
-        var hitRolls = HitRollsFor(playerStats).ForSkill(Own, spell);
+        var hitRolls = HitRollsFor(playerStats).ForSkill(Own, spell,
+            elementalSkill: IsElementalSkill(player, aura.Effect));
         player.Reservations.Secondary = true;
         try
         {
@@ -305,7 +311,7 @@ public static partial class Game
                     : CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
                         + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
                 var rolled = targetPacket.Roll(AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
-                rolled = hitRolls.ForCriticalStrike(critical, playerStats, skill.Stats)
+                rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
                 var mitigated = MitigateMonsterHit(m, rolled, now, cannotPenetrateOrIgnore:
                     Math.Max(Player(Stat.CannotPenetrateOrIgnoreElementalResistances), Own(Stat.CannotPenetrateOrIgnoreElementalResistances)),
@@ -477,8 +483,13 @@ public static partial class Game
         {
             state.NextIce = now + .25;
             var at = player.Walk.Position(now);
-            AddChilledGroundLocked(player, at, now + ReservationDuration(player, arctic, Stat.BaseSkillEffectDuration, 2500),
-                4, "Metadata/Effects/Spells/ground_effects_v3/chilled/chilled_grd_arctic_armour.ao");
+            double duration = ReservationDuration(player, arctic, Stat.BaseSkillEffectDuration, 2500);
+            const string art = "Metadata/Effects/Spells/ground_effects_v3/chilled/chilled_grd_arctic_armour.ao";
+            var own = SupportedSkill(player, arctic.SkillId).Stats;
+            if (own.GetValueOrDefault(Stat.SupportChillingAreasAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0)
+                PlaceSkillChillingGroundLocked(player, at, 4, duration,
+                    MergeSkillStats(CharacterPlayerStats(player), own), art);
+            else AddChilledGroundLocked(player, at, now + duration, 4, art);
         }
         if (state.Trail.Count == 0) return;
         foreach (var m in player.Area.Monsters.Values)

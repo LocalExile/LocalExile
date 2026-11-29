@@ -165,7 +165,7 @@ public static partial class Game
                 m.LastTarget = null;
                 bytes.AddRange(InstanceProtocol.Teleport(minion.Id, x, y));
             }
-            if (bytes.Count > 0) player.Minions.OutputQueue.Add(new([.. bytes], "minion teleport", minion.Id, m));
+            if (bytes.Count > 0) player.Minions.OutputQueue.Add(new([.. bytes], "minion teleport", minion.Id, m, WorldId: minion.Id));
             bytes.Clear();
             if (minion.OwnerAura is not { } aura)
             {

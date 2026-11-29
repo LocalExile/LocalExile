@@ -154,7 +154,8 @@ public static partial class Game
         transition = KitavaActTen.PortalFor(player, transition);
         ushort dest = transition.DestinationHash16;
         // A quest can close an exit: The Twilight Strand's way into Lioneye's Watch needs Hillock dead (a1q1).
-        if (!TransitionShown(player, transitionId, transition))
+        if ((!TransitionShown(player, transitionId, transition) && !MalachaiEncounter.AllowCoreGate(player, transition))
+            || MalachaiEncounter.IsGateLocked(player, transition))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 area transition 0x{use.TargetId:x} to {AreaTransitionCatalog.IdOf(dest)}: closed " +
                 $"(quest flag {TransitionFlag(player, transition)})");
@@ -453,7 +454,8 @@ public static partial class Game
         bool enteringArena = IsEnteringArena(player, transition, departure, arrival);
         var preferred = enteringArena ? departure : arrival;
         var fallback = enteringArena ? (transition.GridX, transition.GridY) : (transition.TeleportTo ?? arrival);
-        if (VerifiedWalkableCheckpointCell(layout, preferred, fallback, player.Barrier) is { } cell)
+        if (VerifiedWalkableCheckpointCell(layout, preferred, fallback, player.Barrier) is { } cell
+            && !IsBossArenaRoom(layout, RoomAt(layout, cell)))
             LocalGateCheckpoints.GetOrCreateValue(instance).Set(player, cell);
     }
 
@@ -545,7 +547,14 @@ public static partial class Game
             || labelKey is "AreaTransitionCankerousSoreEntrance" or "PrivateBathEntrance" or "ObjectDisplayTextSanctumLibrary"))
             return true;
 
-        // Unlabelled or generic gates: treat as entering a boss room if the destination holds an active unique/campaign boss.
+        var fromRoom = RoomAt(layout, departure);
+        var toRoom = RoomAt(layout, arrival);
+        if (toRoom is not null && !ReferenceEquals(fromRoom, toRoom)
+            && (IsBossArenaRoom(layout, toRoom) || RoomHasBossSpawnPoint(toRoom)))
+            return true;
+
+        // Unlabelled or generic gates (e.g. "Portal" in MapWorldsSanctuary / MapWorldsShrine, or dormant/unrisen bosses):
+        // treat as entering a boss room if the destination holds an active or held-back unique/campaign boss.
         return DestinationHasActiveBoss(player, departure, arrival);
     }
 
@@ -555,6 +564,45 @@ public static partial class Game
         foreach (var record in level.Records)
             if (record.FeatureRow is not null && record.Rooms.Any(room => RoomContains(room, at)))
                 return true;
+        return false;
+    }
+
+    static bool IsBossArenaRoom(AreaLayout layout, PlacedRoom? room)
+    {
+        if (room is null) return false;
+        string path = room.Room.Path ?? "";
+        string file = Path.GetFileNameWithoutExtension(path);
+        string tag = room.Room.Tag ?? "";
+        if (file.EndsWith("_exit", StringComparison.OrdinalIgnoreCase)
+            || file.Contains("entrance", StringComparison.OrdinalIgnoreCase)
+            || file.Contains("entry", StringComparison.OrdinalIgnoreCase))
+            return false;
+        // Act 9 The Rotting Core (2_9_10_2): boss_2.arm is the safe Sin/Lilly Black Core hub room, not a boss arena.
+        if (layout.Id == DepravedTrinity.Area && file.Equals("boss_2", StringComparison.OrdinalIgnoreCase))
+            return false;
+        static bool HasToken(string value) =>
+            value.Contains("boss", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("arena", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("pietycircle", StringComparison.OrdinalIgnoreCase)
+            || value.Contains("organ_", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("organ1", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("organ2", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("organ3", StringComparison.OrdinalIgnoreCase);
+        return HasToken(file) || HasToken(tag);
+    }
+
+    static bool RoomHasBossSpawnPoint(PlacedRoom? room)
+    {
+        if (room is null) return false;
+        foreach (var p in room.Room.Points)
+        {
+            if (string.IsNullOrEmpty(p.Name)) continue;
+            if (p.Name.StartsWith("mapboss", StringComparison.OrdinalIgnoreCase)
+                || p.Name.Equals("force:mapboss", StringComparison.OrdinalIgnoreCase)
+                || p.Name.Equals("ritual_boss_spawn_override", StringComparison.OrdinalIgnoreCase)
+                || AreaPopulation.BossPoint(p.Name) is not null)
+                return true;
+        }
         return false;
     }
 
@@ -573,8 +621,14 @@ public static partial class Game
         if (toRoom is not null && toRoom.Room.Path.EndsWith("_exit.arm", StringComparison.OrdinalIgnoreCase))
             return true;
 
-        // Multi-phase boss room return: leaving phase 2 (boss2 / boss_2) back to phase 1 (boss1 / boss_1),
-        // e.g. Act 9 The Oasis (boss2.arm -> boss1.arm) or Act 4 The Harvest (boss_2.arm -> boss_1.arm).
+        // Leaving an explicit boss/arena room back into a non-arena room (e.g. MapWorldsShrine "Portal" out of pietycircle
+        // or MapWorldsSanctuary boss -> boss_entrance_01) returns to the exterior checkpoint side.
+        if (fromRoom is not null && toRoom is not null && !ReferenceEquals(fromRoom, toRoom)
+            && IsBossArenaRoom(layout, fromRoom) && !IsBossArenaRoom(layout, toRoom))
+            return true;
+
+        // Multi-phase boss room return: leaving phase 2 (boss2 / boss_2) back to phase 1 (boss1 / boss_1 / map_boss_1),
+        // e.g. Act 9 The Oasis (boss2.arm -> boss1.arm), Act 4 The Harvest, or MapWorldsCore (boss_2.arm -> map_boss_1.arm).
         if (fromRoom is not null && toRoom is not null && !ReferenceEquals(fromRoom, toRoom))
         {
             string fromName = Path.GetFileName(fromRoom.Room.Path);
@@ -582,7 +636,8 @@ public static partial class Game
             if ((fromName.Equals("boss2.arm", StringComparison.OrdinalIgnoreCase)
                     || fromName.Equals("boss_2.arm", StringComparison.OrdinalIgnoreCase))
                 && (toName.Equals("boss1.arm", StringComparison.OrdinalIgnoreCase)
-                    || toName.Equals("boss_1.arm", StringComparison.OrdinalIgnoreCase)))
+                    || toName.Equals("boss_1.arm", StringComparison.OrdinalIgnoreCase)
+                    || toName.Equals("map_boss_1.arm", StringComparison.OrdinalIgnoreCase)))
                 return true;
         }
         return false;
@@ -590,27 +645,36 @@ public static partial class Game
 
     static bool DestinationHasActiveBoss(Player player, (int X, int Y) departure, (int X, int Y) arrival)
     {
-        if (player.Area.Monsters.Count == 0) return false;
         var layout = player.Layout;
         var fromRoom = RoomAt(layout, departure);
         var toRoom = RoomAt(layout, arrival);
         bool distinctRooms = fromRoom is not null && toRoom is not null && !ReferenceEquals(fromRoom, toRoom);
         double now = AreaTime(player);
+
+        static bool IsBossVariety(MonsterCatalog.Variety? variety, MonsterRarity rarity) =>
+            rarity == MonsterRarity.Unique || variety?.BossHealthBar == true || BossKits.IsCampaignBoss(variety);
+
+        bool AtDestination((int X, int Y) pos)
+        {
+            if (distinctRooms) return RoomContains(toRoom!, pos);
+            double distToArrival = Dist(pos, arrival);
+            return distToArrival <= 120 && distToArrival + 20 < Dist(pos, departure);
+        }
+
         foreach (var monster in player.Area.Monsters.Values)
         {
             if (!monster.Hostile || monster.OwnerId is not null || monster.Dead || monster.Life == 0) continue;
-            if (monster.Rarity != MonsterRarity.Unique && monster.Variety?.BossHealthBar != true
-                && !BossKits.IsCampaignBoss(monster.Variety))
-                continue;
-            var pos = monster.Walk.Position(now);
-            if (distinctRooms)
+            if (!IsBossVariety(monster.Variety, monster.Rarity)) continue;
+            if (AtDestination(monster.Walk.Position(now))) return true;
+        }
+        if (player.Instance?.World.HeldBackMonsters is { Count: > 0 } heldBack)
+        {
+            foreach (var held in heldBack)
             {
-                if (RoomContains(toRoom!, pos)) return true;
-            }
-            else
-            {
-                double distToArrival = Dist(pos, arrival);
-                if (distToArrival <= 120 && distToArrival + 20 < Dist(pos, departure)) return true;
+                if (!held.Hostile || held.Life == 0) continue;
+                var variety = Monsters.Find(held.Variety.ToString());
+                if (!IsBossVariety(variety, held.Rarity)) continue;
+                if (AtDestination((held.X, held.Y))) return true;
             }
         }
         return false;
@@ -738,16 +802,17 @@ public static partial class Game
         return added.Count;
     }
 
-    // After the player is in: a town's waypoint activates on entry, then the character's waypoints (S→C 0x4c).
+    // After the player is in: a town's (or Aspirants' Plaza's) waypoint activates on entry, then the character's waypoints (S→C 0x4c).
     public static async Task SendWaypoints(Player player)
     {
         if (WaypointCatalog.Areas.Entries.Count == 0) return;
-        if (WaypointCatalog.Areas.Find(player.Layout.Hash) is { IsTown: true } town)
+        if (WaypointCatalog.Areas.Find(player.Layout.Hash) is { } wp
+            && (wp.IsTown || wp.Id == WaypointCatalog.LabyrinthPlaza))
         {
             if (HardcoreProgressBlocked(player)) return;
             bool added;
-            lock (player.Character.Waypoints) added = player.Character.Waypoints.Add(town.Id);
-            if (added) CharacterSaves.AddWaypoints(CharacterName(player), [town.Id]);
+            lock (player.Character.Waypoints) added = player.Character.Waypoints.Add(wp.Id);
+            if (added) CharacterSaves.AddWaypoints(CharacterName(player), [wp.Id]);
         }
         await SendWaypointList(player, "the character's waypoints");
     }
@@ -756,9 +821,8 @@ public static partial class Game
     {
         var entries = WaypointCatalog.Areas.Entries;
         List<int> bits;
-        // The World panel's Labyrinth pin (SpecialMapPins Labyrinth) shows only with its area's waypoint bit: always set.
         lock (player.Character.Waypoints) bits = [.. Enumerable.Range(0, entries.Count)
-            .Where(i => player.Character.Waypoints.Contains(entries[i].Id) || entries[i].Id == WaypointCatalog.LabyrinthPlaza)];
+            .Where(i => player.Character.Waypoints.Contains(entries[i].Id))];
         // The pins need their areas' access quest flags first (the player object carried the ones known at creation).
         if (player.Connection.PlayerSent)
         {
@@ -774,17 +838,22 @@ public static partial class Game
     // waypoints' areas (their pins become travel targets).
     public static List<int> PlayerQuestFlags(Player player)
     {
-        // ThisIsMyHideout only in a hideout and the Mine Encampment, where Niko needs it for his own options; elsewhere NPCs
-        // show their "not my hideout" rows. (It does not hide Sell Items: the client offers Sell only in towns and hideouts.)
-        bool inHideout = HideoutCatalog.ByArea(player.Layout.Hash) is not null || player.Layout.Hash == StashCatalog.DelveHub;
         // The quest flags as a snapshot, taken before the Waypoints lock (Player.QuestFlagsSnapshot): the two locks are
-        // never held together. The endgame flags not earned yet (Quests.EndgameOnly: EndGameAvailable before Kitava) only
-        // in a hideout and a map area, where the map device and the maps need them.
+        // never held together.
         var own = player.Character.QuestFlagsSnapshot();
         BanditChoices.AddDialogueFlags(player, own);
-        string[] endgame;
-        endgame = [.. Quests.EndgameOnly.Where(player.Character.UnearnedQuestFlags.Contains)];
-        if (endgame.Length > 0 && (inHideout || MapDevices.IsMapArea(player.Layout.Hash))) own.UnionWith(endgame);
+        // Hideout session/UI flags are projected dynamically only once the account has a hideout (HaveHideout LQF 200).
+        bool hasHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+        bool inOwnHideout = OwnHideout(player);
+        if (hasHideout) own.Add(Quests.HideoutUnlocked);
+        if (inOwnHideout)
+        {
+            own.Add(Quests.HideoutJukeboxEnabled);
+            own.Add(Quests.CanEditHideout);
+            own.Add(Quests.ThisIsMyHideout);
+        }
+        else if (player.Layout.Hash == StashCatalog.DelveHub)
+            own.Add(Quests.ThisIsMyHideout);
         // The client requires IsMapOwner (QuestFlags row 2020) for map-owner HUD controls such as the Delirium and
         // Blight skip-delay (>>) buttons, regardless of which side encounters spawned in the map.
         if (MapDevices.IsMapArea(player.Layout.Hash)
@@ -796,7 +865,7 @@ public static partial class Game
         lock (player.Character.Waypoints)
             return [.. WaypointCatalog.Areas.Entries.Where(e => player.Character.Waypoints.Contains(e.Id)).SelectMany(e => e.AccessFlags ?? [])
                 .Concat(player.Character.Visited.Concat(player.Character.Waypoints).SelectMany(id => WaypointCatalog.Visits.For(id)))
-                .Concat(Quests.Rows(own.Where(f => OwnHideout(player) || player.Layout.Hash == StashCatalog.DelveHub || f != Quests.ThisIsMyHideout)))
+                .Concat(Quests.Rows(own.Where(f => inOwnHideout || player.Layout.Hash == StashCatalog.DelveHub || f != Quests.ThisIsMyHideout)))
                 .Distinct().Order()];
     }
 
@@ -817,25 +886,29 @@ public static partial class Game
     {
         var entry = WaypointCatalog.Areas.Find(travel.AreaHash16);
         bool activated;
-        lock (player.Character.Waypoints) activated = entry is not null && (player.Character.Waypoints.Contains(entry.Id) || entry.Id == WaypointCatalog.LabyrinthPlaza);
+        lock (player.Character.Waypoints) activated = entry is not null && player.Character.Waypoints.Contains(entry.Id);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x004d waypoint travel to 0x{travel.AreaHash16:x4} ({entry?.Name ?? "no waypoint"}), " +
             $"u32 0x{travel.U32:x}{(travel.Ctrl ? ", Ctrl" : "")}{(activated ? "" : ": not activated, ignored")}");
         if (!activated) return;
         if (travel.Ctrl) await ShowInstances(player, travel.AreaHash16, atWaypoint: true);
-        else await ChangeArea(player, new PendingTransfer(travel.AreaHash16, 0, false, AtWaypoint: true), $"waypoint to {entry!.Name}");
+        else await ChangeArea(player, new PendingTransfer(travel.AreaHash16, 0, false, AtWaypoint: true)
+            { TransitionType = InstanceTransfer.TransitionWaypoint }, $"waypoint to {entry!.Name}");
     }
 
     // To the character's hideout (21-hideouts.md §3): "/hideout" (C→S 0x16 command 45) or the World panel's Hideout button
     // (C→S 0x17a). Its own instance (Auth re-enters the live one), arriving next to its waypoint.
-    public static async Task WarpToHideout(Player player, string why)
+    public static async Task WarpToHideout(Player player, string why, byte transitionType = InstanceTransfer.TransitionExit)
     {
-        if (HomeHideout(player) is not { } hideout)
+        if (!HasPersonalHideout(player) || HomeHideout(player) is not { } hideout)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: no data/hideouts.json (run scripts/dev/extract-data.ps1)");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: hideout not unlocked");
+            if (player.Commands is not null)
+                await player.Commands.Reply("To earn a personal Hideout, complete the quest \"Safe and Sound\" in Act 2.");
             return;
         }
         if (player.Layout.Hash == hideout.AreaHash16 && OwnHideout(player)) { Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: already in the {hideout.Name}"); return; }
-        await ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true), $"{why}: {hideout.Name}");
+        await ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
+            { TransitionType = transitionType }, $"{why}: {hideout.Name}");
     }
 
     // C→S 0x17a: visit a named character's hideout (self, same party, friend, or invited via 0x179).
@@ -936,8 +1009,13 @@ public static partial class Game
         return (AreaLayouts.LioneyesWatch, 0);
     }
 
-    public static HideoutCatalog.Hideout? HomeHideout(Player player) =>
-        HideoutCatalog.Selected(SharedHideout(player)?.Area ?? CharacterSaves.Load(CharacterName(player))?.SelectedHideout);
+    public static HideoutCatalog.Hideout? HomeHideout(Player player)
+    {
+        string? area = SharedHideout(player)?.Area;
+        if (string.IsNullOrWhiteSpace(area))
+            area = CharacterSaves.Load(CharacterName(player))?.SelectedHideout;
+        return HideoutCatalog.ByAreaId(area);
+    }
 
     public static HideoutScene? HideoutFurniture(Player player) => player.Furniture ??=
         HideoutCatalog.ByArea(player.Layout.Hash) is { } hideout && HideoutCatalog.Default is { } fallback
@@ -964,7 +1042,17 @@ public static partial class Game
         }
         var hideout = HideoutCatalog.Hideouts.FirstOrDefault(h => h.Row == selected.Row);
         if (hideout is null) return;
+        if (!AccountCanSelectHideout(player, hideout))
+        {
+            Console.WriteLine($"[gateway] {CharacterName(player)} select hideout row {hideout.Row} ({hideout.AreaId}) refused: not unlocked");
+            if (player.Commands is not null)
+                await player.Commands.Reply("You have not unlocked that Hideout.");
+            return;
+        }
         SelectAccountHideout(player, hideout.AreaId);
+        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout)
+            || !player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts))
+            await SetLeagueQuestFlags(player, [Quests.League.UnlockedHideouts, Quests.League.HaveHideout]);
         player.TalkingTo = 0;
         player.InNpcTalk = false;
         await Send(player, InstanceNpcs.Talk(0), "0x0084 close hideout dialogue");
@@ -1221,7 +1309,8 @@ public static partial class Game
             }
             string host = GatewayEndpoint.Host;
             ushort port = GatewayEndpoint.Port;
-            await Send(player, InstanceTransfer.ConnectInstance(host, port, r.Ticket, r.Area, player.Connection.TicketKey(r.Ticket), data8: player.Connection.TicketData8(r.Ticket)),
+            await Send(player, InstanceTransfer.ConnectInstance(host, port, r.Ticket, r.Area, player.Connection.TicketKey(r.Ticket), data8: player.Connection.TicketData8(r.Ticket),
+                transitionType: t.TransitionType),
                 $"0x0027 connect to instance {r.Instance} of area 0x{r.Area:x4} (seed {prepared.Seed}) at {host}:{port}, ticket 0x{r.Ticket:x8}");
         }).ConfigureAwait(false);
         if (abandoned)

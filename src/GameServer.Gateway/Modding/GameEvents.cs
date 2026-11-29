@@ -343,6 +343,9 @@ public static class GameEvents
     /// <summary>The player's hideout is being furnished: place stations here.</summary>
     public static readonly GameEvent<Func<Player, Task>> HideoutReady = new();
 
+    /// <summary>The hideout editor moved or turned an object and saved its placement: the object id and where it stands now.</summary>
+    public static readonly GameEvent<Func<Player, uint, HideoutPlacement, Task>> HideoutObjectMoved = new();
+
     /// <summary>Messages sent as the player enters an area, before its objects: a log line and the message.</summary>
     public static readonly GameEvent<Func<Player, IEnumerable<(string Log, byte[] Message)>>> EnterMessages = new();
 
@@ -556,6 +559,12 @@ public static class GameEvents
     public static async Task RunHideoutReady(Player player)
     {
         foreach (var (owner, run) in HideoutReady.Subscribers(player)) await GameEventOwners.Guard(owner, nameof(HideoutReady), () => run(player));
+    }
+
+    public static async Task RunHideoutObjectMoved(Player player, uint objectId, HideoutPlacement at)
+    {
+        foreach (var (owner, run) in HideoutObjectMoved.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(HideoutObjectMoved), () => run(player, objectId, at));
     }
 
     public static List<(string Log, byte[] Message)> RunEnterMessages(Player player)
