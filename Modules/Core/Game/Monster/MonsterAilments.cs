@@ -358,7 +358,7 @@ public static partial class Game
     static void ProliferateIgnitesLocked(Player player, double now, List<(byte[] Packet, string Log)> packets)
     {
         if (!MonsterIgnites.AnySpreadAdded && !player.Area.HasProliferatedIgnites) return;
-        List<(uint Id, SpawnedMonster M, (int X, int Y) At, double Dps, double Until, int Radius)>? sources = null;
+        List<(uint Id, SpawnedMonster M, (int X, int Y) At, double Dps, double Until, int Radius, KillLootSupport Loot)>? sources = null;
         foreach (var (id, m) in player.Area.Monsters)
         {
             if (!m.Ignites.MaySpread) continue;
@@ -368,8 +368,8 @@ public static partial class Game
                 m.Ignites.RetireCorpse();
                 continue;
             }
-            foreach (var (dps, until, radius) in m.Ignites.Spreads(now))
-                (sources ??= []).Add((id, m, m.Walk.Position(now), dps, until, radius));
+            foreach (var (dps, until, radius, loot) in m.Ignites.LootSpreads(now))
+                (sources ??= []).Add((id, m, m.Walk.Position(now), dps, until, radius, loot));
         }
         if (sources is null && !player.Area.HasProliferatedIgnites) return;
         player.Area.HasProliferatedIgnites = sources is not null;
@@ -377,6 +377,7 @@ public static partial class Game
         {
             if (sources is null && m.Ignites.Idle) continue;
             (double Dps, double Until)? best = null;
+            KillLootSupport loot = default;
             uint from = 0;
             SpawnedMonster? fromMonster = null;
             var e = m.Mods.Effects;
@@ -387,10 +388,10 @@ public static partial class Game
                 foreach (var s in sources)
                     if (!ReferenceEquals(s.M, m) && Dist(s.At, at) <= s.Radius
                         && (best is not { } b || (s.Dps, s.Until).CompareTo((b.Dps, b.Until)) > 0))
-                        (best, from, fromMonster) = ((s.Dps, s.Until), s.Id, s.M);
+                        (best, from, fromMonster, loot) = ((s.Dps, s.Until), s.Id, s.M, s.Loot);
             }
             bool showing = m.Ignites.Buff is not null;
-            bool started = m.Ignites.Proliferated(best, now);
+            bool started = m.Ignites.Proliferated(best, now, loot);
             if (fromMonster is not null && best is { } spread) ProliferatedMarksLocked(fromMonster, m, AilmentType.Ignite, spread.Until);
             if (!started || showing) continue;
             player.Area.ActiveIgniteMonsters.Add(id);

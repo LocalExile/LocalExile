@@ -1949,7 +1949,8 @@ public static partial class Game
         }
         try
         {
-            CommitAcceptedHitLocked(player, monsterId, m, applied, damage, now, label, playerKill: placement is null, stun: stun);
+            CommitAcceptedHitLocked(player, monsterId, m, applied, damage, now, label, playerKill: placement is null, stun: stun,
+                skill: gem.Stats);
         }
         finally { if (placement is null && applied.Life == 0) ClearAcceptedKillSkill(player); }
     }

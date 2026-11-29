@@ -64,6 +64,7 @@ static partial class Game
         int radius = SkillRadius(player, own, spell: true, effect);
         return new(dps, seconds, radius, id == "ContagionAltX" ? 0.75 : 1, skillId, Caster: player)
         {
+            Loot = KillLootSupport.Read(own),
             SpreadOnHitChance = id == "ContagionAltY" ? Own(Stat.ContagionSpreadOnHitAffectedEnemyPct) : 0,
         };
     }
@@ -395,8 +396,10 @@ static partial class Game
                     double fraction = Math.Min(1.0, (double)m.Life / damage);
                     // The kill and its owner-only gains (Rampage, Vaal soul, the kill itself) go to the owner of the
                     // application whose damage landed it, never to this connection for running the world.
-                    var owner = DotOwner(player, dot.WinnerAt(fraction)?.Caster);
-                    Commit(id, m, damage, owner, by, chaos: true);
+                    var winner = dot.WinnerAt(fraction);
+                    var owner = DotOwner(player, winner?.Caster);
+                    double lootAt = Math.BitDecrement(dot.SampleTime(fraction));
+                    Commit(id, m, damage, owner, by, chaos: true, lootAt: lootAt, loot: dot.EarliestLootAt(lootAt));
                     // Its own damage killed it partway through the tick: what affected it then spreads, with the
                     // time it had left then (also when this tick ended it).
                     if (m.Life == 0) dot.Died(fraction);
@@ -426,7 +429,7 @@ static partial class Game
                 }
             }
 
-            void Commit(uint id, SpawnedMonster m, int damage, Player? owner, string effect, bool chaos)
+            void Commit(uint id, SpawnedMonster m, int damage, Player? owner, string effect, bool chaos, double? lootAt = null, DegenLootSource? loot = null)
             {
                 if (damage <= 0) return;
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos, AreaTime(player));
@@ -437,6 +440,7 @@ static partial class Game
                 if (m.Life == 0)
                 {
                     if (owner is null) CaptureLootAilmentsAtDeath(m, now);
+                    RecordDegenLoot(m, lootAt ?? now, loot);
                     m.Dead = true;
                     CleanupDeadMonsterLocked(player.Area, id, m);
                     m.LastHitBy = owner;

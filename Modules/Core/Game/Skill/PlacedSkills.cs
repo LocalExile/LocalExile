@@ -1339,7 +1339,8 @@ public static partial class Game
                     id == arcSplit.Primary ? placed.At : centre, now, mitigated, damage, critical, hit.Life);
             else if ((shockNova?.Session ?? cascade?.Session ?? ruinSession) is { } areaSession)
                 WriteSpellProxyHit(areaSession, placed.Id, 0xffff, id, m, centre, now, mitigated, damage, critical, hit.Life);
-            CommitAcceptedHitLocked(player, id, m, hit, damage, now, arcSplit is null ? "trap/mine" : "placed Arc", playerKill: false);
+            CommitAcceptedHitLocked(player, id, m, hit, damage, now, arcSplit is null ? "trap/mine" : "placed Arc", playerKill: false,
+                skill: placed.Own);
             if (bearTarget is not null)
                 BearTrapOnHitLocked(m, damage, now, n => GolemStat(playerStats, n), n => GolemStat(placed.Own, n));
         }

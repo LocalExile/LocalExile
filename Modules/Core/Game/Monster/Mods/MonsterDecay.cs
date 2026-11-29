@@ -68,7 +68,8 @@ public static partial class Game
         }
         double dps = basis * Math.Max(0, 1 + increased / 100) * Math.Max(0, 1 + multiplier / 100) * more
             * HitRollsFor(caster).DamageFactor;
-        ApplyDecayToMonsterLocked(player, id, target, dps, now, contact.Source == 0 ? player.Id : contact.Source);
+        ApplyDecayToMonsterLocked(player, id, target, dps, now, contact.Source == 0 ? player.Id : contact.Source,
+            KillLootSupport.Read(skill));
     }
 
     static void ApplyMinionDecayLocked(Player player, GolemState.Golem fighter, GolemState.Ability ability,
@@ -80,14 +81,15 @@ public static partial class Game
         var (_, supportedDps, _) = GolemHazardDamage(player, fighter, now, basis, area: false);
         double dps = effects.OverTime(supportedDps, DamageType.Chaos)
             * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
-        ApplyDecayToMonsterLocked(player, id, target, dps, now, fighter.Id);
+        ApplyDecayToMonsterLocked(player, id, target, dps, now, fighter.Id, KillLootSupport.Read(ability.Stats));
     }
 
-    static void ApplyDecayToMonsterLocked(Player player, uint id, SpawnedMonster target, double dps, double now, uint source)
+    static void ApplyDecayToMonsterLocked(Player player, uint id, SpawnedMonster target, double dps, double now, uint source,
+        KillLootSupport loot)
     {
         var decay = target.Decay;
         decay.SetExpiryRate(now, target.RecipientDebuffRate);
-        if (!decay.Add(now, dps, MonsterDecaySeconds)) return;
+        if (!decay.Add(now, dps, MonsterDecaySeconds, loot)) return;
         player.Area.ActiveDecayMonsters.Add(id);
         ShowDot(player, id, ref decay.Buff, ref decay.BuffSource,
             new(DecayBuffRow, source, U68: Buff.Seconds(decay.RemainingBase(now))));

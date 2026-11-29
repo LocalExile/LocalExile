@@ -66,11 +66,13 @@ public static partial class Game
                     CriticalMin = poison.CriticalMin * factor, CriticalMax = poison.CriticalMax * factor } };
         }
         var packets = new List<byte[]>();
+        var loot = KillLootSupport.Read(own);
         double igniteMore = controlledBlaze ? ControlledBlazeIgniteFactor(
             GolemStat(own, Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinal),
             GolemStat(own, Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinalMaximum), recentIgnites) : 1;
         var ignite = profile.Ignite with
         {
+            Loot = loot,
             Chance = ActorScale.Saturate((long)profile.Ignite.Chance + target.Effects[Stat.ChanceToBeIgnitedPct]),
             Seconds = profile.Ignite.Seconds * MonsterIgnites.SelfDuration(n => target.Effects[n]),
             Min = profile.Ignite.Min * igniteMore, Max = profile.Ignite.Max * igniteMore,
@@ -90,7 +92,7 @@ public static partial class Game
             ApplyIgniteFirePenaltyLocked(target, ignite, now);
             ShowDotBuffLocked(player, id, target.Ignites, IgnitedBuffRow, now);
         }
-        if (BleedOnHitLocked(player, id, target, profile.Bleed, critical, now, reflect: false, playerOwned: false)
+        if (BleedOnHitLocked(player, id, target, profile.Bleed with { Loot = loot }, critical, now, reflect: false, playerOwned: false)
             is { } bleeding) packets.AddRange(bleeding);
         if (profile.Poison.Seconds > 0 && profile.PoisonChance > 0 && RandomRolls.Chance(profile.PoisonChance, 100, AreaRng(player))
             && target.Effects[Stat.CannotBePoisoned] == 0 && !RandomRolls.Chance(target.Effects[Stat.AvoidPoisonPct], 100, AreaRng(player)))
@@ -99,7 +101,7 @@ public static partial class Game
             double min = critical ? p.CriticalMin : p.Min, max = critical ? p.CriticalMax : p.Max;
             double dps = min + (Math.Max(min, max) - min) * AreaRng(player).NextDouble();
             if (ApplyHitPoisonsLocked(target.Poisons, now, dps, p.Seconds * MonsterPoisons.SelfDuration(n => target.Effects[n]),
-                profile.AdditionalPoisons))
+                profile.AdditionalPoisons, loot: loot))
                 player.Area.ActivePoisonMonsters.Add(id);
         }
         foreach (var packet in packets) player.Minions.OutputQueue.Add(new(packet, null));

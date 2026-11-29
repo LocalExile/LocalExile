@@ -475,10 +475,7 @@ public static partial class Game
                 player.RecentEvents.RecordCriticalOutcome(now, critical, attack: true);
                 if (ElementalOverloadCritLocked(player, skillId, null, playerStats, critical) is { } eoBuff)
                     ProjectilesFor(player).Packet(eoBuff, $"elemental overload on skill 0x{skillId:x4}");
-                if (global::Stat.BaseKilledMonsterDroppedItemQuantityPlusPct is var quantityKey)
-                    m.KilledWithItemQuantityPct = skillStats.GetValueOrDefault(quantityKey);
-                if (global::Stat.BaseKilledMonsterDroppedItemRarityPlusPct is var rarityKey)
-                    m.KilledWithItemRarityPct = skillStats.GetValueOrDefault(rarityKey);
+                KillLootSupport.Read(skillStats).Record(m);
                 SoulEaterHit(player, m);
                 if (hit.Life == 0)
                 {

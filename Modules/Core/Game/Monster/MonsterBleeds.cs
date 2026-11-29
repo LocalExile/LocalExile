@@ -78,7 +78,7 @@ public static partial class Game
             dance ? 0 : (int)Math.Clamp((long)aggravate + get(Stat.AggravateBleedingOnAttackCritChancePct), 0, 100),
             !dance && get(Stat.AggravateInflictedBleeding) != 0, rupture,
             NeverFromCrit: get(Stat.KeystoneElementalOverload) != 0,
-            OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0);
+            OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0) { Loot = KillLootSupport.Read(get) };
     }
 
     /// <summary>A skill's bleed, as <see cref="SupportedIgnite"/>: none for a spell; the swung weapon

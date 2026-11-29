@@ -10,7 +10,7 @@ public static partial class Game
         var settings = MonsterIgnites.Settings.From(rows, hand, get, get(Stat.BaseElementalStatusAilmentDurationPlusPct));
         double factor = Math.Max(0, 1 + get(Stat.EmberglowIgniteDurationPlusPctFinal) / 100d)
             * Math.Max(0, 1 + get(Stat.UniqueReplicaVolkuursGuidanceIgniteDurationPlusPctFinal) / 100d);
-        return settings with { Seconds = settings.Seconds * factor };
+        return settings with { Seconds = settings.Seconds * factor, Loot = KillLootSupport.Read(get) };
     }
 
     /// <summary>BuffDefinitions row 0 <c>ignited</c> ("You're on fire", BuffVisuals 2: the burning flames).</summary>
@@ -419,7 +419,10 @@ public static partial class Game
                                 set.Accrue(boundary, factor(m, Math.BitDecrement(boundary)));
                         sample = Math.BitDecrement(now);
                     }
-                    damage = set.Advance(now, factor(m, sample), aggravated?.Invoke(m, sample) ?? 0);
+                    bool shieldProtects = !chaos || m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0
+                        || m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] != 0;
+                    double damageToKill = m.Life + (shieldProtects ? (double)MonsterEnergyShieldOf(m).Current : 0);
+                    damage = set.Advance(now, factor(m, sample), aggravated?.Invoke(m, sample) ?? 0, out _, damageToKill);
                 }
                 if (!set.Burning) EndDot(player, id, ref set.Buff, set.BuffSource);
                 if (set.Idle) (done ??= []).Add(id);
@@ -434,6 +437,7 @@ public static partial class Game
                     CleanupDeadMonsterLocked(player.Area, id, m);
                     CollectVaalSoulAtDeathLocked(player, m);
                     EndDot(player, id, ref set.Buff, set.BuffSource);
+                    RecordDegenLoot(m, set.DamageLoot is null ? now : set.DamageLootAt, set.DamageLoot);
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }

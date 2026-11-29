@@ -1148,12 +1148,7 @@ public static partial class Game
                 && (critical || hit.Value.Life == 0))
                 TriggerKineticFluxLocked(Player, this, shot.SourceSkill, driver, critical, hit.Value.Life == 0,
                     target.Walk.Position(at), at);
-            // Item Quantity Support: the kill's loot rolls read the supported skill's share.
-            if (Stat.BaseKilledMonsterDroppedItemQuantityPlusPct is var quantityKey)
-                target.KilledWithItemQuantityPct = shot.SkillStats.GetValueOrDefault(quantityKey);
-            // Item Rarity Support: the same kill's drops read the skill's rarity share.
-            if (Stat.BaseKilledMonsterDroppedItemRarityPlusPct is var rarityKey)
-                target.KilledWithItemRarityPct = shot.SkillStats.GetValueOrDefault(rarityKey);
+            KillLootSupport.Read(shot.SkillStats).Record(target);
             // Soul Ascension: this player hit on a rare or unique enemy eats a soul (its own cooldown).
             SoulEaterHit(Player, target);
             if (shot.WeaponAttack && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)

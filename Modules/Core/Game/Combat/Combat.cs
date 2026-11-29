@@ -4898,11 +4898,7 @@ public static partial class Game
                         if (pestilentStrike && !splashMore.ContainsKey(id))
                             MarkPestilentStrike(player, id, m, gem.Effect, skillStats, playerStats, at);
                         if (hammer is null) hammerTargets.Add((id, m.Walk.Position(at)));
-                        // Item Quantity Support: the kill's loot rolls read the supported skill's share.
-                        if (global::Stat.BaseKilledMonsterDroppedItemQuantityPlusPct is var quantityKey)
-                            m.KilledWithItemQuantityPct = skillStats.GetValueOrDefault(quantityKey);
-                        if (global::Stat.BaseKilledMonsterDroppedItemRarityPlusPct is var rarityKey)
-                            m.KilledWithItemRarityPct = skillStats.GetValueOrDefault(rarityKey);
+                        KillLootSupport.Read(skillStats).Record(m);
                         if (ownerContact) SoulEaterHit(player, m);
                         if (ownerContact && weaponAttack)
                         {

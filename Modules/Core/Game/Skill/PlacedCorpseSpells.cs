@@ -152,7 +152,7 @@ public static partial class Game
                 }
                 if (!playerHit) OwnedKillLocked(monster, accepted.Life);
                 CommitAcceptedHitLocked(Player, id, monster, accepted, damage, now,
-                    minionExplosion ? "Bodyswap minion explosion" : "corpse explosion", playerKill: playerHit);
+                    minionExplosion ? "Bodyswap minion explosion" : "corpse explosion", playerKill: playerHit, skill: own);
             }
         }
     }

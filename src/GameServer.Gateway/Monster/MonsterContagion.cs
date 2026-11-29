@@ -15,6 +15,7 @@ public sealed class MonsterContagion
         string? SpreadAo = null, Player? Caster = null)
     {
         public int SpreadOnHitChance { get; init; }
+        public KillLootSupport Loot { get; init; }
     }
 
     // Each application counts from Start (when it landed) to Until.
@@ -27,6 +28,16 @@ public sealed class MonsterContagion
 
     /// <summary>The strongest application affecting the monster at the last advance; null when none is.</summary>
     public Cast? Active => Strongest(instances, last)?.Cast;
+
+    public DegenLootSource? EarliestLootAt(double now)
+    {
+        DegenLootSource? earliest = null;
+        foreach (var effect in instances)
+            earliest = DegenLootSource.Include(earliest, effect.Start, effect.Until, now, effect.Cast.Loot);
+        foreach (var effect in ended)
+            earliest = DegenLootSource.Include(earliest, effect.Start, effect.Until, now, effect.Cast.Loot);
+        return earliest;
+    }
 
     public (Cast Cast, double Until)? ApplicationAt(double now) => Strongest(instances, now) is { } active
         ? (active.Cast, active.Until) : null;
@@ -128,9 +139,11 @@ public sealed class MonsterContagion
 
     /// <summary>The application that dealt the last Advance's damage at <paramref name="fraction"/> of its interval (the
     /// strongest then, also one that ended in that Advance): the one whose damage killed the monster.</summary>
+    public double SampleTime(double fraction) => previous + Math.Clamp(fraction, 0, 1) * (last - previous);
+
     public Cast? WinnerAt(double fraction)
     {
-        double at = previous + Math.Clamp(fraction, 0, 1) * (last - previous);
+        double at = SampleTime(fraction);
         // At an application's very end it is no longer active; the one dealing just before then won.
         var all = instances.Concat(ended);
         return (Strongest(all, at) ?? Strongest(all, Math.BitDecrement(at)))?.Cast;
