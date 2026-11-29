@@ -122,6 +122,10 @@ public sealed class RitualEncounter
 
         public List<RitualFavours.Offer> Offers = [];
         public readonly HashSet<uint> ShopSentTo = [];
+        // Players the 0x0167 -> 0x0166 entry pair already went out to: via EnterMessages on re-entry /
+        // join, or via Placed on first entry. The pair carries no 0x00c0 stock; the stock is sent only
+        // when the favour window opens (HandleOpen) or by the Entered safety net below.
+        public readonly HashSet<uint> EntryPairSentTo = [];
         public double Now;
         public double ScanAt;
         public double RevealAt;
@@ -388,8 +392,15 @@ public sealed class RitualEncounter
         return null;
     }
 
-    public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player) =>
-        Of(player) is { Altars.Count: > 0 } state ? Entry(state) : [];
+    public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player)
+    {
+        if (Of(player) is not { Altars.Count: > 0 } state) return [];
+        // Re-entry / join: the state already exists when SendPlayer gathers this list, so the pair goes
+        // out here. Mark it so Placed / Entered do not send it again for this player.
+        // EnterMessages runs on the joiner's connection, Placed on the populating one: the set is shared, so lock it.
+        lock (state.EntryPairSentTo) state.EntryPairSentTo.Add(player.Id);
+        return Entry(state);
+    }
 
     static IEnumerable<(string Log, byte[] Message)> Entry(State state)
     {
@@ -405,7 +416,15 @@ public sealed class RitualEncounter
         if (IsOwner(player, state))
             await SendPlayerQuestFlags(player, "0x02bc player quest flags (Ritual owner)");
         await RitualFavours.SyncSavedRewardsInventory(player);
-        await RitualFavours.SendShopState(player, state, openWindow: false);
+        // First entry only: SendPlayer gathered EnterMessages before PopulateArea created the state, so
+        // Entry sent nothing. Send the official pair (0x0167 -> 0x0166, once each) here, without the
+        // 0x00c0 stock. Placed runs only when Populate creates the state, so on re-entry / join this
+        // never runs; the Add guard is a second lock against a double send.
+        bool first;
+        lock (state.EntryPairSentTo) first = state.EntryPairSentTo.Add(player.Id);
+        if (first)
+            foreach (var (log, message) in Entry(state))
+                await Send(player, message, log);
     }
 
     static Altar MakeAltar((int X, int Y) cell, RitualTables.Rune rune, int level, Random rng)
@@ -427,7 +446,12 @@ public sealed class RitualEncounter
         {
             await Sync(player, state);
             await RitualFavours.SyncSavedRewardsInventory(player);
-            if (!state.ShopSentTo.Contains(player.Id))
+            // Safety net only: send the full shop state if this player got neither the entry pair
+            // (EnterMessages on re-entry / join, Placed on first entry) nor a previous shop state.
+            // A joiner already got the pair via EnterMessages, so this must not fire for them.
+            bool hadPair;
+            lock (state.EntryPairSentTo) hadPair = state.EntryPairSentTo.Contains(player.Id);
+            if (!state.ShopSentTo.Contains(player.Id) && !hadPair)
                 await RitualFavours.SendShopState(player, state, openWindow: false);
             foreach (var altar in state.Altars)
                 if (altar.Shown && altar.Interactable != 0 && altar.State >= Ready)
