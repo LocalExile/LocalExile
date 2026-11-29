@@ -183,7 +183,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
             : new[] { PlayerInventories.MainInventory };
 
         IReadOnlyDictionary<byte, PlayerInventories.Stacking>? stacked = null;
-        var removed = ClaimAvailable(player, session, [entry], _ =>
+        bool remove = ClaimOne(player, session, entry, () =>
         {
             var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: true);
             if (preview.Values.Min(s => s.Left) > 0) return false;
@@ -193,7 +193,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
 
         if (stacked is null)
         {
-            if (removed.Count > 0) await NotifyClaimedEntriesAsync(player, session, removed);
+            if (remove) await NotifyClaimedEntriesAsync(player, session, [entry]);
             return true;
         }
 
@@ -224,7 +224,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         uint maskedInv = cmd.DstInventoryId & 0xc01fffffu;
         if (PlayerInventories.Row(maskedInv) is not byte row)
         {
-            RestoreEntries(session, [entry]);
+            RestoreEntry(session, entry);
             return true;
         }
 
@@ -234,7 +234,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
 
         if (LevelTooLow(player, row, rewardItem) is { } low)
         {
-            RestoreEntries(session, [entry]);
+            RestoreEntry(session, entry);
             if (player.Commands is { } cmds) await cmds.Reply(low);
             return true;
         }
@@ -242,24 +242,25 @@ public sealed class VillageRewardsService(IOperationsHost host)
         // Direct placement into passive jewel sockets must go through Items.PlaceItem (allocation/cluster/limit checks).
         if (row == PlayerInventories.PassiveJewels)
         {
-            RestoreEntries(session, [entry]);
+            RestoreEntry(session, entry);
             return true;
         }
 
         bool allowDisplace = row is >= 1 and <= 11 or 14 or 15 or 102;
-        var displacedPreview = row == PlayerInventories.Cursor
+        bool checkPlacement = row != PlayerInventories.Cursor && GameEvents.InventoryPlacementRefusal.Any;
+        var preview = !checkPlacement
             ? null
-            : items.PreviewPurchase(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, expandedAllowed, allowDisplace)?.Displaced;
-        if (GameEvents.FirstInventoryRefusal(player, row, rewardItem, displacedPreview, (byte)cmd.X, (byte)cmd.Y) is not null)
+            : items.PreviewPurchase(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, expandedAllowed, allowDisplace);
+        if (GameEvents.FirstInventoryRefusal(player, row, rewardItem, preview?.Displaced, (byte)cmd.X, (byte)cmd.Y) is not null)
         {
-            RestoreEntries(session, [entry]);
+            RestoreEntry(session, entry);
             return true;
         }
 
         if (row == PlayerInventories.Cursor)
         {
             InventoryItem? added = null;
-            var removed = ClaimAvailable(player, session, [entry], _ =>
+            bool remove = ClaimOne(player, session, entry, () =>
             {
                 if (items.Items(PlayerInventories.Cursor).Count > 0) return false;
                 added = items.Add(PlayerInventories.Cursor, 0, 0, rewardItem);
@@ -268,19 +269,20 @@ public sealed class VillageRewardsService(IOperationsHost host)
             if (added is not null)
                 await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
                     items.NextRevision(PlayerInventories.Cursor), [], [added]), "0x00bf village reward to cursor");
-            if (removed.Count > 0) await NotifyClaimedEntriesAsync(player, session, removed);
+            if (remove) await NotifyClaimedEntriesAsync(player, session, [entry]);
             return true;
         }
 
         PlayerInventories.Placement? placement = null;
-        var removedEntries = ClaimAvailable(player, session, [entry], _entry =>
+        bool removeFromPage = ClaimOne(player, session, entry, () =>
         {
+            if (checkPlacement && preview is null) return false;
             placement = items.PlaceIncoming(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, out _, expandedAllowed, allowDisplace);
             return placement is not null;
         });
         if (placement is null)
         {
-            if (removedEntries.Count > 0) await NotifyClaimedEntriesAsync(player, session, removedEntries);
+            if (removeFromPage) await NotifyClaimedEntriesAsync(player, session, [entry]);
             return true;
         }
 
@@ -324,7 +326,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         uint maskedInv = cmd.DstInventoryId & 0xc01fffffu;
         if (PlayerInventories.Row(maskedInv) is not byte targetRow)
         {
-            RestoreEntries(session, [entry]);
+            RestoreEntry(session, entry);
             return true;
         }
 
@@ -332,19 +334,19 @@ public sealed class VillageRewardsService(IOperationsHost host)
         var rewardItem = entry.InvItem.Item;
         if (GemRequirementsUnmetAt(player, rewardItem, null, targetItemId: cmd.TargetItemId) is not null)
         {
-            RestoreEntries(session, [entry]);
+            RestoreEntry(session, entry);
             return true;
         }
 
         (InventoryItem Host, InventoryItem? Displaced)? result = null;
-        var removed = ClaimAvailable(player, session, [entry], _entry =>
+        bool remove = ClaimOne(player, session, entry, () =>
         {
             result = items.SocketItem(targetRow, cmd.TargetItemId, (int)cmd.SocketIndex, rewardItem, ShapeOf, items.NewItemId, out _);
             return result is not null;
         });
         if (result is not var (updatedHost, displacedGem))
         {
-            if (removed.Count > 0) await NotifyClaimedEntriesAsync(player, session, removed);
+            if (remove) await NotifyClaimedEntriesAsync(player, session, [entry]);
             return true;
         }
 
@@ -436,12 +438,19 @@ public sealed class VillageRewardsService(IOperationsHost host)
             all = session.ByItemId.Values.ToList();
             session.ByItemId.Clear();
         }
-        host.MutateSnapshot(session.Account, session.League, snap =>
+        try
         {
-            var remaining = snap.RewardItems
-                .Where(r => !session.OpenedRows.Contains(r)).ToList();
-            return (remaining.Count == snap.RewardItems.Count ? null : snap with { RewardItems = remaining }, remaining.Count);
-        }, persistNow: true);
+            host.MutateRewardItems(session.Account, session.League, rows =>
+            {
+                var remaining = rows.Where(r => !session.OpenedRows.Contains(r)).ToList();
+                return remaining.Count == rows.Count ? null : remaining;
+            });
+        }
+        catch
+        {
+            RestoreEntries(session, all);
+            throw;
+        }
         await NotifyClaimedEntriesAsync(player, session, all);
         return true;
     }
@@ -460,6 +469,11 @@ public sealed class VillageRewardsService(IOperationsHost host)
         return true;
     }
 
+    static void RestoreEntry(OpenRewardSession session, RewardEntry entry)
+    {
+        lock (session.Gate) session.ByItemId[entry.InvItem.Id] = entry;
+    }
+
     static void RestoreEntries(OpenRewardSession session, IReadOnlyList<RewardEntry> entries)
     {
         lock (session.Gate)
@@ -471,6 +485,36 @@ public sealed class VillageRewardsService(IOperationsHost host)
 
     // Reward rows are immutable and both town hosts preserve their instances across snapshot copies.
     // A later shipment can reuse both the numeric ID and the serialized item after the old slot empties.
+    bool ClaimOne(Player player, OpenRewardSession session, RewardEntry entry, Func<bool> tryPlace)
+    {
+        bool refused = false;
+        try
+        {
+            host.MutateRewardItems(session.Account, session.League, rows =>
+            {
+                int index = 0;
+                while (index < rows.Count && !ReferenceEquals(rows[index], entry.Row)) index++;
+                if (index == rows.Count) return null; // Another session already removed it.
+                if (!tryPlace())
+                {
+                    refused = true;
+                    return null;
+                }
+                Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+                var remaining = rows.ToList();
+                remaining.RemoveAt(index);
+                return remaining;
+            });
+        }
+        catch
+        {
+            RestoreEntry(session, entry);
+            throw;
+        }
+        if (refused) RestoreEntry(session, entry);
+        return !refused;
+    }
+
     List<RewardEntry> ClaimAvailable(Player player, OpenRewardSession session,
         IReadOnlyList<RewardEntry> candidates, Func<RewardEntry, bool> tryPlace)
     {
@@ -478,9 +522,9 @@ public sealed class VillageRewardsService(IOperationsHost host)
         var left = new List<RewardEntry>();
         try
         {
-            host.WithTownTransaction(session.Account, session.League, () => host.MutateSnapshot(session.Account, session.League, snap =>
+            host.MutateRewardItems(session.Account, session.League, rows =>
             {
-                var remaining = new HashSet<VillageStore.RewardItemRow>(snap.RewardItems, ReferenceEqualityComparer.Instance);
+                var remaining = new HashSet<VillageStore.RewardItemRow>(rows, ReferenceEqualityComparer.Instance);
                 foreach (var entry in candidates)
                 {
                     if (remaining.Contains(entry.Row))
@@ -495,11 +539,11 @@ public sealed class VillageRewardsService(IOperationsHost host)
                     // The item was granted here or previously taken by another session. Remove it from this client's page.
                     removed.Add(entry);
                 }
-                if (remaining.Count == snap.RewardItems.Count) return (null, false);
+                if (remaining.Count == rows.Count) return null;
                 // An active character keeps inventory writes in memory until leaving the area.
                 Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
-                return (snap with { RewardItems = snap.RewardItems.Where(remaining.Contains).ToList() }, true);
-            }));
+                return rows.Where(remaining.Contains).ToList();
+            });
         }
         catch
         {

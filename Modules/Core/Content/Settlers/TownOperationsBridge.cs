@@ -85,6 +85,26 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
         lock (state.Gate) (_dbOverride ?? Saves.Db).Atomically(work);
     }
 
+    public void MutateRewardItems(string account, string league,
+        Func<IReadOnlyList<VillageStore.RewardItemRow>, List<VillageStore.RewardItemRow>?> change)
+    {
+        var state = StateFor(account, league);
+        var db = _dbOverride ?? Saves.Db;
+        lock (state.Gate) db.Atomically(() =>
+        {
+            if (change(state.RewardItems) is not { } next) return;
+            VillageStore.SaveRewardItems(db, state.Account, state.League, next);
+            var before = state.RewardItems.ToArray();
+            db.OnRollback(() =>
+            {
+                state.RewardItems.Clear();
+                state.RewardItems.AddRange(before);
+            });
+            state.RewardItems.Clear();
+            state.RewardItems.AddRange(next);
+        });
+    }
+
     void RestoreOnRollback(VillageTownState state, Action restore)
     {
         bool dirty = state.Dirty;

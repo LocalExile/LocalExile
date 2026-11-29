@@ -319,16 +319,7 @@ public static class VillageStore
             c.ExecuteNonQuery();
         }
 
-        DeleteScoped(db, "village_reward_items", a, l);
-        foreach (var row in snapshot.RewardItems)
-        {
-            using var c = db.Command(
-                "INSERT INTO village_reward_items (account, league, source_kind, source_index, slot_x, slot_y, item_json) " +
-                "VALUES ($a, $l, $sk, $si, $x, $y, $ij)",
-                ("$a", a), ("$l", l), ("$sk", row.SourceKind), ("$si", row.SourceIndex),
-                ("$x", row.SlotX), ("$y", row.SlotY), ("$ij", row.ItemJson));
-            c.ExecuteNonQuery();
-        }
+        SaveRewardItems(db, a, l, snapshot.RewardItems);
 
         DeleteScoped(db, "village_disenchant_queue", a, l);
         foreach (var row in snapshot.DisenchantQueue)
@@ -338,6 +329,21 @@ public static class VillageStore
                 "VALUES ($a, $l, $s, $id, $dt, $dg, $dur, $el)",
                 ("$a", a), ("$l", l), ("$s", row.SlotIndex), ("$id", row.ItemId),
                 ("$dt", row.DustTotal), ("$dg", row.DustGranted), ("$dur", row.DurationSeconds), ("$el", row.ElapsedSeconds));
+            c.ExecuteNonQuery();
+        }
+    });
+
+    /// <summary>Replaces the reward rows for one account and league, preserving their order.</summary>
+    public static void SaveRewardItems(SaveDatabase db, string account, string league, IReadOnlyList<RewardItemRow> rows) => db.Atomically(() =>
+    {
+        DeleteScoped(db, "village_reward_items", account, league);
+        foreach (var row in rows)
+        {
+            using var c = db.Command(
+                "INSERT INTO village_reward_items (account, league, source_kind, source_index, slot_x, slot_y, item_json) " +
+                "VALUES ($a, $l, $sk, $si, $x, $y, $ij)",
+                ("$a", account), ("$l", league), ("$sk", row.SourceKind), ("$si", row.SourceIndex),
+                ("$x", row.SlotX), ("$y", row.SlotY), ("$ij", row.ItemJson));
             c.ExecuteNonQuery();
         }
     });
