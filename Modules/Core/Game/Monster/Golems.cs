@@ -451,6 +451,7 @@ public static partial class Game
             Limit = limit, SummonedAt = summonedAt, Utility = MinionOfferingStats(player, preparedNow),
             FreshMeatUntil = replacingOld?.FreshMeatUntil ?? (freshMeat > 0 ? preparedNow + freshMeat : 0),
         };
+        ApplyMinionRadiantFaith(player, probe, preparedNow);
         var mods = GolemModifiers(player, probe, playerStats, preparedNow);
         var pools = GolemPools.Calculate(Monsters, variety, level, probe, playerStats, mods.Effects);
         uint transportMaximum = pools.Fatal ? 1 : pools.MaximumLife;
@@ -533,7 +534,11 @@ public static partial class Game
                 m.NoRewards = true; m.Aggro = true;
                 if (!arrival) player.Golems.LastSummoned = committed;
                 player.Golems.RefreshAt = 0;
-                if (!pools.Fatal) PresentTransferredGolemDotBuffsLocked(player, probe, committed);
+                if (!pools.Fatal)
+                {
+                    PresentTransferredGolemDotBuffsLocked(player, probe, committed);
+                    TrackMinionRadiantFaith(player, probe);
+                }
                 if (pools.Fatal) GolemDieLocked(player, probe, committed, emitLife: false);
                 else ReconcileGuardianBlessingLocked(player);
             });
@@ -745,6 +750,7 @@ public static partial class Game
                     continue;
                 }
                 golem.Own = new(gem.Stats); golem.GemLevel = gem.Level; golem.Quality = gem.Quality;
+                ApplyMinionRadiantFaith(player, golem, now);
                 golem.Limit = GolemRosterLimit(gem.Stats, playerStats);
                 int level = GolemStat(gem.Stats, Stat.BaseDisplayMinionActorLevel);
                 if (level != golem.Monster.Level)

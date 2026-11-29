@@ -291,6 +291,38 @@ public sealed class RadiantFaithAndMtxTests
             Assert.True(player.Area.Monsters[913].Life < 100000);
             Assert.True(player.Area.Monsters[914].Life < 100000);
         }
+
+        // 3. Statue Skeleton MTX (RaisedSkeletonStatue, effect 10857 MonsterQuickDodgeRun) keeps aggressive dash and
+        //    never treats 10857 as a regular melee attack.
+        using (var f = new TriggeredSummonTests.Fixture())
+        {
+            const uint statueMtxHash = 3563328036u;
+            var player = f.Player;
+            player.Walk.Teleport(100, 100, 0);
+            f.Equip(("Summon Skeletons", 20));
+            var skelGem = Assert.Single(Game.GemSkillEffects(player));
+            var statueRecord = Assert.IsType<InstanceMicrotransactions.Record>(Game.Mtx.ByHash(statueMtxHash));
+            CharacterSaves.SetSkillCosmetic(Program.CharacterName(player), skelGem.Gem, 0,
+                new CharacterSaves.SavedCosmetic(statueRecord.Id, 0, statueMtxHash));
+
+            uint skelId = await f.Summon("SummonSkeletons", 0);
+            Assert.NotEqual(0u, skelId);
+            var statue = player.Summons.Fighters[skelId];
+            Assert.Equal("Metadata/Monsters/RaisedSkeletons/RaisedSkeletonStatue", statue.Monster.Variety?.Id);
+            Assert.Contains(statue.Abilities, a => a.Effect == 10857);
+
+            player.Area.Monsters[915] = new("close", new(103, 100, 0), 100, 3, 100000) { Hostile = true };
+            statue.Monster.Walk.Teleport(100, 100, 0);
+            Game.GolemStepLocked(player, statue, 1);
+            Assert.Equal(406, statue.Pending?.Ability.Effect);
+
+            statue.Pending = null;
+            statue.Monster.BusyUntil = 0;
+            statue.Own[Stat.MinionLargerAggroRadius] = 1;
+            player.Area.Monsters[915].Walk.Teleport(125, 100, 2);
+            Game.GolemStepLocked(player, statue, 2);
+            Assert.Equal(10857, statue.Pending?.Ability.Effect);
+        }
     }
 
     static async Task VerifyRagingSpiritArtAndSingleSpectreRefresh()

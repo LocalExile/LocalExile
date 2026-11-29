@@ -180,8 +180,14 @@ public static partial class Game
     static IReadOnlyDictionary<uint, int> MinionOwnerBaseSources(Player player) =>
         player.StatSourcesCache?.Sources ?? CharacterStatSources(player).Stats;
 
-    internal static void ApplyMinionRadiantFaith(Player owner, GolemState.Golem minion, double now,
-        bool refreshIfChanged = false, IReadOnlyDictionary<uint, int>? playerStats = null)
+    internal static void ApplyMinionRadiantFaith(Player owner, GolemState.Golem minion, double now)
+    {
+        IReadOnlyDictionary<uint, int>? playerStats = null;
+        ApplyMinionRadiantFaithCore(owner, minion, now, refreshIfChanged: false, ref playerStats);
+    }
+
+    static void ApplyMinionRadiantFaithCore(Player owner, GolemState.Golem minion, double now,
+        bool refreshIfChanged, ref IReadOnlyDictionary<uint, int>? playerStats)
     {
         bool ownerActive = !owner.Closed && !owner.LeavingArea && owner.PlayerLife > 0 && !InTown(owner);
         int ownerArmour = 0, ownerEs = 0;
@@ -237,7 +243,7 @@ public static partial class Game
         }
 
         if (refreshIfChanged && (armourDelta != 0 || esDelta != 0))
-            RefreshGolemLocked(owner, minion, playerStats ?? CharacterPlayerStats(owner), now);
+            RefreshGolemLocked(owner, minion, playerStats ??= CharacterPlayerStats(owner), now);
     }
 
     internal static void TrackMinionRadiantFaith(Player owner, GolemState.Golem minion)
@@ -306,9 +312,9 @@ public static partial class Game
             ? HasRadiantFaithSource(cachedSources)
             : HasRadiantFaithSource(MinionOwnerBaseSources(player));
         bool peersActive = Volatile.Read(ref ActiveRadiantFaithCount) > 0;
-        bool hasActiveMinions = PruneStaleRadiantFaithMinions(player);
+        bool hasTrackedMinions = PlayerMinionRadiantFaith.TryGetValue(player, out var tracked) && tracked.CountedMinions.Count > 0;
 
-        if (!hasState && !hasOwnSource && !peersActive && !hasActiveMinions)
+        if (!hasState && !hasOwnSource && !peersActive && !hasTrackedMinions)
             return;
 
         var sources = StatSourceValues(player);
@@ -338,21 +344,27 @@ public static partial class Game
             }
         }
 
-        if ((peersActive || hasActiveMinions || selfArmour > 0 || selfEs > 0)
-            && player.Golems.All.Count + player.Summons.Fighters.Count + player.Reservations.Fighters.Count > 0)
+        if (hasTrackedMinions || peersActive || selfArmour > 0 || selfEs > 0)
         {
-            IReadOnlyDictionary<uint, int>? playerStats = null;
-            IReadOnlyDictionary<uint, int> Stats() => playerStats ??= CharacterPlayerStats(player);
-
-            foreach (var g in player.Golems.All.Values)
-                if (!g.Monster.Dead && g.Monster.Life > 0)
-                    ApplyMinionRadiantFaith(player, g, now, refreshIfChanged: true, Stats());
-            foreach (var s in player.Summons.Fighters.Values)
-                if (!s.Monster.Dead && s.Monster.Life > 0)
-                    ApplyMinionRadiantFaith(player, s, now, refreshIfChanged: true, Stats());
-            foreach (var r in player.Reservations.Fighters.Values)
-                if (!r.Monster.Dead && r.Monster.Life > 0)
-                    ApplyMinionRadiantFaith(player, r, now, refreshIfChanged: true, Stats());
+            using (ProjectileMutation(player, advance: false))
+            {
+                if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+                bool hasActiveMinions = PruneStaleRadiantFaithMinions(player);
+                if ((peersActive || hasActiveMinions || selfArmour > 0 || selfEs > 0)
+                    && player.Golems.All.Count + player.Summons.Fighters.Count + player.Reservations.Fighters.Count > 0)
+                {
+                    IReadOnlyDictionary<uint, int>? playerStats = null;
+                    foreach (var g in player.Golems.All.Values)
+                        if (!g.Monster.Dead && g.Monster.Life > 0)
+                            ApplyMinionRadiantFaithCore(player, g, now, refreshIfChanged: true, ref playerStats);
+                    foreach (var s in player.Summons.Fighters.Values)
+                        if (!s.Monster.Dead && s.Monster.Life > 0)
+                            ApplyMinionRadiantFaithCore(player, s, now, refreshIfChanged: true, ref playerStats);
+                    foreach (var r in player.Reservations.Fighters.Values)
+                        if (!r.Monster.Dead && r.Monster.Life > 0)
+                            ApplyMinionRadiantFaithCore(player, r, now, refreshIfChanged: true, ref playerStats);
+                }
+            }
         }
     }
 

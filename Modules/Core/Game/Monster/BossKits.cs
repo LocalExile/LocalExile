@@ -1156,7 +1156,7 @@ public static class BossKits
                 : entry.MinRange;
             bool minRangeOk = minRange <= 0 || distance >= minRange;
             bool unblocked = !IsBlockedRanged(atk, rangedBlocked);
-            if (ok && melee && noCooldown && minRangeOk) return atk;
+            if (ok && melee && noCooldown && unblocked && minRangeOk) return atk;
             if (ok)
             {
                 if (noCooldown && unblocked)

@@ -307,9 +307,9 @@ public static partial class Game
             }
         }
         if (replacements.Count == 0) return;
-        foreach (var (_, _, variety, _) in replacements)
+        foreach (var (old, _, variety, _) in replacements)
             if (Monsters.Find(variety) is { Supported: true } preVariety)
-                await EnsureMonsterTypeSent(player, preVariety, replacements[0].Old.Monster.Level);
+                await EnsureMonsterTypeSent(player, preVariety, old.Monster.Level);
         bool replaced = false;
         foreach (var (old, definition, variety, aim) in replacements)
             if (await SummonFighterCore(player, old.Source, definition, aim, restoredVariety: variety, replacingOld: old) != 0)

@@ -196,7 +196,7 @@ public static partial class Game
         g.Target = target.Key;
         double distance = Dist(target.At, here);
         if (aggressive && g.Definition.Id == "SummonSkeletons"
-            && g.Abilities.FirstOrDefault(a => a.Effect == 10844) is { } dash && GolemReady(g, dash, now)
+            && g.Abilities.FirstOrDefault(a => IsSkeletonDashEffect(a.Effect)) is { } dash && GolemReady(g, dash, now)
             && g.Abilities.FirstOrDefault(a => a.Effect == 406) is { } swing
             && distance > swing.Attack.Range + LivingCollision.Size(target.M) && distance <= dash.Attack.Range)
         {
@@ -266,6 +266,9 @@ public static partial class Game
         ClientPathfinder.LineBelow(from, to, (x, y) =>
             player.Layout.WalkableFor(x, y, LivingCollision.Size(m)) && !player.Barrier.Contains((x, y)) ? 0 : 1, 1);
 
+    // Standard skeletons carry 10844 (MonsterQuickDodgeRunUnarmed); Statue/Mannequin skins carry 10857 (MonsterQuickDodgeRun).
+    static bool IsSkeletonDashEffect(int effect) => effect is 10844 or 10857;
+
     static bool GolemUsable(GolemState.Golem g, GolemState.Ability a) =>
         g.Definition.Kind == "Phantasm" ? a.Effect is 9427 or 9428
         : g.Definition.Kind == "Absolution" ? a.Effect is 11994 or 11995
@@ -277,7 +280,7 @@ public static partial class Game
             _ => a.Effect == 406,
         } : a.Effect switch
     {
-        4839 or 5026 or 5268 or MeatsackCausticCloud or EldritchEyeShockExplosion or 10801 or 10844 or 12032 or 12033 or 10584 => false,
+        4839 or 5026 or 5268 or MeatsackCausticCloud or EldritchEyeShockExplosion or 10801 or 10844 or 10857 or 12032 or 12033 or 10584 => false,
         4336 => !g.Definition.Special,
         4337 => g.Definition.Special,
         5069 => !g.Definition.Special,
@@ -359,7 +362,7 @@ public static partial class Game
         if (pending.RepeatIndex == 0) GolemStartCooldown(g, a, now);
         // The skeleton dash needs movement presentation. A generic skill start can crash the 3.29.3d client.
         // Contact publishes the authoritative landing position after checking the path again.
-        if (a.Effect == 10844)
+        if (IsSkeletonDashEffect(a.Effect))
             return [InstanceProtocol.ActionStarted(id, from.X, from.Y, pending.Aim.X, pending.Aim.Y,
                 0x2909, NextMonsterMoveSequence(player, g.Monster), player.MonsterOrderFlags)];
         var action = a.Effect is 9927 or 9928
@@ -650,7 +653,7 @@ public static partial class Game
             ReleaseLivingLightningZapLocked(player, g, action, now);
             return;
         }
-        if (a.Effect == 10844)
+        if (IsSkeletonDashEffect(a.Effect))
         {
             if (GolemDashPath(player, g.Monster, at, action.Aim))
             {
