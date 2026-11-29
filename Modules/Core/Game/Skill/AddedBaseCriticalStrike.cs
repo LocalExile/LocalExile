@@ -9,10 +9,13 @@ public static class AddedBaseCriticalStrike
     public const uint Spell = Stat.SpellAdditionalCriticalStrikeChancePermyriad;
 
     public static int Chance(int intrinsic, long increasedPct, bool spell, Func<uint, int> player,
-        Func<uint, int>? skill = null)
+        Func<uint, int>? skill = null) =>
+        Chance((long)intrinsic, increasedPct, spell, player, skill);
+
+    internal static int Chance(long intrinsic, long increasedPct, bool spell, Func<uint, int> player, Func<uint, int>? skill)
     {
         uint typed = spell ? Spell : Attack;
-        long basis = (long)intrinsic + player(Generic) + player(typed)
+        long basis = intrinsic + player(Generic) + player(typed)
             + (skill?.Invoke(Generic) ?? 0) + (skill?.Invoke(typed) ?? 0);
         return CriticalChanceFinal.Project(basis, increasedPct, player, skill, spell);
     }
