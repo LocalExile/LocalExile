@@ -131,7 +131,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     `CooldownGroup`), `monster-contacts` v9 clip events, `EmptyAction*` combos (`MonsterCombos`), and `.ot`
     `StateMachine` visibility/state plumbing (`MonsterStateMachine`, `object_type_state_meta`) are implemented with
     automated coverage; live real-client verification and remaining unmapped projectile/combo families stay open.
-  - Player stun: ES avoidance, substituted thresholds, conditional defences and monster-specific modifiers.
+  - Player stun: substituted thresholds, remaining conditional defences and monster-specific modifiers.
   - Verify the missing-Energy-Shield Armour Mastery against incoming physical hits in the supported client.
   - Criticals: other conditional more chance, guaranteed-critical effects, off-hand chance/multiplier publication and
     execution, Focus/curse lifecycles. The off-hand range/timing publication has no critical fields: do not infer

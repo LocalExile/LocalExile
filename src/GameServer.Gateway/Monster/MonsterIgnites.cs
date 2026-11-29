@@ -121,8 +121,9 @@ public sealed class MonsterIgnites
     // Spread: its proliferation radius in cells (0: it does not spread). Proliferated: the copy another monster's
     // spreading ignite puts on this one, set again every AI tick (<see cref="Proliferated"/>).
     readonly record struct Ignite(double From, double Until, double DamagePerSecond, bool Aggravated = false, int Spread = 0,
-        bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1);
+        bool Proliferated = false, int DamageTakenPct = 0, ulong? Source = null, int ConcurrentLimit = 1, long Id = 0);
     readonly List<Ignite> active = [];
+    long nextId;
     // The spreading ignites it had when it died: a corpse goes on spreading them until they end (wiki Ignite
     // Proliferation Support: the aura continues through death on intact corpses). They deal no damage.
     List<Ignite> corpse = [];
@@ -131,13 +132,31 @@ public sealed class MonsterIgnites
     /// <summary>When an ignite was last applied (Controlled Blaze's "Enemy Ignited Recently" window).</summary>
     public double LastApplied { get; private set; }
 
+    /// <summary>Monotonic id of the latest applied instance (0 when none has been applied).</summary>
+    public long LatestAppliedId => nextId;
+
     /// <summary>How many of the strongest deal damage at once: 1, or Crimson Dance's 8 for bleeds.</summary>
     public int Stacks { get; set; } = 1;
 
-    /// <summary>Aggravates every bleed on the monster for its remaining duration (wiki Bleeding).</summary>
-    public void Aggravate()
+    /// <summary>Whether any active instance was applied at or before <paramref name="maxId"/> (or any active instance when null).</summary>
+    public bool HasActiveUpTo(long? maxId)
     {
-        for (int i = 0; i < active.Count; i++) active[i] = active[i] with { Aggravated = true };
+        if (active.Count == 0) return false;
+        if (maxId is not long limit) return true;
+        foreach (var ignite in active)
+            if (ignite.Id <= limit) return true;
+        return false;
+    }
+
+    /// <summary>Aggravates every bleed on the monster for its remaining duration (wiki Bleeding).</summary>
+    public void Aggravate() => Aggravate(null);
+
+    /// <summary>Aggravates active bleeds applied at or before <paramref name="maxId"/> (or all active bleeds when null).</summary>
+    public void Aggravate(long? maxId)
+    {
+        for (int i = 0; i < active.Count; i++)
+            if (maxId is not long limit || active[i].Id <= limit)
+                active[i] = active[i] with { Aggravated = true };
     }
 
     /// <summary>Refreshes every live ignite's remaining duration to its full duration from <paramref name="now"/>
@@ -157,15 +176,23 @@ public sealed class MonsterIgnites
         return refreshed;
     }
 
-    // The damage per second of the live instances: the Stacks strongest, plus aggravatedExtra × the strongest aggravated
-    // one (an aggravated bleed's "as though moving" part, which does not stack with the moving bonus).
+    // The damage per second of the live instances: the Stacks strongest by effective DPS, where an aggravated bleed
+    // scales by (1 + aggravatedExtra) and competes as one instance rather than adding on top of a stronger unaggravated one.
     double Dealing(List<Ignite> live, double aggravatedExtra)
     {
+        if (live.Count == 0) return 0;
         int limit = Math.Max(1, Stacks);
         if (hasConcurrentIgnites)
             foreach (var ignite in live) limit = Math.Max(limit, ignite.ConcurrentLimit);
-        return live.Select(i => i.DamagePerSecond).OrderDescending().Take(limit).Sum()
-            + aggravatedExtra * live.Where(i => i.Aggravated).Select(i => i.DamagePerSecond).DefaultIfEmpty().Max();
+        double extra = Math.Max(0, aggravatedExtra);
+        double Effective(Ignite i) => i.Aggravated && extra > 0 ? i.DamagePerSecond * (1 + extra) : i.DamagePerSecond;
+        if (limit == 1)
+        {
+            double strongest = 0;
+            foreach (var ignite in live) strongest = Math.Max(strongest, Effective(ignite));
+            return strongest;
+        }
+        return live.Select(Effective).OrderDescending().Take(limit).Sum();
     }
 
     bool hasConcurrentIgnites;
@@ -205,6 +232,7 @@ public sealed class MonsterIgnites
     {
         if (ReferenceEquals(this, target)) return;
         target.active.AddRange(active);
+        target.nextId = Math.Max(target.nextId, nextId);
         target.last = last;
         target.carry = carry;
         target.expiryRate = expiryRate;
@@ -311,7 +339,7 @@ public sealed class MonsterIgnites
         int radius = Math.Max(0, spread);
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
-            DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit));
+            DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId));
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;
@@ -334,7 +362,7 @@ public sealed class MonsterIgnites
             active[index] = current with { Until = now };
         }
         if (active.Count == 0) { last = now; carry = 0; }
-        active.Add(new(now, end, perSecond, Source: source));
+        active.Add(new(now, end, perSecond, Source: source, Id: ++nextId));
     }
 
     /// <summary>The whole damage the strongest ignites deal (<see cref="Dealing"/>) from the last advance to
@@ -417,7 +445,7 @@ public sealed class MonsterIgnites
         }
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
         if (active.Count == 0) { last = now; carry = 0; }
-        active.Add(new(now, s.Until, s.DamagePerSecond, Proliferated: true));
+        active.Add(new(now, s.Until, s.DamagePerSecond, Proliferated: true, Id: ++nextId));
         return true;
     }
 

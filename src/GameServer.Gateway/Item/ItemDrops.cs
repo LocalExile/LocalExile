@@ -1065,7 +1065,7 @@ public sealed class ItemDrops
         var order = new List<StackKey>();
         foreach (var drop in drops)
         {
-            if (drop.Type.MaxStack <= 1) { result.Add(drop); continue; }
+            if (drop.Type.MaxStack <= 1 || drop.Item.ContentData is { Count: > 0 }) { result.Add(drop); continue; }
             // The type and the item without its count: two rolls of one currency are the same item whatever their stack.
             var key = StackKey.For(drop.Item);
             if (groups.TryGetValue(key, out var group)) groups[key] = (group.Drop, group.Total + drop.Item.StackSize);

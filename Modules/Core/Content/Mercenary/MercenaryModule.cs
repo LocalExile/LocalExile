@@ -82,6 +82,7 @@ public sealed partial class MercenaryModule : IModule
     readonly ConditionalWeakTable<InstanceState, Run> runs = new();
     readonly ConditionalWeakTable<Player, object> toldEncounter = new();
     readonly ConditionalWeakTable<Player, object> sentEncounterData = new();
+    readonly ConditionalWeakTable<Player, object> sentEncounterDetails = new();
     readonly ConditionalWeakTable<Player, object> toldAreaRules = new();
     readonly ConditionalWeakTable<Player, CompanionRuntime> companions = new();
     readonly ConditionalWeakTable<Player, Dictionary<uint, byte>> loadoutNpcs = new();
@@ -114,6 +115,7 @@ public sealed partial class MercenaryModule : IModule
             runs.Clear();
             toldEncounter.Clear();
             sentEncounterData.Clear();
+            sentEncounterDetails.Clear();
             toldAreaRules.Clear();
             companions.Clear();
             loadoutNpcs.Clear();

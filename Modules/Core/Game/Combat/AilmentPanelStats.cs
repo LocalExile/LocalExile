@@ -160,8 +160,9 @@ public static class AilmentPanelStats
             + get(Stat.BowHitAndAilmentDamagePlusPct) + get(Stat.DamageOverTimePlusPctWithBowSkills);
         // The tree's "with <weapon type>" rows reach an ailment as they reach the hit (issue #1102): the plain and
         // hit-and-ailment rows, the family's own ailment row, and the two families' shared ailment rows.
+        bool offHand = context.Hand == "off_hand";
         (int weaponAny, HitIncreases weaponExtra) = context.Attack && !context.Spell
-            ? WeaponTypeDamage.Ailment(get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType), get)
+            ? WeaponTypeDamage.Ailment(get(offHand ? Stat.OffHandWeaponType : Stat.MainHandWeaponType), get, offHand)
             : (0, default);
         if (attack && context.WeaponStats?.GetValueOrDefault(Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct) is not (null or 0) and int localElemental)
             weaponExtra = weaponExtra with { Elemental = ActorScale.Saturate((long)weaponExtra.Elemental + localElemental) };
@@ -225,6 +226,7 @@ public static class AilmentPanelStats
                 ? Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100) : 1);
         var typed = DamageTypes.ConversionOrder.Select(type => (History: DamageTypes.HistoryOf(type), Increased: get(Stat.Of(Slug(type) + "_damage_+%")))).ToArray();
         int elemental = get(Stat.ElementalDamagePlusPct);
+        int attackElemental = attack ? get(Stat.ElementalDamageWithAttackSkillsPlusPct) : 0;
         int attackFire = attack ? get(Stat.FireDamageWithAttackSkillsPlusPct) : 0,
             attackCold = attack ? get(Stat.ColdDamageWithAttackSkillsPlusPct) : 0,
             attackLightning = attack ? get(Stat.LightningDamageWithAttackSkillsPlusPct) : 0;
@@ -250,6 +252,7 @@ public static class AilmentPanelStats
             if ((path.History & DamageTypeHistory.Elemental) != 0 && ailmentType != DamageType.Fire) increased += elemental;
             // A typed support counts the portion's visited types and the ailment's own (PoB's typeFlags).
             var types = path.History | DamageTypes.HistoryOf(ailmentType);
+            if (attackElemental != 0 && (types & DamageTypeHistory.Elemental) != 0) increased += attackElemental;
             if (attackFire != 0 && (types & DamageTypeHistory.Fire) != 0) increased += attackFire;
             if (attackCold != 0 && (types & DamageTypeHistory.Cold) != 0) increased += attackCold;
             if (attackLightning != 0 && (types & DamageTypeHistory.Lightning) != 0) increased += attackLightning;

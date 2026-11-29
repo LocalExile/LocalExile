@@ -101,7 +101,7 @@ public static partial class MapEssences
 
     static void TickProximityShields(Player conn)
     {
-        if (Volatile.Read(ref ActiveProximityShields) == 0 || conn.Closed || !Areas.TryGetValue(conn.Instance, out var area) || area.Monoliths is null)
+        if (Volatile.Read(ref ActiveProximityShields) == 0 || conn.Closed || conn.Instance is null || !Areas.TryGetValue(conn.Instance, out var area) || area.Monoliths is null)
             return;
         double now = AreaTime(conn);
         foreach (var mono in area.Monoliths)
@@ -139,7 +139,7 @@ public static partial class MapEssences
     /// the monster's melee contact; a monster with no Misery pulse is a cheap no-op.</summary>
     public static void MiseryOnAttack(Player conn, SpawnedMonster attacker, Player target)
     {
-        if (target.Immune || InGracePeriod(target)) return;
+        if (conn.Instance is null || target.Immune || InGracePeriod(target)) return;
         if (!Casts.TryGetValue(conn.Instance, out var casts)) return;
         CastState? state;
         lock (casts) casts.TryGetValue(attacker.ObjectId, out state);

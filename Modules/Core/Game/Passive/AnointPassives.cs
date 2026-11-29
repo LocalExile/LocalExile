@@ -9,8 +9,9 @@ using GameServer.Core.Protocol.Instance;
 public static class AnointPassives
 {
     /// <summary>Distinct passive graph IDs granted by <paramref name="activeItems"/> that are not already in
-    /// <paramref name="allocated"/>, preserving item/mod order.</summary>
-    public static IReadOnlyList<ushort> Granted(IEnumerable<Item> activeItems, ModCatalog mods, IReadOnlySet<ushort> allocated)
+    /// <paramref name="allocated"/> (or <paramref name="excluded"/>), preserving item/mod order.</summary>
+    public static IReadOnlyList<ushort> Granted(IEnumerable<Item> activeItems, ModCatalog mods, IReadOnlySet<ushort> allocated,
+        IReadOnlySet<ushort>? excluded = null)
     {
         List<ushort>? granted = null;
         HashSet<ushort>? seen = null;
@@ -21,7 +22,7 @@ public static class AnointPassives
             for (int i = 0; i < hashes.Count; i++)
             {
                 ushort node = hashes[i];
-                if (allocated.Contains(node)) continue;
+                if (allocated.Contains(node) || excluded?.Contains(node) == true) continue;
                 if ((seen ??= []).Add(node))
                     (granted ??= []).Add(node);
             }
@@ -46,9 +47,10 @@ public static class AnointPassives
     /// passives on <paramref name="activeItems"/> into <paramref name="rawAttributes"/>. Runs inside
     /// <c>Progression.RawAttributes</c> so anointed attributes count toward item requirements without double-counting.</summary>
     public static void AddAttributes(IEnumerable<Item> activeItems, ModCatalog mods, PassiveTree tree,
-        IReadOnlySet<ushort> allocated, IReadOnlyDictionary<ushort, string> tattoos, Dictionary<uint, long> rawAttributes)
+        IReadOnlySet<ushort> allocated, IReadOnlyDictionary<ushort, string> tattoos, Dictionary<uint, long> rawAttributes,
+        IReadOnlySet<ushort>? excluded = null)
     {
-        var granted = Granted(activeItems, mods, allocated);
+        var granted = Granted(activeItems, mods, allocated, excluded);
         if (granted.Count == 0) return;
         for (int i = 0; i < granted.Count; i++)
         {
@@ -63,9 +65,9 @@ public static class AnointPassives
     /// granted node IDs.</summary>
     public static IReadOnlyList<ushort> Apply(IEnumerable<Item> activeItems, ModCatalog mods, PassiveTree tree,
         IReadOnlySet<ushort> allocated, IReadOnlyDictionary<ushort, string> tattoos,
-        Dictionary<uint, int> passives, bool hardMode = false)
+        Dictionary<uint, int> passives, bool hardMode = false, IReadOnlySet<ushort>? excluded = null)
     {
-        var granted = Granted(activeItems, mods, allocated);
+        var granted = Granted(activeItems, mods, allocated, excluded);
         if (granted.Count == 0) return granted;
         for (int i = 0; i < granted.Count; i++)
         {

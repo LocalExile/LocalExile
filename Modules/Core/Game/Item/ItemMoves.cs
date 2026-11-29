@@ -273,11 +273,11 @@ public static class ItemMoves
 
     public static VendorPurchase? PurchaseVendor(PlayerInventories items, AccountStash? stash, AccountStash gold,
         Item offer, ItemCatalog catalog, Func<Item, PlayerInventories.Shape?> shapeOf, Func<bool> consume,
-        byte? destination = null, byte x = 0, byte y = 0, bool expandedAllowed = false) => Saves.Atomically<VendorPurchase?>(() =>
+        byte? destination = null, byte x = 0, byte y = 0, bool expandedAllowed = false, bool ring3Allowed = false) => Saves.Atomically<VendorPurchase?>(() =>
     {
         if (offer.Price.Count == 0 || offer.Price.Any(p => p.Amount == 0)) return null;
         byte row = destination ?? Main;
-        bool equipment = row is >= 1 and <= 11 or 14 or 15 or 102;
+        bool equipment = row is >= 1 and <= 11 or 14 or 15 || (row == PlayerInventories.Ring3 && ring3Allowed);
         bool expanded = row == PlayerInventories.ExpandedInventory;
         if (row != Main && row != Cursor && !equipment && !(expanded && expandedAllowed)) return null;
         var bought = offer with { Price = [] };

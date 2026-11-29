@@ -230,10 +230,10 @@ public sealed partial class MercenaryModule
         Register(player, run);
         Save(player, run);
 
-        // Flush transient IsMapOwner quest flag to owner & send full 0xa1 encounter ruleset + manager-1 inventories
+        // Flush transient IsMapOwner quest flag to owner & send 0xa1 sub 0 (visuals); inventories + sub 1 follow at first talk
         if (IsEncounterOwner(player, run))
             await SendPlayerQuestFlags(player, "0x02bc player quest flags (Mercenary encounter owner)");
-        await SendEncounterState(player, run, kind, build, gear);
+        await SendEncounterVisuals(player, run, kind, build, gear);
 
         context.Log($"{player.Layout.Id}: mercenary {build.Name} ({kind.House}, {kind.Path.Split('/')[^1]}) at ({at.X}, {at.Y}), level {level}, id {id}, wager {run.WagerCost}g");
         return true;
@@ -295,9 +295,10 @@ public sealed partial class MercenaryModule
         return result;
     }
 
-    /// <summary>Sends ruleset <c>0xa1</c> (and <c>0xa2</c>), manager-1 encounter gear &amp; rucksack inventories,
-    /// and <c>0xa1</c> subs 0, 1, 2, 3 to <paramref name="player"/>.</summary>
-    async Task SendEncounterState(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build,
+    /// <summary>Sends ruleset <c>0xa1</c> sub 0 (visuals) to <paramref name="player"/> at entry.
+    /// Retail sends only sub 0 at entry; the gear/rucksack inventories and sub 1 follow at first talk
+    /// (see <see cref="SendEncounterDetails"/>).</summary>
+    async Task SendEncounterVisuals(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build,
         IReadOnlyList<VisibleItem> gear)
     {
         if (MercenaryTables.EncounterRulesRow is not { } encounter) return;
@@ -316,6 +317,24 @@ public sealed partial class MercenaryModule
         }
         if (firstForPlayer)
             await Send(player, InstanceProtocol.AddRuleset(encounter), $"0x001f ruleset MercenaryEncounterRules (row {encounter})");
+
+        // Sub 0: visual overrides (7 bytes per entry)
+        var visuals = MercenaryGear.Visuals(gear).Select(v => new InstanceMercenaries.MercenaryVisualOverride(v)).ToArray();
+        await Send(player, InstanceMercenaries.EncounterVisuals(MercenaryGear.Attributes(kind), visuals),
+            $"0x02c9 ruleset 0xa1 sub 0 ({visuals.Length} visuals)");
+    }
+
+    /// <summary>Sends the manager-1 encounter gear &amp; rucksack inventories and ruleset <c>0xa1</c> sub 1
+    /// (details) when the player first talks to the encounter mercenary, immediately before the talk panel
+    /// opens. Retail sends these only at talk, not at entry (two official captures of a summit mercenary);
+    /// sub 2 is sent when opt-in changes, and here only for a player already opted in; sub 3 is not sent (its wager is inside sub 1).</summary>
+    async Task SendEncounterDetails(Player player, Run run, MercenaryTables.Build build)
+    {
+        lock (sentEncounterDetails)
+        {
+            if (sentEncounterDetails.TryGetValue(player, out _)) return;
+            sentEncounterDetails.Add(player, new object());
+        }
 
         // 1. Register manager-1 encounter gear inventory (0x640) and optional rucksack (0x641) BEFORE sub 1 references them
         await Send(player, InstanceInventories.AddInventory(
@@ -337,24 +356,16 @@ public sealed partial class MercenaryModule
                 $"0x00c0 encounter rucksack inventory 0x{rucksackId:x} ({run.RucksackItems.Count} items)");
         }
 
-        // 2. Sub 0: visual overrides (7 bytes per entry)
-        var visuals = MercenaryGear.Visuals(gear).Select(v => new InstanceMercenaries.MercenaryVisualOverride(v)).ToArray();
-        await Send(player, InstanceMercenaries.EncounterVisuals(MercenaryGear.Attributes(kind), visuals),
-            $"0x02c9 ruleset 0xa1 sub 0 ({visuals.Length} visuals)");
-
-        // 3. Sub 1: full BaseMercenaryRecord + wager + warrant flag + gear/rucksack inventory IDs
+        // 2. Sub 1: full BaseMercenaryRecord + wager + warrant flag + gear/rucksack inventory IDs
         var baseRec = MercenaryWire.BaseRecord(build.Hash16, run.Level, run.FirstNameHash32, run.SecondNameHash32,
             run.FlavourHash16, run.Skills);
         await Send(player, InstanceMercenaries.EncounterDetails(baseRec, run.WagerCost, run.IsWarrantCall,
             MercenaryWire.EncounterGearInventoryId, rucksackId),
             $"0x02c9 ruleset 0xa1 sub 1 ({build.Name} lvl {run.Level}, wager {run.WagerCost}, warrant={run.IsWarrantCall})");
 
-        // 4. Sub 2: opted-in status for this player
-        bool optedIn = run.OptedInPlayers.Contains(CharacterName(player), StringComparer.OrdinalIgnoreCase);
-        await Send(player, InstanceMercenaries.EncounterOptIn(optedIn), $"0x02c9 ruleset 0xa1 sub 2 (optedIn={optedIn})");
-
-        // 5. Sub 3: wager cost
-        await Send(player, InstanceMercenaries.EncounterWagerCost(run.WagerCost), $"0x02c9 ruleset 0xa1 sub 3 (wager {run.WagerCost})");
+        // 3. Sub 2 only for a player who already opted in (e.g. after re-entering the area); no capture sends sub 2 = false
+        if (run.OptedInPlayers.Contains(CharacterName(player), StringComparer.OrdinalIgnoreCase))
+            await Send(player, InstanceMercenaries.EncounterOptIn(true), "0x02c9 ruleset 0xa1 sub 2 (optedIn=True)");
     }
 
     void Register(Player player, Run run)
@@ -395,7 +406,7 @@ public sealed partial class MercenaryModule
             Register(player, run);
         }
         if (run.Stage is Stage.Met or Stage.Talk or Stage.Countdown or Stage.Duel)
-            await SendEncounterState(player, run, kind, build, GearOf(kind, build, run.Level, run.Seed, run));
+            await SendEncounterVisuals(player, run, kind, build, GearOf(kind, build, run.Level, run.Seed, run));
     }
 
     async Task Remove(Player player, uint id)
@@ -484,6 +495,8 @@ public sealed partial class MercenaryModule
             first = run.Stage == Stage.Met;
             run.Stage = Stage.Talk;
         }
+        if (MercenaryTables.BuildOf(run.Build) is { } talkBuild)
+            await SendEncounterDetails(player, run, talkBuild);
         await Send(player, InstanceWaypoints.OpenUi(MercenaryWire.TalkPanelKind, id), $"0x007b mercenary 0x{id:x} panel");
         await Privately(player, () => SendWorldRecord(player, id,
             MercenaryWire.Mark(id, 0, 0, MercenaryWire.TalkValue), $"0x0285 mercenary 0x{id:x} talk mark"));
@@ -835,10 +848,16 @@ public sealed partial class MercenaryModule
                 await Remove(player, id);
     }
 
-    static async Task RemoveEncounterInventories(Player player, Run run)
+    /// <summary>Whether <paramref name="member"/> was sent the encounter inventories (at its first talk).</summary>
+    bool GotEncounterInventories(Player member)
+    {
+        lock (sentEncounterDetails) return sentEncounterDetails.TryGetValue(member, out _);
+    }
+
+    async Task RemoveEncounterInventories(Player player, Run run)
     {
         bool hasRucksack = run.RucksackItems.Count > 0;
-        foreach (var member in Members(player))
+        foreach (var member in Members(player).Where(GotEncounterInventories))
         {
             await Send(member, InstanceInventories.RemoveInventory(MercenaryWire.EncounterGearInventoryId, InstanceMercenaries.EncounterInventoryManager),
                 "0x00c1 remove encounter gear inventory");
@@ -937,9 +956,10 @@ public sealed partial class MercenaryModule
             }
         }
 
-        // Clean up encounter manager-1 inventories on all clients in the instance
+        // Clean up encounter manager-1 inventories on the clients that were sent them (at their first talk)
         await Everyone(player, async member =>
         {
+            if (!GotEncounterInventories(member)) return;
             await Send(member, InstanceInventories.RemoveInventory(MercenaryWire.EncounterGearInventoryId, InstanceMercenaries.EncounterInventoryManager),
                 "0x00c1 remove encounter gear inventory");
             if (run.RucksackItems.Count > 0)
