@@ -75,11 +75,12 @@ public static partial class Game
     // the skill list until its mechanic exists (the client would offer a skill that does nothing).
     static IReadOnlyList<PassiveGrantedSkills.Grant> GrantedSkillsOf(Player player)
     {
-        ushort[] nodes;
-        nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated];
-        return [.. (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
-            .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId)
-                || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId)))];
+        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated];
+        var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
+        return [.. catalog.For(nodes)
+            .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
+                || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
+            .. catalog.For(player.Character.DescendancyNodes).Where(g => IsPassiveSpectralCompanion(g.EffectId))];
     }
 
     // A granted triggered skill (InbuiltTrigger) has no bar use: it runs from its trigger and stays out of the skill list.

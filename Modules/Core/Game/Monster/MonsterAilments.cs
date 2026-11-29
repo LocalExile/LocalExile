@@ -515,8 +515,10 @@ public static partial class Game
         CursesOnHitLocked(player, m, sourceSkill, spell, now, skill, playerStats, playerHit, owned, random);
         if (ownHit ?? playerHit) ItemMarksOnHitLocked(player, m, now);
         if (playerHit && critical) ArcaneSurgeOnCritLocked(player, playerStats, now, random);
-        if (critical && (ownHit ?? playerHit) && m.Hostile && !m.Invulnerable)
+        if (critical && owned && m.Hostile && !m.Invulnerable)
         {
+            if (player.PlayerLife > 0)
+                SpectralCompanionsOnCriticalLocked(player, m, sourceEffect, playerStats, now);
             if (Player(Stat.LosePctOfEsOnCrit) is > 0 and var shieldLoss && player.PlayerLife > 0)
             {
                 double carry = 0;
