@@ -27,8 +27,7 @@ public static partial class MapStrongboxes
         public List<AreaPopulation.Spawn> Pending { get; init; } = [];
         /// <summary>The daemons' later waves (StrongboxDaemons.cs), released into <see cref="Pending"/> when due.</summary>
         public List<Wave> Waves { get; init; } = [];
-        /// <summary>Normal 0, magic 1, rare 2 or unique 3. <see cref="StrongboxMods.RollRarity"/> rolls 0..2; unique is set
-        /// where a box is made for a unique strongbox.</summary>
+        /// <summary>Normal 0, magic 1 or rare 2 (<see cref="StrongboxMods.RollRarity"/>).</summary>
         public byte Rarity { get; init; }
         /// <summary>The rolled explicit mods; the type's own (implicit) mods are not kept here.</summary>
         public RolledMod[] Mods { get; init; } = [];
@@ -583,15 +582,8 @@ public static partial class MapStrongboxes
         finally { area.Gate.Release(); }
     }
 
-    /// <summary>The <see cref="Box.Rarity"/> of a unique box (see <see cref="RarityNames"/>).</summary>
-    const byte UniqueRarity = 3;
-
     /// <summary>The frames after the click at which a box's guards arrive, one third of them each time.</summary>
     static readonly int[] GuardWaveFrames = [7, 14, 22];
-
-    /// <summary>The frames after the click at which a unique box's guards arrive: one more wave, at the click
-    /// itself. From the one unique box in the official recordings (n=1); the guards are split over the waves by count.</summary>
-    static readonly int[] UniqueGuardWaveFrames = [0, 7, 14, 22];
 
     const double FramesPerSecond = 30;
 
@@ -611,15 +603,13 @@ public static partial class MapStrongboxes
             return;
         }
         // The guards come in three waves, 7, 14 and 22 frames after the click (as in every opened box of the official
-        // recordings); Tick releases each and spawns it with its dust columns and spawn sounds. A unique box has one
-        // more wave, at the click itself.
-        var frames = box.Rarity == UniqueRarity ? UniqueGuardWaveFrames : GuardWaveFrames;
+        // recordings); Tick releases each and spawns it with its dust columns and spawn sounds.
         var arrivals = new List<Wave>();
-        for (int i = 0; i < frames.Length; i++)
+        for (int i = 0; i < GuardWaveFrames.Length; i++)
         {
-            int size = (guards.Count + frames.Length - 1 - i) / frames.Length;
-            int from = Enumerable.Range(0, i).Sum(j => (guards.Count + frames.Length - 1 - j) / frames.Length);
-            if (size > 0) arrivals.Add(new(now.AddSeconds(frames[i] / FramesPerSecond).Ticks, guards.GetRange(from, size)));
+            int size = (guards.Count + GuardWaveFrames.Length - 1 - i) / GuardWaveFrames.Length;
+            int from = Enumerable.Range(0, i).Sum(j => (guards.Count + GuardWaveFrames.Length - 1 - j) / GuardWaveFrames.Length);
+            if (size > 0) arrivals.Add(new(now.AddSeconds(GuardWaveFrames[i] / FramesPerSecond).Ticks, guards.GetRange(from, size)));
         }
         long dropAt = 0;
         if (StrongboxCatalog.Find(box.Type) is { } dropType
@@ -648,8 +638,7 @@ public static partial class MapStrongboxes
                 (RogueExiles.Any ? "" : " (no module spawns rogue exiles)"));
         }
         if (StrongboxCatalog.Find(box.Type) is { } opened)
-            // The daemons wait for the open clip: a daemon's spell at 0 s buried it under the skill's own sound.
-            // (The guards do not all wait: a unique box's first wave arrives at the click.) A
+            // After the lid's creak, as the guards: a daemon's spell at 0 s buried it under the skill's own sound. A
             // live member of the instance runs them: the trap daemons must not be skipped when the opener left by then.
             SendAfter(player, OpenClipSeconds, () =>
             {
