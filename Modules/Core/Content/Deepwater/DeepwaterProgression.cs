@@ -172,10 +172,27 @@ public static class DeepwaterProgression
         _ => null,
     };
 
-    // RE SEAM (blocked: shared StateMachine timers): ValerieTutorial/Valerie/ValeriePostStory define the shared timers
-    // npc_timer and otter_timer, whose handlers play her and the otter's relaxed idles and re-arm themselves
-    // (StartStateTimer 10 s / 12 s); the first start must come from the server, but StateMachineData.Write sends every
-    // timer as zero. Once the timer fields are decoded, start both here after spawn.
+    // The idle variations: ValerieTutorial, Valerie and ValeriePostStory declare the shared timers npc_timer (ValerieTutorial
+    // only) and otter_timer, whose handlers play her and the otter's relaxed idle and re-arm themselves (StartStateTimer
+    // 10 s / 12 s); only the first start comes from the server. Each starts only where its handler does something:
+    // npc_timer plays idle_relaxed_coast_01 then idle_coast_01, so only on The Coast (at the deck's table it would put her in
+    // the Coast pose), and otter_timer acts only at otter 1 or 2 (the table otter; 3 sleeps and 4 rides the diving bell,
+    // where the handler does nothing and stops). The first wait is the handler's own (G).
+    const float NpcTimerSeconds = 10, OtterTimerSeconds = 12;
+
+    /// <summary>Valerie's StateMachine with the idle-variation timers this variant runs at <paramref name="areaId"/>
+    /// started (see above); unchanged for a variant without them. Every later 0x2bc to her carries the same timers (an
+    /// update overwrites them all).</summary>
+    static StateMachineData WithIdleTimers(StateMachineData states, string npcType, string areaId)
+    {
+        if (npcType is not (ValerieTutorial or Valerie or ValeriePostStory)) return states;
+        if (npcType == ValerieTutorial && areaId == DeepwaterModule.Coast)
+            states = DeepwaterClientCalls.WithTimer(states, npcType, "npc_timer", NpcTimerSeconds);
+        if (states.TryGet("otter", out int otter) && otter is 1 or 2)
+            states = DeepwaterClientCalls.WithTimer(states, npcType, "otter_timer", OtterTimerSeconds);
+        return states;
+    }
+
     /// <summary>Sends Valerie's looping idle animation (<c>0x01b2</c>) immediately after spawn so she never T-poses.</summary>
     public static Task AnimateValerie(Player player, uint id, string npcType)
     {
@@ -194,8 +211,26 @@ public static class DeepwaterProgression
             foreach (var (id, spawned) in player.Npcs)
                 if (spawned.Npc.Id == ValerieTutorial) { valerieId = id; break; }
         }
-        if (valerieId != 0) await AnimateValerie(player, valerieId, ValerieTutorial);
+        if (valerieId != 0)
+        {
+            await AnimateValerie(player, valerieId, ValerieTutorial);
+            await StartCoastIdleTimers(player, valerieId);
+        }
         return valerieId;
+    }
+
+    /// <summary>The Coast's ValerieTutorial is the quest engine's (its creation is not the module's): her npc_timer starts
+    /// with one 0x2bc of the states she was created with.</summary>
+    static async Task StartCoastIdleTimers(Player player, uint id)
+    {
+        SpawnedNpc? spawned;
+        lock (player.Npcs) player.Npcs.TryGetValue(id, out spawned);
+        if (spawned?.Npc is not { StateMachine: { } states, Components: { } components }) return;
+        int index = components.ToList().IndexOf("StateMachine");
+        var timed = WithIdleTimers(states, ValerieTutorial, PlayerOf(player).AreaId);
+        if (index < 0 || timed.Timers is null) return;
+        await global::Game.SendWorldRecord(PlayerOf(player), id, InstanceEntities.StateMachineUpdate(id, (byte)index, timed),
+            $"0x02bc ValerieTutorial 0x{id:x} idle timers (npc_timer {NpcTimerSeconds} s)");
     }
 
     // Below deck: within this many cells of Vesper's tank (the stairs' arrival is about 113 away, the upper deck 160 or
@@ -316,7 +351,7 @@ public static class DeepwaterProgression
                     Valerie => sm.Set("placement", 2).Set("otter", 3),
                     _ => sm.Set("placement", 1).Set("otter", 1),
                 };
-                deckNpc = deckNpc with { StateMachine = sm };
+                deckNpc = deckNpc with { StateMachine = WithIdleTimers(sm, deckType, PlayerOf(player).AreaId) };
             }
             scene.DeckValerieId = await SpawnNpc(player, deckNpc, deckAt.X, deckAt.Y, deckAt.Rot);
             scene.DeckValerieNpc = deckNpc;

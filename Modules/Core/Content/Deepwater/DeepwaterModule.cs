@@ -68,6 +68,7 @@ public sealed partial class DeepwaterModule : IModule
         DeepwaterSpeech.LoadGameData();
         DeepwaterUpgrades.LoadGameData();
         DeepwaterVelka.LoadGameData();
+        DeepwaterClientCalls.LoadGameData();
     }
 
     /// <summary>True for The Sovereign hub and the encounter areas that embed The Sovereign as record 1.</summary>
@@ -136,6 +137,7 @@ public sealed partial class DeepwaterModule : IModule
     public void Load(IModuleContext module)
     {
         LoadData();
+        DeepwaterClientCalls.Log = module.Log;
         string id = module.Manifest.Id;
         module.Lifetime.Own(Quests.Register(id, [new DeepwaterQuests()]));
         // The league monsters' more life (DeepwaterLifeScalingPerLevel) and Cursed Ducat toughness more life, as Harvest's grove monsters.
@@ -153,6 +155,7 @@ public sealed partial class DeepwaterModule : IModule
             DeepwaterBuffs.ClearCache();
             DeepwaterDredge.ClearCache();
             DeepwaterLanterns.ClearCache();
+            DeepwaterClientCalls.Log = static _ => { };
         }));
         Func<Player, string, Task> failRun = (c, why) => RunFailed(module, c, why);
         LoadHub(module);
