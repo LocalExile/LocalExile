@@ -33,6 +33,14 @@ public sealed class GameModule : IModule, IDisposable
         }
     }
 
+    internal static void RegisterRadiantFaithAndCosmeticEvents(string id)
+    {
+        GameEvents.PoolSources.Add(id, Rules.RadiantFaithPoolSources);
+        GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => { Rules.RadiantFaithTick(player, Rules.AreaTime(player)); return Task.CompletedTask; }));
+        GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.RadiantFaithLeaving(player); return Task.CompletedTask; });
+        GameEvents.CosmeticChanged.Add(id, change => change.IsSkillCosmetic ? Rules.RefreshSummonCosmetics(change.Player, change.GemHash) : Task.CompletedTask);
+    }
+
     /// <summary>The end of an unload: the host disposes a module's entry after it stopped the module's lifetime, so the
     /// clean-ups that lifetime owns (the fights' CleanupOnUnload) have read the rule tables by now.</summary>
     public void Dispose()
@@ -133,6 +141,8 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadCampaignCombatAreas();
         global::CampaignDoors.LoadGameData();
         global::CampaignChests.LoadGameData();
+        global::MapVaultMechanism.LoadGameData();
+        global::MalachaiEncounter.LoadGameData();
         global::WeaponIdentity.LoadGameData();
         global::GroundArt.LoadGameData();
         global::BeyondCatalog.LoadGameData();
@@ -303,9 +313,22 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(global::KitavaActFive.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::KitavaActFive.Leaving(player));
         // Act 1-5 signature campaign boss encounter controllers.
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::MalachaiEncounter.Area, global::MalachaiEncounter.Tick));
+        foreach (string malachaiArea in global::MalachaiEncounter.Areas)
+            GameEvents.AreaTick.Add(id, GameEvents.InArea(malachaiArea, global::MalachaiEncounter.Tick));
+        GameEvents.PlayerEntered.Add(id, global::MalachaiEncounter.OnPlayerEntered);
+        GameEvents.MonsterKilled.Add(id, global::MalachaiEncounter.OnMonsterKilled);
+        GameEvents.ObjectUse.Add(id, global::MalachaiEncounter.Use);
         module.Lifetime.Own(global::MalachaiEncounter.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::MalachaiEncounter.Leaving(player));
+        GameEvents.AreaGenerated.Add(id, global::MapVaultMechanism.OnAreaGenerated);
+        GameEvents.PlayerEntered.Add(id, global::MapVaultMechanism.OnPlayerEntered);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::MapVaultMechanism.MapWorldsVault, global::MapVaultMechanism.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::MapVaultMechanism.MapAtlasVault, global::MapVaultMechanism.Tick));
+        GameEvents.ObjectUse.Add(id, global::MapVaultMechanism.Use);
+        GameEvents.ChestsOpened.Add(id, global::MapVaultMechanism.OpenNear);
+        GameEvents.MonsterKilled.Add(id, global::MapVaultMechanism.OnMonsterKilled);
+        GameEvents.PlayerLeaving.Add(id, (player, _) => { global::MapVaultMechanism.Leave(player); return Task.CompletedTask; });
+        module.Lifetime.Own(global::MapVaultMechanism.CleanupOnUnload());
         GameEvents.PlayerEntered.Add(id, global::DominusEncounter.OnPlayerEntered);
         GameEvents.ObjectUse.Add(id, global::DominusEncounter.Use);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DominusEncounter.Area, global::DominusEncounter.Tick));
@@ -377,6 +400,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::Hierophant.Tick(player)));
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Hierophant.PlayerStats);
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::Hierophant.Leaving(player));
+        RegisterRadiantFaithAndCosmeticEvents(id);
         GameEvents.Packet(InstanceEntities.ResetAllPassivesId).Add(module.Manifest.Id, async (player, _) =>
         {
             await Rules.ResetPassivesFree(player);

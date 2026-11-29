@@ -513,9 +513,9 @@ static class PortalsFeature
             }
             // Standing again on entry (not replace): listed before its create, so it shows idle rather than opening.
             if (!replace) await global::Game.ListStandingPortal(player, id, leadsTo, "the town portal", variation: variation);
-            if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
-                new MapPortalObject(x, y, -1, MapPortalType, Open: 1).Blob()), $"0x02bb create the Portal Scroll's portal 0x{id:x} at ({x}, {y})")) return;
-            await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null);
+            if (!await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
+                new MapPortalObject(x, y, -1, MapPortalType, Open: 1).Blob()), $"0x02bb create the Portal Scroll's portal 0x{id:x} at ({x}, {y})",
+                wake: true, awaitBirth: false)) return;
         }
         finally { Program.ViewOf.Value = previousView; }
         player.ReturnPortal = (id, x, y);
@@ -635,11 +635,10 @@ static class PortalsFeature
             }
             if (!replace)
                 await global::Game.ListStandingPortal(viewer, id, portal.LeadsTo, $"{owner}'s town portal", owner, variation);
-            if (!await global::Game.SendWorldCreate(viewer, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
+            if (!await global::Game.SendWorldCreate(viewer, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
                 new MapPortalObject(portal.X, portal.Y, -1, MapPortalType, Open: 1).Blob()),
-                $"0x02bb create {owner}'s portal 0x{id:x} at ({portal.X}, {portal.Y})")) return;
+                $"0x02bb create {owner}'s portal 0x{id:x} at ({portal.X}, {portal.Y})", wake: true, awaitBirth: false)) return;
             created = true;
-            await global::Game.SendWorldRecord(viewer, id, InstanceProtocol.EnterWakeZone(id), null);
         }
         finally
         {

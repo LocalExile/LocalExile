@@ -25,7 +25,7 @@ public sealed class InstanceWorld
 
     /// <summary>The instance's frames: one driver ends every connection's frames and steps every connection's loops on the
     /// Clock's grid, while someone is here (AreaFrames).</summary>
-    public AreaFrames Frames => LazyInitializer.EnsureInitialized(ref frames, () => new AreaFrames(() => Clock));
+    public AreaFrames Frames => Volatile.Read(ref frames) ?? LazyInitializer.EnsureInitialized(ref frames, () => new AreaFrames(() => Clock));
     AreaFrames? frames;
 
     /// <summary>While the area steps its walkers (one pass of the area's movement, in the area's frame): what stands in

@@ -220,7 +220,7 @@ public static partial class Game
         double spawnTime = AreaTime(player) + 0.3;
         for (int i = 0; i < spawnPoints.Count; i++)
         {
-            while (Current() && AreaTime(player) < spawnTime) await Task.Delay(16);
+            while (Current() && AreaTime(player) < spawnTime) await AreaDelay(player, 0.016);
             if (!Current()) break;
             spawnTime = AreaTime(player) + 0.2;
             var spawnAt = spawnPoints[i];

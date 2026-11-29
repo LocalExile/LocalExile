@@ -50,7 +50,6 @@ public static partial class Game
                 plan = PlanMonsterAi(peer, ai.Cadence, Math.Max(ProjectileWorldTime(peer), AreaTime(peer)));
         }
         finally { (AreaUpdateContext.Value, Program.ProjectileOutputGuard.Value) = (context, guard); }
-        var player = peer;
         ai.Pass = AsPlayer(peer, updates, async () =>
         {
             await SendMonsterAiPlan(peer, ai.Cadence, plan);
@@ -60,13 +59,35 @@ public static partial class Game
     }
 
     // The plan's records and actions, sent as the AI loop sent them: each order built at its frame's gate.
-    static async Task SendMonsterAiPlan(Player player, MonsterAiCadence cadence, MonsterAiPlan plan)
+    internal static async Task SendMonsterAiPlan(Player player, MonsterAiCadence cadence, MonsterAiPlan plan)
     {
-        foreach (var (packet, log) in plan.Ailments) await Send(player, packet, log);
-        foreach (uint id in plan.EndedActions)
-            await SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), ServerTrace.Ai ? $"0x01ac monster 0x{id:x} action ended" : null);
-        await SendMonsterAiOrders(player, plan);
-        await MonsterAiActions(player, cadence, plan);
+        bool swingsDispatched = false;
+        try
+        {
+            foreach (var (packet, log) in plan.Ailments) await Send(player, packet, log);
+            foreach (uint id in plan.EndedActions)
+                await SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), ServerTrace.Ai ? $"0x01ac monster 0x{id:x} action ended" : null);
+            await SendMonsterAiOrders(player, plan);
+            swingsDispatched = await MonsterAiActions(player, cadence, plan);
+        }
+        finally
+        {
+            if (!swingsDispatched) CompletePendingPlanSwings(cadence, plan);
+        }
+    }
+
+    static void CompletePendingPlanSwings(MonsterAiCadence cadence, MonsterAiPlan plan)
+    {
+        foreach (var (_, m, action) in plan.Swings) CompleteInterruptedPlannedSwing(cadence, m, action);
+        foreach (var (_, m, action, _) in plan.ArrivedSwings) CompleteInterruptedPlannedSwing(cadence, m, action);
+        foreach (var (_, m, action, _, _) in plan.WeaponSwings) CompleteInterruptedPlannedSwing(cadence, m, action);
+        foreach (var (_, m, action, _) in plan.DecoySwings) CompleteInterruptedPlannedSwing(cadence, m, action);
+    }
+
+    static void CompleteInterruptedPlannedSwing(MonsterAiCadence cadence, SpawnedMonster m, int action)
+    {
+        cadence.CompleteSwing(m, action);
+        if (m.SwingGeneration == action) m.SwingGeneration = null;
     }
 
     // The pass's upkeep, before its plan as in the AI loop: summons running out, traps, markers, grounds, debuffs.
@@ -83,14 +104,14 @@ public static partial class Game
     }
 
     // What the pass starts besides its orders: boss bars, swings (each waits for its contact on the player's frames).
-    static async Task MonsterAiActions(Player player, MonsterAiCadence cadence, MonsterAiPlan plan)
+    static async Task<bool> MonsterAiActions(Player player, MonsterAiCadence cadence, MonsterAiPlan plan)
     {
         foreach (var (id, m) in plan.BossBars)
         {
             if (!MonsterPresent(player, id, m)) continue; BossBars(player).Add(id);
             await ShowBossLifeBar(id, m, player);
         }
-        if (!CurrentGameWork) return;
+        if (!CurrentGameWork) return false;
         foreach (var (id, m, action) in plan.Swings)
             _ = RunPlannedMonsterSwing(player, cadence, id, m, action);
         foreach (var (id, m, action, begun) in plan.ArrivedSwings)
@@ -101,6 +122,7 @@ public static partial class Game
             _ = RunPlannedRampageWeaponSwing(player, cadence, id, m, action, target, weapon);
         foreach (var (id, m, action, totem) in plan.DecoySwings)
             _ = RunDecoySwing(player, cadence, id, m, action, totem);
+        return true;
     }
 
     // Work of the area's pass that sends, run as the player's: on their frame waits (AreaUpdateContext) and output guard.
