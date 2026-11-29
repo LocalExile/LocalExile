@@ -154,6 +154,9 @@ internal static class DeepwaterLoot
 
         Balance = ClientTables.TableOrEmpty("DeepwaterBalancePerLevel")
             .Where(r => r.IntOrNull("__col0") is not null).ToDictionary(r => r.Int("__col0"), r => r.IntOrNull("__col1") ?? 0);
+
+        CollectionBeamRow = ClientTables.TableOrEmpty("MiscBeams").FirstOrDefault(r => r.TextOrNull("Id") == "DeepwaterCollectionBeam") is { Index: >= 0 and < ushort.MaxValue } beam
+            ? (ushort)beam.Index : null;
     }
 
     /// <summary>These types' StateMachine defaults (their .ot's shared states), by type.</summary>
@@ -482,13 +485,49 @@ internal static class DeepwaterLoot
             run.Sulphur += due.Sum(t => t.Sulphur);
             total = run.Sulphur;
         }
-        foreach (var member in Members(player))
+        var members = Members(player).ToList();
+        foreach (var member in members)
         {
             await DeepwaterLanterns.Flare(member, lantern);
             foreach (var node in due) await SendStates(member, node);
             await SendGauge(member, run);
         }
-        module.Log($"{CharacterName(player)}: lantern {lantern.Order} at ({lantern.X}, {lantern.Y}) collected {due.Count} Sulphur nodes, +{due.Sum(t => t.Sulphur)} (run {total}/{run.SulphurCap})");
+        await CollectionBeams(player, run, lantern, due, members);
+        module.Log($"{CharacterName(player)}: lantern {lantern.Order} at ({lantern.X}, {lantern.Y}) collected {due.Count} Sulphur nodes, +{due.Sum(t => t.Sulphur)} (run {total}/{run.SulphurCap})"
+            + (CollectionBeamRow is null ? "; MiscBeams DeepwaterCollectionBeam is missing, no beams" : ""));
+    }
+
+    /// <summary>MiscBeams <c>DeepwaterCollectionBeam</c> (resourse_collection_beam.ao: the fwdline particles and the
+    /// AllFlame_Beam_LargeGather sound in its <c>once_01</c>, a 2000 ms view), which no client script creates: per
+    /// collected node a <c>ServerBeamEffect</c> from the lantern's flame bone (where lantern.ot's flare plays) to the
+    /// node, removed when the view is over. Null when the row is missing (no beam, as before).</summary>
+    static ushort? CollectionBeamRow;
+    const string FlameBone = "flame_attachment_jntBnd";
+    const double CollectionBeamSeconds = 2.0;
+
+    static async Task CollectionBeams(Player player, DeepwaterRun run, DeepwaterRun.Lantern lantern, List<Thing> nodes, List<Player> members)
+    {
+        if (CollectionBeamRow is not ushort row || nodes.Count == 0) return;
+        var ids = new uint[nodes.Count];
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var node = nodes[i];
+            uint id = ids[i] = player.TakeObjectId();
+            var beam = new BeamEffectObject(lantern.X, lantern.Y, lantern.Id, node.X * BeamEffectObject.WorldPerCell, node.Y * BeamEffectObject.WorldPerCell,
+                node.Id, row, FlameBone);
+            foreach (var member in members)
+                if (await global::Game.SendWorldCreate(PlayerOf(member), id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()),
+                    $"0x02bb Allflame collection beam 0x{id:x}: lantern 0x{lantern.Id:x} to Sulphur 0x{node.Id:x}"))
+                    await global::Game.SendWorldRecord(PlayerOf(member), id, InstanceProtocol.EnterWakeZone(id));
+        }
+        var instance = player.Instance;
+        run.After(AreaTime(player) + CollectionBeamSeconds, async _ =>
+        {
+            // Only the connections that were sent the beams, still here.
+            foreach (var member in members)
+                if (!member.Closed && !member.LeavingArea && member.Instance == instance)
+                    foreach (uint id in ids) await global::Game.SendWorldRemoval(PlayerOf(member), id);
+        });
     }
 
     static async Task SendStates(Player player, Thing thing)
