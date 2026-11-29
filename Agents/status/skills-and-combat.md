@@ -142,6 +142,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   unaffected-by-Temporal-Chains protections, and updates walk speed on stat publication and removal.
 - Shackles of the Wretched reflects applied socketed hexes from direct casts and triggers. Its Blasphemy hexes stay on enemies.
 - Rotblood Promise applies curse auras from its socket to the wearer while they are active, including when no enemy is nearby.
+- Fog of War uses compatible supports socketed in Kongming's Stratagem, including unlinked supports.
 - Linked spells resolve offline. See [linked spells](../docs/protocol/25-gem-supports.md#native-linked-spell-payloads).
 - Mark Mastery blinds around the live marked enemy in offline tests, using the server's 35-cell nearby blind reach.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
