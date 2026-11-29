@@ -585,7 +585,7 @@ public static partial class Game
         }
         if (count < WitheredMaxStacks && ToxicVines.TryGetValue(m, out var pods) && m.Mods.Effects[Stat.ImmuneToWither] == 0)
             lock (pods)
-                foreach (var pod in pods)
+                foreach (var (pod, _) in pods)
                 {
                     if (pod.Withered is not double pct || pod.Until <= now) continue;
                     count++;

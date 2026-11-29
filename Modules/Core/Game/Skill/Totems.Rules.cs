@@ -1125,7 +1125,7 @@ public static partial class Game
                 SupportedCriticalChanceVsBlinded(player, totem.SkillId, false), SupportedCriticalChanceVsGround(player, totem.SkillId, false));
             bool crit = RollCriticalStrike(player, chance, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster)
                 && (!attack || EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
-            rolled = hitRolls.ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
+            rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance,
                 PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player));
@@ -1160,7 +1160,8 @@ public static partial class Game
                     sourceEffect: skill.Effect, blind: blind, hitOrigin: cascade?.HitOrigin(targetAt, totem.At) ?? totem.At,
                     playerHit: false, attackerSize: totem.BodySize, attackerHasReversedStat: false,
                     poison: specificAilments ? RepeatAilment(poison, ailmentMore) : default,
-                    extraShockChance: extraShockChance, cascadeBurst: cascade?.Burst ?? CascadeBurst.None);
+                    extraShockChance: extraShockChance, cascadeBurst: cascade?.Burst ?? CascadeBurst.None,
+                    decay: new(DecayActor.Totem, totem.Id));
                 if (specificAilments && (crit ? ignite.CriticalMax : ignite.Max) > 0)
                     foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(ignite, ailmentMore),
                         crit, now, playerIgnite: false) ?? [])
@@ -1179,7 +1180,7 @@ public static partial class Game
             session.World(totem.Id, InstanceProtocol.ActionHit(totem.Id, feedbackSequence, id, flags: hitFlags,
                 kind: hitKind, code: hitCode, angle: hitAngle, u3c: u3c, u3e: u3e));
             TotemKillLocked(m, accepted.Life);
-            CommitAcceptedHitLocked(player, id, m, accepted, damage, now, "totem", playerKill: false);
+            CommitAcceptedHitLocked(player, id, m, accepted, damage, now, "totem", playerKill: false, skill: skill.Stats);
         }
 
         long release = session.Runtime.Now;

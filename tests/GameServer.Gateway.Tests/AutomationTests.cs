@@ -170,7 +170,7 @@ public sealed class AutomationTests
             clock.At += 1;
             Assert.False(await ManualCastInstant(player, plague.Id, origin));
             // Store poison damage up to level 1 max (4000).
-            Game.PlagueBearerOnPoisonInflictedLocked(player, perSecond: 5000, seconds: 2.5, count: 1);
+            Game.PlagueBearerOnPoisonInflictedLocked(player, expectedPoisonDamage: 12500);
             var pbFull = Game.PlagueBearerStatus(player);
             Assert.Equal(pbFull.MaxStored, pbFull.Stored);
             // At max stored plague, -20% poison penalty is lifted!
@@ -251,7 +251,7 @@ public sealed class AutomationTests
             Assert.Equal(Game.PlagueBearerMode.Incubating, Game.PlagueBearerStatus(player).Mode); // Plague Bearer activated
 
             // Fill Plague Bearer to cap -> next Automation tick switches it to Infecting and does not prematurely cancel it!
-            Game.PlagueBearerOnPoisonInflictedLocked(player, perSecond: 5000, seconds: 2.5, count: 1);
+            Game.PlagueBearerOnPoisonInflictedLocked(player, expectedPoisonDamage: 12500);
             clock.At += 2;
             await Game.TickCooldownTriggers(player, clock.At);
             await Drain(fixture.Session);

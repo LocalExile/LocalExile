@@ -100,6 +100,7 @@ public static partial class Game
         "support_area_concentrate_area_damage_+%_final",
         "support_controlled_destruction_spell_damage_+%_final",
         "support_gem_elemental_damage_+%_final",
+        "support_bonechill_cold_damage_+%_final",
         "support_rapid_decay_damage_over_time_+%_final",
         "support_efficacy_spell_damage_+%_final",
         "support_efficacy_damage_over_time_+%_final",
@@ -548,11 +549,12 @@ public static partial class Game
     }
 
     static bool ResolveCastBrandLocked(Player player, ushort skillId, int effect, (int X, int Y) to,
-        int? recoveryGeneration, Func<bool> current, WorldRecordBuilder bytes, PlacedAreaHit? placement = null)
+        int? recoveryGeneration, Func<bool> current, WorldRecordBuilder bytes, PlacedAreaHit? placement = null,
+        SupportedGem? capturedSkill = null)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0
             || !current() || recoveryGeneration is int generation && player.ActionInterruptionGeneration != generation) return false;
-        var supported = SupportedSkill(player, skillId);
+        var supported = capturedSkill ?? SupportedSkill(player, skillId);
         if (supported.Effect != effect || !supported.RequirementsMet) return false;
         string? effectId = SkillsFor(player).EffectId(effect);
         if (BrandFamilyOf(effectId) is not { } family) return false;
@@ -1562,7 +1564,8 @@ public static partial class Game
         // Inflict Chill on the attached enemy
         int chillEffect = BrandStat(playerStats, "winter_brand_chill_effect_+%") + BrandStat(brand.Gem.Stats, "winter_brand_chill_effect_+%");
         var merged = MergeSkillStats(playerStats, brand.Gem.Stats);
-        int Get(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
+        int Raw(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
+        int Get(uint k) => PanelStats.Of(k, Raw);
         InflictedLocked(player, target, target.Ailments.WithoutDamage(Kind.Chill, 2.0, now, Get, k => target.Effects[k], 1.0));
     }
 
@@ -1582,7 +1585,8 @@ public static partial class Game
 
         var merged = MergeSkillStats(playerStats, brand.Gem.Stats);
         int chillEffect = BrandStat(merged, "winter_brand_chill_effect_+%");
-        int Get(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
+        int Raw(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
+        int Get(uint k) => PanelStats.Of(k, Raw);
 
         foreach (var (id, m) in player.Area.Monsters)
         {
@@ -1876,7 +1880,7 @@ public static partial class Game
             SpellCriticalChanceVsGround(player, Chance, blindedCrit));
         bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: false, playerStats: playerStats);
         var hitRolls = critical ? multipliers.Critical : multipliers.Ordinary;
-        rolled = hitRolls.ApplyDamageMultiplier(rolled, AreaRng(player));
+        rolled = hitRolls.Against(m, now).ApplyDamageMultiplier(rolled, AreaRng(player));
         int critMult = CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, gem, hitWeapon: null, playerStats),
             now, playerStats, gem.Stats);
 
@@ -1934,7 +1938,8 @@ public static partial class Game
                     CriticalMin = poison.CriticalMin * ailmentMore, CriticalMax = poison.CriticalMax * ailmentMore };
             AilmentsOnHitLocked(player, monsterId, m, mitigated, spell: true, critical, critMult, playerStats, gem.Stats, now,
                 AreaRng(player), sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId,
-                blind: BlindHitInput.Capture(playerStats, gem.Stats), playerHit: placement is null);
+                blind: BlindHitInput.Capture(playerStats, gem.Stats), playerHit: placement is null,
+                decay: placement is null ? default : new(placement.Device.Mine ? DecayActor.Mine : DecayActor.Trap));
             var ignite = SupportedIgnite(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded, capturedInputs: inputs);
             if (ignite.Max > 0)
             {
@@ -1944,10 +1949,16 @@ public static partial class Game
                     player.Minions.OutputQueue.Add(new(packet, $"{label} ignite", monsterId, m));
             }
         }
-        if (placement is null && applied.Life == 0) SetAcceptedKillSkill(player, gem.Stats);
+        if (placement is null && applied.Life == 0)
+        {
+            // Lethal brand hits skip the ailment pass, but can still kill an already shocked enemy.
+            GainInnervationLocked(player, m, gem.Stats, playerStats, now, gem.Effect);
+            SetAcceptedKillSkill(player, gem.Stats);
+        }
         try
         {
-            CommitAcceptedHitLocked(player, monsterId, m, applied, damage, now, label, playerKill: placement is null, stun: stun);
+            CommitAcceptedHitLocked(player, monsterId, m, applied, damage, now, label, playerKill: placement is null, stun: stun,
+                skill: gem.Stats);
         }
         finally { if (placement is null && applied.Life == 0) ClearAcceptedKillSkill(player); }
     }

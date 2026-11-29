@@ -19,15 +19,26 @@ public static partial class Game
         public GemSourceLifetimes.SourceLifetime? Source;
     }
 
+    readonly record struct CorruptedBloodStack(double DamagePerSecond, DegenLootSource Loot);
+
     sealed class MonsterCorruptedBloodState
     {
-        public readonly List<double> Stacks = new(MonsterCorruptedBloodMaxStacks);
+        public readonly List<CorruptedBloodStack> Stacks = new(MonsterCorruptedBloodMaxStacks);
         public double Until, Settled, Accrued, Carry;
         public ushort Skill;
         public uint SourcePlayer;
         public bool Shown;
 
         public bool ActiveAt(double now) => Stacks.Count > 0 && now < Until;
+
+        public DegenLootSource? EarliestLootAt(double at)
+        {
+            if (!ActiveAt(at)) return null;
+            DegenLootSource? earliest = null;
+            foreach (var stack in Stacks)
+                if (stack.Loot.Started <= at) earliest = DegenLootSource.Earliest(earliest, stack.Loot);
+            return earliest;
+        }
 
         public void Settle(double now)
         {
@@ -36,7 +47,7 @@ public static partial class Game
             if (end > Settled && Stacks.Count > 0)
             {
                 double totalDps = 0;
-                for (int i = 0; i < Stacks.Count; i++) totalDps += Stacks[i];
+                for (int i = 0; i < Stacks.Count; i++) totalDps += Stacks[i].DamagePerSecond;
                 Accrued += (end - Settled) * totalDps;
             }
             Settled = now;
@@ -54,6 +65,9 @@ public static partial class Game
     static readonly RuleTable<Player, CorruptingFeverState> CorruptingFevers = new();
     static readonly RuleTable<SpawnedMonster, MonsterCorruptedBloodState> MonsterCorruptedBloods = new();
     static readonly RuleTable<GameArea, HashSet<uint>> ActiveCorruptedBloodAreas = new();
+
+    static DegenLootSource? EarliestCorruptedBloodLootAt(SpawnedMonster monster, double at) =>
+        MonsterCorruptedBloods.TryGetValue(monster, out var state) ? state.EarliestLootAt(at) : null;
 
     static readonly uint[] CorruptingFeverSupportMore =
     [
@@ -198,15 +212,16 @@ public static partial class Game
         int count = 1 + (RandomRolls.Chance(Get(Stat.CorruptingFeverApplyAdditionalCorruptedBloodPct), 100, random) ? 1 : 0);
         var cb = MonsterCorruptedBloods.GetValue(monster, static _ => new());
         cb.Settle(now);
+        var stack = new CorruptedBloodStack(dps, new(now, KillLootSupport.Read(own)));
         for (int i = 0; i < count; i++)
         {
-            if (cb.Stacks.Count < MonsterCorruptedBloodMaxStacks) cb.Stacks.Add(dps);
+            if (cb.Stacks.Count < MonsterCorruptedBloodMaxStacks) cb.Stacks.Add(stack);
             else
             {
                 int weakest = 0;
                 for (int j = 1; j < cb.Stacks.Count; j++)
-                    if (cb.Stacks[j] < cb.Stacks[weakest]) weakest = j;
-                if (cb.Stacks[weakest] < dps) cb.Stacks[weakest] = dps;
+                    if (cb.Stacks[j].DamagePerSecond < cb.Stacks[weakest].DamagePerSecond) weakest = j;
+                if (cb.Stacks[weakest].DamagePerSecond < dps) cb.Stacks[weakest] = stack;
             }
         }
         cb.Until = now + duration;
@@ -249,6 +264,8 @@ public static partial class Game
                     (done ??= []).Add(id);
                     continue;
                 }
+                double lootAt = Math.Min(now, Math.BitDecrement(cb.Until));
+                var expiringLoot = now >= cb.Until ? cb.EarliestLootAt(lootAt) : null;
                 cb.Settle(now);
                 double raw = cb.Accrued;
                 cb.Accrued = 0;
@@ -276,6 +293,7 @@ public static partial class Game
                 m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
+                    RecordDegenLoot(player.Area, m, lootAt, expiringLoot);
                     m.Dead = true;
                     CleanupDeadMonsterLocked(player.Area, id, m);
                     CollectVaalSoulAtDeathLocked(player, m);

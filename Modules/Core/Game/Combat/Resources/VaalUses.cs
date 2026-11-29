@@ -10,6 +10,8 @@ public sealed record VaalUseReservation(ushort Skill, int Effect, int Action, in
     public int RecoveryGeneration;
     public bool RageConverted;
     public int? TotemPlacements;
+    internal bool SacrificePools { get; init; }
+    internal int TemptationPerMinute { get; init; }
     internal Game.KtashEmpowerment? Ktash { get; init; }
     internal Game.RighteousFireSacrifice? FireSacrifice { get; init; }
     internal double PactDamageMore => Ktash?.DamageMore ?? 1;
@@ -90,6 +92,8 @@ public static partial class Game
         return new(id, gem.Effect, player.ActionCount, player.ProjectileEpoch, rage, souls, mana, life, prevention)
         {
             RageConverted = conversion,
+            SacrificePools = Get(Stat.SkillsSacrificeAllButOneLifeAndEnergyShieldOnUse) != 0,
+            TemptationPerMinute = Math.Max(0, Get(Stat.SupportVaalTemptationPhysicalDamageTakenPerMinuteInsteadOfSoulGainPrevention)),
             FireSacrifice = SkillsFor(player).EffectId(gem.Effect) == VaalRighteousFireEffect
                 ? PlanRighteousFireSacrifice(player, life, Get(Stat.VaalRighteousFireLifeAndEsPctToLoseOnUse))
                 : null,
@@ -155,11 +159,25 @@ public static partial class Game
         if (plan.Life > 0 || plan.Mana > 0)
             ApplyPaidSupportCostsLocked(player, plan.Skill, SupportedSkill(player, plan.Skill).Stats, plan.Mana, (int)plan.Life, now);
         uint sacrificed = SacrificeItemLifeLocked(player, plan.Effect, stats) + (plan.FireSacrifice?.Life ?? 0u);
-        if (plan.Life + sacrificed > 0) PresentStats(player);
+        uint shieldSacrificed = 0;
+        if (plan.SacrificePools)
+        {
+            // The 3.29 support leaves one of each pool, without refilling an empty pool. Repeats share this payment.
+            uint life = player.PlayerLife - Math.Min(1u, player.PlayerLife);
+            player.PlayerLife -= life;
+            sacrificed += life;
+            uint shield = player.EnergyShield.Current;
+            shieldSacrificed = shield - Math.Min(1u, shield);
+            player.EnergyShield.Spend(shieldSacrificed);
+        }
+        if (plan.Life + sacrificed > 0 || shieldSacrificed > 0) PresentStats(player);
         if (attackDeadline is double next) player.NextAttackAt = next;
-        player.VaalPreventionUntil = Math.Max(player.VaalPreventionUntil, now + plan.PreventionSeconds);
+        double prevention = plan.TemptationPerMinute > 0 ? 0 : plan.PreventionSeconds;
+        if (plan.TemptationPerMinute > 0 && plan.PreventionSeconds > 0)
+            StartVaalTemptation(player, plan.Skill, now, plan.PreventionSeconds, plan.TemptationPerMinute);
+        player.VaalPreventionUntil = Math.Max(player.VaalPreventionUntil, now + prevention);
         Console.WriteLine($"[gateway] Vaal use paid: skill 0x{plan.Skill:x4} {SkillsFor(player).EffectId(plan.Effect)}, " +
-            $"-{plan.Souls} souls, -{plan.Rage} Rage, soul gain prevention {plan.PreventionSeconds:0.##} s (until t={player.VaalPreventionUntil:0.000})");
+            $"-{plan.Souls} souls, -{plan.Rage} Rage, soul gain prevention {prevention:0.##} s (until t={player.VaalPreventionUntil:0.000})");
         player.VaalUse = plan with { Action = player.ActionCount, Epoch = player.ProjectileEpoch, Life = plan.Life + sacrificed,
             CriticalRoll = CaptureSkillCriticalRoll(player, plan.Skill), RecoveryGeneration = player.ActionInterruptionGeneration };
     }

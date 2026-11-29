@@ -84,7 +84,7 @@ public static partial class Game
             stacks, aggravate, criticalAggravate,
             !dance && get(Stat.AggravateInflictedBleeding) != 0, rupture,
             NeverFromCrit: neverFromCrit,
-            OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0);
+            OnlyFromCrit: get(Stat.KeystoneAilmentCrit) != 0) { Loot = KillLootSupport.Read(get) };
     }
 
     /// <summary>A skill's bleed, as <see cref="SupportedIgnite"/>: none for a spell; the swung weapon

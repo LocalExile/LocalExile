@@ -187,7 +187,7 @@ public static partial class Game
                     || GemSkillInstanceDisabled(player, gem.Effect, flurry.Skill) is not null) return;
                 flurry.ReleaseRemaining = flurry.Stages - hit;
                 var origin = player.Walk.Position(AreaTime(player));
-                await AreaSkillHitForUse(ruthlessMore: 1, player, flurry.Skill, gem, origin, flurry.Aim, immediate: true,
+                await AreaSkillHitForUse(ruthlessUse: RuthlessUse.None, player, flurry.Skill, gem, origin, flurry.Aim, immediate: true,
                     sequence: flurry.Sequence, actionToken: null, triggeredCurrent: Current, flurryRelease: flurry);
             }
         }

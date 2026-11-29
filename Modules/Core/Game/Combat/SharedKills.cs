@@ -83,6 +83,24 @@ public static partial class Game
         }
     }
 
+    // A hit has an exact killing skill. On a degeneration death, the oldest active effect supplies the loot modifiers.
+    static void RecordDegenLoot(GameArea area, SpawnedMonster monster, double at, DegenLootSource? expiring = null)
+    {
+        var loot = DegenLootSource.Earliest(expiring, monster.Ignites.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, monster.Bleeds.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, monster.Poisons.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, monster.Decay.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, monster.EssenceDrain.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, monster.Contagion.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, EarliestChaosDebuffLootAt(area, monster, at));
+        loot = DegenLootSource.Earliest(loot, EarliestDamageAuraLootAt(area, monster, at));
+        loot = DegenLootSource.Earliest(loot, ProjectileSession.EarliestDamageGroundLootAt(area, monster, at));
+        loot = DegenLootSource.Earliest(loot, EarliestToxicPodLootAt(monster, at));
+        loot = DegenLootSource.Earliest(loot, EarliestPlagueBearerLootAt(area, monster, at));
+        loot = DegenLootSource.Earliest(loot, EarliestCorruptedBloodLootAt(monster, at));
+        if (loot is { } source) source.Loot.Record(monster);
+    }
+
     // The 0x1b1 death kind of a monster's life after damage over time: DeathFromDegen at life 0.
     // shortcut: a variety whose DeathFromDegen clip frees its body later than its Death clip (five Faridun Flesh Hulks,
     // 166 against 150 ms) keeps the plain death, since the corpse is timed by the Death clip (KeepCorpseLocked); send

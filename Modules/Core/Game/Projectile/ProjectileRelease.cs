@@ -750,6 +750,7 @@ public static partial class Game
             SteelShardsSpent = spent,
             SingleBowProjectileAreaMultiplier = Math.Max(0, 1 + singleArrowArea / 100d),
             RepeatAreaIncrease = spell ? RepeatSpellAreaIncrease(key => Player(key) + Own(key), repeat, repeat > 0 && repeatsLeft == 0) : 0,
+            CapturedStats = capturedSkill is null ? null : own,
         };
         if (IsExplosiveArrow(SkillsFor(player).EffectId(gem.Effect)) && areaHitInputs is not null)
             use = use with { Payload = shot with { ExplosiveFuse = CaptureExplosiveFuse(context, areaHitInputs, playerStats, own, hand, local) } };

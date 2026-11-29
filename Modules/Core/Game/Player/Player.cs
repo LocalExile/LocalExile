@@ -1487,6 +1487,7 @@ public static partial class Game
                         || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) > 0
                         || player.IncomingAilments.Bleeding(now)
                         || player.IncomingAilments.PoisonStacks(now) > 0
+                        || player.ResourceEffectsState is ResourceEffectsState { Temptation.Active: true }
                         || CorruptedBloodStacks(player, now) > 0;
                     if (player.TakingDotLastTick && !takingDotNow)
                     {
@@ -1844,15 +1845,18 @@ public static partial class Game
             return false;
         },
         Active = () => player.PlayerLife > 0 && !InGracePeriod(player),
+        SourceCurrent = () => RighteousFireOwnerCurrentLocked(player, rf) && !InGracePeriod(player),
         Damage = seconds =>
         {
             using var scope = new PlayerStatScope(player, fresh: true);
             var stats = new Dictionary<uint, int>(CharacterPlayerStats(player));
-            double perSecond = CurrentRighteousFireSkillLocked(player, rf) is { } supported
-                ? RighteousFireEnemyDps(player, rf, stats, supported.Stats)
+            var supported = CurrentRighteousFireSkillLocked(player, rf);
+            double perSecond = supported is { } gem
+                ? RighteousFireEnemyDps(player, rf, stats, gem.Stats)
                     * RighteousFireTimedSupportFactor(rf, AreaTime(player), seconds)
                 : 0;
-            return (new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new DamageOverTime(DamageType.Fire, perSecond, seconds)), stats);
+            return (new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new DamageOverTime(DamageType.Fire, perSecond, seconds)),
+                stats, KillLootSupport.Read(supported?.Stats));
         },
     });
 

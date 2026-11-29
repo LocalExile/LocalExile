@@ -192,7 +192,8 @@ public static partial class Game
                 + BrittleCriticalChance(target, now)
                 && (!attack || EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
             var added = PoachersAddedPhysical(target, now).Scale(addedEffectiveness);
-            damage = RampageOwnedDamage(target, packet.Add(DamageType.Physical, added).Roll(AreaRng(player)), critical, attack, now);
+            var random = AreaRng(player);
+            damage = RampageOwnedDamage(target, packet.Add(DamageType.Physical, added).Roll(random), critical, attack, now, random);
             if (critical)
             {
                 var caster = CharacterPlayerStats(player);
@@ -220,8 +221,9 @@ public static partial class Game
     }
 
     // Rampage's existing damage path does not take a general debuff timestamp. The mine aura still uses this contact.
-    static int RampageOwnedDamage(SpawnedMonster target, DamagePacket rolled, bool critical, bool attack, double now) =>
-        ResolveMonsterHit(target, rolled, critical, attack, double.NaN, default,
+    static int RampageOwnedDamage(SpawnedMonster target, DamagePacket rolled, bool critical, bool attack, double now, Random random) =>
+        ResolveMonsterHit(target, default(HitRollModifiers).Against(target, now).ApplyDamageMultiplier(rolled, random),
+            critical, attack, double.NaN, default,
             additionalTakenPct: StormblastDamageTaken(target, now)).Damage;
 
     /// <summary>The chance a Rampage attack has to hit this target, the value its hit roll is taken against. The

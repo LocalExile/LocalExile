@@ -7,7 +7,7 @@ public static partial class Game
 
     internal sealed record EarthshatterAttack(ProjectileSession Session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem, ushort Sequence,
-        SkillCriticalRoll Critical, double Ruthless, bool Exerted, bool SeismicExerted, int? RallyingDamage,
+        SkillCriticalRoll Critical, RuthlessUse Ruthless, bool Exerted, bool SeismicExerted, int? RallyingDamage,
         RetainedAreaAttack Fissure, RetainedAreaAttack Burst)
     {
         internal bool Active => Session.Active && Session.Player.PlayerLife > 0;
@@ -137,7 +137,7 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) from, (int X, int Y) to, ushort sequence, int repeats, AttackHand hand,
         SkillCatalog.Unarmed weapon, int? offCritical, SkillCriticalRoll critical, double radiusMore, double damageMore,
-        double ruthless, bool exerted, bool seismicExerted, int? rallyingDamage, double contactAt)
+        RuthlessUse ruthless, bool exerted, bool seismicExerted, int? rallyingDamage, double contactAt)
     {
         var session = ProjectilesFor(player);
         long contact = ProjectileRuntime.Time(contactAt);

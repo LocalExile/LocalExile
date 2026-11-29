@@ -569,7 +569,7 @@ public static partial class Game
                     }
                     if (!player.Placed.All.ContainsKey(id)) continue;
                     // Register the zone during flight so the movement phase finds targets before the mine arms.
-                    if (admission.Mine && IsStormblastMine(effectId)) KeepEnemyMineAura(player, placement, pyroclast: false);
+                    if (admission.Mine) KeepEnemyMineAura(player, placement, pyroclast: false);
                     if (spectralTrap)
                     {
                         ushort roll = spectralHands is (true, true) ? (ushort)AreaRng(player).Next(2) : (ushort)0;
@@ -842,11 +842,36 @@ public static partial class Game
         PresentNearby(player);
     }
 
-    static void PlacedDamageLocked(Player player, PlacedSkills.Placed placed, double now,
+    static PlacedSkills.Placed PrepareInventionRelease(PlacedSkills.Placed placed, double now, WorldRecordBuilder bytes,
+        out int areaIncrease, out double damageMore)
+    {
+        int damageRate = placed.Own.GetValueOrDefault(Stat.SupportInventionTrapAndMineDamagePlusPctFinalPerSecondPlacedUpTo100);
+        int areaRate = placed.Own.GetValueOrDefault(Stat.TrapAndMineAreaOfEffectPlusPctPerSecondPlacedUpTo100);
+        areaIncrease = 0;
+        damageMore = 1;
+        if (damageRate == 0 && areaRate == 0) return placed;
+
+        // The native action copies the proxy's elapsed milliseconds, then uses complete seconds for both bonuses.
+        int ageMs = (int)Math.Clamp((now - placed.LandAt) * 1000, 0, int.MaxValue);
+        bytes.World(placed.Id, InstanceEntities.StatsUpdate(placed.Id, [(Stat.TrapOrMineDurationBeforeTriggeringMs, ageMs)]));
+        int seconds = ageMs / 1000;
+        damageMore += Math.Clamp((long)damageRate * seconds, 0, 100) / 100d;
+        areaIncrease = (int)Math.Clamp((long)areaRate * seconds, 0, 100);
+        return areaIncrease == 0 ? placed : placed with { Own = WithInventionArea(placed.Own, areaIncrease) };
+    }
+
+    static IReadOnlyDictionary<uint, int> WithInventionArea(IReadOnlyDictionary<uint, int> own, int increase) =>
+        new Dictionary<uint, int>(own)
+        {
+            [Stat.SkillAreaOfEffectPlusPct] = ActorScale.Saturate((long)own.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) + increase),
+        };
+
+    static void PlacedDamageLocked(Player player, PlacedSkills.Placed original, double now,
         KeyValuePair<uint, SpawnedMonster> triggeringEnemy, WorldRecordBuilder bytes)
     {
-        int inventionRate = GolemStat(placed.Own, Stat.SupportInventionTrapAndMineDamagePlusPctFinalPerSecondPlacedUpTo100);
-        double releaseMore = 1 + Math.Clamp(inventionRate * Math.Max(0, now - placed.LandAt), 0, 100) / 100;
+        var placed = PrepareInventionRelease(original, now, bytes, out int inventionArea, out double releaseMore);
+        SupportedGem? AreaGem(SupportedGem gem) => inventionArea != 0
+            ? gem with { Stats = WithInventionArea(gem.Stats, inventionArea) } : null;
         if (placed.Mine && placed.Chain > 0)
         {
             int morePerMine = GolemStat(placed.Own, Stat.SupportRemoteMineDamagePlusPctFinalPerMineDetonationCascade);
@@ -874,42 +899,44 @@ public static partial class Game
             ProjectilesFor(player).StartSiphoningTrap(placed, releaseMore);
             return;
         }
-        if (SeismicTraps.TryGetValue(placed, out var seismic))
+        if (SeismicTraps.TryGetValue(original, out var seismic))
         {
             bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
                 placed.At.X, placed.At.Y, 0x4000, SeismicSequence, player.MonsterOrderFlags));
             StartSeismicTrap(player, placed, seismic, currentSkill, spellDamage, releaseMore);
             return;
         }
-        if (LightningSpireTraps.TryGetValue(placed, out var strikes))
+        if (LightningSpireTraps.TryGetValue(original, out var strikes))
         {
             bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
                 placed.At.X, placed.At.Y, 0x4000, LightningSpireSequence, player.MonsterOrderFlags));
             StartLightningSpireTrap(player, placed, strikes, currentSkill, spellDamage, releaseMore);
             return;
         }
-        if (FlamethrowerTraps.TryGetValue(placed, out var flames))
+        if (FlamethrowerTraps.TryGetValue(original, out var flames))
         {
             bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
                 placed.At.X, placed.At.Y, 0x4000, 0xffff, player.MonsterOrderFlags));
             StartFlamethrower(player, placed, flames, currentSkill, spellDamage, releaseMore);
             return;
         }
-        if (BladeTrapSpins.TryGetValue(placed, out var blades))
+        if (BladeTrapSpins.TryGetValue(original, out var blades))
         {
+            if (inventionArea != 0)
+                blades = blades with { Radius = SkillRadius(player, placed.Own, spell: false, placed.Effect) };
             bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
                 placed.At.X, placed.At.Y, 0x4000, 0xffff, player.MonsterOrderFlags));
             StartBladeTrap(player, placed, blades, currentSkill, releaseMore);
             return;
         }
-        if (ExplosiveTrapBursts.TryGetValue(placed, out var blast))
+        if (ExplosiveTrapBursts.TryGetValue(original, out var blast))
         {
             bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
                 placed.At.X, placed.At.Y, 0x4000, ExplosiveTrapActionSequence, player.MonsterOrderFlags));
             ReleaseExplosiveTrap(player, placed, blast, radius, now, releaseMore, currentSkill, spellDamage);
             return;
         }
-        if (IceTrapLayouts.TryGetValue(placed, out var runes))
+        if (IceTrapLayouts.TryGetValue(original, out var runes))
         {
             bytes.World(placed.Id, InstanceProtocol.ActionStarted(placed.Id, placed.At.X, placed.At.Y,
                 placed.At.X, placed.At.Y, 0x4000, IceTrapActionSequence, player.MonsterOrderFlags));
@@ -1213,7 +1240,7 @@ public static partial class Game
                 session.SchedulePlacedVolatileDead(new(placed, releaseMore), Current);
             else if (brand)
                 ResolveCastBrandLocked(player, placed.Skill, payload.Effect, placed.At, recoveryGeneration: null,
-                    Current, bytes, new(placed, releaseMore));
+                    Current, bytes, new(placed, releaseMore), AreaGem(gem));
             else if (storm)
             {
                 var placedHit = new PlacedAreaHit(placed, releaseMore);
@@ -1222,7 +1249,8 @@ public static partial class Game
                 else
                 {
                     var sacrifice = new SacrificeUse(player, placed.Skill, payload.Effect, payload.Gem, triggered: true);
-                    session.ScheduleFirestorm(payload, placed.At, 0, Current, sacrifice, critical: null, placedHit: placedHit);
+                    session.ScheduleFirestorm(payload, placed.At, 0, Current, sacrifice, critical: null, placedHit: placedHit,
+                        placedArea: inventionArea == 0 ? null : placed.Own);
                 }
             }
             else if (arc)
@@ -1230,7 +1258,8 @@ public static partial class Game
                 if (Current()) ReleasePlacedArc(player, session, placed, triggeringEnemy, releaseMore, bytes, Current);
             }
             else if (Current())
-                CommitTriggeredUtilityLocked(player, placed.Skill, gem, payload.Gem, effect!, placed.At, now, fromPlacement: true);
+                CommitTriggeredUtilityLocked(player, placed.Skill, AreaGem(gem) ?? gem, payload.Gem, effect!, placed.At, now,
+                    fromPlacement: true, damageMore: releaseMore);
             return;
         }
         // These releases require their current linked source; stale placements must not deal generic area damage.
@@ -1250,12 +1279,13 @@ public static partial class Game
             {
                 if (!session.Active || !ReferenceEquals(lifetime, CombatLifetime) || player.PlayerLife == 0) return;
                 if (rainSource is not null && !player.GemSourceLifetimes.IsCurrent(rainSource)) return;
-                if (SupportedSkill(player, placed.Skill).Effect != placed.Effect) return;
+                var supported = SupportedSkill(player, placed.Skill);
+                if (supported.Effect != placed.Effect) return;
                 try
                 {
                     ReleaseArrowRain(session, placed.Skill, payload, rain, critical, (ushort)placed.Id,
                         transform: releaseMore == 1 ? null : s => s.ScaleDamage(releaseMore),
-                        podDamageFactor: releaseMore, from: at);
+                        podDamageFactor: releaseMore, from: at, capturedSkill: AreaGem(supported));
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -1274,10 +1304,12 @@ public static partial class Game
             var at = placed.At;
             var shot = aim;
             bool spectralTrap = !placed.Mine && GatewayProjectileSkillProfiles.IsSpectralThrowTrap(effect);
-            AttackHand? trapHand = SpectralTrapHands.TryGetValue(placed, out var choice) ? choice.Hand : null;
+            AttackHand? trapHand = SpectralTrapHands.TryGetValue(original, out var choice) ? choice.Hand : null;
             session.Schedule(session.Runtime.Now, () => session.Active && ReferenceEquals(lifetime, CombatLifetime), () =>
             {
-                var use = CaptureGemProjectile(player, session, placed.Skill, payload, shot, critical, trapHand, (ushort)placed.Id, from: at);
+                var captured = inventionArea == 0 ? null : AreaGem(SupportedSkill(player, placed.Skill));
+                var use = CaptureGemProjectile(player, session, placed.Skill, payload, shot, critical, trapHand, (ushort)placed.Id,
+                    from: at, capturedSkill: captured);
                 if (spectralTrap) use = use with { ReturnAnchor = null, ReturnPoint = use.Origin };
                 if (placed.Mine && placed.Chain > 0)
                 {
@@ -1434,7 +1466,7 @@ public static partial class Game
             DamagePacket mitigated;
             int damage;
             bool critical = Critical(id, m);
-            rolled = hitRolls.ForCriticalStrike(critical, owner, placed.Own).ApplyDamageMultiplier(rolled, AreaRng(player));
+            rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, owner, placed.Own).ApplyDamageMultiplier(rolled, AreaRng(player));
             HitTakenRules takenRules;
             if (targetedSpell)
             {
@@ -1481,7 +1513,8 @@ public static partial class Game
                 playerHit: false, weaponWitherChance: weaponWither,
                 hitOrigin: cascade?.Pulse.HitOrigin(m.Walk.Position(now), placed.At),
                 attackerSize: cascade is null ? LivingCollision.PlayerSize : 0, attackerHasReversedStat: cascade is null,
-                extraShockChance: shockNova?.Pulse.ExtraShockChance ?? 0, cascadeBurst: cascade?.Pulse.Burst ?? CascadeBurst.None);
+                extraShockChance: shockNova?.Pulse.ExtraShockChance ?? 0, cascadeBurst: cascade?.Pulse.Burst ?? CascadeBurst.None,
+                decay: new(placed.Mine ? DecayActor.Mine : DecayActor.Trap));
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
             if (!m.Dead && profile.Ignite.Max > 0)
             {
@@ -1505,7 +1538,8 @@ public static partial class Game
                     id == arcSplit.Primary ? placed.At : centre, now, mitigated, damage, critical, hit.Life);
             else if ((shockNova?.Session ?? cascade?.Session ?? ruinSession) is { } areaSession)
                 WriteSpellProxyHit(areaSession, placed.Id, 0xffff, id, m, centre, now, mitigated, damage, critical, hit.Life);
-            CommitAcceptedHitLocked(player, id, m, hit, damage, now, arcSplit is null ? "trap/mine" : "placed Arc", playerKill: false);
+            CommitAcceptedHitLocked(player, id, m, hit, damage, now, arcSplit is null ? "trap/mine" : "placed Arc", playerKill: false,
+                skill: placed.Own);
             if (bearTarget is not null)
                 BearTrapOnHitLocked(m, damage, now, n => GolemStat(playerStats, n), n => GolemStat(placed.Own, n));
         }
@@ -1683,7 +1717,8 @@ public static partial class Game
                     for (int i = 0; i < releases; i++)
                     {
                         if (chainDetonation) player.RecentEvents.RecordAmount(StatConditions.DetonatedMine, now);
-                        if (placed.Mine && effect == SmokeMineEffect) TriggerSmokeMine(player, placed, now, bytes);
+                        if (placed.Mine && effect == SmokeMineEffect)
+                            TriggerSmokeMine(player, PrepareInventionRelease(placed, now, bytes, out _, out _), now, bytes);
                         else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);
                         else PlacedDamageLocked(player, placed, now, trigger, bytes);
                         PlacedChargesLocked(player, placed, nearby, now);
@@ -1718,7 +1753,7 @@ public static partial class Game
                             Landed = false,
                         };
                         player.Placed.All[placed.Id] = rearming;
-                        if (IsStormblastMine(effect)) KeepEnemyMineAura(player, rearming, pyroclast: false);
+                        KeepEnemyMineAura(player, rearming, pyroclast: false);
                     }
                     else if (rearmTrap)
                     {

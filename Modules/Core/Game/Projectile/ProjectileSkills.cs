@@ -162,7 +162,8 @@ public static partial class Game
             {
                 // Player base increased area is already included in the panel total. Lay the skill's own
                 // supported stats over the area-specific player snapshot, then scale each base radius once.
-                var areaStats = SkillAreaStats(context.Player, SupportedSkill(context.Player, context.SkillId).Stats, context.Gem.Effect);
+                var own = context.CapturedStats ?? SupportedSkill(context.Player, context.SkillId).Stats;
+                var areaStats = SkillAreaStats(context.Player, own, context.Gem.Effect);
                 if (context.RepeatAreaIncrease != 0)
                     areaStats[SkillArea.BaseIncreased] = ActorScale.Saturate((long)areaStats.GetValueOrDefault(SkillArea.BaseIncreased)
                         + context.RepeatAreaIncrease);

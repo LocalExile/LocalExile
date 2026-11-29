@@ -370,7 +370,15 @@ public static partial class Game
                 var reaching = reached ? sources!.Where(s => s.Ailment.Kind == kind && !ReferenceEquals(s.M, m)
                     && Dist(s.At, at) <= s.Ailment.Spread).ToList() : [];
                 var chosen = reaching.Count == 0 ? default : reaching.MaxBy(s => (s.Ailment.Magnitude, s.Ailment.Until));
-                m.Ailments.Proliferated(kind, chosen.M is null ? null : chosen.Ailment, name => m.Effects[name]);
+                // A weaker Bonechill can still increase cold damage taken under a stronger ordinary chill.
+                MonsterElementalAilments.Effect? coldTaken = chosen.Ailment is { ColdTaken: true } marked ? marked : null;
+                if (kind == Kind.Chill && coldTaken is null)
+                    foreach (var (_, _, ailment) in reaching)
+                        if (ailment.ColdTaken && (coldTaken is null
+                            || (ailment.Magnitude, ailment.Until).CompareTo((coldTaken.Magnitude, coldTaken.Until)) > 0))
+                            coldTaken = ailment;
+                m.Ailments.Proliferated(kind, chosen.M is null ? null : chosen.Ailment, name => m.Effects[name],
+                    coldTaken);
                 if (chosen.M is not null) ProliferatedMarksLocked(chosen.M, m, TypeOf(kind), chosen.Ailment.Until);
             }
         }
@@ -383,7 +391,7 @@ public static partial class Game
     static void ProliferateIgnitesLocked(Player player, double now, List<(byte[] Packet, string Log)> packets)
     {
         if (!MonsterIgnites.AnySpreadAdded && !player.Area.HasProliferatedIgnites) return;
-        List<(uint Id, SpawnedMonster M, (int X, int Y) At, double Dps, double Until, int Radius)>? sources = null;
+        List<(uint Id, SpawnedMonster M, (int X, int Y) At, double Dps, double Until, int Radius, KillLootSupport Loot)>? sources = null;
         foreach (var (id, m) in player.Area.Monsters)
         {
             if (!m.Ignites.MaySpread) continue;
@@ -393,8 +401,8 @@ public static partial class Game
                 m.Ignites.RetireCorpse();
                 continue;
             }
-            foreach (var (dps, until, radius) in m.Ignites.Spreads(now))
-                (sources ??= []).Add((id, m, m.Walk.Position(now), dps, until, radius));
+            foreach (var (dps, until, radius, loot) in m.Ignites.LootSpreads(now))
+                (sources ??= []).Add((id, m, m.Walk.Position(now), dps, until, radius, loot));
         }
         if (sources is null && !player.Area.HasProliferatedIgnites) return;
         player.Area.HasProliferatedIgnites = sources is not null;
@@ -402,6 +410,7 @@ public static partial class Game
         {
             if (sources is null && m.Ignites.Idle) continue;
             (double Dps, double Until)? best = null;
+            KillLootSupport loot = default;
             uint from = 0;
             SpawnedMonster? fromMonster = null;
             var e = m.Mods.Effects;
@@ -412,10 +421,10 @@ public static partial class Game
                 foreach (var s in sources)
                     if (!ReferenceEquals(s.M, m) && Dist(s.At, at) <= s.Radius
                         && (best is not { } b || (s.Dps, s.Until).CompareTo((b.Dps, b.Until)) > 0))
-                        (best, from, fromMonster) = ((s.Dps, s.Until), s.Id, s.M);
+                        (best, from, fromMonster, loot) = ((s.Dps, s.Until), s.Id, s.M, s.Loot);
             }
             bool showing = m.Ignites.Buff is not null;
-            bool started = m.Ignites.Proliferated(best, now);
+            bool started = m.Ignites.Proliferated(best, now, loot);
             if (fromMonster is not null && best is { } spread) ProliferatedMarksLocked(fromMonster, m, AilmentType.Ignite, spread.Until);
             if (!started || showing) continue;
             player.Area.ActiveIgniteMonsters.Add(id);
@@ -505,11 +514,11 @@ public static partial class Game
         List<MonsterElementalAilments.Effect>? reflected = null, MonsterPoisons.Settings poison = default,
         ushort sourceSkill = 0, BlindHitInput blind = default, (int X, int Y)? hitOrigin = null,
         bool playerHit = true, int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true,
-        SkillPoisonStats poisonSkill = default, bool? ownHit = null, bool playerAilmentOwned = true) =>
+        SkillPoisonStats poisonSkill = default, bool? ownHit = null, bool playerAilmentOwned = true, DecayContact decay = default) =>
         AilmentsOnHitLocked(player, targetId, m, mitigated, spell, critical, criticalMultiplier, playerStats, skill,
             now, random, attackGains, false, 0, reflected, poison, sourceSkill, blind, hitOrigin, playerHit,
             attackerSize, attackerHasReversedStat, sourceEffect: sourceEffect, ownHit: ownHit, poisonSkill: poisonSkill,
-            playerAilmentOwned: playerAilmentOwned);
+            playerAilmentOwned: playerAilmentOwned, decay: decay);
 
     static bool AilmentsOnHitLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell,
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
@@ -520,7 +529,7 @@ public static partial class Game
         bool areaHit = false, int glacialFreezeMore = 0, int sourceEffect = -1, bool? ownHit = null,
         SkillPoisonStats poisonSkill = default,
         int weaponWitherChance = 0, int extraShockChance = 0, CascadeBurst cascadeBurst = CascadeBurst.None,
-        bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true)
+        bool meleeAttack = false, bool closeRangeBowKnockback = false, bool playerAilmentOwned = true, DecayContact decay = default)
     {
         bool owned = ownHit ?? playerHit;
         int blindChilled = owned && m is { Hostile: true, EntranceGrace: false, Invulnerable: false }
@@ -716,6 +725,7 @@ public static partial class Game
         }
         if (m.Dead || m.Life == 0)
         {
+            if (owned) GainInnervationLocked(player, m, skill, playerStats, now, sourceEffect);
             if (ownMeleeHit && m.Hostile
                 && RandomRolls.Chance(Player(Stat.ChanceToCreateConsecratedGroundOnMeleeKillPct), 100, AreaRng(player)))
             {
@@ -742,6 +752,7 @@ public static partial class Game
             else ShockOnKillLocked(player, m, playerStats, now);
             return froze;
         }
+        ApplySkillDecayLocked(player, targetId, m, playerStats, skill, spell, now, decay);
         long chanceToTaunt = (long)Player(Stat.ChanceToTauntOnHitPct) + Skill(Stat.ChanceToTauntOnHitPct);
         if (projectileDamage)
             chanceToTaunt += (long)Player(Stat.TauntOnProjectileHitChancePct) + Skill(Stat.TauntOnProjectileHitChancePct);

@@ -65,7 +65,7 @@ static partial class Game
     static void ReleaseGatheringLightning(Player player, ProjectileSession session, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint targetId, SkillCriticalRoll criticalRoll, ushort sequence,
-        int repeat, bool cryExerted, double? ruthlessMore, int ancestralTargets, int? rallyingDamage, TraumaUse? traumaUse = null)
+        int repeat, bool cryExerted, RuthlessUse? ruthlessUse, int ancestralTargets, int? rallyingDamage, TraumaUse? traumaUse = null)
     {
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
         var area = player.Area;
@@ -76,7 +76,7 @@ static partial class Game
         double more = Math.Max(0, 1 + (double)Own(Stat.HitAndAilmentDamagePlusPctFinalPerGatheringLightning) * stacks / 100);
         double repeatMore = MeleeRepeatDamageMore(player, skillId, repeat);
         var contacts = new List<uint>();
-        var melee = AreaSkillHitForUse(ruthlessMore, player, skillId, gem, from, aim, immediate: true,
+        var melee = AreaSkillHitForUse(ruthlessUse, player, skillId, gem, from, aim, immediate: true,
             sequence: sequence, criticalRoll: criticalRoll, targetId: targetId, damageMore: repeatMore,
             scheduledSession: session, cryExerted: cryExerted, repeat: repeat, hitAndAilmentMore: more,
             onDirectHit: contacts.Add, ancestralTargets: ancestralTargets, rallyingDamage: rallyingDamage, traumaUse: traumaUse);
@@ -110,7 +110,7 @@ static partial class Game
                     .OrderBy(pair => Dist(at, pair.Position)).ThenBy(pair => pair.Key).FirstOrDefault();
                 if (next.Key == 0) break;
                 hitTargets.Add(next.Key);
-                var beam = AreaSkillHitForUse(1, player, skillId, gem, at, next.Position, immediate: true,
+                var beam = AreaSkillHitForUse(RuthlessUse.None, player, skillId, gem, at, next.Position, immediate: true,
                     sequence: sequence, melee: false, criticalRoll: criticalRoll, damageMore: repeatMore,
                     radiusOverride: reach, singleStrikeTarget: next.Key, scheduledSession: session,
                     cryExerted: cryExerted, repeat: repeat, hitAndAilmentMore: more, allowMeleeSplash: false,

@@ -70,6 +70,7 @@ public static partial class Game
         ClearRetributionConflux(player);
         ClearSteelworm(player);
         ClearWildSavagery(player);
+        ClearInnervation(player);
     }
 
     internal sealed class TimedSkillBuffCleanup : IDisposable
@@ -90,6 +91,7 @@ public static partial class Game
             foreach (var (player, _) in AmbushBuffs) ClearAmbush(player);
             ClearAllSteelworms();
             foreach (var (player, _) in WildSavagery) ClearWildSavagery(player);
+            foreach (var (player, _) in InnervationBuffs) ClearInnervation(player);
         }
     }
 

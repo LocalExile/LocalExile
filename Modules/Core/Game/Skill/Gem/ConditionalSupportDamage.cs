@@ -86,6 +86,7 @@ public static partial class Game
                 packet = packet.Add(DamageType.Fire, new(roll, roll));
             }
         }
+
         // Inspiration: "Supported Skills deal (3-7)% more Elemental Damage per Inspiration Charge".
         int charges = player.SupportGems.InspirationCharges;
         int perCharge = Get(Stat.ElementalDamagePlusPctFinalPerRighteousCharge);
