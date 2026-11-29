@@ -831,6 +831,7 @@ public static class MavenWitnessing
                         $"0x02bc MavenBossRushObject 0x{state.DeviceId:x} current_state={(firstClear ? 2 : 3)} (complete)");
                 }
                 await FlushQuestFlags(peer, "Maven Crucible complete");
+                await AtlasFeature.SyncTreeFlags(peer);
                 await AtlasFeature.Refresh(peer);
                 await PlayMavenDialog(peer, firstClear ? "MavenPassivesWon" : "MavenAllBossesDead");
             }

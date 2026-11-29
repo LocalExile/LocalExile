@@ -20,7 +20,19 @@ public sealed class SocialModule : IModule
     public void Load(IModuleContext module)
     {
         LoadData();
+        GameEvents.BeforeEnterMessages.Add(module.Manifest.Id, player => { GuildFeature.SyncGuildLeagueFlagsInMemory(player); return []; });
         GameEvents.EnterMessages.Add(module.Manifest.Id, player => FriendsFeature.Enter(player).Concat(GuildFeature.Enter(player)));
+        GameEvents.Packet(InstanceWaypoints.VisitGuildHideoutId).Add(module.Manifest.Id, async (player, _) =>
+        {
+            await GuildFeature.VisitGuildHideout(player, "World panel Guild Hideout pin");
+            return true;
+        });
+        GameEvents.Packet(InstanceItems.CommandId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            if (InstanceItems.ReadCommand(bytes).Id != InstanceItems.WarpToGuildHideoutCommand) return false;
+            await GuildFeature.VisitGuildHideout(player, "/guild");
+            return true;
+        });
         // The first tick after the entry: the party (after an area change) and the friends' presence as they are now.
         GameEvents.AreaTick.Add(module.Manifest.Id, _ =>
         {

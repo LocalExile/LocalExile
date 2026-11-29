@@ -19,6 +19,7 @@ public static class HideoutCatalog
         CollisionRadii = LoadCollisionRadii();
         (HideoutMusicRows, HideoutMusicHashByRow, HideoutMusicRowByHash) = LoadHideoutMusicData();
         All = LoadAll();
+        (ClaimInfos, MtxRowSet) = LoadClaimMetadata();
         ObjectTypes = LoadObjectTypes();
     }
 
@@ -58,7 +59,12 @@ public static class HideoutCatalog
         public Doodad? First(string type) => Doodads.FirstOrDefault(d => d.Type == type);
     }
 
+    /// <summary>A discoverable hideout's claim metadata from Hideouts.dat (spawn areas and claim subarea).</summary>
+    public sealed record ClaimInfo(int Row, string AreaId, string Name, string? ClaimAreaId, IReadOnlyList<string> SpawnAreaIds, bool IsCampaign, bool IsMtx);
+
     static IReadOnlyList<Hideout> All = default!;
+    static IReadOnlyList<ClaimInfo> ClaimInfos = [];
+    static HashSet<int> MtxRowSet = [];
 
     static IReadOnlyList<Hideout> LoadAll()
     {
@@ -69,16 +75,59 @@ public static class HideoutCatalog
         return list;
     }
 
-    public static IReadOnlyList<Hideout> Hideouts => All;
+    static (IReadOnlyList<ClaimInfo> Claims, HashSet<int> MtxRows) LoadClaimMetadata()
+    {
+        var claims = new List<ClaimInfo>();
+        var mtxRows = new HashSet<int>();
+        if (!ClientTables.Has("Hideouts") || !ClientTables.Has("WorldAreas")) return (claims, mtxRows);
+        var areas = ClientTables.Table("WorldAreas");
+        string? AreaId(int? row) => row is >= 0 and int r && r < areas.Count ? areas[r].Text("Id") : null;
+        string AreaName(int? row) => row is >= 0 and int r && r < areas.Count ? areas[r].Text("Name") ?? "" : "";
+        foreach (var h in ClientTables.Table("Hideouts"))
+        {
+            if (!h.Bool("IsEnabled")) continue;
+            bool isMtx = h.IntOrNull("UnlockMtx") is not null;
+            if (isMtx) mtxRows.Add(h.Index);
+            string? hideoutArea = AreaId(h.IntOrNull("HideoutArea"));
+            if (string.IsNullOrEmpty(hideoutArea)) continue;
+            int? claimRow = h.IntOrNull("ClaimSideArea");
+            string? claimArea = claimRow is > 0 ? AreaId(claimRow) : null;
+            var spawnAreas = h.Ints("SpawnAreas").Select(r => AreaId(r)).Where(id => !string.IsNullOrEmpty(id)).Cast<string>().ToList();
+            if (!isMtx && (claimArea is not null || spawnAreas.Count > 0))
+                claims.Add(new(h.Index, hideoutArea, AreaName(h.IntOrNull("HideoutArea")), claimArea, spawnAreas, !h.Bool("NotActsArea"), false));
+        }
+        return (claims, mtxRows);
+    }
 
-    // Local server: every exported personal template is available, including UnlockMtx templates.
+    public static IReadOnlyList<Hideout> Hideouts => All;
+    public static IReadOnlyList<ClaimInfo> Claims => ClaimInfos;
+
+    /// <summary>True when Hideouts.dat row <paramref name="row"/> is a shop/MTX template (<c>UnlockMtx</c> non-null).</summary>
+    public static bool IsMtx(int row) => MtxRowSet.Contains(row);
+
+    /// <summary>All exported personal template rows (campaign + map + MTX).</summary>
     public static byte[] OwnedRows => SelectableRows(Hideouts);
+
+    /// <summary>All exported MTX hideout template rows (<c>UnlockMtx</c> non-null).</summary>
+    public static byte[] MtxRows => SelectableRows(Hideouts.Where(h => MtxRowSet.Contains(h.Row)));
 
     public static byte[] SelectableRows(IEnumerable<Hideout> hideouts) =>
         [.. hideouts.Select(h => h.Row).Where(row => row is >= 0 and <= 255).Distinct().Order().Select(row => (byte)row)];
 
     /// <summary>The hideout whose area this is, or null.</summary>
     public static Hideout? ByArea(ushort areaHash16) => Hideouts.FirstOrDefault(h => h.AreaHash16 == areaHash16);
+
+    /// <summary>The hideout whose area Id this is, or null (no fallback to <see cref="Default"/>).</summary>
+    public static Hideout? ByAreaId(string? areaId) =>
+        string.IsNullOrWhiteSpace(areaId) ? null : Hideouts.FirstOrDefault(h => string.Equals(h.AreaId, areaId, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The discoverable hideout that can spawn in <paramref name="spawnAreaId"/> (e.g. <c>1_2_13</c> → Lush Hideout), or null.</summary>
+    public static ClaimInfo? ClaimForSpawnArea(string spawnAreaId) =>
+        ClaimInfos.FirstOrDefault(c => c.SpawnAreaIds.Any(s => string.Equals(s, spawnAreaId, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>The discoverable hideout whose <c>ClaimSideArea</c> is <paramref name="claimAreaId"/>, or null.</summary>
+    public static ClaimInfo? ClaimForClaimArea(string claimAreaId) =>
+        ClaimInfos.FirstOrDefault(c => string.Equals(c.ClaimAreaId, claimAreaId, StringComparison.OrdinalIgnoreCase));
 
     public static Hideout? Default => DefaultOf(Hideouts);
 

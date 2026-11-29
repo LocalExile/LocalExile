@@ -6,6 +6,11 @@ using static Program;
 
 static class PortalsFeature
 {
+    internal static int MapDeviceSlotLimit(Player player) =>
+        player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot) ? 6
+        : player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot) ? 5
+        : 4;
+
     /// <summary>Sentinel <see cref="MapOpening.Target"/> value indicating a C→S 0x0297 Memory Line Map Device activation.</summary>
     internal const ushort MemoryLineActivateTarget = 0xFFFF;
 
@@ -60,10 +65,11 @@ static class PortalsFeature
     {
         var origin = MapReturnOrigin(player);
         var hideout = HomeHideout(player);
-        if (origin is null && (!MapDevices.IsMapArea(player.Layout.Hash) || hideout is null)) return;
+        ushort fallbackTown = player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch;
+        if (origin is null && !MapDevices.IsMapArea(player.Layout.Hash)) return;
         // Another player's or own town portal in this map instance stands instead (SpawnTownPortals): don't place an extra one at start.
         if (ActiveMapPortal(player.Layout.Hash, player.InstanceNumber) is not null) return;
-        ushort destination = origin?.Area ?? hideout!.AreaHash16;
+        ushort destination = origin?.Area ?? hideout?.AreaHash16 ?? fallbackTown;
         var (x, y) = player.Layout.Near((player.Layout.SpawnX, player.Layout.SpawnY));
         uint id = player.TakeObjectId();
         ushort? variation = global::Game.MapRunOf(player) is { PortalVariation: not 0 } run ? run.PortalVariation : null;
@@ -210,6 +216,11 @@ static class PortalsFeature
         bool endgameTown = player.Layout.Id == MapDevice.EndgameTownArea;
         if (!device.Value.Campaign && !endgameTown && !OwnHideout(player)) { await Tell("Only the hideout owner can activate this Map Device."); return; }
         if (!allowCampaign && device.Value.Campaign) { await Tell("This Map Device cannot activate that mode."); return; }
+        if (inventoryRow == PlayerInventories.MapDevice && !campaign && slots.Count > MapDeviceSlotLimit(player))
+        {
+            await Tell("You have not unlocked that many Map Device slots.");
+            return;
+        }
         MapDevice.Slot[] checkedSlots = [.. slots.Select(i => Items.ByHash(i.Item.TypeHash) is { } t
             ? new MapDevice.Slot(i.Item.TypeHash, t.Class, t.Name, t.Row, i.Item.Mods, i.Item.Quality)
             {
@@ -289,8 +300,13 @@ static class PortalsFeature
             portalVariation: opening.PortalVariation, contentData: opening.ContentData);
         if (campaign)
             await SetQuestFlags(player, ["a7q2-DeliveredItem"]);
-        else if (!ClientHasQuestFlag(player, "MapDeviceActive"))
-            await SetQuestFlags(player, ["MapDeviceActive"]);
+        else
+        {
+            if (!ClientHasQuestFlag(player, "MapDeviceActive"))
+                await SetQuestFlags(player, ["MapDeviceActive"]);
+            if (!player.Character.LeagueQuestFlags.Contains(Quests.League.UsedMapDevice))
+                await SetLeagueQuestFlags(player, [Quests.League.UsedMapDevice]);
+        }
         if (area.Id == "MavenHub" && player.Connection.PlayerSent)
             await global::Game.SendWorldRecord(player, player.Id,
                 InstanceEntities.PlayerQuestFlagsUpdate(player.Id, global::Game.PlayerQuestFlags(player)),
@@ -336,8 +352,11 @@ static class PortalsFeature
         else if (town != 0)
             await ChangeArea(player, new PendingTransfer(town, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionTownPortal },
                 "portal to town");
-        else
+        else if (HasPersonalHideout(player))
             await WarpToHideout(player, "map portal back", InstanceTransfer.TransitionMapPortal);
+        else
+            await ChangeArea(player, new PendingTransfer(player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch, 0, false, AtSpawn: true)
+                { TransitionType = InstanceTransfer.TransitionMapPortal }, "map portal back to town");
     }
 
     internal static async Task UseEndgameTownMapDevice(Player player,
