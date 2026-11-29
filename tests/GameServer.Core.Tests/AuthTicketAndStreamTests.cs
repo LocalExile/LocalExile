@@ -13,6 +13,8 @@ public sealed class AuthTicketAndStreamTests
     {
         private DateTimeOffset _now = start;
         public override DateTimeOffset GetUtcNow() => _now;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => _now.UtcTicks;
         public void Advance(TimeSpan delta) => _now += delta;
     }
 
