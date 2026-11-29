@@ -256,7 +256,7 @@ public static class ItemModStats
     }
 
     /// <summary>One item's local stats by Stats.dat Id (local_critical_strike_chance_+% …).</summary>
-    sealed record LocalValues(long Revision, long ExtraRevision, Dictionary<uint, int> Stats);
+    sealed record LocalValues(long Revision, long ExtraRevision, LeagueRuntime? League, Dictionary<uint, int> Stats);
     sealed class LocalItems
     {
         public readonly System.Runtime.CompilerServices.ConditionalWeakTable<Item, LocalValues> Items = new();
@@ -282,10 +282,12 @@ public static class ItemModStats
         var cache = (game is null ? rules.Default : rules.Games.GetOrCreateValue(game)).Items;
         long revision = mods.Revision;
         long extraRevision = GameEvents.ItemExtraMods.Revision;
-        if (cache.TryGetValue(item, out var existing) && existing.Revision == revision && existing.ExtraRevision == extraRevision)
+        LeagueRuntime? extraLeague = GameEvents.ItemExtraMods.Any ? GameEvents.CurrentLeague() : null;
+        if (cache.TryGetValue(item, out var existing) && existing.Revision == revision
+            && existing.ExtraRevision == extraRevision && ReferenceEquals(existing.League, extraLeague))
             return existing.Stats;
         var stats = SumValues(Values(item, mods, local: true, subject: default, statExists: null, game: game));
-        cache.AddOrUpdate(item, new LocalValues(revision, extraRevision, stats));
+        cache.AddOrUpdate(item, new LocalValues(revision, extraRevision, extraLeague, stats));
         return stats;
     }
 

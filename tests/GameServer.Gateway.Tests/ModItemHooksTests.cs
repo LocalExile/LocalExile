@@ -129,6 +129,30 @@ public sealed class ModItemHooksTests
                 g => g.ModRow == grantedSkillMod.Row);
             Assert.NotEmpty(new GemSupports("data").ItemCandidates(unsavedSword, mods));
 
+            // 3b. Ambient league scoping isolates ItemModsWire, ItemExtraMods, and ItemModStats.LocalCached across leagues.
+            var leagueWithMod = new LeagueRuntime(new League("CrucibleTest", "CrucibleTest", false, false), new HashSet<string>(["Game", ownerA]));
+            var leagueWithoutMod = new LeagueRuntime(new League("StandardTest", "StandardTest", false, false), new HashSet<string>(["Game"]));
+            var areaWithMod = new GameArea(1) { League = leagueWithMod };
+            var areaWithoutMod = new GameArea(2) { League = leagueWithoutMod };
+            var previousArea = GameArea.Own(areaWithMod);
+            try
+            {
+                byte[] inLeagueFrame = wireItem.Payload();
+                Assert.Equal((ushort)(0x0010 | 0x0008 | 0x0040 | 0x0080), (ushort)(inLeagueFrame[8] | (inLeagueFrame[9] << 8)));
+                Assert.Equal(50, ItemModStats.LocalValue(unsavedSword, mods, Stat.LocalExplicitModEffectPlusPct));
+                Assert.Equal(225, ItemModStats.Sum([unsavedSword], mods)[Stat.BaseMaximumLife]);
+
+                GameArea.Own(areaWithoutMod);
+                byte[] otherLeagueFrame = wireItem.Payload();
+                Assert.Equal((ushort)0x0010, (ushort)(otherLeagueFrame[8] | (otherLeagueFrame[9] << 8)));
+                Assert.Equal(0, ItemModStats.LocalValue(unsavedSword, mods, Stat.LocalExplicitModEffectPlusPct));
+                Assert.Equal(100, ItemModStats.Sum([unsavedSword], mods)[Stat.BaseMaximumLife]);
+
+                GameArea.Own(areaWithMod);
+                Assert.Equal(50, ItemModStats.LocalValue(unsavedSword, mods, Stat.LocalExplicitModEffectPlusPct));
+            }
+            finally { GameArea.Own(previousArea); }
+
             // 4. Unloading the mod cleanly releases both hooks and invalidates ItemModStats.LocalCached immediately.
             GameEventOwners.Release(ownerA, GameEventOwners.ModuleRank);
             GameEventOwners.Release(ownerB, GameEventOwners.ModuleRank);
@@ -241,6 +265,53 @@ public sealed class ModItemHooksTests
             Assert.Contains(11u, withInactive.Inactive);
             Assert.Equal(baseline, withInactive.Sources.GetValueOrDefault(trackedStat.Key));
 
+            // 1b. GrantedPassives attribute inputs participate in ResolveEquipment without double-counting:
+            // an active granting item qualifies other gear, an inactive item cannot bootstrap itself, and an active
+            // granting item self-sustains.
+            var strNotable = ClientTables.Table("PassiveSkills")
+                .Select(r => Program.Passives.Find((ushort)r.Int("PassiveSkillGraphId")))
+                .First(n => n is { IsNotable: true, IsAscendancy: false, IsKeystone: false }
+                    && n.Stats.Any(s => s.Key == Stat.BaseStrength && s.Value >= 30)
+                    && n.Stats.All(s => !AttributeModifiers.IsInput(s.Key) || s.Key == Stat.BaseStrength))!;
+            int strBonus = strNotable.Stats.Where(s => s.Key == Stat.BaseStrength).Sum(s => s.Value);
+            var classBase = Program.Skills.ClassFor(player.Character.ClassRow);
+            var strGearType = items.All.First(t => t.Supported && t.Class == "Body Armour" && t.DropLevel <= 100
+                && items.Requirements(t) is var r && r.Str > classBase.Strength && r.Str <= classBase.Strength + strBonus
+                && r.Dex <= classBase.Dexterity && r.Int <= classBase.Intelligence
+                && ItemModStats.Attributes(ItemCatalog.Create(t), items.Mods).Str == 0);
+            var plainStrGear = ItemCatalog.Create(strGearType);
+            var selfGrantStrGear = plainStrGear with { ContentData = new Dictionary<string, string> { [key] = strNotable.GraphId.ToString() } };
+            var strGrantingWand = ItemCatalog.Create(wandType) with
+            {
+                ContentData = new Dictionary<string, string> { [key] = strNotable.GraphId.ToString() },
+            };
+
+            // Equip plain Str armour -> inactive (recorded in InactiveItems).
+            var equipInv = Game.ItemsOf(player);
+            var wornArmour = equipInv.Add(PlayerInventories.BodyArmour, 0, 0, plainStrGear);
+            _ = Game.CharacterStatSources(player, [], 100);
+            var inactiveCheck = Game.EquipmentStatSources(player, [(PlayerInventories.BodyArmour, wornArmour)], [], 100);
+            Assert.Contains(wornArmour.Id, inactiveCheck.Inactive);
+
+            // While already inactive in InactiveItems, granting Str on itself cannot self-bootstrap it back on.
+            var stillInactive = Game.EquipmentStatSources(player, [(PlayerInventories.BodyArmour, wornArmour with { Item = selfGrantStrGear })], [], 100);
+            Assert.Contains(wornArmour.Id, stillInactive.Inactive);
+
+            // Equipping an active wand that grants the Str notable qualifies the armour with exact (non-doubled) Str.
+            var wornWand = equipInv.Add(PlayerInventories.Weapon1, 0, 0, strGrantingWand);
+            _ = Game.CharacterStatSources(player, [], 100);
+            var qualified = Game.EquipmentStatSources(player, [(PlayerInventories.BodyArmour, wornArmour), (PlayerInventories.Weapon1, wornWand)], [], 100);
+            Assert.DoesNotContain(wornArmour.Id, qualified.Inactive);
+            Assert.Equal(classBase.Strength + strBonus, qualified.Attributes.Apply(classBase.Strength, classBase.Dexterity, classBase.Intelligence).Strength);
+
+            // Now that the armour is active (not in InactiveItems), removing the wand lets a self-granting armour self-sustain.
+            equipInv.Remove(PlayerInventories.Weapon1, wornWand.Id);
+            var selfSustained = Game.EquipmentStatSources(player, [(PlayerInventories.BodyArmour, wornArmour with { Item = selfGrantStrGear })], [], 100);
+            Assert.DoesNotContain(wornArmour.Id, selfSustained.Inactive);
+            Assert.Equal(classBase.Strength + strBonus, selfSustained.Attributes.Apply(classBase.Strength, classBase.Dexterity, classBase.Intelligence).Strength);
+            equipInv.Remove(PlayerInventories.BodyArmour, wornArmour.Id);
+            _ = Game.CharacterStatSources(player, [], 100);
+
             // Releasing the hook invalidates StatSourcesCache and removes the granted passive immediately.
             GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
             var afterUnload = Game.EquipmentStatSources(player, [(PlayerInventories.Weapon1, new(10, 0, 0, grantingWand))], [], 100).Sources;
@@ -324,6 +395,76 @@ public sealed class ModItemHooksTests
             Assert.NotNull(player.ForesightRequest?.Preview);
             Assert.False(player.ForesightRequest!.Value.Preview!.Foreseeing);
             Assert.Equal("xp:12345", player.ForesightRequest.Value.Preview.ContentData?[key]);
+
+            // 3. CurrencyCrafted runs after vanilla/bench transforms (Ancient Orb, Hinekora foresight, Deepwater bench),
+            // carries extensible context, ignores null Result assignments, and does not double-run on cached foresight commit.
+            var ancientType = items.Find(CurrencyEffects.AncientOrb)!;
+            var uniques = Game.UniquesFor(player);
+            var reforgeableUniqueDef = uniques.All.First(def =>
+            {
+                if (def.EncounterOnly || def.Corrupted || def.Name.StartsWith("Replica ", StringComparison.Ordinal)) return false;
+                if (items.Find(def.BaseTypeId) is not { Supported: true, Width: <= 2, Height: <= 4 } bt || !ItemDrops.EquipmentClasses.Contains(bt.Class)) return false;
+                return uniques.Create(def, new Random(1)) is { } sample
+                    && uniques.Reforge(sample, Game.DropsFor(player).UniqueWeight, new Random(2)) is not null;
+            });
+            var ancientTarget = uniques.Create(reforgeableUniqueDef, new Random(3))! with
+            {
+                ContentData = new Dictionary<string, string> { [key] = "preserve-me" },
+            };
+            var ancientForeseeTarget = ancientTarget with { Foreseeing = true, ForeseeSeed = 919 };
+            var ancientOrb1 = inv.Add(PlayerInventories.MainInventory, 0, 2, ItemCatalog.Create(ancientType) with { StackSize = 1 });
+            var ancientOrb2 = inv.Add(PlayerInventories.MainInventory, 1, 2, ItemCatalog.Create(ancientType) with { StackSize = 1 });
+            var ancientTargetPlaced = inv.Add(PlayerInventories.MainInventory, 8, 0, ancientTarget);
+            var ancientForeseePlaced = inv.Add(PlayerInventories.MainInventory, 10, 0, ancientForeseeTarget);
+
+            int craftedCalls = 0;
+            bool craftedSawPreview = false;
+            bool craftedSawNullCurrency = false;
+            GameEvents.CurrencyCrafted.Add(owner, ctx =>
+            {
+                if (!ReferenceEquals(ctx.Player, player) || ctx.CurrencyTypeHash != ancientType.Hash) return;
+                craftedCalls++;
+                if (ctx.Preview) craftedSawPreview = true;
+                if (ctx.Currency is null) craftedSawNullCurrency = true;
+                // Null assignment must be ignored so a misbehaving subscriber cannot drop the crafted item.
+                ctx.Result = null!;
+                Assert.NotNull(ctx.Result);
+                if (ctx.Before.ContentData?.TryGetValue(key, out string? tag) == true)
+                {
+                    Assert.Null(ctx.Result.ContentData); // UniqueCatalog.Reforge does not blindly copy ContentData.
+                    ctx.Result = ctx.Result with
+                    {
+                        ContentData = new Dictionary<string, string> { [key] = $"{tag}:carried" },
+                    };
+                }
+            });
+
+            // 3a. Normal Ancient Orb use via UseItemOn.
+            await Game.UseItemOn(player, new(mainInvId, ancientOrb1.Id, mainInvId, ancientTargetPlaced.Id), "");
+            Assert.Equal(1, craftedCalls);
+            var reforgedInInv = inv.Items(PlayerInventories.MainInventory).Single(i => i.Id == ancientTargetPlaced.Id).Item;
+            Assert.Equal("preserve-me:carried", reforgedInInv.ContentData?[key]);
+
+            // 3b. Hinekora foresight preview + commit runs CurrencyCrafted once on preview and commits that exact preview.
+            WriteU32(packet, 4, mainInvId);
+            WriteU32(packet, 8, ancientOrb2.Id);
+            WriteU32(packet, 12, mainInvId);
+            WriteU32(packet, 16, ancientForeseePlaced.Id);
+            await Game.OnClientMessages([(InstanceItems.CurrencyApplicationForesightRequestId, packet)], [], player, 0);
+            Assert.True(craftedSawPreview);
+            Assert.Equal(2, craftedCalls);
+            Assert.Equal("preserve-me:carried", player.ForesightRequest?.Preview?.ContentData?[key]);
+            await Game.UseItemOn(player, new(mainInvId, ancientOrb2.Id, mainInvId, ancientForeseePlaced.Id), "");
+            Assert.Equal(2, craftedCalls); // Cached foresight preview committed without running CurrencyCrafted twice.
+            var committedForesee = inv.Items(PlayerInventories.MainInventory).Single(i => i.Id == ancientForeseePlaced.Id).Item;
+            Assert.Equal("preserve-me:carried", committedForesee.ContentData?[key]);
+            Assert.False(committedForesee.Foreseeing);
+
+            // 3c. Bench roll (DeepwaterCrafting.ApplyCraftCurrency) also invokes CurrencyCrafted with Currency == null.
+            var benchRolled = GameServer.Modules.Deepwater.DeepwaterCrafting.ApplyCraftCurrency(player, ancientType, ancientTarget, items.ByHash(ancientTarget.TypeHash), new Random(7));
+            Assert.NotNull(benchRolled);
+            Assert.True(craftedSawNullCurrency);
+            Assert.Equal("preserve-me:carried", benchRolled!.ContentData?[key]);
         }
         finally
         {

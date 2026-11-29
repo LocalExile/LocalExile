@@ -1242,9 +1242,10 @@ public static partial class Game
         if (RefusedOnWorn(player, currency.Item, targetSpot)) return null;
         if (GameEvents.FirstCurrencyRefusal(player, target.Item, currency.Item.TypeHash) is not null) return null;
         var random = ItemRolls.ForeseeRandom(target.Item, currency.Item.TypeHash);
+        string? currencyId = ItemsFor(player).ByHash(currency.Item.TypeHash)?.Id;
         Item? raw;
         if (!target.Item.Mirrored && !target.Item.Vestigial
-            && ItemsFor(player).ByHash(currency.Item.TypeHash)?.Id is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
+            && currencyId is not (CurrencyEffects.HinekorasLock or CurrencyEffects.MirrorOfKalandra)
             && GameEvents.CurrencyUse.Any)
         {
             var currencyContext = new CurrencyUseContext(player, currency.Item, target.Item, random, preview: true);
@@ -1257,6 +1258,8 @@ public static partial class Game
         else
             raw = RefusedByState(player, currency.Item, target.Item) is not null ? null
                 : CurrencyResult(player, target.Item, currency.Item.TypeHash, random);
+        if (raw is not null && currencyId != CurrencyEffects.HinekorasLock)
+            raw = GameEvents.ResolveCurrencyCrafted(player, target.Item, raw, currency.Item.TypeHash, random, currency.Item, preview: true);
         return raw is null ? null : ItemRolls.ClearForesee(raw);
     }
 

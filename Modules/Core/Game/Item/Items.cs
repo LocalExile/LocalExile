@@ -2069,12 +2069,16 @@ public static partial class Game
                     ? crafted
                     : CurrencyResult(player, target.Item, used.Item.TypeHash, random));
         }
+        bool hasCachedForesight = foreseeing && type?.Id != CurrencyEffects.HinekorasLock
+            && player.ForesightRequest is { } foresightReq && foresightReq.TargetId == target.Id
+            && foresightReq.CurrencyId == used.Id && foresightReq.Seed == target.Item.ForeseeSeed;
+        if (!hasCachedForesight && result is not null && type?.Id != CurrencyEffects.HinekorasLock)
+            result = GameEvents.ResolveCurrencyCrafted(player, target.Item, result, used.Item.TypeHash, random, used.Item, preview: false);
         // Hinekora's Lock: the next currency commits exactly the previewed result (from 0x29d/0x2a0) and clears the
         // state; without a stored preview the seeded result is the same item. A refused currency keeps the state.
         if (foreseeing && type?.Id != CurrencyEffects.HinekorasLock)
         {
-            Item? preview = player.ForesightRequest is { } request && request.TargetId == target.Id && request.CurrencyId == used.Id
-                && request.Seed == target.Item.ForeseeSeed ? request.Preview : result;
+            Item? preview = hasCachedForesight ? player.ForesightRequest!.Value.Preview : result;
             player.ForesightRequest = null;
             result = preview is null ? null : ItemRolls.ClearForesee(preview);
         }

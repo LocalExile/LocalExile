@@ -812,22 +812,28 @@ public static class GameEvents
     /// vanilla corrupted-target gates so mods can handle custom currencies on corrupted items; stops once a subscriber
     /// sets <see cref="CurrencyUseContext.Result"/> or <see cref="CurrencyUseContext.Refusal"/>.</summary>
     public static readonly GameEvent<Func<CurrencyUseContext, Task>> CurrencyUse = new();
+    /// <summary>A currency craft transformed a target item (normal crafting, Hinekora's Lock foresight preview, or
+    /// bench rolls such as Ancient Orb / Vaal corruption). Runs after the result is built so mods can carry,
+    /// revalidate, or strip their own <see cref="Item.ContentData"/> keys across base, unique, or rarity changes.</summary>
+    public static readonly GameEvent<Action<CurrencyCraftedContext>> CurrencyCrafted = new();
     /// <summary>Why this currency (its type HASH32) may not be used on the target item, for the log; null for no
     /// objection. The first objection wins, before anything is spent.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
     /// <summary>Optional <c>Mods</c>-component wire extension for an item (flag-only bits, bit-6 bytes before
-    /// <c>RelicStyle</c>, and bit-7 bytes between <c>MagicProperties</c> and <c>MemoryStrands</c>). Serializes without
-    /// a player connection, so a subscriber should act only on items carrying its own data (e.g. its
-    /// <see cref="Item.ContentData"/> key).</summary>
+    /// <c>RelicStyle</c>, and bit-7 bytes between <c>MagicProperties</c> and <c>MemoryStrands</c>). Filtered by the
+    /// active league (<see cref="GameArea.Current"/> / <see cref="Program.ViewOf"/> / <see cref="Program.ActingPlayer"/>;
+    /// league-only subscribers are skipped when no league context is active); subscribers should still check their own
+    /// <see cref="Item.ContentData"/> key for fast early-out.</summary>
     public static readonly GameEvent<Func<Item, ItemModsWireExtension>> ItemModsWire = new();
     /// <summary>Extra modifiers derived for an item (sent in <c>MagicProperties</c> and included in item stats,
     /// requirements, modifier scaling and item-granted skills/supports without mutating <see cref="Item.Mods"/> or
-    /// persisting derived rows). Runs without a player connection, so a subscriber should act only on items carrying
-    /// its own data and return a cached list when possible.</summary>
+    /// persisting derived rows). Filtered by the active league (<see cref="GameArea.Current"/> / <see cref="Program.ViewOf"/>
+    /// / <see cref="Program.ActingPlayer"/>; league-only subscribers are skipped when no league context is active);
+    /// subscribers should still check their own <see cref="Item.ContentData"/> key and return a cached list when possible.</summary>
     public static readonly GameEvent<Func<Item, IReadOnlyList<ItemMod>?>> ItemExtraMods = new();
     /// <summary>Additional passive skill graph ids granted to a player from their active items or mod state,
-    /// deduplicated against allocated passives and applied with their stats, attributes and self-buffs during equipment
-    /// stat resolution.</summary>
+    /// deduplicated against allocated passives and applied with their stats, attributes (including equipment
+    /// qualification) and self-buffs during equipment stat resolution.</summary>
     public static readonly GameEvent<Action<Player, IReadOnlyList<Item>, ISet<ushort>>> GrantedPassives = new();
     /// <summary>Adjust the death experience penalty percentage (0..100) before XP is deducted.</summary>
     public static readonly GameEvent<Func<Player, decimal, Task<decimal>>> DeathPenaltyPct = new();
@@ -1103,16 +1109,60 @@ public static class GameEvents
         return false;
     }
 
+    public static Item ResolveCurrencyCrafted(Player player, Item before, Item result, uint currencyTypeHash,
+        Random random, Item? currency = null, bool preview = false)
+    {
+        if (!CurrencyCrafted.Any) return result;
+        var context = new CurrencyCraftedContext(player, before, result, currencyTypeHash, random, currency, preview);
+        foreach (var (owner, run) in CurrencyCrafted.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(CurrencyCrafted), () => run(context));
+        return context.Result;
+    }
+
+    /// <summary>The active league for ambient item hooks (<see cref="ItemModsWire"/>, <see cref="ItemExtraMods"/>):
+    /// checks the explicit viewer/acting player first, then the current thread's <see cref="GameArea"/>.</summary>
+    internal static LeagueRuntime? CurrentLeague() =>
+        (Program.ViewOf.Value ?? Program.ActingPlayer.Value) is { } player ? Program.LeagueFor(player)
+        : GameArea.Current?.League;
+
+    /// <summary>Temporarily binds <see cref="Program.ActingPlayer"/> on a synchronous path when ambient item hooks are
+    /// subscribed and no league context is active (for example, direct off-frame calls). Zero-allocation fast path when
+    /// no ambient item hook has subscribers.</summary>
+    public readonly ref struct ItemLeagueScope
+    {
+        readonly Player? _previous;
+        readonly bool _active;
+
+        public ItemLeagueScope(Player player)
+        {
+            if ((ItemExtraMods.Any || ItemModsWire.Any) && CurrentLeague() is null)
+            {
+                _previous = Program.ActingPlayer.Value;
+                Program.ActingPlayer.Value = player;
+                _active = true;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_active) Program.ActingPlayer.Value = _previous;
+        }
+    }
+
     public static ItemModsWireExtension ResolveItemModsWire(Item item)
     {
         var subscribers = ItemModsWire.Snapshot;
         if (subscribers.IsEmpty) return default;
+        var league = CurrentLeague();
         ushort extraFlags = 0;
         byte[]? beforeRelic = null;
         byte[]? afterMagic = null;
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
+            if (league is not null ? !subscriber.AppliesTo(league)
+                : subscriber.Rank is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank)
+                continue;
             ItemModsWireExtension ext;
             try { ext = subscriber.Run(item); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(ItemModsWire), ex); continue; }
@@ -1127,11 +1177,15 @@ public static class GameEvents
     {
         var subscribers = ItemExtraMods.Snapshot;
         if (subscribers.IsEmpty) return null;
+        var league = CurrentLeague();
         IReadOnlyList<ItemMod>? single = null;
         List<ItemMod>? combined = null;
         for (int i = 0; i < subscribers.Length; i++)
         {
             var subscriber = subscribers[i];
+            if (league is not null ? !subscriber.AppliesTo(league)
+                : subscriber.Rank is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank)
+                continue;
             IReadOnlyList<ItemMod>? added;
             try { added = subscriber.Run(item); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(ItemExtraMods), ex); continue; }

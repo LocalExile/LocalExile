@@ -235,7 +235,6 @@ public static partial class Game
         selection = player.Character.MainAscendancy.Selection;
         family = selection?.Family ?? AscendancyFamily.Normal;
         AscendancyPolicies.RequireAvailable(player, selection);
-        var selectedDefinition = selection is null ? null : Ascendancies.Find(selection);
         var c = SkillsFor(player).ClassFor(player.Character.ClassRow);
         var items = ItemsOf(player);
         var allocated = nodes.ToHashSet();
@@ -313,6 +312,8 @@ public static partial class Game
             player.Connection.Performance.LookupHit(probe);
             return (new(cached.Sources), cached.Attributes, new(cached.Inactive), cached.Worn);
         }
+        using var itemLeagueScope = new GameEvents.ItemLeagueScope(player);
+        var selectedDefinition = selection is null ? null : Ascendancies.Find(selection);
         string missed = probe == 0 ? "" : player.StatSourcesCache is not { } previous ? "first build"
             : previous.ItemExtraModsRevision != extraModsRev || previous.GrantedPassivesRevision != grantedPassivesRev ? "mod hooks"
             : previous.Key.Difference(sourcesKey);
@@ -725,18 +726,52 @@ public static partial class Game
                 InfluencedEquipment: influencedEquipment);
         }
 
-        Dictionary<uint, long> RawAttributes(IEnumerable<Item> active)
+        static Dictionary<uint, long>? GrantedPassiveAttributes(Player player, PassiveTree tree, HashSet<ushort> allocated,
+            ushort? forbiddenGranted, IReadOnlyList<Item> activeBonuses, HashSet<ushort>? precollected = null)
+        {
+            var extraPassives = precollected ?? (GameEvents.GrantedPassives.Any ? GameEvents.CollectGrantedPassives(player, activeBonuses) : null);
+            if (extraPassives is not { Count: > 0 }) return null;
+            AscendancyCatalog.Definition? ascDef = null;
+            bool ascLoaded = false;
+            Dictionary<uint, long>? grantedAttrs = null;
+            foreach (ushort graphId in extraPassives)
+            {
+                if (allocated.Contains(graphId) || graphId == forbiddenGranted || tree.Find(graphId) is not { } passive)
+                    continue;
+                if (passive.IsAscendancy && !ascLoaded)
+                {
+                    ascLoaded = true;
+                    ascDef = player.Character.MainAscendancy.Selection is { } sel ? Ascendancies.Find(sel) : null;
+                }
+                var stats = passive.IsAscendancy && ascDef is not null
+                    ? AscendancyPolicies.NodeStats(player, ascDef, graphId, passive.Stats) : passive.Stats;
+                foreach (var (key, value) in stats)
+                    if (AttributeModifiers.IsInput(key))
+                    {
+                        grantedAttrs ??= [];
+                        grantedAttrs[key] = grantedAttrs.GetValueOrDefault(key) + value;
+                    }
+            }
+            return grantedAttrs;
+        }
+
+        Dictionary<uint, long> RawAttributes(IEnumerable<Item> active, ushort? forbidden = null, HashSet<ushort>? precollectedGranted = null)
         {
             var items = active.ToArray();
             var itemBonuses = ItemBonuses(items);
+            var grantedAttrs = GrantedPassiveAttributes(player, tree, allocated, forbidden, itemBonuses, precollectedGranted);
             var raw = ItemModStats.RawAttributes(itemBonuses, ItemsFor(player).Mods);
             foreach (var (name, value) in passiveAttributes) raw[name] = raw.GetValueOrDefault(name) + value;
+            if (grantedAttrs is not null)
+                foreach (var (name, value) in grantedAttrs) raw[name] = raw.GetValueOrDefault(name) + value;
             // Independent equipment-count modifiers settle before comparisons that read those final attributes.
             // Keep wide attribute inputs and use the same conditional view for qualification and final pools.
             for (int pass = 0; pass < 4; pass++)
             {
                 var next = ItemModStats.RawAttributes(itemBonuses, ItemsFor(player).Mods, ConditionSubject(raw, items), Stats.Has);
                 foreach (var (name, value) in passiveAttributes) next[name] = next.GetValueOrDefault(name) + value;
+                if (grantedAttrs is not null)
+                    foreach (var (name, value) in grantedAttrs) next[name] = next.GetValueOrDefault(name) + value;
                 bool same = raw.Count == next.Count && raw.All(p => next.TryGetValue(p.Key, out long value) && p.Value == value);
                 raw = next;
                 if (same) break;
@@ -778,15 +813,21 @@ public static partial class Game
                     with { Item = i.Item };
             }).ToList();
         // The mod catalog lets the resolver see the hidden modifier that waives requirements.
-        var (inactive, active) = ItemModStats.ResolveEquipment(wornItems, level ?? player.Pools.Level, active =>
+        HashSet<uint> inactive;
+        IReadOnlyList<Item> active;
         {
-            var ids = active.Select(w => w.Id).ToHashSet();
-            var candidateItems = WithQuiverModifierEffect(AbyssJewels.Sources(active.Select(w => w.Item)
-                .Concat(RingReflections(equipment, i => ids.Contains(i.Id), catalog.Mods)), catalog).ToArray(), catalog, passives);
-            var (str, dex, intel) = AttributeInputs(RawAttributes(candidateItems))
-                .Apply(c.Strength + god, c.Dexterity + god, c.Intelligence + god);
-            return (str, dex, intel);
-        }, before, ItemsFor(player).Mods);
+            // Keep forbiddenGranted out of the method-level display class allocated before the cache-hit fast return.
+            ushort? resolveForbidden = forbiddenGranted;
+            (inactive, active) = ItemModStats.ResolveEquipment(wornItems, level ?? player.Pools.Level, active =>
+            {
+                var ids = active.Select(w => w.Id).ToHashSet();
+                var candidateItems = WithQuiverModifierEffect(AbyssJewels.Sources(active.Select(w => w.Item)
+                    .Concat(RingReflections(equipment, i => ids.Contains(i.Id), catalog.Mods)), catalog).ToArray(), catalog, passives);
+                var (str, dex, intel) = AttributeInputs(RawAttributes(candidateItems, resolveForbidden))
+                    .Apply(c.Strength + god, c.Dexterity + god, c.Intelligence + god);
+                return (str, dex, intel);
+            }, before, ItemsFor(player).Mods);
+        }
         // Exempt items must join the active list as well as leave the inactive set, so their mods reach the stats.
         if (exemptions.Count > 0)
         {
@@ -806,8 +847,10 @@ public static partial class Game
         active = WithQuiverModifierEffect(active, catalog, passives);
         var itemBonuses = ItemBonuses(active);
         // Additional passives granted by active items or mod rules (deduplicated against the allocated tree and Forbidden
-        // Flame/Flesh; shortcut: attributes from these granted passives apply after equipment qualification, not inside it).
-        if (GameEvents.CollectGrantedPassives(player, itemBonuses) is { Count: > 0 } extraPassives)
+        // Flame/Flesh). Their attribute inputs already participated in ResolveEquipment via RawAttributes; pass the
+        // collected set into the final RawAttributes call below so it is neither re-collected nor double-counted.
+        var extraPassives = GameEvents.CollectGrantedPassives(player, itemBonuses);
+        if (extraPassives is { Count: > 0 })
         {
             List<ushort>? appliedGranted = null;
             foreach (ushort graphId in extraPassives)
@@ -817,11 +860,7 @@ public static partial class Game
                 var stats = passive.IsAscendancy && selectedDefinition is not null
                     ? AscendancyPolicies.NodeStats(player, selectedDefinition, graphId, passive.Stats) : passive.Stats;
                 foreach (var (key, value) in stats)
-                {
                     passives[key] = ActorScale.Add(key, passives.GetValueOrDefault(key), value);
-                    if (AttributeModifiers.IsInput(key))
-                        passiveAttributes[key] = passiveAttributes.GetValueOrDefault(key) + value;
-                }
                 (appliedGranted ??= []).Add(graphId);
             }
             if (appliedGranted is not null)
@@ -843,7 +882,7 @@ public static partial class Game
                 }
             }
         }
-        var rawAttributes = RawAttributes(active);
+        var rawAttributes = RawAttributes(active, forbiddenGranted, extraPassives);
         // Qualification for this exact build is now known. Re-evaluate reservation-only conditions from that active set,
         // so an item's first action after a requirement change cannot use the previous inactive cache.
         conditionFlags = RequalifyLifeReservation(conditionFlags, player, active, lifeReservationConditions);
