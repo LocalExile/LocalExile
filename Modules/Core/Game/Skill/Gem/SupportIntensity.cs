@@ -59,7 +59,11 @@ public static partial class Game
 
         public void Refresh(Player player, double now)
         {
-            if (Stacks == 0 && recentlyUntil <= now) return;
+            if (Stacks == 0 && recentlyUntil <= now)
+            {
+                nextGain = nextLoss = double.PositiveInfinity;
+                return;
+            }
             if (!Current(player) || player.PlayerLife == 0)
             {
                 Stacks = 0;
