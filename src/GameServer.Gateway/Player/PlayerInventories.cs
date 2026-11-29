@@ -320,6 +320,19 @@ public sealed partial class PlayerInventories
     Placement? PlaceCore(byte row, int x, int y, Func<Item, Shape?> shapeOf, out string why, bool one = false, bool expandedAllowed = false,
         InventoryItem? incoming = null, bool preview = false, bool allowDisplace = true, Player? player = null)
     {
+        if (!preview && player is not null && GameEvents.InventoryRefusal.Any)
+        {
+            Item? candidate = incoming?.Item;
+            if (candidate is null)
+                lock (_lock) candidate = ItemsIn(Cursor).FirstOrDefault()?.Item;
+            if (candidate is not null)
+                foreach (var (owner, run) in GameEvents.InventoryRefusal.Subscribers(player))
+                {
+                    string? refused = null;
+                    GameEventOwners.Guard(owner, nameof(GameEvents.InventoryRefusal), () => refused = run(player, row, candidate));
+                    if (refused is not null) { why = refused; return null; }
+                }
+        }
         lock (_lock)
         {
             why = "";

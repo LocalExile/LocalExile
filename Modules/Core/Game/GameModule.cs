@@ -413,9 +413,15 @@ public sealed class GameModule : IModule, IDisposable
     }
 }
 
-public sealed class GameLogic(IModuleLifetime? lifetime = null) : IGameLogic, IWorldAdmissionRules
+public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
 {
-    public IModuleLifetime? Lifetime { get; } = lifetime ?? Rules.CombatLifetime;
+    public GameLogic(IModuleLifetime? lifetime = null)
+    {
+        Lifetime = lifetime ?? Rules.CombatLifetime;
+        Lifetime?.Own(GameEvents.InventoryRefusal.Add("Game", Rules.EquipmentPlacementRefusal));
+    }
+
+    public IModuleLifetime? Lifetime { get; }
     public bool WorldAdmissionActive => Lifetime is { IsActive: true } && ReferenceEquals(Lifetime, Rules.CombatLifetime);
     public ItemModStats.ModifierValueRule? ItemModifierValues(Item item, ModCatalog mods) =>
         HeistModifierMagnitudes.For(item, mods);
