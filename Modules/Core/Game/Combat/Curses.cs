@@ -21,7 +21,7 @@ public static partial class Game
         Stat.MinimumAddedPhysicalDamageTaken, Stat.MaximumAddedPhysicalDamageTaken, Stat.LifeGrantedWhenHitByAttacks, Stat.ManaGrantedWhenHitByAttacks,
         Stat.EnemyGrantXRageOnStun, Stat.EnemyChanceToDoubleStunDurationPctVsSelf,
         Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad, Stat.ManaLeechOnAnyDamageWhenHitByAttackPermyriad,
-        Stat.AlchemistsMarkGrantAttackerXFlaskChargesWhenHitOncePer3s,
+        Stat.PenanceMarkSummonPhantasmsWhenHit, Stat.AlchemistsMarkGrantAttackerXFlaskChargesWhenHitOncePer3s,
         Stat.AlchemistsMarkIgniterCreatesBurningGroundPctIgniteDamage, Stat.AlchemistsMarkPoisonerCreatesCausticGroundPctPoisonDamage
     ];
 
@@ -175,6 +175,8 @@ public static partial class Game
             UsesBaseExpiryRate = temporalChains,
             AmplifiesAt = amplified ? double.PositiveInfinity : amplifiesAt,
             AmplifiedStats = amplify == 0 || amplified ? null : RecipientStats(amplify),
+            SkillEffectSeconds = effect == PenanceMarkEffect
+                ? SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), n => GolemStat(playerStats, n), Own) : 0,
             AlchemistGround = effect == "AlchemistsMark" ? AlchemistGroundFor(player, curseStats, playerStats) : null,
             TriggerOnEnd = endTrigger,
             BuffCaster = buffCaster ?? caster,

@@ -14,6 +14,7 @@ public sealed class MonsterCurses(Action? changed = null)
         public HexTransfer? Transfer { get; init; }
         public bool PreventsCriticalStrikes { get; init; }
         public double Rate { get; init; } = 1;
+        public double SkillEffectSeconds { get; init; }
         public bool UsesBaseExpiryRate { get; init; }
         public double AmplifiesAt { get; init; } = double.PositiveInfinity;
         public IReadOnlyDictionary<uint, int>? AmplifiedStats { get; init; }
@@ -195,7 +196,7 @@ public static class CurseCatalog
         ["Frostbite"] = new(72), ["Conductivity"] = new(73), ["Enfeeble"] = new(76),
         ["Vulnerability"] = new(79), ["Punishment"] = new(81), ["Despair"] = new(1016),
         ["WarlordsMark"] = new(74, true), ["AssassinsMark"] = new(77, true), ["SnipersMark"] = new(78, true),
-        ["PoachersMark"] = new(80, true), ["AlchemistsMark"] = new(2093, true),
+        ["PoachersMark"] = new(80, true), ["AlchemistsMark"] = new(2093, true), ["PenanceMark"] = new(2332, true),
         ["ElementalWeaknessRoyale"] = new(70, Family: "ElementalWeakness"),
         ["VulnerabilityRoyale"] = new(79, Family: "Vulnerability"),
         ["DespairRoyale"] = new(1016, Family: "Despair"),

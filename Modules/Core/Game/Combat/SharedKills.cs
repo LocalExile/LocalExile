@@ -60,10 +60,10 @@ public static partial class Game
                     var (xp, gemXp) = ComputeKillExperience(other, m, variety, monster, share.Multiplier);
                     if (gemXp > 0) await GainGemExperience(other, gemXp);
                     if (xp > 0) await GainExperience(other, xp, $"party kill: {m.Rarity} {m.Label} (by {CharacterName(host)})");
-                    // Retail party parity: every living party member within kill range receives kill flask charges.
-                    if (MonsterGrantsKillFlaskCharges(m))
-                        await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}", BleedingKillFlaskChargesPct(other, inflictedBleed));
                 }
+                // Retail party parity: every living party member within kill range receives kill flask charges.
+                if (MonsterGrantsKillFlaskCharges(m))
+                    await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}", BleedingKillFlaskChargesPct(other, inflictedBleed));
                 if (!other.Closed && !other.LeavingArea && other.PlayerLife > 0 && !m.CorpseConsumed
                     && HasGravebind(other) && Dist(other.Walk.Position(AreaTime(other)), at) <= GravebindRadius
                     && ClaimGravebindPartyKill(m))
