@@ -148,14 +148,23 @@ public static partial class Game
     static async Task TickTawhoasChosen(Player player, double now)
     {
         if (!TawhoaStates.TryGetValue(player, out var state)) return;
-        if (state.Pending.Count == 0 && state.Active.Count == 0) return;
 
-        // Spawn any newly queued Mirage Chieftains.
-        while (state.Pending.Count > 0)
+        List<(ushort SkillId, (int X, int Y) From, (int X, int Y) To, uint TargetId, double At, PassiveGrantedSkills.Grant Grant)>? pending = null;
+        using (ProjectileMutation(player, advance: false))
         {
-            var req = state.Pending.Dequeue();
-            await SpawnMirageChieftainAsync(player, state, req.SkillId, req.From, req.To, req.TargetId, req.Grant);
+            if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+            if (state.Pending.Count > 0)
+            {
+                pending = new(state.Pending.Count);
+                while (state.Pending.Count > 0) pending.Add(state.Pending.Dequeue());
+            }
         }
+
+        if (pending is not null)
+            foreach (var req in pending)
+                await SpawnMirageChieftainAsync(player, state, req.SkillId, req.From, req.To, req.TargetId, req.Grant);
+
+        if (state.Active.Count == 0) return;
 
         List<uint> toDespawn = [];
         List<(uint Id, byte[] Packet)> packets = [];

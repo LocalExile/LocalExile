@@ -24,9 +24,10 @@ public static partial class Game
         public double RechargeDelay;
         public double RestoresAt = double.PositiveInfinity;
 
-        // Fast-path cache keyed on passive counts/hash + hardmode flag (no item-mod sums).
+        // Fast-path cache keyed on passive counts/hash + cluster count + hardmode flag (no item-mod sums).
         public int PassivesCount = -1;
         public int AscendancyCount = -1;
+        public int ClusterCount = -1;
         public int NodeHash;
         public bool HardMode;
         public bool HasGrant;
@@ -115,8 +116,8 @@ public static partial class Game
     }
 
     /// <summary>
-    /// Counts allocated Notable passive skills (main tree + ascendancy, deduplicated) for Bastion of Elements'
-    /// <c>aegis_unique_shield_max_value_per_allocated_notable</c> (75 per allocated notable).
+    /// Counts allocated Notable passive skills (main tree + ascendancy + allocated cluster jewel notables,
+    /// deduplicated) for Bastion of Elements' <c>aegis_unique_shield_max_value_per_allocated_notable</c> (75 each).
     /// </summary>
     public static int AllocatedNotableCount(Player player)
     {
@@ -127,7 +128,45 @@ public static partial class Game
             if (seen.Add(node) && tree.Find(node) is { IsNotable: true }) count++;
         foreach (ushort node in player.Character.MainAscendancy.Allocated)
             if (seen.Add(node) && tree.Find(node) is { IsNotable: true }) count++;
+        foreach (ushort node in player.Character.DescendancyNodes)
+            if (seen.Add(node) && tree.Find(node) is { IsNotable: true }) count++;
+        if (player.Character.ClusterPassives.Count > 0)
+        {
+            foreach (var item in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
+            {
+                if (ClusterJewelLayout.For(item.X, item.Item) is not { } layout) continue;
+                foreach (ushort id in player.Character.ClusterPassives)
+                {
+                    if (id < layout.Base || id >= layout.Base + layout.Total) continue;
+                    if (layout.ByOffset.GetValueOrDefault(id - layout.Base) == ClusterJewelLayout.Kind.Notable)
+                        count++;
+                }
+            }
+        }
         return count;
+    }
+
+    static int PrimalAegisNodesHash(Player player)
+    {
+        int hash = PassiveNodesHash(player.Character.Passives, player.Character.MainAscendancy.Allocated);
+        foreach (ushort node in player.Character.DescendancyNodes) hash = unchecked(hash * 31 + node);
+        if (player.Character.ClusterPassives.Count > 0)
+            foreach (ushort node in player.Character.ClusterPassives) hash = unchecked(hash * 31 + node);
+        return hash;
+    }
+
+    static bool HasPrimalAegisTickWork(Player player)
+    {
+        var state = PrimalAegisStates.GetOrCreateValue(player);
+        var passives = player.Character.Passives;
+        var ascendancy = player.Character.MainAscendancy.Allocated;
+        int clusterCount = player.Character.ClusterPassives.Count;
+        bool hardMode = LeagueFor(player).HardMode;
+        int hash = PrimalAegisNodesHash(player);
+        if (state.PassivesCount == passives.Count && state.AscendancyCount == ascendancy.Count
+            && state.ClusterCount == clusterCount && state.NodeHash == hash && state.HardMode == hardMode)
+            return state.HasGrant || state.PresentedExists;
+        return true;
     }
 
     static PrimalAegisState ReconcilePrimalAegis(Player player, double now, bool advance)
@@ -135,14 +174,16 @@ public static partial class Game
         var state = PrimalAegisStates.GetOrCreateValue(player);
         var passives = player.Character.Passives;
         var ascendancy = player.Character.MainAscendancy.Allocated;
+        int clusterCount = player.Character.ClusterPassives.Count;
         bool hardMode = LeagueFor(player).HardMode;
-        int hash = PassiveNodesHash(passives, ascendancy);
+        int hash = PrimalAegisNodesHash(player);
 
         if (state.PassivesCount != passives.Count || state.AscendancyCount != ascendancy.Count
-            || state.NodeHash != hash || state.HardMode != hardMode)
+            || state.ClusterCount != clusterCount || state.NodeHash != hash || state.HardMode != hardMode)
         {
             state.PassivesCount = passives.Count;
             state.AscendancyCount = ascendancy.Count;
+            state.ClusterCount = clusterCount;
             state.NodeHash = hash;
             state.HardMode = hardMode;
 

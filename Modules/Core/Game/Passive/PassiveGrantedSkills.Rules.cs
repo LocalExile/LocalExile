@@ -57,17 +57,29 @@ public static partial class Game
         return stats;
     }
 
+    static bool NeedsPassiveGrantedSkillLockTick(Player player) =>
+        HasPrimalAegisTickWork(player)
+        || LivingSentinelOfRadiance(player) is not null
+        || SentinelBurningFields.TryGetValue(player, out _)
+        || (BarkskinStates.TryGetValue(player, out var bark) && (bark.Active || bark.PresentedActive))
+        || (UnboundAvatarStates.TryGetValue(player, out var unbound)
+            && (unbound.HasGrant || unbound.UnboundActive || unbound.Charges > 0
+                || unbound.PresentedUnbound || unbound.PresentedCharges > 0));
+
     static async Task TickPassiveGrantedSkills(Player player, double now)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
         bool statsChanged = false;
-        using (ProjectileMutation(player, advance: false))
+        if (NeedsPassiveGrantedSkillLockTick(player))
         {
-            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
-            TickPrimalAegisLocked(player, now);
-            TickSentinelBurningAuraLocked(player, now);
-            statsChanged |= TickBarkskinLocked(player, now);
-            statsChanged |= TickUnboundAvatarLocked(player, now);
+            using (ProjectileMutation(player, advance: false))
+            {
+                if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
+                TickPrimalAegisLocked(player, now);
+                TickSentinelBurningAuraLocked(player, now);
+                statsChanged |= TickBarkskinLocked(player, now);
+                statsChanged |= TickUnboundAvatarLocked(player, now);
+            }
         }
         await TickTriggerbots(player, now);
         await TickTawhoasChosen(player, now);
@@ -105,16 +117,48 @@ public static partial class Game
         ClearTawhoasChosen(player);
     }
 
+    sealed class PassiveSpiderGrantCache
+    {
+        public int PassivesCount = -1;
+        public int AscendancyCount = -1;
+        public int NodeHash;
+        public bool HardMode;
+        public bool HasGrant;
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, PassiveSpiderGrantCache> PassiveSpiderGrantCaches = new();
+
+    static bool HasPassiveRaiseSpidersGrant(Player player)
+    {
+        var passives = player.Character.Passives;
+        var ascendancy = player.Character.MainAscendancy.Allocated;
+        if (passives.Count == 0 && ascendancy.Count == 0) return false;
+        bool hardMode = LeagueFor(player).HardMode;
+        int hash = PassiveNodesHash(passives, ascendancy);
+        var cache = PassiveSpiderGrantCaches.GetOrCreateValue(player);
+        if (cache.PassivesCount == passives.Count && cache.AscendancyCount == ascendancy.Count
+            && cache.NodeHash == hash && cache.HardMode == hardMode)
+            return cache.HasGrant;
+        ushort[] nodes = [.. passives, .. ascendancy];
+        cache.PassivesCount = passives.Count;
+        cache.AscendancyCount = ascendancy.Count;
+        cache.NodeHash = hash;
+        cache.HardMode = hardMode;
+        cache.HasGrant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
+            .Any(g => g.EffectId == ItemSpider.Id);
+        return cache.HasGrant;
+    }
+
     static void PassiveRaiseSpidersOnKill(KillContext kill)
     {
         var player = kill.Player;
         if (!kill.PlayerKill || !kill.Monster.Hostile || player.PlayerLife == 0 || player.Closed || player.LeavingArea
-            || InTown(player)) return;
+            || InTown(player) || !HasPassiveRaiseSpidersGrant(player)) return;
         double now = AreaTime(player);
         foreach (var skill in GemSkillEffects(player))
         {
             var gem = SupportedSkill(player, skill.Id);
-            if (!gem.Granted || SkillsFor(player).EffectId(gem.Effect) != ItemSpider.Id) continue;
+            if (!gem.Granted || gem.WornGrant is not null || SkillsFor(player).EffectId(gem.Effect) != ItemSpider.Id) continue;
             int chance = GolemStat(gem.Stats, Stat.ChanceToCastOnKillPctTargetSelf);
             if (!RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
             ushort capturedSkill = skill.Id;

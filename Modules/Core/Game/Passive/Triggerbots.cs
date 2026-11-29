@@ -143,6 +143,7 @@ public static partial class Game
         if (player.Closed || player.LeavingArea || player.Paused || !player.Connection.PlayerSent) return;
         var state = TriggerbotsStates.GetOrCreateValue(player);
         bool want = player.PlayerLife > 0 && !InTown(player) && HasTriggerbotsGrant(player, state);
+        if (!want && state.Bots.Count == 0 && !state.BuffShown) return;
 
         List<uint>? toRemove = null;
         List<(uint Id, byte[] Packet)>? orders = null;
