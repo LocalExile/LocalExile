@@ -9,6 +9,7 @@ public static partial class Game
         SoulwrestPhantasm = "TriggerSummonPhantasmOnCorpseConsumeUnique__1";
     const string CompanionWolfEffect = "SummonSpectralWolfTriggered", CompanionTigerEffect = "SummonSpectralTiger";
     const string CleaveReaveWolf = "WeaponTreeSkillCleaveReave";
+    const string RaiseSpidersEffect = "RaiseSpiders";
     const int SpiderCorpseRadius = 25;
     const string VoidSpawnFamily = "VoidSpawn";
     const double VoidSpawnInterval = 4;
@@ -22,7 +23,7 @@ public static partial class Game
     static readonly SummonCatalog.Definition ItemSpirit = new("AshwakerSummonRagingSpiritOnKill", "RagingSpirit",
         "Metadata/Monsters/SummonedSkull/SummonedSkull", Stat.BaseNumberOfRagingSpiritsAllowed, Stat.Of("active_raging_spirit_count"),
         Follows: false, Targetable: false);
-    static readonly SummonCatalog.Definition ItemSpider = new("RaiseSpiders", "Spider",
+    static readonly SummonCatalog.Definition ItemSpider = new(RaiseSpidersEffect, "Spider",
         "Metadata/Monsters/SummonedSpider/SummonedSpider", Stat.NumberOfSpiderMinionsAllowed, 0, Targetable: false);
 
     static readonly SummonCatalog.Definition ItemVoidSpawn = new("SummonVoidSpawn", VoidSpawnFamily,
@@ -88,19 +89,29 @@ public static partial class Game
     public static void ItemMinionsOnKill(KillContext kill)
     {
         var player = kill.Player;
-        if (!kill.PlayerKill || !kill.Monster.Hostile || player.PlayerLife == 0 || player.Closed || player.LeavingArea
-            || !AllWornGrantedSkillsOf(player).Any(grant => grant.ModId is WolfKill or SpiritKill or SpiderKill or VolatileKill)) return;
+        if (!kill.PlayerKill || !kill.Monster.Hostile || player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
+        var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
+        bool passiveSpiders = catalog.HasGrant(player.Character.MainAscendancy.Allocated, RaiseSpidersEffect);
+        if (!passiveSpiders && !AllWornGrantedSkillsOf(player).Any(grant => grant.ModId is WolfKill or SpiritKill or SpiderKill or VolatileKill))
+            return;
         double now = AreaTime(player);
-        foreach (var skill in GemSkillEffects(player))
+        foreach (var source in PlayerSkillSourcesLocked(player))
         {
-            var gem = SupportedSkill(player, skill.Id);
-            if (!gem.RequirementsMet || gem.WornGrant is not { } grant || grant.ModId is not (WolfKill or SpiritKill or SpiderKill or VolatileKill)
-                || TriggeredItemMinion(grant) is not { } definition) continue;
+            if (!source.Active) continue;
+            var definition = source switch
+            {
+                { WornGrant: { ModId: WolfKill or SpiritKill or SpiderKill or VolatileKill } worn } => TriggeredItemMinion(worn),
+                { PassiveGrant.EffectId: RaiseSpidersEffect } when passiveSpiders => ItemSpider,
+                _ => null,
+            };
+            if (definition is null) continue;
+            var gem = SupportedSkill(player, source.Id);
+            if (!gem.RequirementsMet) continue;
             bool volatileAnomaly = definition == ItemVolatileAnomaly;
             int chance = GolemStat(gem.Stats, volatileAnomaly ? Stat.ChanceToCastOnKillPct : Stat.ChanceToCastOnKillPctTargetSelf);
             if (!RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
-            ItemMinionTrigger trigger = new(skill.Id, grant, definition, volatileAnomaly ? kill.At : player.Walk.Position(now),
-                player.ProjectileEpoch, CombatLifetime);
+            ItemMinionTrigger trigger = new(source.Id, source.WornGrant ?? default, definition,
+                volatileAnomaly ? kill.At : player.Walk.Position(now), player.ProjectileEpoch, CombatLifetime, source.PassiveGrant);
             kill.Later(() => FireItemMinionTrigger(player, trigger, now));
         }
     }
@@ -241,7 +252,7 @@ public static partial class Game
                 ? CurrentPlayerSkillSourceLocked(player, trigger.Skill) is { Active: true } source && source.PassiveGrant == passive
                 : SupportedSkill(player, trigger.Skill) is { RequirementsMet: true, WornGrant: { } grant } && grant == trigger.Grant);
         bool refreshes = definition.Family is "SpectralWolf" or "SpectralTiger";
-        KeyValuePair<uint, SpawnedMonster>[] corpses = [];
+        (uint Id, SpawnedMonster Corpse)[] corpses = [];
         int remaining = 0;
         using (ProjectileMutation(player))
         {
@@ -271,11 +282,12 @@ public static partial class Game
                 if (definition == ItemSpider)
                 {
                     if (remaining <= 0) return false;
-                    corpses = player.Area.MonstersNear(trigger.From, SpiderCorpseRadius)
-                        .Where(pair => IsCorpse(pair.Value) && !pair.Value.Ailments.Shattered
-                            && Dist(pair.Value.Walk.Position(now), trigger.From) <= SpiderCorpseRadius)
-                        .OrderBy(pair => Dist(pair.Value.Walk.Position(now), trigger.From)).ThenBy(pair => pair.Key)
-                        .Take((remaining + 1) / 2).ToArray();
+                    corpses = player.Area.SyncDeadMonsters()
+                        .Where(pair => IsCorpse(pair.Monster) && !pair.Monster.Ailments.Shattered)
+                        .Select(pair => (pair.Id, pair.Monster, Distance: Dist(pair.Monster.Walk.Position(now), trigger.From)))
+                        .Where(pair => pair.Distance <= SpiderCorpseRadius)
+                        .OrderBy(pair => pair.Distance).ThenBy(pair => pair.Id)
+                        .Take((remaining + 1) / 2).Select(pair => (pair.Id, pair.Monster)).ToArray();
                     if (corpses.Length == 0 || !UseItemMinionCooldown(player, trigger.Skill, gem, now)) return false;
                 }
             }
