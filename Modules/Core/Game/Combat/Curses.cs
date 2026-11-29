@@ -508,6 +508,7 @@ public static partial class Game
                 RetimeBlight(m, now, oldRate, rate);
                 RetimeScorchingRay(m, now, oldRate, rate);
                 RetimeFleshrendDamage(m, now, oldRate, rate);
+                RetimeBloodSpells(player.Area, id, m, now, oldRate, rate);
                 m.Ruptures.SetExpiryRate(now, rate);
                 SetBleedingExpiryRate(m, now);
             }

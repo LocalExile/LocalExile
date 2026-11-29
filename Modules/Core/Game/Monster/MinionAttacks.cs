@@ -12,12 +12,16 @@ public static partial class Game
     sealed record FriendlyAttackDamage(DamagePacket Raw, MonsterModEffects Mods, byte Level, double Effectiveness);
     static readonly RuleTable<MonsterAttack, FriendlyAttackDamage> FriendlyAttackDamageInputs = new();
 
-    static DamagePacket FriendlyHitAgainst(MonsterAttack attack, SpawnedMonster target, double now)
+    static DamagePacket FriendlyHitAgainst(MonsterAttack attack, SpawnedMonster target, double now, DamageRange addedFire = default)
     {
         var added = PoachersAddedPhysical(target, now);
-        if (added.IsZero || !FriendlyAttackDamageInputs.TryGetValue(attack, out var source) || source.Effectiveness == 0)
+        if (added.IsZero && addedFire.IsZero
+            || !FriendlyAttackDamageInputs.TryGetValue(attack, out var source) || source.Effectiveness == 0)
             return attack.Damage;
-        return source.Mods.Hit(source.Raw.Add(DamageType.Physical, added.Scale(source.Effectiveness)), source.Level);
+        var raw = source.Raw;
+        if (!added.IsZero) raw = raw.Add(DamageType.Physical, added.Scale(source.Effectiveness));
+        if (!addedFire.IsZero) raw = raw.Add(DamageType.Fire, addedFire.Scale(source.Effectiveness));
+        return source.Mods.Hit(raw, source.Level);
     }
 
     // A fighting minion reaches a monster's edge: its attack's distance (MaximumAttackDistance, as a monster's reach of the
@@ -73,7 +77,7 @@ public static partial class Game
 
     internal static (MonsterHit Hit, int Damage, byte HitCode)? MinionHitTargetLocked(Player player, uint id, SpawnedMonster m,
         uint targetId, SpawnedMonster targetMonster, double now, Random random, bool checkReach,
-        MonsterAttack? attack = null, int? accuracy = null)
+        MonsterAttack? attack = null, int? accuracy = null, DamageRange addedFire = default)
     {
         var t = targetMonster;
         if (!CurrentGameWork || (attack ?? m.Attack) is not { } a || m.Dead || !player.Minions.Fights(id) && !m.FightsForPlayers || !player.Area.Monsters.TryGetValue(id, out var self)
@@ -93,9 +97,9 @@ public static partial class Game
         if (supported is not null)
         {
             MinionHitProfiles.TryGetValue(supported, out var profile);
-            offense = MinionHitAgainst(supported, profile, t, now);
+            offense = MinionHitAgainst(supported, profile, t, now, addedFire);
         }
-        else offense = FriendlyHitAgainst(a, t, now);
+        else offense = FriendlyHitAgainst(a, t, now, addedFire);
         // A minion the player summoned takes his minion modifiers; a shrine's ally is not his to scale (GGG: "You are not
         // considered to be summoning them").
         int Flat(string bound) => player.Minions.Owns(id) && Stats.Key($"non_golem_minion_global_{bound}_added_physical_damage") is uint key

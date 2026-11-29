@@ -719,6 +719,7 @@ public static partial class Game
         var use = new ProjectileUse(profile, new(emitter, epoch), new(emitter, epoch), 1, origin, target)
         {
             Payload = shot, ReturnAnchor = new(emitter, epoch), Sequence = sequence, RepeatsLeft = repeatsLeft,
+            IgnoreForceWall = Get(Stat.ProjectilesIgnoreWallOfForce) != 0,
             RadialLaunchOffset = radialRelease && totem is null && from is null ? ahead : 0,
         };
         bool ownerAttack = !spell && totem is null && from is null && !fromMirage

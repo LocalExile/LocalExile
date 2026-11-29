@@ -48,6 +48,8 @@ public static class BuffRows
             "MirageArcherVisualBuff" => OneZero,
             // MirageArcherDisplayBuff (0x1417c7010): entries 0..2 read unchecked.
             "MirageArcherDisplayBuff" => ThreeZeros,
+            // IceSiphonTrapDebuff (0x1415d0a50): [artVariation] read unchecked.
+            "IceSiphonTrapDebuff" => OneZero,
             // RecordSkillUseLocations (0x142060950): [sequence, playerX, playerY, targetX, targetY] read unchecked.
             "RecordSkillUseLocations" => FiveZeros,
             // ActiveSigil (0x1415c6860 / 0x1415c6d60): [miscAnimatedRow, phase] read unchecked.
