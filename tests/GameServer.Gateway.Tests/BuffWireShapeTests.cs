@@ -41,6 +41,11 @@ public sealed class BuffWireShapeTests
         // Other unchecked-list behaviours (ChronomancerBuff 1915, QuickGuardBuff 1302) also get safe defaults.
         Assert.Equal([42u, 100u], BuffRows.Spec(AuraCatalog.BuffRow("TemporalRift"), 0x1000, null).List);
         Assert.Equal([0u], BuffRows.Spec(BuffRows.Find("quick_guard"), 0x1000, null, 4).List);
+
+        ushort bark = BuffRows.Find("barkskin_stacks");
+        Assert.Equal([0u], BuffRows.Spec(bark, 0x1000, null).List);
+        Assert.Equal(InstanceEntities.AddBuff(0x1000, 5, bark, 0x1000, stacks: 2, list: [3u]),
+            new Buff(bark, 0x1000, Stacks: 2, List: [3u]).Add(0x1000, 5));
     }
 
     [Fact]

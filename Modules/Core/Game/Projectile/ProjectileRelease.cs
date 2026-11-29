@@ -287,15 +287,24 @@ public static partial class Game
         {
             bool materialising = effect == "SpectralThrowAltX";
             double thrown = use.Profile.Speed;
-            double deceleration = Math.Max(.01, 1 + Get(Stat.SpectralThrowProjectileDecelerationPlusPct) / 100d);
+            float deceleration = selfThrown ? Math.Max(0, SpectralThrowDeceleration(Get)) : 0;
+            double trapDeceleration = spectralTrap ? Math.Max(.01, 1 + Get(Stat.SpectralThrowProjectileDecelerationPlusPct) / 100d) : 1;
+            int variation = selfThrown ? Get(Stat.ProjectileSpeedVariationPlusPctFinalWithMeleeWeaponAttacks) : 0;
+            int nominal = variation != 0 ? SpectralThrowSpeedPercent(Player, Own) : 0;
+            IProjectileLegs Weapon(int index)
+            {
+                int varied = SpectralThrowVariedSpeed(nominal, variation, sequence, (uint)index + 2, use.Emitter.Id, repeatsLeft);
+                double factor = (1 + .01f * varied) / (1 + .01f * nominal);
+                return new SelfThrownWeapon(thrown, factor, deceleration, materialising);
+            }
             return use with
             {
                 // Its hits showed no blood or particles without the 0x1af the ordinary arrow sends (live 2026-11-02).
                 Payload = selfThrown ? (ProjectileOffense)use.Payload! with { HitPacket = true, ActionSequence = sequence } : use.Payload,
                 Profile = use.Profile with
                 {
-                    Legs = _ => new SpectralThrowLegs(thrown, deceleration, returnAtWall: materialising),
-                    LegLeash = SpectralThrowLegs.Leash(thrown, deceleration), ReturnOvershoot = 0,
+                    Legs = selfThrown ? Weapon : _ => new SpectralThrowLegs(thrown, trapDeceleration),
+                    LegLeash = selfThrown ? 0 : SpectralThrowLegs.Leash(thrown, trapDeceleration), ReturnOvershoot = 0,
                     ReturnSpeedMultiplier = use.Profile.ReturnSpeedMultiplier * SpectralThrowLegs.ReturnSpeedMultiplier
                 }
             };
@@ -454,9 +463,12 @@ public static partial class Game
         string? effect = SkillsFor(player).EffectId(gem.Effect);
         int baseSpeed = IsSpectralHelix(effect) ? 1500 : SkillsFor(player).Projectile(metadata)?.Speed ?? 1000;
         string? speedOverride = Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED");
-        double speed = SkillsFor(player).EffectId(gem.Effect) == "BallLightningAltX"
+        double speed = effect == "BallLightningAltX"
             ? ProjectileSpeed.SpeedOverride(speedOverride)
                 ?? baseSpeed * .092f * (1 + .01f * OrbitingBallLightningSpeedPercent(Player, Own))
+            : GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect)
+            ? ProjectileSpeed.SpeedOverride(speedOverride)
+                ?? baseSpeed * .092f * (1 + .01f * SpectralThrowSpeedPercent(Player, Own))
             : ProjectileSpeed.CellsPerSecond(baseSpeed, Player, Own, speedOverride);
         bool forbiddenRite = GatewayProjectileSkillProfiles.IsForbiddenRite(SkillsFor(player).EffectId(gem.Effect));
         if (forbiddenRite) speed *= Math.Max(.01, 1 + Get(Stat.ForbiddenRiteProjectileSpeedPlusPct) / 100d);
@@ -558,6 +570,10 @@ public static partial class Game
             criticalMultiplier = ActorScale.Add(Stat.BaseCriticalStrikeMultiplier, criticalMultiplier, criticalRoll.AmbushCritMultiplier);
         if (concoction.CriticalMultiplier != 0)
             criticalMultiplier = ActorScale.Add(Stat.BaseCriticalStrikeMultiplier, criticalMultiplier, concoction.CriticalMultiplier);
+        var impale = WeaponImpaleRules(playerStats, Stats, !spell, own, attackSource);
+        var criticalImpale = spell && (Player(Stat.SpellImpaleOnCritPctChance) != 0 || Own(Stat.SpellImpaleOnCritPctChance) != 0)
+            ? WeaponImpaleSettings(playerStats, Stats, attack: false, own, attackSource, critical: true)
+            : impale.Base;
         var shot = new ProjectileOffense(
             hitInputs is null ? DamagePacket.Empty : SupportedHitFrom(hitInputs, suppress: false, additionalIncreased: exertedIncreased),
             spell, rating,
@@ -606,8 +622,7 @@ public static partial class Game
                 && (Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnCriticalStrikePct) > 0
                     || Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnKillPct) > 0) ? admittedGem : null,
             Penetration = Penetration.Of(playerStats, Stats, !spell, own, local), ResistanceMods = HitResistMods(playerStats, own),
-            ImpaleSettings = WeaponImpaleSettings(playerStats, Stats, !spell, own, attackSource),
-            CriticalImpaleSettings = WeaponImpaleSettings(playerStats, Stats, !spell, own, attackSource, critical: true),
+            ImpaleSettings = impale.Base, CriticalImpaleSettings = criticalImpale, ImpaleMasteries = new(impale),
             AccuracyProfile = accuracy, CriticalRoll = criticalRoll,
             Leech = HitLeechSources(playerStats, !spell, own, weaponAttack ? local : null), WeaponLocal = local,
             ImpaleChance = spell ? 0 : Get(Stat.ImpaleOnHitPctChance),
@@ -650,11 +665,13 @@ public static partial class Game
             // its payload arrow is not, so the server still sends that one object.
             // Kinetic Bolt's ZigZagProjectile action creates and zig-zags both primary and secondary projectiles locally.
             // Molten Strike's action spawns its local chunks on melee hit (0x141a6a4b0 -> 0x141ba7c30); server objects would duplicate them.
+            // Splitting Steel's ImpactingSteel action predicts and spawns both the primary bolt and split shards locally.
             ClientPredicted = totem is not null || spell
                 || GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(SkillsFor(player).EffectId(gem.Effect))
                 || effect == SpectralHelixEffect && from is null
                 || SkillsFor(player).EffectId(gem.Effect) is "KineticBolt" or "KineticBoltAltX" or "KineticBoltAltY" || IsLightningStrike(gem.Effect)
-                || GatewayProjectileSkillProfiles.IsMoltenStrike(SkillsFor(player).EffectId(gem.Effect)),
+                || GatewayProjectileSkillProfiles.IsMoltenStrike(SkillsFor(player).EffectId(gem.Effect))
+                || GatewayProjectileSkillProfiles.IsSplittingSteel(SkillsFor(player).EffectId(gem.Effect)) && from is null && !fromMirage,
             // Only where the skill's recipe draws nothing of its own (PresentationFor prefers this one).
             Presentation = rain
                 // Arrow Nova's payload is the support's rain rig: the official server sends no payload object, only

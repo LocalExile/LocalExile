@@ -45,7 +45,8 @@ public static partial class Game
             + (chaos ? WitheredTaken(m, now) : 0)
             + m.Ignites.DamageTaken(now)
             + PerAilmentTypeTakenPct(m, now)
-            + (m.HasCurses ? m.Curses.DamageTaken(now) : 0)
+            + (m.HasCurses ? m.Curses.DamageTaken(now)
+                + m.Curses.DelayedStat(Stat.EnemiesPacifiedByYouTakePlusPctDamage, now) : 0)
             + BrandMonsterTakenPctLocked(m)
             + (m.Life * 2L <= m.MaxLife ? m.Curses[Stat.DamageTakenPlusPctOnLowLife] : 0))
         * MonsterToughnessFactor(m.Effects);

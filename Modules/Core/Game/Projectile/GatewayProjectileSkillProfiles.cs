@@ -210,7 +210,7 @@ public static class GatewayProjectileSkillProfiles
                 // Projectiles.dat's split shard has 3000 speed and 2 contact cells, versus 5000 and 3 for the initial bolt.
                 SplitForm = new(.6, Pierce: 0)
                 {
-                    Metadata = SplittingSteelShard, ContactCells = 2, PreservePierce = true,
+                    Metadata = SplittingSteelShard, ContactCells = 2, PreservePierce = true, HidePredictedVisual = true,
                     EndArea = new("splitting-steel-shard", 0) { ExcludeContactTarget = true },
                 },
             };

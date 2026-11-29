@@ -81,13 +81,15 @@ public static partial class Game
 
     // A ground ranged shot reserves pacing, its action token and stationary walk together with the input-time gate.
     public static bool TryBeginRangedAttack(Player player, double requestedAt, double duration,
-        ushort skill, ushort sequence, out (int Action, int X, int Y, SkillCriticalRoll CriticalRoll) started)
+        ushort skill, ushort sequence, out (int Action, int X, int Y, SkillCriticalRoll CriticalRoll) started,
+        int? walkAction = null)
     {
         started = default;
         using (ProjectileMutation(player))
         {
             double now = ProjectileWorldTime(player);
             if (player.Closed || player.LeavingArea || player.RageRetired || player.Paused || player.PlayerLife == 0
+                || walkAction.HasValue && player.ActionCount != walkAction.Value
                 || PlayerActionBlocked(player, requestedAt, now)
                 || !AttackTiming.Ready(now, player.NextAttackAt, duration)) return false;
             requestedAt = Math.Max(requestedAt, player.ProjectileRuntime?.Runtime.Now / 120000d ?? requestedAt);
@@ -454,7 +456,7 @@ public static partial class Game
     // swings at the aim as CastOn does after its walk-up: it pays, echoes the swing from where it stands and runs the skill.
     public static async Task SwingAtGroundOnArrival(Player player,
         InstanceProtocol.UseSkillAtLocation use, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
-        int action, double arrive)
+        int action, double arrive, (int Range, int Tolerance)? projectileGoal = null)
     {
         try
         {
@@ -467,18 +469,20 @@ public static partial class Game
             if (!AttackReady(player, use.SkillId, gem.Effect, gem.Level, out _, use.Slot)) return;
             (int X, int Y) aim = (use.X, use.Y);
             (int X, int Y) stop = default;
-            var groundHand = IceCrashUse.Handles(SkillsFor(player).EffectId(gem.Effect))
-                ? AttackHandFor(player, use.SkillId, use.Slot) : AttackHand.Main;
-            var groundWeapon = HandWeapon(player, groundHand);
-            var groundStats = SupportedSkill(player, use.SkillId).Stats;
-            int groundSwingReach = MeleeSkillReach(player, groundWeapon, gem.Effect, groundStats);
-            double groundAdmitReach = MeleeAreaSwingReach(player, groundWeapon, gem.Effect, groundStats, groundSwingReach, groundHand);
-            // Not in reach of the aim (no path, an aim off the map, a body in the way): the client's action ends without
-            // a swing, so nothing is paid or echoed, as CastOn's SwingInReach refuses it for a monster. The reach is the
-            // weapon's range plus the same 2 cells of slack CastOn and Attack give; a normal arrival stops at range - 1.
+            bool ReachedAim()
+            {
+                stop = player.Walk.Position(ProjectileWorldTime(player));
+                if (projectileGoal is { } goal) return player.Walk.InReachOf(stop, aim, goal.Range, goal.Tolerance);
+                var hand = AttackHandFor(player, use.SkillId, use.Slot);
+                var weapon = HandWeapon(player, hand);
+                var stats = SupportedSkill(player, use.SkillId).Stats;
+                double reach = MeleeAreaSwingReach(player, weapon, gem.Effect, stats,
+                    MeleeSkillReach(player, weapon, gem.Effect, stats), hand);
+                return !GroundAttackWalks(stop, aim, reach);
+            }
+            // A blocked or cancelled approach can end short of the aim. Only pay and release from an admissible cell.
             if (!TryBeginSkillCooldownUse(player, use.SkillId, gem.Effect, CooldownForSkill(player, use.SkillId), false,
-                () => stop = player.Walk.Position(ProjectileWorldTime(player)), out var cooldownUse, actionToken: action,
-                admit: () => !GroundAttackWalks(player.Walk.Position(ProjectileWorldTime(player)), aim, groundAdmitReach)))
+                () => { }, out var cooldownUse, actionToken: action, admit: ReachedAim))
                 return;
             bool projectileRuntime = UsesProjectileRuntime(gem.Effect);
             if (projectileRuntime) _ = CastGemSkill(player, use.SkillId, stop, aim,
@@ -516,8 +520,9 @@ public static partial class Game
         string handNote = HandNote(player, hand);
         string? ordinaryProjectile = OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true));
         bool ranged = ordinaryProjectile is not null;
-        if (weapon.Melee && !ranged)
-            weapon = weapon with { Range = MeleeSkillReach(player, weapon, effect: -1) };
+        bool shootInPlace = ranged && (use.Flags & 1) != 0;
+        if (ranged) weapon = weapon with { Range = OrdinaryRangedApproachRange(player, weapon) };
+        else if (weapon.Melee) weapon = weapon with { Range = MeleeSkillReach(player, weapon, effect: -1) };
         int precision = ranged ? RangedPrecision : 1;
         double now = AreaTime(player), duration;
         duration = Math.Max(TickSeconds,
@@ -544,6 +549,13 @@ public static partial class Game
             target = m.Walk.Position(now);
             // A lockstep client's walk-up is placed where its 0x1ab goes out (LockstepAttackStart).
             if (player.Connection.LockstepClient) (here, stop, arrive, atOnce) = (player.Walk.Position(now), player.Walk.Position(now), now, false);
+            else if (shootInPlace)
+            {
+                here = stop = player.Walk.Position(now);
+                player.Walk.Cancel(now);
+                arrive = now;
+                atOnce = true;
+            }
             else (here, stop, arrive, atOnce) = WalkUpToSwing(player, m, target, weapon, now, precision);
         }
         // "no path": no cell in reach with the line to the monster was found (nor the line from here at precision 1), so the
@@ -583,7 +595,7 @@ public static partial class Game
         if (started) duration = LockstepAttackSeconds(player, use.SkillId, use.Sequence);
         player.NextAttackAt = AttackTiming.After(begun, player.NextAttackAt, duration);
         criticalRoll = CaptureSkillCriticalRoll(player, SkillCatalog.FirstSkillId);
-        inReach = SwingInReach(player, m, stop, target, weapon.Range + 2);
+        inReach = shootInPlace || SwingInReach(player, m, stop, target, weapon.Range + 2);
         LockstepAttackOver(player, action);
         if (!inReach)
         {
@@ -799,7 +811,7 @@ public static partial class Game
                     HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee), targetId);
                 (damage, stored, impaled) = WithImpaleHitLocked(player, m, damage, ownRolled, critical,
                     sourceCriticalMultiplier + FullLifeCriticalMultiplier(m, playerStats, ownPenetration),
-                    WeaponImpaleSettings(playerStats, Stats, attack: true, ownPenetration, weapon, critical), splashDamageMore);
+                    WeaponImpaleRules(playerStats, Stats, attack: true, ownPenetration, weapon, critical, melee: weapon.Melee), splashDamageMore);
                 if (impaled) player.RecentEvents.Record("impaled", at);
                 impaleStacks = m.Impale.Stacks;
                 impaleStored = m.Impale.Bonus;
@@ -823,6 +835,8 @@ public static partial class Game
                     Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources), rampageSource, playerStats);
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
                 AlchemistChargeOnHitLocked(player, m, contactAt);
+                PenanceMarkOnHitLocked(player, m, contactAt);
+                TryRestoreWardOnHitLocked(player, contactAt, playerStats);
                 if (m.Life == 0 && weapon.Melee)
                     FearsomeWarriorOnMeleeKillLocked(player, m, contactAt,
                         playerStats.GetValueOrDefault(Stat.ChanceToIntimidateNearbyEnemiesOnMeleeKillPct),
@@ -1111,11 +1125,18 @@ public static partial class Game
             // The reach of the weapon this use swings (AttackHands): a dual-wielded off hand walks up to its own.
             var swingHand = AttackHandFor(player, use.SkillId, use.Sequence);
             var weapon = HandWeapon(player, swingHand);
-            var supportedStats = SupportedSkill(player, use.SkillId).Stats;
-            int swingReach = MeleeSkillReach(player, weapon, gem.Effect, supportedStats);
-            weapon = weapon with { Range = swingReach };
-            double admitReach = MeleeAreaSwingReach(player, weapon, gem.Effect, supportedStats, swingReach, swingHand);
-            int precision = AttackPrecision(player);
+            var projectile = ProjectileApproach(player, use.SkillId, gem.Effect, weapon, use.Sequence);
+            int range;
+            double admitReach;
+            if (projectile is { } shot) admitReach = range = shot.Range;
+            else
+            {
+                var stats = SupportedSkill(player, use.SkillId).Stats;
+                range = MeleeSkillReach(player, weapon, gem.Effect, stats);
+                admitReach = MeleeAreaSwingReach(player, weapon, gem.Effect, stats, range, swingHand);
+            }
+            weapon = weapon with { Range = range };
+            int precision = projectile?.Precision ?? AttackPrecision(player);
             double now = AreaTime(player);
             int action = 0;
             (int X, int Y) target = default, here = default, stop = default;
@@ -2133,6 +2154,10 @@ public static partial class Game
             return CompleteSupportedUse(await CastShaperMemory(player, skillId, to, Current));
         // A summon's mana is paid at the cast's start and its minion arrives after the cast time, as a totem placement's does: the
         // next action (the held key's next cast, a walk) must not cancel it, so it takes the placement's gate, not the action token.
+        if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) is string sentinel
+            && IsSentinelOfRadianceSkill(sentinel) && !IsTotemSkill(player, skillId))
+            return await RepeatSummonCast(player, skillId, recoveryGeneration, TotemPlacementCurrent, false,
+                async () => await SummonSentinelOfRadianceAsync(player, skillId, sentinel, to, TotemPlacementCurrent) != 0);
         if (gem.Name is not null && !IsTotemSkill(player, skillId) && SummonData.Find(SkillsFor(player).EffectId(gem.Effect)) is { } summon)
             return await CastSummon(player, skillId, summon, to, targetId, recoveryGeneration, TotemPlacementCurrent,
                 plannedCorpse: plannedCorpse);
@@ -4662,7 +4687,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? weaponLocal = null;
         int weaponWitherChance = 0;
         string? sweepWeaponClass = null, secondSweepWeaponClass = null;
-        ImpaleStats.Settings impale = default, criticalImpale = default;
+        ImpaleRules impale = default, criticalImpale = default;
         // Every monster gets its hit before the sweep's deaths run their loot, experience and quest work, and before a
         // Mirrored monster's reflected ailments reach the player (its freeze would end the action between two targets).
         var deaths = new List<(uint Id, SpawnedMonster M)>();
@@ -4892,9 +4917,10 @@ public static partial class Game
                                 ? retainedAttack.Accuracy
                                 : SupportedAccuracy(player, skillId, hand, exertedAcc);
                         }
-                        leech = HitLeechSources(playerStats, !spell, skillStats, local, !spell && SkillsFor(player).IsMelee(gem.Effect));
-                        impale = WeaponImpaleSettings(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon);
-                        criticalImpale = WeaponImpaleSettings(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, critical: true);
+                        bool meleeStrike = !spell && SkillsFor(player).IsMelee(gem.Effect);
+                        leech = HitLeechSources(playerStats, !spell, skillStats, local, meleeStrike);
+                        impale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, melee: meleeStrike);
+                        criticalImpale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, critical: true, melee: meleeStrike);
                         if (removeStunAndKnockback)
                         {
                             var adjusted = new Dictionary<uint, int>(skillStats)
@@ -5223,6 +5249,7 @@ public static partial class Game
                     applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, rampagePlayer, allyAt: null,
                         cull: cull, cullPlayer: playerStats, chaosDamage: chaosDamage,
                         ignoresProximityShield: Stat(global::Stat.IgnoresProximityShield) != 0,
+                        ownHit: ownerContact,
                         reapHitOwner: reap ? player : null);
                     if (applied is not null)
                     {
@@ -5820,14 +5847,26 @@ public static partial class Game
         if (damage > 0 && m.Effects[Stat.AvoidDamagePct] is > 0 and var avoid && Random.Shared.Next(100) < avoid) return null;
         double hitNow = ProjectileWorldTime(player);
         if (impale is { } contact)
-            damage = ApplyImpaleContact(m, damage, contact.Physical, contact.At, hitNow, contact.Settings, contact.Random).Damage;
+        {
+            int beforeImpales = m.Impale.Stacks;
+            var impaleResult = ApplyImpaleContact(m, damage, contact.Physical, contact.At, hitNow, contact.Rules, contact.Random);
+            damage = impaleResult.Damage;
+            if (impaleResult.Applied || m.Impale.Stacks != beforeImpales) NotifyMonsterImpaleChanged(player, m);
+        }
         int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, hitNow, bypassesShell);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterShell, chaosDamage, AreaTime(player));
         uint before = m.Life;
         if (allyAt is null) SpiderHitRewardsLocked(player, m, hitNow, playerStats);
         (m.Life, bool starts) = TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
-        if (hitContact && damage >= 0 && (ownHit ?? (allyAt is null)))
-            AlchemistChargeOnHitLocked(player, m, hitNow);
+        if (hitContact && damage >= 0)
+        {
+            if (ownHit ?? (allyAt is null))
+            {
+                AlchemistChargeOnHitLocked(player, m, hitNow);
+                TryRestoreWardOnHitLocked(player, hitNow, playerStats);
+            }
+            PenanceMarkOnHitLocked(player, m, hitNow);
+        }
         if (m.Life == 0) m.Overkill = (int)Math.Clamp((long)lifeDamage - before, 0, int.MaxValue);
         if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life);
         CaptureHitCorpseDestructionLocked(player, m, directPlayerHit: allyAt is null, playerStats);

@@ -139,11 +139,11 @@ public static partial class Game
         out bool critical, Func<int>? selfCriticalReduction = null, double now = double.NaN, bool cannotCrit = false,
         int additionalCritical = 0, Func<int>? extraCriticalMultiplier = null, int baseCritPermyriad = -1) =>
         MonsterModHitAgainstTarget(m, rolled, playerLife, playerMaxLife, random, out critical, selfCriticalReduction, now,
-            cannotCrit, additionalCritical, extraCriticalMultiplier, baseCritPermyriad, increasedCriticalAgainstTarget: 0);
+            cannotCrit, additionalCritical, extraCriticalMultiplier, baseCritPermyriad, increasedCriticalAgainstTarget: 0, damageSuppressed: MonsterDamageSuppressed(m, now));
 
     static DamagePacket MonsterModHitAgainstTarget(SpawnedMonster m, DamagePacket rolled, uint playerLife, uint playerMaxLife,
         Random random, out bool critical, Func<int>? selfCriticalReduction, double now, bool cannotCrit, int additionalCritical,
-        Func<int>? extraCriticalMultiplier, int baseCritPermyriad, int increasedCriticalAgainstTarget)
+        Func<int>? extraCriticalMultiplier, int baseCritPermyriad, int increasedCriticalAgainstTarget, bool damageSuppressed)
     {
         var e = m.Effects;
         // additionalCritical: the target's Brittle (PlayerBrittleCriticalChance), in hundredths as the mods' chance.
@@ -154,6 +154,7 @@ public static partial class Game
             chance = (int)(chance * (100L + CoveredInFrostCriticalPct) / 100);
         critical = !cannotCrit && chance > 0 && !(m.HasCurses && m.Curses.PreventsCritical(now))
             && random.Next(10_000) < chance;
+        if (damageSuppressed) return DamagePacket.Empty;
         int extraMult = critical
             ? Math.Max(0, (MonsterModEffects.CriticalMultiplier - 100) + e[Stat.BaseCriticalStrikeMultiplierPlus] + (extraCriticalMultiplier?.Invoke() ?? 0))
             : 0;
@@ -276,8 +277,9 @@ public static partial class Game
     /// (<see cref="MonsterBlocks"/>).
     /// </summary>
     public static int MonsterTakesMitigated(SpawnedMonster m, DamagePacket mitigated, bool spell, double now = double.NaN,
-        bool ignorePhysicalReduction = false, Random? random = null)
-        => MonsterTakesMitigatedCore(m, mitigated, spell, now, 0, ignorePhysicalReduction, random);
+        bool ignorePhysicalReduction = false, Random? random = null, int overwhelmPhysicalReduction = 0)
+        => MonsterTakesMitigatedCore(m, mitigated, spell, now, 0, ignorePhysicalReduction, random,
+            overwhelmPhysicalReduction: overwhelmPhysicalReduction);
 
     static int MonsterTakesMitigated(SpawnedMonster m, DamagePacket mitigated, bool spell, double now,
         int additionalElementalTakenPct, bool ignorePhysicalReduction = false, Random? random = null)
@@ -287,18 +289,27 @@ public static partial class Game
         Random? random = null, bool ignorePhysicalReduction = false)
         => MonsterTakesMitigatedCore(m, mitigated, spell, now, BearTrapDamageTaken(m, now), ignorePhysicalReduction, random);
 
+    static double MonsterPhysicalReduction(SpawnedMonster m, double physical, double now) =>
+        HitMitigation.PhysicalReduction(Monsters, m, physical, m.Effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
+
+    static double PhysicalAfterReduction(double physical, double reduction, bool ignore, int overwhelm)
+    {
+        if (ignore && reduction > 0) reduction = 0;
+        else if (overwhelm > 0 && reduction > 0) reduction = Math.Max(0, reduction - overwhelm);
+        return physical * Math.Max(0, 1 - reduction / 100.0);
+    }
+
     static int MonsterTakesMitigatedCore(SpawnedMonster m, DamagePacket mitigated, bool spell, double now,
-        int additionalTakenPct, bool ignorePhysicalReduction, Random? random, int additionalElementalTakenPct = 0)
+        int additionalTakenPct, bool ignorePhysicalReduction, Random? random, int additionalElementalTakenPct = 0,
+        int overwhelmPhysicalReduction = 0, double? physicalAfterReduction = null)
     {
         // The shrine aura's base_cannot_be_damaged (MonsterAuraEffect, temporary stats by name): the Divine shrine's
         // monsters cannot be damaged while it is unclaimed, as the row's own buff promises.
         if (m.Effects[Stat.BaseCannotBeDamaged] > 0) return 0;
         var e = m.Effects;
         double physical = mitigated[DamageType.Physical].Min;
-        double physReduction = HitMitigation.PhysicalReduction(Monsters, m, physical,
-            e.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
-        if (ignorePhysicalReduction && physReduction > 0) physReduction = 0;
-        double physicalTaken = physical * Math.Max(0, 1 - physReduction / 100.0)
+        double physicalTaken = (physicalAfterReduction ?? PhysicalAfterReduction(physical, MonsterPhysicalReduction(m, physical, now),
+            ignorePhysicalReduction, overwhelmPhysicalReduction))
             * (1 + MaimedPhysicalTaken(m, now) / 100.0);
         double total = mitigated.MinTotal - physical + physicalTaken;
         // The player's debuffs on it add to its own increased damage taken (MonsterDamageTaken): his enemy auras' elemental
