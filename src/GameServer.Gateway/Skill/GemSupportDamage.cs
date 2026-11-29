@@ -6,6 +6,7 @@ public static class GemSupportDamage
 {
     static readonly HashSet<uint> Unconditional =
     [
+        Stat.UniqueReplicaTheStampedeTravelSocketedSkillDamagePlusPctFinal,
         Stat.SupportMeleePhysicalDamagePlusPctFinal, Stat.SupportWeaponElementalDamagePlusPctFinal,
         Stat.DelveModAttackDamagePlusPctFinal, Stat.DelveModSpellDamagePlusPctFinal,
         Stat.SupportAreaConcentrateAreaDamagePlusPctFinal, Stat.SupportMultipleProjectileDamagePlusPctFinal,
