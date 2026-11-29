@@ -248,7 +248,7 @@ sealed class ChatService : IDisposable
                 int start = text.Length - text[(space + 1)..].TrimStart().Length;
                 var (finalWhisper, finalLinks) = ChatWire.ExpandNamedLinks(whisper, chat.Links, prefix + start, namedLinks);
                 string targetName = text[..space];
-                if (InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed
+                if (InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
                     && string.Equals(CharacterName(c), targetName, StringComparison.OrdinalIgnoreCase)) is { } target)
                 {
                     var ownItems = OwnLine(finalLinks, linked, finalWhisper, prefix + start);
