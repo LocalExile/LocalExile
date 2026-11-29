@@ -42,11 +42,13 @@ internal sealed class PassiveGrantedAscendancySkillsTests
         Assert.True(aegis.Depleted);
         Assert.True(player.Area.Buffs.HasRow(player.Id, Game.PrimalAegisDepletedBuffRow));
 
-        // Taking another elemental hit while depleted resets the 5s recharge timer (14 + 5 = 19).
+        // The hit that depleted the Aegis started its 5s timer (12 + 5 = 17).
+        // An elemental hit while it is depleted does not delay that restoration.
         Assert.Equal(50, Game.PrimalAegisDamage(player, 50, now: 14));
-        Assert.False(aegis.Advance(18.5));
+        Assert.False(aegis.Advance(16.5));
         Assert.True(aegis.Depleted);
-        Assert.True(aegis.Advance(19.0));
+        Assert.Equal(17, aegis.RestoresAt);
+        Assert.True(aegis.Advance(17));
         Assert.Equal(225, aegis.Current);
         Assert.True(aegis.Active);
 

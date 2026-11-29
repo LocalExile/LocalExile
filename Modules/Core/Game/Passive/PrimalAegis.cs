@@ -79,13 +79,13 @@ public static partial class Game
         }
 
         /// <summary>
-        /// Absorbs incoming elemental hit damage before Guard/Ward/ES/Mana/Life. Any elemental hit damage > 0
-        /// (even while already depleted) resets the 5 s recharge timer to <c>now + RechargeDelay</c>.
+        /// Absorbs incoming elemental hit damage before Guard/Ward/ES/Mana/Life. A hit that spends Aegis starts its
+        /// recharge delay. Once depleted, incoming damage cannot delay the recharge.
         /// </summary>
         public int Absorb(int elementalDamage, double now)
         {
             Advance(now);
-            if (!Exists || elementalDamage <= 0) return Math.Max(0, elementalDamage);
+            if (!Active || elementalDamage <= 0) return Math.Max(0, elementalDamage);
             int absorbed = Math.Min(Current, elementalDamage);
             Current -= absorbed;
             RestoresAt = now + RechargeDelay;
