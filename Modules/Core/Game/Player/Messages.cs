@@ -307,7 +307,7 @@ public static partial class Game
                         still: () => dashAcknowledged = dashUse.ConfirmNativeUse(player));
                     if (!dashAcknowledged) continue;
                     await SendNativeCooldownRefresh(player);
-                    ResyncAfter(player, MovementSeconds(player, gem.Effect, gem.Level), gem.Name);
+                    ResyncAfter(player, MovementSeconds(player, gem.Effect, gem.Level, use.SkillId), gem.Name);
                     continue;
                 }
                 Mark("ready");
