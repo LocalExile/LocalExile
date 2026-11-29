@@ -1222,11 +1222,11 @@ public static partial class Game
             // Entry protection: hostile monsters neither chase nor swing while the player stands protected on the arrival cell.
             bool protectedEntry = InGracePeriod(player);
             bool hasRampageWeapons = CurrentRampageWork && player.StandingRampageWorld is { Actors.Count: > 0 };
-            var askers = new List<(MonsterSurround.Asker Asker, SpawnedMonster M, double D)>();
+            List<(MonsterSurround.Asker Asker, SpawnedMonster M, double D)>? askers = null;
             var living = player.Area.SyncLivingMonsters();
             bool crowdedPack = player.Area.Driven && living.Count > 16;
             bool playerMoving = player.Walk.Moving(now);
-            var decoyChasers = new List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>();
+            List<(MonsterSurround.Asker Asker, SpawnedMonster M, TotemState.Totem Totem)>? decoyChasers = null;
             var bandit = BanditChoices.In(player);
             bool banditHeld = bandit is not null && BanditChoices.Held(player, bandit);
             // Only the monsters in the grid cells around the player: one beyond the wake zone sleeps on this client and
@@ -1516,7 +1516,7 @@ public static partial class Game
                 if (m.TemporarilyAllied) continue;
                 if (m.Hostile && decoy is { } targetDecoy)
                 {
-                    PlanDecoyTarget(player, cadence, plan, id, m, targetDecoy.Source, now, (mx, my), decoyChasers);
+                    PlanDecoyTarget(player, cadence, plan, id, m, targetDecoy.Source, now, (mx, my), decoyChasers ??= []);
                     continue;
                 }
                 if (hasRampageWeapons && PlanRampageWeaponTarget(player, cadence, plan, id, m, now, (mx, my), d)) continue;
@@ -1702,16 +1702,16 @@ public static partial class Game
                     plan.MoveLegs.Add((id, m, NextPlannedAction(m), from, double.IsNaN(plan.FrameStart) ? CutToLeg(m, to, now, before) : to));
                 }
                 else if (LivingCollision.StepsWithBodies(m))
-                    askers.Add((new(id, mx, my, LivingCollision.Size(m), m.LastTarget,
+                    (askers ??= []).Add((new(id, mx, my, LivingCollision.Size(m), m.LastTarget,
                         m.Attack?.Range ?? double.PositiveInfinity, !blockedShot && m.Attack?.Ranged == true), m, d));
             }
-            if (askers.Count == 0 && decoyChasers.Count == 0) return plan;
+            if (askers is not { Count: > 0 } && decoyChasers is not { Count: > 0 }) return plan;
             var fixedBlockers = blockers.FixedBlockers;
             bool Standable(int x, int y, int size) => player.Layout.WalkableFor(x, y, size) && !player.Barrier.Contains((x, y))
                 && !GameServer.Core.World.ClientPathfinder.ObjectBlocks(fixedBlockers, x, y, size + 1, size + 4);
-            if (decoyChasers.Count > 0)
+            if (decoyChasers is { Count: > 0 })
                 PlanDecoyChasesLocked(player, cadence, plan, now, decoyChasers, blockers.Bodies, (px, py), Standable);
-            if (askers.Count == 0) return plan;
+            if (askers is not { Count: > 0 }) return plan;
             // Every other living body near the player keeps its place: the chasers' cells go around it.
             var asking = askers.Select(a => a.Asker.Id).ToHashSet();
             var occupied = blockers.Bodies.Where(b => !asking.Contains(b.Id)
@@ -1819,42 +1819,8 @@ public static partial class Game
             ReleaseDamageTakenTriggers(player, ProjectilesFor(player));
         // Advance the projectile runtime first: decisions and committed projectile contacts share one game time and pose.
         using (ProjectileMutation(player, phase: "ai")) plan = PlanMonsterAi(player, cadence, Math.Max(ProjectileWorldTime(player), AreaTime(player)));
-        bool swingsDispatched = false;
-        try
-        {
-            foreach (var (packet, log) in plan.Ailments) await Send(player, packet, log);
-            foreach (uint id in plan.EndedActions)
-                await SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), ServerTrace.Ai ? $"0x01ac monster 0x{id:x} action ended" : null);
-            await SendMonsterAiOrders(player, plan);
-            foreach (var (id, m) in plan.BossBars)
-            {
-                if (!MonsterPresent(player, id, m)) continue; BossBars(player).Add(id);
-                await ShowBossLifeBar(id, m, player);
-            }
-            if (!CurrentGameWork) return;
-            swingsDispatched = true;
-            foreach (var (id, m, action) in plan.Swings)
-                _ = RunPlannedMonsterSwing(player, cadence, id, m, action);
-            foreach (var (id, m, action, begun) in plan.ArrivedSwings)
-                _ = RunPlannedMonsterSwing(player, cadence, id, m, action, begun);
-            foreach (var attack in plan.MinionSwings)
-                StartMinionSwing(player, attack);
-            foreach (var (id, m, action, target, weapon) in plan.WeaponSwings)
-                _ = RunPlannedRampageWeaponSwing(player, cadence, id, m, action, target, weapon);
-            foreach (var (id, m, action, totem) in plan.DecoySwings)
-                _ = RunDecoySwing(player, cadence, id, m, action, totem);
-            player.Connection.Performance.MaybeLog(player.Connection.Remote);
-        }
-        finally
-        {
-            if (!swingsDispatched)
-            {
-                foreach (var (_, m, action) in plan.Swings) cadence.CompleteSwing(m, action);
-                foreach (var (_, m, action, _) in plan.ArrivedSwings) cadence.CompleteSwing(m, action);
-                foreach (var (_, m, action, _, _) in plan.WeaponSwings) cadence.CompleteSwing(m, action);
-                foreach (var (_, m, action, _) in plan.DecoySwings) cadence.CompleteSwing(m, action);
-            }
-        }
+        await SendMonsterAiPlan(player, cadence, plan);
+        if (CurrentGameWork) player.Connection.Performance.MaybeLog(player.Connection.Remote);
     }
 
     /// <summary>The orders of an AI pass (its moves, chases and legs), each as the record it writes when its turn comes:

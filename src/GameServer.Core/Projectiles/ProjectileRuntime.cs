@@ -310,7 +310,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world)
         ProjectileVector to = p.Position + p.Direction * Math.Min(p.Remaining, p.Speed * (end - Now) / QuantaPerSecond);
         Contact? best = end == p.ExpiresAt ? new(end, p, null, ProjectileEndReason.Lifetime, default)
             : end == rangeEnd ? new(end, p, null, p.Profile.Lobbed ? ProjectileEndReason.Landing
-                : p.Phase == 0 || (ContinuesOnReturn(p.Legs) && !p.LegLeashed) ? ProjectileEndReason.Distance : ProjectileEndReason.Returned, default) : null;
+                : p.Phase == 0 ? ProjectileEndReason.Distance : ProjectileEndReason.Returned, default) : null;
         if (!(p.Phase > 0 && p.Profile.IgnoreTerrainOnReturn) && TraceFlightCached(p, p.Position, to) is { } wall)
         {
             double fraction = Math.Clamp(wall.Fraction, 0, 1);
@@ -470,14 +470,14 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world)
             }
             End(p, ProjectileEndReason.Enemy, victim: target.Key, hitTarget: result == ProjectileHitResult.Hit ? target.Key : null);
         }
-        else if (c.End == ProjectileEndReason.Terrain && p.Legs is { } blockedLegs && (p.Phase == 0 || ContinuesOnReturn(blockedLegs))
+        else if (c.End == ProjectileEndReason.Terrain && p.Legs is { } blockedLegs && p.Phase == 0
             && blockedLegs.NextTurn(p.Position + c.Normal * .001, blocked: true) is { } blockedTurn)
         {
             p.Position += c.Normal * .001;
             ApplyLegTurn(p, blockedTurn);
             p.WaitUntil = (Now / TickQuanta + 1) * TickQuanta;
         }
-        else if (c.End == ProjectileEndReason.Distance && p.Legs is { } legs && (p.Phase == 0 || ContinuesOnReturn(legs)) && !p.LegLeashed)
+        else if (c.End == ProjectileEndReason.Distance && p.Legs is { } legs && p.Phase == 0 && !p.LegLeashed)
         {
             if (legs.NextTurn(p.Position, blocked: false) is { } turn)
                 ApplyLegTurn(p, turn);
@@ -687,11 +687,6 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world)
             if (terrainNormal is { } normal) p.Position += normal * .001;
             p.Phase = 1; p.Contacts.Clear();
             if (p.Profile.ExcludeTurnaroundTarget) p.TurnaroundTarget = victim;
-            if (ContinuesOnReturn(p.Legs))
-            {
-                StartLeg(p, p.Legs!.First(p.Position, destination, p.Profile.Speed * p.Profile.ReturnSpeedMultiplier));
-                return;
-            }
             var delta = destination - p.Position;
             p.Direction = delta.Unit; p.Remaining = Math.Max(.001, delta.Length + p.Profile.ReturnOvershoot);
             p.Speed *= p.Profile.ReturnSpeedMultiplier;
@@ -754,8 +749,6 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world)
         && (reason != ProjectileEndReason.Distance || p.Profile.ReturnOnDistance)
         && reason is ProjectileEndReason.Enemy or ProjectileEndReason.Distance or ProjectileEndReason.Lifetime or ProjectileEndReason.Terrain
             ? p.Use.ReturnPosition(world, Now) : null;
-
-    static bool ContinuesOnReturn(IProjectileLegs? legs) => legs?.GetType().Name == "SparkLegs";
 
     static bool AllowsEndArea(ProjectileEntity p, ProjectileEndReason reason) =>
         AllowsTerminalArea(p) && (p.Profile.EndAreaReasons is null || p.Profile.EndAreaReasons.Contains(reason));
