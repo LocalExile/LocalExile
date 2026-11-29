@@ -141,6 +141,8 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadCampaignCombatAreas();
         global::CampaignDoors.LoadGameData();
         global::CampaignChests.LoadGameData();
+        global::MapVaultMechanism.LoadGameData();
+        global::MalachaiEncounter.LoadGameData();
         global::WeaponIdentity.LoadGameData();
         global::GroundArt.LoadGameData();
         global::BeyondCatalog.LoadGameData();
@@ -310,9 +312,22 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(global::KitavaActFive.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::KitavaActFive.Leaving(player));
         // Act 1-5 signature campaign boss encounter controllers.
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::MalachaiEncounter.Area, global::MalachaiEncounter.Tick));
+        foreach (string malachaiArea in global::MalachaiEncounter.Areas)
+            GameEvents.AreaTick.Add(id, GameEvents.InArea(malachaiArea, global::MalachaiEncounter.Tick));
+        GameEvents.PlayerEntered.Add(id, global::MalachaiEncounter.OnPlayerEntered);
+        GameEvents.MonsterKilled.Add(id, global::MalachaiEncounter.OnMonsterKilled);
+        GameEvents.ObjectUse.Add(id, global::MalachaiEncounter.Use);
         module.Lifetime.Own(global::MalachaiEncounter.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::MalachaiEncounter.Leaving(player));
+        GameEvents.AreaGenerated.Add(id, global::MapVaultMechanism.OnAreaGenerated);
+        GameEvents.PlayerEntered.Add(id, global::MapVaultMechanism.OnPlayerEntered);
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::MapVaultMechanism.MapWorldsVault, global::MapVaultMechanism.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::MapVaultMechanism.MapAtlasVault, global::MapVaultMechanism.Tick));
+        GameEvents.ObjectUse.Add(id, global::MapVaultMechanism.Use);
+        GameEvents.ChestsOpened.Add(id, global::MapVaultMechanism.OpenNear);
+        GameEvents.MonsterKilled.Add(id, global::MapVaultMechanism.OnMonsterKilled);
+        GameEvents.PlayerLeaving.Add(id, (player, _) => { global::MapVaultMechanism.Leave(player); return Task.CompletedTask; });
+        module.Lifetime.Own(global::MapVaultMechanism.CleanupOnUnload());
         GameEvents.PlayerEntered.Add(id, global::DominusEncounter.OnPlayerEntered);
         GameEvents.ObjectUse.Add(id, global::DominusEncounter.Use);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DominusEncounter.Area, global::DominusEncounter.Tick));
