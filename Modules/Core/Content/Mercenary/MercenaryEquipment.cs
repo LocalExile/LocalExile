@@ -69,19 +69,13 @@ public static class MercenaryEquipment
             // A bow and its quiver carry BowSetup.NoWeaponType, not a class row + 1: their class comes from the art.
             int row = look.Type is > 0 and < 255 and not BowSetup.NoWeaponType ? look.Type - 1
                 : Program.Items.All.FirstOrDefault(t => t.VisualIdentity == look.VisualIdentity)?.ClassRow ?? -1;
-            var pool = Program.Items.All.Where(t => t.Supported && t.CanBeMirrored && t.ClassRow == row && t.DropLevel <= level
-                && !t.Id.Contains("Royale", StringComparison.Ordinal) && !t.Id.Contains("Demigod", StringComparison.Ordinal)
-                && !t.Id.Contains("Talisman", StringComparison.Ordinal) && !t.Id.Contains("StormBlade", StringComparison.Ordinal)
+            // The general drop table's bases only: no Heist experimental, Kalandra mirror, event or league-only bases.
+            var pool = Program.Items.All.Where(t => MercenaryGear.Wearable(t) && t.CanBeMirrored && t.ClassRow == row && t.DropLevel <= level
+                && !t.Id.Contains("StormBlade", StringComparison.Ordinal)
                 && (!t.Components.Contains("Armour") || kind.AttributeTagIds.Count == 0
                     || t.Tags.Any(tag => kind.AttributeTagIds.Contains(tag))))
                 .OrderBy(t => t.Id, StringComparer.Ordinal).ToArray();
-            if (pool.Length == 0)
-            {
-                pool = Program.Items.All.Where(t => t.Supported && t.CanBeMirrored && t.ClassRow == row && t.DropLevel <= level
-                    && !t.Id.Contains("Royale", StringComparison.Ordinal) && !t.Id.Contains("Demigod", StringComparison.Ordinal)
-                    && !t.Id.Contains("Talisman", StringComparison.Ordinal) && !t.Id.Contains("StormBlade", StringComparison.Ordinal))
-                .OrderBy(t => t.Id, StringComparer.Ordinal).ToArray();
-            }
+            // Retail: a Mercenary only ever has Armour of its own Attributes, so a slot with no such base stays empty.
             if (pool.Length == 0) continue;
             entries.Add((look, row, pool));
         }
@@ -119,6 +113,8 @@ public static class MercenaryEquipment
                     int pick = candidates.FindIndex(d => (roll -= ExclusiveUniques.Contains(d.Name) ? ExclusiveUniqueWeight : 1) < 0);
                     item = uniques.Create(candidates[pick], rng);
                     candidates.RemoveAt(pick);
+                    // Retail: the Mercenary must be within 70% of the item's level requirement, as in CanEquip.
+                    if (item is not null && LevelRequirementOf(item) * 70 / 100 > level) item = null;
                 }
                 if (item is not null) rolledUnique = true;
                 else if (look.Slot == forcedUnique) forcedUnique = null;
@@ -345,8 +341,7 @@ public static class MercenaryEquipment
         }
 
         // 3. Level requirement check (0x142480f9b): floor(reqLevel * 70 / 100) <= mercLevel
-        int reqLevel = Item.LevelRequirementOf?.Invoke(item) ?? item.RequiredLevel ?? baseType.DropLevel;
-        int effectiveReq = Math.Max(0, reqLevel) * 70 / 100;
+        int effectiveReq = LevelRequirementOf(item) * 70 / 100;
         if (effectiveReq > mercLevel)
             return $"mercenary level {mercLevel} is too low (needs {effectiveReq})";
 
@@ -417,6 +412,9 @@ public static class MercenaryEquipment
 
         return null;
     }
+
+    static int LevelRequirementOf(Item item) => Math.Max(0, Item.LevelRequirementOf?.Invoke(item) ?? item.RequiredLevel
+        ?? Program.Items.ByHash(item.TypeHash)?.DropLevel ?? 0);
 
     static string? UniqueNameOf(Item item) =>
         item.NameWords.Count > 0 ? MercenaryTables.WordTextOf(item.NameWords[0]) : null;
