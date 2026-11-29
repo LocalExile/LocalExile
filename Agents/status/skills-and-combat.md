@@ -6,7 +6,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Works (verified with the real client)
 
 - Bloodthirst uses the shared Low Life condition for added physical weapon damage and its quality bonus.
-- Item Rarity and Item Quantity on degeneration deaths follow the oldest active effect among ignite, bleed, poison, Decay, Contagion, Essence Drain, damage auras and Caustic Arrow ground.
+- Item Rarity and Item Quantity on degeneration deaths follow the oldest active effect among ignite, bleed, poison,
+  Decay, Contagion, Essence Drain, damage auras and the ground from Caustic Arrow, Cold Snap, Creeping Frost, Vortex,
+  Flame Dash and Desecrate.
 - Decay applies from supported hits and deals chaos damage over time for eight seconds. Repeated hits refresh it.
 - Innervate grants timed global added lightning damage when a supported hit kills a shocked enemy.
 - Bonechill increases cold damage taken while its chill lasts. Supported chilling areas remove that bonus when the target leaves.

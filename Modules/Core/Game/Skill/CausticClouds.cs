@@ -66,6 +66,7 @@ public static partial class Game
         int radius = SkillArea.Radius(7, key => stats.GetValueOrDefault(key), spell: true);
         double dps = FlameDashGroundDps(own, caster, stats, seconds);
         if (dps <= 0 || seconds <= 0 || radius <= 0) return;
+        var loot = KillLootSupport.Read(own);
 
         void Commit(GameArea area)
         {
@@ -74,7 +75,7 @@ public static partial class Game
             {
                 var session = ProjectilesFor(player);
                 if (session.Active)
-                    session.AddBurningGroundSegment(new(from.X, from.Y), new(to.X, to.Y), radius, seconds, dps, ProjectileRuntime.Time(now));
+                    session.AddBurningGroundSegment(new(from.X, from.Y), new(to.X, to.Y), radius, seconds, dps, ProjectileRuntime.Time(now), loot);
             }
         }
         var area = player.Area;
@@ -227,8 +228,8 @@ public static partial class Game
         }
 
         internal void AddBurningGroundSegment(ProjectileVector from, ProjectileVector to, double radius,
-            double seconds, double dps, long start) =>
-            AddDamageGround(from, radius, seconds, DamageType.Fire, dps, start, segmentEnd: to);
+            double seconds, double dps, long start, KillLootSupport loot) =>
+            AddDamageGround(from, radius, seconds, DamageType.Fire, dps, start, segmentEnd: to, loot: loot);
 
         internal void AddChillingGround((int X, int Y) centre, int radius, double seconds, IReadOnlyDictionary<uint, int> stats)
         {
