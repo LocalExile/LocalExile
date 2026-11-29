@@ -204,7 +204,7 @@ public static class AtlasAnomalies
             return _anomalies.FirstOrDefault(a => a.AreaHash16 == h && lqfs.Contains(a.UnlockLqf));
         }
         if (MatchHash(requestTarget) is { } direct) return direct;
-        string? saved = CharacterSaves.ModuleData(CharacterName(player), SelectedTargetKey);
+        string? saved = PersonalStashOf(player).ModuleData(SelectedTargetKey);
         if (ushort.TryParse(saved, out ushort savedHash))
             return MatchHash(savedHash);
         return null;
@@ -235,8 +235,7 @@ public static class AtlasAnomalies
         };
         request.ConsumeSlots = [];
         request.Reason = "";
-        if (CharacterName(request.Player) is { } character)
-            CharacterSaves.ChangeModuleData(character, SelectedTargetKey, _ => "");
+        PersonalStashOf(request.Player).ChangeModuleData(SelectedTargetKey, _ => "");
     }
 
     static MapMods BuildRecipeMods(IReadOnlyList<int> modRows)

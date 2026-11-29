@@ -664,6 +664,7 @@ public static class ItemMoves
             bool there(Spot s) => s.Tab is int t ? t >= 0 && t < stash.Count && stash.Inventory(t).Items.Any(i => i.Id == s.Id)
                 : items.Items(s.Row).Any(i => i.Id == s.Id);
             if (change is null && held is null || !there(used) || !there(target)) return null;
+            if (target.Tab is null && items.IsOffered(target.Id)) return null;
             if (held is not null && items.Items(Cursor).Count > 0) return null;
             if (!TakeOne(items, stash, used, out var left)) return null;
             InventoryItem? changed = null;

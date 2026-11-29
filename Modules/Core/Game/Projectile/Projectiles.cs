@@ -185,7 +185,7 @@ public static partial class Game
         public ProjectileSession(Player player)
         {
             (Player, epoch) = (player, player.ProjectileEpoch);
-            Runtime = new(this);
+            Runtime = new(this, ProjectileSurfaces.GetOrCreateValue(player.Area));
             OutputCompleted = RunOutput();
             lifetime = CombatLifetime?.Own(new ConnectionProjectileRetirement(player, this));
         }
@@ -451,6 +451,10 @@ public static partial class Game
             lifetime?.Dispose();
             ClearPods();
             ClearDamageGrounds();
+            ClearForceWalls();
+            ClearFrostWalls();
+            ClearFlameWalls();
+            RetireVaalReapCapacity(Player);
             ClearCursedGround();
             ClearEarthshatterSpikes();
             ClearBonespires();
@@ -1031,7 +1035,11 @@ public static partial class Game
                 var added = PoachersAddedPhysical(target, hitAt)
                     .Add(MasterOfMetalAddedPhysical(StatSourceValues(Player), target))
                     .Scale(shot.RampageAddedEffectiveness);
-                var raw = shot.Hit.Add(DamageType.Physical, added).Scale(contact.Multiplier).Roll(random);
+                var rampagePacket = shot.Hit.Add(DamageType.Physical, added);
+                var wallFire = FlameWallAddedFire(contact.Projectile);
+                if (!wallFire.IsZero)
+                    rampagePacket = rampagePacket.Add(DamageType.Fire, wallFire.Scale(shot.RampageAddedEffectiveness));
+                var raw = rampagePacket.Scale(contact.Multiplier).Roll(random);
                 // A Rampage attack that rolls to hit takes the same critical confirmation roll as every other attack
                 // (the ordinary path below confirms with EvasionEntropy.ConfirmsCritical after RollCriticalStrike).
                 // Only an attack needs that confirmation.
@@ -1043,6 +1051,7 @@ public static partial class Game
                     shot.CriticalMultiplier, shot.TargetCritical, contactTime, shot.NoExtraCriticalDamage));
                 var ownedHit = ApplyMonsterHitLocked(Player, target, ownedDamage, rampageSource: true);
                 if (ownedHit is null) return ProjectileHitResult.Miss;
+                ApplyFlameWallBurn(contact, target, Player.Area);
                 Player.RecentEvents.RecordCriticalOutcome(
                     contact.At / (double)ProjectileRuntime.QuantaPerSecond, crit);
                 if (ownedHit.Value.StageStarts) CommitProjectileBossStage(this, contact.Target.Id, target, contact.At);
@@ -1093,7 +1102,10 @@ public static partial class Game
                         + (long)shot.DamageIncreasePerPierce * contact.Projectile.EnemiesPierced;
                     conditional = conditional with { HitIncrease = conditional.HitIncrease + trajectoryIncrease };
                 }
-                conditional = conditional with { AddedPhysical = addedPhysical };
+                conditional = conditional with
+                {
+                    AddedPhysical = addedPhysical, AddedFire = FlameWallAddedFire(contact.Projectile),
+                };
             }
             bool targetBlinded = Blinded(Player, contact.Target.Id, at);
             int targetWebs = target.SpiderWebs.Count(at);
@@ -1213,7 +1225,8 @@ public static partial class Game
             var hitRolls = HitRollsFor(player);
             var damageRoll = WithExertedAttackRollModifiers((hitRolls with { DamageMorePct = 0 })
                 .ForSkill(name => name is var k ? shot.SkillStats.GetValueOrDefault(k) : 0, shot.Spell,
-                    finalRepeat: contact.Projectile.Use.RepeatsLeft == 0), shot.IntimidatingCryExerted,
+                    finalRepeat: contact.Projectile.Use.RepeatsLeft == 0,
+                    elementalSkill: IsElementalSkill(Player, shot.Effect)), shot.IntimidatingCryExerted,
                 shotExertWarcries, player, shot.SkillStats).ForWeapon(shot.WeaponLocal);
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(player, shot.SkillStats);
             var rolled = WithConditionalSupportDamageLocked(Player, shot.SkillStats, !shot.Spell, target,
@@ -1287,6 +1300,7 @@ public static partial class Game
                 cullPlayer: null, chaosDamage: chaosDamage,
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune);
             if (hit is null) return ProjectileHitResult.Miss;
+            ApplyFlameWallBurn(contact, target, Player.Area);
             if (shot.FromTotem && !immune)
             {
                 LeechFromTotemHitLocked(Player, target, directDamage, at, player);
@@ -1340,6 +1354,9 @@ public static partial class Game
                 && !shot.FromTrapOrMine && !shot.FromTotem && !shot.Mirage
                 && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
                 CaptureAttackKillExplosionLocked(target, player, wand: shot.WeaponClass == "Wand");
+            if (ownHit && !immune && !shot.Spell && target.Hostile
+                && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
+                ReflectAttackSelfHitLocked(Player, player, at);
             if (!immune)
             {
                 var emitterTotem = shot.FromTotem

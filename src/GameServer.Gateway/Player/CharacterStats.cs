@@ -174,6 +174,7 @@ public static class CharacterStats
         public int GlovesBootsEnergyShieldPct { get; init; }
         public decimal EquipmentWard { get; init; }
         public int EquipmentWardPct { get; init; }
+        public decimal WardMorePct { get; init; }
         public static readonly Bonus None = new();
     }
 
@@ -418,7 +419,7 @@ public static class CharacterStats
             LifeReservationEfficiencyPct: b.LifeReservationEfficiencyPct,
             AuraEffectPct: b.AuraEffectPct, AuraAreaPct: b.AuraAreaPct,
             ColdOvercapEvasionPct: b.ColdOvercapEvasionPct, LightningOvercapCritPct: b.LightningOvercapCritPct,
-            ArmourAppliesToChaosDamage: b.ArmourAppliesToChaosDamage, Ward: WardState.Max(b.Ward, b.WardPct, b.EquipmentWard, b.EquipmentWardPct),
+            ArmourAppliesToChaosDamage: b.ArmourAppliesToChaosDamage, Ward: WardState.Max(b.Ward, b.WardPct, b.EquipmentWard, b.EquipmentWardPct, b.WardMorePct),
             EvasionWhileMoving: evasionWhileMoving)
             {
                 AttributesResolved = true, AccuracyBase = accuracyBase,

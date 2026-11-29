@@ -85,6 +85,8 @@ public static partial class Game
         if (skills.EffectId(effect) is "BlinkArrow" or "BlinkArrowAltX" or "BlinkArrowAltY" or "BlinkArrowRoyale"
                 or "MirrorArrow" or "MirrorArrowAltX" or "MirrorArrowAltY")
             scoped += Bonus(Stat.BlinkAndMirrorArrowCooldownSpeedPlusPct);
+        if (IsFrostWall(skills.EffectId(effect)))
+            scoped += Bonus(Stat.FrostWallCooldownSpeedPlusPct);
         if (skills.EffectId(effect) == AmbushEffect)
             scoped += Bonus(Stat.AmbushCooldownSpeedPlusPct);
         if (Bonus(Stat.PactCooldownSpeedPlusPct) is long pact and not 0 && skills.HasType(effect, "Pact"))
@@ -297,7 +299,7 @@ public static partial class Game
                 if (reserve && !TryVaalAttackDeadline(player, vaal, out vaalAttackDeadline)) return false;
                 if (reserve)
                 {
-                    if (effectId == VaalBladeVortexEffect && IsTotemSkill(player, requested))
+                    if (effectId is VaalBladeVortexEffect or VaalReapEffect && IsTotemSkill(player, requested))
                     {
                         vaal.TotemPlacements = 1;
                         if (TotemLimit(player, requested) >= 2 && WantsTwoTotems(player, requested)
@@ -377,7 +379,7 @@ public static partial class Game
             (uint Mana, uint Life)? paid = null;
             if (payer is ushort accepted && (plan is not null || attack is not null))
             {
-                if (!PayMana(player, accepted, out uint mana, out uint life, 100, cooldownBypass: bypass)) return false;
+                if (!PayMana(player, accepted, out uint mana, out uint life, 100, cooldownBypass: bypass, triggered: triggered)) return false;
                 paid = (mana, life);
             }
             else if (reserve && bypass is { } unpaidBypass && !ChargesOf(player).Spend(unpaidBypass)) return false;

@@ -288,6 +288,7 @@ public sealed partial class MercenaryModule
                 }
                 loadoutNpcs.Remove(player);
             }
+            hideoutBanners.Remove(player);
             lastEntitySync.Remove(player);
             lastPlayerSnapshot.Remove(player);
         }
@@ -441,6 +442,11 @@ public sealed partial class MercenaryModule
         comp.LastSentSkillIds = [.. actorSkills.Select(s => s.Id)];
         return (actorSkills, removed);
     }
+
+    /// <summary>Whether a hit's target is a Mercenary (it was created with a build) or a Rogue Exile.</summary>
+    static bool IsMercenaryOrRogueExile(Player player, SpawnedMonster target) =>
+        player.Instance?.World.MonsterOrigins.TryGetValue(target.ObjectId, out var origin) == true
+        && (origin.Object.MercenaryBuild != 0 || origin.Object.Stats?.Any(s => s.Key == Stat.IsRogueExile && s.Value > 0) == true);
 
     static double ScaleCooldown(double baseSeconds, IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? supp)
     {
@@ -643,6 +649,10 @@ public sealed partial class MercenaryModule
                 commonMore *= LuminaryBonusesOf(player).MercenaryDamageMoreFactor(computed.EquippedUniqueCount);
 
             static double MulMore(double acc, int pct) => pct != 0 ? acc * Math.Max(0.0, 1.0 + pct / 100.0) : acc;
+
+            if (target is not null && computed.StatValues.GetValueOrDefault(Stat.MapAlliedMercenaryDamagePlusPctFinalVsMercenariesAndRogueExiles)
+                is int vsMercs and not 0 && IsMercenaryOrRogueExile(player, target))
+                commonMore = MulMore(commonMore, vsMercs);
 
             // Avoid double-applying ActiveSkillDamagePlusPctFinal if BossKits.AttackFor already baked it into a fallback hit
             bool rebuiltFromWeapon = isAttack && hand is not null && !hand.LocalDamage.IsZero;

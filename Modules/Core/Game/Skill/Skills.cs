@@ -980,6 +980,11 @@ public static partial class Game
                 int ThrowStat(uint key) => GolemStat(supported.Stats, key) + GolemStat(playerStats, key);
                 int throwSpeed = PlacedThrowIncrease(ThrowStat, placed.Mine, frenzy, PlacedWeaponThrowSpeed(player, ThrowStat, placed.Mine));
                 Publish(placed.Mine ? Stat.VirtualMineThrowingSpeedPlusPct : Stat.VirtualTrapThrowingSpeedPlusPct, throwSpeed);
+                string? placedEffect = SkillsFor(player).EffectId(effect);
+                if (IsLightningSpireTrap(placedEffect))
+                    Publish(Stat.LightningTowerTrapIntervalDurationMs, LightningSpireInterval(player, ThrowStat));
+                if (IsSeismicTrap(placedEffect))
+                    Publish(Stat.PhysCascadeTrapIntervalDurationMs, SeismicTrapInterval(player, ThrowStat));
                 if (Get(Stat.TrapTriggerRadiusPlusPct) is int triggerPct and not 0)
                     Publish(Stat.VirtualTrapTriggerRadiusPlusPct, triggerPct);
                 if (Get(Stat.ThrowTrapsInCircleRadius) is int circleRadius and > 0)
@@ -1973,7 +1978,7 @@ public static partial class Game
         }
         double now = AreaTime(player);
         foreach (var fighter in player.Summons.Fighters.Values.Where(g => gone.Contains(g.Source)).ToArray())
-            RemoveSummonLocked(player, fighter, now);
+            RetireSummonWithDeathEffectsLocked(player, fighter, now);
         foreach (var golem in player.Golems.All.Values.Where(g => gone.Contains(g.Source)).ToArray())
             RemoveGolemLocked(player, golem, now);
         player.Golems.Waiting.RemoveAll(w => gone.Contains(w.Saved.Skill));
@@ -1991,6 +1996,7 @@ public static partial class Game
         }
         foreach (var ground in player.Placed.Grounds.Where(g => gone.Contains(g.Source)).ToArray())
         {
+            ground.Cancelled = true;
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.Object), "placed ground source removed", WorldId: ground.Object, RemovesObject: true));
             player.Placed.Grounds.Remove(ground);
         }

@@ -13,7 +13,7 @@ public sealed class BatchEndgameAtlasDelveHudTests
     public async Task Atlas_scry_voidstone_delta_uncomplete_and_divine_font_crafting_work()
     {
         using var fixture = new TriggeredSummonTests.Fixture();
-        var data = Program.WorldOf(fixture.Player).CharacterData;
+        var data = Program.WorldOf(fixture.Player).AccountData;
         var chateau = AtlasProgress.Find("Chateau")!;
         var alleyways = AtlasProgress.Find("Alleyways")!;
 

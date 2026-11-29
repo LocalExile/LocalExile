@@ -353,7 +353,7 @@ public static partial class Game
             ? ActorScale.Saturate((long)GolemStat(playerStats, key) + GolemStat(playerStats, familyDuration))
             : GolemStat(playerStats, key);
         double seconds = SkillDurationModifiers.Seconds(ms, Read, n => GolemStat(gem.Stats, n),
-            DurationKinds(player, gem.Effect) | (secondary ? SkillDurationModifiers.Kinds.Secondary : 0));
+            DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Minion | (secondary ? SkillDurationModifiers.Kinds.Secondary : 0));
         if (definition.Family is "AnimatedWeapon" or "VaalAnimatedWeapon")
             seconds *= Math.Max(0, 100d + GolemStat(playerStats, Stat.JorrhastsBlacksteelAnimateWeaponDurationPlusPctFinal)) / 100d;
         return seconds;
@@ -802,6 +802,17 @@ public static partial class Game
             player.Minions.Bodies.Add((golem.Id, m, now + SummonBodySeconds));
     }
 
+    static void RetireSummonWithDeathEffectsLocked(Player player, GolemState.Golem fighter, double now)
+    {
+        if (player.Summons.Until.TryGetValue(fighter.Id, out double until) && double.IsFinite(until)
+            && !fighter.Monster.Dead && fighter.Monster.Life > 0)
+        {
+            OwnedMinionDeathEffectsLocked(player, fighter, now);
+            RemoveSummonLocked(player, fighter, now, dies: true);
+        }
+        else RemoveSummonLocked(player, fighter, now);
+    }
+
     // dies: see SummonBodyDiesLocked. Not for one already dead and waiting to be re-formed (a Spectre with a finite ReviveAt).
     static void RemoveSummonLocked(Player player, GolemState.Golem fighter, double now, bool reconcileBlessing = true, bool dies = false)
     {
@@ -1065,7 +1076,7 @@ public static partial class Game
                 if (fighter.SourceIdentity is not null && (fighter.Definition.Kind == "Phantasm" || SentinelNativeType(fighter.Definition.Kind) != 0)
                     && (gem.SourceGem is null || !ReferenceEquals(fighter.SourceIdentity, PlayerInventories.GemIdentity(gem.SourceGem)))
                     || SkillsFor(player).EffectId(gem.Effect) != fighter.Definition.Id || !gem.RequirementsMet)
-                { RemoveSummonLocked(player, fighter, now); changed = true; continue; }
+                { RetireSummonWithDeathEffectsLocked(player, fighter, now); changed = true; continue; }
                 gem = gem with { Stats = MergeSummonStats(gem.Stats, fighter.RetainedSkillStats) };
                 int liveLimit = SummonLimit(player, state.Definitions[fighter.Id], gem);
                 if (liveLimit <= 0 || state.Fighters.Values.Count(g => g.Definition.Kind == fighter.Definition.Kind && !g.Monster.Dead) > liveLimit)

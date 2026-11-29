@@ -584,7 +584,8 @@ public static partial class Game
             int multiplier = CriticalHitMultiplier((long)player.Pools.SpellCriticalStrikeMultiplier
                 + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, own);
             var hitRolls = HitRollsFor(playerStats);
-            var damageRoll = (hitRolls with { DamageMorePct = 0 }).ForSkill(Own, spell: true);
+            var damageRoll = (hitRolls with { DamageMorePct = 0 }).ForSkill(Own, spell: true,
+                elementalSkill: IsElementalSkill(player, skill.Effect));
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, own);
             bool rageGranted = false;
             var deaths = new List<(uint Id, SpawnedMonster M)>();

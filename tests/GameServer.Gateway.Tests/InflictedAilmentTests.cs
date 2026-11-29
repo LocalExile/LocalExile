@@ -30,6 +30,33 @@ public class InflictedAilmentTests
         Func<uint, int>? target = null, bool critical = true) =>
         Hit(kind, damage, attacker, target, critical)?.Magnitude ?? 0;
 
+    [Fact]
+    public void An_expiry_hold_preserves_live_shock_through_contact_without_recreating_it()
+    {
+        var target = new MonsterElementalAilments();
+        var cast = new object();
+        var overlapping = new object();
+        bool current = true;
+        target.WithoutDamage(Shock, .2, 0, _ => 0, _ => 0, stated: 30);
+        target.WithoutDamage(Chill, .2, 0, _ => 0, _ => 0, stated: 20);
+        target.HoldExpiry(cast, Shock, .1, _ => current);
+        target.Present(.25);
+        Assert.Equal(30, target.Magnitude(Shock, .25));
+        Assert.Equal(0, target.Magnitude(Chill, .25));
+        target.HoldExpiry(overlapping, Shock, .25, _ => true);
+        current = false;
+        Assert.Equal(30, target.Magnitude(Shock, .3));
+        Assert.True(target.RemoveActive(Shock, .3));
+        Assert.Equal(0, target.Magnitude(Shock, .4));
+        target.ReleaseExpiry(overlapping);
+        target.ReleaseExpiry(cast);
+
+        target.WithoutDamage(Shock, .2, 1, _ => 0, _ => 0, stated: 30);
+        target.HoldExpiry(cast, Shock, 1.25, _ => true);
+        Assert.Equal(0, target.Magnitude(Shock, 1.3));
+        target.ReleaseExpiry(cast);
+    }
+
     // "Shocks/Chills from your Hits always ... by at least X%" raise the base before the effect modifiers (wiki Shock), so
     // a hit too weak for the 5% minimum still applies one, but only with the ailment's damage. "All Damage with Hits can
     // Shock", the one-type forms and the chill and freeze ones make other types count, a cannot keeps one out, "Hits

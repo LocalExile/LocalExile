@@ -1473,6 +1473,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public RageState.Value? SentRage;
     // Reap's Blood Charges held (BloodCharges), the buff instance sent for them and the count it carried; owned by the area's frame.
     public int BloodCharges;
+    public int BloodChargeCapacityBonus;
     public ushort BloodChargeBuff;
     public int SentBloodCharges;
     // Shared Vaal row budgets and native presentation belong to this connection; owned by the area's frame.

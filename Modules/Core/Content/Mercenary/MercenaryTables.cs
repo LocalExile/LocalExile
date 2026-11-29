@@ -14,6 +14,10 @@ public static class MercenaryTables
     {
         public IReadOnlySet<string> AttributeTagIds { get; init; } = new HashSet<string>(StringComparer.Ordinal);
         public int AttributeRow { get; init; } = -1;
+        /// <summary>HouseSpawnChanceStats + AttributeSpawnChanceStats: the map stats (the Atlas House and alignment notables,
+        /// <c>map_mercenary_house_*_chance_+%</c>, <c>map_mercenary_*_aligned_chance_+%</c>) that raise or lower this class's
+        /// chance to be the one placed.</summary>
+        public uint[] SpawnChanceStats { get; init; } = [];
     }
 
     /// <summary>One MercenaryBuilds row: the build a mercenary carries, its name, and the HASH16 the create names it by.</summary>
@@ -155,16 +159,38 @@ public static class MercenaryTables
     public static IReadOnlyList<Build> BuildsOf(int classRow, bool infamous = false) =>
         [.. Builds.Where(b => b.ClassRow == classRow && b.Infamous == infamous && b.WieldableItemClasses.Length > 0)];
 
-    /// <summary>One eligible class and one of its builds, drawn uniformly from <paramref name="rng"/>; null when no class is
-    /// eligible.</summary>
-    public static (Class Kind, Build Build)? Pick(Random rng, bool infamous = false)
+    /// <summary>One eligible class and one of its builds, drawn from <paramref name="rng"/>; null when no class is eligible.
+    /// Classes are equally likely unless <paramref name="stats"/> (the map's) holds one of their
+    /// <see cref="Class.SpawnChanceStats"/>: each one present scales that class's weight by (100 + value)%.</summary>
+    public static (Class Kind, Build Build)? Pick(Random rng, bool infamous = false, IReadOnlyDictionary<uint, int>? stats = null)
     {
         var pool = Eligible(infamous);
         if (pool.Count == 0) return null;
-        var kind = pool[rng.Next(pool.Count)];
+        var weights = stats is null ? null : pool.Select(c => SpawnWeight(c, stats)).ToArray();
+        Class kind;
+        if (weights is null || weights.All(w => w == 1)) kind = pool[rng.Next(pool.Count)];
+        else
+        {
+            double total = weights.Sum();
+            if (total <= 0) return null;
+            double roll = rng.NextDouble() * total;
+            int at = -1;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                if (weights[i] <= 0) continue;
+                at = i;
+                if ((roll -= weights[i]) < 0) break;
+            }
+            if (at < 0) return null;
+            kind = pool[at];
+        }
         var builds = BuildsOf(kind.Row, infamous);
         return (kind, builds[rng.Next(builds.Count)]);
     }
+
+    /// <summary>A class's weight relative to 1: the product of (100 + X)% over its spawn-chance stats in the map.</summary>
+    public static double SpawnWeight(Class kind, IReadOnlyDictionary<uint, int> stats) =>
+        kind.SpawnChanceStats.Aggregate(1.0, (w, key) => stats.GetValueOrDefault(key) is int x and not 0 ? w * Math.Max(0, 100 + x) / 100.0 : w);
 
     /// <summary>The GrantedEffects rows a mercenary of this build fights with.</summary>
     public static IReadOnlyList<int> SkillsOf(Build build, int level, Random rng, bool encounter = true)
@@ -713,6 +739,7 @@ public static class MercenaryTables
             {
                 AttributeRow = attrRow,
                 AttributeTagIds = attrTags,
+                SpawnChanceStats = [.. r.Ints("HouseSpawnChanceStats").Concat(r.Ints("AttributeSpawnChanceStats")).Select(k => (uint)(k + 1))],
             });
         }
         return rows;
