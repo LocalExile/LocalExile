@@ -3336,7 +3336,9 @@ public static partial class Game
         RecordIncomingHitLocked(player, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, stats: stats, byId: id, physicalTaken: physicalDamage);
         // "Recover # Life when you Suppress Spell Damage" (Elevore).
-        if (suppressed && stats.GetValueOrDefault(Stat.RecoverXLifeOnSuppressingSpell) is int onSuppress and > 0)
+        // A live effect rule (when_hit, suppressed) recovers it instead; this runs with the rules off.
+        if (suppressed && !EffectRules.LiveFor(player, Stat.RecoverXLifeOnSuppressingSpell)
+            && stats.GetValueOrDefault(Stat.RecoverXLifeOnSuppressingSpell) is int onSuppress and > 0)
             RecoverByRuleLocked(player, "life", false, onSuppress, 0);
         if (suppressed && m.Hostile && !m.Dead && m.Life > 0
             && StatOf(Stat.DebilitateEnemiesForXMillisecondsWhenSuppressingTheirSpell) is > 0 and var debilitateMs)

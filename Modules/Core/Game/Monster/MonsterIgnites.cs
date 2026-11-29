@@ -304,8 +304,10 @@ public static partial class Game
             HerEmbraceOnIgniteLocked(player, now);
             // "Recover #% of Life when you Ignite an Enemy" (Razor of the Seventh Sun). The flat "Recover # Life when you
             // Ignite an Enemy" (Ngamahu's Sign, Xoph's Nurture) is main's RecoverLifeOnIgniteLocked, above.
+            // A live effect rule (the "inflict" trigger) recovers it instead; this runs with the rules off.
             int onIgnitePct = CharacterPlayerStats(player).GetValueOrDefault(Stat.RecoverPctMaximumLifeOnEnemyIgnited);
-            if (onIgnitePct > 0) RecoverByRuleLocked(player, "life", false, 0, onIgnitePct);
+            if (onIgnitePct > 0 && !EffectRules.LiveFor(player, Stat.RecoverPctMaximumLifeOnEnemyIgnited)) RecoverByRuleLocked(player, "life", false, 0, onIgnitePct);
+            RaiseCombatEvent(player, new ChargeEvent.Inflict("ignite") { Monster = target, MonsterId = id });
             GainFromAttackAilmentLocked(player, attackGains.IgniteFrenzy, ChargeType.Frenzy, FrenzyOnAttackIgnite);
         }
         ShowDotBuffLocked(player, id, target.Ignites, IgnitedBuffRow, now);

@@ -610,7 +610,10 @@ public static partial class Game
         if (knockedBack && limitCascadeKnockback)
             CascadeKnockbacks.GetValue(m, static _ => new()).ReadyAt = now + 1;
         // "#% chance to gain a Power Charge if you Knock an Enemy Back with Melee Damage" (Hegemony's Era).
-        if (knockedBack && playerHit && !spell && !projectileDamage
+        // A live effect rule (the "inflict" trigger with "knockback") rolls it instead; this runs with the rules off.
+        if (knockedBack && playerHit)
+            RaiseCombatEvent(player, new ChargeEvent.Inflict("knockback", Melee: !spell && !projectileDamage, Spell: spell) { Monster = m, MonsterId = targetId });
+        if (knockedBack && playerHit && !spell && !projectileDamage && !EffectRules.LiveFor(player, Stat.UniqueAddPowerChargeOnMeleeKnockbackPct)
             && playerStats.GetValueOrDefault(Stat.UniqueAddPowerChargeOnMeleeKnockbackPct) is int onKnockback and > 0
             && random.Next(100) < onKnockback)
             GainFromAttackAilmentLocked(player, true, ChargeType.Power, Stat.UniqueAddPowerChargeOnMeleeKnockbackPct);

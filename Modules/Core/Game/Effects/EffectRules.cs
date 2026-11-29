@@ -25,8 +25,10 @@ public static class EffectRules
     /// SkillHit is the hit as the charge system counts it (ChargeEvent.Hit): one per monster hit by the character's own
     /// skill, with what the hit found already in it. Hit (HitLanded) is every hit of the character's side, totems,
     /// traps and mines included.
-    public enum What { Hit, Kill, WhenHit, Block, Stun, SkillUse, Worn, SkillHit, FlaskUse }
-    static readonly string[] WhatNames = ["hit", "kill", "when_hit", "block", "stun", "skill_use", "worn", "skill_hit", "flask_use"];
+    /// Inflict: the character's hit put an ailment or effect on a monster (ChargeEvent.Inflict: you ignite, you knock
+    /// back), raised after the hit, where it lands.
+    public enum What { Hit, Kill, WhenHit, Block, Stun, SkillUse, Worn, SkillHit, FlaskUse, Inflict }
+    static readonly string[] WhatNames = ["hit", "kill", "when_hit", "block", "stun", "skill_use", "worn", "skill_hit", "flask_use", "inflict"];
 
     /// <summary>Turns every rule off (the code a rule replaced runs again from the next stat build). A testing switch.</summary>
     public static bool Enabled
@@ -235,7 +237,9 @@ public static class EffectRules
         [What.Kill] = ["frozen", "ignited", "bleeding", "poisoned", "five_poisons", "shield", "dual_wield", "normal", "magic", "rare", "unique", "rare_or_unique"],
         [What.SkillHit] = ["critical", "spell", "attack", "melee", "killed", "primary", "frozen", "bleeding", "marked", "self_bleeding", "self_poisoned",
             "shield", "dual_wield", "wand", "claw_or_dagger", "normal", "magic", "rare", "unique", "rare_or_unique"],
-        [What.WhenHit] = ["critical", "melee", "normal", "magic", "rare", "unique", "rare_or_unique"],
+        [What.WhenHit] = ["critical", "melee", "spell", "attack", "suppressed", "normal", "magic", "rare", "unique", "rare_or_unique"],
+        [What.Inflict] = ["ignite", "chill", "freeze", "shock", "bleed", "poison", "knockback", "melee", "spell", "attack",
+            "normal", "magic", "rare", "unique", "rare_or_unique"],
         [What.Block] = ["spell", "attack", "melee", "normal", "magic", "rare", "unique", "rare_or_unique"],
         [What.Stun] = ["melee"],
         [What.Worn] = [],
@@ -585,7 +589,7 @@ public static class EffectRules
         int what = e switch
         {
             HitLanded => 0, ChargeEvent.Kill => 1, ChargeEvent.WhenHit => 2, ChargeEvent.Block => 3,
-            ChargeEvent.Stun => 4, ChargeEvent.SkillUse => 5, ChargeEvent.Hit => 7, ChargeEvent.FlaskUse => 8, _ => -1,
+            ChargeEvent.Stun => 4, ChargeEvent.SkillUse => 5, ChargeEvent.Hit => 7, ChargeEvent.FlaskUse => 8, ChargeEvent.Inflict => 9, _ => -1,
         };
         if (what < 0) return;
         var rules = Volatile.Read(ref live.ByWhat)[what];
@@ -690,6 +694,14 @@ public static class EffectRules
         ("five_poisons", ChargeEvent.Kill k) => k.Poisons >= 5,
         ("critical", HitLanded h) => h.Critical,
         ("critical", ChargeEvent.WhenHit w) => w.Critical,
+        ("spell", ChargeEvent.WhenHit w) => w.Spell,
+        ("attack", ChargeEvent.WhenHit w) => !w.Spell,
+        ("suppressed", ChargeEvent.WhenHit w) => w.Suppressed,
+        ("melee", ChargeEvent.Inflict i) => i.Melee,
+        ("spell", ChargeEvent.Inflict i) => i.Spell,
+        ("attack", ChargeEvent.Inflict i) => !i.Spell,
+        ("ignite" or "chill" or "freeze" or "shock" or "bleed" or "poison" or "knockback", ChargeEvent.Inflict i) => i.What == fact,
+        (_, ChargeEvent.Inflict { Monster: { } inflicted }) => Rarity(fact, inflicted.Rarity),
         ("spell", HitLanded h) => h.Spell,
         ("spell", ChargeEvent.Block b) => b.Spell,
         ("attack", HitLanded h) => !h.Spell,

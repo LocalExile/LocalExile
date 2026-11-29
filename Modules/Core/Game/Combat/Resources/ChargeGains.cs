@@ -40,7 +40,18 @@ public abstract record ChargeEvent : CombatEvent
 
     /// <summary>A monster's hit reached the player: it landed or was blocked, not evaded (blocking keeps the defender's
     /// when-hit effects, wiki Blocking). <paramref name="Critical"/>: the monster's hit was a critical strike.</summary>
-    public sealed record WhenHit(bool Critical = false) : ChargeEvent;
+    public sealed record WhenHit(bool Critical = false) : ChargeEvent
+    {
+        /// <summary>The hit was a spell's, and the player suppressed its damage.</summary>
+        public bool Spell { get; init; }
+        public bool Suppressed { get; init; }
+    }
+
+    /// <summary>The player inflicted something on a monster with a hit: <paramref name="What"/> is the ailment or effect
+    /// ("ignite", "chill", "freeze", "shock", "bleed", "poison", "knockback"); <paramref name="Melee"/> and
+    /// <paramref name="Spell"/> say what kind of hit it was. Raised where the hit's ailments and effects land, after
+    /// the hit itself (an "on Hit" rule sees the monster as the hit found it).</summary>
+    public sealed record Inflict(string What, bool Melee = false, bool Spell = false) : ChargeEvent;
 
     /// <summary>The player's hit stunned a monster (<see cref="HitReaction"/>): <paramref name="Melee"/> a melee hit,
     /// <paramref name="Skill"/> the stunning skill's own stats (its supports' included).</summary>
