@@ -108,6 +108,7 @@ public static class DeepwaterCrafting
         VatStates = ObjectTypes.All().Where(t => t.Type == VatType)
             .Select(t => ObjectTypes.StateMachine(t.Row, ObjectTypes.SharedStates()))
             .FirstOrDefault();
+        VatDisplayIndex = VatInfo?.Components.ToList().IndexOf("HeistRewardDisplay") ?? -1;
     }
 
     public static bool HasCurrency(uint currencyHash) => Currencies.ContainsKey(currencyHash);
@@ -707,12 +708,18 @@ public static class DeepwaterCrafting
         public int OpenAttempts;   // 0 = intact, 1 = cracked (CrackMeAllflame.epk)
         public int TakeState;      // 0 = idle, 2 = audio_attach.ao after claim
         public bool Revealed = true; // has_item went to 1 (false between a fill's creation and its has_item change)
+        public int Generation;       // bumped by each fill or emptying (a delayed emptying skips a vat filled since)
     }
 
     static readonly ConditionalWeakTable<InstanceState, VatGroup> Vats = new();
 
     static QuestObjectTypes.Info? VatInfo;
     static StateMachineData? VatStates;
+    /// <summary>The vat's HeistRewardDisplay component, or −1: its item and cracks then change by creating the vat again.</summary>
+    static int VatDisplayIndex = -1;
+
+    /// <summary>Whether a vat's displayed item and cracks change in place (0x2bc to its HeistRewardDisplay, keeping its id).</summary>
+    static bool VatsInPlace => VatDisplayIndex >= 0 && VatInfo is not null && VatStates is not null;
 
     /// <summary>Spawns the 4 <c>GhostflameCraftingOutput</c> vats below deck on The Sovereign, reconstructing any unclaimed
     /// Ghostly Copies from inventory 106 and syncing <c>QF 3578 HasDeepwaterCraftInProgress</c>.</summary>
@@ -780,14 +787,15 @@ public static class DeepwaterCrafting
 
     /// <summary>Populates the 4 vats with the newly rolled Ghostly Copies (and pre-craft <paramref name="original"/> as
     /// <c>Secondary</c> so hovering shows the client's native mod diff).
-    /// <para>The displayed item is HeistRewardDisplay data, which has no known live update (RE seam: a HeistRewardDisplay
-    /// update would let the vat keep its id), so a vat whose item changes is created again; one that stays empty is left
-    /// alone. A filled vat is created with <c>has_item</c> 0 and then set to 1 as a change, which plays its shared
-    /// on_state_has_item_1 (<c>animate</c>: pipeSurge.epk) and makes it targetable.</para></summary>
+    /// <para>The displayed item changes in place (a HeistRewardDisplay 0x2bc, the vat keeping its id); a vat that stays
+    /// empty is left alone. A filled vat's <c>has_item</c> goes 0 (where it showed an item) and then 1 as a change, which
+    /// plays its shared on_state_has_item_1 (<c>animate</c>: pipeSurge.epk) and makes it targetable. Without the
+    /// component's index the vat is created again instead, with <c>has_item</c> 0, then set to 1.</para></summary>
     public static async Task ShowCopies(IModuleContext module, Player player, IReadOnlyList<InventoryItem> outputs, Item? original)
     {
         if (player.Instance is not { } instance || !Vats.TryGetValue(instance, out var group)) return;
-        var updates = new List<(Vat Vat, uint OldId)>();
+        bool inPlace = VatsInPlace;
+        var updates = new List<(Vat Vat, uint OldId, bool Shown)>();
         lock (group.Gate)
         {
             group.Owner = PlayerOf(player).Character;
@@ -797,21 +805,40 @@ public static class DeepwaterCrafting
                 bool fills = i < outputs.Count;
                 if (!fills && v.Copy is null && v.OpenAttempts == 0 && v.TakeState == 0) continue;
                 uint oldId = v.Id;
-                v.Id = player.TakeObjectId();
+                bool shown = v.Copy is not null && v.Revealed || v.TakeState != 0;
+                if (!inPlace) v.Id = player.TakeObjectId();
+                v.Generation++;
                 if (fills)
                     (v.OutputItemId, v.Copy, v.Original, v.OpenAttempts, v.TakeState, v.Revealed) = (outputs[i].Id, outputs[i].Item, original, 0, 0, false);
                 else
                     (v.OutputItemId, v.Copy, v.Original, v.OpenAttempts, v.TakeState, v.Revealed) = (0, null, null, 0, 0, true);
-                updates.Add((v, oldId));
+                updates.Add((v, oldId, shown));
             }
         }
-        foreach (var (vat, oldId) in updates) await RecreateVat(player, vat, oldId);
-        foreach (var (vat, _) in updates)
+        foreach (var (vat, oldId, shown) in updates)
+        {
+            if (!inPlace) { await RecreateVat(player, vat, oldId); continue; }
+            // has_item 0 / take 0 first where the vat shows something, so the fill's has_item 1 is a change again.
+            if (shown) await SendVatState(player, vat, "has_item", 0);
+            await SendVatDisplay(player, vat, vat.Copy is null ? "emptied" : "Ghostly Copy");
+        }
+        foreach (var (vat, _, _) in updates)
         {
             if (vat.Copy is null) continue;
             vat.Revealed = true;
             await SendVatState(player, vat, "has_item", 1);
         }
+    }
+
+    /// <summary>A live change of one vat's displayed item and cracks for every member (0x2bc to its HeistRewardDisplay,
+    /// keeping its id): the client rebuilds the item and adds or removes CrackMeAllflame.epk by openAttempts.</summary>
+    static async Task SendVatDisplay(Player player, Vat vat, string what)
+    {
+        if (VatDisplayIndex < 0) return;
+        var display = new RewardDisplayData(vat.Copy, vat.Original, vat.OpenAttempts);
+        foreach (var member in DeepwaterLoot.Members(player))
+            await global::Game.SendWorldRecord(PlayerOf(member), vat.Id, InstanceEntities.RewardDisplayUpdate(vat.Id, (byte)VatDisplayIndex, display),
+                $"0x02bc GhostflameCraftingOutput 0x{vat.Id:x} display: {what}, open {vat.OpenAttempts}");
     }
 
     /// <summary>A live change of one vat's state for every member (0x2bc), keeping its id.</summary>
@@ -851,10 +878,11 @@ public static class DeepwaterCrafting
         }
 
         // Click 1: crack this vat (openAttempts = 1) and reset any previously cracked vat back to 0 (G: Heist display case rule).
-        // openAttempts is HeistRewardDisplay data: without a live update for it (RE seam, blocked) the vat is created again,
-        // so the glass cracks as a swap rather than with CrackMeAllflame.epk played on the old one.
+        // openAttempts is HeistRewardDisplay data, updated in place (CrackMeAllflame.epk added or removed on the vat itself);
+        // without the component's index the vat is created again.
         if (clicked.OpenAttempts == 0)
         {
+            bool inPlace = VatsInPlace;
             var updates = new List<(Vat Vat, uint OldId)>();
             lock (group.Gate)
             {
@@ -869,16 +897,18 @@ public static class DeepwaterCrafting
                         if (other == clicked || other.OpenAttempts == 0) continue;
                         uint oldOtherId = other.Id;
                         other.OpenAttempts = 0;
-                        other.Id = player.TakeObjectId();
+                        if (!inPlace) other.Id = player.TakeObjectId();
                         updates.Add((other, oldOtherId));
                     }
                     uint oldId = clicked.Id;
                     clicked.OpenAttempts = 1;
-                    clicked.Id = player.TakeObjectId();
+                    if (!inPlace) clicked.Id = player.TakeObjectId();
                     updates.Add((clicked, oldId));
                 }
             }
-            foreach (var (vat, oldId) in updates) await RecreateVat(player, vat, oldId);
+            foreach (var (vat, oldId) in updates)
+                if (inPlace) await SendVatDisplay(player, vat, vat.OpenAttempts > 0 ? "cracked" : "mended");
+                else await RecreateVat(player, vat, oldId);
             module.Log($"{modPlayer.Character} <= 0x0024 GhostflameCraftingOutput at ({clicked.X}, {clicked.Y}): cracked (attempt 1/2)");
             await DeepwaterLoot.EndAction(player);
             return true;
@@ -940,17 +970,18 @@ public static class DeepwaterCrafting
         }
 
         // The claim keeps the vats' ids: the claimed one gets take = 2 (on_state_take_2 attaches audio_attach.ao, the
-        // Crafting/MakeRealB sound) and every filled one has_item = 0 (no longer targetable). Their items are HeistRewardDisplay
-        // data with no known live update, so they are created again empty once the sound had its moment (G: 2 s).
-        var emptied = new List<(Vat Vat, uint Id)>();
+        // Crafting/MakeRealB sound) and every filled one has_item = 0 (no longer targetable). Once the sound had its moment
+        // (G: 2 s) their items and cracks go in place (HeistRewardDisplay 0x2bc) and the claimed one's take returns to 0
+        // (on_or_create_state_take_0 detaches the sound); without the component's index they are created again empty.
+        var emptied = new List<(Vat Vat, int Generation)>();
         lock (group.Gate)
         {
             group.Owner = null;
             foreach (var v in group.List)
             {
                 if (v.Copy is null && v.OpenAttempts == 0) continue;
-                emptied.Add((v, v.Id));
                 (v.OutputItemId, v.Copy, v.Original, v.OpenAttempts, v.TakeState, v.Revealed) = (0, null, null, 0, 0, true);
+                emptied.Add((v, ++v.Generation));
             }
         }
 
@@ -975,16 +1006,23 @@ public static class DeepwaterCrafting
             {
                 await AreaDelay(player, ClaimSoundSeconds);
                 if (player.Closed || player.LeavingArea || player.Instance != instanceNow) return;
+                bool inPlace = VatsInPlace;
                 var again = new List<(Vat Vat, uint OldId)>();
                 lock (group.Gate)
-                    foreach (var (v, id) in emptied)
+                    foreach (var (v, generation) in emptied)
                     {
-                        // A new craft filled it meanwhile (ShowCopies made it again).
-                        if (v.Id != id || v.Copy is not null) continue;
-                        v.Id = player.TakeObjectId();
-                        again.Add((v, id));
+                        // A new craft filled it meanwhile (ShowCopies changed it).
+                        if (v.Generation != generation || v.Copy is not null) continue;
+                        uint oldId = v.Id;
+                        if (!inPlace) v.Id = player.TakeObjectId();
+                        again.Add((v, oldId));
                     }
-                foreach (var (vat, oldId) in again) await RecreateVat(player, vat, oldId);
+                foreach (var (vat, oldId) in again)
+                {
+                    if (!inPlace) { await RecreateVat(player, vat, oldId); continue; }
+                    await SendVatDisplay(player, vat, "emptied");
+                    if (vat == clicked) await SendVatState(player, vat, "take", 0);
+                }
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         });
@@ -996,7 +1034,7 @@ public static class DeepwaterCrafting
         return true;
     }
 
-    /// <summary>Seconds the claimed vat keeps its take = 2 sound before the vats are created again empty (G).</summary>
+    /// <summary>Seconds the claimed vat keeps its take = 2 sound before the vats are emptied (G).</summary>
     const double ClaimSoundSeconds = 2.0;
 
     static async Task CreateVat(Player player, Vat vat)
