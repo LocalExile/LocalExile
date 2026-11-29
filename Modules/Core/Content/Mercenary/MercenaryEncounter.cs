@@ -327,7 +327,10 @@ public sealed partial class MercenaryModule
                 ushort stack = (ushort)Math.Clamp(rng.Next(pick.Min, max + 1), 1, Math.Max(1, (int)bt.MaxStack));
                 item = ItemCatalog.Create(bt) with { StackSize = stack, Identified = true };
             }
-            if (item is not null) result.Add(new InventoryItem((uint)(100 + cell), (byte)(cell % 2), (byte)(cell / 2), item));
+            // Packed from the top-left: the client lets Take Item pick the Rucksack only when its cell (0,0) holds an item
+            // (0x140319310 sets the grid's +0x682 from that cell; 0x140319250 fires the pick only with it set).
+            int at = result.Count;
+            if (item is not null) result.Add(new InventoryItem((uint)(100 + at), (byte)(at % 2), (byte)(at / 2), item));
         }
         return result;
     }
