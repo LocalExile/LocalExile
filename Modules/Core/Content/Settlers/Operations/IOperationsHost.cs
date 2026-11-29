@@ -46,7 +46,16 @@ public interface IOperationsHost
     /// <summary>
     /// Runs a reward transfer or craft under the town lock and in the same save transaction as the player's items.
     /// </summary>
-    void WithTownTransaction(string account, string league, Action work);
+    void WithTownTransaction(string account, string league, Action work) =>
+        MutateSnapshot<int>(account, league, before =>
+        {
+            Saves.Atomically(() =>
+            {
+                Saves.Db.OnRollback(() => MutateSnapshot(account, league, _ => (before, 0), persistNow: false));
+                work();
+            });
+            return (null, 0);
+        }, persistNow: false);
 
     /// <summary>Flushes any deferred in-memory progress to SQLite (called on player leave / shutdown).</summary>
     void FlushIfDirty(string account, string league);
