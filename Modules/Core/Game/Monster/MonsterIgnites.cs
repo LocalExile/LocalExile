@@ -302,6 +302,7 @@ public static partial class Game
             player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
             RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: true);
             HerEmbraceOnIgniteLocked(player, now);
+            if (ownIgnite) RecordUnboundFuryIgniteLocked(player, now);
             GainFromAttackAilmentLocked(player, attackGains.IgniteFrenzy, ChargeType.Frenzy, FrenzyOnAttackIgnite);
         }
         ShowDotBuffLocked(player, id, target.Ignites, IgnitedBuffRow, now);

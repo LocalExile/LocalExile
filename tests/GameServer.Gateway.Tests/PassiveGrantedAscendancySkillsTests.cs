@@ -97,7 +97,8 @@ public sealed class PassiveGrantedAscendancySkillsTests
         Assert.True(hostile.Life < 1000u);
         Assert.True(player.Area.Buffs.HasRow(9002, Game.RadiantSentinelBurningAuraBuffRow));
 
-        // 20% hit damage diversion to Sentinel's Life.
+        // 20% hit damage diversion to Sentinel's Life, plus end-to-end DamagePlayerHitFrom integration
+        // (Primal Aegis absorbs elemental damage before Sentinel diversion and Life).
         var guardianStats = new Dictionary<uint, int>
         {
             [Stat.DamageRemovedFromRadiantSentinelBeforeLifeOrEsPct] = 20,
@@ -105,6 +106,15 @@ public sealed class PassiveGrantedAscendancySkillsTests
         int diverted = Game.RadiantSentinelTakeOwnerHitLocked(player, 500, now: 21.0, guardianStats);
         Assert.Equal(100, diverted);
         Assert.Equal(900u, sentinelMonster.Life);
+        // With Primal Aegis refreshed (300 max across 4 ascendancy notables), a 100 phys + 200 ele hit:
+        // Primal Aegis absorbs all 200 ele, leaving 100 phys -> Sentinel diverts 20, player takes 80 life damage.
+        var refreshedAegis = Game.PrimalAegisStatus(player, now: 30.0);
+        Assert.Equal(300, refreshedAegis.Maximum);
+        int lifeDamage = Game.DamagePlayerHitTyped(player, physical: 100, other: 200, chaos: 0,
+            at: 30.0, playerStats: guardianStats, types: DamagePacket.Of(DamageType.Physical, 100, 100));
+        Assert.Equal(80, lifeDamage);
+        Assert.Equal(880u, sentinelMonster.Life);
+        Assert.Equal(100, refreshedAegis.Current);
 
         // 3. Saboteur Triggerbots (Perfect Crime): -30% triggered spell damage in 3.29 client.db.
         SetAscendancyNodes(player, PerfectCrimeNode);

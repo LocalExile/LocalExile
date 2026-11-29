@@ -284,6 +284,8 @@ public static partial class Game
                 && !GuardReadyFor(player, SkillsFor(player).EffectId(effect), AreaTime(player))) return false;
             if (skillId is ushort selfBuffSkill && SelfBuffRefused(player, effect, selfBuffSkill, triggered) is not null)
                 return false;
+            if (AilmentBearerRefused(player, effect) is not null)
+                return false;
             VaalUseReservation? vaal = null;
             double? vaalAttackDeadline = null;
             if (skillId is ushort requested && GemSkillEffects(player)

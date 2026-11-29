@@ -932,7 +932,8 @@ public static partial class Game
         int rating = accuracy ?? PlayerAccuracy(player, playerStats);
         // The swinging hand's rating: an off-hand swing uses its own local accuracy (accuracy-scaled added damage).
         var hit = AttackHitConverted(weapon, TargetHitStats(playerStats, contact), weapon.Melee, conversion, new(rating),
-            additionalIncreased + modifiers.HitIncrease, PoachersAddedPhysical(target, at));
+            additionalIncreased + modifiers.HitIncrease,
+            PoachersAddedPhysical(target, at).Add(MasterOfMetalAddedPhysical(playerStats, target)));
         if (modifiers.HitMore != 1) hit = hit.Scale(modifiers.HitMore);
         long ailmentIncrease = additionalIncreased + modifiers.AilmentIncrease;
         var ignite = DefaultAttackIgnite(player, playerStats, weapon, ailmentIncrease, conversion, rating);
@@ -1514,6 +1515,11 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: {refused}");
             return false;
         }
+        if (gem.Name is not null && AilmentBearerRefused(player, gem.Effect) is { } ailmentBearerRefused)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: {ailmentBearerRefused}");
+            return false;
+        }
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
         {
             using var mutation = ProjectileMutation(player, advance: false);
@@ -1876,6 +1882,9 @@ public static partial class Game
                 && !IsTotemSkill(player, skillId))
                 RecordNonInstantSpellUseLocked(player, gem.Effect, AreaTime(player));
             NoteGemAttackUse(player, skillId, gem.Effect);
+            if (!vaalCast && !IsTotemSkill(player, skillId) && IsTawhoaEligibleSkill(player, gem.Effect))
+                using (ProjectileMutation(player, advance: false))
+                    TryTriggerTawhoasChosenLocked(player, skillId, from, to, targetId, ProjectileWorldTime(player));
             PhaseRunOnSkillUse(player, skillId);
         }
         if (gem.Name is not null) WitheringStepOnSkillUse(player, skillId);
@@ -4659,7 +4668,7 @@ public static partial class Game
                     var profile = Blinded(player, id) && blindedProfile is not null
                         ? blindedProfile : sweepProfile;
                     double hitAt = ProjectileWorldTime(player);
-                    var addedPhysical = PoachersAddedPhysical(m, hitAt);
+                    var addedPhysical = PoachersAddedPhysical(m, hitAt).Add(MasterOfMetalAddedPhysical(playerStats, m));
                     var immolateFire = sweepSpider is not null
                         ? ImmolateAddedFire(player, sweepSpider.Stats, m, hitAt) : default;
                     if (sweepSpider is { } spider && (spider.HasTargetConditions || !addedPhysical.IsZero || !immolateFire.IsZero))

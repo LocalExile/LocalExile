@@ -943,7 +943,9 @@ public static partial class Game
                 }
                 if (MonsterBlocks(target, random, shot.Spell)) return ProjectileHitResult.Blocked;
                 double hitAt = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
-                var added = PoachersAddedPhysical(target, hitAt).Scale(shot.RampageAddedEffectiveness);
+                var added = PoachersAddedPhysical(target, hitAt)
+                    .Add(MasterOfMetalAddedPhysical(StatSourceValues(Player), target))
+                    .Scale(shot.RampageAddedEffectiveness);
                 var raw = shot.Hit.Add(DamageType.Physical, added).Scale(contact.Multiplier).Roll(random);
                 // A Rampage attack that rolls to hit takes the same critical confirmation roll as every other attack
                 // (the ordinary path below confirms with EvasionEntropy.ConfirmsCritical after RollCriticalStrike).
@@ -990,7 +992,9 @@ public static partial class Game
             // Select the profile only for an accepted contact, before this hit can apply Blind or other ailments.
             TargetContact conditional = default;
             var addedPhysical = shot.Spider is not null || shot.ExplosiveBlast is not null
-                ? PoachersAddedPhysical(target, at) : default;
+                ? PoachersAddedPhysical(target, at)
+                    .Add(MasterOfMetalAddedPhysical(shot.Spider?.Stats ?? shot.ActualCaster ?? StatSourceValues(Player), target))
+                : default;
             var immolateFire = shot.Spider is not null
                 ? ImmolateAddedFire(Player, shot.Spider.Stats, target, at)
                 : shot.SpiderArea is not null
@@ -1198,7 +1202,11 @@ public static partial class Game
                 cullPlayer: null, chaosDamage: chaosDamage,
                 bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune);
             if (hit is null) return ProjectileHitResult.Miss;
-            if (shot.FromTotem && !immune) LeechFromTotemHitLocked(Player, target, directDamage, at, player);
+            if (shot.FromTotem && !immune)
+            {
+                LeechFromTotemHitLocked(Player, target, directDamage, at, player);
+                LeechPhysicalAttackFromTotemHitLocked(Player, target, !shot.Spell, mitigated, directDamage, at, player);
+            }
             if (!immune) steel?.Targets.Add(contact.Target);
             if (canGainResonance && !immune && hit.Value.Life < lifeBefore)
                 RecordResonanceHitLocked(Player, target, shot.SkillStats, rolled, at);

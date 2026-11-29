@@ -3176,11 +3176,18 @@ public static partial class Game
         var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now));
         if (EnemyAuraConversionLocked(player, m, here, now, StatOf) is { } auraConversion)
             (rolled, baseHit) = (rolled.Convert(auraConversion), baseHit.Convert(auraConversion));
-        // Glacial Wave and Sap: less damage dealt is all of it (PoB Damage MORE), so the ignite its crit puts on you too.
+        // Glacial Wave, Sap and Frigid Wake: less/reduced damage dealt scales both the hit and its ailment base.
         double lessened = m.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(m, now)
             * SigilEnemyDamageFactor(player, m, now)
-            * CompanionTauntedHitAgainstOtherFactor(player, m, now);
+            * CompanionTauntedHitAgainstOtherFactor(player, m, now)
+            * EnemyAuraHitDamageFactorLocked(player, m, here, now);
         if (lessened < 1) (rolled, baseHit) = (rolled.Scale(lessened), baseHit.Scale(lessened));
+        double eleAuraFactor = EnemyAuraElementalDamageFactorLocked(player, m, here, now);
+        if (eleAuraFactor < 1)
+        {
+            rolled = rolled.Select((type, range) => DamageTypes.IsElemental(type) ? range.Scale(eleAuraFactor) : range);
+            baseHit = baseHit.Select((type, range) => DamageTypes.IsElemental(type) ? range.Scale(eleAuraFactor) : range);
+        }
         // Damage taken as shifts the hit's types before any mitigation. Chill, freeze and shock read the shifted damage
         // taken; ignite still reads the damage dealt (baseHit), as the wiki's Damage taken as says.
         // Then each type taken may be avoided, and ignite reads only the damage dealt that lands.
@@ -3330,17 +3337,19 @@ public static partial class Game
         }
         TrimLeechLocked(player);
         var incomingAilments = MergeMonsterModAilments(a.Ailments, m.Effects);
-        ApplyPlayerAilmentsLocked(player, baseHit, ailmentTaken.Select((_, r) =>
+        double dotAuraFactor = EnemyAuraDotDamageFactorLocked(player, m, here, now);
+        var dotBaseHit = dotAuraFactor < 1 ? baseHit.Scale(dotAuraFactor) : baseHit;
+        ApplyPlayerAilmentsLocked(player, dotBaseHit, ailmentTaken.Select((_, r) =>
             new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats))),
             monsterCritical, blocked, now, stats, incomingAilments, source: id);
         AlternateAilmentsOnPlayerLocked(player, m, ailmentTaken.Select((_, r) =>
             new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats), FortificationDamageTakenLocked(player, (int)r.Max, now, stats))),
             blocked, now, stats, incomingAilments, critical: monsterCritical);
-        ApplyMonsterDamagingAilmentsLocked(player, id, m, baseHit, blocked, now, attack: attackHit, prepared: stats,
+        ApplyMonsterDamagingAilmentsLocked(player, id, m, dotBaseHit, blocked, now, attack: attackHit, prepared: stats,
             skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,
             skillAlwaysBleeds: a.AlwaysBleedsOnHit);
         ApplyMonsterDecayLocked(player, id, m, blocked, now, stats);
-        ApplyCorruptedBloodOnHit(player, a, baseHit, blocked, now, stats);
+        ApplyCorruptedBloodOnHit(player, a, dotBaseHit, blocked, now, stats);
         // Monster on-hit charge gains (of Frenzy, of Power, species charge-on-hit, of Enervation).
         MonsterChargesOnHitDealtLocked(player, id, m, spellHit, blocked, now, player.IncomingHitRandom);
         // Monster life leech on hit (Remora's: life_leech_from_any_damage_permyriad, capped at 10% max life per hit).
@@ -3352,6 +3361,7 @@ public static partial class Game
         }
         RecordIncomingHitLocked(player, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m);
+        BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
         if (suppressed && m.Hostile && !m.Dead && m.Life > 0
             && StatOf(Stat.DebilitateEnemiesForXMillisecondsWhenSuppressingTheirSpell) is > 0 and var debilitateMs)
             ApplyDebilitateLocked(player, id, m, now, debilitateMs / 1000d);
@@ -3369,6 +3379,7 @@ public static partial class Game
             InflictMonsterBlind(player, id, m, now, (blindAttackerChance, StatOf(Stat.BlindEffectPlusPct), BlindSeconds(StatOf)),
                 AreaRng(player));
         ReservationWhenHitLocked(player, id, m, blocked, now);
+        OnPlayerHitAscendancyLocked(player, now, stats);
         if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
         RecordHardcoreDeath(player);
         bool spirit = m.Rarity == MonsterRarity.Unique

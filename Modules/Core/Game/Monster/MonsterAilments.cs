@@ -654,6 +654,7 @@ public static partial class Game
             added.Add(weaponChill);
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
         var alternate = AlternateAilmentsOnHitLocked(m, taken, critical, now, Attacker, random);
+        if (playerHit) RecordUnboundFuryAilmentsLocked(player, added, alternate, now);
         foreach (var effect in added)
         {
             if (playerAilmentOwned) InflictedLocked(player, m, effect);

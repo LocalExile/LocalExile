@@ -594,7 +594,8 @@ public static partial class Game
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
         ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated,
-            .. player.Character.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player)];
+            .. player.Character.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player),
+            .. AnointPassives.GrantedFor(player)];
         bool hardMode = LeagueFor(player).HardMode;
         // Outside the lock: the first call loads the aura table from PassiveSkills.
         var all = PassiveBuffAuras.EnemyAurasFor(nodes, hardMode, EnemyAuraActs);
@@ -603,7 +604,8 @@ public static partial class Game
             if (!CurrentGameWork || player.Closed || player.LeavingArea) return null;
             now = AreaTime(player);
             ushort[] currentNodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated,
-                .. player.Character.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player)];
+                .. player.Character.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player),
+                .. AnointPassives.GrantedFor(player)];
             bool currentHardMode = LeagueFor(player).HardMode;
             var current = nodes.SequenceEqual(currentNodes) && hardMode == currentHardMode ? all
                 : PassiveBuffAuras.EnemyAurasFor(currentNodes, currentHardMode, EnemyAuraActs);

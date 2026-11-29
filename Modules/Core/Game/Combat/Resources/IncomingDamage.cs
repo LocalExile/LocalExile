@@ -151,12 +151,14 @@ public static partial class Game
         chaos = kept.Chaos;
         // Recoup counts the mitigated hit damage before Aegis, guard absorption, Ward and Energy Shield absorb any of it.
         int recoupable = (int)Math.Min(int.MaxValue, (long)physical + other + chaos);
-        // Physical Aegis follows mitigation and totem redirection. Path of Exile's damage order puts an Aegis before
-        // Ward; only the Aegis overflow reaches Ward, ES, Mana and Life.
+        // Physical & Primal Aegis follow mitigation and totem redirection. Path of Exile's damage order puts an Aegis
+        // before Ward; only the Aegis overflow reaches Ward, ES, Mana and Life.
         physical = PhysicalAegisDamage(player, physical, at);
+        other = PrimalAegisDamage(player, other, at);
         (physical, other, chaos) = AbsorbTriggeredGuardHit(player, physical, other, chaos, at);
         int total = (int)Math.Min(int.MaxValue, (long)physical + other + chaos);
         int diverted = MinionsTakeOwnerHitLocked(player, total, at, playerStats);
+        diverted += RadiantSentinelTakeOwnerHitLocked(player, total - diverted, at, playerStats);
         if (diverted > 0)
         {
             long keptTotal = total - diverted;

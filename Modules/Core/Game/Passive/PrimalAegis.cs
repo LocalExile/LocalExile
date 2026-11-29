@@ -24,13 +24,14 @@ public static partial class Game
         public double RechargeDelay;
         public double RestoresAt = double.PositiveInfinity;
 
-        // Fast-path cache keyed on passive counts/hash + cluster count + hardmode flag (no item-mod sums).
+        // Fast-path cache keyed on passive counts/hash + cluster count + hardmode flag + equipment snapshot (no item-mod sums).
         public int PassivesCount = -1;
         public int AscendancyCount = -1;
         public int ClusterCount = -1;
         public int NodeHash;
         public bool HardMode;
         public bool HasGrant;
+        public IReadOnlyList<(byte Row, InventoryItem Item)>? EquipmentSnapshot;
 
         // Last presented buff state so Tick only touches Buffs when something changes.
         public bool PresentedExists;
@@ -143,6 +144,8 @@ public static partial class Game
                 }
             }
         }
+        foreach (ushort node in AnointPassives.GrantedFor(player))
+            if (seen.Add(node) && tree.Find(node) is { IsNotable: true }) count++;
         return count;
     }
 
@@ -178,14 +181,17 @@ public static partial class Game
         bool hardMode = LeagueFor(player).HardMode;
         int hash = PrimalAegisNodesHash(player);
 
+        var equipment = state.HasGrant ? ItemsOf(player).EquipmentSnapshot() : null;
         if (state.PassivesCount != passives.Count || state.AscendancyCount != ascendancy.Count
-            || state.ClusterCount != clusterCount || state.NodeHash != hash || state.HardMode != hardMode)
+            || state.ClusterCount != clusterCount || state.NodeHash != hash || state.HardMode != hardMode
+            || (state.HasGrant && !ReferenceEquals(state.EquipmentSnapshot, equipment)))
         {
             state.PassivesCount = passives.Count;
             state.AscendancyCount = ascendancy.Count;
             state.ClusterCount = clusterCount;
             state.NodeHash = hash;
             state.HardMode = hardMode;
+            state.EquipmentSnapshot = equipment ?? ItemsOf(player).EquipmentSnapshot();
 
             ushort[] nodes = [.. passives, .. ascendancy];
             var grant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)

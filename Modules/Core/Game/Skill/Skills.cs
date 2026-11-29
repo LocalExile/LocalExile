@@ -913,8 +913,8 @@ public static partial class Game
             {
                 Publish(Stat.ManaCost, 0);
             }
-            else if (Math.Clamp(Get(Stat.BaseAttackSkillCostLifeInsteadOfManaPct), 0, 100) is int split and > 0
-                && skills.IsAttack(effect) && own.TryGetValue(Stat.ManaCost, out int baseMana))
+            else if (ManaRecoveryRules.LifeCostSplitPct(Get, skills.IsAttack(effect)) is int split and > 0
+                && own.TryGetValue(Stat.ManaCost, out int baseMana))
             {
                 var (remainingMana, _, convertedLife) = ManaRecoveryRules.SplitCostToLife(
                     baseMana, Get, skills.IsChannelled(effect),

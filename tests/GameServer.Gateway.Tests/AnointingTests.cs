@@ -94,6 +94,24 @@ public sealed class AnointingTests
             new Dictionary<ushort, string> { [beefId] = tattooEntry.Name }, withTattoo);
         foreach (var (k, v) in tattooedStats)
             Assert.Equal(v, withTattoo[k]);
+
+        // End-to-end Progression + PrimalAegis cross-subsystem integration: equipping an anointed amulet grants its
+        // attributes/stats through CharacterStatSources with zero ItemModStats.Sum calls on cache hit, and increments
+        // AllocatedNotableCount without double-counting when also allocated on the passive tree.
+        using var f = new TriggeredSummonTests.Fixture();
+        var player = f.Player;
+        var baseSources = Game.CharacterStatSources(player);
+        long baseStr = baseSources.Attributes.Strength;
+        int baseNotables = Game.AllocatedNotableCount(player);
+        Game.ItemsOf(player).Add(PlayerInventories.Amulet, 0, 0, attrAmulet);
+        var anointedSources = Game.CharacterStatSources(player);
+        Assert.Equal(baseStr + 30, anointedSources.Attributes.Strength);
+        Assert.Equal(baseNotables + 1, Game.AllocatedNotableCount(player));
+        long cachedSums = ItemModStats.SumsOnThisThread;
+        _ = Game.CharacterStatSources(player);
+        Assert.Equal(cachedSums, ItemModStats.SumsOnThisThread);
+        player.Character.Passives = [.. player.Character.Passives, beefId];
+        Assert.Equal(baseNotables + 1, Game.AllocatedNotableCount(player));
     }
 
     [Fact]
