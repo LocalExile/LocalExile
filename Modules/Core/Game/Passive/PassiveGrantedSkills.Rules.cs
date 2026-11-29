@@ -235,7 +235,7 @@ public static partial class Game
     {
         var passives = PassivesFor(player);
         var passiveGrants = (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills)
-            .For([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated])
+            .For([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)])
             .Where(g => passives.Find(g.Node)?.Stats.Any(s => s.Key == key && s.Value != 0) == true);
         return passiveGrants.Concat(TattooTriggeredGrantsLocked(player, key));
     }
@@ -282,7 +282,7 @@ public static partial class Game
     // Only skills with an executor join the skill list (the client would otherwise offer a skill that does nothing).
     static IReadOnlyList<PassiveGrantedSkills.Grant> GrantedSkillsOf(Player player)
     {
-        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated];
+        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)];
         var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
         return [.. catalog.For(nodes)
             .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
