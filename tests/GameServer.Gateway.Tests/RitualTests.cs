@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -162,6 +163,8 @@ public class RitualTests
             Assert.Null(encounter.Populate(new AreaPopulated(player, 70, 1234, [])));
             await encounter.Placed(player);
             var state = encounter.Of(player)!;
+            Assert.Contains(player.Id, state.EntryPairSentTo);
+            Assert.DoesNotContain(player.Id, state.ShopSentTo);
             var placedModSet = RitualTables.RuneModSet(state.Altars[0].Rune, state.Level);
             Assert.Equal(placedModSet is null, state.ModSet is null);
             Assert.Equal(placedModSet?.Mods.Count, state.ModSet?.Mods.Count);
@@ -170,7 +173,12 @@ public class RitualTests
 
             var second = new Player(layout, 2, seed) { Instance = player.Instance };
             Assert.Same(state, encounter.Of(second));
-            Assert.Equal(2, encounter.EnterMessages(second).Count());
+            var entryMsgs = encounter.EnterMessages(second).ToList();
+            Assert.Equal(2, entryMsgs.Count);
+            Assert.Equal(RitualWire.TributeId, BinaryPrimitives.ReadUInt16BigEndian(entryMsgs[0].Message));
+            Assert.Equal(RitualWire.FavoursId, BinaryPrimitives.ReadUInt16BigEndian(entryMsgs[1].Message));
+            Assert.Contains(second.Id, state.EntryPairSentTo);
+            Assert.DoesNotContain(second.Id, state.ShopSentTo);
             Assert.NotNull(encounter.Populate(new AreaPopulated(player, 70, 1234, [])));
             var (lo, hi) = RitualTables.AltarRange(70);
             Assert.InRange(state.Altars.Count, lo, hi);
@@ -275,35 +283,53 @@ public class RitualTests
             Assert.Equal(2, state.Completed);
 
             // Favour window: open (0x0169), defer (0x0284), buy (0x0283), reroll (0x0168).
-            state.Tribute = 20000;
-            Assert.True(await RitualFavours.HandleOpen(player, encounter));
-            var revealed = state.Offers.Where(o => o.Revealed && !o.Purchased).ToList();
-            Assert.True(revealed.Count >= 2);
-            var toDefer = revealed[0];
-            int tribBeforeDefer = state.Tribute;
-            Assert.True(await RitualFavours.HandleDefer(player,
-                new LoginWriter().U16(RitualWire.DeferFavourId).U32(toDefer.ItemId).ToArray(), encounter));
-            Assert.True(toDefer.DeferredThisPage);
-            Assert.True(state.Tribute < tribBeforeDefer);
-            Assert.Single(RitualFavours.LoadDeferred(player));
-            // League isolation: another league on the same account does not see Standard's deferred rewards.
-            var otherLeague = new Player(layout, 3, seed) { Instance = player.Instance };
-            otherLeague.Character.Account = player.Character.Account;
-            otherLeague.Character.League = "Hardcore";
-            Assert.Empty(RitualFavours.LoadDeferred(otherLeague));
+            // Concurrent co-op joiner (Entered without EnterMessages) gets only the entry pair, never 0x00c0 stock,
+            // and stays out of ShopSentTo across owner buys and rerolls until it opens the window itself.
+            await using var coopPeer = await ScarabEncounterTests.Wire.Open(instance, layout, seed);
+            Program.InGame.TryAdd(coopPeer.Player, 0);
+            try
+            {
+                await encounter.Entered(coopPeer.Player);
+                Assert.Contains(coopPeer.Player.Id, state.EntryPairSentTo);
+                Assert.DoesNotContain(coopPeer.Player.Id, state.ShopSentTo);
 
-            var toBuy = revealed[1];
-            int tribBeforeBuy = state.Tribute;
-            // Requesting locked ExpandedInventory falls back to MainInventory (never deposits into ExpandedInventory).
-            Assert.True(await RitualFavours.HandleBuy(player,
-                new LoginWriter().U16(RitualWire.BuyFavourId).U32(toBuy.ItemId)
-                    .U32(PlayerInventories.ExpandedInventory).U32(0).U32(0).ToArray(), encounter));
-            Assert.True(toBuy.Purchased);
-            Assert.Equal(tribBeforeBuy - toBuy.BuyCost, state.Tribute);
-            Assert.Empty(Game.ItemsOf(player).Items(PlayerInventories.ExpandedInventory));
+                state.Tribute = 20000;
+                Assert.True(await RitualFavours.HandleOpen(player, encounter));
+                Assert.Contains(player.Id, state.ShopSentTo);
+                var revealed = state.Offers.Where(o => o.Revealed && !o.Purchased).ToList();
+                Assert.True(revealed.Count >= 2);
+                var toDefer = revealed[0];
+                int tribBeforeDefer = state.Tribute;
+                Assert.True(await RitualFavours.HandleDefer(player,
+                    new LoginWriter().U16(RitualWire.DeferFavourId).U32(toDefer.ItemId).ToArray(), encounter));
+                Assert.True(toDefer.DeferredThisPage);
+                Assert.True(state.Tribute < tribBeforeDefer);
+                Assert.Single(RitualFavours.LoadDeferred(player));
+                // League isolation: another league on the same account does not see Standard's deferred rewards.
+                var otherLeague = new Player(layout, 3, seed) { Instance = player.Instance };
+                otherLeague.Character.Account = player.Character.Account;
+                otherLeague.Character.League = "Hardcore";
+                Assert.Empty(RitualFavours.LoadDeferred(otherLeague));
 
-            Assert.True(await RitualFavours.HandleReroll(player, encounter));
-            Assert.Equal(1, state.RerollsUsed);
+                var toBuy = revealed[1];
+                int tribBeforeBuy = state.Tribute;
+                // Requesting locked ExpandedInventory falls back to MainInventory (never deposits into ExpandedInventory).
+                Assert.True(await RitualFavours.HandleBuy(player,
+                    new LoginWriter().U16(RitualWire.BuyFavourId).U32(toBuy.ItemId)
+                        .U32(PlayerInventories.ExpandedInventory).U32(0).U32(0).ToArray(), encounter));
+                Assert.True(toBuy.Purchased);
+                Assert.Equal(tribBeforeBuy - toBuy.BuyCost, state.Tribute);
+                Assert.Empty(Game.ItemsOf(player).Items(PlayerInventories.ExpandedInventory));
+                Assert.DoesNotContain(coopPeer.Player.Id, state.ShopSentTo);
+
+                Assert.True(await RitualFavours.HandleReroll(player, encounter));
+                Assert.Equal(1, state.RerollsUsed);
+                Assert.DoesNotContain(coopPeer.Player.Id, state.ShopSentTo);
+            }
+            finally
+            {
+                Program.InGame.TryRemove(coopPeer.Player, out _);
+            }
 
             // Ritual Vessel bottling on completed altar -> Blood-filled Vessel with captured monsters.
             var vesselCurType = Program.Items.Find(RitualTables.RitualVesselId)!;
