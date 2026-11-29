@@ -25,11 +25,12 @@ public sealed class UltimatumModule : IModule
         public readonly int X = saved.X, Y = saved.Y;
         public readonly byte Level = saved.Level, Encounter = saved.Encounter;
         public CharacterSaves.SavedItem Preview = saved.Preview;
+        public readonly HashSet<uint> Members = [.. saved.Members ?? []];
         public int Total = saved.Total;
         public double OutsideSince = -1;
     }
     sealed record Kept(string Owner, int X, int Y, byte Level, byte Encounter, int Total,
-        CharacterSaves.SavedItem Preview, UltimatumRun.Snapshot Run);
+        CharacterSaves.SavedItem Preview, UltimatumRun.Snapshot Run, uint[]? Members = null);
     sealed class Cleanup(Action action) : IDisposable { public void Dispose() => action(); }
 
     public void Load(IModuleContext module)
@@ -43,6 +44,14 @@ public sealed class UltimatumModule : IModule
         GameEvents.NpcTalk.Add(id, Talk);
         GameEvents.MonsterKilled.Add(id, Killed);
         GameEvents.Packet(InstanceUltimatum.ChoiceId).Add(id, Choose);
+        GameEvents.Packet(InstanceUltimatum.WithdrawId).Add(id, Withdraw);
+        GameEvents.Drops.Add(id, drop =>
+        {
+            if (Of(drop.Player) is { } live && live.Members.Contains(drop.Monster.ObjectId))
+            { drop.Cancel = true; drop.Gold = 0; }
+        });
+        module.Lifetime.Own(MonsterModEffects.HandOverMore(
+            [Stat.Of("ultimatum_monster_life_+%_final")], [Stat.Of("ultimatum_monster_damage_+%_final")], []));
         GameEvents.PlayerDied.Add(id, async (p, _) => await Fail(p));
         GameEvents.PlayerLeaving.Add(id, async (p, _) => await Fail(p));
         GameEvents.StateBuilding.Add(id, Describe);
@@ -98,7 +107,7 @@ public sealed class UltimatumModule : IModule
     }
 
     static void Keep(Player p, Live live) => p.Instance.ContentState[StateKey] = JsonSerializer.Serialize(
-        new Kept(live.Owner, live.X, live.Y, live.Level, live.Encounter, live.Total, live.Preview, live.Run.Save()));
+        new Kept(live.Owner, live.X, live.Y, live.Level, live.Encounter, live.Total, live.Preview, live.Run.Save(), [.. live.Members]));
 
     async Task Enter(Player p)
     {
@@ -132,6 +141,14 @@ public sealed class UltimatumModule : IModule
     async Task<bool> Choose(Player p, byte[] message)
     {
         if (!InstanceUltimatum.TryReadChoice(message, out var choice)) return true;
+        return await Decide(p, choice);
+    }
+
+    async Task<bool> Withdraw(Player p, byte[] message) => !InstanceUltimatum.IsWithdraw(message)
+        || await Decide(p, new(255, true));
+
+    async Task<bool> Decide(Player p, InstanceUltimatum.Choice choice)
+    {
         if (Of(p) is not { } live) return true;
         await live.Gate.WaitAsync();
         try
@@ -181,12 +198,16 @@ public sealed class UltimatumModule : IModule
             uint id = await SpawnMonster(p, variety, live.Level,
                 live.Run.BossRound ? MonsterRarity.Unique : i % 8 == 0 ? MonsterRarity.Rare : MonsterRarity.Normal,
                 at.Item1, at.Item2, extraMods: mods, instanceOwned: true,
-                owned: (_, body) => { body.NoRewards = true; body.EntranceGrace = true; });
-            if (id != 0) spawned.Add(id);
+                owned: (_, body) => { body.EntranceGrace = true; });
+            if (id != 0)
+            {
+                spawned.Add(id); live.Members.Add(id);
+                Keep(p, live);
+            }
         }
         if (spawned.Count == 0 || stopped)
         {
-            live.Run.Fail();
+            await EndFight(p, live);
             Keep(p, live);
             return;
         }
@@ -238,7 +259,7 @@ public sealed class UltimatumModule : IModule
             if (Distance(((int)at.X, (int)at.Y), (live.X, live.Y)) > Radius(p, live))
             {
                 if (live.OutsideSince < 0) live.OutsideSince = now;
-                if (now - live.OutsideSince >= 5) { EndFight(p, live); changed = true; }
+                if (now - live.OutsideSince >= 5) { await EndFight(p, live); changed = true; }
             }
             else live.OutsideSince = -1;
             if (live.Run.Current == UltimatumRun.Stage.Fighting && live.Run.Living.Count == 0)
@@ -272,11 +293,21 @@ public sealed class UltimatumModule : IModule
         if (Reward(p, live.Level, live.Run.Completed + 1, rng) is { } next) live.Preview = CharacterSaves.ToSaved(next);
     }
 
-    static void EndFight(Player p, Live live)
+    static async Task EndFight(Player p, Live live)
     {
-        foreach (uint id in live.Run.Living)
-            if (p.Area.Monsters.TryGetValue(id, out var body)) body.EntranceGrace = true;
-        live.Run.Fail();
+        var removed = new List<uint>();
+        foreach (uint id in live.Members)
+        {
+            var body = p.Area.Monsters.GetValueOrDefault(id) ?? p.Area.DormantMonsters.GetValueOrDefault(id);
+            if (body is null || body.Dead || body.Life == 0) continue;
+            body.NoRewards = true; body.Dead = true; body.Life = 0; body.ActionGeneration++;
+            p.Area.Monsters.Remove(id); p.Area.DormantMonsters.Remove(id);
+            p.Instance.World.MonsterOrigins.TryRemove(id, out _);
+            removed.Add(id);
+        }
+        live.Run.Fail(); Keep(p, live);
+        if (removed.Count > 0) p.Area.MonstersVersion++;
+        foreach (uint id in removed) await SendWorldRemoval(p, id, "Ultimatum ended");
     }
 
     async Task Fail(Player p)
@@ -285,8 +316,8 @@ public sealed class UltimatumModule : IModule
         await live.Gate.WaitAsync();
         try
         {
-            if (live.Run.Current is not (UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting)) return;
-            EndFight(p, live); Keep(p, live); await Publish(p, live);
+            if (live.Run.Current is not (UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting)) return;
+            await EndFight(p, live); await Publish(p, live);
         }
         finally { live.Gate.Release(); }
     }

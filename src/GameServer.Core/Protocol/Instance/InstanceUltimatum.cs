@@ -6,18 +6,21 @@ namespace GameServer.Core.Protocol.Instance;
 public static class InstanceUltimatum
 {
     public const byte RulesetRow = 114;
-    public const ushort ChoiceId = 0x16b, ProgressId = 0x16d, EncounterId = 0x16e, ChoicesId = 0x16f;
+    public const ushort WithdrawId = 0x16a, ChoiceId = 0x16b, ProgressId = 0x16d, EncounterId = 0x16e, ChoicesId = 0x16f;
 
     public readonly record struct Choice(byte Index, bool Confirmed);
 
-    /// <summary>C→S 0x16b (0x1417609e0 / 0x141fa2cb0): an index byte (0xff withdraws), then a confirmation byte.</summary>
+    /// <summary>C→S 0x16b (0x1417609e0 / 0x141fa2cb0): an offered index byte, then a confirmation byte.</summary>
     public static bool TryReadChoice(ReadOnlySpan<byte> message, out Choice choice)
     {
         choice = default;
-        if (message.Length != 4 || message[0] != 1 || message[1] != 0x6b || message[3] > 1) return false;
+        if (message.Length != 4 || message[0] != 1 || message[1] != 0x6b || message[2] > 2 || message[3] > 1) return false;
         choice = new(message[2], message[3] != 0);
         return true;
     }
+
+    /// <summary>C→S 0x16a (0x1406acc80): the native Take Rewards button, with no payload.</summary>
+    public static bool IsWithdraw(ReadOnlySpan<byte> message) => message.Length == 2 && message[0] == 1 && message[1] == 0x6a;
 
     /// <summary>S→C 0x16d (0x141f98f90): two big-endian progress counters; 0xffffffff suppresses the first counter.</summary>
     public static byte[] Progress(uint current, uint target) =>

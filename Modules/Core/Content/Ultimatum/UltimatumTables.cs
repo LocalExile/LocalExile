@@ -26,11 +26,11 @@ public static class UltimatumTables
                 r.IntOrNull("PreviousTier"), r.Ints("Types")))];
         // These choices are ordinary monster modifiers. Daemon and player-buff choices need their own executors.
         MonsterChoices = [.. Modifiers.Where(m => m.Id.StartsWith("Monster", StringComparison.Ordinal)
-            && m.Mods.Count > 0 && m.Mods.All(row => Items.Mods.Row(row) is not null))];
+            && m.Mods.Count > 0 && m.Mods.All(row => Items.Mods.Row(row) is { } mod
+                && mod.Stats.All(s => MonsterModCatalog.Modelled.Contains(s.Id))))];
         Monsters = [.. ClientTables.TableOrEmpty("MonsterVarieties")
-            .Where(r => r.TextOrNull("Id") is { } id && id.StartsWith("Metadata/Monsters/LeagueUltimatum/", StringComparison.Ordinal)
-                && !id.Contains("Daemon", StringComparison.OrdinalIgnoreCase) && !id.Contains("TrialMaster", StringComparison.OrdinalIgnoreCase)
-                && !id.Contains("AtlasUber", StringComparison.OrdinalIgnoreCase))
+            .Where(r => r.TextOrNull("Id") is { } id && id.StartsWith("Metadata/Monsters/LeagueUltimatum/Guard/", StringComparison.Ordinal)
+                && !new[] { "Spectre", "AllFlame", "Weak", "Clone", "Ruin" }.Any(s => id.Contains(s, StringComparison.OrdinalIgnoreCase)))
             .Select(r => global::Game.Monsters.Find(r.Text("Id") ?? "")).OfType<MonsterCatalog.Variety>().Where(m => m.Supported).ToArray()];
     }
 

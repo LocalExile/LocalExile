@@ -54,8 +54,9 @@ public sealed class UltimatumEncounterTests
     {
         Assert.True(InstanceUltimatum.TryReadChoice([1, 0x6b, 2, 0], out var hover));
         Assert.Equal(new InstanceUltimatum.Choice(2, false), hover);
-        Assert.True(InstanceUltimatum.TryReadChoice([1, 0x6b, 255, 1], out var withdraw));
-        Assert.Equal(new InstanceUltimatum.Choice(255, true), withdraw);
+        Assert.False(InstanceUltimatum.TryReadChoice([1, 0x6b, 255, 1], out _));
+        Assert.True(InstanceUltimatum.IsWithdraw([1, 0x6a]));
+        Assert.False(InstanceUltimatum.IsWithdraw([1, 0x6a, 1]));
         Assert.False(InstanceUltimatum.TryReadChoice([1, 0x6b, 0, 2], out _));
         Assert.False(InstanceUltimatum.TryReadChoice([1, 0x6b, 0, 1, 0], out _));
         Assert.Equal("016F000000013FC0000002000001FF0001341200027856BC9A",
