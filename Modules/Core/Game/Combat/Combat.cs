@@ -1517,6 +1517,7 @@ public static partial class Game
             player.Walk.Teleport(to.X, to.Y, acceptedAt);
             PhaseRunOnSkillUse(player, skillId);
             RecordAcceptedGemUseAt(player, effect, to, acceptedAt);
+            TryTriggerBrineTorrent(player, skillId, effect, to, acceptedAt);
             if (player.ProjectileRuntime is { Active: true } stormRuntime) stormRuntime.StormOrbOnLightningUse(effect, acceptedAt);
             if (CastingSpell(player, effect) && !SkillsFor(player).IsInstant(effect))
                 RecordNonInstantSpellUseLocked(player, effect, acceptedAt);
@@ -2062,6 +2063,7 @@ public static partial class Game
                     if (stormRuntime.HasStormOrb(player.Id) && !IsTotemSkill(player, skillId))
                         stormRuntime.StormOrbOnLightningUse(gem.Effect, AreaTime(player));
             }
+            if (spell) TryTriggerBrineTorrent(player, skillId, gem.Effect, to, AreaTime(player));
             if (spell && cooldownUse?.Instant != true && !SkillsFor(player).IsInstant(gem.Effect)
                 && !IsTotemSkill(player, skillId))
                 RecordNonInstantSpellUseLocked(player, gem.Effect, AreaTime(player));
@@ -2507,6 +2509,7 @@ public static partial class Game
                     PhaseRunOnSkillUse(player, skillId);
                     accepted = true;
                     RecordAcceptedGemUseAt(player, gem.Effect, to, acceptedAt);
+                    TryTriggerBrineTorrent(player, skillId, gem.Effect, to, acceptedAt);
                     return PlayerInstantAction(player, skillId, rawAim, monsterTarget ? targetObjectId : null);
                 }
             });

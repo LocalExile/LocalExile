@@ -302,6 +302,7 @@ public static partial class Game
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
             .. catalog.For(player.Character.DescendancyNodes)
                 .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect or DarkEffigyEffect or AfflictionEffect or RavenousEffect
+                    or BrineTorrentEffect
                     || IsPassiveSpectralCompanion(g.EffectId))];
     }
 

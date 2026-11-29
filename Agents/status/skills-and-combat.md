@@ -22,6 +22,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   The mirage repeats the attack under the shared trigger cooldown.
 - Olroth's Volatile Runes triggers Ward Shatter from Ward available before the hit. Enervation slows hit monsters
   and stops their Life and Energy Shield recovery until it expires.
+- Velka's Tide Caller triggers Surging Torrent from elemental spell casts, with a delayed cold hit and Brine Ground.
+  Walking also leaves Brine Ground. Overlapping patches apply one buff or debuff per recipient.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
 - Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
   and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.
