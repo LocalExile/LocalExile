@@ -1607,10 +1607,47 @@ public sealed record StateMachineData(IReadOnlyList<int> SharedStates, int Share
         return this with { SharedStates = states, Overridden = new HashSet<int>(Overridden) { i } };
     }
 
+    /// <summary>The define_shared_timer names in order (ObjectTypes "shared_timers"), or null when unknown.</summary>
+    public IReadOnlyList<string>? TimerNames { get; init => field = Owned.List(value); }
+    /// <summary>The shared timers' values by index (<see cref="SetTimer(string, float, bool)"/>); null or a missing
+    /// entry writes an idle timer (f32 0, not paused), the bytes the server always sent before.</summary>
+    public IReadOnlyList<StateTimer>? Timers { get; init => field = Owned.List(value); }
+
+    /// <summary>The shared timer's index by name, or −1.</summary>
+    public int IndexOfTimer(string name)
+    {
+        if (TimerNames is null) return -1;
+        for (int i = 0; i < TimerNames.Count && i < SharedTimers; i++)
+            if (TimerNames[i] == name) return i;
+        return -1;
+    }
+
+    /// <summary>A copy with this shared timer running: the client counts <paramref name="seconds"/> down each frame
+    /// (StateMachine tick 0x141e416c0) and runs the type's <c>on_timer_&lt;name&gt;</c> itself when it reaches 0, as if
+    /// its own script had called <c>StartStateTimer(name, seconds)</c>. 0 stops the timer; <paramref name="paused"/>
+    /// holds it. Unknown names change nothing.</summary>
+    public StateMachineData SetTimer(string name, float seconds, bool paused = false) =>
+        SetTimer(IndexOfTimer(name), seconds, paused);
+
+    /// <summary><see cref="SetTimer(string, float, bool)"/> by timer index (define_shared_timer order).</summary>
+    public StateMachineData SetTimer(int index, float seconds, bool paused = false)
+    {
+        if ((uint)index >= (uint)SharedTimers) return this;
+        var timers = new StateTimer[SharedTimers];
+        for (int i = 0; i < timers.Length && Timers is not null && i < Timers.Count; i++) timers[i] = Timers[i];
+        timers[index] = new StateTimer(seconds, paused);
+        return this with { Timers = timers };
+    }
+
+    /// <summary>A copy whose shared timers are all written idle again (the default bytes).</summary>
+    public StateMachineData ClearTimers() => Timers is null ? this : this with { Timers = null };
+
     /// <summary>The component's data, the same in the creation blob and in an update (0x2bc, reader 0x141e42a90):
     /// u8 state count, u8 timer count, per state a compact int value (big-endian groups as the blob reader 0x141e4c7e0
-    /// reads them, InstanceProtocol.CompactInt) + u8 flags, per timer u32 + u8. A changed value
-    /// runs the type's on_state_&lt;name&gt;_&lt;value&gt; events.</summary>
+    /// reads them, InstanceProtocol.CompactInt) + u8 flags, per timer f32 LE remaining seconds + u8 paused
+    /// (<see cref="StateTimer"/>). A changed value runs the type's on_state_&lt;name&gt;_&lt;value&gt; events. An update
+    /// overwrites every shared timer, so it stops one the client's own script started unless <see cref="Timers"/>
+    /// carries it again.</summary>
     public void Write(BlobWriter w)
     {
         w.U8((byte)SharedStates.Count).U8((byte)SharedTimers);
@@ -1621,9 +1658,18 @@ public sealed record StateMachineData(IReadOnlyList<int> SharedStates, int Share
             foreach (byte b in lw.ToArray()) w.U8(b);
             w.U8((byte)(Overridden.Contains(i) ? 0x02 : 0));
         }
-        for (int i = 0; i < SharedTimers; i++) w.U32(0).U8(0);
+        for (int i = 0; i < SharedTimers; i++)
+        {
+            var timer = Timers is not null && i < Timers.Count ? Timers[i] : default;
+            // A non-positive or NaN time is an idle timer: write +0 so the bytes stay the old u32 0.
+            w.F32(timer.Seconds > 0 ? timer.Seconds : 0f).U8((byte)(timer.Paused ? 1 : 0));
+        }
     }
 }
+
+/// <summary>One shared StateMachine timer on the wire (readers 0x141e42430 / 0x141e42a90 → component +0x178, 8 bytes per
+/// timer): f32 LE seconds left (0 = not running) and u8 paused (non-zero: the tick 0x141e416c0 skips it).</summary>
+public readonly record struct StateTimer(float Seconds, bool Paused = false);
 
 /// <summary>A skill the server grants an Actor (ActiveSkillManager, Actor +0x598): Id is the instance's u16 (+0x40),
 /// which the client uses in its skill messages; the action id (+0x42) comes from the data (GEPL row → GrantedEffect →
