@@ -22,7 +22,10 @@ public sealed class NpcDialogueModule : IModule
                 return true;
             case "Quests" when !talk.HasText && talk.Script.Contains("OpenMenageriePortal", StringComparison.Ordinal):
                 await world.NpcClose("0x0084 close NPC dialogue for Menagerie travel");
-                await world.TravelTo(WaypointCatalog.MenagerieHub, $"{talk.Npc}: {talk.Option}");
+                if (!talk.Player.Character.LeagueQuestFlags.Contains(Quests.League.MenagerieUnlocked))
+                    await talk.ModPlayer.Tell("You must complete Einhar's quests to unlock the Menagerie.");
+                else
+                    await world.TravelTo(WaypointCatalog.MenagerieHub, $"{talk.Npc}: {talk.Option}");
                 return true;
             case "QuestReward" when talk.RewardOffer is { } offer && await world.NpcOfferReward(offer):
                 return true;

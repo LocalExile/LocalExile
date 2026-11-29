@@ -62,6 +62,19 @@ public sealed class BreachModule : IModule
         GameEvents.PlayerEntered.Add(id, player => BreachHub.OnPlayerEnteredAsync(module, player));
         GameEvents.AreaTick.Add(id, _ => (player, _) => BreachHub.TickAsync(player));
 
+        // Monastery of the Keepers World panel pin (0x0182) and /monastery (command 69).
+        GameEvents.Packet(InstanceWaypoints.VisitChayulaHubId).Add(id, async (player, _) =>
+        {
+            await BreachHub.VisitMonasteryAsync(player, "World panel Monastery of the Keepers pin");
+            return true;
+        });
+        GameEvents.Packet(InstanceItems.CommandId).Add(id, async (player, bytes) =>
+        {
+            if (InstanceItems.ReadCommand(bytes).Id != InstanceItems.WarpToBrequelHubCommand) return false;
+            await BreachHub.VisitMonasteryAsync(player, "/monastery");
+            return true;
+        });
+
         // Monastery of the Keepers, Hideout Wombgift Locker, Ailith / Dreamer dialogue & quests.
         GameEvents.AreaQuestFlags.Add(id, BreachHub.AreaQuestFlags);
         GameEvents.HideoutReady.Add(id, player => BreachHub.OnHideoutReadyAsync(module, player));

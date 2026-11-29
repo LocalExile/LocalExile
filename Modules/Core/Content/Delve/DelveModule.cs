@@ -79,6 +79,19 @@ public sealed partial class DelveModule : IModule
         return global::Game.ResolveReturnWorldArea(player, recent, saved);
     }
 
+    async Task VisitMineEncampment(Player player, string why)
+    {
+        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
+        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite))
+        {
+            await PlayerOf(player).Tell("You must complete Niko's quests to unlock the Mine Encampment.");
+            return;
+        }
+        if (player.Layout.Hash == Hub) return;
+        RememberReturnArea(player, player.Layout.Hash, player.InstanceNumber);
+        await ChangeArea(player, new PendingTransfer(Hub, 0, false, AtWaypoint: true), why);
+    }
+
     /// <summary>The account's equipment, in the league.</summary>
     public static DelveProgress Equipment(ISavedData account) =>
         account.Get(EquipmentKey) is { } text ? JsonSerializer.Deserialize<DelveProgress>(text, Json) ?? new() : new();
@@ -116,6 +129,19 @@ public sealed partial class DelveModule : IModule
         module.Lifetime.Own(DelveRailRoute.ForgetOnUnload());
         RegisterSulphite(module);
         RegisterTrips(module);
+        GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) =>
+            npc.Id.StartsWith("Metadata/NPC/League/Delve/", StringComparison.Ordinal));
+        GameEvents.Packet(InstanceWaypoints.VisitDelveHubId).Add(module.Manifest.Id, async (player, _) =>
+        {
+            await VisitMineEncampment(player, "World panel Mine Encampment pin");
+            return true;
+        });
+        GameEvents.Packet(InstanceItems.CommandId).Add(module.Manifest.Id, async (player, bytes) =>
+        {
+            if (InstanceItems.ReadCommand(bytes).Id != InstanceItems.WarpToDelveHubCommand) return false;
+            await VisitMineEncampment(player, "/delve");
+            return true;
+        });
         // The gauge and the Subterranean Chart read the character's sulphite from it, in the encampment and the mine.
         GameEvents.EnterMessages.Add(module.Manifest.Id, player =>
         {
@@ -175,6 +201,8 @@ public sealed partial class DelveModule : IModule
             var modPlayer = PlayerOf(player);
             if (modPlayer.AreaId is HubId or "Delve_Main" && !player.Character.HasQuestFlag("DelveOwner"))
                 await SetQuestFlags(player, ["DelveOwner"]);
+            if (modPlayer.AreaId == HubId && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedDelveMine))
+                await SetLeagueQuestFlags(player, [Quests.League.VisitedDelveMine]);
             _states.GetOrCreateValue(modPlayer).GaugePending = true;
             Program.ViewOf.Value = player;
             try
@@ -230,13 +258,7 @@ public sealed partial class DelveModule : IModule
             if (talk.Script.Contains("BeginDelve", StringComparison.Ordinal))
             {
                 await world.NpcClose("0x0084 close NPC dialogue for Mine Encampment");
-                var player = talk.Player;
-                if (player.Layout.Hash != Hub)
-                {
-                    RememberReturnArea(player, player.Layout.Hash, player.InstanceNumber);
-                    await ChangeArea(player,
-                        new PendingTransfer(Hub, 0, false, AtWaypoint: true), $"{talk.Npc}: {talk.Option}");
-                }
+                await VisitMineEncampment(talk.Player, $"{talk.Npc}: {talk.Option}");
                 return true;
             }
             return false;
