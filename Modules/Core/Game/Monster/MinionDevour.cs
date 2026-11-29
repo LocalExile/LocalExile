@@ -3,6 +3,19 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const double SpectreSoulEaterSeconds = 20;
+
+    sealed class SpectreSoulEaterWindow
+    {
+        public double Until;
+        public readonly SoulEaterState Souls = new();
+    }
+
+    sealed class MinionSoulSentState { public int Stacks; }
+
+    static readonly RuleTable<GolemState.Golem, SpectreSoulEaterWindow> SpectreSoulEaters = new();
+    static readonly RuleTable<GolemState.Golem, MinionSoulSentState> MinionSoulEaterSent = new();
+
     static void MinionDevourKillingBlowLocked(Player player, GolemState.Golem fighter, uint id,
         SpawnedMonster corpse, IReadOnlyDictionary<uint, int> skill, double now)
     {
@@ -22,17 +35,95 @@ public static partial class Game
         PresentMinionDevouredSoulsLocked(player, fighter, now);
     }
 
+    static void SpectreSoulEaterOnKillLocked(Player player, GolemState.Golem fighter, double now)
+    {
+        if (fighter.Definition.Kind != "Spectre" || fighter.Monster.Dead || !GolemCurrent(player, fighter)) return;
+        int chance = GolemStat(CharacterPlayerStats(player), Stat.SpectresGainSoulEaterFor20SecondsOnKillPctChance);
+        if (chance <= 0 || !RandomRolls.Chance(Math.Clamp(chance, 0, 100), 100, AreaRng(player))) return;
+        var window = SpectreSoulEaters.GetValue(fighter, static _ => new());
+        if (now >= window.Until)
+            window.Souls.LoseSouls();
+        window.Until = Math.Max(window.Until, now + SpectreSoulEaterSeconds);
+        player.Area.Buffs.Set(fighter.Id, new(SoulEaterAuraRow, fighter.Id, AuraSource: true,
+            U68: Buff.Seconds(SpectreSoulEaterSeconds)));
+        fighter.InputHash = 0;
+    }
+
+    static void MinionSoulEaterSoulLocked(Player player, SpawnedMonster victim, (int X, int Y) at, double now)
+    {
+        if (victim.Effects[Stat.MonsterDoNotGiveSoulToSoulEater] != 0 || player.Summons.Fighters.Count == 0) return;
+        GolemState.Golem? bestFighter = null;
+        SpectreSoulEaterWindow? bestWindow = null;
+        double bestDist = double.PositiveInfinity;
+        foreach (var fighter in player.Summons.Fighters.Values)
+        {
+            if (fighter.Definition.Kind != "Spectre" || fighter.Monster.Dead || !GolemCurrent(player, fighter)) continue;
+            if (!SpectreSoulEaters.TryGetValue(fighter, out var window) || now >= window.Until) continue;
+            if (window.Souls.Stacks(now) >= window.Souls.Limit) continue;
+            double dist = Dist(at, fighter.Monster.Walk.Position(now));
+            if (dist > SoulEaterRadius) continue;
+            if (dist < bestDist || (dist == bestDist && fighter.Id < bestFighter!.Id))
+            {
+                bestDist = dist;
+                bestFighter = fighter;
+                bestWindow = window;
+            }
+        }
+        if (bestFighter is null || bestWindow is null) return;
+        bestWindow.Souls.Soul(now);
+        PresentMinionDevouredSoulsLocked(player, bestFighter, now);
+        bestFighter.InputHash = 0;
+    }
+
+    static bool MinionSoulEaterAuraActiveLocked(GolemState.Golem fighter, double now) =>
+        SpectreSoulEaters.TryGetValue(fighter, out var window) && now < window.Until;
+
+    static int MinionSoulEaterStacksLocked(GolemState.Golem fighter, double now)
+    {
+        int devoured = fighter.DevouredSouls?.Stacks(now) ?? 0;
+        int spectre = SpectreSoulEaters.TryGetValue(fighter, out var window) && now < window.Until
+            ? window.Souls.Stacks(now) : 0;
+        return Math.Min(SoulEaterState.MaximumStacks, devoured + spectre);
+    }
+
     static int PresentMinionDevouredSoulsLocked(Player player, GolemState.Golem fighter, double now)
     {
-        if (fighter.DevouredSouls is not { } souls) return 0;
-        int count = souls.Stacks(now);
-        if (count != souls.SentStacks)
+        if (SpectreSoulEaters.TryGetValue(fighter, out var window) && now >= window.Until)
         {
-            if (count == 0) player.Area.Buffs.Clear(fighter.Id, SoulEaterBuffRow, fighter.Id);
-            else player.Area.Buffs.Set(fighter.Id, new(SoulEaterBuffRow, fighter.Id, Stacks: (ushort)count));
-            souls.SentStacks = count;
+            player.Area.Buffs.Clear(fighter.Id, SoulEaterAuraRow, fighter.Id, auraSource: true);
+            window.Souls.LoseSouls();
+            SpectreSoulEaters.Remove(fighter);
         }
-        if (count == 0) fighter.DevouredSouls = null;
+        if (fighter.DevouredSouls is { } souls && souls.Stacks(now) == 0)
+            fighter.DevouredSouls = null;
+        int count = MinionSoulEaterStacksLocked(fighter, now);
+        var sentState = MinionSoulEaterSent.GetValue(fighter, static _ => new());
+        if (count != sentState.Stacks)
+        {
+            if (count == 0)
+            {
+                player.Area.Buffs.Clear(fighter.Id, SoulEaterBuffRow, fighter.Id);
+                MinionSoulEaterSent.Remove(fighter);
+            }
+            else
+            {
+                player.Area.Buffs.Set(fighter.Id, new(SoulEaterBuffRow, fighter.Id, Stacks: (ushort)count));
+                sentState.Stacks = count;
+            }
+        }
+        if (fighter.DevouredSouls is not null)
+            fighter.DevouredSouls.SentStacks = count;
+        if (count == 0)
+            MinionSoulEaterSent.Remove(fighter);
         return count;
+    }
+
+    static void ClearMinionSoulEaterLocked(Player player, GolemState.Golem fighter)
+    {
+        fighter.DevouredSouls = null;
+        SpectreSoulEaters.Remove(fighter);
+        MinionSoulEaterSent.Remove(fighter);
+        player.Area.Buffs.Clear(fighter.Id, SoulEaterAuraRow, fighter.Id, auraSource: true);
+        player.Area.Buffs.Clear(fighter.Id, SoulEaterBuffRow, fighter.Id);
     }
 }

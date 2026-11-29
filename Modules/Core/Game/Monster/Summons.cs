@@ -1130,6 +1130,7 @@ public static partial class Game
         {
             ClearTurtleBoonLocked(player, fighter);
             ClearSpectreTimedPayloadsLocked(player, fighter);
+            ClearMinionSoulEaterLocked(player, fighter);
             foreach (var child in player.Summons.Fighters.Values.Where(child => child.Monster.SummonerId == fighter.Id).ToArray())
                 RemoveSummonLocked(player, child, now, reconcileBlessing: false, dies);
         }
