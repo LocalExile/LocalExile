@@ -7,15 +7,17 @@ public static partial class Game
     public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
         SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile = false) =>
         ScriptedAllyHitLocked(player, sourceId, source, targetId, target, attack, now, random, projectile,
-            baseCritPermyriad: -1, penetration: default);
+            baseCritPermyriad: -1, penetration: default, out _);
 
     /// <summary>Extended scripted ally hit supporting weapon/skill base critical strike chance, elemental/chaos
-    /// penetration, Resolute Technique (unavoidable/non-crit), physical reduction bypass, and ailment suppression.</summary>
+    /// penetration, Resolute Technique (unavoidable/non-crit), physical reduction bypass, and ailment suppression.
+    /// <paramref name="hitCode"/> is the hit's largest damage component, for its hit packet's particles.</summary>
     public static bool ScriptedAllyHitLocked(Player player, uint sourceId, SpawnedMonster source, uint targetId,
         SpawnedMonster target, MonsterAttack attack, double now, Random random, bool projectile,
-        int baseCritPermyriad, Penetration.PerType penetration, bool cannotCrit = false,
+        int baseCritPermyriad, Penetration.PerType penetration, out byte hitCode, bool cannotCrit = false,
         bool ignoreEvasion = false, bool ignorePhysicalReduction = false, bool cannotInflictAilments = false)
     {
+        hitCode = 0;
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
             || source.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(sourceId), source)
             || !MinionMayTarget(target)
@@ -33,6 +35,7 @@ public static partial class Game
             now: now, cannotCrit: cannotCrit, baseCritPermyriad: crit);
         rolled = default(HitRollModifiers).Against(target, now).ApplyDamageMultiplier(rolled, random);
         var mitigated = MitigateMonsterHit(target, rolled, now, penetration);
+        hitCode = HitCode(mitigated);
         int damage = MonsterTakesMitigated(target, mitigated, attack.Spell, now, ignorePhysicalReduction: ignorePhysicalReduction, random: random);
         if (ApplyTypedMonsterHitLocked(player, target, damage,
             MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, ignorePhysicalReduction: ignorePhysicalReduction),
