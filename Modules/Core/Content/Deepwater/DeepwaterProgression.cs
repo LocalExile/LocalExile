@@ -189,6 +189,9 @@ public static class DeepwaterProgression
         return valerieId;
     }
 
+    /// <summary>The below-deck Vesper's object id on this player's deck, or 0.</summary>
+    public static uint VesperObject(Player player) => Scenes.TryGetValue(player, out var scene) ? scene.VesperId : 0;
+
     /// <summary>Spawns all dynamic Sovereign hub NPCs (deck Valerie variant, below-deck Valerie, <c>VesperCrafting</c>),
     /// <c>CorpseBattery</c>, and Stash/GuildStash (works on both The Sovereign hub and the encounter PseudoHub deck),
     /// and syncs Deepwater quest-item flags.</summary>

@@ -913,6 +913,39 @@ public static class DeepwaterUpgrades
                 $"0x02bc GhostflameCraftingBenchProps_Stage{stage} 0x{prop.Id:x} visible={(visible ? 1 : 0)}, animate={(animate ? 1 : 0)}");
     }
 
+    /// <summary>Seconds a bench stage's <c>animate</c> stays 1 before it is reset for the next craft (the props' .ao
+    /// "animate" view ends at 3000 ms).</summary>
+    const double BenchAnimateSeconds = 3.0;
+
+    /// <summary>A committed craft pulses <c>animate</c> on every visible bench stage 2..6 (on_state_animate_1 plays its
+    /// "animate": Crafting_Start, PipeFireSteam, Crafting_PipeCreak, pipeSurge.epk; ActivationGhostly on 5 and 6), and
+    /// sets it back to 0 afterwards so the next craft is a change again (G: that each craft pulses them is a reading of the
+    /// sound names). Stage 1's flame_craft_01 needs an AnimationUpdate whose clip index is in its .amd, not extracted.</summary>
+    public static async Task PulseBench(Player player)
+    {
+        int count = 0;
+        for (int stage = 2; stage <= BenchStageTypes.Length; stage++)
+        {
+            if (!HasLeagueFlag(player, TotalTurnedInLeagueFlags[stage - 2])) continue;
+            await UpdateUpgradeBenchStage(player, stage, visible: true, animate: true);
+            count++;
+        }
+        if (count == 0) return;
+        var instance = player.Instance;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await AreaDelay(player, BenchAnimateSeconds);
+                if (player.Closed || player.LeavingArea || player.Instance != instance) return;
+                for (int stage = 2; stage <= BenchStageTypes.Length; stage++)
+                    if (HasLeagueFlag(player, TotalTurnedInLeagueFlags[stage - 2]))
+                        await UpdateUpgradeBenchStage(player, stage, visible: true, animate: false);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+        });
+    }
+
     /// <summary>Syncs all 6 below-deck bench stage props live to <paramref name="player"/>'s current league flags.</summary>
     public static async Task SyncBenchProps(Player player)
     {
