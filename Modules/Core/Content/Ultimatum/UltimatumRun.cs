@@ -1,0 +1,95 @@
+namespace GameServer.Modules.Ultimatum;
+
+/// <summary>The instance owns one trial. A preview/vote is not acceptance, and only completed rounds can be paid out.</summary>
+public sealed class UltimatumRun
+{
+    public enum Stage { Waiting, Choosing, Building, Fighting, Complete, Failed, Claimed }
+    public sealed record Snapshot(int Version, int Seed, Stage Stage, int Completed, int Limit, bool Boss,
+        ushort[] Active, ushort[] Offered, uint[] Living, CharacterSaves.SavedItem[] Rewards);
+
+    public int Seed { get; }
+    public Stage Current { get; private set; }
+    public int Completed { get; private set; }
+    public int Limit { get; }
+    public bool HasBoss { get; }
+    public bool BossRound => HasBoss && Completed + 1 == Limit;
+    readonly List<ushort> active = [];
+    readonly List<ushort> offered = [];
+    readonly HashSet<uint> living = [];
+    readonly List<CharacterSaves.SavedItem> rewards = [];
+    public IReadOnlyList<ushort> Active => active;
+    public IReadOnlyList<ushort> Offered => offered;
+    public IReadOnlySet<uint> Living => living;
+    public IReadOnlyList<CharacterSaves.SavedItem> Rewards => rewards;
+
+    public UltimatumRun(int seed, int limit = 10, bool boss = false)
+    {
+        Seed = seed; Limit = Math.Clamp(limit, 1, 13); HasBoss = boss;
+    }
+
+    public bool Open()
+    {
+        if (Current != Stage.Waiting) return false;
+        Current = Stage.Choosing;
+        offered.AddRange(UltimatumTables.Offers(active, Seed, Completed));
+        return true;
+    }
+
+    public ushort? Accept(byte index, bool confirmed)
+    {
+        if (!confirmed || Current != Stage.Choosing || index >= offered.Count) return null;
+        ushort chosen = offered[index];
+        active.Add(chosen); offered.Clear(); Current = Stage.Building;
+        return chosen;
+    }
+
+    public void Spawned(IEnumerable<uint> ids)
+    {
+        if (Current != Stage.Building || living.Count != 0) throw new InvalidOperationException("No new wave is pending");
+        living.UnionWith(ids);
+        if (living.Count == 0) throw new InvalidOperationException("A trial wave needs actual spawned monsters");
+        Current = Stage.Fighting;
+    }
+
+    public bool Killed(uint id) => Current == Stage.Fighting && living.Remove(id) && living.Count == 0;
+
+    public bool Finish(CharacterSaves.SavedItem reward)
+    {
+        if (Current != Stage.Fighting || living.Count != 0) return false;
+        rewards.Add(reward); Completed++;
+        Current = Completed == Limit ? Stage.Complete : Stage.Choosing;
+        if (Current == Stage.Choosing) offered.AddRange(UltimatumTables.Offers(active, Seed, Completed));
+        return true;
+    }
+
+    public IReadOnlyList<CharacterSaves.SavedItem>? Claim()
+    {
+        if (Current is not (Stage.Choosing or Stage.Complete)) return null;
+        Current = Stage.Claimed; offered.Clear();
+        var result = rewards.ToArray(); rewards.Clear();
+        return result;
+    }
+
+    public void Fail()
+    {
+        if (Current is Stage.Complete or Stage.Claimed or Stage.Failed) return;
+        Current = Stage.Failed; rewards.Clear(); offered.Clear(); living.Clear();
+    }
+
+    public Snapshot Save() => new(1, Seed, Current, Completed, Limit, HasBoss,
+        [.. active], [.. offered], [.. living], [.. rewards]);
+
+    public static UltimatumRun? Restore(Snapshot snapshot)
+    {
+        if (snapshot.Version != 1 || !Enum.IsDefined(snapshot.Stage) || snapshot.Limit is < 1 or > 13
+            || snapshot.Completed < 0 || snapshot.Completed > snapshot.Limit
+            || snapshot.Active is null || snapshot.Offered is null || snapshot.Living is null || snapshot.Rewards is null
+            || snapshot.Active.Length > 13 || snapshot.Offered.Length > 3
+            || snapshot.Active.Concat(snapshot.Offered).Any(h => UltimatumTables.Find(h) is null)) return null;
+        var run = new UltimatumRun(snapshot.Seed, snapshot.Limit, snapshot.Boss)
+            { Current = snapshot.Stage, Completed = snapshot.Completed };
+        run.active.AddRange(snapshot.Active); run.offered.AddRange(snapshot.Offered);
+        run.living.UnionWith(snapshot.Living); run.rewards.AddRange(snapshot.Rewards);
+        return run;
+    }
+}

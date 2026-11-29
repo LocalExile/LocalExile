@@ -1,0 +1,50 @@
+using GameServer.Core;
+
+namespace GameServer.Modules.Ultimatum;
+
+public static class UltimatumTables
+{
+    public const string Trialmaster = "Metadata/NPC/League/Ultimatum/UltimatumNPC";
+    public const string Boss = "Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBoss";
+    public const string ItemisedTrial = "Metadata/Items/Ultimatum/ItemisedTrial";
+    public sealed record Encounter(byte Row, ushort Hash, string Id, int Kind);
+    public sealed record Modifier(int Row, ushort Hash, string Id, IReadOnlyList<int> Mods,
+        int? Previous, IReadOnlyList<int> Types);
+
+    public static IReadOnlyList<Encounter> Encounters { get; private set; } = [];
+    public static IReadOnlyList<Modifier> Modifiers { get; private set; } = [];
+    public static IReadOnlyList<Modifier> MonsterChoices { get; private set; } = [];
+    public static IReadOnlyList<MonsterCatalog.Variety> Monsters { get; private set; } = [];
+
+    public static void LoadData()
+    {
+        Encounters = [.. ClientTables.TableOrEmpty("UltimatumEncounters")
+            .Where(r => r.Index <= byte.MaxValue)
+            .Select(r => new Encounter((byte)r.Index, (ushort)r.Int("HASH16"), r.Text("Id") ?? "", r.Int("Type")))];
+        Modifiers = [.. ClientTables.TableOrEmpty("UltimatumModifiers")
+            .Select(r => new Modifier(r.Index, (ushort)r.Int("HASH16"), r.Text("Id") ?? "", r.Ints("ExtraMods"),
+                r.IntOrNull("PreviousTier"), r.Ints("Types")))];
+        // These choices are ordinary monster modifiers. Daemon and player-buff choices need their own executors.
+        MonsterChoices = [.. Modifiers.Where(m => m.Id.StartsWith("Monster", StringComparison.Ordinal)
+            && m.Mods.Count > 0 && m.Mods.All(row => Items.Mods.Row(row) is not null))];
+        Monsters = [.. ClientTables.TableOrEmpty("MonsterVarieties")
+            .Where(r => r.TextOrNull("Id") is { } id && id.StartsWith("Metadata/Monsters/LeagueUltimatum/", StringComparison.Ordinal)
+                && !id.Contains("Daemon", StringComparison.OrdinalIgnoreCase) && !id.Contains("TrialMaster", StringComparison.OrdinalIgnoreCase)
+                && !id.Contains("AtlasUber", StringComparison.OrdinalIgnoreCase))
+            .Select(r => global::Game.Monsters.Find(r.Text("Id") ?? "")).OfType<MonsterCatalog.Variety>().Where(m => m.Supported).ToArray()];
+    }
+
+    public static Modifier? Find(ushort hash) => Modifiers.FirstOrDefault(m => m.Hash == hash);
+
+    public static IReadOnlyList<int> WaveMods(int wave) =>
+        Modifiers.FirstOrDefault(m => m.Id == $"UltimatumWave{wave}MonsterDamageLife")?.Mods ?? [];
+
+    public static IReadOnlyList<ushort> Offers(IReadOnlyList<ushort> active, int seed, int wave)
+    {
+        var used = active.ToHashSet();
+        var rng = new Random(unchecked(seed ^ wave * 0x554c5449));
+        return [.. MonsterChoices.Where(m => !used.Contains(m.Hash)
+                && (m.Previous is null || Modifiers.Any(previous => previous.Row == m.Previous && used.Contains(previous.Hash))))
+            .OrderBy(_ => rng.Next()).Take(3).Select(m => m.Hash)];
+    }
+}
