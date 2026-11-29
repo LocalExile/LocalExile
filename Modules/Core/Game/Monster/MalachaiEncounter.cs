@@ -119,19 +119,20 @@ public static class MalachaiEncounter
     static void LoadLabelHashes()
     {
         labelCacheKey = ClientTables.CacheKey;
-        arena1LabelHash = null;
-        arena2LabelHash = null;
+        arena1LabelHash = AreaTransitionCatalog.LabelHash("MalachaiArenaName1");
+        arena2LabelHash = AreaTransitionCatalog.LabelHash("MalachaiArenaName2");
+        if (arena1LabelHash.HasValue && arena2LabelHash.HasValue) return;
         if (!ClientTables.Has("ClientStrings")) return;
         foreach (var r in ClientTables.Table("ClientStrings"))
         {
             if (r.Text("Id") is not { Length: > 0 } id) continue;
             if (id == "MalachaiArenaName1")
             {
-                if (r.LongOrNull("HASH32") is long h) arena1LabelHash = (uint)h;
+                if (!arena1LabelHash.HasValue && r.LongOrNull("HASH32") is long h) arena1LabelHash = (uint)h;
             }
             else if (id == "MalachaiArenaName2")
             {
-                if (r.LongOrNull("HASH32") is long h) arena2LabelHash = (uint)h;
+                if (!arena2LabelHash.HasValue && r.LongOrNull("HASH32") is long h) arena2LabelHash = (uint)h;
             }
             else continue;
             if (arena1LabelHash.HasValue && arena2LabelHash.HasValue) break;
@@ -262,10 +263,13 @@ public static class MalachaiEncounter
         {
             if (!isCoreMap && !HasAct4Malachai(player.Instance, player.Area))
                 return Task.CompletedTask;
-            fight = Fights.GetValue(player.Instance, _ => new Fight(player.Area, player.Layout.Id, player.Seed, player.Layout.Level));
+            fight = GetOrCreateFight(player);
         }
         return RunFightStep(fight, player);
     }
+
+    static Fight GetOrCreateFight(Player player) =>
+        Fights.GetValue(player.Instance!, _ => new Fight(player.Area, player.Layout.Id, player.Seed, player.Layout.Level));
 
     static bool HasAct4Malachai(InstanceState instance, GameArea area)
     {
