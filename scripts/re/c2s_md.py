@@ -80,6 +80,36 @@ def writer(fa):
     branch = re.search(r"\b(if|for|while|do|switch)\b|\?", body)
     return fixed, all_fixed and not calls and not branch
 
+def integer_fields(text):
+    """Read simple integer constant fields used by the packet catalog."""
+    if "const" not in text:
+        return
+    # Braces and declarations inside comments or C# literals do not open or close a type.
+    literals = r"""(?P<raw>"{3,}).*?(?P=raw)|@\$?"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"""
+    text = re.sub(r"//[^\n]*|/\*.*?\*/|" + literals, " ", text, flags=re.S)
+    scopes = []
+    tokens = (r"\b(?:record(?:\s+(?:class|struct))?|class|struct)\s+(\w+)[^;{}]*([;{])"
+              r"|[{}]|\bconst\s+(?:ushort|int|byte)\s+([^;{}]+);")
+    for token in re.finditer(tokens, text):
+        owner, terminator, fields = token.groups()
+        if owner:
+            if terminator == "{":
+                scopes.append(owner)
+        elif token[0] == "{":
+            scopes.append(None)
+        elif token[0] == "}":
+            if not scopes:
+                raise ValueError("unmatched closing brace while reading C# constants")
+            scopes.pop()
+        elif scopes and scopes[-1]:
+            for field in fields.split(","):
+                pair = re.fullmatch(r"\s*(\w+)\s*=\s*(\w+(?:\.\w+)?)\s*", field)
+                if pair:
+                    yield f"{scopes[-1]}.{pair[1]}", pair[2]
+    if scopes:
+        raise ValueError("unclosed scope while reading C# constants")
+
+
 def gateway_framing():
     """Read the fixed table and the instance IDs with their own framing."""
     constants = {}
@@ -88,30 +118,7 @@ def gateway_framing():
             if not name.endswith(".cs"):
                 continue
             with open(os.path.join(root, name), encoding="utf-8") as source:
-                text = re.sub(r"//[^\n]*", "", source.read())
-            # A file can declare several types, nested ones included: a constant belongs to the innermost type
-            # whose body holds it.
-            bodies = []
-            for declared in re.finditer(r"\b(?:class|struct)\s+(\w+)", text):
-                opening = re.compile(r"[{;]").search(text, declared.end())
-                if not opening or opening[0] == ";":
-                    continue
-                depth, end = 0, len(text)
-                for at in range(opening.start(), len(text)):
-                    depth += {"{": 1, "}": -1}.get(text[at], 0)
-                    if depth == 0:
-                        end = at
-                        break
-                bodies.append((opening.start(), end, declared[1]))
-            for declaration in re.finditer(r"\bconst\s+(?:ushort|int|byte)\s+([^;]+);", text):
-                owners = [(start, name) for start, end, name in bodies if start < declaration.start() < end]
-                if not owners:
-                    continue
-                owner = max(owners)[1]
-                for part in declaration[1].split(","):
-                    pair = re.fullmatch(r"\s*(\w+)\s*=\s*(\w+(?:\.\w+)?)\s*", part)
-                    if pair:
-                        constants[f"{owner}.{pair[1]}"] = pair[2]
+                constants.update(integer_fields(source.read()))
 
     def resolve(token):
         owner, seen = "InstanceProtocol", set()
