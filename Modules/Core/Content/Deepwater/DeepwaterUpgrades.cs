@@ -454,11 +454,18 @@ public static class DeepwaterUpgrades
         return !player.Character.HasQuestFlag(piece.QuestFlag);
     }
 
-    /// <summary>Full drop check: <see cref="NeedsPiece"/>, not currently carried in any inventory, and not already
-    /// lying on the ground in the current instance.</summary>
+    /// <summary>Vesper is awake (<c>LQF 1859 DeepwaterValVesperFlameGiven</c>): before it he is dormant (invisible and not
+    /// targetable), so no piece could be turned in. No piece drops or is granted before it (G: the real game's gate is not
+    /// in the data; a piece handed out early sat in the bags with nothing to do, as players reported). Pieces 1 and 2 are
+    /// granted on the next deck entry once he is awake (<see cref="TryGrantHubPieces"/>); pieces 3 to 5 drop again from
+    /// their sources, so nothing is owed for a drop that was gated.</summary>
+    public static bool VesperAwake(Player player) => HasLeagueFlag(player, VesperFlameGivenLeagueFlag);
+
+    /// <summary>Full drop check: Vesper awake, <see cref="NeedsPiece"/>, not currently carried in any inventory, and not
+    /// already lying on the ground in the current instance.</summary>
     public static bool CanDropPiece(Player player, int pieceIndex)
     {
-        if (PieceByIndex(pieceIndex) is not { } piece || !NeedsPiece(player, pieceIndex)) return false;
+        if (!VesperAwake(player) || PieceByIndex(pieceIndex) is not { } piece || !NeedsPiece(player, pieceIndex)) return false;
         if (CarriesPiece(player, piece)) return false;
         return !IsOnGround(player, piece.TypeHash);
     }
@@ -534,19 +541,24 @@ public static class DeepwaterUpgrades
     /// <summary>Piece 1 (<c>Deadcaller Bellows</c>) on Chart completion and Piece 2 (<c>Sulphur Purifier</c>) on Voyage
     /// completion (<c>DeepwaterStart.Finish</c>). Places the piece into <c>MainInventory</c>, <c>ExpandedInventory</c>
     /// (if granted), or the deck <c>CollectionRow (114)</c>, and sets its held quest flag (<c>QF 3563</c>/<c>3564</c>).
-    /// If bags and collection are full, Piece 2 remains reclaimable via Valerie's fallback <c>Offer#138</c>.</summary>
+    /// If bags and collection are full, Piece 2 remains reclaimable via Valerie's fallback <c>Offer#138</c>. Before Vesper
+    /// is awake nothing is granted; <see cref="TryGrantHubPieces"/> hands the piece over later.</summary>
     public static Task TryGrantRunCompletionPiece(IModuleContext module, Player player, bool voyage, bool live) =>
         TryGrantPieceToInventory(module, player, voyage ? 1 : 0, live, voyage ? "Voyage completion" : "Chart completion");
 
-    /// <summary>Hub fallback for Piece 2 (<c>Sulphur Purifier</c>) on The Sovereign after Voyage completion
-    /// (<c>LQF 1823</c>) and Spirit Flame (<c>LQF 1859</c>) if not yet held or turned in; complements Valerie's
-    /// <c>Offer#138</c> (<c>NPCTalk#3954/#3982</c>).</summary>
-    public static Task TryGrantHubSulphurPurifier(IModuleContext module, Player player)
+    /// <summary>Hub fallback for the run-completion pieces once Vesper is awake (<c>LQF 1859</c>), if not yet held or turned
+    /// in: Piece 1 (<c>Deadcaller Bellows</c>) after a Chart succeeded (<c>LQF 1821</c>) and Piece 2 (<c>Sulphur
+    /// Purifier</c>) after the first Voyage (<c>LQF 1823</c>). This hands over a completion grant that was held back while
+    /// Vesper slept (on the deck's entry and at his awakening); Piece 2 is also Valerie's <c>Offer#138</c>
+    /// (<c>NPCTalk#3954/#3982</c>).</summary>
+    public static async Task TryGrantHubPieces(IModuleContext module, Player player)
     {
-        if (!HasLeagueFlag(player, DeepwaterConstants.FirstVoyageLeagueFlag)
-            || !HasLeagueFlag(player, VesperFlameGivenLeagueFlag))
-            return Task.CompletedTask;
-        return TryGrantPieceToInventory(module, player, 1, live: !player.Closed && !player.LeavingArea, "post-Voyage hub grant");
+        if (!VesperAwake(player)) return;
+        bool live = !player.Closed && !player.LeavingArea;
+        if (HasLeagueFlag(player, DeepwaterConstants.FirstChartLeagueFlag))
+            await TryGrantPieceToInventory(module, player, 0, live, "post-Chart hub grant");
+        if (HasLeagueFlag(player, DeepwaterConstants.FirstVoyageLeagueFlag))
+            await TryGrantPieceToInventory(module, player, 1, live, "post-Voyage hub grant");
     }
 
     /// <summary>Velka first-kill helper for Piece 5 (<c>Forbidden Scripture</c>, <c>BaseItemTypes#5430</c>, NOT Dredge),
@@ -564,6 +576,11 @@ public static class DeepwaterUpgrades
         if (PieceByIndex(pieceIndex) is not { } piece || !NeedsPiece(player, pieceIndex) || CarriesPiece(player, piece))
             return;
         if (HardcoreProgressBlocked(player)) return;
+        if (!VesperAwake(player))
+        {
+            module.Log($"{CharacterName(player)}: {piece.Name} ({reason}) waits until Vesper is awake (LQF {VesperFlameGivenLeagueFlag})");
+            return;
+        }
 
         if (ItemsFor(player).Find(piece.ItemId) is not { Supported: true } type) return;
         var items = ItemsOf(player);

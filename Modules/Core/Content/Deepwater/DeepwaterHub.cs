@@ -38,7 +38,11 @@ public sealed partial class DeepwaterModule
             await DeepwaterUpgrades.TryTurnIn(module, player, talk)
             && await DeepwaterCrafting.TryOpenOption(module, player, talk, HubOwner(player))
             && await DeepwaterProgression.OnNpcOption(module, player, talk, HubOwner(player),
-                onVesperAwoke: c => DeepwaterUpgrades.UpdateStage1Bench(c, disableTargetable: true))
+                onVesperAwoke: async c =>
+                {
+                    await DeepwaterUpgrades.UpdateStage1Bench(c, disableTargetable: true);
+                    await DeepwaterUpgrades.TryGrantHubPieces(module, c);
+                })
             && await ValerieOption(module, player, talk));
         // Offer 130 (Valerie's tutorial chart): the chart device opens with the reward window, as her 3930's script says
         // (FinishNPCChat, open_deepwater_device_1x1). The client lets the chart be picked from the reward window only while
@@ -128,7 +132,7 @@ public sealed partial class DeepwaterModule
             await SetQuestFlags(player, [DeepwaterConstants.MapOwner]);
         await FourCharts(module, player, live: true);
         await DeepwaterCursedDucats.SyncFlags(player);
-        await DeepwaterUpgrades.TryGrantHubSulphurPurifier(module, player);
+        await DeepwaterUpgrades.TryGrantHubPieces(module, player);
         await PopulateDeck(module, player, state);
     }
 
@@ -274,7 +278,7 @@ public sealed partial class DeepwaterModule
             await SetLeagueQuestFlags(player, [DeepwaterConstants.BoatUnlockedLeagueFlag]);
         await FourCharts(module, player, live: true);
         await DeepwaterCursedDucats.SyncFlags(player);
-        await DeepwaterUpgrades.TryGrantHubSulphurPurifier(module, player);
+        await DeepwaterUpgrades.TryGrantHubPieces(module, player);
         await DeepwaterProgression.SyncQuestItemFlags(player);
     }
 
