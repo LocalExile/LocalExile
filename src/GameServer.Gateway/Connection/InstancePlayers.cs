@@ -132,7 +132,7 @@ public static class InstanceEvents
         {
             if (GameServer.Data.Terrain.Generation.LevelGenerator.SupportsPluginState(plugin, states[plugin], own?.Id, own?.Name)) continue;
             if ((own is not { } o || o.Id != plugin)
-                && GameServer.Data.Terrain.Generation.LevelGenerator.LeaguePluginFeature(AreaTerrainPlugins.NameOf(plugin), states[plugin]) is not null) continue;
+                && GameServer.Data.Terrain.Generation.LevelGenerator.PortsLeaguePlugin(AreaTerrainPlugins.NameOf(plugin), states[plugin])) continue;
             Console.WriteLine($"[gateway] unsupported terrain plugin {plugin} state of 0x{request.Area:x4} dropped");
             states.Remove(plugin);
         }
