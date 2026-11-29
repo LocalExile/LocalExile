@@ -18,18 +18,25 @@ public static partial class Game
         if (souls == 0) return;
 
         var from = player.Walk.Position(now);
-        var eligible = UtilityFighters(player).Where(minion => GolemCurrent(player, minion)
-            && Dist(from, minion.Monster.Walk.Position(now)) <= TransfusionRadius
-            && (!player.Summons.Until.TryGetValue(minion.Id, out double until) || until > now)
-            && (!player.Reservations.Until.TryGetValue(minion.Id, out until) || until > now)
-            && (minion.DevouredSouls is not { } stored || stored.Stacks(now) < stored.Limit)).ToList();
-        while (souls-- > 0 && eligible.Count > 0)
+        // ReminderTextTransfusionNearbyMinion: prioritises the closest eligible minion not already at maximum Souls.
+        var eligible = UtilityFighters(player)
+            .Where(minion => GolemCurrent(player, minion)
+                && minion.Definition.Kind is not (ItemHarbingerFamily or "DoedresEffigy" or MistyReflectionEffect)
+                && SpectreGroundHex(minion.Definition.Kind) is null
+                && (!player.Summons.Until.TryGetValue(minion.Id, out double until) || until > now)
+                && (!player.Reservations.Until.TryGetValue(minion.Id, out until) || until > now)
+                && (minion.DevouredSouls is not { } stored || stored.Stacks(now) < stored.Limit))
+            .Select(minion => (Minion: minion, Distance: Dist(from, minion.Monster.Walk.Position(now))))
+            .Where(entry => entry.Distance <= TransfusionRadius)
+            .OrderBy(entry => entry.Distance).ThenBy(entry => entry.Minion.Id)
+            .Select(entry => entry.Minion).ToList();
+        for (int index = 0; souls > 0 && index < eligible.Count;)
         {
-            int index = eligible.Count == 1 ? 0 : AreaRng(player).Next(eligible.Count);
             var recipient = eligible[index];
             (recipient.DevouredSouls ??= new()).Soul(now);
+            souls--;
             if (PresentMinionDevouredSoulsLocked(player, recipient, now) >= recipient.DevouredSouls.Limit)
-                eligible.RemoveAt(index);
+                index++;
         }
     }
 }

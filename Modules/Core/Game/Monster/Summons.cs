@@ -423,6 +423,7 @@ public static partial class Game
 
     public static bool MinionFamilyAllowed(Func<uint, int> playerStat, string family)
     {
+        if (family is ItemHarbingerFamily or "DoedresEffigy" or MistyReflectionEffect) return true;
         string canon = CanonicalMinionFamily(family);
         if (playerStat(Stat.YouCannotHaveNonSpectreMinions) != 0 && canon != "Spectre") return false;
         if (playerStat(Stat.YouCannotHaveNonAnimatedMinions) != 0 && canon is not ("AnimatedWeapon" or "AnimatedGuardian")) return false;

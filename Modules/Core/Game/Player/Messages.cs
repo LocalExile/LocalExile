@@ -356,6 +356,7 @@ public static partial class Game
                     else if (resolvedTravel && travelTo is { } fd)
                     {
                         player.Walk.Teleport(fd.X, fd.Y, at);
+                        if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                         moveLanding = fd;
                         movedByCast = fd != (px, py);
                     }

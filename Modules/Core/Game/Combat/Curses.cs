@@ -145,6 +145,8 @@ public static partial class Game
             until = RecipientEffectTime.RetimedDeadline(transferred.Until, now, transferred.Rate, rate);
             amplifiesAt = RecipientEffectTime.RetimedDeadline(transferred.AmplifiesAt, now, transferred.Rate, rate);
             amplified = amplify != 0 && (amplifiesAt <= now || transferred.AmplifiedStats is null);
+            if (monster.HasCurses && monster.Curses.All.GetValueOrDefault((caster, effect)) is { } current
+                && (current.Aura || current.Until >= until)) return false;
         }
         var stats = RecipientStats(amplified ? amplify : 0);
         if (aura && monster.Curses.All.GetValueOrDefault((caster, effect)) is { Aura: true } existing

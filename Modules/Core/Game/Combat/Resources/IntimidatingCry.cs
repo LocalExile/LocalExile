@@ -240,6 +240,7 @@ public static partial class Game
             state.InfernalExerts = state.BattlemagesExerts = 0;
             state.Combust = null;
             state.BattlemagesSource = null;
+            state.CorruptingCries = null;
             if (hadExerts) SyncExertedAttackBuffsLocked(player);
         }
         state.Gifts.RemoveAll(g => !ReferenceEquals(g.Instance, player.Instance.Presence) || g.Until <= now);

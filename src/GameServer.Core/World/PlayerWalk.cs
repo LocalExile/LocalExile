@@ -156,6 +156,7 @@ public sealed class PlayerWalk
     public void StopAt(double at)
     {
         var here = At(at - 1e-9, out _);
+        _facing = PathFacing(at - 1e-9);
         var kept = new List<Segment>();
         foreach (var s in _segments)
         {
@@ -196,6 +197,7 @@ public sealed class PlayerWalk
     {
         bool atWaypoint = false;
         if (from is { } tick && WaypointIn(tick, until) is { } waypoint) (until, atWaypoint) = (waypoint, true);
+        _facing = PathFacing(until);
         var kept = new List<Segment>();
         double last = _segments.Count > 0 ? _segments[0].T0 : until;
         bool beyond = false;
@@ -333,9 +335,9 @@ public sealed class PlayerWalk
         for (int i = _segments.Count - 1; i >= 0; i--)
         {
             var segment = _segments[i];
-            if (now < segment.T0) continue;
+            if (now < segment.T0 || segment.Cells.Length == 0) continue;
             var end = segment.Cells[^1];
-            return (end.X - segment.From.X, end.Y - segment.From.Y);
+            if (end != segment.From) return (end.X - segment.From.X, end.Y - segment.From.Y);
         }
         return _facing;
     }
@@ -505,9 +507,9 @@ public sealed class PlayerWalk
 
     private void SettleDistance(double now)
     {
+        _facing = PathFacing(now);
         if (!TrackDistance || now <= _distance.At) return;
         _distance = (now, _distance.Cells + PathDistance(_distance.At, now));
-        _facing = PathFacing(now);
     }
 
     private double PathDistance(double from, double until)

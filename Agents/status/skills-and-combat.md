@@ -356,7 +356,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Passive-granted skills and Summon Elemental Relic.
   Docs: [11](../docs/protocol/11-skills.md) §13, [Paladin](../docs/game/paladin.md).
 - Critical hits summon wolves from Pack Mentality or the Cleave/Reave weapon passive, and tigers from Huntleader.
-- Item and passive Raise Spiders use the same nearby corpse selection, including corpses removed from the live monster index.
+- Item and passive Raise Spiders share nearby corpse selection, including corpses removed from the live monster index.
 - The Shattered Divinity ascendancy passive summons the Greater Harbinger of Directions with its projectile buffs.
 - Equipment-granted Bear Trap, Wintertide Brand, Decoy Totem, Smite, Frostblink, Summon Stone Golem, Convocation,
   Enduring Cry and Intimidating Cry use their existing skill actions. A restored golem retains its equipment source.
@@ -615,7 +615,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (ordinary monster AI), with totem limit, range, duration and Lockstep placement timing. Eligible placements can summon
   two totems. Skill bars without a saved attack-in-place mask use each bound skill's default.
 - Devouring Totem gives the owner Life and Mana leech instances at its gem values for each corpse consumed.
-- Transfusion gives a nearby owned minion a Soul Eater stack for each 200 Life paid in upfront costs of supported spells.
+- Transfusion grants the closest nearby non-capped minion a Soul Eater stack per 200 Life spent on supported spells.
 - Retained Royale Rejuvenation Totem gems grant the regeneration aura at their own per-level rate.
 - Retained Royale Artillery Ballista gems place a bow totem whose mortar volley uses the gem's own arrow count and
   range.
