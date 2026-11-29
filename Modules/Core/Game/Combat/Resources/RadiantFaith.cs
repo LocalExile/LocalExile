@@ -19,11 +19,18 @@ public static partial class Game
         public Dictionary<uint, int>? OwnRef;
         public int AppliedArmour;
         public int AppliedEnergyShield;
+        public bool Counted;
+    }
+
+    sealed class OwnerMinionRadiantFaith
+    {
+        public readonly HashSet<GolemState.Golem> CountedMinions = [];
+        public readonly List<GolemState.Golem> StaleMinions = [];
     }
 
     static readonly RuleTable<Player, RadiantFaithState> RadiantFaithStates = new();
     static readonly ConditionalWeakTable<GolemState.Golem, MinionRadiantFaithState> MinionRadiantFaithStates = new();
-    static readonly ConditionalWeakTable<Player, StrongBox<int>> PlayerMinionRadiantFaithCount = new();
+    static readonly RuleTable<Player, OwnerMinionRadiantFaith> PlayerMinionRadiantFaith = new();
     static int ActiveRadiantFaithCount;
 
     static bool HasRadiantFaithSource(IReadOnlyDictionary<uint, int> sources) =>
@@ -207,23 +214,80 @@ public static partial class Game
             applied.AppliedArmour = 0;
             applied.AppliedEnergyShield = 0;
         }
-        if (applied.AppliedArmour == targetArmour && applied.AppliedEnergyShield == targetEs) return;
 
-        AdjustMinionStat(minion.Own, Stat.BasePhysicalDamageReductionRating, targetArmour - applied.AppliedArmour, targetArmour == 0);
-        AdjustMinionStat(minion.Own, Stat.BaseMaximumEnergyShield, targetEs - applied.AppliedEnergyShield, targetEs == 0);
-
-        bool wasActive = applied.AppliedArmour > 0 || applied.AppliedEnergyShield > 0;
         bool isActive = targetArmour > 0 || targetEs > 0;
+        bool shouldCount = isActive && minion.Monster is { } m && !m.Dead && m.Life > 0;
+        if (applied.AppliedArmour == targetArmour && applied.AppliedEnergyShield == targetEs && applied.Counted == shouldCount)
+            return;
+
+        int armourDelta = targetArmour - applied.AppliedArmour;
+        int esDelta = targetEs - applied.AppliedEnergyShield;
+        AdjustMinionStat(minion.Own, Stat.BasePhysicalDamageReductionRating, armourDelta, targetArmour == 0);
+        AdjustMinionStat(minion.Own, Stat.BaseMaximumEnergyShield, esDelta, targetEs == 0);
+
         applied.AppliedArmour = targetArmour;
         applied.AppliedEnergyShield = targetEs;
-        if (wasActive != isActive)
+        if (applied.Counted != shouldCount)
         {
-            var counter = PlayerMinionRadiantFaithCount.GetOrCreateValue(owner);
-            counter.Value = Math.Max(0, counter.Value + (isActive ? 1 : -1));
+            applied.Counted = shouldCount;
+            if (shouldCount)
+                PlayerMinionRadiantFaith.GetOrCreateValue(owner).CountedMinions.Add(minion);
+            else if (PlayerMinionRadiantFaith.TryGetValue(owner, out var tracked))
+                tracked.CountedMinions.Remove(minion);
         }
 
-        if (refreshIfChanged)
+        if (refreshIfChanged && (armourDelta != 0 || esDelta != 0))
             RefreshGolemLocked(owner, minion, playerStats ?? CharacterPlayerStats(owner), now);
+    }
+
+    internal static void TrackMinionRadiantFaith(Player owner, GolemState.Golem minion)
+    {
+        if (minion.Monster is not { } m || m.Dead || m.Life == 0) return;
+        if (!MinionRadiantFaithStates.TryGetValue(minion, out var applied)) return;
+        if ((applied.AppliedArmour <= 0 && applied.AppliedEnergyShield <= 0) || applied.Counted) return;
+        applied.Counted = true;
+        PlayerMinionRadiantFaith.GetOrCreateValue(owner).CountedMinions.Add(minion);
+    }
+
+    internal static void UntrackMinionRadiantFaith(Player owner, GolemState.Golem minion)
+    {
+        if (MinionRadiantFaithStates.TryGetValue(minion, out var applied))
+            applied.Counted = false;
+        if (PlayerMinionRadiantFaith.TryGetValue(owner, out var tracked))
+            tracked.CountedMinions.Remove(minion);
+    }
+
+    internal static int ActiveRadiantFaithMinionCount(Player owner) =>
+        PlayerMinionRadiantFaith.TryGetValue(owner, out var tracked) ? tracked.CountedMinions.Count : 0;
+
+    static bool IsTrackedLivingMinion(Player owner, GolemState.Golem minion)
+    {
+        if (minion.Monster is not { } m || m.Dead || m.Life == 0) return false;
+        uint id = minion.Id;
+        return owner.Golems.All.TryGetValue(id, out var g) && ReferenceEquals(g, minion)
+            || owner.Summons.Fighters.TryGetValue(id, out g) && ReferenceEquals(g, minion)
+            || owner.Reservations.Fighters.TryGetValue(id, out g) && ReferenceEquals(g, minion);
+    }
+
+    static bool PruneStaleRadiantFaithMinions(Player owner)
+    {
+        if (!PlayerMinionRadiantFaith.TryGetValue(owner, out var tracked) || tracked.CountedMinions.Count == 0)
+            return false;
+        tracked.StaleMinions.Clear();
+        foreach (var minion in tracked.CountedMinions)
+        {
+            if (!IsTrackedLivingMinion(owner, minion))
+                tracked.StaleMinions.Add(minion);
+        }
+        for (int i = 0; i < tracked.StaleMinions.Count; i++)
+        {
+            var stale = tracked.StaleMinions[i];
+            tracked.CountedMinions.Remove(stale);
+            if (MinionRadiantFaithStates.TryGetValue(stale, out var staleState))
+                staleState.Counted = false;
+        }
+        tracked.StaleMinions.Clear();
+        return tracked.CountedMinions.Count > 0;
     }
 
     static void AdjustMinionStat(Dictionary<uint, int> own, uint stat, int delta, bool removeIfZero)
@@ -242,7 +306,7 @@ public static partial class Game
             ? HasRadiantFaithSource(cachedSources)
             : HasRadiantFaithSource(MinionOwnerBaseSources(player));
         bool peersActive = Volatile.Read(ref ActiveRadiantFaithCount) > 0;
-        bool hasActiveMinions = PlayerMinionRadiantFaithCount.TryGetValue(player, out var countBox) && countBox.Value > 0;
+        bool hasActiveMinions = PruneStaleRadiantFaithMinions(player);
 
         if (!hasState && !hasOwnSource && !peersActive && !hasActiveMinions)
             return;
@@ -300,6 +364,14 @@ public static partial class Game
             SetRadiantFaithAuraActive(state, false);
             RadiantFaithStates.Remove(player);
         }
-        PlayerMinionRadiantFaithCount.Remove(player);
+        if (PlayerMinionRadiantFaith.TryGetValue(player, out var tracked))
+        {
+            foreach (var minion in tracked.CountedMinions)
+                if (MinionRadiantFaithStates.TryGetValue(minion, out var applied))
+                    applied.Counted = false;
+            tracked.CountedMinions.Clear();
+            tracked.StaleMinions.Clear();
+            PlayerMinionRadiantFaith.Remove(player);
+        }
     }
 }

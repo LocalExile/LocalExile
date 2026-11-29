@@ -107,10 +107,13 @@ public static partial class Game
         }
     }
 
+    internal static long SpectreCosmeticRefreshCount;
+
     public static void RefreshSpectreCosmetics(Player player, uint gemHash)
     {
         var matchingSources = GemSkillEffects(player).Where(g => g.Gem == gemHash).Select(g => g.Id).ToHashSet();
         if (matchingSources.Count == 0) return;
+        Interlocked.Increment(ref SpectreCosmeticRefreshCount);
         using (ProjectileMutation(player, advance: false, phase: "spectre cosmetic refresh"))
         {
             foreach (var (id, live) in player.Summons.Fighters)
@@ -122,7 +125,78 @@ public static partial class Game
         }
     }
 
-    static string? CosmeticSummonVarietyPath(SummonCatalog.Definition definition, int artVariation, int spellcasterVariant = 1)
+    sealed record SummonArtCatalog(
+        IReadOnlyDictionary<string, string> ArtIdByEffectId,
+        IReadOnlyDictionary<(string ArtId, int Variation), string> VarietiesByArtAndVariation);
+
+    static readonly Lock SummonArtCatalogGate = new();
+    static object? SummonArtCatalogRevision;
+    static SummonArtCatalog CachedSummonArtCatalog = new(
+        new Dictionary<string, string>(StringComparer.Ordinal),
+        new Dictionary<(string, int), string>());
+
+    static SummonArtCatalog GetSummonArtCatalog()
+    {
+        var current = ClientTables.CacheKey;
+        if (ReferenceEquals(SummonArtCatalogRevision, current)) return CachedSummonArtCatalog;
+        lock (SummonArtCatalogGate)
+        {
+            if (ReferenceEquals(SummonArtCatalogRevision, current)) return CachedSummonArtCatalog;
+            if (!ClientTables.Has("SkillArtVariations") || !ClientTables.Has("MonsterVarietiesArtVariations")
+                || !ClientTables.Has("GrantedEffects") || !ClientTables.Has("MonsterVarieties"))
+            {
+                CachedSummonArtCatalog = new(
+                    new Dictionary<string, string>(StringComparer.Ordinal),
+                    new Dictionary<(string, int), string>());
+                SummonArtCatalogRevision = current;
+                return CachedSummonArtCatalog;
+            }
+            var mvArtRows = ClientTables.Table("MonsterVarietiesArtVariations");
+            var monsterVarieties = ClientTables.Table("MonsterVarieties");
+            var mvArtIdByRow = new Dictionary<int, string>();
+            var varietiesByArt = new Dictionary<(string, int), string>();
+            foreach (var row in mvArtRows)
+            {
+                string? artId = row.TextOrNull("Id");
+                if (string.IsNullOrEmpty(artId)) continue;
+                mvArtIdByRow[row.Index] = artId;
+                if (row.IntOrNull("__col1") is int variation
+                    && row.Ints("MonsterVarietiesKeys") is [int mvKey, ..]
+                    && monsterVarieties.Row(mvKey)?.TextOrNull("Id") is { Length: > 0 } varietyPath)
+                {
+                    varietiesByArt.TryAdd((artId, variation), varietyPath);
+                }
+            }
+            var artIdByActiveSkill = new Dictionary<int, string>();
+            var artIdByGrantedEffect = new Dictionary<int, string>();
+            foreach (var row in ClientTables.Table("SkillArtVariations"))
+            {
+                if (row.Ints("MonsterVarieties") is not [int mvArtRow, ..]
+                    || !mvArtIdByRow.TryGetValue(mvArtRow, out string? artId))
+                    continue;
+                foreach (int activeSkill in row.Ints("ActiveSkill"))
+                    artIdByActiveSkill.TryAdd(activeSkill, artId);
+                foreach (int grantedEffect in row.Ints("GrantedEffect"))
+                    artIdByGrantedEffect.TryAdd(grantedEffect, artId);
+            }
+            var artIdByEffectId = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var row in ClientTables.Table("GrantedEffects"))
+            {
+                string? effectId = row.TextOrNull("Id");
+                if (string.IsNullOrEmpty(effectId)) continue;
+                if (artIdByGrantedEffect.TryGetValue(row.Index, out string? artId)
+                    || row.IntOrNull("ActiveSkill") is int activeSkill && artIdByActiveSkill.TryGetValue(activeSkill, out artId))
+                {
+                    artIdByEffectId.TryAdd(effectId, artId);
+                }
+            }
+            CachedSummonArtCatalog = new(artIdByEffectId, varietiesByArt);
+            SummonArtCatalogRevision = current;
+            return CachedSummonArtCatalog;
+        }
+    }
+
+    internal static string? CosmeticSummonVarietyPath(SummonCatalog.Definition definition, int artVariation, int spellcasterVariant = 1)
     {
         if (artVariation == 0) return null;
         if (definition.Family == "Zombie")
@@ -137,19 +211,12 @@ public static partial class Game
                 _ => null,
             };
         if (definition.Family == "RagingSpirit")
-            return artVariation switch
-            {
-                1 => "Metadata/Monsters/SummonedSkull/SummonedSkullGhostly",
-                2 => "Metadata/Monsters/SummonedSkull/SummonedRaven",
-                3 => "Metadata/Monsters/SummonedSkull/SummonedBloodRaven",
-                4 => "Metadata/Monsters/SummonedSkull/SummonedBees",
-                5 => "Metadata/Monsters/SummonedSkull/SummonedSkullCelestial_",
-                6 or 7 => "Metadata/Monsters/SummonedSkull/SummonedEye",
-                8 => "Metadata/Monsters/SummonedSkull/SummonedSkullOblivion",
-                9 => "Metadata/Monsters/SummonedSkull/SummonedSkullOnyxOblivion",
-                10 => "Metadata/Monsters/SummonedSkull/SummonedSkullDemonic",
-                _ => null,
-            };
+        {
+            var artCatalog = GetSummonArtCatalog();
+            return artCatalog.ArtIdByEffectId.TryGetValue(definition.Id, out string? artId)
+                && artCatalog.VarietiesByArtAndVariation.TryGetValue((artId, artVariation), out string? varietyPath)
+                ? varietyPath : null;
+        }
         if (definition.Id == "SummonSkeletons")
             return artVariation switch
             {
@@ -895,7 +962,11 @@ public static partial class Game
                 if (definition.Id == "RaiseZombieAltY" && fighter.Abilities.FirstOrDefault(a => a.Effect == 7133) is { } fall)
                     GolemReserveLocked(player, fighter, fall, 0, null, aim, AreaTime(player));
                 player.Minions.StatRevision++; MarkPlayerStats(player, PlayerStatStep.Golems);
-                if (!pools.Fatal) PresentTransferredGolemDotBuffsLocked(player, fighter, committed);
+                if (!pools.Fatal)
+                {
+                    PresentTransferredGolemDotBuffsLocked(player, fighter, committed);
+                    TrackMinionRadiantFaith(player, fighter);
+                }
                 if (pools.Fatal) GolemDieLocked(player, fighter, AreaTime(player), emitLife: false, canReform: false);
                 else
                 {

@@ -272,7 +272,7 @@ public static partial class Game
         : g.Definition.Kind == "AnimatedGuardian" ? a.Effect == (g.Definition.Id == "AnimateGuardianAltX" ? 9638 : 406)
         : g.Definition.Kind == "Zombie" ? g.Definition.Id switch
         {
-            "RaiseZombieAltX" => a.Effect is 406 or 5590,
+            "RaiseZombieAltX" => a.Effect == 406 || IsMonsterSlamEffect(a.Effect),
             "RaiseZombieAltY" => a.Effect == 7133,
             _ => a.Effect == 406,
         } : a.Effect switch

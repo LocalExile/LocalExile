@@ -33,6 +33,14 @@ public sealed class GameModule : IModule, IDisposable
         }
     }
 
+    internal static void RegisterRadiantFaithAndCosmeticEvents(string id)
+    {
+        GameEvents.PoolSources.Add(id, Rules.RadiantFaithPoolSources);
+        GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => { Rules.RadiantFaithTick(player, Rules.AreaTime(player)); return Task.CompletedTask; }));
+        GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.RadiantFaithLeaving(player); return Task.CompletedTask; });
+        GameEvents.CosmeticChanged.Add(id, change => change.IsSkillCosmetic ? Rules.RefreshSummonCosmetics(change.Player, change.GemHash) : Task.CompletedTask);
+    }
+
     /// <summary>The end of an unload: the host disposes a module's entry after it stopped the module's lifetime, so the
     /// clean-ups that lifetime owns (the fights' CleanupOnUnload) have read the rule tables by now.</summary>
     public void Dispose()
@@ -376,10 +384,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, _) => global::Hierophant.Tick(player)));
         GameEvents.PlayerStatSources.Add(module.Manifest.Id, global::Hierophant.PlayerStats);
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::Hierophant.Leaving(player));
-        GameEvents.PoolSources.Add(id, Rules.RadiantFaithPoolSources);
-        GameEvents.AreaTick.Add(id, GameEvents.Always((player, now) => { Rules.RadiantFaithTick(player, now); return Task.CompletedTask; }));
-        GameEvents.PlayerLeaving.Add(id, (player, _) => { Rules.RadiantFaithLeaving(player); return Task.CompletedTask; });
-        GameEvents.CosmeticChanged.Add(id, change => change.IsSkillCosmetic ? Rules.RefreshSummonCosmetics(change.Player, change.GemHash) : Task.CompletedTask);
+        RegisterRadiantFaithAndCosmeticEvents(id);
         GameEvents.Packet(InstanceEntities.ResetAllPassivesId).Add(module.Manifest.Id, async (player, _) =>
         {
             await Rules.ResetPassivesFree(player);
