@@ -59,9 +59,16 @@ public sealed class BreachWorldHost
             await Fortresses.AreaGenerated(player);
             await Bosses.AreaGenerated(player);
         });
+        // 公式は頭 (0x1d) に行 164 を載せており、入場時に 0x001f を送らない。
+        // 頭は PopulateArea より前に作られる (Program.Connection.cs:260) ので、行 164 の有無は
+        // Populate を待たずに決める: 計画 (Unstable.PlanCount) を instance に覚えさせ、頭と Populate が同じ答えを読む。
+        GameEvents.AreaRuleset.Add(id, player =>
+        {
+            if (player.Instance is not { } instance || RulesetRow is not { } row) return null;
+            return Unstable.PlanCount(player) > 0 ? (row, null) : null;
+        });
         GameEvents.EnterMessages.Add(id, player =>
-            Unstable.EnterMessages(player)
-                .Concat(Hives.EnterMessages(player))
+            Hives.EnterMessages(player)
                 .Concat(Fortresses.EnterMessages(player)));
         GameEvents.PlayerEntered.Add(id, async player =>
         {
@@ -250,7 +257,8 @@ public sealed class BreachEncounter
         if (layout.Id is FortressAreaId or BossAreaId or MonasteryAreaId) return "Breach sub-area";
         if (!MapDevices.IsMapArea(layout.Hash)) return "not a map";
         if (layout.Walkable is null) return "no walk map";
-        var (count, roll) = Count(area);
+        // 頭の計画と同じ数を読む。計画が無い時 (頭を作らずに Populate だけ走った時) は同じ関数で計算する。
+        var (count, roll) = PlannedCount(area);
         if (count <= 0) return $"the roll gave none ({roll})";
         var rng = new Random(unchecked(area.Seed ^ (int)RollSalt));
         var atlas = BreachAtlas.From(player);
@@ -278,7 +286,6 @@ public sealed class BreachEncounter
         Save(instance, encounter);
         var members = Members(player);
         if (!members.Contains(player)) members.Insert(0, player);
-        await Broadcast(members, InstanceProtocol.AddRuleset(row), $"0x001f ruleset ExpandingBrequelEncounterRules (row {row})");
         uint type = InstanceEntities.ObjectTypeHash(InitiatorType);
         foreach (var breach in encounter.Breaches)
         {
@@ -330,20 +337,48 @@ public sealed class BreachEncounter
         }
     }
 
+    /// <summary>この instance の Unstable Breach の計画数。頭 (0x1d) を作る前に決め、instance に覚えさせる。
+    /// AreaRuleset (頭) と Populate (配置) の両方が同じ答えを読む。同じ種・同じ地形・同じ stat なら同じ数になる。</summary>
+    const string PlanKey = "Breach.Plan";
+
+    public int PlanCount(Player player)
+    {
+        if (player.Instance is not { } instance) return 0;
+        if (instance.ContentState.TryGetValue(PlanKey, out var text)
+            && int.TryParse(text, out int planned)) return planned;
+        var (count, _) = Count(unchecked((uint)AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed)), player.Layout.Id, AreaLevel(player), instance.KeptAreaStats);
+        instance.ContentState[PlanKey] = count.ToString();
+        return count;
+    }
+
+    (int Count, string Roll) PlannedCount(AreaPopulated area)
+    {
+        var player = area.Player;
+        if (player.Instance is { } instance && instance.ContentState.TryGetValue(PlanKey, out var text)
+            && int.TryParse(text, out int planned))
+            return (planned, "the head's plan");
+        return Count(area);
+    }
+
     (int Count, string Roll) Count(AreaPopulated area)
     {
         var player = area.Player;
+        return Count(unchecked((uint)area.Seed), player.Layout.Id, AreaLevel(player), player.Instance?.KeptAreaStats);
+    }
+
+    (int Count, string Roll) Count(uint seed, string layoutId, byte level, IReadOnlyDictionary<uint, int>? keptStats)
+    {
         if (LeagueChances.Current.LeagueOf(LeagueChances.Breach) is { } league && LeagueChances.Forced(league.Id) is int forced)
-            return (LeagueChances.Current.Count(player.Layout.Id, LeagueChances.Breach, new Random(unchecked(area.Seed ^ (int)RollSalt))),
+            return (LeagueChances.Current.Count(layoutId, LeagueChances.Breach, new Random(unchecked((int)(seed ^ RollSalt)))),
                 $"Game_LEAGUE_CHANCES {forced}%");
-        var info = areaInfos.GetOrAdd((player.Layout.Id, AreaLevel(player)), static k =>
+        var info = areaInfos.GetOrAdd((layoutId, level), static k =>
         {
             try { return AreaInfo.Load(GamePack.Default.TryRead, k.Area, k.Level); }
             catch (Exception e) when (e is ArgumentException or IOException or KeyNotFoundException) { return null; }
         });
         if (info is null) return (0, "area row not read");
-        var stats = player.Instance.KeptAreaStats?.ToDictionary(s => (int)s.Key, s => s.Value) ?? [];
-        return (UnstableBreaches(info with { Stats = stats }, new LevelRandom(unchecked((uint)area.Seed ^ RollSalt), false)), "the area's roll");
+        var stats = keptStats?.ToDictionary(s => (int)s.Key, s => s.Value) ?? [];
+        return (UnstableBreaches(info with { Stats = stats }, new LevelRandom(unchecked(seed ^ RollSalt), false)), "the area's roll");
     }
 
     public static int UnstableBreaches(AreaInfo area, LevelRandom rng)
@@ -377,10 +412,6 @@ public sealed class BreachEncounter
         return count;
     }
 
-    public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player) =>
-        player.Instance is { } instance && RulesetRow is { } row && Of(instance) is { } encounter && encounter.Breaches.Any(b => !b.Gone)
-            ? [($"0x001f ruleset ExpandingBrequelEncounterRules (row {row})", InstanceProtocol.AddRuleset(row))] : [];
-
     public async Task Enter(Player player)
     {
         if (player.Instance is not { } instance || RulesetRow is not { } row || Of(instance) is not { } encounter
@@ -389,7 +420,6 @@ public sealed class BreachEncounter
         try
         {
             var atlas = AtlasOf(player, encounter);
-            await Send(player, InstanceProtocol.AddRuleset(row), $"0x001f ruleset ExpandingBrequelEncounterRules (row {row})");
             foreach (var breach in encounter.Breaches.Where(b => !b.Gone && b.Line >= 0))
                 await Send(player, LineFor(row, breach, breach.Line, atlas), $"0x02c9 Breach {breach.Index} ruleset (state {breach.State})");
             if (encounter.EnvironmentOn && EnvRow is { } onEnv)

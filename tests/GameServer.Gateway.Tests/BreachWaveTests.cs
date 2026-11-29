@@ -56,8 +56,6 @@ public sealed class BreachWaveTests
             Assert.False(area.A.Area.Objects.Has(breach.Initiator));
             Assert.All(wave, id => Assert.False(area.A.Area.Monsters.ContainsKey(id) || area.Instance.World.MonsterOrigins.ContainsKey(id)));
             Assert.False(encounter.Of(area.Instance)!.EnvironmentOn);
-            // Nothing is left to show a client that enters now.
-            Assert.Empty(encounter.EnterMessages(area.B));
 
             byte[] on = InstanceEnvironments.Data((BreachTables.EnvRow!.Value, BreachTables.EnvSeconds)), off = InstanceEnvironments.Data();
             byte[] a = await area.WireA.Finish(), b = await area.WireB.Finish();

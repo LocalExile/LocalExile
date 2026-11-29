@@ -69,16 +69,16 @@ public sealed class BreachRulesetTests
         BinaryPrimitives.WriteInt32LittleEndian(aimed.AsSpan(6), breach.Y);
         byte[] idle = InstanceRulesets.Data(164, aimed), row = InstanceProtocol.AddRuleset(164);
 
-        // The party member who comes later: the row before the area's objects, then the row and the line again.
-        Assert.Equal(row, Assert.Single(encounter.EnterMessages(area.B)).Message);
+        // The party member who comes later gets the line again. The row is in the area header (0x1d), as the
+        // official lists it, never as a 0x001f.
         await encounter.Enter(area.B);
         // A reloaded module reads the instance's Breach back.
         var reloaded = new BreachEncounter();
         Assert.Equal(breach.Initiator, Assert.Single(reloaded.Of(area.Instance)!.Breaches).Initiator);
 
         byte[] a = await area.WireA.Finish(), b = await area.WireB.Finish();
-        Assert.True(BreachArea.Find(a, row) is int ruleset && BreachArea.Find(a, idle) > ruleset, "A: the row, then the idle line");
-        Assert.True(BreachArea.Find(b, row) >= 0 && BreachArea.Find(b, idle) >= 0, "B: the row and the idle line");
+        Assert.True(BreachArea.Find(a, row) < 0 && BreachArea.Find(a, idle) >= 0, "A: the idle line, no 0x001f");
+        Assert.True(BreachArea.Find(b, row) < 0 && BreachArea.Find(b, idle) >= 0, "B: the idle line, no 0x001f");
     }
 }
 
