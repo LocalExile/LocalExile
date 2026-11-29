@@ -10,6 +10,9 @@ public class OrbOfDominanceTests
     // InfluenceModUpgrades rows 82 and 83: two Hunter body armour prefixes and their exact upgrades.
     const int Curse = 21980, Regeneration = 21981, CurseElevated = 25851, ObsoleteCurseElevated = 25850, RegenerationElevated = 25852;
 
+    // StrMasterItemGenerationCannotChangePrefixes, the crafted "Prefixes Cannot Be Changed" suffix.
+    const int PrefixesLocked = 9403;
+
     static Item HunterBodyArmour(params int[] rows) =>
         ItemCatalog.Create(Program.Items.Find("Metadata/Items/Armours/BodyArmours/BodyStr1")!) with
         {
@@ -36,14 +39,14 @@ public class OrbOfDominanceTests
         int Left() => items.Items(PlayerInventories.MainInventory).Single(i => i.Id == orbs.Id).Item.StackSize;
 
         // One use on a fresh copy of the item: its explicit rows after, and how many orbs it took.
-        async Task<(int[] Rows, int Spent)> Use(Item item)
+        async Task<(int[] Rows, int Spent, Item After)> Use(Item item)
         {
             var placed = items.Add(PlayerInventories.MainInventory, 4, 0, item);
             int before = Left();
             await Game.UseItemOn(player, new(inventory, orbs.Id, inventory, placed.Id), "");
             var after = items.Items(PlayerInventories.MainInventory).Single(i => i.Id == placed.Id).Item;
             items.Remove(PlayerInventories.MainInventory, placed.Id);
-            return (Rows(after), before - Left());
+            return (Rows(after), before - Left(), after);
         }
 
         // Both outcomes on the reviewed item, each with the exact row from InfluenceModUpgrades: the curse goes to the
@@ -52,8 +55,9 @@ public class OrbOfDominanceTests
         var seen = new HashSet<int>();
         for (int i = 0; i < 64 && seen.Count < 2; i++)
         {
-            var (rows, spent) = await Use(HunterBodyArmour(Curse, Regeneration));
+            var (rows, spent, after) = await Use(HunterBodyArmour(Curse, Regeneration));
             Assert.Equal(1, spent);
+            Assert.Equal((82, ItemRarity.Rare), (after.ItemLevel, after.Rarity));
             int survivor = Assert.Single(rows);
             Assert.Contains(survivor, new[] { CurseElevated, RegenerationElevated });
             seen.Add(survivor);
@@ -63,22 +67,23 @@ public class OrbOfDominanceTests
         // An Elevated mod rerolls in place, the current row and the obsolete one alike.
         foreach (int elevated in new[] { CurseElevated, ObsoleteCurseElevated })
         {
-            var (rows, spent) = await Use(HunterBodyArmour(elevated, Regeneration));
+            var (rows, spent, _) = await Use(HunterBodyArmour(elevated, Regeneration));
             Assert.Equal(1, spent);
             Assert.Contains(Assert.Single(rows), new[] { elevated, RegenerationElevated });
         }
 
         // Refused, with no orb spent and the item unchanged: one influenced mod, normal and unique rarity, corrupted,
-        // mirrored, a fractured mod (one eligible left) and another item class.
+        // mirrored, a fractured mod (one eligible left), prefixes locked by the bench craft, and another item class.
         var pair = HunterBodyArmour(Curse, Regeneration);
         foreach (var refused in new[]
         {
             HunterBodyArmour(Curse), pair with { Rarity = ItemRarity.Normal }, pair with { Rarity = ItemRarity.Unique },
             pair with { Corrupted = true }, pair with { Mirrored = true }, pair with { FracturedCount = 1 },
+            HunterBodyArmour(Curse, Regeneration, PrefixesLocked),
             pair with { TypeHash = Program.Items.Find("Metadata/Items/Rings/Ring1")!.Hash },
         })
         {
-            var (rows, spent) = await Use(refused);
+            var (rows, spent, _) = await Use(refused);
             Assert.Equal(0, spent);
             Assert.Equal(Rows(refused), rows);
         }
