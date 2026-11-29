@@ -67,9 +67,25 @@ public sealed class BreachWorldHost
             if (player.Instance is not { } instance || RulesetRow is not { } row) return null;
             return Unstable.PlanCount(player) > 0 ? (row, null) : null;
         });
-        GameEvents.EnterMessages.Add(id, player =>
-            Hives.EnterMessages(player)
-                .Concat(Fortresses.EnterMessages(player)));
+        // Official: a Breach Hive / Fortress terrain area header (0x1d) carries rows 165 and 166, and no 0x001f on entry.
+        // The header is built before PopulateArea (Program.Connection.cs:260), so its existence is decided without
+        // waiting for Populate / AreaGenerated: if the placement state exists it wins, else read the terrain records, layout.Id and the Atlas flags.
+        GameEvents.AreaRuleset.Add(id, player =>
+        {
+            if (player.Instance is not { } instance) return null;
+            bool established = Hives.HasHive(player) || Fortresses.Of(instance) is not null
+                || BreachFortress.HasFortress(player, out _, out _);
+            if (!established || BreachTables.EstablishedRulesetRow is not { } est) return null;
+            return (est, null);
+        });
+        GameEvents.AreaRuleset.Add(id, player =>
+        {
+            if (player.Instance is not { } instance) return null;
+            bool established = Hives.HasHive(player) || Fortresses.Of(instance) is not null
+                || BreachFortress.HasFortress(player, out _, out _);
+            if (!established || BreachTables.BarrierRulesetRow is not { } bar) return null;
+            return (bar, null);
+        });
         GameEvents.PlayerEntered.Add(id, async player =>
         {
             await Unstable.Enter(player);

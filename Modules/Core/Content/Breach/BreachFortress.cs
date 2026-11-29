@@ -129,7 +129,8 @@ public sealed class BreachFortress
 
     static BreachAtlas AtlasOf(Player player, FortressState state) => state.Atlas ??= BreachAtlas.From(player);
 
-    static bool HasFortress(Player player, out DoodadRecord? subRecord, out bool wholeArea)
+    /// <summary>Whether this terrain holds a Fortress (a record of an empty Fortress, or a Fortress itself). The 0x1d header reader reads this answer.</summary>
+    public static bool HasFortress(Player player, out DoodadRecord? subRecord, out bool wholeArea)
     {
         subRecord = player.Layout.Level?.Records.FirstOrDefault(r => r.FeatureRow == SkyHiveFeatureRow);
         wholeArea = player.Layout.Id == FortressAreaId && subRecord is null;
@@ -138,15 +139,6 @@ public sealed class BreachFortress
 
     bool InSubArea(FortressState f, (int X, int Y) pos) =>
         f.WholeArea || (pos.X >= f.SubX0 && pos.X < f.SubX1 && pos.Y >= f.SubY0 && pos.Y < f.SubY1);
-
-    public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player)
-    {
-        if (player.Instance is not { } instance || Of(instance) is not { } f) yield break;
-        if (EstablishedRulesetRow is { } est)
-            yield return ($"0x001f ruleset EstablishedBrequelEncounterRules (row {est})", InstanceProtocol.AddRuleset(est));
-        if (BarrierRulesetRow is { } bar)
-            yield return ($"0x001f ruleset BrequelBarrierRules (row {bar})", InstanceProtocol.AddRuleset(bar));
-    }
 
     public async Task AreaGenerated(Player player)
     {
@@ -270,10 +262,6 @@ public sealed class BreachFortress
         await state.Gate.WaitAsync();
         try
         {
-            if (EstablishedRulesetRow is { } est)
-                await Send(player, InstanceProtocol.AddRuleset(est), $"0x001f ruleset EstablishedBrequelEncounterRules (row {est})");
-            if (BarrierRulesetRow is { } bar)
-                await Send(player, InstanceProtocol.AddRuleset(bar), $"0x001f ruleset BrequelBarrierRules (row {bar})");
             if (!state.ObjectsCreated) await PresentObjects(player, state);
             await SendFortressRulesetUpdate([player], state);
             if (state.Phase == PhaseEscaping)
