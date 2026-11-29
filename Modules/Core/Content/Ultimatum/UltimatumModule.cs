@@ -111,7 +111,7 @@ public sealed class UltimatumModule : IModule
         // Object construction supplies globals.ultimatum_npc before ClientUltimatum resolves its anchor.
         await PlayerOf(p).Send(InstanceRulesets.Attach(InstanceUltimatum.RulesetRow));
         await live.Gate.WaitAsync();
-        try { await Present(p, live); }
+        try { if (live.Run.Current != UltimatumRun.Stage.Waiting) await Present(p, live); }
         finally { live.Gate.Release(); }
     }
 
@@ -326,7 +326,8 @@ public sealed class UltimatumModule : IModule
         };
         await channel.Send(InstanceUltimatum.Choices(stage, 0, (byte)live.Run.Completed, 0, 0,
             false, 255, live.Run.Active, live.Run.Offered));
-        await channel.Send(InstanceUltimatum.Progress((uint)Math.Max(0, live.Total - live.Run.Living.Count), (uint)live.Total));
+        if (live.Total > 0)
+            await channel.Send(InstanceUltimatum.Progress((uint)Math.Max(0, live.Total - live.Run.Living.Count), (uint)live.Total));
     }
 
     static async Task Publish(Player p, Live live)
