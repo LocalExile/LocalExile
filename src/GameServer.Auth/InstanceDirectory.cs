@@ -14,11 +14,16 @@ using GameServer.Core.World;
 /// (<see cref="InstanceControl"/>). Docs: Agents/docs/protocol/09-area-change.md.
 /// </summary>
 sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accounts = null,
-    IReadOnlyList<(string Id, ushort Hash16)>? towns = null, Func<string, ushort?>? loginHideout = null)
+    IReadOnlyList<(string Id, ushort Hash16)>? towns = null, Func<string, ushort?>? loginHideout = null,
+    TimeProvider? clock = null)
 {
     private readonly IReadOnlyList<(string Id, ushort Hash16)> _towns = towns ?? WorldAreaTowns.Default;
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     public InstanceRegistry Registry => registry;
+
+    /// <summary>Maximum time an issued ticket may wait unredeemed before <c>resolve</c> refuses it.</summary>
+    public TimeSpan TicketLifetime { get; init; } = TimeSpan.FromMinutes(2);
 
     private readonly ConcurrentDictionary<uint, TicketInfo> _tickets = new();
     // Each character's latest ticket: a connection closing after its character re-entered the same instance (Instance
@@ -139,7 +144,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
     }
 
     public sealed record TicketInfo(string Character, ulong Instance, ushort Area, League? League, CharacterClass Class,
-        int Level, Guid? CharacterId, ushort PortraitFrame = 0);
+        int Level, Guid? CharacterId, ushort PortraitFrame = 0, DateTimeOffset IssuedUtc = default, bool Redeemed = false);
 
     /// <summary>A logged-in client's login connection. Writes go through <see cref="SendAsync"/> (the reply loop and the
     /// control server both write).</summary>
@@ -190,21 +195,71 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 throw new InvalidOperationException("The character's league changed; return to character selection");
         }
         uint ticket = session.Keyring.NewTicket();
+        var now = _clock.GetUtcNow();
+        List<(ulong Instance, string Character)> expiredLeaves = [];
+        List<(string Character, LoginLink Link)> clearedLinks = [];
         lock (_lifecycle)
         {
+            PruneExpiredUnredeemedLocked(now, expiredLeaves, clearedLinks);
+            // Replacing an unredeemed ticket revokes the previous one so abandoned Play attempts cannot leak or replay.
+            if (_latest.TryGetValue(character, out uint prevTicket)
+                && _tickets.TryGetValue(prevTicket, out var prevInfo)
+                && !prevInfo.Redeemed)
+            {
+                _tickets.TryRemove(prevTicket, out _);
+                if (prevInfo.Instance != inst.Id)
+                    expiredLeaves.Add((prevInfo.Instance, prevInfo.Character));
+            }
             if (registerLink is not null) _links[character] = registerLink;
             _tickets[ticket] = new TicketInfo(character, inst.Id, inst.AreaHash, session.CharacterLeague, session.CharacterClass,
-                session.CharacterLevel, session.CharacterId, session.CharacterPortraitFrame);
+                session.CharacterLevel, session.CharacterId, session.CharacterPortraitFrame, IssuedUtc: now, Redeemed: false);
             _latest[character] = ticket;
         }
+        foreach (var (clearedChar, clearedLink) in clearedLinks)
+            clearedLink.Session.ClearActiveCharacter(clearedChar);
+        foreach (var (instanceId, expiredChar) in expiredLeaves)
+            registry.Leave(instanceId, expiredChar);
         Console.WriteLine($"[auth] ticket 0x{ticket:x8}: {character} → instance {inst.Id} (area 0x{inst.AreaHash:x4}, seed {inst.Seed}, {inst.Players.Count} player(s))");
         return ticket;
     }
 
+    private void PruneExpiredUnredeemedLocked(DateTimeOffset now, List<(ulong Instance, string Character)> leaves,
+        List<(string Character, LoginLink Link)> clearedLinks)
+    {
+        foreach (var (id, info) in _tickets.ToArray())
+        {
+            if (info.Redeemed || now - info.IssuedUtc <= TicketLifetime) continue;
+            if (!_tickets.TryRemove(id, out _)) continue;
+            if (_latest.TryGetValue(info.Character, out uint latest) && latest == id)
+            {
+                _latest.TryRemove(info.Character, out _);
+                if (_links.TryRemove(info.Character, out var staleLink))
+                    clearedLinks.Add((info.Character, staleLink));
+                leaves.Add((info.Instance, info.Character));
+            }
+        }
+    }
+
     public void Forget(LoginLink link)
     {
+        List<(ulong Instance, string Character)> unredeemedLeaves = [];
         lock (_lifecycle)
-            foreach (var kv in _links.Where(kv => kv.Value == link).ToList()) _links.TryRemove(kv.Key, out _);
+        {
+            foreach (var kv in _links.Where(kv => kv.Value == link).ToList())
+            {
+                _links.TryRemove(kv.Key, out _);
+                if (_latest.TryGetValue(kv.Key, out uint ticket)
+                    && _tickets.TryGetValue(ticket, out var info)
+                    && !info.Redeemed)
+                {
+                    _latest.TryRemove(kv.Key, out _);
+                    _tickets.TryRemove(ticket, out _);
+                    unredeemedLeaves.Add((info.Instance, info.Character));
+                }
+            }
+        }
+        foreach (var (instanceId, character) in unredeemedLeaves)
+            registry.Leave(instanceId, character);
     }
 
     /// <summary>Serves <see cref="InstanceControl"/> requests on 127.0.0.1.</summary>
@@ -264,6 +319,16 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
         // without closing them never sent "leave" (no ticket needed).
         if (req.Op == "gateway_started")
         {
+            List<(string Character, LoginLink Link)> clearedLinks;
+            lock (_lifecycle)
+            {
+                clearedLinks = [.. _links.Select(kv => (kv.Key, kv.Value))];
+                _links.Clear();
+                _latest.Clear();
+                _tickets.Clear();
+            }
+            foreach (var (character, link) in clearedLinks)
+                link.Session.ClearActiveCharacter(character);
             int removed = registry.LeaveAll();
             Console.WriteLine($"[auth] gateway started: {removed} player(s) left their instances");
             return new ControlResponse { Ok = true };
@@ -282,7 +347,60 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
         {
             case "resolve":
             {
-                var inst = registry.Get(info.Instance);
+                AreaInstanceState? inst;
+                string? reject = null;
+                LoginLink? expiredLink = null;
+                bool leaveExpired = false;
+                lock (_lifecycle)
+                {
+                    if (!_tickets.TryGetValue(req.Ticket, out var current))
+                    {
+                        reject = $"unknown ticket 0x{req.Ticket:x8}";
+                        inst = null;
+                    }
+                    else if (current.Redeemed)
+                    {
+                        reject = "ticket already redeemed";
+                        inst = null;
+                    }
+                    else if (!_latest.TryGetValue(current.Character, out uint latest) || latest != req.Ticket)
+                    {
+                        _tickets.TryRemove(req.Ticket, out _);
+                        reject = "ticket is no longer active";
+                        inst = null;
+                    }
+                    else if (_clock.GetUtcNow() - current.IssuedUtc > TicketLifetime)
+                    {
+                        _tickets.TryRemove(req.Ticket, out _);
+                        _latest.TryRemove(current.Character, out _);
+                        _links.TryRemove(current.Character, out expiredLink);
+                        leaveExpired = true;
+                        reject = "ticket expired";
+                        inst = null;
+                    }
+                    else
+                    {
+                        inst = registry.Get(current.Instance);
+                        if (inst is null)
+                        {
+                            _tickets.TryRemove(req.Ticket, out _);
+                            _latest.TryRemove(current.Character, out _);
+                            _links.TryRemove(current.Character, out expiredLink);
+                            reject = "instance expired";
+                        }
+                        else
+                        {
+                            info = current with { Redeemed = true };
+                            _tickets[req.Ticket] = info;
+                        }
+                    }
+                }
+                if (reject is not null)
+                {
+                    expiredLink?.Session.ClearActiveCharacter(info.Character);
+                    if (leaveExpired) registry.Leave(info.Instance, info.Character);
+                    return new ControlResponse { Ok = false, Error = reject };
+                }
                 // The Gateway resolves a ticket once the client connects to its instance: a town is entered, so it is
                 // where the character's next login starts.
                 if (inst is { IsTown: true } && _towns.FirstOrDefault(t => t.Hash16 == inst.AreaHash) is { Id: { } town }
@@ -290,15 +408,15 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     Console.WriteLine($"[auth] {info.Character}: last town {town}");
                 return new ControlResponse
                 {
-                    Ok = inst is not null, Error = inst is null ? "instance expired" : null, Area = info.Area,
-                    Seed = inst?.Seed ?? 0, Instance = info.Instance, Created = inst?.Created.ToUnixTimeMilliseconds() ?? 0, IsTown = inst?.IsTown ?? false, Character = info.Character,
+                    Ok = true, Area = info.Area,
+                    Seed = inst!.Seed, Instance = info.Instance, Created = inst.Created.ToUnixTimeMilliseconds(), IsTown = inst.IsTown, Character = info.Character,
                     CharacterId = info.CharacterId,
-                    InstanceOwner = inst?.Owner,
+                    InstanceOwner = inst.Owner,
                     Account = accounts?.FindCharacter(info.Character) is { } owner ? accounts.GetAccount(owner.AccountId)?.Name : null,
                     League = info.League?.Name, Hardcore = info.League?.Hardcore ?? false,
                     Ssf = info.League?.Ssf ?? false, LeagueForm = info.League?.Form,
                     Class = (int)info.Class, Level = info.Level, PortraitFrame = info.PortraitFrame,
-                    LastTown =accounts?.FindCharacter(info.Character)?.LastTown is { } last
+                    LastTown = accounts?.FindCharacter(info.Character)?.LastTown is { } last
                         && _towns.FirstOrDefault(t => t.Id == last) is { Id: not null } known ? known.Hash16 : (ushort)0,
                 };
             }
@@ -340,8 +458,12 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 var r = accounts.SetLevel(info.Character, req.Level);
                 if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
                 // This ticket and the next ones (area changes) carry the new level.
-                _tickets[req.Ticket] = info with { Level = req.Level };
-                if (_links.TryGetValue(info.Character, out var link)) link.Session.CharacterLevel = req.Level;
+                lock (_lifecycle)
+                {
+                    if (_tickets.TryGetValue(req.Ticket, out var current))
+                        _tickets[req.Ticket] = current with { Level = req.Level };
+                    if (_links.TryGetValue(info.Character, out var link)) link.Session.CharacterLevel = req.Level;
+                }
                 Console.WriteLine($"[auth] {info.Character} set to level {req.Level}");
                 return new ControlResponse { Ok = true, Character = info.Character, Level = req.Level };
             }
@@ -365,12 +487,14 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             case "leave":
             {
                 LoginLink? leftLink = null;
+                bool skipRegistryLeave = false;
                 lock (_lifecycle)
                 {
+                    _tickets.TryRemove(req.Ticket, out _);
                     if (_latest.TryGetValue(info.Character, out uint latest) && latest != req.Ticket)
                     {
                         if (_tickets.TryGetValue(latest, out var now) && now.Instance == info.Instance)
-                            return new ControlResponse { Ok = true };
+                            skipRegistryLeave = true;
                     }
                     else
                     {
@@ -378,6 +502,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                         _links.TryRemove(info.Character, out leftLink);
                     }
                 }
+                if (skipRegistryLeave) return new ControlResponse { Ok = true };
                 leftLink?.Session.ClearActiveCharacter(info.Character);
                 registry.Leave(info.Instance, info.Character);
                 return new ControlResponse { Ok = true };
@@ -385,11 +510,20 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             case "logout":
             {
                 LoginLink? logoutLink;
+                (ulong Instance, string Character)? unredeemed = null;
                 lock (_lifecycle)
                 {
-                    _latest.TryRemove(info.Character, out _);
+                    if (_latest.TryRemove(info.Character, out uint latest)
+                        && latest != req.Ticket
+                        && _tickets.TryGetValue(latest, out var latestInfo)
+                        && !latestInfo.Redeemed)
+                    {
+                        _tickets.TryRemove(latest, out _);
+                        unredeemed = (latestInfo.Instance, latestInfo.Character);
+                    }
                     _links.TryRemove(info.Character, out logoutLink);
                 }
+                if (unredeemed is { } u) registry.Leave(u.Instance, u.Character);
                 if (logoutLink is not null)
                 {
                     logoutLink.Session.ClearActiveCharacter(info.Character);
