@@ -355,6 +355,8 @@ public sealed partial class DelveModule
         await PlayCompletionEffect(modPlayer, state, state.CrawlerCell);
         if (attempt.Plan.Reward && Equipment(attempt.Account).Azurite >= 30 && !player.Character.HasQuestFlag("NikoHaveEnoughAzurite"))
             await SetQuestFlags(player, ["NikoHaveEnoughAzurite"]);
+        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete))
+            await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
         if (azuriteBalance is uint azuriteTotal)
             await modPlayer.Send(InstanceDelve.AzuriteChanged(azuriteTotal), $"0x0227 Delve azurite: {azuriteTotal}");
         await modPlayer.Send(InstanceDelve.ChartDelta([.. attempt.Plan.Route.Select(p => p.Wire)]),

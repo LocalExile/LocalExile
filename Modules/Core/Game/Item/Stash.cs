@@ -88,7 +88,7 @@ public static partial class Game
             townGuild = offset with { X = player.Layout.SpawnX + offset.X, Y = player.Layout.SpawnY + offset.Y };
         var (gx, gy) = scene?.Guild ?? (townGuild is { } tg ? (tg.X, tg.Y) : player.Layout.Near((at.X, at.Y)));
         float guildRotation = SavedHideoutPlacements(player)?.GetValueOrDefault("guild-stash")?.Rotation ?? townGuild?.Rotation ?? at.Rotation;
-        if (!player.Character.Ssf)
+        if (!player.Character.Ssf && (scene is null || GameEvents.ResolveGuildStorageKey(player) is not null))
         {
             uint guild = player.TakeObjectId();
             await SendWorldCreate(player, guild, () => InstanceEntities.CreateObject(guild, InstanceEntities.ObjectTypeHash(StashObject.GuildMetadataPath),

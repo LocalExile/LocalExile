@@ -45,7 +45,8 @@ public static class KaruiShoresIntro
     public const int LqfTujenIntroSeen = 335;              // Tujen intro seen
     public const int LqfTalkInvest = 334;                  // VillageTalkInvest (Manage Town + noticeboards)
     public const int LqfJohanTownIntro = 685;              // Karui Shores Johan intro seen
-    public const int LqfFaustusMet = 686;                  // VillageFaustusMet
+    public const int LqfFaustusMetInTown = 683;            // VillageFaustusMet (town/hideout/exchange)
+    public const int LqfFaustusMet = 686;                  // VillageFaustusMetInKingsmarch
     public const int LqfJohanKingsmarchIntro = 689;        // Kingsmarch Johan intro seen
     public const int LqfJohanFaustusTalk = 88;
     public const int LqfJohanRaulfTalk = 95;
@@ -70,6 +71,7 @@ public static class KaruiShoresIntro
     [
         LqfKingsmarchUnlocked,
         LqfJohanTownIntro,
+        LqfFaustusMetInTown,
         LqfFaustusMet,
         LqfJohanKingsmarchIntro,
         LqfJohanFaustusTalk,
@@ -225,7 +227,7 @@ public static class KaruiShoresIntro
                     VillageTownService.SaveLocked(state);
                 }
                 await G.SetQuestFlags(player, [QfMetFaustusVillage, QfCanSeeFaustusInHideout]);
-                await G.SetLeagueQuestFlags(player, [LqfFaustusMet]);
+                await G.SetLeagueQuestFlags(player, [LqfFaustusMetInTown, LqfFaustusMet]);
                 await Program.Send(player, InstanceChat.ChatLine("Faustus has been invited to your Hideout."),
                     "0x0017 Faustus invited to hideout");
                 if (option.HasText)
@@ -253,7 +255,7 @@ public static class KaruiShoresIntro
         if (npc.Npc.Id is NpcFaustusTown or NpcFaustusKingsmarch && option.Option == "Introduction")
         {
             await G.SetQuestFlags(player, [QfMetFaustusVillage]);
-            await G.SetLeagueQuestFlags(player, [LqfFaustusMet]);
+            await G.SetLeagueQuestFlags(player, [LqfFaustusMetInTown, LqfFaustusMet]);
             return false;
         }
 
@@ -268,17 +270,36 @@ public static class KaruiShoresIntro
         return false;
     }
 
-    /// <summary>Handles <see cref="GameEvents.NpcTalkScript"/> to record flags when <c>GoToKingsmarch()</c> runs.</summary>
+    /// <summary>Handles <see cref="GameEvents.NpcTalkScript"/> to record flags and transfer when <c>GoToKingsmarch()</c> runs.</summary>
     public static async Task<bool> OnNpcTalkScriptAsync(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk)
     {
         if (talk.GoToKingsmarch)
         {
             await G.SetQuestFlags(player, [QfMetJohan, QfJohanIntroTownSeen]);
             await G.SetLeagueQuestFlags(player, [LqfJohanTownIntro, LqfKingsmarchUnlocked, LqfTalkInvest]);
-            // Return false so NpcScripts executes the built-in ChangeArea to Kingsmarch!
-            return false;
+            var state = VillageTownService.GetState(player);
+            lock (state.Gate)
+            {
+                state.TutorialFlags |= VillageTutorialFlags.JohanIntroDone;
+                VillageTownService.SaveLocked(state);
+            }
+            if (AreaTransitionCatalog.HashOf(WaypointCatalog.Kingsmarch) is { } kingsmarch && player.Layout.Hash != kingsmarch)
+                await G.ChangeArea(player, new PendingTransfer(kingsmarch, 0, false, AtSpawn: true), $"{npc.Npc.Name}: GoToKingsmarch");
+            return true;
         }
         return false;
+    }
+
+    public static async Task VisitKingsmarchAsync(Player player, string why)
+    {
+        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
+        if (!player.Character.LeagueQuestFlags.Contains(LqfKingsmarchUnlocked))
+        {
+            await PlayerOf(player).Tell("Talk to Johan in Karui Shores to unlock Kingsmarch.");
+            return;
+        }
+        if (AreaTransitionCatalog.HashOf(WaypointCatalog.Kingsmarch) is { } kingsmarch && player.Layout.Hash != kingsmarch)
+            await G.ChangeArea(player, new PendingTransfer(kingsmarch, 0, false, AtSpawn: true), why);
     }
 
     public static Func<Player, double, Task>? TickFor(Player player)
@@ -410,6 +431,17 @@ public static class TownSubsystem
         GameEvents.PlayerLeaving.Add(id, KaruiShoresIntro.OnPlayerLeavingAsync);
         GameEvents.CharacterAtRest.Add(id, KaruiShoresIntro.OnCharacterAtRestAsync);
         GameEvents.RulesetAction(InstanceVillage.RulesetRow).Add(id, VillageWorkersAndEconomy.HandleCommandAsync);
+        GameEvents.Packet(InstanceWaypoints.VisitKingsmarchId).Add(id, async (player, _) =>
+        {
+            await KaruiShoresIntro.VisitKingsmarchAsync(player, "World panel Kingsmarch pin");
+            return true;
+        });
+        GameEvents.Packet(InstanceItems.CommandId).Add(id, async (player, bytes) =>
+        {
+            if (InstanceItems.ReadCommand(bytes).Id != InstanceItems.WarpToKingsmarchCommand) return false;
+            await KaruiShoresIntro.VisitKingsmarchAsync(player, "/kingsmarch");
+            return true;
+        });
     }
 
     sealed class Cleanup : IDisposable
