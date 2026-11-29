@@ -135,6 +135,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   A completed manual curse can remove the player's active alternative elemental ailments as well.
   Firestorm schedules timed hits.
 - Ruthless melee attacks share one use counter across repeats, with separate hit, ailment and base stun bonuses.
+- The elevated Conquest modifier avoids stuns during its socketed attack, including while channelling.
 - Eldritch Blasphemy inflicts Malignant Madness after continuous aura exposure; overlapping auras do not stack.
 - Player curses (monster, strongbox, Harbinger, Doedre pillar, and map hexes) deduplicate per curse type so only the
   strongest active source applies; Temporal Chains uses its buff row, enforces the -75% action-speed cap and

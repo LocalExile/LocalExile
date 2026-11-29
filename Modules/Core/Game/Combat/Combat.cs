@@ -5970,7 +5970,7 @@ public static partial class Game
     sealed record SpellWindup(int Action, int Recovery, int Epoch, double Until);
     static readonly RuleTable<Player, SpellWindup> SpellWindups = new();
 
-    sealed record ActiveSkillImmunity(int Action, int Recovery, int Epoch, double Until, double StunUntil,
+    sealed record ActiveSkillImmunity(int Action, int Recovery, int Epoch, double Until, double StunUntil, int StunAvoidancePct,
         bool CannotBeInterrupted, bool CannotBeKnockedBack);
     static readonly RuleTable<Player, ActiveSkillImmunity> ActiveSkillImmunities = new();
 
@@ -5980,14 +5980,15 @@ public static partial class Game
         if (durationSeconds <= 0) return;
         bool noStun = skillStats.GetValueOrDefault(Stat.SkillCannotBeStunned) != 0;
         bool noStunBeforeContact = !noStun && skillStats.GetValueOrDefault(Stat.SkillCannotBeStunnedBeforeContactPoint) != 0;
+        int stunAvoidance = Math.Clamp(skillStats.GetValueOrDefault(Stat.AvoidInterruptionWhileUsingThisSkillPct), 0, 100);
         bool noInterrupt = skillStats.GetValueOrDefault(Stat.SkillCannotBeInterrupted) != 0;
         bool noKnockback = skillStats.GetValueOrDefault(Stat.SkillCannotBeKnockedBack) != 0;
-        if (!noStun && !noStunBeforeContact && !noInterrupt && !noKnockback) return;
+        if (!noStun && !noStunBeforeContact && !noInterrupt && !noKnockback && stunAvoidance == 0) return;
         double stunUntil = noStun ? now + durationSeconds
             : noStunBeforeContact ? now + Math.Max(0, contactSeconds ?? durationSeconds)
             : double.NegativeInfinity;
         ActiveSkillImmunities.AddOrUpdate(player, new(action, player.ActionInterruptionGeneration,
-            player.ProjectileEpoch, now + durationSeconds, stunUntil, noInterrupt, noKnockback));
+            player.ProjectileEpoch, now + durationSeconds, stunUntil, stunAvoidance, noInterrupt, noKnockback));
     }
 
     static ActiveSkillImmunity? CurrentActiveSkillImmunity(Player player, double now) =>
@@ -6000,11 +6001,21 @@ public static partial class Game
         player.PaidChannel is { } channel && PaidChannelCurrent(player, channel)
             && SupportedSkill(player, channel.Skill).Stats.GetValueOrDefault(stat) != 0;
 
-    /// <summary>Whether the player is actively executing a skill that cannot be stunned
-    /// (<c>skill_cannot_be_stunned</c> or <c>skill_cannot_be_stunned_before_contact_point</c>).</summary>
-    public static bool ActiveSkillCannotBeStunned(Player player, double now) =>
-        (CurrentActiveSkillImmunity(player, now) is { } active && now < active.StunUntil)
-        || PaidChannelHasSkillStat(player, Stat.SkillCannotBeStunned);
+    static int ActiveSkillStunAvoidance(Player player, double now)
+    {
+        var active = CurrentActiveSkillImmunity(player, now);
+        if (active is not null && now < active.StunUntil) return 100;
+        if (player.PaidChannel is { } channel && PaidChannelCurrent(player, channel))
+        {
+            var stats = SupportedSkill(player, channel.Skill).Stats;
+            return stats.GetValueOrDefault(Stat.SkillCannotBeStunned) != 0 ? 100
+                : Math.Clamp(stats.GetValueOrDefault(Stat.AvoidInterruptionWhileUsingThisSkillPct), 0, 100);
+        }
+        return active?.StunAvoidancePct ?? 0;
+    }
+
+    /// <summary>Whether the skill currently executing prevents or always avoids stuns.</summary>
+    public static bool ActiveSkillCannotBeStunned(Player player, double now) => ActiveSkillStunAvoidance(player, now) == 100;
 
     /// <summary>Whether the player is actively executing a skill that cannot be interrupted
     /// (<c>skill_cannot_be_interrupted</c>).</summary>
@@ -6044,7 +6055,8 @@ public static partial class Game
         { Trace("unsupported stat " + Stats.Name(unsupported.Key)); return null; }
         // Only grant skill stun immunity while actively executing a skill carrying skill_cannot_be_stunned
         // (e.g. during Dash's 150 ms cast), never permanently just for having the gem socketed.
-        if (ActiveSkillCannotBeStunned(player, now))
+        int skillAvoidance = ActiveSkillStunAvoidance(player, now);
+        if (skillAvoidance == 100)
         { Trace("active skill cannot be stunned"); return null; }
         // A freeze already holds the player, and its action factor would stretch the recovery a hundredfold.
         if (player.ElementalAilments.ActionFactor(now) == 0) { Trace("frozen"); return null; }
@@ -6053,6 +6065,7 @@ public static partial class Game
             && now - player.LastStunnedOrBlockedStunAt < 2.0)
         { Trace("brine king stun immunity"); return null; }
         double chance = PlayerHitRecovery.Chance(damage, player.PlayerMaxLife, Get);
+        if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
         if (chance > 0 && player.EnergyShield.Current > 0) chance *= 0.5;
         int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
