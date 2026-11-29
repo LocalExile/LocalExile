@@ -44,6 +44,8 @@ public sealed class TotemState
         public double NextUse;
     }
 
+    public sealed record WalkState(PlayerWalk Path, Func<double> Now, int AggroRange);
+
     public sealed class Totem(uint id, ushort skillId, (int X, int Y) at, uint maxLife, double until, Aura? aura,
         Strike? strike = null, ushort grantedId = 0, Devour? devour = null,
         int row = 0, string varietyId = "", int level = 0, int effectRow = -1)
@@ -59,8 +61,15 @@ public sealed class TotemState
         public int Row => row;
         public string VarietyId => varietyId;
         public int Level => level;
-        public (int X, int Y) At { get; private set; } = at;
-        public void Relocate((int X, int Y) destination) => At = destination;
+        (int X, int Y) stationaryAt = at;
+        public WalkState? Movement { get; init; }
+        public (int X, int Y) At => Movement is { } movement ? movement.Path.Position(movement.Now()) : stationaryAt;
+
+        public void Relocate((int X, int Y) destination)
+        {
+            if (Movement is { } movement) movement.Path.Teleport(destination.X, destination.Y, movement.Now());
+            else stationaryAt = destination;
+        }
         public uint MaxLife { get; } = maxLife;
         public int PhysicalDamageReductionPct { get; init; }
         public double Until { get; set; } = until;
@@ -91,7 +100,15 @@ public sealed class TotemState
         public ushort Sequence;
         public uint Life = maxLife;
         /// <summary>When it died; null while it lives.</summary>
-        public double? DiedAt;
+        public double? DiedAt
+        {
+            get;
+            set
+            {
+                field = value;
+                if (value is double now) Movement?.Path.Cancel(now);
+            }
+        }
         /// <summary>Whether its removal from the owner's minion roster was written.</summary>
         public bool RosterRemovalSent;
         public bool Alive(double now) => DiedAt is null && Life > 0 && now < Until;

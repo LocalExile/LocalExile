@@ -17,6 +17,7 @@ public static partial class Game
     {
         public double SteppedTo = double.NaN;
         public readonly Dictionary<uint, PlayerWalk> Walks = [];
+        public readonly Dictionary<uint, TotemState.Totem> MovingTotems = [];
         public readonly Dictionary<uint, (SpawnedMonster M, Player Target)> Chases = [];
         public readonly Dictionary<uint, (Player Player, LockstepAttack Attack)> Attacks = [];
         public readonly List<uint> Order = [];
@@ -104,10 +105,18 @@ public static partial class Game
                 }
             }
         }
+        var movingTotems = state.MovingTotems;
+        movingTotems.Clear();
         for (int i = 0; i < players.Length; i++)
         {
             var p = players[i];
             if (p.Connection.PlayerSent && p.PlayerLife > 0) walks[p.Id] = p.Walk;
+            foreach (var totem in p.Totems.All)
+                if (totem.Movement is { } movement && totem.Alive(from))
+                {
+                    walks[totem.Id] = movement.Path;
+                    movingTotems[totem.Id] = totem;
+                }
         }
         StepAreaFrames(first, players, state, living, anyCorpses, from, now, Program.FrameMs / 1000d);
     }
@@ -158,7 +167,7 @@ public static partial class Game
         turn.Clear();
         for (int i = 0; i < order.Count; i++) turn[order[i]] = i;
         var bodies = state.Bodies;
-        bodies.Reset(first, players, living, anyCorpses, from);
+        bodies.Reset(first, players, living, state.MovingTotems, anyCorpses, from);
         var world = first.Instance.World;
         world.AreaBodies = bodies.For;
         try
@@ -337,7 +346,8 @@ public static partial class Game
         int lastStationaryCount = -1, lastPlayerStationaryCount = -1;
         bool separatePlayerView;
 
-        public void Reset(Player first, Player[] players, List<(uint Id, SpawnedMonster Monster)> living, bool anyCorpses, double now)
+        public void Reset(Player first, Player[] players, List<(uint Id, SpawnedMonster Monster)> living,
+            IReadOnlyDictionary<uint, TotemState.Totem> movingTotems, bool anyCorpses, double now)
         {
             var stationary = first.StationaryBlockers;
             var playerStationary = first.PlayerStationaryBlockers;
@@ -348,8 +358,8 @@ public static partial class Game
                 lastStationaryCount = stationary.Count;
             }
             bool separateFixed = !ReferenceEquals(stationary, playerStationary);
-            bool hasAllied = false;
-            if (!separateFixed)
+            bool hasAllied = movingTotems.Count > 0;
+            if (!separateFixed && !hasAllied)
             {
                 for (int i = 0; i < living.Count; i++)
                     if (living[i].Monster.AlliedMinion && LivingCollision.Blocks(living[i].Monster)) { hasAllied = true; break; }
@@ -405,6 +415,11 @@ public static partial class Game
                     index[id] = current.Add(body);
                     if (separatePlayerView && !m.AlliedMinion) playerIndex[id] = playerCurrent.Add(body);
                 }
+            }
+            foreach (var (id, totem) in movingTotems)
+            {
+                var at = totem.Movement!.Path.Position(now);
+                index[id] = current.Add(new(at.X, at.Y, totem.BodySize));
             }
             if (anyCorpses)
             {
