@@ -236,6 +236,9 @@ Players in game read `Mods: loaded <id> …`, `Mods: unloaded <id>` or `Mods: <i
 Gateway's log does with `[mods]`.
 
 - A reload starts the mod's state over: its fields and statics are new. What it saved (its settings, its own files) stays.
+- A mod that writes into its own folder (saved data, a cache, a sound) reloads itself on every write: one unlock that
+  saved three times reloaded the mod three times. Write to `data/mods/<id>/` instead; of `data/mods/` the Gateway
+  watches only the `*.json` files directly in it (the settings, `data/mods/<id>.json`).
 - The assemblies and symbols load from a private disk copy under the system temporary directory, so a build can
   overwrite the originals while the mod runs. Each version loads into a load context that is never unloaded: the runtime
   ignores precompiled code in a collectible one, so an unloaded version stays in memory, inert, until the Gateway

@@ -167,3 +167,9 @@ Build/test evidence is recorded in the local execution ledger under `logs/arcane
 - [Arcane might, wiki revision 1702775](https://www.poewiki.net/w/index.php?title=Arcane_might&oldid=1702775), 2026-09-27, library snapshot 2026-10-13: highest-source rule, exclusions, conditional modifiers and Strength anti-double-dipping.
 - [PoB CalcOffence.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding/blob/16de4b82d57f1c0de6eb40f37143c32d4da36a02/src/Modules/CalcOffence.lua#L650): maximum ratio, INC-only copying with source/flag/condition preservation and explicit Strength anti-double-dipping. Pinned 2.67.2 development / 3.29 fallback; exact 3.29.3b parity unverified.
 - Extracted client tables establish stat identities/values, not authoritative execution order or obtainability. Do not commit extracted data.
+
+## Client data (3.29.3c)
+
+The six `additive_spell_damage_modifiers_apply_to_*` stats are described as "Attacks have N% Arcane Might" (100%, 150%,
+N%, N% while wielding a Wand, retaliation, active skill). `ReminderText` row 452 (`ReminderTextArcaneMight`) holds the
+rule: Increases and Reductions to Spell Damage also apply to Attack Damage at that percentage of their value.

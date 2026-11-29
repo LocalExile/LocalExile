@@ -65,6 +65,12 @@ behaviour; a collapsed/off-screen ascendancy view is not evidence that its start
 
 Runtime `PassiveSkills` has a packed layout with 16-byte foreign-row handles. `AscendancyKey` is at `+0x66`,
 `SkillPointsGranted` at `+0x87`, `IsMultipleChoice` at `+0x8b`, and `IsMultipleChoiceOption` at `+0x8c`.
+In the tables, a multiple-choice node's options do not follow it (Knife in the Back is row 1617, its parent
+Assassination Style 1628); only the graph's links tie them (`passive_graphs`, graphs `normal` and `phrecia`). The Phrecia
+nodes are their own `PassiveSkills` rows (`Id` starting `AscendancyCustom`: 390 in 3.29.3c, beside 379 ordinary
+ascendancy nodes) but point at the same `Ascendancy` rows 0 to 18; each row's `LeagueName` is the Phrecia name.
+Reliquarian (36 nodes) and Luminary (23) also have `Ascendancy` rows; eight Phrecia Harbinger nodes have placeholder
+names (`<<HRB32>>` and the like), and 37 ascendancy nodes grant a skill (`GrantedEffectsPerLevel`).
 The remove-node function `0x141efd490` decrements the ascendancy allocation count (`tree+0x280`) for a node with an
 ascendancy owner; an option also decrements the free-option count (`tree+0x28c`).
 `0x141efd8b0` computes remaining ascendancy points from earned points (`+0x27c`) minus allocated owner nodes plus

@@ -176,6 +176,14 @@ yet confirmed on screen).
   `elemental_overload_rotation_active` is the unique's "every 16 seconds" variant. The window is per skill, as the 3.29
   tree text says ("Skills that have dealt a Critical Strike in the past 8 seconds"); PoB's global flag is a calculator
   limitation.
+- **Keystone rule text (3.29.3c `ReminderText`).** Rows exist for Inner Conviction (145), Hollow Palm Technique (209),
+  Shared Suffering (77) and Conduit (83) as `ReminderTextKeystone*`, and for Lone Messenger as
+  `ReminderTextLoneMessenger` (416, without `Keystone` in its Id). A search of the Ids by name found none for
+  Kineticism, Disciple of Kitava, Nature's Patience or Voracious Flame. Other keystones were not checked.
+- **"Allocates X" on items.** `mod_granted_passive_hash` and `_2` to `_5` are described as `"Allocates {0}"
+  passive_hash`: the value is a node's `PassiveSkillGraphId`. Five generic mods carry them, `GrantedPassive` to
+  `GrantedPassive5` (Mods rows 21489 to 21493: Domain 1, GenerationType 3, values 0 to 0), so an item's own value names
+  the node.
 
 ### Passive tree jewel sockets
 

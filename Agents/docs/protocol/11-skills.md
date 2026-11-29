@@ -2796,6 +2796,9 @@ A blocked crit counts as taken (the wiki's Blocking page: a block does not preve
 Server monsters crit only with a forced `always_crit` mod, so the crit trigger waits for monster critical strikes.
 Their summon's buff is the BuffTemplates row whose `StatsKey` (the stats that give its values) the skill's own stats
 hold; each of the row's BuffDefinitions `StatsKeys` takes the matching value.
+BuffTemplates' fifth data column (0-based index 4, `__col4` in the schema) lists who a template's aura reaches: 1 its
+owner, 2 allies, 3 enemies, 10 minions. A mod's `BuffTemplate1` therefore tells whether its line is for the wearer
+("You and nearby Allies") or for others only ("Nearby Allies").
 The server sends no skill record for them: they have no bar use, and the client shows only the buff.
 The client's cooldown virtual for a skill record (`0x142824b50`, checked against the disassembly at `0x142824c34`)
 returns no recovery when the record's stats hold `skill_cooldown_does_not_tick`, the per-skill form of the Leadership

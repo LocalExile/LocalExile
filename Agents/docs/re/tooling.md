@@ -181,6 +181,15 @@ displayed the supplied tables and art.
   `8C 06` in place of `CC 06` and when supplied without a block header.
 - The bundle header's u32 at offset 16 is 1 in the client's own index. The test index with 0 there closed the client
   during startup, before `[ENGINE] Ready` in the log. With 1 the client loaded the index.
+- In the same contributor's play copy (2026-11-20 to 2026-11-26), rows added to the client's tables, in the archive
+  and in `data/client.db` (which is what the servers read), loaded for `Mods`, `ModType` and `BuffDefinitions`
+  (hundreds of rows) and `BaseItemTypes` (a few currencies, with art converted from PNG: they dropped, stacked and showed
+  it). New `Stats` rows did not: with 948 added the client logged `Stats enum is out of sync` and closed at character
+  select, so a new modifier has to reuse existing stats.
+- A copied row needs its own protocol id: `HASH16` for `Mods`, `WorldAreas` and `ItemVisualIdentity`, `HASH32` for
+  `BaseItemTypes` and `Words`. A row that keeps its template's value is shown as the template. A base type's `HASH32`
+  is MurmurHash2-32 (seed 0) of its `Id` in UTF-8, in every row of the 3.29.3c table; the `HASH16`s are not derived from
+  the `Id`, so a new one only has to be unique.
 - The index's file records are not sorted by hash. A new file's record added at the end, with its path added to its
   directory's block, is found.
 - A directory record's hash is MurmurHash64A (seed `0x1337b33f`) of the lower-case directory path without a trailing
