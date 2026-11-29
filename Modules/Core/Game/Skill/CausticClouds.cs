@@ -155,7 +155,10 @@ public static partial class Game
             DegenLootSource? earliest = null;
             foreach (var ground in state.Grounds)
                 if (ground.Loot is { } loot && ground.Contacts is { } contacts && contacts.TryGetValue(monster, out var contact)
-                    && contact.Start <= sample && sample < ground.End && ActiveDamageGround(ground) && GroundCoversPoint(ground, point))
+                    && contact.Start <= sample && ActiveDamageGround(ground)
+                    && (sample < ground.End && GroundCoversPoint(ground, point)
+                        || ground.Residue is { } residue && residue.TryGetValue(monster, out var mark)
+                            && mark.Since <= sample && sample < mark.Until))
                     earliest = DegenLootSource.Earliest(earliest, new(contact.Start / (double)ProjectileRuntime.QuantaPerSecond, loot));
             return earliest;
         }

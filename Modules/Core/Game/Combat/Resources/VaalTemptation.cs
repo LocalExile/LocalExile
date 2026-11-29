@@ -21,6 +21,7 @@ internal sealed class VaalTemptationState
 
     internal void Add(Player player, ushort skill, double now, double seconds, int perMinute)
     {
+        if (seconds <= 0 || perMinute <= 0) return;
         stacks.Add((++tag, skill, now, now + seconds, perMinute));
         player.Area.Buffs.Set(player.Id, new(BuffRow, player.Id, skill, Values: [(uint)perMinute],
             U68: Buff.Seconds(seconds), Tag: tag));

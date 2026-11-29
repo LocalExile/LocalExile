@@ -80,33 +80,36 @@ public static partial class Game
         {
             if (repeat <= selected) return At(repeat);
             var here = player.Walk.Position(now);
-            var aim = At(selected) with { Target = 0 };
-            long bestScore = long.MaxValue;
-            uint bestTie = uint.MaxValue;
-            foreach (var (id, target) in player.Area.MonstersNear(here, reach))
+            for (int step = selected + 1; step <= repeat; step++)
             {
-                if (!target.Hostile || target.Dead || target.Life == 0 || target.OwnerId is not null || target.WorldHidden) continue;
-                var at = target.Walk.Position(now);
-                if (!SwingInReach(player, target, here, at, reach)) continue;
-                var effects = target.Effects;
-                if (effects[Stat.IgnoredByEnemyTargetSelection] != 0 || effects[Stat.IsTrapObject] != 0
-                    || effects[Stat.IsRemoteMine] != 0 || effects[Stat.IsWaterSphereOwnerId] != 0) continue;
+                var aim = At(step - 1) with { Target = 0 };
+                long bestScore = long.MaxValue;
+                uint bestTie = uint.MaxValue;
+                foreach (var (id, target) in player.Area.MonstersNear(here, reach))
+                {
+                    if (!target.Hostile || target.Dead || target.Life == 0 || target.OwnerId is not null || target.WorldHidden) continue;
+                    var at = target.Walk.Position(now);
+                    if (!SwingInReach(player, target, here, at, reach)) continue;
+                    var effects = target.Effects;
+                    if (effects[Stat.IgnoredByEnemyTargetSelection] != 0 || effects[Stat.IsTrapObject] != 0
+                        || effects[Stat.IsRemoteMine] != 0 || effects[Stat.IsWaterSphereOwnerId] != 0) continue;
 
-                int visits = 0;
-                for (int index = 0; index < repeat; index++)
-                    if (At(index).Target == id) visits++;
-                long x = at.X - (long)initial.At.X, y = at.Y - (long)initial.At.Y;
-                // Native repeat ranking (3.29.3c, 0x141b64ad0): visits, distance from the first aim and a seeded tie.
-                long score = 1000L * visits + bias * (x * x + y * y);
-                uint tie = id ^ (16807u * sequence);
-                if (score > bestScore || score == bestScore && tie >= bestTie) continue;
-                bestScore = score;
-                bestTie = tie;
-                aim = new(id, at);
+                    int visits = 0;
+                    for (int index = 0; index < step; index++)
+                        if (At(index).Target == id) visits++;
+                    long x = at.X - (long)initial.At.X, y = at.Y - (long)initial.At.Y;
+                    // Native repeat ranking (3.29.3c, 0x141b64ad0): visits, distance from the first aim and a seeded tie.
+                    long score = 1000L * visits + bias * (x * x + y * y);
+                    uint tie = id ^ (16807u * sequence);
+                    if (score > bestScore || score == bestScore && tie >= bestTie) continue;
+                    bestScore = score;
+                    bestTie = tie;
+                    aim = new(id, at);
+                }
+                aims[step] = aim;
+                selected = step;
             }
-            aims[repeat] = aim;
-            selected = repeat;
-            return aim;
+            return aims[repeat];
         }
     }
 
