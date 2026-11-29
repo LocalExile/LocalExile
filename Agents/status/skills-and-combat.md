@@ -343,7 +343,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Passive-granted skills and Summon Elemental Relic.
   Docs: [11](../docs/protocol/11-skills.md) §13, [Paladin](../docs/game/paladin.md).
 - Critical hits summon wolves from Pack Mentality or the Cleave/Reave weapon passive, and tigers from Huntleader.
-- Arakaali's Fang (item or passive) and Broodguard use nearby corpses to raise spiders on player kills.
+- Item and passive Raise Spiders use the same nearby corpse selection, including corpses removed from the live monster index.
 - The Shattered Divinity ascendancy passive summons the Greater Harbinger of Directions with its projectile buffs.
 - Equipment-granted Bear Trap, Wintertide Brand, Decoy Totem, Smite, Frostblink, Summon Stone Golem, Convocation,
   Enduring Cry and Intimidating Cry use their existing skill actions. A restored golem retains its equipment source.
