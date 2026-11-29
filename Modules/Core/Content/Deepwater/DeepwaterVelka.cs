@@ -1047,6 +1047,9 @@ public static partial class DeepwaterVelka
         a.Phase = ArenaPhase.Victory;
         a.VictoryAt = now + (velkaLast ? VelkaDeathSeconds : CressieDeathSeconds);
         await ClearStormcalls(player, a);
+        // DeepwaterEelBoss.ot client Function death2: the boss music's ending (SetGlobalAudioParam( DeepwaterBoss, 2 )),
+        // called on Cressie (alive or a corpse), the only one of the two whose .ot has it.
+        await DeepwaterClientCalls.CallOnMonster(player, a.CressieId, DeepwaterClientCalls.EelBossType, "death2", "Allflame Cressie");
     }
 
     static async Task<bool> CheckDualBossState(IModuleContext module, Player player, DeepwaterRun run, ArenaState a, double now)
@@ -1283,6 +1286,11 @@ public static partial class DeepwaterVelka
             if (rightSplash is not null) await SendObjectStates(member, a.RightPool, rightSplash, $"splash={(nextPool == 2 ? 1 : 0)}");
         }
         await BossStates(player, a.CressieId, ("pool", nextPool));
+        // DeepwaterEelBoss.ot's "Pool Leap" client Function eel_dive re-attaches her rider (DetachAllOfType + AddAttached of
+        // DeepwaterBossNoClaws.ao), so only while Velka rides (Phase 1: rider = 1), as she dives into the new pool (G: the
+        // moment; decouple_rider, its pair, is not called: what DecoupleAttachedAO leaves behind is not known).
+        if (a.Phase == ArenaPhase.Phase1)
+            await DeepwaterClientCalls.CallOnMonster(player, a.CressieId, DeepwaterClientCalls.EelBossType, "eel_dive", "Allflame Cressie");
         module.Log($"{CharacterName(player)}: Cressie 0x{a.CressieId:x} swapped to pool {nextPool} ({dest.X}, {dest.Y})");
     }
 
