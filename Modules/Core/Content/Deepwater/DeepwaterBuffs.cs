@@ -143,7 +143,7 @@ internal static class DeepwaterBuffs
     }
 
     // MonsterPacks 3160 (3-8 of CoconutCrabEncounter / NimbleCrabEncounter) at the corpse: normal, the area level,
-    // aggressive (G: the data names only the pack).
+    // aggressive (G: the data names only the pack), each emerging (the crabs' emerge_01: DeepwaterEntrances).
     static async Task SpawnCrabs(IModuleContext module, Player player, (int X, int Y) at)
     {
         if (Packs.Find(CrabPack) is not { } pack) return;
@@ -156,9 +156,13 @@ internal static class DeepwaterBuffs
         {
             if (player.Closed || player.LeavingArea) break;
             if (Monsters.Find(m.Variety.ToString()) is not { Supported: true } variety) continue;
+            var entrance = DeepwaterEntrances.Of(variety);
             uint id = await SpawnMonster(player, variety, level, m.Rarity, m.X, m.Y, log: false,
-                unrisen: false, alone: false, owned: (_, monster) => monster.Aggro = true);
-            if (id != 0) spawned++;
+                unrisen: DeepwaterEntrances.Unrisen(entrance), alone: false, shape: DeepwaterEntrances.Shape(entrance),
+                owned: (_, monster) => monster.Aggro = true);
+            if (id == 0) continue;
+            spawned++;
+            await DeepwaterEntrances.Play(player, id, entrance);
         }
         module.Log($"{CharacterName(player)}: Craiceann's Call brings {spawned} crabs at ({at.X}, {at.Y})");
     }

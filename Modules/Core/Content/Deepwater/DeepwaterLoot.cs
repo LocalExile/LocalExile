@@ -392,6 +392,7 @@ internal static class DeepwaterLoot
             + (strongboxes.Count > 0 ? $", {strongboxes.Count} strongboxes" : "")
             + (monoliths.Count > 0 ? $", {monoliths.Count} monoliths" : "")
             + "; " + string.Join("; ", notes));
+        DeepwaterSpawners.Plan(player, run, log);
         return (strongboxes, monoliths);
     }
 
@@ -489,6 +490,7 @@ internal static class DeepwaterLoot
             // A used Golden Lantern is gone: its .ot has no create state for collected (created so, it would show its
             // idle orb, untargetable); orb_finish played when it was used.
             if (!(thing.Done && thing.Kind == Kind.GoldenLantern)) await Create(player, thing, thing.Id);
+        await DeepwaterSpawners.Show(player, run);
         await SendGauge(player, run);
         GoldenBuffs.Remove(player);
         if (stacks > 0) await SendGoldenBuff(player, stacks);
@@ -735,6 +737,7 @@ internal static class DeepwaterLoot
             }
             case Kind.DrownedOffering:
             {
+                DeepwaterSpawners.CursedDucatAmbush(module, player, run, thing.X, thing.Y);
                 if (await DeepwaterCursedDucats.DropFromOffering(module, player, level) is { } cursedDrop)
                     await Drop(player, thing, [cursedDrop]);
                 else
