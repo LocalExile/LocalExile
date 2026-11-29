@@ -224,6 +224,10 @@ public static class GameEvents
     /// things and their quest view (the NPCs and quest blockers their quest state shows them).</summary>
     public static readonly GameEvent<Func<Player, Task>> PlayerEntered = new();
 
+    /// <summary>A shrine granted the player a timed buff (BuffDefinitions row, its final stats after the player's shrine
+    /// effect modifiers, and its duration in seconds), for the subscribers that pass it on to the player's allies.</summary>
+    public static readonly GameEvent<Func<Player, ushort, IReadOnlyList<(uint Key, int Value)>, double, Task>> ShrineBuffGranted = new();
+
     /// <summary>The player's client finished entering an area (after initial area population, <see cref="PlayerEntered"/>,
     /// and arrival grace setup). Fires once per area connection.</summary>
     public static readonly GameEvent<Func<Player, Task>> ClientReady = new();
@@ -510,6 +514,12 @@ public static class GameEvents
     public static async Task RunPlayerEntered(Player player)
     {
         foreach (var (owner, run) in PlayerEntered.Subscribers(player)) await GameEventOwners.Guard(owner, nameof(PlayerEntered), () => run(player));
+    }
+
+    public static async Task RunShrineBuffGranted(Player player, ushort buffRow, IReadOnlyList<(uint Key, int Value)> stats, double seconds)
+    {
+        foreach (var (owner, run) in ShrineBuffGranted.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(ShrineBuffGranted), () => run(player, buffRow, stats, seconds));
     }
 
     public static async Task RunCharacterAtRest(Player player)
