@@ -39,6 +39,8 @@ public sealed class UltimatumRun
     {
         if (!confirmed || Current != Stage.Choosing || index >= offered.Count) return null;
         ushort chosen = offered[index];
+        if (UltimatumTables.Find(chosen)?.Previous is int previous)
+            active.RemoveAll(h => UltimatumTables.Find(h)?.Row == previous);
         active.Add(chosen); offered.Clear(); Current = Stage.Building;
         return chosen;
     }
@@ -52,6 +54,12 @@ public sealed class UltimatumRun
     }
 
     public bool Killed(uint id) => Current == Stage.Fighting && living.Remove(id) && living.Count == 0;
+
+    public void CancelBuild()
+    {
+        if (Current != Stage.Building) return;
+        Fail();
+    }
 
     public bool Finish(CharacterSaves.SavedItem reward)
     {
@@ -85,6 +93,12 @@ public sealed class UltimatumRun
             || snapshot.Completed < 0 || snapshot.Completed > snapshot.Limit
             || snapshot.Active is null || snapshot.Offered is null || snapshot.Living is null || snapshot.Rewards is null
             || snapshot.Active.Length > 13 || snapshot.Offered.Length > 3
+            || snapshot.Rewards.Length != snapshot.Completed && snapshot.Stage is not (Stage.Failed or Stage.Claimed)
+            || snapshot.Stage is Stage.Complete && snapshot.Completed != snapshot.Limit
+            || snapshot.Stage is Stage.Fighting && snapshot.Living.Length == 0
+            || snapshot.Active.Distinct().Count() != snapshot.Active.Length
+            || snapshot.Offered.Distinct().Count() != snapshot.Offered.Length
+            || snapshot.Living.Any(id => id == 0) || snapshot.Living.Distinct().Count() != snapshot.Living.Length
             || snapshot.Active.Concat(snapshot.Offered).Any(h => UltimatumTables.Find(h) is null)) return null;
         var run = new UltimatumRun(snapshot.Seed, snapshot.Limit, snapshot.Boss)
             { Current = snapshot.Stage, Completed = snapshot.Completed };
