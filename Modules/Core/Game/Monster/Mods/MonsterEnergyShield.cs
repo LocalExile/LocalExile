@@ -152,7 +152,8 @@ public static partial class Game
         if (!MonsterEsStates.TryGetValue(m, out var state) || state.Max == 0 || state.Current >= state.Max) return;
         double delay = MonsterEsBaseRechargeDelaySeconds / Math.Max(0.01, 1 + m.Effects[Stat.EnergyShieldDelayMinusPct] / 100.0);
         if (now < state.LastHitAt + delay) return;
-        double rechargeSeconds = Math.Min(seconds, now - (state.LastHitAt + delay));
+        double rechargeStart = Math.Max(now - seconds, state.LastHitAt + delay);
+        double rechargeSeconds = now - rechargeStart - EnervationOverlap(m, rechargeStart, now);
         if (rechargeSeconds <= 0) return;
         double rate = state.Max * MonsterEsBaseRechargeRatePerSecond
             * Math.Max(0, 1 + m.Effects[Stat.EnergyShieldRechargeRatePlusPct] / 100.0);
