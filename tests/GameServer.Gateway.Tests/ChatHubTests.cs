@@ -1,6 +1,11 @@
+using System.Net;
+using System.Net.Sockets;
 using GameServer.Core.Chat;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using GameServer.Modding;
+using GameServer.Modules.Chat;
+using League = GameServer.Core.Accounts.League;
 
 namespace GameServer.Gateway.Tests;
 
@@ -194,5 +199,230 @@ public class ChatHubTests
         Assert.Null(ChatItems.Wire(Forged(saved with { Sockets = [.. Enumerable.Repeat(new CharacterSaves.SavedSocket(SocketColour.Red), 7)] }), catalog));
         Assert.Null(ChatItems.Wire(Forged(saved with { Sockets = [new(SocketColour.Red)], Links = [2] }), catalog));
         Assert.Equal(item.Wire(), ChatItems.Wire(Forged(saved with { Visual = 0xffff, Name = [0xdeadbeef], AlternateQualityType = 200, GemVariant = 99 }), catalog));
+    }
+
+    sealed class TestModuleContext(string id, Action<string>? log = null) : IModuleContext, IDisposable
+    {
+        readonly ModuleLifetime _lifetime = new(id);
+        public ModManifest Manifest => new(id, "1.0.0", ModKind.Feature, ["Game"], $"{id.ToLowerInvariant()}.dll");
+        public IModuleLifetime Lifetime => _lifetime;
+        public string Folder => "";
+        public void Log(string message) => log?.Invoke(message);
+        public T Settings<T>() => throw new NotSupportedException();
+        public void SaveSettings<T>(T settings) => throw new NotSupportedException();
+        public void ProvideLeagueRules(Func<LeagueRules> rules) { }
+        public void Dispose() => _lifetime.Stop(ex => throw ex);
+    }
+
+    sealed class ChatWireProbe : IAsyncDisposable
+    {
+
+        public static async Task<ChatWireProbe> Open(AreaLayout layout, string name, string leagueOwner)
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var accepting = listener.AcceptTcpClientAsync();
+            var writer = new TcpClient();
+            await writer.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+            var reader = await accepting;
+            var captured = new MemoryStream();
+            var clientCiphers = new ConnectionCiphers(new byte[64], true);
+            var player = new Player(layout, 1, 1)
+            {
+                Instance = new(),
+                Character = { Name = name, Account = name, League = "Standard" },
+                LeagueModule = new(new League("chat-test", "Standard", false, false), new HashSet<string>([leagueOwner])),
+                Connection = { PlayerSent = true, Session = new("chat-test", writer.GetStream(), new ConnectionCiphers(new byte[64], false)) },
+            };
+            player.Connection.Outbox = (bytes, log) => Program.Send(player, bytes, log);
+            var waiters = new List<(byte[] Needle, TaskCompletionSource Tcs)>();
+            var drain = Task.Run(async () =>
+            {
+                byte[] buf = new byte[4096];
+                try
+                {
+                    int n;
+                    while ((n = await reader.GetStream().ReadAsync(buf)) > 0)
+                    {
+                        clientCiphers.Receive.Process(buf.AsSpan(0, n));
+                        lock (captured)
+                        {
+                            captured.Write(buf, 0, n);
+                            if (waiters.Count > 0 && captured.TryGetBuffer(out var seg))
+                            {
+                                var span = seg.AsSpan();
+                                for (int i = waiters.Count - 1; i >= 0; i--)
+                                {
+                                    if (span.IndexOf(waiters[i].Needle) >= 0)
+                                    {
+                                        waiters[i].Tcs.TrySetResult();
+                                        waiters.RemoveAt(i);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            });
+            return new(writer, reader, player, captured, waiters, drain);
+        }
+
+        readonly List<(byte[] Needle, TaskCompletionSource Tcs)> _waiters;
+
+        ChatWireProbe(TcpClient writer, TcpClient reader, Player player, MemoryStream captured,
+            List<(byte[] Needle, TaskCompletionSource Tcs)> waiters, Task drain)
+        {
+            _writer = writer;
+            _reader = reader;
+            _player = player;
+            _captured = captured;
+            _waiters = waiters;
+            _drain = drain;
+        }
+
+        readonly TcpClient _writer, _reader;
+        readonly Player _player;
+        readonly MemoryStream _captured;
+        readonly Task _drain;
+
+        public Player Player => _player;
+
+        public Task WaitForAsync(byte[] needle, TimeSpan timeout)
+        {
+            TaskCompletionSource tcs;
+            lock (_captured)
+            {
+                if (_captured.TryGetBuffer(out var seg) && seg.AsSpan().IndexOf(needle) >= 0)
+                    return Task.CompletedTask;
+                tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                _waiters.Add((needle, tcs));
+            }
+            return tcs.Task.WaitAsync(timeout);
+        }
+
+        public async Task<byte[]> Finish()
+        {
+            try { _writer.Client.Shutdown(SocketShutdown.Send); } catch { }
+            await _drain;
+            lock (_captured) return _captured.ToArray();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _player.Closed = true;
+            _writer.Dispose();
+            await _drain;
+            _reader.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Entered_establishes_and_rebinds_chat_session_when_no_channels_joined()
+    {
+        const string chatOwner = "Chat";
+        using var remote = new ChatServer(IPAddress.Loopback, 0);
+        remote.Start();
+        var connected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string charName = "NoChan" + Guid.NewGuid().ToString("N")[..8];
+        using var chatContext = new TestModuleContext(chatOwner, msg =>
+        {
+            if (msg.Contains($"{charName}: on chat server 127.0.0.1:{remote.Port}", StringComparison.Ordinal))
+                connected.TrySetResult();
+        });
+        var layout = new AreaLayout(1, "1_1_1", 100, 100, 50, 50, (_, _) => true, []);
+        ChatWireProbe? first = null, second = null;
+        IDisposable? route = null;
+        try
+        {
+            route = ChatRoutes.Use(chatOwner, "127.0.0.1", remote.Port);
+            new ChatModule().Load(chatContext);
+            first = await ChatWireProbe.Open(layout, charName, chatOwner);
+            await GameEvents.RunPlayerEntered(first.Player);
+            await connected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            byte[] expectedOnline = InstanceChat.ChatLine("Connected to the online chat server.");
+            await first.WaitForAsync(expectedOnline, TimeSpan.FromSeconds(5));
+            byte[] firstBytes = await first.Finish();
+            Assert.True(firstBytes.AsSpan().IndexOf(expectedOnline) >= 0);
+            Assert.True(firstBytes.AsSpan().IndexOf([(byte)(InstanceChat.ChannelJoinedId >> 8), (byte)(InstanceChat.ChannelJoinedId & 0xff)]) < 0);
+
+            // Re-entering a new area with still 0 joined channels must update Session.Player to the new Player.
+            first.Player.LeavingArea = true;
+            first.Player.Closed = true;
+            await GameEvents.RunPlayerLeaving(first.Player, "area change");
+            second = await ChatWireProbe.Open(layout, charName, chatOwner);
+            await GameEvents.RunPlayerEntered(second.Player);
+
+            route.Dispose();
+            route = null;
+            byte[] expectedLocal = InstanceChat.ChatLine("Connected to the local chat server.");
+            await second.WaitForAsync(expectedLocal, TimeSpan.FromSeconds(5));
+            byte[] secondBytes = await second.Finish();
+            Assert.True(secondBytes.AsSpan().IndexOf(expectedLocal) >= 0);
+        }
+        finally
+        {
+            route?.Dispose();
+            if (first is not null) await first.DisposeAsync();
+            if (second is not null) await second.DisposeAsync();
+            GameEventOwners.Release(chatOwner, GameEventOwners.ModuleRank);
+        }
+    }
+
+    [Fact]
+    public async Task Local_whisper_delivers_directly_with_remote_route_separate_buffers_and_dnd_autoreply()
+    {
+        const string chatOwner = "Chat";
+        using var remote = new ChatServer(IPAddress.Loopback, 0);
+        remote.Start();
+        using var route = ChatRoutes.Use(chatOwner, "127.0.0.1", remote.Port);
+        using var chatContext = new TestModuleContext(chatOwner);
+        var layout = new AreaLayout(1, "1_1_1", 100, 100, 50, 50, (_, _) => true, []);
+        ChatWireProbe? alpha = null, beta = null;
+        IDisposable? dndScope = null;
+        try
+        {
+            new ChatModule().Load(chatContext);
+            string alphaName = "WhisperA" + Guid.NewGuid().ToString("N")[..6];
+            string betaName = "WhisperB" + Guid.NewGuid().ToString("N")[..6];
+            alpha = await ChatWireProbe.Open(layout, alphaName, chatOwner);
+            beta = await ChatWireProbe.Open(layout, betaName, chatOwner);
+            Program.InGame.TryAdd(alpha.Player, 0);
+            Program.InGame.TryAdd(beta.Player, 0);
+
+            byte[] whisperPacket = new LoginWriter().U16(InstanceChat.ChatId).WStr($"@{betaName} hi there").U8(0).ToArray();
+            await Game.OnClientMessages([(InstanceChat.ChatId, whisperPacket)], [], alpha.Player);
+
+            // Enable DND on beta and send a second whisper; beta must not receive it and alpha must get an autoreply.
+            bool betaDnd = true;
+            dndScope = GameEvents.ChatAvailabilityQuery.Add(chatOwner, p =>
+                ReferenceEquals(p, beta.Player) && betaDnd ? new ChatAvailability(false, "", true, "In a boss fight") : null);
+            byte[] dndPacket = new LoginWriter().U16(InstanceChat.ChatId).WStr($"@{betaName} while dnd").U8(0).ToArray();
+            await Game.OnClientMessages([(InstanceChat.ChatId, dndPacket)], [], alpha.Player);
+
+            byte[] alphaBytes = await alpha.Finish();
+            byte[] betaBytes = await beta.Finish();
+
+            Assert.True(alphaBytes.AsSpan().IndexOf(InstanceChat.ChatLine("hi there", "@" + betaName, InstanceChat.WhisperSentFlag)) >= 0);
+            Assert.True(betaBytes.AsSpan().IndexOf(InstanceChat.ChatLine("hi there", "@" + alphaName)) >= 0);
+            Assert.True(alphaBytes.AsSpan().IndexOf(InstanceChat.ChatLine("In a boss fight", "@" + betaName, InstanceChat.AutoReplyFlag)) >= 0);
+            Assert.True(betaBytes.AsSpan().IndexOf(InstanceChat.ChatLine("while dnd", "@" + alphaName)) < 0);
+        }
+        finally
+        {
+            dndScope?.Dispose();
+            if (alpha is not null)
+            {
+                Program.InGame.TryRemove(alpha.Player, out _);
+                await alpha.DisposeAsync();
+            }
+            if (beta is not null)
+            {
+                Program.InGame.TryRemove(beta.Player, out _);
+                await beta.DisposeAsync();
+            }
+            GameEventOwners.Release(chatOwner, GameEventOwners.ModuleRank);
+        }
     }
 }
