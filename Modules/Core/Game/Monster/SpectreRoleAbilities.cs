@@ -48,6 +48,8 @@ public static partial class Game
         if (SpectreVarietyStartsWith(fighter, SerpentWarrior))
             return defensive ? SpectreShoulderMortar(ability.Effect)
                 && distance >= GolemStat(ability.Stats, Stat.ProjectileMinimumRange) : ability.Effect == SerpentSword;
+        if (SpectreVarietyStartsWith(fighter, "Metadata/Monsters/LeagueBetrayal/BetrayalSecretPolice2"))
+            return ability.Effect == SecretPoliceDaggersCast;
         return ability.Effect is not (SerpentShroud or NavalCannonImpact
             or AstralProjectileImpact or AstralMineImpact or PustuleImpact
             or SecretPoliceDagger1 or SecretPoliceDagger2 or SecretPoliceDagger3
