@@ -113,7 +113,7 @@ public sealed partial class DeepwaterModule
     {
         var modPlayer = PlayerOf(player);
         var state = _states.GetOrCreateValue(modPlayer);
-        (state.Locker, state.Portal, state.LockerOpen, state.DeckSpawned) = (0, 0, false, false);
+        (state.Locker, state.Portal, state.Locator, state.LockerOpen, state.DeckSpawned) = (0, 0, 0, false, false);
         (state.Armed, state.ArmedPlan, state.PortalOpenAt, state.Confirm) = (null, null, 0, null);
         if (modPlayer.AreaId != HubId) return;
         await PopulateDeck(module, player, state);
@@ -143,9 +143,12 @@ public sealed partial class DeepwaterModule
         if (lines.FirstOrDefault(o => o.Type == DeepwaterLocker.ChartLocker) is { } locker
             && await SpawnStateObject(module, player, locker, "open", 0) is { } l)
             (state.Locker, state.LockerAt, state.LockerReach) = (l.Id, (locker.X, locker.Y), l.Reach);
+        // Created open (its create_state pose) when another member's run waits at it.
+        int ready = DeckPortalReady(player);
         if (lines.FirstOrDefault(o => o.Type == ChartPortal) is { } portal
-            && await SpawnStateObject(module, player, portal, "ready", 0) is { } p)
+            && await SpawnStateObject(module, player, portal, "ready", ready) is { } p)
             (state.Portal, state.PortalAt, state.PortalReach) = (p.Id, (portal.X, portal.Y), OffFloorReach(player, (portal.X, portal.Y), p.Reach));
+        await SpawnDeckProps(module, player, state, ready);
         await DeepwaterCrafting.SpawnVats(module, player, HubOwner(player));
         await DeepwaterProgression.SpawnHub(module, player);
         await DeepwaterUpgrades.SpawnBenchProps(module, player);
@@ -195,11 +198,16 @@ public sealed partial class DeepwaterModule
             $"0x02bc {type.Split('/')[^1]} 0x{id:x} {name} = {value}");
     }
 
-    /// <summary>The deck's Bathysphere <c>ready</c>: 0 closed, 1 opening, 2 open (G for 2's use).</summary>
+    /// <summary>The deck's Bathysphere <c>ready</c>: 0 closed, 1 opening, 2 open (G for 2's use), with its minimap locator,
+    /// for every member on this deck (each has the deck's objects of its own), so a party sees the one Bathysphere open.</summary>
     internal async Task SetPortalReady(Player player, int ready)
     {
-        if (_states.TryGetValue(PlayerOf(player), out var state) && state.Portal != 0)
-            await SetState(player, state.Portal, ChartPortal, "ready", ready);
+        foreach (var member in DeepwaterLoot.Members(player))
+        {
+            if (!IsOnDeck(member) || !_states.TryGetValue(PlayerOf(member), out var state)) continue;
+            if (state.Portal != 0) await SetState(member, state.Portal, ChartPortal, "ready", ready);
+            if (state.Locator != 0) await SetState(member, state.Locator, ChartPortalLocator, "ready", ready);
+        }
     }
 
     /// <summary>A click on the deck's Chart Locker or Bathysphere; false for another object.</summary>

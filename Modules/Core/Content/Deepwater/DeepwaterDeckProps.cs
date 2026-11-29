@@ -1,0 +1,96 @@
+using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Terrain.Generation;
+using GameServer.Modding;
+
+namespace GameServer.Modules.Deepwater;
+
+// The deck's server-only scenery (BaseEvents server_only: the client has these only when the server creates them):
+// BoatZoom (the deck's camera zoom and speed, on its initial position), GhostflameExhaust and GhostflamePipes (what the
+// Bathysphere's ready 1 animates with ForEachInRangeOfType before its 1.3 s delayed opening) and ChartPortalLocator (the
+// Bathysphere's minimap icon, shown 1.3 s after ready 1). hub.arm places all but the pipes, which are a tile object of
+// DeepwaterHubBoat.tdt (record DeepwaterHubBoat_UpperDeckPipes_exact). The BlankSockets beside the Bathysphere are not
+// created: BlankSocket.ao is an empty sound-loop rig, and the only thing their places point to is a rope beam
+// (coastbathysphere.ot preloads Batysphere/rope_beam.ao) that no script creates; a beam needs MakeBeam, not mapped.
+public sealed partial class DeepwaterModule
+{
+    const string BoatZoom = "Metadata/Terrain/Leagues/Deepwater/Objects/BoatZoom";
+    const string GhostflameExhaust = "Metadata/Terrain/Leagues/Deepwater/Objects/GhostflameExhaust";
+    /// <summary>The upper deck's pipes (UpperDeckPipes.ao, shared state <c>hide</c>: 1 stops rendering them). The type is not
+    /// in client.db's object_types, so its components are the .ot's own, in order.</summary>
+    const string GhostflamePipes = "Metadata/Terrain/Leagues/Deepwater/Objects/GhostflamePipes";
+    const string GhostflamePipesModel = "Metadata/Terrain/Leagues/Deepwater/UpperDeckPipes/UpperDeckPipes.ao";
+    static readonly string[] PipesComponents = ["Positioned", "BaseEvents", "Animated", "StateMachine"];
+    /// <summary>The Bathysphere's minimap icon (MinimapIcon DeepwaterExtract): hidden at <c>ready</c> 0, shown 1.3 s after 1
+    /// and at once when created at 1 or 2. Its room line has no model of its own (Animated {}): it takes the line's.</summary>
+    internal const string ChartPortalLocator = "Metadata/Terrain/Doodads/Leagues/Deepwater/ChartPortalLocator";
+
+    /// <summary>Creates the deck's server-only scenery and the Bathysphere's locator at <paramref name="ready"/>.</summary>
+    async Task SpawnDeckProps(IModuleContext module, Player player, State state, int ready)
+    {
+        var level = player.Layout.Level;
+        var rooms = level?.RoomObjects ?? [];
+        var tiles = level?.TileQuestObjects ?? [];
+        bool pipes = false;
+        foreach (var o in rooms)
+        {
+            if (o.Type is BoatZoom or GhostflameExhaust) await SpawnProp(module, player, o, null, null, null);
+            else if (o.Type == GhostflamePipes) pipes |= await SpawnProp(module, player, o, PipesComponents, PipesStates(), GhostflamePipesModel) != 0;
+        }
+        if (!pipes)
+            foreach (var o in tiles)
+                if (o.Type == GhostflamePipes) await SpawnProp(module, player, o, PipesComponents, PipesStates(), GhostflamePipesModel);
+        state.Locator = 0;
+        if (rooms.FirstOrDefault(o => o.Type == ChartPortalLocator) is { } locator
+            && await SpawnStateObject(module, player, locator, "ready", ready) is { } l)
+            state.Locator = l.Id;
+    }
+
+    static StateMachineData PipesStates() =>
+        ObjectTypes.All().Where(t => t.Type == GhostflamePipes).Select(t => ObjectTypes.StateMachine(t.Row, ObjectTypes.SharedStates())).FirstOrDefault()
+        ?? new StateMachineData([0], 0, ["hide"]);
+
+    /// <summary>A server-only scenery object at its line: the type's components (or <paramref name="fallback"/> for one
+    /// client.db does not describe), its StateMachine's defaults, the line's height and scale, and the line's model when
+    /// it is not the type's own. 0 when it cannot be written (logged once per entry).</summary>
+    static async Task<uint> SpawnProp(IModuleContext module, Player player, PlacedTileObject at, IReadOnlyList<string>? fallback,
+        StateMachineData? states, string? ownModel)
+    {
+        var modPlayer = PlayerOf(player);
+        var info = QuestObjectTypes.Find(at.Type);
+        var components = info?.Components ?? fallback;
+        if (components is null || components.Count == 0)
+        {
+            module.Log($"{modPlayer.Character}: {at.Type} has no components to write; not created");
+            return 0;
+        }
+        if (components.Contains("StateMachine"))
+            states ??= ObjectTypes.All().Where(t => t.Type == at.Type).Select(t => ObjectTypes.StateMachine(t.Row, ObjectTypes.SharedStates())).FirstOrDefault();
+        if (!QuestObject.CanSerialize(components, states is not null))
+        {
+            module.Log($"{modPlayer.Character}: {at.Type} is not an object the server writes ({string.Join(", ", components)})");
+            return 0;
+        }
+        string? own = info?.AnimatedModel ?? ownModel;
+        string? model = string.IsNullOrEmpty(at.Model) || string.Equals(at.Model, own, StringComparison.OrdinalIgnoreCase) ? null : at.Model;
+        uint id = player.TakeObjectId();
+        var blob = new QuestObject(at.X, at.Y, components, at.Rotation, float.IsNaN(at.Z) ? null : at.Z, model)
+        {
+            StateMachine = components.Contains("StateMachine") ? states : null,
+            Scale = at.Scale > 0f && !float.IsNaN(at.Scale) ? at.Scale : 1f,
+        }.Blob();
+        if (!await global::Game.SendWorldCreate(modPlayer, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(at.Type), blob),
+            $"0x02bb {at.Type.Split('/')[^1]} 0x{id:x} at ({at.X}, {at.Y})")) return 0;
+        await global::Game.SendWorldRecord(modPlayer, id, InstanceProtocol.EnterWakeZone(id));
+        return id;
+    }
+
+    /// <summary>The Bathysphere's <c>ready</c> as another member's armed run left it (DeepwaterStart): 1 while it opens, 2
+    /// once open, 0 when no member on this deck has a run armed. A second party member arriving then sees it open.</summary>
+    int DeckPortalReady(Player player)
+    {
+        foreach (var member in DeepwaterLoot.Members(player))
+            if (member != player && IsOnDeck(member) && _states.TryGetValue(PlayerOf(member), out var other) && other.Armed is not null)
+                return other.PortalOpenAt > 0 ? 1 : 2;
+        return 0;
+    }
+}

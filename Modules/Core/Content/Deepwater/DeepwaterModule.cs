@@ -102,6 +102,8 @@ public sealed partial class DeepwaterModule : IModule
         public bool CoastIntroPlayed;
         // The deck's Chart Locker and Bathysphere (DeepwaterHub / PseudoHub).
         public uint Locker, Portal;
+        /// <summary>The Bathysphere's minimap locator (ChartPortalLocator), mirroring the portal's <c>ready</c>.</summary>
+        public uint Locator;
         public (int X, int Y) LockerAt, PortalAt;
         public int LockerReach, PortalReach;
         public bool LockerOpen, DeckSpawned;
