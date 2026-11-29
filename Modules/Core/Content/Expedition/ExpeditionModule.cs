@@ -38,6 +38,7 @@ public sealed class ExpeditionModule : IModule
         GameEvents.Drops.Add(id, encounter.Drops);
         GameEvents.GroundItemPreparing.Add(id, ExpeditionLogbooks.Prepare);
         GameEvents.ObjectUse.Add(id, encounter.OnUse);
+        GameEvents.ChestsOpened.Add(id, encounter.OpenNear);
         GameEvents.Packet(InstanceRulesets.ActionId).Add(id, encounter.RulesetAction);
     }
 

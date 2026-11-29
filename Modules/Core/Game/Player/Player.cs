@@ -729,12 +729,19 @@ public static partial class Game
     // A spell's cast time from the player's stats, the skill's own and the two merged (a skill graph's rule reads them).
     static SpellCastTiming? SpellTiming(Player player, int effect, Func<uint, int> playerStat, Func<uint, int> own, Func<uint, int> merged)
     {
-        int speed = playerStat(Stat.CastSpeedPlusPct) + own(Stat.BaseCastSpeedPlusPct);
-        speed += BrandCastSpeedBonusPct(player, effect, playerStat, own)
-            + TaggedCastSpeedBonusPct(player, effect, playerStat, own);
-        speed = FinalCastSpeedPct(merged, player, speed);
+        var skills = SkillsFor(player);
+        bool unmodified = own(Stat.SpellCastTimeCannotBeModified) != 0
+            || SpellCastTiming.IsCastTimeUnmodified(skills, effect);
+        int speed = 0;
+        if (!unmodified)
+        {
+            speed = playerStat(Stat.CastSpeedPlusPct) + own(Stat.BaseCastSpeedPlusPct);
+            speed += BrandCastSpeedBonusPct(player, effect, playerStat, own)
+                + TaggedCastSpeedBonusPct(player, effect, playerStat, own);
+            speed = FinalCastSpeedPct(merged, player, speed);
+        }
         return own(Stat.BaseSpellCastTimeMsOverride) is int basis and > 0
-            ? SpellCastTiming.Calculate(basis, speed) : SpellCastTiming.ForSkill(SkillsFor(player), effect, speed);
+            ? SpellCastTiming.Calculate(basis, speed) : SpellCastTiming.ForSkill(skills, effect, speed);
     }
 
     static int TaggedCastSpeedBonusPct(Player player, int effect, Func<uint, int> playerStat, Func<uint, int> own)
@@ -1942,16 +1949,18 @@ public static partial class Game
     // Devout of Garukhan's while-moving evasion and regeneration as finals, again when a walk starts or ends, for a
     // character with a while-moving stat. The client steps its pools from life/mana_recovery_per_minute and does not
     // derive them from the raw stats (re/recovery-timing.md), so the panel and that prediction follow the walk.
-    static readonly uint[] WhileMovingInputs = [Stat.EvasionRatingPlusPctWhileMoving,
+    static readonly uint[] WhileMovingInputs = [Stat.EvasionRatingPlusPctWhileMoving, Stat.ArmourPlusPctWhileStationary,
         Stat.LifeRegenerationRatePerMinutePctWhileMoving, Stat.ManaRegenerationRatePlusPctWhileMoving];
-    static readonly uint[] WhileMovingFinals = [Stat.EvasionRating, Stat.LifeRecoveryPerMinute,
+    static readonly uint[] WhileMovingFinals = [Stat.PhysicalDamageReductionRating, Stat.PhysicalDamageReductionRatingPlusPct,
+        Stat.EvasionRating, Stat.LifeRecoveryPerMinute,
         Stat.TotalLifeRecoveryPerMinuteFromRegeneration, Stat.ManaRecoveryPerMinute, Stat.TotalManaRecoveryPerMinuteFromRegeneration,
         Stat.EnergyShieldRecoveryPerMinute, Stat.TotalEnergyShieldRecoveryPerMinuteFromRegeneration];
 
     public static Task SendWhileMovingStats(Player player) =>
-        !player.Pools.WhileMovingStats ? Task.CompletedTask : Send(player, [], null, atGate: () =>
+        !player.Pools.WhileMovingStats && !HasMovingConditionalPools(player) ? Task.CompletedTask : Send(player, [], null, atGate: () =>
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return null;
+            EnsureConditionalItemPools(player);
             var stats = CharacterPlayerStats(player);
             // A row the stationary panel omits (no life regeneration) goes as 0, so the client stops predicting it.
             return PlayerStatsUpdateAtGate(player, [.. WhileMovingFinals.Select(n => (n)).OfType<uint>()

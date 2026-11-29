@@ -78,11 +78,18 @@ public static class WeaponTypeDamage
 
     /// <summary>The same rows for a damaging ailment of that hand: the ailment-only ids join the common bucket and the
     /// two-handed melee ailment row joins the physical one.</summary>
-    public static (int Any, HitIncreases Extra) Ailment(int weaponType, Func<uint, int> get)
+    public static (int Any, HitIncreases Extra) Ailment(int weaponType, Func<uint, int> get) =>
+        Ailment(weaponType, get, offHand: false);
+
+    public static (int Any, HitIncreases Extra) Ailment(int weaponType, Func<uint, int> get, bool offHand)
     {
         var families = FamiliesOf(weaponType);
         bool twoHanded = TwoHanded(weaponType);
-        return (Any(families, twoHanded, get, ailment: true), Extra(families, twoHanded, get, ailment: true));
+        long any = Any(families, twoHanded, get, ailment: true);
+        if (!offHand && weaponType is not (WeaponTypeStats.EmptyHand or WeaponTypeStats.Shield)
+            && get(Stat.IsDualWielding) != 0)
+            any += get(Stat.MainHandDamagePlusPctWhileDualWielding);
+        return (ActorScale.Saturate(any), Extra(families, twoHanded, get, ailment: true));
     }
 
     static readonly DamageType[] DamageTypeFamilies = [DamageType.Fire, DamageType.Cold, DamageType.Lightning];

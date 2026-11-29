@@ -36,6 +36,17 @@ public sealed record ItemMod(ModSection Section, ushort Hash, IReadOnlyList<int>
 }
 
 /// <summary>
+/// Optional per-item wire extension for the <c>Mods</c> component (<c>0x1421e6050</c>): flag-only bits plus raw bytes
+/// written at the component's extension slots (flag bit 6 before <c>RelicStyle</c>, and flag bit 7 between
+/// <c>MagicProperties</c> and <c>MemoryStrands</c>). Core masks out its own flag bits and derives bits 6 and 7 strictly
+/// from whether their byte arrays are non-empty, preventing wire stream desyncs.
+/// </summary>
+public readonly record struct ItemModsWireExtension(
+    ushort ExtraFlags = 0,
+    byte[]? BeforeRelic = null,
+    byte[]? AfterMagicProperties = null);
+
+/// <summary>
 /// An item as the client deserializes it (Agents/docs/protocol/05-inventories-and-ui.md §6). The type is a BaseItemTypes
 /// row: <see cref="TypeHash"/> is its HASH32 (MurmurHash2 of the Id, <see cref="InstanceEntities.ObjectTypeHash"/>),
 /// which the client looks up in Metadata/ItemTypeRegister; <see cref="Components"/> are the type's components from its
@@ -190,9 +201,9 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// precedence over <see cref="NameWords"/> when non-null.</summary>
     public string? CustomName { get; init; }
 
-    /// <summary>Server-side data a module keeps with this item (never sent to the client): what a module's item needs to
-    /// remember beyond its mods, keyed by the module. Saved with the item.</summary>
-    public IReadOnlyDictionary<string, string>? ContentData { get; init; }
+    /// <summary>Server-side data a module or mod keeps with this item (never sent directly to the client): what an item
+    /// needs to remember beyond its mods, keyed by the owner. Saved with the item.</summary>
+    public IReadOnlyDictionary<string, string>? ContentData { get; init => field = Owned.StringMap(value); }
 
     /// <summary>The MapKey component's optional fields (<see cref="MapKeyData"/>); null for a plain map key.</summary>
     public MapKeyData? MapKey { get; init; }
@@ -219,15 +230,25 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// mods; without it 0 is sent. <see cref="RequiredLevel"/> overrides it for one item.</summary>
     public static Func<Item, int>? LevelRequirementOf { get; set; }
 
+    /// <summary>Optional <c>Mods</c>-component wire extension for an item (flag-only bits, pre-relic bit-6 bytes, and
+    /// post-<c>MagicProperties</c> bit-7 bytes). Wired by the Gateway to <c>GameEvents.ItemModsWire</c>.</summary>
+    public static Func<Item, ItemModsWireExtension>? ModsWireOf { get; set; }
+
+    /// <summary>Optional extra mods appended when serializing <see cref="MagicProperties"/> (without mutating
+    /// <see cref="Mods"/> or persisting derived mods). Wired by the Gateway to <c>GameEvents.ItemExtraMods</c>.</summary>
+    public static Func<Item, IReadOnlyList<ItemMod>?>? ExtraModsOf { get; set; }
+
     /// <summary>This item's recorded level requirement, instead of <see cref="LevelRequirementOf"/>.
-    /// Modifier or socket replacement invalidates the recorded value so subsequent crafting recalculates it.</summary>
+    /// Modifier, socket or content-data replacement invalidates the recorded value so subsequent crafting recalculates it.</summary>
     int? requiredLevel;
     IReadOnlyList<ItemMod>? requiredLevelMods;
     IReadOnlyList<ItemSocket>? requiredLevelSockets;
+    IReadOnlyDictionary<string, string>? requiredLevelContentData;
     public int? RequiredLevel
     {
-        get => ReferenceEquals(Mods, requiredLevelMods) && ReferenceEquals(Sockets, requiredLevelSockets) ? requiredLevel : null;
-        init { requiredLevel = value; requiredLevelMods = Mods; requiredLevelSockets = Sockets; }
+        get => ReferenceEquals(Mods, requiredLevelMods) && ReferenceEquals(Sockets, requiredLevelSockets)
+            && ReferenceEquals(ContentData, requiredLevelContentData) ? requiredLevel : null;
+        init { requiredLevel = value; requiredLevelMods = Mods; requiredLevelSockets = Sockets; requiredLevelContentData = ContentData; }
     }
 
     public static bool CanSerialize(IEnumerable<string> components) => components.All(Supported.Contains);
@@ -284,12 +305,23 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 // incubator; bit 5 synthetic; bit 6 incubator; bit 7 a 0x1c8 record; bit 10 vestigial), the base magic
                 // properties 0x142208700 (MagicProperties), u8, u8.
                 case "Mods":
-                    w.U8(ItemLevel).U8((byte)Math.Clamp(RequiredLevel ?? LevelRequirementOf?.Invoke(this) ?? 0, 0, 255))
-                        .U16((ushort)((Mirrored ? 0x2 : 0) | (Split ? 0x4 : 0) | (Synthesised ? 0x20 : 0) | (Foreseeing ? 0x100 : 0)
-                            | (Foulborn ? 0x200 : 0) | (RelicStyle is not null ? 0x10 : 0) | (Vestigial ? 0x400 : 0)));
+                {
+                    const ushort coreAndSlotFlags = 0x0002 | 0x0004 | 0x0010 | 0x0020 | 0x0040 | 0x0080 | 0x0100 | 0x0200 | 0x0400;
+                    ItemModsWireExtension ext = ModsWireOf is { } modsWire ? modsWire(this) : default;
+                    byte[]? beforeRelic = ext.BeforeRelic is { Length: > 0 } br ? br : null;
+                    byte[]? afterMagic = ext.AfterMagicProperties is { Length: > 0 } am ? am : null;
+                    ushort flags = (ushort)((Mirrored ? 0x2 : 0) | (Split ? 0x4 : 0) | (Synthesised ? 0x20 : 0)
+                        | (Foreseeing ? 0x100 : 0) | (Foulborn ? 0x200 : 0) | (RelicStyle is not null ? 0x10 : 0)
+                        | (Vestigial ? 0x400 : 0) | (beforeRelic is not null ? 0x40 : 0) | (afterMagic is not null ? 0x80 : 0)
+                        | (ext.ExtraFlags & ~coreAndSlotFlags));
+                    w.U8(ItemLevel).U8((byte)Math.Clamp(RequiredLevel ?? LevelRequirementOf?.Invoke(this) ?? 0, 0, 255)).U16(flags);
+                    if (beforeRelic is not null) w.Bytes(beforeRelic);
                     if (RelicStyle is byte relic) w.U8(relic);
-                    MagicProperties(w); w.U8(MemoryStrands).U8(Intangibility);
+                    MagicProperties(w);
+                    if (afterMagic is not null) w.Bytes(afterMagic);
+                    w.U8(MemoryStrands).U8(Intangibility);
                     break;
+                }
                 case "Quality": w.U8(AlternateQualityType is null ? Quality : (byte)0); break; // 0x1424b5720
                 // The transformed original uses an unframed ordinary item payload.
                 case "Transformed":
@@ -379,9 +411,14 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// bit 5. A mod (0x142436e50): u16 Mods.dat HASH16 (unknown → "Deserialised a mod that we don't recognise"), then a
     /// signed compact (0x141e4c7e0) per stat of the row.
     /// </summary>
-    void MagicProperties(BlobWriter w) =>
-        global::GameServer.Core.Protocol.Instance.MagicProperties.Write(w, (byte)Rarity, Identified, Mods, nameWords: NameWords, customName: CustomName, u7a: FracturedCount,
+    void MagicProperties(BlobWriter w)
+    {
+        IReadOnlyList<ItemMod> mods = Mods;
+        if (ExtraModsOf?.Invoke(this) is { Count: > 0 } extra)
+            mods = mods.Count == 0 ? extra : [.. mods, .. extra];
+        global::GameServer.Core.Protocol.Instance.MagicProperties.Write(w, (byte)Rarity, Identified, mods, nameWords: NameWords, customName: CustomName, u7a: FracturedCount,
             alternateQualityType: AlternateQualityType, alternateQuality: Quality);
+    }
 
     /// <summary>The item as inventories and other messages carry it (0x1421f2b40 / 0x1421f2c30): u16 big-endian length,
     /// then <see cref="Payload"/>.</summary>

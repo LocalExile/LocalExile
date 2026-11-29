@@ -299,11 +299,16 @@ public static partial class Game
         var auras = current.Where(a => a.Template != PassiveBuffAuras.BlindTemplate).ToList();
         int? blindRadius = PassiveBuffAuras.BlindRadius(current);
         var playerStats = CharacterPlayerStats(player);
-        // The influenced blind and unique intimidate BuffTemplates use 35 and 25 cells respectively.
+        // The influenced blind and unique intimidate BuffTemplates use 35 and 25 cells respectively;
+        // Rage Mastery's nearby_enemies_are_intimidated_while_you_have_rage uses 60 cells (6 metres).
         if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreBlinded) > 0)
             blindRadius = Math.Max(blindRadius ?? 0, 35);
-        if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreIntimidated) > 0)
-            auras.Add(new(0, "NearbyEnemiesAreIntimidatedUnique__1", IntimidatedBuffRow, 25, [3], []));
+        int intimidateRadius = StatOf(playerStats, Stat.VirtualNearbyEnemiesAreIntimidated) > 0 ? 25 : 0;
+        if (StatOf(playerStats, Stat.NearbyEnemiesAreIntimidatedWhileYouHaveRage) > 0
+            && StatOf(playerStats, Stat.CurrentRage) > 0)
+            intimidateRadius = Math.Max(intimidateRadius, 60);
+        if (intimidateRadius > 0)
+            auras.Add(new(0, "NearbyEnemiesAreIntimidatedUnique__1", IntimidatedBuffRow, intimidateRadius, [3], []));
         bool alive = player.PlayerLife > 0;
         bool nearbyChill = alive && (playerStats.GetValueOrDefault(Stat.NearbyEnemiesAreChilled) != 0
             || playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesAreChilled) != 0);
