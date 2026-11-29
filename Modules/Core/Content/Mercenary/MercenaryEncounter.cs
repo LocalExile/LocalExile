@@ -1115,7 +1115,9 @@ public sealed partial class MercenaryModule
                     Skills = run.Skills,
                     Dead = false,
                     ReviveCost = MercenaryTables.ReviveGoldCost(run.Level, build.Infamous),
-                    RemainingAreas = isMap ? 0 : 3, // Current map only (expires on leaving map), or 3 campaign zones
+                    // 3.29 (wiki, Mercenary: "the current area (and the next two areas during the campaign)"): the map
+                    // only, or this campaign area plus two more; each new combat area spends one, at 0 the next expires it.
+                    RemainingAreas = isMap ? 0 : 2,
                     TemporaryMapOnly = isMap,
                     LastAreaId = player.Layout.Id,
                     LastAreaSeed = player.Seed,
