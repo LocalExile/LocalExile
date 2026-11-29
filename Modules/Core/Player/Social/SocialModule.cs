@@ -20,7 +20,11 @@ public sealed class SocialModule : IModule
     public void Load(IModuleContext module)
     {
         LoadData();
-        GameEvents.BeforeEnterMessages.Add(module.Manifest.Id, player => { GuildFeature.SyncGuildLeagueFlagsInMemory(player); return []; });
+        GameEvents.BeforeEnterMessages.Add(module.Manifest.Id, player =>
+        {
+            GuildFeature.SyncGuildLeagueFlagsInMemory(player);
+            return GuildFeature.BeforeEnter(player);
+        });
         GameEvents.EnterMessages.Add(module.Manifest.Id, player => FriendsFeature.Enter(player).Concat(GuildFeature.Enter(player)));
         GameEvents.Packet(InstanceWaypoints.VisitGuildHideoutId).Add(module.Manifest.Id, async (player, _) =>
         {

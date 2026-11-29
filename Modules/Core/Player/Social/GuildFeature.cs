@@ -202,22 +202,18 @@ public static class GuildFeature
         else await SendSafely(player, InstanceChat.ChatLine(message), $"0x0017 guild reply: {message}");
     }
 
-    public static IEnumerable<(string Log, byte[] Message)> Enter(Player player)
+    public static IEnumerable<(string Log, byte[] Message)> BeforeEnter(Player player)
     {
         Register(player);
         if (!Saves.IsOpen || !player.Listed) yield break;
         string account = AccountOf(player);
         (string Name, string Tag, string Status, ulong CreatedAt, List<InstanceGuilds.Member> Members)? guildInfo = null;
-        List<(ushort Index, string Name, string Tag, string Status, ulong CreatedAt, string Inviter)> pendingInvites = [];
         var cache = Cache;
         lock (cache.Gate)
         {
             EnsureLoadedLocked(cache);
             if (cache.AccountGuild.TryGetValue(account, out ulong gid) && cache.Guilds.TryGetValue(gid, out var guild))
                 guildInfo = (guild.Name, guild.Tag, guild.Status, guild.CreatedAt, SnapshotMembersLocked(guild, cache));
-            foreach (var inv in cache.Invites.Values.Where(i => string.Equals(i.TargetAccount, account, StringComparison.OrdinalIgnoreCase)))
-                if (cache.Guilds.TryGetValue(inv.GuildId, out var g))
-                    pendingInvites.Add((inv.Index, g.Name, g.Tag, g.Status, g.CreatedAt, inv.InviterAccount));
         }
         if (guildInfo is { } info)
         {
@@ -225,6 +221,22 @@ public static class GuildFeature
                 yield return ($"0x00a7 guild member {m.Account}", MemberKnownPacket(m.Account));
             yield return ($"0x0148 guild info \"{info.Name}\" ({info.Members.Count} member(s))",
                 InstanceGuilds.GuildInfo(info.Name, info.Tag, info.Status, info.CreatedAt, info.Members));
+        }
+    }
+
+    public static IEnumerable<(string Log, byte[] Message)> Enter(Player player)
+    {
+        Register(player);
+        if (!Saves.IsOpen || !player.Listed) yield break;
+        string account = AccountOf(player);
+        List<(ushort Index, string Name, string Tag, string Status, ulong CreatedAt, string Inviter)> pendingInvites = [];
+        var cache = Cache;
+        lock (cache.Gate)
+        {
+            EnsureLoadedLocked(cache);
+            foreach (var inv in cache.Invites.Values.Where(i => string.Equals(i.TargetAccount, account, StringComparison.OrdinalIgnoreCase)))
+                if (cache.Guilds.TryGetValue(inv.GuildId, out var g))
+                    pendingInvites.Add((inv.Index, g.Name, g.Tag, g.Status, g.CreatedAt, inv.InviterAccount));
         }
         foreach (var inv in pendingInvites)
             yield return ($"0x0146 pending guild invite #{inv.Index} from \"{inv.Name}\"",

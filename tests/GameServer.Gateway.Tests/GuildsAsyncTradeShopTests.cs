@@ -166,6 +166,11 @@ public class GuildsAsyncTradeShopTests
             Assert.Single(WithId(alphaMsgs, InstanceGuilds.MemberUpsertId));
             Assert.Equal(GuildFeature.StorageKeyOf(alpha), GuildFeature.StorageKeyOf(beta));
 
+            var beforeEnter = GuildFeature.BeforeEnter(alpha).Select(m => m.Message).ToList();
+            Assert.Single(WithId(beforeEnter, InstanceGuilds.GuildInfoId));
+            Assert.Equal(2, WithId(beforeEnter, InstanceSocial.KnownPlayerId).Count);
+            Assert.Empty(WithId([.. GuildFeature.Enter(alpha).Select(m => m.Message)], InstanceGuilds.GuildInfoId));
+
             alphaMsgs.Clear();
             betaMsgs.Clear();
             await GuildFeature.SetMemberRank(alpha, accB.Name, InstanceGuilds.RankOfficer);
