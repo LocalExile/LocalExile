@@ -3381,8 +3381,11 @@ public static partial class Game
         ApplyMonsterDamagingAilmentsLocked(player, id, m, dotBaseHit, blocked, now, attack: attackHit, prepared: stats,
             skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,
             skillAlwaysBleeds: a.AlwaysBleedsOnHit);
-        if (!damageSuppressed) ApplyMonsterDecayLocked(player, id, m, blocked, now, stats);
-        ApplyCorruptedBloodOnHit(player, a, dotBaseHit, blocked, now, stats);
+        if (!damageSuppressed)
+        {
+            ApplyMonsterDecayLocked(player, id, m, blocked, now, stats);
+            ApplyCorruptedBloodOnHit(player, a, dotBaseHit, blocked, now, stats);
+        }
         // Monster on-hit charge gains (of Frenzy, of Power, species charge-on-hit, of Enervation).
         MonsterChargesOnHitDealtLocked(player, id, m, spellHit, blocked, now, player.IncomingHitRandom);
         // Monster life leech on hit (Remora's: life_leech_from_any_damage_permyriad, capped at 10% max life per hit).
