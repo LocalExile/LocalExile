@@ -347,6 +347,8 @@ public sealed partial class DeepwaterModule
                 ? [DeepwaterConstants.CanExtract, DeepwaterConstants.ReturnToSurface] : [DeepwaterConstants.CanExtract]);
             await DeepwaterSpeech.LanternsShrinking(member);
         }
+        // The Bathysphere can be used now: its hatch opens.
+        await DeepwaterExtraction.OpenHatch(player, run);
     }
 
     static DeepwaterExtraction.Device[] DevicesOf(DeepwaterRun run) { lock (run.Gate) return [.. run.Devices]; }
