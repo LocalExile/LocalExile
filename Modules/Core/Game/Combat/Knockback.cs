@@ -159,7 +159,7 @@ static partial class Game
     internal static bool KnockbackOnHitLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? skill, double now, Random random, (int X, int Y)? origin = null,
         int attackerSize = LivingCollision.PlayerSize, bool attackerHasReversedStat = true, bool guaranteed = false,
-        bool area = false, bool spell = false)
+        bool area = false, bool spell = false, int extraChance = 0)
     {
         if (!KnockbackAllowed(m)) return false;
         int Stat(uint name)
@@ -170,7 +170,7 @@ static partial class Game
         }
         if (Stat(global::Stat.CannotKnockback) != 0) return false;
         int chance = guaranteed ? 100 : ActorScale.Saturate((long)Stat(KnockbackChanceStat)
-            + (spell ? Stat(global::Stat.SpellsChanceToKnockbackOnHitPct) : 0));
+            + extraChance + (spell ? Stat(global::Stat.SpellsChanceToKnockbackOnHitPct) : 0));
         if (!guaranteed && (area || skill?.GetValueOrDefault(global::Stat.IsAreaDamage) > 0))
             chance = ActorScale.Saturate((long)chance + Stat(global::Stat.AreaSkillKnockbackChancePct));
         if (Stat(global::Stat.GlobalKnockback) == 0 && !RandomRolls.Chance(chance, 100, random)) return false;

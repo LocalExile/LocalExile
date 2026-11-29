@@ -261,7 +261,7 @@ public static partial class Game
         StatConditions.GainedFrenzyCharge, StatConditions.GainedPowerCharge, StatConditions.GainedEnduranceCharge,
         // Hit outcomes (RecordHit/RecordCriticalOutcome), mine detonation; the curse casts come from the constructor.
         StatConditions.NonCrit, StatConditions.Crit8Seconds, StatConditions.DetonatedMine,
-        StatConditions.OwnedMinionDied, StatConditions.SpentLife, StatConditions.CritWithHerald,
+        StatConditions.OwnedMinionDied, StatConditions.UsedMinionSkill, StatConditions.SpentLife, StatConditions.CritWithHerald,
         StatConditions.SummonedTotem, StatConditions.TakenDamage,
         StatConditions.CastSpell, StatConditions.Attacked, StatConditions.Impaled,
         StatConditions.InflictedExposure, StatConditions.StunnedEnemy, StatConditions.CastMarkSpell,

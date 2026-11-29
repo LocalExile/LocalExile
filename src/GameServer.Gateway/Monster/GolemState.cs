@@ -24,6 +24,7 @@ public sealed class GolemState
         public bool RestoredInArea;
         public double FreshMeatUntil;
         public double OnslaughtUntil;
+        public double UnholyMightUntil;
         public double Regeneration;
         public double RagingSpiritSelfDamageCarry;
         public Flasks.Effects? RecoveryFlasks;
