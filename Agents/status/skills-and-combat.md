@@ -19,6 +19,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Olroth's Volatile Runes triggers Ward Shatter from Ward available before the hit. Enervation slows hit monsters
   and stops their Life and Energy Shield recovery until it expires.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
+- Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
+  and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.
 - Arc and nova spell proxies use the supported skill and current time for enemy block and Overpowered.
 - Storm Call: each landing sets a marker that strikes when the duration ends and calls down the others.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
