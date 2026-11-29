@@ -78,6 +78,7 @@ public sealed class SecondarySkillExecutionTests
         uint Detonate(string name, bool mine, params string[] supports)
         {
             // Each comparison starts on fresh ground. Fire Trap adds damage against a burning target.
+            foreach (var ground in f.Player.Placed.Grounds) ground.Cancelled = true;
             f.Player.Placed.Grounds.Clear();
             ushort source = Equip(f, [name, .. supports]);
             var gem = Game.SupportedSkill(f.Player, source);
