@@ -23,7 +23,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
     public InstanceRegistry Registry => registry;
 
     /// <summary>Maximum time an issued ticket may wait unredeemed before <c>resolve</c> refuses it.</summary>
-    public TimeSpan TicketLifetime { get; init; } = TimeSpan.FromMinutes(2);
+    public TimeSpan TicketLifetime { get; init; } = TimeSpan.FromMinutes(5);
 
     private readonly ConcurrentDictionary<uint, TicketInfo> _tickets = new();
     // Issued in timestamp order under _lifecycle. Redemption and replacement need no work on the queue.
