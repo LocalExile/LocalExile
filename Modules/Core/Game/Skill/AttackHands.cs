@@ -216,8 +216,28 @@ public static partial class Game
             player.Pools.CriticalStrikeChancePct, RawCritical), RawCritical);
     }
 
+    /// <summary>Off-hand-only increased attack speed before inherent dual-wield more multipliers:
+    /// <c>base_off_hand_attack_speed_+%</c> plus <c>off_hand_attack_speed_+%_while_dual_wielding</c> while dual wielding.</summary>
+    internal static int OffHandAttackSpeedBonus(WeaponProfile weapons, Func<uint, int> get) =>
+        ActorScale.Saturate((long)get(Stat.BaseOffHandAttackSpeedPlusPct)
+            + (weapons.DualWield ? get(Stat.OffHandAttackSpeedPlusPctWhileDualWielding) : 0));
+
+    /// <summary>The off hand's final attack speed percentage for the default attack: the shared main-hand bucket plus
+    /// off-hand-only increased attack speed scaled by the inherent dual-wield more multiplier. Neither hand strips
+    /// <c>local_attack_speed_+%</c>, because <c>main_hand_attack_speed_+%</c> does not carry it.</summary>
+    internal static int DefaultOffHandAttackSpeedPct(CharacterStats.Pools pools, WeaponProfile weapons,
+        IReadOnlyDictionary<uint, int> stats, int mainHandSpeedPct)
+    {
+        int bonus = OffHandAttackSpeedBonus(weapons, stats.GetValueOrDefault);
+        if (bonus == 0) return mainHandSpeedPct;
+        long delta = pools.AttackSpeedIncreasedPct is not null
+            ? (long)pools.AttackSpeedWithIncrease(bonus) - pools.AttackSpeedPct
+            : (long)Math.Round(bonus * (1 + InherentAttackSpeedMore(weapons, stats.GetValueOrDefault) / 100d));
+        return ActorScale.Saturate((long)mainHandSpeedPct + delta);
+    }
+
     /// <summary>The default attack's attack time with the swinging hand, before the action factor: the off hand's own
-    /// duration at the off-hand increased speed (the main weapon's local speed taken back out), as its panel row.</summary>
+    /// duration at the off-hand increased speed, as its panel row.</summary>
     public static double DefaultAttackSeconds(Player player, AttackHand hand, IReadOnlyDictionary<uint, int> playerStats)
     {
         var main = WeaponFor(player);
@@ -226,8 +246,9 @@ public static partial class Game
             int speed = DefaultMainHandAttackSpeed(player.Pools, main, playerStats, main.IncreasedAttackSpeed(playerStats));
             return Math.Max(TickSeconds, main.AttackMs / 1000d / Math.Max(0.01, 1 + speed / 100d));
         }
-        return DualWieldPanel.OffHandSeconds(off, SkillCatalog.Unarmed.OffHandAttackSpeedPct(main.IncreasedAttackSpeed(playerStats),
-            WeaponProfileFor(player, activeSet: true).LocalAttackSpeedPct));
+        int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
+            playerStats, main.IncreasedAttackSpeed(playerStats));
+        return DualWieldPanel.OffHandSeconds(off, offSpeed);
     }
 
     static int UnarmedClawAttackSpeed(Func<uint, int> get) =>
