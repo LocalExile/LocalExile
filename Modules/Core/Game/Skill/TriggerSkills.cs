@@ -257,10 +257,8 @@ public static partial class Game
         var release = PrepareTriggeredPayload(player, session, skillId, aim, current, triggerTarget: triggerTarget);
         if (release is null || !PayMana(player, skillId, out uint mana, out uint life, 100, triggered: true)) return false;
         var playerStats = CharacterPlayerStats(player);
-        int milliseconds = Math.Max(SkillsFor(player).CooldownMs(gem.Effect, gem.Level),
+        int milliseconds = TriggeredSpellCooldownMilliseconds(player, gem,
             support is { } trigger ? SkillsFor(player).CooldownMs(trigger.Gem.Effect, trigger.Gem.Level) : 0);
-        if (gem.Stats.GetValueOrDefault(Stat.SpellCastTimeAddedToCooldownIfTriggered) != 0)
-            milliseconds += SkillsFor(player).CastTimeMs(gem.Effect);
         long speedPct = (long)playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
             + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
             + gem.Stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct);
@@ -273,6 +271,17 @@ public static partial class Game
         release();
         if (mana > 0 || life > 0) session.Enqueue(() => SendSkillCost(player, life, label + " cost"));
         return true;
+    }
+
+    static int TriggeredSpellCooldownMilliseconds(Player player, SupportedGem gem, int triggerMilliseconds)
+    {
+        var skills = SkillsFor(player);
+        long spellMilliseconds = (long)skills.CooldownMs(gem.Effect, gem.Level)
+            + gem.Stats.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs);
+        long milliseconds = Math.Max(spellMilliseconds, triggerMilliseconds);
+        if (gem.Stats.GetValueOrDefault(Stat.SpellCastTimeAddedToCooldownIfTriggered) != 0)
+            milliseconds += skills.CastTimeMs(gem.Effect);
+        return ActorScale.Saturate(milliseconds);
     }
 
     static double TriggerCooldownRate(IReadOnlyDictionary<uint, int> playerStats, SupportedGem gem) => Math.Max(0.01,
@@ -336,9 +345,7 @@ public static partial class Game
                 if (supportCdMs <= 0 && gem.Supports.FirstOrDefault(s => s.Effect.Id == "SupportTriggerSpellOnSkillUse") is { } sup)
                     supportCdMs = SkillsFor(player).CooldownMs(sup.Gem.Effect, sup.Gem.Level);
                 if (supportCdMs <= 0) supportCdMs = 4000;
-                int cdMs = Math.Max(SkillsFor(player).CooldownMs(gem.Effect, gem.Level), supportCdMs);
-                if (gem.Stats.GetValueOrDefault(Stat.SpellCastTimeAddedToCooldownIfTriggered) != 0)
-                    cdMs += SkillsFor(player).CastTimeMs(gem.Effect);
+                int cdMs = TriggeredSpellCooldownMilliseconds(player, gem, supportCdMs);
 
                 double rate = TriggerCooldownRate(playerStats, gem);
                 bool Current() => state.Epoch == player.ProjectileEpoch && CurrentGameRules

@@ -18,6 +18,7 @@ public static partial class Game
     // Record the first paid use of a channel before asynchronous output. Under conn.Monsters.
     public static int BeginPaidChannel(Player player, ushort skill, int effect, int action, ushort sequence)
     {
+        StartPaidChannelRecovery(player, player.PaidChannel, AreaTime(player));
         EndCycloneStages(player, player.ChannelGeneration, AreaTime(player));
         RetireDivineIre(player, player.ChannelGeneration);
         RetireStormbind(player, player.ChannelGeneration);
@@ -53,6 +54,7 @@ public static partial class Game
             }
             EndCycloneStages(player, started, at);
             player.ChannelSkill = 0;
+            StartPaidChannelRecovery(player, player.PaidChannel, at);
             player.PaidChannel = null;
             player.ChannelGeneration++;
             SnipeWakeChannel(player);
@@ -1964,6 +1966,7 @@ public static partial class Game
                     lock (LevelUpdatesFor(player).Gate)
                     {
                         channelGeneration = BeginPaidChannel(player, skillId, gem.Effect, action, sequence);
+                        DeferPaidChannelCooldown(player, paymentGem, cooldownUse);
                         if (IsDivineIre(player, gem.Effect))
                             BeginDivineIre(player, skillId, sequence, paymentGem, channelGeneration.Value, action, to);
                         if (IsStormbind(player, gem.Effect))
@@ -3153,6 +3156,7 @@ public static partial class Game
         int generation = player.ChannelGeneration;
         ushort channelSequence = player.ChannelSkillSequence;
         double channelStarted = AreaTime(player);
+        var paymentAtStart = player.PaidChannel;
         var lycia = initialCostPaid ? StartLyciaChannel(player, skillId, gem.Effect, action, generation, initialAim, channelStarted) : null;
         bool Running() => ChannelCurrent(player, skillId, action, generation);
         // Winter Orb's orb and its firing loop live in WinterOrb.cs: the loop starts with the channel and outlives it,
@@ -3245,6 +3249,14 @@ public static partial class Game
                 await WhilePaused(player);
                 if (!Running()) return;
                 double now = AreaTime(player);
+                if (paymentAtStart?.DeferredCooldown is { } deferred && deferred.State.SpentUses > 1)
+                    lock (LevelUpdatesFor(player).Gate)
+                    {
+                        // Let earlier charges finish. Publish rate zero when the held use reaches the front.
+                        deferred.State.Refresh(now, deferred.State.Rate);
+                        if (deferred.State.RecoveryFrozen && player.ProjectileRuntime is { Active: true } session)
+                            session.Enqueue(() => SendNativeCooldownRefresh(player));
+                    }
                 uint cost, lifeCost;
                 if (!Running() || player.Paused || now < player.NextChannelHitAt) continue;
                 // A freeze or a stun's hit recovery interrupts the channelled action: no stage is paid or swept until it
@@ -3300,6 +3312,7 @@ public static partial class Game
                             _ = ReleaseBladeFlurry(player, now);
                             player.ChannelSkill = 0;
                             player.ChannelGeneration++;
+                            StartPaidChannelRecovery(player, player.PaidChannel, now);
                             player.PaidChannel = null;
                         }
                     }
@@ -3309,10 +3322,10 @@ public static partial class Game
                     if (CombatLifetime is not { IsActive: true } rules) player.PaidChannel = null;
                     else
                     {
-                        double started = player.PaidChannel is { } prior && prior.Generation == generation
+                        player.PaidChannel = player.PaidChannel is { } prior && prior.Generation == generation
                             && prior.Action == action && prior.Skill == skillId && ReferenceEquals(prior.Rules, rules)
-                            && double.IsFinite(prior.StartedAt) ? prior.StartedAt : now;
-                        player.PaidChannel = new(skillId, gem.Effect, action, generation, rules) { StartedAt = started };
+                            && double.IsFinite(prior.StartedAt) ? prior with { }
+                            : new(skillId, gem.Effect, action, generation, rules) { StartedAt = now };
                     }
                     if (cost > 0 && SkillsFor(player).IsAttack(gem.Effect) && WeaponProfileFor(player, activeSet: true).Bow)
                     {
@@ -3405,6 +3418,8 @@ public static partial class Game
             if (scourge) RetireScourgeChannel(player, generation, action);
             lock (LevelUpdatesFor(player).Gate)
             {
+                if (paymentAtStart is { } starting && starting.Generation == generation && starting.Action == action)
+                    StartPaidChannelRecovery(player, starting, AreaTime(player));
                 if (player.PaidChannel is { } payment && payment.Generation == generation && payment.Action == action)
                     player.PaidChannel = null;
                 if (SkillsFor(player).EffectId(gem.Effect) == WitherEffect
@@ -3570,6 +3585,7 @@ public static partial class Game
                 player.Walk.Order(x, y, at);
             }
             player.ChannelSkill = 0;
+            StartPaidChannelRecovery(player, player.PaidChannel, at);
             player.PaidChannel = null;
             EndCycloneStages(player, player.ChannelGeneration, at);
             player.ChannelGeneration++;
