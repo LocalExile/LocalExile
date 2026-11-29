@@ -12,7 +12,7 @@ public sealed class UltimatumEncounterTests
         using var fixture = new TriggeredSummonTests.Fixture();
         UltimatumTables.LoadData();
         Assert.NotEmpty(UltimatumTables.Monsters);
-        Assert.True(UltimatumTables.MonsterChoices.Count >= 3);
+        Assert.True(UltimatumTables.MonsterChoices.Count >= 10);
         var reward = CharacterSaves.ToSaved(ItemCatalog.Create(Program.Items.Find("Metadata/Items/Currency/CurrencyRerollRare")!));
         var trial = new UltimatumRun(505, 2, boss: true);
         Assert.Null(trial.Claim());
@@ -47,6 +47,18 @@ public sealed class UltimatumEncounterTests
         Assert.Null(failed.Claim());
         Assert.Null(UltimatumRun.Restore(trial.Save() with { Living = [0] }));
         Assert.Null(UltimatumRun.Restore(trial.Save() with { Living = [42, 42] }));
+        var full = new UltimatumRun(505);
+        full.Open();
+        for (int i = 0; i < 10; i++)
+        {
+            Assert.NotEmpty(full.Offered);
+            Assert.NotNull(full.Accept(0, true));
+            full.Spawned([(uint)(100 + i)]);
+            Assert.True(full.Killed((uint)(100 + i)));
+            Assert.True(full.Finish(reward));
+        }
+        Assert.Equal(UltimatumRun.Stage.Complete, full.Current);
+        Assert.Equal(10, full.Claim()!.Count);
     }
 
     [Fact]

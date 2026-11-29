@@ -27,7 +27,7 @@ public static class UltimatumTables
         // These choices are ordinary monster modifiers. Daemon and player-buff choices need their own executors.
         MonsterChoices = [.. Modifiers.Where(m => m.Id.StartsWith("Monster", StringComparison.Ordinal)
             && m.Mods.Count > 0 && m.Mods.All(row => Items.Mods.Row(row) is { } mod
-                && mod.Stats.All(s => MonsterModCatalog.Modelled.Contains(s.Id))))];
+                && mod.Stats.All(s => MonsterModCatalog.Modelled.Contains(s.Id) || s.Id == Stat.Of("resist_all_%"))))];
         Monsters = [.. ClientTables.TableOrEmpty("MonsterVarieties")
             .Where(r => r.TextOrNull("Id") is { } id && id.StartsWith("Metadata/Monsters/LeagueUltimatum/Guard/", StringComparison.Ordinal)
                 && !new[] { "Spectre", "AllFlame", "Weak", "Clone", "Ruin" }.Any(s => id.Contains(s, StringComparison.OrdinalIgnoreCase)))

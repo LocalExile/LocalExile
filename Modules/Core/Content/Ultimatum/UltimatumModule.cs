@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -25,7 +26,9 @@ public sealed class UltimatumModule : IModule
         public readonly int X = saved.X, Y = saved.Y;
         public readonly byte Level = saved.Level, Encounter = saved.Encounter;
         public CharacterSaves.SavedItem Preview = saved.Preview;
-        public readonly HashSet<uint> Members = [.. saved.Members ?? []];
+        public readonly ConcurrentDictionary<uint, byte> Members = new((saved.Members ?? [])
+            .Select(id => new KeyValuePair<uint, byte>(id, 0)));
+        public volatile Kept Snapshot = saved;
         public int Total = saved.Total;
         public double OutsideSince = -1;
     }
@@ -47,7 +50,7 @@ public sealed class UltimatumModule : IModule
         GameEvents.Packet(InstanceUltimatum.WithdrawId).Add(id, Withdraw);
         GameEvents.Drops.Add(id, drop =>
         {
-            if (Of(drop.Player) is { } live && live.Members.Contains(drop.Monster.ObjectId))
+            if (Of(drop.Player) is { } live && live.Members.ContainsKey(drop.Monster.ObjectId))
             { drop.Cancel = true; drop.Gold = 0; }
         });
         module.Lifetime.Own(MonsterModEffects.HandOverMore(
@@ -106,8 +109,13 @@ public sealed class UltimatumModule : IModule
         await Task.CompletedTask;
     }
 
-    static void Keep(Player p, Live live) => p.Instance.ContentState[StateKey] = JsonSerializer.Serialize(
-        new Kept(live.Owner, live.X, live.Y, live.Level, live.Encounter, live.Total, live.Preview, live.Run.Save(), [.. live.Members]));
+    static void Keep(Player p, Live live)
+    {
+        var saved = new Kept(live.Owner, live.X, live.Y, live.Level, live.Encounter, live.Total, live.Preview,
+            live.Run.Save(), [.. live.Members.Keys]);
+        p.Instance.ContentState[StateKey] = JsonSerializer.Serialize(saved);
+        live.Snapshot = saved;
+    }
 
     async Task Enter(Player p)
     {
@@ -120,7 +128,11 @@ public sealed class UltimatumModule : IModule
         // Object construction supplies globals.ultimatum_npc before ClientUltimatum resolves its anchor.
         await PlayerOf(p).Send(InstanceRulesets.Attach(InstanceUltimatum.RulesetRow));
         await live.Gate.WaitAsync();
-        try { if (live.Run.Current != UltimatumRun.Stage.Waiting) await Present(p, live); }
+        try
+        {
+            if (live.Run.Current == UltimatumRun.Stage.Failed) await EndFight(p, live);
+            if (live.Run.Current != UltimatumRun.Stage.Waiting) await Present(p, live);
+        }
         finally { live.Gate.Release(); }
     }
 
@@ -201,7 +213,7 @@ public sealed class UltimatumModule : IModule
                 owned: (_, body) => { body.EntranceGrace = true; });
             if (id != 0)
             {
-                spawned.Add(id); live.Members.Add(id);
+                spawned.Add(id); live.Members.TryAdd(id, 0);
                 Keep(p, live);
             }
         }
@@ -234,6 +246,8 @@ public sealed class UltimatumModule : IModule
             {
                 uint stat = mod.Stats[i].Id;
                 stats[stat] = stats.GetValueOrDefault(stat) + rolled.Values[i];
+                if (stat == Stat.Of("resist_all_%"))
+                    stats[Stat.BaseResistAllElementsPct] = stats.GetValueOrDefault(Stat.BaseResistAllElementsPct) + rolled.Values[i];
             }
         }
         stats[Stat.MonsterSlainExperiencePlusPct] = S(p, "map_ultimatum_monster_experience_+%");
@@ -296,7 +310,7 @@ public sealed class UltimatumModule : IModule
     static async Task EndFight(Player p, Live live)
     {
         var removed = new List<uint>();
-        foreach (uint id in live.Members)
+        foreach (uint id in live.Members.Keys)
         {
             var body = p.Area.Monsters.GetValueOrDefault(id) ?? p.Area.DormantMonsters.GetValueOrDefault(id);
             if (body is null || body.Dead || body.Life == 0) continue;
@@ -368,12 +382,13 @@ public sealed class UltimatumModule : IModule
     void Describe(Player p, JsonObject state)
     {
         if (Of(p) is not { } live) return;
+        var saved = live.Snapshot;
         state["ultimatum"] = JsonSerializer.SerializeToNode(new
         {
-            owner = live.Owner, x = live.X, y = live.Y, stage = live.Run.Current.ToString(),
-            completed = live.Run.Completed, limit = live.Run.Limit, boss = live.Run.HasBoss,
-            living = live.Run.Living.ToArray(), active = live.Run.Active.ToArray(), offered = live.Run.Offered.ToArray(),
-            rewards = live.Run.Rewards.Count, npc = views.TryGetValue(p, out var view) ? view.Npc : 0,
+            owner = saved.Owner, x = saved.X, y = saved.Y, stage = saved.Run.Stage.ToString(),
+            completed = saved.Run.Completed, limit = saved.Run.Limit, boss = saved.Run.Boss,
+            living = saved.Run.Living, active = saved.Run.Active, offered = saved.Run.Offered,
+            rewards = saved.Run.Rewards.Length, npc = views.TryGetValue(p, out var view) ? view.Npc : 0,
         });
     }
 }
