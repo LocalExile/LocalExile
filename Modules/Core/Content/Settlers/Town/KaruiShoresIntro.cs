@@ -105,13 +105,6 @@ public static class KaruiShoresIntro
         || player.Layout.Id.Equals(KaruiShoresAreaId, StringComparison.OrdinalIgnoreCase)
         || HideoutCatalog.ByArea(player.Layout.Hash) is not null;
 
-    /// <summary>S→C <c>0x001f</c> attaching <c>VillageRules</c> (<c>0x9b</c>) before <c>0x0021</c> activates the area.</summary>
-    public static IEnumerable<(string Log, byte[] Message)> BeforeEnterMessages(Player player)
-    {
-        if (!NeedsVillageRuleset(player)) yield break;
-        yield return ("0x001f attach VillageRules (0x9b)", InstanceVillage.AttachRuleset());
-    }
-
     /// <summary>Area-local quest flags granted in Kingsmarch (<c>IsKingsmarchArea</c> + <c>IsMapOwner</c>).</summary>
     public static IReadOnlyList<string> AreaQuestFlags(Player player) =>
         KingsmarchHubWorld.IsKingsmarch(player) ? KingsmarchAreaFlags : NoAreaFlags;
@@ -397,7 +390,17 @@ public static class TownSubsystem
 
         VillageTownService.OnStateSynced += KingsmarchHubWorld.SyncWorldVisualsAsync;
 
-        GameEvents.BeforeEnterMessages.Add(id, KaruiShoresIntro.BeforeEnterMessages);
+        // VillageRules (row 155, 0x9b) now rides the 0x1d area header instead of a
+        // separate 0x001f attach: the same NeedsVillageRuleset predicate is evaluated
+        // when the header is built (GameEvents.AreaRulesets), and it depends only on
+        // the entering player's layout, so it is already decided at that point.
+        // Retail carries row 155 in the header in every entry window and never
+        // sends 0x001f there; the 0x02c9 VillageRules records are untouched.
+        GameEvents.AreaRuleset.Add(id, player =>
+        {
+            if (!KaruiShoresIntro.NeedsVillageRuleset(player)) return null;
+            return (InstanceVillage.RulesetRow, null);
+        });
         GameEvents.AreaQuestFlags.Add(id, KaruiShoresIntro.AreaQuestFlags);
         GameEvents.NpcUsesLeagueFlags.Add(id, KaruiShoresIntro.UsesNpcLeagueFlags);
         GameEvents.AreaGenerated.Add(id, KingsmarchHubWorld.OnAreaGeneratedAsync);
