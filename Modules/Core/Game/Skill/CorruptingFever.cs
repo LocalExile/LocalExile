@@ -55,7 +55,7 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, MonsterCorruptedBloodState> MonsterCorruptedBloods = new();
     static readonly RuleTable<GameArea, HashSet<uint>> ActiveCorruptedBloodAreas = new();
 
-    static readonly uint[] CorruptingFeverSupportMore =
+    static readonly uint[] CorruptedBloodSupportMore =
     [
         Stat.SupportBrutalityPhysicalDamagePlusPctFinal,
         Stat.SupportEfficacyDamageOverTimePlusPctFinal,
@@ -173,29 +173,41 @@ public static partial class Game
         var own = gem.Stats;
         int Own(uint key) => own.GetValueOrDefault(key);
         int Get(uint key) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(key) + Own(key));
-        if (DamageStats.Prohibited(DamageType.Physical, Get)) return;
-        double baseDps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d;
-        if (baseDps <= 0) return;
-
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.PhysicalDamagePlusPct)
-            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct)
-            + Get(Stat.CorruptingFeverDamagePlusPct);
-        double more = ChargeDamageMore(playerStats)
-            * Math.Max(0, 1 + playerStats.GetValueOrDefault(Stat.DeliriumAuraDamageOverTimePlusPctFinal) / 100d)
-            * Math.Max(0, 1 + playerStats.GetValueOrDefault(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100d);
-        foreach (uint stat in CorruptingFeverSupportMore)
-            if (Own(stat) is int pct and not 0) more *= Math.Max(0, 1 + pct / 100d);
-        if (player.Lifetap.Until > now && Own(Lifetap.DamageStat) is int lifetap and not 0)
-            more *= Math.Max(0, 1 + lifetap / 100d);
-        double dotMult = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100d);
-        double dps = baseDps * Math.Max(0, 1 + increased / 100d) * more * dotMult;
+        double dps = CorruptedBloodDps(player, playerStats, own, Own(Stat.BasePhysicalDamageToDealPerMinute), now,
+            Get(Stat.CorruptingFeverDamagePlusPct));
         if (dps <= 0) return;
 
         double baseSeconds = CorruptingFeverDuration(Own(Stat.BaseSecondarySkillEffectDuration), playerStats, own);
         if (baseSeconds <= 0) return;
-        double duration = baseSeconds / Math.Max(0.01, monster.RecipientDebuffRate);
-
         int count = 1 + (RandomRolls.Chance(Get(Stat.CorruptingFeverApplyAdditionalCorruptedBloodPct), 100, random) ? 1 : 0);
+        ApplyMonsterCorruptedBloodLocked(player, targetId, monster, state.Skill, count, dps, baseSeconds, now);
+    }
+
+    static double CorruptedBloodDps(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int> own, int damagePerMinute, double now, int specificIncreased = 0)
+    {
+        int Own(uint key) => own.GetValueOrDefault(key);
+        int Player(uint key) => playerStats.GetValueOrDefault(key);
+        int Get(uint key) => ActorScale.Saturate((long)Player(key) + Own(key));
+        if (damagePerMinute <= 0 || DamageStats.Prohibited(DamageType.Physical, Get)) return 0;
+
+        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.PhysicalDamagePlusPct)
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct) + specificIncreased;
+        double more = ChargeDamageMore(playerStats)
+            * Math.Max(0, 1 + Player(Stat.DeliriumAuraDamageOverTimePlusPctFinal) / 100d)
+            * Math.Max(0, 1 + Player(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100d);
+        foreach (uint stat in CorruptedBloodSupportMore)
+            if (Own(stat) is int pct and not 0) more *= Math.Max(0, 1 + pct / 100d);
+        if (player.Lifetap.Until > now && Own(Lifetap.DamageStat) is int lifetap and not 0)
+            more *= Math.Max(0, 1 + lifetap / 100d);
+        double dotMult = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100d);
+        return damagePerMinute / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMult;
+    }
+
+    static void ApplyMonsterCorruptedBloodLocked(Player player, uint targetId, SpawnedMonster monster,
+        ushort skill, int count, double dps, double seconds, double now)
+    {
+        double duration = seconds / Math.Max(0.01, monster.RecipientDebuffRate);
         var cb = MonsterCorruptedBloods.GetValue(monster, static _ => new());
         cb.Settle(now);
         for (int i = 0; i < count; i++)
@@ -211,11 +223,13 @@ public static partial class Game
         }
         cb.Until = now + duration;
         cb.Settled = now;
-        cb.Skill = state.Skill;
+        cb.Skill = skill;
+        if (cb.Shown && cb.SourcePlayer != player.Id)
+            player.Area.Buffs.Clear(targetId, MonsterCorruptedBloodBuffRow, cb.SourcePlayer);
         cb.SourcePlayer = player.Id;
         cb.Shown = true;
         ActiveCorruptedBloodAreas.GetValue(player.Area, static _ => []).Add(targetId);
-        player.Area.Buffs.Set(targetId, new(MonsterCorruptedBloodBuffRow, player.Id, state.Skill,
+        player.Area.Buffs.Set(targetId, new(MonsterCorruptedBloodBuffRow, player.Id, skill,
             U68: Buff.Seconds(duration), Stacks: (ushort)cb.Stacks.Count, KeepInstance: true));
     }
 

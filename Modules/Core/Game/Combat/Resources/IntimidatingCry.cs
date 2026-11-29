@@ -40,6 +40,7 @@ public static partial class Game
             RallyingDisplay, InfernalDisplay, BattlemagesDisplay;
         internal CombustSource? Combust;
         internal BattlemagesCrySource? BattlemagesSource;
+        internal Dictionary<string, CorruptingCryBlood>? CorruptingCries;
         internal ushort Buff;
     }
     static readonly Store<Player, CryRuntime> CryRuntimes = new();
@@ -60,6 +61,7 @@ public static partial class Game
             state.RallyingDisplay = state.InfernalDisplay = state.BattlemagesDisplay = default;
             state.Combust = null;
             state.BattlemagesSource = null;
+            state.CorruptingCries = null;
             if (initialized) while (state.Inbox.TryDequeue(out _)) { }
         }
         return state;
@@ -208,6 +210,7 @@ public static partial class Game
         }
         var cry = CryOf(player);
         cry.Exerts = WarcryExertionCount(Own(Stat.SkillEmpowersNextXMeleeAttacks), playerStats, own, AreaRng(player));
+        cry.CorruptingCries?.Remove("IntimidatingCry");
         cry.IntimidatingDisplay = ResolveWarcryDisplaySkill(player, skillId, "IntimidatingCry");
         SyncExertedAttackBuffsLocked(player);
         player.RecentEvents.Record(StatConditions.UsedWarcry, now);
@@ -344,15 +347,17 @@ public static partial class Game
             && ConsumeAmbush(player, HandWeapon(player, AttackHandFor(player, skill, sequence)), attack)) return default;
         var cry = CryOf(player);
         IntimidatingCryMovementLocked(player);
+        var skills = SkillsFor(player);
+        bool strike = skills.IsStrike(effect), slam = skills.HasType(effect, "Slam");
+        CaptureCorruptingCryExertion(cry, attack, strike, slam);
         bool consume = !ExertedAttackKeepsCountLocked(player);
         ConsumeMeleeWarcryTriggers(cry, attack, consume);
         bool intimidating = cry.Exerts > 0;
         if (intimidating && consume) cry.Exerts--;
-        var skills = SkillsFor(player);
-        int ancestralTargets = cry.AncestralExerts > 0 && skills.IsStrike(effect) ? ConsumeAncestralCry(cry, consume) : 0;
+        int ancestralTargets = cry.AncestralExerts > 0 && strike ? ConsumeAncestralCry(cry, consume) : 0;
         int? rallyingDamage = ConsumeRallyingCry(cry, consume);
         int? seismicArea = null;
-        if (cry.SeismicExerts > 0 && skills.HasType(effect, "Slam"))
+        if (cry.SeismicExerts > 0 && slam)
         {
             if (consume) cry.SeismicExerts--;
             seismicArea = cry.SeismicArea;
