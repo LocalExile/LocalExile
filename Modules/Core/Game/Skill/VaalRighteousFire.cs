@@ -85,13 +85,14 @@ public static partial class Game
             Running = Current,
             Valid = Current,
             Active = () => !InGracePeriod(player),
+            SourceCurrent = () => Current() && !InGracePeriod(player),
             Damage = interval =>
             {
                 using var scope = new PlayerStatScope(player, fresh: true);
                 var live = new Dictionary<uint, int>(CharacterPlayerStats(player));
                 double dps = ScaleRighteousFireDps(baseDps, live, gem.Stats) * paid.PactDamageMore;
                 var damage = new DamageOverTime(DamageType.Fire, dps, interval);
-                return (new SkillDamageContext(SkillHitKind.Spell, live).OverTime(damage), live);
+                return (new SkillDamageContext(SkillHitKind.Spell, live).OverTime(damage), live, KillLootSupport.Read(gem.Stats));
             },
         };
         StartDamageAura(player, state.Aura);

@@ -176,15 +176,21 @@ public static partial class Game
     // A hit that landed on a living hostile monster, in the area's frame. <paramref name="random"/> belongs to the
     // hit so projectile draws stay in order; others pass AreaRng(player).
     public static void HitDebuffsOnHitLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
-        Random random)
+        Random random) => HitDebuffsOnHitLocked(m, get, spell, critical, now, random, targetWasFullLife: false);
+
+    public static void HitDebuffsOnHitLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
+        Random random, bool targetWasFullLife)
     {
-        if (m.Hostile) ApplyContactDebuffsLocked(m, get, spell, critical, now, random);
+        if (m.Hostile) ApplyContactDebuffsLocked(m, get, spell, critical, now, random, targetWasFullLife);
     }
 
     static void ApplyContactDebuffsLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
-        Random random)
+        Random random, bool targetWasFullLife = false)
     {
         if (m.Dead || m.Life == 0) return;
+        bool fullLife = targetWasFullLife || ConsumeFullLifeHitMark(m, now);
+        if (fullLife && get(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0)
+            ApplyIntimidateLocked(m, now, double.PositiveInfinity, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
         var (intimidate, unnerve) = HitDebuffRolls(get, spell, critical, random);
         if (intimidate)
             ApplyIntimidateLocked(m, now, now + HitDebuffSeconds, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
@@ -302,11 +308,12 @@ public static partial class Game
     }
 
     internal static bool TimedWalkDebuff(double now, SpawnedMonster m) => m.MaimedUntil > now || m.HinderedUntil > now
-        || m.TotemHinderedUntil > now || m.CoveredInAshUntil > now || m.DebilitatedUntil > now
+        || m.TotemHinderedUntil > now || m.CoveredInAshUntil > now || HasNearbyAsh(m) || m.DebilitatedUntil > now
         || WitherHinder(m, now) > 0 || BlightHinder(m, now).Slow > 0;
 
     /// <summary>The increased fire damage Covered in Ash applies at <paramref name="now"/> (20% while active, 0 otherwise).</summary>
-    public static int CoveredInAshFireTaken(SpawnedMonster m, double now) => m.CoveredInAshUntil > now ? CoveredInAshFireTakenPct : 0;
+    public static int CoveredInAshFireTaken(SpawnedMonster m, double now) =>
+        m.CoveredInAshUntil > now || HasNearbyAsh(m) ? CoveredInAshFireTakenPct : 0;
 
     /// <summary>The physical damage reduction Crush takes away from a monster at <paramref name="now"/> (15% while
     /// crushed, 0 otherwise); without a time Crush does not count.</summary>
@@ -426,6 +433,7 @@ public static partial class Game
         double until = now + seconds;
         m.Exposures[key] = Math.Max(m.Exposures.GetValueOrDefault(key, double.NegativeInfinity), until);
         m.ExposureUntil[i] = Math.Max(m.ExposureUntil[i], until);
+        Program.ActingPlayer.Value?.RecentEvents.Record("inflicted_exposure", now);
         if (refreshWindow == 0 || m.ExposureBuff[i] == 0 || m.ExposureShownUntil[i] <= now
             || m.ExposureUntil[i] - m.ExposureShownUntil[i] >= refreshWindow)
             m.PresentationChanged?.Invoke();
@@ -435,7 +443,9 @@ public static partial class Game
     /// without a time.</summary>
     public static int MonsterExposure(SpawnedMonster m, DamageType type, double now)
     {
-        int strongest = type == DamageType.Fire ? Math.Min(PyroclastExposure(m, now), NearbyFireExposureOn(m)) : 0;
+        int strongest = type == DamageType.Fire
+            ? Math.Min(PyroclastExposure(m, now), NearbyExposureOn(m, type))
+            : NearbyExposureOn(m, type);
         foreach (var ((t, magnitude), until) in m.Exposures)
             if (t == type && until > now) strongest = Math.Min(strongest, magnitude);
         return strongest != 0 && m.Effects[Stat.ImmuneToExposure] != 0 ? 0 : strongest;
@@ -539,7 +549,7 @@ public static partial class Game
         }
         if (count < WitheredMaxStacks && ToxicVines.TryGetValue(m, out var pods) && m.Mods.Effects[Stat.ImmuneToWither] == 0)
             lock (pods)
-                foreach (var pod in pods)
+                foreach (var (pod, _) in pods)
                 {
                     if (pod.Withered is not double pct || pod.Until <= now) continue;
                     count++;

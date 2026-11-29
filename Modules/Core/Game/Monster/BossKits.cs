@@ -938,8 +938,15 @@ public static class BossKits
         bool cachedAreaLists = true) =>
         ChooseCore(monster, now, distance, player, monsterId, usable: null, cachedAreaLists);
 
+    internal static MonsterAttack? Choose(Player player, uint monsterId, SpawnedMonster monster, double now, double distance,
+        bool cachedAreaLists, bool rangedBlocked) =>
+        ChooseCore(monster, now, distance, player, monsterId, usable: null, cachedAreaLists, rangedBlocked);
+
+    static bool IsBlockedRanged(MonsterAttack atk, bool rangedBlocked) =>
+        rangedBlocked && atk.Ranged && atk.Summon is null && atk.Projectile?.Lobbed != true;
+
     static MonsterAttack? ChooseCore(SpawnedMonster monster, double now, double distance,
-        Player? player, uint monsterId, Func<MonsterAttack, bool>? usable, bool cachedAreaLists)
+        Player? player, uint monsterId, Func<MonsterAttack, bool>? usable, bool cachedAreaLists, bool rangedBlocked = false)
     {
         var kit = monster.Kit;
         int count = kit.Count;
@@ -969,6 +976,7 @@ public static class BossKits
         // is used again until the burst is full, then the list takes its turns.
         if (state is { StreakCount: > 0 } && state.StreakCount < DefaultBurst
             && kit[0] is { CooldownSeconds: 0, IsBarrage: false, Attack: { Ranged: true, Use: null, Summon: null } first }
+            && !IsBlockedRanged(first, rangedBlocked)
             && first.Range >= distance
             && distance >= kit[0].MinRange
             && (!isArakaali || Arakaali.Allowed(monster, kit[0].Effect))
@@ -1006,6 +1014,7 @@ public static class BossKits
             var atk = entry.Attack;
             // Cheap geometric & cooldown filters first before touching usability/corpse/summon queries.
             if (atk.Range < distance) continue;
+            if (IsBlockedRanged(atk, rangedBlocked)) continue;
             double minRange = atk.Use is { MinRange: > 0 } u
                 ? (entry.MinRange > u.MinRange ? entry.MinRange : u.MinRange)
                 : entry.MinRange;
@@ -1030,7 +1039,7 @@ public static class BossKits
             bestTier = tier;
             bestUsed = used;
         }
-        return best?.Attack ?? FallbackCore(monster, now, player, monsterId, usable, cachedAreaLists, isArakaali);
+        return best?.Attack ?? FallbackCore(monster, now, distance, player, monsterId, usable, cachedAreaLists, isArakaali, rangedBlocked);
     }
 
     static bool IsSkillUsable(Player? player, uint monsterId, SpawnedMonster monster, MonsterAttack attack, double now,
@@ -1124,28 +1133,55 @@ public static class BossKits
     // would be an InPlace ranged skill on cooldown and immediately re-fire, bypassing its cooldown). Prefer a
     // zero-cooldown pathing melee swing so the boss walks into melee reach, then any zero-cooldown skill, then any
     // pathing melee skill, then the first allowed entry.
-    static MonsterAttack? FallbackCore(SpawnedMonster monster, double now, Player? player, uint monsterId,
-        Func<MonsterAttack, bool>? usable, bool cachedAreaLists, bool isArakaali)
+    static MonsterAttack? FallbackCore(SpawnedMonster monster, double now, double distance, Player? player, uint monsterId,
+        Func<MonsterAttack, bool>? usable, bool cachedAreaLists, bool isArakaali, bool rangedBlocked)
     {
-        MonsterAttack? anyNoCooldown = null, anyMelee = null, anyUsable = null, anyAllowed = null;
+        MonsterAttack? anyNoCooldown = null, anyBlockedNoCooldown = null, anyMelee = null,
+            anyMinRangeOkSoonest = null, anySoonest = null, anyAllowed = null;
+        double minRangeOkReadyAt = double.PositiveInfinity, soonestReadyAt = double.PositiveInfinity;
         var kit = monster.Kit;
+        var slots = monster.KitReadyAtSlot;
+        bool useSlots = slots is not null && slots.Length == kit.Count;
+        var cdGroups = monster.KitCooldownGroupReadyAt;
         for (int i = 0; i < kit.Count; i++)
         {
             var entry = kit[i];
             if (entry.TriggerThreshold != 0 || (isArakaali && !Arakaali.Allowed(monster, entry.Effect))) continue;
-            bool ok = IsSkillUsable(player, monsterId, monster, entry.Attack, now, usable, cachedAreaLists);
+            var atk = entry.Attack;
+            bool ok = IsSkillUsable(player, monsterId, monster, atk, now, usable, cachedAreaLists);
             bool noCooldown = entry.CooldownSeconds <= 0;
-            bool melee = !entry.Attack.InPlace;
-            if (ok && melee && noCooldown) return entry.Attack;
+            bool melee = !atk.InPlace;
+            double minRange = atk.Use is { MinRange: > 0 } u
+                ? (entry.MinRange > u.MinRange ? entry.MinRange : u.MinRange)
+                : entry.MinRange;
+            bool minRangeOk = minRange <= 0 || distance >= minRange;
+            bool unblocked = !IsBlockedRanged(atk, rangedBlocked);
+            if (ok && melee && noCooldown && unblocked && minRangeOk) return atk;
             if (ok)
             {
-                anyNoCooldown ??= noCooldown ? entry.Attack : null;
-                anyMelee ??= melee ? entry.Attack : null;
-                anyUsable ??= entry.Attack;
+                if (noCooldown && unblocked)
+                {
+                    if (minRangeOk) anyNoCooldown ??= atk;
+                    else anyBlockedNoCooldown ??= atk;
+                }
+                if (melee && unblocked && minRangeOk) anyMelee ??= atk;
+                double readyAt = noCooldown ? 0 : (useSlots ? slots![i] : monster.KitReadyAt.GetValueOrDefault(entry.Effect));
+                if (!noCooldown && entry.CooldownGroup > 0 && cdGroups is not null)
+                    readyAt = Math.Max(readyAt, cdGroups.GetValueOrDefault(entry.CooldownGroup));
+                if (unblocked && minRangeOk && readyAt < minRangeOkReadyAt)
+                {
+                    minRangeOkReadyAt = readyAt;
+                    anyMinRangeOkSoonest = atk;
+                }
+                if (readyAt < soonestReadyAt)
+                {
+                    soonestReadyAt = readyAt;
+                    anySoonest = atk;
+                }
             }
-            anyAllowed ??= entry.Attack;
+            anyAllowed ??= atk;
         }
-        return anyNoCooldown ?? anyMelee ?? anyUsable ?? anyAllowed ?? kit[0].Attack;
+        return anyNoCooldown ?? anyMelee ?? anyBlockedNoCooldown ?? anyMinRangeOkSoonest ?? anySoonest ?? anyAllowed ?? kit[0].Attack;
     }
 
     /// <summary>Records the swing just ordered: the skill it used goes on cooldown, and even one without a cooldown
@@ -1170,7 +1206,10 @@ public static class BossKits
                 else if (now - state.StreakAt > .2)
                     (state.StreakCount, state.StreakAt) = (state.StreakCount >= DefaultBurst ? 1 : state.StreakCount + 1, now);
             }
-            double readyAt = now + entry.CooldownSeconds;
+            double cooldown = entry.CooldownSeconds;
+            if (cooldown > 0 && monster.Effects[Stat.BaseCooldownSpeedPlusPct] is int cdr and not 0)
+                cooldown /= Math.Max(0.01, 1 + cdr / 100.0);
+            double readyAt = now + cooldown;
             monster.KitReadyAt[entry.Effect] = readyAt;
             var slots = monster.KitReadyAtSlot;
             if (slots is null || slots.Length != count)

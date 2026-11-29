@@ -40,7 +40,7 @@ public static partial class Game
     internal sealed record TrarthusStrike(
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem,
         RetainedAreaAttack Attack, SkillCriticalRoll? Critical, int Radius, int Length, int Rage, ushort Buff,
-        ushort Sequence, double Ruthless, bool? CryExerted, int? RallyingDamage);
+        ushort Sequence, RuthlessUse Ruthless, bool? CryExerted, int? RallyingDamage);
 
     internal sealed record TrarthusLink(uint TargetId, SpawnedMonster Target, TrarthusStrike Strike);
 
@@ -50,7 +50,7 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         (int X, int Y) aim, uint targetId, double now, AttackHand hand, SkillCatalog.Unarmed weapon, int? offCritical,
         SkillCriticalRoll? critical, ushort sequence, double radiusMore, double damageMore,
-        double ruthless, bool? cryExerted, int? rallyingDamage)
+        RuthlessUse ruthless, bool? cryExerted, int? rallyingDamage)
     {
         var stats = SkillAreaStats(player, source.Stats, gem.Effect);
         int StatValue(uint key) => stats.GetValueOrDefault(key);

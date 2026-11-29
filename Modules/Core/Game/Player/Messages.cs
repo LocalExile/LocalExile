@@ -326,7 +326,8 @@ public static partial class Game
                 bool ambush = moveEffect == AmbushEffect;
                 AmbushTarget? ambushTarget = null;
                 bool flameDash = IsFlameDashEffect(moveEffect);
-                (int X, int Y)? flameDashTo = null;
+                bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
+                (int X, int Y)? travelTo = null;
                 LeapSlam.Use? leap = null;
                 bool movedByCast = false;
                 (int X, int Y) moveLanding = default;
@@ -346,14 +347,16 @@ public static partial class Game
                     {
                         if (lockstep) player.Walk.Cancel(actionAt);
                         else player.Walk.Order(px, py, at);
+                        if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                     }
                     // Readiness and reservation precede movement: a raw early Dash cannot teleport anyway. Shield Charge walks
                     // there at its own speed instead (ShieldCharge.cs).
                     if (leap is not null) { CommitLeapSlam(player, leap); movedByCast = leap.Landing != leap.From; }
                     else if (flicker && flickerTo is { } to) { player.Walk.Teleport(to.Landing.X, to.Landing.Y, at); movedByCast = to.Landing != (px, py); }
-                    else if (flameDash && flameDashTo is { } fd)
+                    else if (resolvedTravel && travelTo is { } fd)
                     {
                         player.Walk.Teleport(fd.X, fd.Y, at);
+                        if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                         moveLanding = fd;
                         movedByCast = fd != (px, py);
                     }
@@ -389,10 +392,10 @@ public static partial class Game
                         acceptedAt => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, (use.X, use.Y), acceptedAt)) is not null))
                         continue;
                 }
-                else if (flameDash)
+                else if (resolvedTravel)
                 {
-                    if (!TryBeginFlameDashUse(player, use.SkillId, gem.Effect, use.Flags, at, _ => (use.X, use.Y),
-                        (acceptedAt, _, _, landing) => { at = acceptedAt; flameDashTo = landing; StartAction(); }, out cooldownUse))
+                    if (!TryBeginResolvedTravelUse(player, use.SkillId, gem.Effect, use.Flags, at, _ => (use.X, use.Y),
+                        (acceptedAt, _, _, landing) => { at = acceptedAt; travelTo = landing; StartAction(); }, out cooldownUse))
                         continue;
                 }
                 else if (cast && gem.Name is not null)
@@ -891,6 +894,7 @@ public static partial class Game
                         swapItems.SwapWeaponSets();
                         swapItems.WeaponSet = wanted;
                         finalWeaponSet = wanted;
+                        player.Summons.RefreshAt = 0;
                         RemoveRallyingCryOnWeaponSwapLocked(player);
                         using (new PlayerStatScope(player, fresh: true))
                         {
@@ -913,6 +917,7 @@ public static partial class Game
                 await Send(player, InstanceProtocol.WeaponSet(finalWeaponSet == 1),
                     $"0x00de weapon set {finalWeaponSet + 1}");
                 await SendEquipment(player, swapItems);
+                await RunMinionDeathHits(player);
             }
             else if (id == InstanceStash.RenameTabId)
             {

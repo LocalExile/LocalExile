@@ -40,6 +40,8 @@ public static partial class Game
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
         if (skill.Name is null || !TriggerPayloadAvailable(player, gem)) return null;
+        if (brandOrigin is null && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease))
+            return botRelease;
         uint preferredTarget = triggerTarget != 0 ? triggerTarget : brandedTarget?.ObjectId ?? 0;
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
             return PrepareTriggeredAmbush(player, session, gem, id, preferredTarget, aim, current);
@@ -136,7 +138,7 @@ public static partial class Game
     }
 
     static void CommitTriggeredUtilityLocked(Player player, ushort id, SupportedGem gem, uint gemObject,
-        string effect, (int X, int Y) aim, double now, bool fromPlacement)
+        string effect, (int X, int Y) aim, double now, bool fromPlacement, double damageMore = 1)
     {
         if (MinionUtility(effect))
         {
@@ -169,7 +171,11 @@ public static partial class Game
         }
         else if (!fromPlacement && IsBaneEffect(effect))
             BaneContactLocked(player, id, gem, aim, 1, ProjectileWorldTime(player));
-        else if (ContagionCast(player, id, gem.Effect) is { } contagion)
-            ApplyContagionLocked(player, aim, contagion with { SpreadAo = ContagionSkinAo(player, gemObject) });
+        else if (ContagionCast(player, id, gem.Effect, gem) is { } contagion)
+            ApplyContagionLocked(player, aim, contagion with
+            {
+                DamagePerSecond = contagion.DamagePerSecond * damageMore,
+                SpreadAo = ContagionSkinAo(player, gemObject),
+            });
     }
 }

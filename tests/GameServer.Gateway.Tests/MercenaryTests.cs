@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Data.Ggpk;
 using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
@@ -32,6 +33,32 @@ public sealed class MercenaryTests
         var (row, payload) = InstanceRulesets.ReadAction(Convert.FromHexString("02CA" + "A1" + "08" + "0101010000000000"));
         Assert.Equal(0xa1, row);
         Assert.Equal(MercenaryWire.DuelChoice, payload);
+    }
+
+    // MercenaryPlugin's state, one byte naming a MercenaryClasses row, adds that class's camp room to the level both sides
+    // generate (Marauder1.arm: its market stall, candles and fire, the Mercenary's marker and the two party markers 15 to 26
+    // cells from it); a state of another length is not the plugin's, a row past the table adds nothing, and without a state
+    // the level holds no camp.
+    [GameFilesFact]
+    public void The_Mercenary_plugin_state_generates_the_class_camp_room_with_its_markers()
+    {
+        MercenaryModule.LoadData();
+        Assert.Equal((ushort)32637, MercenaryTables.PluginId);
+        Assert.True(LevelGenerator.PortsLeaguePlugin("MercenaryPlugin", [4]));
+        Assert.False(LevelGenerator.PortsLeaguePlugin("MercenaryPlugin", [4, 0]));
+        var area = AreaInfo.Load(GamePack.Default.TryRead, "MapWorldsStrand", 70);
+        Assert.Equal("MercenaryEncounterMarauder1", LevelGenerator.LeaguePluginFeature("MercenaryPlugin", [4], area.Table));
+        Assert.Equal("MercenaryEncounterDuelist2", LevelGenerator.LeaguePluginFeature("MercenaryPlugin", [12], area.Table));
+        Assert.Null(LevelGenerator.LeaguePluginFeature("MercenaryPlugin", [200], area.Table));
+
+        uint seed = ServerLevels.PlayableSeed(area.Id, 0x7062, 70, null, LeagueCategory.None, [(MercenaryTables.PluginId!.Value, [4])]);
+        var objects = AreaLayouts.For(area.Hash16, seed).Level!.RoomObjects;
+        var spawn = Assert.Single(objects, o => o.Type == MercenaryTables.SpawnMarker);
+        var party = objects.Where(o => o.Type == MercenaryTables.PartyMarker).ToList();
+        Assert.Equal(2, party.Count);
+        Assert.All(party, p => Assert.InRange(Math.Sqrt((p.X - spawn.X) * (p.X - spawn.X) + (p.Y - spawn.Y) * (p.Y - spawn.Y)), 15, 27));
+        uint plain = ServerLevels.PlayableSeed(area.Id, 0x7063, 70, null, LeagueCategory.None, null);
+        Assert.DoesNotContain(AreaLayouts.For(area.Hash16, plain).Level!.RoomObjects, o => o.Type == MercenaryTables.SpawnMarker);
     }
 
     // The Atlas's Mercenary notables: the House and alignment ones weight which class is placed (the class table names the

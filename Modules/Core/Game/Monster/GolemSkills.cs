@@ -1,8 +1,17 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 public static partial class Game
 {
+    const int MonsterSlamActiveSkillRow = 798;
+
+    static bool IsMonsterSlamEffect(int effect) =>
+        effect == 5590
+        || ClientTables.TableOrNull("GrantedEffects") is { } effects
+            && effects.HasColumn("ActiveSkill")
+            && effects.Row(effect)?.IntOrNull("ActiveSkill") == MonsterSlamActiveSkillRow;
+
     const uint FreshMeatDurationPercent = Stat.SupportRecentMinionsEffectDurationIsPctSummonDuration;
     const uint WakenedFuryChance = Stat.SupportRecentMinionsAdditionalCriticalStrikeChanceFromWakenedFury;
     const uint WakenedFuryMultiplier = Stat.SupportRecentMinionsAdditionalCriticalStrikeMultiplierFromWakenedFury;
@@ -456,6 +465,7 @@ public static partial class Game
         GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, double? at = null,
         GolemOwnerResistances? ownerResistances = null, DamageType prismatic = DamageType.Fire)
     {
+        if (golem.Definition.Id == MistyReflectionEffect) return [];
         var catalog = SkillsFor(player); var result = new List<GolemState.Ability>();
         double now = at ?? AreaTime(player);
         var mods = GolemModifiers(player, golem, playerStats, now, ownerResistances).Effects;
@@ -648,13 +658,18 @@ public static partial class Game
             string id = catalog.EffectId(effect) ?? "";
             double range = spell ? Math.Max(20, 70 * (1 + Raw(Stat.SpellMaximumActionDistancePlusPct) / 100.0)) : variety.AttackRange;
             if (!spell && golem.Weapon is { } weapon) range = weapon.Melee ? weapon.Range : 70;
+            if (!spell && golem.Weapon is null)
+            {
+                if (Raw(Stat.MainHandBaseMaximumAttackDistance) is > 0 and var baseDist) range = baseDist;
+                if (!variety.RangedWeapon && Raw(Stat.MeleeWeaponRangePlus) is > 0 and var extraRange) range += extraRange;
+            }
             if (golem.Definition.Kind == "HolyArmament") range += Own(Stat.MinionMeleeRangePlus);
             if (effect == 9638) range = Math.Max(range, Raw(Stat.SmiteLightningTargetRange));
             if (id.Contains("Whirling", StringComparison.Ordinal) || id.Contains("Cyclone", StringComparison.Ordinal) || id.Contains("Leap", StringComparison.Ordinal)) range = 45;
             double radius = Raw(Stat.ActiveSkillBaseAreaOfEffectRadius);
             if (radius <= 0) radius = SpectreChargeRoar(golem, effect) is not null ? 60
                 : id.Contains("Slam", StringComparison.Ordinal) ? 15 : 10;
-            bool zombieSlam = effect == 5590 && golem.Definition.Kind == "Zombie";
+            bool zombieSlam = golem.Definition.Kind == "Zombie" && IsMonsterSlamEffect(effect);
             int areaIncrease = mods[Stat.BaseSkillAreaOfEffectPlusPct] + Raw(Stat.BaseSkillAreaOfEffectPlusPct);
             if (zombieSlam) areaIncrease += Own(Stat.ZombieSlamAreaOfEffectPlusPct);
             radius *= (1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100.0)
@@ -664,7 +679,9 @@ public static partial class Game
             var attack = new MonsterAttack(skill, seconds, range, damage)
             {
                 Spell = spell,
-                Ranged = spell || variety.RangedWeapon || golem.Weapon is { Melee: false },
+                Ranged = spell || variety.RangedWeapon || golem.Weapon is { Melee: false }
+                    || projectile is not null
+                    || (!spell && range >= 25 && (Raw(Stat.MainHandBaseMaximumAttackDistance) > 0 || Raw(Stat.MeleeWeaponRangePlus) > 0)),
                 Scripted = true,
                 Release = contact,
             };
@@ -784,12 +801,18 @@ public static partial class Game
     {
         2378 => new("Metadata/Projectiles/FireElementalSpray", 750, false, 2),
         5025 or 5026 => new("Metadata/Projectiles/IceElementalProjectile", 750, false, 2),
-        9992 or 9994 when skills.Projectile("Metadata/Projectiles/AtlasExileBasiliskShoulderSnakeMortar") is { } mortar
-            => new(mortar.Id, mortar.Speed, true, skills.ProjectileContactCells(mortar.Id) ?? 2),
-        9427 or 9428 when skills.Projectile("Metadata/Projectiles/SummonPhantasmFadingProjectile") is { } p
-            => new(p.Id, p.Speed, false, skills.ProjectileContactCells(p.Id) ?? 2),
+        529 => NamedProjectile(skills, "Metadata/Projectiles/AtlasEyrieArcherArrow"),
+        1858 => NamedProjectile(skills, "Metadata/Projectiles/AtlasEyrieArcherShatterProjectile"),
+        6525 or 6526 or 6527 => NamedProjectile(skills, "Metadata/Projectiles/BetrayalSecretPoliceDagger"),
+        9992 or 9994 => NamedProjectile(skills, "Metadata/Projectiles/AtlasExileBasiliskShoulderSnakeMortar", lobbed: true),
+        9427 or 9428 => NamedProjectile(skills, "Metadata/Projectiles/SummonPhantasmFadingProjectile"),
         _ => null,
     };
+
+    static SkillCatalog.MonsterProjectileInfo? NamedProjectile(SkillCatalog skills, string metadata, bool lobbed = false) =>
+        skills.Projectile(metadata) is { } p
+            ? new(p.Id, p.Speed, lobbed, skills.ProjectileContactCells(p.Id) ?? 2)
+            : null;
 
     public static IReadOnlyList<GrantedSkill> GolemNativeSkills(Player player, byte level, IReadOnlyList<GolemState.Ability> abilities)
     {

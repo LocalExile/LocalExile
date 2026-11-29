@@ -940,6 +940,27 @@ public class DeliriumHeistTests
             Assert.Equal(2, state.PodSpawned - podSpawnedBefore);
             Assert.Equal(2, player.Area.Monsters.Values.Count(m => m.Rarity == MonsterRarity.Rare) - rareBefore);
             Assert.Equal(160, state.Spawned);
+
+            // Faridun pack pods & proximity-vanishing hallucination doodads resolve and vanish when approached.
+            foreach (string podPath in DeliriumVolatiles.PackPodPaths)
+                Assert.True(Game.Monsters.Find(podPath)?.Supported == true, podPath);
+            foreach (string vanishPath in DeliriumVolatiles.VanishDoodadPaths)
+                Assert.True(Game.Monsters.Find(vanishPath)?.Supported == true, vanishPath);
+
+            int vx = Math.Clamp(state.MirrorX + 10, 4, player.Layout.GridW - 5);
+            int vy = Math.Clamp(state.MirrorY + 2, 4, player.Layout.GridH - 5);
+            double tv = t0 + 5.0;
+            uint vanishId = await DeliriumVolatiles.SpawnVanishDoodadAt(player, state, DeliriumVolatiles.VanishDoodadPaths[0], vx, vy, 68);
+            Assert.NotEqual(0u, vanishId);
+            player.Walk.Place(vx + 2, vy, tv);
+            await DeliriumVolatiles.Tick(player, state, tv + 0.05, 0.05f, activeLifetime: true);
+            var vanish = Assert.Single(state.Volatiles.Vanishes, v => v.Id == vanishId);
+            Assert.True(vanish.Vanished);
+            var vanishSm = player.Area.Monsters[vanishId].States!;
+            Assert.Equal(0, vanishSm.SharedStates[vanishSm.IndexOf("visible")]);
+            await DeliriumVolatiles.Tick(player, state, tv + DeliriumVolatiles.PodRemoveDelaySeconds + 0.1, 0.1f, activeLifetime: true);
+            Assert.DoesNotContain(state.Volatiles.Vanishes, v => v.Id == vanishId);
+            Assert.False(player.Area.Monsters.ContainsKey(vanishId));
         }
         finally
         {

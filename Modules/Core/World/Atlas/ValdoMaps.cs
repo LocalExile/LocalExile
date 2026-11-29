@@ -347,7 +347,7 @@ public static class ValdoMaps
         {
             try
             {
-                if (!AtlasProgress.Complete(WorldOf(PlayerOf(peer)).CharacterData, [node])) continue;
+                if (!AtlasProgress.Complete(WorldOf(PlayerOf(peer)).AccountData, [node])) continue;
                 await Send(peer, AtlasProgress.NodeMessage(node, bonus: false), $"0x01a4 Atlas map completed: {node.Name} ({node.Id}) by a Valdo Map");
                 await AtlasFeature.Refresh(peer);
             }

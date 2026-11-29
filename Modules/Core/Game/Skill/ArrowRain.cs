@@ -161,22 +161,23 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
         SkillCriticalRoll critical, ushort sequence, bool mirage = false,
         Func<ProjectileOffense, ProjectileOffense>? transform = null, double podDamageFactor = 1, (int X, int Y)? from = null,
-        double? actionStart = null)
+        double? actionStart = null, SupportedGem? capturedSkill = null)
         => ReleaseArrowRain(session, skill, gem, aim, critical, sequence, mirage, transform, podDamageFactor,
-            totem: null, from, actionStart);
+            totem: null, from, actionStart, capturedSkill);
 
     static void ReleaseArrowRain(ProjectileSession session, ushort skill,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
         SkillCriticalRoll critical, ushort sequence, bool mirage, Func<ProjectileOffense, ProjectileOffense>? transform,
-        double podDamageFactor, TotemState.Totem? totem, (int X, int Y)? from = null, double? actionStart = null)
+        double podDamageFactor, TotemState.Totem? totem, (int X, int Y)? from = null, double? actionStart = null,
+        SupportedGem? capturedSkill = null)
     {
         var player = session.Player;
         string id = SkillsFor(player).EffectId(gem.Effect)!;
         // from: where the volley leaves when it is not the player or a totem (a trap or mine).
         var use = CaptureGemProjectile(player, session, skill, gem, aim, critical, sequence, from: from, totem: totem,
-            fromMirage: mirage);
+            fromMirage: mirage, capturedSkill: capturedSkill);
         var shot = (ProjectileOffense)use.Payload!;
-        var supported = SupportedSkill(player, skill);
+        var supported = capturedSkill ?? SupportedSkill(player, skill);
         var own = supported.Stats;
         var playerStats = CharacterPlayerStats(player);
         var placedKind = from is not null ? PlacedKind(supported) : default;

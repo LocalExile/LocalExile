@@ -44,7 +44,7 @@ public static partial class Game
 
         int key = CooldownKey(player, blast.Effect, blast.Skill);
         var state = CooldownStateLocked(player, key, cooldown, now);
-        if (!state.Ready || !PayMana(player, blast.Skill, out uint mana, out uint life)) return;
+        if (!state.Ready || !PayMana(player, blast.Skill, out uint mana, out uint life, 100, triggered: true)) return;
         state.TryUse(now, cooldown);
         player.CooldownSources[blast.Effect] = blast.Skill;
         player.SkillReadyAt[key] = now + state.RemainingSeconds;

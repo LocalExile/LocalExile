@@ -11,6 +11,7 @@ public static class GemSupportDamage
         Stat.SupportAreaConcentrateAreaDamagePlusPctFinal, Stat.SupportMultipleProjectileDamagePlusPctFinal,
         Stat.SupportLesserMultipleProjectileDamagePlusPctFinal, Stat.SupportChainHitDamagePlusPctFinal,
         Stat.SupportSplitProjectileDamagePlusPctFinal, Stat.SupportForkProjectileDamagePlusPctFinal,
+        Stat.SupportRainProjectileDamagePlusPctFinal,
         Stat.SupportMultipleAttackDamagePlusPctFinal, Stat.SupportProjectileAttackPhysicalDamagePlusPctFinal,
         Stat.SupportEchoDamagePlusPctFinal, Stat.SupportSlowerProjectilesDamagePlusPctFinal,
         Stat.SupportElementalProliferationDamagePlusPctFinal, Stat.SupportControlledDestructionSpellDamagePlusPctFinal,

@@ -40,6 +40,7 @@ public static partial class Game
             RallyingDisplay, InfernalDisplay, BattlemagesDisplay;
         internal CombustSource? Combust;
         internal BattlemagesCrySource? BattlemagesSource;
+        internal Dictionary<string, CorruptingCryBlood>? CorruptingCries;
         internal ushort Buff;
     }
     static readonly Store<Player, CryRuntime> CryRuntimes = new();
@@ -60,6 +61,7 @@ public static partial class Game
             state.RallyingDisplay = state.InfernalDisplay = state.BattlemagesDisplay = default;
             state.Combust = null;
             state.BattlemagesSource = null;
+            state.CorruptingCries = null;
             if (initialized) while (state.Inbox.TryDequeue(out _)) { }
         }
         return state;
@@ -145,7 +147,7 @@ public static partial class Game
         double now = AreaTime(player);
         int key = CooldownKey(player, source.Effect, source.Level);
         var cooldown = CooldownStateLocked(player, key, plan, now);
-        if (!cooldown.Ready || !PayMana(player, source.Id, out _, out uint lifeCost)) return null;
+        if (!cooldown.Ready || !PayMana(player, source.Id, out _, out uint lifeCost, 100, triggered: true)) return null;
         if (!cooldown.TryUse(now, plan)) return null;
         loss.Consumed = true;
         loss.LifeCost = lifeCost;
@@ -208,6 +210,7 @@ public static partial class Game
         }
         var cry = CryOf(player);
         cry.Exerts = WarcryExertionCount(Own(Stat.SkillEmpowersNextXMeleeAttacks), playerStats, own, AreaRng(player));
+        cry.CorruptingCries?.Remove("IntimidatingCry");
         cry.IntimidatingDisplay = ResolveWarcryDisplaySkill(player, skillId, "IntimidatingCry");
         SyncExertedAttackBuffsLocked(player);
         player.RecentEvents.Record(StatConditions.UsedWarcry, now);
@@ -237,6 +240,7 @@ public static partial class Game
             state.InfernalExerts = state.BattlemagesExerts = 0;
             state.Combust = null;
             state.BattlemagesSource = null;
+            state.CorruptingCries = null;
             if (hadExerts) SyncExertedAttackBuffsLocked(player);
         }
         state.Gifts.RemoveAll(g => !ReferenceEquals(g.Instance, player.Instance.Presence) || g.Until <= now);
@@ -344,21 +348,38 @@ public static partial class Game
             && ConsumeAmbush(player, HandWeapon(player, AttackHandFor(player, skill, sequence)), attack)) return default;
         var cry = CryOf(player);
         IntimidatingCryMovementLocked(player);
+        var skills = SkillsFor(player);
+        bool strike = skills.IsStrike(effect), slam = skills.HasType(effect, "Slam");
+        CaptureCorruptingCryExertion(cry, attack, strike, slam);
         bool consume = !ExertedAttackKeepsCountLocked(player);
         ConsumeMeleeWarcryTriggers(cry, attack, consume);
         bool intimidating = cry.Exerts > 0;
         if (intimidating && consume) cry.Exerts--;
-        var skills = SkillsFor(player);
-        int ancestralTargets = cry.AncestralExerts > 0 && skills.IsStrike(effect) ? ConsumeAncestralCry(cry, consume) : 0;
+        int ancestralTargets = cry.AncestralExerts > 0 && strike ? ConsumeAncestralCry(cry, consume) : 0;
         int? rallyingDamage = ConsumeRallyingCry(cry, consume);
         int? seismicArea = null;
-        if (cry.SeismicExerts > 0 && skills.HasType(effect, "Slam"))
+        if (cry.SeismicExerts > 0 && slam)
         {
             if (consume) cry.SeismicExerts--;
             seismicArea = cry.SeismicArea;
         }
         SyncExertedAttackBuffsLocked(player);
+        int totalWarcries = (intimidating ? 1 : 0) + (seismicArea.HasValue ? 1 : 0)
+            + (ancestralTargets > 0 ? 1 : 0) + (rallyingDamage.HasValue ? 1 : 0)
+            + (MeleeWarcryTriggersFor(attack)?.Count ?? 0);
+        ExertedAttackSelfHitLocked(player, totalWarcries, AreaTime(player));
         return (intimidating, seismicArea, ancestralTargets, rallyingDamage);
+    }
+
+    static void ExertedAttackSelfHitLocked(Player player, int totalWarcries, double now)
+    {
+        if (totalWarcries <= 0 || player.PlayerLife == 0) return;
+        int pct = PlayerStatValues(player).GetValueOrDefault(Stat.SelfPhysicalDamageOnSkillUsePctMaxLifePerWarcryExertingAction);
+        if (pct <= 0) return;
+        int physical = (int)Math.Clamp((long)player.PlayerMaxLife * pct * totalWarcries / 100, 0, int.MaxValue);
+        if (physical > 0)
+            ApplyImmediateSelfHitLocked(player, GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, physical, physical),
+                now, "death from Echoes of Creation self-damage");
     }
 
     static bool WarcryCanExert(Player player, ushort skill, int effect)

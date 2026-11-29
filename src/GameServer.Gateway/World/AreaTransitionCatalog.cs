@@ -425,7 +425,7 @@ public static class AreaTransitionCatalog
 
     /// <summary>The ClientStrings HASH32 of a gate's label key (the ClientStrings client table), null for "%areaname%",
     /// an unknown key or without the table.</summary>
-    static uint? LabelHash(string? key) => key is null or "%areaname%" ? null : ClientStrings?.GetValueOrDefault(key);
+    public static uint? LabelHash(string? key) => key is null or "%areaname%" ? null : ClientStrings?.GetValueOrDefault(key);
 
     static Dictionary<string, uint>? ClientStrings = default!;
 
@@ -478,16 +478,25 @@ public static class AreaTransitionCatalog
         return destination != 0;
     }
 
+    static bool UnregisteredTransitionMarker(string type) =>
+        type.StartsWith("Metadata/MiscellaneousObjects/AreaTransitionMapMarker", StringComparison.Ordinal);
+
     /// <summary>The object type to create a tile object with. Types that extend
-    /// AreaTransition with more components are created as a plain AreaTransition (same model, place and destination):
-    /// live 2026-10-18, The Mud Flats' Metadata/QuestObjects/WaterCave/WaterCaveAreaTransition (adds Transitionable)
-    /// is read with only AreaTransition's components, so a Transitionable byte in the blob became the task count
-    /// (Buffer Underflow), and without it the component kept state 0 and its post-create event crashed the client
-    /// (0x141df0e19, as for monsters sent state 0). How the real server sets that state is open (08 §5).</summary>
+    /// AreaTransition with more components or layout marker subtypes that are not registered in the client's
+    /// GameObjectTypeRegister (such as AreaTransitionMapMarker) are created as a plain AreaTransition (same model,
+    /// place and destination): live 2026-10-18, The Mud Flats' Metadata/QuestObjects/WaterCave/WaterCaveAreaTransition
+    /// (adds Transitionable) is read with only AreaTransition's components, so a Transitionable byte in the blob became
+    /// the task count (Buffer Underflow), and without it the component kept state 0 and its post-create event crashed the
+    /// client (0x141df0e19, as for monsters sent state 0). How the real server sets that state is open (08 §5).</summary>
     static string Resolve(string? type, string what, List<string> notes, out StateMachineData? stateMachine)
     {
         stateMachine = null;
         if (type is null or AreaTransitionObject.MetadataPath) return AreaTransitionObject.MetadataPath;
+        if (UnregisteredTransitionMarker(type))
+        {
+            notes.Add($"{what}: {type} is a layout marker not registered by the client, created as a plain AreaTransition");
+            return AreaTransitionObject.MetadataPath;
+        }
         if (ObjectTypes?.GetValueOrDefault(type) is not { Components: not null } info)
         {
             notes.Add($"{what}: {type} is not in the object_types table, created as a plain AreaTransition");

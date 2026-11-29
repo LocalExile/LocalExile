@@ -16,45 +16,65 @@ public static class PlayerDamageTaken
         (Stat.FireAndColdHitAndDotDamagePctTakenAsLightningWhileAffectedByPurityOfLightning, [F, C], L),
     ];
 
+    static readonly (uint Stat, DamageType[] From, DamageType To)[] HitAndDotShifts =
+    [
+        (Stat.PhysicalHitAndDotDamagePctTakenAsFire, [P], F),
+        (Stat.FireHitAndDotDamagePctTakenAsLightning, [F], L),
+        (Stat.ColdHitAndDotDamagePctTakenAsFire, [C], F),
+        (Stat.ColdHitAndDotDamagePctTakenAsLightning, [C], L),
+        (Stat.LightningHitAndDotDamagePctTakenAsFire, [L], F),
+        (Stat.ChaosHitAndDotDamagePctTakenAsFire, [X], F),
+        (Stat.ChaosHitAndDotDamagePctTakenAsLightning, [X], L),
+    ];
+
     static readonly (uint Stat, DamageType[] From, DamageType To)[] Shifts =
     [
         (Stat.PhysicalDamageTakenPctAsFire, [P], F),
         (Stat.PhysicalDamageTakenPctAsCold, [P], C),
         (Stat.PhysicalDamageTakenPctAsLightning, [P], L),
         (Stat.PhysicalDamageTakenPctAsChaos, [P], X),
-        (Stat.PhysicalHitAndDotDamagePctTakenAsFire, [P], F),
         (Stat.FireDamageTakenPctAsCold, [F], C),
         (Stat.FireDamageTakenPctAsLightning, [F], L),
         (Stat.FireDamageTakenPctAsChaos, [F], X),
-        (Stat.FireHitAndDotDamagePctTakenAsLightning, [F], L),
         (Stat.BaseFireHitDamageTakenPctAsPhysical, [F], P),
         (Stat.BaseFireHitDamageTakenPctAsPhysicalValueNegated, [F], P),
         (Stat.ColdDamageTakenPctAsFire, [C], F),
         (Stat.ColdDamageTakenPctAsLightning, [C], L),
         (Stat.ColdDamageTakenPctAsChaos, [C], X),
-        (Stat.ColdHitAndDotDamagePctTakenAsFire, [C], F),
-        (Stat.ColdHitAndDotDamagePctTakenAsLightning, [C], L),
         (Stat.BaseColdHitDamageTakenPctAsPhysical, [C], P),
         (Stat.LightningDamageTakenPctAsFire, [L], F),
         (Stat.LightningDamageTakenPctAsCold, [L], C),
         (Stat.LightningDamageTakenPctAsChaos, [L], X),
-        (Stat.LightningHitAndDotDamagePctTakenAsFire, [L], F),
         (Stat.BaseLightningHitDamageTakenPctAsPhysical, [L], P),
         (Stat.ColdAndLightningDamageTakenPctAsFire, [C, L], F),
+        ..HitAndDotShifts,
         ..PurityShifts,
         (Stat.ElementalDamageTakenPctAsChaos, [F, C, L], X),
         (Stat.ElementalHitDamageTakenPctAsPhysical, [F, C, L], P),
-        (Stat.ChaosHitAndDotDamagePctTakenAsFire, [X], F),
-        (Stat.ChaosHitAndDotDamagePctTakenAsLightning, [X], L),
     ];
 
     static readonly (uint Stat, DamageType[] From, DamageType To)[] OverTimeShifts =
     [
+        (Stat.PhysicalDamageOverTimePctTakenAsFire, [P], F),
+        (Stat.PhysicalDamageOverTimePctTakenAsCold, [P], C),
+        (Stat.PhysicalDamageOverTimePctTakenAsLightning, [P], L),
+        (Stat.PhysicalDamageOverTimePctTakenAsChaos, [P], X),
+        (Stat.BasePhysicalDamageOverTimePctTakenAsChaos, [P], X),
+        (Stat.FireDamageOverTimePercentTakenAsCold, [F], C),
+        (Stat.FireDamageOverTimePctTakenAsLightning, [F], L),
         (Stat.FireDamageOverTimePctTakenAsChaos, [F], X),
-        (Stat.ColdDamageOverTimePctTakenAsChaos, [C], X),
-        (Stat.LightningDamageOverTimePctTakenAsChaos, [L], X),
         (Stat.ColdDamageOverTimePctTakenAsFire, [C], F),
+        (Stat.ColdDamageOverTimePctTakenAsLightning, [C], L),
+        (Stat.ColdDamageOverTimePctTakenAsChaos, [C], X),
         (Stat.LightningDamageOverTimePctTakenAsFire, [L], F),
+        (Stat.LightningDamageOverTimePercentTakenAsCold, [L], C),
+        (Stat.LightningDamageOverTimePctTakenAsChaos, [L], X),
+        (Stat.ElementalDamageOverTimePctTakenAsChaos, [F, C, L], X),
+        (Stat.ChaosDamageOverTimePctTakenAsPhysical, [X], P),
+        (Stat.BaseChaosDamageOverTimePctTakenAsPhysical, [X], P),
+        (Stat.ChaosDamageOverTimePctTakenAsFire, [X], F),
+        (Stat.ChaosDamageOverTimePctTakenAsLightning, [X], L),
+        ..HitAndDotShifts,
         ..PurityShifts,
     ];
 
@@ -93,6 +113,7 @@ public static class PlayerDamageTaken
     };
 
     public static IEnumerable<uint> StatNames => Shifts.Select(s => s.Stat)
+        .Concat(OverTimeShifts.Select(s => s.Stat))
         .Concat(DamageTypes.ConversionOrder.Select(TypedIncreased))
         .Concat(DamageTypes.ConversionOrder.Select(TypedManaBeforeLife).OfType<uint>())
         .Concat(DamageTypes.ConversionOrder.Select(TypedAvoid))

@@ -28,7 +28,7 @@ public static partial class Game
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem admitted,
         (int X, int Y) from, (int X, int Y) aim, ushort sequence, int repeat, AttackHand hand,
         SkillCatalog.Unarmed weapon, int? offCritical, SkillCriticalRoll critical, int radius,
-        double damageMore, double ruthless, bool exerted, double now, int? rallyingDamage, bool seismicExerted = false)
+        double damageMore, RuthlessUse ruthless, bool exerted, double now, int? rallyingDamage, bool seismicExerted = false)
     {
         var session = ProjectilesFor(player);
         int Get(uint key) => admitted.Stats.GetValueOrDefault(key);

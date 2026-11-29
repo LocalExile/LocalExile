@@ -280,7 +280,7 @@ public static partial class Game
                     var (linkedId, linkedGem, linkedEffect) = linked[i];
                     if (now < triggers.ReadyAt.GetValueOrDefault(linkedGem.Effect)) continue;
                     if (GemSkillInstanceDisabled(player, linkedGem.Effect, linkedId, triggered: true) is not null) continue;
-                    if (!PayMana(player, linkedId, out uint mana, out uint life)) continue;
+                    if (!PayMana(player, linkedId, out uint mana, out uint life, 100, triggered: true)) continue;
                     if (mana > 0 || life > 0) { paidAnyCost = true; totalLifeCost += life; }
 
                     // ChannelledSnipeSupport's native 50 ms cooldown prevents the same skill firing twice in one release.

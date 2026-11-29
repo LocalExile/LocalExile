@@ -391,6 +391,20 @@ public static partial class Game
             TriggerEarthshatterSpikesLocked(player, at, radius, now);
             stats = AreaPlayerStats(player);
             GainValourLocked(player, stats, stats.GetValueOrDefault(Stat.BannerGainXResourcesOnWarcry));
+            // Warcry2 Mastery: "Recover 15% of Life when you use a Warcry".
+            if (stats.GetValueOrDefault(Stat.RestoreLifeOnWarcryPct) is int restoreLifePct and > 0
+                && !LifeRecovery.NonLeechBlocked(key => stats.GetValueOrDefault(key)))
+            {
+                var leech = LeechOf(player);
+                uint before = player.PlayerLife;
+                player.PlayerLife = PetrifiedBlood.RecoverLife(player, before,
+                    player.PlayerMaxLife * (double)restoreLifePct / 100d, ref leech.LifeInstantCarry, minimum: 1);
+                if (player.PlayerLife != before)
+                {
+                    leech.InstantLifeChanged = true;
+                    player.Frames.Area?.Life.Resend(player);
+                }
+            }
             int ashMs = stats.GetValueOrDefault(Stat.WarcriesApplyCoverInAshForXMs);
             bool debilitate = stats.GetValueOrDefault(Stat.WarcriesDebilitateEnemiesFor1Second) != 0;
             if (ashMs > 0 || debilitate)
@@ -444,6 +458,14 @@ public static partial class Game
         int Get(uint key) => stats.GetValueOrDefault(key);
         // "Removes Bleeding when you use a Warcry": the bleed owner a flask's bleed suffix also clears, with no protection.
         if (Get(Stat.RemoveBleedingOnWarcry) != 0) player.IncomingAilments.RemoveOrProtectBleeding(AreaTime(player), 0);
+        // Warcry5 Mastery: "Remove all Damaging Ailments when you Warcry" (Bleeding, Poison and Ignite).
+        if (Get(Stat.RemoveAllDamagingAilmentsOnWarcry) != 0)
+        {
+            double ailmentNow = AreaTime(player);
+            player.IncomingAilments.RemoveOrProtectBleeding(ailmentNow, 0);
+            player.IncomingAilments.RemoveOrProtectPoison(ailmentNow, 0);
+            player.ElementalAilments.RemoveOrProtectIgnite(ailmentNow, 0);
+        }
         if (Get(CorpseExplosionStat) is int percent and > 0)
             await ExplodeCorpses(player, at, radius, epoch, percent, stats);
         bool current;

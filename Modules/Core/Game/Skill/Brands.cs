@@ -100,6 +100,7 @@ public static partial class Game
         "support_area_concentrate_area_damage_+%_final",
         "support_controlled_destruction_spell_damage_+%_final",
         "support_gem_elemental_damage_+%_final",
+        "support_bonechill_cold_damage_+%_final",
         "support_rapid_decay_damage_over_time_+%_final",
         "support_efficacy_spell_damage_+%_final",
         "support_efficacy_damage_over_time_+%_final",
@@ -548,11 +549,12 @@ public static partial class Game
     }
 
     static bool ResolveCastBrandLocked(Player player, ushort skillId, int effect, (int X, int Y) to,
-        int? recoveryGeneration, Func<bool> current, WorldRecordBuilder bytes, PlacedAreaHit? placement = null)
+        int? recoveryGeneration, Func<bool> current, WorldRecordBuilder bytes, PlacedAreaHit? placement = null,
+        SupportedGem? capturedSkill = null)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0
             || !current() || recoveryGeneration is int generation && player.ActionInterruptionGeneration != generation) return false;
-        var supported = SupportedSkill(player, skillId);
+        var supported = capturedSkill ?? SupportedSkill(player, skillId);
         if (supported.Effect != effect || !supported.RequirementsMet) return false;
         string? effectId = SkillsFor(player).EffectId(effect);
         if (BrandFamilyOf(effectId) is not { } family) return false;
@@ -1319,7 +1321,7 @@ public static partial class Game
         int attachedMorePct = BrandStat(brand.Gem.Stats, "sigil_attached_target_hit_damage_+%_final");
         int extraPen = BrandStat(playerStats, "storm_brand_attached_target_lightning_penetration_%")
             + BrandStat(playerStats, "sigil_attached_target_lightning_penetration_%");
-        var multipliers = BrandHitMultipliers(playerStats, brand.Gem);
+        var multipliers = BrandHitMultipliers(player, playerStats, brand.Gem);
         foreach (var (id, monster) in victims)
         {
             bool isBranded = id == brand.AttachedMonsterId;
@@ -1372,7 +1374,7 @@ public static partial class Game
         bool bypassPenalty = meteor.FromRecall && meteor.EffectId == "ArmageddonBrandAltY";
         int extraFirePen = BrandStat(playerStats, "armageddon_brand_attached_target_fire_penetration_%")
             + BrandStat(playerStats, "sigil_attached_target_fire_penetration_%");
-        var multipliers = BrandHitMultipliers(playerStats, meteor.Gem);
+        var multipliers = BrandHitMultipliers(player, playerStats, meteor.Gem);
 
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
@@ -1418,7 +1420,7 @@ public static partial class Game
             bool atMax = brand.Energy >= PenanceMaxEnergy;
             SpawnTempEffectLocked(player, state, at, atMax ? PenanceExplosionBigAo : PenanceExplosionSmallAo,
                 now + 0.45, bytes, (float)Math.Clamp(radius / 22.0, 0.5, 3.0));
-            var multipliers = BrandHitMultipliers(playerStats, brand.Gem);
+            var multipliers = BrandHitMultipliers(player, playerStats, brand.Gem);
 
             foreach (var (id, m) in player.Area.Monsters.ToArray())
             {
@@ -1473,7 +1475,7 @@ public static partial class Game
         (int X, int Y) primaryAt, IReadOnlyDictionary<uint, int> playerStats, double now, WorldRecordBuilder bytes)
     {
         int attachedMorePct = BrandStat(brand.Gem.Stats, "sigil_attached_target_hit_damage_+%_final");
-        var multipliers = BrandHitMultipliers(playerStats, brand.Gem);
+        var multipliers = BrandHitMultipliers(player, playerStats, brand.Gem);
 
         void ExplodeAt(uint centreId, SpawnedMonster centreMonster, (int X, int Y) centreAt, int energy)
         {
@@ -1527,6 +1529,12 @@ public static partial class Game
         double more = WintertideDotSupportMore.Aggregate(
             DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
             (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
+        if (Get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
+            more *= Math.Max(0, 1 + berserkerMore / 100.0);
+        if (Get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0)
+            more *= Math.Max(0, 1 + (double)perMastery * Get(Stat.NumberOfDifferentMasteries) / 100);
+        if (Get(Stat.OccultistColdDamagePlusPctFinal) is var occultistCold and not 0)
+            more *= Math.Max(0, 1 + occultistCold / 100.0);
         if (placement is not null)
         {
             increased += (double)Get(placement.Device.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
@@ -1556,7 +1564,8 @@ public static partial class Game
         // Inflict Chill on the attached enemy
         int chillEffect = BrandStat(playerStats, "winter_brand_chill_effect_+%") + BrandStat(brand.Gem.Stats, "winter_brand_chill_effect_+%");
         var merged = MergeSkillStats(playerStats, brand.Gem.Stats);
-        int Get(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
+        int Raw(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
+        int Get(uint k) => PanelStats.Of(k, Raw);
         InflictedLocked(player, target, target.Ailments.WithoutDamage(Kind.Chill, 2.0, now, Get, k => target.Effects[k], 1.0));
     }
 
@@ -1576,7 +1585,8 @@ public static partial class Game
 
         var merged = MergeSkillStats(playerStats, brand.Gem.Stats);
         int chillEffect = BrandStat(merged, "winter_brand_chill_effect_+%");
-        int Get(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
+        int Raw(uint k) => merged.GetValueOrDefault(k) + (k == Stat.ChillEffectPlusPct ? chillEffect : 0);
+        int Get(uint k) => PanelStats.Of(k, Raw);
 
         foreach (var (id, m) in player.Area.Monsters)
         {
@@ -1722,7 +1732,7 @@ public static partial class Game
             }
             else
             {
-                if (!PayMana(player, spellSkillId, out mana, out life))
+                if (!PayMana(player, spellSkillId, out mana, out life, 100, triggered: true))
                 {
                     brand.TriggerRotation = (idx + 1) % linked.Count;
                     return;
@@ -1756,7 +1766,7 @@ public static partial class Game
         int radius = (int)Math.Round(SkillRadius(player, surgeGem.Stats, spell: true, surgeGem.Effect) * brand.OverchargeAreaMore);
         SpawnTempEffectLocked(player, state, at, PresentationOf(brand.Family).ExplosionAo, now + 0.55, bytes,
             (float)Math.Clamp(radius / 24.0, 0.7, 3.0));
-        var multipliers = BrandHitMultipliers(playerStats, surgeGem);
+        var multipliers = BrandHitMultipliers(player, playerStats, surgeGem);
 
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
@@ -1824,9 +1834,10 @@ public static partial class Game
     }
 
     static (HitRollModifiers Ordinary, HitRollModifiers Critical) BrandHitMultipliers(
-        IReadOnlyDictionary<uint, int> stats, SupportedGem gem)
+        Player player, IReadOnlyDictionary<uint, int> stats, SupportedGem gem)
     {
-        var ordinary = HitRollsFor(stats).ForSkill(gem.Stats.GetValueOrDefault, spell: true);
+        var ordinary = HitRollsFor(stats).ForSkill(gem.Stats.GetValueOrDefault, spell: true,
+            elementalSkill: IsElementalSkill(player, gem.Effect));
         return (ordinary, ordinary.ForCriticalStrike(true, stats, gem.Stats));
     }
 
@@ -1869,7 +1880,7 @@ public static partial class Game
             SpellCriticalChanceVsGround(player, Chance, blindedCrit));
         bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: false, playerStats: playerStats);
         var hitRolls = critical ? multipliers.Critical : multipliers.Ordinary;
-        rolled = hitRolls.ApplyDamageMultiplier(rolled, AreaRng(player));
+        rolled = hitRolls.Against(m, now).ApplyDamageMultiplier(rolled, AreaRng(player));
         int critMult = CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, gem, hitWeapon: null, playerStats),
             now, playerStats, gem.Stats);
 
@@ -1926,7 +1937,8 @@ public static partial class Game
                     CriticalMin = poison.CriticalMin * ailmentMore, CriticalMax = poison.CriticalMax * ailmentMore };
             AilmentsOnHitLocked(player, monsterId, m, mitigated, spell: true, critical, critMult, playerStats, gem.Stats, now,
                 AreaRng(player), sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId,
-                blind: BlindHitInput.Capture(playerStats, gem.Stats), playerHit: placement is null);
+                blind: BlindHitInput.Capture(playerStats, gem.Stats), playerHit: placement is null,
+                decay: placement is null ? default : new(placement.Device.Mine ? DecayActor.Mine : DecayActor.Trap));
             var ignite = SupportedIgnite(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded, capturedInputs: inputs);
             if (ignite.Max > 0)
             {
@@ -1936,10 +1948,16 @@ public static partial class Game
                     player.Minions.OutputQueue.Add(new(packet, $"{label} ignite", monsterId, m));
             }
         }
-        if (placement is null && applied.Life == 0) SetAcceptedKillSkill(player, gem.Stats);
+        if (placement is null && applied.Life == 0)
+        {
+            // Lethal brand hits skip the ailment pass, but can still kill an already shocked enemy.
+            GainInnervationLocked(player, m, gem.Stats, playerStats, now, gem.Effect);
+            SetAcceptedKillSkill(player, gem.Stats);
+        }
         try
         {
-            CommitAcceptedHitLocked(player, monsterId, m, applied, damage, now, label, playerKill: placement is null, stun: stun);
+            CommitAcceptedHitLocked(player, monsterId, m, applied, damage, now, label, playerKill: placement is null, stun: stun,
+                skill: gem.Stats);
         }
         finally { if (placement is null && applied.Life == 0) ClearAcceptedKillSkill(player); }
     }

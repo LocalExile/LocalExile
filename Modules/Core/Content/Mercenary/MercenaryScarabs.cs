@@ -88,9 +88,15 @@ public sealed partial class MercenaryModule
         var points = new List<(int X, int Y)>();
         if (run.Stage != Stage.None && stats.GetValueOrDefault(Stat.MapMercanaryAccompaniedByParty) > 0)
         {
-            // Retail stands the two on the class's camp party markers (15-26 cells off); 20 either side without them.
-            var offsets = MercenaryTables.PartyOffsets(run.Class) is { Count: >= 2 } camp ? camp : [(20, 0), (-20, 0)];
-            points.AddRange(offsets.Take(2).Select(o => (run.X + o.Dx, run.Y + o.Dy)));
+            // Retail stands the two on the camp room's party markers: the level's own when it holds the room (turned with
+            // it), else the class room's offsets from the Mercenary (15-26 cells off); 20 either side without them.
+            var markers = (player.Layout.Level?.RoomObjects ?? []).Where(o => o.Type == MercenaryTables.PartyMarker).Select(o => (o.X, o.Y)).ToList();
+            if (markers.Count >= 2) points.AddRange(markers.Take(2));
+            else
+            {
+                var offsets = MercenaryTables.PartyOffsets(run.Class) is { Count: >= 2 } camp ? camp : [(20, 0), (-20, 0)];
+                points.AddRange(offsets.Take(2).Select(o => (run.X + o.Dx, run.Y + o.Dy)));
+            }
         }
         int chance = stats.GetValueOrDefault(Stat.MapExileAccompaniedByWildMercenaryChancePct);
         if (chance > 0)
@@ -129,6 +135,8 @@ public sealed partial class MercenaryModule
                     {
                         Name = wildName, Team = MercenaryWire.MercenaryTeam, MercenaryBuild = pick.Build.Hash16,
                         StateMachine = States(variety, MercenaryWire.PartyIdleStates), HasDialogue = false, NpcFlags = 0, InteractionFlags = 0,
+                        // An escort is no encounter of its own: without this the client draws Mercenary.ot's default map icon.
+                        HideMinimapIcon = true,
                         Skills = WithPortalOut(player, variety, area.Level, o.Skills),
                     })
                 : await SpawnMonster(player, variety, area.Level, MonsterRarity.Unique, at.X, at.Y, instanceOwned: true,

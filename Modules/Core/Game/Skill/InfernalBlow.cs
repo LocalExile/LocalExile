@@ -12,7 +12,7 @@ public static partial class Game
 
     sealed record InfernalBlowUse(ushort SkillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) Gem,
-        SupportedGem Source, SkillCriticalRoll? Critical, ushort Sequence, double Ruthless, int Repeat, bool Exerted);
+        SupportedGem Source, SkillCriticalRoll? Critical, ushort Sequence, RuthlessUse Ruthless, int Repeat, bool Exerted);
 
     sealed class InfernalBlowMark(ProjectileSession session, InfernalBlowUse first, uint entity, SpawnedMonster? target)
     {

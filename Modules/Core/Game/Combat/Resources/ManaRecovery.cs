@@ -66,8 +66,16 @@ public static class ManaRecoveryRules
             : decimal.Round(scaled * 100m / denominator, 0, MidpointRounding.AwayFromZero);
     }
 
-    /// <summary>Splits an attack skill's effective post-modifier Mana cost into a Life share and remaining Mana share
-    /// (Cannibalistic Rite's <c>base_attack_skill_cost_life_instead_of_mana_%</c>). Negative flat cost modifiers can
+    /// <summary>Percentage of Mana cost paid as Life instead: Life6 Mastery's
+    /// <c>base_skill_cost_life_instead_of_mana_%</c> for all skills plus Cannibalistic Rite's
+    /// <c>base_attack_skill_cost_life_instead_of_mana_%</c> for attacks, clamped to 0..100.</summary>
+    public static int LifeCostSplitPct(Func<uint, int> player, bool isAttack) =>
+        Math.Clamp(player(Stat.BaseSkillCostLifeInsteadOfManaPct)
+            + (isAttack ? player(Stat.BaseAttackSkillCostLifeInsteadOfManaPct) : 0), 0, 100);
+
+    /// <summary>Splits a skill's effective post-modifier Mana cost into a Life share and remaining Mana share
+    /// (Life6 Mastery's <c>base_skill_cost_life_instead_of_mana_%</c> and Cannibalistic Rite's
+    /// <c>base_attack_skill_cost_life_instead_of_mana_%</c>). Negative flat cost modifiers can
     /// reduce the effective cost to zero (charging 0 Life and 0 Mana); otherwise the pre-efficiency effective cost is
     /// partitioned conservatively (life + pre-efficiency mana == total), with Life-specific cost multipliers and
     /// generic/Life cost efficiency applied to the Life share, and generic/Mana cost efficiency applied to the Mana share.</summary>
