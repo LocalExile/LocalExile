@@ -97,7 +97,11 @@ public static partial class Game
         var weapons = WeaponProfileFor(player);
         flags["_while_unarmed"] = weapons.Unarmed;
         flags["_while_wielding_staff"] = weapons.Staff;
+        flags["_while_holding_staff"] = weapons.Staff;
         flags["_while_wielding_sword"] = weapons.Sword;
+        flags["_while_wielding_bow"] = weapons.Bow;
+        flags["_while_holding_bow"] = weapons.Bow;
+        flags["_while_wielding_wand"] = weapons.Wand;
         bool flask = player.FlaskEffects.Any || player.UtilityFlaskEffects.ActiveAt(now)
             || MagebloodBelt(player) is { } belt
                 && MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), MagebloodFlaskCount(belt)).Count > 0;
@@ -141,9 +145,11 @@ public static partial class Game
         flags["_in_sand_stance"] = flags["_while_in_sand_stance"] = sand;
         flags["_if_changed_stance_recently"] = flags["_while_changed_stance_recently"] = changedStance;
         flags["has_cat_aspect"] = catAspect;
-        flags["cursed_by_vulnerability"] = lowLifeSources.GetValueOrDefault(Stat.CursedByVulnerability) != 0;
-        flags["_while_cursed"] = alive && flags["cursed_by_vulnerability"];
-        flags["_while_not_cursed"] = alive && !flags["_while_cursed"];
+        bool cursedByVulnerability = lowLifeSources.GetValueOrDefault(Stat.CursedByVulnerability) != 0;
+        bool cursed = alive && PlayerIsCursed(player, lowLifeSources, now, cursedByVulnerability);
+        flags["cursed_by_vulnerability"] = cursedByVulnerability;
+        flags["_while_cursed"] = cursed;
+        flags["_while_not_cursed"] = alive && !cursed;
         flags["has_cats_stealth"] = catsStealth;
         flags["has_cats_agility"] = catsAgility;
         flags["_while_you_have_cat_aspect"] = catAspect;
@@ -256,7 +262,29 @@ public static partial class Game
         // Hit outcomes (RecordHit/RecordCriticalOutcome), mine detonation; the curse casts come from the constructor.
         StatConditions.NonCrit, StatConditions.Crit8Seconds, StatConditions.DetonatedMine,
         StatConditions.OwnedMinionDied, StatConditions.SpentLife, StatConditions.CritWithHerald,
+        StatConditions.SummonedTotem, StatConditions.TakenDamage,
+        StatConditions.CastSpell, StatConditions.Attacked, StatConditions.Impaled,
+        StatConditions.InflictedExposure, StatConditions.StunnedEnemy, StatConditions.CastMarkSpell,
     };
+
+    internal static bool PlayerIsCursed(Player player, IReadOnlyDictionary<uint, int> curseInputs, double now,
+        bool cursedByVulnerability)
+    {
+        if (player.PlayerLife == 0) return false;
+        if (cursedByVulnerability) return true;
+        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout)
+            && set.ActiveCurses.Count > 0)
+        {
+            foreach (var active in set.ActiveCurses.Values)
+                if (active.Until > now) return true;
+        }
+        if (MapModsOf(player) is { } map && HasMapHexes(map)
+            && !PlayerCurseImmunityAt(player, now, curseInputs.GetValueOrDefault)
+            && !player.FlaskGrounds.CurseImmune
+            && !WitchbaneImmunityActive(player, now))
+            return true;
+        return false;
+    }
     sealed class ConditionalItemPoolState
     {
         public StatSourcesResult? Applied;
@@ -272,8 +300,12 @@ public static partial class Game
         public long CheckedInventoryMutations = -1;
         public int CheckedPassivesCount = -1;
         public int CheckedTattooRevision = -1;
+        public ushort[]? CheckedNodes;
+        public ushort[]? CheckedClusterPassives;
+        public IReadOnlyDictionary<ushort, ushort>? CheckedMasteries;
         public int CheckedLevel;
         public bool CheckedGod;
+        public bool HasConditionalWorn;
         public bool HasConditionalPools;
         public bool HasBeastCompanions;
         public long ItemStatRevision = GameEvents.ItemStatSources.Revision;
@@ -364,6 +396,9 @@ public static partial class Game
             && state.CheckedInventoryMutations == invMutations
             && state.CheckedPassivesCount == passivesCount
             && state.CheckedTattooRevision == tattooRevision
+            && ReferenceEquals(state.CheckedNodes, cached.Key.Nodes)
+            && ReferenceEquals(state.CheckedClusterPassives, cached.Key.ClusterPassives)
+            && ReferenceEquals(state.CheckedMasteries, cached.Key.Masteries)
             && state.CheckedLevel == level
             && state.CheckedGod == god
             && !state.HasConditionalPools
@@ -377,18 +412,38 @@ public static partial class Game
         EquipmentStatSources(player, EquipmentForStats(player));
         ReconcileBeastCompanionsLocked(player);
         var current = player.StatSourcesCache;
-        if (current is not null && (providersChanged || state.CheckedInventoryMutations != invMutations || !ReferenceEquals(state.Applied, current)))
+        bool wornChanged = providersChanged || state.CheckedInventoryMutations != invMutations;
+        bool staticChanged = wornChanged
+            || state.CheckedPassivesCount != passivesCount
+            || state.CheckedTattooRevision != tattooRevision
+            || !ReferenceEquals(state.CheckedNodes, current?.Key.Nodes)
+            || !ReferenceEquals(state.CheckedClusterPassives, current?.Key.ClusterPassives)
+            || !ReferenceEquals(state.CheckedMasteries, current?.Key.Masteries)
+            || state.CheckedLevel != level
+            || state.CheckedGod != god
+            || !ReferenceEquals(state.Applied, current);
+        if (current is not null && staticChanged)
         {
+            if (wornChanged)
+            {
+                state.HasConditionalWorn = WornHasConditionalMods(player, current.Worn);
+                state.HasBeastCompanions = HasAnyBeastCompanionState(player)
+                    || AllWornGrantedSkillsOf(player).Any(g => BeastSourceEligible(player, g));
+            }
+            else if (HasAnyBeastCompanionState(player))
+                state.HasBeastCompanions = true;
             state.CheckedInventoryMutations = invMutations;
             state.CheckedPassivesCount = passivesCount;
             state.CheckedTattooRevision = tattooRevision;
+            state.CheckedNodes = current.Key.Nodes;
+            state.CheckedClusterPassives = current.Key.ClusterPassives;
+            state.CheckedMasteries = current.Key.Masteries;
             state.CheckedLevel = level;
             state.CheckedGod = god;
-            state.HasConditionalPools = current.Key.Flags?.ContainsKey(StatConditions.CelestialBossInPresence) == true
-                || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) != 0
-                || WornHasConditionalMods(player, current.Worn);
-            state.HasBeastCompanions = HasAnyBeastCompanionState(player)
-                || AllWornGrantedSkillsOf(player).Any(g => BeastSourceEligible(player, g));
+            state.HasConditionalPools = current.HasConditionalPassives
+                || state.HasConditionalWorn
+                || current.Key.Flags?.ContainsKey(StatConditions.CelestialBossInPresence) == true
+                || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) != 0;
         }
         else if (HasAnyBeastCompanionState(player)) state.HasBeastCompanions = true;
         var before = state.Applied;
@@ -405,17 +460,15 @@ public static partial class Game
         state.AppliedOnslaughtEffect = onslaughtEffect;
         // After a Game-module reload the source marker is new but the connection's old final pools survive.
         // Rebuild conditional equipment on first observation instead of accepting an already-expired old bonus.
-        bool conditionalEquipment = before is null && (current.Key.Flags?.ContainsKey(StatConditions.CelestialBossInPresence) == true
+        bool conditionalEquipment = before is null && (current.HasConditionalPassives
+            || current.Key.Flags?.ContainsKey(StatConditions.CelestialBossInPresence) == true
             || current.Sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) != 0
-            || current.Worn.Any(w => w.Item.Mods.Any(m =>
-            ItemsFor(player).Mods.ByHash(m.Hash)?.Stats.Any(s => !s.Local
-                && (StatConditions.Of(s.Name, default) != StatConditions.State.None
-                    || StatConditions.IsActiveNonVaalSkillMinionCoefficient(s.Name)
-                    || OwnedCountItemStats.IsCoefficient(s.Id)
-                    || IsFlaggedItemStat(s.Id))) == true)));
+            || state.HasConditionalWorn);
         bool sameHerEmbrace = (before?.Key.Flags?.GetValueOrDefault("_while_in_her_embrace") == true)
             == (current.Key.Flags?.GetValueOrDefault("_while_in_her_embrace") == true);
-        if (!providersChanged && sameElusive && sameHerEmbrace && sameOnslaughtEffect
+        bool sameSourcePhasing = (before?.Key.Flags?.GetValueOrDefault("source_phasing") == true)
+            == (current.Key.Flags?.GetValueOrDefault("source_phasing") == true);
+        if (!providersChanged && sameElusive && sameHerEmbrace && sameSourcePhasing && sameOnslaughtEffect
             && samePoison && sameTotemCritical
             && (before is null && !conditionalEquipment
             || before is not null && before.Attributes == current.Attributes
