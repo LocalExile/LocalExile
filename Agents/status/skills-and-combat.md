@@ -590,7 +590,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Blade Trap and its variants sweep with two blades, with their own rotation count or duration and a shared
   per-target hit interval.
 - Hexes and marks: Punishment Debilitate, Alchemist's/Sniper's/Poacher's Marks, Mark on Hit, Impending Doom,
-  Cursed Ground, Hextoad Bursting Toad and Royale hexes/marks.
+  Cursed Ground, Hex Bloom's on-death transfer, Hextoad Bursting Toad and Royale hexes/marks.
   Docs: [11](../docs/protocol/11-skills.md) §12.
 - Totems: Rejuvenation, Arc, projectile spells, supported summons, ballistas, Shockwave, Devouring and Decoy Totem
   (ordinary monster AI), with totem limit, range, duration and Lockstep placement timing. Eligible placements can summon

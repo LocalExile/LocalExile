@@ -6221,7 +6221,7 @@ public static partial class Game
                     if (playerKill && m.Hostile) IndexExistingHitMarksLocked(player);
                     if (playerKill && m.Hostile && HitMarkedMonsters.TryGetValue(m, out _))
                         HitSummonsOnDeathLocked(player, id, m, deathAt);
-                    TransferMarksOnDeathLocked(player, m, deathAt);
+                    TransferCursesOnDeathLocked(player, m, deathAt);
                 }
         TinctureKillBonus? tinctureKill;
         // The lethal hit froze this decision before its notifications could yield. Consume only that exact receipt.
