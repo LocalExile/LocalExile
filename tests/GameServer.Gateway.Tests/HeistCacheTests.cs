@@ -106,6 +106,49 @@ public class HeistCacheTests
         Assert.Empty(fresh.For(world.Other).Boxes);
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(100, 1)]
+    public async Task Opening_a_map_cache_applies_the_dutiful_blueprint_implicit(int specialImplicitChance, int expectedImplicits)
+    {
+        using var world = new Fixture();
+        var player = world.First;
+        var encounter = new HeistCacheEncounter();
+        player.Instance.AreaStats(() => new Dictionary<uint, int>
+        {
+            [Stat.MapExtraContentHasNoBaseChanceToSpawn] = 1,
+            [Stat.MapSmugglersCacheAdditionalChancePct] = 100,
+            // Guarantee a blueprint even with the lower 15% base chance, so both rows inspect an actual drop.
+            [Stat.MapHeistBlueprintDropChancePlusPct] = 567,
+            [Stat.MapBlueprintsDropWithAdditionalSpecialImplicitPctChance] = specialImplicitChance,
+        });
+        await encounter.OnAreaPopulated(new AreaPopulated(player, 78, 1234, []));
+        var box = Assert.Single(encounter.For(player).Boxes);
+
+        player.PlayerLife = 1000;
+        double now = Game.AreaTime(player);
+        player.Walk.Teleport(box.Cell.X + 1, box.Cell.Y, now);
+        Assert.True(await encounter.OnUse(player, new InstanceTransfer.UseSkillOnObject(box.Id, 0x0266, 1, 0), now));
+        Assert.Equal("open", box.Stage);
+
+        var (dropId, dropped) = Assert.Single(player.Instance.Ground.All(), entry => entry.Item.Item.HeistBlueprint is not null);
+        // Mods.dat HASH16 values for Unique, Experimented, Enchanted, Currency/Scarab and Trinket rewards.
+        ushort[] rewardHashes = [28665, 17682, 43598, 17693, 28833];
+        var rewardMods = dropped.Item.Mods.Where(mod => rewardHashes.Contains(mod.Hash)).ToArray();
+        Assert.Equal(expectedImplicits, rewardMods.Length);
+        Assert.All(rewardMods, mod =>
+        {
+            Assert.Equal(ModSection.Implicit, mod.Section);
+            Assert.Equal(1, Assert.Single(mod.Values));
+        });
+
+        var create = Assert.Single(player.Area.Objects.SnapshotCreates(), record => record.Id == dropId);
+        Assert.Equal(InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath), create.TypeHash);
+        const int itemOffsetInWorldItemBlob = 28;
+        byte[] itemPayload = dropped.Item.Payload();
+        Assert.True(create.Blob.AsSpan(itemOffsetInWorldItemBlob, itemPayload.Length).SequenceEqual(itemPayload));
+    }
+
     /// <summary>Two players of one instance on a flat 600 x 600 area, each with a connection that is read and dropped.</summary>
     sealed class Fixture : IDisposable
     {
