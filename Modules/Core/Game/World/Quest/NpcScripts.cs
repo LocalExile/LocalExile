@@ -186,10 +186,15 @@ public static partial class Game
         // of its ruleset events or Maven dialogs; otherwise the caller lists the options. The dispatch is the only probe
         // the subscriber model offers, so for that row the events run here, once, before Talk(0). Every other row (and
         // every row after its text, C->S 0x85) keeps the order below: Talk(0), the talk script, then the events.
-        bool probe = fromClick && talk.FinishesChat && talk.AreaTransition is null && talk.OpenScreenRequest is null
+        // The probe needs neither FinishesChat nor the absence of a screen: a row that only dispatches an event
+        // (Jun 1921, no FinishNPCChat) probes too, and only a screen the server knows (ScriptScreens) keeps the
+        // old order, because the client expects that screen's OpenUi after Talk(0).
+        bool opensKnownScreen = talk.OpensScreen is { } knownScreen && ScriptScreens.ContainsKey(knownScreen);
+        bool probe = fromClick && !opensKnownScreen && talk.AreaTransition is null
             && !talk.GoToKingsmarch && talk.ScriptTextAudios.Count == 0 && talk.PlayAnimations.Count == 0
             && (talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0);
         Dictionary<string, bool>? mavenHandled = null;
+        bool probeHandled = false;
         if (probe)
         {
             bool anyHandled = false;
@@ -199,8 +204,9 @@ public static partial class Game
             foreach (string dialogId in talk.MavenDialogs)
                 anyHandled |= mavenHandled[dialogId] = await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialogId);
             if (!anyHandled) return false;
+            probeHandled = true;
         }
-        if (closes)
+        if (closes && !probeHandled)
         {
             player.TalkingTo = 0;
             player.InNpcTalk = false;
@@ -208,6 +214,12 @@ public static partial class Game
             player.NpcFinishLeagueFlag = null;
             player.NpcTalkScript = null;
             await Send(player, InstanceNpcs.Talk(0), $"0x0084 object 0: {npc.Npc.Name}'s dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
+        }
+        if (probeHandled && player.TalkingTo == npcId && !player.InNpcTalk)
+        {
+            // The click never opened the talk (TalkToNpc sent no Talk(id)), so a handled event's own screen stands
+            // alone: no trailing Talk(0) after it, only TalkingTo goes back.
+            player.TalkingTo = 0;
         }
         if (await GameEvents.RunNpcTalkScript(player, npcId, npc, talk)) return true;
         if (!probe)
@@ -268,7 +280,7 @@ public static partial class Game
             await ChangeArea(player, new PendingTransfer(hash, 0, false, AtSpawn: !useShoreEntrance),
                 $"{npc.Npc.Name}: {talk.Option} (AreaTransitionTo {area}, {index})");
         }
-        return closes;
+        return probeHandled || closes;
     }
 
     // The quest objects the engine created of this type (Quests.ObjectRule) go to their last Transitionable state on this
