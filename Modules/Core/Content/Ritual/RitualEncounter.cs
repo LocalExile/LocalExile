@@ -123,8 +123,9 @@ public sealed class RitualEncounter
         public List<RitualFavours.Offer> Offers = [];
         public readonly HashSet<uint> ShopSentTo = [];
         // Players the 0x0167 -> 0x0166 entry pair already went out to: via EnterMessages on re-entry /
-        // join, or via Placed on first entry. The pair carries no 0x00c0 stock; the stock is sent only
-        // when the favour window opens (HandleOpen) or by the Entered safety net below.
+        // join, via Placed on first entry, or via the Entered safety net on concurrent entry. The pair
+        // carries no 0x00c0 stock; stock is sent only when the favour window opens (HandleOpen) or on
+        // reroll for players who already received it.
         public readonly HashSet<uint> EntryPairSentTo = [];
         public double Now;
         public double ScanAt;
@@ -402,11 +403,17 @@ public sealed class RitualEncounter
         return Entry(state);
     }
 
-    static IEnumerable<(string Log, byte[] Message)> Entry(State state)
+    static (string Log, byte[] Message)[] Entry(State state)
     {
-        yield return ($"0x167 Ritual tribute {state.Tribute}", RitualWire.Tribute(state.Tribute));
-        yield return ($"0x166 Ritual favours ({state.Completed}/{state.Altars.Count} done)",
-            RitualWire.Favours(state.Tribute, state.RerollsUsed, RitualFavours.BuildRows(state), state.Altars.Count, state.Completed));
+        int tribute = state.Tribute;
+        int completed = state.Completed;
+        int altars = state.Altars.Count;
+        return
+        [
+            ($"0x167 Ritual tribute {tribute}", RitualWire.Tribute(tribute)),
+            ($"0x166 Ritual favours ({completed}/{altars} done)",
+                RitualWire.Favours(tribute, state.RerollsUsed, RitualFavours.BuildRows(state), altars, completed)),
+        ];
     }
 
     public async Task Placed(Player player)
@@ -446,13 +453,15 @@ public sealed class RitualEncounter
         {
             await Sync(player, state);
             await RitualFavours.SyncSavedRewardsInventory(player);
-            // Safety net only: send the full shop state if this player got neither the entry pair
-            // (EnterMessages on re-entry / join, Placed on first entry) nor a previous shop state.
-            // A joiner already got the pair via EnterMessages, so this must not fire for them.
-            bool hadPair;
-            lock (state.EntryPairSentTo) hadPair = state.EntryPairSentTo.Contains(player.Id);
-            if (!state.ShopSentTo.Contains(player.Id) && !hadPair)
-                await RitualFavours.SendShopState(player, state, openWindow: false);
+            // Safety net only (e.g. concurrent co-op join before Populate published state): send the
+            // entry pair (0x0167 -> 0x0166, without 0x00c0 stock) if this player got neither the pair
+            // nor a previous shop state.
+            bool needPair;
+            lock (state.EntryPairSentTo)
+                needPair = !state.ShopSentTo.Contains(player.Id) && state.EntryPairSentTo.Add(player.Id);
+            if (needPair)
+                foreach (var (log, message) in Entry(state))
+                    await Send(player, message, log);
             foreach (var altar in state.Altars)
                 if (altar.Shown && altar.Interactable != 0 && altar.State >= Ready)
                     await Send(player, RitualWire.AltarState(altar.Interactable, altar.Cell, altar.State),
