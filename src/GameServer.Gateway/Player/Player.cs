@@ -22,6 +22,9 @@ public sealed record PendingTransfer(ushort Area, ulong Instance, bool New, bool
 
     /// <summary>When visiting another player's personal area (such as a hideout): the owner character name.</summary>
     public string? InstanceOwner { get; init; }
+
+    /// <summary>How the player leaves, sent in 0x27 (<c>InstanceTransfer.Transition*</c>): an exit (0) unless set.</summary>
+    public byte TransitionType { get; init; }
 }
 
 // A monster this connection spawned: label for /mobs, the server's estimate of its walk, and its AI state.

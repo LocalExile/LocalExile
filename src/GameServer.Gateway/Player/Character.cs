@@ -104,9 +104,9 @@ public sealed partial class Character
     // set, so two at once could send an older set last.
     public readonly SemaphoreSlim QuestGate = new(1, 1);
 
-    /// <summary>The character's league quest flags (client ids, Quests.League): every character's, and at login those the
-    /// account saved in its league (AccountStash.LeagueQuestFlags, Game.SetLeagueQuestFlags).</summary>
-    public HashSet<int> LeagueQuestFlags = [.. Quests.League.EveryCharacter, .. Program.Bench.UnlockFlags];
+    /// <summary>The character's league quest flags (client ids, Quests.League): loaded at login from the account's
+    /// league stash (AccountStash.LeagueQuestFlags, Game.SetLeagueQuestFlags) plus dynamic account/guild state.</summary>
+    public HashSet<int> LeagueQuestFlags = [];
     // The character's activated waypoints (WorldAreas Ids, kept in its save) and whether this connection was reached
     // by waypoint travel (the player then appears next to the area's waypoint).
     public readonly HashSet<string> Waypoints = [];

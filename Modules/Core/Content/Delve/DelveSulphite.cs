@@ -133,7 +133,9 @@ public sealed partial class DelveModule
                 string areaId = opened?.Area.Id ?? player.Layout.Id;
                 int areaLevel = Math.Clamp(opened is { Area.Level: > 0 } ? opened.Area.Level : ServerLevels.AreaLevel(areaId), 1, 100);
                 var mods = global::Game.MapModsOf(player) ?? opened?.Mods ?? MapMods.None;
-                if (!MapSulphite.Present(player, areaId, mods)
+                bool guaranteedMinesIntro = areaId == "1_4_3_1"
+                    && !player.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite);
+                if ((!guaranteedMinesIntro && !MapSulphite.Present(player, areaId, mods))
                     || !ClientTables.Has("DelveResourcePerLevel") || !ClientTables.Has("DelveUpgrades"))
                 {
                     state.Checked = true;
@@ -324,7 +326,13 @@ public sealed partial class DelveModule
         {
             var p = PlayerOf(recipient);
             await p.Send(InstanceDelve.SulphiteChanged(before, after), $"Sulphite mined: {before} -> {after} (deposit {deposit.Index + 1})");
-            await SetQuestFlags(recipient, ["NikoHaveMinedSulphite"]);
+            var unlockFlags = new List<int>();
+            if (!recipient.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite))
+                unlockFlags.Add(Quests.League.NikoHaveMinedSulphite);
+            if (!recipient.Character.LeagueQuestFlags.Contains(Quests.League.DelveSulphiteUnlocked))
+                unlockFlags.Add(Quests.League.DelveSulphiteUnlocked);
+            if (unlockFlags.Count > 0)
+                await SetLeagueQuestFlags(recipient, unlockFlags);
         }
         await global::Game.SendWorldRecord(PlayerOf(player), deposit.Id, InstanceEntities.StateMachineUpdate(deposit.Id, 5, MapSulphite.States(true, MapSulphite.Fumes(encounter.Mods))), "Mine sulphite deposit");
         await MoveNiko(module, PlayerOf(player), encounter, deposit);

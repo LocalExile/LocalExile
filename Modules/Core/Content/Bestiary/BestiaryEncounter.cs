@@ -168,8 +168,15 @@ public sealed partial class BestiaryEncounter
         if (LiveOf(player) is not null) return;
         var rng = new Random(area.Seed ^ 0x42657374);
         var stats = AreaLeagueStats(player);
-        if (!Rolled(layout.Id, stats, MapDevices.IsMapArea(layout.Hash), rng,
-            LeagueFor(player).HardMode, ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES")))) return;
+        bool isMap = MapDevices.IsMapArea(layout.Hash);
+        bool hardMode = LeagueFor(player).HardMode;
+        int? forced = ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES"));
+        bool guaranteedIntro = !isMap && layout.Id == "1_2_2"
+            && !player.Character.LeagueQuestFlags.Contains(Quests.League.EinharMissionComplete);
+        bool campaignRoll = !isMap && !IsNonCombatHub(player) && BestiaryTables.LeagueRow >= 0
+            && LeagueChances.Current.ChanceOf(layout.Id, BestiaryTables.LeagueRow, alternate: hardMode).Chance is > 0 and var campChance
+            && (campChance >= 100 || rng.Next(100) < campChance);
+        if (!guaranteedIntro && !campaignRoll && !Rolled(layout.Id, stats, isMap, rng, hardMode, forced)) return;
         if (BestiaryTables.PlanFor(layout.Id, area.Level, rng, stats) is not { } plan) return;
         var taken = area.Taken.ToList();
         var arrival = AreaPopulation.Reachable(layout.GridW, layout.GridH, walkable, (layout.SpawnX, layout.SpawnY));
@@ -400,6 +407,17 @@ public sealed partial class BestiaryEncounter
         if (taken is not { } capture || live.Stopped) return;
         if (capture.First) await ArriveEinhar(player, live, cell);
         await SendEffect(player, live, BestiaryEffects.HarpoonBody(cell, live.Rng.NextDouble() * 2 * Math.PI), BestiaryEffects.HarpoonLifeFrames, "harpoon");
+        // Unlock the Menagerie on first capture, and mark Einhar's mission complete (for Hideout Einhar) on the last capture.
+        foreach (var peer in Clients(player))
+        {
+            var missing = new List<int>();
+            if (!peer.Character.LeagueQuestFlags.Contains(Quests.League.MenagerieUnlocked))
+                missing.Add(Quests.League.MenagerieUnlocked);
+            if (capture.Last && !peer.Character.LeagueQuestFlags.Contains(Quests.League.EinharMissionComplete))
+                missing.Add(Quests.League.EinharMissionComplete);
+            if (missing.Count > 0)
+                await SetLeagueQuestFlags(peer, missing);
+        }
         if (!capture.Last) return;
         await SetFlagsForAll(player, live.Run);
         await SendCompleteDialogue(player, live);

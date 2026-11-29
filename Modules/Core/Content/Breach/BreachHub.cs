@@ -149,12 +149,12 @@ public static class BreachHub
     public static bool UsesLeagueFlags(Player player, NpcCatalog.Npc npc) =>
         npc.Row is (>= NpcAilithWildMonster and <= NpcAilithWalk) or NpcDreamer or NpcWordOfDreamer;
 
-    /// <summary>Spawns <c>GraftLocker_Hideout</c> on <c>GameEvents.HideoutReady</c> in a reserved small hideout slot.</summary>
+    /// <summary>Spawns <c>GraftLocker_Hideout</c> on <c>GameEvents.HideoutReady</c> once unlocked (<c>LQF 533</c> or <c>636</c>).</summary>
     public static async Task OnHideoutReadyAsync(IModuleContext module, Player player)
     {
-        // Ensure locker is targetable in hideout (client Targetable requires LQF 533 ChayulaGraftLockerUnlocked).
-        if (!player.Character.LeagueQuestFlags.Contains(LqfGraftLockerUnlocked))
-            await SetLeagueQuestFlags(player, [LqfGraftLockerUnlocked]);
+        if (!player.Character.LeagueQuestFlags.Contains(LqfGraftLockerUnlocked)
+            && !player.Character.LeagueQuestFlags.Contains(LqfLeagueAreaUnlocked))
+            return;
 
         if (await WorldOf(PlayerOf(player)).SpawnHideoutStation(
                 HideoutSlot.Small2, BreachLocker.HideoutLockerType, "breach-locker", "Wombgift Locker") is { } lockerId)
@@ -162,6 +162,30 @@ public static class BreachHub
             HideoutLockers.GetOrCreateValue(player.Area).LockerId = lockerId;
             module.Log($"{PlayerOf(player).Character}: spawned hideout Wombgift Locker 0x{lockerId:x}");
         }
+    }
+
+    public static async Task VisitMonasteryAsync(Player player, string why)
+    {
+        if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
+        if (!player.Character.LeagueQuestFlags.Contains(LqfLeagueAreaUnlocked))
+        {
+            await PlayerOf(player).Tell("Complete a Breach encounter in Act 6 or Maps to unlock the Monastery of the Keepers.");
+            return;
+        }
+        if (AreaTransitionCatalog.HashOf(HubAreaId) is { } monastery && player.Layout.Hash != monastery)
+            await ChangeArea(player, new PendingTransfer(monastery, 0, false, AtSpawn: true), why);
+    }
+
+    /// <summary>Unlocks the Monastery of the Keepers and Hideout Wombgift Locker on Breach/Hive completion.</summary>
+    public static async Task UnlockMonasteryForAsync(Player player)
+    {
+        var missing = new List<int>();
+        if (!player.Character.LeagueQuestFlags.Contains(LqfLeagueAreaUnlocked))
+            missing.Add(LqfLeagueAreaUnlocked);
+        if (!player.Character.LeagueQuestFlags.Contains(LqfGraftLockerUnlocked))
+            missing.Add(LqfGraftLockerUnlocked);
+        if (missing.Count > 0)
+            await SetLeagueQuestFlags(player, missing);
     }
 
     static uint? HideoutLockerOf(Player player)

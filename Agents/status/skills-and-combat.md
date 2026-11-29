@@ -14,6 +14,15 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Innervate grants timed global added lightning damage when a supported hit kills a shocked enemy.
 - Bonechill increases cold damage taken while its chill lasts. Supported chilling areas remove that bonus on leave.
 - Multistrike reselects targets for the player's repeat swings using the first aim and targets picked earlier.
+- Tawhoa's Felling triggers Tawhoa's Chosen from the active weapon on non-Vaal Slams and Strikes near an enemy.
+  The mirage repeats the attack under the shared trigger cooldown.
+- Olroth's Volatile Runes triggers Ward Shatter from Ward available before the hit. Enervation slows hit monsters
+  and stops their Life and Energy Shield recovery until it expires.
+- Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
+- Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
+  and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.
+- Zorath's crystal opens the Abyssal Bloodline selector. Its Bone Feeders each consume ten corpses to gain an
+  eight-second aura. One applies a hex outside the curse limit. The other makes nearby enemies' hit damage unlucky.
 - Arc and nova spell proxies use the supported skill and current time for enemy block and Overpowered.
 - Storm Call: each landing sets a marker that strikes when the duration ends and calls down the others.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
@@ -154,7 +163,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Scorch, Brittle and Sap from chance, crit (Secrets of Suffering) and block sources on monsters; Scorch and Brittle
   on the player; not checked live. Docs: [20](../docs/protocol/20-damage.md) "Scorch, Brittle and Sap".
 - Selected worn skills and Cat/Avian/Spider/Crab owners (#504). Docs: [11](../docs/protocol/11-skills.md).
-- Embrace Madness and self Vulnerability (#504). Docs: [11](../docs/protocol/11-skills.md).
+- Embrace Madness from Beacon of Madness and the Delirious bloodline. Losing its active source clears Glorious Madness
+  and the Touched debuffs. Self Vulnerability (#504). Docs: [11](../docs/protocol/11-skills.md).
 - Incoming bleed/poison and qualified Elusive (#504). Docs: [20](../docs/protocol/20-damage.md).
 - Divine Blessing (including March of the Legion) pays a one-time cost and grants one temporary Blessing;
   Vaal Haste has a soul-paid temporary aura. Smite has separate melee/lightning hits and a timed on-hit aura.
@@ -642,6 +652,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `virtual_*_for_requirements`), dual-wield snapshot sync, and light radius virtual stats (`virtual_light_radius_+%`,
   `virtual_blind_does_not_affect_light_radius`; new virtuals not checked live).
   Docs: [11](../docs/protocol/11-skills.md) Â§4, Â§8, Â§14.
+- Ground and monster targeting use Spectral Throw’s projectile reach in both network modes. Bow and wand attacks,
+  steel skills, Cobra Lash and Venom Gyre use their action’s reach. Attack in place suppresses the approach.
 - Attack speed passives and attack timing.
   Lockstep: an action during a strike's walk-up or swing starts from the client's cell; cost pays before the 0x1ab.
   Docs: [11](../docs/protocol/11-skills.md) Â§4.

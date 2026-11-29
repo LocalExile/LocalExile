@@ -82,16 +82,18 @@ public static partial class Game
             }
         }
         await TickTriggerbots(player, now);
+        await TickBoneFeeders(player, now);
         await TickTawhoasChosen(player, now);
         if (statsChanged && !player.Closed && !player.LeavingArea)
             await SendCharacterStats(player, PlayerStatChange.Sources);
     }
 
-    static Task OnPassiveSkillsPlayerEntered(Player player)
+    static async Task OnPassiveSkillsPlayerEntered(Player player)
     {
         double now = AreaTime(player);
         TickPrimalAegisLocked(player, now);
-        return TickTriggerbots(player, now);
+        await TickTriggerbots(player, now);
+        await TickBoneFeeders(player, now);
     }
 
     static async Task OnPassiveSkillsPlayerStatsChanged(Player player)
@@ -100,6 +102,7 @@ public static partial class Game
         double now = AreaTime(player);
         TickPrimalAegisLocked(player, now);
         await TickTriggerbots(player, now);
+        await TickBoneFeeders(player, now);
     }
 
     static Task OnPassiveSkillsPlayerLeaving(Player player, string _)
@@ -113,6 +116,7 @@ public static partial class Game
         ClearPrimalAegis(player);
         ClearSentinelBurningAuraLocked(player);
         ClearTriggerbots(player);
+        ClearBoneFeeders(player);
         ClearWardenAscendancySkills(player);
         ClearTawhoasChosen(player);
     }
@@ -231,7 +235,7 @@ public static partial class Game
     {
         var passives = PassivesFor(player);
         var passiveGrants = (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills)
-            .For([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated])
+            .For([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)])
             .Where(g => passives.Find(g.Node)?.Stats.Any(s => s.Key == key && s.Value != 0) == true);
         return passiveGrants.Concat(TattooTriggeredGrantsLocked(player, key));
     }
@@ -278,7 +282,7 @@ public static partial class Game
     // Only skills with an executor join the skill list (the client would otherwise offer a skill that does nothing).
     static IReadOnlyList<PassiveGrantedSkills.Grant> GrantedSkillsOf(Player player)
     {
-        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated];
+        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)];
         var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
         return [.. catalog.For(nodes)
             .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
@@ -286,7 +290,8 @@ public static partial class Game
                 || CurseCatalog.All.ContainsKey(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
             .. catalog.For(player.Character.DescendancyNodes)
-                .Where(g => g.EffectId == MistyReflectionEffect || IsPassiveSpectralCompanion(g.EffectId))];
+                .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect
+                    || IsPassiveSpectralCompanion(g.EffectId))];
     }
 
     static bool IsPassiveGrantedActiveSkill(string effectId) =>

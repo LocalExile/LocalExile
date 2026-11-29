@@ -113,7 +113,7 @@ public static partial class Game
         MonsterAttack attack, double now, bool area, bool reflectedPhysical)
     {
         if (!GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
-        if (GolemIgnoresDots(g)) return false;
+        if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)) return false;
         using var scope = new PlayerStatScope(player, fresh: true);
         var currentPlayer = CharacterPlayerStats(player);
         ExpireMinionChargesLocked(player, g, now);
@@ -169,10 +169,12 @@ public static partial class Game
         }
         bool critical = false;
         var rolled = reflectedPhysical ? attack.Damage
-            : MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random).Roll(random), m.Life, m.MaxLife, random, out critical,
+            : MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random).Roll(random, BoneFeederHitUnlucky(source, now) ? -1 : 0),
+            m.Life, m.MaxLife, random, out critical,
             now: now, cannotCrit: VaalOversoul.CannotCrit(source, attack), additionalCritical: BrittleCriticalChance(m, now))
             .Scale(SappedDamageFactor(source, now) * TauntedHitAgainstMinion(player, attacker, source, g, now)
-                * SigilEnemyDamageFactor(player, source, now));
+                * SigilEnemyDamageFactor(player, source, now)
+                * PlaguebringerEnemyDamageFactorLocked(player, source, now));
         bool elementalImmune = GolemElementalImmune(g);
         bool chaosNoBypass = effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0;
         bool spellHit = attack.Spell && !attack.Secondary;

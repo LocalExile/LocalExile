@@ -423,7 +423,7 @@ public static class ServerLevels
     /// <summary>The seeds tried in place of one the port cannot generate, in order (1 … int.MaxValue, as Auth's).</summary>
     public static IEnumerable<uint> Replacements(uint seed)
     {
-        for (uint k = 1; k <= 8; k++)
+        for (uint k = 1; k <= 64; k++)
         {
             uint other = unchecked(seed * 0x9e3779b1u + k * 0x85ebca77u) & 0x7fffffff;
             yield return other is 0 or 1 ? k + 1 : other;

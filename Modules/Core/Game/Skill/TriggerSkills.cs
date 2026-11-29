@@ -38,6 +38,8 @@ public static partial class Game
 
     public static string? TriggerOnlyReason(SupportedGem gem)
     {
+        if (gem.Granted && gem.Stats.GetValueOrDefault(Stat.TriggerOnWardBreakPctChance) > 0)
+            return "this spell can only trigger when Ward breaks";
         if (gem.Stats.GetValueOrDefault(Stat.SpellslingerTriggerOnWandAttackPct) > 0)
             return "this spell can only trigger when Spellslinger fires it";
         if (CooldownTriggerSupport(gem) is { } timed)

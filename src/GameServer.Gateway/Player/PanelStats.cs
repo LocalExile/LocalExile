@@ -479,8 +479,9 @@ public static class PanelStats
     {
         var result = new List<(uint, int)>();
         int additional = ChargeEffects.Reduction(get).Physical;
-        static int Estimate(int armour, int damage, int extra) =>
-            Math.Clamp(DamageModel.ArmourReduction(armour, damage) + Math.Max(0, extra), 0, DamageModel.DamageReductionCap);
+        bool noPhysicalReduction = get(Stat.NoPhysicalDamageReduction) != 0;
+        int Estimate(int armour, int damage, int extra) =>
+            noPhysicalReduction ? 0 : Math.Clamp(DamageModel.ArmourReduction(armour, damage) + Math.Max(0, extra), 0, DamageModel.DamageReductionCap);
         if (referenceDamage is int damage)
         {
             result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonPct, Estimate(pools.Armour, damage, additional)));

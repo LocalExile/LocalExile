@@ -798,6 +798,7 @@ public sealed class BreachHive
         int baseBlood = 140 + hive.Wave * 25 + hive.BrokenSpawners * 20;
         foreach (var m in members)
         {
+            await BreachHub.UnlockMonasteryForAsync(m);
             await GiveHiveblood(m, atlas.ScaleHiveblood(m, baseBlood, hive.BrokenSpawners, hive.EnragedWave));
             int gifts = rng.NextDouble() < 0.5 * atlas.WombgiftChanceFactor(hive.BrokenSpawners, enragedBonus: hive.EnragedWave) ? 2 : 1;
             for (int g = 0; g < gifts; g++)
