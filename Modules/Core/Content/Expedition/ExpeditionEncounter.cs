@@ -346,11 +346,10 @@ public sealed class ExpeditionEncounter : IDisposable
     static bool IsOwner(Player player, State state) =>
         string.Equals(state.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>S→C 0x1f ExpeditionRules where the encounter is placed, before the area's objects. The ruleset needs the
-    /// plugin: without ExpeditionPlugin the client stops with "ExpeditionPlugin not found!".</summary>
-    public IEnumerable<(string Log, byte[] Message)> RulesetMessages(Player player) =>
-        StateOf(player) is { } state && Placed(player, state) && ExpeditionTables.RulesetRow is { } row
-            ? [($"0x001f ruleset ExpeditionRules (row {row})", InstanceProtocol.AddRuleset(row))] : [];
+    /// <summary>ExpeditionRules for the area header (0x1d) where the encounter is placed, as the official lists it; no 0x001f.
+    /// The ruleset needs the plugin: without ExpeditionPlugin the client stops with "ExpeditionPlugin not found!".</summary>
+    public (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player) =>
+        StateOf(player) is { } state && Placed(player, state) && ExpeditionTables.RulesetRow is { } row ? (row, null) : null;
 
     static byte AreaLevel(Player player) =>
         (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);

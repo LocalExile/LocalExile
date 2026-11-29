@@ -125,7 +125,7 @@ public sealed class ExpeditionTests
             Assert.False(GameEvents.HasAreaQuestFlag(second.Player, "IsMapOwner"));
             Assert.False(GameEvents.HasAreaQuestFlag(first.Player, "SomeOtherFlag"));
         }
-        Assert.Single(encounter.RulesetMessages(second.Player));
+        Assert.Equal(ExpeditionTables.RulesetRow, encounter.HeaderRuleset(second.Player)?.Row);
 
         await encounter.OnAreaGenerated(_ => { }, first.Player);
         await encounter.OnPlayerEntered(_ => { }, first.Player);
