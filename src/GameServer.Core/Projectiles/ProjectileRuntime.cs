@@ -154,7 +154,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         int index = 0, bool fork = false)
     {
         var splitForm = split ? use.Profile.SplitForm : null;
-        if (splitForm is { } form && (form.Metadata is not null || form.ContactCells is not null || form.EndArea is not null))
+        if (splitForm is { } form && (form.Metadata is not null || form.ContactCells is not null || form.EndArea is not null || form.HidePredictedVisual))
         {
             var profile = use.Profile;
             use = use with { Profile = profile with
@@ -162,6 +162,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 Id = form.Metadata ?? profile.Id,
                 ContactCells = form.ContactCells ?? profile.ContactCells,
                 EndArea = form.EndArea ?? profile.EndArea,
+                HidePredictedVisual = form.HidePredictedVisual || profile.HidePredictedVisual,
             } };
         }
         var p = new ProjectileEntity(++sequence, useId, emission, parent, use, position, direction, Now)

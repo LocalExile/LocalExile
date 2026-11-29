@@ -51,23 +51,28 @@ public sealed class NativeSpellStatsTests
         try
         {
             // Self-cast Vortex creates chilled ground and deals cold DoT.
+            var previousUpdates = Game.AreaUpdateContext.Value;
+            try
             {
                 var items = Game.ItemsOf(selfPlayer);
                 var wand = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Weapons/OneHandWeapons/Wands/Wand1")!);
                 var vortexGem = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Gems/SkillGemFrostBoltNova")!);
                 items.Add(PlayerInventories.Weapon1, 0, 0, wand with { Sockets = [new ItemSocket(SocketColour.Blue, vortexGem)] });
                 var gem = Assert.Single(Game.GemSkillEffects(selfPlayer));
-                selfPlayer.Clock.Start();
+                var clock = new GlacialHammerTests.Clock();
+                Game.AreaUpdateContext.Value = new(lifetime, clock);
                 using var wire = new SpellTotemExecutionTests.Wire();
                 selfPlayer.Connection.Session = new("test", wire.Stream, wire.Ciphers);
-                var session = Game.ProjectilesFor(selfPlayer);
+                var session = new Game.ProjectileSession(selfPlayer);
+                selfPlayer.ProjectileRuntimeState = session;
                 var monster = new SpawnedMonster("vortex-dummy", new(105, 100, 0), 0, 0, 50000) { Hostile = true };
                 selfPlayer.Area.Monsters[910] = monster;
 
-                long start = session.Runtime.Now;
+                long start = GameServer.Core.Projectiles.ProjectileRuntime.Time(clock.At);
                 session.ScheduleSpatialSpell(gem, (100, 100), (105, 100), 0, () => true,
                     new Game.SacrificeUse(selfPlayer, gem.Id, gem.Effect, gem.Gem), null);
-                session.AdvanceTo(start + GameServer.Core.Projectiles.ProjectileRuntime.Time(0.05));
+                // Stop at release so ground damage cannot satisfy the initial-hit assertion.
+                session.AdvanceTo(start);
                 var hitDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 session.Enqueue(() => { hitDone.SetResult(); return Task.CompletedTask; });
                 await hitDone.Task;
@@ -79,6 +84,10 @@ public sealed class NativeSpellStatsTests
                 Assert.True(monster.Life < lifeAfterHit, $"Expected Vortex cold DoT to reduce life below {lifeAfterHit}, got {monster.Life}");
                 Assert.True(monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0);
                 session.Invalidate();
+            }
+            finally
+            {
+                Game.AreaUpdateContext.Value = previousUpdates;
             }
 
             // Totem-cast Vortex and Cold Snap create chilled ground and deal cold DoT.

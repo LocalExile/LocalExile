@@ -9,6 +9,9 @@ public static partial class Game
     // (taunt_target_id, is_taunted; reader 0x141fe6090): the taunter and 1.
     static IReadOnlyList<uint> TauntedBuffValues(uint taunter) => [taunter, 1];
 
+    /// <summary><c>impaled_debuff</c> (<c>BuffDefinitions</c> row 1217).</summary>
+    public const ushort ImpaledBuffRow = 1217;
+
     /// <summary>How long the player's taunts last: 3 s (wiki Taunt; the Basalt Flask's reminder text), raised by
     /// taunt_duration_+%.</summary>
     public static double TauntSeconds(Func<uint, int> get) =>
@@ -764,6 +767,27 @@ public static partial class Game
                 counts[0]++;
             }
         }
+        // Impaled (BuffDefinitions row 1217, IsRecovery=0): keep m.Impale intact on corpses for Call of Steel.
+        bool impaleTarget = !m.Dead && m.Life > 0 && m.Hostile;
+        var (impaleStacks, impaleUntil, impaleEarliest) = impaleTarget ? m.Impale.ActivePresentation(now) : default;
+        if (impaleStacks > 0 || m.ImpaleBuff != 0)
+        {
+            if (m.ImpaleBuff != 0 && (impaleStacks != m.ImpaleShownStacks || impaleUntil != m.ImpaleShownUntil))
+            {
+                player.Area.Buffs.Clear(id, ImpaledBuffRow, id);
+                m.ImpaleBuff = 0;
+                counts[1]++;
+            }
+            if (impaleStacks > 0 && m.ImpaleBuff == 0)
+            {
+                (m.ImpaleShownStacks, m.ImpaleShownUntil) = (impaleStacks, impaleUntil);
+                m.ImpaleBuff = 1;
+                player.Area.Buffs.Set(id, new(ImpaledBuffRow, id,
+                    U68: Buff.Seconds(impaleUntil - now),
+                    Stacks: (ushort)Math.Min(ushort.MaxValue, impaleStacks), U82: 0));
+                counts[0]++;
+            }
+        }
         if (m.PlayerAuras.Count > 0)
             foreach (var ((peer, definition), _) in m.PlayerAuras.ToArray())
                 if (peer == player.Id && (!living || scope.Auras.All(a => a.Definition != definition) || !In(definition)))
@@ -834,6 +858,7 @@ public static partial class Game
         Next(m.CoveredInFrostUntil);
         foreach (double until in m.ExposureUntil) Next(until);
         foreach (var stack in m.Withered) Next(stack.Until);
+        if (impaleStacks > 0) Next(impaleEarliest);
         foreach (var curse in m.Curses.All.Values)
         {
             Next(curse.Until);
