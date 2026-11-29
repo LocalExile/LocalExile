@@ -357,4 +357,33 @@ public sealed class SettlersTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void MapOre_fungal_spawners_match_preloaded_1_to_4_and_unknown_decos_are_skipped()
+    {
+        var spawners = GameServer.Modules.Settlers.MapOres.MapOreTables.FungalSpawnerObjects;
+        Assert.Equal(4, spawners.Length);
+        Assert.Equal(
+            [
+                "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner1",
+                "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner2",
+                "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner3",
+                "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner4",
+            ],
+            spawners);
+        Assert.DoesNotContain(spawners, s => s.EndsWith("FungalSpawner5", StringComparison.Ordinal));
+
+        Assert.True(GameServer.Modules.Settlers.MapOres.MapOreEncounter.TryGetDecoSpawnerComponents(
+            GameServer.Modules.Settlers.MapOres.MapOreTables.CopperSpawner1Object, out var copper1));
+        Assert.Same(GameServer.Modules.Settlers.MapOres.MapOreTables.CopperSpawnerComponents, copper1);
+
+        Assert.True(GameServer.Modules.Settlers.MapOres.MapOreEncounter.TryGetDecoSpawnerComponents(
+            spawners[0], out var fungal1));
+        Assert.Same(GameServer.Modules.Settlers.MapOres.MapOreTables.FungalSpawnerComponents, fungal1);
+
+        Assert.False(GameServer.Modules.Settlers.MapOres.MapOreEncounter.TryGetDecoSpawnerComponents(
+            "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner5", out _));
+        Assert.False(GameServer.Modules.Settlers.MapOres.MapOreEncounter.TryGetDecoSpawnerComponents(
+            "Metadata/Unknown/Spawner", out _));
+    }
 }
