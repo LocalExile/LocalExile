@@ -328,10 +328,14 @@ public sealed class MercenaryCompanionCombatTests
         player.PlayerMana = 1000;
         player.Pools = new(85, 3000, 1000, 500, 0, Strength: 200, Dexterity: 200, Intelligence: 200);
         player.LeagueModule = new(new League("Standard", "Standard", false, false), new HashSet<string>(["Game", "Mercenary"]));
-        player.Clock.Start();
         player.Walk.Teleport(100, 100, 0);
         AllocateLuminaryFollower(player);
 
+        var session = new Game.ProjectileSession(player);
+        player.ProjectileRuntimeState = session;
+        var releaseOutput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Step combat manually and keep the asynchronous publisher from draining packets before the assertions.
+        session.Enqueue(() => releaseOutput.Task);
         try
         {
             var intClass = MercenaryTables.Classes.First(c => c.Attribute == "Int" && MercenaryTables.BuildsOf(c.Row).Count > 0);
@@ -389,29 +393,27 @@ public sealed class MercenaryCompanionCombatTests
             var enemyB = SpawnDummyEnemy(player, 0x90000102u, startPos.X + 23, startPos.Y + 2, maxLife: 500_000);
 
             // Step companion AI across 6 seconds of deterministic game time (no sleeps).
-            var session = Game.ProjectilesFor(player);
-            var usedSkillIds = new HashSet<ushort>();
             bool sawSelfBuff = false;
             bool sawCurse = false;
             for (double t = 0.1; t <= 6.0; t += 0.1)
             {
-                player.Minions.OutputQueue.Clear();
                 foreach (var tick in GameEvents.CompanionTick.For(player))
                     await tick(player, t);
                 using (Game.ProjectileMutation(player))
                     session.Runtime.AdvanceTo(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(t)));
 
-                // Inspect ActionStarted packets emitted by the companion to verify multi-skill rotation.
-                foreach (var msg in player.Minions.OutputQueue)
-                {
-                    if (msg.Packet.Length >= 18 && msg.Packet[0] == 0x01 && msg.Packet[1] == 0xab)
-                    {
-                        ushort sid = (ushort)((msg.Packet[^4] << 8) | msg.Packet[^3]);
-                        if (sid >= 0x4000) usedSkillIds.Add(sid);
-                    }
-                }
                 if (compMonster.BuffStats is { Count: > 0 }) sawSelfBuff = true;
                 if (enemyA.HasCurses && enemyA.Curses.All.ContainsKey((comp.EntityId, "Conductivity"))) sawCurse = true;
+            }
+
+            var usedSkillIds = new HashSet<ushort>();
+            foreach (var msg in player.Minions.OutputQueue)
+            {
+                if (msg.TargetId == comp.EntityId && msg.Packet.Length >= 18 && msg.Packet[0] == 0x01 && msg.Packet[1] == 0xab)
+                {
+                    ushort sid = (ushort)((msg.Packet[^4] << 8) | msg.Packet[^3]);
+                    if (sid >= 0x4000) usedSkillIds.Add(sid);
+                }
             }
 
             // 1. Companion executed its self-buff (Molten Shell) and hex (Conductivity).
@@ -438,6 +440,9 @@ public sealed class MercenaryCompanionCombatTests
         finally
         {
             player.Closed = true;
+            try { session.Invalidate(); }
+            finally { releaseOutput.TrySetResult(); }
+            await session.OutputCompleted;
             PlayerInventories.Forget(player.Character.Name!);
             module.Stop(ex => throw ex);
             GameEventOwners.Release("Mercenary", GameEventOwners.ModuleRank);
