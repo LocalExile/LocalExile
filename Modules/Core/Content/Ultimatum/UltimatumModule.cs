@@ -16,7 +16,7 @@ public sealed class UltimatumModule : IModule
     readonly ConditionalWeakTable<Player, View> views = new();
     bool stopped;
 
-    sealed class View { public uint Npc; }
+    sealed class View { public uint Npc; public bool Preview; }
     sealed class Live(Kept saved, UltimatumRun run)
     {
         public readonly SemaphoreSlim Gate = new(1);
@@ -106,7 +106,7 @@ public sealed class UltimatumModule : IModule
         var view = views.GetValue(p, _ => new());
         // Npcs are private per connection. Re-entry discards its old object, while the shared trial stays in the instance.
         lock (p.Npcs)
-            if (view.Npc != 0 && !p.Npcs.ContainsKey(view.Npc)) view.Npc = 0;
+            if (view.Npc != 0 && !p.Npcs.ContainsKey(view.Npc)) { view.Npc = 0; view.Preview = false; }
         if (view.Npc == 0) view.Npc = await SpawnNpc(p, npc, live.X, live.Y, 0);
         // Object construction supplies globals.ultimatum_npc before ClientUltimatum resolves its anchor.
         await PlayerOf(p).Send(InstanceRulesets.Attach(InstanceUltimatum.RulesetRow));
@@ -304,18 +304,17 @@ public sealed class UltimatumModule : IModule
             StackSize = (ushort)Math.Clamp(round + S(p, "map_ultimatum_reward_tiers_+"), 1, Math.Max(1, (int)type.MaxStack)) };
     }
 
-    static async Task Present(Player p, Live live)
+    async Task Present(Player p, Live live)
     {
         var channel = PlayerOf(p);
         await channel.Send(InstanceUltimatum.Encounter(live.Encounter));
-        await channel.Send(InstanceInventories.RemoveInventory(PreviewInventory, manager: 1));
-        if (live.Run.Current is UltimatumRun.Stage.Waiting or UltimatumRun.Stage.Choosing)
-        {
-            var reward = CharacterSaves.FromSaved(live.Preview, ItemsFor(p));
-            await channel.Send(InstanceInventories.AddInventory(PreviewInventory, new(66, 44, 2, 4), manager: 1,
-                items: [new(1, 0, 0, reward)]));
-            await channel.Send(InstanceUltimatum.RewardInventory(PreviewInventory));
-        }
+        var view = views.GetValue(p, _ => new());
+        if (view.Preview) await channel.Send(InstanceInventories.RemoveInventory(PreviewInventory, manager: 1));
+        var reward = CharacterSaves.FromSaved(live.Preview, ItemsFor(p));
+        await channel.Send(InstanceInventories.AddInventory(PreviewInventory, new(66, 44, 2, 4), manager: 1,
+            items: live.Run.Current is UltimatumRun.Stage.Claimed or UltimatumRun.Stage.Failed ? [] : [new(1, 0, 0, reward)]));
+        view.Preview = true;
+        await channel.Send(InstanceUltimatum.RewardInventory(PreviewInventory));
         uint npc;
         lock (p.Npcs) npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
         if (npc != 0) await channel.Send(InstanceRulesets.Event("altar_wake", npc));
@@ -330,7 +329,7 @@ public sealed class UltimatumModule : IModule
             await channel.Send(InstanceUltimatum.Progress((uint)Math.Max(0, live.Total - live.Run.Living.Count), (uint)live.Total));
     }
 
-    static async Task Publish(Player p, Live live)
+    async Task Publish(Player p, Live live)
     {
         foreach (var peer in Clients(p)) await Present(peer, live);
     }
