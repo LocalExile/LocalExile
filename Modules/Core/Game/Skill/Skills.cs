@@ -1978,7 +1978,7 @@ public static partial class Game
         }
         double now = AreaTime(player);
         foreach (var fighter in player.Summons.Fighters.Values.Where(g => gone.Contains(g.Source)).ToArray())
-            RemoveSummonLocked(player, fighter, now);
+            RetireSummonWithDeathEffectsLocked(player, fighter, now);
         foreach (var golem in player.Golems.All.Values.Where(g => gone.Contains(g.Source)).ToArray())
             RemoveGolemLocked(player, golem, now);
         player.Golems.Waiting.RemoveAll(w => gone.Contains(w.Saved.Skill));

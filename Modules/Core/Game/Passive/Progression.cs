@@ -69,13 +69,15 @@ public static partial class Game
         foreach (ushort n in save?.DescendancyNodes ?? []) player.Character.DescendancyNodes.Add(n);
         AscendancyPolicies.SelectionChanged(player);
         player.Character.Passives = [.. ordinary];
-        var atlasPresets = save?.AtlasPassivePresets ?? [];
+        EnsureAccountAtlasMigrated(player);
+        var accountAtlas = LoadAccountAtlasPassives(PersonalStashOf(player));
+        var atlasPresets = accountAtlas?.Presets ?? save?.AtlasPassivePresets ?? [];
         for (int i = 0; i < player.Character.AtlasPassives.Length; i++)
             player.Character.AtlasPassives[i] = i < atlasPresets.Count ? [.. atlasPresets[i].Where(n => AtlasPassiveNodes.Find(n) is not null).Distinct().Order()] : [];
-        player.Character.AtlasPassivePoints = save?.AtlasPassivePoints ?? 0;
+        player.Character.AtlasPassivePoints = accountAtlas?.Points ?? save?.AtlasPassivePoints ?? 0;
 
-        // The Atlas layout picked on the map device is a character choice; fall back to the first starting node.
-        if (save?.SelectedAtlasLayout is { } atlasId && MapDevices.Atlas is { } atlas
+        // The Atlas layout picked on the map device follows the account+league Atlas; fall back to the character save or starting node.
+        if ((SelectedAtlasLayout(player) ?? save?.SelectedAtlasLayout) is { } atlasId && MapDevices.Atlas is { } atlas
             && atlas.Find(atlasId) is { } selected && CharacterName(player) is { } atlasCharacter)
             atlas.Select(atlasCharacter, selected);
         player.Character.Waypoints.UnionWith(save?.Waypoints ?? []);

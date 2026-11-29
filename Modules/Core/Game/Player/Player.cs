@@ -635,7 +635,7 @@ public static partial class Game
         PayMana(player, skillId, out cost, out lifeCost, 100);
 
     internal static bool PayMana(Player player, ushort skillId, out uint cost, out uint lifeCost, int costPercent,
-        bool useSpell = true, ChargeType? cooldownBypass = null)
+        bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false)
     {
         var supported = SupportedSkill(player, skillId);
         var own = supported.Stats;
@@ -656,6 +656,15 @@ public static partial class Game
             PresentStats(player);
         }
         ConsumeCombatRush(player, skillId, supported, AreaTime(player));
+        if (!triggered && cost > 0 && player.PlayerLife > 0
+            && playerStats.GetValueOrDefault(Stat.SelfPhysicalDamageOnSkillUsePctManaCost) is int scoldPct and > 0)
+        {
+            int physical = (int)Math.Clamp((long)cost * scoldPct / 100, 0, int.MaxValue);
+            if (physical > 0)
+                ApplyImmediateSelfHitLocked(player,
+                    GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, physical, physical),
+                    AreaTime(player), "death from Scold's Bridle self-damage");
+        }
         return true;
     }
 

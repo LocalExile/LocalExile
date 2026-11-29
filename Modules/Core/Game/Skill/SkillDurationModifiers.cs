@@ -69,6 +69,7 @@ public static partial class Game
             | (skills.IsVaal(effect) ? SkillDurationModifiers.Kinds.Vaal : 0)
             | (skills.HasType(effect, "Buff") ? SkillDurationModifiers.Kinds.Buff : 0)
             | (skills.IsBrand(effect) ? SkillDurationModifiers.Kinds.Brand : 0)
-            | (skills.HasType(effect, "Bow") ? SkillDurationModifiers.Kinds.Bow : 0);
+            | (skills.HasType(effect, "Bow") ? SkillDurationModifiers.Kinds.Bow : 0)
+            | (skills.HasType(effect, "CreatesMinion") ? SkillDurationModifiers.Kinds.Minion : 0);
     }
 }
