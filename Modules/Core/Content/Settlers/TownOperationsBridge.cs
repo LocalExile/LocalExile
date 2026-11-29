@@ -77,6 +77,12 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
         }
     }
 
+    public void WithTownLock(string account, string league, Action work)
+    {
+        var state = StateFor(account, league);
+        lock (state.Gate) work();
+    }
+
     public void FlushIfDirty(string account, string league)
     {
         var scope = TownScope.Of(account, league);

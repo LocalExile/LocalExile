@@ -1,0 +1,247 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using GameServer.Core.Protocol;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Protocol.Login;
+using GameServer.Core.World;
+using GameServer.Modules.Settlers;
+using GameServer.Modules.Settlers.Operations;
+using GameServer.Modules.Settlers.Town;
+using Xunit;
+
+namespace GameServer.Gateway.Tests;
+
+[Collection("Gateway")]
+public sealed class SettlersIntegrityTests
+{
+    static PlayerInventories.Shape? ShapeOf(Item item) => Program.Items.ByHash(item.TypeHash) is { } t
+        ? new(t.Width, t.Height, t.Class, t.MaxStack,
+            FullStack: t.FullStackRow >= 0 && Program.Items.Row(t.FullStackRow) is { } becomes ? () => ItemCatalog.Create(becomes) : null,
+            IsFossil: t.IsFossil)
+        : null;
+
+    static byte[] QuickMovePacket(uint itemId, bool intoRecombinator, bool isOutputInventory = false, byte sourceFlag = 0)
+    {
+        var bytes = new byte[InstanceVillage.RecombinatorQuickMoveLength];
+        BinaryPrimitives.WriteUInt16BigEndian(bytes, InstanceVillage.RecombinatorQuickMoveId);
+        BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(2), itemId);
+        bytes[6] = sourceFlag;
+        bytes[7] = intoRecombinator ? (byte)1 : (byte)0;
+        bytes[8] = isOutputInventory ? (byte)1 : (byte)0;
+        return bytes;
+    }
+
+    static byte[] UnpredictableExecutePacket() =>
+        new LoginWriter().U16(InstanceVillage.RecombinateId).U8(0).U8(0).U8(0).U8(1).U8(1).ToArray();
+
+    static Item MakeRareRing(ItemCatalog catalog)
+    {
+        var ringBase = catalog.All.First(bt => bt.Class == "Ring");
+        var mod = catalog.Mods.All.First(m => m.GenerationType == 1 && m.Level >= 40 && m.WeightFor(ringBase.Tags) > 0);
+        return ItemCatalog.Create(ringBase) with
+        {
+            ItemLevel = 84,
+            Rarity = ItemRarity.Rare,
+            Identified = true,
+            Mods = [new(ModSection.Explicit, mod.Hash, [10])],
+        };
+    }
+
+    static Player MakePlayer(string account, string name, string league)
+    {
+        var layout = new AreaLayout(0x235c, "KalguuranSettlersLeague", 300, 300, 100, 100, null, []);
+        var player = new Player(layout, 1, 1)
+        {
+            Instance = new InstanceState(),
+            Character = { Account = account, Name = name, League = league },
+            PlayerLife = 100,
+        };
+        player.Connection.Outbox = (_, _) => Task.CompletedTask;
+        return player;
+    }
+
+    [Fact]
+    public async Task Village_rewards_claims_are_store_authoritative_across_concurrent_sessions()
+    {
+        OperationsData.EnsureLoaded();
+        TestEnvironment.OpenOwnSaves("settlers-rewards-integrity");
+        string suffix = Guid.NewGuid().ToString("N")[..6];
+        string account = "RewardAcc" + suffix;
+        string league = "Standard";
+        string charA = "RewardA" + suffix;
+        string charB = "RewardB" + suffix;
+        var prevLogic = Program.GameLogicOrNull;
+        Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
+        try
+        {
+            VillageTownService.Reset();
+            var bridge = new TownOperationsBridge();
+            var rewards = new VillageRewardsService(bridge);
+            var catalog = Program.Items;
+            var ring = MakeRareRing(catalog);
+            var wisdom = ItemCatalog.Create(catalog.Find("Metadata/Items/Currency/CurrencyIdentification")!) with { StackSize = 3 };
+
+            var playerA = MakePlayer(account, charA, league);
+            var playerB = MakePlayer(account, charB, league);
+            var invA = PlayerInventories.For(charA, catalog);
+            var invB = PlayerInventories.For(charB, catalog);
+            invA.ClearRow(PlayerInventories.MainInventory);
+            invB.ClearRow(PlayerInventories.MainInventory);
+
+            // Seed 1 ring + 1 wisdom stack into Shipping slot 0, then open the reward stash in TWO sessions.
+            Assert.Equal(2, rewards.AddRewards(account, league, VillageRewardsService.SourceShipping, 0, [ring, wisdom], catalog.Mods));
+            await rewards.HandleOpenRewardInventoryAsync(playerA, new(VillageRewardsService.SourceShipping, 0));
+            await rewards.HandleOpenRewardInventoryAsync(playerB, new(VillageRewardsService.SourceShipping, 0));
+
+            // 1. Both sessions Ctrl-click item 1 (the ring). Only the first claim may succeed; total rings granted across both = 1.
+            await rewards.HandleTakeRewardCtrlClickAsync(playerA, new(1, 0, 0));
+            await rewards.HandleTakeRewardCtrlClickAsync(playerB, new(1, 0, 0));
+            int totalRings = invA.Items(PlayerInventories.MainInventory).Count(i => i.Item.TypeHash == ring.TypeHash)
+                + invB.Items(PlayerInventories.MainInventory).Count(i => i.Item.TypeHash == ring.TypeHash);
+            Assert.Equal(1, totalRings);
+
+            // 2. Both sessions TakeAll for the remaining wisdom stack. Total wisdom granted across both = 3 (not 6).
+            await rewards.HandleTakeAllRewardsAsync(playerB, new(0));
+            await rewards.HandleTakeAllRewardsAsync(playerA, new(0));
+            int totalWisdom = invA.Items(PlayerInventories.MainInventory).Where(i => i.Item.TypeHash == wisdom.TypeHash).Sum(i => i.Item.StackSize)
+                + invB.Items(PlayerInventories.MainInventory).Where(i => i.Item.TypeHash == wisdom.TypeHash).Sum(i => i.Item.StackSize);
+            Assert.Equal(3, totalWisdom);
+            Assert.False(rewards.HasAnyRewards(account, league, VillageRewardsService.SourceShipping, 0));
+
+            // 3. DiscardAll in session A prevents session B from claiming the discarded item via TakeRewardToSlot.
+            Assert.Equal(1, rewards.AddRewards(account, league, VillageRewardsService.SourceShipping, 1, [ring], catalog.Mods));
+            await rewards.HandleOpenRewardInventoryAsync(playerA, new(VillageRewardsService.SourceShipping, 1));
+            await rewards.HandleOpenRewardInventoryAsync(playerB, new(VillageRewardsService.SourceShipping, 1));
+            await rewards.HandleDiscardAllRewardsAsync(playerA);
+            await rewards.HandleTakeRewardToSlotAsync(playerB, new(0, 1, PlayerInventories.InventoryId(PlayerInventories.MainInventory), 5, 0, 0));
+            Assert.DoesNotContain(invB.Items(PlayerInventories.MainInventory), i => i.Item.TypeHash == ring.TypeHash);
+
+            // 4. Dead player cannot claim rewards; once alive, nearest legitimate single claim succeeds and drains store.
+            Assert.Equal(1, rewards.AddRewards(account, league, VillageRewardsService.SourceShipping, 2, [ring], catalog.Mods));
+            await rewards.HandleOpenRewardInventoryAsync(playerB, new(VillageRewardsService.SourceShipping, 2));
+            playerB.PlayerLife = 0;
+            await rewards.HandleTakeRewardCtrlClickAsync(playerB, new(1, 0, 0));
+            Assert.True(rewards.HasAnyRewards(account, league, VillageRewardsService.SourceShipping, 2));
+            Assert.DoesNotContain(invB.Items(PlayerInventories.MainInventory), i => i.Item.TypeHash == ring.TypeHash);
+
+            playerB.PlayerLife = 100;
+            await rewards.HandleTakeRewardToSlotAsync(playerB, new(0, 1, PlayerInventories.InventoryId(PlayerInventories.MainInventory), 6, 0, 0));
+            Assert.Single(invB.Items(PlayerInventories.MainInventory), i => i.Item.TypeHash == ring.TypeHash);
+            Assert.False(rewards.HasAnyRewards(account, league, VillageRewardsService.SourceShipping, 2));
+        }
+        finally
+        {
+            PlayerInventories.Forget(charA);
+            PlayerInventories.Forget(charB);
+            AccountStash.Forget(account);
+            VillageTownService.Reset();
+            if (prevLogic is not null) Program.SetGameLogic(prevLogic);
+            TestEnvironment.ReleaseOwnSaves();
+        }
+    }
+
+    [Fact]
+    public async Task Recombinator_commits_output_before_network_sends_and_guards_offered_or_dead_state()
+    {
+        OperationsData.EnsureLoaded();
+        TestEnvironment.OpenOwnSaves("settlers-recomb-integrity");
+        string suffix = Guid.NewGuid().ToString("N")[..6];
+        string account = "RecombAcc" + suffix;
+        string league = "Standard";
+        string charDrop = "RecombDrop" + suffix;
+        string charLive = "RecombLive" + suffix;
+        var prevLogic = Program.GameLogicOrNull;
+        Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var client = new TcpClient();
+        await client.ConnectAsync((IPEndPoint)listener.LocalEndpoint);
+        using var peer = await listener.AcceptTcpClientAsync();
+        var brokenStream = peer.GetStream();
+        try
+        {
+            VillageTownService.Reset();
+            var bridge = new TownOperationsBridge();
+            var recomb = new RecombinatorService(bridge);
+            var catalog = Program.Items;
+            var ring0 = MakeRareRing(catalog);
+            var ring1 = MakeRareRing(catalog);
+            var (goldCost, dustCost) = RecombinatorService.ComputeCosts(ring0, ring1, [], predictableMode: false, catalog);
+            Assert.True(goldCost > 0 && dustCost > 0);
+
+            bridge.AddResource(account, league, OperationsData.MagicDustResourceRow, dustCost * 4);
+            var stash = AccountStash.For(account, catalog);
+            stash.AddGold(goldCost * 4);
+
+            // 1. Mid-recombination socket failure during the first Send must NOT lose the crafted result item.
+            var dropPlayer = MakePlayer(account, charDrop, league);
+            dropPlayer.Connection.Session = new("drop-test", brokenStream, new ConnectionCiphers(new byte[64], isClient: false));
+            var dropInv = PlayerInventories.For(charDrop, catalog);
+            dropInv.ClearRow(PlayerInventories.RecombinatorInput);
+            dropInv.ClearRow(PlayerInventories.RecombinatorOutput);
+            dropInv.Add(PlayerInventories.RecombinatorInput, 0, 0, ring0);
+            dropInv.Add(PlayerInventories.RecombinatorInput, 4, 0, ring1);
+
+            // Dispose the socket stream right before executing so Program.Send throws on the first packet write.
+            brokenStream.Dispose();
+            peer.Close();
+
+            await Assert.ThrowsAnyAsync<Exception>(() => recomb.HandleRecombinateAsync(dropPlayer, UnpredictableExecutePacket()));
+
+            // Reload from SQLite: inputs/Gold/Dust were spent, so the output item MUST already be committed in RecombinatorOutput!
+            PlayerInventories.Forget(charDrop);
+            var reloadedDrop = PlayerInventories.For(charDrop, catalog);
+            Assert.Empty(reloadedDrop.Items(PlayerInventories.RecombinatorInput));
+            Assert.Single(reloadedDrop.Items(PlayerInventories.RecombinatorOutput));
+
+            // 2. Offered items cannot be quick-moved into Recombinator; dead players cannot recombinate.
+            var livePlayer = MakePlayer(account, charLive, league);
+            var liveInv = PlayerInventories.For(charLive, catalog);
+            liveInv.ClearRow(PlayerInventories.MainInventory);
+            liveInv.ClearRow(PlayerInventories.RecombinatorInput);
+            liveInv.ClearRow(PlayerInventories.RecombinatorOutput);
+
+            var offeredRing = liveInv.Add(PlayerInventories.MainInventory, 0, 0, ring0);
+            var freeRing = liveInv.Add(PlayerInventories.MainInventory, 1, 0, ring1);
+            Assert.NotNull(liveInv.Offer(PlayerInventories.MainInventory, offeredRing.Id, 0, 0, ShapeOf));
+
+            await recomb.HandleQuickMoveAsync(livePlayer, QuickMovePacket(offeredRing.Id, intoRecombinator: true));
+            Assert.Empty(liveInv.Items(PlayerInventories.RecombinatorInput));
+            Assert.Contains(liveInv.Items(PlayerInventories.MainInventory), i => i.Id == offeredRing.Id);
+            liveInv.CancelOffers();
+
+            // 3. Nearest legitimate flow: quick-move both rings in, block while dead, then recombinate while alive and quick-move output back out.
+            await recomb.HandleQuickMoveAsync(livePlayer, QuickMovePacket(offeredRing.Id, intoRecombinator: true));
+            await recomb.HandleQuickMoveAsync(livePlayer, QuickMovePacket(freeRing.Id, intoRecombinator: true));
+            Assert.Equal(2, liveInv.Items(PlayerInventories.RecombinatorInput).Count);
+
+            livePlayer.PlayerLife = 0;
+            uint goldBeforeDead = stash.Gold;
+            uint dustBeforeDead = bridge.GetResource(account, league, OperationsData.MagicDustResourceRow);
+            await recomb.HandleRecombinateAsync(livePlayer, UnpredictableExecutePacket());
+            Assert.Equal(2, liveInv.Items(PlayerInventories.RecombinatorInput).Count);
+            Assert.Equal(goldBeforeDead, stash.Gold);
+            Assert.Equal(dustBeforeDead, bridge.GetResource(account, league, OperationsData.MagicDustResourceRow));
+
+            livePlayer.PlayerLife = 100;
+            await recomb.HandleRecombinateAsync(livePlayer, UnpredictableExecutePacket());
+            Assert.Empty(liveInv.Items(PlayerInventories.RecombinatorInput));
+            var crafted = Assert.Single(liveInv.Items(PlayerInventories.RecombinatorOutput));
+
+            await recomb.HandleQuickMoveAsync(livePlayer, QuickMovePacket(crafted.Id, intoRecombinator: false, isOutputInventory: true));
+            Assert.Empty(liveInv.Items(PlayerInventories.RecombinatorOutput));
+            Assert.Single(liveInv.Items(PlayerInventories.MainInventory));
+        }
+        finally
+        {
+            PlayerInventories.Forget(charDrop);
+            PlayerInventories.Forget(charLive);
+            AccountStash.Forget(account);
+            VillageTownService.Reset();
+            if (prevLogic is not null) Program.SetGameLogic(prevLogic);
+            TestEnvironment.ReleaseOwnSaves();
+        }
+    }
+}

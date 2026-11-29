@@ -43,6 +43,12 @@ public interface IOperationsHost
         Func<VillageStore.TownSnapshot, (VillageStore.TownSnapshot? Next, T Result)> mutate,
         bool persistNow = true);
 
+    /// <summary>
+    /// Runs <paramref name="work"/> under the per-(Account, League) town lock so callers combining town mutations with
+    /// <see cref="Saves.Atomically(Action)"/> keep a single lock order (<c>town.Gate</c> before <c>SaveDatabase._gate</c>).
+    /// </summary>
+    void WithTownLock(string account, string league, Action work) => work();
+
     /// <summary>Flushes any deferred in-memory progress to SQLite (called on player leave / shutdown).</summary>
     void FlushIfDirty(string account, string league);
 
@@ -155,6 +161,12 @@ public sealed class StandaloneOperationsHost : IOperationsHost
             }
             return result;
         }
+    }
+
+    public void WithTownLock(string account, string league, Action work)
+    {
+        var entry = EntryFor(account, league);
+        lock (entry.Gate) work();
     }
 
     public void FlushIfDirty(string account, string league)
