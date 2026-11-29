@@ -9,7 +9,11 @@ public sealed class BlightModule : IModule
     sealed class Cleanup(Action clean) : IDisposable { public void Dispose() => clean(); }
 
     /// <summary>This module's game data, built when it loads, before the Gateway listens. Tests that use the module call it once.</summary>
-    public static void LoadData() => BlightTables.Load();
+    public static void LoadData()
+    {
+        BlightTables.Load();
+        BlightAnointing.LoadData();
+    }
 
     public void Load(IModuleContext module)
     {
@@ -22,7 +26,10 @@ public sealed class BlightModule : IModule
         // Only a map can hold a pump, and only its connection that runs the instance's monsters steps it.
         GameEvents.AreaTick.Add(id, start => MapDevices.IsMapArea(start.Layout.Hash) ? (player, _) => encounter.Step(player) : null);
         GameEvents.ObjectUse.Add(id, encounter.Use);
+        GameEvents.NpcOption.Add(id, BlightAnointing.OnNpcOption);
         GameEvents.Packet(InstanceBlight.TowerBuildId).Add(id, (player, bytes) => encounter.Build(player, bytes));
+        GameEvents.Packet(InstanceBlight.AnointId).Add(id, BlightAnointing.HandleAnoint);
+        GameEvents.Packet(InstanceBlight.AnointMoveId).Add(id, BlightAnointing.HandleQuickMove);
         GameEvents.Kill.Add(id, kill => kill.Later(() => encounter.Killed(kill)));
     }
 }
