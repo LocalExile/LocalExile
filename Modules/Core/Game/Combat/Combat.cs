@@ -2133,6 +2133,10 @@ public static partial class Game
             return CompleteSupportedUse(await CastShaperMemory(player, skillId, to, Current));
         // A summon's mana is paid at the cast's start and its minion arrives after the cast time, as a totem placement's does: the
         // next action (the held key's next cast, a walk) must not cancel it, so it takes the placement's gate, not the action token.
+        if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) is string sentinel
+            && IsSentinelOfRadianceSkill(sentinel) && !IsTotemSkill(player, skillId))
+            return await RepeatSummonCast(player, skillId, recoveryGeneration, TotemPlacementCurrent, false,
+                async () => await SummonSentinelOfRadianceAsync(player, skillId, sentinel, to, TotemPlacementCurrent) != 0);
         if (gem.Name is not null && !IsTotemSkill(player, skillId) && SummonData.Find(SkillsFor(player).EffectId(gem.Effect)) is { } summon)
             return await CastSummon(player, skillId, summon, to, targetId, recoveryGeneration, TotemPlacementCurrent,
                 plannedCorpse: plannedCorpse);

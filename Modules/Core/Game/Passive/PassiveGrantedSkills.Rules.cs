@@ -45,8 +45,7 @@ public static partial class Game
 
     static bool? HandlePassiveGrantedSkillCastAt(Player player, string? effectId, ushort skillId,
         (int X, int Y) to, Func<bool> current) =>
-        HandleCastSentinelOfRadiance(player, effectId, skillId, to, current)
-        ?? HandleCastBarkskin(player, effectId, skillId, to, current)
+        HandleCastBarkskin(player, effectId, skillId, to, current)
         ?? HandleCastAilmentBearer(player, effectId, skillId, to, current);
 
     public static Dictionary<uint, int> WithPassiveGrantedSkillStats(Player player, Dictionary<uint, int> stats)
