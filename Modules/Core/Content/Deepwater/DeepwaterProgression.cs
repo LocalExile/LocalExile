@@ -691,12 +691,13 @@ public static class DeepwaterProgression
         if (missing.Count > 0) await SetLeagueQuestFlags(player, missing);
     }
 
-    /// <summary>A hand-in whose row was picked (setting its league flag) but whose talk never ended (a logout, an area
-    /// change): the Allflame still carried is handed in on the next deck entry, so the item and the flags agree.</summary>
+    /// <summary>"The Allflame's Power" picked (the row sets LQF 1859) but its talk never ended (a logout, an area change):
+    /// LQF 1891, which unlocks Vesper's tutorial rewards, is set on the next deck entry. The Allflame is left alone: league
+    /// flags are the account's, so a later character's own Fairgraves Allflame looks the same.</summary>
     static async Task FinishInterruptedHandIns(Player player)
     {
-        if (HasLeagueFlag(player, VesperFlameGivenLqf) && CarriesQuestItem(player, FairgravesAllflameHash)) await AwakenVesper(player);
-        if (HasLeagueFlag(player, VelkaFlameGivenLqf) && CarriesQuestItem(player, VelkaAllflameHash)) await ReviveVesper(player);
+        if (HasLeagueFlag(player, VesperFlameGivenLqf) && !HasLeagueFlag(player, ReturnTheFavourLqf))
+            await SetLeagueQuestFlags(player, [ReturnTheFavourLqf]);
     }
 
     static async Task<bool> OpenNormalRingOffer(IModuleContext module, Player player, NpcCatalog.Talk talk, int offer)
