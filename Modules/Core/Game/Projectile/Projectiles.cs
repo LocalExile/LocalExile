@@ -13,10 +13,34 @@ public static partial class Game
     public static void LoadProjectilesData()
     {
         ProjectileStateMachines = LoadProjectileStateMachines();
+        ProjectileStateMachineFirst = LoadProjectileStateMachineFirst();
         ProjectileTransitionables = LoadProjectileTransitionables();
     }
 
     static Dictionary<string, StateMachineData> ProjectileStateMachines = default!;
+
+    static Dictionary<string, bool> ProjectileStateMachineFirst = default!;
+
+    // Whether the type reads StateMachine before Animated (DeceleratingProjectilesKitavaStationary,
+    // KalguurArcherStickyBomb, PetRockRock): those types' create must write the StateMachine bytes
+    // before the Animated byte, not after it (ProjectileObject.Blob's fixed order).
+    static Dictionary<string, bool> LoadProjectileStateMachineFirst()
+    {
+        var first = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, row) in ObjectTypes.All())
+        {
+            if (!path.StartsWith("Metadata/Projectiles/", StringComparison.OrdinalIgnoreCase)) continue;
+            var components = ObjectTypes.Components(row);
+            int stateMachineAt = -1, animatedAt = -1;
+            for (int i = 0; i < components.Count; i++)
+            {
+                if (components[i] == "StateMachine") stateMachineAt = i;
+                else if (components[i] == "Animated") animatedAt = i;
+            }
+            if (stateMachineAt >= 0 && animatedAt >= 0) first[path] = stateMachineAt < animatedAt;
+        }
+        return first;
+    }
 
     static Dictionary<string, (byte State, bool AfterStateMachine)> ProjectileTransitionables = default!;
 
@@ -74,6 +98,8 @@ public static partial class Game
     {
         if (obj.StateMachine is null && ProjectileStateMachines.TryGetValue(obj.TypePath, out var machine))
             obj = obj with { StateMachine = machine };
+        if (ProjectileStateMachineFirst.TryGetValue(obj.TypePath, out var stateMachineFirst) && stateMachineFirst)
+            obj = obj with { StateMachineBeforeAnimated = true };
         // A stationary type that reads Transitionable (the object-path projectile types whose read prefix holds it): its create starts at
         // the row's own state, in the type's own read order (LoadProjectileTransitionables).
         if (obj.Transitionable is null && ProjectileTransitionables.TryGetValue(obj.TypePath, out var transitionable))
