@@ -22,6 +22,7 @@ public static class SkillArea
 
     static int? KnownBaseRadius(string? effect) =>
         effect == Game.WitherEffect ? 18 : Game.IsLightningWarpEffect(effect) ? 16
+            : effect == Game.VaalReapEffect ? 23
             : effect == "VaalGroundSlam" ? GroundSlamWave.VaalBaseRadius : IsCyclone(effect) ? 16 : effect == "RollingMagma" ? 14
             : effect == Game.SmokeMineEffect ? Game.SmokeMineCloudRadius
             : effect is "Earthquake" or "Earthshatter" or "EarthshatterAltX" or "EarthshatterAltY" ? 18
@@ -32,7 +33,11 @@ public static class SkillArea
             : effect is "TectonicSlam" or "VaalBladeVortex" or Game.SpectrumHitEffect ? 15
             : effect == "PrismaticBurst" ? 13
             : GatewayProjectileSkillProfiles.IsShatteringSteel(effect) ? 28
-            : effect is "FireTrap" or "FireTrapAltX" or "VaalFireTrap" ? 16 : effect == "StormblastMine" ? 20 : effect is "DarkPact" or "DarkPactAltX" or "DarkPactRoyale" ? 26
+            : effect is "FireTrap" or "FireTrapAltX" ? 15 : effect == "VaalFireTrap" ? 16
+            : effect is "FlamethrowerTrap" or "FlamethrowerTrapAltX" ? Game.FlamethrowerBaseReach
+            : Game.IsLightningSpireTrap(effect) ? 24
+            : Game.IsSiphoningTrap(effect) ? Game.SiphoningBaseRadius
+            : effect == "StormblastMine" ? 20 : effect is "DarkPact" or "DarkPactAltX" or "DarkPactRoyale" ? 26
             : effect is "StormCall" or "StormCallAltX" or "Frostblink" or "FrostblinkHardMode" or "FrostblinkAltX" or "FrostblinkRoyale"
                 || Game.IsPyroclastMine(effect) ? 20
             : effect is "GalvanicArrow" or "GalvanicArrowAltX" or "GalvanicArrowAltY" ? 28

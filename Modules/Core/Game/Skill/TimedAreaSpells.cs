@@ -3,7 +3,7 @@ using GameServer.Core.Projectiles;
 public static partial class Game
 {
     static bool TimedAreaSpellEffect(string? effect) =>
-        CorpseDamageSpell(effect) || CremationEffect(effect) || BladefallEffect(effect)
+        effect is ForceWallEffect or FlameWallEffect || IsFrostWall(effect) || CorpseDamageSpell(effect) || CremationEffect(effect) || BladefallEffect(effect)
         || FrostBombEffect(effect) || OrbOfStormsEffect(effect) || VoidSphereEffect(effect) || HydrosphereEffect(effect) || TornadoEffect(effect) || IsBladeVortex(effect)
         || GalvanicFieldEffect(effect) || effect is "BallLightningAltY" or VaalBladeVortexEffect;
 
@@ -28,6 +28,29 @@ public static partial class Game
             {
                 if (!Current() || !commit()) return;
                 double now = ProjectileWorldTime(Player);
+                if (effect == ForceWallEffect)
+                {
+                    ReleaseForceWall(gem.Effect, source.Stats, CharacterPlayerStats(Player),
+                        origin ?? Player.Walk.Position(now), aim);
+                    return;
+                }
+                if (effect == FlameWallEffect)
+                {
+                    ReleaseFlameWall(Player.Id, gem.Effect, source.Stats, CharacterPlayerStats(Player),
+                        origin ?? Player.Walk.Position(now), aim, more * beidatMore);
+                    return;
+                }
+                if (IsFrostWall(effect))
+                {
+                    ReleaseFrostWall(Player.Id, gem.Effect, source.Stats, CharacterPlayerStats(Player),
+                        origin ?? Player.Walk.Position(now), aim, Current, contact =>
+                            Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, contact.At, contact.At, immediate: true,
+                                sequence: sequence, repeat: repeat, radiusOverride: contact.Radius,
+                                criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: Current, targetFilter: contact.Covers,
+                                onDirectHit: contact.Hit, hitAndAilmentMore: more * beidatMore * contact.More,
+                                scheduledSession: this)));
+                    return;
+                }
                 if (effect == VaalBladeVortexEffect)
                 {
                     ReleaseVaalBladeVortex(source, CharacterPlayerStats(Player), Player.Walk.Position(now), Current,

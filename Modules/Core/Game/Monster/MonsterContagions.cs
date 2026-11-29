@@ -260,7 +260,8 @@ static partial class Game
     internal static async Task TickContagions(Player player)
     {
         if (!MonsterContagion.AnyApplied && !HasPestilentDamage(player.Area) && !HasSoulrendDamage(player.Area)
-            && !HasFleshrendDamage(player.Area) && !HasBlightDamage(player.Area) && !HasScorchingRayDamage(player.Area)) return;
+            && !HasFleshrendDamage(player.Area) && !HasBlightDamage(player.Area) && !HasScorchingRayDamage(player.Area)
+            && !HasBloodSpellDamage(player.Area)) return;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, Player? Owner, string Effect)>();
         using (ProjectileMutation(player))
         {
@@ -299,6 +300,22 @@ static partial class Game
                     if (state.Stacks.Count != 0) continue;
                     FleshrendDebuffs.Remove(m);
                     fleshrend.Remove(id);
+                }
+
+            if (BloodSpellMonsters.TryGetValue(player.Area, out var bloodMonsters))
+                foreach (var (id, m) in bloodMonsters)
+                {
+                    if (!BloodSpellDebuffs.TryGetValue(m, out var effects) || player.Area.Monsters.GetValueOrDefault(id) != m)
+                    {
+                        BloodSpellDebuffs.Remove(m);
+                        bloodMonsters.Remove(id);
+                        continue;
+                    }
+                    TickBloodSpell(id, m, effects.Tendrils, "Exsanguinate");
+                    TickBloodSpell(id, m, effects.Reap, "Reap");
+                    if (!effects.Idle) continue;
+                    BloodSpellDebuffs.Remove(m);
+                    bloodMonsters.Remove(id);
                 }
 
             if (BlightMonsters.TryGetValue(player.Area, out var blightArea))
@@ -364,6 +381,19 @@ static partial class Game
                 pending.Clear();
             }
 
+            void TickBloodSpell(uint id, SpawnedMonster m, BloodSpellDamage dot, string by)
+            {
+                if (!m.Dead && m.Life > 0)
+                {
+                    dot.Accrue(m, now);
+                    Commit(id, m, dot.TakeDamage(), DotOwner(player, dot.Owner), by, chaos: false, dot.LastReapDamageEnd);
+                    dot.ExpiredMarks?.Clear();
+                    dot.LastReapDamageEnd = null;
+                }
+                if (m.Dead || m.Life == 0) dot.Active.Clear();
+                dot.Present(player.Area, id, now);
+            }
+
             void TickIndexed(Dictionary<uint, AreaChaosDot> dots, string by, ushort row)
             {
                 List<uint>? expired = null;
@@ -426,7 +456,8 @@ static partial class Game
                 }
             }
 
-            void Commit(uint id, SpawnedMonster m, int damage, Player? owner, string effect, bool chaos)
+            void Commit(uint id, SpawnedMonster m, int damage, Player? owner, string effect, bool chaos,
+                double? reapDamageEnd = null)
             {
                 if (damage <= 0) return;
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos, AreaTime(player));
@@ -438,7 +469,7 @@ static partial class Game
                 {
                     if (owner is null) CaptureLootAilmentsAtDeath(m, now);
                     m.Dead = true;
-                    CleanupDeadMonsterLocked(player.Area, id, m);
+                    CleanupDeadMonsterLocked(player.Area, id, m, reapDamageEnd: reapDamageEnd);
                     m.LastHitBy = owner;
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
                 }

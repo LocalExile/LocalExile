@@ -20,6 +20,9 @@ public sealed class PlacedSkills
         public double EffectDurationSeconds { get; init; }
         public double DetonateAt = double.PositiveInfinity;
         public bool SkitterTriggered;
+        public int TrapRepeatChance { get; init; }
+        // Nonzero from the first successful repeat roll until this trap is retired.
+        public double TrapRearmAt;
         public int Chain;
         public double LandAt;
         public bool Landed = true;
@@ -30,8 +33,7 @@ public sealed class PlacedSkills
     public sealed record Ground(uint Object, ushort Source, (int X, int Y) At, double Radius,
         double DamagePerSecond, double Until, double Created)
     {
-        public double LastAt = Created;
-        public readonly Dictionary<uint, double> Carry = [];
+        public volatile bool Cancelled;
     }
     public readonly List<Ground> Grounds = [];
     // Traps and mines that have gone off, until their object is removed (the Game module's RetirePlacedLocked).
