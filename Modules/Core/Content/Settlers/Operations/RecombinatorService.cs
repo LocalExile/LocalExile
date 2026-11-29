@@ -389,7 +389,7 @@ public sealed class RecombinatorService(IOperationsHost host)
                 }
                 else
                 {
-                    host.WithTownLock(account, league, () => Saves.Atomically(() =>
+                    host.WithTownTransaction(account, league, () =>
                     {
                         // Claim both input items FIRST; if either disappeared concurrently, restore the other and abort cleanly.
                         removed0 = inv.Remove(PlayerInventories.RecombinatorInput, slot0.Id);
@@ -401,7 +401,7 @@ public sealed class RecombinatorService(IOperationsHost host)
                             removed0 = null;
                             removed1 = null;
                             errorCode = 1;
-                            return false;
+                            return;
                         }
                         // Spend Dust, then Gold; rollback inputs + dust if either fails.
                         if (dustCost > 0 && !host.TrySpendResources(account, league, [(OperationsData.MagicDustResourceRow, dustCost)]))
@@ -411,7 +411,7 @@ public sealed class RecombinatorService(IOperationsHost host)
                             removed0 = null;
                             removed1 = null;
                             errorCode = 6;
-                            return false;
+                            return;
                         }
                         if (goldCost > 0)
                         {
@@ -423,7 +423,7 @@ public sealed class RecombinatorService(IOperationsHost host)
                                 removed0 = null;
                                 removed1 = null;
                                 errorCode = 5;
-                                return false;
+                                return;
                             }
                             goldLeftAfter = left;
                         }
@@ -444,8 +444,7 @@ public sealed class RecombinatorService(IOperationsHost host)
 
                         if (succeeded && resultItem is not null)
                             placedOutput = inv.Add(PlayerInventories.RecombinatorOutput, 0, 0, resultItem);
-                        return true;
-                    }));
+                    });
                 }
             }
         }

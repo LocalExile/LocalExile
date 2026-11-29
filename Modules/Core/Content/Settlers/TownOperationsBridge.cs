@@ -62,6 +62,8 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             var (next, result) = mutate(current);
             if (next is not null)
             {
+                if (persistNow && (_dbOverride ?? Saves.Db).InAtomic)
+                    RestoreOnRollback(state, () => state.ApplyFromStoreSnapshot(current));
                 state.ApplyFromStoreSnapshot(next);
                 if (persistNow)
                 {
@@ -77,10 +79,24 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
         }
     }
 
-    public void WithTownLock(string account, string league, Action work)
+    public void WithTownTransaction(string account, string league, Action work)
     {
         var state = StateFor(account, league);
-        lock (state.Gate) work();
+        lock (state.Gate) (_dbOverride ?? Saves.Db).Atomically(work);
+    }
+
+    void RestoreOnRollback(VillageTownState state, Action restore)
+    {
+        bool dirty = state.Dirty;
+        long lastSaved = state.LastSavedUtc;
+        bool pendingFlush = _dirty.ContainsKey(state.Scope);
+        (_dbOverride ?? Saves.Db).OnRollback(() =>
+        {
+            restore();
+            state.Dirty = dirty;
+            state.LastSavedUtc = lastSaved;
+            if (pendingFlush) _dirty[state.Scope] = 1;
+        });
     }
 
     public void FlushIfDirty(string account, string league)
@@ -119,6 +135,11 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
         }
         lock (state.Gate)
         {
+            if ((_dbOverride ?? Saves.Db).InAtomic)
+            {
+                uint[] before = [.. state.Resources];
+                RestoreOnRollback(state, () => before.CopyTo(state.Resources, 0));
+            }
             if (!VillageTownService.TrySpendResourcesLocked(state, totals))
                 return false;
             VillageTownService.SaveLocked(state, _dbOverride);

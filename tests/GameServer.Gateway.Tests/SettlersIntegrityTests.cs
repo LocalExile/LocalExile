@@ -184,6 +184,20 @@ public sealed class SettlersIntegrityTests
             dropInv.Add(PlayerInventories.RecombinatorInput, 0, 0, ring0);
             dropInv.Add(PlayerInventories.RecombinatorInput, 4, 0, ring1);
 
+            // A failed gold write also rolls back the town's cached dust and the consumed inputs.
+            try
+            {
+                Saves.FailWrite = key => key == account;
+                await Assert.ThrowsAsync<IOException>(() => recomb.HandleRecombinateAsync(dropPlayer, UnpredictableExecutePacket()));
+            }
+            finally { Saves.FailWrite = null; }
+            stash = AccountStash.For(account, catalog);
+            dropInv = PlayerInventories.For(charDrop, catalog);
+            Assert.Equal(goldCost * 4, stash.Gold);
+            Assert.Equal(dustCost * 4, bridge.GetResource(account, league, OperationsData.MagicDustResourceRow));
+            Assert.Equal(2, dropInv.Items(PlayerInventories.RecombinatorInput).Count);
+            Assert.Empty(dropInv.Items(PlayerInventories.RecombinatorOutput));
+
             // Dispose the socket stream right before executing so Program.Send throws on the first packet write.
             brokenStream.Dispose();
             peer.Close();
@@ -195,6 +209,11 @@ public sealed class SettlersIntegrityTests
             var reloadedDrop = PlayerInventories.For(charDrop, catalog);
             Assert.Empty(reloadedDrop.Items(PlayerInventories.RecombinatorInput));
             Assert.Single(reloadedDrop.Items(PlayerInventories.RecombinatorOutput));
+            AccountStash.Forget(account);
+            stash = AccountStash.For(account, catalog);
+            Assert.Equal(goldCost * 3, stash.Gold);
+            var savedTown = VillageStore.Load(account, league)!;
+            Assert.Equal((long)dustCost * 3, savedTown.Resources.Single(r => r.ResourceId == OperationsData.MagicDustResourceRow).Amount);
 
             // 2. Offered items cannot be quick-moved into Recombinator; dead players cannot recombinate.
             var livePlayer = MakePlayer(account, charLive, league);

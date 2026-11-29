@@ -44,10 +44,9 @@ public interface IOperationsHost
         bool persistNow = true);
 
     /// <summary>
-    /// Runs <paramref name="work"/> under the per-(Account, League) town lock so callers combining town mutations with
-    /// <see cref="Saves.Atomically(Action)"/> keep a single lock order (<c>town.Gate</c> before <c>SaveDatabase._gate</c>).
+    /// Runs a reward transfer or craft under the town lock and in the same save transaction as the player's items.
     /// </summary>
-    void WithTownLock(string account, string league, Action work) => work();
+    void WithTownTransaction(string account, string league, Action work);
 
     /// <summary>Flushes any deferred in-memory progress to SQLite (called on player leave / shutdown).</summary>
     void FlushIfDirty(string account, string league);
@@ -163,10 +162,18 @@ public sealed class StandaloneOperationsHost : IOperationsHost
         }
     }
 
-    public void WithTownLock(string account, string league, Action work)
+    public void WithTownTransaction(string account, string league, Action work)
     {
         var entry = EntryFor(account, league);
-        lock (entry.Gate) work();
+        lock (entry.Gate)
+        {
+            Saves.Atomically(() =>
+            {
+                var before = (entry.Snapshot, entry.Loaded, entry.Dirty, entry.ActiveWork);
+                Saves.Db.OnRollback(() => (entry.Snapshot, entry.Loaded, entry.Dirty, entry.ActiveWork) = before);
+                work();
+            });
+        }
     }
 
     public void FlushIfDirty(string account, string league)
