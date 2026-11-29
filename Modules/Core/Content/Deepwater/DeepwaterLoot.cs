@@ -653,11 +653,16 @@ internal static class DeepwaterLoot
             // A chest plays its model's open clip on the closed object; when the clip is over it is created again opened
             // under a new id (Chest has no update reader) and drops its loot. A connection that enters during the clip
             // gets the old id already opened, which the swap replaces as for everyone else.
+            // Its states first (activated and located 1): the closed object leaves the lantern pointer's list
+            // (globals.deepwater_poi, which on_state_located_1 empties) before it is removed, and stops being targetable.
             var open = OpenClip(thing.Model ?? info.AnimatedModel, module.Log);
-            if (open is { } clip)
-                foreach (var member in Members(player))
+            foreach (var member in Members(player))
+            {
+                await SendStates(member, thing);
+                if (open is { } clip)
                     await global::Game.SendWorldRecord(PlayerOf(member), thing.Id, InstanceProtocol.AnimationUpdate(thing.Id, 0, clip.Index, 1),
                         $"0x01b2 Allflame {thing.Kind} 0x{thing.Id:x} plays its open clip {clip.Index}");
+            }
             var opener = player;
             var instance = player.Instance;
             async Task Opened(Player ticking)
