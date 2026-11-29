@@ -166,6 +166,29 @@ internal sealed class DeepwaterRun
     public uint DeckChest { get; set; }
     public readonly object Gate = new();
 
+    // The run's delayed steps (a chest's open clip, a lantern's light, a beam's end, the ride up): each runs once, on the
+    // first tick of any member past its instance time (DeepwaterModule.TickSteps), never on a timer holding a player.
+    readonly List<(double At, Func<Player, Task> Step)> _steps = [];
+
+    /// <summary>Runs <paramref name="step"/> with the ticking member once instance time reaches <paramref name="at"/>.</summary>
+    public void After(double at, Func<Player, Task> step) { lock (Gate) _steps.Add((at, step)); }
+
+    /// <summary>The steps due at <paramref name="now"/>, taken off the list (null when none: no allocation per tick).</summary>
+    public List<Func<Player, Task>>? TakeDue(double now)
+    {
+        lock (Gate)
+        {
+            List<Func<Player, Task>>? due = null;
+            for (int i = 0; i < _steps.Count; i++)
+                if (_steps[i].At <= now)
+                {
+                    (due ??= []).Add(_steps[i].Step);
+                    _steps.RemoveAt(i--);
+                }
+            return due;
+        }
+    }
+
     public Lantern[] Snapshot() { lock (Gate) return [.. Lanterns]; }
 
     /// <summary>Whether the cell is inside a lantern's light (<c>dx² + dy² ≤ r²</c>, the client's test <c>0x141684a00</c>)

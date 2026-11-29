@@ -89,8 +89,35 @@ internal static class DeepwaterLoot
 
     // G: the spacing of the scattered objects and nodes, and the clear ring around the start Bathysphere.
     const int ThingsApart = 15, NodesApart = 12, StartClear = 20, Tries = 200;
-    /// <summary>Message in a Bottle's Chest <c>item_drop_delay</c>.</summary>
-    const double BottleDelay = 2.3;
+
+    /// <summary>The run's chest models' <c>open</c> clip: its index in the model's rig.amd (clips in file order, which
+    /// 0x1b2 selects) and its length. PirateChest01-03 (Sunken Loot, Pirate's Locker, Rotmother's Stash, the anchor chests)
+    /// have only <c>open</c> (1000, 1166, 1866 ms); CorsairTreasure_01-04 (Gold Pile) <c>idle</c>, <c>open</c> (1000 ms);
+    /// ClamTreasure <c>close</c>, <c>inert</c>, <c>open</c> (866 ms); MessageinaBottleHeld only <c>open</c> (2333 ms, the
+    /// Chest's <c>item_drop_delay</c> 2.3).</summary>
+    static readonly Dictionary<string, (uint Index, double Seconds)> OpenClips = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Metadata/Chests/PirateChests/PirateChest01.ao"] = (0, 1.0),
+        ["Metadata/Chests/PirateChests/PirateChest02.ao"] = (0, 1.166),
+        ["Metadata/Chests/PirateChests/PirateChest03.ao"] = (0, 1.866),
+        [Objects + "CorsairTreasure_01.ao"] = (1, 1.0),
+        [Objects + "CorsairTreasure_02.ao"] = (1, 1.0),
+        [Objects + "CorsairTreasure_03.ao"] = (1, 1.0),
+        [Objects + "CorsairTreasure_04.ao"] = (1, 1.0),
+        [Objects + "ClamTreasure.ao"] = (2, 0.866),
+        ["Metadata/Items/Currency/MessageinaBottleHeld.ao"] = (0, 2.333),
+    };
+    static readonly HashSet<string> UnknownModels = [];
+
+    /// <summary>A chest model's open clip, or null (logged once) when its rig is not one of <see cref="OpenClips"/>: the
+    /// chest then opens at once, without the clip.</summary>
+    static (uint Index, double Seconds)? OpenClip(string? model, Action<string> log)
+    {
+        if (model is not null && OpenClips.TryGetValue(model, out var clip)) return clip;
+        lock (UnknownModels)
+            if (UnknownModels.Add(model ?? "")) log($"no open clip known for the chest model {model ?? "(none)"}; it opens without one");
+        return null;
+    }
 
     // Chests rows by Id: __col7 (read as a spawn weight, G), AOFiles, and InheritsFrom (for chests without their own .ot).
     static Dictionary<string, (int Weight, string[] Models, string? InheritsFrom)> ChestRows = [];
@@ -517,26 +544,47 @@ internal static class DeepwaterLoot
             if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || player.Closed || player.LeavingArea || run.Failed
                 || !run.InLight((thing.X, thing.Y), arrivedAt)
                 || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(arrivedAt), (thing.X, thing.Y), reach)) return true;
-            uint was;
             lock (run.Gate)
             {
                 if (thing.Done) return true;
                 thing.Done = true;
-                was = thing.Id;
-                if (info.Components.Contains("Chest")) thing.Id = player.TakeObjectId();
             }
-            module.Log($"{modPlayer.Character} <= 0x0024 Allflame {thing.Kind} 0x{was:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}) used");
-            foreach (var member in Members(player))
+            module.Log($"{modPlayer.Character} <= 0x0024 Allflame {thing.Kind} 0x{thing.Id:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}) used");
+            if (!info.Components.Contains("Chest"))
             {
-                if (was != thing.Id)
+                foreach (var member in Members(player)) await SendStates(member, thing);
+                await Reward(module, player, run, thing);
+                return true;
+            }
+            // A chest plays its model's open clip on the closed object; when the clip is over it is created again opened
+            // under a new id (Chest has no update reader) and drops its loot. A connection that enters during the clip
+            // gets the old id already opened, which the swap replaces as for everyone else.
+            var open = OpenClip(thing.Model ?? info.AnimatedModel, module.Log);
+            if (open is { } clip)
+                foreach (var member in Members(player))
+                    await global::Game.SendWorldRecord(PlayerOf(member), thing.Id, InstanceProtocol.AnimationUpdate(thing.Id, 0, clip.Index, 1),
+                        $"0x01b2 Allflame {thing.Kind} 0x{thing.Id:x} plays its open clip {clip.Index}");
+            var opener = player;
+            var instance = player.Instance;
+            async Task Opened(Player ticking)
+            {
+                uint was;
+                lock (run.Gate)
+                {
+                    was = thing.Id;
+                    thing.Id = ticking.TakeObjectId();
+                }
+                foreach (var member in Members(ticking))
                 {
                     member.RemoveBlocker(was);
                     await global::Game.SendWorldRemoval(PlayerOf(member), was);
                     await Create(member, thing, thing.Id);
                 }
-                else await SendStates(member, thing);
+                // The loot is the opener's (as before): none when they left within the clip.
+                if (!opener.Closed && !opener.LeavingArea && opener.Instance == instance) await Reward(module, opener, run, thing);
             }
-            await Reward(module, player, run, thing);
+            if (open is { } played) run.After(arrivedAt + played.Seconds, Opened);
+            else await Opened(player);
         }
         finally { await EndAction(player, action); }
         return true;
@@ -616,22 +664,10 @@ internal static class DeepwaterLoot
                 break;
             }
             case Kind.Bottle:
-                // The bottle item as plain loot after the chest's item_drop_delay; opening it is a later step.
-                // The use's action ends at once; the drop follows on its own.
+                // The bottle item as plain loot; opening it is a later step. Its chest's item_drop_delay (2.3 s) is the
+                // model's open clip (2333 ms), which Use waits before the reward.
                 if (catalog.Find(BottleItem) is { Supported: true } bottle)
-                {
-                    var instance = player.Instance;
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await AreaDelay(player, BottleDelay);
-                            if (!player.Closed && !player.LeavingArea && player.Instance == instance)
-                                await Drop(player, thing, [new(ItemCatalog.Create(bottle) with { ItemLevel = (byte)level }, bottle)]);
-                        }
-                        catch (Exception ex) { module.Log($"{CharacterName(player)}: the bottle's drop failed: {ex.Message}"); }
-                    });
-                }
+                    await Drop(player, thing, [new(ItemCatalog.Create(bottle) with { ItemLevel = (byte)level }, bottle)]);
                 else module.Log($"{CharacterName(player)}: {BottleItem} is not an item the server writes; the bottle drops nothing");
                 break;
             case Kind.GoldenLantern:

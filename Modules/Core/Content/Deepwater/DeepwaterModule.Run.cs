@@ -245,10 +245,24 @@ public sealed partial class DeepwaterModule
         }
     }
 
+    // The run's delayed steps first (DeepwaterRun.After), then Auto-Lanterns.
     async Task TickAutoLantern(IModuleContext module, Player player, DeepwaterRun run)
     {
+        await TickSteps(module, player, run);
         if (DeepwaterLanterns.TryAutoLantern(player, run, AreaTime(player), out string note) is not { } at) return;
         await PlaceLantern(module, player, run, at, $"Auto-Lanterns -> ({at.X}, {at.Y})", note, manual: false);
+    }
+
+    /// <summary>Runs the run's steps that are due, with this member as the one ticking (each step sends to every member).</summary>
+    static async Task TickSteps(IModuleContext module, Player player, DeepwaterRun run)
+    {
+        if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea) return;
+        if (run.TakeDue(AreaTime(player)) is not { } due) return;
+        foreach (var step in due)
+        {
+            try { await step(player); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { module.Log($"{CharacterName(player)}: an Allflame run step failed: {ex.Message}"); }
+        }
     }
 
     // The Chart's collapse: every lantern shrinks, the Bathysphere's own one (the first) only to the floor radius.
