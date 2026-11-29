@@ -122,17 +122,20 @@ public static partial class Game
         {
             if (SupportedHitInputsFor(Player, skill, area: area, charges: discharge?.Charges, capturedGem: spell)
                 is not { } inputs) return null;
-            if (addedChaos > 0)
-            {
-                double added = addedChaos * inputs.AddedDamageEffectiveness;
-                inputs = inputs with { Raw = inputs.Raw.Add(DamageType.Chaos, new(added, added)) };
-            }
+            inputs = WithSuspendedChaos(inputs, addedChaos);
             inputs.Caster.Remove(Stat.KeystoneAncestralBond);
             inputs.Caster.Remove(Stat.DealNoDamageYourself);
             return new(spell, inputs, SupportedCriticalChance(Player, skill),
                 SupportedCriticalChanceVsBlinded(Player, skill, false), SupportedCriticalChanceVsGround(Player, skill, false),
                 SupportedCriticalMultiplier(Player, skill), CriticalExtraRollsFor(Player, inputs.Caster, spell.Stats),
                 ArcExtraRolls(Player, SkillsFor(Player).EffectId(spell.Effect), inputs.Caster));
+        }
+
+        static SupportedHitInputs WithSuspendedChaos(SupportedHitInputs inputs, int addedChaos)
+        {
+            if (addedChaos <= 0) return inputs;
+            double added = addedChaos * inputs.AddedDamageEffectiveness;
+            return inputs with { Raw = inputs.Raw.Add(DamageType.Chaos, new(added, added)) };
         }
 
         internal void SuspendArcSpell((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
@@ -172,12 +175,14 @@ public static partial class Game
 
         void ReplayDelayedMirageHit((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             SuspendedAreaSpell saved, (int X, int Y) at, int radius, SkillCriticalRoll critical, Func<bool> current,
-            double damageMore, double hitAndAilmentMore, double hitMore = 1, double ailmentMore = 1)
+            double damageMore, double hitAndAilmentMore, double hitMore = 1, double ailmentMore = 1,
+            Func<uint, (int X, int Y), bool>? targetFilter = null, Action<uint>? onDirectHit = null)
         {
             var contact = AreaSkillHitForUse(null, Player, gem.Id, gem, at, at, immediate: true,
                 sequence: 0xffff, radiusOverride: radius, damageMore: damageMore, criticalRoll: critical,
                 triggeredCurrent: current, scheduledSession: this, hitAndAilmentMore: hitAndAilmentMore,
-                hitMore: hitMore, ailmentMore: ailmentMore, suspendedSpell: saved);
+                hitMore: hitMore, ailmentMore: ailmentMore, suspendedSpell: saved,
+                targetFilter: targetFilter, onDirectHit: onDirectHit);
             if (!contact.IsCompleted) throw new InvalidOperationException("Scheduled suspended spell hit must not yield.");
             contact.GetAwaiter().GetResult();
         }

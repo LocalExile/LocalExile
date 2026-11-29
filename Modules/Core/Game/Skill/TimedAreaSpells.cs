@@ -46,8 +46,12 @@ public static partial class Game
                 }
                 if (IsFrostWall(effect))
                 {
-                    ReleaseFrostWall(Player.Id, gem.Effect, source.Stats, CharacterPlayerStats(Player),
-                        origin ?? Player.Walk.Position(now), aim, Current, contact =>
+                    var from = origin ?? Player.Walk.Position(now);
+                    if (CaptureFrostWall(gem.Effect, source.Stats, CharacterPlayerStats(Player)) is not { } pattern)
+                        return;
+                    if (suspendExtraAreas is not null && !sacrifice.Triggered)
+                        SuspendFrostWall(gem, source, from, aim, suspendExtraAreas, pattern, sacrifice, more * beidatMore);
+                    ReleaseFrostWall(Player.Id, pattern, from, aim, Current, contact =>
                             Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, contact.At, contact.At, immediate: true,
                                 sequence: sequence, repeat: repeat, radiusOverride: contact.Radius,
                                 criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: Current, targetFilter: contact.Covers,
@@ -131,7 +135,11 @@ public static partial class Game
                 }
                 if (effect == "BallLightningAltY")
                 {
-                    ReleaseStaticBall(gem.Effect, source.Stats, aim, Current, (at, radius, time) => Hit(at, radius, time));
+                    var pattern = CaptureStaticBall(gem.Effect, source.Stats);
+                    if (suspendExtraAreas is not null && !sacrifice.Triggered)
+                        SuspendStaticBall(gem, source, origin ?? Player.Walk.Position(now), aim, suspendExtraAreas,
+                            pattern, sacrifice, more, beidatMore);
+                    ReleaseStaticBall(pattern, aim, Current, (at, radius, time) => Hit(at, radius, time));
                     return;
                 }
                 if (OrbOfStormsEffect(effect))
