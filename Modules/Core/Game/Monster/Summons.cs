@@ -1200,7 +1200,16 @@ public static partial class Game
             finally { guard.Restoring = false; }
             if (!state.Restored) return;
         }
-        if (state.Fighters.Count == 0 && state.HolyBuff == 0) return;
+        if (state.Fighters.Count == 0 && state.HolyBuff == 0)
+        {
+            if (HasPendingCorpsePactAura(player))
+                using (ProjectileMutation(player))
+                {
+                    if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
+                    CorpsePactAuraTickLocked(player, now);
+                }
+            return;
+        }
         bool changed = false;
         var rescaled = new List<(GolemState.Golem Old, SummonCatalog.Definition Definition,
             Dictionary<byte, Item>? Equipment, string Variety, (int X, int Y) Aim)>();
@@ -1208,6 +1217,7 @@ public static partial class Game
         using (ProjectileMutation(player))
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
+            CorpsePactAuraTickLocked(player, now);
             if (state.HolyBuff != 0 && now >= state.HolyRegenerationUntil)
             {
                 player.Area.Buffs.ClearRow(player.Id, 1181);

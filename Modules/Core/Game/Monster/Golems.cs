@@ -220,6 +220,7 @@ public static partial class Game
         target.FlinchUntil = old.FlinchUntil;
         target.StunImmuneUntil = old.StunImmuneUntil;
         replacement.OnslaughtUntil = oldGolem.OnslaughtUntil;
+        replacement.UnholyMightUntil = oldGolem.UnholyMightUntil;
         if (double.IsFinite(old.BusyUntil) && old.BusyUntil > now) target.BusyUntil = old.BusyUntil;
         if (oldGolem.HolyRegenerationUntil > now)
         {

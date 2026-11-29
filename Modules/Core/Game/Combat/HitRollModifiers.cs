@@ -8,6 +8,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     int DoubleDamageChance = 0, int SpellDoubleDamageChance = 0, bool ElementalTripleDamage = false)
 {
     public int EnemyPhysicalExtraRolls { get; init; }
+    public int NecromancerAuraMorePct { get; init; }
 
     public static HitRollModifiers From(Func<uint, int> get) => new(
         get(Stat.BaseExtraDamageRolls), get(Stat.BaseEnemyExtraDamageRolls),
@@ -43,7 +44,8 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         RandomRolls.Chance(ActorScale.Saturate((long)InvertElementalResistanceChance + skillChance), 100, random);
     public bool UsesNinetyResistance(Random random) => RandomRolls.Chance(EnemyHitsNinetyResistanceChance, 100, random);
 
-    public double DamageFactor => Math.Max(0, (100.0 + DamageMorePct) / 100.0);
+    public double DamageFactor => Math.Max(0, (100.0 + DamageMorePct) / 100.0)
+        * Math.Max(0, (100.0 + NecromancerAuraMorePct) / 100.0);
 
     internal HitRollModifiers Against(SpawnedMonster target, double now) =>
         Game.HighImpactDoubleDamage(target, now) is > 0 and var chance

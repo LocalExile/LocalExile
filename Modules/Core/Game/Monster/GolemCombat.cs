@@ -1021,9 +1021,12 @@ public static partial class Game
         ushort flags = MonsterHitFlags(blocked: false, critical);
         byte kind = 3, angle = HitAngle(to.X - from.X, to.Y - from.Y);
         ushort knockbackSpeed = 0, knockbackDistance = 0;
-        if (damage > 0 && (long)effects[KnockbackChanceStat] + GolemStat(a.Stats, KnockbackChanceStat) > 0
+        int knockbackChance = ActorScale.Saturate((long)effects[KnockbackChanceStat] + GolemStat(a.Stats, KnockbackChanceStat)
+            + (!a.Attack.Spell ? GolemStat(g.Player, Stat.MinionAttackHitsKnockbackChancePct) : 0));
+        if (damage > 0 && knockbackChance > 0
             && KnockbackOnHitLocked(player, target, effects.Stats, a.Stats, now, random,
-            origin: from, attackerSize: LivingCollision.Size(g.Monster)))
+            origin: from, attackerSize: LivingCollision.Size(g.Monster),
+            extraChance: !a.Attack.Spell ? GolemStat(g.Player, Stat.MinionAttackHitsKnockbackChancePct) : 0))
             ConsumeNativeKnockbackLocked(target, ref flags, ref kind, ref angle, out knockbackSpeed, out knockbackDistance);
         // Immediate kind 3 reaches the attacker's native result consumer; 0xffff never supplies a consuming action.
         player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionHit(g.Id, 0xffff, id,
