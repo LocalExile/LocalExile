@@ -3372,7 +3372,9 @@ public static partial class Game
             }
             if (stormCall)
             {
-                foreach (var area in cascadeAreas.Prepend(to))
+                jobs.Add(PlaceStormCall(player, skillId, gem, to, repeat, actionToken, cooldownUse,
+                    criticalRoll, sacrifice, sealDelay, more, release == 0 ? cascadeAreas : null));
+                foreach (var area in cascadeAreas)
                     jobs.Add(PlaceStormCall(player, skillId, gem, area, repeat, actionToken, cooldownUse,
                         criticalRoll, sacrifice, sealDelay, more));
                 continue;

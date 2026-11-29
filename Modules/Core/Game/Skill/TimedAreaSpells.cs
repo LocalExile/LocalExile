@@ -143,8 +143,12 @@ public static partial class Game
                 }
                 if (BladefallEffect(effect))
                 {
-                    ReleaseBladefall(gem.Id, gem.Effect, source.Stats, Player.Walk.Position(now), aim, Current,
-                        (centre, radius, at, scale, extraCrit) => Hit(centre, radius, at, scale, extraCrit));
+                    var from = origin ?? Player.Walk.Position(now);
+                    var pattern = CaptureBladefall(gem.Effect, source.Stats);
+                    if (suspendExtraAreas is not null && !sacrifice.Triggered)
+                        SuspendBladefall(gem, source, from, aim, suspendExtraAreas, pattern, more, beidatMore);
+                    ReleaseBladefall(gem.Id, pattern, from, aim, Current, volley =>
+                        Hit(volley.At, volley.Radius, ProjectileWorldTime(Player), volley.More, volley.CriticalIncrease));
                     return;
                 }
 

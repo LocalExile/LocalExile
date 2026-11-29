@@ -84,7 +84,8 @@ public static partial class Game
             var owner = CharacterPlayerStats(Player);
             if (owner.GetValueOrDefault(Stat.CreateSandMirageOnContactForDamagingNonChannelSpells) <= 0) return null;
             var catalog = SkillsFor(Player);
-            if (catalog.IsVaal(effect) || catalog.IsChannelled(effect) || catalog.IsInstant(effect)
+            if (!catalog.IsSpell(effect) || !(catalog.HasType(effect, "Damage") || catalog.HasType(effect, "DamageOverTime"))
+                || catalog.IsVaal(effect) || catalog.IsChannelled(effect) || catalog.IsInstant(effect)
                 || catalog.HasType(effect, "Minion") || catalog.HasType(effect, "Triggered")
                 || TriggerOnlyReason(spell) is not null || SuspendInTimeGrant(Player) is not { } grant) return null;
             var own = catalog.EffectStats(grant.Effect, grant.Level).ToDictionary(p => p.Item1, p => p.Item2);
