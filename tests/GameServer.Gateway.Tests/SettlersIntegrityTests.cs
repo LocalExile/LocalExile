@@ -84,6 +84,8 @@ public sealed class SettlersIntegrityTests
 
             var playerA = MakePlayer(account, charA, league);
             var playerB = MakePlayer(account, charB, league);
+            Program.DriveByServer(playerB, charB);
+            var historyB = Program.HistoryFor(playerB.Connection.Session.Ciphers);
             var invA = PlayerInventories.For(charA, catalog);
             var invB = PlayerInventories.For(charB, catalog);
             invA.ClearRow(PlayerInventories.MainInventory);
@@ -94,9 +96,16 @@ public sealed class SettlersIntegrityTests
             await rewards.HandleOpenRewardInventoryAsync(playerA, new(VillageRewardsService.SourceShipping, 0));
             await rewards.HandleOpenRewardInventoryAsync(playerB, new(VillageRewardsService.SourceShipping, 0));
 
+            // A refused placement keeps the persisted reward rows and their display order intact.
+            var before = VillageStore.Load(account, league)!.RewardItems.ToArray();
+            await rewards.HandleTakeRewardToSlotAsync(playerA, new(0, 1, PlayerInventories.InventoryId(PlayerInventories.MainInventory), 99, 0, 0));
+            Assert.Equal(before, VillageStore.Load(account, league)!.RewardItems.ToArray());
+
             // 1. Both sessions Ctrl-click item 1 (the ring). Only the first claim may succeed; total rings granted across both = 1.
             await rewards.HandleTakeRewardCtrlClickAsync(playerA, new(1, 0, 0));
             await rewards.HandleTakeRewardCtrlClickAsync(playerB, new(1, 0, 0));
+            var removed = InstanceItems.InventoryChange(0x700, 1, [1], [], NpcShops.Manager);
+            Assert.Contains(historyB.Lines(), line => line.EndsWith(Convert.ToHexString(removed), StringComparison.Ordinal));
             int totalRings = invA.Items(PlayerInventories.MainInventory).Count(i => i.Item.TypeHash == ring.TypeHash)
                 + invB.Items(PlayerInventories.MainInventory).Count(i => i.Item.TypeHash == ring.TypeHash);
             Assert.Equal(1, totalRings);
@@ -114,8 +123,12 @@ public sealed class SettlersIntegrityTests
             await rewards.HandleOpenRewardInventoryAsync(playerA, new(VillageRewardsService.SourceShipping, 1));
             await rewards.HandleOpenRewardInventoryAsync(playerB, new(VillageRewardsService.SourceShipping, 1));
             await rewards.HandleDiscardAllRewardsAsync(playerA);
+            // A new shipment may contain an identical ring and reuse the previous row ID.
+            Assert.Equal(1, rewards.AddRewards(account, league, VillageRewardsService.SourceShipping, 1, [ring], catalog.Mods));
             await rewards.HandleTakeRewardToSlotAsync(playerB, new(0, 1, PlayerInventories.InventoryId(PlayerInventories.MainInventory), 5, 0, 0));
+            await rewards.HandleDiscardAllRewardsAsync(playerB);
             Assert.DoesNotContain(invB.Items(PlayerInventories.MainInventory), i => i.Item.TypeHash == ring.TypeHash);
+            Assert.True(rewards.HasAnyRewards(account, league, VillageRewardsService.SourceShipping, 1));
 
             // 4. Dead player cannot claim rewards; once alive, nearest legitimate single claim succeeds and drains store.
             Assert.Equal(1, rewards.AddRewards(account, league, VillageRewardsService.SourceShipping, 2, [ring], catalog.Mods));
@@ -129,6 +142,16 @@ public sealed class SettlersIntegrityTests
             await rewards.HandleTakeRewardToSlotAsync(playerB, new(0, 1, PlayerInventories.InventoryId(PlayerInventories.MainInventory), 6, 0, 0));
             Assert.Single(invB.Items(PlayerInventories.MainInventory), i => i.Item.TypeHash == ring.TypeHash);
             Assert.False(rewards.HasAnyRewards(account, league, VillageRewardsService.SourceShipping, 2));
+
+            // Removing a stale entry on the second reward page uses that page's ID and revision.
+            rewards.AddRewards(account, league, VillageRewardsService.SourceMapping, 0,
+                Enumerable.Repeat(wisdom, 133).ToArray(), catalog.Mods);
+            await rewards.HandleOpenRewardInventoryAsync(playerA, new(VillageRewardsService.SourceMapping, 0));
+            await rewards.HandleOpenRewardInventoryAsync(playerB, new(VillageRewardsService.SourceMapping, 0));
+            await rewards.HandleTakeRewardCtrlClickAsync(playerA, new(133, 0, 0));
+            await rewards.HandleTakeRewardCtrlClickAsync(playerB, new(133, 0, 0));
+            var secondPage = InstanceItems.InventoryChange(0x741, 1, [133], [], NpcShops.Manager);
+            Assert.Contains(historyB.Lines(), line => line.EndsWith(Convert.ToHexString(secondPage), StringComparison.Ordinal));
         }
         finally
         {

@@ -33,11 +33,12 @@ public sealed class VillageRewardsService(IOperationsHost host)
         public required byte SourceKind { get; init; }
         public required byte SlotIndex { get; init; }
         public required List<uint> PageInventoryIds { get; init; }
+        public required HashSet<VillageStore.RewardItemRow> OpenedRows { get; init; }
         public Dictionary<uint, RewardEntry> ByItemId { get; } = [];
         public Dictionary<uint, uint> PageRevisions { get; } = [];
     }
 
-    sealed record RewardEntry(long RowId, string ItemJson, uint PageInventoryId, InventoryItem InvItem);
+    sealed record RewardEntry(VillageStore.RewardItemRow Row, uint PageInventoryId, InventoryItem InvItem);
 
     static bool CanAct(Player player) => player.PlayerLife > 0 && !player.Closed && !player.LeavingArea;
 
@@ -112,14 +113,16 @@ public sealed class VillageRewardsService(IOperationsHost host)
                     $"0x00c1 remove previous village reward inventory 0x{oldInv:x}");
         }
 
-        var loaded = new List<(long RowId, string ItemJson, Item Item)>();
+        var loaded = new List<(VillageStore.RewardItemRow Row, Item Item)>();
+        var openedRows = new HashSet<VillageStore.RewardItemRow>(ReferenceEqualityComparer.Instance);
         if (host.ReadSnapshot(account, league) is { } snap)
         {
             foreach (var r in snap.RewardItems)
             {
                 if (r.SourceKind != cmd.SourceKind || r.SourceIndex != cmd.SlotIndex) continue;
+                openedRows.Add(r);
                 if (OperationsData.DeserializeItem(r.ItemJson, catalog) is { } item)
-                    loaded.Add((r.Id, r.ItemJson, item));
+                    loaded.Add((r, item));
             }
         }
 
@@ -137,6 +140,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
             SourceKind = cmd.SourceKind,
             SlotIndex = cmd.SlotIndex,
             PageInventoryIds = [.. pages.Select(p => p.InvId)],
+            OpenedRows = openedRows,
         };
         foreach (var kv in entriesByItemId) session.ByItemId[kv.Key] = kv.Value;
         foreach (var (invId, _) in pages) session.PageRevisions[invId] = 0;
@@ -178,47 +182,22 @@ public sealed class VillageRewardsService(IOperationsHost host)
             ? new[] { PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory }
             : new[] { PlayerInventories.MainInventory };
 
-        var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: true);
-        if (preview.Values.Min(s => s.Left) > 0)
-        {
-            RestoreEntries(session, [entry]);
-            return true;
-        }
-
-        // Claim from the authoritative account+league reward store BEFORE modifying player inventory so two sessions
-        // sharing the same town can never duplicate a reward item.
         IReadOnlyDictionary<byte, PlayerInventories.Stacking>? stacked = null;
-        bool lackedSpace = false;
-        bool claimedFromStore = false;
-        host.WithTownLock(session.Account, session.League, () => Saves.Atomically(() =>
+        var removed = ClaimAvailable(session, [entry], _ =>
         {
-            var recheck = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: true);
-            if (recheck.Values.Min(s => s.Left) > 0)
-            {
-                lackedSpace = true;
-                return false;
-            }
-            if (TryClaimFromStore(session.Account, session.League, session.SourceKind, session.SlotIndex, [entry]).Count == 0)
-                return false;
-            claimedFromStore = true;
+            var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: true);
+            if (preview.Values.Min(s => s.Left) > 0) return false;
             stacked = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: false);
             return true;
-        }));
+        });
 
-        if (lackedSpace)
+        if (stacked is null)
         {
-            RestoreEntries(session, [entry]);
-            return true;
-        }
-        if (!claimedFromStore)
-        {
-            await NotifyClaimedEntriesAsync(player, session, [entry]);
+            if (removed.Count > 0) await NotifyClaimedEntriesAsync(player, session, removed);
             return true;
         }
 
-        PruneSiblingSessions(player, session, [entry]);
-
-        foreach (var (row, st) in stacked!)
+        foreach (var (row, st) in stacked)
         {
             if (!st.Any) continue;
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
@@ -279,75 +258,36 @@ public sealed class VillageRewardsService(IOperationsHost host)
 
         if (row == PlayerInventories.Cursor)
         {
-            if (items.Items(PlayerInventories.Cursor).Count > 0)
-            {
-                RestoreEntries(session, [entry]);
-                return true;
-            }
             InventoryItem? added = null;
-            bool cursorBusy = false;
-            bool claimedCursor = false;
-            host.WithTownLock(session.Account, session.League, () => Saves.Atomically(() =>
+            var removed = ClaimAvailable(session, [entry], _ =>
             {
-                if (items.Items(PlayerInventories.Cursor).Count > 0)
-                {
-                    cursorBusy = true;
-                    return false;
-                }
-                if (TryClaimFromStore(session.Account, session.League, session.SourceKind, session.SlotIndex, [entry]).Count == 0)
-                    return false;
-                claimedCursor = true;
+                if (items.Items(PlayerInventories.Cursor).Count > 0) return false;
                 added = items.Add(PlayerInventories.Cursor, 0, 0, rewardItem);
                 return true;
-            }));
-            if (cursorBusy)
-            {
-                RestoreEntries(session, [entry]);
-                return true;
-            }
-            if (!claimedCursor)
-            {
-                await NotifyClaimedEntriesAsync(player, session, [entry]);
-                return true;
-            }
-            PruneSiblingSessions(player, session, [entry]);
-            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
-                items.NextRevision(PlayerInventories.Cursor), [], [added!]), "0x00bf village reward to cursor");
-            await NotifyClaimedEntriesAsync(player, session, [entry]);
+            });
+            if (added is not null)
+                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
+                    items.NextRevision(PlayerInventories.Cursor), [], [added]), "0x00bf village reward to cursor");
+            if (removed.Count > 0) await NotifyClaimedEntriesAsync(player, session, removed);
             return true;
         }
 
         PlayerInventories.Placement? placement = null;
-        bool claimedSlot = false;
-        host.WithTownLock(session.Account, session.League, () => Saves.Atomically(() =>
+        var removedEntries = ClaimAvailable(session, [entry], _entry =>
         {
-            if (TryClaimFromStore(session.Account, session.League, session.SourceKind, session.SlotIndex, [entry]).Count == 0)
-                return false;
-            claimedSlot = true;
             placement = items.PlaceIncoming(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, out _, expandedAllowed, allowDisplace);
-            if (placement is null)
-            {
-                RestoreToStore(session.Account, session.League, session.SourceKind, session.SlotIndex, [entry]);
-                return false;
-            }
-            return true;
-        }));
-        if (!claimedSlot)
-        {
-            await NotifyClaimedEntriesAsync(player, session, [entry]);
-            return true;
-        }
+            return placement is not null;
+        });
         if (placement is null)
         {
-            RestoreEntries(session, [entry]);
+            if (removedEntries.Count > 0) await NotifyClaimedEntriesAsync(player, session, removedEntries);
             return true;
         }
-        PruneSiblingSessions(player, session, [entry]);
 
-        uint[] removed = placement.Merged ? [placement.Placed.Id]
+        uint[] removedIds = placement.Merged ? [placement.Placed.Id]
             : placement.Displaced is { } old ? [old.Id] : [];
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(placement.Row),
-            items.NextRevision(placement.Row), removed, [placement.Placed]),
+            items.NextRevision(placement.Row), removedIds, [placement.Placed]),
             $"0x00bf village reward to row {placement.Row} ({placement.Placed.X},{placement.Placed.Y})");
 
         if (placement.Displaced is { } displaced)
@@ -397,31 +337,16 @@ public sealed class VillageRewardsService(IOperationsHost host)
         }
 
         (InventoryItem Host, InventoryItem? Displaced)? result = null;
-        bool claimedSocket = false;
-        host.WithTownLock(session.Account, session.League, () => Saves.Atomically(() =>
+        var removed = ClaimAvailable(session, [entry], _entry =>
         {
-            if (TryClaimFromStore(session.Account, session.League, session.SourceKind, session.SlotIndex, [entry]).Count == 0)
-                return false;
-            claimedSocket = true;
             result = items.SocketItem(targetRow, cmd.TargetItemId, (int)cmd.SocketIndex, rewardItem, ShapeOf, items.NewItemId, out _);
-            if (result is null)
-            {
-                RestoreToStore(session.Account, session.League, session.SourceKind, session.SlotIndex, [entry]);
-                return false;
-            }
-            return true;
-        }));
-        if (!claimedSocket)
-        {
-            await NotifyClaimedEntriesAsync(player, session, [entry]);
-            return true;
-        }
+            return result is not null;
+        });
         if (result is not var (updatedHost, displacedGem))
         {
-            RestoreEntries(session, [entry]);
+            if (removed.Count > 0) await NotifyClaimedEntriesAsync(player, session, removed);
             return true;
         }
-        PruneSiblingSessions(player, session, [entry]);
 
         if (displacedGem is not null)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
@@ -461,47 +386,27 @@ public sealed class VillageRewardsService(IOperationsHost host)
             ? new[] { PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory }
             : new[] { PlayerInventories.MainInventory };
 
-        var taken = new List<RewardEntry>();
-        var leftover = new List<RewardEntry>();
-        var alreadyGone = new List<RewardEntry>();
+        int taken = 0;
         var removedByRow = new Dictionary<byte, List<uint>>();
         var addedByRow = new Dictionary<byte, List<InventoryItem>>();
         // Track pre-existing item IDs per row so newly created stacks merged within this batch are never sent in removedIds.
         var preExistingByRow = targetRows.ToDictionary(r => r, r => items.Items(r).Select(i => i.Id).ToHashSet());
 
-        host.WithTownLock(session.Account, session.League, () => Saves.Atomically(() =>
+        var removedEntries = ClaimAvailable(session, candidates, entry =>
         {
-            var claimed = TryClaimFromStore(session.Account, session.League, session.SourceKind, session.SlotIndex, candidates);
-            var claimedSet = new HashSet<RewardEntry>(claimed);
-            foreach (var c in candidates)
-                if (!claimedSet.Contains(c))
-                    alreadyGone.Add(c);
+            var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: true);
+            if (preview.Values.Min(s => s.Left) > 0) return false;
 
-            foreach (var entry in claimed)
+            var stacked = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: false);
+            foreach (var (row, st) in stacked)
             {
-                var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: true);
-                if (preview.Values.Min(s => s.Left) > 0)
-                {
-                    leftover.Add(entry);
-                    continue;
-                }
-
-                var stacked = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: false);
-                foreach (var (row, st) in stacked)
-                {
-                    if (!st.Any) continue;
-                    (removedByRow.TryGetValue(row, out var rl) ? rl : removedByRow[row] = []).AddRange(st.RemovedIds);
-                    (addedByRow.TryGetValue(row, out var al) ? al : addedByRow[row] = []).AddRange(st.AddedItems);
-                }
-                taken.Add(entry);
+                if (!st.Any) continue;
+                (removedByRow.TryGetValue(row, out var rl) ? rl : removedByRow[row] = []).AddRange(st.RemovedIds);
+                (addedByRow.TryGetValue(row, out var al) ? al : addedByRow[row] = []).AddRange(st.AddedItems);
             }
-            if (leftover.Count > 0)
-                RestoreToStore(session.Account, session.League, session.SourceKind, session.SlotIndex, leftover);
-            return taken.Count > 0;
-        }));
-
-        if (leftover.Count > 0) RestoreEntries(session, leftover);
-        if (taken.Count > 0) PruneSiblingSessions(player, session, taken);
+            taken++;
+            return true;
+        });
 
         foreach (var (row, added) in addedByRow)
         {
@@ -513,16 +418,10 @@ public sealed class VillageRewardsService(IOperationsHost host)
                 : [];
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
                 items.NextRevision(row), distinctRemoved, [.. latestAdded.Values]),
-                $"0x00bf village take-all rewards ({taken.Count} items) -> row {row}");
+                $"0x00bf village take-all rewards ({taken} items) -> row {row}");
         }
 
-        if (taken.Count + alreadyGone.Count > 0)
-        {
-            var uiRemoved = new List<RewardEntry>(taken.Count + alreadyGone.Count);
-            uiRemoved.AddRange(taken);
-            uiRemoved.AddRange(alreadyGone);
-            await NotifyClaimedEntriesAsync(player, session, uiRemoved);
-        }
+        if (removedEntries.Count > 0) await NotifyClaimedEntriesAsync(player, session, removedEntries);
         return true;
     }
 
@@ -540,11 +439,9 @@ public sealed class VillageRewardsService(IOperationsHost host)
         host.MutateSnapshot(session.Account, session.League, snap =>
         {
             var remaining = snap.RewardItems
-                .Where(r => !(r.SourceKind == session.SourceKind && r.SourceIndex == session.SlotIndex))
-                .ToList();
-            return (snap with { RewardItems = remaining }, remaining.Count);
+                .Where(r => !session.OpenedRows.Contains(r)).ToList();
+            return (remaining.Count == snap.RewardItems.Count ? null : snap with { RewardItems = remaining }, remaining.Count);
         }, persistNow: true);
-        PruneSiblingSessions(player, session, [], clearAll: true);
         await NotifyClaimedEntriesAsync(player, session, all);
         return true;
     }
@@ -572,105 +469,42 @@ public sealed class VillageRewardsService(IOperationsHost host)
         }
     }
 
-    List<RewardEntry> TryClaimFromStore(string account, string league, byte sourceKind, byte slotIndex, IReadOnlyList<RewardEntry> entries)
+    // Reward rows are immutable and both town hosts preserve their instances across snapshot copies.
+    // A later shipment can reuse both the numeric ID and the serialized item after the old slot empties.
+    List<RewardEntry> ClaimAvailable(OpenRewardSession session, IReadOnlyList<RewardEntry> candidates, Func<RewardEntry, bool> tryPlace)
     {
-        if (entries.Count == 0) return [];
-        return host.MutateSnapshot(account, league, snap =>
+        var removed = new List<RewardEntry>(candidates.Count);
+        var left = new List<RewardEntry>();
+        try
         {
-            var byId = new Dictionary<long, RewardEntry>();
-            var byJsonFallback = new Dictionary<string, Queue<RewardEntry>>(StringComparer.Ordinal);
-            foreach (var e in entries)
+            host.WithTownTransaction(session.Account, session.League, () => host.MutateSnapshot(session.Account, session.League, snap =>
             {
-                if (e.RowId > 0 && !byId.ContainsKey(e.RowId))
-                    byId[e.RowId] = e;
-                else
-                    (byJsonFallback.TryGetValue(e.ItemJson, out var q) ? q : byJsonFallback[e.ItemJson] = new()).Enqueue(e);
-            }
-
-            var claimed = new List<RewardEntry>(entries.Count);
-            var remaining = new List<VillageStore.RewardItemRow>(snap.RewardItems.Count);
-            foreach (var r in snap.RewardItems)
-            {
-                if (r.SourceKind == sourceKind && r.SourceIndex == slotIndex)
+                var remaining = new HashSet<VillageStore.RewardItemRow>(snap.RewardItems, ReferenceEqualityComparer.Instance);
+                foreach (var entry in candidates)
                 {
-                    if (r.Id > 0 && byId.TryGetValue(r.Id, out var matchedById)
-                        && string.Equals(r.ItemJson, matchedById.ItemJson, StringComparison.Ordinal))
+                    if (remaining.Contains(entry.Row))
                     {
-                        byId.Remove(r.Id);
-                        claimed.Add(matchedById);
-                        continue;
+                        if (!tryPlace(entry))
+                        {
+                            left.Add(entry);
+                            continue;
+                        }
+                        remaining.Remove(entry.Row);
                     }
-                    if (byJsonFallback.TryGetValue(r.ItemJson, out var q) && q.Count > 0)
-                    {
-                        claimed.Add(q.Dequeue());
-                        continue;
-                    }
+                    // The item was granted here or previously taken by another session. Remove it from this client's page.
+                    removed.Add(entry);
                 }
-                remaining.Add(r);
-            }
-            return claimed.Count == 0 ? (null, claimed) : (snap with { RewardItems = remaining }, claimed);
-        }, persistNow: true);
-    }
-
-    void RestoreToStore(string account, string league, byte sourceKind, byte slotIndex, IReadOnlyList<RewardEntry> entries)
-    {
-        if (entries.Count == 0) return;
-        host.MutateSnapshot(account, league, snap =>
-        {
-            var existing = snap.RewardItems.ToList();
-            var usedIds = existing.Select(r => r.Id).ToHashSet();
-            long nextRowId = existing.Count == 0 ? 1 : existing.Max(r => r.Id) + 1;
-            foreach (var e in entries)
-            {
-                long id = e.RowId > 0 && usedIds.Add(e.RowId) ? e.RowId : nextRowId++;
-                existing.Add(new VillageStore.RewardItemRow(id, sourceKind, slotIndex, 0, 0, e.ItemJson));
-            }
-            return (snap with { RewardItems = existing }, existing.Count);
-        }, persistNow: true);
-    }
-
-    void PruneSiblingSessions(Player actor, OpenRewardSession source, IReadOnlyList<RewardEntry> claimed, bool clearAll = false)
-    {
-        HashSet<long>? claimedIds = null;
-        Dictionary<string, int>? claimedFallbackJson = null;
-        if (!clearAll)
-        {
-            foreach (var e in claimed)
-            {
-                if (e.RowId > 0) (claimedIds ??= []).Add(e.RowId);
-                else (claimedFallbackJson ??= new(StringComparer.Ordinal))[e.ItemJson] = claimedFallbackJson.GetValueOrDefault(e.ItemJson) + 1;
-            }
+                if (remaining.Count == snap.RewardItems.Count) return (null, false);
+                return (snap with { RewardItems = snap.RewardItems.Where(remaining.Contains).ToList() }, true);
+            }));
         }
-
-        foreach (var (otherPlayer, otherSession) in _sessions)
+        catch
         {
-            if (ReferenceEquals(otherPlayer, actor)) continue;
-            if (otherSession.SourceKind != source.SourceKind || otherSession.SlotIndex != source.SlotIndex) continue;
-            if (!string.Equals(otherSession.Account, source.Account, StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(otherSession.League, source.League, StringComparison.OrdinalIgnoreCase)) continue;
-
-            lock (otherSession.Gate)
-            {
-                if (clearAll)
-                {
-                    otherSession.ByItemId.Clear();
-                    continue;
-                }
-                var removeKeys = new List<uint>();
-                Dictionary<string, int>? remainingFallback = claimedFallbackJson is null ? null : new(claimedFallbackJson, StringComparer.Ordinal);
-                foreach (var kv in otherSession.ByItemId)
-                {
-                    if (claimedIds is not null && kv.Value.RowId > 0 && claimedIds.Contains(kv.Value.RowId))
-                        removeKeys.Add(kv.Key);
-                    else if (remainingFallback is not null && remainingFallback.TryGetValue(kv.Value.ItemJson, out int cnt) && cnt > 0)
-                    {
-                        remainingFallback[kv.Value.ItemJson] = cnt - 1;
-                        removeKeys.Add(kv.Key);
-                    }
-                }
-                foreach (uint k in removeKeys) otherSession.ByItemId.Remove(k);
-            }
+            RestoreEntries(session, candidates);
+            throw;
         }
+        if (left.Count > 0) RestoreEntries(session, left);
+        return removed;
     }
 
     async Task NotifyClaimedEntriesAsync(Player player, OpenRewardSession session, IReadOnlyList<RewardEntry> entries)
@@ -704,7 +538,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
     }
 
     static List<(uint InvId, List<InventoryItem> Items)> LayoutIntoPages(
-        List<(long RowId, string ItemJson, Item Item)> rewards,
+        List<(VillageStore.RewardItemRow Row, Item Item)> rewards,
         ItemCatalog catalog,
         uint invBase,
         out Dictionary<uint, RewardEntry> entriesByItemId)
@@ -714,7 +548,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         var grids = new List<bool[,]>();
         uint nextItemId = 1;
 
-        foreach (var (rowId, itemJson, item) in rewards)
+        foreach (var (row, item) in rewards)
         {
             var baseType = catalog.ByHash(item.TypeHash);
             byte w = Math.Clamp(baseType?.Width ?? 1, (byte)1, PageWidth);
@@ -728,7 +562,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
                     MarkCells(grids[p], x, y, w, h);
                     var invItem = new InventoryItem(nextItemId++, x, y, item);
                     pages[p].Items.Add(invItem);
-                    entriesByItemId[invItem.Id] = new RewardEntry(rowId, itemJson, pages[p].InvId, invItem);
+                    entriesByItemId[invItem.Id] = new RewardEntry(row, pages[p].InvId, invItem);
                     placed = true;
                     break;
                 }
@@ -743,7 +577,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
                     var invItem = new InventoryItem(nextItemId++, x, y, item);
                     pages.Add((invId, [invItem]));
                     grids.Add(grid);
-                    entriesByItemId[invItem.Id] = new RewardEntry(rowId, itemJson, invId, invItem);
+                    entriesByItemId[invItem.Id] = new RewardEntry(row, invId, invItem);
                 }
             }
         }
