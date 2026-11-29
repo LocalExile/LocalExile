@@ -463,7 +463,7 @@ public static partial class Game
                     cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: null,
                     chaosDamage: chaosDamage);
                 if (applied is not { } hit) continue;
-                IntimidateOnRuthlessHitLocked(m, ruthless, playerStats, now);
+                IntimidateOnRuthlessHitLocked(m, ruthless.HitMore, playerStats, now);
                 if (hit.Life < lifeBefore) RecordResonanceHitLocked(player, m, skillStats, rolled, now);
                 if (weapon.ItemClass is not null) RecordWeaponContactLocked(player, now, weaponContactSource);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, now);
