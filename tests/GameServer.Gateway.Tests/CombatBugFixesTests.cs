@@ -382,9 +382,9 @@ public sealed class CombatBugFixesTests
             // 1. Baseline without Tribal Fury: Heavy Strike hits primary (109, 100) and cannot reach nearby (122, 100, dist 13 > 12).
             ushort heavyStrike = Assert.Single(f.Equip(("Heavy Strike", 1)));
             var primary = Monster(901, 109);
-            var nearby = Monster(902, 122);   // distance 13 from primary (> 12 direct sweep, <= 14 base splash)
-            var edge = Monster(903, 124);     // distance 15 from primary (> 14 base splash, <= 15 with +30% splash AoE)
-            var far = Monster(904, 130);      // distance 21 from primary (> 15)
+            var nearby = Monster(902, 122);   // distance 13 from primary (> 12 direct sweep, <= 14 + 2 body base splash)
+            var edge = Monster(903, 126);     // distance 17 from primary (> 14 + 2 body base splash, <= 15 + 2 with +30% splash AoE)
+            var far = Monster(904, 130);      // distance 21 from primary (> 15 + 2)
 
             Assert.True(await Game.CastGemSkill(player, heavyStrike, (100, 100), (109, 100), 901));
             AdvanceUntilHit(primary, primary.Life);

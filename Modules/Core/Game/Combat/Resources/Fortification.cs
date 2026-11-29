@@ -12,7 +12,11 @@ public static partial class Game
     public static FortificationSession FortificationOf(Player player) =>
         FortificationSessions.GetValue(player, c => new()
         {
-            Changed = () => MarkPlayerStats(c, PlayerStatStep.TimedRecovery),
+            Changed = () =>
+            {
+                MarkPlayerStats(c, PlayerStatStep.Sources);
+                MarkPlayerStats(c, PlayerStatStep.TimedRecovery);
+            },
         });
 
     public static void EnsureFortificationPools(Player player)
@@ -67,8 +71,14 @@ public static partial class Game
                 value += playerStats.GetValueOrDefault(Stat.MeleeMovementSkillChanceToFortifyOnHitPct);
             return (int)Math.Clamp(value, int.MinValue, int.MaxValue);
         }
-        return FortificationOf(player).Hit(AreaTime(player), rawDamage, target.MaxLife,
+        var session = FortificationOf(player);
+        double now = AreaTime(player);
+        bool wasFortified = session.Read(now).Current > 0;
+        bool gained = session.Hit(now, rawDamage, target.MaxLife,
             target.Rarity, Get, random ?? AreaRng(player));
+        if (gained && !wasFortified && session.Value.Current > 0)
+            EnsureFortificationPools(player);
+        return gained;
     }
 
     /// <summary>A successful melee stun (HitReaction.TryFlinch): roll the character's chance to Fortify and grant the
@@ -79,8 +89,14 @@ public static partial class Game
         if (player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return false;
         var playerStats = CharacterPlayerStats(player);
         int Get(uint key) => playerStats.GetValueOrDefault(key);
-        return FortificationOf(player).FortifyFromStun(AreaTime(player), rawDamage, maximumLife, rarity,
+        var session = FortificationOf(player);
+        double now = AreaTime(player);
+        bool wasFortified = session.Read(now).Current > 0;
+        bool gained = session.FortifyFromStun(now, rawDamage, maximumLife, rarity,
             Get, random ?? AreaRng(player));
+        if (gained && !wasFortified && session.Value.Current > 0)
+            EnsureFortificationPools(player);
+        return gained;
     }
 
     public static int FortificationDamageTaken(Player player, int damage) =>

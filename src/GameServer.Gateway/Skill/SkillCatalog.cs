@@ -1890,7 +1890,7 @@ public sealed class SkillCatalog
         /// local_attack_speed_+%, which the final main-hand value carries (<see cref="OffHandAttackSpeedPct"/>).
         /// </summary>
         public IReadOnlyList<(uint, int)> OffStats(IReadOnlyDictionary<uint, int>? player, DamagePacket? totalHit = null,
-            int mainHandLocalAttackSpeedPct = 0)
+            int mainHandLocalAttackSpeedPct = 0, int? offHandAttackSpeedPct = null)
         {
             var physical = (totalHit ?? HitDamage(player))[DamageType.Physical];
             var (min, max) = ((int)Math.Floor(physical.Min), (int)Math.Floor(physical.Max));
@@ -1900,7 +1900,7 @@ public sealed class SkillCatalog
                 (Stat.OffHandMinimumTotalDamage, totalHit is null ? min : (int)Math.Floor(totalHit.MinTotal)),
                 (Stat.OffHandMaximumTotalDamage, totalHit is null ? max : (int)Math.Floor(totalHit.MaxTotal)),
                 (Stat.OffHandBaseWeaponAttackDurationMs, AttackMs), (Stat.OffHandTotalBaseWeaponAttackDurationMs, AttackMs),
-                (Stat.OffHandAttackSpeedPlusPct, OffHandAttackSpeedPct(IncreasedAttackSpeed(player), mainHandLocalAttackSpeedPct)),
+                (Stat.OffHandAttackSpeedPlusPct, offHandAttackSpeedPct ?? OffHandAttackSpeedPct(IncreasedAttackSpeed(player), mainHandLocalAttackSpeedPct)),
                 (Stat.OffHandBaseMaximumAttackDistance, Range), (Stat.OffHandMaximumAttackDistance, Range),
             ];
         }

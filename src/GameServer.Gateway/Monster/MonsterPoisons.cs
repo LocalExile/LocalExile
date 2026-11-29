@@ -59,10 +59,11 @@ public sealed class MonsterPoisons
     }
 
     /// <summary>Whether the attacker cannot poison: poison deals chaos damage, so a chaos prohibition stops it even from
-    /// physical damage (PoB CalcOffence gates poison on <c>canDeal.Chaos</c>).</summary>
+    /// physical damage (PoB CalcOffence gates poison on <c>canDeal.Chaos</c>). There is no attacker-side
+    /// "cannot_poison_enemies" row in the client Stats table, so only the real prohibitions are read:
+    /// <c>never_damaging_ailments</c> and the chaos prohibition.</summary>
     public static bool Prohibited(Func<uint, int> get) =>
-        get(Stat.Of("cannot_poison_enemies")) != 0 || get(Stat.NeverDamagingAilments) != 0
-        || DamageStats.Prohibited(DamageType.Chaos, get);
+        get(Stat.NeverDamagingAilments) != 0 || DamageStats.Prohibited(DamageType.Chaos, get);
 
     public static double BaseSeconds(Func<uint, int> get) => Ailments.PoisonDurationSeconds
         * Math.Max(0, 1 + ((double)get(Stat.BasePoisonDurationPlusPct) + get(Stat.PoisonDurationPlusPct)
@@ -71,8 +72,11 @@ public sealed class MonsterPoisons
     public static double Faster(Func<uint, int> get) =>
         Math.Max(0, 1 + ((double)get(Stat.FasterPoisonPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)) / 100.0);
 
+    /// <summary>The target's poison duration multiplier. There is no <c>base_self_poison_duration_-%</c> row in the
+    /// client Stats table. The player side already reads the real ones (<c>self_poison_duration_+%</c> and its
+    /// <c>_final</c> form among them), so a monster target uses the same rule.</summary>
     public static double SelfDuration(Func<uint, int> target) =>
-        Math.Max(0, 1 - target(Stat.Of("base_self_poison_duration_-%")) / 100.0);
+        IncomingDamagingAilments.SelfDuration(target, bleed: false);
 
     readonly record struct Poison(double From, double Until, double DamagePerSecond);
     readonly List<Poison> active = [];

@@ -561,8 +561,6 @@ public static partial class Game
             write(Stat.SkillCostLifeInsteadOfMana, 1);
         if ((scope & SkillCostScope.Curse) != 0 && read(Stat.CurseSkillsCostLifeInsteadOfMana) > 0)
             write(Stat.SkillCostLifeInsteadOfMana, 1);
-        if ((scope & SkillCostScope.Attack) != 0 && read(Stat.BaseAttackSkillCostEfficiencyPlusPct) is int attackEfficiency and not 0)
-            write(Stat.CombinedCostEfficiencyPlusPct, ActorScale.Saturate((long)read(Stat.CombinedCostEfficiencyPlusPct) + attackEfficiency));
         long conditionalEfficiency = ((scope & SkillCostScope.Spell) != 0 ? (long)read(Stat.BaseSpellManaCostEfficiencyPlusPct) : 0)
             + ((scope & SkillCostScope.Curse) != 0 ? read(Stat.BaseManaCostEfficiencyPlusPctOfCurseSkills) : 0)
             + ((scope & SkillCostScope.Mark) != 0 ? read(Stat.BaseManaCostEfficiencyPlusPctOfMarkSkills) : 0)
@@ -570,6 +568,11 @@ public static partial class Game
             + ((scope & (SkillCostScope.Trap | SkillCostScope.Mine)) != 0 ? read(Stat.BaseManaCostEfficiencyPlusPctOfTrapAndMineSkills) : 0);
         if (conditionalEfficiency != 0)
             write(ItemChargeCosts.ManaEfficiency, ActorScale.Saturate(read(ItemChargeCosts.ManaEfficiency) + conditionalEfficiency));
+        long conditionalSkillEfficiency = ((scope & SkillCostScope.Attack) != 0 ? (long)read(Stat.BaseAttackSkillCostEfficiencyPlusPct) : 0)
+            + ((scope & SkillCostScope.Spell) != 0 ? read(Stat.BaseSpellSkillCostEfficiencyPlusPct) : 0);
+        if (conditionalSkillEfficiency != 0)
+            write(Stat.BaseSkillCostEfficiencyPlusPct,
+                ActorScale.Saturate(read(Stat.BaseSkillCostEfficiencyPlusPct) + conditionalSkillEfficiency));
         if (Stat.ManaCost is var mana && own.TryGetValue(mana, out int baseCost))
         {
             long scopedCost = ((scope & SkillCostScope.Spectre) != 0 ? (long)read(Stat.RaiseSpectreManaCostPlusPct) : 0)
@@ -597,7 +600,7 @@ public static partial class Game
                 baseEs += (long)Math.Floor(Math.Max(0, baseMana) * gain / 100.0);
             if (baseEs > 0)
                 write(esKey, ManaRecoveryRules.ResourceCost(decimal.Floor(baseEs * Math.Max(0m, 100m + read(Stat.BaseCostPlusPct)) / 100m),
-                    read(Stat.CombinedCostEfficiencyPlusPct)));
+                    read(Stat.BaseSkillCostEfficiencyPlusPct)));
         }
     }
 
@@ -730,6 +733,8 @@ public static partial class Game
         {
             double factor = 1 + InherentAttackSpeedMore(profile, Get) / 100d;
             int skillSpeed = gem.Stats.GetValueOrDefault(raw) + TaggedAttackAndCastSpeedPct(skills, gem.Effect, Get);
+            if (offHand is not null)
+                skillSpeed = ActorScale.Saturate((long)skillSpeed + OffHandAttackSpeedBonus(profile, Get));
             if (Get(Stat.AttackSpeedPlusPctWithMovementSkills) is int movementSpeed and not 0
                 && SkillsFor(player).IsMovement(gem.Effect))
                 skillSpeed = ActorScale.Saturate((long)skillSpeed + movementSpeed);
@@ -815,7 +820,7 @@ public static partial class Game
             && gem.Stats.GetValueOrDefault(Stat.CastTimeOverridesAttackDuration) != 0
             && SkillsFor(player).CastMs(gem.Effect) is > 0 and var swingMilliseconds)
         {
-            int speed = (offHand ?? WeaponFor(player)).IncreasedAttackSpeed(stats) + (offHand is null ? 0 : DifferentWeaponOffHandSpeed(Get));
+            int speed = (offHand ?? WeaponFor(player)).IncreasedAttackSpeed(stats);
             more *= Math.Max(.01, 1 + gem.Stats.GetValueOrDefault(Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100d);
             return (SkillAttackTiming.Seconds(swingMilliseconds, speed, more, additional,
                 proxy ? 1 : PlayerActionFactor(player), clampToTick), speed, more);
@@ -825,13 +830,13 @@ public static partial class Game
             var weapon = offHand ?? WeaponFor(player);
             // ItemWeaponStats already includes each hand's local speed in AttackMs. The character bucket is shared
             // (Progression's attackSpeedMore), so neither hand strips a local multiplier from it here.
-            int speed = weapon.IncreasedAttackSpeed(stats) + (offHand is null ? 0 : DifferentWeaponOffHandSpeed(Get));
+            int speed = weapon.IncreasedAttackSpeed(stats);
             return (SkillAttackTiming.Seconds(weapon.AttackMs, speed, more, additional,
                 proxy ? 1 : PlayerActionFactor(player), clampToTick), speed, more);
         }
-        int baseSpeed = offHand is null ? WeaponFor(player).IncreasedAttackSpeed(stats)
-            : SkillCatalog.Unarmed.OffHandAttackSpeedPct(stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct),
-                WeaponProfileFor(player, activeSet: true).LocalAttackSpeedPct) + DifferentWeaponOffHandSpeed(Get);
+        // ItemWeaponStats already includes each hand's local speed in AttackMs; MainHandAttackSpeedPlusPct never
+        // carries LocalAttackSpeedPct, so the off hand must not divide it back out.
+        int baseSpeed = (offHand ?? WeaponFor(player)).IncreasedAttackSpeed(stats);
         if (!clampToTick && offHand is not null)
             return (SkillAttackTiming.Seconds(offHand.AttackMs, baseSpeed, more,
                 actionSpeed: proxy ? 1 : PlayerActionFactor(player), clampToTick: false), baseSpeed, more);
