@@ -132,13 +132,15 @@ public static class ObjectTypes
         return map;
     }
 
-    /// <summary>The type's StateMachine defaults (its define_shared_state values, names and shared timer count), or null
-    /// for data generated before them (no shared_timers).</summary>
+    /// <summary>The type's StateMachine defaults (its define_shared_state values and names, its define_shared_timer names),
+    /// or null for data generated before them (no shared_timers).</summary>
     public static StateMachineData? StateMachine(ClientRow type, ILookup<long, ClientRow> sharedStates)
     {
         if (type.IsNull("shared_timers")) return null;
         var states = sharedStates[type.Index].ToList();
-        return new([.. states.Select(s => s.Int("value"))], type.Texts("shared_timers").Length, [.. states.Select(s => s.Text("name") ?? "")]);
+        var timers = type.Texts("shared_timers");
+        return new([.. states.Select(s => s.Int("value"))], timers.Length, [.. states.Select(s => s.Text("name") ?? "")])
+            { TimerNames = [.. timers] };
     }
 
     /// <summary>The types by their path (Metadata/...), with each row.</summary>

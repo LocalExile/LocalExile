@@ -132,14 +132,7 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
                     w.U8((byte)HarvestSeeds.Count);
                     foreach (var (row, count) in HarvestSeeds) w.U8(row).U8(count);
                     break;
-                case "HeistRewardDisplay":
-                    var display = RewardDisplay;
-                    w.U8((byte)(display?.Primary is not null ? 1 : 0))
-                     .U8((byte)(display?.Secondary is not null ? 1 : 0));
-                    if (display?.Primary is { } primary) w.Bytes(primary.Payload());
-                    if (display?.Secondary is { } secondary) w.Bytes(secondary.Payload());
-                    w.I32(Math.Max(0, display?.OpenAttempts ?? 0));
-                    break;
+                case "HeistRewardDisplay": (RewardDisplay ?? RewardDisplayData.Empty).Write(w); break;
                 case "Buffs": w.U16(0); break;
                 // BaseEvents, Functions, ControlZone: no data.
             }
@@ -153,7 +146,21 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
 
 /// <summary>The HeistRewardDisplay component (reader 0x141eb4120, writer 0x141eb4070): u8 hasPrimary, u8 hasSecondary,
 /// raw <see cref="Item.Payload"/> for each present item (no u16 length prefix), then i32 LE openAttempts (clamped &gt;= 0).</summary>
-public sealed record RewardDisplayData(Item? Primary, Item? Secondary = null, int OpenAttempts = 0);
+public sealed record RewardDisplayData(Item? Primary, Item? Secondary = null, int OpenAttempts = 0)
+{
+    /// <summary>No items, openAttempts 0.</summary>
+    public static RewardDisplayData Empty { get; } = new(Primary: null);
+
+    /// <summary>The component's data, the same in the creation blob and in a 0x2bc update
+    /// (<see cref="InstanceEntities.RewardDisplayUpdate"/>).</summary>
+    public void Write(BlobWriter w)
+    {
+        w.U8((byte)(Primary is not null ? 1 : 0)).U8((byte)(Secondary is not null ? 1 : 0));
+        if (Primary is not null) w.Bytes(Primary.Payload());
+        if (Secondary is not null) w.Bytes(Secondary.Payload());
+        w.I32(Math.Max(0, OpenAttempts));
+    }
+}
 
 /// <summary>Entity base-data KV value types read by 0x141dfe5a0 via dispatch table 0x1435a2110 (3.29.3c).</summary>
 public enum EntityVariableType : byte
