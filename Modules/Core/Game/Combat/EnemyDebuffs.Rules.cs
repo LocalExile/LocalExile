@@ -313,7 +313,7 @@ public static partial class Game
             || playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesAreChilled) != 0);
         bool masterOfFire = playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesHaveFireExposure) != 0;
         bool heraldry = playerStats.GetValueOrDefault(Stat.NearbyEnemiesHaveFireExposureWhileYouAreAffectedByHeraldOfAsh) != 0
-            && ReservationAura(player, "HeraldOfAsh") is not null;
+            && ReservationAura(player, "HeraldOfAsh") is { AffectsSelf: true };
         int nearbyFireExposure = alive && (masterOfFire || heraldry)
             ? InflictedExposure(playerStats.GetValueOrDefault, DamageType.Fire, DefaultExposure) : 0;
         var here = player.Walk.Position(now);
