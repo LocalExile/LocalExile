@@ -5,6 +5,41 @@ namespace GameServer.Gateway.Tests;
 public sealed class AreaLifetimesTests
 {
     [Fact]
+    public void A_stationary_zone_tracks_walkers_added_and_removed_between_movement_passes()
+    {
+        var grid = new AreaGrid();
+        var zones = new AreaZones(grid);
+        var entered = new List<EntityId>();
+        var left = new List<EntityId>();
+        var id = new EntityId(42);
+        var zone = zones.Add(new Zone
+        {
+            At = (100, 100), Radius = () => 10, Reach = _ => 0,
+            Entered = entered.Add, Left = left.Add,
+        });
+        zones.Update(moved: false);
+        Assert.Empty(zone.Inside);
+
+        // MonsterTable registers a new walker before the movement pass sees it at the same position.
+        Assert.True(grid.Set(id, (104, 100)));
+        Assert.False(grid.Set(id, (104, 100)));
+        Assert.False(grid.EndPass());
+        zones.Update(moved: false);
+        Assert.True(zone.Contains(id));
+        Assert.Equal(id, Assert.Single(entered));
+
+        zones.Update(moved: false);
+        Assert.Single(entered);
+        Assert.Empty(left);
+
+        Assert.True(grid.Remove(id));
+        Assert.False(grid.EndPass());
+        zones.Update(moved: false);
+        Assert.Empty(zone.Inside);
+        Assert.Equal(id, Assert.Single(left));
+    }
+
+    [Fact]
     public void Timed_buff_refresh_preserves_remaining_time_and_expiry_removes_only_its_current_instance()
     {
         var area = new GameArea(1);
