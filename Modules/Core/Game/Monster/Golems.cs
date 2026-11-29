@@ -592,6 +592,7 @@ public static partial class Game
     static void RemoveGolemBodyLocked(Player player, GolemState.Golem golem, double now, bool reconcileBlessing, bool dies)
     {
         bool shown = golem.Monster.Dead || golem.Monster.Life == 0;
+        ClearMinionAfflictionLocked(player, golem);
         ClearSharedMinionAuras(player, golem.Id);
         ClearMinionFlasksLocked(player, golem, now);
         ReconcileLinkedMinionModifiersLocked(player, golem, now, dead: true);

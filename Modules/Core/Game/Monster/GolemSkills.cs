@@ -242,9 +242,10 @@ public static partial class Game
         }
         var flaskSources = MinionUtilityFlaskSources(player, golem, now);
         IEnumerable<UtilityFlasks.Source> utility = flaskSources;
-        if (ItemsFor(player).Onslaught is { } onslaught && (flaskSources.Count > 0 || now < golem.OnslaughtUntil))
+        bool hasOnslaught = MinionHasOnslaught(golem, playerStats, now);
+        if (ItemsFor(player).Onslaught is { } onslaught && (flaskSources.Count > 0 || hasOnslaught))
         {
-            if (now < golem.OnslaughtUntil)
+            if (hasOnslaught)
             {
                 double effect = Math.Max(0, 1 + values.GetValueOrDefault(Stat.OnslaughtEffectPlusPct) / 100d);
                 utility = utility.Concat(UtilityFlasks.OnslaughtSources(onslaught, effect));
@@ -253,7 +254,7 @@ public static partial class Game
             else if (flaskSources.Any(source => source.Effect == $"buff {onslaught.BuffRow}"))
                 values[Stat.CurrentlyHasOnslaught] = 1;
         }
-        if (flaskSources.Count > 0 || now < golem.OnslaughtUntil)
+        if (flaskSources.Count > 0 || hasOnslaught)
             foreach (var (stat, value) in UtilityFlasks.Strongest(utility))
                 AddStat(stat, value);
         if (golem.CombatCharges is { } charges)
@@ -862,7 +863,7 @@ public static partial class Game
         hash.Add(PresentMinionDevouredSoulsLocked(player, golem, now));
         hash.Add(FreshMeatActive(golem, now));
         hash.Add(ExemplarAttackCriticals(player, golem, now));
-        hash.Add(now < golem.OnslaughtUntil);
+        hash.Add(MinionHasOnslaught(golem, playerStats, now));
         hash.Add(now < golem.UnholyMightUntil);
         hash.Add(HearsWhispers(golem, now));
         EndMinionUtilityFlasksLocked(player, golem, now);

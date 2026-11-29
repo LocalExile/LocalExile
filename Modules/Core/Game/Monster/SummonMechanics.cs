@@ -13,6 +13,8 @@ public static partial class Game
         foreach (double until in new[] { player.Summons.HolyRegenerationUntil, player.Summons.FeedingFrenzyUntil })
             if (AreaTime(player) < until) StatsChangeAt(until, () => AreaTime(player));
         if (AreaTime(player) < player.Summons.HolyRegenerationUntil) Add(Stat.BaseLifeRegenerationRatePerMinute, player.Summons.HolyRegenerationPerMinute);
+        if (player.PlayerLife > 0 && AfflictionRecovery.TryGetValue(player, out var affliction))
+            Add(Stat.BaseLifeRegenerationRatePerMinute, ActorScale.Saturate(affliction.PerMinute));
         if (AreaTime(player) < player.Summons.FeedingFrenzyUntil && player.PlayerLife > 0)
         {
             Add(Stat.HasPuppetMaster, 1);
