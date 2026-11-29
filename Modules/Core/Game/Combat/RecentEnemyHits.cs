@@ -32,6 +32,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> stats)
     {
         // The caller captures membership before ALL stat readers, which may prune a later clock boundary.
+        EnsureConditionalItemPools(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         int doubleArmourChance = RecentEnemyHits.Chance(priorContacts, Get(RecentEnemyHits.PerHit), Get(RecentEnemyHits.GenericChance));
         int armour = HitArmour(player, player.Pools.Armour, stats);

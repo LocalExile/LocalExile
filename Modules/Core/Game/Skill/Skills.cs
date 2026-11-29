@@ -195,11 +195,12 @@ public static partial class Game
         {
             var offConversion = SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(stats, Stats, attack: true), off, Get);
             var offHit = AttackHitConverted(off, stats, MeleeAttack(player), offConversion, new(WeaponAccuracyFor(player, off, stats)));
-            list.AddRange(off.OffStats(stats, offHit));
+            int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, WeaponProfileFor(player, activeSet: true),
+                stats, weapon.IncreasedAttackSpeed(stats));
+            list.AddRange(off.OffStats(stats, offHit, offHandAttackSpeedPct: offSpeed));
             AddHand(offHit, "off_hand");
             // The hands alternate: the panel's per-use, per-second and attacks-per-second rows average both, each hand
             // weighted by its own critical chance and chance to hit (the Off Hand rows, OffHandPanelStats).
-            int offSpeed = list.First(s => s.Item1 == Stat.OffHandAttackSpeedPlusPct).Item2;
             var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(mainHit, weapon.AttackSeconds(stats),
                 offHit, DualWieldPanel.OffHandSeconds(off, offSpeed), damageFactor,
                 OffHandDamageFactor(player, stats, n => n is var key ? stats.GetValueOrDefault(key) : 0, own: null));
@@ -581,21 +582,23 @@ public static partial class Game
                 stats[Stat.SkillBehaviourVariation] = 2;
             // The native spell action divides virtual BASE time by cast speed itself. Keep the catalog base
             // intact; only the panel's final casts-per-second stat is adjusted here.
-            int supportCastSpeed = own.GetValueOrDefault(Stat.BaseCastSpeedPlusPct)
+            bool castTimeUnmodified = own.GetValueOrDefault(Stat.SpellCastTimeCannotBeModified) != 0;
+            int supportCastSpeed = castTimeUnmodified ? 0
+                : own.GetValueOrDefault(Stat.BaseCastSpeedPlusPct)
                 + BrandCastSpeedBonusPct(player, effect, playerStats, own)
                 + TaggedCastSpeedBonusPct(player, effect, playerStats.GetValueOrDefault, own.GetValueOrDefault);
-            int castSpeedTotal = FinalCastSpeedPct(player, stats, CastSpeedPct(stats) + supportCastSpeed);
+            int castSpeedTotal = castTimeUnmodified ? 0 : FinalCastSpeedPct(player, stats, CastSpeedPct(stats) + supportCastSpeed);
             var supportedTiming = GolemStat(own, Stat.BaseSpellCastTimeMsOverride) is int castBasis and > 0
                 ? SpellCastTiming.Calculate(castBasis, castSpeedTotal) : SpellCastTiming.ForSkill(SkillsFor(player), effect, castSpeedTotal);
             if (supportedTiming is { } spellTiming)
             {
                 spellTiming.ApplyTo(stats, Stats);
                 // The native action divides by this skill's cast_speed_+% (0x1419e9f10): the total the server wait uses.
-                if (Stat.CastSpeedPlusPct is var castKey && castSpeedTotal != CastSpeedPct(stats))
+                if (Stat.CastSpeedPlusPct is var castKey && (castTimeUnmodified || castSpeedTotal != CastSpeedPct(stats)))
                     stats[castKey] = castSpeedTotal;
             }
             // Preserve the legacy non-spell/attack display path; attack timing is outside this fix.
-            else if ((CastSpeedPct(stats) + supportCastSpeed) is int castSpeed and not 0 && SkillsFor(player).CastMs(effect) is int castMs and > 0)
+            else if (!castTimeUnmodified && (CastSpeedPct(stats) + supportCastSpeed) is int castSpeed and not 0 && SkillsFor(player).CastMs(effect) is int castMs and > 0)
             {
                 int ms = (int)Math.Round(castMs / (1 + castSpeed / 100.0));
                 if (Stat.VirtualBaseSpellCastTimeMs is var vk) stats[vk] = ms;
@@ -774,12 +777,11 @@ public static partial class Game
                         if (dualWieldMore != 1) offHit = offHit.Scale(dualWieldMore);
                         var offRows = offHand.ToDictionary(r => r.Stat, r => r.Value);
                         double offSeconds = SupportedOffHandAttackSeconds(player, id, offWeapon);
-                        if (additionalAttackMs != 0)
-                        {
-                            int offBaseMs = SkillAttackTiming.BaseMilliseconds(offWeapon.AttackMs, additionalAttackMs);
-                            int offSpeed = (int)Math.Round((offBaseMs / (offSeconds * 1000) - 1) * 100);
-                            offHand[offHand.FindIndex(row => row.Stat == Stat.OffHandAttackSpeedPlusPct)] = (Stat.OffHandAttackSpeedPlusPct, offSpeed);
-                        }
+                        int offBaseMs = additionalAttackMs != 0
+                            ? SkillAttackTiming.BaseMilliseconds(offWeapon.AttackMs, additionalAttackMs)
+                            : offWeapon.AttackMs;
+                        int offSpeed = (int)Math.Round((offBaseMs / (offSeconds * 1000) - 1) * 100);
+                        offHand[offHand.FindIndex(row => row.Stat == Stat.OffHandAttackSpeedPlusPct)] = (Stat.OffHandAttackSpeedPlusPct, offSpeed);
                         var (perUse, perSecond, attacksPerSecond) = DualWieldPanel.Average(supportedHit, seconds, offHit,
                             offSeconds, damageFactor,
                             OffHandDamageFactor(player, characterInputs, n => offRows.GetValueOrDefault(n), own),
