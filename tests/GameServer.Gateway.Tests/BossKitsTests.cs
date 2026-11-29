@@ -175,6 +175,22 @@ public sealed class BossKitsTests
         Assert.Equal(3, Game.CorruptedBloodStacks(conn, 20.49));
         Assert.Equal(0, Game.CorruptedBloodStacks(conn, 20.5));
         Assert.Equal(UtilityFlasks.Support.Modelled, UtilityFlasks.SupportOf(Stat.ImmuneToCorruptedBlood));
+
+        conn.Pools = Game.PoolsFor(conn, 39) with { Life = 5000, SpellBlockChance = 0, BlockChance = 0 };
+        conn.PlayerLife = 5000;
+        var attacker = new SpawnedMonster("Piety", new(10, 10, 1), 39, 2, maxLife: 1000) { Variety = piety, Level = 39 };
+        var skills = Game.SkillsFor(conn);
+        int effect = skills.EffectRow("Pacify");
+        var pacify = new Game.SupportedGem(effect, 1, 0, [], skills.EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2));
+        Assert.True(Game.ApplyCurseLocked(conn, attacker, 1, 21, false, captured: pacify));
+        var curse = Assert.Single(attacker.Curses.All.Values);
+        Assert.NotNull(curse.Delayed);
+        Game.MonsterHitOutcome BeamAt(double at) => Assert.IsType<Game.MonsterHitOutcome>(
+            Game.CommitMonsterHitLocked(conn, 200, attacker, beam, at, (10, 10), (10, 10), checkRange: false));
+        Assert.Equal(0, BeamAt(curse.Delayed.StartsAt).Damage);
+        Assert.Equal(0, Game.CorruptedBloodStacks(conn, curse.Delayed.StartsAt));
+        Assert.True(BeamAt(curse.Until).Damage > 0);
+        Assert.Equal(3, Game.CorruptedBloodStacks(conn, curse.Until));
     }
 
     [Fact]

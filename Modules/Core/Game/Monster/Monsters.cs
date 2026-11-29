@@ -3176,7 +3176,8 @@ public static partial class Game
         // with this hit's one armour decision.
         var hitRolls = HitRollsFor(stats);
         // The King's Mystic Fetishes leave Portent Vapors: 10% increased damage taken per stack from his hits only.
-        var baseDamage = MonsterTemporaryHit(m, a.Damage, player.IncomingHitRandom);
+        bool damageSuppressed = MonsterDamageSuppressed(m, now);
+        var baseDamage = damageSuppressed ? DamagePacket.Empty : MonsterTemporaryHit(m, a.Damage, player.IncomingHitRandom);
         var hitDamage = baseDamage;
         if (KingInMists.IsBoss(m.Variety) && player.KingPortentStacks > 0 && now < player.KingPortentUntil)
             hitDamage = hitDamage.Scale(1 + 0.1 * player.KingPortentStacks);
@@ -3211,7 +3212,7 @@ public static partial class Game
             baseCritPermyriad: baseCritPermyriad,
             increasedCriticalAgainstTarget: ActorScale.Saturate((long)StatOf(Stat.BaseEnemyCriticalStrikeChancePlusPctAgainstSelf)
                 + 20L * StatOf(Stat.EnemyCriticalStrikeChancePlusPctAgainstSelf20TimesValue)),
-            forceCritical: !a.Secondary && StatOf(Stat.AlwaysTakeCriticalStrikes) != 0);
+            forceCritical: !a.Secondary && StatOf(Stat.AlwaysTakeCriticalStrikes) != 0, damageSuppressed: damageSuppressed);
         // The player's passive enemy auras with a conversion: the hit and its ailment base convert alike, so ignite
         // sees the converted damage. Converting does not remove stun, so the hit recovery below reads a.Damage.
         var baseHit = baseDamage.Scale(SpiderOutgoingFactor(m, now));
@@ -3427,8 +3428,11 @@ public static partial class Game
         ApplyMonsterDamagingAilmentsLocked(player, id, m, dotBaseHit, blocked, now, attack: attackHit, prepared: stats,
             skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,
             skillAlwaysBleeds: a.AlwaysBleedsOnHit);
-        ApplyMonsterDecayLocked(player, id, m, blocked, now, stats);
-        ApplyCorruptedBloodOnHit(player, a, dotBaseHit, blocked, now, stats);
+        if (!damageSuppressed)
+        {
+            ApplyMonsterDecayLocked(player, id, m, blocked, now, stats);
+            ApplyCorruptedBloodOnHit(player, a, dotBaseHit, blocked, now, stats);
+        }
         // Monster on-hit charge gains (of Frenzy, of Power, species charge-on-hit, of Enervation).
         MonsterChargesOnHitDealtLocked(player, id, m, spellHit, blocked, now, player.IncomingHitRandom);
         if (!blocked) LeechFromMonsterHit(m, now, damage);

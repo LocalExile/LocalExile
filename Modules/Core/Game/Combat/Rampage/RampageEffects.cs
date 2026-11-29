@@ -76,7 +76,7 @@ public static partial class Game
                     epoch, actor.Value, tier, step, origin, level));
     }
 
-    static async Task AdvanceRampageEffects(Player player)
+    internal static async Task AdvanceRampageEffects(Player player)
     {
         int[] tiers; List<RampageWorld.Job> due; uint[] removals;
         if (!CurrentRampageWork || player.Paused) return;
@@ -171,7 +171,7 @@ public static partial class Game
 
     static async Task<bool> RampageOwnedHit(Player player,
         long epoch, uint id, SpawnedMonster target, DamagePacket packet, RampageCatalog.SkillLevel? own, string label,
-        bool attack = false, int accuracy = 0, double addedEffectiveness = 1)
+        (int X, int Y)? weaponAt = null, int accuracy = 0, double addedEffectiveness = 1)
     {
         MonsterHit? hit; int damage; RampageStunToken? stun;
         using (ProjectileMutation(player))
@@ -179,6 +179,7 @@ public static partial class Game
             if (!RampageEffectCurrent(player, epoch) || player.Paused || target.Dead || !target.Hostile
                 || target.OwnerId is not null || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), target)) return false;
             double now = ProjectileWorldTime(player);
+            bool attack = weaponAt.HasValue;
             int hitChance = 100;
             if (attack)
             {
@@ -201,7 +202,7 @@ public static partial class Game
                 int multiplier = attack ? CriticalMultiplierOn(target, 150, caster) : CriticalMultiplierOn(target, 150, now, caster);
                 damage = DamageModel.CriticalDamage(damage, multiplier);
             }
-            hit = ApplyMonsterHitLocked(player, target, damage, rampageSource: true); // Proven by this contact's effect guard.
+            hit = ApplyMonsterHitLocked(player, target, damage, rampageSource: true, allyAt: weaponAt);
             if (hit is null) return false;
             player.RecentEvents.RecordCriticalOutcome(ProjectileWorldTime(player), critical);
             if (hit.Value.StageStarts) CommitBossStage(player, id, target, ProjectileWorldTime(player));

@@ -63,16 +63,16 @@ public sealed class NativeSpellStatsTests
                 var gem = Assert.Single(Game.GemSkillEffects(selfPlayer));
                 using var wire = new SpellTotemExecutionTests.Wire();
                 selfPlayer.Connection.Session = new("test", wire.Stream, wire.Ciphers);
-                // The fixture advances projectile time explicitly through the hit and ground ticks.
                 var session = new Game.ProjectileSession(selfPlayer);
                 selfPlayer.ProjectileRuntimeState = session;
                 var monster = new SpawnedMonster("vortex-dummy", new(105, 100, 0), 0, 0, 50000) { Hostile = true };
                 selfPlayer.Area.Monsters[910] = monster;
 
+                long start = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(Game.AreaTime(selfPlayer)));
                 session.ScheduleSpatialSpell(gem, (100, 100), (105, 100), 0, () => true,
                     new Game.SacrificeUse(selfPlayer, gem.Id, gem.Effect, gem.Gem), null);
-                long start = ProjectileRuntime.Time(Game.AreaTime(selfPlayer));
-                session.AdvanceTo(start + ProjectileRuntime.Time(0.05));
+                // Stop at release so ground damage cannot satisfy the initial-hit assertion.
+                session.AdvanceTo(start);
                 var hitDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 session.Enqueue(() => { hitDone.SetResult(); return Task.CompletedTask; });
                 await hitDone.Task;

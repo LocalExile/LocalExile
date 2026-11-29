@@ -365,6 +365,10 @@ public static partial class Game
         int nonChaos = (int)Math.Min(int.MaxValue, (long)physical + other);
         int total = (int)Math.Min(int.MaxValue, (long)nonChaos + chaos);
         AdvanceWardLocked(player, now);
+        int bypassBelowPct = Math.Clamp(Get(Stat.DamageTakenBypassesWardIfHitsDealLessThanPctOfWard), 0, 100);
+        if (!player.Ward.Broken && player.Ward.Maximum > 0 && bypassBelowPct > 0
+            && (long)total * 100 < (long)player.Ward.Maximum * bypassBelowPct)
+            return (physical, other, chaos);
         bool wasBroken = player.Ward.Broken;
         uint wardBefore = player.Ward.Current;
         int WardStat(uint key)

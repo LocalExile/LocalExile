@@ -11,7 +11,7 @@ public static partial class MapEssences
 {
     const int MaxGroundZonesPerArea = 64;
 
-    sealed record GroundZone((int X, int Y) At, double Radius, double Until, uint Art, DamagePacket Dot,
+    sealed record GroundZone((int X, int Y) At, double Radius, double Until, uint Art, DamagePacket Dot, bool Burning,
         PlayerElementalAilments.Kind? Ailment = null, int AilmentMagnitude = 0);
 
     /// <summary>The area's shared essence ground zones, per instance: what the old area state kept, read by every
@@ -78,7 +78,7 @@ public static partial class MapEssences
                 () => CurrentGameWork && ReferenceEquals(member.Instance, instance));
     }
 
-    static void AddGroundZone(Player conn, Area area, (int X, int Y) at, string art, double radius, double duration,
+    static void AddGroundZone(Player conn, SpawnedMonster source, (int X, int Y) at, string art, double radius, double duration,
         DamagePacket dot, PlayerElementalAilments.Kind? ailment = null, int ailmentMagnitude = 0, float scale = 1f)
     {
         if (conn.Closed || conn.LeavingArea || duration <= 0) return;
@@ -96,7 +96,11 @@ public static partial class MapEssences
                 evicted = zones[0].Art;
                 zones.RemoveAt(0);
             }
-            zones.Add(new(spot, radius, AreaTime(conn) + duration, id, dot, ailment, ailmentMagnitude));
+            double now = AreaTime(conn);
+            // The burning ground remains even if the source cannot deal damage.
+            bool burning = dot[DamageType.Fire].Max > 0;
+            if (!dot.IsZero && MonsterDamageSuppressed(source, now)) dot = DamagePacket.Empty;
+            zones.Add(new(spot, radius, now + duration, id, dot, burning, ailment, ailmentMagnitude));
         }
         if (evicted != 0) RemoveEffect(conn, evicted);
     }
@@ -166,7 +170,7 @@ public static partial class MapEssences
             foreach (var z in zones)
             {
                 if (Dist(here, z.At) > z.Radius) continue;
-                if (z.Dot[DamageType.Fire].Max > 0) contact |= GroundContact.Burning;
+                if (z.Burning) contact |= GroundContact.Burning;
                 if (z.Ailment == PlayerElementalAilments.Kind.Chill)
                 {
                     contact |= GroundContact.Chilled;
