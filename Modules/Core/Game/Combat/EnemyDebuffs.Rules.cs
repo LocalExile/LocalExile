@@ -476,11 +476,11 @@ public static partial class Game
         bool nearbyChill = alive && chillRadius > 0;
         bool masterOfFire = playerStats.GetValueOrDefault(Stat.LocalDisplayNearbyEnemiesHaveFireExposure) != 0;
         bool heraldryFire = playerStats.GetValueOrDefault(Stat.NearbyEnemiesHaveFireExposureWhileYouAreAffectedByHeraldOfAsh) != 0
-            && ReservationAura(player, "HeraldOfAsh") is not null;
+            && ReservationAura(player, "HeraldOfAsh") is { AffectsSelf: true };
         bool heraldryCold = playerStats.GetValueOrDefault(Stat.NearbyEnemiesHaveColdExposureWhileYouAreAffectedByHeraldOfIce) != 0
-            && ReservationAura(player, "HeraldOfIce") is not null;
+            && ReservationAura(player, "HeraldOfIce") is { AffectsSelf: true };
         bool heraldryLightning = playerStats.GetValueOrDefault(Stat.NearbyEnemiesHaveLightningExposureWhileYouAreAffectedByHeraldOfThunder) != 0
-            && ReservationAura(player, "HeraldOfThunder") is not null;
+            && ReservationAura(player, "HeraldOfThunder") is { AffectsSelf: true };
         var nearbyExposures = (
             Fire: alive && (masterOfFire || heraldryFire)
                 ? InflictedExposure(playerStats.GetValueOrDefault, DamageType.Fire, DefaultExposure) : 0,

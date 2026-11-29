@@ -598,6 +598,7 @@ public static partial class Game
         var warcries = eligibleWarcry ? CryOf(player) : null;
         bool consumeWarcry = eligibleWarcry && !ExertedAttackKeepsCountLocked(player);
         cryExerted = warcries is not null && IntimidatingCryExerts(player) > 0;
+        if (warcries is not null) CaptureCorruptingCryExertion(warcries, criticalRoll, strike: true, slam: false);
         if (cryExerted && consumeWarcry) warcries!.Exerts--;
         var warcryTriggers = warcries is null ? null : ConsumeMeleeWarcryTriggers(warcries, criticalRoll, consumeWarcry);
         int ancestralTargets = warcries is null ? 0 : ConsumeAncestralCry(warcries, consumeWarcry);
@@ -881,7 +882,12 @@ public static partial class Game
                         critical, at, BleedReflected(playerStats)) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(targetId, m, critical, at));
                 TriggerElementalRelicLocked(player, m, hit: damage > 0, killed: life == 0);
-                if (!isSplash) ExertedMeleeHitLocked(player, warcryTriggers, target, at);
+                if (!isSplash)
+                {
+                    if (criticalRoll.CorruptingCryExerts is not null)
+                        ApplyCorruptingCryExertionLocked(player, criticalRoll, targetId, m, at);
+                    ExertedMeleeHitLocked(player, warcryTriggers, target, at);
+                }
                 if (!raged) raged = RageOnHitWithWeaponLocked(player, attack: true, melee: weapon.Melee, critical, weapon.ItemClass, target: m);
                 if (weapon.ItemClass is not null) RecordWeaponContactLocked(player, at, weaponContactSource);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
@@ -1228,8 +1234,9 @@ public static partial class Game
         bool ambush = SkillsFor(player).EffectId(gem.Effect) == AmbushEffect;
         var moveEffect = moves ? SkillsFor(player).EffectId(gem.Effect) : null;
         bool flameDash = IsFlameDashEffect(moveEffect);
-        ((int X, int Y) Aim, (int X, int Y) Landing)? flameDashTo = null;
-        double? flameDashAt = null;
+        bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
+        ((int X, int Y) Aim, (int X, int Y) Landing)? travelTo = null;
+        double? travelAt = null;
         // The monster Flicker Strike goes to, which may not be the clicked one (FlickerStrike.Pick): its strike's target.
         uint struckId = use.TargetId;
         (uint Id, (int X, int Y) At, (int X, int Y) Landing)? flickerTo = null;
@@ -1247,7 +1254,7 @@ public static partial class Game
         void StartCast()
         {
             bool lockstep = player.Connection.LockstepClient;
-            castAt = flameDashAt ?? leap?.At ?? ProjectileWorldTime(player);
+            castAt = travelAt ?? leap?.At ?? ProjectileWorldTime(player);
             double actionAt = lockstep && player.Connection.LockstepFrame is { } frame ? frame.Start : castAt;
             if (lockstep) StepWalkers(player, actionAt);
             AdvanceShieldChargeForUse(player, actionAt, immediateAttack);
@@ -1259,6 +1266,7 @@ public static partial class Game
             {
                 if (lockstep) player.Walk.Cancel(actionAt);
                 else player.Walk.Order(stand.X, stand.Y, castAt);
+                player.Walk.Face(stand, aim);
             }
             // A movement skill aimed at a monster travels as one aimed at the ground does.
             if (leap is not null) CommitLeapSlam(player, leap);
@@ -1267,10 +1275,11 @@ public static partial class Game
                 (aim, landing, flickers, struckId) = (to.At, to.Landing, true, to.Id);
                 player.Walk.Teleport(landing.X, landing.Y, castAt);
             }
-            else if (flameDash && flameDashTo is { } fd)
+            else if (resolvedTravel && travelTo is { } fd)
             {
                 (aim, landing) = fd;
                 player.Walk.Teleport(landing.X, landing.Y, castAt);
+                player.Walk.Face(stand, aim);
             }
             else if (moves && chargeBonus == 0)
             {
@@ -1284,13 +1293,13 @@ public static partial class Game
             admitted = TryBeginAttackUse(player, use.SkillId, gem.Effect, requestedAt,
                 _ => StartCast(), out spellUse,
                 at => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, m.Walk.Position(at), at)) is not null);
-        else if (flameDash)
-            admitted = TryBeginFlameDashUse(player, use.SkillId, gem.Effect, use.Flags, requestedAt,
+        else if (resolvedTravel)
+            admitted = TryBeginResolvedTravelUse(player, use.SkillId, gem.Effect, use.Flags, requestedAt,
                 t => m.Walk.Position(t),
                 (acceptedAt, _, resolvedAim, resolvedLanding) =>
                 {
-                    flameDashAt = acceptedAt;
-                    flameDashTo = (resolvedAim, resolvedLanding);
+                    travelAt = acceptedAt;
+                    travelTo = (resolvedAim, resolvedLanding);
                     StartCast();
                 }, out spellUse);
         else admitted = TryBeginSkillCooldownUse(player, use.SkillId, gem.Effect,
@@ -2115,6 +2124,8 @@ public static partial class Game
         if (gem.Name is not null && !IsTotemSkill(player, skillId)
             && IsLightningWarpEffect(SkillsFor(player).EffectId(gem.Effect)))
             return CompleteSupportedUse(ScheduleLightningWarp(player, gem, to, Current, criticalRoll, vaalUse?.PactDamageMore ?? 1));
+        if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == MistyReflectionEffect)
+            return CompleteSupportedUse(movedByCast && await CreateMistyReflection(player, skillId, from, TotemPlacementCurrent));
         if (corporealTarget is { } body && spellCastMs is int corporealCast)
             return CompleteSupportedUse(ScheduleCorpseBodyswap(player, gem, body, corporealCast, sequence,
                 swingAt, recoveryGeneration, Current, criticalRoll));
@@ -5297,7 +5308,7 @@ public static partial class Game
                             projectileDamage: false, projectileFreezeChance: 0, glacialFreezeMore: glacialFreezeMore,
                             weaponWitherChance: weaponWitherChance, extraShockChance: extraShockChance, cascadeBurst: cascadeBurst,
                             decay: decayMore == 1 ? default : new(DecayActor.Player, More: decayMore));
-                        if (critical && hitPlan.Kind == SkillHitKind.Attack)
+                        if (ownerContact && critical && hitPlan.Kind == SkillHitKind.Attack)
                             TryDeathmarkedLocked(player, m, at, playerStats);
                         if (GolemStat(skillStats, global::Stat.RemoveChillOnEnemyWhenYouHit) != 0)
                             if (m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, at)) EndGlacialCageChills(m, at);
@@ -5354,8 +5365,12 @@ public static partial class Game
                             skillStats, playerStats: playerStats, secondWeaponClass: secondSweepWeaponClass, target: m);
                         if (!spell && SkillsFor(player).IsMelee(gem.Effect))
                         {
-                            if (warcryTriggers is not null && !isSplashVictim)
-                                ExertedMeleeHitLocked(player, warcryTriggers, m.Walk.Position(at), at);
+                            if ((criticalRoll.CorruptingCryExerts is not null || warcryTriggers is not null) && !isSplashVictim)
+                            {
+                                if (criticalRoll.CorruptingCryExerts is not null)
+                                    ApplyCorruptingCryExertionLocked(player, criticalRoll, id, m, at);
+                                if (warcryTriggers is not null) ExertedMeleeHitLocked(player, warcryTriggers, m.Walk.Position(at), at);
+                            }
                             if (shockwaveSupport)
                                 TriggerShockwaveLocked(player, skillId, admittedGem, hand, weapon, offCritical, m.Walk.Position(at), at);
                             if (pyreTarget)
@@ -6372,7 +6387,7 @@ public static partial class Game
                     if (playerKill && m.Hostile) IndexExistingHitMarksLocked(player);
                     if (playerKill && m.Hostile && HitMarkedMonsters.TryGetValue(m, out _))
                         HitSummonsOnDeathLocked(player, id, m, deathAt);
-                    TransferMarksOnDeathLocked(player, m, deathAt);
+                    TransferCursesOnDeathLocked(player, m, deathAt);
                 }
         TinctureKillBonus? tinctureKill;
         // The lethal hit froze this decision before its notifications could yield. Consume only that exact receipt.

@@ -185,7 +185,7 @@ public static partial class Game
             && !f.Monster.Dead && f.Monster.Life > 0 && GolemCurrent(player, f))
             >= SummonLimit(player, ItemSpider, SupportedSkill(player, skillId));
 
-        KeyValuePair<uint, SpawnedMonster>[] corpses = [];
+        (uint Id, SpawnedMonster Corpse)[] corpses = [];
         int remaining = 0;
         using (ProjectileMutation(player))
         {
@@ -198,11 +198,7 @@ public static partial class Game
                 && !f.Monster.Dead && f.Monster.Life > 0 && GolemCurrent(player, f));
             remaining = limit - active;
             if (remaining <= 0) return;
-            corpses = player.Area.MonstersNear(from, SpiderCorpseRadius)
-                .Where(pair => IsCorpse(pair.Value) && !pair.Value.Ailments.Shattered
-                    && Dist(pair.Value.Walk.Position(now), from) <= SpiderCorpseRadius)
-                .OrderBy(pair => Dist(pair.Value.Walk.Position(now), from)).ThenBy(pair => pair.Key)
-                .Take((remaining + 1) / 2).ToArray();
+            corpses = SpiderCorpses(player, from, now, (remaining + 1) / 2);
             if (corpses.Length == 0 || !UseItemMinionCooldown(player, skillId, gem, now)) return;
         }
         foreach (var (id, corpse) in corpses)
@@ -282,12 +278,15 @@ public static partial class Game
     // Only skills with an executor join the skill list (the client would otherwise offer a skill that does nothing).
     static IReadOnlyList<PassiveGrantedSkills.Grant> GrantedSkillsOf(Player player)
     {
-        ushort[] nodes;
-        nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated];
-        return [.. (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
-            .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId)
-                || IsPassiveGrantedActiveSkill(g.EffectId) || CurseCatalog.All.ContainsKey(g.EffectId)
-                || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId)))];
+        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated];
+        var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
+        return [.. catalog.For(nodes)
+            .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
+                || IsPassiveGrantedActiveSkill(g.EffectId) || g.EffectId == "SummonHarbingerOfDirectionsUber"
+                || CurseCatalog.All.ContainsKey(g.EffectId)
+                || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
+            .. catalog.For(player.Character.DescendancyNodes)
+                .Where(g => g.EffectId == MistyReflectionEffect || IsPassiveSpectralCompanion(g.EffectId))];
     }
 
     static bool IsPassiveGrantedActiveSkill(string effectId) =>
