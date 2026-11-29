@@ -86,6 +86,21 @@ public sealed class NessaShopTabsTests
         Assert.Single(originatorMaps, item => catalog.ByHash(item.Item.TypeHash)!.Name == "Map (Tier 16)");
         Assert.Single(originatorMaps, item => catalog.ByHash(item.Item.TypeHash)!.Name == "Nightmare Map");
 
+        // The Originator implicit gives the map uber_tier_map, so it rolls the tier-17 affixes (More Currency …).
+        var rolls = new ItemRolls(catalog);
+        var influencedT16 = originatorMaps.Single(item => catalog.ByHash(item.Item.TypeHash)!.Name == "Map (Tier 16)").Item;
+        var plainT16 = keys.Single(item => catalog.ByHash(item.Item.TypeHash)!.Name == "Map (Tier 16)").Item;
+        var t16 = catalog.ByHash(plainT16.TypeHash)!;
+        var influencedPool = rolls.Pool(t16, influencedT16 with { ItemLevel = 83 });
+        Assert.NotEmpty(influencedPool);
+        Assert.All(influencedPool, p => Assert.StartsWith("MapUberMod", p.Mod.Id, StringComparison.Ordinal));
+        Assert.DoesNotContain(rolls.Pool(t16, plainT16 with { ItemLevel = 83 }),
+            p => p.Mod.Id.StartsWith("MapUberMod", StringComparison.Ordinal));
+        var rolled = rolls.Chaos(rolls.Alchemy(influencedT16 with { ItemLevel = 83 }, new Random(1))!, new Random(2))!;
+        var explicits = rolled.Mods.Where(m => m.Section == ModSection.Explicit).ToList();
+        Assert.NotEmpty(explicits);
+        Assert.All(explicits, m => Assert.StartsWith("MapUberMod", catalog.Mods.ByHash(m.Hash)!.Id, StringComparison.Ordinal));
+
         Assert.Equal(28, uniques.Count);
         Assert.All(uniques, item =>
         {
