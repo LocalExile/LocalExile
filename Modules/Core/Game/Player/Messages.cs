@@ -107,9 +107,16 @@ public static partial class Game
             // Immediate transfer ingress cuts the old epoch off instead of replaying overdue old-world damage.
             // Movement/combat handlers also advance atomically inside their mutation boundaries.
             bool transferIngress = id is InstanceTransfer.ChooseInstanceId or InstanceTransfer.LeaveAreaAckId
-                or InstanceWaypoints.TravelId or InstanceWaypoints.VisitHideoutId or InstanceWaypoints.VisitDelveHubId or InstanceWaypoints.VisitMenagerieId or InstanceWaypoints.VisitSanctumId or InstanceWaypoints.VisitKingsmarchId or InstanceWaypoints.VisitHeistHubId or InstanceWaypoints.VisitChayulaHubId or InstanceHideouts.SelectId
+                or InstanceWaypoints.TravelId or InstanceWaypoints.VisitHideoutId or InstanceWaypoints.VisitGuildHideoutId
+                or InstanceWaypoints.VisitDelveHubId or InstanceWaypoints.VisitMenagerieId or InstanceWaypoints.VisitSanctumId
+                or InstanceWaypoints.VisitKingsmarchId or InstanceWaypoints.VisitHeistHubId or InstanceWaypoints.VisitChayulaHubId
+                or InstanceHideouts.SelectId
                 || id == InstanceProtocol.ResurrectId && InstanceProtocol.ReadResurrectInTown(bytes)
-                || id == InstanceItems.CommandId && InstanceItems.ReadCommand(bytes).Id == InstanceItems.WarpToHideoutCommand;
+                || id == InstanceItems.CommandId && InstanceItems.ReadCommand(bytes).Id is InstanceItems.WarpToHideoutCommand
+                    or InstanceItems.WarpToGuildHideoutCommand or InstanceItems.WarpToMenagerieCommand
+                    or InstanceItems.WarpToDelveHubCommand or InstanceItems.WarpToSanctumCommand
+                    or InstanceItems.WarpToKingsmarchCommand or InstanceItems.WarpToHeistHubCommand
+                    or InstanceItems.WarpToBrequelHubCommand;
             // Projectiles advance on their own 30 Hz pump. Advancing them again before every input message made a
             // Kinetic Blast burst's backlog of contacts (and the kills and loot they enqueue) run inside the input
             // handler: 0x0025 took 100-200 ms and the input queue reached 7 s (2026-11-05). Handlers that need a
@@ -326,7 +333,8 @@ public static partial class Game
                 bool ambush = moveEffect == AmbushEffect;
                 AmbushTarget? ambushTarget = null;
                 bool flameDash = IsFlameDashEffect(moveEffect);
-                (int X, int Y)? flameDashTo = null;
+                bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
+                (int X, int Y)? travelTo = null;
                 LeapSlam.Use? leap = null;
                 bool movedByCast = false;
                 (int X, int Y) moveLanding = default;
@@ -346,14 +354,16 @@ public static partial class Game
                     {
                         if (lockstep) player.Walk.Cancel(actionAt);
                         else player.Walk.Order(px, py, at);
+                        if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                     }
                     // Readiness and reservation precede movement: a raw early Dash cannot teleport anyway. Shield Charge walks
                     // there at its own speed instead (ShieldCharge.cs).
                     if (leap is not null) { CommitLeapSlam(player, leap); movedByCast = leap.Landing != leap.From; }
                     else if (flicker && flickerTo is { } to) { player.Walk.Teleport(to.Landing.X, to.Landing.Y, at); movedByCast = to.Landing != (px, py); }
-                    else if (flameDash && flameDashTo is { } fd)
+                    else if (resolvedTravel && travelTo is { } fd)
                     {
                         player.Walk.Teleport(fd.X, fd.Y, at);
+                        if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                         moveLanding = fd;
                         movedByCast = fd != (px, py);
                     }
@@ -389,10 +399,10 @@ public static partial class Game
                         acceptedAt => (leap = PlanLeapSlam(player, use.SkillId, gem.Effect, (use.X, use.Y), acceptedAt)) is not null))
                         continue;
                 }
-                else if (flameDash)
+                else if (resolvedTravel)
                 {
-                    if (!TryBeginFlameDashUse(player, use.SkillId, gem.Effect, use.Flags, at, _ => (use.X, use.Y),
-                        (acceptedAt, _, _, landing) => { at = acceptedAt; flameDashTo = landing; StartAction(); }, out cooldownUse))
+                    if (!TryBeginResolvedTravelUse(player, use.SkillId, gem.Effect, use.Flags, at, _ => (use.X, use.Y),
+                        (acceptedAt, _, _, landing) => { at = acceptedAt; travelTo = landing; StartAction(); }, out cooldownUse))
                         continue;
                 }
                 else if (cast && gem.Name is not null)
@@ -662,6 +672,13 @@ public static partial class Game
                 var command = InstanceItems.ReadCommand(bytes);
                 if (command.Id == InstanceItems.DestroyCursorItemCommand) await DestroyHeldItem(player);
                 else if (command.Id == InstanceItems.WarpToHideoutCommand) await WarpToHideout(player, "/hideout");
+                else if (command.Id == InstanceItems.WarpToSanctumCommand)
+                {
+                    if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
+                        await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
+                    else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
+                        await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true), "/sanctum");
+                }
                 else if (command.Id == InstanceItems.SaveHideoutCommand) await SaveHideoutLayout(player);
                 else if (command.Id is InstanceItems.ForceResyncCommand or InstanceItems.ForceResyncPlayerCommand) await SendResync(player, "the client asked");
                 else Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0016 command {command} (not handled)");
@@ -672,43 +689,13 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x017a visit the hideout of {visit.Character} (from object 0x{visit.Waypoint:x}, u8 {visit.Flag})");
                 await WarpToPlayerHideout(player, visit.Character, "Visit Hideout");
             }
-            else if (id == InstanceWaypoints.VisitMenagerieId)
-            {
-                // The World panel's Menagerie pin: the same layout as 0x17a (whose Menagerie, waypoint object, u8).
-                var visit = InstanceWaypoints.ReadVisitHideout(bytes);
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x017b visit the Menagerie of {visit.Character} (from object 0x{visit.Waypoint:x}, u8 {visit.Flag})");
-                if (AreaTransitionCatalog.HashOf(WaypointCatalog.MenagerieHub) is { } menagerie)
-                    await ChangeArea(player, new PendingTransfer(menagerie, 0, false, AtSpawn: true), "World panel Menagerie pin");
-            }
-            else if (id == InstanceWaypoints.VisitChayulaHubId)
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0182 World panel Monastery of the Keepers pin");
-                if (AreaTransitionCatalog.HashOf(WaypointCatalog.ChayulaHub) is { } monastery)
-                    await ChangeArea(player, new PendingTransfer(monastery, 0, false, AtSpawn: true), "World panel Monastery of the Keepers pin");
-            }
-            else if (id == InstanceWaypoints.VisitHeistHubId)
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0184 World panel Rogue Harbour pin");
-                if (AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is { } harbour)
-                    await ChangeArea(player, new PendingTransfer(harbour, 0, false, AtSpawn: true), "World panel Rogue Harbour pin");
-            }
-            else if (id == InstanceWaypoints.VisitKingsmarchId)
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0181 World panel Kingsmarch pin");
-                if (AreaTransitionCatalog.HashOf(WaypointCatalog.Kingsmarch) is { } kingsmarch)
-                    await ChangeArea(player, new PendingTransfer(kingsmarch, 0, false, AtSpawn: true), "World panel Kingsmarch pin");
-            }
             else if (id == InstanceWaypoints.VisitSanctumId)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x017e World panel Forbidden Sanctum pin");
-                if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum)
+                if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
+                    await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
+                else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
                     await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true), "World panel Forbidden Sanctum pin");
-            }
-            else if (id == InstanceWaypoints.VisitDelveHubId)
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x017d World panel Mine Encampment pin");
-                if (AreaTransitionCatalog.HashOf(WaypointCatalog.DelveHub) is { } delve)
-                    await ChangeArea(player, new PendingTransfer(delve, 0, false, AtSpawn: true), "World panel Mine Encampment pin");
             }
             else if (id == InstanceItems.UnsocketGemId)
                 await UnsocketGem(player, InstanceItems.ReadUnsocketGem(bytes));
@@ -1069,7 +1056,10 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00af chose {(isNew ? "a new instance" : $"instance {instance}")} of 0x{chooser.Area:x4}");
                 await ChangeArea(player,
                     new PendingTransfer(chooser.Area, instance, isNew, AtWaypoint: chooser.AtWaypoint)
-                    { ArrivalEntrance = chooser.ArrivalEntrance }, $"chooser row {row}");
+                    {
+                        ArrivalEntrance = chooser.ArrivalEntrance,
+                        TransitionType = chooser.AtWaypoint ? InstanceTransfer.TransitionWaypoint : InstanceTransfer.TransitionExit,
+                    }, $"chooser row {row}");
             }
             else if (id == InstanceWaypoints.TravelId)
                 _ = TravelByWaypoint(player, InstanceWaypoints.ReadTravel(bytes));

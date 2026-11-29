@@ -228,13 +228,13 @@ public sealed class CooldownAdmissionTests
         c.PlayerMana = 1000;
         int actionsBefore = c.ActionCount;
         bool callbackRan = false;
-        Assert.False(Game.TryBeginFlameDashUse(c, flameDashId, flameDash, 0, Game.ProjectileWorldTime(c),
+        Assert.False(Game.TryBeginResolvedTravelUse(c, flameDashId, flameDash, 0, Game.ProjectileWorldTime(c),
             _ => (160, 100), (_, _, _, _) => callbackRan = true, out var refusedUse));
         Assert.Null(refusedUse);
         Assert.False(callbackRan);
         Assert.Equal(actionsBefore, c.ActionCount);
         Assert.Empty(c.SingleUseCooldowns);
-        Assert.False(Game.TryBeginFlameDashUse(c, flameDashId, flameDash, 0, Game.ProjectileWorldTime(c),
+        Assert.False(Game.TryBeginResolvedTravelUse(c, flameDashId, flameDash, 0, Game.ProjectileWorldTime(c),
             _ => (114, 100), (_, _, _, _) => callbackRan = true, out _));
         Assert.False(callbackRan);
         Assert.Empty(c.SingleUseCooldowns);
@@ -247,7 +247,7 @@ public sealed class CooldownAdmissionTests
         c.UpdateBarrier();
         Assert.Equal((160, 100), Game.MovementLanding(c, flameDash, (100, 100), (170, 100)));
         (int X, int Y) admittedLanding = default;
-        Assert.True(Game.TryBeginFlameDashUse(c, flameDashId, flameDash, 0, Game.ProjectileWorldTime(c),
+        Assert.True(Game.TryBeginResolvedTravelUse(c, flameDashId, flameDash, 0, Game.ProjectileWorldTime(c),
             _ => (170, 100), (t, _, _, landed) => { admittedLanding = landed; c.Walk.Teleport(landed.X, landed.Y, t); },
             out var acceptedUse));
         Assert.NotNull(acceptedUse);
@@ -270,9 +270,37 @@ public sealed class CooldownAdmissionTests
 
         c.Use(openLayout with { Walkable = null });
         int usesBefore = c.SingleUseCooldowns[flameDash].SpentUses;
-        Assert.False(Game.TryBeginFlameDashUse(c, flameDashId, flameDash, 0, Game.ProjectileWorldTime(c),
+        Assert.False(Game.TryBeginResolvedTravelUse(c, flameDashId, flameDash, 0, Game.ProjectileWorldTime(c),
             _ => (390, 100), (_, _, _, _) => Assert.Fail("Missing terrain admitted a cast"), out _));
         Assert.Equal(usesBefore, c.SingleUseCooldowns[flameDash].SpentUses);
+    }
+
+    [Fact]
+    public void Misty_reflection_uses_facing_on_its_own_cell_and_does_not_spend_a_charge_against_a_wall()
+    {
+        using var f = new Fixture();
+        var player = f.Player;
+        player.Connection.PlayerSent = true;
+        player.Character.DescendancyRow = 12;
+        player.Character.DescendancyNodes = [33670];
+        player.MarkStatsDirty(StatInput.Passives);
+        var layout = new AreaLayout(1, "reflection", 200, 200, 100, 100,
+            (x, y) => x >= 0 && y >= 0 && x < 200 && y < 200, []) { Sight = (_, _) => 5 };
+        player.Use(layout);
+        var grant = Game.GemSkillEffects(player).Single(skill => Game.SkillsFor(player).EffectId(skill.Effect) == "MistyReflection");
+        player.PlayerMana = 1000;
+
+        player.Walk.Face((100, 100), (140, 100));
+        Assert.Equal((70, 100), Game.MovementLanding(player, grant.Effect, (100, 100), (100, 100)));
+        Assert.Equal((130, 100), Game.MovementLanding(player, grant.Effect, (100, 100), (95, 100)));
+
+        player.Use(layout with { Sight = (x, _) => x < 98 ? (byte)0 : (byte)5 });
+        player.Walk.Face((100, 100), (140, 100));
+        Assert.False(Game.TryBeginResolvedTravelUse(player, grant.Id, grant.Effect, 0, Game.ProjectileWorldTime(player),
+            _ => (100, 100), (_, _, _, _) => Assert.Fail("The blocked cast should not have reached admission"), out var denied));
+        Assert.Null(denied);
+        Assert.Empty(player.SingleUseCooldowns);
+        Assert.Equal((100, 100), player.Walk.Position(Game.ProjectileWorldTime(player)));
     }
 
     [Fact]

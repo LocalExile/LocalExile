@@ -36,10 +36,12 @@ public static partial class Game
         public bool Done;
     }
 
+    readonly record struct TawhoaGrant(int Effect, int Level);
+
     sealed class TawhoaState
     {
         public readonly List<MirageChieftainActor> Active = [];
-        public readonly Queue<(ushort SkillId, (int X, int Y) From, (int X, int Y) To, uint TargetId, double At, PassiveGrantedSkills.Grant Grant)> Pending = [];
+        public readonly Queue<(ushort SkillId, (int X, int Y) From, (int X, int Y) To, uint TargetId, TawhoaGrant Grant)> Pending = [];
         public int PassivesCount = -1;
         public int AscendancyCount = -1;
         public int NodeHash;
@@ -49,7 +51,7 @@ public static partial class Game
 
     static readonly RuleTable<Player, TawhoaState> TawhoaStates = new();
 
-    static PassiveGrantedSkills.Grant? TawhoaGrantOf(Player player, TawhoaState state)
+    static PassiveGrantedSkills.Grant? TawhoaPassiveGrantOf(Player player, TawhoaState state)
     {
         var passives = player.Character.Passives;
         var ascendancy = player.Character.MainAscendancy.Allocated;
@@ -68,6 +70,18 @@ public static partial class Game
             .FirstOrDefault(g => g.EffectId == SummonMirageChieftainEffect);
         state.Grant = grant.Node != 0 && LeagueFor(player).Rules.AllowsGemEffect(grant.EffectId) ? grant : null;
         return state.Grant;
+    }
+
+    static TawhoaGrant? TawhoaGrantOf(Player player, TawhoaState state)
+    {
+        if (TawhoaPassiveGrantOf(player, state) is { } passive)
+            return new(passive.Effect, passive.Level);
+        if (!LeagueFor(player).Rules.AllowsGemEffect(SummonMirageChieftainEffect)) return null;
+
+        foreach (var worn in AllWornGrantedSkillsOf(player))
+            if (worn.EffectId == SummonMirageChieftainEffect && !worn.Support && !IsInactive(player, worn.Host))
+                return new(worn.Effect, worn.Level);
+        return null;
     }
 
     /// <summary>True when <paramref name="effect"/> is a non-Vaal melee Slam or Strike attack eligible for Tawhoa's Chosen.</summary>
@@ -92,7 +106,7 @@ public static partial class Game
 
     /// <summary>
     /// Combat hook (called in <c>Combat.cs</c> when the player executes a non-Vaal melee Slam or Strike attack):
-    /// checks the Chieftain's <c>SummonMirageChieftain</c> passive grant, nearby-enemy condition, 100% chance,
+    /// checks the passive or worn <c>SummonMirageChieftain</c> grant, nearby-enemy condition, trigger chance,
     /// and 1.0 s cooldown (with player CDR), spending the cooldown and queuing a Mirage Chieftain repeat at
     /// (<paramref name="from"/> -> <paramref name="to"/>). Returns true when triggered.
     /// </summary>
@@ -110,7 +124,8 @@ public static partial class Game
         // "Trigger Level 20 Tawhoa's Chosen when you Attack with a Non-Vaal Slam or Strike Skill near an Enemy"
         bool enemyNear = targetId != 0
             && player.Area.Monsters.TryGetValue(targetId, out var targeted)
-            && targeted is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false };
+            && targeted is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
+            && Dist(targeted.Walk.Position(now), from) <= TawhoaEnemyNearRadius;
         if (!enemyNear)
         {
             enemyNear = player.Area.MonstersNear(from, (int)TawhoaEnemyNearRadius)
@@ -141,7 +156,7 @@ public static partial class Game
             player.SkillReadyAt[grant.Effect] = now + cdMs / 1000.0;
         }
 
-        state.Pending.Enqueue((skillId, from, to, targetId, now, grant));
+        state.Pending.Enqueue((skillId, from, to, targetId, grant));
         return true;
     }
 
@@ -149,7 +164,7 @@ public static partial class Game
     {
         if (!TawhoaStates.TryGetValue(player, out var state)) return;
 
-        List<(ushort SkillId, (int X, int Y) From, (int X, int Y) To, uint TargetId, double At, PassiveGrantedSkills.Grant Grant)>? pending = null;
+        List<(ushort SkillId, (int X, int Y) From, (int X, int Y) To, uint TargetId, TawhoaGrant Grant)>? pending = null;
         using (ProjectileMutation(player, advance: false))
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
@@ -217,7 +232,7 @@ public static partial class Game
     }
 
     static async Task SpawnMirageChieftainAsync(Player player, TawhoaState state, ushort skillId,
-        (int X, int Y) from, (int X, int Y) to, uint targetId, PassiveGrantedSkills.Grant grant)
+        (int X, int Y) from, (int X, int Y) to, uint targetId, TawhoaGrant grant)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InTown(player))
             return;

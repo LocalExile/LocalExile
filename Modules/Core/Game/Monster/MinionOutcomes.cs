@@ -24,6 +24,7 @@ public static partial class Game
             {
                 CurseCharges(player, monster, death: true, now, fighter);
                 MinionOnslaughtOnKillLocked(player, fighter, now);
+                MinionUnholyMightOnKillLocked(player, fighter, now);
                 MinionRecoversFromPoisonedKillLocked(player, fighter, monster, now);
                 QueueGuardianWeaponOnKillLocked(player, fighter, monster.Walk.Position(now), now);
             }
@@ -77,6 +78,16 @@ public static partial class Game
             player.Area.Buffs.Set(fighter.Id, new(onslaught.BuffRow, fighter.Id, U68: Buff.Seconds(seconds)));
     }
 
+    static void MinionUnholyMightOnKillLocked(Player player, GolemState.Golem fighter, double now)
+    {
+        int chance = fighter.Monster.Effects[Stat.ChanceToGainUnholyMightOnKillFor4SecondsPct];
+        if (chance <= 0 || fighter.Monster.Dead || !GolemCurrent(player, fighter)
+            || !GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player))) return;
+        if (fighter.UnholyMightUntil >= now + 4) return;
+        fighter.UnholyMightUntil = now + 4;
+        fighter.InputHash = 0;
+    }
+
     static void CommitAcceptedHitLocked(Player player, uint id, SpawnedMonster monster, MonsterHit hit, int damage,
         double now, string by, bool playerKill, bool deferKill = false, StunHit? stun = null, bool damageOverTime = false,
         IReadOnlyDictionary<uint, int>? skill = null)
@@ -103,7 +114,7 @@ public static partial class Game
         QueueInfernalBlowDeath(monster, now);
         QueueInfernalCryDeath(victimId, monster, now);
         QueueVoltaxicBurstDeath(victimId, monster, now);
-        TransferMarksOnDeathLocked(player, monster, now);
+        TransferCursesOnDeathLocked(player, monster, now);
         HitSummonsOnDeathLocked(player, victimId, monster, now);
         QueueEssenceDeathSpawnLocked(player, victimId, monster);
         var state = player.Minions;

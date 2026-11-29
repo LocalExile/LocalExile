@@ -161,6 +161,7 @@ public static partial class Game
         double factor = critical ? (100 + extraMult * (100 - selfReduction) / 100.0) / 100.0 : 1;
         factor *= MonsterFrenzyDamageFactor(m);
         if (now < m.DebilitatedUntil) factor *= 1 + DebilitateDamagePct / 100d;
+        factor *= 1 - MistyReflectionDamageTaken(m, now) / 100d;
         factor *= Math.Max(0, 1 + e[m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
             ? Stat.EnfeebleDamagePlusPctVsRareOrUniqueFinal : Stat.EnfeebleDamagePlusPctFinal] / 100.0);
         int executioner = e.ExecutionerPct(playerLife, playerMaxLife);
@@ -618,6 +619,7 @@ public static partial class Game
     static void RegenerateOneMonsterLocked(uint id, SpawnedMonster m, double seconds, double now, int onHitPct, List<(uint Id, uint Life)> changed)
     {
         double spreadRecovery = SpreadPoisonRecovery(m, now);
+        if (Enervated(m, now)) spreadRecovery = 0;
         int periodic = m.Effects[Stat.GuardianGainLifeRegenerationPerMinutePctFor1SecondEvery10Seconds];
         if (periodic > 0) m.PeriodicLifeRegenStarted ??= now;
         else m.PeriodicLifeRegenStarted = null;
@@ -656,14 +658,21 @@ public static partial class Game
                         * (Math.Max(0, 1 + onHitPct / 100d) - 1);
                 double AfterHinder(double first, double last) => hinder?.ReducedTime(first, last, AfterRecentHit)
                     ?? AfterRecentHit(first, last);
-                double baseElapsed = AfterHinder(from, now);
-                double elapsed = baseElapsed;
-                if (frostBomb is not null && elapsed > 0)
-                    elapsed -= AfterHinder(Math.Max(from, frostBomb.Started), Math.Min(now, frostBomb.Until))
-                        * Math.Clamp(-frostBomb.Regeneration / 100d, 0, 1);
-                if (blightReduction > 0 && elapsed > 0)
-                    elapsed -= baseElapsed * blightReduction;
-                return Math.Max(0, elapsed);
+                double RecoveryBetween(double first, double last)
+                {
+                    if (last <= first) return 0;
+                    double baseElapsed = AfterHinder(first, last);
+                    double elapsed = baseElapsed;
+                    if (frostBomb is not null && elapsed > 0)
+                        elapsed -= AfterHinder(Math.Max(first, frostBomb.Started), Math.Min(last, frostBomb.Until))
+                            * Math.Clamp(-frostBomb.Regeneration / 100d, 0, 1);
+                    if (blightReduction > 0 && elapsed > 0)
+                        elapsed -= baseElapsed * blightReduction;
+                    return Math.Max(0, elapsed);
+                }
+                return Enervations.TryGetValue(m, out var enervation) && enervation.Started < now && enervation.Until > from
+                    ? RecoveryBetween(from, enervation.Started) + RecoveryBetween(enervation.Until, now)
+                    : RecoveryBetween(from, now);
             }
         }
         hinder?.ForgetEnded(now);

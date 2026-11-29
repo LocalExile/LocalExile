@@ -302,6 +302,8 @@ public static partial class Game
         stats ??= CharacterPlayerStats(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         var reduction = ChargeEffects.Reduction(Get);
+        if (Get(Stat.NoPhysicalDamageReduction) != 0)
+            return (0, reduction.Elemental);
         int perMinion = Get(Stat.AdditionalPhysicalDamageReductionPctPerMinionUpTo10Pct);
         long minionReduction = perMinion <= 0 ? 0 : Math.Min(10,
             (long)perMinion * player.Minions.All.Count(minion => !minion.Monster.Dead && minion.Monster.Life > 0
@@ -445,6 +447,7 @@ public static partial class Game
             }
             else if (effectId == "BattlemagesCry")
                 GrantBattlemagesCryExertsLocked(player, skillId, own, playerStats);
+            ReleaseCorruptingCryLocked(player, skillId, effect, effectId, own, playerStats, here, radius, now);
             if (bonespire is not null)
                 TriggerBonespireLocked(player, skillId, bonespire, here, now);
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)

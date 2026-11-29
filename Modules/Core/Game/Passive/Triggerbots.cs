@@ -93,8 +93,8 @@ public static partial class Game
     /// <summary>
     /// Triggered-spell hook (called in <c>TriggeredPayloads.cs</c> <c>PrepareTriggeredPayload</c> when
     /// <c>brandOrigin is null</c>): if the player has active Triggerbots and the skill is an eligible triggered
-    /// spell, prepares the payload from each Triggerbot's position so the spell triggers twice (once from each
-    /// Triggerbot) while paying cost and cooldown only once.
+    /// spell, prepares the payload from each Triggerbot's position. The caller pays for the first cast and
+    /// commits the shared cooldown. The second cast pays its own skill cost without using another cooldown.
     /// </summary>
     public static bool TryWrapTriggerbotsPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, SpawnedMonster? brandedTarget, uint triggerTarget,
@@ -121,7 +121,14 @@ public static partial class Game
         if (releases.Count == 0) return false;
         release = () =>
         {
-            foreach (var r in releases) r();
+            releases[0]();
+            for (int i = 1; i < releases.Count && current(); i++)
+            {
+                if (!PayMana(player, id, out uint mana, out uint life, 100, triggered: true)) break;
+                releases[i]();
+                if (mana > 0 || life > 0)
+                    session.Enqueue(() => SendSkillCost(player, life, "Triggerbot cost"));
+            }
         };
         return true;
     }

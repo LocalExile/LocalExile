@@ -433,9 +433,27 @@ public static class ItemMoves
         byte to = from == main ? device : main;
         if (shapeOf(item.Item) is not { } shape) return null;
         if (to == device && !MapDevice.AcceptsItem(item.Item.TypeHash, shape.Class, player)) return null;
-        if (items.FreeCell(to, shape.Width, shape.Height, shapeOf) is not { } cell
-            || items.Remove(from, itemId) is not { } taken) return null;
-        return new(from, to, items.Put(to, taken with { X = cell.X, Y = cell.Y }));
+        (byte X, byte Y)? cell;
+        if (to == device && player is not null)
+        {
+            int limit = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot) ? 6
+                : player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot) ? 5
+                : 4;
+            var current = items.Items(device);
+            if (current.Count >= limit) return null;
+            (byte X, byte Y)[] allowed = limit switch
+            {
+                6 => [(0, 0), (1, 0), (0, 1), (1, 1), (2, 0), (2, 1)],
+                5 => [(0, 0), (1, 0), (0, 1), (1, 1), (2, 0)],
+                _ => [(0, 0), (1, 0), (0, 1), (1, 1)],
+            };
+            cell = allowed.FirstOrDefault(c => !current.Any(e => e.X == c.X && e.Y == c.Y));
+            if (current.Any(e => e.X == cell.Value.X && e.Y == cell.Value.Y)) cell = null;
+        }
+        else
+            cell = items.FreeCell(to, shape.Width, shape.Height, shapeOf);
+        if (cell is not { } targetCell || items.Remove(from, itemId) is not { } taken) return null;
+        return new(from, to, items.Put(to, taken with { X = targetCell.X, Y = targetCell.Y }));
     });
 
     /// <summary>

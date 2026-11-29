@@ -16,6 +16,7 @@ public sealed class GolemState
         public ushort Source = source;
         public readonly GemSourceLifetimes.SourceLifetime? GemSource = gemSource;
         public int GemLevel, Quality, Limit;
+        public double? BaseLifeOverride;
         public MonsterModSet InheritedMods = MonsterModSet.None;
         public object? SourceIdentity;
         public Dictionary<uint, int> RetainedSkillStats = [];
@@ -23,6 +24,7 @@ public sealed class GolemState
         public bool RestoredInArea;
         public double FreshMeatUntil;
         public double OnslaughtUntil;
+        public double UnholyMightUntil;
         public double Regeneration;
         public double RagingSpiritSelfDamageCarry;
         public Flasks.Effects? RecoveryFlasks;

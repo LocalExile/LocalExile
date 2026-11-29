@@ -10,6 +10,23 @@ namespace GameServer.Gateway.Tests;
 public sealed partial class ReservationCurseSummonTests
 {
     [Fact]
+    public void Limit_free_aura_keeps_its_slot_when_regular_hexes_are_replaced()
+    {
+        var curses = new MonsterCurses();
+        MonsterCurses.Curse Hex(uint caster, string effect, ushort instance) =>
+            new(caster, effect, 0, CurseCatalog.All[effect].Buff, instance, instance, 20, false, false,
+                new Dictionary<uint, int>());
+
+        curses.Put(Hex(1, "Flammability", 1), 1);
+        curses.Put(Hex(2, "Enfeeble", 2) with { Aura = true, IgnoresLimit = true, Until = 10 }, 0);
+        Assert.Equal(2, curses.All.Count);
+        curses.Put(Hex(1, "ElementalWeakness", 3), 1);
+        Assert.Equal(new[] { (1u, "ElementalWeakness"), (2u, "Enfeeble") }, curses.All.Keys.OrderBy(key => key.Caster));
+        curses.Expire(10);
+        Assert.Equal((1u, "ElementalWeakness"), Assert.Single(curses.All.Keys));
+    }
+
+    [Fact]
     public void LifeReservationIsSeparateCappedAndCursesReplaceWithoutMutatingMods()
     {
         var pools = new CharacterStats.Pools(90, 1200, 800, 2, 0, LifeReservationEfficiencyPct: 100);

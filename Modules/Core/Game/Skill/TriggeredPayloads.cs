@@ -32,7 +32,7 @@ public static partial class Game
             && SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
     }
 
-    // Prepare without payment or a player action. The caller commits exactly one cost before invoking this release.
+    // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
     static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, (int X, int Y)? brandOrigin = null, SpawnedMonster? brandedTarget = null,
         uint triggerTarget = 0)

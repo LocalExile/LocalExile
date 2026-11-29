@@ -80,12 +80,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   fresh clone records its own.
   Code: `scripts/walkmaps`, `live.ps1 -Walkmaps`.
   Docs: [GettingStarted](../GettingStarted.md) step 9, [08](../docs/protocol/08-area-transitions.md) §7.
-- Waypoints: the Waypoint object where the area's layout is captured (Lioneye's Watch built in), activated on entry
-  (towns), within 25 cells or on click (the client plays the activation), saved per character;
-  clicking opens the World panel in travel mode (S→C 0x7b), its pins and connection lines show from the character's
-  visited areas and activated waypoints (S→C 0x4c, quest flags in the Player component via 0x2bc), and picking a pin
-  (C→S 0x4d, Ctrl → instance chooser) takes the player next to the destination's waypoint; `/waypoints [all | reset]`.
-  Code: `InstanceWaypoints.cs`, `WaypointCatalog.cs`, `AreaVisitFlags.cs`, Gateway.
+- Waypoints and World panel hub pins: the Waypoint object where the area's layout is captured (Lioneye's Watch built in),
+  activated on entry (towns and `Labyrinth_Airlock` once reached via Act 3 Sarn), within 25 cells or on click (the client
+  plays the activation), saved per character; clicking opens the World panel in travel mode (S→C 0x7b), its pins and
+  connection lines show from the character's visited areas and activated waypoints (S→C 0x4c, quest flags in the Player
+  component via 0x2bc), and picking a pin (C→S 0x4d, Ctrl → instance chooser) takes the player next to the destination's
+  waypoint; `/waypoints [all | reset]`. World panel league-hub pins (`0x017b` Menagerie, `0x017d` Delve, `0x017e` Sanctum,
+  `0x0181` Kingsmarch, `0x0182` Monastery, `0x0184` Rogue Harbour, `0x0185` Guild Hideout) and their `/command` warps are
+  owned and gated by their respective modules on retail league quest flags (zero pins shown on a fresh account).
+  Code: `InstanceWaypoints.cs`, `WaypointCatalog.cs`, `AreaVisitFlags.cs`, `Travel.cs`, content modules.
   Docs: [16](../docs/protocol/16-waypoints.md).
 - Pause: the Escape menu outside towns and hideouts pauses the area (C→S 0x1d4 → S→C 0x1d3): the Gateway's clock
   stops, monsters neither move nor swing, regeneration and flasks wait, and the client pauses its world;

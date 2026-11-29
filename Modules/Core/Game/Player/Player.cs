@@ -321,6 +321,7 @@ public static partial class Game
         ChargesOnDeath(player);
         ClearOwnerAttacks(player);
         ClearBloodChargesOnDeath(player);
+        ClearGluttonyOnDeath(player);
         ClearSteelBuffsOnDeath(player);
         ClearSmokeMineSpeed(player);
         ClearResonance(player);
@@ -2114,8 +2115,11 @@ public static partial class Game
     public static PendingTransfer? MapCheckpointExit(Player player) =>
         MapDevice.ForInstance(player) is { } map && (map.ReturnTo ?? map.Entrance) is { } origin
             ? new PendingTransfer(origin.Area, origin.Instance, false, ArriveAt: (origin.X, origin.Y))
-            : MapDevices.IsMapArea(player.Layout.Hash) && HomeHideout(player) is { } hideout
-                ? new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true) : null;
+            : MapDevices.IsMapArea(player.Layout.Hash)
+                ? HomeHideout(player) is { } hideout
+                    ? new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
+                    : new PendingTransfer(player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch, 0, false, AtSpawn: true)
+                : null;
 
     // The player in its class: the Characters.dat row's object type (Metadata/Characters/StrInt/StrInt for the Templar), model
     // (AOFile), class byte (IntegerId), attributes and unarmed attack; the name is the character's.
@@ -2198,8 +2202,7 @@ public static partial class Game
         }
         var messages = new List<(string Name, byte[] Bytes)>
         {
-            ("0x01f6 campaign hideout unlocks", InstanceMicrotransactions.HideoutUnlocks(
-                HideoutCatalog.OwnedRows.Where(row => row < 128).Select(row => (int)row))),
+            ("0x01f6 campaign hideout unlocks", InstanceMicrotransactions.HideoutUnlocks(AccountCampaignHideoutRows(player))),
             ("0x0022 local player 0x1000", InstanceEntities.SetLocalPlayer(player.Id)),
             (creationLabel, []),
         };

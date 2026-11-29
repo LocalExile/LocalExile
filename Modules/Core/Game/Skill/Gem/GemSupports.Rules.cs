@@ -26,6 +26,7 @@ public static partial class Game
         internal IReadOnlyList<GemSupports.Applied> LivingLightningSupports { get; init; } = [];
         internal GameServer.Core.World.DamageType? WildStrikeFollowupElement { get; init; }
         internal GameServer.Core.World.DamageType? PrismaticBurstElement { get; init; }
+        internal DamagePacket? CapturedSpellBase { get; init; }
     }
 
     public sealed record PlayerSkillSource(ushort Id, int Effect, string Name, int Level, int Quality, uint Gem,
@@ -526,7 +527,8 @@ public static partial class Game
     {
         var stats = SupportedSkill(player, skillId).Stats;
         int Stat(uint key) => stats.GetValueOrDefault(key);
-        return (Stat(global::Stat.NonCurseAuraEffectPlusPct) + Stat(global::Stat.AuraEffectPlusPct), Stat(global::Stat.AuraCannotAffectSelf) == 0);
+        bool affectsSelf = Stat(global::Stat.AuraCannotAffectSelf) == 0 && Stat(global::Stat.HeraldNoBuffEffect) == 0;
+        return (Stat(global::Stat.NonCurseAuraEffectPlusPct) + Stat(global::Stat.AuraEffectPlusPct), affectsSelf);
     }
 
     public static Dictionary<uint, int> MergeSkillStats(IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own,
@@ -1040,6 +1042,8 @@ public static partial class Game
             else { types.Remove(2); types.Remove(7); }
         }
         var plan = ManaStaffHitPlan(player, SkillHitPlan.ForSkill(skills, gem.Effect, gem.Level, gem.Quality), gem.Stats);
+        if (gem.CapturedSpellBase is { } capturedBase && plan.Kind == SkillHitKind.Spell)
+            plan = plan with { SpellBase = capturedBase };
         if (totem && projectileTotemLife is uint totemLife && plan.Kind == SkillHitKind.Spell
             && gem.Stats.GetValueOrDefault(Stat.InfernalBoltBaseFireDamagePctMaximumLife) is > 0 and var firePercent)
         {

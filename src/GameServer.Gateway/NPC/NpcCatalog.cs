@@ -166,6 +166,12 @@ public sealed class NpcCatalog
         /// <summary><c>triggerer.GoToKingsmarch()</c>: the row transfers the player to the Kingsmarch hub area.</summary>
         public bool GoToKingsmarch => Scripts.Contains("GoToKingsmarch(", StringComparison.Ordinal);
 
+        /// <summary><c>triggerer.UnlockHideout()</c>: HelenaClaim unlocks the cleared hideout template account-wide.</summary>
+        public bool UnlocksHideout => Scripts.Contains("UnlockHideout(", StringComparison.Ordinal);
+
+        /// <summary><c>triggerer.CreateHideout()</c>: Helena creates the account's personal hideout from unlocked templates.</summary>
+        public bool CreatesHideout => Scripts.Contains("CreateHideout(", StringComparison.Ordinal);
+
         /// <summary><c>StartTimer()</c> in Script2 (Act 3 Fairgraves NPCTalk 502): starts the NPC's scripted countdown timer.</summary>
         public bool StartsTimer => Script2.Contains("StartTimer(", StringComparison.Ordinal);
 
@@ -520,19 +526,16 @@ public sealed class NpcCatalog
         : snap.Rows.FirstOrDefault(r => r.Name == npc.Name && snap.Talk.Keys.Any(k => k.Npc == r.Row)) ?? npc;
 
     /// <summary>The town's NPCs, or none.</summary>
-    // Hideouts: Nessa, at the cell the user picked in the Lush Hideout (2026-10-20); the real game has no town NPCs in
-    // hideouts. Niko and Kirac (their hideout NPCs.dat rows) stand to her right and left on screen (2026-10-21): screen
-    // right is +x / -y on the grid.
+    // Hideout masters and utility NPCs: each appears once unlocked via its retail league quest flag.
     static readonly Placement[] Hideout =
     [
-        new("Metadata/NPC/Act1/Nessa", 256, 351, 4.0f),
-        new("Metadata/NPC/League/Delve/DelveMinerHideout", 263, 344, 4.0f),
+        new("Metadata/NPC/League/Delve/DelveMinerHideout", 263, 344, 4.0f) { RequiredLeagueFlag = Quests.League.DelveEncounterComplete },
         new("Metadata/NPC/Missions/Hideout/Helena", 270, 337, 4.0f),
-        new("Metadata/NPC/Epilogue/KiracHideout", 249, 358, 4.0f),
-        new("Metadata/NPC/Epilogue/LillyHideout", 235, 372, 4.0f),
-        new("Metadata/NPC/League/Bestiary/EinharHideout", 242, 365, 4.0f),
+        new("Metadata/NPC/Epilogue/KiracHideout", 249, 358, 4.0f) { RequiredLeagueFlag = Quests.League.KiracUnlocked },
+        new("Metadata/NPC/Epilogue/LillyHideout", 235, 372, 4.0f) { RequiredLeagueFlag = Quests.League.LillyHideoutUnlocked },
+        new("Metadata/NPC/League/Bestiary/EinharHideout", 242, 365, 4.0f) { RequiredLeagueFlag = Quests.League.EinharMissionComplete },
         // Last, and two steps past Helena on screen: on every hideout's floor this moves nothing placed before or after him.
-        new("Metadata/NPC/League/Kalguur/VillageFaustusHideout", 284, 323, 4.0f),
+        new("Metadata/NPC/League/Kalguur/VillageFaustusHideout", 284, 323, 4.0f) { RequiredLeagueFlag = Quests.League.VillageFaustusMet },
         // Eagon Caeserius (Secrets of the Atlas): appears once unlocked via EagonWild (LQF 1492 EagonUnlocked).
         new("Metadata/NPC/Epilogue/EagonHideout", 291, 316, 4.0f) { RequiredLeagueFlag = 1492 },
     ];

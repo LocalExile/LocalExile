@@ -803,7 +803,7 @@ Scroll Fragments → a Scroll of Wisdom.
 ## 5. Items on the ground
 
 `Metadata/MiscellaneousObjects/WorldItem` (`WorldItemObject`): Positioned, BaseEvents (nothing), Animated (u8 0),
-WorldItem, InteractionAction (u8 0). WorldItem `0x141ea7950`: u32 a (non-zero → one more u32), u8 (+0x50), u32
+WorldItem, InteractionAction (u8 0). WorldItem `0x141ea7950`: u32 a, the allocation owner (the allocated player's Player +0x188, [04](04-player-entity.md) §4.6; 0 = anyone; non-zero → one more u32, the allocation time in ms, `0x141ea7e50`), u8 (+0x50), u32
 ItemVisualIdentity HASH16 override (0 = the item's), then the item data without its length prefix. Created with 0x2bb +
 wake zone 0x1a9 at the player's estimated cell, removed with 0x2bd.
 The WorldItem u8 at +0x50 marks a fresh drop: `0x141ea7e50` dispatches it through the client override

@@ -515,8 +515,12 @@ public static partial class Game
                 CombatRushOnHit(player, skillStats, now);
                 HallowOnMeleeHit(player, m, skillStats, now);
                 ExcommunicateOnMeleeHit(player, m, skillStats, now);
-                if (isStrikeTarget && warcryTriggers is not null)
-                    ExertedMeleeHitLocked(player, warcryTriggers, m.Walk.Position(now), now);
+                if (isStrikeTarget)
+                {
+                    if (criticalRoll.CorruptingCryExerts is not null)
+                        ApplyCorruptingCryExertionLocked(player, criticalRoll, id, m, now);
+                    if (warcryTriggers is not null) ExertedMeleeHitLocked(player, warcryTriggers, m.Walk.Position(now), now);
+                }
                 if (skillStats.GetValueOrDefault(global::Stat.SupportBluntChanceToTriggerShockwaveOnHitPct) > 0)
                     TriggerShockwaveLocked(player, skillId, supported, hand, weapon,
                         SwingWeaponCritical(player, hand), m.Walk.Position(now), now);
