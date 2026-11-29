@@ -347,6 +347,18 @@ public static class InstanceEntities
         return ComponentUpdate(entityId, componentIndex, w.ToArray());
     }
 
+    /// <summary>S→C 0x2bc to a HeistRewardDisplay component: its slot 20 reader 0x141eb4120 is also its creation reader
+    /// (slot 17 0x1415daf60 jumps to it), so the update carries the creation layout (<see cref="RewardDisplayData.Write"/>).
+    /// The client rebuilds the displayed item on <c>socket_displayItem</c> (+0xb0, 0x141625660) and, when openAttempts
+    /// changes, adds the type's crack effect pack while 0 &lt; openAttempts &lt; required_open_attempts or removes it
+    /// (+0xc0, 0x141625f60).</summary>
+    public static byte[] RewardDisplayUpdate(uint entityId, byte componentIndex, RewardDisplayData display)
+    {
+        var w = new BlobWriter();
+        display.Write(w);
+        return ComponentUpdate(entityId, componentIndex, w.ToArray());
+    }
+
     public const ushort CallFunctionId = 0x285;
 
     /// <summary>The id of an .ot <c>Functions { name = {...} }</c> entry in S→C 0x285: FNV-1 (offset basis 0, prime
