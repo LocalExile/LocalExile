@@ -38,6 +38,12 @@ public static partial class Game
             || Monsters.Find(PenancePhantasmVariety) is not { Supported: true } variety) return;
 
         clock.NextWave = now + 1;
+        QueuePenanceWave(player, target, variety, count, strongest.SkillEffectSeconds, now);
+    }
+
+    static void QueuePenanceWave(Player player, SpawnedMonster target, MonsterCatalog.Variety variety,
+        int count, double seconds, double now)
+    {
         var area = player.Area;
         var at = target.Walk.Position(now);
         _ = AreaFrames.Start(async () =>
@@ -49,7 +55,7 @@ public static partial class Game
                 await SpawnMonster(player, variety, target.Level, MonsterRarity.Normal, x, y,
                     extraMods: PenancePhantasmMods, ownedCurrent: Current, owned: (_, phantasm) =>
                     {
-                        phantasm.ExpiresAt = AreaTime(player) + strongest.SkillEffectSeconds;
+                        phantasm.ExpiresAt = AreaTime(player) + seconds;
                         phantasm.NoRewards = true;
                         phantasm.SummonerId = target.ObjectId;
                     });
