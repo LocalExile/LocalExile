@@ -251,7 +251,9 @@ internal static class DeepwaterSpawners
             {
                 var h = state.Held[i];
                 bool gone = !player.Area.Monsters.TryGetValue(h.Id, out var m) || m.Dead;
-                if (!gone && !Near(at, (h.X, h.Y), SetPieceRadius) && m!.Life >= m.MaxLife) continue;
+                // Its hold lost (the instance's monsters kept and created again while nobody was in it): it goes at once,
+                // rather than fight in its waiting pose (or unseen, the octopus).
+                if (!gone && !Near(at, (h.X, h.Y), SetPieceRadius) && m!.Life >= m.MaxLife && double.IsPositiveInfinity(m.BusyUntil)) continue;
                 state.Held.RemoveAt(i);
                 state.Armed--;
                 if (!gone) wake = h;
