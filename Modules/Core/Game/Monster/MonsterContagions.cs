@@ -19,6 +19,16 @@ static partial class Game
     const bool ContagionBuffShown = false;
     sealed record AreaChaosDot(SpawnedMonster Monster, MonsterContagion Damage);
 
+    static DegenLootSource? EarliestChaosDebuffLootAt(GameArea area, SpawnedMonster monster, double at)
+    {
+        var earliest = DegenLootSource.Earliest(monster.Bane?.EarliestLootAt(at), FromArea(SoulrendDots));
+        return DegenLootSource.Earliest(earliest, FromArea(PestilentDots));
+
+        DegenLootSource? FromArea(RuleTable<GameArea, Dictionary<uint, AreaChaosDot>> index) =>
+            index.TryGetValue(area, out var dots) && dots.TryGetValue(monster.ObjectId, out var entry)
+            && ReferenceEquals(entry.Monster, monster) ? entry.Damage.EarliestLootAt(at) : null;
+    }
+
     // More multipliers for an area spell's chaos damage over time.
     static readonly uint[] ChaosAreaDotSupportMore =
     [
