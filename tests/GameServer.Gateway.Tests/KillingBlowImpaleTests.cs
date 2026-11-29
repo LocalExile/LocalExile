@@ -87,6 +87,33 @@ public sealed class KillingBlowImpaleTests
         var nonMelee = Game.WeaponImpaleRules(stats, catalog, attack: true, null, sword2H, melee: false);
         Assert.Equal(0, nonMelee.DoNotConsumeHitChance);
 
+        using (var projectileScene = new Encounter("Fireball", values =>
+        {
+            values[Stat.SpellsImpaleOnHitPctChance] = 12;
+            values[Stat.SpellImpaleOnCritPctChance] = 53;
+            values[Stat.ImpaleEffectPlusPctForImpalesInflictedOnNonImpaledEnemies] = 300;
+            values[Stat.ConsumeAllImpalesRemainingHitsOnHitPctChance] = 11;
+            values[Stat.ImpalesDoNotConsumeHitOnHitPctChance] = 22;
+            values[Stat.ChanceToInflictAdditionalImpalePct] = 33;
+            values[Stat.ImpaleHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance] = 44;
+            values[Stat.ImpalePhysReductionPctPenalty] = 55;
+        }))
+        {
+            var gem = Game.GemSkillEffects(projectileScene.Player).Single(g => g.Id == projectileScene.Skill);
+            var use = Game.CaptureGemProjectile(projectileScene.Player, projectileScene.Session, gem.Id, gem, (150, 100), new(0));
+            var shot = Assert.IsType<ProjectileOffense>(use.Payload);
+            var normal = shot.ImpaleFor(critical: false);
+            Assert.Equal(12, normal.Base.Chance);
+            Assert.Equal(new Game.ImpaleRules(normal.Base, 300, 11, 22, 33, 44, 55), normal);
+            Assert.Equal(normal with { Base = normal.Base with { Chance = 65 } }, shot.ImpaleFor(critical: true));
+
+            var custom = new ImpaleStats.Settings(84, 7, 9, 2.5) { Applications = 3, ReapplicationDelay = .75 };
+            var edited = shot with { ImpaleSettings = custom, CriticalImpaleSettings = null, ImpaleChance = 9 };
+            Assert.Null(edited.CriticalImpaleSettings);
+            Assert.Equal(normal with { Base = custom }, edited.ImpaleFor(critical: true));
+            Assert.Equal(new ImpaleStats.Settings(9), (edited with { ImpaleSettings = null }).ImpaleFor(critical: false).Base);
+        }
+
         // 1. Per-recipient non-Impaled bonus with The Impaler: 100 phys + 20% mastery -> two fresh enemies each store 72.
         using (var impalerScene = new Encounter("Double Strike", values =>
         {

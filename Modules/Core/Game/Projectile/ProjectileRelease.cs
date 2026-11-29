@@ -570,6 +570,10 @@ public static partial class Game
             criticalMultiplier = ActorScale.Add(Stat.BaseCriticalStrikeMultiplier, criticalMultiplier, criticalRoll.AmbushCritMultiplier);
         if (concoction.CriticalMultiplier != 0)
             criticalMultiplier = ActorScale.Add(Stat.BaseCriticalStrikeMultiplier, criticalMultiplier, concoction.CriticalMultiplier);
+        var impale = WeaponImpaleRules(playerStats, Stats, !spell, own, attackSource);
+        var criticalImpale = spell && (Player(Stat.SpellImpaleOnCritPctChance) != 0 || Own(Stat.SpellImpaleOnCritPctChance) != 0)
+            ? WeaponImpaleSettings(playerStats, Stats, attack: false, own, attackSource, critical: true)
+            : impale.Base;
         var shot = new ProjectileOffense(
             hitInputs is null ? DamagePacket.Empty : SupportedHitFrom(hitInputs, suppress: false, additionalIncreased: exertedIncreased),
             spell, rating,
@@ -618,10 +622,7 @@ public static partial class Game
                 && (Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnCriticalStrikePct) > 0
                     || Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnKillPct) > 0) ? admittedGem : null,
             Penetration = Penetration.Of(playerStats, Stats, !spell, own, local), ResistanceMods = HitResistMods(playerStats, own),
-            ImpaleSettings = WeaponImpaleSettings(playerStats, Stats, !spell, own, attackSource),
-            CriticalImpaleSettings = WeaponImpaleSettings(playerStats, Stats, !spell, own, attackSource, critical: true),
-            ImpaleRules = WeaponImpaleRules(playerStats, Stats, !spell, own, attackSource),
-            CriticalImpaleRules = WeaponImpaleRules(playerStats, Stats, !spell, own, attackSource, critical: true),
+            ImpaleSettings = impale.Base, CriticalImpaleSettings = criticalImpale, ImpaleMasteries = new(impale),
             AccuracyProfile = accuracy, CriticalRoll = criticalRoll,
             Leech = HitLeechSources(playerStats, !spell, own, weaponAttack ? local : null), WeaponLocal = local,
             ImpaleChance = spell ? 0 : Get(Stat.ImpaleOnHitPctChance),

@@ -69,14 +69,16 @@ public static partial class Game
             ? AttackBaseCriticalStrike.Chance(!weapon.Unarmed, HandWeaponCritical(player, hand, character),
                 player.Pools.CriticalStrikeChancePct, RawCritical)
             : HandAttackCriticalChance(player, hand, character);
-        var captured = OrdinaryRangedShot.Capture(sourceWeapon, character, SkillsFor(player).EffectStats(effect, 1), Stats,
-            handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier);
+        var ownStats = SkillsFor(player).EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2);
+        var impale = WeaponImpaleRules(character, Stats, attack: true, ownStats, sourceWeapon);
+        var captured = OrdinaryRangedShot.Capture(sourceWeapon, character, ownStats, Stats,
+            handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base);
         bool wand = projectileId == OrdinaryRangedAttack.Wand;
         long additionalBlindedIncreased = PlayerHitDamage.VsBlindedDamageStat is var blindedDamageKey
             ? character.GetValueOrDefault(blindedDamageKey) : 0;
         var blindedCapture = additionalBlindedIncreased == 0 ? null
-            : OrdinaryRangedShot.Capture(sourceWeapon, character, SkillsFor(player).EffectStats(effect, 1), Stats,
-                handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier,
+            : OrdinaryRangedShot.Capture(sourceWeapon, character, ownStats, Stats,
+                handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base,
                 additionalBlindedIncreased);
         if (Get(Stat.KeystoneLightningPurist) != 0)
         {
@@ -93,7 +95,6 @@ public static partial class Game
             : AilmentPanelStats.Compute(ailmentContext, raw, conversion, Get, additionalBlindedIncreased);
         int damagePerChain = Get(Stat.ProjectileDamagePlusPctPerChain);
         int damagePerPierce = Get(Stat.ProjectileDamagePlusPctPerPiercedEnemy);
-        var ownStats = SkillsFor(player).EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2);
         var shot = new ProjectileOffense(captured.Hit, false, captured.Accuracy, captured.CriticalChance,
             captured.CriticalMultiplier, wand ? "ordinary wand" : "ordinary bow")
         {
@@ -124,7 +125,7 @@ public static partial class Game
             VsGroundCriticalChance = AttackCriticalChanceVsGround(player, character, release: true, hand: hand),
             Penetration = captured.Penetration, ResistanceMods = captured.ResistanceMods, ImpaleChance = captured.ImpaleChance,
             ImpaleSettings = captured.ImpaleSettings,
-            ImpaleRules = WeaponImpaleRules(character, Stats, attack: true, ownStats, sourceWeapon),
+            ImpaleMasteries = new(impale),
             AccuracyProfile = captured.AccuracyProfile,
             Ignite = VoraciousFlame(IgniteWithTargetCondition(ailmentRows, ailmentContext, raw, conversion, Get, Get, 0), Get),
             Poison = PoisonSettingsFrom(ailmentRows, "main_hand", Get, sourceWeapon.LocalSources,

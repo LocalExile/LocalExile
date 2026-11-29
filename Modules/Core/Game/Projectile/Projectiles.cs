@@ -1285,8 +1285,7 @@ public static partial class Game
                     shot.Leech, contact.Target.Id);
             if (!immune)
             {
-                var rules = (critical ? shot.CriticalImpaleRules : null) ?? shot.ImpaleRules
-                    ?? new Game.ImpaleRules((critical ? shot.CriticalImpaleSettings : null) ?? shot.ImpaleSettings ?? new(shot.ImpaleChance));
+                var rules = shot.ImpaleFor(critical);
                 long impaleMultiplier = shot.NoExtraCriticalDamage ? sourceMultiplier
                     : sourceMultiplier + (target.MaxLife > 0 && target.Life >= target.MaxLife ? shot.TargetCritical.FullLife : 0);
                 double physical = rolled[DamageType.Physical].Min * (critical ? Math.Max(0, impaleMultiplier) / 100d : 1);
