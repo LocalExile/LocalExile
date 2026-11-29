@@ -42,6 +42,7 @@ public static class PassiveBuffAuras
     {
         public ushort BuffRow => Definition;
         public bool Enemies => Targets.Contains(EnemiesTarget);
+        public bool AffectsPlayerAndAllies => Targets.Contains(PlayerTarget) && Targets.Contains(AlliesTarget);
     }
 
     const int PlayerTarget = 1, AlliesTarget = 2, EnemiesTarget = 3;
@@ -113,11 +114,19 @@ public static class PassiveBuffAuras
     /// <summary>The player-and-ally auras of these nodes the server applies.</summary>
     public static IReadOnlyList<Aura> AllyAurasFor(IEnumerable<ushort> nodes, bool ruthless) =>
         [.. For(nodes, ruthless).Where(a => a.Radius > 0 && AllyAuraTemplates.Contains(a.Template)
-            && a.Targets.SequenceEqual([PlayerTarget, AlliesTarget]))];
+            && a.AffectsPlayerAndAllies)];
+
+    /// <summary>The player-and-ally auras of these nodes accepted by <paramref name="acts"/>.</summary>
+    public static IReadOnlyList<Aura> AllyAurasFor(IEnumerable<ushort> nodes, bool ruthless, Func<Aura, bool> acts) =>
+        [.. For(nodes, ruthless).Where(a => a.Radius > 0 && a.AffectsPlayerAndAllies && acts(a))];
 
     /// <summary>The self buffs of these nodes the server applies: the ones a module's nodes give (<see cref="Apply"/>).</summary>
     public static IReadOnlyList<Aura> SelfBuffsFor(IEnumerable<ushort> nodes, bool ruthless) =>
         [.. For(nodes, ruthless).Where(a => a.Radius == 0 && moduleTemplates.Contains(a.Template))];
+
+    /// <summary>The radius-0 buffs of these nodes accepted by <paramref name="acts"/>.</summary>
+    public static IReadOnlyList<Aura> SelfBuffsFor(IEnumerable<ushort> nodes, bool ruthless, Func<Aura, bool> acts) =>
+        [.. For(nodes, ruthless).Where(a => a.Radius == 0 && acts(a))];
 
     /// <summary>The largest blind radius of these auras, or null without one.</summary>
     public static int? BlindRadius(IEnumerable<Aura> auras) =>
