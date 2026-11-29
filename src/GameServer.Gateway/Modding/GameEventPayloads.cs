@@ -207,13 +207,30 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
     /// <summary>Changes to every item the kill drops (the server's own, <see cref="Items"/> and <see cref="RolledItems"/>),
     /// in order: each takes a drop and returns what drops in its place (the drop itself, changed, or several of them).
     /// A change tells the drops it leaves alone by their type.</summary>
-    public List<Func<ItemDrops.Drop, Random, IEnumerable<ItemDrops.Drop>>> Changes { get; } = [];
+    public List<Func<ItemDrops.Drop, Random, IEnumerable<ItemDrops.Drop>>> Changes => _changes ??= [];
+    List<Func<ItemDrops.Drop, Random, IEnumerable<ItemDrops.Drop>>>? _changes;
 
     /// <summary>The drops after every change.</summary>
     public IEnumerable<ItemDrops.Drop> Changed(IEnumerable<ItemDrops.Drop> drops, Random rng)
     {
-        foreach (var change in Changes) drops = drops.SelectMany(d => change(d, rng)).ToList();
+        if (_changes is not null)
+            foreach (var change in _changes) drops = drops.SelectMany(d => change(d, rng)).ToList();
         return drops;
+    }
+
+    Action? _onAward;
+
+    /// <summary>Registers a reward to grant when gameplay commits this kill's loot.</summary>
+    public void OnAward(Action reward) => _onAward += reward;
+
+    /// <summary>Grants pending rewards once. Inspecting or transforming drops leaves them pending.</summary>
+    public void Award()
+    {
+        if (_onAward is null) return;
+        var awards = Interlocked.Exchange(ref _onAward, null);
+        if (awards is null) return;
+        foreach (var award in Delegate.EnumerateInvocationList(awards))
+            GameEventOwners.Guard(nameof(DropRoll), nameof(Award), award);
     }
 
     Action<List<ItemDrops.Drop>>? _transforms;
@@ -453,4 +470,61 @@ public sealed class VendorRecipeContext
         }
         if (any && !string.IsNullOrWhiteSpace(recipeName)) _recipes.Add(recipeName);
     }
+}
+
+/// <summary>A currency item being applied to (or previewed via Hinekora's Lock on) a target item (<see cref="GameEvents.CurrencyUse"/>).</summary>
+public sealed class CurrencyUseContext(
+    Player player,
+    GameServer.Core.Protocol.Instance.Item currency,
+    GameServer.Core.Protocol.Instance.Item target,
+    Random random,
+    bool preview = false)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    /// <summary>The currency item being used (carries <c>TypeHash</c>, <c>GemExperience</c>, <c>ContentData</c>, etc.).</summary>
+    public GameServer.Core.Protocol.Instance.Item Currency { get; } = currency;
+    public GameServer.Core.Protocol.Instance.Item Target { get; } = target;
+    public Random Random { get; } = random;
+    /// <summary>True when computing a Hinekora's Lock foresight preview (must be pure: spend nothing and perform no side effects).</summary>
+    public bool Preview { get; } = preview;
+    /// <summary>Replacement target item returned by a subscriber; setting this claims the currency use.</summary>
+    public GameServer.Core.Protocol.Instance.Item? Result { get; set; }
+    /// <summary>Optional refusal reason; when set, blocks crafting without consuming the currency.</summary>
+    public string? Refusal { get; set; }
+    /// <summary>Optional client item-error code (<c>ClientStrings</c> row + 1) sent when <see cref="Refusal"/> is set.</summary>
+    public ushort? ErrorCode { get; set; }
+}
+
+/// <summary>A currency craft that transformed a target item (<see cref="GameEvents.CurrencyCrafted"/>). Subscribers may
+/// inspect <see cref="Before"/> and <see cref="Result"/> and assign an adjusted <see cref="Result"/> (for example,
+/// preserving, revalidating, or stripping their own <see cref="GameServer.Core.Protocol.Instance.Item.ContentData"/>
+/// keys across base, unique, or rarity changes).</summary>
+public sealed class CurrencyCraftedContext(
+    Player player,
+    GameServer.Core.Protocol.Instance.Item before,
+    GameServer.Core.Protocol.Instance.Item result,
+    uint currencyTypeHash,
+    Random random,
+    GameServer.Core.Protocol.Instance.Item? currency = null,
+    bool preview = false)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    /// <summary>The target item before the currency was applied.</summary>
+    public GameServer.Core.Protocol.Instance.Item Before { get; } = before;
+    /// <summary>The currency item applied, when crafted from an inventory/stash stack (null for virtual bench rolls).</summary>
+    public GameServer.Core.Protocol.Instance.Item? Currency { get; } = currency;
+    /// <summary>The <c>BaseItemTypes</c> HASH32 of the currency applied.</summary>
+    public uint CurrencyTypeHash { get; } = currencyTypeHash;
+    public Random Random { get; } = random;
+    /// <summary>True when computing a Hinekora's Lock foresight preview (must be pure: spend nothing and perform no side effects).</summary>
+    public bool Preview { get; } = preview;
+    /// <summary>The transformed item; subscribers may replace it (null assignments are ignored so the item cannot be dropped).</summary>
+    public GameServer.Core.Protocol.Instance.Item Result
+    {
+        get => _result;
+        set { if (value is not null) _result = value; }
+    }
+    GameServer.Core.Protocol.Instance.Item _result = result;
 }
