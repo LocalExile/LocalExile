@@ -204,6 +204,11 @@ public static partial class Game
         return damagePerMinute / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMult;
     }
 
+    static bool CanInflictAreaCorruptedBlood(SpawnedMonster target) =>
+        target is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, WorldHidden: false, OwnerId: null }
+        && target.Effects[Stat.ImmuneToCorruptedBlood] == 0
+        && target.Effects[Stat.CannotBeInflictedByCorruptedBlood] == 0;
+
     static void ApplyMonsterCorruptedBloodLocked(Player player, uint targetId, SpawnedMonster monster,
         ushort skill, int count, double dps, double seconds, double now)
     {

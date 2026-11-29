@@ -31,7 +31,7 @@ public static partial class Game
         if (stacks > 0)
         {
             foreach (var (id, target) in player.Area.MonstersNear(centre, radius))
-                if (CorruptingCryTarget(target) && Dist(centre, target.Walk.Position(now)) <= radius)
+                if (CanInflictAreaCorruptedBlood(target) && Dist(centre, target.Walk.Position(now)) <= radius)
                     ApplyMonsterCorruptedBloodLocked(player, id, target, skill, stacks, dps, duration, now);
         }
 
@@ -65,13 +65,8 @@ public static partial class Game
     {
         if (attack?.CorruptingCryExerts is not { } sources || !target.Hostile) return;
         attack.CorruptingCryExerts = null;
-        if (!CorruptingCryTarget(target)) return;
+        if (!CanInflictAreaCorruptedBlood(target)) return;
         foreach (var source in sources)
             ApplyMonsterCorruptedBloodLocked(player, id, target, source.Skill, source.Stacks, source.Dps, source.Duration, now);
     }
-
-    static bool CorruptingCryTarget(SpawnedMonster target) =>
-        target is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, WorldHidden: false, OwnerId: null }
-        && target.Effects[Stat.ImmuneToCorruptedBlood] == 0
-        && target.Effects[Stat.CannotBeInflictedByCorruptedBlood] == 0;
 }
