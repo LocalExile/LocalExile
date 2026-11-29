@@ -84,6 +84,19 @@ public sealed partial class DeepwaterModule
         return id;
     }
 
+    /// <summary>The Bathysphere hanging over Valerie's cove on the Deepwater Coast (toisland.arm, MainBathysphereCoast01.ao
+    /// at height 223, scale 0.65): server_only, and the rest is the client's (descend_idle_01 with its lights off, then on
+    /// its ProximityTrigger the light fade, descend_01 with the TheCoast stings and the DeepwaterCoast interlude).</summary>
+    const string CoastBathysphere = "Metadata/Terrain/Leagues/Deepwater/Objects/CoastBathysphere";
+
+    static async Task SpawnCoastBathysphere(IModuleContext module, Player player)
+    {
+        if (PlayerOf(player).AreaId != Coast) return;
+        // The Coast's other variants place none.
+        if ((player.Layout.Level?.RoomObjects ?? []).FirstOrDefault(o => o.Type == CoastBathysphere) is not { } at) return;
+        await SpawnProp(module, player, at, null, null, null);
+    }
+
     /// <summary>The Bathysphere's <c>ready</c> as another member's armed run left it (DeepwaterStart): 1 while it opens, 2
     /// once open, 0 when no member on this deck has a run armed. A second party member arriving then sees it open.</summary>
     int DeckPortalReady(Player player)

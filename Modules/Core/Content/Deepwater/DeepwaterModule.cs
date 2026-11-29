@@ -210,6 +210,7 @@ public sealed partial class DeepwaterModule : IModule
             try
             {
                 await SpawnRowboat(module, player);
+                await SpawnCoastBathysphere(module, player);
                 var modPlayer = PlayerOf(player);
                 var enterState = _states.GetOrCreateValue(modPlayer);
                 enterState.CoastValerie = await DeepwaterProgression.AnimateCoastValerie(player);
