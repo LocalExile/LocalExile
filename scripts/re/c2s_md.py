@@ -89,14 +89,29 @@ def gateway_framing():
                 continue
             with open(os.path.join(root, name), encoding="utf-8") as source:
                 text = re.sub(r"//[^\n]*", "", source.read())
-            cls = re.search(r"\b(?:class|struct)\s+(\w+)", text)
-            if not cls:
-                continue
-            for declaration in re.findall(r"\bconst\s+(?:ushort|int|byte)\s+([^;]+);", text):
-                for part in declaration.split(","):
+            # A file can declare several types, nested ones included: a constant belongs to the innermost type
+            # whose body holds it.
+            bodies = []
+            for declared in re.finditer(r"\b(?:class|struct)\s+(\w+)", text):
+                opening = re.compile(r"[{;]").search(text, declared.end())
+                if not opening or opening[0] == ";":
+                    continue
+                depth, end = 0, len(text)
+                for at in range(opening.start(), len(text)):
+                    depth += {"{": 1, "}": -1}.get(text[at], 0)
+                    if depth == 0:
+                        end = at
+                        break
+                bodies.append((opening.start(), end, declared[1]))
+            for declaration in re.finditer(r"\bconst\s+(?:ushort|int|byte)\s+([^;]+);", text):
+                owners = [(start, name) for start, end, name in bodies if start < declaration.start() < end]
+                if not owners:
+                    continue
+                owner = max(owners)[1]
+                for part in declaration[1].split(","):
                     pair = re.fullmatch(r"\s*(\w+)\s*=\s*(\w+(?:\.\w+)?)\s*", part)
                     if pair:
-                        constants[f"{cls[1]}.{pair[1]}"] = pair[2]
+                        constants[f"{owner}.{pair[1]}"] = pair[2]
 
     def resolve(token):
         owner, seen = "InstanceProtocol", set()
