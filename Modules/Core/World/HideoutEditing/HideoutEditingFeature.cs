@@ -586,6 +586,7 @@ static class HideoutEditingFeature
         }
         await BroadcastRebuildCollision(player, "rebuild hideout model collision from current placements");
         await PushOutOfCollision(player);
+        await GameEvents.RunHideoutObjectMoved(player, move.ObjectId, p);
     }
 
     /// <summary>C→S 0x0213: imports a hideout template layout, validating hideout match, bounds and serializable doodads,
