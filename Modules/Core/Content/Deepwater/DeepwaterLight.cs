@@ -62,7 +62,8 @@ internal sealed class DeepwaterLight
         var diver = _divers.GetValue(player, _ => new());
         double now = AreaTime(player);
         var at = player.Walk.Position(now);
-        bool safe = player.PlayerLife == 0 || run.Phase == DeepwaterRun.RunPhase.Ended || run.Board.OnDeck(at);
+        // Until the run's first lantern lights (it drops after the arrival) the arrival point is dark but nobody drowns.
+        bool safe = player.PlayerLife == 0 || run.Phase == DeepwaterRun.RunPhase.Ended || run.Board.OnDeck(at) || run.AwaitingFirstLight;
         bool lit = !safe && run.InLight(at, now);
 
         if (lit != (diver.LightBuff != 0))

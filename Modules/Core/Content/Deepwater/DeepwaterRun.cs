@@ -10,6 +10,10 @@ internal sealed class DeepwaterRun
     /// rate_b) and the instance time it was sent at, its drop animation (1-3) and its place in the placing order.</summary>
     public sealed record Lantern(uint Id, int X, int Y, float A, float RateA, float B, float RateB, double SetAt, int Drop, int Order)
     {
+        /// <summary>When its light starts (instance seconds): its drop clip's <c>light</c> event
+        /// (<see cref="DeepwaterLanterns.LightDelay"/> after it is placed). No light before.</summary>
+        public double LitAt { get; init; }
+
         /// <summary>The task data as the client reads it (4 × f32 LE).</summary>
         public byte[] TaskData()
         {
@@ -41,6 +45,7 @@ internal sealed class DeepwaterRun
         /// lerp(10, BaseLanternRadius, clamp01(a)·(0.6 + 0.4·clamp01(b))); 0 once a reaches 0 (the task ends).</summary>
         public double Radius(double now)
         {
+            if (now < LitAt) return 0;
             double t = Math.Max(0, now - SetAt);
             double a = A - RateA * t;
             if (a <= 0) return 0;
@@ -70,6 +75,12 @@ internal sealed class DeepwaterRun
     public bool OwnerEntered { get; set; }
     public RunPhase Phase { get; set; } = RunPhase.Exploring;
     public readonly List<Lantern> Lanterns = [];
+    /// <summary>Lanterns placed whose drop clip has not reached its <c>light</c> event: created without their light task,
+    /// which they get when it does (DeepwaterModule.LanternLit).</summary>
+    public readonly HashSet<uint> Unlit = [];
+    /// <summary>The run's first lantern has not lit yet (it drops after the owner's arrival): until it does nobody drowns,
+    /// as the arrival point is dark.</summary>
+    public bool AwaitingFirstLight { get; set; }
     /// <summary>Lanterns placed by the player (the first, free one is not counted).</summary>
     public int Placed { get; set; }
     public int Total { get; set; }
