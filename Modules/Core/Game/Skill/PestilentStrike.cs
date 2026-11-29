@@ -7,7 +7,8 @@ public static partial class Game
     const int PestilentStrikeRadius = 27;
     const string PestilentStrikeNova = "Metadata/Effects/Spells/mamba_strike/mamba_nova.ao";
 
-    sealed record PestilentMark(Player Caster, double Until, double Seconds, int Radius, int PoisonPercentPerMinute);
+    sealed record PestilentMark(Player Caster, double Until, double Seconds, int Radius, int PoisonPercentPerMinute,
+        KillLootSupport Loot);
     static readonly RuleTable<SpawnedMonster, PestilentMark> PestilentMarks = new();
     static readonly RuleTable<GameArea, Dictionary<uint, AreaChaosDot>> PestilentDots = new();
 
@@ -30,7 +31,7 @@ public static partial class Game
             player.Area.Buffs.Clear(id, PestilentStrikeMarkRow, previous.Caster.Id);
         int radius = SkillRadius(player, PestilentStrikeRadius, skill, spell: false, effect, playerStats);
         double rate = monster.RecipientDebuffRate;
-        PestilentMarks.AddOrUpdate(monster, new(player, now + markTime / rate, damageTime, radius, percent));
+        PestilentMarks.AddOrUpdate(monster, new(player, now + markTime / rate, damageTime, radius, percent, KillLootSupport.Read(skill)));
         player.Area.Buffs.Set(id, new(PestilentStrikeMarkRow, player.Id, U68: Buff.Seconds(markTime), F6c: (float)rate));
     }
 
@@ -62,7 +63,7 @@ public static partial class Game
             return;
         double dps = death.Remaining * mark.PoisonPercentPerMinute / 6000d;
         var at = monster.Walk.Position(death.At);
-        var cast = new MonsterContagion.Cast(dps, mark.Seconds, mark.Radius, Caster: mark.Caster);
+        var cast = new MonsterContagion.Cast(dps, mark.Seconds, mark.Radius, Caster: mark.Caster) { Loot = mark.Loot };
         var dots = PestilentDots.GetOrCreateValue(area);
         foreach (var (targetId, target) in area.MonstersNear(at, mark.Radius))
         {

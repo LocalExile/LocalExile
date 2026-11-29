@@ -91,7 +91,7 @@ public static partial class Game
             int radius = SkillRadius(Player, 20, gem.Stats, spell: true, gem.Effect, caster);
             if (damage.DamagePerSecond > 0 && seconds > 0 && radius > 0)
                 AddDamageGround(Vector(aim), radius, seconds, DamageType.Chaos, damage.DamagePerSecond,
-                    Runtime.Now, desecrated: true);
+                    Runtime.Now, desecrated: true, loot: KillLootSupport.Read(gem.Stats));
         }
     }
 

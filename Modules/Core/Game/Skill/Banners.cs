@@ -8,7 +8,7 @@ public static partial class Game
 
     sealed record PlacedBanner(ushort Skill, SupportedGem Gem, GemSourceLifetimes.SourceLifetime Source, uint Object,
         ushort Row, (int X, int Y) At, int Radius, double Until, IReadOnlyDictionary<uint, int> Stats, double AuraEffect,
-        bool AffectsOwner, (double Interval, double Dps, double Duration) CorruptedBlood)
+        bool AffectsOwner, (double Interval, double Dps, double Duration, KillLootSupport Loot) CorruptedBlood)
     {
         public readonly HashSet<Player> Recipients = [];
         public double NextCorruptedBloodAt;
@@ -125,13 +125,13 @@ public static partial class Game
 
     static void StepBannerCorruptedBloodLocked(Player owner, PlacedBanner banner, double now)
     {
-        var (interval, dps, duration) = banner.CorruptedBlood;
+        var (interval, dps, duration, loot) = banner.CorruptedBlood;
         if (interval <= 0 || now < banner.NextCorruptedBloodAt || dps <= 0 || duration <= 0) return;
         // Keep the placement cadence. After a late tick, apply once to the targets currently in range.
         banner.NextCorruptedBloodAt += (1 + Math.Floor((now - banner.NextCorruptedBloodAt) / interval)) * interval;
         foreach (var (id, target) in owner.Area.MonstersNear(banner.At, banner.Radius))
             if (CanInflictAreaCorruptedBlood(target) && Dist(banner.At, target.Walk.Position(now)) <= banner.Radius)
-                ApplyMonsterCorruptedBloodLocked(owner, id, target, banner.Skill, 1, dps, duration, now);
+                ApplyMonsterCorruptedBloodLocked(owner, id, target, banner.Skill, 1, dps, duration, now, loot);
     }
 
     static void EndBannerLocked(Player player, BannerState state, PlacedBanner banner, bool retiring = false)
@@ -225,7 +225,7 @@ public static partial class Game
                 uint id = player.TakeObjectId();
                 var at = player.Walk.Position(now);
                 double interval = Own(Stat.SupportBloodstainedBannerApplyCorruptedBloodEveryXMs) / 1000d;
-                (double Interval, double Dps, double Duration) blood = default;
+                (double Interval, double Dps, double Duration, KillLootSupport Loot) blood = default;
                 if (interval > 0)
                 {
                     int rate = Own(Stat.SupportBloodstainedBannerCorruptedBloodBasePhysicalDamageToDealPerMinutePerValour);
@@ -233,7 +233,7 @@ public static partial class Game
                     double debuffDuration = SkillDurationModifiers.Seconds(
                         Own(Stat.SupportBloodstainedBannerApplyCorruptedBloodDurationMs), stats.GetValueOrDefault, Own,
                         DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Buff);
-                    blood = (interval, dps, debuffDuration);
+                    blood = (interval, dps, debuffDuration, KillLootSupport.Read(gem.Stats));
                 }
                 var banner = new PlacedBanner(skill, gem, source, id, row, at, radius, now + duration, values, effect,
                     Own(Stat.AuraCannotAffectSelf) == 0, blood) { NextCorruptedBloodAt = now + interval };

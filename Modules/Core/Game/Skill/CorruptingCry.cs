@@ -2,7 +2,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    internal readonly record struct CorruptingCryBlood(ushort Skill, int Stacks, double Dps, double Duration);
+    internal readonly record struct CorruptingCryBlood(ushort Skill, int Stacks, double Dps, double Duration, KillLootSupport Loot);
 
     static void ReleaseCorruptingCryLocked(Player player, ushort skill, int effect, string effectId,
         IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> playerStats,
@@ -27,17 +27,18 @@ public static partial class Game
             return;
         }
 
+        var loot = KillLootSupport.Read(own);
         int stacks = Own(Stat.SupportCorruptingCryWarcryAppliesXStacksOfCorruptedBlood);
         if (stacks > 0)
         {
             foreach (var (id, target) in player.Area.MonstersNear(centre, radius))
                 if (CanInflictAreaCorruptedBlood(target) && Dist(centre, target.Walk.Position(now)) <= radius)
-                    ApplyMonsterCorruptedBloodLocked(player, id, target, skill, stacks, dps, duration, now);
+                    ApplyMonsterCorruptedBloodLocked(player, id, target, skill, stacks, dps, duration, now, loot);
         }
 
         int exertedStacks = Own(Stat.SupportCorruptingCryExertedAttackAppliesXStacksOfCorruptedBloodOnFirstHit);
         if (exertedStacks > 0 && CorruptingCryExerts(cry, effectId, strike: true, slam: true))
-            (cry.CorruptingCries ??= new(StringComparer.Ordinal))[effectId] = new(skill, exertedStacks, dps, duration);
+            (cry.CorruptingCries ??= new(StringComparer.Ordinal))[effectId] = new(skill, exertedStacks, dps, duration, loot);
         else
             cry.CorruptingCries?.Remove(effectId);
     }
@@ -67,6 +68,6 @@ public static partial class Game
         attack.CorruptingCryExerts = null;
         if (!CanInflictAreaCorruptedBlood(target)) return;
         foreach (var source in sources)
-            ApplyMonsterCorruptedBloodLocked(player, id, target, source.Skill, source.Stacks, source.Dps, source.Duration, now);
+            ApplyMonsterCorruptedBloodLocked(player, id, target, source.Skill, source.Stacks, source.Dps, source.Duration, now, source.Loot);
     }
 }

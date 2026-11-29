@@ -5,6 +5,15 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Bloodthirst uses the shared Low Life condition for added physical weapon damage and its quality bonus.
+- Item Rarity and Item Quantity on degeneration deaths follow the oldest active effect among ignite, bleed, poison,
+  Decay, Contagion, Essence Drain, damage auras and the ground from Caustic Arrow, Cold Snap, Creeping Frost, Vortex,
+  Flame Dash and Desecrate. Damaging Toxic Rain pods, Plague Bearer infection, Corrupting Fever stacks, Bane,
+  Soulrend and Pestilent Strike also participate.
+- Decay applies from supported hits and deals chaos damage over time for eight seconds. Repeated hits refresh it.
+- Innervate grants timed global added lightning damage when a supported hit kills a shocked enemy.
+- Bonechill increases cold damage taken while its chill lasts. Supported chilling areas remove that bonus on leave.
+- Multistrike reselects targets for the player's repeat swings using the first aim and targets picked earlier.
 - Arc and nova spell proxies use the supported skill and current time for enemy block and Overpowered.
 - Storm Call: each landing sets a marker that strikes when the duration ends and calls down the others.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
@@ -26,8 +35,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Generic Rage (#281), including effective-Rage scaling (`rage_effect_+%`) for per-Rage attack speed (Crave the Slaughter), armour, movement speed and stun threshold. Docs: [26](../docs/protocol/26-rage.md).
 - Berserk requires and drains Rage, scales its effects, and holds its cooldown until the buff ends.
 - Withering Step grants Elusive and Phasing, Withers each enemy once per use, and holds Blink recovery while active.
-- Plague Bearer stores damage from the caster's poisons and spends it on a moving chaos aura that returns to
-  incubation when depleted.
+- Plague Bearer displays its stored value in the native buff. Infection damage and drain use the value at the start
+  of infection. It returns to incubation when depleted.
 - Corrupting Fever applies stacking Corrupted Blood on the caster's hits and refreshes after enough Life is spent.
 - Energy Blade transforms active swords and preserves their sockets. Its lightning damage follows maximum Energy
   Shield, including fixed Life-based shield values.
@@ -116,6 +125,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Hex Master and Defiled Forces govern curse duration and ailment refresh.
   A completed manual curse can remove the player's active alternative elemental ailments as well.
   Firestorm schedules timed hits.
+- Ruthless melee attacks share one use counter across repeats, with separate hit, ailment and base stun bonuses.
+- Eldritch Blasphemy inflicts Malignant Madness after continuous aura exposure; overlapping auras do not stack.
 - Player curses (monster, strongbox, Harbinger, Doedre pillar, and map hexes) deduplicate per curse type so only the
   strongest active source applies; Temporal Chains uses its buff row, enforces the -75% action-speed cap and
   unaffected-by-Temporal-Chains protections, and updates walk speed on stat publication and removal.
@@ -258,6 +269,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Prismatic clones burst with their own radius and rolled element.
 - Venom Gyre catches returning blades, releases them with Whirling Blades and replenishes them during the Vaal buff.
 - Vaal souls (#308), Vaal Ground Slam's radial wave, Vaal Fireball, Vaal Spark and Vaal Discipline (allied recharge).
+  Vaal Sacrifice leaves up to one life and energy shield per use. Vaal Temptation replaces that use's prevention with
+  stacking physical damage over time.
   Docs: [27](../docs/protocol/27-vaal-souls.md),
   [Behemoth](../docs/game/behemoth.md).
 - Cold Snap and Royale Cold Snap leave chilled ground with cold damage over time and grant Frenzy Charges according to
@@ -515,7 +528,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Locus Mine keeps close mines armed and aims detonated volleys at the player.
   Smoke Mine detonates once per sequence, teleports to the selected mine on a clear sight line, and releases two
   blinding clouds and a timed movement-speed buff. A blocked sight line still allows the clouds and buff.
-  Invention scales trap and mine damage by their age at the trigger.
+  Invention scales trap and mine area and damage for each whole second before triggering, including placed Contagion.
+  High-Impact Mine applies stacking double-damage chance against enemies in range of armed mines.
   Mine detonation orders eligible mines by distance to the targeted point.
   Blastchain scales damage by the number of mines already detonated in the same sequence.
   Fire Trap uses area-wide strongest burning ground. Fire Trap and Blasting have a base radius of 15 cells.

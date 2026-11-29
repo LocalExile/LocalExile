@@ -116,6 +116,7 @@ public static partial class Game
         {
             m.ForgetSource(player.Id);
             RemovePhysicalEnemyAuras(m, player);
+            ForgetMalignantMadnessSource(player, m, now);
             RemovePassiveEnemyAuraStats(m, player.Id);
             if (SetNearbyAsh(m, player.Id, false)) PresentCoveredInAshLocked(player.Area, m.ObjectId, m, now);
             if (m.TauntingPlayerId == player.Id)
@@ -587,7 +588,7 @@ public static partial class Game
         if (impurities is not null)
             foreach (var (row, until) in impurities) { hash.Add(row); hash.Add(until); }
         // A curse aura's application reads the player's stats.
-        foreach (var c in curses) { hash.Add(c.Aura.SkillId); hash.Add(c.Radius); }
+        foreach (var c in curses) { hash.Add(c.Aura.SkillId); hash.Add(c.Radius); hash.Add(c.MadnessSeconds); }
         if (curseStats is not null) hash.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(curseStats));
         return new(alive, auras, pride?.Buff, prideValues, fleshRadius, fleshPhysical, lightningEquals,
             ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, curseStats,
@@ -632,7 +633,11 @@ public static partial class Game
             {
                 if (player.Area.Monsters.TryGetValue(id, out var m))
                     StepMonsterDebuffsLocked(player, scope, steps, id, m, now, bytes, counts);
-                else if (steps.NearbyChills.Remove(id, out var departed)) steps.RemoveNearbyChill(departed, now);
+                else
+                {
+                    if (steps.NearbyChills.Remove(id, out var departed)) steps.RemoveNearbyChill(departed, now);
+                    if (player.Area.DormantMonsters.TryGetValue(id, out var dormant)) ForgetMalignantMadnessSource(player, dormant, now);
+                }
             }
             ReconcileBlinds(player, now, scope.CursedCorpses, scope.MarkBlind, counts);
             if (counts[0] + counts[1] > 0)
@@ -806,7 +811,7 @@ public static partial class Game
         ushort? prideBuff = living && scope.PrideBuff.HasValue && In(AuraCatalog.PrideBuffRow) ? scope.PrideBuff : null;
         int flesh = living && scope.FleshPhysical > 0 && In(FleshZone) ? scope.FleshPhysical : 0;
         StepPhysicalEnemyAuras(m, player, now, prideBuff, scope.PrideValues, flesh, scope.FleshRadius);
-        double wake = double.PositiveInfinity;
+        double wake = StepMalignantMadnessLocked(player, m, scope.Curses, now, living);
         // Doryani's Prototype: the monsters in its zone keep his lightning resistance until they leave it, he dies or
         // takes the chest off (a hash change re-steps everyone). Offset keeps 0% distinct from SetSourceValue's removal.
         m.SetSourceValue(player.Id, LightningResistEqualsYours,

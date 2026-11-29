@@ -28,30 +28,34 @@ static partial class Game
         var skill = SupportedSkill(player, skillId);
         bool frostBlades = IsFrostBlades(gem.Effect);
         bool wildStrike = IsWildStrike(gem.Effect);
-        double ruthless = RuthlessBlowMore(player, skillId, skill.Stats.GetValueOrDefault);
-        List<ExtraProjectileStrike>? extras = null;
+        var repeatTargets = CaptureMeleeRepeatTargets(player, skillId, skill, repeats, sequence, targetId, aim);
+        RuthlessUse ruthless = CaptureRuthlessUse(player, skillId, skill.Stats.GetValueOrDefault);
+        ((int X, int Y) Player, (int X, int Y) Centre)? rememberedEcho = null;
         byte[]? memoryBuff = null;
+        List<ExtraProjectileStrike>? CaptureExtras((int X, int Y) origin, MeleeRepeatAim primary, double at, bool first)
+        {
+            var (spirits, echo, buff) = StrikeExtrasLocked(player, skillId, gem.Effect, skill.Stats, origin, primary.At,
+                sequence, primary.Target, at, groundTarget: () => LightningStrikeTarget(player, origin, primary.At, 0, at,
+                    frostBlades ? FrostBladesReach(player, skill.Stats) : 0), exertedTargets: ancestralTargets, recordLocation: first);
+            if (first) (rememberedEcho, memoryBuff) = (echo, buff);
+            if (spirits.Count == 0 && rememberedEcho is null) return null;
+            var result = new List<ExtraProjectileStrike>(spirits.Count + 1);
+            foreach (uint id in spirits)
+                if (player.Area.Monsters.TryGetValue(id, out var monster))
+                {
+                    var cell = monster.Walk.Position(at);
+                    var towards = (ProjectileSession.Vector(cell) - ProjectileSession.Vector(origin)).Unit;
+                    // 0x141c9d7c0 places the copy eight cells behind its target, with per-axis rounding.
+                    var copy = (cell.X - (int)Math.Floor(towards.X * 8 + .5), cell.Y - (int)Math.Floor(towards.Y * 8 + .5));
+                    result.Add(new(id, copy, cell));
+                }
+            if (rememberedEcho is { } previous) result.Add(new(null, previous.Player, previous.Centre));
+            return result;
+        }
+        List<ExtraProjectileStrike>? extras = null;
         if (!wildStrike)
             using (ProjectileMutation(player, advance: false))
-            {
-                (var spirits, var echo, memoryBuff) = StrikeExtrasLocked(player, skillId, gem.Effect, skill.Stats, from, aim, sequence, targetId, now,
-                    groundTarget: () => LightningStrikeTarget(player, from, aim, 0, now,
-                        frostBlades ? FrostBladesReach(player, skill.Stats) : 0), exertedTargets: ancestralTargets);
-                if (spirits.Count > 0 || echo is not null)
-                {
-                    extras = new(spirits.Count + 1);
-                    foreach (uint id in spirits)
-                        if (player.Area.Monsters.TryGetValue(id, out var monster))
-                        {
-                            var at = monster.Walk.Position(now);
-                            var towards = (ProjectileSession.Vector(at) - ProjectileSession.Vector(from)).Unit;
-                            // 0x141c9d7c0 places the copy eight cells behind its target, with per-axis rounding.
-                            var origin = (at.X - (int)Math.Floor(towards.X * 8 + .5), at.Y - (int)Math.Floor(towards.Y * 8 + .5));
-                            extras.Add(new(id, origin, at));
-                        }
-                    if (echo is { } previous) extras.Add(new(null, previous.Player, previous.Centre));
-                }
-            }
+                extras = CaptureExtras(from, new(targetId, aim), now, first: true);
         if (memoryBuff is not null)
             session.World(player.Id, memoryBuff, $"0x01c1 player buff skill_location_memory for skill 0x{skillId:x4}");
 
@@ -61,16 +65,29 @@ static partial class Game
         for (int repeat = 0; repeat <= repeats; repeat++)
         {
             int index = repeat;
-            long contactAt = ProjectileRuntime.Time(acceptedAt + contact + repeat * duration);
+            double start = acceptedAt + repeat * duration;
+            long contactAt = ProjectileRuntime.Time(start + contact);
             bool RepeatValid() => Valid() && (index == 0 || player.ActionCount == action);
+            var swingFrom = from;
+            var swingAim = new MeleeRepeatAim(targetId, aim);
+            var swingExtras = extras;
+            bool aimedRepeat = false;
+            if (index > 0 && repeatTargets is not null)
+                ScheduleMeleeRepeatTarget(session, repeatTargets, index, start, RepeatValid, (selected, at) =>
+                {
+                    swingFrom = player.Walk.Position(at);
+                    swingAim = selected;
+                    aimedRepeat = true;
+                    if (!wildStrike) swingExtras = CaptureExtras(swingFrom, selected, at, first: false);
+                });
             if (wildStrike)
                 session.Schedule(contactAt, RepeatValid, () =>
-                    ReleaseWildStrike(player, session, skillId, gem, from, aim, targetId,
+                    aimedRepeat && swingAim.Target == 0 ? null : ReleaseWildStrike(player, session, skillId, gem, swingFrom, swingAim.At, swingAim.Target,
                         criticalRoll, sequence, index, cryExerted, ruthless, ancestralTargets, rallyingDamage, traumaUse));
             else
                 session.ScheduleContact(contactAt, RepeatValid, () =>
-                    ReleaseProjectileStrike(player, session, skillId, gem, from, aim, targetId, criticalRoll, sequence,
-                        index, cryExerted, ruthless, frostBlades, extras, ancestralTargets, rallyingDamage, traumaUse));
+                    ReleaseProjectileStrike(player, session, skillId, gem, swingFrom, swingAim.At, swingAim.Target,
+                        criticalRoll, sequence, index, cryExerted, ruthless, frostBlades, swingExtras, ancestralTargets, rallyingDamage, traumaUse, aimedRepeat));
         }
         return Task.CompletedTask;
     }
@@ -78,8 +95,8 @@ static partial class Game
     static void ReleaseProjectileStrike(Player player, ProjectileSession session, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint targetId, SkillCriticalRoll criticalRoll, ushort sequence,
-        int repeat, bool cryExerted, double ruthlessMore, bool frostBlades, List<ExtraProjectileStrike>? extras, int ancestralTargets, int? rallyingDamage,
-        TraumaUse? traumaUse)
+        int repeat, bool cryExerted, RuthlessUse ruthlessUse, bool frostBlades, List<ExtraProjectileStrike>? extras, int ancestralTargets, int? rallyingDamage,
+        TraumaUse? traumaUse, bool aimedRepeat)
     {
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
         var source = SupportedSkill(player, skillId);
@@ -90,7 +107,7 @@ static partial class Game
             && monster is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
             && (strike is not { } extra || ExtraStrikeCanReach(player, monster, extra, now, reach))
             ? new(id, monster.Walk.Position(now), session.ActorKey(id, monster), monster.StopRange) : default;
-        var primary = Contact(LightningStrikeTarget(player, from, aim, targetId, now, extraReach));
+        var primary = aimedRepeat && targetId == 0 ? default : Contact(LightningStrikeTarget(player, from, aim, targetId, now, extraReach));
         List<uint>? additionalTargets = null;
         ProjectileStrikeContact[]? additionalContacts = null;
         if (extras is { Count: > 0 })
@@ -113,7 +130,7 @@ static partial class Game
         var extraHits = additionalTargets is { Count: > 0 } ? new HashSet<uint>() : null;
         if (primary.Target != 0 || extraHits is not null)
         {
-            var melee = AreaSkillHitForUse(ruthlessMore, player, skillId, gem, from, primary.Target != 0 ? primary.At : aim,
+            var melee = AreaSkillHitForUse(ruthlessUse, player, skillId, gem, from, primary.Target != 0 ? primary.At : aim,
                 immediate: true, sequence: sequence, criticalRoll: criticalRoll, targetId: primary.Target,
                 radiusOverride: reach + primary.StopRange, damageMore: more,
                 singleStrikeTarget: primary.Target, onHit: target =>

@@ -65,6 +65,7 @@ public static partial class Game
         int radius = SkillArea.Radius(7, key => stats.GetValueOrDefault(key), spell: true);
         double dps = FireSpellGroundDps(own, caster, stats, seconds, own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute));
         if (dps <= 0 || seconds <= 0 || radius <= 0) return;
+        var loot = KillLootSupport.Read(own);
 
         void Commit(GameArea area)
         {
@@ -73,7 +74,7 @@ public static partial class Game
             {
                 var session = ProjectilesFor(player);
                 if (session.Active)
-                    session.AddBurningGroundSegment(new(from.X, from.Y), new(to.X, to.Y), radius, seconds, dps, ProjectileRuntime.Time(now));
+                    session.AddBurningGroundSegment(new(from.X, from.Y), new(to.X, to.Y), radius, seconds, dps, ProjectileRuntime.Time(now), loot);
             }
         }
         var area = player.Area;
@@ -86,13 +87,16 @@ public static partial class Game
         enum FlameWallBurn { None, Primary, Secondary }
 
         sealed record DamageGround(ProjectileSession Source, ProjectileVector Centre, double Radius, long Start, long End,
-            DamageType Type, double Dps, Visual? Visual, uint ChillSource, IReadOnlyDictionary<uint, int>? ChillStats)
+            DamageType Type, double Dps, Visual? Visual, uint ChillSource, IReadOnlyDictionary<uint, int>? ChillStats,
+            KillLootSupport? Loot)
         {
             public readonly HashSet<SpawnedMonster> Chilled = [];
             public ProjectileVector CurrentCentre = Centre;
             public ProjectileVector? SegmentEnd { get; init; }
             public GroundMovement? Movement { get; init; }
             public bool Desecrated { get; init; }
+            public readonly Dictionary<SpawnedMonster, (long Start, long Through)>? Contacts = Loot.HasValue ? [] : null;
+
             public long End { get; set; } = End;
             public long Linger { get; init; }
             public FlameWallBurn WallBurn { get; init; }
@@ -142,6 +146,22 @@ public static partial class Game
         static readonly long DamageGroundInterval = ProjectileRuntime.QuantaPerSecond / 10;
         GameArea? damageGroundArea;
         bool groundFallbackScheduled;
+
+        internal static DegenLootSource? EarliestDamageGroundLootAt(GameArea area, SpawnedMonster monster, double at)
+        {
+            if (!DamageGroundsByArea.TryGetValue(area, out var state) || state.Grounds.Count == 0) return null;
+            long sample = ProjectileRuntime.Time(at);
+            var point = Vector(monster.Walk.Position(at));
+            DegenLootSource? earliest = null;
+            foreach (var ground in state.Grounds)
+                if (ground.Loot is { } loot && ground.Contacts is { } contacts && contacts.TryGetValue(monster, out var contact)
+                    && contact.Start <= sample && ActiveDamageGround(ground)
+                    && (sample < ground.End && GroundCoversPoint(ground, point)
+                        || ground.Residue is { } residue && residue.TryGetValue(monster, out var mark)
+                            && mark.Since <= sample && sample < mark.Until))
+                    earliest = DegenLootSource.Earliest(earliest, new(contact.Start / (double)ProjectileRuntime.QuantaPerSecond, loot));
+            return earliest;
+        }
 
         static bool ActiveDamageGround(DamageGround ground) => ground.Source.Active
             && (ground.Placement is not { } placement || !placement.Cancelled && ground.Source.Player.PlayerLife > 0)
@@ -211,11 +231,12 @@ public static partial class Game
             EndGlacialCageAuraChill(monster, ground.Source.Player.Id, ground.ChillSource, now);
         }
 
-        internal void PlaceCausticCloud(ProjectileVector centre, ProjectileOffense.CausticCloudSpec spec) =>
-            PlaceDamageGround(centre, spec.Radius, spec.Duration, DamageType.Chaos, spec.Dps, Runtime.Now, spec.ArtVariation);
+        internal void PlaceCausticCloud(ProjectileVector centre, ProjectileOffense.CausticCloudSpec spec, KillLootSupport loot) =>
+            PlaceDamageGround(centre, spec.Radius, spec.Duration, DamageType.Chaos, spec.Dps, Runtime.Now, spec.ArtVariation, loot: loot);
 
         internal void PlaceDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
-            double dps, long start, int artVariation = 0, IReadOnlyDictionary<uint, int>? chillStats = null, double linger = 0)
+            double dps, long start, int artVariation = 0, IReadOnlyDictionary<uint, int>? chillStats = null,
+            double linger = 0, KillLootSupport? loot = null)
         {
             if (radius <= 0 || seconds <= 0 || dps <= 0 && chillStats is null) return;
             Visual? visual = null;
@@ -242,12 +263,18 @@ public static partial class Game
                 }, wake: true);
             }
             AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats,
-                linger: ProjectileRuntime.Time(linger));
+                linger: ProjectileRuntime.Time(linger), loot: loot);
         }
 
         internal void AddBurningGroundSegment(ProjectileVector from, ProjectileVector to, double radius,
-            double seconds, double dps, long start) =>
-            AddDamageGround(from, radius, seconds, DamageType.Fire, dps, start, segmentEnd: to);
+            double seconds, double dps, long start, KillLootSupport loot) =>
+            AddDamageGround(from, radius, seconds, DamageType.Fire, dps, start, segmentEnd: to, loot: loot);
+
+        internal void AddChillingGround((int X, int Y) centre, int radius, double seconds, IReadOnlyDictionary<uint, int> stats)
+        {
+            if (Active && radius > 0 && seconds > 0)
+                AddDamageGround(Vector(centre), radius, seconds, DamageType.Cold, dps: 0, Runtime.Now, chillStats: stats);
+        }
 
         // The placed object already renders the ground. Only its damage joins the area-wide burning ground group.
         internal void AddPlacedBurningGround(PlacedSkills.Ground placement) =>
@@ -258,7 +285,7 @@ public static partial class Game
             double dps, long start, Visual? visual = null, IReadOnlyDictionary<uint, int>? chillStats = null,
             GroundMovement? movement = null, bool desecrated = false, ProjectileVector? segmentEnd = null,
             long linger = 0, FlameWallBurn wallBurn = FlameWallBurn.None, PlacedSkills.Ground? placement = null,
-            SiphoningLinks? siphoning = null)
+            SiphoningLinks? siphoning = null, KillLootSupport? loot = null)
         {
             var area = Player.Area;
             var state = DamageGroundsByArea.GetOrCreateValue(area);
@@ -276,7 +303,7 @@ public static partial class Game
                     RemoveDamageGround(area, oldest);
                 }
             }
-            var ground = new DamageGround(this, centre, radius, start, end, type, dps, visual, chillSource, chillStats)
+            var ground = new DamageGround(this, centre, radius, start, end, type, dps, visual, chillSource, chillStats, loot)
             {
                 Movement = movement, Desecrated = desecrated, SegmentEnd = segmentEnd, Linger = linger, WallBurn = wallBurn,
                 Placement = placement,
@@ -373,9 +400,17 @@ public static partial class Game
         {
             public readonly SpawnedMonster Monster = monster;
             public DamageGround? Fire, Cold, Chaos, Physical, Desecrated, WallPrimary, WallSecondary, Siphoning;
+            public DegenLootSource? Loot;
 
-            public void Consider(DamageGround ground)
+            public void Consider(DamageGround ground, long from, long to)
             {
+                if (ground.Contacts is { } contacts && ground.Loot is { } loot)
+                {
+                    // Entering the patch starts a new effect on this monster. A continuous exposure keeps its age.
+                    long start = contacts.TryGetValue(Monster, out var contact) && contact.Through == from ? contact.Start : from;
+                    contacts[Monster] = (start, to);
+                    Loot = DegenLootSource.Earliest(Loot, new(start / (double)ProjectileRuntime.QuantaPerSecond, loot));
+                }
                 switch (ground.Type)
                 {
                     case DamageType.Fire:
@@ -457,10 +492,10 @@ public static partial class Game
                     {
                         uint owner = ground.Source.Player.Id;
                         var applied = monster.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, ground.ChillSource, chillLeft, at,
-                            key => chill.GetValueOrDefault(key), key => monster.Effects[key],
+                            key => PanelStats.Of(key, chill.GetValueOrDefault), key => monster.Effects[key],
                             linked is null && chill.GetValueOrDefault(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var magnitude
                                 ? magnitude : null,
-                            coldTakenFromChill: linked is null && chill.GetValueOrDefault(Stat.KeystoneColdPurist) != 0, owner: owner);
+                            coldTakenFromChill: linked is null && ChillingAreaIncreasesColdTaken(chill), owner: owner);
                         if (applied is { } effect)
                         {
                             ground.Chilled.Add(monster);
@@ -479,12 +514,15 @@ public static partial class Game
                         ground.Mark(id, monster, to);
                     Expose(id, monster, ground);
                 }
+                if (ground.Contacts is { } contacts)
+                    foreach (var (monster, contact) in contacts)
+                        if (contact.Through != to) contacts.Remove(monster);
             }
 
             void Expose(uint id, SpawnedMonster monster, DamageGround ground)
             {
                 if (!exposures.TryGetValue(id, out var exposure)) exposures.Add(id, exposure = new(monster));
-                exposure.Consider(ground);
+                exposure.Consider(ground, from, to);
             }
 
             foreach (var (id, exposure) in exposures)
@@ -526,6 +564,7 @@ public static partial class Game
                 if (stage) CommitProjectileBossStage(source, id, monster, to);
                 if (life == 0)
                 {
+                    if (exposure.Loot is { } loot) RecordDegenLoot(area, monster, at, loot);
                     SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
                     if (DotDeathKind(monster, life) is var deathKind && deathKind != InstanceProtocol.DeathKindNormal)
                         source.World(id, InstanceProtocol.LifeUpdate(id, life, u2c: deathKind,
