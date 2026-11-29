@@ -17,6 +17,13 @@ public sealed class DeliriumMirrorEncounter
     public const string MirrorPath = "Metadata/MiscellaneousObjects/Affliction/AfflictionInitiator";
     const string StateKey = "Delirium.Mirror";
     const int ActivationRadius = 12;
+    // The mirror stands at least this far from the arrival: the closest mirror in the official recordings is 89
+    // cells away (4 maps), and 80 sits just under it.
+    const int MirrorMinDistance = 80;
+    // Half-side of the window ReachableWindow floods: the farthest probe the far loop can make is
+    // MirrorMinDistance + 15 (95), and AreaLayout.Near can move it up to one more ring (20) in either axis,
+    // so no candidate sits more than 115 cells from the arrival in either axis; 120 leaves 5 cells of margin.
+    const int ReachWindowRadius = 120;
     const float WaveStart = -1.8f;
     const float OutOfFogGraceSeconds = 5f;
     const int MaxActiveMonsters = 28;
@@ -421,19 +428,108 @@ public sealed class DeliriumMirrorEncounter
 
     // ---- presentation ------------------------------------------------------------------------------------------------
 
+    // Reused per thread by ReachableWindow: the window's walkable cells, the flood's seen set, and the flood
+    // queue (window-local indices). Each holds at most (2 * ReachWindowRadius + 1)^2 = 58,081 entries and is
+    // allocated once per thread, so a PickMirrorSpot call allocates ~0 after the first call on that thread.
+    [ThreadStatic] static bool[]? t_reachWalkable;
+    [ThreadStatic] static bool[]? t_reachSeen;
+    [ThreadStatic] static int[]? t_reachQueue;
+
     static (int X, int Y) PickMirrorSpot(AreaLayout layout, Random rng)
     {
+        // Near alone cannot promise a usable cell: it returns the probe unchanged when no floor is within rings
+        // 6..20, and a probe 80+ cells out can sit off the grid or in a wall. A candidate counts only when it is
+        // in the window, on floor, and in the arrival's reachability table: one flood from the arrival over the
+        // window, with the same walk test (the layout's Walkable, or everything when there is no walk map) and
+        // the same 8 neighbours as AreaPopulation.Reachable, so a diagonal squeeze counts the same way there.
+        // A point whose only route leaves the window counts as unreachable (safe side: the mirror then falls
+        // back to a nearer usable cell instead of standing where the player cannot walk).
+        var reach = ReachableWindow(layout);
+        bool Reachable((int X, int Y) cell) => reach is { } r
+            && (uint)(cell.X - r.X0) < (uint)r.W && (uint)(cell.Y - r.Y0) < (uint)r.H
+            && r.Seen[(cell.Y - r.Y0) * r.W + (cell.X - r.X0)];
         double baseAngle = rng.NextDouble() * Math.PI * 2;
+        (int X, int Y) best = default;
+        long bestDistSq = -1;
+        for (int attempt = 0; attempt < 24; attempt++)
+        {
+            double a = baseAngle + attempt * (Math.PI / 6);
+            int dist = MirrorMinDistance + (attempt % 4) * 5;
+            var candidate = layout.Near((layout.SpawnX + (int)Math.Round(Math.Cos(a) * dist),
+                layout.SpawnY + (int)Math.Round(Math.Sin(a) * dist)));
+            if (!Reachable(candidate)) continue;
+            long dx = candidate.X - layout.SpawnX, dy = candidate.Y - layout.SpawnY;
+            long distSq = dx * dx + dy * dy;
+            if (distSq >= (long)MirrorMinDistance * MirrorMinDistance) return candidate;
+            if (distSq > bestDistSq) (best, bestDistSq) = (candidate, distSq);
+        }
+        // No cell 80+ away: the farthest usable one, so the mirror still stands on floor the player can reach.
+        if (bestDistSq >= 0) return best;
+        // No usable cell that far out at all: the old close placement, 16..31 cells out and at least 8 away,
+        // again only on a usable cell.
         for (int attempt = 0; attempt < 24; attempt++)
         {
             double a = baseAngle + attempt * (Math.PI / 6);
             int dist = 16 + (attempt % 4) * 5;
             var candidate = layout.Near((layout.SpawnX + (int)Math.Round(Math.Cos(a) * dist),
                 layout.SpawnY + (int)Math.Round(Math.Sin(a) * dist)));
-            int dx = candidate.X - layout.SpawnX, dy = candidate.Y - layout.SpawnY;
-            if (dx * dx + dy * dy >= 64) return candidate;
+            long dx = candidate.X - layout.SpawnX, dy = candidate.Y - layout.SpawnY;
+            if (Reachable(candidate) && dx * dx + dy * dy >= 64) return candidate;
         }
-        return layout.Near((layout.SpawnX + 14, layout.SpawnY + 10));
+        // Nothing usable anywhere near the arrival: the arrival itself, the one cell the player is known to stand
+        // on, so the mirror is at least on floor the player can reach (and within activation range).
+        return (layout.SpawnX, layout.SpawnY);
+    }
+
+    // One flood from the arrival over the window around it, in window-local coordinates. The walk test and the
+    // neighbour rule are AreaPopulation.Reachable's (MonsterPacks.cs): a cell counts when the layout's Walkable
+    // says so, and the flood steps to all 8 neighbours, so a diagonal squeeze counts. Differences from Reachable:
+    // the window instead of the whole map (a route that leaves the window is not followed), and no area-transition
+    // gates (Reachable's localTransitions: there is no gate to cross inside one window, and the mirror only needs
+    // the arrival's own floor). Null when the arrival itself is not a walkable cell, as in Reachable.
+    static (int X0, int Y0, int W, int H, bool[] Seen)? ReachableWindow(AreaLayout layout)
+    {
+        const int diameter = 2 * ReachWindowRadius + 1; // 241
+        int x0 = Math.Max(0, layout.SpawnX - ReachWindowRadius);
+        int y0 = Math.Max(0, layout.SpawnY - ReachWindowRadius);
+        int x1 = Math.Min(layout.GridW - 1, layout.SpawnX + ReachWindowRadius);
+        int y1 = Math.Min(layout.GridH - 1, layout.SpawnY + ReachWindowRadius);
+        int w = x1 - x0 + 1, h = y1 - y0 + 1;
+        if (w <= 0 || h <= 0) return null;
+        t_reachWalkable ??= new bool[diameter * diameter];
+        t_reachSeen ??= new bool[diameter * diameter];
+        t_reachQueue ??= new int[diameter * diameter];
+        var walkable = t_reachWalkable;
+        var seen = t_reachSeen;
+        var queue = t_reachQueue;
+        Func<int, int, bool> walk = layout.Walkable ?? ((_, _) => true);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) walkable[y * w + x] = walk(x0 + x, y0 + y);
+        int ax = layout.SpawnX - x0, ay = layout.SpawnY - y0;
+        if ((uint)ax >= (uint)w || (uint)ay >= (uint)h || !walkable[ay * w + ax]) return null;
+        Array.Clear(seen, 0, w * h);
+        int head = 0, tail = 0;
+        seen[ay * w + ax] = true;
+        queue[tail++] = ay * w + ax;
+        while (head < tail)
+        {
+            int i = queue[head++], x = i % w, y = i / w;
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                int ny = y + dy;
+                if ((uint)ny >= (uint)h) continue;
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = x + dx;
+                    if ((uint)nx >= (uint)w) continue;
+                    int j = ny * w + nx;
+                    if (seen[j] || !walkable[j]) continue;
+                    seen[j] = true;
+                    queue[tail++] = j;
+                }
+            }
+        }
+        return (x0, y0, w, h, seen);
     }
 
     static IReadOnlyList<string> MirrorComponents() =>

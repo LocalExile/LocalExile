@@ -358,6 +358,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) §12.
 - Passive-granted skills and Summon Elemental Relic.
   Docs: [11](../docs/protocol/11-skills.md) §13, [Paladin](../docs/game/paladin.md).
+- Critical hits summon wolves from Pack Mentality or the Cleave/Reave weapon passive, and tigers from Huntleader.
+- Item and passive Raise Spiders share nearby corpse selection, including corpses removed from the live monster index.
+- The Shattered Divinity ascendancy passive summons the Greater Harbinger of Directions with its projectile buffs.
 - Equipment-granted Bear Trap, Wintertide Brand, Decoy Totem, Smite, Frostblink, Summon Stone Golem, Convocation,
   Enduring Cry and Intimidating Cry use their existing skill actions. A restored golem retains its equipment source.
 - Bloodbond's Blood Offering consumes up to four corpses and grants minion damage and life regeneration
@@ -456,6 +459,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Equipment modifiers scale from final attributes, Oskarm uses final Accuracy for attack critical chance and
   its item-local Assassin's Mark level for qualifying hits by the wearer, and
   Mask of the Stitched Demon uses full maximum Energy Shield for Life regeneration.
+  Deathmarked triggers level 30 Assassin's Mark from the player's qualifying attack critical strikes.
 - Blink Arrow and Mirror Arrow create their clones at arrow contact, with the native attack and projectile timing.
   Blink Arrow, including the Royale gem in an existing save, moves the player in the same update and leaves its clone
   at departure.
@@ -463,6 +467,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Lightning Warp queues teleports and hits both endpoints.
   Bodyswap selects a corpse first on an untargeted cast and uses the explicit valid target when selected.
   Both ends deal spell damage and a consumed corpse adds a separate fire hit.
+- Misty Reflection backs away from the aim and leaves a taunting copy. A hostile hit or damaging ailment that kills
+  the copy applies its four-second area debuff. The copy wears the player's equipment and uses the native mist visual.
 - Instant skills, shared Blink and Guard cooldowns (a guard skill cast from the bar as well as one a trigger releases),
   opt-in warcry sharing and cost admission, Bladefall of Trarthus and both Frostblink hit and chill areas, with clear
   landings across terrain gaps, walk-only door crossing (prison grates via layer-1 sight barriers) while stopping before
@@ -606,12 +612,13 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Blade Trap and its variants sweep with two blades, with their own rotation count or duration and a shared
   per-target hit interval.
 - Hexes and marks: Punishment Debilitate, Alchemist's/Sniper's/Poacher's Marks, Mark on Hit, Impending Doom,
-  Cursed Ground, Hextoad Bursting Toad and Royale hexes/marks.
+  Cursed Ground, Hex Bloom's on-death transfer, Hextoad Bursting Toad and Royale hexes/marks.
   Docs: [11](../docs/protocol/11-skills.md) §12.
 - Totems: Rejuvenation, Arc, projectile spells, supported summons, ballistas, Shockwave, Devouring and Decoy Totem
   (ordinary monster AI), with totem limit, range, duration and Lockstep placement timing. Eligible placements can summon
   two totems. Skill bars without a saved attack-in-place mask use each bound skill's default.
 - Devouring Totem gives the owner Life and Mana leech instances at its gem values for each corpse consumed.
+- Transfusion grants the closest nearby non-capped minion a Soul Eater stack per 200 Life spent on supported spells.
 - Retained Royale Rejuvenation Totem gems grant the regeneration aura at their own per-level rate.
 - Retained Royale Artillery Ballista gems place a bow totem whose mortar volley uses the gem's own arrow count and
   range.

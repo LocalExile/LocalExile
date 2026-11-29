@@ -223,6 +223,13 @@ public static partial class Game
         var ghorr = CastingGhorrSpell(player, skillId);
         var beidat = CastingBeidatSpell(player, skillId);
         Action? completed = intensity is null ? null : intensity.Complete;
+        bool gluttony = !attack && SupportedSkill(player, skillId).Stats.GetValueOrDefault(Stat.GainXWildshardStacksOnCast) > 0;
+        // The first release completes the cast. Echoes and Unleash reoccurrences do not grant stacks.
+        Action? firstCompleted = gluttony ? () =>
+        {
+            completed?.Invoke();
+            GainGluttonyOnCast(player, skillId);
+        } : completed;
         for (int release = 0; release <= repeats + seals; release++)
         {
             int ordinal = Math.Max(0, release - seals);
@@ -239,9 +246,9 @@ public static partial class Game
                     return ClientDrawnVolley(player, session, skillId, gem,
                         CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, sequence, (uint)left, delay,
                             cryExerted: cryExerted, sacrifice: sacrifice, repeat: ordinal, reoccurrenceMore: more,
-                            hitAndAilmentMore: beidatMore, rallyingDamage: rallyingDamage),
+                            hitAndAilmentMore: beidatMore, rallyingDamage: rallyingDamage, allowDisgorge: gluttony),
                         sequence, (uint)left);
-                }, completed);
+                }, release == 0 ? firstCompleted : completed);
         }
         return Task.CompletedTask;
     }
@@ -351,7 +358,7 @@ public static partial class Game
         if (profile.NativeVolley?.Angles is not null) return profile;
         if (get(Stat.SupportParallelProjectileNumberOfPointsPerSide) == 0 && get(Stat.RandomProjectileDirection) != 0)
             return profile with { NativeVolley = new() { Angles = RandomVolleyAngles(sequence, profile.Count, emitter ?? player.Id, aim, repeatsLeft) } };
-        // 0x141bb5e80 (the Disgorge nova and the action's own flags are not tracked here).
+        // 0x141bb5e80: the profile carries any nova already admitted by the release recipe.
         return NativeVolley(profile, get);
     }
 
@@ -401,7 +408,8 @@ public static partial class Game
         SkillCriticalRoll criticalRoll, AttackHand? weaponHand, ushort sequence = 0, uint repeatsLeft = 0, double releaseDelay = 0,
         TotemState.Totem? totem = null, bool cryExerted = false, int repeat = 0, SacrificeUse? sacrifice = null, double reoccurrenceMore = 1,
         (int X, int Y)? from = null, SupportedGem? capturedSkill = null, double hitAndAilmentMore = 1, int otherWarcryExertions = 0,
-        int? rallyingDamage = null, bool fromMirage = false, bool seismicExerted = false, bool ancestralExerted = false)
+        int? rallyingDamage = null, bool fromMirage = false, bool seismicExerted = false, bool ancestralExerted = false,
+        bool allowDisgorge = false)
     {
         // from: where a placed trap or mine stands, when it and not the player releases the skill.
         // A delayed release reads current combat state once, independently of the input handler's earlier snapshot.
@@ -429,11 +437,12 @@ public static partial class Game
             }
         }
         int extraBeidatProjectiles = CastingBeidatSpell(player, skillId)?.Projectiles ?? 0;
+        int disgorgeProjectiles = allowDisgorge ? DisgorgeProjectiles(player, own) : 0;
         var placed = from is not null ? PlacedKind(admittedGem) : default;
         int extraPlacedChains = placed.Trap || placed.Mine ? merged.GetValueOrDefault(Stat.TrapMineSkillNumOfAdditionalChains) : 0;
         int Get(uint k) => k switch
         {
-            Stat.NumberOfAdditionalProjectiles => merged.GetValueOrDefault(k) + extraBeidatProjectiles,
+            Stat.NumberOfAdditionalProjectiles => merged.GetValueOrDefault(k) + extraBeidatProjectiles + disgorgeProjectiles,
             Stat.NumberOfAdditionalChainsForProjectiles => ActorScale.Add(k, merged.GetValueOrDefault(k), extraPlacedChains),
             _ => merged.GetValueOrDefault(k),
         };
@@ -488,8 +497,10 @@ public static partial class Game
         // 3.29.3c client spawn forward offset (0x141ba7840 -> 0x141ba7c30): 30 world units (~2.76 cells) unless
         // projectile_uses_contact_position, projectile_firing_forward_distance_override, or projectiles_not_offset applies.
         double ahead = NativeProjectileForwardCells(Get, release, IsLightningStrike(gem.Effect));
-        bool radialRelease = extraBeidatProjectiles > 0
-            || SkillsFor(player).EffectId(gem.Effect) == "SoulrendAltY" && profile.SequentialDelay > 0;
+        bool disgorgeNova = disgorgeProjectiles > 0 && Get(Stat.SupportParallelProjectileNumberOfPointsPerSide) == 0
+            && Get(Stat.RandomProjectileDirection) == 0;
+        bool radialRelease = extraBeidatProjectiles > 0 || disgorgeNova
+            || effect == "SoulrendAltY" && profile.SequentialDelay > 0;
         // A point closer than the muzzle must not end up behind the released projectile.
         if (!radialRelease && totem is null && from is null && ahead > 0)
             origin += direction * Math.Min(ahead, (target - origin).Length / 2);
@@ -504,7 +515,7 @@ public static partial class Game
             profile = profile with { Speed = Math.Max(0.001, flight / untilLanding) };
         }
         if (!spell) profile = NativeVolley(profile, Get, sequence, target - origin, totem?.Id ?? player.Id, repeatsLeft);
-        else if (extraBeidatProjectiles > 0 && profile.NativeVolley?.Angles is null)
+        else if ((extraBeidatProjectiles > 0 || disgorgeNova) && profile.NativeVolley?.Angles is null)
             profile = profile with { NativeVolley = new() { Nova = true } };
         int variation = SkillArtVariation(player, gem.Gem);
         profile = profile with { Id = Art.Projectile(profile.Id, variation) };

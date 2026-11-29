@@ -100,7 +100,14 @@ public static partial class Game
                 DeathKind: DotDeathKind(m, m.Life)));
         if (m.Life == 0 || !GolemCurrent(player, golem))
         {
-            if (m.Life == 0 && GolemCurrent(player, golem)) GolemDieLocked(player, golem, to);
+            if (m.Life == 0 && GolemCurrent(player, golem))
+            {
+                // These ailments on owned fighters come from hostile contact. Keep self-damage and expiry out.
+                if (golem.Definition.Id == MistyReflectionEffect && (fire > 0 || bleed > 0 || poison > 0)
+                    && legion == 0 && blessing == 0 && whispers == 0 && spiritSelfDamage == 0)
+                    MistyReflectionKilled(player, golem, lastDamageAt ?? to);
+                GolemDieLocked(player, golem, to);
+            }
             return;
         }
         if (MinionInstabilityLocked(player, golem, to)) return;

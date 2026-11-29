@@ -10,6 +10,7 @@ public sealed class SkillCriticalRoll(int extraRolls)
     internal bool AmbushExerted { get; private set; }
     internal int AmbushBaseCrit { get; private set; }
     internal int AmbushCritMultiplier { get; private set; }
+    internal List<Game.CorruptingCryBlood>? CorruptingCryExerts { get; set; }
 
     internal void SetAmbush(int baseCrit, int multiplier)
     {

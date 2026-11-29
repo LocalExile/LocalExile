@@ -451,6 +451,7 @@ public static partial class Game
             }
             else if (effectId == "BattlemagesCry")
                 GrantBattlemagesCryExertsLocked(player, skillId, own, playerStats);
+            ReleaseCorruptingCryLocked(player, skillId, effect, effectId, own, playerStats, here, radius, now);
             if (bonespire is not null)
                 TriggerBonespireLocked(player, skillId, bonespire, here, now);
             var warriors = skillId != 0 && IsGeneralsCry(player, effect)

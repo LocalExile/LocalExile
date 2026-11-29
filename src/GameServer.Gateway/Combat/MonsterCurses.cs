@@ -2,6 +2,8 @@
 public sealed class MonsterCurses(Action? changed = null)
 {
     public sealed record EndTrigger(ushort Skill, int Effect, GemSourceLifetimes.SourceLifetime Source);
+    public sealed record HexTransfer(string Effect, double Radius, IReadOnlyDictionary<uint, int> SkillStats,
+        IReadOnlyDictionary<uint, int> CasterStats, int AddedEffect, double EffectMultiplier);
 
     public sealed record Curse(uint Caster, string Effect, ushort Skill, ushort Row, ushort Buff,
         double Applied, double Until, bool Aura, bool Mark, IReadOnlyDictionary<uint, int> Stats)
@@ -9,6 +11,7 @@ public sealed class MonsterCurses(Action? changed = null)
         public bool RemainsOnDeath { get; init; }
         public int CursedDamageTaken { get; init; }
         public int TransferChance { get; init; }
+        public HexTransfer? Transfer { get; init; }
         public bool PreventsCriticalStrikes { get; init; }
         public double Rate { get; init; } = 1;
         public bool UsesBaseExpiryRate { get; init; }
@@ -24,6 +27,7 @@ public sealed class MonsterCurses(Action? changed = null)
     public readonly Dictionary<(uint Caster, string Effect), Curse> Presented = [];
     public readonly HashSet<uint> PresentedStats = [];
     public int Version, PresentedVersion;
+    public bool HexTransferResolved { get; set; }
     Dictionary<uint, int> stats = [];
     bool hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse, hasMalediction;
     List<Curse>? endedTriggers;
@@ -126,6 +130,7 @@ public sealed class MonsterCurses(Action? changed = null)
     public void Clear()
     {
         endedTriggers = null;
+        HexTransferResolved = false;
         if (All.Count > 0) { All.Clear(); Rebuild(); }
     }
 

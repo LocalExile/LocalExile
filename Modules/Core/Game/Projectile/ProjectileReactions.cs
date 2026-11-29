@@ -164,7 +164,7 @@ public static partial class Game
             if (HitMarkedMonsters.TryGetValue(monster, out _))
                 HitSummonsOnDeathLocked(player, id, monster, now);
         }
-        TransferMarksOnDeathLocked(player, monster, now);
+        TransferCursesOnDeathLocked(player, monster, now);
         // Match ordinary kills: corpses stay until area teardown, and impales retain their own expiry/hit state.
         if (HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
         if (playerKill) QueueItemKillImpaleReflectionLocked(player, monster, now);

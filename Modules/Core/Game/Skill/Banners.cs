@@ -10,11 +10,12 @@ public static partial class Game
 
     sealed record PlacedBanner(ushort Skill, SupportedGem Gem, GemSourceLifetimes.SourceLifetime Source, uint Object,
         ushort Row, (int X, int Y) At, int Radius, double Until, IReadOnlyDictionary<uint, int> Stats, double AuraEffect,
-        bool AffectsOwner, double ValourSpent)
+        bool AffectsOwner, double ValourSpent, (double Interval, double Dps, double Duration, KillLootSupport Loot) CorruptedBlood)
     {
         public readonly HashSet<Player> Recipients = [];
         public readonly Dictionary<EntityId, SpawnedMonster> Enemies = [];
         public Zone? EnemyZone;
+        public double NextCorruptedBloodAt;
     }
 
     sealed class BannerState
@@ -178,6 +179,17 @@ public static partial class Game
 
     static int BannerDamageTaken(SpawnedMonster monster) => monster.HasSourceValues
         ? monster.SourceValues(BannerTaken).Select(entry => entry.Value).DefaultIfEmpty(0).Max() : 0;
+
+    static void StepBannerCorruptedBloodLocked(Player owner, PlacedBanner banner, double now)
+    {
+        var (interval, dps, duration, loot) = banner.CorruptedBlood;
+        if (interval <= 0 || now < banner.NextCorruptedBloodAt || dps <= 0 || duration <= 0) return;
+        // Keep the placement cadence. After a late tick, apply once to the targets currently in range.
+        banner.NextCorruptedBloodAt += (1 + Math.Floor((now - banner.NextCorruptedBloodAt) / interval)) * interval;
+        foreach (var (id, target) in owner.Area.MonstersNear(banner.At, banner.Radius))
+            if (CanInflictAreaCorruptedBlood(target) && Dist(banner.At, target.Walk.Position(now)) <= banner.Radius)
+                ApplyMonsterCorruptedBloodLocked(owner, id, target, banner.Skill, 1, dps, duration, now, loot);
+    }
 
     static void EndBannerLocked(Player player, BannerState state, PlacedBanner banner, bool retiring = false)
     {
@@ -345,8 +357,19 @@ public static partial class Game
                     values[Stat.LifeRegenerationRatePerMinutePct] = ActorScale.Saturate((long)(valour * regeneration));
                 uint id = player.TakeObjectId();
                 var at = player.Walk.Position(now);
+                double interval = Own(Stat.SupportBloodstainedBannerApplyCorruptedBloodEveryXMs) / 1000d;
+                (double Interval, double Dps, double Duration, KillLootSupport Loot) blood = default;
+                if (interval > 0)
+                {
+                    int rate = Own(Stat.SupportBloodstainedBannerCorruptedBloodBasePhysicalDamageToDealPerMinutePerValour);
+                    double dps = CorruptedBloodDps(player, stats, gem.Stats, ActorScale.Saturate((long)(valour * rate)), now);
+                    double debuffDuration = SkillDurationModifiers.Seconds(
+                        Own(Stat.SupportBloodstainedBannerApplyCorruptedBloodDurationMs), stats.GetValueOrDefault, Own,
+                        DurationKinds(player, gem.Effect) | SkillDurationModifiers.Kinds.Buff);
+                    blood = (interval, dps, debuffDuration, KillLootSupport.Read(gem.Stats));
+                }
                 var banner = new PlacedBanner(skill, gem, source, id, row, at, radius, now + duration, values, effect,
-                    Own(Stat.AuraCannotAffectSelf) == 0, valour);
+                    Own(Stat.AuraCannotAffectSelf) == 0, valour, blood) { NextCorruptedBloodAt = now + interval };
                 state.Active = banner;
                 if (valour >= MaximumValour(stats))
                 {
@@ -389,7 +412,11 @@ public static partial class Game
                     EndBannerLocked(player, state, banner);
                 else if (!BannerReaches(player, banner, now))
                     LeaveBannerRangeLocked(player, state, banner, now);
-                else StepBannerAuraLocked(player, banner, now);
+                else
+                {
+                    StepBannerAuraLocked(player, banner, now);
+                    StepBannerCorruptedBloodLocked(player, banner, now);
+                }
             }
             foreach (var (row, entry) in state.Lingering.ToArray())
                 if (player.PlayerLife == 0 || now >= entry.Until

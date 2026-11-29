@@ -318,7 +318,11 @@ public static partial class Game
             flags: MonsterHitFlags(blocked: false, critical), kind: 0x03, code: HitCode(mitigated),
             angle: HitAngle(to.X - from.X, to.Y - from.Y)), null, g.Id, m, WorldId: attacker));
         player.Minions.OutputQueue.Add(new([], "golem takes damage", g.Id, m, PlayerMinions.OutputKind.Life));
-        if (m.Life == 0) GolemDieLocked(player, g, now);
+        if (m.Life == 0)
+        {
+            if (source.Hostile && g.Definition.Id == MistyReflectionEffect) MistyReflectionKilled(player, g, now);
+            GolemDieLocked(player, g, now);
+        }
         else if (MinionInstabilityLocked(player, g, now) || ShatteringIceGolemBurstLocked(player, g, now)) return true;
         else if (!attack.Secondary && source.Effects[Stat.CannotStun] == 0
             && !(critical && mitigated[DamageType.Cold].Min > 0)
