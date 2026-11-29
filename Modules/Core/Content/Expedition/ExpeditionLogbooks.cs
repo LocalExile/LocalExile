@@ -32,6 +32,7 @@ public static class ExpeditionLogbooks
     public static Item? Create(int level, Random rng, bool fourImplicits)
     {
         if (!Ready || Items.Find(Type) is not { } type) return null;
+        level = Math.Clamp(level, 1, 100);
         var choices = locations.OrderBy(_ => rng.Next()).Take(rng.Next(2, 4)).ToArray();
         var areas = new List<ExpeditionSagaArea>();
         foreach (var location in choices)
@@ -41,10 +42,13 @@ public static class ExpeditionLogbooks
         }
         return ItemCatalog.Create(type, random: rng) with
         {
-            ItemLevel = (byte)Math.Clamp(level, 1, 100), Identified = true,
-            ExpeditionSaga = new((byte)Math.Clamp(level, 1, 100), areas),
+            ItemLevel = (byte)level, Identified = true,
+            ExpeditionSaga = new((byte)level, areas),
         };
     }
+
+    static byte AreaLevel(Player player) =>
+        (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.AreaLevel(player.Layout.Id), 1, 100);
 
     static IReadOnlyList<ItemMod> Roll(Location location, int faction, int level, Random rng, int count, IReadOnlyList<ItemMod> existing)
     {
@@ -69,14 +73,31 @@ public static class ExpeditionLogbooks
 
     public static Item Prepare(Player player, Item item)
     {
-        if (Items.ByHash(item.TypeHash)?.Id != Type || MapModsOf(player)?.Get(Stat.MapExpeditionPctChanceLogbooksDropWithFourImplicits) is not int chance
-            || chance <= 0 || !Ready) return item;
+        var catalog = ItemsFor(player);
+        if ((catalog.ByHash(item.TypeHash) ?? Items.ByHash(item.TypeHash))?.Id != Type || !Ready) return item;
+        int level = Math.Clamp(item.ItemLevel > 1 ? (int)item.ItemLevel : AreaLevel(player), 1, 100);
         var rng = AreaRng(player);
-        if (rng.Next(100) >= chance) return item;
-        var saga = item.ExpeditionSaga ?? Create(item.ItemLevel, rng, true)?.ExpeditionSaga;
-        if (saga is null) return item;
-        return item with { ExpeditionSaga = saga with { Areas = [.. saga.Areas.Select(area =>
-            area.Implicits.Count >= 4 || locations.FirstOrDefault(l => l.Hash == area.AreaHash) is not { } location ? area
-                : area with { Implicits = Roll(location, area.Faction, saga.AreaLevel, rng, 4, area.Implicits) })] } };
+        var saga = item.ExpeditionSaga;
+        if (saga is null || saga.AreaLevel == 0 || saga.Areas.Count == 0)
+        {
+            saga = Create(level, rng, false)?.ExpeditionSaga;
+            if (saga is null) return item;
+            item = item with { ItemLevel = (byte)level, Identified = true, ExpeditionSaga = saga };
+        }
+        else if (item.ItemLevel == 0)
+        {
+            item = item with { ItemLevel = (byte)level };
+        }
+        if (MapModsOf(player)?.Get(Stat.MapExpeditionPctChanceLogbooksDropWithFourImplicits) is not int chance
+            || chance <= 0 || rng.Next(100) >= chance) return item;
+        return item with
+        {
+            ExpeditionSaga = saga with
+            {
+                Areas = [.. saga.Areas.Select(area =>
+                    area.Implicits.Count >= 4 || locations.FirstOrDefault(l => l.Hash == area.AreaHash) is not { } location ? area
+                        : area with { Implicits = Roll(location, area.Faction, saga.AreaLevel, rng, 4, area.Implicits) })],
+            },
+        };
     }
 }
