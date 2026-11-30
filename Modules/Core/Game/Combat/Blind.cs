@@ -51,6 +51,7 @@ public static partial class Game
         double now = ResourceEffectsTime(player);
         var value = state.PlayerBlind.Read(now, player.PlayerLife == 0);
         if (state.PlayerBlind.NextEnd is double end) StatsChangeAt(end, () => ResourceEffectsTime(player));
+        if (player.PlayerLife == 0 && playerStats is null) return value;
         var stats = playerStats ?? StatSourceValues(player);
         bool selfBlinded = player.PlayerLife > 0 && (stats.GetValueOrDefault(Stat.KeystoneBlindMonk) != 0
             || stats.GetValueOrDefault(Stat.YouAreBlind) != 0);
@@ -60,8 +61,9 @@ public static partial class Game
     }
     static int PlayerBlindPenalty(Player player, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
-        int less = PlayerBlindValue(player, playerStats).Less;
-        return less != 0 && (playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.UnaffectedByBlind) != 0
+        var stats = playerStats ?? (player.PlayerLife > 0 ? StatSourceValues(player) : null);
+        int less = PlayerBlindValue(player, stats).Less;
+        return less != 0 && stats is not null && stats.GetValueOrDefault(Stat.UnaffectedByBlind) != 0
             ? 0 : less;
     }
 
@@ -69,18 +71,20 @@ public static partial class Game
         TimedBlind.Apply(rating, PlayerBlindPenalty(player, playerStats));
     public static int PlayerAccuracy(Player player, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
-        int blindLess = PlayerBlindPenalty(player, playerStats);
+        var stats = playerStats ?? (player.PlayerLife > 0 ? StatSourceValues(player) : null);
+        int blindLess = PlayerBlindPenalty(player, stats);
         if (blindLess == 0) return player.Pools.Accuracy;
         // BaseStats calls this while building the final dictionary; read raw sources when that dictionary is absent.
         uint moreKey = PlayerAccuracyModifiers.BootsMore;
-        int more = playerStats is not null ? playerStats.GetValueOrDefault(moreKey)
+        int more = stats is not null ? stats.GetValueOrDefault(moreKey)
             : StatSourceValues(player).GetValueOrDefault(moreKey);
         return PlayerAccuracyModifiers.Unselected(player.Pools, more, blindLess);
     }
     public static int PlayerEvasion(Player player, IReadOnlyDictionary<uint, int>? playerStats = null) =>
         TimedBlind.Apply(PlayerEvasionBase(player, ResourceEffectsTime(player)), PlayerBlindPenalty(player, playerStats));
-    public static int PlayerEvasion(Player player, double now) =>
-        TimedBlind.Apply(PlayerEvasionBase(player, now), PlayerBlindPenalty(player));
+    public static int PlayerEvasion(Player player, double now) => PlayerEvasion(player, now, null);
+    static int PlayerEvasion(Player player, double now, IReadOnlyDictionary<uint, int>? playerStats) =>
+        TimedBlind.Apply(PlayerEvasionBase(player, now), PlayerBlindPenalty(player, playerStats));
     // The steps that read the player's blind.
     internal static void MarkPlayerBlind(Player player)
     {
