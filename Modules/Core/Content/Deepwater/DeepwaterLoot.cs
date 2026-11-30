@@ -12,7 +12,7 @@ namespace GameServer.Modules.Deepwater;
 /// counts, size mix, weights and amounts are guesses (marked G) where the client data gives none.</summary>
 internal static class DeepwaterLoot
 {
-    public enum Kind { Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker, DrownedOffering, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor }
+    public enum Kind { Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker, DrownedOffering, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor, Prop }
 
     /// <summary>A node, chest or interactable of the run: its type and place, its object id now (an opened chest is created
     /// again under a new id, as Chest has no update reader), a node's Sulphur, and whether it was collected or used.</summary>
@@ -41,21 +41,69 @@ internal static class DeepwaterLoot
     const string TormentCageType = Objects + "DeepwaterTormentedSpiritEncounter";
     const string IzaroAltarType = Objects + "DeepwaterIzaroObject";
     const string IzaroChestFallback = "Metadata/Chests/Labyrinth/Izaro/IzaroChest1";
+    /// <summary>Room props the server must create (BaseEvents server_only) and nothing uses: Hazardous Depths' barnacle
+    /// clusters (BarnacleTrapPlacementController: <c>TriggerBracket( set_animated, this.RandomAO )</c> over
+    /// GiantBarnaclesBlocking01-04 and a random yaw) and Lost Shipment's crate (LostShipmentProxy,
+    /// arms_supply_crate_v04_01.ao). The traps the barnacle and sea-mine controllers stand for are Actor objects with a
+    /// skill (DeepwaterBarnacleTrap's GSBarnacleTrapChomp), which this module does not write.</summary>
+    const string BarnacleController = Objects + "BarnacleTrapPlacementController", LostShipment = Objects + "LostShipmentProxy";
+    const int BarnacleModels = 4;
+    static readonly uint RandomAOVariable = QuestObject.VariableHash("RandomAO");
     const string OfferingToTheGoddessId = "Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess";
     const string LeagueMonsters = "Metadata/Monsters/DeepwaterLeague/";
     const string BottleItem = "Metadata/Items/Deepwater/DeepwaterBottledItem";
     const uint ResourceFound = Stat.MapDeepwaterLeagueResourceFoundPlusPct;
 
-    static readonly string[] TreasureAnchorChests =
-    [
-        Chests + "CurrencyTreasureChestOpulent",
-        Chests + "DeepwaterChestStackedDecks",
-        Chests + "DeepwaterChestScarabs",
-        Chests + "DeepwaterAnchorUniqueArmour",
-        Chests + "DeepwaterAnchorUniqueWeapon",
-        Chests + "DeepwaterAnchorUniqueJewellery",
-        Chests + "DeepwaterChestRareJewellery",
-    ];
+    /// <summary>The anchors: <c>DeepwaterAnchor*</c> objects are server-only spawn points (no model, state <c>located</c>)
+    /// that MiscObjects names after the chest each holds (<c>DeepwaterAnchorChestRareBoots</c> is DeepwaterAnchorBoots,
+    /// <c>DeepwaterAnchorChestUniqueMixed</c> DeepwaterAnchorUniques, <c>DeepwaterAnchorLarge</c> DeepwaterAnchorHigh...).
+    /// Anchorfield's rooms (#19-20) place 17 DeepwaterAnchorHigh each (the wiki: "many Sunken Loot chests"); the Treasure
+    /// Anchors a chart adds (<c>chart_contains_x_additional_treasure_anchors</c>) are the chest anchors below (G: picked
+    /// uniformly; the High/Medium/Low ones are the Sunken Loot tiers).</summary>
+    const string Anchor = Objects + "DeepwaterAnchor";
+    static readonly string[] TreasureAnchors =
+        [.. new[] { "Boots", "Helmets", "Gloves", "BodyArmour", "MeleeWeapon", "RangedWeapon", "Shield", "Jewellery", "Mixed", "Uniques", "EndgameChests" }.Select(n => Anchor + n)];
+    static readonly string[] RareClasses = ["Boots", "Helmets", "Gloves", "BodyArmour", "MeleeWeapon", "RangedWeapon", "Shield", "Jewellery"];
+    static readonly string[] UniqueChests = ["DeepwaterAnchorUniqueArmour", "DeepwaterAnchorUniqueWeapon", "DeepwaterAnchorUniqueJewellery"];
+    static readonly string[] EndgameChests = ["DeepwaterChestMaps", "DeepwaterChestScarabs", "DeepwaterChestStackedDecks", "DeepwaterChestAllflameEmbers"];
+
+    /// <summary>The chest an anchor spawn point holds: Low / Medium / High (Large) the Sunken Loot tiers
+    /// (CurrencyTreasureChestLow / Medium / CurrencyTreasureChest), each rare-class anchor its DeepwaterChestRare row,
+    /// Mixed one of those, Uniques one of the Encrusted Ancient chests, EndgameChests one of the map, scarab, deck and
+    /// ember chests (the picks weighted by their Chests rows' <c>__col7</c>, G); a hard-mode league or anchor takes the
+    /// row's HardMode variant where one exists. Null for anything else or a chest that is not written.</summary>
+    static string? AnchorChest(string marker, bool hardMode, Random random)
+    {
+        if (!marker.StartsWith(Anchor, StringComparison.Ordinal)) return null;
+        string name = marker[Anchor.Length..];
+        if (name.EndsWith("HardMode", StringComparison.Ordinal)) (name, hardMode) = (name[..^"HardMode".Length], true);
+        string? chest = name switch
+        {
+            "Low" => "CurrencyTreasureChestLow",
+            "Medium" => "CurrencyTreasureChestMedium",
+            "High" or "Large" => "CurrencyTreasureChest",
+            "Mixed" => WeightedChest(RareClasses.Select(c => "DeepwaterChestRare" + c), random),
+            "Uniques" => WeightedChest(UniqueChests, random),
+            "EndgameChests" => WeightedChest(EndgameChests, random),
+            _ when RareClasses.Contains(name) => "DeepwaterChestRare" + name,
+            _ => null,
+        };
+        if (chest is null) return null;
+        string type = Chests + chest;
+        if (hardMode && ChestRows.ContainsKey(type + "HardMode")) type += "HardMode";
+        return Info(type) is not null ? type : null;
+    }
+
+    static string WeightedChest(IEnumerable<string> names, Random random)
+    {
+        var list = names.ToList();
+        return list[PickIndex([.. list.Select(n => Math.Max(1, ChestRows.TryGetValue(Chests + n, out var row) ? row.Weight : 1))], random)];
+    }
+
+    /// <summary>An anchor's chest kind: the Sunken Loot tiers are Sunken Loot (their reward and Anchorfield's Kishara's
+    /// Ducat), the others Treasure Anchor chests.</summary>
+    static Kind AnchorKind(string chest) =>
+        chest.Contains("CurrencyTreasureChest", StringComparison.Ordinal) ? Kind.SunkenLoot : Kind.TreasureAnchor;
 
     /// <summary>The Sulphur nodes by size and the world.db <c>system_settings</c> key of their share (G, server policy);
     /// each type's own <c>base_resource_multiplier</c> (50/100/150/200) sets its amount.</summary>
@@ -89,8 +137,35 @@ internal static class DeepwaterLoot
 
     // G: the spacing of the scattered objects and nodes, and the clear ring around the start Bathysphere.
     const int ThingsApart = 15, NodesApart = 12, StartClear = 20, Tries = 200;
-    /// <summary>Message in a Bottle's Chest <c>item_drop_delay</c>.</summary>
-    const double BottleDelay = 2.3;
+
+    /// <summary>The run's chest models' <c>open</c> clip: its index in the model's rig.amd (clips in file order, which
+    /// 0x1b2 selects) and its length. PirateChest01-03 (Sunken Loot, Pirate's Locker, Rotmother's Stash, the anchor chests)
+    /// have only <c>open</c> (1000, 1166, 1866 ms); CorsairTreasure_01-04 (Gold Pile) <c>idle</c>, <c>open</c> (1000 ms);
+    /// ClamTreasure <c>close</c>, <c>inert</c>, <c>open</c> (866 ms); MessageinaBottleHeld only <c>open</c> (2333 ms, the
+    /// Chest's <c>item_drop_delay</c> 2.3).</summary>
+    static readonly Dictionary<string, (uint Index, double Seconds)> OpenClips = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Metadata/Chests/PirateChests/PirateChest01.ao"] = (0, 1.0),
+        ["Metadata/Chests/PirateChests/PirateChest02.ao"] = (0, 1.166),
+        ["Metadata/Chests/PirateChests/PirateChest03.ao"] = (0, 1.866),
+        [Objects + "CorsairTreasure_01.ao"] = (1, 1.0),
+        [Objects + "CorsairTreasure_02.ao"] = (1, 1.0),
+        [Objects + "CorsairTreasure_03.ao"] = (1, 1.0),
+        [Objects + "CorsairTreasure_04.ao"] = (1, 1.0),
+        [Objects + "ClamTreasure.ao"] = (2, 0.866),
+        ["Metadata/Items/Currency/MessageinaBottleHeld.ao"] = (0, 2.333),
+    };
+    static readonly HashSet<string> UnknownModels = [];
+
+    /// <summary>A chest model's open clip, or null (logged once) when its rig is not one of <see cref="OpenClips"/>: the
+    /// chest then opens at once, without the clip.</summary>
+    static (uint Index, double Seconds)? OpenClip(string? model, Action<string> log)
+    {
+        if (model is not null && OpenClips.TryGetValue(model, out var clip)) return clip;
+        lock (UnknownModels)
+            if (UnknownModels.Add(model ?? "")) log($"no open clip known for the chest model {model ?? "(none)"}; it opens without one");
+        return null;
+    }
 
     // Chests rows by Id: __col7 (read as a spawn weight, G), AOFiles, and InheritsFrom (for chests without their own .ot).
     static Dictionary<string, (int Weight, string[] Models, string? InheritsFrom)> ChestRows = [];
@@ -127,6 +202,9 @@ internal static class DeepwaterLoot
 
         Balance = ClientTables.TableOrEmpty("DeepwaterBalancePerLevel")
             .Where(r => r.IntOrNull("__col0") is not null).ToDictionary(r => r.Int("__col0"), r => r.IntOrNull("__col1") ?? 0);
+
+        CollectionBeamRow = ClientTables.TableOrEmpty("MiscBeams").FirstOrDefault(r => r.TextOrNull("Id") == "DeepwaterCollectionBeam") is { Index: >= 0 and < ushort.MaxValue } beam
+            ? (ushort)beam.Index : null;
     }
 
     /// <summary>These types' StateMachine defaults (their .ot's shared states), by type.</summary>
@@ -177,7 +255,7 @@ internal static class DeepwaterLoot
         int seed = AreaPopulation.PopulationSeed(layout.Hash, player.Seed);
         var random = new Random(seed ^ 0x44574c54);
         // The corpses' poses come from their own sequence, so the placement above stays the same. G: uniform over the
-        // .ot's eight set_animated brackets; GGG's distribution is unknown.
+        // type's own set_animated brackets (PosesOf); GGG's distribution is unknown.
         var poses = new Random(seed ^ 0x504f5345);
         var start = run.Board.Cells[0].Point("bathysphere") ?? run.Board.Cells[0].Point("default") ?? (layout.SpawnX, layout.SpawnY);
         int fallbackFound = player.Instance?.KeptAreaStats?.GetValueOrDefault(ResourceFound) is int f ? f : 0;
@@ -191,12 +269,16 @@ internal static class DeepwaterLoot
         foreach (var o in layout.Level?.RoomObjects ?? [])
         {
             Kind kind;
+            string type = o.Type;
             if (o.Type == RotmothersStashType) kind = Kind.RotmothersStash;
             else if (Scattered.FirstOrDefault(s => s.Type == o.Type) is { Type: not null } s && (!s.VoyageOnly || run.Voyage)) kind = s.Kind;
+            // An anchor spawn point holds its chest (G: every one of the room's anchors does).
+            else if (AnchorChest(o.Type, hardMode, random) is { } chest) (kind, type) = (AnchorKind(chest), chest);
+            else if (o.Type is BarnacleController or LostShipment) kind = Kind.Prop;
             else continue;
-            if (run.Board.CellAt((o.X, o.Y)) is not { } cell || Info(o.Type) is null) continue;
-            things.Add(new Thing { Kind = kind, Type = o.Type, X = o.X, Y = o.Y, Cell = cell.Index, Rotation = o.Rotation, Model = ModelOf(o.Type, random), FromRoom = true,
-                Pose = IsCorpse(o.Type) ? poses.Next(Poses) : 0, Id = player.TakeObjectId() });
+            if (run.Board.CellAt((o.X, o.Y)) is not { } cell || Info(type) is null) continue;
+            things.Add(new Thing { Kind = kind, Type = type, X = o.X, Y = o.Y, Cell = cell.Index, Rotation = o.Rotation, Model = ModelOf(type, random), FromRoom = true,
+                Pose = IsCorpse(type) ? poses.Next(PosesOf(type)) : type == BarnacleController ? poses.Next(BarnacleModels) : 0, Id = player.TakeObjectId() });
             taken.Add((o.X, o.Y));
         }
         if (things.Count > 0) notes.Add($"{things.Count} from rooms");
@@ -205,9 +287,6 @@ internal static class DeepwaterLoot
             .Select(s => (s.Kind, s.Type, Weight: ChestRows.TryGetValue(s.Type, out var row) && row.Weight > 0 ? row.Weight : Setting(s.Fallback)))
             .Where(s => s.Weight > 0).ToList();
         var nodes = Nodes.Where(n => Info(n.Type) is not null).Select(n => (n.Type, Share: Setting(n.Share))).Where(n => n.Share > 0).ToList();
-        var anchorTypes = TreasureAnchorChests
-            .Select(t => hardMode && t == Chests + "DeepwaterChestScarabs" ? Chests + "DeepwaterChestScarabsHardMode" : t)
-            .Where(t => Info(t) is not null).ToArray();
         string? izaroType = Info(IzaroAltarType) is not null ? IzaroAltarType : Info(IzaroChestFallback) is not null ? IzaroChestFallback : null;
         string? cageType = Info(TormentCageType) is not null ? TormentCageType : null;
 
@@ -244,7 +323,7 @@ internal static class DeepwaterLoot
                 string type = Pick(nodes.Select(n => (n.Type, n.Share)).ToList(), random);
                 int multiplier = States.GetValueOrDefault(type) is { } st && st.IndexOf("base_resource_multiplier") is int m and >= 0 ? st.SharedStates[m] : 100;
                 things.Add(new Thing { Kind = Kind.Node, Type = type, X = at.X, Y = at.Y, Cell = cell.Index, Sulphur = Amount(multiplier, run.Level, cellFound),
-                    Pose = poses.Next(Poses), Id = player.TakeObjectId() });
+                    Pose = poses.Next(PosesOf(type)), Id = player.TakeObjectId() });
                 taken.Add(at);
                 placedNodes++;
             }
@@ -266,8 +345,9 @@ internal static class DeepwaterLoot
                 int anchors = Math.Clamp(hardMode
                     ? cellStats.GetValueOrDefault(Stat.ChartContainsXAdditionalTreasureAnchorsHardMode)
                     : cellStats.GetValueOrDefault(Stat.ChartContainsXAdditionalTreasureAnchors), 0, 10);
-                for (int i = 0; i < anchors && anchorTypes.Length > 0; i++)
-                    placedObjects += PlaceFixed(cell, Kind.TreasureAnchor, anchorTypes[random.Next(anchorTypes.Length)], 1);
+                for (int i = 0; i < anchors; i++)
+                    if (AnchorChest(TreasureAnchors[random.Next(TreasureAnchors.Length)], hardMode, random) is { } chest)
+                        placedObjects += PlaceFixed(cell, AnchorKind(chest), chest, 1);
                 placedObjects += PlaceFixed(cell, Kind.IzaroAltar, izaroType, Math.Clamp(cellStats.GetValueOrDefault(Stat.ChartExtraIzaroObject), 0, 10));
                 placedObjects += PlaceFixed(cell, Kind.TormentCage, cageType, Math.Clamp(cellStats.GetValueOrDefault(Stat.ChartExtraTormentCages), 0, 10));
 
@@ -312,6 +392,7 @@ internal static class DeepwaterLoot
             + (strongboxes.Count > 0 ? $", {strongboxes.Count} strongboxes" : "")
             + (monoliths.Count > 0 ? $", {monoliths.Count} monoliths" : "")
             + "; " + string.Join("; ", notes));
+        DeepwaterSpawners.Plan(player, run, log);
         return (strongboxes, monoliths);
     }
 
@@ -349,8 +430,15 @@ internal static class DeepwaterLoot
 
     // ---- the objects ----
 
-    /// <summary>The Sulphur corpses' poses: <c>set_animated_0..7</c> in <c>ResourceChest*.ot</c>.</summary>
-    const int Poses = 8;
+    /// <summary>A Sulphur corpse's poses: the <c>set_animated_N</c> brackets its .ot defines. ResourceChestSmall and Base
+    /// have eight (DeadGuy01-08), Large three (SmallWhale01-03) and Huge two (LargeWhale01-02); a number with no bracket
+    /// leaves the type's placeholder model (StashChest's Chests.amd, which has no <c>open_01</c>).</summary>
+    static int PosesOf(string type) => type switch
+    {
+        Objects + "ResourceChestLarge" => 3,
+        Objects + "ResourceChestHuge" => 2,
+        _ => 8,
+    };
 
     /// <summary>A Sulphur corpse (ResourceChestSmall/Base/Large/Huge), whose script reads <c>this.RandomNumber</c>.</summary>
     static bool IsCorpse(string type) => type.StartsWith(Objects + "ResourceChest", StringComparison.Ordinal);
@@ -369,6 +457,8 @@ internal static class DeepwaterLoot
             TransitionState: (byte)(thing.Done ? info.States : 1), Opened: thing.Done) { StateMachine = states };
         if (IsCorpse(thing.Type))
             obj = obj with { IntVariables = new Dictionary<uint, int> { [DeepwaterConstants.RandomNumberVariable] = thing.Pose } };
+        else if (thing.Type == BarnacleController)
+            obj = obj with { IntVariables = new Dictionary<uint, int> { [RandomAOVariable] = thing.Pose } };
         return obj.Blob();
     }
 
@@ -396,7 +486,11 @@ internal static class DeepwaterLoot
             things = [.. run.Things];
             stacks = run.GoldenLanterns.GetValueOrDefault(CharacterName(player));
         }
-        foreach (var thing in things) await Create(player, thing, thing.Id);
+        foreach (var thing in things)
+            // A used Golden Lantern is gone: its .ot has no create state for collected (created so, it would show its
+            // idle orb, untargetable); orb_finish played when it was used.
+            if (!(thing.Done && thing.Kind == Kind.GoldenLantern)) await Create(player, thing, thing.Id);
+        await DeepwaterSpawners.Show(player, run);
         await SendGauge(player, run);
         GoldenBuffs.Remove(player);
         if (stacks > 0) await SendGoldenBuff(player, stacks);
@@ -448,13 +542,47 @@ internal static class DeepwaterLoot
             run.Sulphur += due.Sum(t => t.Sulphur);
             total = run.Sulphur;
         }
-        foreach (var member in Members(player))
+        var members = Members(player).ToList();
+        foreach (var member in members)
         {
             await DeepwaterLanterns.Flare(member, lantern);
             foreach (var node in due) await SendStates(member, node);
             await SendGauge(member, run);
         }
-        module.Log($"{CharacterName(player)}: lantern {lantern.Order} at ({lantern.X}, {lantern.Y}) collected {due.Count} Sulphur nodes, +{due.Sum(t => t.Sulphur)} (run {total}/{run.SulphurCap})");
+        await CollectionBeams(player, run, lantern, due, members);
+        module.Log($"{CharacterName(player)}: lantern {lantern.Order} at ({lantern.X}, {lantern.Y}) collected {due.Count} Sulphur nodes, +{due.Sum(t => t.Sulphur)} (run {total}/{run.SulphurCap})"
+            + (CollectionBeamRow is null ? "; MiscBeams DeepwaterCollectionBeam is missing, no beams" : ""));
+    }
+
+    /// <summary>MiscBeams <c>DeepwaterCollectionBeam</c> (resourse_collection_beam.ao: the fwdline particles and the
+    /// AllFlame_Beam_LargeGather sound in its <c>once_01</c>, a 2000 ms view), which no client script creates: per
+    /// collected node a <c>ServerBeamEffect</c> from the lantern's flame bone (where lantern.ot's flare plays) to the
+    /// node, removed when the view is over. Null when the row is missing (no beam, as before).</summary>
+    static ushort? CollectionBeamRow;
+    const string FlameBone = "flame_attachment_jntBnd";
+    const double CollectionBeamSeconds = 2.0;
+
+    static async Task CollectionBeams(Player player, DeepwaterRun run, DeepwaterRun.Lantern lantern, List<Thing> nodes, List<Player> members)
+    {
+        if (CollectionBeamRow is not ushort row || nodes.Count == 0) return;
+        var ids = new uint[nodes.Count];
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var node = nodes[i];
+            uint id = ids[i] = player.TakeObjectId();
+            var beam = new BeamEffectObject(lantern.X, lantern.Y, lantern.Id, node.X * BeamEffectObject.WorldPerCell, node.Y * BeamEffectObject.WorldPerCell,
+                node.Id, row, FlameBone);
+            foreach (var member in members)
+                if (await global::Game.SendWorldCreate(PlayerOf(member), id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()),
+                    $"0x02bb Allflame collection beam 0x{id:x}: lantern 0x{lantern.Id:x} to Sulphur 0x{node.Id:x}"))
+                    await global::Game.SendWorldRecord(PlayerOf(member), id, InstanceProtocol.EnterWakeZone(id));
+        }
+        // Through the members here by then (a connection may have been replaced by a same-instance reload).
+        run.After(AreaTime(player) + CollectionBeamSeconds, async ticking =>
+        {
+            foreach (var member in Members(ticking))
+                foreach (uint id in ids) await global::Game.SendWorldRemoval(PlayerOf(member), id);
+        });
     }
 
     static async Task SendStates(Player player, Thing thing)
@@ -480,7 +608,7 @@ internal static class DeepwaterLoot
     public static async Task<bool> Use(IModuleContext module, Player player, DeepwaterRun run, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         Thing? thing;
-        lock (run.Gate) thing = run.Things.FirstOrDefault(t => t.Id == use.TargetId && t.Kind != Kind.Node);
+        lock (run.Gate) thing = run.Things.FirstOrDefault(t => t.Id == use.TargetId && t.Kind is not (Kind.Node or Kind.Prop));
         if (thing is null) return false;
         var modPlayer = PlayerOf(player);
         // A failed run's instance is dead: nothing in it opens any more.
@@ -510,26 +638,51 @@ internal static class DeepwaterLoot
             if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || player.Closed || player.LeavingArea || run.Failed
                 || !run.InLight((thing.X, thing.Y), arrivedAt)
                 || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(arrivedAt), (thing.X, thing.Y), reach)) return true;
-            uint was;
             lock (run.Gate)
             {
                 if (thing.Done) return true;
                 thing.Done = true;
-                was = thing.Id;
-                if (info.Components.Contains("Chest")) thing.Id = player.TakeObjectId();
             }
-            module.Log($"{modPlayer.Character} <= 0x0024 Allflame {thing.Kind} 0x{was:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}) used");
+            module.Log($"{modPlayer.Character} <= 0x0024 Allflame {thing.Kind} 0x{thing.Id:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}) used");
+            if (!info.Components.Contains("Chest"))
+            {
+                foreach (var member in Members(player)) await SendStates(member, thing);
+                await Reward(module, player, run, thing);
+                return true;
+            }
+            // A chest plays its model's open clip on the closed object; when the clip is over it is created again opened
+            // under a new id (Chest has no update reader) and drops its loot. A connection that enters during the clip
+            // gets the old id already opened, which the swap replaces as for everyone else.
+            // Its states first (activated and located 1): the closed object leaves the lantern pointer's list
+            // (globals.deepwater_poi, which on_state_located_1 empties) before it is removed, and stops being targetable.
+            var open = OpenClip(thing.Model ?? info.AnimatedModel, module.Log);
             foreach (var member in Members(player))
             {
-                if (was != thing.Id)
+                await SendStates(member, thing);
+                if (open is { } clip)
+                    await global::Game.SendWorldRecord(PlayerOf(member), thing.Id, InstanceProtocol.AnimationUpdate(thing.Id, 0, clip.Index, 1),
+                        $"0x01b2 Allflame {thing.Kind} 0x{thing.Id:x} plays its open clip {clip.Index}");
+            }
+            string opener = CharacterName(player);
+            async Task Opened(Player ticking)
+            {
+                uint was;
+                lock (run.Gate)
+                {
+                    was = thing.Id;
+                    thing.Id = ticking.TakeObjectId();
+                }
+                foreach (var member in Members(ticking))
                 {
                     member.RemoveBlocker(was);
                     await global::Game.SendWorldRemoval(PlayerOf(member), was);
                     await Create(member, thing, thing.Id);
                 }
-                else await SendStates(member, thing);
+                // The loot is the opener's, by character (a same-instance reload replaces the connection): none when they left.
+                if (Members(ticking).FirstOrDefault(m => CharacterName(m) == opener) is { } here) await Reward(module, here, run, thing);
             }
-            await Reward(module, player, run, thing);
+            if (open is { } played) run.After(arrivedAt + played.Seconds, Opened);
+            else await Opened(player);
         }
         finally { await EndAction(player, action); }
         return true;
@@ -581,6 +734,7 @@ internal static class DeepwaterLoot
             }
             case Kind.DrownedOffering:
             {
+                DeepwaterSpawners.CursedDucatAmbush(module, player, run, thing.X, thing.Y);
                 if (await DeepwaterCursedDucats.DropFromOffering(module, player, level) is { } cursedDrop)
                     await Drop(player, thing, [cursedDrop]);
                 else
@@ -609,22 +763,10 @@ internal static class DeepwaterLoot
                 break;
             }
             case Kind.Bottle:
-                // The bottle item as plain loot after the chest's item_drop_delay; opening it is a later step.
-                // The use's action ends at once; the drop follows on its own.
+                // The bottle item as plain loot; opening it is a later step. Its chest's item_drop_delay (2.3 s) is the
+                // model's open clip (2333 ms), which Use waits before the reward.
                 if (catalog.Find(BottleItem) is { Supported: true } bottle)
-                {
-                    var instance = player.Instance;
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await AreaDelay(player, BottleDelay);
-                            if (!player.Closed && !player.LeavingArea && player.Instance == instance)
-                                await Drop(player, thing, [new(ItemCatalog.Create(bottle) with { ItemLevel = (byte)level }, bottle)]);
-                        }
-                        catch (Exception ex) { module.Log($"{CharacterName(player)}: the bottle's drop failed: {ex.Message}"); }
-                    });
-                }
+                    await Drop(player, thing, [new(ItemCatalog.Create(bottle) with { ItemLevel = (byte)level }, bottle)]);
                 else module.Log($"{CharacterName(player)}: {BottleItem} is not an item the server writes; the bottle drops nothing");
                 break;
             case Kind.GoldenLantern:
@@ -677,6 +819,35 @@ internal static class DeepwaterLoot
     {
         var rng = AreaRng(player);
         var drops = new List<ItemDrops.Drop>();
+        // The rare-class chests ("Waterlogged Boots Chest"...): G 2-3 rolls of their class at +100% rarity, as the
+        // jewellery chest below, and the currency.
+        if (RareChestClasses(chestType) is { } classes)
+        {
+            drops.AddRange(DropsFor(player).Container(level, rng.Next(2, 4), 100, rng, t => classes.Contains(t.Class)));
+            drops.AddRange(RollSunkenCurrency(catalog, level, rng));
+            return drops;
+        }
+        if (chestType.Contains("DeepwaterChestMaps", StringComparison.Ordinal))
+        {
+            // G: 2-3 maps of the run's tier (area level 68 is tier 1), each a sure drop.
+            int tier = Math.Clamp(level - 67, 1, 16);
+            for (int i = rng.Next(2, 4); i > 0; i--)
+                if (DropsFor(player).Map(level, MonsterRarity.Unique, tier, rng, chanceFactor: 1000) is { } map) drops.Add(map);
+            if (drops.Count == 0) drops.AddRange(RollSunkenCurrency(catalog, level, rng));
+            return drops;
+        }
+        if (chestType.EndsWith("AllflameEmbers", StringComparison.Ordinal))
+        {
+            // "Glowing Allflame Chest": a random Allflame Ember (NecropolisPacks base types), G one.
+            var embers = catalog.All.Where(t => t.Supported && t.Id.StartsWith("Metadata/Items/NecropolisPacks/", StringComparison.Ordinal)).ToList();
+            if (embers.Count > 0)
+            {
+                var ember = embers[rng.Next(embers.Count)];
+                drops.Add(new(ItemCatalog.Create(ember) with { ItemLevel = (byte)level }, ember));
+            }
+            else drops.AddRange(RollSunkenCurrency(catalog, level, rng));
+            return drops;
+        }
         if (chestType.EndsWith("StackedDecks", StringComparison.Ordinal))
         {
             if (catalog.Find(DeepwaterChartStats.StackedDeckId) is { Supported: true } deck)
@@ -739,6 +910,27 @@ internal static class DeepwaterLoot
                 drops.Add(new(ItemCatalog.Create(ducatType) with { StackSize = 1, ItemLevel = (byte)level }, ducatType));
         }
         return drops;
+    }
+
+    /// <summary>The item classes of a <c>DeepwaterChestRare*</c> chest (its name: "Waterlogged Boots", "Sopping
+    /// Weaponry", "Sopping Artillery", "Saturated Protection"...), or null for another chest.</summary>
+    static string[]? RareChestClasses(string chestType)
+    {
+        const string Rare = Chests + "DeepwaterChestRare";
+        if (!chestType.StartsWith(Rare, StringComparison.Ordinal)) return null;
+        return chestType[Rare.Length..] switch
+        {
+            "Boots" => ["Boots"],
+            "Helmets" => ["Helmet"],
+            "Gloves" => ["Gloves"],
+            "BodyArmour" => ["Body Armour"],
+            "Shield" => ["Shield"],
+            "MeleeWeapon" => ["One Hand Sword", "Thrusting One Hand Sword", "One Hand Axe", "One Hand Mace", "Sceptre", "Dagger", "Rune Dagger", "Claw",
+                "Two Hand Sword", "Two Hand Axe", "Two Hand Mace", "Staff", "Warstaff"],
+            "RangedWeapon" => ["Bow", "Wand", "Quiver"],
+            "Jewellery" => null,
+            _ => null,
+        };
     }
 
     // G: 3-6 currency items by the server's currency weights (ItemDrops.Currency) at the run's level.

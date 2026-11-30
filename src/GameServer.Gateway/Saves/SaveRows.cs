@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Storage;
 using Microsoft.Data.Sqlite;
@@ -16,6 +17,7 @@ using static CharacterSaves;
 public static class SaveRows
 {
     static readonly JsonSerializerOptions Json = CharacterSaves.Opts;
+    static readonly JsonSerializerOptions ItemFingerprintJson = new(Json) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
 
     // ---------------------------------------------------------------- characters
 
@@ -242,6 +244,12 @@ public static class SaveRows
         };
     });
 
+    internal static bool WriteStashGold(SaveDatabase db, string account, uint gold)
+    {
+        using var c = db.Command("UPDATE stash_saves SET gold = $g WHERE account = $a", ("$g", (long)gold), ("$a", account));
+        return c.ExecuteNonQuery() != 0;
+    }
+
     /// <summary>Writes a stash's header (its tabs' items are <see cref="WriteStashTab"/>'s), creating the stash.</summary>
     public static void WriteStash(SaveDatabase db, string account, AccountStash.Save header) => db.Atomically(() =>
     {
@@ -322,9 +330,7 @@ public static class SaveRows
     {
         long id = StashId(db, account) ?? throw new InvalidOperationException($"stash of {account}: its header is not saved");
         var cache = CacheFor(db);
-        var bucket = new List<(long? Inventory, string Role, int Ord, SavedPlacement? Placement, SavedItem Item)>(items.Count);
-        for (int i = 0; i < items.Count; i++) bucket.Add((tab, "placed", i, items[i], items[i].Item));
-        WriteItemBucket(db, cache, Owner.Stash, id, tab, bucket);
+        WriteItemBucket(db, cache, Owner.Stash, id, tab, items);
     });
 
     static long? StashId(SaveDatabase db, string account)
@@ -344,7 +350,7 @@ public static class SaveRows
     sealed class DbWriteCache
     {
         public long DataVersion = -1;
-        public readonly Dictionary<(Owner, long, long), string> Items = [];
+        public readonly Dictionary<(Owner, long, long), byte[]> Items = [];
         public readonly Dictionary<(long, string), string> NullRoleItems = [];
         public readonly Dictionary<long, HashSet<byte>> CharacterInventoryHeaderRows = [];
         public readonly Dictionary<long, HashSet<byte>> CharacterItemRows = [];
@@ -366,7 +372,7 @@ public static class SaveRows
     }
 
     static readonly ConditionalWeakTable<SaveDatabase, DbWriteCache> Caches = [];
-    static readonly List<(long? Inventory, string Role, int Ord, SavedPlacement? Placement, SavedItem Item)> EmptyBucketItems = [];
+    static readonly List<SavedPlacement> EmptyBucketItems = [];
 
     static DbWriteCache CacheFor(SaveDatabase db)
     {
@@ -440,9 +446,7 @@ public static class SaveRows
             {
                 if (list.Count == 0) continue;
                 nextItemRows.Add(row);
-                var bucket = new List<(long? Inventory, string Role, int Ord, SavedPlacement? Placement, SavedItem Item)>(list.Count);
-                for (int i = 0; i < list.Count; i++) bucket.Add((row, "placed", i, list[i], list[i].Item));
-                WriteItemBucket(db, cache, Owner.Character, id, row, bucket);
+                WriteItemBucket(db, cache, Owner.Character, id, row, list);
             }
         if (!existingItemRows.SetEquals(nextItemRows))
         {
@@ -494,13 +498,12 @@ public static class SaveRows
     }
 
     static void WriteItemBucket(SaveDatabase db, DbWriteCache cache, Owner owner, long id, long inventory,
-        List<(long? Inventory, string Role, int Ord, SavedPlacement? Placement, SavedItem Item)> items)
+        List<SavedPlacement> items)
     {
+        // The owner and inventory are in the key. Within it, the ordered placements describe every saved field.
         var key = (owner, id, inventory);
-        string json = items.Count == 0
-            ? "[]"
-            : JsonSerializer.Serialize(items.Select(i => new object?[] { i.Inventory, i.Role, i.Ord, i.Placement?.Id, i.Placement?.X, i.Placement?.Y, i.Item }), Json);
-        if (cache.Items.TryGetValue(key, out string? last) && last == json) return;
+        byte[] fingerprint = items.Count == 0 ? [] : JsonSerializer.SerializeToUtf8Bytes(items, ItemFingerprintJson);
+        if (cache.Items.TryGetValue(key, out var last) && fingerprint.AsSpan().SequenceEqual(last)) return;
         db.OnRollback(() => cache.Items.Remove(key));
 
         string column = owner == Owner.Character ? "character" : "stash";
@@ -510,18 +513,23 @@ public static class SaveRows
         Run(db, $"DELETE FROM item_mods WHERE item IN (SELECT id FROM items WHERE {where})", filter);
         Run(db, $"DELETE FROM items WHERE {where}", filter);
 
-        if (items.Count > 0) InsertItemTree(db, owner, id, items);
-        cache.Items[key] = json;
+        if (items.Count > 0)
+        {
+            var roots = new List<(long? Inventory, string Role, int Ord, SavedPlacement? Placement, SavedItem Item)>(items.Count);
+            for (int i = 0; i < items.Count; i++)
+                roots.Add((inventory, "placed", i, items[i], items[i].Item));
+            InsertItemTree(db, owner, id, roots);
+        }
+        cache.Items[key] = fingerprint;
     }
 
     static void InsertItemTree(SaveDatabase db, Owner owner, long id,
         IReadOnlyList<(long? Inventory, string Role, int Ord, SavedPlacement? Placement, SavedItem Item)> items)
     {
-        string column = owner == Owner.Character ? "character" : "stash";
-        using var insert = db.Command($"INSERT INTO items ({column}, inventory, role, parent, ord, placement, x, y, {string.Join(", ", ItemColumns)}) " +
-            $"VALUES ($o, $inv, $role, $parent, $ord, $placement, $x, $y, {string.Join(", ", ItemColumns.Select((_, i) => $"$c{i}"))}) RETURNING id");
-        foreach (string name in new[] { "$o", "$inv", "$role", "$parent", "$ord", "$placement", "$x", "$y" }.Concat(ItemColumns.Select((_, i) => $"$c{i}")))
-            insert.Parameters.Add(new SqliteParameter(name, DBNull.Value));
+        using var insert = db.Command(owner == Owner.Character ? InsertCharacterItem : InsertStashItem);
+        foreach (string name in PlacementParameters) insert.Parameters.AddWithValue(name, DBNull.Value);
+        int firstItemField = insert.Parameters.Count;
+        foreach (string name in ItemParameters) insert.Parameters.AddWithValue(name, DBNull.Value);
         using var mod = db.Command("INSERT INTO item_mods (item, ord, mod, section, stat_values) VALUES ($item, $ord, $mod, $section, $values)");
         foreach (string name in new[] { "$item", "$ord", "$mod", "$section", "$values" }) mod.Parameters.Add(new SqliteParameter(name, DBNull.Value));
 
@@ -536,7 +544,7 @@ public static class SaveRows
             insert.Parameters["$x"].Value = Value(placement?.X);
             insert.Parameters["$y"].Value = Value(placement?.Y);
             object?[] values = ItemValues(item);
-            for (int i = 0; i < values.Length; i++) insert.Parameters[$"$c{i}"].Value = Value(values[i]);
+            for (int i = 0; i < values.Length; i++) insert.Parameters[firstItemField + i].Value = Value(values[i]);
             long itemId = (long)insert.ExecuteScalar()!;
             if (item.SkinTransferSource is { } donor)
             {
@@ -573,6 +581,15 @@ public static class SaveRows
         "memory_strands", "intangibility", "required_level", "relic_style", "scrying_area_hash", "skill_bar_gem_id", "custom_name",
         "content_data", "map_key",
     ];
+
+    static readonly string[] PlacementParameters = ["$o", "$inv", "$role", "$parent", "$ord", "$placement", "$x", "$y"];
+    static readonly string[] ItemParameters = ItemColumns.Select((_, i) => $"$c{i}").ToArray();
+    static readonly string InsertCharacterItem = ItemInsertSql("character");
+    static readonly string InsertStashItem = ItemInsertSql("stash");
+
+    static string ItemInsertSql(string column) =>
+        $"INSERT INTO items ({column}, inventory, role, parent, ord, placement, x, y, {string.Join(", ", ItemColumns)}) " +
+        $"VALUES ({string.Join(", ", PlacementParameters)}, {string.Join(", ", ItemParameters)}) RETURNING id";
 
     static object?[] ItemValues(SavedItem i) =>
     [

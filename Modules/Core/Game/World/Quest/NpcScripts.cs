@@ -160,11 +160,43 @@ public static partial class Game
         await OnQuestTalk(player, npcId, npc, talk);
     }
 
+    // A shortcut has no open talk to close. Let subscribers claim event-only rows before deciding
+    // whether the caller should show the options. A handled event may open its own screen.
+    static async Task<bool> RunShortcutEvents(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk,
+        IReadOnlyList<string> events, IReadOnlyList<string> dialogs)
+    {
+        bool handled = false;
+        foreach (string ev in events)
+            handled |= await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, ev);
+
+        List<string>? unhandledDialogs = null;
+        foreach (string dialog in dialogs)
+        {
+            if (await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialog))
+                handled = true;
+            else (unhandledDialogs ??= []).Add(dialog);
+        }
+        if (!handled) return false;
+        if (player.TalkingTo == npcId && !player.InNpcTalk) player.TalkingTo = 0;
+        if (!await GameEvents.RunNpcTalkScript(player, npcId, npc, talk) && unhandledDialogs is not null)
+            foreach (string dialog in unhandledDialogs)
+                await SendMavenDialogAudio(player, npcId, npc, talk, dialog);
+        return true;
+    }
+
+    static Task SendMavenDialogAudio(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk, string dialogId)
+    {
+        if (FindMavenDialogAudioRow(dialogId) is not int audioRow) return Task.CompletedTask;
+        int speakerRow = Npcs.Find("Metadata/NPC/Epilogue/Maven")?.Row ?? npc.Npc.Row;
+        return Send(player, InstanceNpcs.TextAudio(npcId, (ushort)speakerRow, (ushort)audioRow),
+            $"0x01c7 SendMavenDialog({dialogId}) -> NPCTextAudio {audioRow} (NPCTalk {talk.Row})");
+    }
+
     /// <summary>When a row's talk ends (C→S 0x85 after it, or at once for a row without text): its next page
     /// (DoNPCChat), or the end of the dialogue (FinishNPCChat) with the screen it opens or the area it moves to. True when
     /// the script decided what comes next (the option list does not come back).</summary>
     public static async Task<bool> EndTalkScript(Player player, uint npcId,
-        SpawnedNpc npc, NpcCatalog.Talk talk, bool fromClick = false)
+        SpawnedNpc npc, NpcCatalog.Talk talk)
     {
         if (await BanditChoices.OpenVote(player, npcId, npc, talk)) return true;
         if (talk.NextChat is int next && Npcs.TalkOf(npc.Npc, next) is { } page)
@@ -183,34 +215,7 @@ public static partial class Game
         bool hasPostActions = talk.UnlocksHideout || talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0
             || talk.ScriptTextAudios.Count > 0 || talk.PlayAnimations.Count > 0;
         if (!closes && !hasPostActions) return false;
-        // A row clicked from the option list whose script only ends the talk goes through only when something handles one
-        // of its ruleset events or Maven dialogs; otherwise the caller lists the options. The dispatch is the only probe
-        // the subscriber model offers, so for that row the events run here, once, before Talk(0). Every other row (and
-        // every row after its text, C->S 0x85) keeps the order below: Talk(0), the talk script, then the events.
-        // The probe needs neither FinishesChat nor the absence of a screen: a row that only dispatches an event
-        // (Jun 1921, no FinishNPCChat) probes too, and only a screen the server knows (ScriptScreens) keeps the
-        // old order, because the client expects that screen's OpenUi after Talk(0).
-        // A row that unlocks or creates a hideout never probes: it keeps main's order.
-        bool opensKnownScreen = talk.OpensScreen is { } knownScreen && ScriptScreens.ContainsKey(knownScreen);
-        bool probe = fromClick && !opensKnownScreen && talk.AreaTransition is null
-            && !talk.GoToKingsmarch && talk.ScriptTextAudios.Count == 0 && talk.PlayAnimations.Count == 0
-            && !talk.UnlocksHideout && !talk.CreatesHideout
-            && !talk.RulesetEvents.Any(e => string.Equals(e, "create_hideout", StringComparison.OrdinalIgnoreCase))
-            && (talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0);
-        Dictionary<string, bool>? mavenHandled = null;
-        bool probeHandled = false;
-        if (probe)
-        {
-            bool anyHandled = false;
-            foreach (string ev in talk.RulesetEvents)
-                anyHandled |= await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, ev);
-            mavenHandled = [];
-            foreach (string dialogId in talk.MavenDialogs)
-                anyHandled |= mavenHandled[dialogId] = await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialogId);
-            if (!anyHandled) return false;
-            probeHandled = true;
-        }
-        if (closes && !probeHandled)
+        if (closes)
         {
             player.TalkingTo = 0;
             player.InNpcTalk = false;
@@ -219,52 +224,36 @@ public static partial class Game
             player.NpcTalkScript = null;
             await Send(player, InstanceNpcs.Talk(0), $"0x0084 object 0: {npc.Npc.Name}'s dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
         }
-        if (probeHandled && player.TalkingTo == npcId && !player.InNpcTalk)
-        {
-            // The click never opened the talk (TalkToNpc sent no Talk(id)), so a handled event's own screen stands
-            // alone: no trailing Talk(0) after it, only TalkingTo goes back.
-            player.TalkingTo = 0;
-        }
         if (await GameEvents.RunNpcTalkScript(player, npcId, npc, talk)) return true;
-        if (!probe)
+        if (talk.UnlocksHideout)
         {
-            if (talk.UnlocksHideout)
-            {
-                string claimArea = HideoutCatalog.ClaimForSpawnArea(player.Layout.Id)?.AreaId
-                    ?? HideoutCatalog.ClaimForClaimArea(player.Layout.Id)?.AreaId
-                    ?? HideoutCatalog.DefaultArea;
-                await UnlockHideoutForPlayer(player, claimArea, $"{npc.Npc.Name}: {talk.Option}");
-            }
-            if (talk.CreatesHideout)
+            string claimArea = HideoutCatalog.ClaimForSpawnArea(player.Layout.Id)?.AreaId
+                ?? HideoutCatalog.ClaimForClaimArea(player.Layout.Id)?.AreaId
+                ?? HideoutCatalog.DefaultArea;
+            await UnlockHideoutForPlayer(player, claimArea, $"{npc.Npc.Name}: {talk.Option}");
+        }
+        if (talk.CreatesHideout)
+        {
+            string? preferred = HideoutCatalog.ClaimForSpawnArea(player.Layout.Id)?.AreaId
+                ?? HideoutCatalog.ClaimForClaimArea(player.Layout.Id)?.AreaId;
+            await CreateHideoutForPlayer(player, preferred, $"{npc.Npc.Name}: {talk.Option}");
+            return true;
+        }
+        foreach (string ev in talk.RulesetEvents)
+        {
+            if (string.Equals(ev, "create_hideout", StringComparison.OrdinalIgnoreCase))
             {
                 string? preferred = HideoutCatalog.ClaimForSpawnArea(player.Layout.Id)?.AreaId
                     ?? HideoutCatalog.ClaimForClaimArea(player.Layout.Id)?.AreaId;
                 await CreateHideoutForPlayer(player, preferred, $"{npc.Npc.Name}: {talk.Option}");
                 return true;
             }
-            foreach (string ev in talk.RulesetEvents)
-            {
-                if (string.Equals(ev, "create_hideout", StringComparison.OrdinalIgnoreCase))
-                {
-                    string? preferred = HideoutCatalog.ClaimForSpawnArea(player.Layout.Id)?.AreaId
-                        ?? HideoutCatalog.ClaimForClaimArea(player.Layout.Id)?.AreaId;
-                    await CreateHideoutForPlayer(player, preferred, $"{npc.Npc.Name}: {talk.Option}");
-                    return true;
-                }
-                await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, ev);
-            }
+            await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, ev);
         }
         foreach (string dialogId in talk.MavenDialogs)
         {
-            bool handled = mavenHandled is not null
-                ? mavenHandled.GetValueOrDefault(dialogId)
-                : await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialogId);
-            if (!handled && FindMavenDialogAudioRow(dialogId) is int audioRow)
-            {
-                int speakerRow = Npcs.Find("Metadata/NPC/Epilogue/Maven")?.Row ?? npc.Npc.Row;
-                await Send(player, InstanceNpcs.TextAudio(npcId, (ushort)speakerRow, (ushort)audioRow),
-                    $"0x01c7 SendMavenDialog({dialogId}) -> NPCTextAudio {audioRow} (NPCTalk {talk.Row})");
-            }
+            if (!await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialogId))
+                await SendMavenDialogAudio(player, npcId, npc, talk, dialogId);
         }
         foreach (var (audioId, npcTypeId, _) in talk.ScriptTextAudios)
         {
@@ -306,7 +295,7 @@ public static partial class Game
             await ChangeArea(player, new PendingTransfer(hash, 0, false, AtSpawn: !useShoreEntrance),
                 $"{npc.Npc.Name}: {talk.Option} (AreaTransitionTo {area}, {index})");
         }
-        return probeHandled || closes;
+        return closes;
     }
 
     /// <summary>Unlocks a discoverable hideout template account-wide, sets <c>UnlockedHideouts</c> (LQF 3), and refreshes S→C 0x01f6.</summary>

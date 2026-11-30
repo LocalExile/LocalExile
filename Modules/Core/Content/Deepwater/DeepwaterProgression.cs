@@ -107,7 +107,7 @@ public static class DeepwaterProgression
     ];
 
     // Pending ground quest-item pickups awaiting walk-up + bag insertion (0-alloc fast-exit on Tick when empty).
-    static readonly ConditionalWeakTable<Player, List<(uint GroundId, double Until)>> PendingQuestPickups = new();
+    static readonly ConditionalWeakTable<Player, List<(uint GroundId, double Until, bool VelkaAllflame)>> PendingQuestPickups = new();
     static int _pendingQuestPickupCount;
     const double QuestPickupWaitSeconds = 20;
 
@@ -129,6 +129,13 @@ public static class DeepwaterProgression
         public uint CorpseBatteryId;
         public readonly Dictionary<uint, (int X, int Y)> Stashes = [];
         public readonly Dictionary<uint, (int X, int Y)> GuildStashes = [];
+        /// <summary>"The Allflame's Power" ended in this scene (its states were sent).</summary>
+        public bool VesperAwakened;
+        public (int X, int Y) VesperAt;
+        /// <summary>Below deck, near Vesper (TickBelowDeck), when his greeting next may play, and whether the crafting
+        /// tutorial's callout played in this scene.</summary>
+        public bool NearVesper, TutorialCalloutPlayed;
+        public double NextVesperGreeting;
     }
 
     static readonly ConditionalWeakTable<Player, HubScene> Scenes = new();
@@ -165,6 +172,27 @@ public static class DeepwaterProgression
         _ => null,
     };
 
+    // The idle variations: ValerieTutorial, Valerie and ValeriePostStory declare the shared timers npc_timer (ValerieTutorial
+    // only) and otter_timer, whose handlers play her and the otter's relaxed idle and re-arm themselves (StartStateTimer
+    // 10 s / 12 s); only the first start comes from the server. Each starts only where its handler does something:
+    // npc_timer plays idle_relaxed_coast_01 then idle_coast_01, so only on The Coast (at the deck's table it would put her in
+    // the Coast pose), and otter_timer acts only at otter 1 or 2 (the table otter; 3 sleeps and 4 rides the diving bell,
+    // where the handler does nothing and stops). The first wait is the handler's own (G).
+    const float NpcTimerSeconds = 10, OtterTimerSeconds = 12;
+
+    /// <summary>Valerie's StateMachine with the idle-variation timers this variant runs at <paramref name="areaId"/>
+    /// started (see above); unchanged for a variant without them. Every later 0x2bc to her carries the same timers (an
+    /// update overwrites them all).</summary>
+    static StateMachineData WithIdleTimers(StateMachineData states, string npcType, string areaId)
+    {
+        if (npcType is not (ValerieTutorial or Valerie or ValeriePostStory)) return states;
+        if (npcType == ValerieTutorial && areaId == DeepwaterModule.Coast)
+            states = DeepwaterClientCalls.WithTimer(states, npcType, "npc_timer", NpcTimerSeconds);
+        if (states.TryGet("otter", out int otter) && otter is 1 or 2)
+            states = DeepwaterClientCalls.WithTimer(states, npcType, "otter_timer", OtterTimerSeconds);
+        return states;
+    }
+
     /// <summary>Sends Valerie's looping idle animation (<c>0x01b2</c>) immediately after spawn so she never T-poses.</summary>
     public static Task AnimateValerie(Player player, uint id, string npcType)
     {
@@ -183,15 +211,87 @@ public static class DeepwaterProgression
             foreach (var (id, spawned) in player.Npcs)
                 if (spawned.Npc.Id == ValerieTutorial) { valerieId = id; break; }
         }
-        if (valerieId != 0) await AnimateValerie(player, valerieId, ValerieTutorial);
+        if (valerieId != 0)
+        {
+            await AnimateValerie(player, valerieId, ValerieTutorial);
+            await StartCoastIdleTimers(player, valerieId);
+        }
         return valerieId;
     }
+
+    /// <summary>The Coast's ValerieTutorial is the quest engine's (its creation is not the module's): her npc_timer starts
+    /// with one 0x2bc of the states she was created with.</summary>
+    static async Task StartCoastIdleTimers(Player player, uint id)
+    {
+        SpawnedNpc? spawned;
+        lock (player.Npcs) player.Npcs.TryGetValue(id, out spawned);
+        if (spawned?.Npc is not { StateMachine: { } states, Components: { } components }) return;
+        int index = components.ToList().IndexOf("StateMachine");
+        var timed = WithIdleTimers(states, ValerieTutorial, PlayerOf(player).AreaId);
+        if (index < 0 || timed.Timers is null) return;
+        await global::Game.SendWorldRecord(PlayerOf(player), id, InstanceEntities.StateMachineUpdate(id, (byte)index, timed),
+            $"0x02bc ValerieTutorial 0x{id:x} idle timers (npc_timer {NpcTimerSeconds} s)");
+    }
+
+    // Below deck: within this many cells of Vesper's tank (the stairs' arrival is about 113 away, the upper deck 160 or
+    // more), and further than the second distance to count as having left (G: the client data has no trigger for these).
+    const long NearVesperCells = 130, LeftVesperCells = 150;
+    /// <summary>Seconds before Vesper greets again (G).</summary>
+    const double VesperGreetingCooldown = 90;
+
+    /// <summary>Each deck tick: on coming below deck near Vesper, his greeting once awake (VesperCrafting.ot
+    /// <c>VesperCallout_Full</c>, at most every 90 s), or during the crafting tutorial its callout once per entry
+    /// (ValerieBelowDeckCraftingTutorial.ot <c>ValVesperCallout</c>), each called as the client Function (0x285). No
+    /// allocation on a tick that calls nothing.</summary>
+    public static Task TickBelowDeck(Player player)
+    {
+        if (!Scenes.TryGetValue(player, out var scene) || scene.VesperId == 0 || player.Closed || player.LeavingArea) return Task.CompletedTask;
+        var here = player.Walk.Position(AreaTime(player));
+        long dx = here.X - scene.VesperAt.X, dy = here.Y - scene.VesperAt.Y, d2 = dx * dx + dy * dy;
+        if (d2 > LeftVesperCells * LeftVesperCells) { scene.NearVesper = false; return Task.CompletedTask; }
+        if (scene.NearVesper || d2 > NearVesperCells * NearVesperCells) return Task.CompletedTask;
+        scene.NearVesper = true;
+        if (HasLeagueFlag(player, VesperFlameGivenLqf))
+        {
+            double now = AreaTime(player);
+            if (now < scene.NextVesperGreeting) return Task.CompletedTask;
+            scene.NextVesperGreeting = now + VesperGreetingCooldown;
+            return DeepwaterSpeech.VesperEnterBelowDecks(player, scene.VesperId);
+        }
+        if (scene.TutorialCalloutPlayed || scene.BelowValerieId == 0 || scene.BelowValerieNpc?.Row != ValerieCraftingTutorialRow) return Task.CompletedTask;
+        scene.TutorialCalloutPlayed = true;
+        return DeepwaterSpeech.ValVesperCallout(player, scene.VesperId, scene.BelowValerieId);
+    }
+
+    /// <summary>ValerieTutorial.ot <c>FirstWildCallout</c>'s <c>FacePlayer()</c>: the Coast's Valerie turns to the player as
+    /// she calls out (S→C 0x1b9; Positioned faces -Y at 0 and +X at pi/2).</summary>
+    public static Task FacePlayer(Player player, uint npcId)
+    {
+        if (npcId == 0 || player.Closed || player.LeavingArea) return Task.CompletedTask;
+        SpawnedNpc? npc;
+        lock (player.Npcs) player.Npcs.TryGetValue(npcId, out npc);
+        if (npc is null) return Task.CompletedTask;
+        var here = player.Walk.Position(AreaTime(player));
+        if (here.X == npc.X && here.Y == npc.Y) return Task.CompletedTask;
+        float facing = MathF.Atan2(here.X - npc.X, npc.Y - here.Y);
+        return global::Game.SendWorldRecord(PlayerOf(player), npcId, InstanceProtocol.Orientation(npcId, facing),
+            $"0x01b9 {npc.Npc.Name} 0x{npcId:x} faces the player ({facing:0.00} rad)");
+    }
+
+    /// <summary>The deck Valerie's object id and type on this player's deck, or (0, null).</summary>
+    public static (uint Id, string? Type) DeckValerie(Player player) =>
+        Scenes.TryGetValue(player, out var scene) && scene.DeckValerieId != 0 && scene.DeckValerieNpc is { } npc
+            ? (scene.DeckValerieId, npc.Id) : (0, null);
+
+    /// <summary>The below-deck Vesper's object id on this player's deck, or 0.</summary>
+    public static uint VesperObject(Player player) => Scenes.TryGetValue(player, out var scene) ? scene.VesperId : 0;
 
     /// <summary>Spawns all dynamic Sovereign hub NPCs (deck Valerie variant, below-deck Valerie, <c>VesperCrafting</c>),
     /// <c>CorpseBattery</c>, and Stash/GuildStash (works on both The Sovereign hub and the encounter PseudoHub deck),
     /// and syncs Deepwater quest-item flags.</summary>
     public static async Task SpawnHub(IModuleContext module, Player player)
     {
+        if (DeepwaterModule.IsOnDeck(player) && !player.Closed && !player.LeavingArea) await FinishInterruptedHandIns(player);
         await SyncQuestItemFlags(player);
         if (!DeepwaterModule.IsOnDeck(player)) return;
         var scene = new HubScene();
@@ -256,7 +356,7 @@ public static class DeepwaterProgression
                     Valerie => sm.Set("placement", 2).Set("otter", 3),
                     _ => sm.Set("placement", 1).Set("otter", 1),
                 };
-                deckNpc = deckNpc with { StateMachine = sm };
+                deckNpc = deckNpc with { StateMachine = WithIdleTimers(sm, deckType, PlayerOf(player).AreaId) };
             }
             scene.DeckValerieId = await SpawnNpc(player, deckNpc, deckAt.X, deckAt.Y, deckAt.Rot);
             scene.DeckValerieNpc = deckNpc;
@@ -295,15 +395,20 @@ public static class DeepwaterProgression
                 vesperNpc = vesperNpc with { StateMachine = vsm.Set("cansee", vesperAwake ? 1 : 0) };
             scene.VesperId = await SpawnNpc(player, vesperNpc, vesperAt.X, vesperAt.Y, vesperAt.Rot);
             scene.VesperNpc = vesperNpc;
+            scene.VesperAt = (vesperAt.X, vesperAt.Y);
         }
 
         // 4. Below-deck Valerie (#791 after Fairgraves + craft, or #792 during crafting tutorial) while !LQF 1859.
         await SpawnBelowDeckValerie(module, player, scene, lines);
     }
 
+    /// <summary>The below-deck Valerie for this progression. After Vesper's awakening (LQF 1859) she stays by his tank
+    /// as ValerieBelowDeckAfterFairgraves at give_flame 1: its .ot maps that state to the per-player league flag
+    /// (per_player_league_flag_state_give_flame_1) and has a create_state_give_flame_01 pose, so the client expects her
+    /// there on a later entry (G: how long she stays is not in the data).</summary>
     static string? DesiredBelowDeckValerie(Player player)
     {
-        if (HasLeagueFlag(player, VesperFlameGivenLqf)) return null;
+        if (HasLeagueFlag(player, VesperFlameGivenLqf)) return ValerieAfterFairgraves;
         if (HasLeagueFlag(player, ValAllflameHeldSeenLqf) && HasLeagueFlag(player, CraftingTutorialCompletedLqf))
             return ValerieAfterFairgraves;
         if (HasLeagueFlag(player, CraftingTutorialStartedLqf) || HasLeagueFlag(player, ValAllflameHeldSeenLqf))
@@ -325,7 +430,7 @@ public static class DeepwaterProgression
             return;
         }
         if (type == ValerieAfterFairgraves && npc.StateMachine is { } sm)
-            npc = npc with { StateMachine = sm.Set("give_flame", 0) };
+            npc = npc with { StateMachine = sm.Set("give_flame", HasLeagueFlag(player, VesperFlameGivenLqf) ? 1 : 0) };
         scene.BelowValerieId = await SpawnNpc(player, npc, at.X, at.Y, at.Rot);
         scene.BelowValerieNpc = npc;
         await AnimateValerie(player, scene.BelowValerieId, type);
@@ -336,8 +441,10 @@ public static class DeepwaterProgression
     public static async Task RefreshHubNpcs(IModuleContext module, Player player)
     {
         if (!DeepwaterModule.IsOnDeck(player) || !Scenes.TryGetValue(player, out var scene)) return;
+        // Never swap her once LQF 1859 is set, so give_flame = 1's beam and ValVesperReleaseConvo play uninterrupted (and
+        // #792, who can also hand the flame over, stays for the scene): the next entry places the after-flame Valerie.
+        if (HasLeagueFlag(player, VesperFlameGivenLqf)) return;
         string? desired = DesiredBelowDeckValerie(player);
-        // Never despawn #791 right after LQF 1859 so her give_flame = 1 beam & ValVesperReleaseConvo play uninterrupted.
         if (desired is null) return;
         if (scene.BelowValerieNpc?.Id == desired) return;
         if (scene.BelowValerieId != 0 && player.TalkingTo == scene.BelowValerieId) return;
@@ -453,7 +560,7 @@ public static class DeepwaterProgression
     /// "The Allflame's Power" (#3964/#3972), "Velka's Allflame" (#3975), and Vesper's "Velka's Barrier" (#3911) buff cue.
     /// Returns false when handled here, true to pass through to <c>RunNpcOption</c>.</summary>
     public static async Task<bool> OnNpcOption(IModuleContext module, Player player, NpcCatalog.Talk talk,
-        bool isHubOwner, Func<Player, Task>? onVesperAwoke = null)
+        bool isHubOwner)
     {
         if (talk.Npc is < ValerieRow or > VesperCraftingRow) return true;
         var modPlayer = PlayerOf(player);
@@ -509,48 +616,54 @@ public static class DeepwaterProgression
                 requiredLqf: DeepwaterConstants.FirstVoyageLeagueFlag, refusedLqf: 1825,
                 setLqfs: [PurifierFallbackSeenLqf]);
 
-        // 5. "The Allflame's Power" (#3964 on #792, #3972 on #791): consume Fairgraves' Allflame, complete Q210 (LQF 1859),
-        //    unlock Vesper's tutorial rewards (LQF 1891), play give_flame = 1 + Vesper cansee = 1 + Stage1 disable_targetable = 1.
+        // 5. "The Allflame's Power" (#3964 on #792, #3972 on #791), "Velka's Allflame" (#3975 on #793) and Vesper's
+        //    "Velka's Barrier" (#3911): the row plays (its text and voice; the client runs its Script2: the WildEnd line, the
+        //    interlude, Vesper's beam), and what its Script does after FinishNPCChat runs when the talk ends (OnTalkEnded).
+        //    The generic flow sets the row's league flags (1859, 1885 and 1888, 1889) as it is picked.
+        if (talk.Row is 3964 or 3972 && HasLeagueFlag(player, VesperFlameGivenLqf))
+        {
+            module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": refused (Vesper already awakened)");
+            return false;
+        }
+        if (talk.Row == 3975 && HasLeagueFlag(player, VelkaFlameGivenLqf))
+        {
+            module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": refused (Vesper already revived)");
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary><c>GameEvents.NpcTalkScript</c>: a Deepwater row's talk ended (FinishNPCChat already closed it). Runs what
+    /// its Script does then: "The Allflame's Power" (#3964/#3972) hands in Fairgraves' Allflame, completes Q210 (LQF 1859,
+    /// 1891) and plays give_flame = 1, Vesper's cansee = 1 and the Stage 1 bench's disable_targetable = 1 (the
+    /// DirtyStateMachine calls); "Velka's Allflame" (#3975) hands in Velka's Allflame, completes Q211 (LQF 1885, 1888) and
+    /// plays revive_vesper = 1 and the CorpseBattery's open = 1; "Velka's Barrier" (#3911) adds VelkaFightableBuff for 2 s
+    /// after 0.5 s. False for any other row.</summary>
+    public static async Task<bool> OnTalkEnded(IModuleContext module, Player player, NpcCatalog.Talk talk, Func<Player, Task>? onVesperAwoke = null)
+    {
+        if (talk.Npc is < ValerieRow or > VesperCraftingRow) return false;
+        var modPlayer = PlayerOf(player);
         if (talk.Row is 3964 or 3972)
         {
-            if (HasLeagueFlag(player, VesperFlameGivenLqf))
-            {
-                module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": refused (Vesper already awakened)");
-                return false;
-            }
-            await RemoveCarriedQuestItem(player, FairgravesAllflameHash, "handed in to awaken Vesper");
-            if (ClientHasQuestFlag(player, HaveAllflameFlag))
-                await SetQuestFlags(player, [HaveAllflameFlag], on: false);
-            await SetLeagueQuestFlags(player, [VesperFlameGivenLqf, ReturnTheFavourLqf]);
-            ClearTalk(player);
-            await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: The Allflame's Power (NPCTalk {talk.Row})");
+            if (player.Closed || player.LeavingArea || Scenes.TryGetValue(player, out var done) && done.VesperAwakened) return true;
+            await AwakenVesper(player);
             if (Scenes.TryGetValue(player, out var scene))
             {
+                scene.VesperAwakened = true;
                 if (scene.BelowValerieId != 0 && scene.BelowValerieNpc?.Row == ValerieAfterFairgravesRow)
                     scene.BelowValerieNpc = await SendNpcState(player, scene.BelowValerieId, scene.BelowValerieNpc, "give_flame", 1);
                 if (scene.VesperId != 0 && scene.VesperNpc is not null)
                     scene.VesperNpc = await SendNpcState(player, scene.VesperId, scene.VesperNpc, "cansee", 1);
             }
             if (onVesperAwoke is not null) await onVesperAwoke(player);
-            module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": Q210 complete (LQF {VesperFlameGivenLqf}, {ReturnTheFavourLqf}), Vesper awakened");
-            return false;
+            module.Log($"{modPlayer.Character}: NPCTalk {talk.Row} \"{talk.Option}\" ended: Q210 complete (LQF {VesperFlameGivenLqf}, {ReturnTheFavourLqf}), Vesper awakened");
+            return true;
         }
-
-        // 6. "Velka's Allflame" (#3975 on ValerieVesperRevive #793): consume Velka's Allflame, complete Q211 (LQF 1885, 1888),
-        //    play Valerie revive_vesper = 1 beam + CorpseBattery open = 1 tank animation.
         if (talk.Row == 3975)
         {
-            if (HasLeagueFlag(player, VelkaFlameGivenLqf))
-            {
-                module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": refused (Vesper already revived)");
-                return false;
-            }
-            await RemoveCarriedQuestItem(player, VelkaAllflameHash, "handed in to revive Vesper");
-            if (ClientHasQuestFlag(player, HaveBossAllflameFlag))
-                await SetQuestFlags(player, [HaveBossAllflameFlag], on: false);
-            await SetLeagueQuestFlags(player, [VelkaFlameGivenLqf, VesperRevivedLqf]);
-            ClearTalk(player);
-            await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: Velka's Allflame (NPCTalk {talk.Row})");
+            if (player.Closed || player.LeavingArea) return true;
+            await ReviveVesper(player);
             if (Scenes.TryGetValue(player, out var scene))
             {
                 if (scene.DeckValerieId != 0 && scene.DeckValerieNpc?.Row == ValerieVesperReviveRow)
@@ -565,33 +678,66 @@ public static class DeepwaterProgression
                             $"0x02bc CorpseBattery 0x{scene.CorpseBatteryId:x} open = 1");
                 }
             }
-            module.Log($"{modPlayer.Character} <= NPCTalk {talk.Row} \"{talk.Option}\": Q211 complete (LQF {VelkaFlameGivenLqf}, {VesperRevivedLqf}), Vesper revived");
-            return false;
+            module.Log($"{modPlayer.Character}: NPCTalk {talk.Row} \"{talk.Option}\" ended: Q211 complete (LQF {VelkaFlameGivenLqf}, {VesperRevivedLqf}), Vesper revived");
+            return true;
         }
-
-        // 7. Vesper "Velka's Barrier" (#3911): pass through so RunNpcOption sets QF 3610 + LQF 1889 & plays dialogue,
-        //    plus grant optional 2s VelkaFightableBuff (BuffDefinitions#2799) cue.
         if (talk.Row == 3911)
         {
-            ushort buff = player.NextBuff++;
+            // Script: FinishNPCChat(); Delay( 0.5, { triggerer.AddBuff( VelkaFightableBuff, 2 ); } ).
             var instance = player.Instance;
-            await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.AddBuff(player.Id, buff, VelkaFightableBuff),
-                $"0x01c1 VelkaFightableBuff ({VelkaFightableBuff}) from Vesper NPCTalk 3911");
             _ = Task.Run(async () =>
             {
                 try
                 {
+                    await AreaDelay(player, 0.5);
+                    if (player.Closed || player.LeavingArea || player.Instance != instance) return;
+                    ushort buff = player.NextBuff++;
+                    await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.AddBuff(player.Id, buff, VelkaFightableBuff),
+                        $"0x01c1 VelkaFightableBuff ({VelkaFightableBuff}) from Vesper NPCTalk 3911");
                     await AreaDelay(player, 2.0);
                     if (!player.Closed && !player.LeavingArea && player.Instance == instance)
                         await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, buff),
                             "0x01c2 VelkaFightableBuff ends");
                 }
-                catch { }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
             });
             return true;
         }
+        return false;
+    }
 
-        return true;
+    /// <summary>Q210's hand-in: Fairgraves' Allflame leaves the bags, QF 3583 goes and LQF 1859 and 1891 are set (also on
+    /// a later deck entry when the talk was left unfinished after the row set 1859).</summary>
+    static async Task AwakenVesper(Player player)
+    {
+        await RemoveCarriedQuestItem(player, FairgravesAllflameHash, "handed in to awaken Vesper");
+        if (ClientHasQuestFlag(player, HaveAllflameFlag))
+            await SetQuestFlags(player, [HaveAllflameFlag], on: false);
+        var missing = new List<int>(2);
+        if (!HasLeagueFlag(player, VesperFlameGivenLqf)) missing.Add(VesperFlameGivenLqf);
+        if (!HasLeagueFlag(player, ReturnTheFavourLqf)) missing.Add(ReturnTheFavourLqf);
+        if (missing.Count > 0) await SetLeagueQuestFlags(player, missing);
+    }
+
+    /// <summary>Q211's hand-in: Velka's Allflame leaves the bags, QF 3607 goes and LQF 1885 and 1888 are set.</summary>
+    static async Task ReviveVesper(Player player)
+    {
+        await RemoveCarriedQuestItem(player, VelkaAllflameHash, "handed in to revive Vesper");
+        if (ClientHasQuestFlag(player, HaveBossAllflameFlag))
+            await SetQuestFlags(player, [HaveBossAllflameFlag], on: false);
+        var missing = new List<int>(2);
+        if (!HasLeagueFlag(player, VelkaFlameGivenLqf)) missing.Add(VelkaFlameGivenLqf);
+        if (!HasLeagueFlag(player, VesperRevivedLqf)) missing.Add(VesperRevivedLqf);
+        if (missing.Count > 0) await SetLeagueQuestFlags(player, missing);
+    }
+
+    /// <summary>"The Allflame's Power" picked (the row sets LQF 1859) but its talk never ended (a logout, an area change):
+    /// LQF 1891, which unlocks Vesper's tutorial rewards, is set on the next deck entry. The Allflame is left alone: league
+    /// flags are the account's, so a later character's own Fairgraves Allflame looks the same.</summary>
+    static async Task FinishInterruptedHandIns(Player player)
+    {
+        if (HasLeagueFlag(player, VesperFlameGivenLqf) && !HasLeagueFlag(player, ReturnTheFavourLqf))
+            await SetLeagueQuestFlags(player, [ReturnTheFavourLqf]);
     }
 
     static async Task<bool> OpenNormalRingOffer(IModuleContext module, Player player, NpcCatalog.Talk talk, int offer)
@@ -781,7 +927,7 @@ public static class DeepwaterProgression
 
     /// <summary>Notes a clicked Deepwater quest item on the ground so <see cref="TickQuestPickups"/> syncs its quest
     /// flags once the pickup actually completes into inventory (never prematurely on cancelled walk or full bag).</summary>
-    public static void NoteQuestPickup(Player player, uint groundId)
+    public static void NoteQuestPickup(Player player, uint groundId, uint typeHash)
     {
         var list = PendingQuestPickups.GetValue(player, _ => []);
         double until = AreaTime(player) + QuestPickupWaitSeconds;
@@ -789,7 +935,7 @@ public static class DeepwaterProgression
         {
             for (int i = 0; i < list.Count; i++)
                 if (list[i].GroundId == groundId) return;
-            list.Add((groundId, until));
+            list.Add((groundId, until, typeHash == VelkaAllflameHash));
             Interlocked.Increment(ref _pendingQuestPickupCount);
         }
     }
@@ -803,22 +949,32 @@ public static class DeepwaterProgression
         if (player.Closed || player.LeavingArea || player.Instance is not { } instance)
             return Task.CompletedTask;
         double now = AreaTime(player);
-        bool sync = false;
+        bool sync = false, velkaAllflame = false;
         lock (list)
         {
             for (int i = list.Count - 1; i >= 0; i--)
             {
-                var (groundId, until) = list[i];
+                var (groundId, until, velka) = list[i];
                 bool gone = instance.Ground.Get(groundId) is null;
                 if (gone || now > until)
                 {
                     list.RemoveAt(i);
                     Interlocked.Decrement(ref _pendingQuestPickupCount);
                     if (gone) sync = true;
+                    if (gone && velka) velkaAllflame = true;
                 }
             }
         }
-        return sync ? SyncQuestItemFlags(player) : Task.CompletedTask;
+        if (!sync) return Task.CompletedTask;
+        return velkaAllflame ? SyncThenAllflameLine(player) : SyncQuestItemFlags(player);
+    }
+
+    // Velka's Allflame picked up from the ground: Valerie's Val_Wild_VelkaAllflameRetrieved (the Game module sets its QF 3607
+    // on the pickup itself, so the flag cannot tell the moment).
+    static async Task SyncThenAllflameLine(Player player)
+    {
+        await SyncQuestItemFlags(player);
+        await DeepwaterVelka.SayAllflameRetrieved(player);
     }
 
     /// <summary><c>GameEvents.PlayerLeaving</c>: clears pending ground quest-item pickups for <paramref name="player"/>.</summary>

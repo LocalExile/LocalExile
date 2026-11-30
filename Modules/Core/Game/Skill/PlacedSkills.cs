@@ -793,28 +793,35 @@ public static partial class Game
     sealed class FogOfWarCooldown
     {
         public GameArea? Area;
-        public double ReadyAt = double.NegativeInfinity;
+        public SingleUseCooldownState? State;
     }
 
     static readonly RuleTable<Player, FogOfWarCooldown> FogOfWarCooldowns = new();
 
-    static void TrapFogOfWarLocked(Player player, (int X, int Y) at, int level, double now,
-        IReadOnlyDictionary<uint, int> ownerStats)
+    static void TrapFogOfWarLocked(Player player, (int X, int Y) at, double now, IReadOnlyDictionary<uint, int> ownerStats)
     {
-        if (level <= 0) return;
-        var skills = SkillsFor(player);
-        int effect = skills.EffectRow("FogOfWar");
-        if (effect < 0) return;
-        var cooldown = FogOfWarCooldowns.GetOrCreateValue(player);
-        if (ReferenceEquals(cooldown.Area, player.Area) && now < cooldown.ReadyAt) return;
-        var stats = skills.EffectStats(effect, level, 0).ToDictionary(pair => pair.Item1, pair => pair.Item2);
+        if (ownerStats.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXSmokeCloudOnTrapTriggered) <= 0) return;
+        var equipment = ItemsOf(player).EquipmentSnapshot();
+        var grant = AllWornGrantedSkillsOf(player, equipment).FirstOrDefault(g => !g.Support && g.EffectId == "FogOfWar");
+        if (grant.Host == 0) return;
+
+        var fog = WornSupportedSkill(player, grant, equipment, null);
+        var stats = fog.Stats;
+        int effect = fog.Effect;
         double seconds = SkillDurationModifiers.Seconds(stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
             ownerStats.GetValueOrDefault, stats.GetValueOrDefault, DurationKinds(player, effect));
-        if (seconds <= 0 || !RandomRolls.Chance(stats.GetValueOrDefault(Stat.ChanceToCastWhenYourTrapIsTriggeredPct),
-            100, AreaRng(player))) return;
-        int cooldownMs = skills.CooldownMs(effect, level);
-        cooldown.Area = player.Area;
-        cooldown.ReadyAt = cooldownMs > 0 ? now + cooldownMs / 1000d : double.NegativeInfinity;
+        if (!fog.RequirementsMet || seconds <= 0 || !RandomRolls.Chance(
+            stats.GetValueOrDefault(Stat.ChanceToCastWhenYourTrapIsTriggeredPct), 100, AreaRng(player))) return;
+        if (CooldownPlan(player, fog, ownerStats) is { } plan)
+        {
+            var cooldown = FogOfWarCooldowns.GetOrCreateValue(player);
+            if (cooldown.State is null || !ReferenceEquals(cooldown.Area, player.Area))
+            {
+                cooldown.Area = player.Area;
+                cooldown.State = new(now, plan.RecoveryRate);
+            }
+            if (!cooldown.State.TryUse(now, plan)) return;
+        }
         var kind = FlaskGrounds.Kind.SmokeCloud;
         int radius = SkillRadius(player, stats, spell: true, effect);
         player.FlaskGrounds.Add(new(kind, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, kind, at, radius)));
@@ -1464,7 +1471,7 @@ public static partial class Game
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
             if (placed.Mine && placed.Own.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
                 LeechPlacedMineHitLocked(player, m, mitigated, spell, damage, now, owner, rules: takenRules);
-            if (spellImpale || killingBlowImpale > 0)
+            if (spellImpale || killingBlowImpale > 0 || m.Impale.Stacks > 0)
             {
                 var impale = spellImpale ? (critical ? spellImpaleCritical : spellImpaleNormal) : secondaryImpale;
                 int physicalMultiplier = spellImpale ? hitMultiplier : critical ? multiplier : 100;
@@ -1531,7 +1538,8 @@ public static partial class Game
                 .Aggregate(DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
                     (factor, n) => factor * Math.Max(0, 1 + Get(Stat.Of(n)) / 100d));
             double dps = Get(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
-                * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d) * groundMore * skitterMore * damageMore;
+                * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d) * groundMore * skitterMore * damageMore
+                * DamageStats.EssenceSkillDotMore(DamageType.Fire, Get);
             var damage = new SkillDamageContext(SkillHitKind.Spell, placed.Offense?.Caster ?? TotemCasterStats(playerStats))
                 .OverTime(new(DamageType.Fire, dps, 1));
             int baseDuration = Get(Stat.BaseSkillEffectDuration);
@@ -1704,8 +1712,7 @@ public static partial class Game
                             player.EnergyShield.Recover((uint)shield);
                             TrimLeechLocked(player);
                         }
-                        TrapFogOfWarLocked(player, placed.At,
-                            ownerStats.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXSmokeCloudOnTrapTriggered), now, ownerStats);
+                        TrapFogOfWarLocked(player, placed.At, now, ownerStats);
                     }
                     bool rearmMine = skitter && placed.Mine && GolemStat(placed.Own, Stat.MineCannotRearm) == 0;
                     double armedAt = 0;
