@@ -322,7 +322,8 @@ public sealed class SpellTotemExecutionTests
         var player = PlayerOf("CrabTotemDot");
         using var wire = new Wire();
         player.Connection.Session = new("test", wire.Stream, wire.Ciphers);
-        var session = Game.ProjectilesFor(player);
+        var session = new Game.ProjectileSession(player);
+        player.ProjectileRuntimeState = session;
         var clock = new FixedClock();
         var previousAreaContext = Game.AreaUpdateContext.Value;
         Game.AreaUpdateContext.Value = new(lifetime, clock);
