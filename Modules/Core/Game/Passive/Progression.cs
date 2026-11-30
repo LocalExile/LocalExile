@@ -166,6 +166,21 @@ public static partial class Game
         // Account-wide hideout unlock propagation across leagues.
         var unlockedHideouts = AccountUnlockedHideouts(player);
         var home = HomeHideout(player);
+        if (home is null && unlockedHideouts.Count == 0 && save is not null && !HardcoreProgressBlocked(player)
+            && (save.HideoutPlacements is { Count: > 0 }
+                || save.MonsterStatues is { Count: > 0 }
+                || (player.Character.HasQuestFlag(Quests.EndGameAvailable) && (save.AtlasPassivePoints > 0 || player.Character.AtlasPassivePoints > 0))
+                || player.Character.HasQuestFlag(Quests.HideoutCleared)
+                || player.Character.HasQuestFlag("HideoutCongratulated")))
+        {
+            if (CreateAccountHideout(player, HideoutCatalog.DefaultArea) is not null)
+            {
+                unlockedHideouts = AccountUnlockedHideouts(player);
+                home = HomeHideout(player);
+                EnsureLqf(Quests.League.UnlockedHideouts);
+                EnsureLqf(Quests.League.HaveHideout);
+            }
+        }
         if (unlockedHideouts.Count > 0) EnsureLqf(Quests.League.UnlockedHideouts);
         if (home is not null)
         {

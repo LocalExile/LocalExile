@@ -190,5 +190,22 @@ public sealed class UnlockProgressionTests : IDisposable
         Assert.Contains(Quests.League.MenagerieUnlocked, legacy.Character.LeagueQuestFlags);
         Assert.Contains(Quests.League.NikoHaveMinedSulphite, legacy.Character.LeagueQuestFlags);
         Assert.Contains(Quests.League.UnlockedMapDevice, legacy.Character.LeagueQuestFlags);
+
+        // Legacy progressed save that used default Lush Hideout without ever persisting SelectedHideout (null):
+        // endgame + atlas points still backfills default HideoutForest and HaveHideout/UnlockedHideouts.
+        var defaultLegacy = MakePlayer("LegacyDefaultAcc", "LegacyDefaultChar", "Standard", "2_11_endgame_town");
+        defaultLegacy.Character.QuestFlags.Add(Quests.EndGameAvailable);
+        var defaultLegacySave = new CharacterSaves.Save([])
+        {
+            SelectedHideout = null,
+            AtlasPassivePoints = 5,
+            QuestFlags = [Quests.EndGameAvailable],
+        };
+        CharacterSaves.Write("LegacyDefaultChar", defaultLegacySave);
+        Game.SyncAccountUnlocksAndBackfill(defaultLegacy, defaultLegacySave);
+        Assert.True(Game.HasPersonalHideout(defaultLegacy));
+        Assert.Equal("HideoutForest", Game.HomeHideout(defaultLegacy)?.AreaId);
+        Assert.Contains(Quests.League.UnlockedHideouts, defaultLegacy.Character.LeagueQuestFlags);
+        Assert.Contains(Quests.League.HaveHideout, defaultLegacy.Character.LeagueQuestFlags);
     }
 }
