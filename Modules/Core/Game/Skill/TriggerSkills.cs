@@ -93,6 +93,13 @@ public static partial class Game
             return "this bow skill can only be triggered by the quiver";
         if (GolemStat(gem.Stats, Stat.UniqueMjolnerLightningSpellsTriggered) != 0)
             return "this skill can only trigger on a hit with the item it is socketed in";
+        if (gem.Stats.GetValueOrDefault(Stat.SpellIsTriggeredOnHit) != 0)
+        {
+            if (gem.Supports.Any(s => s.Effect.Id == SocketedFireOnHitSupport))
+                return "this spell can only trigger on a hit with the weapon it is socketed in";
+            if (gem.Supports.Any(s => s.Effect.Id == UnarmedMeleeCriticalSupport))
+                return "this spell can only trigger on an unarmed melee critical strike";
+        }
         if (GolemStat(gem.Stats, Stat.SkillTriggeredBySnipe) != 0)
             return "this skill can only be triggered by Snipe";
         if (GolemStat(gem.Stats, Stat.TriggeredByFissureSupport) != 0)

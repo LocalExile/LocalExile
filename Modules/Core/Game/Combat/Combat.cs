@@ -908,7 +908,7 @@ public static partial class Game
                 }
                 if (!raged) raged = RageOnHitWithWeaponLocked(player, attack: true, melee: weapon.Melee, critical, weapon.ItemClass, target: m);
                 if (weapon.ItemClass is not null) RecordWeaponContactLocked(player, at, weaponContactSource);
-                if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at);
+                if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at, critical);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 if (player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
@@ -4914,7 +4914,8 @@ public static partial class Game
                         if (!spell) sweepWeaponClass = sourceWeapon.ItemClass ?? "";
                         var local = spell || shield is not null ? null : sourceWeapon.LocalSources;
                         weaponLocal = local;
-                        weaponAttack = !spell && shield is null && sourceWeapon.ItemClass is not null && SkillsFor(player).IsAttack(gem.Effect);
+                        bool attackContact = !spell && shield is null && SkillsFor(player).IsAttack(gem.Effect);
+                        weaponAttack = attackContact && sourceWeapon.ItemClass is not null;
                         if (weaponAttack)
                         {
                             tinctureKill = TinctureKillBonusFor(player, playerStats, hand);
@@ -4929,7 +4930,8 @@ public static partial class Game
                         var offInputs = bothOff is not null
                             ? SupportedHitInputsFor(player, skillId, weapon: bothOff, charges: discharge?.Charges, capturedGem: admittedGem, area: hitArea)
                             : null;
-                        if (ownerContact && weaponAttack && !capturedInputs.Secondary)
+                        if (ownerContact && attackContact && !capturedInputs.Secondary
+                            && (weaponAttack || sourceWeapon.Melee && SkillsFor(player).IsMelee(gem.Effect)))
                             weaponTriggers = retainedAttack is null
                                 ? CaptureWeaponHitTriggers(player, skillId, hand, sourceWeapon, offInputs is null ? null : bothOff)
                                 : retainedAttack.WeaponHitTriggers;
@@ -5398,11 +5400,11 @@ public static partial class Game
                         if (hammer is null) hammerTargets.Add((id, m.Walk.Position(at)));
                         KillLootSupport.Read(skillStats).Record(m);
                         if (ownerContact) SoulEaterHit(player, m);
-                        if (ownerContact && weaponAttack)
+                        if (ownerContact)
                         {
-                            RecordWeaponContactLocked(player, at, weaponContactSource, secondWeaponContactSource);
-                            if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at);
-                            if (critical)
+                            if (weaponAttack) RecordWeaponContactLocked(player, at, weaponContactSource, secondWeaponContactSource);
+                            if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at, critical);
+                            if (weaponAttack && critical)
                             {
                                 ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                                 if (!ReferenceEquals(weaponContactSource, secondWeaponContactSource))
