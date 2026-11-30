@@ -447,6 +447,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Velka, Velka Bloodline (`Descendancy#15`) reload preserving Dredge loot and extraction, Vesper's revive scene,
   rotated charts, free-lantern cells, Strongboxes, Essence monoliths, Torment cages, Izaro altars, Treasure Anchors,
   and drop conversions (Stacked Decks, Gold, Corrupted).
+  Presentation: objects are created first and their states sent as changes, so the client plays its own transitions
+  (the deck's pipes, hatch and Bathysphere, the vats filled and emptied in place, chest open clips before the loot, the
+  run Bathysphere's hatch, lantern packs and encounter guards emerging, Fairgraves' reveal and rising crew, Cressie's
+  rise, Velka's dismount and enrage), and Valerie's, Vesper's, Fairgraves' and Velka's lines play from their triggers,
+  the lantern callouts as client Functions (S→C 0x285, [17](../docs/protocol/17-npcs.md)).
+  Upgrade pieces wait until Vesper is awake (league flag 1859), as he takes no turn-in before.
+  Verified live (3.29.3d, 2026-11-30, one client, sound off): the hub, a Chart and a Voyage, the three encounters,
+  Fairgraves and Kishara's Rest; not seen: Cressie's pool leap, the party cases, Fairgraves' waves 2–3, "Keep
+  Charting" and "Velka's Barrier", music and beams (sent only).
   Deferred crafting orbs: Resonators, Veiled, Conflict/Dominance, Tempering/Tailoring, Memory orbs.
 - **Allflame encounters in ordinary areas:** an Allflame character meets the Coral Nest, Cursed Treasure and Brinerot
   Plunder rooms the level generator places: their guards (golems and crabs, Drowned Crawlers, Brinerots), a chest that
