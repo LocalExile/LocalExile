@@ -45,8 +45,7 @@ public static partial class Game
 
     static bool? HandlePassiveGrantedSkillCastAt(Player player, string? effectId, ushort skillId,
         (int X, int Y) to, Func<bool> current) =>
-        HandleCastSentinelOfRadiance(player, effectId, skillId, to, current)
-        ?? HandleCastBarkskin(player, effectId, skillId, to, current)
+        HandleCastBarkskin(player, effectId, skillId, to, current)
         ?? HandleCastAilmentBearer(player, effectId, skillId, to, current);
 
     public static Dictionary<uint, int> WithPassiveGrantedSkillStats(Player player, Dictionary<uint, int> stats)
@@ -235,7 +234,7 @@ public static partial class Game
     {
         var passives = PassivesFor(player);
         var passiveGrants = (LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills)
-            .For([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated])
+            .For([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)])
             .Where(g => passives.Find(g.Node)?.Stats.Any(s => s.Key == key && s.Value != 0) == true);
         return passiveGrants.Concat(TattooTriggeredGrantsLocked(player, key));
     }
@@ -282,7 +281,7 @@ public static partial class Game
     // Only skills with an executor join the skill list (the client would otherwise offer a skill that does nothing).
     static IReadOnlyList<PassiveGrantedSkills.Grant> GrantedSkillsOf(Player player)
     {
-        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated];
+        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)];
         var catalog = LeagueFor(player).HardMode ? RuthlessGrantedSkills : GrantedSkills;
         return [.. catalog.For(nodes)
             .Where(g => AuraCatalog.Supported(g.EffectId) || IsRelicSkill(g.EffectId) || IsPassiveSpectralCompanion(g.EffectId)
@@ -290,7 +289,7 @@ public static partial class Game
                 || CurseCatalog.All.ContainsKey(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
             .. catalog.For(player.Character.DescendancyNodes)
-                .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect
+                .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect or PenanceMarkEffect or PacifyEffect
                     || IsPassiveSpectralCompanion(g.EffectId))];
     }
 

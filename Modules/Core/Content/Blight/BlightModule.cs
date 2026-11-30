@@ -3,7 +3,7 @@ using GameServer.Modding;
 
 namespace GameServer.Modules.Blight;
 
-/// <summary>Blight's pump defence (<see cref="BlightEncounter"/>): its tables, and the game events that drive it.</summary>
+/// <summary>Blight's pump defence (<see cref="BlightEncounter"/>), Sister Cassia, anointing, Oil Extractor, and Blight unique spores.</summary>
 public sealed class BlightModule : IModule
 {
     sealed class Cleanup(Action clean) : IDisposable { public void Dispose() => clean(); }
@@ -20,16 +20,56 @@ public sealed class BlightModule : IModule
         LoadData();
         string id = module.Manifest.Id;
         var encounter = new BlightEncounter();
-        module.Lifetime.Own(new Cleanup(encounter.Runs.Clear));
+        module.Lifetime.Own(new Cleanup(() =>
+        {
+            encounter.Runs.Clear();
+            BlightTowers.ClearAllImbuements();
+            BlightEncounter.ClearBlightreach();
+            BlightSpores.ClearAll();
+        }));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
-        GameEvents.PlayerEntered.Add(id, encounter.Enter);
-        // Only a map can hold a pump, and only its connection that runs the instance's monsters steps it.
-        GameEvents.AreaTick.Add(id, start => MapDevices.IsMapArea(start.Layout.Hash) ? (player, _) => encounter.Step(player) : null);
-        GameEvents.ObjectUse.Add(id, encounter.Use);
-        GameEvents.NpcOption.Add(id, BlightAnointing.OnNpcOption);
-        GameEvents.Packet(InstanceBlight.TowerBuildId).Add(id, (player, bytes) => encounter.Build(player, bytes));
-        GameEvents.Packet(InstanceBlight.AnointId).Add(id, BlightAnointing.HandleAnoint);
-        GameEvents.Packet(InstanceBlight.AnointMoveId).Add(id, BlightAnointing.HandleQuickMove);
-        GameEvents.Kill.Add(id, kill => kill.Later(() => encounter.Killed(kill)));
+        module.Lifetime.Own(GameEvents.MapOpening.Add(id, BlightEncounter.OnMapOpening));
+        module.Lifetime.Own(GameEvents.HideoutReady.Add(id, BlightCassia.SpawnInHideout));
+        module.Lifetime.Own(GameEvents.NpcTalk.Add(id, BlightCassia.OnNpcTalk));
+        module.Lifetime.Own(GameEvents.NpcOption.Add(id, BlightAnointing.OnNpcOption));
+        module.Lifetime.Own(GameEvents.PlayerEntered.Add(id, async player =>
+        {
+            await BlightCassia.SpawnInHideout(player);
+            await encounter.Enter(player);
+        }));
+        // Pump defence tick only runs in maps or areas with a BlightPump; spore/fungal tick skips in O(1) when unused.
+        module.Lifetime.Own(GameEvents.AreaTick.Add(id, start =>
+        {
+            bool mayDefend = encounter.MayHaveDefence(start);
+            return async (player, dt) =>
+            {
+                if (mayDefend) await encounter.Step(player);
+                await BlightSpores.Tick(player, dt);
+            };
+        }));
+        module.Lifetime.Own(GameEvents.ObjectUse.Add(id, encounter.Use));
+        module.Lifetime.Own(GameEvents.Packet(InstanceBlight.TowerBuildId).Add(id, (player, bytes) => encounter.Build(player, bytes)));
+        module.Lifetime.Own(GameEvents.Packet(InstanceBlight.FastForwardId).Add(id, (player, bytes) => encounter.FastForward(player, bytes)));
+        module.Lifetime.Own(GameEvents.Packet(InstanceBlight.AnointId).Add(id, BlightAnointing.HandleAnoint));
+        module.Lifetime.Own(GameEvents.Packet(InstanceBlight.AnointMoveId).Add(id, BlightAnointing.HandleQuickMove));
+        module.Lifetime.Own(GameEvents.Packet(InstanceItems.UseItemOnId).Add(id, BlightAnointing.HandleOilExtractorPacket));
+        module.Lifetime.Own(GameEvents.InventoryPlacementRefusal.Add(id, BlightAnointing.ValidateCraftingPlacement));
+        module.Lifetime.Own(GameEvents.Kill.Add(id, kill =>
+        {
+            BlightSpores.OnKill(kill);
+            kill.Later(() => encounter.Killed(kill));
+        }));
+        module.Lifetime.Own(GameEvents.OutgoingDamage.Add(id, encounter.OnOutgoingDamage));
+        module.Lifetime.Own(GameEvents.Drops.Add(id, encounter.OnDrops));
+        module.Lifetime.Own(GameEvents.FinalStatsBuilding.Add(id, (player, stats) =>
+        {
+            BlightTowers.ApplyPlayerImbuement(player, stats);
+            BlightSpores.ApplyStats(player, stats);
+        }));
+        module.Lifetime.Own(GameEvents.PlayerLeaving.Add(id, async (player, _) =>
+        {
+            await BlightTowers.ClearPlayerImbuement(player);
+            await BlightSpores.ClearPlayer(player);
+        }));
     }
 }

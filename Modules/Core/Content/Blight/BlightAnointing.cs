@@ -9,7 +9,7 @@ namespace GameServer.Modules.Blight;
 /// Blight oil anoint crafting (<c>BlightCraftingRecipes</c>, <c>BlightCraftingResults</c>, <c>BlightCraftingItems</c>,
 /// <c>BlightCraftingUniques</c>, <c>BlightCraftingTypes</c>) for both Sister Cassia's <c>BlightCraftingWindow</c>
 /// (S→C 0x7b kind 0x28, C→S 0x00f4 quick-move, C→S 0x026b with target 0) and the Blight stash tab (C→S 0x026b with
-/// the tab's inventory id).
+/// the tab's inventory id), plus Oil Extractor (<c>CurrencyExtractOil</c>, C→S 0x0071).
 /// </summary>
 public static class BlightAnointing
 {
@@ -17,6 +17,9 @@ public static class BlightAnointing
 
     /// <summary><c>Inventories.dat</c> rows for Cassia's anoint window: 36 = 4×1 oil inputs, 37 = 2×4 target item.</summary>
     public const byte InputRow = 36, ItemRow = 37;
+
+    public const int TypeAmuletOrUnique = 0, TypeRing = 1, TypeInfectedMap = 2;
+    public const string OilExtractorId = "Metadata/Items/Currency/CurrencyExtractOil";
 
     /// <summary><c>BlightStashTabLayout</c> slots for the Blight stash tab's anointing area.</summary>
     const int StashTargetSlot = 13, StashCorruptSlot = 78;
@@ -32,7 +35,7 @@ public static class BlightAnointing
     static Dictionary<(int TypeRow, string OilKey), RecipeResult> _recipes = [];
     static Dictionary<ushort, int> _blightedMapCaps = [];
     static HashSet<ushort> _mapAnointModHashes = [];
-    static int _uniqueOrAmuletType = 0, _ringType = 1, _infectedMapType = 2;
+    static int _uniqueOrAmuletType = TypeAmuletOrUnique, _ringType = TypeRing, _infectedMapType = TypeInfectedMap;
 
     /// <summary>Loads all Blight crafting tables once at module startup (zero lazy hot-path loading).</summary>
     public static void LoadData()
@@ -65,7 +68,7 @@ public static class BlightAnointing
         _blightUniqueWords = uniqueWords;
         _blightUniqueNames = uniqueNames;
 
-        int uniqueOrAmulet = 0, ring = 1, infectedMap = 2;
+        int uniqueOrAmulet = TypeAmuletOrUnique, ring = TypeRing, infectedMap = TypeInfectedMap;
         foreach (var r in ClientTables.TableOrEmpty("BlightCraftingTypes"))
         {
             switch (r.Text("Id"))
@@ -138,6 +141,16 @@ public static class BlightAnointing
         return _recipes.TryGetValue((typeRow, string.Join(',', sorted)), out result);
     }
 
+    /// <summary>Whether <paramref name="target"/> is eligible for Blight anointing (identified Amulet, Ring,
+    /// Blighted/Blight-ravaged Map, Blight unique, or <c>local_can_be_anointed</c> item).</summary>
+    public static bool CanAnointTarget(Item target, ItemCatalog items)
+    {
+        if (!target.Identified || items.ByHash(target.TypeHash) is not { } baseType) return false;
+        return IsUniqueOrAmulet(target, baseType, items.Mods)
+            || baseType.Class == "Ring"
+            || (CurrencyEffects.IsMap(target, baseType) && BlightedMapCap(target) > 0);
+    }
+
     /// <summary>Pure Blight oil anoint crafting rule: validates target item eligibility, Corrupted/Mirrored special
     /// oil requirements, oil recipe matching, multi-enchant capacity (Cowl 2, Stranglegrasp 4) and Blighted/Blight-ravaged
     /// map limits (3/9 mods, max 3 per type). Returns the modified item on success without mutating inputs.</summary>
@@ -163,7 +176,7 @@ public static class BlightAnointing
             typeRow = _uniqueOrAmuletType;
         else if (baseType.Class == "Ring")
             typeRow = _ringType;
-        else if (baseType.Class == "Map" && (mapCap = BlightedMapCap(target)) > 0)
+        else if (CurrencyEffects.IsMap(target, baseType) && (mapCap = BlightedMapCap(target)) > 0)
             typeRow = _infectedMapType;
         else
         {
@@ -283,6 +296,11 @@ public static class BlightAnointing
         }
 
         int maxAnoints = Math.Clamp(1 + ItemAnoints.AdditionalEnchantments(target, mods), 1, ItemAnoints.GrantedPassiveModIds.Length);
+        if (ItemAnoints.Read(target, mods).Contains(graphId))
+        {
+            error = "This item already allocates that passive skill.";
+            return false;
+        }
         var modList = new List<ItemMod>(target.Mods);
 
         if (maxAnoints == 1)
@@ -298,13 +316,8 @@ public static class BlightAnointing
             return true;
         }
 
-        // Multi-anoint items (Cowl = 2, Stranglegrasp = 4): prevent duplicate notable on the same item; append into
-        // an unused GrantedPassive{1..5} slot while below cap, or replace a random existing enchantment once full.
-        if (ItemAnoints.Read(target, mods).Contains(graphId))
-        {
-            error = "This item already allocates that passive skill.";
-            return false;
-        }
+        // Multi-anoint items (Cowl = 2, Stranglegrasp = 4): append into an unused GrantedPassive{1..5} slot while
+        // below cap, or replace a random existing enchantment once full.
 
         var enchantIndices = new List<int>();
         for (int i = 0; i < modList.Count; i++)
@@ -438,14 +451,106 @@ public static class BlightAnointing
         return true;
     }
 
-    /// <summary>Opens Cassia's <c>BlightCraftingWindow</c> (S→C 0x7b kind 0x28) when the player picks "Anoint Items".</summary>
+    /// <summary>
+    /// Oil Extractor (<c>CurrencyExtractOil</c>, <c>Action = "extract_oil"</c>): inspects an anointed Amulet, Ring,
+    /// or Blight Unique (corrupted items ARE allowed; mirrored items and maps are refused), and returns
+    /// one random Oil used in its recipe. Caller destroys the item and consumes 1 Oil Extractor.
+    /// </summary>
+    public static bool TryExtractOil(Item target, ItemCatalog catalog, Random rng, out Item? extractedOil, out string reason)
+    {
+        extractedOil = null;
+        reason = "";
+        if (!target.Identified) { reason = "cannot extract oil from an unidentified item"; return false; }
+        if (target.Mirrored) { reason = "cannot extract oil from a mirrored item"; return false; }
+        if (catalog.ByHash(target.TypeHash) is { } targetBt && CurrencyEffects.IsMap(target, targetBt))
+        {
+            reason = "cannot extract oil from a map";
+            return false;
+        }
+
+        var recipeOils = new List<int>();
+        foreach (ushort gid in ItemAnoints.Read(target, catalog.Mods))
+        {
+            var rec = BlightTables.Recipes.FirstOrDefault(r => r.CraftingType == _uniqueOrAmuletType && r.PassiveGraphId == gid);
+            if (rec is not null) recipeOils.AddRange(rec.OilRows);
+        }
+        foreach (var mod in target.Mods)
+        {
+            if (mod.Section != ModSection.Enchant) continue;
+            var rec = BlightTables.Recipes.FirstOrDefault(r => r.CraftingType == _ringType && r.ModHash == mod.Hash);
+            if (rec is not null) recipeOils.AddRange(rec.OilRows);
+        }
+
+        if (recipeOils.Count == 0)
+        {
+            reason = "target item has no Blight anointments";
+            return false;
+        }
+
+        int pickedOilRow = recipeOils[rng.Next(recipeOils.Count)];
+        var oil = BlightTables.Oils.FirstOrDefault(o => o.Row == pickedOilRow);
+        if (oil is null || catalog.Find(oil.Id) is not { Supported: true } bt)
+        {
+            reason = "extracted oil base type not found";
+            return false;
+        }
+        extractedOil = ItemCatalog.Create(bt) with { ItemLevel = Math.Max((byte)1, target.ItemLevel), StackSize = 1 };
+        return true;
+    }
+
+    /// <summary>Creates a randomly anointed Rare Ring or Amulet (for <c>map_blight_bosses_drop_X_anointed_items</c>).</summary>
+    public static Item? RollRandomAnointedJewellery(Player player, int level, Random rng)
+    {
+        var catalog = ItemsFor(player);
+        var rolls = RollsFor(player);
+        bool amulet = rng.Next(2) == 0;
+        var bases = catalog.All.Where(t => t.Supported && t.Class == (amulet ? "Amulet" : "Ring") && t.DropLevel <= level && ItemDrops.Droppable(t)).ToList();
+        if (bases.Count == 0) return null;
+        var baseItem = rolls.Roll(ItemCatalog.Create(bases[rng.Next(bases.Count)]) with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, ItemRarity.Rare, rng);
+        int typeRow = amulet ? _uniqueOrAmuletType : _ringType;
+        var pool = BlightTables.Recipes.Where(r => r.CraftingType == typeRow
+            && (amulet ? r.PassiveGraphId != 0 : r.ModHash != 0)).ToList();
+        if (pool.Count == 0) return baseItem;
+        var pick = pool[rng.Next(pool.Count)];
+        var oilItems = new List<Item>(pick.OilRows.Length);
+        foreach (int oilRow in pick.OilRows)
+        {
+            var oil = BlightTables.Oils.FirstOrDefault(o => o.Row == oilRow);
+            if (oil is null || catalog.Find(oil.Id) is not { Supported: true } obt) return baseItem;
+            oilItems.Add(ItemCatalog.Create(obt));
+        }
+        return TryCraft(baseItem, oilItems, catalog, rng, out var anointed, out _) && anointed is not null ? anointed : baseItem;
+    }
+
+    /// <summary>Opens Cassia's <c>BlightCraftingWindow</c> (S→C 0x7b kind 0x28) when the player picks "Anoint Items"
+    /// and unlocks Blight Stash Tab anointing (<c>CassiaOnAnointingOils</c>).</summary>
     public static async Task<bool> OnNpcOption(NpcOption talk)
     {
         if (!talk.Script.Contains("BlightCraftingWindow", StringComparison.Ordinal)) return false;
+        await BlightCassia.GrantFlags(talk.Player, [BlightTables.QuestFlagIds.AnointingUnlocked]);
         var world = WorldOf(talk.Player);
         await world.NpcClose("0x0084 close NPC dialogue for BlightCraftingWindow");
         await world.OpenWindow(WindowOwner, InstanceBlight.CraftingWindowUi, "0x007b open BlightCraftingWindow");
         return true;
+    }
+
+    /// <summary>GameEvents.InventoryPlacementRefusal: validates items placed into Cassia's BlightCraftingInput (36) &amp; BlightCraftingItem (37).</summary>
+    public static string? ValidateCraftingPlacement(InventoryPlacement placement)
+    {
+        var catalog = ItemsFor(placement.Player);
+        if (placement.Row == InputRow)
+        {
+            if (!TryGetOil(placement.Item.TypeHash, out _))
+                return "Only Blight Oils can be placed in anoint input slots";
+            return null;
+        }
+        if (placement.Row == ItemRow)
+        {
+            if (!CanAnointTarget(placement.Item, catalog))
+                return "Only Amulets, Rings, Blighted Maps, or anointable Uniques can be placed in the anoint slot";
+            return null;
+        }
+        return null;
     }
 
     static bool CanAnointInteract(Player player) =>
@@ -580,9 +685,10 @@ public static class BlightAnointing
         return true;
     }
 
-    static async Task AnointInCassiaWindow(Player player)
+    /// <summary>Executes an anoint in Sister Cassia's <c>BlightCraftingWindow</c> (rows 36 &amp; 37) atomically.</summary>
+    public static async Task<bool> AnointInCassiaWindow(Player player)
     {
-        if (WorldOf(player).OpenWindowOwner != WindowOwner || !CanAnointInteract(player)) return;
+        if (WorldOf(player).OpenWindowOwner != WindowOwner || !CanAnointInteract(player)) return false;
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
         var rng = AreaRng(player);
@@ -620,7 +726,7 @@ public static class BlightAnointing
         {
             if (refusal is { Length: > 0 })
                 await Send(player, InstanceChat.ChatLine(refusal), $"0x026b Blight anoint refused: {refusal}");
-            return;
+            return false;
         }
 
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(ItemRow),
@@ -629,13 +735,15 @@ public static class BlightAnointing
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(InputRow),
             items.NextRevision(InputRow), done.InputRemoved, done.InputUpdated),
             $"0x026b Blight anoint consumed {done.InputRemoved.Count} oil(s) in Cassia window");
+        await BlightCassia.GrantFlags(player, [BlightTables.QuestFlagIds.HaveOwnedOil, BlightTables.QuestFlagIds.AnointingUnlocked]);
+        return true;
     }
 
     static async Task AnointInBlightStash(Player player, uint targetInvId)
     {
         if (!CanAnointInteract(player)) return;
         var (stash, tab) = ResolveBlightTab(player, targetInvId);
-        if (stash is null || tab < 0) return;
+        if (stash is null || tab < 0 || stash.IsPublic(tab)) return;
 
         var catalog = ItemsFor(player);
         var rng = AreaRng(player);
@@ -643,7 +751,7 @@ public static class BlightAnointing
 
         var outcome = Saves.Atomically<(List<uint> Removed, List<InventoryItem> Added)?>(() =>
         {
-            if (stash.TabType(tab) != StashRules.Blight) return null;
+            if (stash.TabType(tab) != StashRules.Blight || stash.IsPublic(tab)) return null;
             var tabItems = stash.Inventory(tab).Items;
             var targetSlot = tabItems.FirstOrDefault(i => i.X == StashTargetSlot && i.Y == 0);
             if (targetSlot is null) { refusal = "Place an item to anoint."; return null; }
@@ -683,6 +791,7 @@ public static class BlightAnointing
 
         await SendTabChange(player, stash, tab, done.Removed, done.Added,
             $"0x026b Blight stash tab {tab} anointed item and consumed oils");
+        await BlightCassia.GrantFlags(player, [BlightTables.QuestFlagIds.HaveOwnedOil]);
     }
 
     static (AccountStash? Stash, int Tab) ResolveBlightTab(Player player, uint targetInvId)
@@ -700,5 +809,104 @@ public static class BlightAnointing
                 if (guild.InventoryOf(t) == targetInvId && guild.TabType(t) == StashRules.Blight)
                     return (guild, t);
         return (null, -1);
+    }
+
+    /// <summary>GameEvents.Packet(0x0071): intercepts Oil Extractor (<c>Action == "extract_oil"</c>) before Items.cs so
+    /// corrupted anointed items work cleanly while all other currencies pass through untouched.</summary>
+    public static async Task<bool> HandleOilExtractorPacket(Player player, byte[] bytes)
+    {
+        if (bytes.Length < InstanceItems.UseItemOnLength) return false;
+        var use = InstanceItems.ReadUseItemOn(bytes);
+        var items = ItemsOf(player);
+        var stash = StashOf(player);
+        var (usedSpot, used) = Locate(items, stash, use.InventoryId, use.ItemId);
+        if (used is null) return false;
+        var catalog = ItemsFor(player);
+        if (catalog.ByHash(used.Item.TypeHash) is not { } usedType) return false;
+        if (usedType.Id != OilExtractorId && catalog.CurrencyAction(usedType) != "extract_oil")
+            return false;
+
+        // From here on, this 0x0071 belongs exclusively to Oil Extractor.
+        if (!CanAnointInteract(player) || player.TradeStashOpen) return true;
+        var (targetSpot, target) = Locate(items, stash, use.TargetInventoryId, use.TargetId);
+        if (target is null) return true;
+        if (player.GuildStashOpen && (usedSpot.Tab is not null || targetSpot.Tab is not null)
+            && !GameEvents.CanManageGuildStash(player))
+            return true;
+        if (usedSpot.Tab is int pubTab && stash.IsPublic(pubTab)) return true;
+        if (targetSpot.Tab is int tPubTab && stash.IsPublic(tPubTab)) return true;
+        if (Worn(targetSpot) || target.Item.Vestigial || target.Item.MercenaryLocked) return true;
+        if (GameEvents.FirstCurrencyRefusal(player, target.Item, used.Item.TypeHash) is not null) return true;
+        if (!TryExtractOil(target.Item, catalog, AreaRng(player), out var extracted, out string reason) || extracted is null)
+        {
+            Console.WriteLine($"[blight] {player.Connection.Remote} <= 0x0071 Oil Extractor on item {target.Id} refused: {reason}");
+            return true;
+        }
+
+        // Pre-verify destination space BEFORE consuming the Oil Extractor or destroying the target item!
+        bool useCursor = items.Items(PlayerInventories.Cursor).Count == 0;
+        if (!useCursor && !items.Fits(PlayerInventories.MainInventory, extracted, ShapeOf))
+        {
+            Console.WriteLine($"[blight] {player.Connection.Remote} <= 0x0071 Oil Extractor refused: no inventory space for extracted oil");
+            return true;
+        }
+
+        // Atomically consume 1 Oil Extractor, destroy target item, and place extracted Oil on cursor (or main inventory).
+        InventoryItem? leftExtractor = null;
+        var destRemoved = new List<uint>();
+        var destAdded = new List<InventoryItem>();
+        byte oilDestRow = useCursor ? PlayerInventories.Cursor : PlayerInventories.MainInventory;
+        Saves.Atomically(() =>
+        {
+            // Place oil first so if a concurrent race filled the inventory we abort before mutating currency/target.
+            if (useCursor && items.Items(PlayerInventories.Cursor).Count == 0)
+            {
+                oilDestRow = PlayerInventories.Cursor;
+                destAdded.Add(items.Add(PlayerInventories.Cursor, 0, 0, extracted));
+            }
+            else
+            {
+                oilDestRow = PlayerInventories.MainInventory;
+                var stacked = items.AddStacked(PlayerInventories.MainInventory, extracted, ShapeOf);
+                if (!stacked.Any || stacked.Left > 0) return;
+                foreach (var ch in stacked.Changed) { destRemoved.Add(ch.Id); destAdded.Add(ch); }
+                destAdded.AddRange(stacked.Added);
+            }
+
+            // Consume 1 Oil Extractor.
+            if (usedSpot.Tab is int uTab)
+            {
+                if (used.Item.StackSize > 1) leftExtractor = stash.Shrink(uTab, used.Id, 1);
+                else stash.Take(uTab, used.Id);
+            }
+            else
+            {
+                if (used.Item.StackSize > 1) leftExtractor = items.SetStackSize(usedSpot.Row, used.Id, used.Item.StackSize - 1);
+                else items.Remove(usedSpot.Row, used.Id);
+            }
+
+            // Destroy target item.
+            if (targetSpot.Tab is int tTab) stash.Take(tTab, target.Id);
+            else items.Remove(targetSpot.Row, target.Id);
+        });
+        if (destAdded.Count == 0) return true;
+
+        // Send 0x00bf updates for currency spot, destroyed target spot, and destination row.
+        if (usedSpot.Tab is int ut)
+            await SendTabChange(player, stash, ut, [used.Id], leftExtractor is { } le ? [le] : [], "0x00bf Oil Extractor used");
+        else
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(usedSpot.Row), items.NextRevision(usedSpot.Row),
+                [used.Id], leftExtractor is { } le ? [le] : []), "0x00bf Oil Extractor used");
+
+        if (targetSpot.Tab is int tt)
+            await SendTabChange(player, stash, tt, [target.Id], [], "0x00bf Oil Extractor destroyed target");
+        else
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(targetSpot.Row), items.NextRevision(targetSpot.Row),
+                [target.Id], []), "0x00bf Oil Extractor destroyed target");
+
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(oilDestRow), items.NextRevision(oilDestRow),
+            destRemoved, destAdded), $"0x00bf Oil Extractor extracted {catalog.ByHash(extracted.TypeHash)?.Name ?? "Oil"}");
+        await BlightCassia.GrantFlags(player, [BlightTables.QuestFlagIds.HaveOwnedOil]);
+        return true;
     }
 }
