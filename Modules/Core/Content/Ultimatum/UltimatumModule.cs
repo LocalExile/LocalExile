@@ -68,7 +68,7 @@ public sealed partial class UltimatumModule : IModule
             foreach (var entry in runs)
                 if (InGame.Keys.FirstOrDefault(p => ReferenceEquals(p.Instance, entry.Key)) is { } peer)
                     _ = ReleasePause(peer);
-                else entry.Key.World.PauseOwners.TryRemove(PauseOwner, out _);
+                else entry.Key.World.SetModulePauseHold(PauseOwner, false);
             runs.Clear(); views.Clear();
         }));
         GameEvents.AreaPopulated.Add(id, area => Place(module, area));
