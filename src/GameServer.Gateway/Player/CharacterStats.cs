@@ -167,6 +167,8 @@ public static class CharacterStats
         public int BaseSpellDodgeChance { get; init; }
         public bool NoEnergyShield { get; init; }
         public bool NoEnergyShieldFromIntelligence { get; init; }
+        public bool EnergyShieldAdditiveModifiersInsteadApplyToWard { get; init; }
+        public int GlobalDefencesPct { get; init; }
         public int LifeToEnergyShieldPct { get; init; }
         public int EvasionPerTenMaximumLife { get; init; }
         public int ArmourStrengthDivisor { get; init; }
@@ -362,7 +364,16 @@ public static class CharacterStats
         long totalEnergyShieldPct = (b.NoIntelligenceBonuses || b.NoEnergyShieldFromIntelligence ? 0L : intel / 10L) + b.EnergyShieldPct
             + (long)b.EnergyShieldPctPerTenStrength * (str / 10)
             + (b.EnergyShieldStrengthDivisor > 0 ? str / b.EnergyShieldStrengthDivisor : 0);
+        long wardIncreased = b.WardPct;
+        if (b.EnergyShieldAdditiveModifiersInsteadApplyToWard)
+        {
+            // Faithguard redirects global additive ES increases/reductions (including Intelligence's inherent bonus)
+            // to Ward, while leaving shared Global Defences active on both pools without double-counting.
+            wardIncreased += totalEnergyShieldPct - b.GlobalDefencesPct;
+            totalEnergyShieldPct = b.GlobalDefencesPct;
+        }
         int energyShieldPct = (int)Math.Clamp(totalEnergyShieldPct, int.MinValue, int.MaxValue);
+        int wardPct = (int)Math.Clamp(wardIncreased, int.MinValue, int.MaxValue);
         // Life-to-Shield conversion retains the source's Life increases and gains the destination's Shield increases.
         decimal convertedShield = lifeConversion == 0 ? 0m : b.ChaosInoculation ? 1m
             : Math.Max(0m, flatLife) * lifeConversion / 100m
@@ -430,7 +441,7 @@ public static class CharacterStats
             AuraEffectPct: b.AuraEffectPct, AuraAreaPct: b.AuraAreaPct,
             ColdOvercapEvasionPct: b.ColdOvercapEvasionPct, LightningOvercapCritPct: b.LightningOvercapCritPct,
             ArmourAppliesToChaosDamage: b.ArmourAppliesToChaosDamage,
-            Ward: WardState.Max(b.Ward, b.WardPct, b.EquipmentWard + (b.DoubleBodyDefences ? b.BodyWard : 0m), b.EquipmentWardPct, b.WardMorePct),
+            Ward: WardState.Max(b.Ward, wardPct, b.EquipmentWard + (b.DoubleBodyDefences ? b.BodyWard : 0m), b.EquipmentWardPct, b.WardMorePct),
             EvasionWhileMoving: evasionWhileMoving)
             {
                 AttributesResolved = true, AccuracyBase = accuracyBase,
