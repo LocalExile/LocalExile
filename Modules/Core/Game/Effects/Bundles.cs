@@ -103,6 +103,44 @@ public static partial class Game
                     break;
                 }
                 case "variant": break;
+                case "values": break;
+                case "buff":
+                {
+                    string wanted = part.Value.GetString() ?? "";
+                    name ??= wanted;
+                    if (written.TryGetProperty("values", out var vals) && vals.ValueKind == JsonValueKind.Array)
+                    {
+                        var def = ClientRowById("BuffDefinitions", wanted)
+                            ?? throw new FormatException($"a bundle names the buff \"{wanted}\", which BuffDefinitions does not have");
+                        int[] statRows = def.Ints("StatsKeys");
+                        if (vals.GetArrayLength() != statRows.Length)
+                            throw new FormatException($"the buff \"{wanted}\" has {statRows.Length} stat(s), and {vals.GetArrayLength()} value(s) were given");
+                        var statTable = ClientTables.Table("Stats");
+                        for (int i = 0; i < statRows.Length; i++)
+                        {
+                            if (statTable.Row(statRows[i])?.Text("Id") is not { } statName || Program.Stats.Key(statName) is not uint sid) continue;
+                            var v = vals[i];
+                            if (v.ValueKind == JsonValueKind.Object)
+                            {
+                                double perOwn = v.TryGetProperty("scale", out var sc) ? sc.GetDouble() : 1;
+                                stats.Add((sid, 0, 0, perOwn, null, 0));
+                            }
+                            else if (v.ValueKind == JsonValueKind.Array && v.GetArrayLength() == 2)
+                                stats.Add((sid, Math.Min(v[0].GetInt32(), v[1].GetInt32()), Math.Max(v[0].GetInt32(), v[1].GetInt32()), 0, null, 0));
+                            else if (v.GetInt32() is int fixedVal and not 0)
+                                stats.Add((sid, fixedVal, fixedVal, 0, null, 0));
+                        }
+                        shows ??= (ushort)def.Index;
+                    }
+                    else
+                    {
+                        var built = NamedBuffBundleStats(wanted)
+                            ?? throw new FormatException($"a bundle names the buff \"{wanted}\" without \"values\" (use \"values\" or a known named buff such as onslaught, adrenaline, unholy_might, tailwind)");
+                        foreach (var (sid, val) in built.Stats) stats.Add((sid, val, val, 0, null, 0));
+                        shows ??= built.Shows;
+                    }
+                    break;
+                }
                 case "unique":
                 {
                     string wanted = part.Value.GetString() ?? "";
@@ -166,6 +204,19 @@ public static partial class Game
         foreach (var row in ClientTables.Table(table))
             if (row.Text("Id") == id) return row;
         return null;
+    }
+
+    static ((uint Stat, int Value)[] Stats, ushort? Shows)? NamedBuffBundleStats(string buff)
+    {
+        ushort? RowOf(string id) => ClientRowById("BuffDefinitions", id) is { } r ? (ushort)r.Index : null;
+        return buff.ToLowerInvariant() switch
+        {
+            "onslaught" => ([(Stat.AttackSpeedPlusPct, 20), (Stat.BaseCastSpeedPlusPct, 20), (Stat.BaseMovementVelocityPlusPct, 20)], RowOf("onslaught")),
+            "unholy_might" => ([(Stat.PhysicalDamagePctToAddAsChaos, 30)], RowOf("unholy_might")),
+            "adrenaline" => ([(Stat.DamagePlusPct, 100), (Stat.AttackSpeedPlusPct, 25), (Stat.BaseCastSpeedPlusPct, 25), (Stat.BaseMovementVelocityPlusPct, 25), (Stat.BaseAdditionalPhysicalDamageReductionPct, 10)], RowOf("adrenaline")),
+            "tailwind" => ([(Stat.VirtualActionSpeedPlusPct, 8)], RowOf("tailwind")),
+            _ => null,
+        };
     }
 
     // One of the game's templates as a bundle: its buff's granted stats, each with the template's own number, or the

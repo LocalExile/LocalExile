@@ -90,6 +90,11 @@ public static partial class EffectRules
 
         // Any stat of the actor (a carrier's first, for a carrier's rule): "stat:strength".
         CounterFamilies["stat:"] = name => Program.Stats.Key(name) is uint key ? new("stat:" + name, (_, get) => get(key), null) : null;
+        // Stored actor counters changed by the "count" action ("counter:stacks", "enemy_counter:stacks").
+        CounterFamilies["counter:"] = name => string.IsNullOrEmpty(name) ? null
+            : new("counter:" + name, null, (p, _) => Game.RuleCounterValue(p, name, Game.ProjectileWorldTime(p)));
+        CounterFamilies["enemy_counter:"] = name => string.IsNullOrEmpty(name) ? null
+            : new("enemy_counter:" + name, null, (p, e) => e.Monster is { } m ? Game.RuleCounterValue(m, name, Game.ProjectileWorldTime(p)) : 0);
         // Worn, active items: "equipped:total", "equipped:magic", "equipped:corrupted", "equipped:shaper",
         // "equipped:dagger" ... (EquipmentConditionValues' names without "equipped_").
         CounterFamilies["equipped:"] = name => EquipmentCounts.Contains(name)

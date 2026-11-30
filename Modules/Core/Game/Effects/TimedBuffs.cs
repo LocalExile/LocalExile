@@ -175,6 +175,16 @@ public static partial class Game
         return result;
     }
 
+    /// <summary>Ends a named timed buff on <paramref name="player"/> immediately (used by the <c>remove</c> action).</summary>
+    public static bool RemoveTimedBuffLocked(Player player, string buffId)
+    {
+        if (!TimedBuffs.TryGetValue(player, out var set)) return false;
+        if (!set.ById.Remove(buffId, out var removed)) return false;
+        if (removed.Spec.Row != NoBuffRow) player.Area.Buffs.Clear(player.Id, removed.Spec.Row, player.Id);
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        return true;
+    }
+
     static Dictionary<uint, int> WithTimedBuffs(Player player, Dictionary<uint, int> sources)
     {
         AddAreaStatsForPlayer(player, sources);

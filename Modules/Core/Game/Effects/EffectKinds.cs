@@ -217,25 +217,26 @@ public static partial class Game
             NameDefaults = new Dictionary<string, string> { ["to"] = "enemy", ["of"] = "self" },
         });
 
-        // An ailment taken off self / players_area / allies_near at once.
-        EffectRules.Register(new("remove", ["seconds", "radius"], ["what", "to", "flags"], fire =>
+        // An ailment, curse, charge, or buff taken off the target at once.
+        EffectRules.Register(new("remove", ["seconds", "radius", "count"], ["what", "buff", "to", "of", "flags", "kinds"], fire =>
         {
-            string what = fire.Word("what") ?? "";
-            double seconds = fire.Number("seconds");
-            double radius = fire.Number("radius");
-            bool excludeSelf = TargetFlag(fire.Word("flags"), "exclude_self");
             double now = ProjectileWorldTime(fire.Conn);
-            foreach (var recipient in ResolvePlayersLocked(fire.Conn, fire.Word("to") ?? "self", radius, excludeSelf, now))
-                RemoveByRuleLocked(recipient, what, seconds, ReferenceEquals(recipient, fire.Conn) ? fire.Now : AreaTime(recipient));
+            RemoveExtendedByRuleLocked(fire.Conn, fire.Event, fire.Word("what") ?? "", fire.Word("buff") ?? "",
+                fire.Word("to") ?? "self", fire.Word("of") ?? "self", fire.Number("seconds"),
+                fire.Number("radius"), fire.Number("count"), fire.Word("flags"), fire.Word("kinds"), now);
         }, (parameter, word) => parameter switch
         {
-            "what" => word is "bleeding" or "poison" or "chill_freeze" or "ignite" or "shock" or "corrupted_blood" or "elemental" or "ailments",
-            "to" => AllyTarget(word),
+            "what" => word is "bleeding" or "poison" or "chill_freeze" or "ignite" or "shock" or "corrupted_blood"
+                or "elemental" or "ailments" or "curses" or "hexes"
+                or "charges" or "endurance_charges" or "frenzy_charges" or "power_charges"
+                or "buff" or "onslaught" or "phasing" or "arcane_surge" or "fortify",
+            "to" => AllyOrMinionTarget(word) || EnemyTargetWord(word),
+            "of" => OriginWord(word),
             _ => true,
         })
         {
-            Defaults = new Dictionary<string, double> { ["seconds"] = 0, ["radius"] = 0 },
-            NameDefaults = new Dictionary<string, string> { ["to"] = "self", ["flags"] = "" },
+            Defaults = new Dictionary<string, double> { ["seconds"] = 0, ["radius"] = 0, ["count"] = 0 },
+            NameDefaults = new Dictionary<string, string> { ["buff"] = "", ["to"] = "self", ["of"] = "self", ["flags"] = "", ["kinds"] = "" },
         });
 
         // Direct damage dealt to enemy / enemies_near / enemies_area.
@@ -418,6 +419,135 @@ public static partial class Game
         {
             Defaults = new Dictionary<string, double> { ["seconds"] = 4, ["radius"] = 12, ["count"] = 1, ["spread"] = 0 },
             NameDefaults = new Dictionary<string, string> { ["at"] = "self", ["of"] = "self" },
+        });
+
+        // Stored actor counter: add, set, or reset a named number on self/allies/enemies (read via counter:<name>).
+        EffectRules.Register(new("count", ["amount", "max", "seconds", "radius", "cap"], ["name", "change", "to", "of", "flags"], fire =>
+        {
+            string name = fire.Word("name") ?? "";
+            if (name.Length == 0) return;
+            string change = fire.Word("change") ?? "add";
+            double amount = fire.Number("amount"), max = fire.Number("max"), seconds = fire.Number("seconds");
+            string to = fire.Word("to") ?? "self";
+            double radius = fire.Number("radius"), cap = fire.Number("cap");
+            double now = ProjectileWorldTime(fire.Conn);
+            if (to is "enemy" or "enemies_near" or "enemies_area")
+            {
+                foreach (var enemy in ResolveEnemiesLocked(fire.Conn, fire.Event, to, fire.Word("of") ?? "self", radius, cap, now))
+                    ChangeRuleCounterLocked(enemy.Monster, name, change, amount, max, seconds, now);
+            }
+            else
+            {
+                bool excludeSelf = TargetFlag(fire.Word("flags"), "exclude_self");
+                foreach (var recipient in ResolvePlayersLocked(fire.Conn, to, radius, excludeSelf, now))
+                    ChangeRuleCounterLocked(recipient, name, change, amount, max, seconds, now);
+            }
+        }, (parameter, word) => parameter switch
+        {
+            "change" => word is "add" or "set" or "reset",
+            "to" => AllyTarget(word) || EnemyTargetWord(word),
+            "of" => OriginWord(word),
+            _ => true,
+        })
+        {
+            Defaults = new Dictionary<string, double> { ["amount"] = 1, ["max"] = 0, ["seconds"] = 0, ["radius"] = 0, ["cap"] = 0 },
+            NameDefaults = new Dictionary<string, string> { ["change"] = "add", ["to"] = "self", ["of"] = "self", ["flags"] = "" },
+        });
+
+        // Summons minion(s) for the actor at self, enemy, or ground point(s), respecting "limit".
+        EffectRules.Register(new("summon", ["count", "limit", "seconds", "spread"], ["which", "at", "of"], fire =>
+        {
+            double now = AreaTime(fire.Conn);
+            int count = Math.Max(1, (int)Math.Round(fire.Number("count")));
+            int limit = Math.Max(0, (int)Math.Round(fire.Number("limit")));
+            var points = GroundPointsLocked(fire.Conn, fire.Event, fire.Word("at") ?? "self", fire.Word("of") ?? "self",
+                count, fire.Number("spread"), now);
+            SummonByRuleLocked(fire.Conn, fire.Word("which") ?? "", points, count, limit, fire.Number("seconds"), now);
+        }, (parameter, word) => parameter switch
+        {
+            "at" => word is "self" or "enemy" or "random",
+            "of" => OriginWord(word),
+            _ => true,
+        })
+        {
+            Defaults = new Dictionary<string, double> { ["count"] = 1, ["limit"] = 0, ["seconds"] = 0, ["spread"] = 0 },
+            NameDefaults = new Dictionary<string, string> { ["at"] = "self", ["of"] = "self" },
+        });
+
+        // Drops item(s) on walkable ground at self, enemy, or ground point(s).
+        EffectRules.Register(new("drop", ["count", "stack", "spread"], ["what", "at", "of"], fire =>
+        {
+            double now = AreaTime(fire.Conn);
+            int count = Math.Max(1, (int)Math.Round(fire.Number("count")));
+            int stack = Math.Max(1, (int)Math.Round(fire.Number("stack")));
+            var points = GroundPointsLocked(fire.Conn, fire.Event, fire.Word("at") ?? "self", fire.Word("of") ?? "self",
+                count, fire.Number("spread"), now);
+            DropByRuleLocked(fire.Conn, fire.Word("what") ?? "", points, count, stack, now);
+        }, (parameter, word) => parameter switch
+        {
+            "at" => word is "self" or "enemy" or "random",
+            "of" => OriginWord(word),
+            _ => true,
+        })
+        {
+            Defaults = new Dictionary<string, double> { ["count"] = 1, ["stack"] = 1, ["spread"] = 0 },
+            NameDefaults = new Dictionary<string, string> { ["at"] = "self", ["of"] = "self" },
+        });
+
+        // Fires projectile(s) in aim, fan, or nova pattern from the actor.
+        EffectRules.Register(new("projectile", ["count", "spread", "speed", "range", "damage"], ["which", "pattern", "damage_type"], fire =>
+        {
+            double now = ProjectileWorldTime(fire.Conn);
+            int count = Math.Max(1, (int)Math.Round(fire.Number("count")));
+            FireRuleProjectilesLocked(fire.Conn, fire.Event, fire.Word("which") ?? "", fire.Word("pattern") ?? "aim",
+                count, fire.Number("spread"), fire.Number("speed"), fire.Number("range"),
+                fire.Word("damage_type") ?? "physical", fire.Number("damage"), now);
+        }, (parameter, word) => parameter switch
+        {
+            "pattern" => word is "aim" or "fan" or "nova",
+            "damage_type" => word is "physical" or "fire" or "cold" or "lightning" or "chaos",
+            _ => true,
+        })
+        {
+            Defaults = new Dictionary<string, double> { ["count"] = 1, ["spread"] = 45, ["speed"] = 80, ["range"] = 60, ["damage"] = 0 },
+            NameDefaults = new Dictionary<string, string> { ["which"] = "projectile", ["pattern"] = "aim", ["damage_type"] = "physical" },
+        });
+
+        // Modifies item_self or item_target (sockets, quality, corrupt, rarity, mods, use_up).
+        EffectRules.Register(new("item", ["value"], ["what", "param", "to"], fire =>
+            ModifyItemByRuleLocked(fire.Conn, fire.Source, fire.Event, fire.Word("to") ?? "item_target",
+                fire.Word("what") ?? "", fire.Word("param") ?? "", fire.Number("value")),
+            (parameter, word) => parameter switch
+            {
+                "what" => word is "set_sockets" or "set_quality" or "add_quality" or "corrupt" or "set_rarity"
+                    or "add_mod" or "remove_mod" or "clear_mods" or "reroll_mods" or "use_up",
+                "to" => word is "item_self" or "item_target",
+                _ => true,
+            })
+        {
+            Defaults = new Dictionary<string, double> { ["value"] = 0 },
+            NameDefaults = new Dictionary<string, string> { ["param"] = "", ["to"] = "item_target" },
+            Stand = standing =>
+            {
+                double val = standing.Values[0];
+                ModifyItemByRuleLocked(standing.Conn, standing.Source, null, standing.Word("to") ?? "item_self",
+                    standing.Word("what") ?? "", standing.Word("param") ?? "", val);
+            },
+        });
+
+        // Modifies the target area (add_stat / change_drops, add_patches, add_packs).
+        EffectRules.Register(new("area", ["value", "radius", "seconds"], ["what", "param"], fire =>
+            ModifyAreaByRuleLocked(fire.Conn, fire.Word("what") ?? "", fire.Word("param") ?? "",
+                fire.Number("value"), fire.Number("radius"), fire.Number("seconds"), AreaTime(fire.Conn)),
+            (parameter, word) => parameter != "what" || word is "add_stat" or "change_drops" or "add_patches" or "add_packs")
+        {
+            Defaults = new Dictionary<string, double> { ["value"] = 1, ["radius"] = 0, ["seconds"] = 0 },
+            NameDefaults = new Dictionary<string, string> { ["param"] = "" },
+            Stand = standing =>
+            {
+                ModifyAreaByRuleLocked(standing.Conn, standing.Word("what") ?? "", standing.Word("param") ?? "",
+                    standing.Values[0], standing.Values[1], standing.Values[2], AreaTime(standing.Conn), standing.On);
+            },
         });
     }
 }
