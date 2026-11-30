@@ -20,8 +20,11 @@ public static partial class Game
             ? graph.Values.GetValueOrDefault(key) : CachedPlayerStats(player, out _).GetValueOrDefault(key);
 
     /// <summary>The raw stats of the passives and items (CharacterStatSources): in an area's frames those the graph's last
-    /// Sources step summed, not to be changed; off them worked out now.</summary>
-    /// A stat rule works them out itself, so the graph records what it read.
+    /// Sources step summed, not to be changed; off them worked out now.
+    /// Bypasses the frame cache and rebuilds CharacterStatSources (~38 KB/call) whenever <see cref="StatGraph.InRule"/> is
+    /// true or off-frame: stat-step helpers in <c>PlayerStatSteps.cs</c> must pass their in-scope <see cref="StatMap"/>
+    /// instead (so reads are tracked by <see cref="StatGraph"/>), and per-hit/kill helpers should accept optional
+    /// <c>playerStats</c> and guard cheap early returns before falling back here.</summary>
     public static IReadOnlyDictionary<uint, int> StatSourceValues(Player player) =>
         !StatGraph.InRule && FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Outputs.Sources is { } sources
             && ReferenceEquals(ItemsOfUnread(player), frame.Items)

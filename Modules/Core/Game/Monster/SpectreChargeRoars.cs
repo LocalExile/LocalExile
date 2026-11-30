@@ -43,19 +43,39 @@ public static partial class Game
     // The native on-hit/on-kill modifier rows describe allies within four metres.
     const int NearbyChargeRadius = 40;
 
-    static void PlayerGrantsNearbyChargesLocked(Player player, bool kill, double now)
+    static bool HasLivingUtilityFighter(Player player)
     {
-        var stats = StatSourceValues(player);
+        foreach (var g in player.Golems.All.Values)
+            if (!g.Monster.Dead && g.Monster.Life > 0) return true;
+        foreach (var g in player.Summons.Fighters.Values)
+            if (!g.Monster.Dead && g.Monster.Life > 0) return true;
+        foreach (var g in player.Reservations.Fighters.Values)
+            if (!g.Monster.Dead && g.Monster.Life > 0) return true;
+        return false;
+    }
+
+    static bool HasNearbyChargeRecipients(Player player) =>
+        HasLivingUtilityFighter(player) || player.Instance.PlayersExcept(player.Id).Length > 0;
+
+    static void PlayerGrantsNearbyChargesLocked(Player player, bool kill, double now,
+        IReadOnlyDictionary<uint, int>? playerStats = null)
+    {
+        // Off-frame callers without playerStats skip a ~38 KB CharacterStatSources rebuild when nobody else can receive.
+        if (playerStats is null && !HasNearbyChargeRecipients(player)) return;
+        var stats = playerStats ?? StatSourceValues(player);
         uint first = kill ? Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct : Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct;
         uint second = kill ? Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnKillPct : Stat.ChanceToGrantEnduranceChargeToNearbyAlliesOnHitPct;
-        void TryGrant(uint key, ChargeType type)
+        int firstChance = GolemStat(stats, first);
+        int secondChance = GolemStat(stats, second);
+        if (firstChance <= 0 && secondChance <= 0) return;
+        void TryGrant(int chance, ChargeType type)
         {
-            if (GameServer.Core.World.RandomRolls.Chance(GolemStat(stats, key), 100, AreaRng(player)))
+            if (GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player)))
                 GrantNearbyChargesLocked(player, player.Walk.Position(now), now, NearbyChargeRadius,
                     new(type, 1, "nearby allies"), includeOwner: false);
         }
-        TryGrant(first, kill ? ChargeType.Power : ChargeType.Frenzy);
-        TryGrant(second, kill ? ChargeType.Frenzy : ChargeType.Endurance);
+        TryGrant(firstChance, kill ? ChargeType.Power : ChargeType.Frenzy);
+        TryGrant(secondChance, kill ? ChargeType.Frenzy : ChargeType.Endurance);
     }
 
     static void MinionGrantsNearbyChargesOnHitLocked(Player player, GolemState.Golem fighter,

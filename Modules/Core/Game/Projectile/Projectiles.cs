@@ -1406,7 +1406,7 @@ public static partial class Game
                     contact.Projectile.ReactionRandomSource, player,
                     target: !shot.FromTrapOrMine && !shot.FromTotem ? target : null);
             if (shot.ActualCaster is null) ChargesOnHit(Player, target, critical, shot.Spell, shot.Effect, shot.Level, shot.Quality, melee: false,
-                primary: shot.FirstHit?.Claim() ?? true, skillStats: shot.SkillStats);
+                primary: shot.FirstHit?.Claim() ?? true, skillStats: shot.SkillStats, playerStats: player);
             if (shot.ActualCaster is null && !shot.FromTotem && !shot.FromTrapOrMine
                 && shot.Trauma is { Gained: false } trauma && shot.TraumaSource is { } traumaSource)
                 TryGainTraumaLocked(Player, this, traumaSource, trauma, at, "Trauma");

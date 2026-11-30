@@ -157,19 +157,20 @@ public static partial class Game
                 (long)sources.GetValueOrDefault(Stat.BaseMaximumEnergyShield) + totalEs);
     }
 
-    internal static bool RadiantFaithReservationChanged(Player player)
+    internal static bool RadiantFaithReservationChanged(Player player, IReadOnlyDictionary<uint, int>? sources = null)
     {
         if (!RadiantFaithStates.TryGetValue(player, out var state))
-            return player.StatSourcesCache?.Sources is { } cached && HasRadiantFaithSource(cached);
-        if (!HasRadiantFaithSource(StatSourceValues(player)))
+            return (sources ?? player.StatSourcesCache?.Sources) is { } cached && HasRadiantFaithSource(cached);
+        var current = sources ?? StatSourceValues(player);
+        if (!HasRadiantFaithSource(current))
             return state.SelfArmour != 0 || state.SelfEnergyShield != 0;
-        var (nextArmour, nextEs) = ComputeOwnRadiantFaith(player, StatSourceValues(player), player.Pools);
+        var (nextArmour, nextEs) = ComputeOwnRadiantFaith(player, current, player.Pools);
         return nextArmour != state.SelfArmour || nextEs != state.SelfEnergyShield;
     }
 
-    internal static void SyncRadiantFaithPools(Player player)
+    internal static void SyncRadiantFaithPools(Player player, IReadOnlyDictionary<uint, int>? sources = null)
     {
-        if (RadiantFaithReservationChanged(player))
+        if (RadiantFaithReservationChanged(player, sources))
         {
             player.Pools = PoolsFor(player, player.Pools.Level);
             player.AuraStatsDirty = true;
