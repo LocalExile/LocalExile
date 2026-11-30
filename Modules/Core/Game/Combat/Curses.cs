@@ -122,7 +122,9 @@ public static partial class Game
         var recipientEffects = monster.Effects;
         int casterIncreased = CasterCurseEffect(effect, definition.Mark, playerStats, curseStats) + addedEffect;
         int increased = casterIncreased + recipientEffects[Stat.CurseEffectOnSelfPlusPct];
-        double casterMore = CurseSupportEffect(curseStats);
+        // Doedre's Skin supplies this modifier globally or through its legacy socketed Hex support.
+        double casterMore = CurseSupportEffect(curseStats)
+            * Math.Max(0, 1 + Get(Stat.CursePillarCurseEffectPlusPctFinal) / 100d);
         double more = casterMore
             * Math.Max(0, 1 + recipientEffects[Stat.CurseEffectOnSelfPlusPctFinal] / 100.0)
             * Math.Max(0, 1 + recipientEffects[Stat.MapMonstersCurseEffectOnSelfPlusPctFinal] / 100.0)

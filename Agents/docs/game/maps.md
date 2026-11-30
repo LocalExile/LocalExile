@@ -79,11 +79,25 @@ into that list (`AtlasStats`, `Game.MapAreaStats`) from the active preset:
 
 ## Voidstones
 
-When a Voidstone is socketed into the Atlas:
+There are four Voidstones (`AtlasVoidstoneSlots` in `client.db`: Ceremonial, Decayed, Eldritch, and Originator), one
+per Atlas quadrant. From `client.db` `ClientStrings` (`AtlasUpgradeFunctionTextPrimordial1`–`4`, replacing the pre-3.28
+global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25% chance to become 1 tier higher"*) and
+[PoEwiki Voidstone](https://www.poewiki.net/wiki/Voidstone) (3.28/3.29 rules):
 
-- every map in that quadrant has its minimum tier raised to 16;
-- found maps drop one tier higher, and maps below tier 16 are converted to gold;
-- every map on the Atlas gets a global effect, including the chance for a tier 16 map to drop as a Nightmare Map.
+- **Quadrant effects** (apply to the quadrant where the Voidstone is socketed; each stone covers 1 of the 4 Atlas
+  quadrants = 25% of the Atlas, reaching 100% with all 4 stones socketed):
+  - every map in that quadrant has its minimum tier raised to 16;
+  - *"Tier 1-15 Maps dropped in this Quadrant are a tier higher"*;
+  - *"Tier 1-15 Maps dropped in this Quadrant are converted to Gold"*;
+  - *"Completing Maps in this Quadrant can manifest Atlas Anomalies"*.
+- **Global effects** (apply across the Atlas for each socketed Voidstone):
+  - *"Tier 16 Maps dropped in Areas have 0.4% chance to become a Nightmare Map for each Socketed Voidstone"* (0.4%–1.6%
+    base before Atlas passive modifiers; in retail, each Nightmare Map dropped in an area lowers the chance for
+    subsequent Nightmare Maps);
+  - each Voidstone also carries its own global modifier (Ceremonial: Maven-witnessed bosses can drop Maven Chisels;
+    Decayed: 25% chance for maps to have Shaper or Elder influence when opened; Eldritch: 25% chance for Eldritch
+    Altars to have an extra downside and an upside from the other Eldritch influence; Originator: Atlas bosses can drop
+    Astrolabes and Exceptional Support Gems, and equipment can drop with Memory Strands).
 
 ## In this server today
 
@@ -97,8 +111,13 @@ When a Voidstone is socketed into the Atlas:
 - **Atlas passive tree, first slice:** the three presets are saved and sent (S→C 0x3d); node allocation/refund
   (C→S 0x3e/0x3f) is saved, with a dev point budget (`/atlas_points`).   The Atlas graph, point awards from completion,
   map stash placement and the official drop pools are not implemented. Voidstones drop from the endgame bosses
-  `AtlasVoidstoneSlots` names; the first kill sockets them (quest flags GrantAtlasUpgrade1–4) and found maps
-  then drop one tier higher, with maps below tier 16 converted to gold. The Atlas panel click (C→S 0xf6) moves
+  `AtlasVoidstoneSlots` names; the first kill sockets them (quest flags GrantAtlasUpgrade1–4). Because
+  `MapModApply.RollMapDropForKill` passes the socketed Voidstone count (`0..4`) to `ItemDrops.Map` rather than per-drop
+  quadrant coordinates, `ItemDrops.Map` models the four-quadrant rules proportionally by stone count: `+25%` (`+250`
+  permillage) per stone for Tier 1–15 maps to drop one tier higher (`25%/50%/75%/100%` for 1–4 stones, stacking with
+  `map_tier_bonus_permillage`), `25%/50%/75%/100%` (`stones / 4.0`) conversion to gold for maps still below tier 16,
+  and `0.4%` (`40` permyriad) per stone for tier 16 drops in tier 16+ maps to become Nightmare Maps
+  (`MapKeyNightmareBoss`). The Atlas panel click (C→S 0xf6) moves
   a Voidstone into or out of Inventories row 39. Each occupied socket sets that quadrant's S→C 0x1a3 `+0x70` bit
   (four stones also set bit 4) so those Atlas nodes draw as T16; put / take resends 0x1a3.
 - **The map device** ([21](../protocol/21-hideouts.md) §5) opens a map's area from Maps.dat's `Regular_WorldAreasKey`,
@@ -112,7 +131,8 @@ When a Voidstone is socketed into the Atlas:
   one back until the others die (Maven's Nucleus, Sirus, Atziri). A Maven invitation stands its `MavenFights`
   witness bosses in MavenHub. Killing the last WorldAreas boss completes the Atlas node. The first Maven / Uber
   Elder / Eater+Exarch / Incarnation of Dread kill drops that `AtlasVoidstoneSlots` Voidstone, sets the
-  GrantAtlasUpgrade quest flag, and socketed stones raise found map tiers (below 16 become gold).
+  GrantAtlasUpgrade quest flag, and socketed stones scale found map tier upgrades (`+25%`/stone), `<T16` gold
+  conversion (`stones / 4`), and T16 Nightmare Map conversion (`0.4%`/stone) as above.
   League extra content is not spawned yet.
 - **The map stash tab** takes nothing yet: the client lists its maps by tier, and how it places them is not known
   ([18](../protocol/18-stash.md) §7).

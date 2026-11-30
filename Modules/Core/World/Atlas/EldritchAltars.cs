@@ -77,6 +77,7 @@ public static class EldritchAltars
 
     public static IReadOnlyList<AltarModDef> AllChoices => _allChoices;
     public static IReadOnlyDictionary<uint, string> CurrencyDropStatToItem => _currencyDropStatToItem;
+    public static IReadOnlyDictionary<uint, string[]> ScarabDropStatToItems => _scarabDropStatToItems;
 
     /// <summary>Loads all 267 <c>AtlasPrimordialAltarChoices</c> rows joined with <c>Mods</c> from <c>client.db</c>.</summary>
     public static void LoadData()
@@ -191,6 +192,7 @@ public static class EldritchAltars
 
         var knownCurrencySuffixes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
+            ["ancient_orb"] = "Metadata/Items/Currency/CurrencyRerollUnique",
             ["glassblowers_bauble"] = "Metadata/Items/Currency/CurrencyFlaskQuality",
             ["gemcutters_prism"] = "Metadata/Items/Currency/CurrencyGemQuality",
             ["chaos_orb"] = "Metadata/Items/Currency/CurrencyRerollRare",
@@ -227,37 +229,62 @@ public static class EldritchAltars
             ["eldritch_orb_of_annulment"] = "Metadata/Items/Currency/CurrencyEldritchRemoveMod",
         };
 
-        var scarabCategoryPrefixes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        // Stat category suffix -> canonical ScarabTypes.Id (covering all 26 AtlasPrimordialAltarChoices categories plus aliases).
+        var scarabCategoryToType = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["influence"] = "ScarabInfluence",
-            ["sulphite"] = "ScarabSulphite",
-            ["breach"] = "ScarabBreach",
-            ["maps"] = "ScarabMaps",
-            ["divination"] = "ScarabDivination",
-            ["anarchy"] = "ScarabAnarchy",
-            ["misc"] = "ScarabMisc",
-            ["delirium"] = "ScarabDelirium",
-            ["beyond"] = "ScarabBeyond",
-            ["torment"] = "ScarabTorment",
-            ["legion"] = "ScarabLegion",
-            ["blight"] = "ScarabBlight",
-            ["ritual"] = "ScarabRitual",
-            ["harvest"] = "ScarabHarvest",
-            ["strongbox"] = "ScarabStrongbox",
-            ["domination"] = "ScarabDomination",
-            ["betrayal"] = "ScarabBetrayal",
-            ["expedition"] = "ScarabExpedition",
-            ["abyss"] = "ScarabAbyss",
-            ["bestiary"] = "ScarabBeasts",
-            ["essence"] = "ScarabEssence",
-            ["incursion"] = "ScarabIncursion",
-            ["ultimatum"] = "ScarabUltimatum",
-            ["ambush"] = "ScarabStrongbox",
-            ["harbinger"] = "ScarabHarbinger",
-            ["cartography"] = "ScarabMaps",
-            ["titanic"] = "ScarabTitanic",
-            ["kalguuran"] = "ScarabSettlers",
+            ["abyss"] = "Abyss",
+            ["anarchy"] = "Anarchy",
+            ["beasts"] = "Bestiary",
+            ["bestiary"] = "Bestiary",
+            ["betrayal"] = "Betrayal",
+            ["beyond"] = "Beyond",
+            ["blight"] = "Blight",
+            ["breach"] = "Breach",
+            ["delirium"] = "Delirium",
+            ["delve"] = "Delve",
+            ["sulphite"] = "Delve",
+            ["divination"] = "DivinationCards",
+            ["divination_cards"] = "DivinationCards",
+            ["domination"] = "Domination",
+            ["essence"] = "Essence",
+            ["expedition"] = "Expedition",
+            ["harbinger"] = "Harbinger",
+            ["harvest"] = "Harvest",
+            ["incursion"] = "Incursion",
+            ["influence"] = "Influence",
+            ["elder"] = "Influence",
+            ["shaper"] = "Influence",
+            ["legion"] = "Legion",
+            ["maps"] = "Maps",
+            ["cartography"] = "Maps",
+            ["mercenaries"] = "Mercenaries",
+            ["misc"] = "Misc",
+            ["ritual"] = "Ritual",
+            ["settlers"] = "Settlers",
+            ["kalguuran"] = "Settlers",
+            ["strongbox"] = "Strongbox",
+            ["ambush"] = "Strongbox",
+            ["torment"] = "Torment",
+            ["uber"] = "Uber",
+            ["ultimatum"] = "Ultimatum",
+            ["uniques"] = "Uniques",
+            ["titanic"] = "Uniques",
         };
+
+        bool TryResolveScarabType(string rawCategory, out string scarabType)
+        {
+            if (scarabCategoryToType.TryGetValue(rawCategory, out scarabType!))
+                return true;
+            // Strip legacy tier suffixes (e.g. _rusted, _polished, _gilded, _winged) so legacy stats also resolve cleanly.
+            foreach (string tier in new[] { "_rusted", "_polished", "_gilded", "_winged" })
+            {
+                if (rawCategory.EndsWith(tier, StringComparison.OrdinalIgnoreCase)
+                    && scarabCategoryToType.TryGetValue(rawCategory[..^tier.Length], out scarabType!))
+                    return true;
+            }
+            scarabType = "";
+            return false;
+        }
 
         foreach (var (statId, name) in statIdToName)
         {
@@ -268,9 +295,14 @@ public static class EldritchAltars
                     divMinion.Add(statId);
                 else if (knownCurrencySuffixes.TryGetValue(suffix, out string? itemId))
                     currencyMap[statId] = itemId;
+                else if (suffix.Equals("scarab", StringComparison.Ordinal))
+                    scarabMap[statId] = "*";
+                else if (suffix.StartsWith("scarab_", StringComparison.Ordinal)
+                    && TryResolveScarabType(suffix["scarab_".Length..], out string scType))
+                    scarabMap[statId] = scType;
                 else if (suffix.StartsWith("scarabs_", StringComparison.Ordinal)
-                    && scarabCategoryPrefixes.TryGetValue(suffix["scarabs_".Length..], out string? scPref))
-                    scarabMap[statId] = scPref;
+                    && TryResolveScarabType(suffix["scarabs_".Length..], out string scTypePlural))
+                    scarabMap[statId] = scTypePlural;
             }
             else if (name.StartsWith("map_boss_additional_", StringComparison.Ordinal)
                 && name.EndsWith("_to_drop", StringComparison.Ordinal))
@@ -284,34 +316,89 @@ public static class EldritchAltars
             else if (name.StartsWith("monster_drops_X_additional_scarabs_", StringComparison.Ordinal))
             {
                 string suffix = name["monster_drops_X_additional_scarabs_".Length..];
-                if (scarabCategoryPrefixes.TryGetValue(suffix, out string? scPref))
-                    scarabMap[statId] = scPref;
+                if (TryResolveScarabType(suffix, out string scType))
+                    scarabMap[statId] = scType;
+            }
+            else if (name.StartsWith("monster_drops_X_additional_scarab_", StringComparison.Ordinal))
+            {
+                string suffix = name["monster_drops_X_additional_scarab_".Length..];
+                if (TryResolveScarabType(suffix, out string scType))
+                    scarabMap[statId] = scType;
             }
             else if (name.StartsWith("monster_chance_%_to_drop_additional_scarabs_", StringComparison.Ordinal))
             {
                 string suffix = name["monster_chance_%_to_drop_additional_scarabs_".Length..];
-                if (scarabCategoryPrefixes.TryGetValue(suffix, out string? scPref))
-                    scarabMap[statId] = scPref;
+                if (TryResolveScarabType(suffix, out string scType))
+                    scarabMap[statId] = scType;
+            }
+            else if (name.StartsWith("monster_chance_%_to_drop_additional_scarab_", StringComparison.Ordinal))
+            {
+                string suffix = name["monster_chance_%_to_drop_additional_scarab_".Length..];
+                if (TryResolveScarabType(suffix, out string scType))
+                    scarabMap[statId] = scType;
             }
         }
 
-        var allScarabIds = new List<string>();
-        if (ClientTables.Has("BaseItemTypes"))
+        // Load active 3.29 scarabs grouped by ScarabTypes.Id from Scarabs + ScarabTypes (excludes retired Rusted/Polished/Gilded/Winged bases).
+        var scarabsByTypeId = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var allActiveScarabs = new List<string>();
+        if (ClientTables.Has("Scarabs") && ClientTables.Has("ScarabTypes") && ClientTables.Has("BaseItemTypes"))
         {
+            var baseTypes = ClientTables.Table("BaseItemTypes");
+            var typeRows = ClientTables.Table("ScarabTypes").ToArray();
+            var seenAll = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in ClientTables.Table("Scarabs"))
+            {
+                if (row.IntOrNull("Type") is not int typeIdx || typeIdx < 0 || typeIdx >= typeRows.Length) continue;
+                string typeId = typeRows[typeIdx].Text("Id") ?? "";
+                if (typeId.Length == 0) continue;
+                if (!scarabsByTypeId.TryGetValue(typeId, out var list))
+                    scarabsByTypeId[typeId] = list = [];
+                foreach (int itemRow in row.Ints("Items"))
+                {
+                    if (baseTypes.Row(itemRow)?.Text("Id") is not { Length: > 0 } id) continue;
+                    list.Add(id);
+                    if (seenAll.Add(id)) allActiveScarabs.Add(id);
+                }
+            }
+        }
+        else if (ClientTables.Has("BaseItemTypes"))
+        {
+            // Fallback for synthetic test tables lacking Scarabs/ScarabTypes.
+            var fallbackPrefixes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Bestiary"] = "ScarabBeasts",
+                ["Delve"] = "ScarabSulphite",
+                ["DivinationCards"] = "ScarabDivination",
+            };
+            var allBaseScarabs = new List<string>();
             foreach (var r in ClientTables.Table("BaseItemTypes"))
             {
                 string id = r.Text("Id") ?? "";
                 if (id.StartsWith("Metadata/Items/Scarabs/", StringComparison.OrdinalIgnoreCase))
-                    allScarabIds.Add(id);
+                    allBaseScarabs.Add(id);
+            }
+            allActiveScarabs.AddRange(allBaseScarabs);
+            foreach (string typeId in scarabCategoryToType.Values.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                string prefix = "Metadata/Items/Scarabs/" + fallbackPrefixes.GetValueOrDefault(typeId, "Scarab" + typeId);
+                var matching = allBaseScarabs.Where(id => id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (matching.Count > 0) scarabsByTypeId[typeId] = matching;
             }
         }
 
+        string[] allActiveArray = [.. allActiveScarabs];
         var scarabsByStat = new Dictionary<uint, string[]>();
-        foreach (var (statId, prefix) in scarabMap)
+        foreach (var (statId, typeId) in scarabMap)
         {
-            string fullPrefix = "Metadata/Items/Scarabs/" + prefix;
-            string[] matching = [.. allScarabIds.Where(id => id.StartsWith(fullPrefix, StringComparison.OrdinalIgnoreCase))];
-            if (matching.Length > 0) scarabsByStat[statId] = matching;
+            if (typeId == "*")
+            {
+                if (allActiveArray.Length > 0) scarabsByStat[statId] = allActiveArray;
+            }
+            else if (scarabsByTypeId.TryGetValue(typeId, out var list) && list.Count > 0)
+            {
+                scarabsByStat[statId] = [.. list];
+            }
         }
 
         _currencyDropStatToItem = currencyMap;

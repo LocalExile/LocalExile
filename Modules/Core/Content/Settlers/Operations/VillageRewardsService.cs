@@ -256,8 +256,8 @@ public sealed class VillageRewardsService(IOperationsHost host)
             return true;
         }
 
-        // Direct placement into passive jewel sockets must go through Items.PlaceItem (allocation/cluster/limit checks).
-        if (row == PlayerInventories.PassiveJewels)
+        // Direct placement into passive jewel sockets or account-scoped Kingsmarch rows must go through their own handlers.
+        if (row == PlayerInventories.PassiveJewels || VillageSharedInventories.IsSharedRow(row))
         {
             RestoreEntry(session, entry);
             return true;

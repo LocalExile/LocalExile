@@ -101,10 +101,9 @@ static partial class Game
     static long WinterOrbOrbs;
 
     internal static bool IsWinterOrb(int effect) =>
-        Skills.EffectId(effect) is "WinterOrb" or "WinterOrbAltX" or "WinterOrbAltY";
+        IsWinterOrb(Skills.EffectId(effect));
 
-    static int WinterOrbStat(Player player, ushort skillId, uint name) =>
-        SupportedSkill(player, skillId).Stats.GetValueOrDefault(name);
+    static bool IsWinterOrb(string? effect) => effect is "WinterOrb" or "WinterOrbAltX" or "WinterOrbAltY";
 
     /// <summary>
     /// Seconds between the orb's volleys: the base fire interval divided by the frequency increases. Cast speed is
@@ -114,12 +113,16 @@ static partial class Game
     /// </summary>
     internal static double WinterOrbFireSeconds(Player player, ushort skillId, int effect, int stages,
         bool channelling = true)
+        => WinterOrbFireSeconds(SupportedSkill(player, skillId).Stats,
+            CastMs(player, effect, skillId) is int supported and > 0 ? supported / 1000d : .25, stages, channelling);
+
+    static double WinterOrbFireSeconds(IReadOnlyDictionary<uint, int> own, double castSeconds, int stages,
+        bool channelling)
     {
-        int Stat(uint name) => WinterOrbStat(player, skillId, name);
+        int Stat(uint name) => own.GetValueOrDefault(name);
         double baseSeconds = Math.Max(.05,
             (Stat(global::Stat.FrostFuryBaseFireIntervalMs) is > 0 and var milliseconds ? milliseconds : 1200) / 1000.0);
-        double castMs = CastMs(player, effect, skillId) is int supported and > 0 ? supported : 250;
-        double increased = 250.0 / castMs - 1
+        double increased = .25 / castSeconds - 1
             + Stat(global::Stat.FrostFuryFireSpeedPlusPctPerStage) * Math.Max(0, stages - 1) / 100.0;
         double more = channelling
             ? Math.Max(.01, 1 + Stat(global::Stat.FrostFuryFireSpeedPlusPctFinalWhileChannelling) / 100.0) : 1;
@@ -127,10 +130,10 @@ static partial class Game
     }
 
     /// <summary>The gem's 8 stages plus what quality adds, both from the data rather than from a constant.</summary>
-    static int WinterOrbMaxStages(Player player, ushort skillId)
+    static int WinterOrbMaxStages(IReadOnlyDictionary<uint, int> own)
     {
-        int max = WinterOrbStat(player, skillId, Stat.FrostFuryMaxNumberOfStages);
-        int extra = WinterOrbStat(player, skillId, Stat.FrostFuryAdditionalMaxNumberOfStages);
+        int max = own.GetValueOrDefault(Stat.FrostFuryMaxNumberOfStages);
+        int extra = own.GetValueOrDefault(Stat.FrostFuryAdditionalMaxNumberOfStages);
         return Math.Clamp((max > 0 ? max : 8) + Math.Max(0, extra), 1, 32);
     }
 
@@ -198,7 +201,7 @@ static partial class Game
         runtime.NextDecayAt = 0;
         // The first moment of channelling is the first stage; a fresh orb therefore never fires at zero. A count
         // carried from an earlier orb never exceeds this gem's maximum, which another gem or quality can lower.
-        runtime.Stages = Math.Clamp(runtime.Stages, 1, WinterOrbMaxStages(player, skillId));
+        runtime.Stages = Math.Clamp(runtime.Stages, 1, WinterOrbMaxStages(SupportedSkill(player, skillId).Stats));
         runtime.NextFireAt = now + WinterOrbFireSeconds(player, skillId, gem.Effect, runtime.Stages);
         // A held stage has no countdown: the release resends the icon with the duration its stages leave.
         runtime.PresentedStages = -1;
@@ -222,7 +225,7 @@ static partial class Game
     {
         var runtime = player.OrbRuntime;
         if (runtime is null) return 0;
-        int max = WinterOrbMaxStages(player, runtime.SkillId);
+        int max = WinterOrbMaxStages(SupportedSkill(player, runtime.SkillId).Stats);
         if (runtime.Stages < max) runtime.Stages++;
         return runtime.Stages;
     }
@@ -241,7 +244,8 @@ static partial class Game
         if (runtime is null || !runtime.Channelling || runtime.ChannelGeneration != generation
             || runtime.Action != action) return;
         double now = AreaTime(player);
-        double duration = WinterOrbDuration(player, runtime);
+        double duration = WinterOrbDuration(CharacterPlayerStats(player), SupportedSkill(player, runtime.SkillId).Stats,
+            runtime.Stages);
         runtime.FocusHeldSeconds = WinterOrbChannelledSeconds(runtime, now);
         runtime.FocusChannelStartedAt = double.NaN;
         runtime.Channelling = false;
@@ -390,15 +394,11 @@ static partial class Game
     /// <c>frost_fury_duration_+%_per_stage</c> (30) as an increase, which is additive with the player's duration stats the
     /// way the game's duration system is, not a multiplication of the whole.
     /// </summary>
-    static double WinterOrbDuration(Player player, WinterOrbRuntime runtime)
+    static double WinterOrbDuration(IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> own, int stages)
     {
-        var supported = SupportedSkill(player, runtime.SkillId);
-        int Own(uint key) => supported.Stats.GetValueOrDefault(key);
-        var playerStats = CharacterPlayerStats(player);
-        int Player(uint key) => playerStats.GetValueOrDefault(key);
+        int Own(uint key) => own.GetValueOrDefault(key);
         int perStage = Math.Max(0, Own(Stat.FrostFuryDurationPlusPctPerStage));
-        int stages = Math.Max(0, runtime.Stages);
-        return Math.Max(.1, SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player,
+        return Math.Max(.1, SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), caster.GetValueOrDefault,
             name => Own(name) + (name == SkillDurationModifiers.IncreasedDuration ? perStage * stages : 0)));
     }
 
@@ -461,16 +461,11 @@ static partial class Game
         // Counted once per volley through the general projectile path, on the player's sheet laid over the skill's own,
         // so additional projectiles, the count gate and the single-projectile cap apply as they do for other skills.
         // One SupportedSkill per volley: the count lambda used to call it once per key the general path queries.
-        var own = source.Stats;
-        int Own(uint key) => own.GetValueOrDefault(key);
         var playerStats = CharacterPlayerStats(player);
-        int count = WinterOrbVolleyCount(key => playerStats.GetValueOrDefault(key) + Own(key));
-        // The offset stat is in 1/100 m; cells are 1/10 m (GroundSlamWave.CellsPerSecond).
-        int spacing = Math.Max(0, Own(global::Stat.AdditionalProjectilesFiredWithDistanceOffset) / 10);
-        var landings = WinterOrbLandings(from, anchor, count, spacing);
+        var landings = WinterOrbVolleyLandings(from, anchor, playerStats, source.Stats);
         // One stat sheet for the whole volley: its shots leave together, so its speed cannot change between them.
-        float cellsPerSecond = WinterOrbProjectileSpeed(player, runtime, playerStats, own);
-        double damageMore = runtime.PactDamageMore * WinterOrbFocusedMore(runtime, own, AreaTime(player));
+        float cellsPerSecond = WinterOrbProjectileSpeed(gem.Effect, playerStats, source.Stats);
+        double damageMore = runtime.PactDamageMore * WinterOrbFocusedMore(runtime, source.Stats, AreaTime(player));
         foreach (var landing in landings)
         {
             double seconds = WinterOrbFlightSeconds(cellsPerSecond, from, landing);
@@ -484,6 +479,15 @@ static partial class Game
     /// <see cref="GatewayProjectileModifiers.Resolve"/> as a spell so its gates and caps apply.</summary>
     internal static int WinterOrbVolleyCount(Func<uint, int> get) =>
         Math.Clamp(GatewayProjectileDefaults.Resolve(WinterOrbProjectileArt, get, 1000, attack: false).Count, 1, 16);
+
+    static List<(int X, int Y)> WinterOrbVolleyLandings((int X, int Y) from, (int X, int Y) anchor,
+        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> own)
+    {
+        int count = WinterOrbVolleyCount(key => caster.GetValueOrDefault(key) + own.GetValueOrDefault(key));
+        // The offset stat is in 1/100 m; cells are 1/10 m.
+        int spacing = Math.Max(0, own.GetValueOrDefault(Stat.AdditionalProjectilesFiredWithDistanceOffset) / 10);
+        return WinterOrbLandings(from, anchor, count, spacing);
+    }
 
     /// <summary>The landing cells of one volley: a line across the aim through the anchor, <paramref name="spacing"/>
     /// cells apart and centred on it. A target on the caster's own cell has no direction, so the line runs east-west.</summary>
@@ -509,12 +513,10 @@ static partial class Game
     /// The row's own speed through <see cref="ProjectileSpeed"/>, so projectile speed modifiers move the landing.
     /// Resolved once per volley: the player's stat sheet and the skill's row are the same for every mortar in it.
     /// </summary>
-    static float WinterOrbProjectileSpeed(Player player, WinterOrbRuntime runtime, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> own)
+    static float WinterOrbProjectileSpeed(int effect, IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> own)
     {
-        int Own(uint key) => own.GetValueOrDefault(key);
-        int Player(uint key) => playerStats.GetValueOrDefault(key);
-        int units = Skills.ProjectileFor(runtime.Gem.Effect)?.Speed ?? 1500;
-        return ProjectileSpeed.CellsPerSecond(units, Player, Own,
+        int units = Skills.ProjectileFor(effect)?.Speed ?? 1500;
+        return ProjectileSpeed.CellsPerSecond(units, caster.GetValueOrDefault, own.GetValueOrDefault,
             Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED"));
     }
 

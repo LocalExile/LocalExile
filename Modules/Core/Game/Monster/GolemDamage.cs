@@ -129,8 +129,13 @@ public static partial class Game
             int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0);
             if (random.Next(100) >= DamageModel.AccuracyHitChance(evasion, accuracy)) return false;
         }
-        int block = attack.Spell ? Player(Stat.MinionAdditionalSpellBlockPct) + effects[Stat.BaseSpellBlockPct]
-            : Player(Stat.MinionBlockPct) + effects[Stat.MonsterBaseBlockPct];
+        int block = attack.Spell
+            ? Player(Stat.MinionAdditionalSpellBlockPct) + effects[Stat.BaseSpellBlockPct]
+                + (player.RecentEvents.Happened(StatConditions.CastSpell, now)
+                    ? Player(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) : 0)
+            : Player(Stat.MinionBlockPct) + effects[Stat.MonsterBaseBlockPct]
+                + (player.RecentEvents.Happened(StatConditions.UsedAttack, now)
+                    ? Player(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) : 0);
         var link = ActiveMinionLink(player, g, now);
         bool protective = link?.EffectId == "ProtectiveLink";
         int maximumBlock = Math.Clamp(DamageModel.DefaultMaxBlockChance
@@ -145,7 +150,7 @@ public static partial class Game
         {
             g.BlockedAt = now;
             int linkedRecovery = protective
-                ? ScaledLinkStat(link!, Stat.BulwarkLinkGrantsRecoverXLifeOnBlock, LinkBuffPercent(g, currentPlayer)) : 0;
+                ? ScaledLinkStat(link!, Stat.BulwarkLinkGrantsRecoverXLifeOnBlock, LinkBuffPercent(player, g, currentPlayer)) : 0;
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(name => effects[name]))
             {
                 long recovery = m.MaxLife * (long)effects[Stat.RecoverPctOfMaximumLifeOnBlock] / 100
@@ -206,7 +211,7 @@ public static partial class Game
         long interceptedCarry = 0;
         if (link is { EffectId: "SoulLink" })
         {
-            long effect = LinkBuffPercent(g, currentPlayer);
+            long effect = LinkBuffPercent(player, g, currentPlayer);
             soulDamageTaken = SoulLinkDamageTaken(link, effect);
             interceptedPct = Math.Clamp(ScaledLinkStat(link, Stat.SoulLinkGrantsTakePctOfHitDamageFromSoulLinkSourceEnergyShieldBeforeYou,
                 effect), 0, 100);
@@ -377,11 +382,7 @@ public static partial class Game
         MinionLifeLeeches.Remove(g);
         MinionShieldLeeches.Remove(g);
         ClearSpectreArcaneSurgeLocked(player, g);
-        if (g.DevouredSouls is not null)
-        {
-            g.DevouredSouls = null;
-            player.Area.Buffs.Clear(g.Id, SoulEaterBuffRow, g.Id);
-        }
+        ClearMinionSoulEaterLocked(player, g);
         MinionFortification.Remove(g);
         player.Area.Buffs.Clear(g.Id, FortificationBuffRow, g.Id);
         if (g.Definition.Kind == "Phantasm")
