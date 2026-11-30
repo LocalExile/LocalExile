@@ -417,7 +417,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ancestral Commander defences. Docs: [Ancestral Commander](../docs/game/ancestral-commander.md),
   [20](../docs/protocol/20-damage.md) Â§4.
 - Aura restoration bootstrap fix. Docs: [11](../docs/protocol/11-skills.md), "Aura restoration bootstrap correction".
-- Aura lifecycle: town suppression, restoration and death. Docs: [11](../docs/protocol/11-skills.md), "Aura lifecycle".
+- Aura lifecycle: town suppression, restoration, and auras kept through death. Docs: [11](../docs/protocol/11-skills.md), "Aura lifecycle".
 - Aura presentation: distinct art, and source and received buffs together.
   Docs: [11](../docs/protocol/11-skills.md) Â§13.
 - Ordinary aura expansion: Determination, Grace, Anger, Hatred, Wrath, Zealotry, Malevolence and Envy.
