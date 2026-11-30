@@ -1107,6 +1107,80 @@ public static partial class Game
         return changed;
     }
 
+    static async Task<bool> TryRestoreSummons(Player player, SummonedMinions state)
+    {
+        var guard = SummonRestoreGuards.GetOrCreateValue(state);
+        if (guard.Restoring) return false;
+        guard.Restoring = true;
+        try
+        {
+            if (guard.NextIndex == 0)
+            {
+                var guardian = CharacterSaves.Load(CharacterName(player))?.ModuleData?.GetValueOrDefault(GuardianSaveKey);
+                if (guardian is not null)
+                    try { state.GuardianEquipment = JsonSerializer.Deserialize<Dictionary<byte, Item>>(guardian) ?? []; }
+                    catch (JsonException) { state.GuardianEquipment = []; }
+            }
+            var saved = CharacterSaves.Load(CharacterName(player))?.ModuleData?.GetValueOrDefault(SummonSaveKey);
+            SummonedMinions.Saved[] restore = [];
+            if (saved is not null)
+            {
+                try { restore = JsonSerializer.Deserialize<SummonedMinions.Saved[]>(saved) ?? []; }
+                catch (JsonException) { restore = []; }
+            }
+            bool transientAbort = false;
+            for (int i = guard.NextIndex; i < restore.Length; i++)
+            {
+                if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                { transientAbort = true; break; }
+                var old = restore[i];
+                if (SummonData.Find(old.Effect) is not { } definition || !definition.Persistent
+                    && (definition.Id != "SummonSkeletons" || !PermanentSkeletonWarriors(definition, CharacterPlayerStats(player))))
+                {
+                    guard.NextIndex = i + 1;
+                    continue;
+                }
+                ushort source = RestoredSummonSource(player, old);
+                if (source == 0) { guard.NextIndex = i + 1; continue; }
+                string restoredVariety = definition.Family == "Zombie" || definition.Id == "SummonSkeletons"
+                    ? ResolveSummonCosmeticVariety(player, source, definition) ?? definition.Variety
+                    : old.Variety;
+                int bodySize = Monsters.Find(restoredVariety) is { } v ? Math.Clamp(v.ObjectSize - 1, 0, 127) : 1;
+                uint restoredId = await SummonFighter(player, source, definition,
+                    NextToPlayer(player, bodySize), restoredVariety: restoredVariety, life: old.Life, restoredEquipment: old.Equipment,
+                    resources: old.Resources, legacyArrival: old.Resources is null, arrival: true);
+                if (restoredId == 0)
+                {
+                    if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                    {
+                        transientAbort = true;
+                        break;
+                    }
+                    var check = SupportedSkill(player, source);
+                    bool nonTransientDead = old.Resources is { Life: 0 }
+                        || old.Resources is null && (!double.IsFinite(old.Life) || old.Life <= 0);
+                    if (!nonTransientDead
+                        && check.RequirementsMet && SkillsFor(player).EffectId(check.Effect) == definition.Id
+                        && Monsters.Find(old.Variety) is { Supported: true }
+                        && SummonLimit(player, definition, check) >= 1
+                        && (definition.Family != "AnimatedGuardian" || old.Equipment is { Count: > 0 } || state.GuardianEquipment.Count > 0)
+                        && GemSkillInstanceDisabled(player, check.Effect, source, triggered: true) is null
+                        && ++guard.Retries < MaxMinionRestoreRetries)
+                    {
+                        transientAbort = true;
+                        break;
+                    }
+                }
+                guard.NextIndex = i + 1;
+                guard.Retries = 0;
+            }
+            if (!transientAbort && CurrentGameWork && !player.Closed && !player.LeavingArea)
+                state.Restored = true;
+        }
+        finally { guard.Restoring = false; }
+        return state.Restored;
+    }
+
     public static async Task SummonsTick(Player player, double now)
     {
         if (!player.Connection.PlayerSent || !CurrentGameWork || player.Closed || player.LeavingArea
@@ -1126,79 +1200,7 @@ public static partial class Game
             resetGuard.NextIndex = 0;
             resetGuard.Retries = 0;
         }
-        if (!state.Restored && player.PlayerLife > 0)
-        {
-            var guard = SummonRestoreGuards.GetOrCreateValue(state);
-            if (guard.Restoring) return;
-            guard.Restoring = true;
-            try
-            {
-                if (guard.NextIndex == 0)
-                {
-                    var guardian = CharacterSaves.Load(CharacterName(player))?.ModuleData?.GetValueOrDefault(GuardianSaveKey);
-                    if (guardian is not null)
-                        try { state.GuardianEquipment = JsonSerializer.Deserialize<Dictionary<byte, Item>>(guardian) ?? []; }
-                        catch (JsonException) { state.GuardianEquipment = []; }
-                }
-                var saved = CharacterSaves.Load(CharacterName(player))?.ModuleData?.GetValueOrDefault(SummonSaveKey);
-                SummonedMinions.Saved[] restore = [];
-                if (saved is not null)
-                {
-                    try { restore = JsonSerializer.Deserialize<SummonedMinions.Saved[]>(saved) ?? []; }
-                    catch (JsonException) { restore = []; }
-                }
-                bool transientAbort = false;
-                for (int i = guard.NextIndex; i < restore.Length; i++)
-                {
-                    if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0)
-                    { transientAbort = true; break; }
-                    var old = restore[i];
-                    if (SummonData.Find(old.Effect) is not { } definition || !definition.Persistent
-                        && (definition.Id != "SummonSkeletons" || !PermanentSkeletonWarriors(definition, CharacterPlayerStats(player))))
-                    {
-                        guard.NextIndex = i + 1;
-                        continue;
-                    }
-                    ushort source = RestoredSummonSource(player, old);
-                    if (source == 0) { guard.NextIndex = i + 1; continue; }
-                    string restoredVariety = definition.Family == "Zombie" || definition.Id == "SummonSkeletons"
-                        ? ResolveSummonCosmeticVariety(player, source, definition) ?? definition.Variety
-                        : old.Variety;
-                    int bodySize = Monsters.Find(restoredVariety) is { } v ? Math.Clamp(v.ObjectSize - 1, 0, 127) : 1;
-                    uint restoredId = await SummonFighter(player, source, definition,
-                        NextToPlayer(player, bodySize), restoredVariety: restoredVariety, life: old.Life, restoredEquipment: old.Equipment,
-                        resources: old.Resources, legacyArrival: old.Resources is null, arrival: true);
-                    if (restoredId == 0)
-                    {
-                        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0)
-                        {
-                            transientAbort = true;
-                            break;
-                        }
-                        var check = SupportedSkill(player, source);
-                        bool nonTransientDead = old.Resources is { Life: 0 }
-                            || old.Resources is null && (!double.IsFinite(old.Life) || old.Life <= 0);
-                        if (!nonTransientDead
-                            && check.RequirementsMet && SkillsFor(player).EffectId(check.Effect) == definition.Id
-                            && Monsters.Find(old.Variety) is { Supported: true }
-                            && SummonLimit(player, definition, check) >= 1
-                            && (definition.Family != "AnimatedGuardian" || old.Equipment is { Count: > 0 } || state.GuardianEquipment.Count > 0)
-                            && GemSkillInstanceDisabled(player, check.Effect, source, triggered: true) is null
-                            && ++guard.Retries < MaxMinionRestoreRetries)
-                        {
-                            transientAbort = true;
-                            break;
-                        }
-                    }
-                    guard.NextIndex = i + 1;
-                    guard.Retries = 0;
-                }
-                if (!transientAbort && CurrentGameWork && !player.Closed && !player.LeavingArea)
-                    state.Restored = true;
-            }
-            finally { guard.Restoring = false; }
-            if (!state.Restored) return;
-        }
+        if (!state.Restored && player.PlayerLife > 0 && !await TryRestoreSummons(player, state)) return;
         if (state.Fighters.Count == 0 && state.HolyBuff == 0)
         {
             if (HasPendingCorpsePactAura(player))
