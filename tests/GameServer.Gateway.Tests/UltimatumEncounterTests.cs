@@ -35,8 +35,9 @@ public sealed class UltimatumEncounterTests
         var captureTrial = new UltimatumRun(58);
         captureTrial.Open(capture.Row);
         Assert.All(captureTrial.Offered, hash => Assert.Contains(UltimatumTables.Find(hash)!, circleChoices));
-        captureTrial.Accept(0, true); captureTrial.Spawned([1]); captureTrial.Killed(1);
-        var resumedCapture = UltimatumRun.Restore(captureTrial.Save())!;
+        captureTrial.Accept(0, true); captureTrial.Spawned([1]);
+        var resumedCapture = Assert.IsType<UltimatumRun>(UltimatumRun.Restore(captureTrial.Save()));
+        Assert.True(resumedCapture.Killed(1));
         Assert.True(resumedCapture.Finish(reward, capture.Row));
         Assert.All(resumedCapture.Offered, hash => Assert.Contains(UltimatumTables.Find(hash)!, circleChoices));
         var party = new UltimatumParty();
