@@ -11,7 +11,6 @@ static partial class QuestobjectsRules
     {
         public required HideoutCatalog.ClaimInfo Claim { get; init; }
         public required (int X0, int Y0, int X1, int Y1) Bounds { get; init; }
-        public bool HelenaSpawned;
         public bool Entered;
         public bool Cleared;
     }
@@ -84,11 +83,11 @@ static partial class QuestobjectsRules
         }
 
         var state = ClaimStates.GetValue(player.Area, _ => new HideoutClaimState { Claim = claim, Bounds = bounds });
-        if (!state.HelenaSpawned && Npcs.Place(new NpcCatalog.Placement(HelenaClaimNpc, helenaAt.X, helenaAt.Y, 4.0f)) is { Supported: true } helena)
-        {
-            state.HelenaSpawned = true;
+        bool helenaForPlayer;
+        lock (player.Npcs)
+            helenaForPlayer = player.Npcs.Values.Any(n => string.Equals(n.Npc.Id, HelenaClaimNpc, StringComparison.OrdinalIgnoreCase));
+        if (!helenaForPlayer && Npcs.Place(new NpcCatalog.Placement(HelenaClaimNpc, helenaAt.X, helenaAt.Y, 4.0f)) is { Supported: true } helena)
             await SpawnNpc(player, helena, helenaAt.X, helenaAt.Y, 4.0f);
-        }
 
         if (isStandaloneClaimArea)
         {
@@ -96,6 +95,11 @@ static partial class QuestobjectsRules
             if (!ClientHasQuestFlag(player, Quests.HideoutFound))
                 await SetQuestFlags(player, [Quests.HideoutFound]);
             await CheckHideoutClaimCleared(player, state);
+        }
+        if (state.Cleared && !ClientHasQuestFlag(player, Quests.HideoutCleared))
+        {
+            await SetQuestFlags(player, [Quests.HideoutCleared]);
+            await UnlockHideoutForPlayer(player, state.Claim.AreaId, $"cleared {state.Claim.Name}");
         }
     }
 
