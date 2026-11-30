@@ -621,6 +621,8 @@ public static class EldritchAltars
         (int X, int Y) at, IReadOnlyList<Player>? peers = null, bool guaranteed = false, Random? rng = null)
     {
         rng ??= Random.Shared;
+        // Not inside another league encounter's own space (a Hive Fortress's interior).
+        if (GameEvents.BlocksLeagueContentAt(player, at)) return null;
         var areaStats = player.Instance.AreaStats(() => global::Game.AreaLeagueStats(player));
 
         lock (ctx.Gate)

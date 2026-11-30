@@ -400,6 +400,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [labyrinth-trials](../docs/game/labyrinth-trials.md).
 
 - Breach: Unstable Breaches, Hives, Hive Fortress, Monastery, Genesis Tree, Wombgifts, Foulborn, Vruun, and Tul & Esh.
+  Maps and the campaign from Act 6; Ailith has 20 segments; Hive waves (6-8 in maps, 4-5 in acts) and the Fortress's 24
+  advance on kills; Hiveblood and Wombgifts come only with a completed defence or escape (kill counts per wave estimated).
 
 ## Not working yet
 

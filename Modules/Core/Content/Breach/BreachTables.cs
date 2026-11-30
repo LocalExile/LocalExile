@@ -25,6 +25,12 @@ public static class BreachTables
     public const string PortalFortressType = "Metadata/MiscellaneousObjects/Brequel/BrequelPortalFortress";
     public const string PortalBossType = "Metadata/MiscellaneousObjects/Brequel/BrequelPortalBoss";
     public const string ChestBaseType = "Metadata/Chests/Breach/BrequelChestBase";
+    /// <summary>The Hive Fortress's Breach hands (BreachArm02.ao; transitioned = raised and blocking), the Core variant in
+    /// the core room's doorways. The tiles' TowerBlockageIcon would show a raised hand on the minimap, but it has no
+    /// Positioned component, so the server cannot create it.</summary>
+    public const string ArmBlockageType = "Metadata/Terrain/Leagues/Breach/BreachTower/Objects/BreachTower_ArmBlockage";
+    public const string ArmBlockageCoreType = "Metadata/Terrain/Leagues/Breach/BreachTower/Objects/BreachTower_ArmBlockageCore";
+    public const string BlockageIconType = "Metadata/Terrain/Leagues/Breach/BreachTower/Objects/TowerBlockageIcon";
     public const string ChayulaFarmerNpcType = "Metadata/NPC/League/Chayula/ChayulaFarmerWild";
     public const string ChayulaFarmerMonsterType = "Metadata/Monsters/Breach/NPC/ChayulaFarmer";
     public const string ChayulaFarmerWildMonsterId = "Metadata/Monsters/Breach/NPC/ChayulaFarmerWild";
@@ -78,14 +84,16 @@ public static class BreachTables
     /// <summary>How long a Breach stays open after the touch without the enrage: 60 s. ESTIMATED.</summary>
     public const double OpenSeconds = 60;
 
-    /// <summary>How long state 2 (enraged) lasts before state 3 (closing_enraged): 1.0 s. ESTIMATED.</summary>
+    /// <summary>How long state 2 (enraged) lasts at least before state 3 (closing_enraged): 1.0 s. ESTIMATED. A stabilised
+    /// Breach stays enraged (open at its full radius) until its final group is dead.</summary>
     public const double EnragedSeconds = 1.0;
 
     /// <summary>The environment override's blend time (seconds): 2.0, a fade in. ESTIMATED (Delirium's pattern).</summary>
     public const double EnvSeconds = 2.0;
 
-    /// <summary>How long after state 3 / 4 the Initiator and what is left of its wave go: the end clip.</summary>
-    public const double RemoveAfter = ClipEnd;
+    /// <summary>How long after state 3 / 4 the Initiator goes: the close itself, 5.0 s [data] (the official closing_enraged
+    /// and closing lines shrink the ring over an ExpandingRadius duration of 5.0). The 2.666 s end clip cut it short.</summary>
+    public const double RemoveAfter = 5.0;
 
     /// <summary>How far a wave pack's centre stands from the Breach's cell (cells): up to 110 [data].</summary>
     public const double WaveMaxDistance = 110;
@@ -217,6 +225,9 @@ public static class BreachTables
         BirthingSackType,
         BossDoorType,
         DescensionObjectType,
+        ArmBlockageType,
+        ArmBlockageCoreType,
+        BlockageIconType,
     ];
 
     static Dictionary<int, int> LifeScales = [];
@@ -311,6 +322,13 @@ public static class BreachTables
                 info.Blocking,
                 info.Size);
         }
+        // The Fortress's hands are tile objects the extracted object_types leaves out: their components as
+        // breachtower_armblockage.ot declares them (Positioned, BaseEvents, Animated, Transitionable, TriggerableBlockage;
+        // Render client-only), object_size 4. TowerBlockageIcon has no Positioned, so the server cannot make it.
+        string[] handComponents = ["Positioned", "BaseEvents", "Animated", "Transitionable", "TriggerableBlockage"];
+        if (QuestObject.CanSerialize(handComponents))
+            foreach (string hand in new[] { ArmBlockageType, ArmBlockageCoreType })
+                specs.TryAdd(hand, new ObjectSpec(hand, handComponents, null, -1, 3, 4, -1, -1, false, false, 3));
         Objects = specs;
 
         Initiator = specs.TryGetValue(InitiatorType, out var initSpec)
@@ -346,23 +364,47 @@ public static class BreachTables
     }
 
     public static QuestObject? BuildObject(string type, int x, int y, float rotation = 0, string? model = null,
-        bool opened = false, bool blocked = false, byte transitionState = 1, params (string Name, int Value)[] states)
+        bool opened = false, bool blocked = false, byte transitionState = 1, params (string Name, int Value)[] states) =>
+        BuildObject(type, x, y, rotation, model, opened, blocked, transitionState, null, 1, states);
+
+    /// <summary><paramref name="height"/> and <paramref name="scale"/>: a tile object's own, as its tile places it (the
+    /// client draws such an object at its Positioned height, not the ground's).</summary>
+    public static QuestObject? BuildObject(string type, int x, int y, float rotation, string? model,
+        bool opened, bool blocked, byte transitionState, float? height, float scale, params (string Name, int Value)[] states)
     {
         if (Spec(type) is not { } spec) return null;
         var sm = spec.States;
         if (sm is not null)
             foreach (var (name, value) in states)
                 if (sm.IndexOf(name) >= 0) sm = sm.Set(name, value);
-        return new QuestObject(x, y, spec.Components, rotation, Model: model,
+        return new QuestObject(x, y, spec.Components, rotation, height, Model: model,
             TransitionState: transitionState, Opened: opened, Blocked: blocked)
         {
             StateMachine = sm,
+            Scale = scale,
         };
     }
 
-    public static async Task<bool> CreateWorldObject(Player player, uint id, string type, int x, int y,
+    /// <summary>Shows a Breach chest opened: the client's Chest component has no 0x02bc update reader (CampaignChests.Open),
+    /// so a state update left it closed and clickable with its label (live 2026-11-30, Hive Fortress coffers). The closed
+    /// object goes and an opened one comes under a new id, which is returned for the chest to keep.</summary>
+    public static async Task<uint> ShowChestOpened(Player player, uint oldId, int x, int y, float rotation, string model)
+    {
+        uint id = player.Instance!.World.TakeObjectId();
+        foreach (var member in Members(player)) await SendWorldRemoval(member, oldId, null);
+        await CreateWorldObject(player, id, ChestBaseType, x, y, rotation, model: model, opened: true,
+            log: $"0x02bb Breach chest 0x{oldId:x} opened as 0x{id:x} at ({x}, {y})", states: [("open", 1)]);
+        return id;
+    }
+
+    public static Task<bool> CreateWorldObject(Player player, uint id, string type, int x, int y,
         float rotation = 0, string? model = null, bool opened = false, bool blocked = false,
-        byte transitionState = 1, string? log = null, params (string Name, int Value)[] states)
+        byte transitionState = 1, string? log = null, params (string Name, int Value)[] states) =>
+        CreateWorldObject(player, id, type, x, y, rotation, model, opened, blocked, transitionState, log, null, 1, states);
+
+    public static async Task<bool> CreateWorldObject(Player player, uint id, string type, int x, int y,
+        float rotation, string? model, bool opened, bool blocked,
+        byte transitionState, string? log, float? height, float scale, params (string Name, int Value)[] states)
     {
         if (Spec(type) is not { } spec) return false;
         // Chests must be sent with a concrete Chests.dat Id (BreachBoxChest01..04), not the abstract parent BrequelChestBase.
@@ -375,7 +417,7 @@ public static class BreachTables
                 : "Metadata/Chests/Breach/BreachBoxChest01";
             wireModel = null;
         }
-        if (BuildObject(type, x, y, rotation, wireModel, opened, blocked, transitionState, states) is not { } obj) return false;
+        if (BuildObject(type, x, y, rotation, wireModel, opened, blocked, transitionState, height, scale, states) is not { } obj) return false;
         byte[] blob = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(wireType), obj.Blob());
         await SendWorldCreate(player, id, () => blob, log ?? $"0x02bb Breach {wireType} 0x{id:x} at ({x}, {y})",
             wake: true, awaitBirth: false);
@@ -394,9 +436,10 @@ public static class BreachTables
 
     public static async Task SetObjectBlocked(Player runner, uint id, string type, bool blocked)
     {
-        if (Spec(type) is not { TriggerableBlockageIndex: >= 0 } spec) return;
-        byte[] data = blocked ? [1, 0] : [0];
-        await SendWorldRecord(runner, id, InstanceEntities.ComponentUpdate(id, (byte)spec.TriggerableBlockageIndex, data), null);
+        if (Spec(type) is not { TriggerableBlockageIndex: >= 0 }) return;
+        // S->C 0x1c6: TriggerableBlockage has no 0x2bc reader (its slot 20 is ret, InstanceEntities.BlockageUpdate), so the
+        // 0x2bc this sent changed nothing on the client.
+        await SendWorldRecord(runner, id, InstanceEntities.BlockageUpdate(id, blocked), null);
         if (!blocked)
             foreach (var m in Members(runner)) m.RemoveBlocker(id);
     }
