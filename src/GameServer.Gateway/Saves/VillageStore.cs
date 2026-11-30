@@ -218,40 +218,42 @@ public static class VillageStore
 
     public static void Save(TownSnapshot snapshot) => Save(Saves.Db, snapshot);
 
-    public static void Save(SaveDatabase db, TownSnapshot snapshot) => db.Atomically(() =>
+    public static void Save(SaveDatabase db, TownSnapshot snapshot) =>
+        db.Atomically(() => WriteSnapshot(db, snapshot, null));
+
+    /// <summary>Checkpoints a live town's pending changes against the rows visible in the caller's transaction.</summary>
+    public static void SaveChanges(SaveDatabase db, TownSnapshot snapshot) => db.Atomically(() =>
+        WriteSnapshot(db, snapshot, Load(db, snapshot.Town.Account, snapshot.Town.League)));
+
+    static void WriteSnapshot(SaveDatabase db, TownSnapshot snapshot, TownSnapshot? stored)
     {
         var t = snapshot.Town;
         string a = t.Account, l = t.League;
 
-        using (var c = db.Command(
-            "INSERT INTO village_towns (account, league, treasury_gold, last_simulated_utc, last_reroll_utc, " +
-            "reroll_cost_gold, super_reroll_cost_gold, shipping_seed, next_worker_id, next_shipment_id, " +
-            "next_map_run_id, tutorial_flags, state_json) " +
-            "VALUES ($a, $l, $gold, $sim, $reroll, $rc, $src, $seed, $nwid, $nsid, $nmid, $tf, $sj) " +
-            "ON CONFLICT(account, league) DO UPDATE SET " +
-            "treasury_gold = excluded.treasury_gold, last_simulated_utc = excluded.last_simulated_utc, " +
-            "last_reroll_utc = excluded.last_reroll_utc, reroll_cost_gold = excluded.reroll_cost_gold, " +
-            "super_reroll_cost_gold = excluded.super_reroll_cost_gold, shipping_seed = excluded.shipping_seed, " +
-            "next_worker_id = excluded.next_worker_id, next_shipment_id = excluded.next_shipment_id, " +
-            "next_map_run_id = excluded.next_map_run_id, tutorial_flags = excluded.tutorial_flags, " +
-            "state_json = excluded.state_json",
-            ("$a", a), ("$l", l), ("$gold", t.TreasuryGold), ("$sim", t.LastSimulatedUtc), ("$reroll", t.LastRerollUtc),
-            ("$rc", t.RerollCostGold), ("$src", t.SuperRerollCostGold), ("$seed", t.ShippingSeed),
-            ("$nwid", t.NextWorkerId), ("$nsid", t.NextShipmentId), ("$nmid", t.NextMapRunId),
-            ("$tf", t.TutorialFlags), ("$sj", t.StateJson)))
-            c.ExecuteNonQuery();
-
-        DeleteScoped(db, "village_resources", a, l);
-        foreach (var row in snapshot.Resources)
+        if (t != stored?.Town)
         {
             using var c = db.Command(
-                "INSERT INTO village_resources (account, league, resource_id, amount, fractional_progress) VALUES ($a, $l, $r, $amt, $fp)",
-                ("$a", a), ("$l", l), ("$r", row.ResourceId), ("$amt", row.Amount), ("$fp", row.FractionalProgress));
+                "INSERT INTO village_towns (account, league, treasury_gold, last_simulated_utc, last_reroll_utc, " +
+                "reroll_cost_gold, super_reroll_cost_gold, shipping_seed, next_worker_id, next_shipment_id, " +
+                "next_map_run_id, tutorial_flags, state_json) " +
+                "VALUES ($a, $l, $gold, $sim, $reroll, $rc, $src, $seed, $nwid, $nsid, $nmid, $tf, $sj) " +
+                "ON CONFLICT(account, league) DO UPDATE SET " +
+                "treasury_gold = excluded.treasury_gold, last_simulated_utc = excluded.last_simulated_utc, " +
+                "last_reroll_utc = excluded.last_reroll_utc, reroll_cost_gold = excluded.reroll_cost_gold, " +
+                "super_reroll_cost_gold = excluded.super_reroll_cost_gold, shipping_seed = excluded.shipping_seed, " +
+                "next_worker_id = excluded.next_worker_id, next_shipment_id = excluded.next_shipment_id, " +
+                "next_map_run_id = excluded.next_map_run_id, tutorial_flags = excluded.tutorial_flags, " +
+                "state_json = excluded.state_json",
+                ("$a", a), ("$l", l), ("$gold", t.TreasuryGold), ("$sim", t.LastSimulatedUtc), ("$reroll", t.LastRerollUtc),
+                ("$rc", t.RerollCostGold), ("$src", t.SuperRerollCostGold), ("$seed", t.ShippingSeed),
+                ("$nwid", t.NextWorkerId), ("$nsid", t.NextShipmentId), ("$nmid", t.NextMapRunId),
+                ("$tf", t.TutorialFlags), ("$sj", t.StateJson));
             c.ExecuteNonQuery();
         }
 
-        DeleteScoped(db, "village_farm_plots", a, l);
-        foreach (var row in snapshot.FarmPlots)
+        WriteResources(db, a, l, snapshot.Resources, stored?.Resources);
+
+        foreach (var row in RowsToReplace(db, "village_farm_plots", a, l, snapshot.FarmPlots, stored?.FarmPlots))
         {
             using var c = db.Command(
                 "INSERT INTO village_farm_plots (account, league, plot_index, crop_resource_id, growth_progress) VALUES ($a, $l, $p, $crop, $gp)",
@@ -259,8 +261,7 @@ public static class VillageStore
             c.ExecuteNonQuery();
         }
 
-        DeleteScoped(db, "village_workers", a, l);
-        foreach (var row in snapshot.Workers)
+        foreach (var row in RowsToReplace(db, "village_workers", a, l, snapshot.Workers, stored?.Workers))
         {
             using var c = db.Command(
                 "INSERT INTO village_workers (account, league, worker_id, name, portrait_id, wage_per_hour, assigned_job, assigned_slot, status, skills_json) " +
@@ -270,8 +271,7 @@ public static class VillageStore
             c.ExecuteNonQuery();
         }
 
-        DeleteScoped(db, "village_recruits", a, l);
-        foreach (var row in snapshot.Recruits)
+        foreach (var row in RowsToReplace(db, "village_recruits", a, l, snapshot.Recruits, stored?.Recruits))
         {
             using var c = db.Command(
                 "INSERT INTO village_recruits (account, league, slot_index, name, portrait_id, hire_cost_gold, wage_per_hour, skills_json) " +
@@ -281,8 +281,7 @@ public static class VillageStore
             c.ExecuteNonQuery();
         }
 
-        DeleteScoped(db, "village_ships", a, l);
-        foreach (var row in snapshot.Ships)
+        foreach (var row in RowsToReplace(db, "village_ships", a, l, snapshot.Ships, stored?.Ships))
         {
             using var c = db.Command(
                 "INSERT INTO village_ships (account, league, ship_index, state, port_id, departed_utc, arrival_utc, " +
@@ -294,8 +293,7 @@ public static class VillageStore
             c.ExecuteNonQuery();
         }
 
-        DeleteScoped(db, "village_port_quotas", a, l);
-        foreach (var row in snapshot.PortQuotas)
+        foreach (var row in RowsToReplace(db, "village_port_quotas", a, l, snapshot.PortQuotas, stored?.PortQuotas))
         {
             using var c = db.Command(
                 "INSERT INTO village_port_quotas (account, league, port_id, quota_index, resource_id, required_amount, fulfilled_amount, bonus_percent) " +
@@ -305,8 +303,7 @@ public static class VillageStore
             c.ExecuteNonQuery();
         }
 
-        DeleteScoped(db, "village_map_devices", a, l);
-        foreach (var row in snapshot.MapDevices)
+        foreach (var row in RowsToReplace(db, "village_map_devices", a, l, snapshot.MapDevices, stored?.MapDevices))
         {
             using var c = db.Command(
                 "INSERT INTO village_map_devices (account, league, device_index, state, active_map_slot, map_started_utc, " +
@@ -319,10 +316,10 @@ public static class VillageStore
             c.ExecuteNonQuery();
         }
 
-        SaveRewardItems(db, a, l, snapshot.RewardItems);
+        if (stored is null || !SameRewards(snapshot.RewardItems, stored.RewardItems))
+            SaveRewardItems(db, a, l, snapshot.RewardItems);
 
-        DeleteScoped(db, "village_disenchant_queue", a, l);
-        foreach (var row in snapshot.DisenchantQueue)
+        foreach (var row in RowsToReplace(db, "village_disenchant_queue", a, l, snapshot.DisenchantQueue, stored?.DisenchantQueue))
         {
             using var c = db.Command(
                 "INSERT INTO village_disenchant_queue (account, league, slot_index, item_id, dust_total, dust_granted, duration_seconds, elapsed_seconds) " +
@@ -331,7 +328,50 @@ public static class VillageStore
                 ("$dt", row.DustTotal), ("$dg", row.DustGranted), ("$dur", row.DurationSeconds), ("$el", row.ElapsedSeconds));
             c.ExecuteNonQuery();
         }
-    });
+    }
+
+    static IReadOnlyList<T> RowsToReplace<T>(SaveDatabase db, string table, string account, string league,
+        IReadOnlyList<T> rows, IReadOnlyList<T>? stored)
+    {
+        if (stored is not null && rows.SequenceEqual(stored)) return [];
+        DeleteScoped(db, table, account, league);
+        return rows;
+    }
+
+    static bool SameRewards(IReadOnlyList<RewardItemRow> rows, IReadOnlyList<RewardItemRow> stored)
+    {
+        // SQLite assigns its own IDs on insertion. The saved reward is its payload and its position in the list.
+        if (rows.Count != stored.Count) return false;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var old = stored[i];
+            if (row.SourceKind != old.SourceKind || row.SourceIndex != old.SourceIndex ||
+                row.SlotX != old.SlotX || row.SlotY != old.SlotY || row.ItemJson != old.ItemJson)
+                return false;
+        }
+        return true;
+    }
+
+    static void WriteResources(SaveDatabase db, string account, string league,
+        IReadOnlyList<ResourceRow> rows, IReadOnlyList<ResourceRow>? stored)
+    {
+        // The live town emits resources in resource_id order. A different key set needs a full replacement.
+        if (stored is not null && (stored.Count != rows.Count ||
+            !stored.Select(row => row.ResourceId).SequenceEqual(rows.Select(row => row.ResourceId))))
+            stored = null;
+        if (stored is null) DeleteScoped(db, "village_resources", account, league);
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            if (stored is not null && row == stored[i]) continue;
+            using var c = db.Command(stored is not null
+                ? "UPDATE village_resources SET amount = $amt, fractional_progress = $fp WHERE account = $a AND league = $l AND resource_id = $r"
+                : "INSERT INTO village_resources (account, league, resource_id, amount, fractional_progress) VALUES ($a, $l, $r, $amt, $fp)",
+                ("$a", account), ("$l", league), ("$r", row.ResourceId), ("$amt", row.Amount), ("$fp", row.FractionalProgress));
+            c.ExecuteNonQuery();
+        }
+    }
 
     /// <summary>Replaces the reward rows for one account and league, preserving their order.</summary>
     public static void SaveRewardItems(SaveDatabase db, string account, string league, IReadOnlyList<RewardItemRow> rows) => db.Atomically(() =>

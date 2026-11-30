@@ -235,12 +235,25 @@ public sealed class SettlersIntegrityTests
             dropInv.Add(PlayerInventories.RecombinatorInput, 0, 0, ring0);
             dropInv.Add(PlayerInventories.RecombinatorInput, 4, 0, ring1);
 
-            // The last town tick also produced resources which have not reached its periodic checkpoint.
+            // A shipment departure and a farming tick are still waiting for the town's periodic checkpoint.
             var town = VillageTownService.GetState(account, league);
+            var checkpoint = VillageStore.Load(account, league)!;
+            long tickUtc = checkpoint.Town.LastSimulatedUtc + 1;
+            int wheatProduction = VillageData.Productions.Single(p => p.OutputResource == VillageData.ResWheat).Row;
             bridge.MutateSnapshot(account, league, snap => (snap with
             {
                 Resources = snap.Resources.Select(row => row.ResourceId == VillageData.ResWheat ? row with { Amount = 17 } : row).ToArray(),
             }, true), persistNow: false);
+            lock (town.Gate)
+            {
+                town.LastSimulatedUtc = tickUtc;
+                town.ProductionProgress[wheatProduction] = 90;
+                var ship = town.Ships[0];
+                ship.State = VillageShippingService.ShipStateSailing;
+                ship.PortRow = 1;
+                ship.DepartedUtc = tickUtc;
+                ship.ArrivalUtc = tickUtc + 1800;
+            }
             // A failed gold write also rolls back the town's cached dust and the consumed inputs.
             try
             {
@@ -253,7 +266,10 @@ public sealed class SettlersIntegrityTests
             Assert.Equal(goldCost * 4, stash.Gold);
             Assert.Equal(dustCost * 4, bridge.GetResource(account, league, OperationsData.MagicDustResourceRow));
             Assert.True(town.Dirty);
-            Assert.Equal(0L, VillageStore.Load(account, league)!.Resources.Single(r => r.ResourceId == VillageData.ResWheat).Amount);
+            var rolledBackTown = VillageStore.Load(account, league)!;
+            Assert.Equal(checkpoint.Town, rolledBackTown.Town);
+            Assert.Equal(checkpoint.Ships[0], rolledBackTown.Ships[0]);
+            Assert.Equal(checkpoint.Resources.ToArray(), rolledBackTown.Resources.ToArray());
             Assert.Equal(2, dropInv.Items(PlayerInventories.RecombinatorInput).Count);
             Assert.Empty(dropInv.Items(PlayerInventories.RecombinatorOutput));
 
@@ -274,6 +290,10 @@ public sealed class SettlersIntegrityTests
                 var savedTown = VillageStore.Load(account, league)!;
                 Assert.Equal((long)dustCost * 3, savedTown.Resources.Single(r => r.ResourceId == OperationsData.MagicDustResourceRow).Amount);
                 Assert.Equal(17L, savedTown.Resources.Single(r => r.ResourceId == VillageData.ResWheat).Amount);
+                Assert.Equal(tickUtc, savedTown.Town.LastSimulatedUtc);
+                Assert.Equal(90u, VillageTownState.FromStoreSnapshot(savedTown).ProductionProgress[wheatProduction]);
+                Assert.Equal(VillageShippingService.ShipStateSailing, savedTown.Ships[0].State);
+                Assert.Equal(tickUtc + 1800, savedTown.Ships[0].ArrivalUtc);
             }
             finally { Saves.UnpinAndFlushSession(charDrop, account, league); }
 

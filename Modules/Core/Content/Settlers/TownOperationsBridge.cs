@@ -164,7 +164,7 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             if (state.Dirty)
             {
                 // Unflushed production may have supplied the resources being spent.
-                VillageTownService.SaveLocked(state, db);
+                VillageTownService.SaveLocked(state, db, changesOnly: true);
                 _dirty.TryRemove(state.Scope, out _);
             }
             else
