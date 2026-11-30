@@ -120,7 +120,13 @@ public sealed class AutomationTests
             // Cannot cast Withering Step while already Elusive.
             Assert.False(await ManualCastInstant(player, step.Id, origin));
             // Casting another skill ends Withering Step and removes Elusive.
-            Assert.True(await ManualCastInstant(player, bloodRage.Id, origin));
+            // The fixture has no area frame. Publish queued stat snapshots after Blood Rage finishes applying its stats.
+            await Drain(fixture.Session);
+            var applied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            fixture.Session.Enqueue(() => applied.Task);
+            try { Assert.True(await ManualCastInstant(player, bloodRage.Id, origin)); }
+            finally { applied.SetResult(); }
+            await Drain(fixture.Session);
             Assert.Null(player.Area.Buffs.Get(player.Id, Game.WitheringStepBuffRow, player.Id));
             Assert.Null(player.Area.Buffs.Get(player.Id, Game.ElusiveBuffRow, player.Id));
             Assert.Equal(0, Game.ElusiveOf(player).Effect(clock.At));
@@ -202,7 +208,9 @@ public sealed class AutomationTests
             var ravenous = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "Ravenous");
             var castClock = new GlacialHammerTests.Clock { At = clock.At };
             Game.AreaUpdateContext.Value = new(fixture.Lifetime, castClock);
-            Assert.True(await Game.CastGemSkill(player, ravenous.Id, origin, (108, 100), 804));
+            Assert.True(Game.TryBeginSkillCooldownUse(player, ravenous.Id, ravenous.Effect,
+                Game.CooldownForSkill(player, ravenous.Id), instant: false, () => { }, out var ticket));
+            Assert.True(await Game.CastGemSkill(player, ravenous.Id, origin, (108, 100), 804, cooldownUse: ticket));
             clock.At = castClock.At;
             Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
             Assert.False(player.Area.Monsters.ContainsKey(804));
