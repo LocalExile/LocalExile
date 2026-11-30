@@ -9,7 +9,6 @@ using TargetAccuracy = GameServer.Core.World.TargetAccuracy;
 using DamageType = GameServer.Core.World.DamageType;
 using DamageTypes = GameServer.Core.World.DamageTypes;
 using DamagePacket = GameServer.Core.World.DamagePacket;
-using DamageConversion = GameServer.Core.World.DamageConversion;
 using DamageRange = GameServer.Core.World.DamageRange;
 using HitResistances = GameServer.Core.World.HitResistances;
 using RandomRolls = GameServer.Core.World.RandomRolls;
@@ -1714,22 +1713,6 @@ public static partial class Game
                 return false;
             }
         }
-        // Detonate Dead (base effect only; AltX/AltY/Vaal keep their own routing): the cast needs an eligible hostile
-        // corpse at the aim, and refuses before any cost is paid when there is none, like the summon-corpse gate above.
-        // The corpse is re-selected at release: it may have been consumed meanwhile.
-        if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == "DetonateDead" && placedAdmission is null)
-        {
-            (uint Id, SpawnedMonster Monster)? found;
-            using (ProjectileMutation(player, advance: false))
-                found = FindDetonateDeadCorpse(player, SupportedSkill(player, skillId).Stats, gem.Effect, to, targetId,
-                    ProjectileWorldTime(player));
-            if (found is null)
-            {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: no corpse in reach");
-                await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
-                return false;
-            }
-        }
         BodyswapDestination? corporealTarget = null;
         if (SkillsFor(player).EffectId(gem.Effect) == CorpseBodyswapEffect && placedAdmission is null
             && !IsTotemSkill(player, skillId))
@@ -3074,95 +3057,6 @@ public static partial class Game
             }
             await Task.WhenAll(jobs);
         }
-        // Detonate Dead's direct cast: after the cast windup, consume one eligible hostile corpse at the aim and
-        // explode it there. The skill's own spell damage hits around the corpse (AreaSkillHitForUse) and the explosion
-        // adds fire damage from the corpse's maximum Life; the corpse's object leaves with 0x02bd. A corpse consumed
-        // after admission ends the cast with nothing: the cost was already paid.
-        async Task DetonateDeadCast((int X, int Y) centre, uint corpseTarget, int repeat, double sealDelay, double more)
-        {
-            double castMs = CastMs(player, gem.Effect, skillId) ?? 0;
-            double windup = sealDelay + castMs / 1000d
-                * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
-            await AreaDelay(player, Math.Max(0, windup));
-            await WhilePaused(player);
-            if (!CanReleaseTimedSpell() || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-            if (!SameTriggerSource(supported, SupportedSkill(player, skillId))) return;
-            if (GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null) return;
-            int epoch = player.ProjectileEpoch;
-            var hits = new List<(uint Id, SpawnedMonster M, MonsterHit Hit, int Damage)>();
-            uint corpseId = 0;
-            string corpseLabel = "";
-            var blastAt = centre;
-            bool removeCorpse = false;
-            using (ProjectileMutation(player))
-            {
-                if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
-                double now = ProjectileWorldTime(player);
-                if (FindDetonateDeadCorpse(player, supported.Stats, gem.Effect, centre, corpseTarget, now)
-                    is not (uint id, SpawnedMonster corpse)) return;
-                blastAt = corpse.Walk.Position(now);
-                // Gone for the client (0x02bd below), so gone here too: a later removal must not send it again.
-                corpse.CorpseConsumed = true;
-                NoteCorpseConsumedLocked(player, corpse);
-                player.RecentEvents.Record(StatConditions.ConsumedCorpse, now);
-                player.Area.Monsters.Remove(id);
-                corpseId = id;
-                corpseLabel = corpse.Label;
-                removeCorpse = !corpse.CreatedAsCorpse;
-                int Get(uint key) => supported.Stats.GetValueOrDefault(key)
-                    + CharacterPlayerStats(player).GetValueOrDefault(key);
-                int blast = SkillRadius(player, supported.Stats, spell: true, gem.Effect);
-                var conversion = DamageStats.Conversion(supported.Stats, Stats, attack: null);
-                var penetration = Penetration.Of(supported.Stats, Stats, attack: false);
-                int cannotPenetrate = Get(Stat.CannotPenetrateOrIgnoreElementalResistances);
-                bool lowestElemental = Get(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
-                int witherElementalPerStack = Get(Stat.EnemiesWitheredByYouTakePlusPctIncreasedElementalDamageFromYourHits);
-                var hit = DetonateDeadExplosionHit(corpse.MaxLife, Get, conversion);
-                foreach (var (targetId, m) in player.Area.MonstersNear(blastAt, blast)
-                    .Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0
-                        && Dist(e.Value.Walk.Position(now), blastAt) <= blast).ToList())
-                {
-                    var rng = AreaRng(player);
-                    var resisted = MitigateMonsterHit(m, hit.Roll(rng), now, penetration, cannotPenetrate, lowestElemental);
-                    int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, witherElementalPerStack);
-                    int damage = MonsterTakesMitigated(m, resisted, false, now, random: rng,
-                        additionalElementalTakenPct: witheredElemental);
-                    int chaosDamage = MonsterHitChaosDamage(m, resisted, false, now, damage,
-                        new HitTakenRules(0, witheredElemental, false));
-                    if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage) is not { } applied) continue;
-                    if (applied.StageStarts)
-                    {
-                        CommitBossStage(player, targetId, m, now);
-                        applied = applied with { StageStarts = false };
-                    }
-                    hits.Add((targetId, m, applied, damage));
-                }
-            }
-            uint effect = player.TakeObjectId();
-            // The Detonate Dead blast art (PlacedCorpseSpells.cs: the same art the timed path plays).
-            const string blastArt = "Metadata/Effects/Spells/detonate_dead_v2/blast_scalable.ao";
-            await SendWorldCreate(player, effect, () => InstanceEntities.CreateObject(effect,
-                    InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                    new EffectObject(blastAt.X, blastAt.Y, blastArt).Blob()),
-                $"0x02bb create effect 0x{effect:x} {blastArt} at ({blastAt.X}, {blastAt.Y})", wake: true, awaitBirth: false);
-            if (removeCorpse) await SendWorldRemoval(player, corpseId, $"0x02bd corpse 0x{corpseId:x} ({corpseLabel}) explodes (Detonate Dead)");
-            _ = AreaFrames.Start(async () =>
-            {
-                await AreaDelay(player, 0.75);
-                if (player.ProjectileActive(epoch)) await Game.SendWorldRemoval(player, effect, null);
-            });
-            await AreaSkillHitForUse(repeatRuthless, player, skillId, gem, from, blastAt,
-                immediate: true, sequence: sequence, actionToken: actionToken, cooldownUse: cooldownUse,
-                criticalRoll: criticalRoll, channelGeneration: channelGeneration, targetId: 0, repeat: repeat,
-                swingAt: swingAt, repeatDelay: 0, radiusMore: radiusMore, sacrifice: sacrifice,
-                damageMore: fistMore, hitAndAilmentMore: (beidat?.More ?? 1) * more,
-                seismicExerted: seismicArea.HasValue, ancestralTargets: ancestralTargets,
-                rallyingDamage: rallyingDamage, traumaUse: traumaUse, repeatTargets: repeatTargets);
-            var deaths = new List<(uint Id, SpawnedMonster M)>();
-            foreach (var (id, m, applied, damage) in hits)
-                await NotifyMonsterHit(player, id, m, applied, damage, "a corpse explosion", deaths: deaths);
-            foreach (var (id, m) in deaths) await MonsterKilled(player, id, m);
-        }
         if (SkillsFor(player).EffectId(gem.Effect) == VaalReaveEffect)
             StartVaalReave(player, supported.Stats);
         double sealGap = seals == 0 ? 0 : (CastMs(player, gem.Effect, skillId) ?? 0) / 10000d;
@@ -3183,13 +3077,6 @@ public static partial class Game
                     && player.ActionInterruptionGeneration == recoveryGeneration
                     && SameTriggerSource(supported, SupportedSkill(player, skillId)), targetId, due, sequence,
                     criticalRoll ?? CaptureSkillCriticalRoll(player, skillId), sacrifice, more, beidat?.Chains ?? 0, beidat?.More ?? 1, repeat: repeat);
-                continue;
-            }
-            if (SkillsFor(player).EffectId(gem.Effect) == "DetonateDead")
-            {
-                jobs.Add(DetonateDeadCast(to, targetId, repeat, sealDelay, more));
-                foreach (var area in cascadeAreas)
-                    jobs.Add(DetonateDeadCast(area, 0, repeat, sealDelay, more));
                 continue;
             }
             if (timedAreaCast is int timedAreaWindup)
@@ -3807,38 +3694,6 @@ public static partial class Game
         var areaStats = SkillAreaStats(player, skillStats, effect);
         int Get(uint k) => areaStats.GetValueOrDefault(k);
         return SkillArea.Radius(SkillArea.BaseRadius(SkillsFor(player).EffectId(effect), Get), Get, spell);
-    }
-
-    // Detonate Dead's corpse: the explicitly targeted corpse when it is eligible, else the nearest eligible corpse
-    // within the skill's own area radius of the aim; the IsCorpse predicate is kept upstream-wide and the hostile check is done here.
-    static (uint Id, SpawnedMonster Monster)? FindDetonateDeadCorpse(Player player,
-        IReadOnlyDictionary<uint, int> stats, int effect, (int X, int Y) at, uint targetId, double now)
-    {
-        if (targetId != 0 && player.Area.Monsters.TryGetValue(targetId, out var targeted) && IsCorpse(targeted) && targeted.Hostile)
-            return (targetId, targeted);
-        int reach = SkillRadius(player, stats, spell: true, effect);
-        return player.Area.MonstersNear(at, reach)
-            .Where(e => IsCorpse(e.Value) && e.Value.Hostile && Dist(e.Value.Walk.Position(now), at) <= reach)
-            .Select(e => (Monster: e.Value, Distance: Dist(e.Value.Walk.Position(now), at), e.Key))
-            .OrderBy(entry => entry.Distance).ThenBy(entry => entry.Key)
-            .Select(entry => ((uint, SpawnedMonster)?)(entry.Key, entry.Monster))
-            .FirstOrDefault();
-    }
-
-    // The explosion's hit before the target's mitigation: the corpse's maximum Life x the gem's
-    // corpse_explosion_monster_life_permillage_fire (16653; 79 at level 20) as fire damage, with the owner's global,
-    // fire and area increases and more multipliers, then his global conversion and gain as extra. Not spell damage
-    // (the skill's own hit carries that separately) and not reflected. Modelled on Warcries.CorpseExplosionHit.
-    static DamagePacket DetonateDeadExplosionHit(uint corpseMaxLife, Func<uint, int> get, DamageConversion conversion) =>
-        DetonateDeadExplosionHit(corpseMaxLife, get, conversion, default);
-
-    static DamagePacket DetonateDeadExplosionHit(uint corpseMaxLife, Func<uint, int> get, DamageConversion conversion,
-        DamageRange addedFire)
-    {
-        double damage = corpseMaxLife * (double)get(Stat.CorpseExplosionMonsterLifePermillageFire) / 1000;
-        long increased = (long)get(Stat.DamagePlusPct) + get(Stat.FireDamagePlusPct) + get(Stat.AreaDamagePlusPct);
-        return DamagePacket.Of(DamageType.Fire, new DamageRange(damage, damage).Add(addedFire))
-            .Scale(Math.Max(0, 1 + increased / 100.0) * ChargeEffects.DamageMore(get)).Convert(conversion);
     }
 
     // A gem skill's secondary radius in cells (active_skill_base_secondary_area_of_effect_radius: Holy Sweep's hammers'
