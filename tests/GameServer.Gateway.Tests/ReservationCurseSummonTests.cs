@@ -204,6 +204,34 @@ public sealed partial class ReservationCurseSummonTests
                 Assert.True(Game.ApplyCurseLocked(player, enemy, tcDirect.Id, now + 2, aura: false));
                 await Task.Yield();
                 Assert.True(Game.HasPlayerDebuff(player, CurseCatalog.All["TemporalChains"].Buff));
+
+                // Rotblood Promise keeps its self-curse aura active with no enemies nearby even when a second
+                // Blasphemy curse aura exceeds the enemy curse limit of 1, and clears when deactivated.
+                player.Area.Monsters.Clear();
+                var rotbloodMod = new ItemMod(ModSection.Explicit, Program.Items.Mods.ById("CurseAurasAffectYouUnique__1")!.Hash, []);
+                var ringBase = Program.Items.Find("Metadata/Items/Rings/Ring1")!;
+                var helmetBase = Program.Items.Find("Metadata/Items/Armours/Helmets/HelmetInt1")!;
+                Game.ItemsOf(player).Put(PlayerInventories.Ring1, new(412, 0, 0, ItemCatalog.Create(ringBase) with
+                {
+                    Sockets = [new(SocketColour.White, GemItem("SkillGemEnfeeble")), new(SocketColour.White, GemItem("SupportGemBlasphemy"))],
+                    Links = [2],
+                    Mods = [rotbloodMod],
+                }));
+                Game.ItemsOf(player).Put(PlayerInventories.Helmet, new(413, 0, 0, ItemCatalog.Create(helmetBase) with
+                {
+                    Sockets = [new(SocketColour.White, GemItem("SkillGemVulnerability")), new(SocketColour.White, GemItem("SupportGemBlasphemy"))],
+                    Links = [2],
+                }));
+                var enfeebleGem = Game.GemSkillEffects(player).Single(g => Game.SkillsFor(player).EffectId(g.Effect) == "Enfeeble");
+                var despairGem = Game.GemSkillEffects(player).Single(g => Game.SkillsFor(player).EffectId(g.Effect) == "Despair");
+                player.Auras[enfeebleGem.Id] = new(enfeebleGem.Id, 0, "Enfeeble", "Enfeeble", 1, CurseCatalog.All["Enfeeble"].Buff, 0, 0);
+                player.Auras[despairGem.Id] = new(despairGem.Id, 0, "Despair", "Despair", 1, CurseCatalog.All["Despair"].Buff, 0, 0);
+                await Game.PlayerDebuffsTick(player);
+                Assert.True(Game.HasPlayerDebuff(player, CurseCatalog.All["Enfeeble"].Buff));
+                Assert.False(Game.HasPlayerDebuff(player, CurseCatalog.All["Despair"].Buff));
+                player.Auras.Remove(enfeebleGem.Id);
+                await Game.PlayerDebuffsTick(player);
+                Assert.False(Game.HasPlayerDebuff(player, CurseCatalog.All["Enfeeble"].Buff));
             });
         }
         finally
