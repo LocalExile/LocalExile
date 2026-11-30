@@ -10,6 +10,19 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, FrostBombDebuff> FrostBombDebuffs = new();
     internal readonly record struct FrostBombImpact((int X, int Y) Centre, int Radius, double At, double HitMore, double AilmentMore);
 
+    /// <summary>One Frost Bomb pulse on a monster in its area: its cold exposure (a negative
+    /// <paramref name="exposure"/>) and its life regeneration debuff, for <paramref name="seconds"/>.</summary>
+    public static void FrostBombPulse(Player player, uint id, SpawnedMonster monster, int exposure, int recovery,
+        double now, double seconds)
+    {
+        if (exposure < 0 && monster.Mods.Effects[Stat.ImmuneToExposure] == 0)
+            Expose(monster, 1, exposure, now, seconds);
+        double began = FrostBombDebuffs.TryGetValue(monster, out var old) && old.Until > now ? old.Started : now;
+        FrostBombDebuffs.AddOrUpdate(monster, new(began, now + seconds, recovery));
+        player.Area.Buffs.Set(id, BuffRows.Spec(FrostBombDebuffRow, 0,
+            new Dictionary<uint, int> { [Stat.LifeRegenerationRatePlusPct] = recovery }, seconds));
+    }
+
     public sealed partial class ProjectileSession
     {
         internal void SchedulePlacedFrostBomb(PlacedAreaHit placement, Func<bool> current)
@@ -64,13 +77,7 @@ public static partial class Game
                 {
                     if (monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, Invulnerable: false }
                         || Dist(monster.Walk.Position(now), centre) > radius) continue;
-                    if (exposure < 0 && monster.Mods.Effects[Stat.ImmuneToExposure] == 0)
-                        Expose(monster, 1, exposure, now, debuff);
-                    double began = FrostBombDebuffs.TryGetValue(monster, out var old) && old.Until > now
-                        ? old.Started : now;
-                    FrostBombDebuffs.AddOrUpdate(monster, new(began, now + debuff, recovery));
-                    Player.Area.Buffs.Set(id, BuffRows.Spec(FrostBombDebuffRow, 0,
-                        new Dictionary<uint, int> { [Stat.LifeRegenerationRatePlusPct] = recovery }, debuff));
+                    FrostBombPulse(Player, id, monster, exposure, recovery, now, debuff);
                 }
                 long next = Runtime.Now + ProjectileRuntime.Time(.5);
                 if (next < end) Runtime.Schedule(next, Pulse);
