@@ -316,7 +316,11 @@ public static partial class Game
         player.RetireOwnedCombat();
         player.ChannelSkill = 0;
         player.ChannelGeneration++;
-        player.PaidChannel = null;
+        lock (LevelUpdatesFor(player).Gate)
+        {
+            StartPaidChannelRecovery(player, player.PaidChannel, AreaTime(player));
+            player.PaidChannel = null;
+        }
         player.ChannelMovement = default;
         EndShieldChargeIfInterrupted(player);
         ChargesOnDeath(player);
@@ -661,14 +665,16 @@ public static partial class Game
         PayMana(player, skillId, out cost, out lifeCost, 100);
 
     internal static bool PayMana(Player player, ushort skillId, out uint cost, out uint lifeCost, int costPercent,
-        bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false) =>
-        PayMana(player, skillId, out cost, out lifeCost, costPercent, 0, useSpell, cooldownBypass, triggered);
+        bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false, bool upfront = true) =>
+        PayMana(player, skillId, out cost, out lifeCost, costPercent, 0, useSpell, cooldownBypass, triggered, upfront);
 
     internal static bool PayMana(Player player, ushort skillId, out uint cost, out uint lifeCost, int costPercent,
-        double channelSeconds, bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false)
+        double channelSeconds, bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false, bool upfront = true)
     {
         var supported = SupportedSkill(player, skillId);
         var own = supported.Stats;
+        if (triggered && own.GetValueOrDefault(Stat.NoCost) != 0)
+            costPercent = 0;
         lifeCost = 0;
         if (!SkillCostLocked(player, skillId, supported, out uint manaCost, out int life, out uint es, out uint fromEs,
                 out int rage, out var playerStats, costPercent, channelSeconds))
@@ -698,6 +704,7 @@ public static partial class Game
                     GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, physical, physical),
                     AreaTime(player), "death from Scold's Bridle self-damage");
         }
+        if (upfront && (cost > 0 || life > 0)) QueueKitavaCostTrigger(player, supported, cost, life, playerStats);
         return true;
     }
 

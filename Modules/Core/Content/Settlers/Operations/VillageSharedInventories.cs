@@ -1,0 +1,479 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Modules.Settlers.Town;
+
+namespace GameServer.Modules.Settlers.Operations;
+
+/// <summary>
+/// Account+league-scoped backing for Kingsmarch inventories <c>KalguurDisenchanting1</c> (row 87, 12×10) and
+/// <c>KalguurMapping1</c> (row 88, 12×3), aligned with <see cref="VillageStore"/> so every character in the same
+/// <c>(Account, League)</c> sees, queues into, processes, and claims from the exact same Kingsmarch grids.
+/// <para>
+/// Includes idempotent, transactionally atomic migration of any legacy per-character items previously stored in
+/// <see cref="PlayerInventories"/> rows 87/88, remapping active disenchant queue IDs cleanly without losing items.
+/// </para>
+/// </summary>
+public static class VillageSharedInventories
+{
+    /// <summary>Shared Kingsmarch item IDs start at <c>0x70000000</c> — strictly disjoint from per-character IDs
+    /// (<c>1..0x3fffffff</c>), personal stash (<c>0x40000000..</c>), guild stash (<c>0x50000000..</c>), and trade stash (<c>0x60000000..</c>).</summary>
+    public const uint FirstSharedItemId = 0x70000000u;
+
+    public const byte DisenchantRow = PlayerInventories.KalguurDisenchanting;
+    public const byte MappingRow = PlayerInventories.KalguurMapping;
+
+    public sealed record SavedSharedItem(uint Id, byte X, byte Y, string ItemJson);
+
+    static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    public static bool IsSharedRow(byte row) => row is DisenchantRow or MappingRow;
+
+    public static (byte Width, byte Height) GridOf(byte row) =>
+        row < InstanceInventories.PlayerDefaults.Length
+            ? (InstanceInventories.PlayerDefaults[row].Width, InstanceInventories.PlayerDefaults[row].Height)
+            : row == MappingRow ? ((byte)12, (byte)3) : ((byte)12, (byte)10);
+
+    public static List<InventoryItem> DeserializeList(IReadOnlyList<SavedSharedItem>? saved, ItemCatalog catalog)
+    {
+        if (saved is null || saved.Count == 0) return [];
+        var list = new List<InventoryItem>(saved.Count);
+        for (int i = 0; i < saved.Count; i++)
+        {
+            var s = saved[i];
+            if (OperationsData.DeserializeItem(s.ItemJson, catalog) is { } item)
+                list.Add(new InventoryItem(s.Id, s.X, s.Y, item));
+        }
+        return list;
+    }
+
+    public static List<SavedSharedItem> SerializeList(IReadOnlyList<InventoryItem> items, ModCatalog? mods)
+    {
+        var list = new List<SavedSharedItem>(items.Count);
+        for (int i = 0; i < items.Count; i++)
+        {
+            var it = items[i];
+            list.Add(new SavedSharedItem(it.Id, it.X, it.Y, OperationsData.SerializeItem(it.Item, mods)));
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Atomically migrates any legacy per-character items in <see cref="PlayerInventories"/> rows 87/88 into the
+    /// account+league shared store, preserving slots where free (or packing into free cells) and remapping any active
+    /// <c>village_disenchant_queue</c> item ID. Idempotent and zero-allocation fast-path once migrated.
+    /// </summary>
+    public static bool EnsureMigrated(Player player, IOperationsHost host)
+    {
+        var inv = ItemsOf(player);
+        var legacyDisCheck = inv.Items(DisenchantRow);
+        var legacyMapCheck = inv.Items(MappingRow);
+        if (legacyDisCheck.Count == 0 && legacyMapCheck.Count == 0) return false;
+
+        var (account, league) = VillageStore.ScopeOf(player);
+        var catalog = ItemsFor(player);
+        bool migratedAny = false;
+
+        host.WithTownTransaction(account, league, () =>
+        {
+            var legacyDis = inv.Items(DisenchantRow).OrderBy(i => i.Y).ThenBy(i => i.X).ToList();
+            var legacyMap = inv.Items(MappingRow).OrderBy(i => i.Y).ThenBy(i => i.X).ToList();
+            if (legacyDis.Count == 0 && legacyMap.Count == 0) return;
+
+            Dictionary<uint, uint>? remappedDisIds = null;
+
+            if (legacyDis.Count > 0)
+            {
+                var (wMax, hMax) = GridOf(DisenchantRow);
+                host.MutateSharedInventory(account, league, DisenchantRow, catalog, (shared, nextId) =>
+                {
+                    bool changed = false;
+                    foreach (var old in legacyDis)
+                    {
+                        var (iw, ih) = SizeOf(old.Item, catalog);
+                        (byte x, byte y)? dest = FitsWithoutOverlap(shared, old.X, old.Y, iw, ih, wMax, hMax, catalog)
+                            ? (old.X, old.Y)
+                            : FindFreeCell(shared, iw, ih, wMax, hMax, catalog);
+                        if (dest is null) continue; // Grid completely full — keep in legacy row so item is never lost.
+
+                        if (inv.Remove(DisenchantRow, old.Id) is not { } removed) continue;
+                        uint newId = nextId();
+                        shared.Add(new InventoryItem(newId, dest.Value.x, dest.Value.y, removed.Item));
+                        (remappedDisIds ??= [])[removed.Id] = newId;
+                        changed = true;
+                        migratedAny = true;
+                    }
+                    return (changed, changed);
+                }, persistNow: true);
+            }
+
+            if (remappedDisIds is { Count: > 0 })
+            {
+                host.MutateSnapshot(account, league, snap =>
+                {
+                    if (snap.DisenchantQueue.Count == 0) return (null, false);
+                    var active = snap.DisenchantQueue[0];
+                    if (active.ItemId >= FirstSharedItemId || !remappedDisIds.TryGetValue((uint)active.ItemId, out uint newId))
+                        return (null, false);
+                    var nextQueue = snap.DisenchantQueue.ToList();
+                    nextQueue[0] = active with { ItemId = newId };
+                    return (snap with { DisenchantQueue = nextQueue }, true);
+                }, persistNow: true);
+            }
+
+            if (legacyMap.Count > 0)
+            {
+                var (wMax, hMax) = GridOf(MappingRow);
+                host.MutateSharedInventory(account, league, MappingRow, catalog, (shared, nextId) =>
+                {
+                    bool changed = false;
+                    foreach (var old in legacyMap)
+                    {
+                        var (iw, ih) = SizeOf(old.Item, catalog);
+                        (byte x, byte y)? dest = null;
+                        if (FitsWithoutOverlap(shared, old.X, old.Y, iw, ih, wMax, hMax, catalog))
+                            dest = (old.X, old.Y);
+                        else if (old.Y < hMax)
+                            dest = FindFreeCellInRow(shared, old.Y, iw, ih, wMax, hMax, catalog);
+                        dest ??= FindFreeCell(shared, iw, ih, wMax, hMax, catalog);
+                        if (dest is null) continue;
+
+                        if (inv.Remove(MappingRow, old.Id) is not { } removed) continue;
+                        uint newId = nextId();
+                        shared.Add(new InventoryItem(newId, dest.Value.x, dest.Value.y, removed.Item));
+                        changed = true;
+                        migratedAny = true;
+                    }
+                    return (changed, changed);
+                }, persistNow: true);
+            }
+
+            if (migratedAny && Saves.IsOpen)
+                Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+        });
+
+        return migratedAny;
+    }
+
+    /// <summary>Builds post-<c>0x0021</c> <c>0x00bf</c> packets populating rows 87/88 from the account+league shared store.</summary>
+    public static IEnumerable<(string Log, byte[] Message)> BuildEnterSyncMessages(Player player, IOperationsHost host)
+    {
+        EnsureMigrated(player, host);
+        var (account, league) = VillageStore.ScopeOf(player);
+        var catalog = ItemsFor(player);
+        var inv = ItemsOf(player);
+
+        foreach (byte row in new[] { DisenchantRow, MappingRow })
+        {
+            var items = host.GetSharedInventoryItems(account, league, row, catalog);
+            if (items.Count == 0) continue;
+            uint invId = PlayerInventories.InventoryId(row);
+            yield return (
+                $"0x00bf shared village row {row} ({items.Count} item(s))",
+                InstanceItems.InventoryChange(invId, inv.NextRevision(row), [], items));
+        }
+    }
+
+    /// <summary>Broadcasts a <c>0x00bf</c> delta for shared row 87/88 to the acting player and all other online players in the same <c>(Account, League)</c>.</summary>
+    public static async Task BroadcastRowChangeAsync(
+        Player? actor,
+        string account,
+        string league,
+        byte row,
+        IReadOnlyList<uint> removedIds,
+        IReadOnlyList<InventoryItem> addedItems,
+        string label)
+    {
+        if (removedIds.Count == 0 && addedItems.Count == 0) return;
+        uint invId = PlayerInventories.InventoryId(row);
+        var sent = new HashSet<Player>();
+
+        if (actor is not null && !actor.Closed && !actor.LeavingArea)
+        {
+            sent.Add(actor);
+            await Send(actor, InstanceItems.InventoryChange(invId, ItemsOf(actor).NextRevision(row), removedIds, addedItems), label);
+        }
+
+        foreach (var peer in VillageTownService.OnlinePlayersInScope(TownScope.Of(account, league)))
+        {
+            if (!sent.Add(peer)) continue;
+            try
+            {
+                await Send(peer, InstanceItems.InventoryChange(invId, ItemsOf(peer).NextRevision(row), removedIds, addedItems), label);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+        }
+    }
+
+    /// <summary>Handles C→S <c>0x0028</c> PickUpItem on shared rows 87/88 atomically between account+league storage and the player's cursor.</summary>
+    public static async Task<bool> HandlePickUpAsync(
+        Player player,
+        InstanceItems.PickUpItem pick,
+        IOperationsHost host,
+        VillageMappingService mapping,
+        VillageDisenchantingService disenchanting)
+    {
+        if (PlayerInventories.Row(pick.InventoryId) is not byte row || !IsSharedRow(row))
+            return false;
+
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+        EnsureMigrated(player, host);
+
+        var (account, league) = VillageStore.ScopeOf(player);
+        var inv = ItemsOf(player);
+        var catalog = ItemsFor(player);
+        InventoryItem? picked = null;
+
+        host.WithTownTransaction(account, league, () =>
+        {
+            if (inv.Items(PlayerInventories.Cursor).Count > 0) return;
+            picked = host.MutateSharedInventory<InventoryItem?>(account, league, row, catalog, (items, _) =>
+            {
+                int idx = items.FindIndex(i => i.Id == pick.ItemId);
+                if (idx < 0) return (false, null);
+                var target = items[idx];
+                if (row == MappingRow && mapping.IsSlotLocked(player, target.Y, target.X))
+                    return (false, null);
+                items.RemoveAt(idx);
+                var cursorItem = target with { X = 0, Y = 0 };
+                inv.Put(PlayerInventories.Cursor, cursorItem);
+                return (true, cursorItem);
+            }, persistNow: true);
+
+            if (picked is not null && Saves.IsOpen)
+                Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+        });
+
+        if (picked is null) return true;
+
+        await BroadcastRowChangeAsync(player, account, league, row, [picked.Id], [],
+            $"0x00bf shared village row {row}: remove item {picked.Id} (picked up)");
+        await Send(player, InstanceItems.InventoryChange(
+            PlayerInventories.InventoryId(PlayerInventories.Cursor),
+            inv.NextRevision(PlayerInventories.Cursor), [], [picked]),
+            $"0x00bf cursor: add item {picked.Id} (from shared village row {row})");
+
+        if (row == DisenchantRow) await disenchanting.OnInventoryChangedAsync(player);
+        else if (row == MappingRow) await mapping.OnInventoryChangedAsync(player);
+        return true;
+    }
+
+    /// <summary>Handles C→S <c>0x002a</c> PlaceItem on shared rows 87/88.</summary>
+    public static async Task<bool> HandlePlaceAsync(
+        Player player,
+        InstanceItems.PlaceItem place,
+        IOperationsHost host,
+        VillageMappingService mapping,
+        VillageDisenchantingService disenchanting)
+    {
+        if (PlayerInventories.Row(place.InventoryId) is not byte row || !IsSharedRow(row))
+            return false;
+
+        await PlaceCursorIntoSharedRowAsync(player, row, (int)place.X, (int)place.Y, place.A != 0, host, mapping, disenchanting);
+        return true;
+    }
+
+    /// <summary>Handles C→S <c>0x004a</c> HeldOntoItem on shared rows 87/88 (swaps onto clicked item's cell).</summary>
+    public static async Task<bool> HandleItemActionAsync(
+        Player player,
+        InstanceItems.ItemAction action,
+        IOperationsHost host,
+        VillageMappingService mapping,
+        VillageDisenchantingService disenchanting)
+    {
+        if (PlayerInventories.Row(action.InventoryId) is not byte row || !IsSharedRow(row))
+            return false;
+
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+        EnsureMigrated(player, host);
+
+        var (account, league) = VillageStore.ScopeOf(player);
+        var onto = host.GetSharedInventoryItems(account, league, row, ItemsFor(player))
+            .FirstOrDefault(i => i.Id == action.ItemId);
+        if (onto is null) return true;
+
+        await PlaceCursorIntoSharedRowAsync(player, row, onto.X, onto.Y, (action.Flags & 0x04) != 0, host, mapping, disenchanting);
+        return true;
+    }
+
+    static async Task PlaceCursorIntoSharedRowAsync(
+        Player player,
+        byte row,
+        int x,
+        int y,
+        bool one,
+        IOperationsHost host,
+        VillageMappingService mapping,
+        VillageDisenchantingService disenchanting)
+    {
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        EnsureMigrated(player, host);
+
+        var (account, league) = VillageStore.ScopeOf(player);
+        var inv = ItemsOf(player);
+        var catalog = ItemsFor(player);
+
+        var heldCheck = inv.Items(PlayerInventories.Cursor).FirstOrDefault();
+        if (heldCheck is null) return;
+
+        string? refusal = row == DisenchantRow
+            ? disenchanting.ValidatePlacement(player, heldCheck.Item)
+            : mapping.ValidatePlacement(player, heldCheck.Item);
+        if (refusal is not null) return;
+
+        var (iw, ih) = SizeOf(heldCheck.Item, catalog);
+        var (wMax, hMax) = GridOf(row);
+        if (x < 0 || y < 0 || x + iw > wMax || y + ih > hMax) return;
+
+        InventoryItem? heldBefore = null;
+        InventoryItem? placed = null;
+        InventoryItem? displaced = null;
+
+        host.WithTownTransaction(account, league, () =>
+        {
+            var cursor = inv.Items(PlayerInventories.Cursor);
+            if (cursor.Count == 0) return;
+            var held = cursor[0];
+            if (held.Id != heldCheck.Id) return;
+
+            var ok = host.MutateSharedInventory(account, league, row, catalog, (items, nextId) =>
+            {
+                var overlapping = new List<InventoryItem>();
+                for (int i = 0; i < items.Count; i++)
+                {
+                    var it = items[i];
+                    var (ew, eh) = SizeOf(it.Item, catalog);
+                    if (it.X < x + iw && x < it.X + ew && it.Y < y + ih && y < it.Y + eh)
+                        overlapping.Add(it);
+                }
+                if (overlapping.Count > 1) return (false, false);
+
+                InventoryItem? under = overlapping.Count == 1 ? overlapping[0] : null;
+                if (one && held.Item.StackSize > 1 && under is not null) return (false, false);
+
+                if (row == MappingRow && mapping.ValidatePlacementAt(player, (byte)x, (byte)y, under) is not null)
+                    return (false, false);
+
+                if (inv.Remove(PlayerInventories.Cursor, held.Id) is not { } removedCursor)
+                    return (false, false);
+
+                if (under is not null)
+                {
+                    items.Remove(under);
+                    displaced = under with { X = 0, Y = 0 };
+                    inv.Put(PlayerInventories.Cursor, displaced);
+                }
+
+                uint newId = nextId();
+                placed = new InventoryItem(newId, (byte)x, (byte)y, removedCursor.Item);
+                items.Add(placed);
+                heldBefore = removedCursor;
+                return (true, true);
+            }, persistNow: true);
+
+            if (ok && Saves.IsOpen)
+                Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+        });
+
+        if (placed is null || heldBefore is null) return;
+
+        uint[] removedFromRow = displaced is not null ? [displaced.Id] : [];
+        await BroadcastRowChangeAsync(player, account, league, row, removedFromRow, [placed],
+            $"0x00bf shared village row {row}: add item {placed.Id} at ({placed.X}, {placed.Y})"
+            + (displaced is null ? "" : $", remove item {displaced.Id}"));
+        await Send(player, InstanceItems.InventoryChange(
+            PlayerInventories.InventoryId(PlayerInventories.Cursor),
+            inv.NextRevision(PlayerInventories.Cursor),
+            [heldBefore.Id], displaced is null ? [] : [displaced]),
+            $"0x00bf cursor: remove item {heldBefore.Id}" + (displaced is null ? "" : $", hold item {displaced.Id}"));
+
+        if (row == DisenchantRow) await disenchanting.OnInventoryChangedAsync(player);
+        else if (row == MappingRow) await mapping.OnInventoryChangedAsync(player);
+    }
+
+    static (byte W, byte H) SizeOf(Item item, ItemCatalog catalog) =>
+        catalog.ByHash(item.TypeHash) is { } bt
+            ? (Math.Max((byte)1, bt.Width), Math.Max((byte)1, bt.Height))
+            : ((byte)1, (byte)1);
+
+    static bool FitsWithoutOverlap(IReadOnlyList<InventoryItem> items, int x, int y, byte w, byte h, byte maxW, byte maxH, ItemCatalog catalog)
+    {
+        if (x < 0 || y < 0 || x + w > maxW || y + h > maxH) return false;
+        for (int i = 0; i < items.Count; i++)
+        {
+            var it = items[i];
+            var (ew, eh) = SizeOf(it.Item, catalog);
+            if (it.X < x + w && x < it.X + ew && it.Y < y + h && y < it.Y + eh)
+                return false;
+        }
+        return true;
+    }
+
+    static (byte X, byte Y)? FindFreeCellInRow(IReadOnlyList<InventoryItem> items, byte y, byte w, byte h, byte maxW, byte maxH, ItemCatalog catalog)
+    {
+        if (y + h > maxH) return null;
+        for (int x = 0; x + w <= maxW; x++)
+            if (FitsWithoutOverlap(items, x, y, w, h, maxW, maxH, catalog))
+                return ((byte)x, y);
+        return null;
+    }
+
+    static (byte X, byte Y)? FindFreeCell(IReadOnlyList<InventoryItem> items, byte w, byte h, byte maxW, byte maxH, ItemCatalog catalog)
+    {
+        for (int y = 0; y + h <= maxH; y++)
+            for (int x = 0; x + w <= maxW; x++)
+                if (FitsWithoutOverlap(items, x, y, w, h, maxW, maxH, catalog))
+                    return ((byte)x, (byte)y);
+        return null;
+    }
+
+    // ---- StandaloneOperationsHost JSON state helper (keeps TownExtraState schema 100% compatible) --------------------
+
+    internal sealed record StandaloneSharedBlob(
+        uint NextSharedItemId = FirstSharedItemId,
+        List<SavedSharedItem>? DisenchantItems = null,
+        List<SavedSharedItem>? MappingItems = null);
+
+    internal static (uint NextId, List<SavedSharedItem> Disenchant, List<SavedSharedItem> Mapping) ReadFromStateJson(string stateJson)
+    {
+        uint nextId = FirstSharedItemId;
+        List<SavedSharedItem> dis = [];
+        List<SavedSharedItem> map = [];
+        if (string.IsNullOrWhiteSpace(stateJson) || stateJson == "{}") return (nextId, dis, map);
+        try
+        {
+            var blob = JsonSerializer.Deserialize<StandaloneSharedBlob>(stateJson, JsonOpts);
+            if (blob is not null)
+            {
+                nextId = Math.Max(FirstSharedItemId, blob.NextSharedItemId);
+                if (blob.DisenchantItems is { Count: > 0 }) dis = [.. blob.DisenchantItems];
+                if (blob.MappingItems is { Count: > 0 }) map = [.. blob.MappingItems];
+                foreach (var it in dis) if (it.Id >= nextId) nextId = it.Id + 1;
+                foreach (var it in map) if (it.Id >= nextId) nextId = it.Id + 1;
+            }
+        }
+        catch (JsonException) { }
+        return (nextId, dis, map);
+    }
+
+    internal static string WriteIntoStateJson(string stateJson, uint nextId, List<SavedSharedItem> dis, List<SavedSharedItem> map)
+    {
+        Dictionary<string, JsonElement> dict;
+        try
+        {
+            dict = !string.IsNullOrWhiteSpace(stateJson) && stateJson != "{}"
+                ? JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(stateJson, JsonOpts) ?? []
+                : [];
+        }
+        catch (JsonException) { dict = []; }
+
+        dict["nextSharedItemId"] = JsonSerializer.SerializeToElement(nextId, JsonOpts);
+        dict["disenchantItems"] = JsonSerializer.SerializeToElement(dis, JsonOpts);
+        dict["mappingItems"] = JsonSerializer.SerializeToElement(map, JsonOpts);
+        return JsonSerializer.Serialize(dict, JsonOpts);
+    }
+}

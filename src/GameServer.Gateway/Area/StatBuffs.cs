@@ -16,11 +16,28 @@ public static class AreaStatBuffs
     public static void ChangeStatBuff(this GameArea area, EntityId entity, object owner, Action<Dictionary<uint, int>> change) =>
         area.Defer(a =>
         {
-            var buffs = Buffs(a).GetOrAdd(entity, _ => new(ReferenceEqualityComparer.Instance));
+            var store = Buffs(a);
+            if (!store.TryGet(entity, out var buffs))
+            {
+                var probe = new Dictionary<uint, int>();
+                change(probe);
+                if (probe.Count == 0) return;
+                buffs = new Dictionary<object, IReadOnlyDictionary<uint, int>>(ReferenceEqualityComparer.Instance) { [owner] = probe };
+                store.Set(entity, buffs);
+                a.Events.Raise(new StatBuffsChanged(entity));
+                return;
+            }
             var stats = buffs.TryGetValue(owner, out var had) ? new Dictionary<uint, int>(had) : [];
             change(stats);
-            if (stats.Count == 0 && !buffs.Remove(owner)) return;
-            if (stats.Count > 0) buffs[owner] = stats;
+            if (stats.Count == 0)
+            {
+                if (!buffs.Remove(owner)) return;
+                if (buffs.Count == 0) store.Remove(entity);
+            }
+            else
+            {
+                buffs[owner] = stats;
+            }
             a.Events.Raise(new StatBuffsChanged(entity));
         });
 
@@ -33,11 +50,34 @@ public static class AreaStatBuffs
 
     /// <summary>Takes the owner's stats off the entity (in the area's next frame).</summary>
     public static void RemoveStatBuff(this GameArea area, EntityId entity, object owner) =>
-        area.ChangeStatBuff(entity, owner, s => s.Clear());
+        area.Defer(a =>
+        {
+            var store = Buffs(a);
+            if (!store.TryGet(entity, out var buffs) || !buffs.Remove(owner)) return;
+            if (buffs.Count == 0) store.Remove(entity);
+            a.Events.Raise(new StatBuffsChanged(entity));
+        });
+
+    /// <summary>True when the entity currently holds at least one stat buff in this area (zero allocation).</summary>
+    public static bool HasStatBuffs(this GameArea area, EntityId entity) =>
+        Buffs(area).TryGet(entity, out var buffs) && buffs.Count > 0;
 
     /// <summary>The owner's stats on the entity as of the last frame, null when none.</summary>
     public static IReadOnlyDictionary<uint, int>? StatBuff(this GameArea area, EntityId entity, object owner) =>
         Buffs(area).TryGet(entity, out var buffs) ? buffs.GetValueOrDefault(owner) : null;
+
+    /// <summary>Returns the entity's combined stat buffs, or null when none are active (zero allocation when 0 or 1 buff is active).</summary>
+    public static IReadOnlyDictionary<uint, int>? CombinedStatBuffs(this GameArea area, EntityId entity)
+    {
+        if (!Buffs(area).TryGet(entity, out var buffs) || buffs.Count == 0) return null;
+        if (buffs.Count == 1)
+        {
+            foreach (var only in buffs.Values) return only;
+        }
+        var combined = new Dictionary<uint, int>();
+        AddStatBuffs(area, entity, combined);
+        return combined;
+    }
 
     /// <summary>Adds every stat buff on the entity into <paramref name="into"/>.</summary>
     public static void AddStatBuffs(this GameArea area, EntityId entity, IDictionary<uint, int> into)

@@ -40,9 +40,12 @@ public static partial class Game
     }
 
     /// <summary>An attack gem's admitted use is the owner attacking; planting a totem is not.</summary>
-    static void NoteGemAttackUse(Player player, ushort skill, int effect)
+    static void NoteGemAttackUse(Player player, ushort skill, int effect, (int X, int Y) aim)
     {
-        if (SkillsFor(player).IsAttack(effect) && !IsTotemSkill(player, skill)) NotePlayerAttack(player);
+        if (!SkillsFor(player).IsAttack(effect) || IsTotemSkill(player, skill)) return;
+        NotePlayerAttack(player);
+        QueueAsenathBowSpell(player, aim, skill);
+        QueueMaloneyBowAttack(player, aim);
     }
 
     /// <summary>A focused totem starts with the attacks the owner used before it was placed already spent.</summary>

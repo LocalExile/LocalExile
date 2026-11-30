@@ -40,9 +40,8 @@ public sealed partial class SettlersModule : IModule
         module.Lifetime.Own(new Cleanup(() => _bridge.Clear()));
 
         // 1. Kingsmarch Hub World, Karui Shores Intro/Quests, and Core Idle Town Engine.
+        // VillageTownService.SimulateLocked advances ships and banks funded seconds for Mapping/Disenchanting step-by-step.
         TownSubsystem.Register(module);
-        Func<VillageTownState, double, long, bool> onSimTick = _bridge.OnSimulateTickLocked;
-        VillageTownService.OnSimulateTick += onSimTick;
 
         // 2. Shipping, Atlas Map Runners, Rewards Stash, Disenchanting, and Dual-Mode Recombinator.
         OperationsSubsystem.Register(module);
@@ -69,7 +68,6 @@ public sealed partial class SettlersModule : IModule
 
         module.Lifetime.Own(new Cleanup(() =>
         {
-            VillageTownService.OnSimulateTick -= onSimTick;
             SettlersBossCallbacks.OnBossVerisiumClaimed -= onBossVerisium;
             SettlersBossCallbacks.OnRescueShipment -= onRescueShipment;
             SettlersBossCallbacks.OnRescueMappers -= onRescueMappers;

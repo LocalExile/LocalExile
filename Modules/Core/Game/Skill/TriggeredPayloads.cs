@@ -15,11 +15,14 @@ public static partial class Game
     static bool TriggerBrandSpell(Player player, int effect) => IsBrandSkill(player, effect)
         && BrandFamilyOf(SkillsFor(player).EffectId(effect)) is not BrandFamily.Trigger;
 
+    static bool TriggeredArrowRain(string? effect) => effect != ThunderstormEffect && ArrowRain(effect);
+
     public static bool TriggerPayloadAvailable(Player player, SupportedGem gem)
     {
         if (SkillsFor(player).IsRetaliation(gem.Effect)) return false;
         string? payload = SkillsFor(player).EffectId(gem.Effect);
-        if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or AmbushEffect || TriggerChaosDebuff(payload)) return true;
+        if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or AmbushEffect
+            || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
         if (SpatialSpellEffect(payload)) return SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
         if (TriggerGuardSpell(player, gem) || TriggerSummonSpell(player, gem)
             || TriggerBrandSpell(player, gem.Effect) || MinionUtility(SkillsFor(player).EffectId(gem.Effect))) return true;
@@ -40,9 +43,20 @@ public static partial class Game
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
         if (skill.Name is null || !TriggerPayloadAvailable(player, gem)) return null;
+        if (TriggeredArrowRain(SkillsFor(player).EffectId(gem.Effect)))
+        {
+            var critical = CaptureSkillCriticalRoll(player, id);
+            return () =>
+            {
+                if (current()) ReleaseArrowRain(session, id, skill, aim, critical, 0);
+            };
+        }
         if (brandOrigin is null && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease))
             return botRelease;
         uint preferredTarget = triggerTarget != 0 ? triggerTarget : brandedTarget?.ObjectId ?? 0;
+        if (IsRegularLightningWarp(SkillsFor(player).EffectId(gem.Effect)))
+            return () => ScheduleLightningWarp(player, skill, aim, current,
+                CaptureSkillCriticalRoll(player, id), triggered: true);
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
             return PrepareTriggeredAmbush(player, session, gem, id, preferredTarget, aim, current);
         if (SkillsFor(player).EffectId(gem.Effect) == CorpseBodyswapEffect)

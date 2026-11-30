@@ -70,7 +70,10 @@ internal static class DeepwaterExtraction
     /// the ride up, which waits for it. The .ao's <c>open_idle_01</c> (a looping view of <c>open</c>'s last frame) has no
     /// clip index that is known, so the hatch is left as <c>open</c> ends (G: whether it holds open; check live).</summary>
     const uint HatchCloseClip = 0, HatchOpenClip = 8;
-    const double HatchSeconds = 1.666, LandSeconds = 1.666;
+    internal const double HatchSeconds = 1.666;
+    const double LandSeconds = 1.666;
+    internal static readonly object ExtractionProtectionOwner = new();
+    static readonly IReadOnlyDictionary<uint, int> ExtractionProtectionStats = new Dictionary<uint, int> { [Stat.BaseCannotBeDamaged] = 1 };
 
     static Dictionary<string, StateMachineData?> States = [];
 
@@ -271,28 +274,9 @@ internal static class DeepwaterExtraction
         switch (device.Kind)
         {
             case Kind.Bathysphere:
-            {
-                bool closing;
-                lock (run.Gate)
-                {
-                    closing = device.Closing;
-                    device.Closing = true;
-                }
-                if (closing)
-                {
+                if (!await BeginBathysphereExtraction(module, player, run, device, arrivedAt))
                     await DeepwaterLoot.EndAction(player);
-                    return true;
-                }
-                // The hatch closes behind the riders, then they go up (G: the real server's hold is unknown; the clip's
-                // length here). The run ends at the teleport, so a death within the hold still fails it.
-                module.Log($"{modPlayer.Character} <= 0x0024 Allflame Bathysphere 0x{device.Id:x}: ride up after the hatch closes");
-                foreach (var member in DeepwaterLoot.Members(player)) await PlayHatch(member, device, open: false);
-                var rider = player;
-                var instance = player.Instance;
-                run.After(arrivedAt + HatchSeconds, ticking =>
-                    End(module, !rider.Closed && !rider.LeavingArea && rider.Instance == instance ? rider : ticking, run, backup: false));
                 break;
-            }
             case Kind.Backup:
                 lock (run.Gate)
                 {
@@ -689,19 +673,42 @@ internal static class DeepwaterExtraction
 
     // ---- the ends ----
 
-    /// <summary>The ride up: everyone in the run goes to the deck's <c>default</c> point with the run's flags off and 3625
-    /// on, the HUD's state 3 and the success or fail line (mode 5/6), the collection count (mode 4); the CollectionChest
-    /// appears; the Sulphur drops as one stack at the deck's LootSpiralMarker (the clicker's). Success needs a Chart's
-    /// lanterns all placed or a Voyage's called Bathysphere, and a quarter of the possible Sulphur (G); the backup capsule
-    /// is a failure. Without a deck point the players travel to The Sovereign and the Sulphur goes to the inventory.
-    /// Returns the members who rode up.</summary>
-    public static async Task<IReadOnlyList<Player>> End(IModuleContext module, Player player, DeepwaterRun run, bool backup)
+    /// <summary>Commits a Bathysphere extraction as soon as the hatch starts closing so neither lethal damage,
+    /// drowning, nor a party member leaving during the <see cref="HatchSeconds"/> clip can fail an already-committed
+    /// ride up. Riders gain <c>BaseCannotBeDamaged</c> for the hold and clear it on deck arrival; capsule leftovers,
+    /// Dredge unmarking, run-flag cleanup, and <see cref="DeepwaterRun.OnEnd"/> commit immediately so even an owner
+    /// disconnect mid-clip preserves completion.</summary>
+    internal static async Task<bool> BeginBathysphereExtraction(IModuleContext module, Player player, DeepwaterRun run, Device device, double arrivedAt)
     {
-        int sulphur, cap;
-        bool success;
+        if (!TryCommitExtraction(run, backup: false, device, out int sulphur, out bool success)) return false;
+        var committed = DeepwaterLoot.Members(player).ToList();
+        module.Log($"{CharacterName(player)} <= 0x0024 Allflame Bathysphere 0x{device.Id:x}: ride up after the hatch closes ({run.Outcome}, {sulphur} Sulphur, {committed.Count} players)");
+        foreach (var member in committed)
+        {
+            member.Area.SetStatBuff(new EntityId(member.Id), ExtractionProtectionOwner, ExtractionProtectionStats);
+            await PlayHatch(member, device, open: false);
+        }
+        await CommitMembersAndEnd(module, run, committed, success);
+        var rider = player;
+        var instance = player.Instance;
+        run.After(arrivedAt + HatchSeconds, ticking =>
+            CompleteRideUp(module, !rider.Closed && !rider.LeavingArea && rider.Instance == instance ? rider : ticking,
+                run, sulphur, success, committed));
+        return true;
+    }
+
+    static bool TryCommitExtraction(DeepwaterRun run, bool backup, Device? bathysphere, out int sulphur, out bool success)
+    {
         lock (run.Gate)
         {
-            if (run.Phase == DeepwaterRun.RunPhase.Ended) return [];
+            if (run.Phase == DeepwaterRun.RunPhase.Ended || bathysphere is { Closing: true })
+            {
+                sulphur = 0;
+                success = false;
+                return false;
+            }
+            if (bathysphere is not null) bathysphere.Closing = true;
+            int cap;
             (sulphur, cap) = (run.Sulphur, run.SulphurCap);
             bool done = run.Voyage ? run.Phase == DeepwaterRun.RunPhase.Extractable : run.Phase == DeepwaterRun.RunPhase.Collapsing;
             success = !backup && done && (cap == 0 || sulphur * 4 >= cap);
@@ -710,19 +717,59 @@ internal static class DeepwaterExtraction
             run.CollapseEndAt = 0;
             run.Outcome = success ? "success" : backup ? "failure: the backup capsule" : !done ? "failure: not finished" : $"failure: {sulphur}/{cap} Sulphur";
             run.OpenCapsule.Clear();
+            return true;
         }
+    }
+
+    static async Task CommitMember(IModuleContext module, Player member)
+    {
+        await Leftovers(module, member);
+        await DeepwaterDredge.Clear(module, member);
+        await SetQuestFlags(member,
+            [DeepwaterConstants.CanExtract, DeepwaterConstants.LanternController, DeepwaterConstants.MapOwner, DeepwaterConstants.VoyageDefend,
+                .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)], on: false);
+    }
+
+    static async Task CommitMembersAndEnd(IModuleContext module, DeepwaterRun run, IReadOnlyList<Player> members, bool success)
+    {
+        foreach (var member in members)
+            await CommitMember(module, member);
+        // Update post-run quest/league flags before deck arrival so the PseudoHub deck spawns Valerie and props in the new quest stage.
+        if (run.OnEnd is { } ended) await ended(members, success);
+    }
+
+    /// <summary>The ride up: everyone in the run goes to the deck's <c>default</c> point with the run's flags off and 3625
+    /// on, the HUD's state 3 and the success or fail line (mode 5/6), the collection count (mode 4); the CollectionChest
+    /// appears; the Sulphur drops as one stack at the deck's LootSpiralMarker (the clicker's). Success needs a Chart's
+    /// lanterns all placed or a Voyage's called Bathysphere, and a quarter of the possible Sulphur (G); the backup capsule
+    /// is a failure. Without a deck point the players travel to The Sovereign and the Sulphur goes to the inventory.
+    /// Returns the members who rode up.</summary>
+    public static async Task<IReadOnlyList<Player>> End(IModuleContext module, Player player, DeepwaterRun run, bool backup)
+    {
+        if (!TryCommitExtraction(run, backup, bathysphere: null, out int sulphur, out bool success)) return [];
         var members = DeepwaterLoot.Members(player).ToList();
         module.Log($"{CharacterName(player)}: Allflame {(run.Voyage ? "Voyage" : "Chart")} ends by the {(backup ? "backup capsule" : "Bathysphere")}: {run.Outcome}, {sulphur} Sulphur, {members.Count} players ride up");
+        await CommitMembersAndEnd(module, run, members, success);
+        return await CompleteRideUp(module, player, run, sulphur, success, members);
+    }
+
+    static async Task<IReadOnlyList<Player>> CompleteRideUp(IModuleContext module, Player player, DeepwaterRun run,
+        int sulphur, bool success, IReadOnlyList<Player> committedMembers)
+    {
+        var members = DeepwaterLoot.Members(player).Where(m => !m.Closed && !m.LeavingArea).ToList();
+        foreach (var member in committedMembers)
+            member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+        foreach (var member in members)
+        {
+            member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+            if (!committedMembers.Contains(member))
+                await CommitMember(module, member);
+        }
         var deck = run.Board.DeckDefault;
         if (deck is not null && run.DeckChest == 0 && DeckChestAt(player) is not null) run.DeckChest = player.TakeObjectId();
         for (int i = 0; i < members.Count; i++)
         {
             var member = members[i];
-            await Leftovers(module, member);
-            await DeepwaterDredge.Clear(module, member);
-            await SetQuestFlags(member,
-                [DeepwaterConstants.CanExtract, DeepwaterConstants.LanternController, DeepwaterConstants.MapOwner, DeepwaterConstants.VoyageDefend,
-                    .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)], on: false);
             if (deck is not { } at)
             {
                 module.Log($"{CharacterName(member)}: the deck has no default point; travelling to The Sovereign");
@@ -741,8 +788,6 @@ internal static class DeepwaterExtraction
             await SendCount(member);
         }
         if (deck is not null && sulphur > 0 && members.Contains(player)) await DropSulphur(module, player, sulphur);
-        // Update post-run quest/league flags first so the PseudoHub deck spawns Valerie and props in the new quest stage.
-        if (run.OnEnd is { } ended) await ended(members, success);
         if (deck is not null && run.OnDeckArrival is { } arrive)
         {
             foreach (var member in members)

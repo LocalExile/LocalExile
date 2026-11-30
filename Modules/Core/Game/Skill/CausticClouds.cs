@@ -35,6 +35,7 @@ public static partial class Game
         Stat.SupportRapidDecayDamageOverTimePlusPctFinal, Stat.SupportReducedDurationDamagePlusPctFinal,
         Stat.CrueltyDamageOverTimePlusPctFinal, Stat.ActiveSkillDamagePlusPctFinal,
         Stat.ActiveSkillFireDamagePlusPctFinal, Stat.ActiveSkillElementalDamagePlusPctFinal,
+        Stat.UniqueReplicaTheStampedeTravelSocketedSkillDamagePlusPctFinal,
         Stat.SupportCrabTotemDamagePlusPctFinal,
     ];
 

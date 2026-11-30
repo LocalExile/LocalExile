@@ -488,6 +488,7 @@ public sealed partial class MercenaryModule
         if (key is not byte slotKey) return true;
 
         uint entityId = FindSpawnedEntityForKey(player, slotKey);
+        if (entityId == 0) return true;
         await Send(player, InstanceWaypoints.OpenUi(MercenaryWire.LoadoutPanelKind, entityId, slotKey),
             $"0x007b show {(temporary ? "temporary" : "current")} mercenary loadout 0x{entityId:x} key {slotKey}");
         return true;

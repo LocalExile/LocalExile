@@ -33,8 +33,9 @@ public static partial class Game
     public const int GravebindRadius = 60;
     static readonly RuleTable<SpawnedMonster, object> GravebindPartyClaims = new();
 
+    readonly record struct SocketedKillSource(uint Host, int Chance);
     sealed record EquippedLocalKillFlags(PlayerInventories Items, long Mutations, HashSet<uint>? Inactive, long ModsRevision,
-        bool HasGravebind, bool HasCreateFungalGroundOnKill);
+        bool HasGravebind, bool HasCreateFungalGroundOnKill, SocketedKillSource[] SocketedSpells);
     static readonly RuleTable<Player, EquippedLocalKillFlags> EquippedLocalKillFlagsByPlayer = new();
 
     static EquippedLocalKillFlags ReadEquippedLocalKillFlags(Player player)
@@ -53,16 +54,22 @@ public static partial class Game
 
         bool gravebind = false;
         bool fungalOnKill = false;
-        foreach (var (_, equipped) in items.EquipmentSnapshot())
+        List<SocketedKillSource>? socketedSpells = null;
+        foreach (var (row, equipped) in items.EquipmentSnapshot())
         {
             if (inactive?.Contains(equipped.Id) == true) continue;
             if (!gravebind && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou) != 0)
                 gravebind = true;
             if (!fungalOnKill && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayTriggerLevelXCreateFungalGroundOnKill) > 0)
                 fungalOnKill = true;
-            if (gravebind && fungalOnKill) break;
+            if (row is PlayerInventories.Ring1 or PlayerInventories.Ring2
+                && equipped.Item.Sockets.Any(socket => socket.Gem is not null)
+                && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayChanceToTriggerSocketedSpellOnKillPct)
+                    is > 0 and var chance)
+                (socketedSpells ??= []).Add(new(equipped.Id, chance));
         }
-        var computed = new EquippedLocalKillFlags(items, mutations, inactive, revision, gravebind, fungalOnKill);
+        var computed = new EquippedLocalKillFlags(items, mutations, inactive, revision, gravebind, fungalOnKill,
+            socketedSpells?.ToArray() ?? []);
         if (items.Mutations == mutations)
             EquippedLocalKillFlagsByPlayer.AddOrUpdate(player, computed);
         return computed;

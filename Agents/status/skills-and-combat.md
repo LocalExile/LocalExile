@@ -20,6 +20,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Black Mass and The Selfish Shepherd grant Affliction. Eligible owned minions take increasing physical damage
   over time, feed the owner's Life regeneration, and burst at one fifth Life. Foul Pact grants them Onslaught.
 - Bloodthirst uses the shared Low Life condition for added physical weapon damage and its quality bonus.
+- Replica Stampede's socketed travel damage modifier applies to hits, ailments and Flame Dash burning ground.
 - Item Rarity and Item Quantity on degeneration deaths follow the oldest active effect among ignite, bleed, poison,
   Decay, Contagion, Essence Drain, damage auras and the ground from Caustic Arrow, Cold Snap, Creeping Frost, Vortex,
   Flame Dash and Desecrate. Damaging Toxic Rain pods, Plague Bearer infection, Corrupting Fever stacks, Bane,
@@ -156,6 +157,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   A completed manual curse can remove the player's active alternative elemental ailments as well.
   Firestorm schedules timed hits.
 - Ruthless melee attacks share one use counter across repeats, with separate hit, ailment and base stun bonuses.
+- The elevated Conquest modifier avoids stuns during its socketed attack, including repeats and channelling.
 - Eldritch Blasphemy inflicts Malignant Madness after continuous aura exposure; overlapping auras do not stack.
 - Player curses (monster, strongbox, Harbinger, Doedre pillar, and map hexes) deduplicate per curse type so only the
   strongest active source applies; Temporal Chains uses its buff row, enforces the -75% action-speed cap and
@@ -165,6 +167,19 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Fog of War uses compatible supports socketed in Kongming's Stratagem, including unlinked supports.
 - Horror, Hysteria and Delirium apply their socketed damage multipliers to player skills. Hysteria checks Low Life.
 - Linked spells resolve offline. See [linked spells](../docs/protocol/25-gem-supports.md#native-linked-spell-payloads).
+- Mjölner triggers a socketed Lightning spell on a hit with that weapon. The triggered spell costs no resources.
+- Null's Inclination triggers all eligible socketed minion spells on a kill with the bow. Each pays its own cost
+  and has five stored uses with a 250 ms trigger cooldown.
+- Kitava's Thirst triggers distinct socketed spells from a qualifying upfront Mana or Life cost, including costs
+  paid by other triggers. The helmet's own spells cannot start another batch.
+- Squirming Terror rolls for its socketed spell on a credited kill. The spell pays its cost and uses a 500 ms trigger cooldown.
+- The Poet's Pen rotates through that hand's socketed spells at the end of its attack, with a 250 ms trigger cooldown.
+- Asenath's Mark and Chant rotate through the helmet's socketed spells on the owner's bow attack, with a 300 ms trigger cooldown.
+- Maloney's Mechanism rotates through its socketed bow skills on bow attacks. The Replica triggers when casting a spell
+  while wielding a bow. Each triggered skill pays its cost and has at least a one-second base cooldown.
+- Manaforged Arrows counts Mana spent on direct bow attacks, bow skill placements, and bow attacks triggered by
+  other effects such as Maloney's Mechanism and Snipe. Its own triggers cannot charge another Manaforged link.
+  Supported arrow-rain skills release through their normal landing and damage rules when triggered.
 - Mark Mastery blinds around the live marked enemy in offline tests, using the server's 35-cell nearby blind reach.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.
@@ -508,6 +523,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   at departure.
   Clones use arrows, arrow rain or elemental shots.
   Lightning Warp queues teleports and hits both endpoints.
+  Eligible spell triggers skip the cast windup and use the same delayed teleport queue. Moonbender’s Wing grants
+  a Warp that uses the weapon’s hit, the spell’s cost and its built-in trigger cooldown. The legacy grant casts manually.
   Bodyswap selects a corpse first on an untargeted cast and uses the explicit valid target when selected.
   Both ends deal spell damage and a consumed corpse adds a separate fire hit.
 - The Runesmithing fire enchantment triggers socketed fire spells from hits by its weapon. Seven Teachings triggers
@@ -587,6 +604,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   High-Impact Mine applies stacking double-damage chance against enemies in range of armed mines.
   Mine detonation orders eligible mines by distance to the targeted point.
   Blastchain scales damage by the number of mines already detonated in the same sequence.
+  Blastchain, High-Impact and Locus Mine Supports derive reservation from the linked skill's base mana or life cost.
+  Reservation efficiency applies to those mines separately from the cost of throwing them.
   Fire Trap uses area-wide strongest burning ground. Fire Trap and Blasting have a base radius of 15 cells.
   Traps with an additional trigger chance can rearm once and stay in the placement limit while rearming.
   Explosive Trap and Shrapnel resolve their timed secondary explosions at the client's seeded positions.
@@ -666,6 +685,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Hexes and marks: Punishment Debilitate, Alchemist's/Sniper's/Poacher's Marks, Mark on Hit, Impending Doom,
   Cursed Ground, Hex Bloom's on-death transfer, Hextoad Bursting Toad and Royale hexes/marks.
   Docs: [11](../docs/protocol/11-skills.md) §12.
+- Doedre's Skin lowers the wearer's curse effect. The legacy socketed support lowers only the effigy's Hex effect.
 - Penance Mark spawns hostile, level-matched Shackled Phantasms on hit, with a shared one-second interval per target.
 - Pacify uses a fixed expiry rate and prevents the cursed enemy's outgoing damage during the last 40% of its duration.
 - Totems: Rejuvenation, Arc, projectile spells, supported summons, ballistas, Shockwave, Devouring and Decoy Totem
@@ -766,7 +786,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Wither pulses follow the channel aim. Players and spell totems apply Hinder and separately expiring Withered stacks.
 - Channel-dependent item modifiers follow the player's active channel through release, interruption and skill removal.
 - Self-targeted spells, including Convocation and corpse offerings. Docs: [11](../docs/protocol/11-skills.md) §9a.
-- Winter Orb. Docs: [11](../docs/protocol/11-skills.md) §9a.
+- Winter Orb and its spell totems build independent stages and fire mortars at nearby enemies. A totem's stages decay
+  when it loses its target. Black Zenith starts its cooldown on placement. Docs: [11](../docs/protocol/11-skills.md) §9a.
 - Dark Bargain (self-cast only; Summon Skeletons does not work yet). Docs: [11](../docs/protocol/11-skills.md) §9a.
 - War, Dread and Defiance Banner spend melee Valour to plant a local aura with a finite radius and duration.
 - Brand system: Storm Brand (+ Indecision), Armageddon Brand (+ Volatility, Recall), Penance Brand (+ Dissipation,
