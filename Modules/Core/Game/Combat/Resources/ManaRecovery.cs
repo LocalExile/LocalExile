@@ -208,11 +208,16 @@ public sealed class ManaRecoupState
     /// <param name="seconds">The window the hit's recoup is paid over: <see cref="RecoupSeconds"/>, or three with
     /// "Recoup Effects instead occur over 3 seconds" (<see cref="Game.ManaRecoupSeconds"/>). The total is the same;
     /// only the rate changes.</param>
-    public void Hit(double now, int damage, int percent, double seconds)
+    public void Hit(double now, int damage, int percent, double seconds) => Hit(now, damage, percent, seconds, 1);
+
+    public void Hit(double now, int damage, int percent, double seconds, double recoveryRate)
     {
         Integrate(now);
-        if (damage > 0 && percent > 0 && seconds > 0)
-            recoup.Add(new(now + seconds, damage * (decimal)percent / 100 / (decimal)seconds, damage * (decimal)percent / 100));
+        if (damage <= 0 || percent <= 0 || !(seconds > 0) || !double.IsFinite(seconds)
+            || !(recoveryRate > 0) || !double.IsFinite(recoveryRate)) return;
+        decimal total = damage * (decimal)percent / 100m * (decimal)recoveryRate;
+        if (total > 0)
+            recoup.Add(new(now + seconds, total / (decimal)seconds, total));
     }
     void Integrate(double now)
     {

@@ -28,6 +28,7 @@ public static partial class Game
         Stat.CastOnDamageTakenDamagePlusPctFinal, Stat.SupportCastOnCritSpellDamagePlusPctFinal,
         Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal, Stat.SupportSpellslingerDamagePlusPctFinal,
         Stat.SupportDivineCryDamagePlusPctFinal, Stat.SupportBrandDamagePlusPctFinal,
+        Stat.UniqueRingSupportEffectDamagePlusPctFinal,
     ];
 
     static void ApplySkillDecayLocked(Player player, uint id, SpawnedMonster target,
