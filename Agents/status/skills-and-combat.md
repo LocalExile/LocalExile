@@ -16,6 +16,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Soulrend and Pestilent Strike also participate.
 - Decay applies from supported hits and deals chaos damage over time for eight seconds. Repeated hits refresh it.
 - Innervate grants timed global added lightning damage when a supported hit kills a shocked enemy.
+- The Sentinel's shield modifier doubles hits from compatible triggered socketed skills. Triple damage takes precedence.
 - Bonechill increases cold damage taken while its chill lasts. Supported chilling areas remove that bonus on leave.
 - Multistrike reselects targets for the player's repeat swings using the first aim and targets picked earlier.
 - Tawhoa's Felling triggers Tawhoa's Chosen from the active weapon on non-Vaal Slams and Strikes near an enemy.
@@ -147,6 +148,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Player curses (monster, strongbox, Harbinger, Doedre pillar, and map hexes) deduplicate per curse type so only the
   strongest active source applies; Temporal Chains uses its buff row, enforces the -75% action-speed cap and
   unaffected-by-Temporal-Chains protections, and updates walk speed on stat publication and removal.
+- Shackles of the Wretched reflects applied socketed hexes from direct casts and triggers. Its Blasphemy hexes stay on enemies.
+- Rotblood Promise applies curse auras from its socket to the wearer while they are active, including when no enemy is nearby.
+- Fog of War uses compatible supports socketed in Kongming's Stratagem, including unlinked supports.
+- Horror, Hysteria and Delirium apply their socketed damage multipliers to player skills. Hysteria checks Low Life.
 - Linked spells resolve offline. See [linked spells](../docs/protocol/25-gem-supports.md#native-linked-spell-payloads).
 - Mark Mastery blinds around the live marked enemy in offline tests, using the server's 35-cell nearby blind reach.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
@@ -160,6 +165,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Summoned followers stop pathless walk orders and retry when a route becomes available.
 - Spell-totem summons keep their minion identity instead of inheriting their summoning skill's totem flags.
+- The Crustacean's Call applies Crab Totem Support's damage penalty to hits, damaging ailments, and skill damage over time. Crab totems
+  path toward enemies before casting when the spell needs a closer or clear position.
 - Held summon casts each raise their minion: the next cast or a walk does not cancel a cast whose mana was paid.
 - Righteous Fire's enemy burn with linked supports, plus spell damage scaling for Arcane Devotion.
   Docs: [11](../docs/protocol/11-skills.md) §12.

@@ -5,7 +5,7 @@ namespace GameServer.Modules.Deepwater;
 
 /// <summary>Valerie's tutorial and encounter voice lines (<c>S→C 0x01c7</c> <see cref="InstanceNpcs.TextAudio"/>),
 /// resolved by <c>NPCTextAudio.Id</c> from <c>client.db</c> at load time so row numbers never drift across client builds.</summary>
-internal static class DeepwaterSpeech
+internal static partial class DeepwaterSpeech
 {
     sealed record Lines(
         ushort? IntroCallout,
@@ -66,6 +66,8 @@ internal static class DeepwaterSpeech
             ReachOceanFloor: [.. reachOceanFloor],
             PlaceLantern: [.. placeLantern],
             LanternsShrinking: [.. shrinking]);
+        LoadHubLines();
+        LoadRunLines();
     }
 
     static bool Tutorial(Player player) =>
@@ -82,55 +84,95 @@ internal static class DeepwaterSpeech
     static ushort? Pick(Player player, ushort[] pool) =>
         pool.Length == 0 ? null : pool[AreaRng(player).Next(pool.Length)];
 
-    /// <summary>Coast proximity greeting (<c>ValerieTutorial.ot FirstWildCallout</c>).</summary>
-    public static Task CoastIntro(Player player, uint valerieId = 0) =>
-        Say(player, Data.IntroCallout, "Val_Wild_IntroCallout", valerieId);
+    /// <summary>Coast proximity greeting: ValerieTutorial.ot's client Function <c>FirstWildCallout</c> on the Coast's
+    /// Valerie with the player as <c>arg1</c> (it turns her to the player and plays Val_Wild_IntroCallout); without it the
+    /// server's facing and line.</summary>
+    public static async Task CoastIntro(Player player, uint valerieId)
+    {
+        if (await DeepwaterClientCalls.CallPrivately(player, valerieId, DeepwaterProgression.ValerieTutorial, "FirstWildCallout",
+                "Valerie", FunctionArg.Objects(player.Id))) return;
+        await DeepwaterProgression.FacePlayer(player, valerieId);
+        await Say(player, Data.IntroCallout, "Val_Wild_IntroCallout", valerieId);
+    }
 
-    /// <summary>Valerie's <c>NPCTalk#3930</c> <c>CallOnClient( ChartCallout )</c> after handing over the tutorial chart.</summary>
+    /// <summary>Valerie's <c>NPCTalk#3930</c> <c>CallOnClient( ChartCallout, triggerer )</c> after handing over the tutorial
+    /// chart, on the deck's Valerie (the function plays Val_Wild_Tut_AfterChartOne; without it the server's line), then
+    /// Val_Wild_Tut_AfterChartTwo 4.5 s later, which nothing in the client plays (G: the module's reading).</summary>
     public static async Task ChartCallout(Player player)
     {
-        await Say(player, Data.TutAfterChartOne, "Val_Wild_Tut_AfterChartOne");
+        var (valerie, type) = DeepwaterProgression.DeckValerie(player);
+        if (type is null || !await DeepwaterClientCalls.CallPrivately(player, valerie, type, "ChartCallout", "Valerie",
+                FunctionArg.Objects(player.Id)))
+            await Say(player, Data.TutAfterChartOne, "Val_Wild_Tut_AfterChartOne");
         await Say(player, Data.TutAfterChartTwo, "Val_Wild_Tut_AfterChartTwo", delayMs: 4500);
     }
 
-    /// <summary>Valerie's <c>ClimbInCallout</c> when a Chart's Bathysphere activates.</summary>
-    public static Task ClimbInCallout(Player player) => Tutorial(player)
-        ? Say(player, Data.TutAfterChartPlaced, "Val_Wild_Tut_AfterChartPlaced")
-        : Say(player, Pick(player, Data.ActivateChart), "Val_Wild_BathosphereActivateChart");
+    /// <summary>Valerie's <c>ClimbInCallout</c> when a Chart's Bathysphere activates: the client Function on the deck's
+    /// ValerieTutorial or Valerie (it picks Val_Wild_Tut_AfterChartPlaced before DeepwaterFirstChartCharted, a random
+    /// Val_Wild_BathosphereActivateChart line after, as <see cref="Tutorial"/> does); the server's line for the other
+    /// variants.</summary>
+    public static async Task ClimbInCallout(Player player)
+    {
+        var (valerie, type) = DeepwaterProgression.DeckValerie(player);
+        if (type is DeepwaterProgression.ValerieTutorial or DeepwaterProgression.Valerie
+            && await DeepwaterClientCalls.CallPrivately(player, valerie, type, "ClimbInCallout", "Valerie")) return;
+        await (Tutorial(player)
+            ? Say(player, Data.TutAfterChartPlaced, "Val_Wild_Tut_AfterChartPlaced")
+            : Say(player, Pick(player, Data.ActivateChart), "Val_Wild_BathosphereActivateChart"));
+    }
 
     /// <summary>Valerie's greeting upon reaching the ocean floor in a Chart.</summary>
-    public static Task EnterChart(Player player) => Tutorial(player)
-        ? Say(player, Data.TutEnterUnderseaOne, "Val_Wild_Tut_EnterUnderseaFirstOne", delayMs: 500)
-        : Say(player, Pick(player, Data.ReachOceanFloor), "Val_Wild_ReachOceanFloorChart", delayMs: 500);
+    public static Task EnterChart(Player player, uint delayMs = 500) => Tutorial(player)
+        ? Say(player, Data.TutEnterUnderseaOne, "Val_Wild_Tut_EnterUnderseaFirstOne", delayMs: delayMs)
+        : Say(player, Pick(player, Data.ReachOceanFloor), "Val_Wild_ReachOceanFloorChart", delayMs: delayMs);
 
-    /// <summary>Valerie's callouts when lanterns are placed during a Chart or Voyage.</summary>
-    public static async Task LanternPlaced(Player player, int placed)
+    /// <summary>Valerie's callouts when lanterns are placed during a Chart or Voyage: lantern.ot's client Functions on the
+    /// lantern just placed (<c>LanternDialogueFirst</c> / <c>Second</c> / <c>Third</c> in the tutorial,
+    /// <c>LanternDialogueSubsequent</c>, which picks its line itself, after it, for the first and one in four of the
+    /// others, G); without them the same lines with lantern.ot's delays from the server.</summary>
+    public static async Task LanternPlaced(Player player, int placed, uint lanternId)
     {
-        if (Tutorial(player))
+        bool tutorial = Tutorial(player);
+        string? function = tutorial
+            ? placed switch { 1 => "LanternDialogueFirst", 2 => "LanternDialogueSecond", 3 => "LanternDialogueThird", _ => null }
+            : placed == 1 || AreaRng(player).Next(4) == 0 ? "LanternDialogueSubsequent" : null;
+        if (function is null
+            || await DeepwaterClientCalls.CallPrivately(player, lanternId, DeepwaterConstants.Lantern, function, "Allflame lantern")) return;
+        if (tutorial)
         {
             switch (placed)
             {
                 case 1:
                     await Say(player, Data.TutLanternPlaced, "Val_Wild_Tut_LanternPlaced");
-                    await Say(player, Data.TutLanternLanded, "Val_Wild_Tut_LanternLanded", delayMs: 1800);
+                    await Say(player, Data.TutLanternLanded, "Val_Wild_Tut_LanternLanded", delayMs: 2500);
                     break;
                 case 2:
-                    await Say(player, Data.TutSecondLanternLanded, "Val_Wild_Tut_SecondLanternLanded", delayMs: 1200);
+                    await Say(player, Data.TutSecondLanternLanded, "Val_Wild_Tut_SecondLanternLanded", delayMs: 800);
                     break;
                 case 3:
-                    await Say(player, Data.TutThirdLanternLanded, "Val_Wild_Tut_ThirdLanternLanded", delayMs: 1200);
+                    await Say(player, Data.TutThirdLanternLanded, "Val_Wild_Tut_ThirdLanternLanded", delayMs: 800);
                     break;
             }
             return;
         }
-        if (placed == 1 || AreaRng(player).Next(4) == 0)
-            await Say(player, Pick(player, Data.PlaceLantern), "Val_Wild_PlaceLantern");
+        await Say(player, Pick(player, Data.PlaceLantern), "Val_Wild_PlaceLantern");
     }
 
-    /// <summary>Valerie's warning when the Chart's lanterns start collapsing.</summary>
-    public static Task LanternsShrinking(Player player) => Tutorial(player)
-        ? Say(player, Data.TutLanternsShrinking, "Val_Wild_Tut_LanternsShrinking")
-        : Say(player, Pick(player, Data.LanternsShrinking), "Val_Wild_LanternsShrinking");
+    /// <summary>Valerie's warning when the lanterns start collapsing (a Chart's last lantern, a Voyage's Bathysphere
+    /// call): lantern.ot's client Function <c>LanternShrinkDialogue</c> (tutorial) or <c>LanternShrinkDialogueSubsequent</c>
+    /// (random line, picked by the client) on one of the run's lanterns, both 0.5 s later; without them the same lines from
+    /// the server with that delay.</summary>
+    public static async Task LanternsShrinking(Player player, DeepwaterRun run)
+    {
+        bool tutorial = Tutorial(player);
+        uint lantern;
+        lock (run.Gate) lantern = run.Lanterns.Count > 0 ? run.Lanterns[^1].Id : 0;
+        if (await DeepwaterClientCalls.CallPrivately(player, lantern, DeepwaterConstants.Lantern,
+                tutorial ? "LanternShrinkDialogue" : "LanternShrinkDialogueSubsequent", "Allflame lantern")) return;
+        await (tutorial
+            ? Say(player, Data.TutLanternsShrinking, "Val_Wild_Tut_LanternsShrinking", delayMs: 500)
+            : Say(player, Pick(player, Data.LanternsShrinking), "Val_Wild_LanternsShrinking", delayMs: 500));
+    }
 
     /// <summary>Valerie's first-time warning when stepping out of lantern light.</summary>
     public static Task FirstDrowning(Player player) =>

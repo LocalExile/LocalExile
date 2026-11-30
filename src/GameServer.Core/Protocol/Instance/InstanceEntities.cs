@@ -347,6 +347,49 @@ public static class InstanceEntities
         return ComponentUpdate(entityId, componentIndex, w.ToArray());
     }
 
+    /// <summary>S→C 0x2bc to a HeistRewardDisplay component: its slot 20 reader 0x141eb4120 is also its creation reader
+    /// (slot 17 0x1415daf60 jumps to it), so the update carries the creation layout (<see cref="RewardDisplayData.Write"/>).
+    /// The client rebuilds the displayed item on <c>socket_displayItem</c> (+0xb0, 0x141625660) and, when openAttempts
+    /// changes, adds the type's crack effect pack while 0 &lt; openAttempts &lt; required_open_attempts or removes it
+    /// (+0xc0, 0x141625f60).</summary>
+    public static byte[] RewardDisplayUpdate(uint entityId, byte componentIndex, RewardDisplayData display)
+    {
+        var w = new BlobWriter();
+        display.Write(w);
+        return ComponentUpdate(entityId, componentIndex, w.ToArray());
+    }
+
+    public const ushort CallFunctionId = 0x285;
+
+    /// <summary>The id of an .ot <c>Functions { name = {...} }</c> entry in S→C 0x285: FNV-1 (offset basis 0, prime
+    /// 0x01000193, multiply then xor) over the ASCII name, folded to 16 bits as (h &gt;&gt; 16) ^ h (0x141e1cbc0).</summary>
+    public static ushort FunctionHash(string name)
+    {
+        uint h = 0;
+        foreach (char c in name) h = (h * 0x01000193) ^ (byte)c;
+        return (ushort)((h >> 16) ^ h);
+    }
+
+    /// <summary>
+    /// S→C 0x285 (world group, class 0x1435e8618, read 0x141fe69f0; world handler case 0x285 → the object's Functions
+    /// component, 0x141e1cbc0): runs the named function of the object's .ot <c>client { Functions { … } }</c>, which is
+    /// what a server script's <c>CallOnClient(name, …)</c> does. World header, u16 BE <see cref="FunctionHash"/>, u8 mask
+    /// of the argument slots sent (bit i = <c>arg{i+1}</c>, at most 8), then per sent slot u8 value count and, when
+    /// non-zero, u8 GEAL value type and the values (<see cref="FunctionArg"/>). An unknown hash or an object without
+    /// Functions does nothing. Objects in a GameObject argument the client does not know are dropped from it.
+    /// </summary>
+    public static byte[] CallFunction(uint entityId, string function, params FunctionArg[] args)
+    {
+        if (args.Length > 8) throw new ArgumentException("at most 8 arguments (arg1..arg8)", nameof(args));
+        var w = new LoginWriter().U16(CallFunctionId).U32(entityId).U32(0).U16(0).U16(FunctionHash(function));
+        byte mask = 0;
+        for (int i = 0; i < args.Length; i++) if (args[i].Count > 0) mask |= (byte)(1 << i);
+        w.U8(mask);
+        for (int i = 0; i < args.Length; i++)
+            if (args[i].Count > 0) args[i].Write(w);
+        return w.ToArray();
+    }
+
     /// <summary>S→C 0x2bc to an object's Transitionable (reader 0x1421c8c80): u8 target state; the client steps toward
     /// it one state at a time and runs each step's on_transition events (12-quests.md §6).</summary>
     public static byte[] TransitionableUpdate(uint entityId, byte componentIndex, byte state) =>
@@ -1614,10 +1657,47 @@ public sealed record StateMachineData(IReadOnlyList<int> SharedStates, int Share
         return this with { SharedStates = states, Overridden = new HashSet<int>(Overridden) { i } };
     }
 
+    /// <summary>The define_shared_timer names in order (ObjectTypes "shared_timers"), or null when unknown.</summary>
+    public IReadOnlyList<string>? TimerNames { get; init => field = Owned.List(value); }
+    /// <summary>The shared timers' values by index (<see cref="SetTimer(string, float, bool)"/>); null or a missing
+    /// entry writes an idle timer (f32 0, not paused), the bytes the server always sent before.</summary>
+    public IReadOnlyList<StateTimer>? Timers { get; init => field = Owned.List(value); }
+
+    /// <summary>The shared timer's index by name, or −1.</summary>
+    public int IndexOfTimer(string name)
+    {
+        if (TimerNames is null) return -1;
+        for (int i = 0; i < TimerNames.Count && i < SharedTimers; i++)
+            if (TimerNames[i] == name) return i;
+        return -1;
+    }
+
+    /// <summary>A copy with this shared timer running: the client counts <paramref name="seconds"/> down each frame
+    /// (StateMachine tick 0x141e416c0) and runs the type's <c>on_timer_&lt;name&gt;</c> itself when it reaches 0, as if
+    /// its own script had called <c>StartStateTimer(name, seconds)</c>. 0 stops the timer; <paramref name="paused"/>
+    /// holds it. Unknown names change nothing.</summary>
+    public StateMachineData SetTimer(string name, float seconds, bool paused = false) =>
+        SetTimer(IndexOfTimer(name), seconds, paused);
+
+    /// <summary><see cref="SetTimer(string, float, bool)"/> by timer index (define_shared_timer order).</summary>
+    public StateMachineData SetTimer(int index, float seconds, bool paused = false)
+    {
+        if ((uint)index >= (uint)SharedTimers) return this;
+        var timers = new StateTimer[SharedTimers];
+        for (int i = 0; i < timers.Length && Timers is not null && i < Timers.Count; i++) timers[i] = Timers[i];
+        timers[index] = new StateTimer(seconds, paused);
+        return this with { Timers = timers };
+    }
+
+    /// <summary>A copy whose shared timers are all written idle again (the default bytes).</summary>
+    public StateMachineData ClearTimers() => Timers is null ? this : this with { Timers = null };
+
     /// <summary>The component's data, the same in the creation blob and in an update (0x2bc, reader 0x141e42a90):
     /// u8 state count, u8 timer count, per state a compact int value (big-endian groups as the blob reader 0x141e4c7e0
-    /// reads them, InstanceProtocol.CompactInt) + u8 flags, per timer u32 + u8. A changed value
-    /// runs the type's on_state_&lt;name&gt;_&lt;value&gt; events.</summary>
+    /// reads them, InstanceProtocol.CompactInt) + u8 flags, per timer f32 LE remaining seconds + u8 paused
+    /// (<see cref="StateTimer"/>). A changed value runs the type's on_state_&lt;name&gt;_&lt;value&gt; events. An update
+    /// overwrites every shared timer, so it stops one the client's own script started unless <see cref="Timers"/>
+    /// carries it again.</summary>
     public void Write(BlobWriter w)
     {
         w.U8((byte)SharedStates.Count).U8((byte)SharedTimers);
@@ -1628,7 +1708,48 @@ public sealed record StateMachineData(IReadOnlyList<int> SharedStates, int Share
             foreach (byte b in lw.ToArray()) w.U8(b);
             w.U8((byte)(Overridden.Contains(i) ? 0x02 : 0));
         }
-        for (int i = 0; i < SharedTimers; i++) w.U32(0).U8(0);
+        for (int i = 0; i < SharedTimers; i++)
+        {
+            var timer = Timers is not null && i < Timers.Count ? Timers[i] : default;
+            // A non-positive or NaN time is an idle timer: write +0 so the bytes stay the old u32 0.
+            w.F32(timer.Seconds > 0 ? timer.Seconds : 0f).U8((byte)(timer.Paused ? 1 : 0));
+        }
+    }
+}
+
+/// <summary>One shared StateMachine timer on the wire (readers 0x141e42430 / 0x141e42a90 → component +0x178, 8 bytes per
+/// timer): f32 LE seconds left (0 = not running) and u8 paused (non-zero: the tick 0x141e416c0 skips it).</summary>
+public readonly record struct StateTimer(float Seconds, bool Paused = false);
+
+/// <summary>One argument of S→C 0x285 (<see cref="InstanceEntities.CallFunction"/>): a list of values of one GEAL value
+/// type (variant names table 0x1445c5110, set up by 0x140064be0), read by 0x141fe69f0: GameObject (1) as u32 BE object ids,
+/// Location (7) as i32 BE x, y (reader 0x141fe8a70), Integer (8) as i32 BE (0x141fe8b70), Float (9) as f32 bits BE
+/// (0x141fe8c50), Bool (10) as u8 (0x141fe8d30). Strings (11) use another encoding and are not offered.</summary>
+public readonly struct FunctionArg
+{
+    readonly byte _type;
+    readonly uint[] _values;
+
+    FunctionArg(byte type, uint[] values)
+    {
+        if (values.Length > byte.MaxValue) throw new ArgumentException("at most 255 values per argument", nameof(values));
+        (_type, _values) = (type, values);
+    }
+
+    /// <summary>The number of values (0 leaves the argument out).</summary>
+    public int Count => _values is null ? 0 : _type == 7 ? _values.Length / 2 : _values.Length;
+
+    public static FunctionArg Objects(params uint[] objectIds) => new(1, [.. objectIds]);
+    public static FunctionArg Location(int x, int y) => new(7, [(uint)x, (uint)y]);
+    public static FunctionArg Integer(params int[] values) => new(8, [.. values.Select(v => (uint)v)]);
+    public static FunctionArg Float(params float[] values) => new(9, [.. values.Select(BitConverter.SingleToUInt32Bits)]);
+    public static FunctionArg Bool(params bool[] values) => new(10, [.. values.Select(v => v ? 1u : 0u)]);
+
+    internal void Write(LoginWriter w)
+    {
+        w.U8((byte)Count).U8(_type);
+        if (_type == 10) foreach (uint v in _values) w.U8((byte)v);
+        else foreach (uint v in _values) w.U32(v);
     }
 }
 
