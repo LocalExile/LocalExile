@@ -541,7 +541,7 @@ public sealed partial class MercenaryModule
             await SendEncounterDetails(player, run, talkBuild);
         await Send(player, InstanceWaypoints.OpenUi(MercenaryWire.TalkPanelKind, id), $"0x007b mercenary 0x{id:x} panel");
         await Privately(player, () => SendWorldRecord(player, id,
-            MercenaryWire.Mark(id, 0, 0, MercenaryWire.TalkValue), $"0x0285 mercenary 0x{id:x} talk mark"));
+            InstanceEntities.CallFunction(id, MercenaryWire.TalkFunction), $"0x0285 mercenary 0x{id:x} talk mark"));
         if (first)
         {
             await SetStates(player, id, MercenaryWire.TalkStates, "(1, 0, 1, 1): its panel is open");
@@ -682,7 +682,7 @@ public sealed partial class MercenaryModule
                 uint id = run.Body;
                 if (step == 0)
                     await Everyone(player, member => SendWorldRecord(member, id,
-                        MercenaryWire.Mark(id, 0, 0, MercenaryWire.CountdownValue),
+                        InstanceEntities.CallFunction(id, MercenaryWire.CountdownFunction),
                         $"0x0285 mercenary 0x{id:x} countdown mark"));
                 else if (step == 1) await SetStates(player, id, MercenaryWire.QuietStates, "(7, 0, 0, 1): the countdown");
                 else if (!await StartDuel(player, run))

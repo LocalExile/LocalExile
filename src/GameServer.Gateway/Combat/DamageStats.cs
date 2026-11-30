@@ -13,6 +13,16 @@ public static class DamageStats
 
     public static double ElementalMore(int percent) => Math.Max(0, 1 + percent / 100d);
 
+    public static double EssenceLowLifeMore(Func<uint, int> get) =>
+        get(Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife) is int bonus and not 0
+            && get(Stat.OnLowLife) != 0 ? Math.Max(0, 1 + bonus / 100d) : 1;
+
+    public static double EssenceSkillDotMore(DamageType type, Func<uint, int> get) =>
+        Math.Max(0, 1 + get(Stat.EssenceSupportDamageOverTimePlusPctFinal) / 100d)
+        * ((DamageTypes.HistoryOf(type) & DamageTypeHistory.Elemental) != 0
+            ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1)
+        * EssenceLowLifeMore(get);
+
     // Arcane Might: transfer increased/reduced spell damage into the attack's increased bucket at the strongest grant's
     // ratio (ArcaneMight: the flag, the 150% keystone, the actor/skill ratios, the wand-only and retaliation-only ones),
     // retaining half-percent values; spell-only more multipliers and speed never enter this contribution.
