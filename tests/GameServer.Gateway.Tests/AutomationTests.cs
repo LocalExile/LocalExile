@@ -30,6 +30,39 @@ public sealed class AutomationTests
     }
 
     [Fact]
+    public async Task Tide_Caller_triggers_on_elemental_aura_activation_only()
+    {
+        var clock = new ManualClock(10);
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.ProjectileRuntimeState = fixture.Session;
+        player.Character.DescendancyNodes.Add(17080); // Tide Caller
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            fixture.Equip(("Anger", 1));
+            var skills = Game.GemSkillEffects(player);
+            var anger = skills.Single(g => Program.Skills.EffectId(g.Effect) == "Anger");
+            var torrent = skills.Single(g => Program.Skills.EffectId(g.Effect) == "BrineTorrent");
+            Assert.True(await ManualCastInstant(player, anger.Id, (100, 100)));
+            Assert.Equal(torrent.Id, player.CooldownSources[torrent.Effect]);
+            int key = Game.CooldownKey(player, torrent.Effect, torrent.Id);
+            var cooldown = player.SingleUseCooldowns[key];
+            int version = cooldown.UseVersion;
+            clock.At = player.SkillReadyAt[key] + 10;
+            Assert.True(await ManualCastInstant(player, anger.Id, (100, 100)));
+            Assert.False(player.Auras.ContainsKey(anger.Id));
+            Assert.Equal(version, cooldown.UseVersion);
+        }
+        finally
+        {
+            clock.Release();
+            Game.AreaUpdateContext.Value = previous;
+        }
+    }
+
+    [Fact]
     public async Task Standalone_instant_spells_work_manually_with_retail_mechanics()
     {
         var clock = new ManualClock(10);

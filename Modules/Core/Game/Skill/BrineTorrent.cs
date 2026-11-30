@@ -45,9 +45,14 @@ public static partial class Game
         if (!skills.IsSpell(effect) || !(skills.HasType(effect, "Fire") || skills.HasType(effect, "Cold") || skills.HasType(effect, "Lightning"))
             || skills.HasType(effect, "Triggered") || skills.HasType(effect, "InbuiltTrigger") || IsTotemSkill(player, cast))
             return;
+        TriggerBrineTorrent(player, aim, acceptedAt);
+    }
 
+    static void TriggerBrineTorrent(Player player, (int X, int Y) aim, double acceptedAt)
+    {
         using var mutation = ProjectileMutation(player, advance: false);
         if (!BrineSourceActive(player) || player.Paused || InTown(player)) return;
+        var skills = SkillsFor(player);
         var torrent = GemSkillEffects(player).FirstOrDefault(g => skills.EffectId(g.Effect) == BrineTorrentEffect);
         if (torrent.Id == 0 || GemSkillInstanceDisabled(player, torrent.Effect, torrent.Id, triggered: true) is not null)
             return;
