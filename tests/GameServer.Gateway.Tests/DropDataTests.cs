@@ -36,6 +36,33 @@ public sealed class DropDataTests
     }
 
     [Fact]
+    public void Disabled_divination_cards_cannot_reenter_drop_pools_through_overlays()
+    {
+        const string prefix = "Metadata/Items/DivinationCards/DivinationCard";
+        string[] disabled = [prefix + "BrokenPromises", prefix + "ParasiticPassengers", prefix + "MagnumOpus"];
+        string enabled = prefix + "RainOfChaos";
+        var provider = new DropDataProvider();
+        GameDataDrops.Reload(GameData.Store!, provider);
+        using var overlay = provider.RegisterOverlays(nameof(Disabled_divination_cards_cannot_reenter_drop_pools_through_overlays),
+            disabled.Select(id => new DropPoolEntry(DropPoolCategory.DivinationCard, id, 100)
+            {
+                Sources = DropSourceMask.MonsterKill | DropSourceMask.Strongbox,
+            }));
+        var drops = new ItemDrops(Program.Items, dropData: provider);
+        var weights = new DropWeights();
+        foreach (var item in Program.Items.All.Where(item => item.Class == "DivinationCard"))
+            weights.Items[item.Id] = 0;
+        foreach (string id in disabled) weights.Items[id] = 1;
+
+        var random = new Random(1);
+        Assert.Null(drops.Card(random, 83, weights, DropContext.MonsterKill(MonsterRarity.Normal)));
+        Assert.Null(drops.Card(random, 83, weights, DropContext.Strongbox()));
+
+        weights.Items[enabled] = 1;
+        Assert.Equal(enabled, drops.Card(random, 83, weights, DropContext.Strongbox())?.Type.Id);
+    }
+
+    [Fact]
     public void HardMode_drops_include_atlas_maps()
     {
         var ruthless = new League("Ruthless", "Standard", false, false) { DataSet = "HardMode" };
