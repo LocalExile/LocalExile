@@ -102,7 +102,11 @@ public sealed partial class UltimatumModule : IModule
     Live? Of(Player p)
     {
         if (stopped || p.Instance is not { } instance) return null;
-        if (runs.TryGetValue(instance, out var run)) return run;
+        return runs.TryGetValue(instance, out var run) ? run : Restore(instance);
+    }
+
+    Live? Restore(InstanceState instance)
+    {
         if (!instance.ContentState.TryGetValue(StateKey, out string? json)) return null;
         Kept? saved;
         try { saved = JsonSerializer.Deserialize<Kept>(json); }
@@ -117,8 +121,12 @@ public sealed partial class UltimatumModule : IModule
     static IReadOnlyDictionary<uint, int> Stats(Player p) => p.Instance.KeptAreaStats ?? AreaLeagueStats(p);
     static int S(Player p, string id) => Stats(p).GetValueOrDefault(Stat.Of(id));
     static bool FaridunModifiers(Player p) => Stats(p).GetValueOrDefault(Stat.MapUltimatumFaridunSpecialModifiersEnabled) > 0;
-    static IEnumerable<Player> Clients(Player p) => InGame.Keys.Where(peer => ReferenceEquals(peer.Instance, p.Instance)
-        && peer.HasClient && peer.Connection.PlayerSent && !peer.LeavingArea && !peer.Closed);
+    static IEnumerable<Player> Clients(Player p)
+    {
+        if (p.HasClient && p.Instance.Player(p.Id) is not null) yield return p;
+        foreach (var peer in p.Instance.PlayersExcept(p.Id))
+            if (peer.HasClient && ReferenceEquals(peer.Instance, p.Instance)) yield return peer;
+    }
     static bool Owner(Player p, Live run) => CharacterName(p) == run.Owner;
     static bool Active(Player p, Live live) => live.Party.Find(CharacterName(p))?.Status == UltimatumParty.Status.Active;
     static IEnumerable<Player> Challengers(Player p, Live live) => Clients(p).Where(peer => Active(peer, live));
@@ -386,9 +394,12 @@ public sealed partial class UltimatumModule : IModule
 
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
 
-    async Task Tick(Player p)
+    Task Tick(Player p) => Of(p) is { Run.Current: UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Fighting } live
+        ? TickActive(p, live) : Task.CompletedTask;
+
+    async Task TickActive(Player p, Live live)
     {
-        if (Of(p) is not { } live || Challengers(p, live).MinBy(peer => peer.Id) is not { } driver
+        if (Challengers(p, live).MinBy(peer => peer.Id) is not { } driver
             || !ReferenceEquals(driver, p) || !await live.Gate.WaitAsync(0)) return;
         try
         {
