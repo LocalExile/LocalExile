@@ -518,6 +518,7 @@ public static partial class Game
         // Dual wielding: this use's hand (AttackHands, from the client's sequence) gives its weapon, time and hit.
         var hand = DefaultAttackHand(player, use.Sequence);
         var weapon = HandWeapon(player, hand);
+        var mjolner = CaptureMjolnerTriggers(player, use.SkillId, hand, weapon);
         var weaponContactSource = SkeletonWeaponContactSource(player, hand, weapon.LocalSources);
         string handNote = HandNote(player, hand);
         string? ordinaryProjectile = OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true));
@@ -906,6 +907,7 @@ public static partial class Game
                 }
                 if (!raged) raged = RageOnHitWithWeaponLocked(player, attack: true, melee: weapon.Melee, critical, weapon.ItemClass, target: m);
                 if (weapon.ItemClass is not null) RecordWeaponContactLocked(player, at, weaponContactSource);
+                if (mjolner is not null) ReleaseMjolnerTriggers(player, mjolner, m, at);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 if (player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
@@ -4698,6 +4700,7 @@ public static partial class Game
         LeechSources? leech = null;
         bool weaponAttack = false;
         Item? weaponContactSource = null, secondWeaponContactSource = null;
+        MjolnerTrigger[]? mjolner = null;
         PlayerSkillSource? goreShockwave = null;
         TinctureKillBonus? tinctureKill = null;
         IReadOnlyDictionary<uint, int>? weaponLocal = null;
@@ -4850,6 +4853,10 @@ public static partial class Game
                         var offInputs = bothOff is not null
                             ? SupportedHitInputsFor(player, skillId, weapon: bothOff, charges: discharge?.Charges, capturedGem: admittedGem, area: hitArea)
                             : null;
+                        if (ownerContact && weaponAttack && !capturedInputs.Secondary)
+                            mjolner = retainedAttack is null
+                                ? CaptureMjolnerTriggers(player, skillId, hand, sourceWeapon, offInputs is null ? null : bothOff)
+                                : retainedAttack.MjolnerTriggers;
                         if (weaponAttack && offInputs is not null)
                         {
                             secondWeaponContactSource = SkeletonWeaponContactSource(player, AttackHand.Off, bothOff?.LocalSources);
@@ -5319,6 +5326,7 @@ public static partial class Game
                         if (ownerContact && weaponAttack)
                         {
                             RecordWeaponContactLocked(player, at, weaponContactSource, secondWeaponContactSource);
+                            if (mjolner is not null) ReleaseMjolnerTriggers(player, mjolner, m, at);
                             if (critical)
                             {
                                 ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);

@@ -618,6 +618,10 @@ public static partial class Game
                 required: trackTrajectoryDamage, extraIncreased: exertedIncreased, forMarkedTarget: true),
             MirageSource = totem is null && Own(Stat.SupportMirageArcherBaseDuration) > 0 ? SupportedSkill(player, skillId) : null,
             CriticalTrigger = spell ? null : CaptureCriticalTriggerSource(player, skillId),
+            MjolnerTriggers = weaponAttack && hitInputs is { Attack: true, Secondary: false }
+                && attackSource is not null && totem is null && !fromMirage
+                ? CaptureMjolnerTriggers(player, skillId, swingHand, attackSource,
+                    swingHand == AttackHand.Both ? OffhandWeaponFor(player) : null) : null,
             KineticFluxDriver = !spell && totem is null && from is null && sacrifice?.Triggered != true
                 && (Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnCriticalStrikePct) > 0
                     || Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnKillPct) > 0) ? admittedGem : null,

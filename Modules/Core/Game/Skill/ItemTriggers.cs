@@ -1,3 +1,5 @@
+using GameServer.Core.World;
+
 public static partial class Game
 {
     /// <summary>
@@ -47,6 +49,41 @@ public static partial class Game
         [.. GemSkillEffects(player).Select(s => new LinkedSpell(s.Id, SupportedSkill(player, s.Id)))
             .Where(s => s.Gem.Host == host && TriggeredSpellExecutable(player, s.Skill, s.Gem)
                 && s.Gem.Supports.Any(trigger => SupportHas(trigger, spellFlag)))];
+
+    internal sealed record MjolnerTrigger(LinkedTriggerSource Source, int Chance);
+
+    static MjolnerTrigger[]? CaptureMjolnerTriggers(Player player, ushort skill, AttackHand hand,
+        SkillCatalog.Unarmed weapon, SkillCatalog.Unarmed? secondWeapon = null)
+    {
+        var first = Capture(hand == AttackHand.Off ? PlayerInventories.Offhand1 : PlayerInventories.Weapon1, weapon);
+        var second = secondWeapon is null ? null : Capture(PlayerInventories.Offhand1, secondWeapon);
+        if (first is not null && second is not null) return [first, second];
+        return (first ?? second) is { } only ? [only] : null;
+
+        MjolnerTrigger? Capture(byte row, SkillCatalog.Unarmed swinging)
+        {
+            int chance = swinging.LocalSources?.GetValueOrDefault(Stat.LocalUniqueAttacksCastSocketedLightningSpellsPct) ?? 0;
+            if (chance <= 0 || ItemsOf(player).Items(row).FirstOrDefault() is not { } host || IsInactive(player, host.Id))
+                return null;
+            var spells = CaptureItemTriggeredSpells(player, host.Id, Stat.UniqueMjolnerLightningSpellsTriggered);
+            return spells.Length == 0 ? null
+                : new(new(skill, SupportedSkill(player, skill), spells, player.ProjectileEpoch, CombatLifetime), chance);
+        }
+    }
+
+    static void ReleaseMjolnerTriggers(Player player, MjolnerTrigger[] triggers, SpawnedMonster target, double at)
+    {
+        if (!target.Hostile || target.Invulnerable) return;
+        var session = ProjectilesFor(player);
+        foreach (var trigger in triggers)
+        {
+            var source = trigger.Source;
+            if (!session.Active || !LinkedSourceCurrent(player, source)
+                || !RandomRolls.Chance(trigger.Chance, 100, AreaRng(player))) continue;
+            ReleaseLinkedSpell(player, session, source, "Mjolner", target.Walk.Position(at), at,
+                Stat.UniqueMjolnerLightningSpellsTriggered, rotation: (source.Spells[0].Gem.Host, -1));
+        }
+    }
 
     // Called only after attack accuracy, block and critical confirmation, as ReleaseCriticalTrigger is.
     public static bool ReleaseItemCriticalTrigger(Player player, ProjectileSession session, LinkedTriggerSource[]? sources,

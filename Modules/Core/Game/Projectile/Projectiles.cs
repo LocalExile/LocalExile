@@ -1332,6 +1332,8 @@ public static partial class Game
             if (shot.WeaponAttack && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {
                 RecordWeaponContactLocked(Player, at, shot.SkeletonWeaponContactSource);
+                if (ownHit && !immune && shot.MjolnerTriggers is { } mjolner)
+                    ReleaseMjolnerTriggers(Player, mjolner, target, at);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(Player, shot.SkeletonWeaponContactSource, target, at);
                 if (hit.Value.Life == 0) RecordTinctureKill(target, shot.TinctureKill);
             }
