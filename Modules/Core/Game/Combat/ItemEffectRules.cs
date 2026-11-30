@@ -8,7 +8,7 @@ sealed partial class ItemEffectRules
     internal sealed record MarkRule(uint Stat, bool RareOrUnique, bool RequiresNoMark);
     sealed record OnslaughtRule(uint[] Stats, bool Roll, double Seconds, uint? DurationStat, bool FromRoll);
     readonly List<OnslaughtRule> onKill = [];
-    readonly List<uint> flatLifeOnKill = [], flatManaOnKill = [], flatEnergyShieldOnKill = [];
+    readonly RecoveryPool lifeOnKill = new(), manaOnKill = new(), shieldOnKill = new();
     readonly List<MarkRule> onHit = [];
     readonly HashSet<uint> blockSupportStats = [];
     readonly ConcurrentDictionary<(SkillCatalog Skills, int Effect, int Level), MarkRule[]> grantedMarks = new();
@@ -45,13 +45,16 @@ sealed partial class ItemEffectRules
 
     static readonly RuleTable<GameData.Snapshot, ItemEffectRules> Tables = new();
     internal static ItemEffectRules Current => Tables.GetValue(GameData.Current, static snapshot => new(snapshot));
-    // Restart with Game_EFFECT_RULES=0 to run the original Onslaught path for a comparison.
+    // Restart with Game_EFFECT_RULES=0 to use the original combat effect mappings.
     internal static readonly bool Enabled = Environment.GetEnvironmentVariable("Game_EFFECT_RULES") != "0";
 
     ItemEffectRules(GameData.Snapshot snapshot)
     {
         var charges = new ChargeRuleLists();
         foreach (var row in snapshot.FxRules) Compile(row, charges);
+        lifeOnKill.Compile();
+        manaOnKill.Compile();
+        shieldOnKill.Compile();
         killCharges = charges.Of("kill", Actor.Player);
         hitCharges = charges.Of("hit", Actor.Player);
         whenHitCharges = charges.Of("when_hit", Actor.Player);
@@ -71,17 +74,44 @@ sealed partial class ItemEffectRules
     internal bool TriggersOnBlock(IReadOnlyList<(uint Key, int Value)> stats) =>
         stats.Any(s => s.Value != 0 && blockSupportStats.Contains(s.Key));
 
-    // Read signed amounts at stat build; the kill handler combines them with its other recovery before rounding.
-    internal (int Life, int Mana, int EnergyShield) FlatKillRecovery(Func<uint, int> get)
+    sealed class RecoveryPool
     {
-        int Sum(List<uint> sources)
+        internal readonly List<uint> Flat = [], PerLevel = [], Percent = [];
+        (uint Flat, uint PerLevel)? singleAmounts;
+        uint[] percentages = [];
+
+        internal void Compile()
+        {
+            // A shipped pool has one flat stat and one per-level stat. Read that pair directly on every stat rebuild.
+            if (Flat is [var flat] && PerLevel is [var perLevel]) singleAmounts = (flat, perLevel);
+            percentages = [.. Percent];
+        }
+
+        internal long FlatAtLevel(Func<uint, int> get, int level) => singleAmounts is { } keys
+            ? get(keys.Flat) + (long)level * get(keys.PerLevel)
+            : ActorScale.Saturate(Sum(Flat, get)) + level * Sum(PerLevel, get);
+
+        internal int PercentOfMaximum(Func<uint, int> get) => percentages switch
+        {
+            [var first] => get(first),
+            [var first, var second] => get(first) + get(second),
+            _ => (int)Sum(Percent, get),
+        };
+
+        static long Sum(List<uint> keys, Func<uint, int> get)
         {
             long sum = 0;
-            foreach (uint stat in sources) sum += get(stat);
-            return ActorScale.Saturate(sum);
+            foreach (uint key in keys) sum += get(key);
+            return sum;
         }
-        return (Sum(flatLifeOnKill), Sum(flatManaOnKill), Sum(flatEnergyShieldOnKill));
     }
+
+    // Cache signed amounts at stat build. The kill handler reads the current maximum and rounds once.
+    internal (int Life, int LifePct, int Mana, int ManaPct, int EnergyShield, int EnergyShieldPct)
+        RecoveryOnKill(Func<uint, int> get, int level, bool life, bool shield) => (
+        ActorScale.Saturate(lifeOnKill.FlatAtLevel(get, level)), life ? lifeOnKill.PercentOfMaximum(get) : 0,
+        (int)manaOnKill.FlatAtLevel(get, level), manaOnKill.PercentOfMaximum(get),
+        shield ? (int)shieldOnKill.FlatAtLevel(get, level) : 0, shield ? shieldOnKill.PercentOfMaximum(get) : 0);
 
     internal IReadOnlyList<(int Chance, double Seconds)> OnslaughtRolls(Func<uint, int> get)
     {
