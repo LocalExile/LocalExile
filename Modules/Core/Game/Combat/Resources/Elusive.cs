@@ -73,15 +73,20 @@ public static partial class Game
             state.Clear(); state.Rules = CombatLifetime; state.Epoch = player.ProjectileEpoch;
         }
         state.Source = identity;
-        int Input(uint key) => Get(key);
-        state.Grant = new(Input(ElusiveOnCritical), Input(ElusiveOnKill),
-            Input(Stat.ElusiveEffectPlusPct) + Input(Stat.ElusiveEffectOnSelfPlusPct) + Input(Stat.BuffEffectOnSelfPlusPct),
-            Input(Stat.ElusiveEffectOnSelfPlusPctPerPowerCharge), Input(Stat.LoseAPowerChargeWhenYouGainElusivePctChance),
-            Input(Stat.ElusiveLossRatePlusPct), Input(Stat.ElusiveMinimumEffectPct), Input(Stat.ElusiveTicksUpInsteadForXMs));
+        state.Grant = ElusiveGrantFrom(raw);
         double now = ResourceEffectsTime(player);
         bool running = alive && state.Effect(now) > 0;
         player.ElusiveUntil = running ? now + state.Remaining(now) : 0;
         return WithFlags(flags, ("_while_affected_by_elusive", running), ("_while_elusive", running), ("_while_you_have_elusive", running));
+    }
+
+    static ElusiveGrant ElusiveGrantFrom(IReadOnlyDictionary<uint, int> raw)
+    {
+        int Input(uint key) => GolemStat(raw, key);
+        return new(Input(ElusiveOnCritical), Input(ElusiveOnKill),
+            Input(Stat.ElusiveEffectPlusPct) + Input(Stat.ElusiveEffectOnSelfPlusPct) + Input(Stat.BuffEffectOnSelfPlusPct),
+            Input(Stat.ElusiveEffectOnSelfPlusPctPerPowerCharge), Input(Stat.LoseAPowerChargeWhenYouGainElusivePctChance),
+            Input(Stat.ElusiveLossRatePlusPct), Input(Stat.ElusiveMinimumEffectPct), Input(Stat.ElusiveTicksUpInsteadForXMs));
     }
 
     public static bool TryGainElusiveLocked(Player player, bool critical, bool kill, double now, Random? random = null) =>
@@ -109,8 +114,15 @@ public static partial class Game
     static void GrantVaalElusiveLocked(Player player)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
-        CharacterStatSources(player); // Qualify the existing Elusive and refresh its character-wide modifiers.
+        var raw = CharacterStatSources(player).Stats;
         var state = ElusiveOf(player);
+        if (!ReferenceEquals(state.Rules, CombatLifetime) || state.Epoch != player.ProjectileEpoch)
+        {
+            state.Clear();
+            state.Rules = CombatLifetime;
+            state.Epoch = player.ProjectileEpoch;
+        }
+        state.Grant = ElusiveGrantFrom(raw);
         double now = ResourceEffectsTime(player);
         if (state.Effect(now) > 0) return;
         if (StartElusiveLocked(player, state, now, AreaRng(player), null, fromVaalUse: true))
