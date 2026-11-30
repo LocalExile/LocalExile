@@ -30,7 +30,7 @@ public sealed class VillageShippingService(IOperationsHost host)
     };
 
     // Exact match to town-idle's VillageTownState.ShipCargoBlob.
-    sealed record ShipCargoBlob(uint[] Exports, uint Elapsed, uint Total);
+    sealed record ShipCargoBlob(uint[] Exports, uint Elapsed, uint Total, double? ElapsedSec = null);
 
     static readonly string[] CommonCurrencyNames =
     [
@@ -54,17 +54,19 @@ public sealed class VillageShippingService(IOperationsHost host)
         "Mirror Shard",
     ];
 
-    public static string SerializeCargoBlob(uint[] exports, uint elapsed, uint total)
+    public static string SerializeCargoBlob(uint[] exports, uint elapsed, uint total, double? elapsedSec = null)
     {
         var arr = new uint[OperationsData.ExportCount];
         Array.Copy(exports, arr, Math.Min(exports.Length, arr.Length));
-        return JsonSerializer.Serialize(new ShipCargoBlob(arr, elapsed, total), JsonOpts);
+        return JsonSerializer.Serialize(new ShipCargoBlob(arr, elapsed, total, elapsedSec), JsonOpts);
     }
 
-    public static uint[] ParseCargo(string cargoJson)
+    static (uint[] Exports, uint Elapsed, uint Total, double? ElapsedSec) ParseCargoBlob(string cargoJson)
     {
-        var result = new uint[OperationsData.ExportCount];
-        if (string.IsNullOrWhiteSpace(cargoJson)) return result;
+        var exports = new uint[OperationsData.ExportCount];
+        uint elapsed = 0, total = 0;
+        double? elapsedSec = null;
+        if (string.IsNullOrWhiteSpace(cargoJson)) return (exports, elapsed, total, elapsedSec);
         try
         {
             using var doc = JsonDocument.Parse(cargoJson);
@@ -76,26 +78,37 @@ public sealed class VillageShippingService(IOperationsHost host)
                     int i = 0;
                     foreach (var el in ex.EnumerateArray())
                     {
-                        if (i >= result.Length) break;
-                        if (el.TryGetUInt32(out uint v)) result[i] = v;
+                        if (i >= exports.Length) break;
+                        if (el.TryGetUInt32(out uint v)) exports[i] = v;
                         i++;
                     }
                 }
+                if ((doc.RootElement.TryGetProperty("elapsed", out var elProp) || doc.RootElement.TryGetProperty("Elapsed", out elProp))
+                    && elProp.TryGetUInt32(out uint elVal))
+                    elapsed = elVal;
+                if ((doc.RootElement.TryGetProperty("total", out var totProp) || doc.RootElement.TryGetProperty("Total", out totProp))
+                    && totProp.TryGetUInt32(out uint totVal))
+                    total = totVal;
+                if ((doc.RootElement.TryGetProperty("elapsedSec", out var secProp) || doc.RootElement.TryGetProperty("ElapsedSec", out secProp))
+                    && secProp.TryGetDouble(out double secVal) && secVal >= 0.0)
+                    elapsedSec = secVal;
             }
             else if (doc.RootElement.ValueKind == JsonValueKind.Array)
             {
                 int i = 0;
                 foreach (var el in doc.RootElement.EnumerateArray())
                 {
-                    if (i >= result.Length) break;
-                    if (el.TryGetUInt32(out uint v)) result[i] = v;
+                    if (i >= exports.Length) break;
+                    if (el.TryGetUInt32(out uint v)) exports[i] = v;
                     i++;
                 }
             }
         }
         catch { }
-        return result;
+        return (exports, elapsed, total, elapsedSec);
     }
+
+    public static uint[] ParseCargo(string cargoJson) => ParseCargoBlob(cargoJson).Exports;
 
     /// <summary>Exact shipment value formula (<c>0x1424c60e0</c>).</summary>
     public static (ulong BaseValue, double DustMultiplier, ulong ShipmentValue) ComputeShipmentValue(ReadOnlySpan<uint> exportAmounts)
@@ -156,12 +169,16 @@ public sealed class VillageShippingService(IOperationsHost host)
         foreach (var s in snap.Ships)
         {
             if (s.ShipIndex < 0 || s.ShipIndex >= timers.Length) continue;
-            if (s.State == ShipStateSailing && s.ArrivalUtc > s.DepartedUtc)
+            if (s.State == ShipStateSailing)
             {
-                long totalSec = Math.Max(1, s.ArrivalUtc - s.DepartedUtc);
-                long elapsedSec = Math.Clamp((long)nowUtc - s.DepartedUtc, 0, totalSec);
-                var (target, _) = ComputeTravelTime(s.PortId, 0, 1.0);
-                uint elapsedProg = (uint)Math.Clamp((long)Math.Round(target * (elapsedSec / (double)totalSec)), 0, target);
+                var (_, elapsed, total, elapsedSec) = ParseCargoBlob(s.CargoJson);
+                var (defaultTarget, _) = ComputeTravelTime(s.PortId, 0, 1.0);
+                uint target = total > 0 ? total : defaultTarget;
+                uint elapsedProg = total > 0
+                    ? Math.Min(elapsed, target)
+                    : (elapsedSec is double sec && s.ArrivalUtc > s.DepartedUtc
+                        ? (uint)Math.Clamp((long)Math.Round(target * (sec / Math.Max(1L, s.ArrivalUtc - s.DepartedUtc))), 0, target)
+                        : 0u);
                 timers[s.ShipIndex] = new InstanceVillage.TimerState(elapsedProg, target);
             }
             else if (s.State is ShipStateReturned or ShipStateCommandeered)
@@ -243,7 +260,7 @@ public sealed class VillageShippingService(IOperationsHost host)
 
         var settings = host.Settings;
         var (progressTarget, travelSec) = ComputeTravelTime(cmd.PortRow, 0, settings.ShippingSpeedMultiplier);
-        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        long now = host.ClockUtcSeconds;
         long arrival = now + travelSec;
         byte shipJobRow = (byte)(OperationsData.JobShippingFirst + cmd.ShipIndex);
 
@@ -274,7 +291,7 @@ public sealed class VillageShippingService(IOperationsHost host)
 
             int crewPower = crew.Sum(c => OperationsData.WorkerPowerForRank(c.ShipRank));
             int riskPct = ComputeRiskPercent(shipmentValue, cmd.PortRow, crewPower, crew.Count, settings.ShippingRiskMultiplier);
-            string cargoJson = SerializeCargoBlob(cmd.ExportAmounts, 0, progressTarget);
+            string cargoJson = SerializeCargoBlob(cmd.ExportAmounts, 0, progressTarget, 0.0);
             string crewJson = JsonSerializer.Serialize(crew.Select(c => c.Id).ToArray());
 
             var ships = afterSpend.Ships.Where(s => s.ShipIndex != cmd.ShipIndex).ToList();
@@ -450,24 +467,75 @@ public sealed class VillageShippingService(IOperationsHost host)
         await CompleteCommandeeredShipAsync(player, shipIdx, rescueBonus: true);
     }
 
-    /// <summary>Atomically claims arrived voyages and resolves failures, ambushes, quotas, and rewards (never double-resolves).</summary>
+    /// <summary>Atomically claims arrived voyages (strictly via funded progress, never free wall-clock time at 0 treasury)
+    /// and resolves failures, ambushes, quotas, and rewards (never double-resolves).</summary>
     public async Task<bool> TickAsync(Player player, double elapsedSeconds)
     {
         OperationsData.EnsureLoaded();
         var (account, league) = VillageStore.ScopeOf(player);
-        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        long now = host.ClockUtcSeconds;
 
-        // Atomically transition arrived Sailing ships -> ShipStateResolving inside one lock so concurrent ticks cannot double-award.
-        List<VillageStore.ShipRow> arrived = host.MutateSnapshot(account, league, snap =>
+        if (host.UsesAuthoritativeClock)
         {
-            var due = snap.Ships.Where(s => s.State == ShipStateSailing && s.ArrivalUtc > 0 && now >= s.ArrivalUtc).ToList();
-            if (due.Count == 0) return (null, new List<VillageStore.ShipRow>());
-            var dueIds = due.Select(s => s.ShipIndex).ToHashSet();
-            var nextShips = snap.Ships.Select(s => dueIds.Contains(s.ShipIndex) ? s with { State = ShipStateResolving } : s).ToList();
-            return (snap with { Ships = nextShips }, due);
+            host.SimulateToNow(account, league);
+        }
+        else if (host.Settings.GoldBurnRateMultiplier > 0 && host.GetTreasuryGold(account, league) == 0)
+        {
+            return false;
+        }
+
+        // Atomically advance standalone ships (or inspect authoritative funded progress) and transition
+        // arrived Sailing ships -> ShipStateResolving inside one lock so concurrent ticks cannot double-award.
+        var (arrived, advanced) = host.MutateSnapshot<(List<VillageStore.ShipRow> Due, bool Advanced)>(account, league, snap =>
+        {
+            var due = new List<VillageStore.ShipRow>();
+            List<VillageStore.ShipRow>? nextShips = null;
+            bool anyAdvanced = false;
+
+            for (int i = 0; i < snap.Ships.Count; i++)
+            {
+                var s = snap.Ships[i];
+                if (s.State != ShipStateSailing) continue;
+
+                var (exports, elapsedProg, totalProg, elapsedSecOpt) = ParseCargoBlob(s.CargoJson);
+                long totalSec = Math.Max(1L, s.ArrivalUtc > s.DepartedUtc ? s.ArrivalUtc - s.DepartedUtc : 1L);
+                uint target = totalProg > 0 ? totalProg : ComputeTravelTime(s.PortId, 0, 1.0).ProgressTarget;
+                double elapsedSec = elapsedSecOpt ?? (totalProg > 0
+                    ? Math.Clamp((double)elapsedProg / totalProg * totalSec, 0.0, totalSec)
+                    : 0.0);
+
+                if (!host.UsesAuthoritativeClock && elapsedSeconds > 0)
+                {
+                    double nextSec = Math.Min(totalSec, elapsedSec + elapsedSeconds);
+                    uint nextProg = (uint)Math.Clamp((long)Math.Round(target * (nextSec / totalSec)), 0, target);
+                    if (nextSec >= totalSec - 1e-6)
+                    {
+                        nextSec = totalSec;
+                        nextProg = target;
+                    }
+                    elapsedSec = nextSec;
+                    elapsedProg = nextProg;
+                    totalProg = target;
+                    s = s with { CargoJson = SerializeCargoBlob(exports, nextProg, target, nextSec) };
+                    nextShips ??= snap.Ships.ToList();
+                    nextShips[i] = s;
+                    anyAdvanced = true;
+                }
+
+                bool completed = (totalProg > 0 && elapsedProg >= totalProg)
+                    || (s.ArrivalUtc > s.DepartedUtc && elapsedSec >= totalSec - 1e-6);
+                if (!completed) continue;
+
+                due.Add(s);
+                nextShips ??= snap.Ships.ToList();
+                nextShips[i] = s with { State = ShipStateResolving };
+            }
+
+            if (nextShips is null) return (null, (due, false));
+            return (snap with { Ships = nextShips }, (due, anyAdvanced));
         }, persistNow: false);
 
-        if (arrived.Count == 0) return false;
+        if (arrived.Count == 0) return advanced;
 
         foreach (var ship in arrived)
         {
@@ -555,18 +623,22 @@ public sealed class VillageShippingService(IOperationsHost host)
                 var failure = eligible[rng.Next(eligible.Count)];
                 failureRow = failure.Row;
 
-                // Row 18: ShipmentDelayed100% — extend voyage and keep sailing!
+                // Row 18: ShipmentDelayed100% — extend voyage and keep sailing (requiring additional funded time)!
                 if (failure.DelayPercent > 0)
                 {
                     long origDur = Math.Max(60, ship.ArrivalUtc - ship.DepartedUtc);
                     long extra = Math.Max(30, origDur * failure.DelayPercent / 100);
+                    long newTotalDur = origDur + extra;
+                    var (target, _) = ComputeTravelTime(ship.PortId, 0, 1.0);
+                    uint delayedElapsedProg = (uint)Math.Clamp((long)Math.Round(target * (origDur / (double)newTotalDur)), 0, target - 1);
                     host.MutateSnapshot(account, league, snap =>
                     {
                         var ships = snap.Ships.Where(s => s.ShipIndex != ship.ShipIndex).ToList();
                         ships.Add(ship with
                         {
                             State = ShipStateSailing,
-                            ArrivalUtc = now + extra,
+                            ArrivalUtc = ship.DepartedUtc + newTotalDur,
+                            CargoJson = SerializeCargoBlob(cargo, delayedElapsedProg, target, origDur),
                             EventId = failure.Row,
                             RiskPercent = 0, // Do not re-roll failure after delay
                         });

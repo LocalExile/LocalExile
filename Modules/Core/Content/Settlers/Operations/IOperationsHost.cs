@@ -26,6 +26,21 @@ public interface IOperationsHost
 {
     SettlersSettings Settings { get; }
 
+    /// <summary>Authoritative UTC timestamp in seconds (respects <c>VillageTownService.ClockUtcSeconds</c> when bridged).</summary>
+    long ClockUtcSeconds => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+    /// <summary>True when backed by <c>VillageTownService</c>'s single-clock wage/offline simulation; false for standalone hosts.</summary>
+    bool UsesAuthoritativeClock => false;
+
+    /// <summary>Advances the authoritative town clock up to <see cref="ClockUtcSeconds"/> (no-op for standalone hosts).</summary>
+    void SimulateToNow(string account, string league) { }
+
+    /// <summary>Drains funded simulation seconds banked for map device <paramref name="deviceIndex"/> by the authoritative town clock.</summary>
+    double ConsumePendingMapSeconds(string account, string league, int deviceIndex) => 0.0;
+
+    /// <summary>Drains funded simulation seconds banked for disenchanting by the authoritative town clock.</summary>
+    double ConsumePendingDisenchantSeconds(string account, string league) => 0.0;
+
     /// <summary>Fast in-memory check whether this town has any active sailing ship, running map device, or active disenchant queue.</summary>
     bool HasActiveWork(string account, string league);
 
@@ -701,16 +716,24 @@ public static class OperationsSubsystem
 
     static async Task OnPlayerEnteredAsync(Player player)
     {
+        // Flush any funded offline catch-up / arrived ships / map runs / disenchants on area enter.
+        await TickOperationsAsync(player, 0.0);
+
         // Only perform village wire syncs in areas where VillageRules (0x9b) is relevant (Kingsmarch, Karui Shores, Hideouts).
         // VillageTownService.SyncFullAsync already sends ships, quotas, and active map names; only refresh reward notice visibility here.
         if (!IsVillageArea(player)) return;
         await Rewards.SyncRewardVisibilityAsync(player);
     }
 
-    /// <summary>Advances Shipping, Mapping, and Disenchanting by <paramref name="elapsedSeconds"/> (online tick or offline catch-up).</summary>
+    /// <summary>Advances Shipping, Mapping, and Disenchanting on the authoritative funded clock (online tick or offline catch-up).</summary>
     public static async Task TickOperationsAsync(Player player, double elapsedSeconds)
     {
-        if (elapsedSeconds <= 0) return;
+        var (account, league) = VillageStore.ScopeOf(player);
+        if (Host.UsesAuthoritativeClock)
+            Host.SimulateToNow(account, league);
+        else if (elapsedSeconds <= 0)
+            return;
+
         bool changed = false;
         changed |= await Shipping.TickAsync(player, elapsedSeconds);
         changed |= await Mapping.TickAsync(player, elapsedSeconds);

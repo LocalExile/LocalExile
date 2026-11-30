@@ -35,7 +35,7 @@ public sealed class VillageMappingService(IOperationsHost host)
     };
 
     // Exact match to town-idle's VillageTownState.MapSummaryBlob.
-    sealed record MapSummaryBlob(uint Elapsed, uint Total, byte F1, byte F2, List<byte> Percents, string CurrentMapName, string? Extra);
+    sealed record MapSummaryBlob(uint Elapsed, uint Total, byte F1, byte F2, List<byte> Percents, string CurrentMapName, string? Extra, double? PendingSec = null);
 
     // Extra run simulation parameters stored cleanly inside MapSummaryBlob.Extra.
     sealed record MapRunExtra(
@@ -59,7 +59,8 @@ public sealed class VillageMappingService(IOperationsHost host)
         int DeathChancePct,
         uint ProgressTarget,
         double ElapsedProgress,
-        double ProgressPerSecond);
+        double ProgressPerSecond,
+        double PendingFundedSeconds = 0.0);
 
     /// <summary>Exact map difficulty % (<c>0x1424c7140</c>).</summary>
     public static int ComputeDifficultyPercent(Item mapItem, int tier, ItemCatalog catalog)
@@ -202,7 +203,7 @@ public sealed class VillageMappingService(IOperationsHost host)
             var dev = snap.MapDevices.FirstOrDefault(d => d.DeviceIndex == cmd.MapDeviceIndex);
             if (dev is null || dev.State != DeviceStateRunning) return (null, false);
             var summary = ParseSummary(dev.SummaryJson);
-            var nextSummary = summary with { CurrentMapName = "", PauseAfterCurrent = false, ElapsedProgress = 0, ProgressTarget = 0 };
+            var nextSummary = summary with { CurrentMapName = "", PauseAfterCurrent = false, ElapsedProgress = 0, ProgressTarget = 0, PendingFundedSeconds = 0 };
             var devices = snap.MapDevices.Where(d => d.DeviceIndex != cmd.MapDeviceIndex).ToList();
             devices.Add(dev with
             {
@@ -368,14 +369,21 @@ public sealed class VillageMappingService(IOperationsHost host)
         await ReleaseKidnappedDeviceAsync(player, account, league, devIdx, rescueBonus: true);
     }
 
-    /// <summary>Advances active map devices in memory (<c>persistNow: false</c>) and flushes SQLite on map completion.</summary>
+    /// <summary>Advances active map devices in memory (<c>persistNow: false</c>) and flushes SQLite on map completion,
+    /// consuming funded online/offline catch-up time bounded by treasury gold from the authoritative town clock.</summary>
     public async Task<bool> TickAsync(Player player, double elapsedSeconds)
     {
         OperationsData.EnsureLoaded();
         var (account, league) = VillageStore.ScopeOf(player);
 
-        if (host.Settings.GoldBurnRateMultiplier > 0 && host.GetTreasuryGold(account, league) == 0)
+        if (host.UsesAuthoritativeClock)
+        {
+            host.SimulateToNow(account, league);
+        }
+        else if (host.Settings.GoldBurnRateMultiplier > 0 && host.GetTreasuryGold(account, league) == 0)
+        {
             return false;
+        }
 
         var snapNow = host.ReadSnapshot(account, league);
         if (snapNow is null) return false;
@@ -385,9 +393,13 @@ public sealed class VillageMappingService(IOperationsHost host)
         bool anyChanged = false;
         foreach (int devIdx in activeDevices)
         {
-            double remaining = elapsedSeconds;
+            double remaining = host.UsesAuthoritativeClock
+                ? host.ConsumePendingMapSeconds(account, league, devIdx)
+                : elapsedSeconds;
+            if (remaining <= 0) continue;
+
             int safety = 0;
-            while (remaining > 0 && safety++ < 12)
+            while (remaining > 0 && safety++ < 16)
             {
                 var step = host.MutateSnapshot<(bool Completed, double Left, DeviceSummary? Summary, VillageStore.MapDeviceRow? Device)>(
                     account,
@@ -482,7 +494,7 @@ public sealed class VillageMappingService(IOperationsHost host)
                 for (int i = 0; i < def.Stats.Count && i < mod.Values.Count; i++)
                     if (def.Stats[i].Id == Stat.MapItemDropQuantityPlusPct) mapIIQ += mod.Values[i];
 
-        long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        long now = host.ClockUtcSeconds;
         long estDurationSec = Math.Max(1, (long)Math.Ceiling(progressTarget / Math.Max(1.0, progressPerSec)));
 
         bool started = host.MutateSnapshot(account, league, snap =>
@@ -869,7 +881,8 @@ public sealed class VillageMappingService(IOperationsHost host)
             (byte)(s.PauseAfterCurrent ? 1 : 0),
             [.. s.CompletionPercents],
             s.CurrentMapName,
-            JsonSerializer.Serialize(extra, JsonOpts));
+            JsonSerializer.Serialize(extra, JsonOpts),
+            s.PendingFundedSeconds > 0 ? s.PendingFundedSeconds : null);
         return JsonSerializer.Serialize(blob, JsonOpts);
     }
 
@@ -901,7 +914,8 @@ public sealed class VillageMappingService(IOperationsHost host)
                     extra?.DeathChancePct ?? 1,
                     blob.Total,
                     extra?.ElapsedProgress ?? blob.Elapsed,
-                    extra?.ProgressPerSecond ?? 100.0);
+                    extra?.ProgressPerSecond ?? 100.0,
+                    blob.PendingSec is > 0 ? blob.PendingSec.Value : 0.0);
             }
             return JsonSerializer.Deserialize<DeviceSummary>(json) ?? DefaultSummary();
         }

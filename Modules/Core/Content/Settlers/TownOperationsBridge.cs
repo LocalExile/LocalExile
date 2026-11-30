@@ -23,10 +23,62 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
 
     public SettlersSettings Settings => SettingsOverride?.Invoke() ?? SettlersModule.Settings;
 
+    public long ClockUtcSeconds => VillageTownService.ClockUtcSeconds();
+
+    public bool UsesAuthoritativeClock => true;
+
     VillageTownState StateFor(string account, string league) =>
         VillageTownService.GetState(account, league, _dbOverride);
 
     public void Clear() => _dirty.Clear();
+
+    public void SimulateToNow(string account, string league)
+    {
+        var state = StateFor(account, league);
+        long now = ClockUtcSeconds;
+        lock (state.Gate)
+        {
+            if (VillageTownService.SimulateLocked(state, now, Settings))
+            {
+                state.Dirty = true;
+                _dirty[state.Scope] = 1;
+                if (now - state.LastSavedUtc >= 60)
+                {
+                    VillageTownService.SaveLocked(state, _dbOverride);
+                    _dirty.TryRemove(state.Scope, out _);
+                }
+            }
+        }
+    }
+
+    public double ConsumePendingMapSeconds(string account, string league, int deviceIndex)
+    {
+        if (deviceIndex is < 0 or >= VillageData.MapDeviceCount) return 0.0;
+        var state = StateFor(account, league);
+        lock (state.Gate)
+        {
+            double sec = state.MapDevices[deviceIndex].PendingFundedSeconds;
+            if (sec <= 0.0) return 0.0;
+            state.MapDevices[deviceIndex].PendingFundedSeconds = 0.0;
+            state.Dirty = true;
+            _dirty[state.Scope] = 1;
+            return sec;
+        }
+    }
+
+    public double ConsumePendingDisenchantSeconds(string account, string league)
+    {
+        var state = StateFor(account, league);
+        lock (state.Gate)
+        {
+            double sec = state.PendingDisenchantSeconds;
+            if (sec <= 0.0) return 0.0;
+            state.PendingDisenchantSeconds = 0.0;
+            state.Dirty = true;
+            _dirty[state.Scope] = 1;
+            return sec;
+        }
+    }
 
     public bool HasActiveWork(string account, string league)
     {
@@ -36,8 +88,9 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             for (int i = 0; i < state.Ships.Length; i++)
                 if (state.Ships[i].State == VillageShippingService.ShipStateSailing) return true;
             for (int i = 0; i < state.MapDevices.Length; i++)
-                if (state.MapDevices[i].State == VillageMappingService.DeviceStateRunning) return true;
-            if (state.DisenchantQueue.Count > 0) return true;
+                if (state.MapDevices[i].State == VillageMappingService.DeviceStateRunning
+                    || state.MapDevices[i].PendingFundedSeconds > 0.0) return true;
+            if (state.DisenchantQueue.Count > 0 || state.PendingDisenchantSeconds > 0.0) return true;
             return false;
         }
     }
@@ -305,23 +358,13 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
     }
 
     /// <summary>
-    /// Hooked to <see cref="VillageTownService.OnSimulateTick"/> (called inside <see cref="VillageTownState.Gate"/>)
-    /// to keep live sailing ship countdown timers in <c>0x1424c7c10</c> progress units (<c>((dist/20) + 100) * 6000</c>)
-    /// in memory without forcing a per-second SQLite write (<c>DepartedUtc</c>/<c>ArrivalUtc</c> are already persisted).
+    /// Advances sailing ship countdown timers in <c>0x1424c7c10</c> progress units (<c>((dist/20) + 100) * 6000</c>)
+    /// strictly by <paramref name="productiveSeconds"/> (bounded by treasury gold — never wall clock) in memory
+    /// without forcing a per-second SQLite write.
     /// </summary>
     public bool OnSimulateTickLocked(VillageTownState state, double productiveSeconds, long nowUtc)
     {
-        for (int i = 0; i < state.Ships.Length; i++)
-        {
-            var s = state.Ships[i];
-            if (s.State != VillageShippingService.ShipStateSailing || s.ArrivalUtc <= s.DepartedUtc) continue;
-            long totalSec = Math.Max(1, s.ArrivalUtc - s.DepartedUtc);
-            long elapsedSec = Math.Clamp(nowUtc - s.DepartedUtc, 0, totalSec);
-            uint target = VillageShippingService.ComputeTravelTime(s.PortRow, 0, 1.0).ProgressTarget;
-            uint elapsedProg = (uint)Math.Clamp((long)Math.Round(target * (elapsedSec / (double)totalSec)), 0, target);
-            s.TimerTotal = target;
-            s.TimerElapsed = elapsedProg;
-        }
+        VillageTownService.AdvanceSailingShipsLocked(state, productiveSeconds);
         return false;
     }
 }

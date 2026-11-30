@@ -207,7 +207,8 @@ public static class VillageTownService
             }
 
             double nextDepleteDt = EarliestInputDepletionSecondsLocked(state, settings);
-            double stepDt = Math.Min(maxAffordableDt, nextDepleteDt);
+            double nextShipArrivalDt = EarliestShipArrivalSecondsLocked(state);
+            double stepDt = Math.Min(maxAffordableDt, Math.Min(nextDepleteDt, nextShipArrivalDt));
             if (stepDt <= 1e-6)
             {
                 if (treasuryRunsOut)
@@ -241,6 +242,10 @@ public static class VillageTownService
 
             if (VillageWorkersAndEconomy.SimulateProductionLocked(state, stepDt, settings))
                 changed = true;
+            if (AdvanceSailingShipsLocked(state, stepDt))
+                changed = true;
+            if (AccumulateFundedOperationSecondsLocked(state, stepDt))
+                changed = true;
 
             totalProductiveSeconds += stepDt;
             remainingDt -= stepDt;
@@ -249,7 +254,7 @@ public static class VillageTownService
                 break;
         }
 
-        // Notify sibling operations (shipping, mapping, disenchanting) on the same authoritative clock & cutoff.
+        // Notify external simulation callbacks on the same authoritative clock & cutoff.
         if (OnSimulateTick is { } tickHandlers)
         {
             foreach (Func<VillageTownState, double, long, bool> handler in Delegate.EnumerateInvocationList(tickHandlers))
@@ -264,6 +269,83 @@ public static class VillageTownService
         }
 
         return changed;
+    }
+
+    /// <summary>
+    /// Advances sailing ships by <paramref name="fundedSeconds"/> (bounded by treasury gold / wage burn),
+    /// updating <see cref="TownShip.ElapsedSeconds"/> and <c>0x1424c7c10</c> progress units (<c>TimerElapsed</c>/<c>TimerTotal</c>).
+    /// Caller must hold <see cref="VillageTownState.Gate"/>.
+    /// </summary>
+    public static bool AdvanceSailingShipsLocked(VillageTownState state, double fundedSeconds)
+    {
+        if (fundedSeconds <= 0.0) return false;
+        bool changed = false;
+        for (int i = 0; i < state.Ships.Length; i++)
+        {
+            var s = state.Ships[i];
+            if (!s.IsAtSea) continue;
+            double totalSec = s.TotalVoyageSeconds;
+            uint target = Operations.VillageShippingService.ComputeTravelTime(s.PortRow, 0, 1.0).ProgressTarget;
+            double nextElapsed = Math.Min(totalSec, s.ElapsedSeconds + fundedSeconds);
+            uint elapsedProg = (uint)Math.Clamp((long)Math.Round(target * (nextElapsed / totalSec)), 0, target);
+            if (nextElapsed >= totalSec - 1e-6)
+            {
+                nextElapsed = totalSec;
+                elapsedProg = target;
+            }
+            if (Math.Abs(nextElapsed - s.ElapsedSeconds) > 1e-9 || s.TimerElapsed != elapsedProg || s.TimerTotal != target)
+            {
+                s.ElapsedSeconds = nextElapsed;
+                s.TimerTotal = target;
+                s.TimerElapsed = elapsedProg;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    static bool AccumulateFundedOperationSecondsLocked(VillageTownState state, double fundedSeconds)
+    {
+        if (fundedSeconds <= 0.0) return false;
+        bool changed = false;
+        for (int i = 0; i < state.MapDevices.Length; i++)
+        {
+            var d = state.MapDevices[i];
+            if (!d.IsRunning) continue;
+            d.PendingFundedSeconds += fundedSeconds;
+            changed = true;
+        }
+        if ((state.DisenchantQueue.Count > 0 || state.DisenchantTotal > 0) && HasActiveDisenchanterLocked(state))
+        {
+            state.PendingDisenchantSeconds += fundedSeconds;
+            changed = true;
+        }
+        return changed;
+    }
+
+    static double EarliestShipArrivalSecondsLocked(VillageTownState state)
+    {
+        double earliest = double.PositiveInfinity;
+        for (int i = 0; i < state.Ships.Length; i++)
+        {
+            var s = state.Ships[i];
+            if (!s.IsAtSea) continue;
+            double rem = s.TotalVoyageSeconds - s.ElapsedSeconds;
+            if (rem <= 1e-6) return 0.001;
+            if (rem < earliest) earliest = rem;
+        }
+        return earliest;
+    }
+
+    static bool HasActiveDisenchanterLocked(VillageTownState state)
+    {
+        for (int i = 0; i < state.Workers.Count; i++)
+        {
+            var w = state.Workers[i];
+            if (w.Status == 0 && w.AssignedJobRow == VillageData.JobDisenchanting)
+                return true;
+        }
+        return false;
     }
 
     static double EarliestInputDepletionSecondsLocked(VillageTownState state, SettlersSettings settings)

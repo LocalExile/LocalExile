@@ -256,6 +256,7 @@ public static class KaruiShoresIntro
         if (option.Category is "VillageManageTown" or "VillageRecruitment" or "VillageShipping" or "VillageDisenchanting")
         {
             await VillageTownService.TickPlayerAsync(player);
+            await Operations.OperationsSubsystem.TickOperationsAsync(player, 0.0);
             await VillageTownService.SyncStateAsync(player);
             return false; // Let NpcScripts.EndTalkScript send 0x007b for the exact screen!
         }
