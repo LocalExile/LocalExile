@@ -98,9 +98,9 @@ public static class AreaTransitionCatalog
                     continue;
                 }
                 var entry = usable[0];
-                var type = Resolve(o.ObjectType, what, notes, out var sm);
+                var type = Resolve(o.ObjectType, what, notes, out var sm, out var tr);
                 placed.Add(new AreaTransitionObject(o.X, o.Y, destinations[0], o.Model, Rotation: o.Rotation, Height: o.Z,
-                    Type: type) { SourceType = o.ObjectType, QuestSource = GateSource(id, entry), StateMachine = sm });
+                    Type: type) { SourceType = o.ObjectType, QuestSource = GateSource(id, entry), StateMachine = sm, Transitionable = tr });
                 notes.Add($"{what} → {entry.Destination} (captured, topology {best?.Id})");
             }
             // Gates no topology names lead within the area: a map's boss room has a pair (MapBeach2 boss_1.arm: points
@@ -110,9 +110,9 @@ public static class AreaTransitionCatalog
                 for (int i = 0; i < 2; i++)
                 {
                     var (o, other) = (local[i], local[1 - i]);
-                    var localType = Resolve(o.ObjectType, $"{o.Model?.Split('/')[^1]} at ({o.X}, {o.Y})", notes, out var localSm);
+                    var localType = Resolve(o.ObjectType, $"{o.Model?.Split('/')[^1]} at ({o.X}, {o.Y})", notes, out var localSm, out var localTr);
                     placed.Add(new AreaTransitionObject(o.X, o.Y, hash, o.Model, Rotation: o.Rotation, Height: o.Z,
-                        Type: localType) { TeleportTo = (other.X, other.Y), SourceType = o.ObjectType, StateMachine = localSm });
+                        Type: localType) { TeleportTo = (other.X, other.Y), SourceType = o.ObjectType, StateMachine = localSm, Transitionable = localTr });
                     notes.Add($"{o.Model?.Split('/')[^1]} at ({o.X}, {o.Y}): not in topology {best?.Id}, a gate within the area to ({other.X}, {other.Y})");
                 }
             else
@@ -131,9 +131,9 @@ public static class AreaTransitionCatalog
                     notes.Add($"{what}: {(x.Enabled == false ? "disabled" : x.Status)}, not created");
                     continue;
                 }
-                var type = Resolve(x.ObjectType, what, notes, out var sm);
+                var type = Resolve(x.ObjectType, what, notes, out var sm, out var tr);
                 placed.Add(new AreaTransitionObject(g.X, g.Y, x.DestinationHash16.Value, x.Model, Rotation: g.Rotation, Height: g.Z,
-                    Type: type) { SourceType = x.ObjectType, QuestSource = GateSource(id, x), StateMachine = sm });
+                    Type: type) { SourceType = x.ObjectType, QuestSource = GateSource(id, x), StateMachine = sm, Transitionable = tr });
                 notes.Add($"{what} → {x.Destination} (fixed layout, topology {fixedTopology!.Id})");
             }
             if (fixedTopology is null)
@@ -173,10 +173,10 @@ public static class AreaTransitionCatalog
             var (x, y) = itself ? (at.X, at.Y)
                 : ServerLevels.For(id, seed) is { } level ? PortalCell(level.Walk, level.Width, level.Height, at.X, at.Y, at.Rotation)
                 : (at.X + PortalOffset, at.Y);
-            var portalType = Resolve(portal.Type, $"{portal.Type.Split('/')[^1]} at {portal.AtObject.Split('/')[^1]}", notes, out var portalSm);
+            var portalType = Resolve(portal.Type, $"{portal.Type.Split('/')[^1]} at {portal.AtObject.Split('/')[^1]}", notes, out var portalSm, out var portalTr);
             placed.Add(new AreaTransitionObject(x, y, to, itself ? at.Model : null, Rotation: at.Rotation,
                 Type: portalType)
-                { SourceType = portal.Type, QuestSource = source, StateMachine = portalSm });
+                { SourceType = portal.Type, QuestSource = source, StateMachine = portalSm, Transitionable = portalTr });
             notes.Add($"quest portal {portal.Type.Split('/')[^1]} at ({x}, {y}) beside {portal.AtObject.Split('/')[^1]} ({at.X}, {at.Y}) → {portal.To}");
         }
     }
@@ -265,9 +265,9 @@ public static class AreaTransitionCatalog
             if (placed.Any(t => t.SourceType == type)) continue;
             foreach (var o in level.Objects.Concat(level.TileQuestObjects).Where(o => o.Type == type).DistinctBy(o => (o.X, o.Y)))
             {
-                var twinType = Resolve(o.Type, $"{o.Model.Split('/')[^1]} at ({o.X}, {o.Y})", notes, out var twinSm);
+                var twinType = Resolve(o.Type, $"{o.Model.Split('/')[^1]} at ({o.X}, {o.Y})", notes, out var twinSm, out var twinTr);
                 placed.Add(new AreaTransitionObject(o.X, o.Y, hash, o.Model, Rotation: o.Rotation, Height: float.IsNaN(o.Z) ? null : o.Z,
-                    Type: twinType) { SourceType = o.Type, QuestSource = source, StateMachine = twinSm });
+                    Type: twinType) { SourceType = o.Type, QuestSource = source, StateMachine = twinSm, Transitionable = twinTr });
                 notes.Add($"{type.Split('/')[^1]} at ({o.X}, {o.Y}) → {to} (its twin's tile record, quest rule)");
             }
         }
@@ -326,9 +326,9 @@ public static class AreaTransitionCatalog
         {
             string what = $"{o.Model.Split('/')[^1]} at ({o.X}, {o.Y})";
             notes.Add($"{what}: the way into the Labyrinth chosen at the plaza");
-            var labType = Resolve(o.Type, what, notes, out var labSm);
+            var labType = Resolve(o.Type, what, notes, out var labSm, out var labTr);
             yield return new AreaTransitionObject(o.X, o.Y, plaza, o.Model, Rotation: o.Rotation, Height: float.IsNaN(o.Z) ? null : o.Z,
-                Type: labType) { SourceType = o.Type, StateMachine = labSm };
+                Type: labType) { SourceType = o.Type, StateMachine = labSm, Transitionable = labTr };
         }
     }
 
@@ -380,12 +380,12 @@ public static class AreaTransitionCatalog
                         notes.Add($"{what}: entrance{e.Number} ({e.Why}), but the area has {connections.Count} connection(s), not created");
                         break;
                     }
-                    var entranceType = Resolve(o.Type, what, notes, out var entranceSm);
+                    var entranceType = Resolve(o.Type, what, notes, out var entranceSm, out var entranceTr);
                     placed.Add(new AreaTransitionObject(o.X, o.Y, to.Hash16, o.Model, Rotation: o.Rotation, Height: height,
                         Type: entranceType)
                     {
                         SourceType = o.Type, QuestSource = e.Enabled || openDisabled ? null : GateSourceOf(areaId, to.Id),
-                        LayoutDisabled = !e.Enabled && openDisabled, Entrance = e.Number, StateMachine = entranceSm,
+                        LayoutDisabled = !e.Enabled && openDisabled, Entrance = e.Number, StateMachine = entranceSm, Transitionable = entranceTr,
                     });
                     notes.Add($"{what} → {to.Id} (entrance{e.Number}{(e.Enabled ? "" : openDisabled ? "disabled, shown once Izaro's trial is won" : "disabled, gated by a quest")}, {e.Why})");
                     break;
@@ -393,10 +393,10 @@ public static class AreaTransitionCatalog
                     // A Teleport (type 1) labelled with its ClientStrings key; "%areaname%" (or no key) shows the area's name.
                     // A map-side gate into an ExtraTerrainFeatures sub-area names that sub-area's world area (the Sacred
                     // Grove's HarvestLeague), so the client labels it with that area's name; the gate stays within the area.
-                    var teleportType = Resolve(o.Type, what, notes, out var teleportSm);
+                    var teleportType = Resolve(o.Type, what, notes, out var teleportSm, out var teleportTr);
                     placed.Add(new AreaTransitionObject(o.X, o.Y, SubAreaHash(e.FeatureWorldArea) ?? areaHash, o.Model, Rotation: o.Rotation, Height: height,
                         Type: teleportType)
-                        { TeleportTo = target, Kind = 1, Label = LabelHash(e.Label), SourceType = o.Type, LayoutDisabled = !e.Enabled, Feature = e.Feature, StateMachine = teleportSm });
+                        { TeleportTo = target, Kind = 1, Label = LabelHash(e.Label), SourceType = o.Type, LayoutDisabled = !e.Enabled, Feature = e.Feature, StateMachine = teleportSm, Transitionable = teleportTr });
                     notes.Add($"{what}: teleport{e.Number}{(e.Enabled ? "" : "disabled")}{(e.Label is null ? "" : "-" + e.Label)} to ({target.X}, {target.Y}) within the area ({e.Why})");
                     break;
                 case ExitKind.Teleport:
@@ -481,16 +481,15 @@ public static class AreaTransitionCatalog
     static bool UnregisteredTransitionMarker(string type) =>
         type.StartsWith("Metadata/MiscellaneousObjects/AreaTransitionMapMarker", StringComparison.Ordinal);
 
-    /// <summary>The object type to create a tile object with. Types that extend
-    /// AreaTransition with more components or layout marker subtypes that are not registered in the client's
-    /// GameObjectTypeRegister (such as AreaTransitionMapMarker) are created as a plain AreaTransition (same model,
-    /// place and destination): live 2026-10-18, The Mud Flats' Metadata/QuestObjects/WaterCave/WaterCaveAreaTransition
-    /// (adds Transitionable) is read with only AreaTransition's components, so a Transitionable byte in the blob became
-    /// the task count (Buffer Underflow), and without it the component kept state 0 and its post-create event crashed the
-    /// client (0x141df0e19, as for monsters sent state 0). How the real server sets that state is open (08 §5).</summary>
-    static string Resolve(string? type, string what, List<string> notes, out StateMachineData? stateMachine)
+    /// <summary>The object type to create a tile object with. Types whose deserialized components match
+    /// <see cref="AreaTransitionObject.CanSerialize"/> (including trailing <c>StateMachine</c> or <c>Transitionable</c>
+    /// such as <c>WaterCaveAreaTransition</c> and <c>SouthBeachTownEntrance</c>, serialized with a valid 1-based state
+    /// so 0x1421c9060 never underflows at 0x141df0e19) keep their own type; all other subtypes and layout markers
+    /// fall back to plain <c>AreaTransition</c>.</summary>
+    static string Resolve(string? type, string what, List<string> notes, out StateMachineData? stateMachine, out byte? transitionable)
     {
         stateMachine = null;
+        transitionable = null;
         if (type is null or AreaTransitionObject.MetadataPath) return AreaTransitionObject.MetadataPath;
         if (UnregisteredTransitionMarker(type))
         {
@@ -510,19 +509,22 @@ public static class AreaTransitionCatalog
         }
         if (info.Components.Contains("StateMachine"))
             stateMachine = info.StateMachine ?? new StateMachineData([], 0);
+        if (info.Components.Contains("Transitionable"))
+            transitionable = (byte)Math.Clamp(info.TransitionStates, 1, 127);
         return type;
     }
 
-    // The object_types table (scripts/re/ot_components.py --all --json): each type's components and StateMachine defaults.
-    static Dictionary<string, (List<string> Components, StateMachineData? StateMachine)>? ObjectTypes = default!;
+    // The object_types table (scripts/re/ot_components.py --all --json): each type's components, StateMachine defaults, and Transitionable num_states.
+    static Dictionary<string, (List<string> Components, StateMachineData? StateMachine, int TransitionStates)>? ObjectTypes = default!;
 
-    static Dictionary<string, (List<string> Components, StateMachineData? StateMachine)>? LoadObjectTypes()
+    static Dictionary<string, (List<string> Components, StateMachineData? StateMachine, int TransitionStates)>? LoadObjectTypes()
     {
         if (!ClientTables.Has("object_types")) return null;
         var shared = global::ObjectTypes.SharedStates();
         return global::ObjectTypes.All().ToDictionary(
             t => t.Type,
-            t => (global::ObjectTypes.Components(t.Row).ToList(), global::ObjectTypes.StateMachine(t.Row, shared)));
+            t => (global::ObjectTypes.Components(t.Row).ToList(), global::ObjectTypes.StateMachine(t.Row, shared),
+                Math.Max(2, t.Row.IntOrNull("transitionable_num_states") ?? 2)));
     }
 
     /// <summary>Whether an exit the atlas lists is created: a disabled one (its room point is named "…disabled": the game

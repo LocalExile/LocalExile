@@ -359,6 +359,15 @@ public static class InstanceEntities
         return ComponentUpdate(entityId, componentIndex, w.ToArray());
     }
 
+    /// <summary>S→C 0x2bc to a Pointer component: slot 17 (0x1415daf60) jumps to slot 20 (0x141e2fa00), so updates
+    /// carry the creation layout (<see cref="PointerData.Write"/>).</summary>
+    public static byte[] PointerUpdate(uint entityId, byte componentIndex, PointerData pointer)
+    {
+        var w = new BlobWriter();
+        pointer.Write(w);
+        return ComponentUpdate(entityId, componentIndex, w.ToArray());
+    }
+
     public const ushort CallFunctionId = 0x285;
 
     /// <summary>The id of an .ot <c>Functions { name = {...} }</c> entry in S→C 0x285: FNV-1 (offset basis 0, prime
@@ -983,6 +992,11 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
 
     /// <summary>Optional trailing StateMachine component (reader 0x141e42430; 00 00 for zero shared states and timers).</summary>
     public StateMachineData? StateMachine { get; init; }
+    /// <summary>Optional trailing Transitionable component (component index 8, reader 0x1421c8e20, post-create
+    /// 0x1421c9060): 1-based state (1 … num_states). State 0 underflows <c>create_state_N[state - 1]</c> and crashes
+    /// at 0x141df0e19; valid 1-based states serialize cleanly for <c>WaterCaveAreaTransition</c> and
+    /// <c>SouthBeachTownEntrance</c>.</summary>
+    public byte? Transitionable { get; init; }
 
     /// <summary>Components that read data, in the order the client deserializes them for this type (traced live
     /// 2026-10-16: Positioned, BaseEvents (no data), Animated, AreaTransition (live vtable 0x143479f98), Stats,
@@ -999,7 +1013,7 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
         return list.SequenceEqual(ComponentOrder)
             || list.Length == ComponentOrder.Length + 1
                 && list[..ComponentOrder.Length].SequenceEqual(ComponentOrder)
-                && list[^1] == "StateMachine";
+                && list[^1] is "StateMachine" or "Transitionable";
     }
 
     public byte[] Blob()
@@ -1040,6 +1054,7 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
             }
         }
         StateMachine?.Write(w);
+        if (Transitionable is byte t) w.U8((byte)(Math.Max((byte)1, t) & 0x7f));
         w.U8(0);            // tasks
         return w.ToArray();
     }

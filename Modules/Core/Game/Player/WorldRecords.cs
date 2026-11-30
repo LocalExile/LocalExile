@@ -109,6 +109,38 @@ public static partial class Game
     // the frame every client of the area is written), whatever the client's network mode.
     static bool InAreaFrame(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
 
+    /// <summary>Runs a shared world send across <paramref name="members"/> without duplicating records in framed areas:
+    /// when <see cref="Program.ViewOf"/> is null, framed members (<see cref="InAreaFrame"/>) share one <c>Only: null</c>
+    /// delta entry via the first live framed member, while unframed members each receive their own send.</summary>
+    public static async Task SendToAreaMembers(IEnumerable<Player> members, Func<Player, Task> send)
+    {
+        bool framedSent = false;
+        bool scoped = Program.ViewOf.Value is not null;
+        foreach (var member in members)
+        {
+            if (member.Closed || member.LeavingArea) continue;
+            if (!scoped && InAreaFrame(member))
+            {
+                if (framedSent) continue;
+                framedSent = true;
+            }
+            await send(member);
+        }
+    }
+
+    /// <summary>Returns <paramref name="preferred"/> if still live in <paramref name="instance"/>, else any other live
+    /// player in <paramref name="instance"/>, or null if the instance is empty. Prevents delayed shared world removals
+    /// or resets from leaking when the initiating player leaves while guests remain.</summary>
+    public static Player? LiveAreaPlayer(Player preferred, InstanceState instance)
+    {
+        if (!preferred.Closed && !preferred.LeavingArea && ReferenceEquals(preferred.Instance, instance))
+            return preferred;
+        foreach (var peer in instance.PlayersExcept(0))
+            if (!peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance))
+                return peer;
+        return null;
+    }
+
     // A declared single create; its common header is not inferred from an opaque concatenated send.
     // `awaitBirth` holds the producer until the create is written. A presentation object that no later action depends
     // on (a projectile, an effect) does not need that hold: a lockstep create is written at the next frame end, so each
