@@ -78,8 +78,7 @@ public static partial class Game
             if (e.Row == PlayerInventories.Weapon1 && main is null) main = e.Item.Item;
             else if (e.Row == PlayerInventories.Offhand1 && off is null) off = e.Item.Item;
         }
-        bool countsAsDualWield = main is not null && mods is not null
-            && ItemModStats.LocalValue(main, mods, Stat.LocalUniqueCountsAsDualWielding) != 0;
+        bool countsAsDualWield = mods is not null && CountsAsDualWielding(main, mods);
         return new(main, off, countsAsDualWield);
     }
 }

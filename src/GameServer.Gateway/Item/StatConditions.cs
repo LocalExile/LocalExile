@@ -137,6 +137,7 @@ public static class StatConditions
         "%_chance_to_gain_endurance_charge_each_second_while_channelling",
         "wither_area_of_effect_+%_every_second_while_channelling_up_to_+200%",
         "damage_+1%_per_X_strength_when_in_main_hand",
+        "physical_damage_reduction_rating_+1%_per_X_strength_when_in_off_hand",
     };
 
     const string FullShieldSuppression = "spell_damage_%_suppressed_while_on_full_energy_shield";

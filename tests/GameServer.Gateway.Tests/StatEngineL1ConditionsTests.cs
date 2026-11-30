@@ -321,11 +321,13 @@ public sealed class StatEngineL1ConditionsTests
         var localFireMod = FindModWithStat(Stat.UniqueLocalMinimumAddedFireDamageWhenInMainHand);
         var localColdMod = FindModWithStat(Stat.UniqueLocalMinimumAddedColdDamageWhenInOffHand);
         var strMod = FindModWithStat(Stat.DamagePlus1PctPerXStrengthWhenInMainHand);
+        var armourMod = FindModWithStat(Stat.PhysicalDamageReductionRatingPlus1PctPerXStrengthWhenInOffHand);
         Assert.NotNull(chainMod);
         Assert.NotNull(projMod);
         Assert.NotNull(localFireMod);
         Assert.NotNull(localColdMod);
         Assert.NotNull(strMod);
+        Assert.NotNull(armourMod);
 
         var swordBase = Program.Items.Find("Rusted Sword")!;
         var multiWeapon = ItemCatalog.Create(swordBase) with
@@ -339,6 +341,7 @@ public sealed class StatEngineL1ConditionsTests
                 MakeMod(localFireMod!, Stat.UniqueLocalMinimumAddedFireDamageWhenInMainHand, 15),
                 MakeMod(localColdMod!, Stat.UniqueLocalMinimumAddedColdDamageWhenInOffHand, 12),
                 MakeMod(strMod!, Stat.DamagePlus1PctPerXStrengthWhenInMainHand, 8),
+                MakeMod(armourMod!, Stat.PhysicalDamageReductionRatingPlus1PctPerXStrengthWhenInOffHand, 16),
             ],
         };
         var plainSword = ItemCatalog.Create(swordBase);
@@ -355,6 +358,7 @@ public sealed class StatEngineL1ConditionsTests
         Assert.Equal(0, mainSources.GetValueOrDefault(Stat.AttacksNumberOfAdditionalProjectiles));
         Assert.True(mainSources.GetValueOrDefault(Stat.DamagePlusPct) >= 125);
         var mainHandWeapon = Game.WeaponIn(player, Game.ActiveMainHand(player))!;
+        int mainArmour = Game.PoolsFor(player, 1).Armour;
         Assert.True(mainHandWeapon.LocalDamage![DamageType.Fire].Min >= 15);
         Assert.Equal(0, mainHandWeapon.LocalDamage[DamageType.Cold].Min);
 
@@ -371,6 +375,22 @@ public sealed class StatEngineL1ConditionsTests
         var offHandWeapon = Game.WeaponIn(player, Game.ActiveOffHand(player))!;
         Assert.Equal(0, offHandWeapon.LocalDamage![DamageType.Fire].Min);
         Assert.True(offHandWeapon.LocalDamage[DamageType.Cold].Min >= 12);
+        Assert.True(Game.PoolsFor(player, 1).Armour > mainArmour);
+
+        var wings = new UniqueCatalog(catalog).Create("Wings of Entropy", new Random(1805));
+        Assert.NotNull(wings);
+        items.Remove(PlayerInventories.Offhand1, 102);
+        items.Remove(PlayerInventories.Weapon1, 101);
+        items.Put(PlayerInventories.Weapon1, new(101, 0, 0, wings!));
+        Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+        Assert.True(Game.WeaponProfileFor(player).DualWield);
+        Assert.Equal(AttackHand.Main, Game.DefaultAttackHand(player, 2));
+        Assert.Equal(AttackHand.Off, Game.DefaultAttackHand(player, 3));
+        var fireHand = Game.HandWeapon(player, AttackHand.Main).LocalDamage!;
+        var chaosHand = Game.HandWeapon(player, AttackHand.Off).LocalDamage!;
+        Assert.True(fireHand[DamageType.Fire].Min > 0 && chaosHand[DamageType.Chaos].Min > 0);
+        Assert.Equal(0, fireHand[DamageType.Chaos].Max);
+        Assert.Equal(0, chaosHand[DamageType.Fire].Max);
 
         // 3. Nearby Rare/Unique monster, Channelling, Mana flask, and Hit-Regen when hit + zero-alloc check.
         var zombie = Game.Monsters!.Find("Metadata/Monsters/Zombies/Zombie");

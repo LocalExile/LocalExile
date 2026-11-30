@@ -145,11 +145,11 @@ public static partial class Game
     {
         var main = ActiveMainHand(player);
         if (WeaponIn(player, main) is null || main?.Type is not { } mainType) return (true, false);
-        var off = ActiveOffHand(player);
+        var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
         int Own(string name) => Stats.Key(name) is uint key ? skillStats.GetValueOrDefault(key) : 0;
         var allowed = SkillsFor(player).WeaponRestrictions(effect);
         bool mainFits = AttackHands.Fits(mainType.Class, mainType.ClassRow, allowed, Own);
-        bool offFits = WeaponIn(player, off) is not null && off?.Type is { } offType
+        bool offFits = off?.Type is { } offType && SkillsFor(player).WeaponBase(offType.Row) is not null
             && AttackHands.Fits(offType.Class, offType.ClassRow, allowed, Own);
         return (mainFits, offFits);
     }
@@ -168,7 +168,7 @@ public static partial class Game
 
     static int HandWeaponCritical(Player player, AttackHand hand, IReadOnlyDictionary<uint, int>? playerStats)
     {
-        if (hand != AttackHand.Off || OffhandWeaponFor(player) is not { } off || ActiveOffHand(player)?.Type is not { } type)
+        if (hand != AttackHand.Off || OffhandWeaponFor(player) is not { } off || OffHandForAttack(player)?.Type is not { } type)
             return WeaponProfileFor(player, activeSet: true).Critical;
         // The off-hand weapon's sources are already its qualified local stats (WeaponIn), as HandLocalStats gives them.
         var local = off.LocalSources;
