@@ -71,6 +71,8 @@ public static partial class Game
             return "Lightning Warp can only trigger on a hit with the granting weapon";
         if (BowKillSupport(gem) is not null)
             return "this skill can only trigger on a kill with the bow it is socketed in";
+        if (IsKitavaSpell(gem))
+            return "this skill can only trigger when an upfront skill cost meets the helmet's threshold";
         if (GolemStat(gem.Stats, Stat.UniqueMjolnerLightningSpellsTriggered) != 0)
             return "this skill can only trigger on a hit with the item it is socketed in";
         if (GolemStat(gem.Stats, Stat.SkillTriggeredBySnipe) != 0)

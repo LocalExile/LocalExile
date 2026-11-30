@@ -116,8 +116,8 @@ public static partial class Game
         gem.Stats.GetValueOrDefault(Stat.UniqueBowMinionSpellsTriggered) > 0
             ? gem.Supports.FirstOrDefault(s => SupportHas(s, Stat.UniqueBowMinionSpellsTriggered)) : null;
 
-    internal sealed record BowKillSpell(LinkedSpell Spell, GemSourceLifetimes.SourceLifetime Lifetime);
-    internal sealed record BowKillTrigger(BowKillSpell[] Spells, int Chance);
+    internal sealed record SocketedItemTriggerSpell(LinkedSpell Spell, GemSourceLifetimes.SourceLifetime Lifetime);
+    internal sealed record BowKillTrigger(SocketedItemTriggerSpell[] Spells, int Chance);
 
     static BowKillTrigger? CaptureBowKillTrigger(Player player, SkillCatalog.Unarmed? weapon,
         IReadOnlyDictionary<uint, int> playerStats)
@@ -129,11 +129,8 @@ public static partial class Game
         int chance = PlainItemSum(bow.Item, ItemsFor(player).Mods).GetValueOrDefault(chanceStat);
         if (chance <= 0) return null;
 
-        List<BowKillSpell> spells = [];
-        foreach (var spell in CaptureItemTriggeredSpells(player, bow.Id, Stat.UniqueBowMinionSpellsTriggered))
-            if (CaptureGemSourceLifetimeLocked(player, spell.Skill, spell.Gem.Effect) is { } lifetime)
-                spells.Add(new(spell, lifetime));
-        return spells.Count == 0 ? null : new([.. spells], chance);
+        var spells = CaptureStoredItemSpells(player, bow.Id, Stat.UniqueBowMinionSpellsTriggered);
+        return spells.Length == 0 ? null : new(spells, chance);
     }
 
     // Each qualifying bow kill checks all of the bow's socketed minion spells in order.
@@ -145,26 +142,40 @@ public static partial class Game
             || !RandomRolls.Chance(trigger.Chance, 100, AreaRng(player))) return;
         var aim = target.Walk.Position(at);
         bool released = false;
-        foreach (var (spell, lifetime) in trigger.Spells)
-        {
-            bool Current() => session.Active && CurrentGameWork && !player.Paused && player.PendingTransfer is null
-                && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
-                && GemSourceLifetimeCurrentLocked(player, spell.Skill, spell.Gem.Effect, lifetime)
-                && SameTriggerSource(spell.Gem, SupportedSkill(player, spell.Skill));
-            if (!Current() || GemSkillInstanceDisabled(player, spell.Gem.Effect, spell.Skill, triggered: true) is not null
-                || CooldownForSkill(player, spell.Skill) is not { } cooldown) continue;
-            var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current);
-            if (release is null || !TryBeginCooldownUseCore(player, spell.Gem.Effect, cooldown, instant: true, () => { },
-                    out var ticket, null, true, null, spell.Skill, Current,
-                    reserveAttack: false, triggered: true, advanceProjectiles: false)
-                || ticket?.TryExecute(player, spell.Gem.Effect) != true) continue;
-            ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: true);
-            release();
-            if (ticket.Paid is { } cost && (cost.Mana > 0 || cost.Life > 0))
-                session.Enqueue(() => SendSkillCost(player, cost.Life, "Null's Inclination cost"));
-            released = true;
-        }
+        foreach (var spell in trigger.Spells)
+            released |= TryReleaseStoredItemSpell(player, session, spell, aim, "Null's Inclination cost");
         if (released) session.Enqueue(() => SendNativeCooldownRefresh(player));
+    }
+
+    static SocketedItemTriggerSpell[] CaptureStoredItemSpells(Player player, uint host, uint flag)
+    {
+        List<SocketedItemTriggerSpell> spells = [];
+        foreach (var spell in CaptureItemTriggeredSpells(player, host, flag))
+            if (CaptureGemSourceLifetimeLocked(player, spell.Skill, spell.Gem.Effect) is { } lifetime)
+                spells.Add(new(spell, lifetime));
+        return [.. spells];
+    }
+
+    static bool TryReleaseStoredItemSpell(Player player, ProjectileSession session, SocketedItemTriggerSpell source,
+        (int X, int Y) aim, string label, uint targetId = 0)
+    {
+        var (spell, lifetime) = source;
+        bool Current() => session.Active && CurrentGameWork && !player.Paused && player.PendingTransfer is null
+            && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
+            && GemSourceLifetimeCurrentLocked(player, spell.Skill, spell.Gem.Effect, lifetime)
+            && SameTriggerSource(spell.Gem, SupportedSkill(player, spell.Skill));
+        if (!Current() || GemSkillInstanceDisabled(player, spell.Gem.Effect, spell.Skill, triggered: true) is not null
+            || CooldownForSkill(player, spell.Skill) is not { } cooldown) return false;
+        var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, triggerTarget: targetId);
+        if (release is null || !TryBeginCooldownUseCore(player, spell.Gem.Effect, cooldown, instant: true, () => { },
+                out var ticket, null, true, null, spell.Skill, Current,
+                reserveAttack: false, triggered: true, advanceProjectiles: false)
+            || ticket?.TryExecute(player, spell.Gem.Effect) != true) return false;
+        ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: true);
+        release();
+        if (ticket.Paid is { } cost && (cost.Mana > 0 || cost.Life > 0))
+            session.Enqueue(() => SendSkillCost(player, cost.Life, label));
+        return true;
     }
 
     // Called only after attack accuracy, block and critical confirmation, as ReleaseCriticalTrigger is.

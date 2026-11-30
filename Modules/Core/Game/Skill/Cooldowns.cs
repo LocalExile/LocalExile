@@ -138,11 +138,11 @@ public static partial class Game
             addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - nativeCooldown);
         }
         int minimumUses = 0;
-        if (BowKillSupport(supported) is { } bow)
+        if ((BowKillSupport(supported) ?? KitavaCostSupport(supported)) is { } wornTrigger)
         {
-            int triggerCooldown = skills.CooldownMs(bow.Gem.Effect, bow.Gem.Level);
+            int triggerCooldown = skills.CooldownMs(wornTrigger.Gem.Effect, wornTrigger.Gem.Level);
             addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - skills.CooldownMs(effect, supported.Level));
-            minimumUses = skills.CooldownUses(bow.Gem.Effect, bow.Gem.Level);
+            minimumUses = skills.CooldownUses(wornTrigger.Gem.Effect, wornTrigger.Gem.Level);
         }
         if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds, minimumUses) is not { } plan)
             return null;
