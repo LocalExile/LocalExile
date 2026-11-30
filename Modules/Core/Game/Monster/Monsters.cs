@@ -2611,6 +2611,7 @@ public static partial class Game
         (int X, int Y)? projectileAim = null;
         (int X, int Y) stormAim = default;
         (int X, int Y) areaAim = default;
+        (int X, int Y) summonAim = default;
         (int X, int Y) beamOrigin = default, beamAim = default;
         bool walkUp = use is null && !area && !a.InPlace;
         if (!await SendMonsterAction(player, id, m, action, () =>
@@ -2620,6 +2621,7 @@ public static partial class Game
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
             var (from, playerAt) = (order.From, order.Player);
             (beamOrigin, beamAim) = (from, playerAt);
+            summonAim = playerAt;
             // The client-drawn straight mortar retains the action order's aim throughout its windup
             // (141ba7c30 -> 141b6c630). Reacquiring here at release would turn a dodged shot toward the player.
             if (a.Projectile is { Variation: > 0, Lobbed: false }) projectileAim = playerAt;
@@ -2741,7 +2743,7 @@ public static partial class Game
         }
         if (a.Summon is { KeepsAttack: false } summon)
         {
-            await MonsterSummon(player, id, m, summon);
+            await MonsterSummon(player, id, m, summon, summonAim);
             return false;
         }
         if (a.Storm is { } storm)
@@ -2806,7 +2808,7 @@ public static partial class Game
         if (area) { await MonsterAreaContact(player, id, m, a, action, areaRadius, seq); return false; }
         await MonsterContact(player, id, m, action, seq, a);
         if (a.Summon is { KeepsAttack: true } attackSummon && MonsterActionCurrent(player, id, m, action))
-            await MonsterSummon(player, id, m, attackSummon);
+            await MonsterSummon(player, id, m, attackSummon, summonAim);
         // A multi-strike skill's later hits land on the clip's later contact frames, within the same action.
         if (a.Hits > 1 && StanceClipOf(player, m, a, seq) is { } clip)
             for (int hit = 1; hit < a.Hits && clip.ContactFractionAt(hit) is double at; hit++)
@@ -2863,7 +2865,7 @@ public static partial class Game
     // ahead of the summoner towards the player (summon_specific_monsters_in_front_offset); hostile, as their summoner's,
     // and giving no experience or items when the skill says so.
     public static async Task MonsterSummon(Player player, uint id,
-        SpawnedMonster m, SkillCatalog.MonsterSummonInfo summon)
+        SpawnedMonster m, SkillCatalog.MonsterSummonInfo summon, (int X, int Y)? aim = null)
     {
         summon = ResolveMonsterSummon(player, m, summon);
         if (Monsters.Find(summon.Variety.ToString()) is not { Supported: true } variety)
@@ -2878,7 +2880,7 @@ public static partial class Game
         double now = AreaTime(player);
         var (from, playerAt) = (m.Walk.Position(now), player.Walk.Position(now));
         double dx = playerAt.X - from.X, dy = playerAt.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy), ahead = summon.Offset / WorldUnits.PerCell;
-        at = summon.AtTarget ? player.Layout.Near(playerAt)
+        at = summon.AtTarget ? player.Layout.Near(aim ?? playerAt)
             : length < 1 ? from : ((int)Math.Round(from.X + dx / length * ahead), (int)Math.Round(from.Y + dy / length * ahead));
         surplus = SurplusMinionsLocked(player, id, summon, summon.Count);
         expires = now + summon.Lifetime;
