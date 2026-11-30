@@ -238,6 +238,14 @@ public static partial class Game
             session.Enqueue(() => PublishMinionOutcomes(player));
             return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
         }
+        if (player.Area.Monsters.TryGetValue(contact.Target.Id, out var body) && DarkEffigyBodies.TryGetValue(body, out var effigy))
+        {
+            double now = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
+            bool landed = DarkEffigyEnemyHitLocked(effigy, shot.MonsterId, shot.Monster,
+                shot.Attack with { Damage = shot.Attack.Damage.Scale(contact.Multiplier) }, now);
+            session.Enqueue(() => PublishMinionOutcomes(effigy.Owner));
+            return landed ? ProjectileHitResult.Hit : ProjectileHitResult.Miss;
+        }
         if (contact.Target.Id != player.Id)
         {
             var totems = player.Totems.All;
