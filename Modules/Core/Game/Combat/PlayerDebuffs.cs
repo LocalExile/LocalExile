@@ -98,6 +98,10 @@ public static partial class Game
         return false;
     }
 
+    static bool PlayerRejectsCurse(Player player, double now, IReadOnlyDictionary<uint, int> stats) =>
+        PlayerCurseImmunityAt(player, now, stats.GetValueOrDefault) || player.FlaskGrounds.CurseImmune
+        || WitchbaneImmunityActive(player, now);
+
     static async Task ApplyPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
         double seconds, object? holder, bool endsOnDeath = false)
     {
@@ -110,7 +114,7 @@ public static partial class Game
         bool isCurse = curse || row == SilencePlayerBuffRow;
         bool exposure = Array.IndexOf(ExposureBuffRows, row) >= 0;
         var defence = isCurse || exposure ? PlayerStatValues(player) : null;
-        if (holder is null && caster != 0 && curse && !definition.Value.Mark && defence is not null
+        if (holder is null && caster != 0 && caster != player.Id && curse && !definition.Value.Mark && defence is not null
             && defence.GetValueOrDefault(Stat.ReflectHexesChancePct) is > 0 and var reflectChance
             && RandomRolls.Chance(reflectChance, 100, AreaRng(player)))
         {
@@ -128,8 +132,7 @@ public static partial class Game
             else Reflect(player.Area);
         }
         if (defence is not null && (exposure && defence.GetValueOrDefault(Stat.ImmuneToExposure) != 0
-            || isCurse && (PlayerCurseImmunityAt(player, now, defence.GetValueOrDefault) || player.FlaskGrounds.CurseImmune
-                || WitchbaneImmunityActive(player, now)
+            || isCurse && (PlayerRejectsCurse(player, now, defence)
                 || row == SilencePlayerBuffRow && PlayerUnaffectedByCurse(player, defence.GetValueOrDefault, row))))
             return;
         if (exposure && defence?.GetValueOrDefault(Stat.ExposureEffectPlusPct) is int exposureEffect and not 0)
@@ -208,23 +211,39 @@ public static partial class Game
             ? PlayerStatValues(player).GetValueOrDefault(Stat.RemoveXCursesAfterChannellingFor2Seconds) : 0;
     }
 
+    static bool HasGluttonyAura(Player player)
+    {
+        foreach (var aura in player.Auras.Values)
+            if (aura.AffectsSelf && aura.EffectId == GluttonyOfElementsEffect) return true;
+        foreach (var aura in player.ReceivedAuras.Values)
+            if (aura.EffectId == GluttonyOfElementsEffect) return true;
+        return false;
+    }
+
     /// <summary>Each AI step: the debuffs whose time is up end; after an area change the old area's are dropped (the new
     /// instance has none of their looks to remove).</summary>
-    static async Task PlayerDebuffsTick(Player player)
+    internal static async Task PlayerDebuffsTick(Player player)
     {
         double now = AreaTime(player);
         int removeCurses = DueChannelCurseRemoval(player, now);
-        if (!DebuffsOf.TryGetValue(player, out var set) || set.Active.Count == 0) return;
-        bool gluttonyImmune = player.Auras.Values.Any(aura => aura.AffectsSelf && aura.EffectId == GluttonyOfElementsEffect)
-            || player.ReceivedAuras.Values.Any(aura => aura.EffectId == GluttonyOfElementsEffect);
-        List<PlayerDebuff> gone = [];
+        bool selfCurseAura = HasSelfCurseAura(player);
+        if (!DebuffsOf.TryGetValue(player, out var set))
+        {
+            if (!selfCurseAura) return;
+            set = DebuffsOf.GetValue(player, static _ => new());
+        }
+        if (set.Active.Count == 0 && !selfCurseAura) return;
+        bool gluttonyImmune = HasGluttonyAura(player);
+        List<PlayerDebuff>? gone = null;
         bool areaChanged = !ReferenceEquals(set.Area, player.Layout);
         bool dead = player.PlayerLife == 0;
-        foreach (var d in set.Active.Where(d => areaChanged || d.Until <= now || dead && d.EndsOnDeath
-            || gluttonyImmune && PlayerCurseRows.ContainsKey(d.Row)).ToArray())
+        for (int i = set.Active.Count - 1; i >= 0; i--)
         {
-            if (!areaChanged) gone.Add(d);
-            set.Active.Remove(d);
+            var d = set.Active[i];
+            if (!areaChanged && d.Until > now && (!dead || !d.EndsOnDeath)
+                && (!gluttonyImmune || !PlayerCurseRows.ContainsKey(d.Row))) continue;
+            if (!areaChanged) (gone ??= []).Add(d);
+            set.Active.RemoveAt(i);
         }
         if (areaChanged)
         {
@@ -235,15 +254,24 @@ public static partial class Game
         else if (removeCurses > 0)
         {
             // Persistent sources keep their own conditions; this dispels applied, timed curses.
-            PlayerDebuff[] curses = [.. set.Active.Where(debuff => debuff.Holder is null && IsPlayerCurseRow(debuff.Row))
-                .Take(removeCurses)];
-            foreach (var curse in curses) set.Active.Remove(curse);
-            gone.AddRange(curses);
+            for (int i = 0; i < set.Active.Count && removeCurses > 0;)
+            {
+                var debuff = set.Active[i];
+                if (debuff.Holder is null && IsPlayerCurseRow(debuff.Row))
+                {
+                    set.Active.RemoveAt(i);
+                    (gone ??= []).Add(debuff);
+                    removeCurses--;
+                    continue;
+                }
+                i++;
+            }
         }
+        bool selfCursesChanged = StepSelfCurseAuras(player, set, now, selfCurseAura && !gluttonyImmune);
         // The resistances the degeneration is less of can change with anything else the player has.
         RefreshDebuffDegenerationLocked(player, set);
-        if (gone.Count == 0 && !areaChanged) return;
-        await EndPlayerDebuffs(player, set, gone);
+        if (gone is null && !areaChanged && !selfCursesChanged) return;
+        await EndPlayerDebuffs(player, set, gone ?? (IReadOnlyList<PlayerDebuff>)[]);
     }
 
     static bool FlaskMovementImmune(Player player, ushort row, double now) =>
@@ -384,18 +412,32 @@ public static partial class Game
             ? active.Stats : null;
     }
 
+    static readonly (DamageType Type, uint Stat)[] DebuffDegenStats =
+    [
+        (DamageType.Physical, Stat.BasePhysicalDamageTakenPerMinute),
+        (DamageType.Fire, Stat.BaseFireDamageTakenPerMinute),
+        (DamageType.Cold, Stat.BaseColdDamageTakenPerMinute),
+        (DamageType.Lightning, Stat.BaseLightningDamageTakenPerMinute),
+        (DamageType.Chaos, Stat.BaseChaosDamageTakenPerMinute),
+    ];
+
     /// <summary>The debuffs' degeneration, points a second: each type's <c>base_{type}_damage_taken_per_minute</c> over
     /// a minute, less the player's resistance to it (none for physical; nothing of a type the player is immune to).</summary>
     static void RefreshDebuffDegenerationLocked(Player player, PlayerDebuffSet set)
     {
         if (!ReferenceEquals(set.Area, player.Layout)) { player.Degens[set] = 0; return; }
         double now = AreaTime(player), physical = 0, elemental = 0, chaos = 0;
-        var immune = PlayerImmunities(player);
-        foreach (var type in new[] { DamageType.Physical, DamageType.Fire, DamageType.Cold, DamageType.Lightning, DamageType.Chaos })
+        HashSet<DamageType>? immune = null;
+        for (int s = 0; s < DebuffDegenStats.Length; s++)
         {
-            uint stat = Stat.Of($"base_{type.ToString().ToLowerInvariant()}_damage_taken_per_minute");
-            double perMinute = set.Active.Where(d => d.Until > now).Sum(d => (double)d.Stats.GetValueOrDefault(stat));
-            if (perMinute <= 0 || immune.Contains(type)) continue;
+            var (type, stat) = DebuffDegenStats[s];
+            double perMinute = 0;
+            for (int i = 0; i < set.Active.Count; i++)
+                if (set.Active[i].Until > now)
+                    perMinute += set.Active[i].Stats.GetValueOrDefault(stat);
+            if (perMinute <= 0) continue;
+            immune ??= PlayerImmunities(player);
+            if (immune.Contains(type)) continue;
             int extraRes = type == DamageType.Chaos ? PlayerStat(player, Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0;
             double resisted = type == DamageType.Physical ? 0 : Math.Min(MaxResistance(player, type), Resistance(player, type) + extraRes);
             double rate = perMinute / 60 * (1 - resisted / 100.0);

@@ -51,6 +51,18 @@ public sealed partial class Player
             HasSeparatePlayerFixed = !ReferenceEquals(stationary, playerStationary);
             Fixed.AddRange(stationary);
             if (HasSeparatePlayerFixed) PlayerFixed.AddRange(playerStationary);
+            void AddWalkingTotems(Player player)
+            {
+                foreach (var totem in player.Totems.All)
+                {
+                    if (totem.Movement is not { } movement || !totem.Alive(now)) continue;
+                    var p = movement.Path.Position(now);
+                    Monsters.Add((totem.Id, new(p.X, p.Y, totem.BodySize), false));
+                    HasAlliedMinion = true;
+                }
+            }
+
+            AddWalkingTotems(owner);
             // Another player stands where its own walk has it: every client runs the same player from the same orders.
             foreach (var peer in owner.Instance?.PlayersExcept(owner.Id) ?? [])
                 if (peer.PlayerLife > 0 && peer is { } other)
@@ -59,6 +71,7 @@ public sealed partial class Player
                     ClientPathfinder.Blocker peerBody = new(p.X, p.Y, LivingCollision.PlayerSize);
                     Fixed.Add(peerBody);
                     if (HasSeparatePlayerFixed) PlayerFixed.Add(peerBody);
+                    AddWalkingTotems(other);
                 }
             bool phasing = owner.IsPhasing;
             if (owner.Connection.PlayerSent && owner.PlayerLife > 0 && !phasing) Player = owner.Walk.Position(now);

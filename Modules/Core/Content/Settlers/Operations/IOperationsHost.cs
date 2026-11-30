@@ -43,6 +43,30 @@ public interface IOperationsHost
         Func<VillageStore.TownSnapshot, (VillageStore.TownSnapshot? Next, T Result)> mutate,
         bool persistNow = true);
 
+    /// <summary>
+    /// Runs a reward transfer or craft under the town lock and in the same save transaction as the player's items.
+    /// </summary>
+    void WithTownTransaction(string account, string league, Action work) =>
+        MutateSnapshot<int>(account, league, before =>
+        {
+            Saves.Atomically(() =>
+            {
+                Saves.Db.OnRollback(() => MutateSnapshot(account, league, _ => (before, 0), persistNow: false));
+                work();
+            });
+            return (null, 0);
+        }, persistNow: false);
+
+    /// <summary>Updates only this town's reward rows together with any inventory changes made by the callback.
+    /// Returning null leaves the town unchanged.</summary>
+    void MutateRewardItems(string account, string league,
+        Func<IReadOnlyList<VillageStore.RewardItemRow>, List<VillageStore.RewardItemRow>?> change) =>
+        WithTownTransaction(account, league, () => MutateSnapshot(account, league, snap =>
+        {
+            var rows = change(snap.RewardItems);
+            return (rows is null ? null : snap with { RewardItems = rows }, 0);
+        }));
+
     /// <summary>Flushes any deferred in-memory progress to SQLite (called on player leave / shutdown).</summary>
     void FlushIfDirty(string account, string league);
 
@@ -155,6 +179,33 @@ public sealed class StandaloneOperationsHost : IOperationsHost
             }
             return result;
         }
+    }
+
+    public void WithTownTransaction(string account, string league, Action work)
+    {
+        var entry = EntryFor(account, league);
+        lock (entry.Gate)
+        {
+            Saves.Atomically(() =>
+            {
+                var before = (entry.Snapshot, entry.Loaded, entry.Dirty, entry.ActiveWork);
+                Saves.Db.OnRollback(() => (entry.Snapshot, entry.Loaded, entry.Dirty, entry.ActiveWork) = before);
+                work();
+            });
+        }
+    }
+
+    public void MutateRewardItems(string account, string league,
+        Func<IReadOnlyList<VillageStore.RewardItemRow>, List<VillageStore.RewardItemRow>?> change)
+    {
+        var entry = EntryFor(account, league);
+        WithTownTransaction(account, league, () =>
+        {
+            var current = EnsureLoadedLocked(entry, account, league);
+            if (change(current.RewardItems) is not { } next) return;
+            VillageStore.SaveRewardItems(Saves.Db, current.Town.Account, current.Town.League, next);
+            entry.Snapshot = current with { RewardItems = next };
+        });
     }
 
     public void FlushIfDirty(string account, string league)

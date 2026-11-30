@@ -98,6 +98,7 @@ public sealed class LoginServerSession(AccountService accounts)
         {
             _characterName = chosen.Name;
             _characterId = chosen.Id;
+            _selectionVersion++;
         }
         CharacterLeague = Leagues.ResolveSavedLeague(chosen.League);
         CharacterClass = chosen.Class;
@@ -115,17 +116,23 @@ public sealed class LoginServerSession(AccountService accounts)
     private readonly Lock _activeCharacterLock = new();
     private string? _characterName;
     private Guid? _characterId;
+    private long _selectionVersion;
 
     /// <summary>The character chosen with Play (0x0e), once in game.</summary>
     public string? CharacterName { get { lock (_activeCharacterLock) return _characterName; } }
     public Guid? CharacterId { get { lock (_activeCharacterLock) return _characterId; } }
+    public long SelectionVersion { get { lock (_activeCharacterLock) return _selectionVersion; } }
 
     /// <summary>Clears the active character once Auth confirms its latest instance connection left.</summary>
-    public void ClearActiveCharacter(string name)
+    public void ClearActiveCharacter(string name) => ClearActiveCharacter(name, null);
+
+    /// <summary>A delayed disconnect or expiry only clears the Play selection it belonged to.</summary>
+    public void ClearActiveCharacter(string name, long? selectionVersion)
     {
         lock (_activeCharacterLock)
         {
-            if (!string.Equals(_characterName, name, StringComparison.OrdinalIgnoreCase)) return;
+            if (selectionVersion is { } version && version != _selectionVersion
+                || !string.Equals(_characterName, name, StringComparison.OrdinalIgnoreCase)) return;
             _characterName = null;
             _characterId = null;
         }
