@@ -16,8 +16,9 @@ public sealed class GlaceIceNovaTests
         player.PlayerLife = startingLife;
         player.EvasionEntropy = 100;
         var variety = Game.Monsters.All.Single(row => row.Row == 2467);
+        var nonCritical = MonsterModSet.None with { Effects = MonsterModEffects.None.Plus(Stat.GlobalCannotCrit, 1) };
         var id = await Game.SpawnMonster(player, variety, 73, GameServer.Core.Protocol.Instance.MonsterRarity.Unique,
-            100, 100, log: false);
+            100, 100, log: false, extraMods: nonCritical);
         var glace = player.Area.Monsters[id];
         var attack = new MonsterAttack(0, 1, 10, DamagePacket.Of(DamageType.Physical, 100, 100)) { Spell = spell };
 
