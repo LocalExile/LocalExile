@@ -191,7 +191,7 @@ public sealed class UltimatumEncounterTests
         var strand = ClientTables.Table("WorldAreas").First(r => r.Text("Id") == "MapWorldsStrand");
         var layout = new AreaLayout((ushort)strand.Int("HASH16"), "MapWorldsStrand", 400, 400, 100, 100,
             (x, y) => x is > 0 and < 400 && y is > 0 and < 400, []);
-        instance.AreaStats(() => new Dictionary<uint, int> { [Stat.Of("map_area_contains_ultimatum")] = 1 });
+        instance.AreaStats(() => new Dictionary<uint, int> { [Stat.MapAreaContainsUltimatum] = 1, [Stat.MapUltimatumRewardsAreCatalysts] = 1 });
         await using var owner = await ScarabEncounterTests.Wire.Open(instance, layout, 505);
         await using var peer = await ScarabEncounterTests.Wire.Open(instance, layout, 505);
         foreach (var p in new[] { owner.Player, peer.Player })
@@ -212,6 +212,16 @@ public sealed class UltimatumEncounterTests
         string Stage() => JsonDocument.Parse(instance.ContentState["Ultimatum/Trial"]).RootElement.GetProperty("Run").GetProperty("Stage").GetInt32().ToString();
         try
         {
+            using (var placement = new Context())
+            {
+                new UltimatumModule().Load(placement);
+                await GameEvents.RunAreaPopulated(new(owner.Player, 70, 13, []));
+                using var placed = JsonDocument.Parse(instance.ContentState["Ultimatum/Trial"]);
+                var preview = placed.RootElement.GetProperty("Preview").GetProperty("Type").GetUInt32();
+                var quality = Program.Items.AlternateQualityOf(Program.Items.ByHash(preview)!);
+                Assert.True(quality.HasValue && ClientTables.Table("AlternateQualityTypes")[quality.Value].Bool("IsCatalyst"));
+            }
+            instance.ContentState.TryRemove("Ultimatum/Trial", out _);
             using (var context = new Context())
             {
                 new UltimatumModule().Load(context);

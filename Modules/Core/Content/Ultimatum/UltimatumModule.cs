@@ -538,10 +538,13 @@ public sealed partial class UltimatumModule : IModule
     static Item? Reward(Player p, byte level, int round, Random rng)
     {
         bool catalyst = S(p, "map_ultimatum_rewards_are_catalysts") > 0;
-        var pool = ItemsFor(p).All.Where(t => t.Supported && t.Class == "StackableCurrency" && t.DropLevel <= level
-            && (catalyst ? t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal)
-                : t.Id is "Metadata/Items/Currency/CurrencyRerollRare" or "Metadata/Items/Currency/CurrencyUpgradeToRare"
-                    or "Metadata/Items/Currency/CurrencyRerollMagic" or "Metadata/Items/Currency/CurrencyUpgradeMagicToRare")).ToArray();
+        var items = ItemsFor(p);
+        var candidates = catalyst
+            ? ClientTables.TableOrEmpty("AlternateQualityTypes").Where(row => row.Bool("IsCatalyst"))
+                .Select(row => items.Row(row.Int("Item"))).OfType<ItemCatalog.BaseType>()
+            : items.All.Where(t => t.Id is "Metadata/Items/Currency/CurrencyRerollRare" or "Metadata/Items/Currency/CurrencyUpgradeToRare"
+                or "Metadata/Items/Currency/CurrencyRerollMagic" or "Metadata/Items/Currency/CurrencyUpgradeMagicToRare");
+        var pool = candidates.Where(t => t.Supported && t.Class == "StackableCurrency" && t.DropLevel <= level).ToArray();
         if (pool.Length == 0) return null;
         var type = pool[rng.Next(pool.Length)];
         return ItemCatalog.Create(type) with { ItemLevel = level,
