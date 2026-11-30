@@ -44,7 +44,7 @@ public sealed partial class UltimatumModule : IModule
             .Select(id => new KeyValuePair<uint, byte>(id, 0)));
         public volatile Kept Snapshot = saved;
         public int Total = saved.Total;
-        
+
         public double LastTick = -1, NextProgress, NextRefill;
         public int Batches;
         public uint Altar = saved.Altar;
