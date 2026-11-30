@@ -5,7 +5,14 @@ namespace GameServer.Modules.Ultimatum;
 
 public sealed partial class UltimatumModule
 {
-    public sealed record Rune(uint Id, double Next, bool Casting = false);
+    public sealed record Rune(uint Id, double Next, bool Casting = false, double? ChargeStarted = null)
+    {
+        public Rune Charge(double now, bool occupied, double seconds, out bool ready)
+        {
+            ready = !Casting && occupied && ChargeStarted is double start && now - start >= seconds;
+            return Casting ? this : this with { ChargeStarted = occupied ? ChargeStarted ?? now : null };
+        }
+    }
 
     public static MonsterAttack RuneAttack(Player p, MonsterCatalog.Variety variety, byte level)
     {
@@ -43,8 +50,7 @@ public sealed partial class UltimatumModule
                 var at = p.Layout.Near((live.X + rng.Next(-25, 26), live.Y + rng.Next(-25, 26)));
                 uint id = await SpawnMonster(p, variety, live.Level, MonsterRarity.Normal, at.X, at.Y,
                     instanceOwned: true, scripted: true, nonBlocking: true,
-                    ownedKit: [new(effect, attack, 0)],
-                    owned: (_, body) => { body.NoRewards = true; body.EntranceGrace = true; });
+                    owned: (_, body) => { body.NoRewards = true; body.EntranceGrace = true; body.Attack = attack; });
                 if (id == 0) throw new InvalidDataException($"Ultimatum rune {variety.Id} could not be spawned");
                 live.Members.TryAdd(id, 0);
                 live.Hazards.Add(new(id, AreaTime(p)));
@@ -64,19 +70,27 @@ public sealed partial class UltimatumModule
             if (rune.Casting)
             {
                 await RuneState(p, body, rune.Id, false);
-                live.Hazards[i] = rune with { Casting = false };
+                live.Hazards[i] = rune with { Casting = false, ChargeStarted = null };
                 continue;
             }
             var at = body.Walk.Position(now);
             var target = Challengers(p, live).Where(peer => peer.PlayerLife > 0 && !InGracePeriod(peer))
                 .MinBy(peer => Distance(at, peer.Walk.Position(now)));
-            if (target is null || Distance(at, target.Walk.Position(now)) > Math.Max(storm.Radius, attack.AreaRadius)) continue;
-            await RuneState(p, body, rune.Id, true);
+            bool occupied = target is not null && Distance(at, target.Walk.Position(now)) <= Math.Max(storm.Radius, attack.AreaRadius);
+            // Dwell is server calibration; rank four arms faster. Leaving before the dwell ends cancels the charge.
+            var charged = rune.Charge(now, occupied, body.Variety!.Id.EndsWith("Rank4", StringComparison.Ordinal) ? .5 : 1, out bool ready);
+            live.Hazards[i] = charged;
+            if (charged.ChargeStarted != rune.ChargeStarted)
+            {
+                await RuneState(p, body, rune.Id, charged.ChargeStarted is not null);
+                Keep(p, live);
+            }
+            if (!ready) continue;
             int generation = ++body.ActionGeneration;
             body.BusyUntil = now + attack.Seconds + storm.Falls * storm.IntervalSeconds;
             live.Hazards[i] = new(rune.Id, body.BusyUntil, true);
             // The normal storm path owns native casts, timing, typed hits, defences and all nearby recipients.
-            _ = MonsterSwing(target, rune.Id, body, generation, use: attack);
+            _ = MonsterSwing(target!, rune.Id, body, generation, use: attack);
         }
     }
 

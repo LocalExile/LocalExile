@@ -261,6 +261,14 @@ public sealed class UltimatumEncounterTests
         }
         var small = UltimatumTables.Modifiers.Single(m => m.Id == "PlayerDebuffAreaAndProjectileSpeed");
         var areaStats = Assert.Single(UltimatumTables.PlayerBuffs(small.Hash)).Stats;
+        var charging = new UltimatumModule.Rune(42, 0).Charge(10, true, 1, out bool armed);
+        Assert.False(armed);
+        charging = charging.Charge(10.9, true, 1, out armed); Assert.False(armed);
+        charging = charging.Charge(11, false, 1, out armed); Assert.False(armed); Assert.Null(charging.ChargeStarted);
+        charging = charging.Charge(12, true, 1, out armed);
+        charging = charging.Charge(13, true, 1, out armed); Assert.True(armed);
+        var reloadedCharge = JsonSerializer.Deserialize<UltimatumModule.Rune>(JsonSerializer.Serialize(charging))!;
+        reloadedCharge.Charge(13, true, 1, out armed); Assert.True(armed);
         Assert.Equal(.4, SkillArea.Modifier(k => areaStats.GetValueOrDefault(k), true), 8);
         Assert.Equal(40, ProjectileSpeed.CellsPerSecond(1087, k => areaStats.GetValueOrDefault(k), _ => 0), 0);
         foreach (string id in new[] { "LightningRuneDaemon1", "LightningRuneDaemon2", "LightningRuneDaemon3", "LightningRuneDaemon4" })

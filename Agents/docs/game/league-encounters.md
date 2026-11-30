@@ -98,7 +98,8 @@ speed, buff expiry, cooldown speed, unlucky critical strikes, flask charge preve
 and block prevention. The higher recovery tier replaces the lower one. Failed or withdrawn players lose these effects.
 The four Lightning Rune tiers create native daemon actors and cast their own typed storm skill. Its duration, cadence,
 damage, area and first-impact multipliers come from the granted effect; the first bolt stays at the rune's centre.
-Daemon counts come from `DaemonSpawningData`; placement within 25 cells and proximity reactivation remain calibration.
+Daemon counts come from `DaemonSpawningData`. Leaving before arming cancels the charge. Placement within 25 cells,
+proximity reactivation and the one-second dwell (half a second at tier four) remain server calibration.
 
 This remains partial: the other daemon hazards and stateful player choices are absent, as is a timed party-vote deadline.
 Inscription conversion, full reward selection and the Trialmaster's authored encounter remain unimplemented.
