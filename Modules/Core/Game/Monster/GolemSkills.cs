@@ -890,6 +890,7 @@ public static partial class Game
         if (golem.Definition.Kind == "RagingSpirit")
             hash.Add(GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite));
         hash.Add(LivingZombieCorpse(golem, playerStats));
+        if (golem.Definition.Kind == "RagingSpirit") hash.Add(GolemStat(playerStats, Stat.SummonRagingSpiritMeleeSplashFireDamageOnly));
         if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
         {
             hash.Add(GolemStat(playerStats, Stat.SummonedSkeletonPctPhysicalToChaos));

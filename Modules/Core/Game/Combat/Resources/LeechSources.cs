@@ -12,6 +12,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     public int InstantLeechPerEnemyPower { get; init; }
     public int LifeOnBlindedHit { get; init; }
     public int LifeLeechVsBleeding { get; init; }
+    public int LifeLeechVsCursed { get; init; }
     public int LifeOnBleedingHit { get; init; }
     public int LifeOnIgnitedHit { get; init; }
     public (int Life, int Mana) GainOnCursedAttackHit { get; init; }
@@ -70,6 +71,7 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             LifeOnBlindedHit = attack ? Math.Max(0, Local(Stat.LocalLifeGainPerTargetVsBlindedEnemies)) : 0,
             LifeLeechVsBleeding = attack ? Math.Max(0, get(Stat.LifeLeechFromAttackDamagePermyriadVsBleedingEnemies)) : 0,
             LifeOnBleedingHit = Math.Max(0, get(Stat.LifeGainedOnBleedingEnemyHit)),
+            LifeLeechVsCursed = Math.Max(0, get(Stat.LifeLeechPermyriadVsCursedEnemies)),
             LifeOnIgnitedHit = attack ? Math.Max(0, get(Stat.LifeGainOnIgnitedEnemyHit)) : 0,
             GainOnCursedAttackHit = attack ? (Positive(get(Stat.LifeGainedOnAttackHitVsCursedEnemies)),
                 Positive(get(Stat.ManaGainedOnAttackHitVsCursedEnemies))) : default,

@@ -467,13 +467,16 @@ public static partial class Game
         string? effect = SkillsFor(player).EffectId(gem.Effect);
         int baseSpeed = IsSpectralHelix(effect) ? 1500 : SkillsFor(player).Projectile(metadata)?.Speed ?? 1000;
         string? speedOverride = Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED");
+        int frostBladesSpeed = IsFrostBlades(gem.Effect) ? Get(Stat.FrostBladesProjectileSpeedPlusPct) : 0;
+        int ProjectileSkillSpeed(uint key) => key == Stat.BaseProjectileSpeedPlusPct
+            ? ActorScale.Saturate((long)Own(key) + frostBladesSpeed) : Own(key);
         double speed = effect == "BallLightningAltX"
             ? ProjectileSpeed.SpeedOverride(speedOverride)
                 ?? baseSpeed * .092f * (1 + .01f * OrbitingBallLightningSpeedPercent(Player, Own))
             : GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect)
             ? ProjectileSpeed.SpeedOverride(speedOverride)
                 ?? baseSpeed * .092f * (1 + .01f * SpectralThrowSpeedPercent(Player, Own))
-            : ProjectileSpeed.CellsPerSecond(baseSpeed, Player, Own, speedOverride);
+            : ProjectileSpeed.CellsPerSecond(baseSpeed, Player, ProjectileSkillSpeed, speedOverride);
         bool forbiddenRite = GatewayProjectileSkillProfiles.IsForbiddenRite(SkillsFor(player).EffectId(gem.Effect));
         if (forbiddenRite) speed *= Math.Max(.01, 1 + Get(Stat.ForbiddenRiteProjectileSpeedPlusPct) / 100d);
         if (!double.IsFinite(speed) || speed <= 0)
@@ -569,7 +572,11 @@ public static partial class Game
                 : HandAccuracy(player, swingHand, playerStats, exertedAccuracyIncrease);
         int damagePerChain = Get(Stat.ProjectileDamagePlusPctPerChain);
         int damagePerPierce = Get(Stat.ProjectileDamagePlusPctPerPiercedEnemy);
-        bool trackTrajectoryDamage = damagePerChain != 0 || damagePerPierce != 0;
+        int damagePerRemainingChain = Get(Stat.ProjectileDamagePlusPctPerRemainingChain);
+        int damagePerPreviousHit = SkillsFor(player).EffectId(gem.Effect) is "SpectralThrow" or "SpectralThrowAltX" or "SpectralThrowAltY"
+            ? Get(Stat.SpectralThrowDamageForEachEnemyHitWithSpectralWeaponPlusPct) : 0;
+        bool trackTrajectoryDamage = damagePerChain != 0 || damagePerPierce != 0 || damagePerRemainingChain != 0
+            || damagePerPreviousHit != 0;
         int criticalMultiplier = SupportedCriticalMultiplier(player, skillId, handWeapon);
         if (!spell && criticalRoll.AmbushExerted)
             criticalMultiplier = ActorScale.Add(Stat.BaseCriticalStrikeMultiplier, criticalMultiplier, criticalRoll.AmbushCritMultiplier);
@@ -587,6 +594,8 @@ public static partial class Game
         {
             WeaponAttack = weaponAttack,
             DirectAttackContact = hitInputs is { Attack: true, Secondary: false },
+            FreezingBowTrigger = weaponAttack && totem is null && swingHand == AttackHand.Main && attackSource?.Bow == true
+                ? CaptureFreezingBowTrigger(player, skillId, Player(Stat.MainHandTriggerSocketedSpellOnFreezingHit)) : null,
             OffHandWeapon = swingHand == AttackHand.Off,
             TargetCritical = TargetCriticalBonuses.From(playerStats, own),
             SkeletonWeaponContactSource = weaponAttack && totem is null ? SkeletonWeaponContactSource(player, swingHand, local) : null,
@@ -609,6 +618,8 @@ public static partial class Game
             RemainingChainDamagePercent = Own(Stat.CobraLashHitAndAilmentDamagePlusPctFinalForEachRemainingChain),
             CompletedChainDamagePercent = Own(Stat.SkillDamagePlusPctFinalPerChainFromSkillSpecificStat),
             DamageIncreasePerChain = damagePerChain,
+            DamageIncreasePerRemainingChain = damagePerRemainingChain,
+            DamageIncreasePerPreviousHit = damagePerPreviousHit,
             DamageIncreasePerPierce = damagePerPierce,
             DamageMoreAfterPierce = Get(Stat.ProjectileDamagePlusPctFinalIfPiercedEnemy),
             DamageMorePerElementalAilment = effect == SpectrumHitEffect
@@ -633,7 +644,7 @@ public static partial class Game
             KineticFluxDriver = !spell && totem is null && from is null && sacrifice?.Triggered != true
                 && (Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnCriticalStrikePct) > 0
                     || Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnKillPct) > 0) ? admittedGem : null,
-            Penetration = Penetration.Of(playerStats, Stats, !spell, own, local), ResistanceMods = HitResistMods(playerStats, own),
+            Penetration = Penetration.Of(playerStats, Stats, !spell, own, local), ResistanceMods = HitResistMods(playerStats, own, local),
             ImpaleSettings = impale.Base, CriticalImpaleSettings = criticalImpale, ImpaleMasteries = new(impale),
             AccuracyProfile = accuracy, CriticalRoll = criticalRoll,
             Leech = HitLeechSources(playerStats, !spell, own, weaponAttack ? local : null), WeaponLocal = local,
@@ -772,10 +783,15 @@ public static partial class Game
             ? Player(Stat.SteelAmmoConsumedPerUseWithAttacksThatFireProjectiles) : 0;
         int spent = SpendProjectileSteelShards(player, session, steelCost, extraSteelCost,
             Player(Stat.SkillsFireXAdditionalProjectilesFor4SecondsAfterConsuming8SteelAmmo));
+        int singleArrowArea = ArrowsFor(player, gem.Effect) && profile.Count == 1
+            && profile.CountConsumer == ProjectileCountConsumer.Primary && SkillsFor(player).EffectId(gem.Effect) != "GalvanicArrowAltX"
+            ? Get(Stat.AreaOfEffectPlusPctFinalForBowAttacksFiringSingleProjectile) : 0;
         var context = new ProjectileReleaseContext(player, session, skillId, gem, variation, Get, Player, Own)
         {
             NotHandCast = totem is not null || from is not null || sacrifice?.Triggered == true,
             SteelShardsSpent = spent,
+            SingleBowProjectileAreaMultiplier = Math.Max(0, 1 + singleArrowArea / 100d),
+            RepeatAreaIncrease = spell ? RepeatSpellAreaIncrease(key => Player(key) + Own(key), repeat, repeat > 0 && repeatsLeft == 0) : 0,
             CapturedStats = capturedSkill is null ? null : own,
         };
         if (IsExplosiveArrow(SkillsFor(player).EffectId(gem.Effect)) && areaHitInputs is not null)

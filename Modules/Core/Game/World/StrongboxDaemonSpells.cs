@@ -460,6 +460,14 @@ public static partial class MapStrongboxes
         var here = player.Walk.Position(at);
         bool alive = player.PlayerLife > 0 && !player.Paused && !InGracePeriod(player);
         var inside = alive ? zones.Where(z => Distance(here, z.At) <= z.Radius).ToArray() : [];
+        var contact = GroundContact.None;
+        foreach (var zone in inside)
+        {
+            if (zone.Type == DamageType.Fire && zone.Dps > 0) contact |= GroundContact.Burning;
+            if (zone.Ailment == "chill") contact |= GroundContact.Chilled;
+            if (zone.Ailment == "shock") contact |= GroundContact.Shocked;
+        }
+        SetGroundContact(player, GroundContactSource.Strongbox, contact);
         if (inside.Length > 0 && UnaffectedByGround(player) is var unaffected)
             inside = [.. inside.Where(z => !(unaffected.Burning && z.Type == DamageType.Fire && z.Dps > 0
                 || unaffected.Chilled && z.Ailment == "chill" || unaffected.Shocked && z.Ailment == "shock"))];
@@ -492,6 +500,7 @@ public static partial class MapStrongboxes
     /// <summary>The zones' share of a leaving player's degen goes with them.</summary>
     static void LeaveZones(Player player)
     {
+        SetGroundContact(player, GroundContactSource.Strongbox, GroundContact.None);
         if (!ZoneShare.TryGetValue(player, out var share)) return;
         player.Degens[share] = 0;
         share.Dps = 0;

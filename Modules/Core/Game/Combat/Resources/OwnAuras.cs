@@ -505,6 +505,7 @@ public static partial class Game
         PresentAvianPhaseLocked(player);
         PresentCrabLocked(player);
         PresentSelfVulnerabilityLocked(player);
+        PresentFragileRegrowth(player);
         PresentMadnessLocked(player);
         PresentCooldownTriggersLocked(player);
         // Reconciliation changes Cat phase and earned charges after the caller's validation/pricing scope was built.

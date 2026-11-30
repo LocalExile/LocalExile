@@ -196,6 +196,9 @@ public static partial class Game
                 if (ownCommanderDamage > auraDmg) Add(Stat.DamagePlusPct, ownCommanderDamage - auraDmg);
             }
         }
+        var itemRegeneration = NearbyItemRegeneration(player, at, auraTime, playerReceiver: false);
+        Add(Stat.LifeRegenerationRatePerMinutePct, itemRegeneration.LifePerMinutePct);
+        Add(Stat.ManaRegenerationRatePlusPct, itemRegeneration.ManaRatePct);
         return values;
     }
 }

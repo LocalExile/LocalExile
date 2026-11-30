@@ -31,7 +31,7 @@ public sealed class Zone
 
 /// <summary>
 /// The area's zones. Their membership is updated in the movement phase from the area's grid (AreaGrid): a zone is checked
-/// again when a walker changed cell, the zone moved or its radius changed, never by scanning on a timer, and only the
+/// again when a walker was added, moved or removed, the zone moved or its radius changed, and only the
 /// grid cells its radius overlaps are looked at. Owned by the area's frame, which the movement phase holds
 /// while it updates them.
 /// </summary>
@@ -41,6 +41,7 @@ public sealed class AreaZones(AreaGrid grid)
     readonly List<EntityId> near = [];
     public AreaGrid Grid => grid;
     bool added;
+    long gridRevision;
 
     public int Count => zones.Count;
 
@@ -62,17 +63,20 @@ public sealed class AreaZones(AreaGrid grid)
 
     internal void Drop(object source) => zones.RemoveAll(z => ReferenceEquals(z.source, source));
 
-    /// <summary>Updates who is inside each zone from where the grid's walkers stand, when <paramref name="moved"/> or the
-    /// zone itself changed. Entrants come in id order.</summary>
+    /// <summary>Updates membership after movement, changes already made to the grid, or changes to a zone.
+    /// Entrants come in id order.</summary>
     public void Update(bool moved)
     {
-        bool any = added;
+        // A spawn or removal can update the grid before the movement pass reports any changes.
+        long revision = grid.Revision;
+        bool any = added || moved || revision != gridRevision;
+        gridRevision = revision;
         added = false;
         foreach (var zone in zones.ToArray())
         {
             var center = zone.Follows is { } follows && grid.TryGet(follows, out var at, out _) ? at : zone.At;
             int radius = zone.Radius();
-            if (!moved && !any && center == zone.center && radius == zone.radius) continue;
+            if (!any && center == zone.center && radius == zone.radius) continue;
             zone.center = center;
             zone.radius = radius;
             List<EntityId>? left = null;

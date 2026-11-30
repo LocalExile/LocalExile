@@ -20,6 +20,12 @@ public static partial class Game
         player.EnergyShield.Spend(HitResourceLoss(player.EnergyShield.Current, player.EnergyShield.Maximum, percent));
     }
 
+    static void ApplyMonsterManaRemovalLocked(Player player, SpawnedMonster source)
+    {
+        int percent = Math.Clamp(source.Effects[Stat.RemovesPctManaOnHit], 0, 100);
+        player.PlayerMana -= HitResourceLoss(player.PlayerMana, player.Pools.Mana, percent);
+    }
+
     static void ApplyCurrentResourceLossOnHitLocked(Player player, SpawnedMonster source)
     {
         if (player.PlayerLife == 0) return;
