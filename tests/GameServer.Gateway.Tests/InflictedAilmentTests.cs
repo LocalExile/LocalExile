@@ -302,6 +302,7 @@ public class InflictedAilmentTests
                 { Variety = Game.Monsters.Find(VaalOversoul.Boss)!, Level = 23 };
             var lightning = Taken(lightning: 100);
             var attack = VaalOversoul.Attack(reflected, oversoul.Variety!, 23, VaalOversoul.Laser);
+            Assert.Equal<int?>(VaalOversoul.Laser, attack.Effect);
             Assert.Equal(100, attack.Ailments.ShockChance);
             Assert.Equal(100, attack.Ailments.ShockDurationFinalPct);
             void Laser(bool critical, bool blocked, double at, IReadOnlyDictionary<uint, int> stats) =>

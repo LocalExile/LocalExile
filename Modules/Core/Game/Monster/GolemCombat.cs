@@ -855,13 +855,15 @@ public static partial class Game
     }
 
     static (double DamagePerSecond, double UnitDamagePerSecond, int NormalDamageIncrease) MinionHazardDamage(
-        Player player, GolemState.Golem g, double now, double intrinsicDamagePerSecond, bool area)
+        Player player, GolemState.Golem g, double now, double intrinsicDamagePerSecond, bool area,
+        IReadOnlyDictionary<uint, int>? ownerStats = null)
     {
+        ownerStats ??= g.Player;
         int normalIncrease = g.Monster.Mods.Effects[Stat.DamagePlusPct] - GolemRecentDamageIncrease(g, now)
             + (area ? g.Monster.Mods.Effects[Stat.AreaDamagePlusPct] : 0);
         double more = MinionTacticsBaseDamage(player, g, now) * Math.Max(0, 1 + GolemStat(g.Own, Stat.ActiveSkillMinionDamagePlusPctFinal) / 100.0)
             * Math.Max(0, 1 + GolemStat(g.Own, Stat.SupportMinionDamagePlusPctFinal) / 100.0)
-            * MindlessAggressionDamage(g.Player)
+            * MindlessAggressionDamage(ownerStats)
             * MinionNecromancerCorpseDamage(g.Monster.Effects)
             * Math.Max(0, 1 + GolemTether(g.Player, "damage") / 100.0);
         double increasedMultiplier = Math.Max(0, 1 + normalIncrease / 100.0);

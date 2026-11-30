@@ -75,7 +75,7 @@ public static partial class Game
             int chance = GolemStat(gem.Stats, stat);
             if (chance > 0 && random.Next(100) < chance)
                 player.Summons.HitSummons.Add(new(target.Key, victim, source, gem.Effect, gem.SourceGem, false,
-                    "Phantasm", SummonSupportStamp(gem)));
+                    "Phantasm", SummonSupportStamp(gem)) { WornGrant = gem.WornGrant });
         }
         if (rareOrUnique)
             Roll(Stat.ChanceToSummonSupportGhostOnHittingRareOrUniquePct);

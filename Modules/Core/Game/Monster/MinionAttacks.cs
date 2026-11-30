@@ -179,7 +179,7 @@ public static partial class Game
                 InflictMonsterBlind(player, targetId, t, now, BlindHitInput.Capture(Get), a.Spell, critical, random);
                 MinionAilmentsLocked(player, beast, supported, beast.Own, targetId, t, critical, now, ailmentFactor,
                     controlledBlaze: false, recentIgnites: 0);
-                ApplyMinionDecayLocked(player, beast, supported, targetId, t, now);
+                ApplyMinionDecayLocked(player, beast, supported, targetId, t, now, beastCompanion: true);
                 if (damage > 0)
                 {
                     int flee = Get(Stat.GlobalHitCausesMonsterFleePct);

@@ -241,6 +241,7 @@ public static partial class Game
                 prevented = Math.Clamp(DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
         }
         var rejuvenation = RejuvenationTotemAt(player, m.Walk.Position(now));
+        uint shieldBefore = g.Shield;
         long damage = 0, nonChaos = 0;
         int chaos = 0;
         var mitigated = DamagePacket.Empty;
@@ -327,6 +328,7 @@ public static partial class Game
             damage += g.ShieldPool.Damage(value, isChaos && !chaosNoBypass, now);
         }
 
+        long damageForStun = damage + Math.Max(0L, (long)shieldBefore - g.Shield);
         PublishEnergyShieldLocked(player, g);
         m.Life = (uint)Math.Max(0, (long)m.Life - damage);
         if (reflectedPhysical)
@@ -339,10 +341,10 @@ public static partial class Game
         StealMapChargesLocked(player, attacker, source, g, now, random);
         GainMonsterHitChargesLocked(player.Area, attacker, source, now, random);
         if (attack.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);
+        var sourceEffects = source.Effects;
+        var settings = MergeMonsterModAilments(attack.Ailments, sourceEffects);
         if (!elementalImmune && m.Life > 0)
         {
-            var sourceEffects = source.Effects;
-            var settings = MergeMonsterModAilments(attack.Ailments, sourceEffects);
             int Attacker(uint stat) => stat switch
             {
                 Stat.NeverFreeze when settings.NeverFreeze => 1,
@@ -360,13 +362,13 @@ public static partial class Game
             uint removedShield = HitResourceLoss(g.Shield, g.MaximumShield, equalising);
             if (removedShield > 0 && g.ShieldPool.Spend(removedShield)) PublishEnergyShieldLocked(player, g);
         }
+        GolemWhenHitLocked(player, g, source, now);
         if (m.Life > 0)
         {
-            GolemWhenHitLocked(player, g, source, now);
             if (mitigated.MinTotal > 0) SpectreDamagedLocked(player, g, now, random);
-            double multiplier = critical ? MonsterCriticalDamageFactor(source.Effects, effects.NoExtraCriticalDamage ? 100 : 0) : 1;
+            double multiplier = critical ? MonsterCriticalDamageFactor(sourceEffects, effects.NoExtraCriticalDamage ? 100 : 0) : 1;
             GolemHostileAilmentsLocked(player, g, attacker, source, rolled, critical, !attack.Spell && !attack.Secondary, now,
-                (100 - prevented) / 100d, multiplier);
+                settings, (100 - prevented) / 100d, multiplier);
             if (!attack.Secondary && mitigated.MinTotal > 0)
             {
                 int Source(uint name) => source.Effects[name];
@@ -389,7 +391,7 @@ public static partial class Game
         else if (MinionInstabilityLocked(player, g, now) || ShatteringIceGolemBurstLocked(player, g, now)) return true;
         else if (!attack.Secondary && !unwavering && source.Effects[Stat.CannotStun] == 0
             && (attack.AlwaysStuns || source.Effects[Stat.AlwaysStun] != 0 || !(critical && mitigated[DamageType.Cold].Min > 0))
-            && HitReaction.TryFlinch(m, MinionIncomingStun(source, attack, damage, mitigated), now, random))
+            && HitReaction.TryFlinch(m, MinionIncomingStun(source, attack, damageForStun, mitigated), now, random))
         {
             g.Pending = null; g.Pulses.RemoveAll(p => p.Follows);
             player.Minions.OutputQueue.Add(new([], null, g.Id, m, PlayerMinions.OutputKind.Flinch, Until: m.FlinchUntil, Action: m.ActionGeneration));
@@ -399,7 +401,7 @@ public static partial class Game
 
     static void GolemWhenHitLocked(Player player, GolemState.Golem golem, SpawnedMonster source, double now)
     {
-        BeginGolemSaneRegeneration(golem, now);
+        if (golem.Monster.Life > 0) BeginGolemSaneRegeneration(golem, now);
         if (source.Dead || !source.Hostile) return;
         int Own(uint stat) => golem.Monster.Effects[stat];
         if (RandomRolls.Chance(Own(Stat.ChanceToFreezeEnemiesFor1SecondWhenHitPct), 100, AreaRng(player)))

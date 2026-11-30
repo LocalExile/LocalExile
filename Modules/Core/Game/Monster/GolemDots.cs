@@ -183,11 +183,15 @@ public static partial class Game
         }
     }
 
-    /// <summary>Admits hostile bleed and poison from an accepted contact's real source effects onto the golem's own
-    /// monster ailment sets, using the player pipeline's frozen chance, damage and duration contract.</summary>
+    /// <summary>Applies damaging ailments from an accepted hostile contact to the golem.</summary>
     public static void GolemHostileAilmentsLocked(Player player, GolemState.Golem golem, uint attacker,
         SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now, double damagingAilmentFactor = 1,
-        double hitCriticalMultiplier = 1.3)
+        double hitCriticalMultiplier = 1.3) => GolemHostileAilmentsLocked(player, golem, attacker, source, rolled,
+            critical, attack, now, MergeMonsterModAilments(default, source.Effects), damagingAilmentFactor, hitCriticalMultiplier);
+
+    static void GolemHostileAilmentsLocked(Player player, GolemState.Golem golem, uint attacker,
+        SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now,
+        PlayerElementalAilments.HitSettings ailments, double damagingAilmentFactor, double hitCriticalMultiplier)
     {
         var target = golem.Monster;
         var effects = source.Mods.Effects;
@@ -203,13 +207,18 @@ public static partial class Game
 
         if (!elementalImmune)
         {
-            double fire = effects[Stat.AllDamageCanIgniteFreezeShock] != 0 || effects[Stat.AllDamageCanIgnite] != 0
-                ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
-            int IgniteStat(uint n) => n == Stat.CriticalAilmentDotMultiplierPlus ? 50
-                : IgniteIncreases.Contains(n) ? 0 : effects[n];
+            double fire = ailments.AllDamageCanIgnite ? baseHit.MinTotal : baseHit[DamageType.Fire].Min;
+            int IgniteStat(uint n) => n switch
+            {
+                Stat.BaseChanceToIgnitePct => ailments.IgniteChance,
+                Stat.AlwaysIgnite => 0, // Already included in the combined chance.
+                Stat.CriticalAilmentDotMultiplierPlus => 50,
+                _ => IgniteIncreases.Contains(n) ? 0 : effects[n],
+            };
+            double igniteFactor = Math.Max(0, 1 + ailments.IgniteDamageFinalPct / 100d);
             if (fire > 0 && victim[Stat.ImmuneToIgnite] == 0 && victim[Stat.CannotBeIgnited] == 0
                 && victim[Stat.BaseCannotBeIgnited] == 0
-                && IgniteFromHit(fire, critical, IgniteStat, 1, target, random) is { } ignite
+                && IgniteFromHit(fire, critical, IgniteStat, igniteFactor, target, random) is { } ignite
                 && !RandomRolls.Chance(victim[Stat.AvoidIgnitePct] + victim[Stat.BaseAvoidIgnitePct], 100, random)
                 && target.Ignites.Add(now, ignite.DamagePerSecond, ignite.RemainingSeconds))
             {
