@@ -82,7 +82,8 @@ public static partial class Game
     }
     public static int PlayerEvasion(Player player, IReadOnlyDictionary<uint, int>? playerStats = null) =>
         TimedBlind.Apply(PlayerEvasionBase(player, ResourceEffectsTime(player)), PlayerBlindPenalty(player, playerStats));
-    public static int PlayerEvasion(Player player, double now, IReadOnlyDictionary<uint, int>? playerStats = null) =>
+    public static int PlayerEvasion(Player player, double now) => PlayerEvasion(player, now, null);
+    static int PlayerEvasion(Player player, double now, IReadOnlyDictionary<uint, int>? playerStats) =>
         TimedBlind.Apply(PlayerEvasionBase(player, now), PlayerBlindPenalty(player, playerStats));
     // The steps that read the player's blind.
     internal static void MarkPlayerBlind(Player player)

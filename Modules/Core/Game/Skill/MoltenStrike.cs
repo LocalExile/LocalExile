@@ -556,8 +556,8 @@ public static partial class Game
                 melee: true, sequence: sequence, deaths: deaths, stun: r.Stun);
             await SendDotBuff(player, r.Ignited, r.IgniteLog);
             await SendDotBuff(player, r.Bled, r.BleedLog);
-            ChargesOnHit(player, r.Monster, r.Critical, spell: false, gem.Effect, gem.Level, gem.Quality, primary: r.Id == results[0].Id,
-                skillStats: supportedStats, playerStats: playerStats);
+            ChargesOnHit(player, r.Monster, r.Critical, spell: false, playerStats, gem.Effect, gem.Level, gem.Quality, primary: r.Id == results[0].Id,
+                skillStats: supportedStats);
         }
         if (reflected.Count > 0 && playerStats is not null)
             using (ProjectileMutation(player)) ReflectAilmentsLocked(player, reflected, ProjectileWorldTime(player), playerStats, AreaRng(player));

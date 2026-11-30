@@ -62,11 +62,11 @@ public static partial class Game
 
     // Sample both moving actors at the hit time, after the approach and contact delay.
     public static (int Accuracy, bool Unique, bool CloseRange) AttackAccuracyAt(
-        Player player, SpawnedMonster target, double at, IReadOnlyDictionary<uint, int>? playerStats = null)
+        Player player, SpawnedMonster target, double at)
     {
         bool unique = target.Rarity == MonsterRarity.Unique;
         bool close = TargetAccuracy.InCloseRange(Dist(player.Walk.Position(at), target.Walk.Position(at)));
-        return (TargetAccuracy.AgainstTarget(PlayerAccuracy(player, playerStats), player.Pools.AccuracyMoreVsUniquePct,
+        return (TargetAccuracy.AgainstTarget(PlayerAccuracy(player), player.Pools.AccuracyMoreVsUniquePct,
             player.Pools.AccuracyMoreInCloseRangePct, unique, close), unique, close);
     }
 
@@ -911,7 +911,7 @@ public static partial class Game
                 if (player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
                 if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, at);
             }
-            ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged, playerStats: playerStats);
+            ChargesOnHit(player, m, critical, spell: false, playerStats, primary: !primaryCharged);
             primaryCharged = true;
             if (critical) _ = GainFlaskChargesOnCrit(player);   // the hit landed
             if (critical) await MaybeCreateProfaneGround(player, target);
@@ -5476,7 +5476,7 @@ public static partial class Game
                     {
                         if (ownerContact)
                         {
-                            ChargesOnHit(player, m, critical, spell, gem.Effect, gem.Level, gem.Quality, primary: !primaryChargeUsed, skillStats: skillStats, playerStats: playerStats);
+                            ChargesOnHit(player, m, critical, spell, playerStats, gem.Effect, gem.Level, gem.Quality, primary: !primaryChargeUsed, skillStats: skillStats);
                             primaryChargeUsed = true;
                         }
                         if (reflected.Count > 0 && playerStats is not null)
@@ -5506,7 +5506,7 @@ public static partial class Game
                     knockback: nativeKnockback);
                 await SendDotBuff(player, ignited, igniteLog);
                 await SendDotBuff(player, bled, bleedLog);
-                ChargesOnHit(player, m, critical, spell, gem.Effect, gem.Level, gem.Quality, primary: !primaryChargeUsed, skillStats: skillStats, playerStats: playerStats);
+                ChargesOnHit(player, m, critical, spell, playerStats, gem.Effect, gem.Level, gem.Quality, primary: !primaryChargeUsed, skillStats: skillStats);
                 primaryChargeUsed = true;
             }
         }

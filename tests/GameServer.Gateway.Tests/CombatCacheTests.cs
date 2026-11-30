@@ -530,7 +530,7 @@ public sealed class CombatCacheTests
             {
                 var emptyStats = new Dictionary<uint, int>();
                 sourceCalls = 0;
-                Game.ChargesOnHit(player, target, false, true, nova.Effect, nova.Level, nova.Quality, playerStats: emptyStats);
+                Game.ChargesOnHit(player, target, false, true, emptyStats, nova.Effect, nova.Level, nova.Quality);
                 Assert.Equal(0, sourceCalls);
                 Assert.Null(minion.CombatCharges);
 
@@ -541,7 +541,7 @@ public sealed class CombatCacheTests
                 var activeStats = Game.PlayerStatValues(player);
 
                 sourceCalls = 0;
-                Game.ChargesOnHit(player, target, false, true, nova.Effect, nova.Level, nova.Quality, playerStats: activeStats);
+                Game.ChargesOnHit(player, target, false, true, activeStats, nova.Effect, nova.Level, nova.Quality);
                 Assert.Equal(0, sourceCalls);
                 Assert.Equal(1, minion.CombatCharges!.Held(ChargeType.Frenzy));
                 Assert.Equal(1, minion.CombatCharges.Held(ChargeType.Endurance));
@@ -555,7 +555,7 @@ public sealed class CombatCacheTests
                 minion.CombatCharges = null;
                 Game.ChargesOf(ally).Die();
                 sourceCalls = 0;
-                Game.ChargesOnKill(player, target, playerStats: activeStats);
+                Game.ChargesOnKill(player, target);
                 Assert.Equal(0, sourceCalls);
                 Assert.Equal(1, minion.CombatCharges!.Held(ChargeType.Power));
                 Assert.Equal(1, minion.CombatCharges.Held(ChargeType.Frenzy));
