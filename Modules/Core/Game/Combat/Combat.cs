@@ -1259,6 +1259,7 @@ public static partial class Game
         bool flicker = moves && SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action, flickers = false;
         bool ambush = SkillsFor(player).EffectId(gem.Effect) == AmbushEffect;
         bool ravenous = SkillsFor(player).EffectId(gem.Effect) == RavenousEffect;
+        bool detonateDead = NeedsDetonateDeadCorpseAdmission(player, use.SkillId, gem.Effect);
         bool illusoryWarp = SkillsFor(player).EffectId(gem.Effect) == IllusoryWarpEffect;
         var moveEffect = moves ? SkillsFor(player).EffectId(gem.Effect) : null;
         bool flameDash = IsFlameDashEffect(moveEffect);
@@ -1338,6 +1339,12 @@ public static partial class Game
                 return FindAmbushTarget(player, gem.Effect, use.TargetId, m.Walk.Position(t), t) is not null
                     && CanPaySkillCost(player, use.SkillId);
             } : ravenous ? () => FindRavenousCorpseLocked(player, default, use.TargetId) is not null
+                : detonateDead ? () =>
+                {
+                    double t = ProjectileWorldTime(player);
+                    return DetonateDeadCorpseInReachLocked(player, use.SkillId, gem.Effect,
+                        player.Walk.Position(t), m.Walk.Position(t), use.TargetId, t);
+                }
                 : illusoryWarp ? () =>
                 {
                     double t = ProjectileWorldTime(player);
@@ -1348,6 +1355,7 @@ public static partial class Game
             if (noFlickerTarget) await FlickerRefused(player, gem.Name!);
             else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
             else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
+            else if (detonateDead) await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
             else if (illusoryWarp) await SendPlayerMana(player, "Illusory Warp: skill refused, cost back");
             return;
         }
@@ -1721,15 +1729,23 @@ public static partial class Game
             return false;
         }
         // Detonate Dead finds its corpse only at release, after the cost is paid: refuse
-        // before payment when no usable corpse is in reach of the aim. Totem, trap and
-        // mine casts and already-paid uses keep the release's own check.
-        if (gem.Name is not null && placedAdmission is null && cooldownUse?.Paid is null && !IsTotemSkill(player, skillId)
-            && DetonateDeadEffect(SkillsFor(player).EffectId(gem.Effect))
-            && !ProjectilesFor(player).DetonateDeadCorpseInReach(to, targetId, SkillsFor(player).EffectId(gem.Effect), ProjectileWorldTime(player)))
+        // before payment when no usable corpse is in reach of the aim (or any cascade area).
+        // Totem, trap and mine casts, prepaid cooldown uses, and committed Vaal uses keep
+        // their own admission / release check.
+        if (gem.Name is not null && placedAdmission is null && cooldownUse?.Paid is null
+            && SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null
+            && !IsTotemSkill(player, skillId)
+            && DetonateDeadEffect(SkillsFor(player).EffectId(gem.Effect)))
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: no corpse in reach");
-            await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
-            return false;
+            bool inReach;
+            using (ProjectileMutation(player, advance: false))
+                inReach = DetonateDeadCorpseInReachLocked(player, skillId, gem.Effect, from, to, targetId, ProjectileWorldTime(player));
+            if (!inReach)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: no corpse in reach");
+                await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
+                return false;
+            }
         }
         (uint Id, SpawnedMonster Corpse)? ravenousCorpse = null;
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == RavenousEffect)
