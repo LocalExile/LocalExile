@@ -44,10 +44,9 @@ public static partial class Game
         if (radius <= 0 || duration <= 0) return;
 
         var ground = CreateOwnConsecratedGroundLocked(player, at, radius, AreaTime(player) + duration, caster);
-        player.FlaskGrounds.Add(ground with
-        {
-            LifeRegenerationPerMinutePct = gem.Stats.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct),
-        });
+        if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround)
+            ground = ground with { LifeRegenerationPerMinutePct = gem.Stats.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) };
+        player.FlaskGrounds.Add(ground);
         PresentNearby(player);
         session.Enqueue(() => PublishFlaskChanges(player));
     }

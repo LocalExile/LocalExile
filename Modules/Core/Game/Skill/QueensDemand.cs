@@ -71,7 +71,9 @@ public static partial class Game
         var from = player.Walk.Position(now);
         ushort sequence = NextLockstepSequence(player);
         if (!player.Connection.LockstepClient) sequence &= 0x7fff;
-        bool Current() => session.Active && player.PlayerLife > 0 && SameTriggerSource(source, SupportedSkill(player, child.Id));
+        bool Current() => session.Active && CurrentGameWork && !player.Closed && !player.LeavingArea
+            && player.PendingTransfer is null && !player.Paused && !InTown(player) && player.PlayerLife > 0
+            && SameTriggerSource(source, SupportedSkill(player, child.Id));
 
         bool storm = effect == StormOfJudgement;
         int radius = SkillRadius(player, storm ? StormMarkerRadius : FlameJudgementRadius(player, source, child.Id, delay),

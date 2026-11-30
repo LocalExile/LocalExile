@@ -53,6 +53,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Lingering Blade, creates the item's extra copy and pays the skill cost when the source is consumed.
 - Hand of the Lords grants Will of the Lords from both item variants. The trap gains damage from glove socket colours
   and each active curse on its target. Enemies that trigger the wearer's traps receive the glove's socketed Hexes.
+- Atziri's Rule grants Queen's Demand, alternating between Flames of Judgement (caster and aim) and Storm of Judgement
+  (twelve staggered markers) with each spell's own cooldown.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
 - Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
   and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.
