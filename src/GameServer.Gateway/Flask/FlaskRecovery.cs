@@ -44,6 +44,9 @@ public static class FlaskRecovery
         uint life, uint maxLife, int playerLevel = 1, double finalMultiplier = 1) =>
         For(type, flask, local, character, life, maxLife, playerLevel, finalMultiplier, lifeAmountMultiplier: 1);
 
+    public static Func<int, int, int, int, double, double, double, double>? AmountFormula;
+    public static Func<double, int, double, double, int, int, double, double>? SecondsFormula;
+
     public static Use For(Flasks.Flask type, Item flask, IReadOnlyDictionary<uint, int> local, Func<uint, int> character,
         uint life, uint maxLife, int playerLevel, double finalMultiplier, double lifeAmountMultiplier)
     {
@@ -58,9 +61,13 @@ public static class FlaskRecovery
         double effect = FlaskEffectScaling.Multiplier(character, playerLevel, L(Stat.LocalFlaskEffectPlusPct), finalMultiplier: finalMultiplier);
         // The low-life more multiplier is not scaled by flask effect (Path of Building CalcPerform: "More life recovery
         // while on low life is not affected by flask effect (verified ingame)"): × (effect + more − 1), not × more × effect.
-        double Amount(int baseAmount, uint localSpecific, uint characterSpecific, int extraCharacterPct = 0) =>
-            baseAmount * quality * (100 + L(Stat.LocalFlaskAmountToRecoverPlusPct) + L(localSpecific)) / 100.0
-            * (100 + character(characterSpecific) + character(Stat.FlaskLifeAndManaToRecoverPlusPct) + extraCharacterPct) / 100.0 * (effect + lowLifeMore - 1);
+        double Amount(int baseAmount, uint localSpecific, uint characterSpecific, int extraCharacterPct = 0)
+        {
+            int localInc = L(Stat.LocalFlaskAmountToRecoverPlusPct) + L(localSpecific);
+            int charInc = character(characterSpecific) + character(Stat.FlaskLifeAndManaToRecoverPlusPct) + extraCharacterPct;
+            double code = baseAmount * quality * (100 + localInc) / 100.0 * (100 + charInc) / 100.0 * (effect + lowLifeMore - 1);
+            return AmountFormula is { } f ? f(baseAmount, flask.Quality, localInc, charInc, effect, lowLifeMore, code) : code;
+        }
         double life0 = Amount(type.LifePerUse, Stat.LocalFlaskLifeToRecoverPlusPct, Stat.FlaskLifeToRecoverPlusPct,
             lowLife ? character(Stat.LifeRecoveryPlusPctFromFlasksWhileOnLowLife) : 0) * lifeAmountMultiplier;
         double mana0 = Amount(type.ManaPerUse, Stat.LocalFlaskManaToRecoverPlusPct, Stat.FlaskManaToRecoverPlusPct);
@@ -68,9 +75,15 @@ public static class FlaskRecovery
             * (100.0 + character(Stat.FlaskRecoverySpeedPlusPct)) / 100.0;
         // Pinned PoB CalcPerform calculates each resource independently: generic rate × that pool's rate.
         // A hybrid's faster Mana recovery must not accelerate its Life recovery or shorten its remaining Life effect.
-        double Seconds(uint typedRate) => instant >= 100 ? 0
-            : type.Seconds * (100.0 + L(Stat.LocalFlaskDurationPlusPct)) / 100.0 * (100.0 + durationInc) / 100.0
-                / Math.Max(0.01, commonRate * (100.0 + character(typedRate)) / 100.0);
+        int localDur = L(Stat.LocalFlaskDurationPlusPct);
+        double Seconds(uint typedRate)
+        {
+            int typed = character(typedRate);
+            double code = instant >= 100 ? 0
+                : type.Seconds * (100.0 + localDur) / 100.0 * (100.0 + durationInc) / 100.0
+                    / Math.Max(0.01, commonRate * (100.0 + typed) / 100.0);
+            return SecondsFormula is { } f ? f(type.Seconds, localDur, durationInc, commonRate, typed, instant, code) : code;
+        }
         double lifeSeconds = type.LifePerUse > 0 ? Seconds(Stat.FlaskLifeRecoveryRatePlusPct) : 0;
         double manaSeconds = type.ManaPerUse > 0 ? Seconds(Stat.FlaskManaRecoveryRatePlusPct) : 0;
         double seconds = Math.Max(lifeSeconds, manaSeconds);

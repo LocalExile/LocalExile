@@ -9,7 +9,18 @@ using GameServer.Core.World;
 public static class QuantityHooks
 {
     static readonly string[] CriticalInputs = ["base", "increased"], HitInputs = ["evasion", "accuracy"], ArmourInputs = ["armour", "damage"],
-        ResistanceInputs = ["resistance", "maximum"], SuppressInputs = ["damage", "effect"], CriticalDamageInputs = ["damage", "multiplier"];
+        ResistanceInputs = ["resistance", "maximum"], SuppressInputs = ["damage", "effect"], CriticalDamageInputs = ["damage", "multiplier"],
+        ChillShockInputs = ["damage", "threshold", "modifiers", "cap", "minimum"], FreezeDurationInputs = ["damage", "threshold"],
+        EsDelayInputs = ["faster_start"], EsBaseRechargeInputs = ["maximum", "rate_increased", "more_factor", "wicked_ward", "eldritch_battery"],
+        EsRechargeInputs = ["base_rate", "recovery_increased", "map_multiplier", "blocked"],
+        EsRegenInputs = ["maximum", "flat_per_minute", "flat_per_second", "percent_per_minute", "multiplier"],
+        StunEffectiveDamageInputs = ["damage", "physical_share", "melee"],
+        PlayerStunDurationInputs = ["duration_increased", "recovery_increased", "action_speed", "melee"],
+        PlayerBlockDurationInputs = ["recovery_increased", "action_speed"],
+        FlaskAmountInputs = ["base_amount", "quality", "local_increased", "character_increased", "effect", "low_life_more"],
+        FlaskSecondsInputs = ["base_seconds", "local_duration", "character_duration", "common_rate", "typed_rate", "instant"],
+        EffectiveMonsterLevelInputs = ["monster_level"], LevelPenaltyInputs = ["player_level", "effective_monster_level"],
+        RarityInputs = ["rarity"];
     static int _installed;
 
     public static void Install()
@@ -35,6 +46,55 @@ public static class QuantityHooks
         Ailments.IgniteShare = Constant("ignite_damage_per_second_%", 90) / 100;
         Ailments.BleedShare = Constant("bleed_damage_per_second_%", 70) / 100;
         Ailments.PoisonShare = Constant("poison_damage_per_second_%", 30) / 100;
+        MonsterElementalAilments.ChillDurationSeconds = Constant("chill_duration_seconds", 2);
+        MonsterElementalAilments.ShockDurationSeconds = Constant("shock_duration_seconds", 2);
+        var chillShock = Quantities.For("chill_shock_effect", ChillShockInputs, inDoubles: true);
+        MonsterElementalAilments.EffectivenessFormula = chillShock is null ? null
+            : (damage, threshold, modifiers, cap, minimum, code) => Whole(Quantities.RunDouble(chillShock, code, [damage, threshold, modifiers, cap, minimum]));
+        var freezeDur = Quantities.For("freeze_duration_seconds", FreezeDurationInputs, inDoubles: true);
+        MonsterElementalAilments.FreezeDurationFormula = freezeDur is null ? null
+            : (damage, threshold, code) => Quantities.RunDouble(freezeDur, code, [damage, threshold]);
+
+        var esDelay = Quantities.For("energy_shield_recharge_delay_seconds", EsDelayInputs, inDoubles: true);
+        EnergyShield.DelayFormula = esDelay is null ? null
+            : (fasterStart, code) => Quantities.RunDouble(esDelay, code, [fasterStart]);
+        var esBaseRecharge = Quantities.For("energy_shield_recharge_base_per_minute", EsBaseRechargeInputs, inDoubles: true);
+        EnergyShield.BaseRechargeFormula = esBaseRecharge is null ? null
+            : (max, rateInc, more, wickedWard, eldritchBattery, code) => Quantities.RunDouble(esBaseRecharge, code, [max, rateInc, more, wickedWard ? 1 : 0, eldritchBattery ? 1 : 0]);
+        var esRecharge = Quantities.For("energy_shield_recharge_per_minute", EsRechargeInputs, inDoubles: true);
+        EnergyShield.RechargeFormula = esRecharge is null ? null
+            : (baseRate, recoveryInc, mapMult, blocked, code) => Quantities.RunDouble(esRecharge, code, [baseRate, recoveryInc, mapMult, blocked ? 1 : 0]);
+        var esRegen = Quantities.For("energy_shield_regeneration_per_minute", EsRegenInputs, inDoubles: true);
+        EnergyShield.RegenFormula = esRegen is null ? null
+            : (max, flatMin, flatSec, pctMin, mult, code) => Quantities.RunDouble(esRegen, code, [max, flatMin, flatSec, pctMin, mult]);
+
+        var stunDamage = Quantities.For("stun_effective_damage", StunEffectiveDamageInputs, inDoubles: true);
+        PlayerHitRecovery.EffectiveDamageFormula = stunDamage is null ? null
+            : (damage, physShare, melee, code) => Quantities.RunDouble(stunDamage, code, [damage, physShare, melee ? 1 : 0]);
+        var playerStunDur = Quantities.For("player_stun_duration_seconds", PlayerStunDurationInputs, inDoubles: true);
+        PlayerHitRecovery.StunDurationFormula = playerStunDur is null ? null
+            : (durInc, recInc, actionSpeed, melee, code) => Quantities.RunDouble(playerStunDur, code, [durInc, recInc, actionSpeed, melee ? 1 : 0]);
+        var playerBlockDur = Quantities.For("player_block_recovery_seconds", PlayerBlockDurationInputs, inDoubles: true);
+        PlayerHitRecovery.BlockDurationFormula = playerBlockDur is null ? null
+            : (recInc, actionSpeed, code) => Quantities.RunDouble(playerBlockDur, code, [recInc, actionSpeed]);
+
+        var flaskAmount = Quantities.For("flask_recovery_amount", FlaskAmountInputs, inDoubles: true);
+        FlaskRecovery.AmountFormula = flaskAmount is null ? null
+            : (baseAmt, quality, localInc, charInc, effect, lowLifeMore, code) => Quantities.RunDouble(flaskAmount, code, [baseAmt, quality, localInc, charInc, effect, lowLifeMore]);
+        var flaskSeconds = Quantities.For("flask_recovery_seconds", FlaskSecondsInputs, inDoubles: true);
+        FlaskRecovery.SecondsFormula = flaskSeconds is null ? null
+            : (baseSec, localDur, charDur, commonRate, typedRate, instant, code) => Quantities.RunDouble(flaskSeconds, code, [baseSec, localDur, charDur, commonRate, typedRate, instant]);
+
+        var effLevel = Quantities.For("experience_effective_monster_level", EffectiveMonsterLevelInputs, inDoubles: true);
+        Progression.EffectiveMonsterLevelFormula = effLevel is null ? null
+            : (monsterLevel, code) => Quantities.RunDouble(effLevel, code, [monsterLevel]);
+        var levelPenalty = Quantities.For("experience_level_penalty", LevelPenaltyInputs, inDoubles: true);
+        Progression.LevelPenaltyFormula = levelPenalty is null ? null
+            : (playerLevel, effectiveMonsterLevel, code) => Quantities.RunDouble(levelPenalty, code, [playerLevel, effectiveMonsterLevel]);
+        var xpRarity = Quantities.For("monster_experience_from_rarity", RarityInputs, inDoubles: true);
+        Progression.RarityMultiplierFormula = xpRarity is null ? null
+            : (rarity, code) => Quantities.RunDouble(xpRarity, code, [rarity]);
+
         var critical = Quantities.For("critical_strike_chance", CriticalInputs);
         DamageModel.CriticalChanceFormula = critical is null ? null : (b, increased, code) => Whole(Quantities.Run(critical, code, [b, increased]));
         var hit = Quantities.For("hit_chance", HitInputs, inDoubles: true);

@@ -199,7 +199,8 @@ public sealed class MonsterCatalog
             ? (int)Math.Clamp(Quantities.Of("monster_base_life", code, BaseLifeInputs, [column, v.LifeMultiplier, level]), 1, int.MaxValue) : code;
     }
 
-    static readonly string[] BaseLifeInputs = ["column", "multiplier", "level"], RarityInputs = ["rarity"];
+    static readonly string[] BaseLifeInputs = ["column", "multiplier", "level"], RarityInputs = ["rarity"],
+        BaseDamageInputs = ["column", "multiplier", "attack_ms", "ignores_attack_speed", "level"];
 
     /// <summary>
     /// monster_life_+%_final_from_rarity of the rarity's own monster mod (Mods.dat MonsterMagic2 148, MonsterRare2 390,
@@ -235,7 +236,9 @@ public sealed class MonsterCatalog
         var type = v.MonsterType >= 0 && v.MonsterType < t.Types.Count ? t.Types[v.MonsterType] : default;
         var row = t.Levels[level - 1];
         double baseDmg = type.AltLife1 ? row.AltDamage1 : type.AltLife2 ? row.AltDamage2 : type.Minion ? row.MinionDamage : row.Damage;
-        double d = baseDmg * v.DamageMultiplier / 100.0 * (type.IgnoresAttackSpeed ? 1 : v.AttackMs / 1000.0);
+        double code = baseDmg * v.DamageMultiplier / 100.0 * (type.IgnoresAttackSpeed ? 1 : v.AttackMs / 1000.0);
+        double d = Quantities.For("monster_base_damage", BaseDamageInputs, inDoubles: true) is { } formula
+            ? Quantities.RunDouble(formula, code, [baseDmg, v.DamageMultiplier, v.AttackMs, type.IgnoresAttackSpeed ? 1 : 0, level]) : code;
         double spread = (type.DamageSpread > 0 ? type.DamageSpread : 20) / 100.0;
         return (Math.Max(1, (int)Math.Round(d * (1 - spread))), Math.Max(1, (int)Math.Round(d * (1 + spread))));
     }
@@ -246,13 +249,17 @@ public sealed class MonsterCatalog
     /// hit). Hillock: × 1.7 × 0.67 per hit, 1.65 s → 1.24 s.</summary>
     public static (double DamageFactor, double SpeedFactor) RarityAttack(MonsterRarity rarity)
     {
-        var (more, faster) = rarity switch
+        var (moreCode, fasterCode) = rarity switch
         {
             MonsterRarity.Magic => (30, 20),
             MonsterRarity.Rare => (50, 33),
             MonsterRarity.Unique => (70, 33),
             _ => (0, 0),
         };
+        double more = Quantities.For("monster_damage_+%_from_rarity", RarityInputs, inDoubles: true) is { } moreFormula
+            ? Quantities.RunDouble(moreFormula, moreCode, [(int)rarity]) : moreCode;
+        double faster = Quantities.For("monster_attack_speed_+%_from_rarity", RarityInputs, inDoubles: true) is { } fasterFormula
+            ? Quantities.RunDouble(fasterFormula, fasterCode, [(int)rarity]) : fasterCode;
         return ((1 + more / 100.0) * (1 - faster / 100.0), 1 + faster / 100.0);
     }
 

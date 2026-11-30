@@ -131,20 +131,42 @@ public sealed class EnergyShield
     public static bool NotDelayed(Func<uint, int> get) => get(Stat.EnergyShieldRechargeNotDelayedByDamage) != 0;
     public static uint Max(int flat, int increased) =>
         (uint)Math.Clamp(((long)Math.Max(0, flat) * Math.Max(0L, 100L + increased) + 50) / 100, 0, int.MaxValue);
-    public static double Delay(Func<uint, int> get) => 2 / Math.Max(0.01, 1 + get(Stat.EnergyShieldDelayMinusPct) / 100.0);
-    public static double RechargePerMinute(uint max, Func<uint, int> get) =>
-        get(Stat.CannotRechargeEnergyShield) != 0 || get(Stat.NoEnergyShieldRechargeOrRegeneration) != 0
-            || get(Stat.KeystoneGhostReaver) != 0 ? 0 :
-        BaseRechargePerMinute(max, get) * Math.Max(0, 1 + get(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0)
-        * PanelStats.MapRecoveryMultiplier(get);
+    public static Func<int, double, double>? DelayFormula;
+    public static Func<uint, int, double, bool, bool, double, double>? BaseRechargeFormula;
+    public static Func<double, int, double, bool, double, double>? RechargeFormula;
+    public static Func<uint, int, int, int, double, double, double>? RegenFormula;
 
-    public static double BaseRechargePerMinute(uint max, Func<uint, int> get) =>
-        max * 20.0 * Math.Max(0, 1 + get(Stat.EnergyShieldRechargeRatePlusPct) / 100.0)
-        * RechargeMultipliers.Factor(get)
-        // Wicked Ward: "40% less Energy Shield Recharge Rate".
-        * (get(Stat.KeystoneWickedWard) != 0 ? 0.6 : 1)
-        // Eldritch Battery: "50% less Energy Shield Recharge Rate".
-        * (get(Stat.KeystoneEldritchBattery) != 0 ? 0.5 : 1);
+    public static double Delay(Func<uint, int> get)
+    {
+        int fasterStart = get(Stat.EnergyShieldDelayMinusPct);
+        double code = 2 / Math.Max(0.01, 1 + fasterStart / 100.0);
+        return DelayFormula is { } f ? f(fasterStart, code) : code;
+    }
+    public static double RechargePerMinute(uint max, Func<uint, int> get)
+    {
+        bool blocked = get(Stat.CannotRechargeEnergyShield) != 0 || get(Stat.NoEnergyShieldRechargeOrRegeneration) != 0
+            || get(Stat.KeystoneGhostReaver) != 0;
+        double baseRate = blocked ? 0 : BaseRechargePerMinute(max, get);
+        int recoveryInc = blocked ? 0 : get(Stat.EnergyShieldRecoveryRatePlusPct);
+        double mapMult = blocked ? 1 : PanelStats.MapRecoveryMultiplier(get);
+        double code = blocked ? 0 : baseRate * Math.Max(0, 1 + recoveryInc / 100.0) * mapMult;
+        return RechargeFormula is { } f ? f(baseRate, recoveryInc, mapMult, blocked, code) : code;
+    }
+
+    public static double BaseRechargePerMinute(uint max, Func<uint, int> get)
+    {
+        int rateInc = get(Stat.EnergyShieldRechargeRatePlusPct);
+        double more = RechargeMultipliers.Factor(get);
+        bool wickedWard = get(Stat.KeystoneWickedWard) != 0;
+        bool eldritchBattery = get(Stat.KeystoneEldritchBattery) != 0;
+        double code = max * 20.0 * Math.Max(0, 1 + rateInc / 100.0)
+            * more
+            // Wicked Ward: "40% less Energy Shield Recharge Rate".
+            * (wickedWard ? 0.6 : 1)
+            // Eldritch Battery: "50% less Energy Shield Recharge Rate".
+            * (eldritchBattery ? 0.5 : 1);
+        return BaseRechargeFormula is { } f ? f(max, rateInc, more, wickedWard, eldritchBattery, code) : code;
+    }
     /// <summary>Whether Energy Shield regeneration (native, Zealot's Oath, or Pious Path) is blocked.</summary>
     public static bool RegenerationBlocked(Func<uint, int> get) =>
         get(Stat.MapPlayersNoRegenerationIncludingEs) != 0
@@ -159,11 +181,15 @@ public sealed class EnergyShield
         Math.Max(0, 1 + get(Stat.EnergyShieldRegenerationRatePlusPct) / 100.0)
         * Math.Max(0, 1 + get(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0) * PanelStats.MapRecoveryMultiplier(get);
 
-    public static double RegenPerMinute(uint max, Func<uint, int> get) =>
-        Math.Max(0, get(Stat.BaseEnergyShieldRegenerationRatePerMinute)
-            + 60d * get(Stat.EnergyShieldRegenerationRatePerSecond)
-            + max * get(Stat.BaseEnergyShieldRegenerationRatePerMinutePct) / 100.0)
-        * RegenerationMultiplier(get);
+    public static double RegenPerMinute(uint max, Func<uint, int> get)
+    {
+        int flatPerMin = get(Stat.BaseEnergyShieldRegenerationRatePerMinute);
+        int flatPerSec = get(Stat.EnergyShieldRegenerationRatePerSecond);
+        int pctPerMin = get(Stat.BaseEnergyShieldRegenerationRatePerMinutePct);
+        double mult = RegenerationMultiplier(get);
+        double code = Math.Max(0, flatPerMin + 60d * flatPerSec + max * pctPerMin / 100.0) * mult;
+        return RegenFormula is { } f ? f(max, flatPerMin, flatPerSec, pctPerMin, mult, code) : code;
+    }
 
     /// <summary>Whether life regeneration converted or mirrored to Energy Shield (Zealot's Oath / Pious Path) may run.</summary>
     public static bool ConversionAllowed(Func<uint, int> get) => !RegenerationBlocked(get);

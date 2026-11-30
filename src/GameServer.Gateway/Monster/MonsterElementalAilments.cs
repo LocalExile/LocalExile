@@ -238,6 +238,11 @@ public sealed class MonsterElementalAilments
         if (kind == Kind.Chill) coldTakenSpread = applies ? coldTaken : null;
     }
 
+    /// <summary>Base durations and formula hooks (set by <see cref="QuantityHooks"/> from <c>fx_quantities</c>).</summary>
+    public static double ChillDurationSeconds = 2, ShockDurationSeconds = 2;
+    public static Func<double, double, double, int, int, int, int>? EffectivenessFormula;
+    public static Func<double, double, double, double>? FreezeDurationFormula;
+
     /// <summary>Chill and shock effect: floor(50 × (damage / threshold)^0.4 × effect modifiers), up to the cap, and none
     /// below 5% (the modifiers count before both limits). A <paramref name="minimum"/> ("Shocks from your Hits always
     /// increase Damage taken by at least X%") raises the base before the modifiers (wiki Shock), so a hit that deals the
@@ -246,7 +251,17 @@ public sealed class MonsterElementalAilments
     {
         if (damage <= 0 || threshold <= 0) return 0;
         int effect = (int)Math.Min(cap, Math.Floor(Math.Max(50 * Math.Pow(damage / threshold, .4), minimum) * modifiers));
-        return effect >= 5 ? effect : 0;
+        int code = effect >= 5 ? effect : 0;
+        return EffectivenessFormula is { } f ? f(damage, threshold, modifiers, cap, minimum, code) : code;
+    }
+
+    /// <summary>Base freeze duration before duration modifiers: 0.06 s per 1% of the ailment threshold (6 × damage / threshold),
+    /// capped at 3 s.</summary>
+    public static double FreezeBaseDuration(double damage, double threshold)
+    {
+        if (damage <= 0 || threshold <= 0) return 0;
+        double code = Math.Min(3, 6 * damage / threshold);
+        return FreezeDurationFormula is { } f ? f(damage, threshold, code) : code;
     }
 
     static string Name(Kind kind) => kind.ToString().ToLowerInvariant();
@@ -294,7 +309,7 @@ public sealed class MonsterElementalAilments
         // the one this hit is about to add.
         bool wasChilled = Magnitude(Kind.Chill, now) > 0;
         if (!CannotInflict("chill", attacker))
-            Add(new(Kind.Chill, now, now + 2, Effectiveness(chilling * AsThough(Kind.Chill, attacker), threshold,
+            Add(new(Kind.Chill, now, now + ChillDurationSeconds, Effectiveness(chilling * AsThough(Kind.Chill, attacker), threshold,
                 EffectModifier(Kind.Chill, attacker, target), ChillCap(attacker), attacker(Stat.ChillMinimumSlowPct)))
             {
                 MoreTaken = attacker(Stat.EnemiesChilledByHitsTakeDamageIncreasedByChillEffect) != 0,
@@ -311,8 +326,8 @@ public sealed class MonsterElementalAilments
         {
             if (wasChilled)
                 freezeDamageMultiplier *= Math.Max(0, 1 + attacker(Stat.FreezeChilledEnemiesAsThoughDealtDamagePlusPct) / 100d);
-            double duration = 6 * freezing * AsThough(Kind.Freeze, attacker) * freezeDamageMultiplier / threshold;
-            Add(new(Kind.Freeze, now, now + Math.Min(3, duration), 100)
+            double duration = FreezeBaseDuration(freezing * AsThough(Kind.Freeze, attacker) * freezeDamageMultiplier, threshold);
+            Add(new(Kind.Freeze, now, now + duration, 100)
                 { Spread = SpreadRadius(Kind.Freeze, attacker, area) });
         }
         int shockChance = (int)Math.Clamp((long)attacker(Stat.ChanceToShockPct) + target(Stat.ChanceToBeShockedPct)
@@ -321,7 +336,7 @@ public sealed class MonsterElementalAilments
         if (shocking > 0 && (guaranteedByCritical || attacker(Stat.AlwaysShock) != 0
                 || RandomRolls.Chance(shockChance, 100, random))
             && !CannotInflict("shock", attacker))
-            Add(new(Kind.Shock, now, now + 2, Effectiveness(shocking * AsThough(Kind.Shock, attacker), threshold,
+            Add(new(Kind.Shock, now, now + ShockDurationSeconds, Effectiveness(shocking * AsThough(Kind.Shock, attacker), threshold,
                 EffectModifier(Kind.Shock, attacker, target), ShockCap(attacker), attacker(Stat.ShockMinimumDamageTakenIncreasePct)))
                 { Spread = SpreadRadius(Kind.Shock, attacker, area) });
         // Coursing Current: "inflict the equivalent Shock on inflicting Chill with Hits" and the reverse; the same
@@ -329,11 +344,11 @@ public sealed class MonsterElementalAilments
         if (added.LastOrDefault(e => e.Kind == Kind.Chill) is { } chill
             && attacker(Stat.InflictEquivalentShockOnInflictingChillWithHits) != 0
             && !CannotInflict("shock", attacker))
-            Add(new(Kind.Shock, now, now + 2, chill.Magnitude) { Spread = SpreadRadius(Kind.Shock, attacker, area) });
+            Add(new(Kind.Shock, now, now + ShockDurationSeconds, chill.Magnitude) { Spread = SpreadRadius(Kind.Shock, attacker, area) });
         if (added.LastOrDefault(e => e.Kind == Kind.Shock) is { } shock
             && attacker(Stat.InflictEquivalentChillOnInflictingShockWithHits) != 0
             && !CannotInflict("chill", attacker))
-            Add(new(Kind.Chill, now, now + 2, shock.Magnitude)
+            Add(new(Kind.Chill, now, now + ChillDurationSeconds, shock.Magnitude)
                 { ColdTaken = chillIncreasesColdTaken, Spread = SpreadRadius(Kind.Chill, attacker, area) });
         return added;
     }

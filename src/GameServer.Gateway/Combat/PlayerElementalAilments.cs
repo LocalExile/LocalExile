@@ -235,16 +235,16 @@ public sealed class PlayerElementalAilments
             double lightning = (settings.AllDamageCanShock ? taken.MinTotal : taken[DamageType.Lightning].Min) / maxLife;
             // Changing Seasons (all_damage_taken_can_chill): every type of the hit's damage counts toward its chill.
             double chilling = get(Stat.AllDamageTakenCanChill) != 0 ? taken.MinTotal / maxLife : cold;
-            double chill = Math.Min(30, Math.Floor(50 * Math.Pow(chilling, .4)
-                * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100.0)
-                * Math.Max(0, 1 + settings.ChillEffectFinalPct / 100.0)));
-            if (chill >= 5) Add(Kind.Chill, chill, 2);
+            double chillMod = Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100.0)
+                * Math.Max(0, 1 + settings.ChillEffectFinalPct / 100.0);
+            int chill = MonsterElementalAilments.Effectiveness(chilling, 1, chillMod, 30);
+            if (chill > 0) Add(Kind.Chill, chill, MonsterElementalAilments.ChillDurationSeconds);
             if (!settings.NeverFreeze && (critical || RandomRolls.Chance(settings.FreezeChance, 100, random)))
-                Add(Kind.Freeze, 100, Math.Min(3, 6 * freeze));
-            double shock = Math.Min(50, Math.Floor(50 * Math.Pow(lightning, .4)
-                * Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100.0)));
-            if (shock >= 5 && (critical || RandomRolls.Chance(settings.ShockChance, 100, random)))
-                Add(Kind.Shock, shock, 2 * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
+                Add(Kind.Freeze, 100, MonsterElementalAilments.FreezeBaseDuration(freeze, 1));
+            int shock = MonsterElementalAilments.Effectiveness(lightning, 1,
+                Math.Max(0, 1 + EffectOnSelfPct(Kind.Shock, get) / 100.0), 50);
+            if (shock > 0 && (critical || RandomRolls.Chance(settings.ShockChance, 100, random)))
+                Add(Kind.Shock, shock, MonsterElementalAilments.ShockDurationSeconds * Math.Max(0, 1 + settings.ShockDurationFinalPct / 100.0));
         }
     }
 

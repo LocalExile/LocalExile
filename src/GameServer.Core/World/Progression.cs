@@ -32,14 +32,23 @@ public static class Progression
         set => Volatile.Write(ref _experienceMultiplier, Math.Clamp(value, 0, 1000));
     }
 
+    /// <summary>Optional formula hooks wired by the Gateway's <c>QuantityHooks</c> from <c>fx_quantities</c>.</summary>
+    public static Func<int, double, double>? EffectiveMonsterLevelFormula;
+    public static Func<int, double, double, double>? LevelPenaltyFormula;
+    public static Func<int, double, double>? RarityMultiplierFormula;
+
     /// <summary>
     /// The monster level the experience penalty uses: above 70 a monster counts as a lower level,
     /// -0.03 * level² + 5.17 * level - 144.9 (the wiki's Experience page; 75 → 74.10, 82 → 77.32). It changes the
     /// penalty only, not the monster's stats, loot or base experience.
     /// </summary>
-    public static double EffectiveMonsterLevel(int monsterLevel) => monsterLevel > 70
-        ? -0.03 * monsterLevel * monsterLevel + 5.17 * monsterLevel - 144.9
-        : monsterLevel;
+    public static double EffectiveMonsterLevel(int monsterLevel)
+    {
+        double code = monsterLevel > 70
+            ? -0.03 * monsterLevel * monsterLevel + 5.17 * monsterLevel - 144.9
+            : monsterLevel;
+        return EffectiveMonsterLevelFormula is { } f ? f(monsterLevel, code) : code;
+    }
 
     /// <summary>
     /// The level penalty (the wiki's Experience page): monsters within a safe zone of 3 + level / 16 levels give full
@@ -49,25 +58,31 @@ public static class Progression
     /// </summary>
     public static double LevelPenalty(int playerLevel, int monsterLevel)
     {
+        double effectiveMonsterLevel = EffectiveMonsterLevel(monsterLevel);
         int safeZone = 3 + playerLevel / 16;
-        double d = Math.Max(Math.Abs(playerLevel - EffectiveMonsterLevel(monsterLevel)) - safeZone, 0);
+        double d = Math.Max(Math.Abs(playerLevel - effectiveMonsterLevel) - safeZone, 0);
         double l = playerLevel + 5;
         double penalty = Math.Pow(l / (l + Math.Pow(d, 2.5)), 1.5);
         if (playerLevel >= 95) penalty /= 1 + 0.1 * (playerLevel - 94);
-        return Math.Max(0.01, penalty);
+        double code = Math.Max(0.01, penalty);
+        return LevelPenaltyFormula is { } f ? f(playerLevel, effectiveMonsterLevel, code) : code;
     }
 
     /// <summary>
     /// How much more experience a monster of this rarity gives than a normal one, from the hidden rarity mods in the
     /// client's Mods table (<c>monster_slain_experience_+%</c>): magic 250% (×3.5), rare 750% (×8.5), unique 450% (×5.5).
     /// </summary>
-    public static double RarityMultiplier(MonsterRarity rarity) => rarity switch
+    public static double RarityMultiplier(MonsterRarity rarity)
     {
-        MonsterRarity.Magic => 3.5,
-        MonsterRarity.Rare => 8.5,
-        MonsterRarity.Unique => 5.5,
-        _ => 1,
-    };
+        double code = rarity switch
+        {
+            MonsterRarity.Magic => 3.5,
+            MonsterRarity.Rare => 8.5,
+            MonsterRarity.Unique => 5.5,
+            _ => 1,
+        };
+        return RarityMultiplierFormula is { } f ? f((int)rarity, code) : code;
+    }
 
     /// <summary>
     /// The party's share for one player (the wiki's Experience page): a monster's experience is multiplied by the
