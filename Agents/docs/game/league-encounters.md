@@ -96,6 +96,8 @@ Several players can capture separate circles; standing together never multiplies
 Ten player choices resolve `BuffTemplates` into owned area stat buffs and native buff rows: recovery, area/projectile
 speed, buff expiry, cooldown speed, unlucky critical strikes, flask charge prevention, maximum resistance, aura effect
 and block prevention. The higher recovery tier replaces the lower one. Failed or withdrawn players lose these effects.
+The encounter's `ModTypes` exclude Stormcaller Runes from stone-circle offers. Impurity and Waning Spirit require
+the Faridun modifier type. A reload retains the displayed choices because native party votes address them by index.
 The four Lightning Rune tiers create native daemon actors and cast their own typed storm skill. Its duration, cadence,
 damage, area and first-impact multipliers come from the granted effect; the first bolt stays at the rune's centre.
 Daemon counts come from `DaemonSpawningData`. Leaving before arming cancels the charge. Placement within 25 cells,

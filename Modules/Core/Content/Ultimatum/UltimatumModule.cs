@@ -116,6 +116,7 @@ public sealed partial class UltimatumModule : IModule
 
     static IReadOnlyDictionary<uint, int> Stats(Player p) => p.Instance.KeptAreaStats ?? AreaLeagueStats(p);
     static int S(Player p, string id) => Stats(p).GetValueOrDefault(Stat.Of(id));
+    static bool FaridunModifiers(Player p) => Stats(p).GetValueOrDefault(Stat.MapUltimatumFaridunSpecialModifiersEnabled) > 0;
     static IEnumerable<Player> Clients(Player p) => InGame.Keys.Where(peer => ReferenceEquals(peer.Instance, p.Instance)
         && peer.HasClient && peer.Connection.PlayerSent && !peer.LeavingArea && !peer.Closed);
     static bool Owner(Player p, Live run) => CharacterName(p) == run.Owner;
@@ -216,7 +217,7 @@ public sealed partial class UltimatumModule : IModule
                         live.Party.Join(CharacterName(peer), CharacterSaves.ToSaved(preview));
                 }
                 if (!live.Party.Any) return true;
-                live.Run.Open(); Keep(p, live);
+                live.Run.Open(live.Encounter, FaridunModifiers(p)); Keep(p, live);
                 await Pause(p, live); await Publish(p, live);
             }
             else if (Active(p, live)) await Present(p, live);
@@ -459,7 +460,7 @@ public sealed partial class UltimatumModule : IModule
     {
         if (!live.Run.Ready) return;
         await RemoveFighters(p, live);
-        if (!live.Run.Finish(live.Preview)) return;
+        if (!live.Run.Finish(live.Preview, live.Encounter, FaridunModifiers(p))) return;
         live.Party.Bank();
         foreach (var peer in Challengers(p, live))
         {
@@ -541,7 +542,7 @@ public sealed partial class UltimatumModule : IModule
         await PlayerEffects(p, live);
         var channel = PlayerOf(p);
         await ShowObjectives(p, live);
-        await channel.Send(InstanceUltimatum.Encounter(live.Run.BossRound ? (byte)20 : live.Encounter));
+        await channel.Send(InstanceUltimatum.Encounter(live.Run.BossRound ? UltimatumTables.BossEncounter : live.Encounter));
         var view = views.GetValue(p, _ => new());
         if (view.Preview || p.Instance.ContentState.ContainsKey(PreviewKey(p)))
             await channel.Send(InstanceInventories.RemoveInventory(PreviewInventory, manager: 1));

@@ -7,9 +7,10 @@ public static class UltimatumTables
     public const string Trialmaster = "Metadata/NPC/League/Ultimatum/UltimatumNPC";
     public const string Boss = "Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBoss";
     public const string ItemisedTrial = "Metadata/Items/Ultimatum/ItemisedTrial";
-    public sealed record Encounter(byte Row, ushort Hash, string Id, int Kind);
+    public const byte BossEncounter = 20;
+    public sealed record Encounter(byte Row, ushort Hash, string Id, int Kind, IReadOnlyList<int> ModTypes);
     public sealed record Modifier(int Row, ushort Hash, string Id, IReadOnlyList<int> Mods,
-        int? Previous, IReadOnlyList<int> Types);
+        int? Previous, IReadOnlyList<int> Types, IReadOnlyList<int> FilteredTypes, IReadOnlyList<int> RequiredTypes);
 
     public static IReadOnlyList<Encounter> Encounters { get; private set; } = [];
     public static IReadOnlyList<Modifier> Modifiers { get; private set; } = [];
@@ -41,10 +42,10 @@ public static class UltimatumTables
     {
         Encounters = [.. ClientTables.TableOrEmpty("UltimatumEncounters")
             .Where(r => r.Index <= byte.MaxValue)
-            .Select(r => new Encounter((byte)r.Index, (ushort)r.Int("HASH16"), r.Text("Id") ?? "", r.Int("Type")))];
+            .Select(r => new Encounter((byte)r.Index, (ushort)r.Int("HASH16"), r.Text("Id") ?? "", r.Int("Type"), r.Ints("ModTypes")))];
         Modifiers = [.. ClientTables.TableOrEmpty("UltimatumModifiers")
             .Select(r => new Modifier(r.Index, (ushort)r.Int("HASH16"), r.Text("Id") ?? "", r.Ints("ExtraMods"),
-                r.IntOrNull("PreviousTier"), r.Ints("Types")))];
+                r.IntOrNull("PreviousTier"), r.Ints("Types"), r.Ints("TypesFiltered"), r.Ints("TypesExtra")))];
         // Only choices with a complete executor enter the offered pool.
         MonsterChoices = [.. Modifiers.Where(m => m.Id.StartsWith("Monster", StringComparison.Ordinal)
             && m.Mods.Count > 0 && m.Mods.All(row => Items.Mods.Row(row) is { } mod
@@ -97,7 +98,16 @@ public static class UltimatumTables
     public static IReadOnlyList<int> WaveMods(int wave) =>
         Modifiers.FirstOrDefault(m => m.Id == $"UltimatumWave{wave}MonsterDamageLife")?.Mods ?? [];
 
-    public static IReadOnlyList<ushort> Offers(IReadOnlyList<ushort> active, int seed, int wave)
+    public static IEnumerable<Modifier> EligibleChoices(byte encounter, bool faridun)
+    {
+        if (Encounters.FirstOrDefault(e => e.Row == encounter) is not { } row) return [];
+        var types = row.ModTypes.ToHashSet();
+        if (faridun && Modifiers.FirstOrDefault(m => m.Id == "EnableFaridunModifiers") is { } enabled)
+            types.UnionWith(enabled.Types);
+        return Choices.Where(m => !m.FilteredTypes.Any(types.Contains) && m.RequiredTypes.All(types.Contains));
+    }
+
+    public static IReadOnlyList<ushort> Offers(IReadOnlyList<ushort> active, int seed, int wave, byte encounter = 0, bool faridun = false)
     {
         var used = new HashSet<int>();
         foreach (ushort hash in active)
@@ -107,7 +117,7 @@ public static class UltimatumTables
                 tier = tier.Previous is int previous ? Modifiers[previous] : null;
         }
         var rng = new Random(unchecked(seed ^ wave * 0x554c5449));
-        return [.. Choices.Where(m => !used.Contains(m.Row)
+        return [.. EligibleChoices(encounter, faridun).Where(m => !used.Contains(m.Row)
                 && (m.Previous is null || used.Contains(m.Previous.Value)))
             .OrderBy(_ => rng.Next()).Take(3).Select(m => m.Hash)];
     }
