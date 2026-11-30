@@ -1957,7 +1957,7 @@ public static partial class Game
                             ReserveMeleeRepeats(player, skillId, SupportedAttackSeconds(player, skillId, sequence));
                     }
                 }
-                if (paid && cost > 0 && placedAdmission is null)
+                if (paid && cost > 0)
                     RecordPaidBowAttackLocked(player, skillId, paymentGem, cost, to);
                 if (paid && beastCompanion is { } beast)
                     QueueBeastCompanionLocked(player, beast, skillId, actionToken);
