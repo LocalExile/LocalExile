@@ -170,7 +170,8 @@ public static partial class Game
                 HitSummonsOnDeathLocked(player, id, monster, now);
         }
         TransferCursesOnDeathLocked(player, monster, now);
-        // Match ordinary kills: corpses stay until area teardown, and impales retain their own expiry/hit state.
+        // Match ordinary kills: the corpse stays available to corpse skills until area teardown (each client stops
+        // drawing it after its visual hold), and impales retain their own expiry/hit state.
         if (HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
         if (playerKill) QueueItemKillImpaleReflectionLocked(player, monster, now);
         // Hit-kill corpse destruction (Axe Mastery, Kitava's Feast, Unhinged, Pyre, Cremator): remove the corpse before
