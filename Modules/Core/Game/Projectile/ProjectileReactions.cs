@@ -172,8 +172,11 @@ public static partial class Game
         // death skills (e.g. Porcupine spines), corpse consumption, or targeting can observe it.
         bool corpseDestroyed = destroyCorpse && DestroyHitKillCorpseLocked(player, id, monster);
         if (corpseDestroyed)
-            session.Enqueue(() => SendWorldRemoval(player, id,
-                $"0x02bd corpse 0x{id:x} ({monster.Label}) destroyed on hit kill"));
+            session.Enqueue(async () =>
+            {
+                await SendDestroyedCorpseArt(player, position);
+                await SendWorldRemoval(player, id, $"0x02bd corpse 0x{id:x} ({monster.Label}) destroyed on hit kill");
+            });
         // Devour consumes the killing blow's corpse: its object leaves before the kill's loot and quest work.
         bool devoured = !corpseDestroyed && ConsumeDevouredCorpseLocked(player, id, monster, now);
         if (devoured)
