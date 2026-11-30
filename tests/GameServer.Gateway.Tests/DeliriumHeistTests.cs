@@ -864,7 +864,7 @@ public class DeliriumHeistTests
             byte[] expectedTiles = AfflictionRuleset.EncounterRewardTiles(
             [
                 new(0, (uint)state.RewardPoints[0], (uint)state.GoalForTile(0), (uint)state.RewardCounts[0]),
-                new(22, (uint)state.RewardPoints[1], (uint)state.GoalForTile(1), (uint)state.RewardCounts[1]),
+                new(checked((byte)state.Rewards[1]), (uint)state.RewardPoints[1], (uint)state.GoalForTile(1), (uint)state.RewardCounts[1]),
             ])!;
             Assert.True(wire2.AsSpan().IndexOf(AfflictionRuleset.FogEnvironment(true)!) >= 0);
             Assert.True(wire2.AsSpan().IndexOf(expectedTiles) >= 0);
