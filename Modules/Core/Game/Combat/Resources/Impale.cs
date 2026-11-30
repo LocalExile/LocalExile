@@ -162,6 +162,22 @@ public static partial class Game
     // The gem's nearby effect is estimated at 2.3 m. Its stat set does not export a radius.
     const int KillingBlowImpaleRadius = 23;
 
+    static void QueueItemKillImpaleReflectionLocked(Player player, SpawnedMonster killed, double now)
+    {
+        if (!killed.Hostile || !killed.Dead || killed.Impale.Stacks == 0 || player.PlayerLife == 0) return;
+        var stats = CharacterPlayerStats(player);
+        int chance = stats.GetValueOrDefault(Stat.KilledEnemiesApplyImpaleDamageToNearbyEnemiesOnDeathPctChance);
+        if (chance <= 0) return;
+        var session = ProjectilesFor(player);
+        var area = player.Area;
+        // Reflection can kill another impaled enemy. Queue the next wave in the same area's runtime to avoid recursion.
+        session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now)), () =>
+        {
+            if (session.Active && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area))
+                ReflectKillingBlowImpalesLocked(player, killed, chance, now, stats, playerKill: true);
+        });
+    }
+
     static void ReflectKillingBlowImpalesLocked(Player player, SpawnedMonster killed, int chance,
         double now, IReadOnlyDictionary<uint, int> stats, bool playerKill)
     {
@@ -205,7 +221,8 @@ public static partial class Game
         (int X, int Y) center, IReadOnlyDictionary<uint, int> stats)
     {
         var source = monster.Effects;
-        int chance = attack ? source[Stat.MapMonstersChanceToImpalePct] : 0;
+        int chance = attack ? (int)Math.Clamp((long)source[Stat.MapMonstersChanceToImpalePct]
+            + source[Stat.AttacksImpaleOnHitPctChance], 0, 100) : 0;
         IncomingImpales.TryGetValue(player, out var state);
         if (state is not null && state.Epoch != player.IncomingHitEpoch)
         {
@@ -218,7 +235,8 @@ public static partial class Game
             state = new(player.IncomingHitEpoch);
             IncomingImpales.AddOrUpdate(player, state);
         }
-        var (reflected, applied) = state.Stacks.OnHit(physical, at, new(chance), player.IncomingHitRandom,
+        var settings = new ImpaleStats.Settings(chance, source[Stat.ImpaleDebuffEffectPlusPct]);
+        var (reflected, applied) = state.Stacks.OnHit(physical, at, settings, player.IncomingHitRandom,
             stats.GetValueOrDefault(Stat.AvoidImpalePct));
         int limit = source[Stat.MapImpalesOnPlayersDetonateWhenPlayersHaveXImpaleDebuffs];
         double burst = applied && limit > 0 && state.Stacks.Stacks >= limit ? state.Stacks.Consume(at).Reflected : 0;

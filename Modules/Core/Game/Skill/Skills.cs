@@ -95,7 +95,9 @@ public static partial class Game
         {
             // AsyncLocal restoration affects only this flow. A frame loop or delayed action can retain the same
             // scope, so retire its snapshot too. Native attack timing reads the current skill stats (0x141b58740).
-            if (owned is not null) owned.Active = false;
+            // Idempotent so a `using var` scope can also be disposed eagerly before an await without corrupting later scopes.
+            if (owned is null || !owned.Active) return;
+            owned.Active = false;
             StatsScope.Value = outer;
         }
     }
@@ -1428,6 +1430,8 @@ public static partial class Game
 
     public static string? ActorSkillDisabledCore(Player player, int effect, ushort? skillId)
     {
+        if (HasPlayerDebuff(player, SilencePlayerBuffRow) && (CastingSpell(player, effect) || SkillsFor(player).IsWarcry(effect)))
+            return "Silence prevents using this skill";
         if (SkillsFor(player).EffectId(effect) is "AnimateGuardian" or "AnimateGuardianAltX"
             && AnimatedGuardianUnavailable(player)) return "the Animated Guardian died in this area";
         if (EternalBlessingDisables(player, skillId)) return "Eternal Blessing disables mana reservations";
@@ -1526,6 +1530,8 @@ public static partial class Game
             if (triggered) return "Energy Blade must be used directly";
             if (!CanUseEnergyBlade(player)) return "Energy Blade requires swords in the active weapon set";
         }
+        if (!triggered && gem.Granted && SkillsFor(player).EffectId(effect) == CompanionWolfEffect)
+            return "this minion is triggered on a critical strike";
         if (triggered && SkillsFor(player).EffectId(effect) == ThunderstormEffect)
             return "Thunderstorm must be used directly";
         if (!triggered && TriggerOnlyReason(gem) is { } trigger) return trigger;

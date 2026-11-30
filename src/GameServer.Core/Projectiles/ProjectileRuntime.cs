@@ -175,6 +175,7 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.Remaining = p.Profile.Range; p.Distance = previous.Distance; p.ExpiresAt = previous.ExpiresAt;
             p.Speed = previous.Speed; p.Form = previous.Form; p.DamageMultiplier = previous.DamageMultiplier;
             p.CompletedChains = previous.CompletedChains; p.EnemiesPierced = previous.EnemiesPierced;
+            p.SuccessfulHits = previous.SuccessfulHits;
             p.OutboundContacts = previous.OutboundContacts;
             p.Phase = previous.Phase; p.ReturnContacts = previous.ReturnContacts;
             p.TurnaroundTarget = previous.TurnaroundTarget;
@@ -608,7 +609,10 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             return result != ProjectileHitResult.Miss;
         });
         if (result == ProjectileHitResult.Hit)
+        {
+            p.SuccessfulHits++;
             world.Publish(new(ProjectileEventKind.Hit, p, Now, target.Position(Now), Stage: stage));
+        }
         return result;
     }
 

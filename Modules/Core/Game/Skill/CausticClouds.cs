@@ -187,6 +187,15 @@ public static partial class Game
             return false;
         }
 
+        internal static bool OnOwnedChillingDamageGround(Player owner, (int X, int Y) position, double now)
+        {
+            if (!DamageGroundsByArea.TryGetValue(owner.Area, out var state)) return false;
+            long at = ProjectileRuntime.Time(now);
+            var point = Vector(position);
+            return state.Grounds.Any(ground => ground.ChillStats is not null && ground.Start <= at && at < ground.End
+                && ground.Source.Active && ReferenceEquals(ground.Source.Player, owner) && GroundCoversPoint(ground, point));
+        }
+
         void ClearDamageGrounds()
         {
             if (damageGroundArea is not { } area) return;

@@ -42,14 +42,20 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
 
     long _posted, _handled;
     readonly Queue<(long Target, Func<Task> Answer)> _ticks = new();
-    Task _answering = Task.CompletedTask;
+    readonly Queue<Func<Task>> _ready = new();
+    bool _draining;
 
     /// <summary>Answers a tick once every batch queued before it has been handled, in tick order: the client then
     /// measures how long the server took to take in what it sent, not only the network.</summary>
     public void DeferTick(Func<Task> answer)
     {
-        lock (_ticks) _ticks.Enqueue((Interlocked.Read(ref _posted), answer));
-        AnswerDue();
+        bool start;
+        lock (_ticks)
+        {
+            _ticks.Enqueue((Interlocked.Read(ref _posted), answer));
+            start = MoveDueLocked();
+        }
+        if (start) ThreadPool.UnsafeQueueUserWorkItem(static inbox => _ = inbox.DrainAsync(), this, preferLocal: false);
     }
 
     /// <summary>The handler finished one batch: the ticks waiting for it go out.</summary>
@@ -61,16 +67,40 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
 
     void AnswerDue()
     {
-        lock (_ticks)
+        bool start;
+        lock (_ticks) start = MoveDueLocked();
+        if (start) ThreadPool.UnsafeQueueUserWorkItem(static inbox => _ = inbox.DrainAsync(), this, preferLocal: false);
+    }
+
+    bool MoveDueLocked()
+    {
+        long handled = Interlocked.Read(ref _handled);
+        while (_ticks.TryPeek(out var tick) && tick.Target <= handled)
         {
-            long handled = Interlocked.Read(ref _handled);
-            while (_ticks.TryPeek(out var tick) && tick.Target <= handled)
+            _ticks.Dequeue();
+            _ready.Enqueue(tick.Answer);
+        }
+        if (_draining || _ready.Count == 0) return false;
+        _draining = true;
+        return true;
+    }
+
+    async Task DrainAsync()
+    {
+        while (true)
+        {
+            Func<Task> answer;
+            lock (_ticks)
             {
-                _ticks.Dequeue();
-                var answer = tick.Answer;
-                _answering = _answering.ContinueWith(async _ => { try { await answer(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } },
-                    TaskScheduler.Default).Unwrap();
+                if (!_ready.TryDequeue(out answer!))
+                {
+                    _draining = false;
+                    return;
+                }
             }
+            try { await answer().ConfigureAwait(false); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+            catch (Exception ex) { Console.WriteLine($"[gateway] tick answer failed: {GameServer.Core.Diagnostics.ServerLog.Describe(ex)}"); }
         }
     }
 
@@ -127,7 +157,7 @@ public sealed class ClientInbox(ConnectionPerformance? performance = null)
             Interlocked.Decrement(ref pending);
             performance?.QueueDelta(-1);
         }
-        lock (_ticks) _ticks.Clear();
+        lock (_ticks) { _ticks.Clear(); _ready.Clear(); }
     }
 
     /// <summary>The next batch, for the area's input phase (AreaFrames.Input).</summary>

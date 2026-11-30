@@ -46,6 +46,8 @@ public static class Penetration
     /// against a chilled target.</summary>
     public readonly record struct PerType(int Fire, int Cold, int Lightning, int Chaos, int ColdVsChilled = 0)
     {
+        public int FireVsBlinded { get; init; }
+
         /// <summary>The penetration one type of the hit takes; physical has none.</summary>
         public int Of(DamageType type) => type switch
         {
@@ -79,10 +81,13 @@ public static class Penetration
             : Get(ElementStats[element].Weapons) + Get(Stat.ReduceEnemyElementalResistanceWithWeaponsPct);
         int Element(int element) => elementalBlocked ? 0 : Project(General(element) + AttackOnly(element)
             + WithWeapon(element) + Local(ElementStats[element].Local) + Local(Stat.LocalElementalPenetrationPct));
-        return new(
+        return new PerType(
             Element(0), Element(1), Element(2),
             Project(Get(Stat.ReduceEnemyChaosResistancePct) + Local(Stat.LocalChaosPenetrationPct)
                 + (attack ? Get(Stat.BaseAttackDamagePenetratesChaosResistPct) : 0)),
-            elementalBlocked ? 0 : Project(Get(Stat.ColdPenetrationPctVsChilledEnemies)));
+            elementalBlocked ? 0 : Project(Get(Stat.ColdPenetrationPctVsChilledEnemies)))
+        {
+            FireVsBlinded = elementalBlocked ? 0 : Project(Get(Stat.ReduceEnemyFireResistancePctVsBlindedEnemies)),
+        };
     }
 }

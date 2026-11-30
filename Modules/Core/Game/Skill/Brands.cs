@@ -1897,7 +1897,8 @@ public static partial class Game
         var resistMods = HitResistMods(playerStats, gem.Stats);
 
         int witheredElemental = placement is null ? WitheredElementalHitTaken(m, player.Id, now, playerStats) : 0;
-        var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, now, resistMods, pen,
+        var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, now, resistMods,
+            PenetrationAgainst(player, monsterId, now, pen),
             hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: placement is not null,
             additionalElementalTakenPct: witheredElemental);
         if (critical) damage = DamageModel.CriticalDamage(damage, critMult);

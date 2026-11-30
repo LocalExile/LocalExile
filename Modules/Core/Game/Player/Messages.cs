@@ -142,11 +142,13 @@ public static partial class Game
                 // The client buffers a click from the last part of a hold and sends it as its own hold ends, which can be a
                 // few ms before the server's. On localhost it arrives inside them: dropped, the client acts alone.
                 // A paused world never reaches the hold's end, and the resume (C→S 0x1d4 0) queues behind this message.
-                while (!player.Paused && HoldEndsWithin(player, HoldEndGraceSeconds) is > 0 and var left)
-                {
-                    await AreaDelay(player, left + .001);
-                    readAt = 0;
-                }
+                // Lockstep already gated admission in StartLockstepActions at frameStart.
+                if (!player.Connection.LockstepClient)
+                    while (!player.Paused && HoldEndsWithin(player, HoldEndGraceSeconds) is > 0 and var left)
+                    {
+                        await AreaDelay(player, left + .001);
+                        readAt = 0;
+                    }
                 if (PlayerActionBlocked(player, player.ClockAt(readAt), AreaTime(player)))
                 {
                     // The client starts the newest click when it can again: the server walks it then (ReleaseHeldMove).
@@ -205,7 +207,10 @@ public static partial class Game
                 if (use.SkillId == SkillCatalog.FirstSkillId
                     && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) is { } ordinaryProjectile)
                 {
-                    _ = UseOrdinaryRangedAtGround(player, use, at, ordinaryProjectile);
+                    if (player.Connection.LockstepClient)
+                        await UseOrdinaryRangedAtGround(player, use, at, ordinaryProjectile);
+                    else
+                        _ = UseOrdinaryRangedAtGround(player, use, at, ordinaryProjectile);
                     continue;
                 }
                 Mark("ordinary");

@@ -146,7 +146,10 @@ public enum MonsterSkillShape
 /// each, <paramref name="Pulses"/> times <paramref name="PulseSeconds"/> apart.</summary>
 public sealed record MonsterSkillUse(MonsterSkillShape Shape, ushort BuffRow, double Seconds, IReadOnlyDictionary<uint, int> Stats,
     double MinRange = 0, bool OnCorpse = false, double Radius = 0, double Reach = 0, int Corpses = 1, int Pulses = 1,
-    double PulseSeconds = 0, ChargeType? RallyCharge = null, int RallyCount = 0);
+    double PulseSeconds = 0, ChargeType? RallyCharge = null, int RallyCount = 0)
+{
+    public int SelfEnduranceCharges { get; init; }
+}
 
 /// <summary>A ground a monster skill leaves where it lands (Game.HostileGrounds): its GroundEffectTypes kind and skin
 /// (<c>ground_*_art_variation</c>), the stats its buff gives whoever stands in it, how far it reaches (cells) and for how
@@ -182,6 +185,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     /// <summary>The debuffs the skill puts on the player it hits, an unblocked hit's or, for a skill that deals no damage
     /// (Wither), the player's standing in its area (Game.PlayerDebuffs).</summary>
     public IReadOnlyList<MonsterDebuffSpec> Debuffs { get; init; } = [];
+    /// <summary>Debuffs applied only by an accepted, unblocked hit.</summary>
+    public IReadOnlyList<MonsterDebuffSpec> HitDebuffs { get; init; } = [];
     /// <summary>A body summoned for the skill uses it (a monster's totem): its action is sent without the totem flags,
     /// as the player's totem proxy is, so it plays the skill rather than another summon.</summary>
     public bool Proxy { get; init; }
@@ -662,6 +667,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // damage taken, shown with BuffDefinitions 807 (cover_in_ash).
     public double CoveredInAshUntil = double.NegativeInfinity, CoveredInAshShownUntil;
     public ushort CoveredInAshBuff;
+    public double[]? ZeroElementalResistanceUntil;
     public double CoveredInFrostUntil = double.NegativeInfinity, CoveredInFrostShownUntil;
     public ushort CoveredInFrostBuff;
     // Maimed by his hits until when (the sole movement owner) and the physical damage increase its support gave, whose
@@ -705,6 +711,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public readonly List<(double Until, double Pct, uint? Source)> Withered = [];
     public int WitherShownStacks;
     public double WitherShownUntil;
+    public uint WitherShownTotal;
     public ushort WitherBuff;
     // Live impale debuff presentation state (BuffDefinitions row 1217); stacks stay in Impale for Call of Steel.
     public int ImpaleShownStacks;

@@ -18,7 +18,7 @@ public static partial class Game
         double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
         if (shot.ActualCaster is null)
         {
-            player.LastEnemyHitAt = now;
+            RecordOwnerEnemyHitLocked(player, target, now);
             // The "recently" stats (issue #504): a projectile hit is an enemy hit, and a critical one is a crit.
             player.RecentEvents.RecordHit(now, critical, attack: !shot.Spell && !shot.FromTrapOrMine && !shot.Mirage
                 && (shot.Effect < 0 || SkillsFor(player).IsAttack(shot.Effect)));
@@ -147,6 +147,7 @@ public static partial class Game
         tinctureKill = playerKill ? TakeTinctureKill(player, monster) : null;
         destroyCorpse = playerKill && TakeUnhingedHitKillLocked(player, monster);
         if (playerKill) QueueMadnessExplosionLocked(player, id, monster);
+        QueueEssenceDeathSpawnLocked(player, id, monster);
         if (!destroyCorpse || HardcoreProgressBlocked(player) || monster.Variety is null || !monster.Hostile)
             StopCorpseBlocking(player, id, monster);
         DetonateExplosiveFusesOnDeath(monster, session);
@@ -166,6 +167,7 @@ public static partial class Game
         TransferCursesOnDeathLocked(player, monster, now);
         // Match ordinary kills: corpses stay until area teardown, and impales retain their own expiry/hit state.
         if (HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
+        if (playerKill) QueueItemKillImpaleReflectionLocked(player, monster, now);
         // Hit-kill corpse destruction (Axe Mastery, Kitava's Feast, Unhinged, Pyre, Cremator): remove the corpse before
         // death skills (e.g. Porcupine spines), corpse consumption, or targeting can observe it.
         bool corpseDestroyed = destroyCorpse && DestroyHitKillCorpseLocked(player, id, monster);

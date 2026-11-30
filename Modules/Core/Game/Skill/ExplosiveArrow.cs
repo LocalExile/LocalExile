@@ -42,7 +42,7 @@ public static partial class Game
         return new(Math.Max(1, ProjectileRuntime.Time(seconds)), Math.Clamp(context.Get(Stat.ExplosiveArrowStackLimit), 1, 256),
             baseRadius, context.Get(Stat.FuseArrowExplosionRadiusPlusPerFuseArrowOrb),
             context.Get(Stat.ExplosiveArrowMaximumBonusExplosionRadius),
-            1 + SkillArea.RadiusPercent(Area, spell: false) / 100d,
+            1 + SkillArea.RadiusPercent(Area, spell: false, context.SingleBowProjectileAreaMultiplier) / 100d,
             context.Get(Stat.ExplosiveArrowHitDamagePlusPctFinalPerStack),
             context.Get(Stat.ExplosiveArrowAilmentDamagePlusPctFinalPerStack),
             Art.AnimatedInPlaceOf(ExplosiveArrowExplosion, context.Variation), damage) { HitInputs = explosion };

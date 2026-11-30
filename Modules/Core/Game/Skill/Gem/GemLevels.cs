@@ -35,6 +35,9 @@ public static partial class Game
                 if (skills.FamilyStatRaises(stat, type.Row, variant)) bonus += RawGemStat(player, stat);
             foreach (var (stat, tag) in SkillGemLevel.TaggedActiveLevelStats)
                 if (skills.GemHasTag(type.Row, variant, tag)) bonus += RawGemStat(player, stat);
+            if (skills.GemHasTag(type.Row, variant, "spell"))
+                foreach (var (stat, element) in SkillGemLevel.ElementalSpellLevelStats)
+                    if (skills.GemHasTag(type.Row, variant, element)) bonus += RawGemStat(player, stat);
             if (AttributeStat(info.Colour) is { } attribute) bonus += RawGemStat(player, attribute);
         }
         return (int)Math.Clamp(bonus, 1, int.MaxValue);
