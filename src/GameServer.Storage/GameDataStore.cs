@@ -322,6 +322,22 @@ public sealed class GameDataStore : IDisposable
     public sealed record FxReadsAsRow(string Actor, string Stat, string Reads, double Scale);
 
     /// <summary>The fx_reads_as rows, in order. Empty when the table is not there (an older world.db in a test).</summary>
+    /// <summary>The table formulas of fx_quantities (id, expression) of the rows whose formula is 'table'. Empty when the
+    /// table or its expression column is not there.</summary>
+    public IReadOnlyList<(string Id, string Formula)> LoadFxQuantityFormulas()
+    {
+        lock (_gate)
+        {
+            using (var exists = Command("SELECT 1 FROM pragma_table_info('fx_quantities') WHERE name = 'expression'"))
+                if (exists.ExecuteScalar() is null) return [];
+            using var command = Command("SELECT id, expression FROM fx_quantities WHERE formula = 'table' AND expression IS NOT NULL");
+            using var reader = command.ExecuteReader();
+            var result = new List<(string, string)>();
+            while (reader.Read()) result.Add((reader.GetString(0), reader.GetString(1)));
+            return result;
+        }
+    }
+
     public IReadOnlyList<FxReadsAsRow> LoadFxReadsAs()
     {
         lock (_gate)

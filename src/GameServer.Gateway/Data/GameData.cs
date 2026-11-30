@@ -146,6 +146,7 @@ public static class GameData
         Volatile.Write(ref _fxPerAttribute, store.LoadFxPerAttribute());
         Volatile.Write(ref _fxItemLocal, store.LoadFxItemLocal());
         Volatile.Write(ref _fxAreaPlayerStats, store.LoadFxAreaPlayerRows());
+        Quantities.Load(store.LoadFxQuantityFormulas());
         StatConditions.LoadTable(fxModifiers);
         ChargeEffects.LoadTable(fxPerRows);
         ModScaling.LoadTable(fxUnscalable.Stats, fxUnscalable.Lines);

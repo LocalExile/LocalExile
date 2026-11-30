@@ -384,3 +384,16 @@ monsters carrying rules and granted skills of their own (a bundle is stats only)
 a life or mana flask's recovery as an effect, a flask's "increased effect" on its rule lines, scarabs as givers, a line without a stat of its own as a rule's source (an aura line whose only stat is
 the one it gives), and the debuff auras of `generic_buff_aura` templates (Crushed, Scorched, Chilled, Covered in Ash,
 Malediction, Debilitated: the template's second list names the debuff).
+
+## Quantities from table formulas
+
+A quantity whose `fx_quantities.formula` is `table` is worked out from its `expression` (`Formula.cs`: numbers,
+names, `+ - * / %`, comparisons, `&& || !`, `a ? b : c`, `floor ceil trunc round abs min max clamp pow`; decimal
+arithmetic). The code site hands its inputs over by name (`takes` lists them) and always `code`, its own value, so a
+formula can fall back for a case it does not cover. A formula that does not compile is logged once and the code's value
+stands. `Quantities.UseTable = false` turns all of them off; `Quantities.Set(id, text)` is a mod's own formula. A new
+formula is measured against the code before it ships (H82: 50,000 random characters, every field of the pools equal).
+In the table now: `maximum_life`, `maximum_mana`, `accuracy_rating_base`, `evasion_rating_base`,
+`evasion_rating_+%_from_dexterity`, `energy_shield_+%_from_intelligence`, `melee_physical_damage_+%_from_strength`,
+`maximum_resistance`, `maximum_block_chance`, `maximum_spell_block_chance`. A site checks `Quantities.Active(id)`
+before it gathers its inputs: a quantity without a formula costs one dictionary lookup.
