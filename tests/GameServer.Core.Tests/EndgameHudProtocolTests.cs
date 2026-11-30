@@ -23,6 +23,7 @@ public sealed class EndgameHudProtocolTests
     [Fact]
     public void Atlas_and_hinekora_wire_layouts_match_client_contract()
     {
+        Assert.Equal("019E002AFFFFFFFB", Convert.ToHexString(InstanceProtocol.AreaStatUpdate(42, -5)));
         // S->C 0x01a5: Atlas voidstone T16 delta (u16 BE 0x01a5, u8 regionIndex, u8 upgraded).
         Assert.Equal([0x01, 0xa5, 0x02, 0x01], InstanceMapDevice.AtlasVoidstoneDelta(2, true));
         Assert.Equal([0x01, 0xa5, 0x03, 0x00], InstanceMapDevice.AtlasVoidstoneDelta(3, false));
