@@ -30,7 +30,7 @@ public static partial class Game
         double increased = (double)get(Stat.DamagePlusPct) + get(Stat.ChaosDamagePlusPct)
             + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + get(Stat.DamageOverTimePlusPctWithSpells) + get(Stat.SoulrendDamagePlusPct);
-        if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += get(Stat.SpellDamagePlusPct);
+        if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(get);
         if (shot.FromTotem) increased += get(Stat.TotemDamagePlusPct);
         if (placed.Trap || placed.Mine)
             increased += (double)get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + get(Stat.TrapOrMineDamagePlusPct);

@@ -144,10 +144,12 @@ public static partial class Game
     }
 
     /// <summary>Whether a hit blinds: global_chance_to_blind_on_hit_% (the Blind support's 10%), attacks_chance_to_blind_on_hit_%
-    /// for an attack and %_chance_to_blind_on_critical_strike on a critical strike, one roll for their sum.</summary>
+    /// (plus local_chance_to_blind_on_hit_% on the weapon) for an attack and %_chance_to_blind_on_critical_strike on a
+    /// critical strike, one roll for their sum.</summary>
     public static bool BlindRoll(Func<uint, int> get, bool spell, bool critical, Random random) =>
-        RandomRolls.Chance(get(Stat.GlobalChanceToBlindOnHitPct) + (spell ? 0 : get(Stat.AttacksChanceToBlindOnHitPct))
-            + (critical ? get(Stat.PctChanceToBlindOnCriticalStrike) : 0), 100, random);
+        RandomRolls.Chance(ActorScale.Saturate((long)get(Stat.GlobalChanceToBlindOnHitPct)
+            + (spell ? 0 : (long)get(Stat.AttacksChanceToBlindOnHitPct) + get(Stat.LocalChanceToBlindOnHitPct))
+            + (critical ? get(Stat.PctChanceToBlindOnCriticalStrike) : 0)), 100, random);
 
     /// <summary>A Blind's duration: 4 s base (poedb Blind), with blind_duration_+%.</summary>
     public static double BlindSeconds(Func<uint, int> get) =>
