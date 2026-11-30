@@ -1886,10 +1886,11 @@ public static partial class Game
             ? EquipmentInput(Stat.BlockChanceFromEquippedShieldIsPct) is > 0 and var replacement
                 ? replacement : ItemModStats.ShieldBlock(ItemsFor(player), shield.Item, shield.Type) : 0;
         // The Shield Mastery's "+1% Chance to Block Attack Damage per 5% Chance to Block on Equipped Shield".
-        int bastionAttackBlock = conditional.AppliedBastionAttackedRecently
-            ? EquipmentInput(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) : 0;
-        int bastionSpellBlock = conditional.AppliedBastionCastSpellRecently
-            ? EquipmentInput(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) : 0;
+        int bastionAttackStat = EquipmentInput(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently);
+        int bastionSpellStat = EquipmentInput(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently);
+        conditional.HasBastionBlock = bastionAttackStat != 0 || bastionSpellStat != 0;
+        int bastionAttackBlock = conditional.AppliedBastionAttackedRecently ? bastionAttackStat : 0;
+        int bastionSpellBlock = conditional.AppliedBastionCastSpellRecently ? bastionSpellStat : 0;
         int rawAttack = pools.BlockChanceUncapped + shieldBlock + bastionAttackBlock
             + Math.Max(0, shieldBlock) / 5 * EquipmentStat(Stat.ChanceToBlockAttackDamagePer5PctChanceToBlockOnEquippedShieldPlusPct);
         double blockIncrease = bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0);

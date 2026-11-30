@@ -1359,9 +1359,11 @@ public static partial class Game
                     int periodic = RecoveryStat(Stat.VirtualGainLifeRegenerationPerMinutePctFor1SecondEvery4Seconds)
                         + RecoveryStat(Stat.GuardianGainLifeRegenerationPerMinutePctFor1SecondEvery10Seconds);
                     periodicRegenStart = periodic > 0 && player.PlayerLife > 0 ? periodicRegenStart ?? now : null;
-                    cleanseAilments = RecoveryStat(Stat.GuardianRemoveCursesAndStatusAilmentsEvery10Seconds) > 0;
-                    cleanseCurses = cleanseAilments || RecoveryStat(Stat.GuardianEvery4SecondsRemoveCursesOnYou) > 0;
-                    periodicCleanseStart = cleanseCurses && player.PlayerLife > 0 ? periodicCleanseStart ?? now : null;
+                    cleanseAilments = RecoveryStat(Stat.GuardianRemoveCursesAndStatusAilmentsEvery10Seconds) > 0
+                        || RecoveryStat(Stat.GuardianEvery4SecondsRemoveElementalAilmentsOnYou) > 0;
+                    cleanseCurses = RecoveryStat(Stat.GuardianRemoveCursesAndStatusAilmentsEvery10Seconds) > 0
+                        || RecoveryStat(Stat.GuardianEvery4SecondsRemoveCursesOnYou) > 0;
+                    periodicCleanseStart = (cleanseCurses || cleanseAilments) && player.PlayerLife > 0 ? periodicCleanseStart ?? now : null;
                     if (periodic > 0 && !lifeBlocked)
                     {
                         if (zealotsOath)

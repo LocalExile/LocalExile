@@ -408,6 +408,8 @@ public static partial class Game
             if (await SpawnGolem(player, old.Source, definition, aim, replacingOld: old) != 0)
                 golemReplaced = true;
         if (golemReplaced) SaveGolems(player);
+        if (reservationRefreshes.Count > 0)
+            await PublishMinionOutcomes(player);
         foreach (var ((_, kind), (aura, count)) in reservationRefreshes)
             if (ReservationAura(player, aura.EffectId)?.SkillId == aura.SkillId
                 && (kind != "Agony" || player.Reservations.Virulence > 0))

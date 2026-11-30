@@ -127,7 +127,7 @@ public static partial class Game
             using (ProjectileMutation(player, advance: false))
             {
                 if (!current() || !CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
-                CommitTriggeredUtilityLocked(player, id, gem, skill.Gem, effect, aim, AreaTime(player), fromPlacement: false);
+                CommitTriggeredUtilityLocked(player, id, gem, skill.Gem, effect, aim, AreaTime(player), fromPlacement: false, preferredTarget: preferredTarget);
             }
             if (MinionUtility(effect)) await PublishMinionOutcomes(player);
             else await EnemyDebuffsTick(player, AreaTime(player));
@@ -141,13 +141,13 @@ public static partial class Game
     }
 
     static void CommitTriggeredUtilityLocked(Player player, ushort id, SupportedGem gem, uint gemObject,
-        string effect, (int X, int Y) aim, double now, bool fromPlacement, double damageMore = 1)
+        string effect, (int X, int Y) aim, double now, bool fromPlacement, double damageMore = 1, uint preferredTarget = 0)
     {
         if (MinionUtility(effect))
         {
             if (effect is "ConvocationOld" or "Convocation") RecallMinionsLocked(player, gem, now);
-            else if (effect == "SignalPrey") SignalPreyLocked(player, id, gem, aim, 0, now);
-            else StartOfferingLocked(player, id, gem, effect, aim, 0, now, fromPlacement: fromPlacement);
+            else if (effect == "SignalPrey") SignalPreyLocked(player, id, gem, aim, preferredTarget, now);
+            else StartOfferingLocked(player, id, gem, effect, aim, preferredTarget, now, fromPlacement: fromPlacement);
         }
         else if (CurseCatalog.All.TryGetValue(effect, out var curse))
         {

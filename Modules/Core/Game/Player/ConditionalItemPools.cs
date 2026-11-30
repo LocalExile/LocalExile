@@ -294,6 +294,7 @@ public static partial class Game
         public (int Movement, int Avoid) AppliedElusive;
         public int AppliedOnslaughtEffect;
         public bool AppliedTotemPlacementCritical;
+        public bool HasBastionBlock;
         public bool AppliedBastionAttackedRecently;
         public bool AppliedBastionCastSpellRecently;
         // The poison count the pools were last built with (-1 before any build through PoolsFor).
@@ -395,8 +396,12 @@ public static partial class Game
         bool samePoison = state.AppliedPoisonStacks < 0 ? poisonStacks == 0 : poisonStacks == state.AppliedPoisonStacks;
         bool sameTotemCritical = state.AppliedTotemPlacementCritical
             == player.RecentEvents.Happened(TotemPlacementCriticalEvent, now);
-        bool sameBastion = state.AppliedBastionAttackedRecently == player.RecentEvents.Happened(StatConditions.UsedAttack, now)
-            && state.AppliedBastionCastSpellRecently == player.RecentEvents.Happened(StatConditions.CastSpell, now);
+        bool hasBastion = state.HasBastionBlock
+            || cached is not null && (cached.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) != 0
+                || cached.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) != 0);
+        bool sameBastion = !hasBastion
+            || state.AppliedBastionAttackedRecently == player.RecentEvents.Happened(StatConditions.UsedAttack, now)
+                && state.AppliedBastionCastSpellRecently == player.RecentEvents.Happened(StatConditions.CastSpell, now);
         var elusive = ElusivePanelState(player);
         long itemStatRevision = GameEvents.ItemStatSources.Revision;
         bool providersChanged = state.ItemStatRevision != itemStatRevision;
@@ -480,7 +485,7 @@ public static partial class Game
         // ReferenceEquals(before, current) alone cannot tell a poison change apart: a cache hit returns
         // the same result object, so the poison count has to be checked against the pools' own record.
         if (current is null || !providersChanged && ReferenceEquals(before, current) && sameElusive && sameOnslaughtEffect
-            && samePoison && sameTotemCritical) return false;
+            && samePoison && sameTotemCritical && sameBastion) return false;
         state.Applied = current;
         state.AppliedElusive = elusive;
         state.AppliedOnslaughtEffect = onslaughtEffect;
@@ -492,7 +497,7 @@ public static partial class Game
         bool sameSourcePhasing = (before?.Key.Flags?.GetValueOrDefault("source_phasing") == true)
             == (current.Key.Flags?.GetValueOrDefault("source_phasing") == true);
         if (!providersChanged && sameElusive && sameHerEmbrace && sameSourcePhasing && sameOnslaughtEffect
-            && samePoison && sameTotemCritical
+            && samePoison && sameTotemCritical && sameBastion
             && (before is null && !conditionalEquipment
             || before is not null && before.Attributes == current.Attributes
             && before.Inactive.SetEquals(current.Inactive)

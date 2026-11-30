@@ -15,7 +15,7 @@ static partial class Game
 
     internal static bool CanTriggerOfferingLocked(Player player, SupportedGem gem, (int X, int Y) aim, uint target, double now)
     {
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = PlayerStatValues(player);
         if (GolemStat(playerStats, Stat.OfferingSkillsDoNotRequireCorpses) != 0) return true;
         bool livingZombies = GolemStat(playerStats, Stat.RaisedZombiesAreUsableAsCorpsesWhenAlive) > 0;
         bool minionSkill = SkillsFor(player).HasType(gem.Effect, "Minion");

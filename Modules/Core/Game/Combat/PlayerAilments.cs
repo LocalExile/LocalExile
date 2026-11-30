@@ -362,9 +362,9 @@ public static partial class Game
         var before = player.ElementalAilments.Snapshot(now);
         player.ElementalAilments.Clear();
         player.FreezeHeldUntil = double.NegativeInfinity;
-        PlayerAilmentBuffs(player, before, default);
-        foreach (var kind in (AlternateKind[])[AlternateKind.Scorch, AlternateKind.Brittle, AlternateKind.Sap])
-            player.RuleAilments.RemoveActive((int)kind, now);
+        if (before != default)
+            PlayerAilmentBuffs(player, before, default);
+        RemovePlayerAlternateElementalAilments(player, now);
         if (previousAction != player.ElementalAilments.ActionFactor(now))
             player.ApplyMovementSpeed();
     }

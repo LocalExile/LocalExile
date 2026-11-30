@@ -143,7 +143,7 @@ public sealed class MinionAuditFixesTests
         }
         var mAbs = Mob(mobAbs, pos.X + 2);
         var mDom = Mob(mobDom, pos.X + 4);
-        Mob(mobBurn, pos.X + 2);
+        var mBurn = Mob(mobBurn, pos.X + 2);
 
         Game.HitSummonsOnHitLocked(f.Player, mAbs, Game.SupportedSkill(f.Player, ids[0]).Stats, ids[0], 10, new Random(1));
         Game.HitSummonsOnHitLocked(f.Player, mDom, Game.SupportedSkill(f.Player, ids[1]).Stats, ids[1], 10, new Random(1));
@@ -154,8 +154,16 @@ public sealed class MinionAuditFixesTests
         Assert.NotEqual(0u, skelId);
         Game.InfernalLegionTickLocked(f.Player, 10.0);
         Game.InfernalLegionTickLocked(f.Player, 10.5);
-        Assert.True(f.Player.Area.Buffs.HasRow(skelId, 1404));
-        Assert.True(f.Player.Area.Buffs.HasRow(mobBurn, 1403));
+        var selfBuff = f.Player.Area.Buffs.Get(skelId, 1404, f.Player.Id);
+        var enemyBuff = f.Player.Area.Buffs.Get(mobBurn, 1403, f.Player.Id);
+        Assert.NotNull(selfBuff);
+        Assert.NotNull(enemyBuff);
+        Assert.Null(selfBuff!.U68);
+        Assert.Null(enemyBuff!.U68);
+        // Moving the enemy outside the aura clears its burn buff cleanly.
+        mBurn.Walk = f.Player.NewMonsterWalk(mobBurn, pos.X + 200, pos.Y, 100, 8, false);
+        Game.InfernalLegionTickLocked(f.Player, 11.0);
+        Assert.False(f.Player.Area.Buffs.HasRow(mobBurn, 1403));
     }
 
     static void Desecration_ground_kind_and_vaal_skeleton_cosmetic_variants_resolve()
@@ -205,7 +213,7 @@ public sealed class MinionAuditFixesTests
         double now = Game.AreaTime(f.Player);
         Game.RecordAcceptedGemUseAt(f.Player, strike.Effect, (10, 10), now);
         Game.RecordAcceptedGemUseAt(f.Player, arc.Effect, (10, 10), now);
-        f.Player.Pools = Game.PoolsFor(f.Player, 70);
+        Assert.True(Game.EnsureConditionalItemPools(f.Player));
         Assert.Equal(baseAttackBlock + 25, f.Player.Pools.BlockChance);
         Assert.Equal(baseSpellBlock + 25, f.Player.Pools.SpellBlockChance);
 

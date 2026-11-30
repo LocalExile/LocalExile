@@ -4,12 +4,16 @@ public static partial class Game
 {
     sealed class InfernalLegionField
     {
+        public GameArea? Area;
         public double LastAt;
         public readonly HashSet<SpawnedMonster> Burning = [];
         public readonly Dictionary<uint, (SpawnedMonster Target, double Remainder)> Carry = new();
         public readonly HashSet<uint> SelfBuffed = [];
         public readonly HashSet<uint> ActiveOwnMinions = [];
         public readonly List<uint> StaleSelfBuffed = [];
+        public readonly HashSet<uint> EnemyBuffed = [];
+        public readonly HashSet<uint> ActiveBurningEnemies = [];
+        public readonly List<uint> StaleEnemyBuffed = [];
     }
 
     sealed class InfernalLegionSelfBurn { public double Carry; }
@@ -88,15 +92,26 @@ public static partial class Game
         {
             if (InfernalLegionFields.TryGetValue(player, out var cleared))
             {
-                foreach (uint selfId in cleared.SelfBuffed)
-                    player.Area.Buffs.Clear(selfId, 1404, player.Id);
+                if (ReferenceEquals(cleared.Area, player.Area))
+                {
+                    foreach (uint selfId in cleared.SelfBuffed)
+                        player.Area.Buffs.Clear(selfId, 1404, player.Id);
+                    foreach (uint enemyId in cleared.EnemyBuffed)
+                        player.Area.Buffs.Clear(enemyId, 1403, player.Id);
+                }
                 InfernalLegionFields.Remove(player);
             }
             return;
         }
-        if (!InfernalLegionFields.TryGetValue(player, out var state))
+        if (!InfernalLegionFields.TryGetValue(player, out var state) || !ReferenceEquals(state.Area, player.Area))
         {
-            InfernalLegionFields.GetOrCreateValue(player).LastAt = now;
+            state = InfernalLegionFields.GetOrCreateValue(player);
+            state.Area = player.Area;
+            state.LastAt = now;
+            state.Burning.Clear();
+            state.Carry.Clear();
+            state.SelfBuffed.Clear();
+            state.EnemyBuffed.Clear();
             return;
         }
         var activeOwnMinions = state.ActiveOwnMinions;
@@ -106,7 +121,7 @@ public static partial class Game
             {
                 activeOwnMinions.Add(f.Minion.Id);
                 state.SelfBuffed.Add(f.Minion.Id);
-                player.Area.Buffs.Set(f.Minion.Id, new(1404, player.Id, U68: Buff.Seconds(1)));
+                player.Area.Buffs.Keep(f.Minion.Id, new(1404, player.Id));
             }
         var staleSelfBuffed = state.StaleSelfBuffed;
         staleSelfBuffed.Clear();
@@ -122,6 +137,8 @@ public static partial class Game
         state.LastAt = Math.Max(state.LastAt, now);
         if (elapsed == 0) return;
         state.Burning.Clear();
+        var activeBurningEnemies = state.ActiveBurningEnemies;
+        activeBurningEnemies.Clear();
         foreach (var owner in player.Instance?.PlayersExcept(player.Id) ?? [])
             if (!owner.Closed && owner.Instance == player.Instance) AddFields(owner);
         fields.Sort((a, b) => a.Dps == b.Dps ? a.Owner.CompareTo(b.Owner) : b.Dps.CompareTo(a.Dps));
@@ -132,7 +149,9 @@ public static partial class Game
             var field = fields.FirstOrDefault(f => Dist(f.At, at) <= f.Radius + LivingCollision.Size(target));
             if (field.Dps <= 0 || field.Owner != player.Id) continue;
             state.Burning.Add(target);
-            player.Area.Buffs.Set(id, new(1403, player.Id, U68: Buff.Seconds(0.5)));
+            activeBurningEnemies.Add(id);
+            state.EnemyBuffed.Add(id);
+            player.Area.Buffs.Keep(id, new(1403, player.Id));
             double total = field.Dps * elapsed * MonsterDotTakenOver(target, DamageType.Fire, now - elapsed, now, now);
             if (state.Carry.TryGetValue(id, out var carry) && ReferenceEquals(carry.Target, target)) total += carry.Remainder;
             int damage = (int)Math.Min(int.MaxValue, Math.Floor(total));
@@ -145,6 +164,7 @@ public static partial class Game
             if (target.Life == 0)
             {
                 target.Dead = true;
+                activeBurningEnemies.Remove(id);
                 CleanupDeadMonsterLocked(player.Area, id, target);
                 CollectVaalSoulAtDeathLocked(player, target);
                 OwnedKillLocked(target, 0);
@@ -155,6 +175,16 @@ public static partial class Game
                 "Infernal Legion", playerKill: false, damageOverTime: true);
             if (target.Life == 0)
                 ResolveCursedMinionKillLocked(player, id, target, field.Minion.Monster, field.Minion.Own, now);
+        }
+        var staleEnemyBuffed = state.StaleEnemyBuffed;
+        staleEnemyBuffed.Clear();
+        foreach (uint enemyId in state.EnemyBuffed)
+            if (!activeBurningEnemies.Contains(enemyId))
+                staleEnemyBuffed.Add(enemyId);
+        foreach (uint staleId in staleEnemyBuffed)
+        {
+            state.EnemyBuffed.Remove(staleId);
+            player.Area.Buffs.Clear(staleId, 1403, player.Id);
         }
         foreach (var (id, carry) in state.Carry.ToArray())
             if (carry.Target.Dead || player.Area.Monsters.GetValueOrDefault(id) != carry.Target) state.Carry.Remove(id);
