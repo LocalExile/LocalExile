@@ -195,7 +195,7 @@ public static partial class Game
         };
     }
 
-    static void TransferIncomingReplacementStateLocked(Player player, GolemState.Golem oldGolem, GolemState.Golem replacement)
+    static void TransferIncomingReplacementStateLocked(Player player, GolemState.Golem oldGolem, GolemState.Golem replacement, double now)
     {
         var old = oldGolem.Monster;
         var target = replacement.Monster;
@@ -509,7 +509,7 @@ public static partial class Game
                     ? null : CaptureReplacementResources(replacement.Old, committed);
                 probe.Id = id; probe.Monster = m;
                 if (replacement is not null)
-                    TransferIncomingReplacementStateLocked(player, replacement.Old, probe);
+                    TransferIncomingReplacementStateLocked(player, replacement.Old, probe, committed);
                 if (replacement is not null) RetireReplacementLocked(player, replacement, committed);
                 else if (player.Golems.Replacement(definition.Kind, limit) is { } old)
                 {
