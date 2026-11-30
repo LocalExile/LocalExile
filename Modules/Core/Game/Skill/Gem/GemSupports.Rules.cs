@@ -663,14 +663,20 @@ public static partial class Game
 
     // Hallow Support: a melee hit inflicts Hallowing Flame, and the next attack against that enemy gains its share of
     // the attack's physical damage as extra fire (the sweep applies and removes it per target).
-    public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now)
+    public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now) =>
+        HallowOnMeleeHit(player, m, skill, now, null);
+
+    public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
+        IReadOnlyDictionary<uint, int>? playerStats)
     {
-        int Get(uint name) => skill is not null && name is var key ? skill.GetValueOrDefault(key) : 0;
-        if (Get(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) == 0) return;
-        double seconds = Math.Max(0, Get(Stat.HallowingFlameDurationMs)) / 1000.0;
+        if (skill is null || skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) == 0) return;
+        double seconds = Math.Max(0, skill.GetValueOrDefault(Stat.HallowingFlameDurationMs)) / 1000.0;
         if (seconds <= 0) return;
+        playerStats ??= CharacterPlayerStats(player);
+        int magnitude = skill.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct)
+            + playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct);
         m.HallowingFlameUntil = Math.Max(m.HallowingFlameUntil, now + seconds);
-        m.HallowingFlamePct = 25 * Math.Max(0, 1 + Get(Stat.HallowingFlameMagnitudePlusPct) / 100.0);
+        m.HallowingFlamePct = 25 * Math.Max(0, 1 + magnitude / 100.0);
     }
 
     // Excommunicate Support: melee hits excommunicate the enemy for its listed duration; an excommunicated monster's
