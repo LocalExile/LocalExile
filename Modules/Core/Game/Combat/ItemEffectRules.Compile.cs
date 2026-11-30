@@ -220,8 +220,10 @@ sealed partial class ItemEffectRules
             ("hit", "self_bleeding") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { SelfBleeding: true },
             ("hit", "self_poisoned") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { SelfPoisoned: true },
             ("hit", "primary_target") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Primary: true },
-            ("hit", "used_skill") when !negate && args.Count == 1 && (string?)args["id"] is { Length: > 0 } id =>
-                (e, _) => e is ChargeEvent.Hit h && h.SkillEffect == id,
+            ("hit", "used_skill") when !negate && UsedSkills(args) is { } hitSkills =>
+                (e, _) => e is ChargeEvent.Hit { SkillEffect: { } skill } && hitSkills(skill),
+            ("stun", "used_skill") when !negate && UsedSkills(args) is { } stunSkills =>
+                (e, _) => e is ChargeEvent.Stun { SkillEffect: { } skill } && stunSkills(skill),
             ("kill", "enemy_frozen_at_death") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Kill { Frozen: true },
             ("kill", "enemy_poison_count_at_death") when args.Count == 1 && args["at_least"] is JsonValue bound
                 && bound.TryGetValue<int>(out int threshold) && threshold >= 0 =>
@@ -229,6 +231,19 @@ sealed partial class ItemEffectRules
             _ => null,
         };
         return check ?? throw new FormatException($"unsupported {name} condition for {trigger}");
+    }
+
+    static Func<string, bool>? UsedSkills(JsonObject args)
+    {
+        if (args.Count != 1) return null;
+        if (args["id"] is JsonValue single && single.TryGetValue<string>(out var id) && !string.IsNullOrWhiteSpace(id))
+            return skill => skill == id;
+        if (args["ids"] is not JsonArray { Count: > 0 } multiple) return null;
+        var skills = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in multiple)
+            if (entry is not JsonValue value || !value.TryGetValue<string>(out var skill)
+                || string.IsNullOrWhiteSpace(skill) || !skills.Add(skill)) return null;
+        return skills.Contains;
     }
 
     static bool Matches(string json, string expected) => JsonNode.DeepEquals(JsonNode.Parse(json), JsonNode.Parse(expected));

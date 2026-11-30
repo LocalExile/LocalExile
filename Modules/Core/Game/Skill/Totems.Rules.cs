@@ -348,14 +348,15 @@ public static partial class Game
     }
 
     static IReadOnlyList<GameServer.Core.World.ClientPathfinder.Blocker> TotemPlacementBlockers(Player player,
-        uint objectId, bool ballista, int group, int bonusSlots, int limit, int? ordinaryLimit, double now)
+        uint objectId, bool ballista, int group, int bonusSlots, int limit, int? ordinaryLimit, double now,
+        (int Effect, int Limit)? effectCap)
     {
         var blockers = player.MonsterPlacementBlockers(objectId);
         List<GameServer.Core.World.ClientPathfinder.Blocker>? skip = null;
         foreach (var t in player.Totems.All)
             if (t.DiedAt is null && !t.Alive(now))
                 (skip ??= []).Add(new(t.At.X, t.At.Y, t.BodySize));
-        foreach (var t in player.Totems.Replacements(limit, now, ordinaryLimit, ballista, group, bonusSlots))
+        foreach (var t in player.Totems.Replacements(limit, now, ordinaryLimit, ballista, group, bonusSlots, effectCap))
             if (t.DiedAt is null)
                 (skip ??= []).Add(new(t.At.X, t.At.Y, t.BodySize));
         if (skip is null) return blockers;
@@ -428,6 +429,7 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         bool SingleTotem() => GolemStat(playerStats, Stat.Maximum1TotemAtATime) != 0;
         int? SharedOrdinaryLimit() => SingleTotem() ? null : OrdinaryTotemLimit(playerStats);
+        int? perEffectLimit = playerStats.GetValueOrDefault(Stat.Maximum2OfSameTotem) != 0 ? 2 : null;
         bool ballista = BallistaEffect(player, effect) && GolemStat(own, Stat.IsRangedAttackTotem) != 0;
         bool spellTotem = (SpellTotemEffect(player, effect) || ballista || NativeProjectileTotem(player, effect)
             || SkillsFor(player).EffectId(effect) == VaalAncestralWarchiefEffect) && IsTotemSkill(player, skillId);
@@ -477,7 +479,8 @@ public static partial class Game
             int ordinary = OrdinaryTotemLimit(playerStats);
             bool singleTotem = SingleTotem();
             var blockers = TotemPlacementBlockers(player, objectId, ballista, placementGroup,
-                BonusSlots(ordinary, singleTotem), limit, singleTotem ? null : ordinary, now);
+                BonusSlots(ordinary, singleTotem), limit, singleTotem ? null : ordinary, now,
+                perEffectLimit is int cap ? (effect, cap) : null);
             if (formationRadius is int radius)
             {
                 int slots = Math.Min(count, limit);
@@ -536,7 +539,9 @@ public static partial class Game
             if (formationRadius is not null) FormationTargets.Add(placed, new(requested));
             BindFocusedBallista(player, placed);
             if (flamewood is not null) FlamewoodTotems.Add(placed, flamewood with { });
-            var replaced = player.Totems.Place(placed, limit, now, singleTotem ? null : ordinaryLimit);
+            var replaced = player.Totems.Place(placed, limit, now, singleTotem ? null : ordinaryLimit, perEffectLimit);
+            if (replaced.Count == 0 && playerStats.GetValueOrDefault(Stat.TotemsNearbyEnemiesDamageTakenPlusPct) != 0)
+                PresentNearby(player);
             // The owner's minion roster lists a placed totem, as the official servers do; the client's totem counter counts
             // these. Written where the totem enters its state, so a cancelled placement never lists one, and in the same
             // batch as the removal of a replaced one (TotemRecords).
@@ -1090,9 +1095,9 @@ public static partial class Game
         var accuracy = attack ? SupportedAccuracy(player, totem.SkillId) : default;
         var criticalRoll = sharedCritical ?? CaptureSkillCriticalRoll(player, totem.SkillId);
         var penetration = Penetration.Of(caster, Stats, attack, skill.Stats);
-        var resistance = HitResistMods(caster, skill.Stats);
         var weaponLocal = attack && !SkillsFor(player).RequiresShield(skill.Effect)
             ? HandWeapon(player, AttackHand.Main).LocalSources : null;
+        var resistance = HitResistMods(caster, skill.Stats, weaponLocal);
         var blind = BlindHitInput.Capture(caster, skill.Stats, weaponLocal);
         var ailmentSkillStats = attack ? WithWeaponAilmentStats(skill.Stats, weaponLocal) : skill.Stats;
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
@@ -1128,9 +1133,10 @@ public static partial class Game
             // EvasionEntropy.ConfirmsCritical, as the projectile path does (Projectiles.cs). A spell always hits, and
             // CannotBeEvaded rolls no hit, so both keep hitChance 100, which ConfirmsCritical passes without a draw.
             int hitChance = 100;
-            if (attack && !accuracy.CannotBeEvaded)
+            var effectiveAccuracy = AccuracyAgainst(player, id, now, accuracy);
+            if (attack && !effectiveAccuracy.CannotBeEvaded)
             {
-                hitChance = AttackHitChanceAt(player, id, m, now, accuracy, caster);
+                hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, caster, ownerAttack: false);
                 if (!m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) return;
             }
             if (MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, attacker: caster)) return;
@@ -1153,7 +1159,8 @@ public static partial class Game
             bool crit = RollCriticalStrike(player, chance, skill.Stats, attack, skillRoll: criticalRoll, playerStats: caster)
                 && (!attack || EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
             rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
-            var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance, penetration,
+            var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, attack, now, resistance,
+                PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player));
             int sourceMultiplier = crit ? SupportedCriticalMultiplier(player, totem.SkillId) : 100;
             if (crit) damage = DamageModel.CriticalDamage(damage, CriticalMultiplierOn(m, sourceMultiplier, now, caster, skill.Stats));
