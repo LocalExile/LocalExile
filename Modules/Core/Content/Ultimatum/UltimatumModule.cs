@@ -388,6 +388,13 @@ public sealed partial class UltimatumModule : IModule
             || !ReferenceEquals(driver, p) || !await live.Gate.WaitAsync(0)) return;
         try
         {
+            // A replacement module restores an existing choice before combat resumes; no new scene entry is needed.
+            if (live.Run.Current == UltimatumRun.Stage.Choosing)
+            {
+                await Pause(p, live);
+                await Publish(p, live);
+                return;
+            }
             if (live.Run.Current != UltimatumRun.Stage.Fighting) return;
             bool changed = false;
             foreach (uint id in live.Run.Living.ToArray())
