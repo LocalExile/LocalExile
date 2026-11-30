@@ -908,12 +908,12 @@ public static class InstanceItems
     /// <summary>
     /// C→S 0x57 (11 bytes, live 2026-11-22): right-clicking a self-usable stacked item such as Stacked Deck
     /// (<c>0057 00000807 40000061 00</c> from stash, <c>0057 00000001 40000061 00</c> from inventory):
-    /// u32 inventory id, u32 item id, u8 flag.
+    /// u32 inventory id, u32 item id, u8 flag (0 for a plain right-click; the modifier-key values are being mapped live).
     /// </summary>
     public static UseItemRequest ReadUseItemClick(ReadOnlySpan<byte> m)
     {
         var r = new LoginReader(m[2..]);
-        return new(r.U32(), r.U32());
+        return new(r.U32(), r.U32(), m.Length > 10 ? m[10] : (byte)0);
     }
 
     public const ushort UseItemId = 0x58;
@@ -923,7 +923,7 @@ public static class InstanceItems
     /// C→S 0x58 (class 0x1435ca2c0, write 0x141f98f90; 10 bytes): use an item that needs no target, such as an Orb of
     /// Regret. u32 inventory id, u32 item id, both big-endian. The client sends it again while a usable item is held.
     /// </summary>
-    public sealed record UseItemRequest(uint InventoryId, uint ItemId);
+    public sealed record UseItemRequest(uint InventoryId, uint ItemId, byte Flag = 0);
 
     public static UseItemRequest ReadUseItem(ReadOnlySpan<byte> m)
     {
