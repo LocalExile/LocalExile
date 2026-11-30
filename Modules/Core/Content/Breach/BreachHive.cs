@@ -37,6 +37,8 @@ public sealed class BreachHive
     public const double AilithImmuneSeconds = 1.5;
     /// <summary>How often a Hiveborn next to Ailith is looked for while she is not immune.</summary>
     const double AilithCheckInterval = 0.25;
+    /// <summary>How long the final wave's stragglers may stay once its kills are made. ESTIMATED.</summary>
+    const double StragglerSeconds = 20;
 
     public const int PhaseIdle = 0, PhaseRunning = 1, PhaseSucceeded = 2, PhaseFailed = 3;
 
@@ -88,15 +90,15 @@ public sealed class BreachHive
         public int AilithY { get; set; }
         public uint StabiliserId { get; set; }
         public uint AilithId { get; set; }
-        /// <summary>The Ailith NPC the players see (<see cref="ShowAilithNpc"/>).</summary>
-        public uint AilithNpcId { get; set; }
         public int Phase { get; set; }
         public int Wave { get; set; }
         public int TotalWaves { get; set; } = MapWavesMin;
-        /// <summary>Kills of the current wave, and the members it has spawned: a wave stops spawning once it has put out
-        /// its kills, and the next wave starts once they are killed.</summary>
+        /// <summary>Kills of the current wave, and the members it has spawned: non-final waves keep spawning up to the
+        /// alive cap until <see cref="WaveKills"/> meets the quota; the final wave stops at its quota.</summary>
         public int WaveKills { get; set; }
         public int WaveSpawned { get; set; }
+        /// <summary>When the final wave's kills were made (stragglers go after <see cref="StragglerSeconds"/>).</summary>
+        public double FinalKillsMetAt { get; set; }
         /// <summary>Hiveblood and Wombgifts the run has earned: paid only when Ailith survives every wave (3.29: a failed
         /// Hive keeps its monsters' loot but grants no Hiveblood or Wombgifts).</summary>
         public int PendingHiveblood { get; set; }
@@ -137,9 +139,11 @@ public sealed class BreachHive
         [JsonIgnore] internal HashSet<uint> SpottedPlayers { get; } = [];
         [JsonIgnore] internal HashSet<uint> CentreSpottedPlayers { get; } = [];
         [JsonIgnore] internal Dictionary<uint, uint> WildAilithByPlayer { get; } = [];
+        [JsonIgnore] internal Dictionary<uint, uint> AilithNpcByPlayer { get; } = [];
     }
 
     readonly ConditionalWeakTable<InstanceState, HiveState> _hives = new();
+    readonly ConditionalWeakTable<HiveState, bool[]?> _reach = new();
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
 
     public void Clear() => _hives.Clear();
@@ -198,7 +202,7 @@ public sealed class BreachHive
         (int X, int Y) centre;
         (int X, int Y) ailithCell;
 
-if (hiveRecord is { } rec && level is not null)
+        if (hiveRecord is { } rec && level is not null)
         {
             int x0 = rec.X * 23, y0 = rec.Y * 23, x1 = (rec.X + rec.W) * 23, y1 = (rec.Y + rec.H) * 23;
             var stabObj = level.RoomObjects.FirstOrDefault(o =>
@@ -301,11 +305,28 @@ if (hiveRecord is { } rec && level is not null)
         try
         {
             if (!hive.ObjectsCreated) await PresentHiveObjects(player, hive);
+            if (hive.Phase == PhaseRunning)
+                await EnsureAilithNpcAsync(player, hive.AilithNpcByPlayer, (hive.AilithX, hive.AilithY));
+            else if (hive.Phase == PhaseSucceeded)
+                await EnsureWildAilithAsync(player, hive, portalIn: false);
+            SyncBlockers(player, hive);
             if (hive.EnvironmentOn && EnvRow is { } env)
                 await Send(player, InstanceEnvironments.Data((env, EnvSeconds)), "0x00df Hive environment override");
             await SendHiveRulesetUpdate([player], hive);
         }
         finally { hive.Gate.Release(); }
+    }
+
+    static void SyncBlockers(Player player, HiveState hive)
+    {
+        if (hive.Phase < PhaseSucceeded && Spec(StabiliserType) is { Size: > 0 } stabSpec)
+            player.SetObjectBlocker(hive.StabiliserId, hive.CentreX, hive.CentreY, stabSpec.Size, false);
+        if (Spec(BlockerType) is { Size: > 0 } wallSpec)
+            foreach (var wall in hive.Walls)
+                if (!wall.Destroyed) player.SetObjectBlocker(wall.Id, wall.X, wall.Y, wallSpec.Size, false);
+        if (Spec(SpawnerCoverType) is { Size: > 0 } coverSpec)
+            foreach (var sp in hive.Spawners)
+                if (!sp.Broken) player.SetObjectBlocker(sp.CoverId, sp.X, sp.Y, coverSpec.Size, false);
     }
 
     async Task PresentHiveObjects(Player player, HiveState hive)
@@ -373,6 +394,7 @@ if (hiveRecord is { } rec && level is not null)
                 InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, cell.X, cell.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId), null,
                 still: () => PlayerActionCurrent(player, action));
         if (arrive > now) await AreaDelay(player, arrive - now);
+        (uint Id, SpawnedMonster Monster)[]? pendingKills = null;
         await hive.Gate.WaitAsync();
         try
         {
@@ -391,10 +413,11 @@ if (hiveRecord is { } rec && level is not null)
         }
         finally
         {
+            pendingKills = DrainPendingKills(hive.PendingKills);
             hive.Gate.Release();
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null, still: () => PlayerActionCurrent(player, action));
         }
-        await FinishKills(player, hive.PendingKills);
+        await FinishKills(player, pendingKills);
         return true;
     }
 
@@ -402,6 +425,7 @@ if (hiveRecord is { } rec && level is not null)
     public async Task<bool> OnActivateEncounterSkill(Player player, uint targetOrIndex)
     {
         if (player.Instance is not { } instance || Of(instance) is not { } hive || hive.Phase != PhaseRunning) return false;
+        (uint Id, SpawnedMonster Monster)[]? pendingKills = null;
         await hive.Gate.WaitAsync();
         try
         {
@@ -414,8 +438,12 @@ if (hiveRecord is { } rec && level is not null)
             await ExecuteAilithSkill(player, hive, pad);
             Save(instance, hive);
         }
-        finally { hive.Gate.Release(); }
-        await FinishKills(player, hive.PendingKills);
+        finally
+        {
+            pendingKills = DrainPendingKills(hive.PendingKills);
+            hive.Gate.Release();
+        }
+        await FinishKills(player, pendingKills);
         return true;
     }
 
@@ -426,6 +454,7 @@ if (hiveRecord is { } rec && level is not null)
         hive.Wave = 1;
         hive.WaveKills = 0;
         hive.WaveSpawned = 0;
+        hive.FinalKillsMetAt = 0;
         hive.WaveStartedAt = now;
         hive.NextSpawnAt = now + 0.5;
         hive.NextAilithHitAt = now + 2.0;
@@ -451,17 +480,8 @@ if (hiveRecord is { } rec && level is not null)
             if (aid != 0)
             {
                 hive.AilithId = aid;
-                if (hive.AilithNpcId == 0) hive.AilithNpcId = await ShowAilithNpc(player, (hive.AilithX, hive.AilithY));
-                // Her Emerge2 basic action (ChayulaFarmer.ot Actor): on_start_Emerge2 is what enables her rendering, then her
-                // marker and collision; neither her exists state nor the wake draws her (live 2026-11-30).
-                if (SkillsFor(player).ActionSkillId("Emerge2") is { } emerge
-                    && player.Area.Monsters.TryGetValue(aid, out var ailith))
-                {
-                    var at = ailith.Walk.Position(AreaTime(player));
-                    foreach (var member in Members(player))
-                        await SendWorldRecord(member, aid, InstanceProtocol.ActionStartedNow(aid, at.X, at.Y, at.X, at.Y, emerge,
-                            member.NextActionSequence(), 0x0800, aid), $"Ailith 0x{aid:x} emerges (Emerge2)");
-                }
+                foreach (var member in members)
+                    await EnsureAilithNpcAsync(member, hive.AilithNpcByPlayer, (hive.AilithX, hive.AilithY));
                 await SetMonsterStates(player, aid, ("exists", 1), ("bomb_defence", PhaseRunning),
                     ("number_of_hits", 0), ("total_number_of_hits", hive.MaxHits), ("shielded", 0));
             }
@@ -495,6 +515,7 @@ if (hiveRecord is { } rec && level is not null)
         if (runner.Instance is not { } instance || Of(instance) is not { } hive || !Current(runner) || runner.Paused
             || !IsMonsterRunner(runner)) return;
         if (hive.Phase is PhaseSucceeded or PhaseFailed && !hive.EnvironmentOn) return;
+        (uint Id, SpawnedMonster Monster)[]? pendingKills = null;
         if (!await hive.Gate.WaitAsync(0)) return;
         try
         {
@@ -619,8 +640,11 @@ if (hiveRecord is { } rec && level is not null)
                     }
                 }
 
-                // Spawn wave packs on interval, until the wave has put out the kills it asks for
-                if (now >= hive.NextSpawnAt && hive.WaveSpawned < KillsForWave(hive.Wave))
+                // Non-final waves keep spawning up to the alive cap until their kills are made; the final wave stops at its quota (refilling only if empty).
+                bool lastWave = hive.Wave >= hive.TotalWaves;
+                bool needFinalRefill = lastWave && hive.WaveKills < KillsForWave(hive.Wave)
+                    && !hive.Monsters.Any(id => runner.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0);
+                if (now >= hive.NextSpawnAt && (!lastWave || hive.WaveSpawned < KillsForWave(hive.Wave) || needFinalRefill))
                 {
                     hive.NextSpawnAt = now + WaveSpawnInterval;
                     await SpawnWavePack(runner, hive, atlas);
@@ -675,8 +699,14 @@ if (hiveRecord is { } rec && level is not null)
                     }
                     else
                     {
-                        // The final wave is done once its kills are made and no Hiveborn is left standing
+                        // The final wave is done once its kills are made and no Hiveborn is left standing; stragglers go after StragglerSeconds.
                         int alive = hive.Monsters.Count(id => runner.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0);
+                        if (hive.FinalKillsMetAt == 0) { hive.FinalKillsMetAt = now; dirty = true; }
+                        if (alive > 0 && now - hive.FinalKillsMetAt >= StragglerSeconds)
+                        {
+                            await ClearMonsters(runner, hive.Monsters, hive.AllMonsterIds);
+                            alive = 0;
+                        }
                         if (alive == 0)
                         {
                             await SucceedDefense(runner, members, hive, atlas);
@@ -688,8 +718,12 @@ if (hiveRecord is { } rec && level is not null)
 
             if (dirty) Save(instance, hive);
         }
-        finally { hive.Gate.Release(); }
-        await FinishKills(runner, hive.PendingKills);
+        finally
+        {
+            pendingKills = DrainPendingKills(hive.PendingKills);
+            hive.Gate.Release();
+        }
+        await FinishKills(runner, pendingKills);
     }
 
     public async Task OnMonsterKilled(MonsterKill kill)
@@ -735,23 +769,31 @@ if (hiveRecord is { } rec && level is not null)
         byte level = AreaLevel(runner);
         var extra = atlas.BuildMonsterMods(level, isBoss: false, brokenSpawners: hive.BrokenSpawners, enraged: hive.EnragedWave);
         var layout = runner.Layout;
-        bool Open(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 1);
-        var spawns = AreaPopulation.AtPacks([(pack, spawner.X, spawner.Y, rarity)], Open,
+        var reach = _reach.GetValue(hive, _ => layout.Walkable is { } w
+            ? AreaPopulation.Reachable(layout.GridW, layout.GridH, w, (hive.CentreX, hive.CentreY)) : null);
+        bool Open(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 1)
+            && (reach is null || reach[y * layout.GridW + x]);
+        var anchor = Open(spawner.X, spawner.Y) ? (spawner.X, spawner.Y) : (hive.CentreX, hive.CentreY);
+        var spawns = AreaPopulation.AtPacks([(pack, anchor.Item1, anchor.Item2, rarity)], Open,
             v => Monsters.Find(v.ToString()) is { Supported: true }, rng.Next(), MapModsOf(runner)?.PackSizeFactor ?? 1.0);
         using (HoldMonstersRemaining(runner))
         {
             foreach (var spawn in spawns)
             {
                 if (Monsters.Find(spawn.Variety.ToString()) is not { Supported: true } variety) continue;
-                // The Hiveborn come for the defence at once (aggressive from their spawn).
-                uint id = await SpawnMonster(runner, BreachEncounter.Risen(variety), level, spawn.Rarity, spawn.X, spawn.Y,
-                    alone: false, extraMods: extra, bulk: true, owned: (_, m) => m.Aggro = true);
+                // The Hiveborn come for the defence at once (aggressive from their spawn), with minimap_icon baked into 0x02bb.
+                var risen = BreachEncounter.Risen(variety);
+                uint id = await SpawnMonster(runner, risen, level, spawn.Rarity, spawn.X, spawn.Y,
+                    alone: false, extraMods: extra, bulk: true, shape: o => WithMinimapIcon(risen, o));
                 if (id == 0) continue;
                 hive.Monsters.Add(id);
                 hive.AllMonsterIds.Add(id);
                 hive.WaveSpawned++;
-                await ShowOnMinimap(runner, id);
-                if (runner.Area.Monsters.TryGetValue(id, out var mon)) mon.SummonerId = hive.StabiliserId;
+                if (runner.Area.Monsters.TryGetValue(id, out var mon))
+                {
+                    mon.Aggro = true;
+                    mon.SummonerId = hive.StabiliserId;
+                }
             }
         }
         await SendRemainingMonsters(runner);
@@ -806,22 +848,30 @@ if (hiveRecord is { } rec && level is not null)
             await DamageMonstersNear(runner, monsters, pending, (wall.X, wall.Y), FlameWallRadius, burn, rng);
     }
 
-    /// <summary>A defence wave's Hiveborn as a red dot on the minimap: BrequelMonster.ot's MinimapIcon (icon BlightMonster,
-    /// start_hidden) shows while its minimap_icon state is 1, and its on_death sets it back to 0.</summary>
-    internal static Task ShowOnMinimap(Player runner, uint id) => SetMonsterStates(runner, id, ("minimap_icon", 1));
+    /// <summary>Bakes <c>minimap_icon = 1</c> into a defence wave monster's initial <c>0x02bb</c> create blob while
+    /// preserving <see cref="MonsterStates.DefaultVisibleStates"/> (so BrequelMonster.ot's red minimap dot shows without
+    /// an extra <c>0x02bc</c> per monster).</summary>
+    internal static MonsterObject WithMinimapIcon(MonsterCatalog.Variety variety, MonsterObject monster)
+    {
+        var sm = MonsterStates.DefaultVisibleStates(variety, monster.StateMachine);
+        if (sm is not null && sm.IndexOf("minimap_icon") >= 0)
+            sm = sm.Set("minimap_icon", 1);
+        return ReferenceEquals(sm, monster.StateMachine) ? monster : monster with { StateMachine = sm };
+    }
 
     /// <summary>Takes every flame wall down (the encounter ended).</summary>
     internal static async Task ClearFlameWalls(Player runner, List<FlameWall> walls)
     {
         var all = walls.ToList();
         walls.Clear();
-        foreach (var wall in all) await SendWorldRemoval(runner, wall.Art, null);
+        var members = Members(runner);
+        foreach (var wall in all)
+            await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, wall.Art, null));
     }
 
     /// <summary>The Ailith the players see: the NPC (Metadata/NPC/League/Chayula/ChayulaFarmerWild, the Ailith the client draws
     /// in the Monastery), created already existing, at the defended monster's cell. The monster Ailith (ChayulaFarmer.ot) keeps
-    /// the defence (hits, shield, states) but the client never drew her: it shows her only once her Emerge action has run,
-    /// and neither her exists state, her wake nor a sent Emerge2 did (live 2026-11-30: no model, icon or name).</summary>
+    /// the defence (hits, shield, states) while the per-player NPC renders her reliably.</summary>
     internal static async Task<uint> ShowAilithNpc(Player player, (int X, int Y) at, float rotation = 0)
     {
         if (Npcs.Find(ChayulaFarmerNpcType) is not { Supported: true } npc) return 0;
@@ -829,11 +879,43 @@ if (hiveRecord is { } rec && level is not null)
         return await SpawnNpc(player, npc with { StateMachine = npc.StateMachine?.Set("exists", 1) }, at.X, at.Y, rotation);
     }
 
+    /// <summary>Ensures a per-player Ailith NPC exists for <paramref name="member"/>, tracking its private object id.</summary>
+    internal static async Task<uint> EnsureAilithNpcAsync(Player member, Dictionary<uint, uint> byPlayer, (int X, int Y) at, float rotation = 0)
+    {
+        if (member.Closed || member.LeavingArea) return 0;
+        if (byPlayer.TryGetValue(member.Id, out uint existing) && existing != 0)
+        {
+            lock (member.Npcs)
+                if (member.Npcs.ContainsKey(existing)) return existing;
+        }
+        uint npcId = await ShowAilithNpc(member, at, rotation);
+        if (npcId != 0) byPlayer[member.Id] = npcId;
+        return npcId;
+    }
+
+    /// <summary>Removes per-player private NPCs tracked in <paramref name="byPlayer"/> and clears their collision blockers.</summary>
+    internal static async Task RemovePlayerNpcsAsync(IReadOnlyList<Player> members, Dictionary<uint, uint> byPlayer, string label)
+    {
+        if (byPlayer.Count == 0) return;
+        foreach (var member in members)
+        {
+            if (!byPlayer.Remove(member.Id, out uint npcId) || npcId == 0) continue;
+            bool had;
+            lock (member.Npcs) had = member.Npcs.Remove(npcId);
+            member.RemoveBlocker(npcId);
+            if (!had || member.Closed || member.LeavingArea) continue;
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = member;
+            try { await SendWorldRemoval(member, npcId, $"0x02bd remove {label} 0x{npcId:x}"); }
+            finally { Program.ViewOf.Value = previousView; }
+        }
+        byPlayer.Clear();
+    }
+
     // ---- Ailith's skills on screen ----------------------------------------------------------------------------------
 
     /// <summary>The art each Ailith skill shows, from the client's own Chayula effects (MiscAnimated rows 7884-7945 and the
     /// League_Chayula folders): the skills used to deal their damage with nothing drawn.</summary>
-    const string MeteorArt = "Metadata/Effects/Spells/NPC/League/Chayula/spawnedskill_meteor/250_meteor.ao";
     const string FlameWallArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/Environment/HiveEncounter/ChayulaSkills/PurpleFlameWall/flamewall.ao";
     const string FreezePulseArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/FreezePulse/freeze_pulse.ao";
     const string DecoyArt = "Metadata/NPC/League/Chayula/ChayulaFarmerClone.ao";
@@ -851,11 +933,14 @@ if (hiveRecord is { } rec && level is not null)
         if (runner.Closed || runner.LeavingArea) return;
         uint id = runner.TakeObjectId();
         var blob = new EffectObject(at.X, at.Y, ao) { Scale = scale, Flags0 = EffectObject.FixedRotation, Parent = parent }.Blob();
-        await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
-            null, wake: true, awaitBirth: false);
+        await global::Game.SendToAreaMembers(Members(runner), member => SendWorldCreate(member, id,
+            () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
+            null, wake: true, awaitBirth: false));
+        var instance = runner.Instance;
         SendAfter(runner, seconds, async () =>
         {
-            if (!runner.Closed && !runner.LeavingArea) await SendWorldRemoval(runner, id, null);
+            if (instance is not null && global::Game.LiveAreaPlayer(runner, instance) is { } live)
+                await global::Game.SendToAreaMembers(Members(live), member => SendWorldRemoval(member, id, null));
         });
     }
 
@@ -877,8 +962,8 @@ if (hiveRecord is { } rec && level is not null)
 
     /// <summary>Shows Ailith's skill <paramref name="row"/> (BrequelEncounterSkills) used from the pad at
     /// <paramref name="pad"/>, the encounter's centre at <paramref name="centre"/>. Hive and Fortress share it.</summary>
-    internal static async Task ShowAilithSkill(Player player, int row, (int X, int Y) centre, (int X, int Y) pad, uint ailithId,
-        List<uint> monsters)
+    internal static async Task ShowAilithSkill(Player player, int row, (int X, int Y) centre, (int X, int Y) pad,
+        (int X, int Y) ailithAt, uint ailithId, List<uint> monsters)
     {
         switch (row)
         {
@@ -887,8 +972,8 @@ if (hiveRecord is { } rec && level is not null)
                 await ShowArt(player, pad, DecoyArt, 10.0);
                 await ShowArt(player, pad, FreezePulseArt, 2.5, 0.4f);
                 break;
-            case 4: if (ailithId != 0) await ShowArt(player, centre, HealArt, 2.0, parent: ailithId); break;
-            case 5: if (ailithId != 0) await ShowArt(player, centre, ShieldArt, 10.0, parent: ailithId); break;
+            case 4: await ShowArt(player, ailithAt, HealArt, 2.0, parent: ailithId); break;
+            case 5: await ShowArt(player, ailithAt, ShieldArt, 10.0, parent: ailithId); break;
             case 6: await ShowArt(player, player.Walk.Position(AreaTime(player)), EnhancedFlameArt, 12.0, parent: player.Id); break;
             case 7:
                 foreach (var at in MonsterSpots(player, monsters, pad, 55, 6)) await ShowArt(player, at, GraspingHandArt, 3.0);
@@ -911,9 +996,8 @@ if (hiveRecord is { } rec && level is not null)
             ("activated", 1), ("brequel_skill_row_index_plus_one", pad.SkillRow + 1), ("ready", 0));
 
         var origin = (pad.X, pad.Y);
-        int baseDmg = SkillDamage(level, atlas, baseDmg: 420);
         var rng = AreaRng(player);
-        await ShowAilithSkill(player, pad.SkillRow, (hive.CentreX, hive.CentreY), origin, hive.AilithNpcId != 0 ? hive.AilithNpcId : hive.AilithId, hive.Monsters);
+        await ShowAilithSkill(player, pad.SkillRow, (hive.CentreX, hive.CentreY), origin, (hive.AilithX, hive.AilithY), hive.AilithId, hive.Monsters);
         switch (pad.SkillRow)
         {
             case 0: // ChayulaFirestormDaemon: Bombard the Hiveborn, a shower of small meteors (Step drops them)
@@ -1007,38 +1091,11 @@ if (hiveRecord is { } rec && level is not null)
 
     /// <summary>Takes the defence's Ailith NPC (<see cref="ShowAilithNpc"/>) away when the defence ends: the idle wild Ailith
     /// (<see cref="EnsureWildAilithAsync"/>) stands there after it.</summary>
-    static async Task RemoveAilithNpc(IReadOnlyList<Player> members, HiveState hive)
-    {
-        if (hive.AilithNpcId is not (var npcId and not 0)) return;
-        hive.AilithNpcId = 0;
-        foreach (var member in members)
-        {
-            // The NPC is the view of the member it was spawned for (SpawnNpc), so only that member drops it.
-            bool had;
-            lock (member.Npcs) had = member.Npcs.Remove(npcId);
-            if (!had || member.Closed || member.LeavingArea) continue;
-            var previousView = Program.ViewOf.Value;
-            Program.ViewOf.Value = member;
-            try { await SendWorldRemoval(member, npcId, $"0x02bd remove defence Ailith 0x{npcId:x}"); }
-            finally { Program.ViewOf.Value = previousView; }
-        }
-    }
+    static Task RemoveAilithNpc(IReadOnlyList<Player> members, HiveState hive) =>
+        RemovePlayerNpcsAsync(members, hive.AilithNpcByPlayer, "defence Ailith");
 
-    static async Task RemoveWildAilithsAsync(IReadOnlyList<Player> members, HiveState hive)
-    {
-        if (hive.WildAilithByPlayer.Count == 0) return;
-        foreach (var member in members)
-        {
-            if (!hive.WildAilithByPlayer.Remove(member.Id, out uint npcId) || npcId == 0) continue;
-            lock (member.Npcs) member.Npcs.Remove(npcId);
-            if (member.Closed || member.LeavingArea) continue;
-            var previousView = Program.ViewOf.Value;
-            Program.ViewOf.Value = member;
-            try { await SendWorldRemoval(member, npcId, $"0x02bd remove idle wild Ailith 0x{npcId:x}"); }
-            finally { Program.ViewOf.Value = previousView; }
-        }
-        hive.WildAilithByPlayer.Clear();
-    }
+    static Task RemoveWildAilithsAsync(IReadOnlyList<Player> members, HiveState hive) =>
+        RemovePlayerNpcsAsync(members, hive.WildAilithByPlayer, "idle wild Ailith");
 
     static async Task<uint> EnsureWildAilithAsync(Player member, HiveState hive, bool portalIn)
     {
@@ -1167,6 +1224,7 @@ if (hiveRecord is { } rec && level is not null)
     {
         await RemoveAilithNpc(members, hive);
         await ClearFlameWalls(runner, hive.FlameWalls);
+        hive.PendingKills.Clear();
         // 3.29: a failed Hive keeps the loot its monsters already dropped, but none of its Hiveblood or Wombgifts.
         if (hive.PendingHiveblood > 0 || hive.PendingWombgifts.Count > 0)
             Console.WriteLine($"[breach] Hive failed: {hive.PendingHiveblood} Hiveblood and {hive.PendingWombgifts.Count} Wombgift(s) forfeited");
@@ -1231,28 +1289,14 @@ if (hiveRecord is { } rec && level is not null)
         await DamageMonstersNear(runner, monsters, pending, at, MeteorRadius, AilithSkillHit(SmallMeteorEffect, level, atlas), rng);
     }
 
-    static readonly Dictionary<string, (double Base, double Incremental)> SkillEffectiveness = new(StringComparer.Ordinal);
-
     /// <summary>A daemon skill's damage effectiveness at <paramref name="level"/>, as GolemCatalog computes monster skills:
     /// (SkillDamageBaseEffectiveness + SkillDamageIncrementalEffectiveness x (level - 1)) x the stat set's
-    /// BaseEffectiveness x (1 + its IncrementalEffectiveness)^(level - 1) [data].</summary>
+    /// BaseEffectiveness x (1 + its IncrementalEffectiveness)^(level - 1) [data, preloaded in <see cref="BreachTables.LoadGameData"/>].</summary>
     static double Effectiveness(string effectId, int level)
     {
-        (double Base, double Incremental) set;
-        lock (SkillEffectiveness)
-            if (!SkillEffectiveness.TryGetValue(effectId, out set))
-            {
-                var effect = ClientTables.Table("GrantedEffects").First(r => r.Text("Id") == effectId);
-                var stats = ClientTables.Table("GrantedEffectStatSets")[effect.Int("StatSet1")];
-                SkillEffectiveness[effectId] = set = (stats.Real("BaseEffectiveness"), stats.Real("IncrementalEffectiveness"));
-            }
-        double Constant(string id)
-        {
-            var r = ClientTables.Table("GameConstants").First(r => r.Text("Id") == id);
-            return r.Real("Value") / r.Real("Divisor");
-        }
+        if (!AilithSkillEffectiveness.TryGetValue(effectId, out var set)) return 0;
         int l = Math.Max(1, level) - 1;
-        return (Constant("SkillDamageBaseEffectiveness") + Constant("SkillDamageIncrementalEffectiveness") * l)
+        return (SkillDamageBaseEffectiveness + SkillDamageIncrementalEffectiveness * l)
             * set.Base * Math.Pow(1 + set.Incremental, l);
     }
 
@@ -1328,8 +1372,7 @@ if (hiveRecord is { } rec && level is not null)
         }
     }
 
-    /// <summary>The damage of the effects the client data gives no numbers for (the flame wall, the Enhanced Flame, a
-    /// spawner's burst). ESTIMATED.</summary>
+    /// <summary>The damage of a breakable spawner's burst (no numbers in the client data). ESTIMATED.</summary>
     internal static int SkillDamage(int areaLevel, BreachAtlas atlas, int baseDmg)
     {
         double levelScale = 1.0 + Math.Max(0, areaLevel - 68) * 0.12;
@@ -1351,11 +1394,17 @@ if (hiveRecord is { } rec && level is not null)
 
     /// <summary>The kills Ailith's skills made, through the normal kill path (rewards, experience, drops, the remaining
     /// count), as DamageAuras finishes its own. Call it with the encounter's Gate free.</summary>
-    internal static async Task FinishKills(Player runner, List<(uint Id, SpawnedMonster Monster)> pending)
+    internal static (uint Id, SpawnedMonster Monster)[]? DrainPendingKills(List<(uint Id, SpawnedMonster Monster)> pending)
     {
-        if (pending.Count == 0) return;
+        if (pending.Count == 0) return null;
         var kills = pending.ToArray();
         pending.Clear();
+        return kills;
+    }
+
+    internal static async Task FinishKills(Player runner, (uint Id, SpawnedMonster Monster)[]? kills)
+    {
+        if (kills is null) return;
         foreach (var (id, m) in kills) await MonsterKilled(runner, id, m, byHit: false);
     }
 
