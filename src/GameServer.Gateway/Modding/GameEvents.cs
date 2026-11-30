@@ -138,10 +138,13 @@ public static class GameEventOwners
     }
 
     /// <inheritdoc cref="Guard(string, string, Action)"/>
-    public static async Task<bool> Guard(string owner, string name, Func<Task> run)
+    public static Task<bool> Guard(string owner, string name, Func<Task> run) =>
+        Guard(owner, name, run, static callback => callback());
+
+    internal static async Task<bool> Guard<T>(string owner, string name, T state, Func<T, Task> run)
     {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { await run(); return true; }
+        try { await run(state); return true; }
         catch (Exception ex) { Failed(owner, name, ex); return false; }
         finally
         {
@@ -465,7 +468,9 @@ public static class GameEvents
 
     public static async Task RunAreaTick(List<(string Owner, Func<Player, double, Task> Run)> work, Player player, double seconds)
     {
-        foreach (var (owner, run) in work) await GameEventOwners.Guard(owner, nameof(AreaTick), () => run(player, seconds));
+        foreach (var (owner, run) in work)
+            await GameEventOwners.Guard(owner, nameof(AreaTick), (run, player, seconds),
+                static tick => tick.run(tick.player, tick.seconds));
     }
 
     /// <summary>One player's area work, refreshed only when its subscriptions change.</summary>
