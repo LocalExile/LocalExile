@@ -1,3 +1,4 @@
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Storage;
 
@@ -16,33 +17,72 @@ public sealed class SavesAtomicityHardcoreTests : IDisposable
         var scrollItem = ItemCatalog.Create(scrollType);
         var savedScroll = CharacterSaves.ToSaved(scrollItem, catalog.Mods);
 
-        // 1. Hardcore death must persist hardcore.dead = "1" to SQLite immediately even while session is pinned.
-        string hcName = "HcCrashVictim";
-        string hcAccount = "HcAcc";
-        CharacterSaves.Write(hcName, new(new Dictionary<byte, List<CharacterSaves.SavedPlacement>>
+        // A personal stash deposit before death has to survive the same checkpoint as the death marker.
+        foreach (bool diskFailure in new[] { false, true })
         {
-            [PlayerInventories.MainInventory] = [new(1, 0, 0, savedScroll)],
-        }));
-        Saves.PinSession(hcName, hcAccount, "Hardcore");
-        try
-        {
-            var layout = new AreaLayout(0x1111, "1_1_2", 64, 64, 32, 32, (_, _) => true, []);
-            var hcPlayer = new Player(layout, 1, 100)
+            string name = diskFailure ? "HcRetry" : "HcCrashVictim";
+            string owner = name + "Account";
+            var accounts = new AccountService(new SqliteAccountStore(Saves.Db));
+            var account = accounts.Register(owner, "test123").Value!;
+            var character = accounts.CreateCharacter(account.Id, name, CharacterClass.Witch, "Hardcore").Value!;
+            var deposit = new CharacterSaves.SavedPlacement(1, 0, 0, savedScroll);
+            string stash = AccountStash.Key(owner, character.League);
+            CharacterSaves.Write(name, new(new() { [PlayerInventories.MainInventory] = [deposit] }));
+            Saves.PutStash(stash, new([new("1", 0, 0, 0, 0, [])], 0, 100, 0));
+            Saves.PutStashTab(stash, 0, []);
+            Saves.PinSession(name, owner, character.League);
+            try
             {
-                Character = { Name = hcName, Account = hcAccount, League = "Hardcore", Hardcore = true },
-            };
-            hcPlayer.PlayerLife = 0;
-            Game.RecordHardcoreDeath(hcPlayer);
+                Saves.Atomically(() =>
+                {
+                    Saves.PutCharacterInventories(name, [], null, null);
+                    Saves.PutStashTab(stash, 0, [deposit]);
+                });
+                CharacterSaves.AddExperience(name, 0, _ => 123);
+                var layout = new AreaLayout(0x1111, "1_1_2", 64, 64, 32, 32, (_, _) => true, []);
+                var player = new Player(layout, 1, 100)
+                {
+                    Character = { Name = name, Id = character.Id, Account = owner, League = character.League, Hardcore = true },
+                    PlayerLife = 0,
+                };
 
-            // Simulate an immediate Gateway crash by reading SQLite directly via SaveRows (bypassing RAM cache).
-            var diskHc = SaveRows.LoadCharacter(Saves.Db, hcName);
-            Assert.NotNull(diskHc);
-            Assert.Equal("1", diskHc!.ModuleData?.GetValueOrDefault(Game.HardcoreDeathMark));
-        }
-        finally
-        {
-            PlayerInventories.Forget(hcName);
-            Saves.UnpinAndFlushSession(hcName, hcAccount, "Hardcore");
+                if (diskFailure)
+                {
+                    using (var block = Saves.Db.Command("CREATE TEMP TRIGGER block_death BEFORE INSERT ON character_module_data BEGIN SELECT RAISE(ABORT, 'disk unavailable'); END"))
+                        block.ExecuteNonQuery();
+                    try { Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => Game.RecordHardcoreDeath(player)); }
+                    finally
+                    {
+                        using var drop = Saves.Db.Command("DROP TRIGGER temp.block_death");
+                        drop.ExecuteNonQuery();
+                    }
+                    Assert.True(player.Character.HardcoreDeathRecorded);
+                    Assert.Equal("1", CharacterSaves.ModuleData(name, Game.HardcoreDeathMark));
+                    Game.CommitHardcoreDeath(player);
+                }
+                else
+                {
+                    Game.RecordHardcoreDeath(player);
+                    PlayerInventories.Forget(name);
+                    CharacterSaves.ForgetExperience(name);
+                    Saves.Open(Saves.Db.Path); // discard all session caches before recovery
+                    Assert.Equal("1", SaveRows.LoadCharacter(Saves.Db, name)!.ModuleData![Game.HardcoreDeathMark]);
+                    Assert.Single(SaveRows.LoadStashTab(Saves.Db, stash, 0)!);
+                    player.Character.HardcoreDeathRecorded = false;
+                    Assert.Throws<InvalidOperationException>(() => Game.RefuseInterruptedHardcoreDeath(player));
+                }
+                var disk = SaveRows.LoadCharacter(Saves.Db, name)!;
+                Assert.Empty(disk.Inventories.GetValueOrDefault(PlayerInventories.MainInventory) ?? []);
+                Assert.Equal(123u, disk.Experience);
+                Assert.Single(SaveRows.LoadStashTab(Saves.Db, stash, 0)!);
+                Assert.Equal("Standard", new SqliteAccountStore(Saves.Db).GetCharacter(character.Id)!.League);
+            }
+            finally
+            {
+                PlayerInventories.Forget(name);
+                CharacterSaves.ForgetExperience(name);
+                Saves.UnpinAndFlushSession(name, owner, character.League);
+            }
         }
 
         // 2. Shared guild stash ("guild:g:42", unpinned) + pinned character must flush atomically in one transaction.

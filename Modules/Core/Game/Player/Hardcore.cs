@@ -12,17 +12,18 @@ public static partial class Game
     {
         if (!player.Character.Hardcore || player.PlayerLife != 0 || player.Character.HardcoreDeathRecorded) return;
         string name = CharacterName(player);
+        player.Character.HardcoreDeathRecorded = true;
+        player.PendingTransfer = null;
         Saves.Atomically(() =>
         {
             ItemsOf(player).SaveUnsaved();
             // Loading the save includes the pending XP total, so this saves it without consuming its retry buffer.
             CharacterSaves.ClearActiveAuras(name);
             CharacterSaves.ChangeModuleData(name, HardcoreDeathMark, _ => "1");
-            // Crash-durable before sending the death screen: pinned sessions otherwise keep hardcore.dead in RAM only.
-            Saves.FlushCharacter(name);
         });
-        player.Character.HardcoreDeathRecorded = true;
-        player.PendingTransfer = null;
+        // A failed disk flush leaves the staged death and items available to disconnect or the save timer.
+        // The personal stash can hold the other half of an earlier inventory move.
+        Saves.FlushSession(name, player.Character.Account, player.Character.League);
         Console.WriteLine($"[gateway] {name}: Hardcore death in {player.Character.League}: moves to the parent league when the player leaves");
     }
 
@@ -41,7 +42,7 @@ public static partial class Game
             Saves.FlushSession(name, player.Character.Account, player.Character.League);
         }, expectedCharacterId: player.Character.Id);
         CharacterSaves.ChangeModuleData(name, HardcoreDeathMark, _ => "");
-        Saves.FlushCharacter(name);
+        Saves.FlushSession(name, player.Character.Account, player.Character.League);
         Console.WriteLine($"[gateway] {name}: Hardcore death committed: {source.Name} → {dead.League}" +
             (dead.HardcoreDeath?.PermanentlyDead == true ? " (permanently dead)" : " (carried items retained)"));
     }
