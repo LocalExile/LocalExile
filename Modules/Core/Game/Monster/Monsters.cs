@@ -3402,8 +3402,9 @@ public static partial class Game
             ApplyMonsterDecayLocked(player, id, m, blocked, now, stats);
             ApplyCorruptedBloodOnHit(player, a, dotBaseHit, blocked, now, stats);
         }
-        // Monster on-hit charge gains (of Frenzy, of Power, species charge-on-hit, of Enervation).
+        // Monster on-hit charge gains (of Frenzy, of Power, species charge-on-hit, of Enervation) and monster hit rules.
         MonsterChargesOnHitDealtLocked(player, id, m, spellHit, blocked, now, player.IncomingHitRandom);
+        MonsterHitRulesLocked(player, id, m, spellHit, monsterCritical, blocked, attackHit && !a.Ranged && !projectile, now);
         // Monster life leech on hit (Remora's: life_leech_from_any_damage_permyriad, capped at 10% max life per hit).
         if (!blocked && damage > 0 && !m.Dead && m.Life > 0 && m.Life < m.MaxLife
             && m.Effects[Stat.LifeLeechFromAnyDamagePermyriad] is int leechPermyriad and > 0 && !Enervated(m, now))

@@ -814,6 +814,7 @@ public static partial class Game
             return;
         }
         ApplySkillDecayLocked(player, targetId, m, playerStats, skill, spell, now, decay);
+        MonsterWhenHitRulesLocked(player, targetId, m, spell, critical, ownMeleeHit, now);
         long chanceToTaunt = (long)Player(Stat.ChanceToTauntOnHitPct) + Skill(Stat.ChanceToTauntOnHitPct);
         if (projectileDamage)
             chanceToTaunt += (long)Player(Stat.TauntOnProjectileHitChancePct) + Skill(Stat.TauntOnProjectileHitChancePct);

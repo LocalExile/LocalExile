@@ -5,16 +5,19 @@ using GameServer.Core.Protocol.Instance;
 /// <see cref="CombatEvent.TargetItem"/> and optionally the used item itself.</summary>
 public sealed record ItemUseEvent : CombatEvent
 {
-    public ItemUseEvent(Item targetItem, uint targetItemId = 0, Item? usedItem = null, uint usedItemId = 0)
+    public ItemUseEvent(Item targetItem, uint targetItemId = 0, Item? usedItem = null, uint usedItemId = 0, string? usedCurrency = null)
     {
         TargetItem = targetItem;
         TargetItemId = targetItemId;
         UsedItem = usedItem;
         UsedItemId = usedItemId;
+        UsedCurrency = usedCurrency;
     }
 
     public Item? UsedItem { get; init; }
     public uint UsedItemId { get; init; }
+    /// <summary>Optional currency name/metadata when not read from <see cref="UsedItem"/>.</summary>
+    public string? UsedCurrency { get; init; }
 }
 
 public static partial class Game

@@ -129,6 +129,7 @@ public static partial class Game
         });
 
         EnsureTriggeredSkills();
+        EnsureGiverCarriers();
 
         // A debuff on enemy / enemies_near / enemies_area for "seconds" (its base duration).
         EffectRules.Register(new("debuff", ["seconds", "amount", "radius", "count"], ["debuff", "to", "of"], fire =>

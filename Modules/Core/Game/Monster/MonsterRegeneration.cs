@@ -33,6 +33,7 @@ public static class MonsterRegeneration
                 Game.StepMonsterChargesLocked(a, living, now, frames.Rng);
             }
             Game.StepMonsterAurasLocked(a, frames, living, seconds, now);
+            Game.StepMonsterRulesLocked(a, living, now);
         }, every: EveryFrames, source: source);
     }
 

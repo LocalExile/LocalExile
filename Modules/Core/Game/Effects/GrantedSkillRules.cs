@@ -118,40 +118,59 @@ public static partial class Game
         return lines;
     }
 
-    /// <summary>Everything of the player that can turn a carrier's rules on: the skills its items grant, and each worn
-    /// item that has a local stat one of the "item" rules names. Asked once per stat build; with no "item" rule
-    /// loaded it costs one lookup.</summary>
+    /// <summary>Everything of the player that can turn a carrier's rules on: item-granted skills, worn items and flasks
+    /// (utility, life, mana, hybrid), area/map/scarab modifiers, allocated passives, and active buffs.</summary>
     public static IReadOnlyList<EffectRules.Source> RuleSources(Player player)
     {
         var skills = TriggeredSkillSources(player);
-        if (!EffectRules.HasCarrierRules(ItemCarrier)) return skills;
-        var mods = ItemsFor(player).Mods;
         List<EffectRules.Source>? all = null;
-        foreach (var (_, worn) in ItemsOf(player).EquipmentSnapshot())
+        if (EffectRules.HasCarrierRules(ItemCarrier))
         {
-            if (IsInactive(player, worn.Id)) continue;
-            var item = worn.Item;
-            var lines = OwnLines.GetValue(item, i => OwnLinesOf(i, mods));
-            if (lines.Count == 0) continue;
-            int Get(uint key) => lines.GetValueOrDefault(key);
-            if (!EffectRules.CarrierRuleFor(ItemCarrier, Get)) continue;
-            // The key tells two worn items apart and changes when the item itself does (a new roll is a new item).
-            (all ??= [.. skills]).Add(new(ItemCarrier, (worn.Id, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item)),
-                Get, NoSourceData, item, $"worn item 0x{worn.Id:x}") { ItemId = worn.Id });
+            var mods = ItemsFor(player).Mods;
+            foreach (var (_, worn) in ItemsOf(player).EquipmentSnapshot())
+            {
+                if (IsInactive(player, worn.Id)) continue;
+                var item = worn.Item;
+                var lines = OwnLines.GetValue(item, i => OwnLinesOf(i, mods));
+                if (lines.Count == 0) continue;
+                int Get(uint key) => lines.GetValueOrDefault(key);
+                if (!EffectRules.CarrierRuleFor(ItemCarrier, Get)) continue;
+                // The key tells two worn items apart and changes when the item itself does (a new roll is a new item).
+                (all ??= [.. skills]).Add(new(ItemCarrier, (worn.Id, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item)),
+                    Get, NoSourceData, item, $"worn item 0x{worn.Id:x}") { ItemId = worn.Id });
+            }
+            // The flasks in the flask bar: each carries its "when used" rules, and its "during Effect" rules while
+            // active (both utility flasks and recovering life/mana/hybrid flasks), scaled by flask effect.
+            var playerStats = CurrentFrameStatSources(player);
+            int playerLevel = Math.Max(1, player.Pools.Level);
+            foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask))
+            {
+                var item = flask.Item;
+                var lines = OwnLines.GetValue(item, i => OwnLinesOf(i, mods));
+                if (lines.Count == 0) continue;
+                bool isUtilityActive = player.UtilityFlaskEffects.Of(flask.Id) is not null;
+                bool active = isUtilityActive || player.FlaskEffects.ActiveInSlot((byte)flask.X);
+                double scale = 1;
+                if (active && playerStats is not null)
+                    scale = FlaskEffectScaling.Multiplier(k => playerStats.GetValueOrDefault(k), playerLevel,
+                        lines.GetValueOrDefault(Stat.LocalFlaskEffectPlusPct),
+                        item.Rarity == ItemRarity.Magic && isUtilityActive ? playerStats.GetValueOrDefault(Stat.MagicUtilityFlaskEffectPlusPct) : 0);
+                int Get(uint key)
+                {
+                    int raw = lines.GetValueOrDefault(key);
+                    if (raw == 0 || scale == 1 || ModScaling.Unscalable(key)) return raw;
+                    return (int)Math.Truncate(raw * scale);
+                }
+                if (!EffectRules.CarrierRuleFor(ItemCarrier, Get)) continue;
+                IReadOnlyDictionary<string, double> flaskData = scale == 1
+                    ? NoSourceData
+                    : new Dictionary<string, double> { ["effect"] = scale * 100 };
+                (all ??= [.. skills]).Add(new(ItemCarrier, (flask.Id, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item)),
+                    Get, flaskData, item, $"flask 0x{flask.Id:x}")
+                    { ItemId = flask.Id, Standing = active });
+            }
         }
-        // The flasks in the flask bar: each carries its "when used" rules, and its "during Effect" rules while its
-        // effect runs (a utility flask's; a life or mana flask's recovery is not followed yet).
-        foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask))
-        {
-            var item = flask.Item;
-            var lines = OwnLines.GetValue(item, i => OwnLinesOf(i, mods));
-            if (lines.Count == 0) continue;
-            int Get(uint key) => lines.GetValueOrDefault(key);
-            if (!EffectRules.CarrierRuleFor(ItemCarrier, Get)) continue;
-            (all ??= [.. skills]).Add(new(ItemCarrier, (flask.Id, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item)),
-                Get, NoSourceData, item, $"flask 0x{flask.Id:x}")
-                { ItemId = flask.Id, Standing = player.UtilityFlaskEffects.Of(flask.Id) is not null });
-        }
+        all = AppendExtraRuleSources(player, skills, all);
         return all ?? skills;
     }
 

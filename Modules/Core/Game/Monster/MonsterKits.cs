@@ -698,6 +698,7 @@ public static class MonsterKits
     /// Grapplers) gain a Frenzy or Power charge via <see cref="Game.GrantMonsterChargeLocked"/>.</summary>
     public static void GrantKinDeathChargesLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
     {
+        Game.MonsterDeathRulesLocked(area, deadId, dead, null, now);
         if (dead.KinDeathChargesGranted || !dead.Hostile || dead.Variety is not { } deadVariety) return;
         dead.KinDeathChargesGranted = true;
         var origin = dead.Walk.Position(now);

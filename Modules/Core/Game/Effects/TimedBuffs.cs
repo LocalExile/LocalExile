@@ -165,6 +165,16 @@ public static partial class Game
         MarkPlayerStats(player, PlayerStatStep.Sources);
     }
 
+    internal static List<(string Id, (uint Key, int Value)[] Stats, double Effect, double Remaining)> ActiveTimedBuffs(Player player, double now)
+    {
+        var result = new List<(string, (uint, int)[], double, double)>();
+        if (!TimedBuffs.TryGetValue(player, out var set) || player.PlayerLife == 0) return result;
+        foreach (var (id, buff) in set.ById)
+            if (now < buff.Until)
+                result.Add((id, buff.Spec.Stats, buff.Effect, buff.Until - now));
+        return result;
+    }
+
     static Dictionary<uint, int> WithTimedBuffs(Player player, Dictionary<uint, int> sources)
     {
         AddAreaStatsForPlayer(player, sources);

@@ -190,6 +190,10 @@ public static partial class EffectRules
         /// is live while any of them is there. SumWithSkill: the event's skill adds its own share of each.</summary>
         public Term[]? Sum { get; init; }
         public bool SumWithSkill { get; init; }
+        /// <summary>Always active without a source stat (<c>fx_rule_sources.kind = 'always'</c>).</summary>
+        public bool Always { get; init; }
+        /// <summary>Named non-stat carrier key (passive node id, buff id, currency name).</summary>
+        public string? SourceKey { get; init; }
     }
 
     /// <summary>
@@ -264,10 +268,14 @@ public static partial class EffectRules
     sealed record Table(int Revision, Rule[] Rules, HashSet<uint> Stats, Dictionary<string, Rule[]> ByCarrier)
     {
         public FxRules.AreaGrant[] AreaGrants { get; init; } = [];
+        public FxRules.MonsterRule[] MonsterRules { get; init; } = [];
     }
 
     /// <summary>What areas give because of their own stats (FxRules.AreaGrants), while the rules are on.</summary>
     public static IReadOnlyList<FxRules.AreaGrant> AreaGrants => Enabled ? Current().AreaGrants : [];
+
+    /// <summary>Rules whose giver is a monster (kind "monster", or stat rules with who "monster"), while the rules are on.</summary>
+    public static IReadOnlyList<FxRules.MonsterRule> MonsterRules => Enabled ? Current().MonsterRules : [];
 
     static readonly LiveRule[][] NoRules = [.. WhatNames.Select(_ => Array.Empty<LiveRule>())];
     static readonly RuleTable<Player, Live> Lives = new();
@@ -410,20 +418,34 @@ public static partial class EffectRules
             Console.WriteLine($"[rules] {rules.Count} effect rule(s) loaded, {tables} of them from the fx tables, {Kinds.Count} effect kind(s) (game data revision {revision})");
             var areaGrants = FxRules.AreaGrants(rows, (rule, why) => Console.WriteLine($"[rules] left out the area's fx rule {rule}: {why}"));
             if (areaGrants.Count > 0) Console.WriteLine($"[rules] {areaGrants.Count} thing(s) areas give from the fx tables");
-            Volatile.Write(ref _table, new(revision, [.. rules], [.. rules.Where(r => r.Carrier is null).SelectMany(r => r.Sum is { } terms ? terms.Select(t => t.Key) : [r.Key])],
-                rules.Where(r => r.Carrier is not null).GroupBy(r => r.Carrier!).ToDictionary(g => g.Key, g => g.ToArray())) { AreaGrants = [.. areaGrants] });
+            var monsterRules = FxRules.MonsterRules(rows, (rule, why) => Console.WriteLine($"[rules] left out the monster fx rule {rule}: {why}"));
+            if (monsterRules.Count > 0) Console.WriteLine($"[rules] {monsterRules.Count} monster rule(s) from the fx tables");
+            Volatile.Write(ref _table, new(revision, [.. rules],
+                [.. rules.Where(r => r.Carrier is null && !r.Always && r.Key != 0).SelectMany(r => r.Sum is { } terms ? terms.Select(t => t.Key) : [r.Key])],
+                rules.Where(r => r.Carrier is not null).GroupBy(r => r.Carrier!).ToDictionary(g => g.Key, g => g.ToArray()))
+            {
+                AreaGrants = [.. areaGrants],
+                MonsterRules = [.. monsterRules],
+            });
             return _table;
         }
     }
 
     static Rule Parse(string stat, int ord, string json)
     {
-        if (Program.Stats.Key(stat) is not uint statKey) throw new FormatException("unknown stat");
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         foreach (var property in root.EnumerateObject())
-            if (property.Name is not ("when" or "who" or "carrier" or "checks" or "groups" or "any" or "need" or "only" or "standing" or "chance" or "cooldown" or "uses" or "depth" or "do"))
+            if (property.Name is not ("when" or "who" or "carrier" or "source_key" or "always" or "checks" or "groups" or "any" or "need" or "only" or "standing" or "chance" or "cooldown" or "uses" or "depth" or "do"))
                 throw new FormatException($"unknown key \"{property.Name}\"");
+        bool always = root.TryGetProperty("always", out var alwaysProp) && alwaysProp.GetBoolean();
+        string? sourceKey = root.TryGetProperty("source_key", out var skProp) ? skProp.GetString() : null;
+        uint statKey = 0;
+        if (!always && sourceKey is null)
+        {
+            if (Program.Stats.Key(stat) is not uint knownKey) throw new FormatException("unknown stat");
+            statKey = knownKey;
+        }
         string whenName = root.GetProperty("when").GetString() ?? "";
         int when = Array.IndexOf(WhatNames, whenName);
         if (when < 0) throw new FormatException($"unknown event \"{whenName}\"");
@@ -562,7 +584,8 @@ public static partial class EffectRules
           Sum = carrier is null || sum is null ? sum : throw new FormatException("a summed chance is for a rule of the actor's own stats, not a carrier's"), SumWithSkill = sumWithSkill,
           Only = root.TryGetProperty("only", out var only) ? carrier is not null ? only.GetString() : throw new FormatException("\"only\" names a carrier, and the rule has no \"carrier\"") : null,
           Standing = root.TryGetProperty("standing", out var standing) && standing.GetBoolean()
-            && (carrier is not null ? true : throw new FormatException("\"standing\" is about a carrier, and the rule has no \"carrier\"")) };
+            && (carrier is not null ? true : throw new FormatException("\"standing\" is about a carrier, and the rule has no \"carrier\"")),
+          Always = always, SourceKey = sourceKey };
     }
 
     static Value ParseValue(JsonElement e)
@@ -642,7 +665,11 @@ public static partial class EffectRules
         if (table is not null)
             foreach (var rule in table.Rules)
             {
-                if (rule.Sum is { } sum)
+                if (rule.Always || rule.Carrier == Game.CurrencyCarrier)
+                {
+                    Add(rule, 1, null);
+                }
+                else if (rule.Sum is { } sum)
                 {
                     // Live while any of its stats is there; each term keeps the actor's own value.
                     var held = new int[sum.Length];
@@ -657,15 +684,22 @@ public static partial class EffectRules
                 else if (sources is not null)
                     foreach (var source in sources)
                         if (source.Carrier == rule.Carrier && (rule.Only is null || rule.Only == source.Name)
-                            && (source.Standing || rule.When != What.Worn && !rule.Standing)
-                            && source.Get(rule.Key) is var held and not 0) Add(rule, held, source);
+                            && (source.Standing || rule.When != What.Worn && !rule.Standing))
+                        {
+                            if (rule.SourceKey is not null)
+                            {
+                                if (string.Equals(source.Name, rule.SourceKey, StringComparison.OrdinalIgnoreCase))
+                                    Add(rule, 1, source);
+                            }
+                            else if (source.Get(rule.Key) is var held and not 0) Add(rule, held, source);
+                        }
             }
         // No live rule and nothing kept from before: the usual case, and it makes nothing.
         if (lists is null && !Lives.TryGetValue(player, out _)) return;
         var live = Lives.GetOrCreateValue(player);
         var byWhat = lists is null ? NoRules : [.. lists.Select(l => l?.ToArray() ?? [])];
         Volatile.Write(ref live.ByWhat, byWhat);
-        Volatile.Write(ref live.Keys, [.. byWhat.SelectMany(rules => rules).Where(r => r.Source is null)
+        Volatile.Write(ref live.Keys, [.. byWhat.SelectMany(rules => rules).Where(r => r.Source is null && !r.Rule.Always && r.Rule.Key != 0)
             .SelectMany(r => r.Rule.Sum is { } terms ? terms.Select(t => t.Key) : [r.Rule.Key])]);
         // The "worn" rules: one that is new starts its effects, one that is gone leaves the set and its effects see
         // that at their next step. A rule that stays is not started again.
@@ -719,6 +753,8 @@ public static partial class EffectRules
             if (rule.Rule.Who is null && e.Who == CombatActors.Minion) continue;
             // A flask's own line fires for that flask's use, not for another flask's.
             if (e is ChargeEvent.FlaskUse used && rule.Source is { ItemId: not 0 } carrier && carrier.ItemId != used.ItemId) continue;
+            // A currency rule fires only when that currency item was used.
+            if (rule.Rule.Carrier == Game.CurrencyCarrier && (e is not ItemUseEvent itemUse || !Game.MatchesCurrency(itemUse, rule.Rule.SourceKey))) continue;
             if (rule.Rule.Chains && e.Depth > rule.Rule.MaxDepth && LoopGuard) continue;
             if (!Passes(rule, e, player)) continue;
             double chance = rule.Terms is { } held ? SummedChance(rule.Rule, held, e, player)

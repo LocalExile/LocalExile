@@ -111,6 +111,23 @@ public sealed class AreaBuffs(GameArea area)
                 || written.Any(w => w.Key.Entity == entity && w.Key.Row == row && w.Value.Ends > area.Time && !pending.ContainsKey(w.Key));
     }
 
+    /// <summary>All active BuffDefinitions row indices currently on <paramref name="entity"/>.</summary>
+    public HashSet<ushort> ActiveRows(uint entity)
+    {
+        var rows = new HashSet<ushort>();
+        lock (gate)
+        {
+            double now = area.Time;
+            foreach (var (key, entry) in written)
+                if (key.Entity == entity && entry.Ends > now && !pending.ContainsKey(key))
+                    rows.Add(key.Row);
+            foreach (var (key, buff) in pending)
+                if (key.Entity == entity && buff is not null)
+                    rows.Add(key.Row);
+        }
+        return rows;
+    }
+
     /// <summary>The live buff on <paramref name="entity"/> published under wire <paramref name="instance"/>, or null
     /// when no active buff matches (expired or already cleared).</summary>
     public Buff? Find(uint entity, ushort instance)
