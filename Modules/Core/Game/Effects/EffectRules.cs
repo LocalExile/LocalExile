@@ -239,6 +239,7 @@ public static class EffectRules
             "shield", "dual_wield", "wand", "claw_or_dagger", "normal", "magic", "rare", "unique", "rare_or_unique"],
         [What.WhenHit] = ["critical", "melee", "spell", "attack", "suppressed", "normal", "magic", "rare", "unique", "rare_or_unique"],
         [What.Inflict] = ["ignite", "chill", "freeze", "shock", "bleed", "poison", "knockback", "melee", "spell", "attack",
+            "chilled", "shocked", "frozen", "ignited", "bleeding", "poisoned",
             "normal", "magic", "rare", "unique", "rare_or_unique"],
         [What.Block] = ["spell", "attack", "melee", "normal", "magic", "rare", "unique", "rare_or_unique"],
         [What.Stun] = ["melee"],
@@ -701,6 +702,14 @@ public static class EffectRules
         ("spell", ChargeEvent.Inflict i) => i.Spell,
         ("attack", ChargeEvent.Inflict i) => !i.Spell,
         ("ignite" or "chill" or "freeze" or "shock" or "bleed" or "poison" or "knockback", ChargeEvent.Inflict i) => i.What == fact,
+        // The monster's state once the ailment is on it ("when you Shock a Chilled Enemy", "Non-Chilled Enemies you
+        // Bleed"): the event is raised where the ailment lands.
+        ("chilled", ChargeEvent.Inflict { Monster: { } im }) => im.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, Game.ProjectileWorldTime(player)) > 0,
+        ("shocked", ChargeEvent.Inflict { Monster: { } im }) => im.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, Game.ProjectileWorldTime(player)) > 0,
+        ("frozen", ChargeEvent.Inflict { Monster: { } im }) => Game.MonsterFrozenNow(player, im),
+        ("ignited", ChargeEvent.Inflict { Monster: { } im }) => im.Ignites.Burning,
+        ("bleeding", ChargeEvent.Inflict { Monster: { } im }) => im.Bleeds.Burning,
+        ("poisoned", ChargeEvent.Inflict { Monster: { } im }) => im.Poisons.Stacks(Game.ProjectileWorldTime(player)) > 0,
         (_, ChargeEvent.Inflict { Monster: { } inflicted }) => Rarity(fact, inflicted.Rarity),
         ("spell", HitLanded h) => h.Spell,
         ("spell", ChargeEvent.Block b) => b.Spell,

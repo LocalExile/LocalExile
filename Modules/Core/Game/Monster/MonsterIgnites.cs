@@ -308,7 +308,6 @@ public static partial class Game
             // A live effect rule (the "inflict" trigger) recovers it instead; this runs with the rules off.
             int onIgnitePct = CharacterPlayerStats(player).GetValueOrDefault(Stat.RecoverPctMaximumLifeOnEnemyIgnited);
             if (onIgnitePct > 0 && !EffectRules.LiveFor(player, Stat.RecoverPctMaximumLifeOnEnemyIgnited)) RecoverByRuleLocked(player, "life", false, 0, onIgnitePct);
-            RaiseCombatEvent(player, new ChargeEvent.Inflict("ignite") { Monster = target, MonsterId = id });
             GainFromAttackAilmentLocked(player, attackGains.IgniteFrenzy, ChargeType.Frenzy, FrenzyOnAttackIgnite);
             if (ownIgnite && player.PlayerLife > 0
                 && PlayerStatValues(player).GetValueOrDefault(Stat.FireDamageTakenWhenEnemyIgnited) is int fireSelfDamage and > 0)

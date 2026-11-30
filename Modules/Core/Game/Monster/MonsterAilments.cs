@@ -113,7 +113,21 @@ public static partial class Game
         m.MarkSource(player.Id, InflictedKeys[(int)type], until);
         if (type == AilmentType.Poison)
             m.SetSourceValue(player.Id, PoisonedChaosResistance, PlayerStat(player, Stat.EnemiesPoisonedByYouChaosResistancePlusPct));
+        // Every ailment the character puts on a monster passes here (hits, auras, spreads, rules): the effect rules'
+        // "inflict" trigger ("when you Freeze an Enemy", "when you inflict Bleeding").
+        // Auras and trails re-apply their chill or shock every frame: a monster raises the event at most every quarter
+        // second per ailment, so a frame's refresh is not another "when you Chill an Enemy".
+        if (!m.Hostile) return;
+        var last = InflictRaised.GetValue(m, static _ => [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity,
+            double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity]);
+        double at = ProjectileWorldTime(player);
+        if (at - last[(int)type] < 0.25) return;
+        last[(int)type] = at;
+        RaiseCombatEvent(player, new ChargeEvent.Inflict(InflictNames[(int)type]) { Monster = m, MonsterId = m.ObjectId });
     }
+
+    static readonly string[] InflictNames = ["ignite", "chill", "freeze", "shock", "bleed", "poison"];
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SpawnedMonster, double[]> InflictRaised = new();
 
     static int PoisonedChaosResistancePct(SpawnedMonster target, double now)
     {
