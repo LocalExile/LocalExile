@@ -141,6 +141,19 @@ public static partial class Game
             stats = stats.ToDictionary(pair => pair.Key,
                 pair => ActorScale.Saturate((long)pair.Value * scale / 100));
         }
+        // A hex's effect on the player takes the player's own curse effect, as a map's hexes do (MapPlayerHexes): the
+        // flask suffixes' "reduced Effect of Curses on you", Consecrated Ground, the map's monster-curse effect. A mark is
+        // the caster's tool against its target and keeps the caster's own effect.
+        if (curse && !definition.Value.Mark && defence is not null)
+        {
+            int selfEffect = defence.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct);
+            int selfFinalEffect = defence.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal);
+            if (selfEffect != 0 || selfFinalEffect != 0)
+            {
+                double effect = Math.Max(0, 1 + selfEffect / 100.0) * Math.Max(0, 1 + selfFinalEffect / 100.0);
+                stats = stats.ToDictionary(pair => pair.Key, pair => ActorScale.Saturate((long)(pair.Value * effect)));
+            }
+        }
         var set = DebuffsOf.GetValue(player, _ => new());
         var info = BuffRows.Of(row);
         List<PlayerDebuff> replaced = [];

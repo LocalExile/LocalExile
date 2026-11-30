@@ -26,6 +26,9 @@ public static partial class Game
         (Stat.LocalUniqueFlaskKiarasDetermination, Stat.ImmuneToCurses, true),
         (Stat.LocalUniqueFlaskKiarasDetermination, Stat.BaseCannotBeStunned, true),
         (Stat.LocalFlaskNonDamagingAilmentEffectPlusPctDuringFlaskEffect, Stat.NonDamagingAilmentEffectPlusPct, false),
+        // "of the Owl" (FlaskBuffCurseEffect1..5): its negative local stat is the player's curse effect on self, which
+        // MapPlayerHexes and the curses a monster puts on the player scale by.
+        (Stat.LocalSelfCurseEffectPlusPctDuringFlaskEffect, Stat.CurseEffectOnSelfPlusPct, false),
         (Stat.LocalChanceToPoisonOnHitPctDuringFlaskEffect, Stat.BaseChanceToPoisonOnHitPct, false),
         (Stat.LocalFlaskAddsKnockbackWhileHealing, Stat.MeleeKnockback, true),
         (Stat.LocalUniqueLionsRoarMeleePhysicalDamagePlusPctFinalDuringFlaskEffect,
