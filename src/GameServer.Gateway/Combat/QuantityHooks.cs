@@ -2,12 +2,14 @@ using GameServer.Core.World;
 
 /// <summary>
 /// The damage model's formula hooks (DamageModel.*Formula), set while the game data holds a formula for the quantity
-/// (fx_quantities "critical_strike_chance", "hit_chance", "armour_damage_reduction") and cleared when it holds none, so
+/// (fx_quantities "critical_strike_chance", "hit_chance", "armour_damage_reduction", "effective_resistance",
+/// "suppressed_damage", "critical_damage") and cleared when it holds none, so
 /// a hit without a formula costs nothing more than before.
 /// </summary>
 public static class QuantityHooks
 {
-    static readonly string[] CriticalInputs = ["base", "increased"], HitInputs = ["evasion", "accuracy"], ArmourInputs = ["armour", "damage"];
+    static readonly string[] CriticalInputs = ["base", "increased"], HitInputs = ["evasion", "accuracy"], ArmourInputs = ["armour", "damage"],
+        ResistanceInputs = ["resistance", "maximum"], SuppressInputs = ["damage", "effect"], CriticalDamageInputs = ["damage", "multiplier"];
     static int _installed;
 
     public static void Install()
@@ -30,5 +32,11 @@ public static class QuantityHooks
         DamageModel.HitChanceFormula = hit is null ? null : (evasion, accuracy, code) => Whole(Quantities.RunDouble(hit, code, [evasion, accuracy]));
         var armour = Quantities.For("armour_damage_reduction", ArmourInputs, inDoubles: true);
         DamageModel.ArmourReductionFormula = armour is null ? null : (rating, damage, code) => Whole(Quantities.RunDouble(armour, code, [rating, damage]));
+        var resistance = Quantities.For("effective_resistance", ResistanceInputs, inDoubles: true);
+        DamageModel.CappedResistanceFormula = resistance is null ? null : (value, maximum, code) => Whole(Quantities.RunDouble(resistance, code, [value, maximum]));
+        var suppress = Quantities.For("suppressed_damage", SuppressInputs, inDoubles: true);
+        DamageModel.SuppressFormula = suppress is null ? null : (damage, effect, code) => Whole(Quantities.RunDouble(suppress, code, [damage, effect]));
+        var critical_damage = Quantities.For("critical_damage", CriticalDamageInputs, inDoubles: true);
+        DamageModel.CriticalDamageFormula = critical_damage is null ? null : (damage, multiplier, code) => Whole(Quantities.RunDouble(critical_damage, code, [damage, multiplier]));
     }
 }

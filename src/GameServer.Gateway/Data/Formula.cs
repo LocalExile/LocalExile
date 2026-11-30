@@ -4,7 +4,7 @@ using System.Globalization;
 /// A formula written in a table row, compiled once and worked out in decimals (the pool code's own arithmetic, so a
 /// formula can match it to the last unit). The language: numbers; names (letters, digits, underscores and dots);
 /// <c>+ - * / %</c>; <c>&lt; &lt;= &gt; &gt;= == !=</c>; <c>&amp;&amp; || !</c>; <c>a ? b : c</c>; parentheses; and
-/// <c>floor ceil trunc round abs min max clamp(x, low, high) pow(x, n)</c>. A comparison or <c>!</c> gives 1 or 0, and any
+/// <c>floor ceil trunc round (half away from zero) round_even (half to even) abs min max clamp(x, low, high) pow(x, n)</c>. A comparison or <c>!</c> gives 1 or 0, and any
 /// number other than 0 is true. The names a formula may use are the ones its quantity hands over (<see cref="Quantities"/>):
 /// a name nobody hands over is refused when the formula is compiled.
 /// </summary>
@@ -56,6 +56,8 @@ public sealed class Formula
     static double Remainder(double a, double b) => b == 0 ? 0 : a % b;
     static double Clamp(double x, double low, double high) => Math.Clamp(x, low, Math.Max(low, high));
     static double RoundAway(double x) => Math.Round(x, MidpointRounding.AwayFromZero);
+    static decimal RoundEven(decimal x) => decimal.Round(x, MidpointRounding.ToEven);
+    static double RoundEven(double x) => Math.Round(x, MidpointRounding.ToEven);
     static decimal Floor(decimal x) => decimal.Floor(x);
     static double Floor(double x) => Math.Floor(x);
     static decimal Ceiling(decimal x) => decimal.Ceiling(x);
@@ -216,6 +218,7 @@ public sealed class Formula
                 "ceil" => Need(1, () => Call(nameof(Ceiling), a[0])),
                 "trunc" => Need(1, () => Call(nameof(Truncate), a[0])),
                 "round" => Need(1, () => Call(nameof(RoundAway), a[0])),
+                "round_even" => Need(1, () => Call(nameof(RoundEven), a[0])),
                 "abs" => Need(1, () => Library(typeof(Math), "Abs", a[0])),
                 "min" => Fold("Min"),
                 "max" => Fold("Max"),

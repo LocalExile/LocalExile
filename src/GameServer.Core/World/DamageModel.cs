@@ -56,6 +56,12 @@ public static class DamageModel
     public static Func<int, int, int, int>? HitChanceFormula;
     /// <summary>(armour, damage, code) → physical damage reduction %.</summary>
     public static Func<int, int, int, int>? ArmourReductionFormula;
+    /// <summary>(resistance, maximum resistance, code) → the resistance a hit uses.</summary>
+    public static Func<int, int, int, int>? CappedResistanceFormula;
+    /// <summary>(damage, suppression effect %, code) → a suppressed hit's damage.</summary>
+    public static Func<int, int, int, int>? SuppressFormula;
+    /// <summary>(damage, multiplier %, code) → a critical hit's damage.</summary>
+    public static Func<int, int, int, int>? CriticalDamageFormula;
 
     /// <summary>The same critical chance expressed as a percentage for diagnostics and chance-based consumers.</summary>
     public static double CriticalStrikeChance(int basePerMyriad, long increasedPct) =>
@@ -65,8 +71,8 @@ public static class DamageModel
     /// percentage (150 by default).</summary>
     public static int CriticalDamage(int damage, int multiplier)
     {
-        if (damage <= 0) return 0;
-        return (int)Math.Min(int.MaxValue, Math.Round(damage * (double)Math.Max(0, multiplier) / 100));
+        int code = damage <= 0 ? 0 : (int)Math.Min(int.MaxValue, Math.Round(damage * (double)Math.Max(0, multiplier) / 100));
+        return CriticalDamageFormula is { } formula ? formula(damage, multiplier, code) : code;
     }
 
     /// <summary>Whether a Spell Suppression roll succeeds; <paramref name="roll"/> is 0..99. Lucky and unlucky roll
@@ -96,14 +102,15 @@ public static class DamageModel
     /// not cap the effect itself (passives can raise it above 40); damage cannot go below zero.</summary>
     public static int Suppress(int damage, int effect = SpellSuppressionEffect)
     {
-        if (damage <= 0) return 0;
-        return (int)Math.Max(0, Math.Round(damage * (100.0 - Math.Max(0, effect)) / 100.0));
+        int code = damage <= 0 ? 0 : (int)Math.Max(0, Math.Round(damage * (100.0 - Math.Max(0, effect)) / 100.0));
+        return SuppressFormula is { } formula ? formula(damage, effect, code) : code;
     }
 
     /// <summary>The resistance used for a hit: capped at the per-type maximum (75 by default, 90 absolute) and floored
     /// at Path of Building's -200.</summary>
     public static int Capped(int resistance, int maxResistance = DefaultMaxResistance) =>
-        Math.Clamp(resistance, ResistFloor, Math.Min(maxResistance, MaxResistCap));
+        Math.Clamp(resistance, ResistFloor, Math.Min(maxResistance, MaxResistCap)) is var code && CappedResistanceFormula is { } formula
+            ? formula(resistance, maxResistance, code) : code;
 
     /// <summary>Path of Building's <c>ResistOverCap</c> (CalcDefence.lua):
     /// <c>output[type.."ResistOverCap"] = m_max(0, total - max)</c>, where <c>total</c> is the uncapped resistance

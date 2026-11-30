@@ -396,7 +396,8 @@ formula is measured against the code before it ships (H82: 50,000 random charact
 In the table now: `maximum_life`, `maximum_mana`, `accuracy_rating_base`, `evasion_rating_base`,
 `evasion_rating_+%_from_dexterity`, `energy_shield_+%_from_intelligence`, `melee_physical_damage_+%_from_strength`,
 `maximum_resistance`, `maximum_block_chance`, `maximum_spell_block_chance`, and on every hit (the damage model's hooks,
-`QuantityHooks.cs`) `critical_strike_chance`, `hit_chance`, `armour_damage_reduction`. A site checks
+`QuantityHooks.cs`) `critical_strike_chance`, `hit_chance`, `armour_damage_reduction`, `effective_resistance`,
+`suppressed_damage`, `critical_damage`. A site checks
 `Quantities.Active(id)` before it gathers its inputs: a quantity without a formula costs one dictionary lookup.
 Formulas compile to expression trees; a site whose code works in doubles asks for `inDoubles` (the per-hit ones:
 about 90 ns a formula, against a million cases equal to the code).
