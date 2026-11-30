@@ -3049,12 +3049,29 @@ public static partial class Game
             await LeaveSkillGround(player, id, a, aim);
             return;
         }
+        var area = player.Area;
+        Player[] peers = [];
         MonsterHitOutcome? outcome = null;
-        if (!await SendMonsterAction(player, id, m, action, () =>
-            (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence))?.HitPacket,
-            $"0x01af monster 0x{id:x} area hit on the player")) return;
+        bool hit = await SendMonsterAction(player, id, m, action, () =>
+        {
+            if (a.AreaHitsAllPlayers)
+                peers = AreaPlayers(player).Where(peer => !ReferenceEquals(peer, player)).ToArray();
+            return (outcome = AreaHitLocked(player, id, m, a, aim, radius, sequence))?.HitPacket;
+        }, $"0x01af monster 0x{id:x} area hit on the player");
+        if (peers.Length != 0)
+            await Task.WhenAll(peers.Select(ApplyPeerHit));
+
         if (outcome is not null) await PresentMonsterHit(player, id, outcome);
-        await LeaveSkillGround(player, id, a, aim);
+        if (hit || peers.Length != 0) await LeaveSkillGround(player, id, a, aim);
+
+        Task ApplyPeerHit(Player peer)
+        {
+            bool InSameArea() => !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area);
+            if (!InSameArea() || !peer.Connection.PlayerSent || peer.PlayerUpdatesState is not PlayerUpdatesState updates)
+                return Task.CompletedTask;
+            return AsPlayer(peer, updates, () => MonsterDetachedAreaHit(peer, id, m, a with { Ground = null },
+                aim, radius, sequence, InSameArea));
+        }
     }
 
     /// <summary>The ground a monster skill leaves where it landed (MonsterAttack.Ground), unless its own action draws
@@ -3115,7 +3132,8 @@ public static partial class Game
         MonsterAttack HitAt((int X, int Y) position) =>
             a.DamageMoreAtAreaCentre != 0 && Dist(position, aim) <= radius / 3
                 ? a with { Damage = a.Damage.Scale(DamageFactor(a.DamageMoreAtAreaCentre)) } : a;
-        foreach (var golem in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values).ToArray())
+        foreach (var golem in player.Golems.All.Values.Concat(player.Reservations.Fighters.Values)
+            .Concat(player.Summons.Fighters.Values).ToArray())
         {
             if (golem.Monster.Dead) continue;
             var golemAt = golem.Monster.Walk.Position(now);
@@ -3575,7 +3593,8 @@ public static partial class Game
         // its own stun roll; the player's recovery is the authoritative 0x1d1 (SendPlayerHitRecovery).
         var packet = InstanceProtocol.ActionHit(id, sequence, player.Id, flags: MonsterHitFlags(blocked, monsterCritical), kind: 0x03,
             code: HitCode(mitigated), angle: HitAngle(here.X - from.X, here.Y - from.Y));
-        if (!blocked) EnemyFortifyOnHitLocked(player, id, m, a, rolled, now);
+        if (!blocked && meleeHit)
+            EnemyFortifyOnHitLocked(player, id, m, a, rolled, player.PlayerMaxLife, MonsterRarity.Normal, now);
         var hitDebuffs = !blocked && life > 0 ? CollectMonsterHitDebuffs(player, a.Debuffs, m.Effects, player.IncomingHitRandom) : null;
         return new(packet, life, player.PlayerMana, manaBefore, damage, rawDamage, blocked, monsterCritical, recovery, armour, spirit)
         {

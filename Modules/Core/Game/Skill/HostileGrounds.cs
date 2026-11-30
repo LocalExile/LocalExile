@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -22,6 +23,11 @@ public static partial class Game
         /// <summary>The radius the art is drawn for, in cells.</summary>
         public double ArtCells => ArtRadius / WorldPerCell;
     }
+
+    static readonly RuleTable<GameArea, ConcurrentDictionary<uint, MonsterPlacedObjects.Ground>> HostileGrounds = new();
+
+    internal static IEnumerable<MonsterPlacedObjects.Ground> HostileGroundsIn(GameArea area) =>
+        HostileGrounds.TryGetValue(area, out var grounds) ? grounds.Values : [];
 
     static Dictionary<string, (ushort Buff, List<(ushort Row, int Variation, int Version, string Art, double ArtRadius)> Art)> GroundTypes = default!;
 
@@ -71,8 +77,8 @@ public static partial class Game
                 stats = stats.Where(s => !GroundDamageStat(s.Key)).ToDictionary();
             uint ground = player.TakeObjectId();
             bool drawn = kind.Art.Length > 0;
-            player.MonsterPlaced.Grounds[ground] = new(ground, owner, kind.BuffRow, stats, at, radius, now + seconds, player.Layout,
-                drawn, kind.UseEffectObject);
+            HostileGrounds.GetOrCreateValue(player.Area)[ground] = new(ground, owner, kind.BuffRow, stats, at, radius,
+                now + seconds, drawn, kind.UseEffectObject);
             placed = ground;
             if (!drawn) return null;
             float scale = kind.ArtRadius > 0 ? (float)(radius * WorldPerCell / kind.ArtRadius) : 1;
@@ -101,29 +107,28 @@ public static partial class Game
     /// holds each kind's buff with the strongest one's stats.</summary>
     static async Task HostileGroundsTick(Player player)
     {
-        var placed = player.MonsterPlaced;
+        var area = player.Area;
+        HostileGrounds.TryGetValue(area, out var grounds);
         var holders = GroundHolders.GetValue(player, _ => []);
-        if (placed.Grounds.Count == 0 && holders.Count == 0) return;
+        if ((grounds is null || grounds.IsEmpty) && holders.Count == 0
+            && !player.OnBurningGround && !player.InCausticCloud && player.ElementalAilments.GroundShockPct == 0) return;
         Dictionary<ushort, MonsterPlacedObjects.Ground?> standing = [];
         await SendWorldBatch(player, [], admission =>
         {
-            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return null;
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !ReferenceEquals(player.Area, area))
+                return null;
             double now = AreaTime(player);
             var bytes = new WorldRecordBuilder(player, admission);
-            foreach (var ground in placed.Grounds.Values.ToArray())
-            {
-                bool here = ReferenceEquals(ground.Area, player.Layout);
-                if (here && now < ground.Until) continue;
-                placed.Grounds.Remove(ground.Id);
-                if (here && ground.Drawn)
+            if (grounds is not null)
+                foreach (var (id, ground) in grounds)
                 {
-                    if (!ground.UsesEffectObject) bytes.World(ground.Id, InstanceEntities.GroundEffectUpdate(ground.Id, 0, 0f));
-                    bytes.Remove(ground.Id);
+                    if (now < ground.Until || !grounds.TryRemove(id, out _) || !ground.Drawn) continue;
+                    if (!ground.UsesEffectObject) bytes.World(id, InstanceEntities.GroundEffectUpdate(id, 0, 0f));
+                    bytes.Remove(id);
                 }
-            }
             var playerAt = player.Walk.Position(now);
             bool exposed = player.PlayerLife > 0 && !InGracePeriod(player);
-            var unaffected = exposed && placed.Grounds.Count > 0 ? UnaffectedByGround(player) : default;
+            var unaffected = exposed && grounds is { IsEmpty: false } ? UnaffectedByGround(player) : default;
             ushort fireRow = GroundTypes.GetValueOrDefault("Fire").Buff;
             ushort causticRow = GroundTypes.GetValueOrDefault("CausticCloud").Buff;
             ushort fireBuff = unaffected.Burning ? fireRow : (ushort)0;
@@ -132,17 +137,22 @@ public static partial class Game
             ushort lightningBuff = unaffected.Shocked ? lightningRow : (ushort)0;
             bool onBurning = false, inCaustic = false;
             foreach (ushort row in holders.Keys) standing[row] = null;
-            foreach (var ground in placed.Grounds.Values)
-            {
-                if (!exposed || Dist(playerAt, ground.At) > ground.Radius) continue;
-                if (fireRow != 0 && ground.BuffRow == fireRow) onBurning = true;
-                if (causticRow != 0 && ground.BuffRow == causticRow) inCaustic = true;
-                if (fireBuff != 0 && ground.BuffRow == fireBuff
-                    || iceBuff != 0 && ground.BuffRow == iceBuff
-                    || lightningBuff != 0 && ground.BuffRow == lightningBuff) continue;
-                if (standing.GetValueOrDefault(ground.BuffRow) is { } best && Strength(best) >= Strength(ground)) continue;
-                standing[ground.BuffRow] = ground;
-            }
+            if (exposed && grounds is not null)
+                foreach (var (_, ground) in grounds)
+                {
+                    if (now >= ground.Until || Dist(playerAt, ground.At) > ground.Radius) continue;
+                    if (fireRow != 0 && ground.BuffRow == fireRow) onBurning = true;
+                    if (causticRow != 0 && ground.BuffRow == causticRow) inCaustic = true;
+                    if (fireBuff != 0 && ground.BuffRow == fireBuff
+                        || iceBuff != 0 && ground.BuffRow == iceBuff
+                        || lightningBuff != 0 && ground.BuffRow == lightningBuff) continue;
+                    if (standing.GetValueOrDefault(ground.BuffRow) is { } best)
+                    {
+                        long strength = Strength(ground), strongest = Strength(best);
+                        if (strength < strongest || strength == strongest && ground.Id > best.Id) continue;
+                    }
+                    standing[ground.BuffRow] = ground;
+                }
             bool burningChanged = player.OnBurningGround != onBurning;
             player.OnBurningGround = onBurning;
             player.InCausticCloud = inCaustic;
@@ -158,6 +168,7 @@ public static partial class Game
         });
         foreach (var (row, ground) in standing)
         {
+            if (!ReferenceEquals(player.Area, area)) break;
             var holder = holders.TryGetValue(row, out var h) ? h : holders[row] = new object();
             if (ground is null) { await ReleasePlayerDebuff(player, holder); holders.Remove(row); }
             else await HoldPlayerDebuff(player, holder, row, ground.Owner, ground.Stats);

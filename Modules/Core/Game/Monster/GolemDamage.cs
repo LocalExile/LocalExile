@@ -338,6 +338,7 @@ public static partial class Game
             else if (!MinionInstabilityLocked(player, g, now)) ShatteringIceGolemBurstLocked(player, g, now);
             return true;
         }
+        EnemyFortifyOnHitLocked(player, attacker, source, attack, rolled, m.MaxLife, m.Rarity, now);
         StealMapChargesLocked(player, attacker, source, g, now, random);
         GainMonsterHitChargesLocked(player.Area, attacker, source, now, random);
         if (attack.GrantsFrenzyOnHit) GrantMonsterChargeLocked(player.Area, attacker, source, ChargeType.Frenzy, now);

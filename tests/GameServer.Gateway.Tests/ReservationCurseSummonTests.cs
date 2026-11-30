@@ -22,14 +22,14 @@ public sealed partial class ReservationCurseSummonTests
         }, 10, 4);
         var attack = new MonsterAttack(1, 1, 10, DamagePacket.Empty) { Ground = ground };
         await Game.LeaveSkillGround(player, 200, attack, (100, 100));
-        var normal = Assert.Single(player.MonsterPlaced.Grounds.Values);
+        var normal = Assert.Single(Game.HostileGroundsIn(player.Area));
 
         var skills = Game.SkillsFor(player);
         int effect = skills.EffectRow("Pacify");
         var pacify = new Game.SupportedGem(effect, 1, 0, [], skills.EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2));
         Assert.True(Game.ApplyCurseLocked(player, enemy, 1, Game.AreaTime(player) - 7, false, captured: pacify));
         await Game.LeaveSkillGround(player, 200, attack, (110, 100));
-        var suppressed = Assert.Single(player.MonsterPlaced.Grounds.Values, g => g.Id != normal.Id);
+        var suppressed = Assert.Single(Game.HostileGroundsIn(player.Area), g => g.Id != normal.Id);
         Assert.Equal(0, suppressed.Stats.GetValueOrDefault(Stat.BaseChaosDamageTakenPerMinute));
         Assert.Equal(1, suppressed.Stats[Stat.IsInCausticCloud]);
         Assert.Equal(6000, normal.Stats[Stat.BaseChaosDamageTakenPerMinute]);

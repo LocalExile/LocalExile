@@ -600,6 +600,7 @@ public static class BossKits
         {
             "HydraForkArrow" => "Metadata/Projectiles/HydraSnipeArrow",
             "BloodwingThrownShieldProjectileMap" => "Metadata/Projectiles/BloodwingShieldThrow",
+            "ChattersThrowShieldProjectile" => "Metadata/Projectiles/ChattersShieldThrow",
             _ => null,
         };
         if (namedProjectile is not null && catalog.Projectile(namedProjectile) is { } named)
@@ -664,7 +665,10 @@ public static class BossKits
         {
             int fallback = 14 + (effectId == "ExileDarkPact" ? Get(Stat.SkeletalChainsNoMinionsRadiusPlus) : 0);
             double selfRadius = AreaRadius(catalog, effect, level) ?? SkillArea.Radius(fallback, Get, spell: true);
-            return attack with { AreaAtSelf = true, AreaRadius = selfRadius, Range = selfRadius, Projectile = null };
+            return attack with
+            {
+                AreaAtSelf = true, AreaHitsAllPlayers = true, AreaRadius = selfRadius, Range = selfRadius, Projectile = null,
+            };
         }
         if (body) attack = attack with { Summon = null };
         else if (attack.Summon is not null) return attack;

@@ -113,16 +113,11 @@ public sealed class MonsterPlacedObjects
     /// <summary>A delayed strike's marker: its object, its owner, the skill (Effect) and the hit it lands, where and when.</summary>
     public sealed record Marker(uint Id, uint Owner, SpawnedMonster Monster, int Effect, MonsterAttack Payload,
         MonsterDelayedStrike Strike, (int X, int Y) At, double StrikeAt);
-    public readonly Dictionary<uint, Marker> Markers = [];
-    /// <summary>Impact art objects of struck markers, and when each leaves.</summary>
-    public readonly Dictionary<uint, double> Impacts = [];
-
     /// <summary>A ground a monster's skill left (Game.HostileGrounds): its object, its owner, the BuffDefinitions row it
     /// keeps on the player standing in it with that buff's stats, where it lies, how far it reaches (cells), when it ends
-    /// (area time), the area it lies in, and whether it has an object of its own (not when the skill's action draws it).</summary>
+    /// (area time), and whether the skill or a separate object draws it.</summary>
     public sealed record Ground(uint Id, uint Owner, ushort BuffRow, IReadOnlyDictionary<uint, int> Stats, (int X, int Y) At,
-        double Radius, double Until, object Area, bool Drawn, bool UsesEffectObject = false);
-    public readonly Dictionary<uint, Ground> Grounds = [];
+        double Radius, double Until, bool Drawn, bool UsesEffectObject = false);
 }
 
 /// <summary>What a kit skill does beyond a hit (BossKits, MonsterSkills.cs).</summary>
@@ -221,6 +216,7 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public double AreaRadius { get; init; }
     /// <summary>The area is around the user (a nova: ActiveSkillTypes Nova), not where the action aims.</summary>
     public bool AreaAtSelf { get; init; }
+    public bool AreaHitsAllPlayers { get; init; }
     /// <summary>A trap skill (ActiveSkillTypes Trapped): the action throws a trap at its aim, and the trap, set off,
     /// plays this attack from where it lies (Game.MonsterTraps). Null for any other skill.</summary>
     public MonsterAttack? Trap { get; init; }

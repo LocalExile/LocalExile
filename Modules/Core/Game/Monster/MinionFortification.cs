@@ -11,12 +11,13 @@ public static partial class Game
         EnemyFortification.TryGetValue(monster, out var state) ? state.Read(now).HitDamageFactor : 1;
 
     static void EnemyFortifyOnHitLocked(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
-        DamagePacket damage, double now)
+        DamagePacket damage, uint targetMaximumLife, MonsterRarity targetRarity, double now)
     {
-        if (attack.FortifyOnMeleeHitPct <= 0 || attack.Spell || attack.Ranged || attack.Secondary || !monster.Hostile) return;
+        if (attack.FortifyOnMeleeHitPct <= 0 || attack.Spell || attack.Ranged || attack.Secondary || !monster.Hostile
+            || monster.Dead || monster.Life == 0) return;
         var state = EnemyFortification.GetOrCreateValue(monster);
         int Get(uint key) => key == FortificationSession.ChanceOnMeleeHit ? attack.FortifyOnMeleeHitPct : monster.Effects[key];
-        if (!state.Hit(now, RawFortificationDamage(damage, false, 100), player.PlayerMaxLife, MonsterRarity.Normal,
+        if (!state.Hit(now, RawFortificationDamage(damage, false, 100), targetMaximumLife, targetRarity,
                 Get, player.IncomingHitRandom)) return;
         var value = state.Read(now);
         if (value.Current > 0 && value.LatestExpiry is double expires)
