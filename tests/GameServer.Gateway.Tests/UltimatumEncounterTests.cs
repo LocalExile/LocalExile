@@ -171,7 +171,10 @@ public sealed class UltimatumEncounterTests
     static async Task SharedTrial(CharacterSaves.SavedItem reward)
     {
         var instance = new InstanceState();
-        var layout = new AreaLayout(1, "Ultimatum test", 400, 400, 100, 100, (x, y) => x is > 0 and < 400 && y is > 0 and < 400, []);
+        var strand = ClientTables.Table("WorldAreas").First(r => r.Text("Id") == "MapWorldsStrand");
+        var layout = new AreaLayout((ushort)strand.Int("HASH16"), "MapWorldsStrand", 400, 400, 100, 100,
+            (x, y) => x is > 0 and < 400 && y is > 0 and < 400, []);
+        instance.AreaStats(() => new Dictionary<uint, int> { [Stat.Of("map_area_contains_ultimatum")] = 1 });
         await using var owner = await ScarabEncounterTests.Wire.Open(instance, layout, 505);
         await using var peer = await ScarabEncounterTests.Wire.Open(instance, layout, 505);
         foreach (var p in new[] { owner.Player, peer.Player })
@@ -184,7 +187,7 @@ public sealed class UltimatumEncounterTests
         trial.Open(); trial.Accept(0, true); trial.Spawned([100]); trial.Killed(100); trial.Finish(reward);
         var party = new UltimatumParty();
         party.Join(owner.Player.Character.Name!, reward, [reward]); party.Join(peer.Player.Character.Name!, reward, [reward]);
-        instance.ContentState["Ultimatum/Trial"] = JsonSerializer.Serialize(new
+        string choosing = JsonSerializer.Serialize(new
         {
             Owner = owner.Player.Character.Name, X = 100, Y = 100, Level = (byte)70, Encounter = (byte)0, Total = 1,
             Preview = reward, Run = trial.Save(), Party = party.Save(),
@@ -195,6 +198,13 @@ public sealed class UltimatumEncounterTests
             using (var context = new Context())
             {
                 new UltimatumModule().Load(context);
+                var runner = new GameEvents.AreaTickRunner(owner.Player);
+                instance.World.Clock.Start();
+                await runner.Run(0);
+                Assert.False(owner.Player.Paused);
+                instance.ContentState["Ultimatum/Trial"] = choosing;
+                await runner.Run(0);
+                Assert.True(owner.Player.Paused);
                 await GameEvents.RunPlayerEntered(owner.Player); await GameEvents.RunPlayerEntered(peer.Player);
                 Assert.True(owner.Player.Paused); Assert.True(peer.Player.Paused);
                 await Game.SetPaused(peer.Player, false); Assert.True(peer.Player.Paused);

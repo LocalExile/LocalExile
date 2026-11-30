@@ -73,7 +73,9 @@ public sealed partial class UltimatumModule : IModule
         }));
         GameEvents.AreaPopulated.Add(id, area => Place(module, area));
         GameEvents.PlayerEntered.Add(id, Enter);
-        GameEvents.AreaTick.Add(id, p => Of(p) is not null ? (player, _) => Tick(player) : null);
+        // The first player frame can bind its tick before population has placed the trial.
+        GameEvents.AreaTick.Add(id, p => p.Instance.ContentState.ContainsKey(StateKey) || CanPlace(p)
+            ? (player, _) => Tick(player) : null);
         GameEvents.NpcTalk.Add(id, Talk);
         GameEvents.MonsterKilled.Add(id, Killed);
         GameEvents.Packet(InstanceUltimatum.ChoiceId).Add(id, Choose);
@@ -138,13 +140,14 @@ public sealed partial class UltimatumModule : IModule
         catch (Exception e) when (e is IOException or ObjectDisposedException) { }
     }
 
+    static bool CanPlace(Player p) => MapDevices.IsMapArea(p.Layout.Hash)
+        && S(p, "map_area_contains_ultimatum") > 0 && S(p, "map_nuke_everything") == 0
+        && S(p, "atlas_keystone_no_extra_content") == 0 && (S(p, "map_disable_leagues") & (1 << 24)) == 0;
+
     async Task Place(IModuleContext module, AreaPopulated area)
     {
         var p = area.Player;
-        if (stopped || !MapDevices.IsMapArea(p.Layout.Hash) || Of(p) is not null
-            || S(p, "map_area_contains_ultimatum") <= 0 || S(p, "map_nuke_everything") != 0
-            || S(p, "atlas_keystone_no_extra_content") != 0
-            || (S(p, "map_disable_leagues") & (1 << 24)) != 0) return;
+        if (stopped || Of(p) is not null || !CanPlace(p)) return;
         var rng = new Random(area.Seed ^ 0x554c5449);
         if (Npcs.Find(UltimatumTables.Trialmaster) is not { Supported: true }
             || UltimatumTables.Monsters.Count == 0 || UltimatumTables.MonsterChoices.Count < 3) return;
