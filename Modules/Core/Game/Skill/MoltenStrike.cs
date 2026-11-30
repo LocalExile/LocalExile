@@ -349,6 +349,8 @@ public static partial class Game
             playerStats = new Dictionary<uint, int>(CharacterPlayerStats(player));
             var goreShockwave = GoreShockwaveForHit(player, playerStats);
             var attackSource = HandWeapon(player, hand);
+            var weaponTriggers = CaptureWeaponHitTriggers(player, skillId, hand, attackSource,
+                hand == AttackHand.Both ? OffhandWeaponFor(player) : null);
             var local = attackSource.LocalSources;
             var ailmentStats = WithWeaponAilmentStats(skillStats, local, offHand: hand == AttackHand.Off);
             var swingWeapon = OffHandSwing(player, hand);
@@ -464,6 +466,7 @@ public static partial class Game
                 if (applied is not { } hit) continue;
                 if (hit.Life < lifeBefore) RecordResonanceHitLocked(player, m, skillStats, rolled, now);
                 if (weapon.ItemClass is not null) RecordWeaponContactLocked(player, now, weaponContactSource);
+                if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, now);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, now);
                 if (hit.Life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 // Cruelty, as AreaSkillHit's hit grants it: this pipeline is a copy of that one.
