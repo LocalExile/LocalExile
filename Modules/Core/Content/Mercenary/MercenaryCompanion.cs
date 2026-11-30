@@ -707,7 +707,10 @@ public sealed partial class MercenaryModule
             if (isAttack)
                 commonMore = MulMore(commonMore, Get(Stat.ActiveSkillAttackDamagePlusPctFinal));
             else
+            {
                 commonMore = MulMore(commonMore, Get(Stat.ActiveSkillSpellDamagePlusPctFinal));
+                commonMore = MulMore(commonMore, Get(Stat.SpellDamageAuraSpellDamagePlusPctFinal)); // Zealotry
+            }
             if (isProjectile)
             {
                 commonMore = MulMore(commonMore, Get(Stat.ActiveSkillProjectileDamagePlusPctFinal));
@@ -785,6 +788,7 @@ public sealed partial class MercenaryModule
                         typeMore = MulMore(typeMore, Get(Stat.SupportGemElementalDamagePlusPctFinal));
                         typeMore = MulMore(typeMore, Get(Stat.ActiveSkillElementalDamagePlusPctFinal));
                         typeMore = MulMore(typeMore, Get(Stat.ActiveSkillLightningDamagePlusPctFinal));
+                        if (isSpell) typeMore = MulMore(typeMore, Get(Stat.WrathAuraSpellLightningDamagePlusPctFinal));
                         if (isAttack)
                         {
                             typeMore = MulMore(typeMore, Get(Stat.SupportAttackSkillsElementalDamagePlusPctFinal));
@@ -2285,9 +2289,13 @@ public sealed partial class MercenaryModule
             ? CompanionLinkOffenceAt(player, ac, PlayerStatValues(player), now)
             : default;
 
-        // Overlay per-skill support stats & active Link crit/accuracy/ignite stats onto m.Mods for ScriptedAllyHitLocked
+        // Overlay per-skill support stats, active Link crit/accuracy/ignite stats, spell crit and flat accuracy (Zealotry,
+        // Precision) onto m.Mods for ScriptedAllyHitLocked, which reads only the general increases.
         var savedMods = m.Mods;
-        bool hasOverlay = (supportStats is { Count: > 0 })
+        int spellCrit = offence.Attack.Spell ? comp.Computed.StatValues.GetValueOrDefault(Stat.SpellCriticalStrikeChancePlusPct)
+            + (supportStats?.GetValueOrDefault(Stat.SpellCriticalStrikeChancePlusPct) ?? 0) : 0;
+        int flatAccuracy = offence.Attack.Spell ? 0 : comp.Computed.StatValues.GetValueOrDefault(Stat.AccuracyRating);
+        bool hasOverlay = (supportStats is { Count: > 0 }) || spellCrit != 0 || flatAccuracy != 0
             || linkOff.Ignite != 0 || linkOff.CritMultiplier != 0 || linkOff.Accuracy != 0;
         if (hasOverlay)
         {
@@ -2302,6 +2310,10 @@ public sealed partial class MercenaryModule
             AddStat(Stat.BaseChanceToIgnitePct, linkOff.Ignite);
             AddStat(Stat.BaseCriticalStrikeMultiplierPlus, linkOff.CritMultiplier);
             AddStat(Stat.AccuracyRatingPlusPct, linkOff.Accuracy);
+            AddStat(Stat.CriticalStrikeChancePlusPct, spellCrit);
+            if (flatAccuracy != 0 && Monsters.BaseAccuracy(m.Level) is > 0 and var baseAccuracy)
+                AddStat(Stat.AccuracyRatingPlusPct, (int)Math.Round((double)flatAccuracy / baseAccuracy
+                    * (100 + merged.GetValueOrDefault(Stat.AccuracyRatingPlusPct))));
             m.Mods = savedMods with { Effects = new MonsterModEffects(merged) };
         }
 
