@@ -363,6 +363,18 @@ public static class ItemMoves
     /// <see cref="To"/>, keeping its id.</summary>
     public sealed record BenchMove(byte From, byte To, InventoryItem Placed);
 
+    /// <summary>A carried item (main or expanded inventory) into the first free cell of a locker row (the Relic Locker's
+    /// RelicStorage1); null when it is not carried or does not fit.</summary>
+    public static BenchMove? MoveToLocker(PlayerInventories items, uint itemId, byte lockerRow,
+        Func<Item, PlayerInventories.Shape?> shapeOf) => Saves.Atomically<BenchMove?>(() =>
+    {
+        if (items.RowOf(itemId) is not byte from || from is not (Main or PlayerInventories.ExpandedInventory)) return null;
+        if (items.Items(from).FirstOrDefault(i => i.Id == itemId) is not { } item || shapeOf(item.Item) is not { } shape) return null;
+        if (items.FreeCell(lockerRow, shape.Width, shape.Height, shapeOf) is not { } cell
+            || items.Remove(from, itemId) is not { } taken) return null;
+        return new(from, lockerRow, items.Put(lockerRow, taken with { X = cell.X, Y = cell.Y }));
+    });
+
     /// <summary>
     /// Ctrl + click with the crafting bench open: an item of the main inventory onto the empty bench slot, or the bench's
     /// item into the main inventory's first free cell. Null (nothing changes) when the item is not there, the slot is taken

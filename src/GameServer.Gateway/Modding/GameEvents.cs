@@ -260,6 +260,16 @@ public static class GameEvents
     /// <summary>The player died in an area, carrying rich context (death kind, count, hardcore flag, XP lost), after death state, XP penalty, and death screen presentation.</summary>
     public static readonly GameEvent<Func<PlayerDiedContext, Task>> PlayerDeath = new();
 
+    /// <summary>An enemy hit landed on the player (player, mitigated hit damage, area time, attacker entity id).</summary>
+    public static readonly GameEvent<Action<Player, int, double, uint>> PlayerHit = new();
+
+    public static void RunPlayerHit(Player player, int damage, double at, uint attacker)
+    {
+        if (!PlayerHit.Any) return;
+        foreach (var (owner, run) in PlayerHit.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(PlayerHit), () => run(player, damage, at, attacker));
+    }
+
     /// <summary>Whether an item (<paramref name="player"/> when known, <c>BaseItemTypes</c> hash, item class) may be
     /// placed into and activated in the map device beyond the stock accepted classes and recipes.</summary>
     public static readonly GameEvent<Func<Player?, uint, string, bool>> MapDeviceAcceptsItem = new();

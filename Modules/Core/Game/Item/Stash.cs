@@ -518,9 +518,43 @@ public static partial class Game
 
     // C→S 0xe1: Ctrl + click on an inventory item that has an affinity tab (currency …): into the first matching tab
     // the client picked for it (StashTabAffinities) with room, emitting S→C 0x00d5 on both success and refusal.
+    /// <summary>The tab id an affinity names for a locker of its own rather than a stash tab (the Relic Locker: C→S 0xd3 and
+    /// 0xe1 with tab 0xffff, live 2026-11-30).</summary>
+    const ushort LockerTab = 0xffff;
+    /// <summary>Affinities whose locker is a player inventory: StashTabAffinities 25 (Relics) → RelicStorage1 (row 77).</summary>
+    static readonly Dictionary<byte, byte> LockerRows = new() { [25] = 77 };
+    const string LockerAffinityKey = "stash.locker.affinities";
+
+    /// <summary>Ctrl + click on an item whose affinity is a locker: into the locker's first free cell, then 0xd5 as for a tab.</summary>
+    static async Task<bool> MoveToLocker(Player player, uint itemId, byte affinity, byte kind)
+    {
+        if (!LockerRows.TryGetValue(affinity, out byte row)) return false;
+        var items = ItemsOf(player);
+        var moved = ItemMoves.MoveToLocker(items, itemId, row, ShapeOf);
+        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e1 (affinity {affinity}): move item {itemId} to locker row {row}" +
+            (moved is null ? ": refused (not carried, or no room)" : $" at ({moved.Placed.X}, {moved.Placed.Y})"));
+        if (moved is null)
+        {
+            await Send(player, InstanceStash.EncodeAffinityMoveResult(false, LockerTab, 0, affinity, kind),
+                $"0x00d5 affinity move refused: locker affinity={affinity}");
+            return true;
+        }
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(moved.From), items.NextRevision(moved.From), [itemId], []),
+            $"0x00e1 locker move: item {itemId} leaves row {moved.From}");
+        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(moved.To), items.NextRevision(moved.To), [], [moved.Placed]),
+            $"0x00e1 locker move: item {itemId} into row {moved.To} at ({moved.Placed.X}, {moved.Placed.Y})");
+        await Send(player, InstanceStash.EncodeAffinityMoveResult(true, LockerTab, moved.Placed.X, affinity, kind),
+            $"0x00d5 affinity move succeeded: locker affinity={affinity}");
+        return true;
+    }
+
     public static async Task MoveToAffinityTab(Player player, InstanceStash.MoveToAffinityTab move, string hex)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || (!player.StashOpen && !player.GuildStashOpen)) return;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        // A locker's affinity (the Relic Locker) needs no stash panel: the client names it on its own.
+        if (move.Tabs is [var (lockerTab, lockerAffinity), ..] && lockerTab == LockerTab
+            && await MoveToLocker(player, move.ItemId, lockerAffinity, InstanceStash.Personal)) return;
+        if (!player.StashOpen && !player.GuildStashOpen) return;
         if (move.Tabs is not [var (firstTab, firstAffinity), ..])
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e1 move item {move.ItemId} to its affinity tab: refused (no tab named): {hex}");
@@ -679,13 +713,28 @@ public static partial class Game
     {
         if (set.Kind > InstanceStash.Guild || (set.Kind == InstanceStash.Guild && player.Character.Ssf)) return;
         var stash = set.Kind == InstanceStash.Guild ? GuildStashOf(player) : PersonalStashOf(player);
-        uint? now = stash.SetAffinities(set.Tab, set.Changes);
+        // A locker's affinities (the Relic Locker, tab 0xffff) are the character's, kept with its module data.
+        uint? now = set.Tab == LockerTab && set.Kind == InstanceStash.Personal ? SetLockerAffinities(player, set.Changes)
+            : stash.SetAffinities(set.Tab, set.Changes);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00d3 stash {set.Kind} tab {set.Tab} affinities [{string.Join(", ", set.Changes.Select(c => $"{c.Affinity}={(c.On ? "on" : "off")}"))}]" +
             (now is uint bits ? $": now 0x{bits:x}" : ": refused (no such tab)"));
         // The settings window closes on the change echoed as S→C 0xd3; on 0x136 alone it stays open (live 2026-11-24).
         if (now is not null)
             await Send(player, set.Encode(), $"0x00d3 stash {set.Kind} tab {set.Tab} affinities echoed");
         await SendTabListAgain(player, set.Kind);
+    }
+
+    static uint SetLockerAffinities(Player player, IEnumerable<(byte Affinity, bool On)> changes)
+    {
+        uint now = 0;
+        CharacterSaves.ChangeModuleData(CharacterName(player), LockerAffinityKey, saved =>
+        {
+            now = uint.TryParse(saved, out uint bits) ? bits : 0;
+            foreach (var (affinity, on) in changes.Where(c => c.Affinity is > 0 and < 32 && LockerRows.ContainsKey(c.Affinity)))
+                now = on ? now | 1u << affinity : now & ~(1u << affinity);
+            return now.ToString();
+        });
+        return now;
     }
 
     // C→S 0x002d: controller quick-move between carried inventory and Heist NPC equipment (rows 45..53, kind 0x22).

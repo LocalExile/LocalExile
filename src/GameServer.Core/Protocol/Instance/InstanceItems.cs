@@ -201,12 +201,22 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// precedence over <see cref="NameWords"/> when non-null.</summary>
     public string? CustomName { get; init; }
 
-    /// <summary>Server-side data a module or mod keeps with this item (never sent directly to the client): what an item
-    /// needs to remember beyond its mods, keyed by the owner. Saved with the item.</summary>
+    /// <summary>Server-side data a module or mod keeps with this item: what an item needs to remember beyond its mods,
+    /// keyed by the owner. Saved with the item. Sent to the client only as the SanctumKey component's bytes
+    /// (<see cref="SanctumKeyContentKey"/>).</summary>
     public IReadOnlyDictionary<string, string>? ContentData { get; init => field = Owned.StringMap(value); }
 
     /// <summary>The MapKey component's optional fields (<see cref="MapKeyData"/>); null for a plain map key.</summary>
     public MapKeyData? MapKey { get; init; }
+
+    /// <summary><see cref="ContentData"/> key holding the SanctumKey component's bytes (hex), as the module that owns the
+    /// item wrote them; absent: an empty component.</summary>
+    public const string SanctumKeyContentKey = "SanctumKey";
+
+    /// <summary>The SanctumKey component (165, the "Sanctum … Research" items: reader slot 5 0x1423f9840, writer
+    /// 0x1423f9730): u8 +0x2e, u8 +0x2d, u32 +0x1c, +0x20, +0x24, +0x18, 17 bytes +0x50, then u8 n and n u8 rows
+    /// (0x1424dc030). The bytes come from <see cref="ContentData"/>[<see cref="SanctumKeyContentKey"/>].</summary>
+    public const int SanctumKeyEmptySize = 36;
 
     /// <summary>A vendor price: (item type hash, amount) entries, Base flag bit 7 (17-npcs.md §5). Empty for items not
     /// in a shop.</summary>
@@ -222,7 +232,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
-    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "ExpeditionSaga", "MercenaryContract", "BrequelFruit"];
+    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Tincture", "Stack", "SkillGem", "StoredExperience", "Map", "MapKey", "Transformed", "HeistBlueprint", "DeepwaterChart", "ScryingOrb", "RitualEncounter", "IncursionTemple", "ExpeditionSaga", "MercenaryContract", "BrequelFruit", "SanctumKey"];
 
     /// <summary>The character level the item requires, sent in the Mods component (+0x2bc). The client keeps the byte
     /// it receives (it only recomputes it, 0x1421e6d40, when an item's mods change on its side) and shows it in the
@@ -372,6 +382,12 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 // BrequelFruit (Component 170, reader 0x141ebaec0 / writer 0x141ebae80): u32 LE fleshgraftLevel (+0x18, default 1).
                 case "BrequelFruit":
                     w.U32(Math.Max(1u, BrequelFruitLevel ?? 1u));
+                    break;
+                case "SanctumKey":
+                    if (ContentData?.GetValueOrDefault(SanctumKeyContentKey) is { Length: > 0 } sanctumHex)
+                        w.Bytes(Convert.FromHexString(sanctumHex));
+                    else
+                        w.Bytes(new byte[SanctumKeyEmptySize]);
                     break;
                 // 0x1424755d0: i32 experience (-1: one level over the cap), u32 +0x3c the variant (the copy 0x142476520
                 // checks it against the GemVariants count and sets +0x10 bit 5 when it is not 0), u8 +0x10, u16 +0x40 an

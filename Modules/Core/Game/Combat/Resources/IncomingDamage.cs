@@ -223,7 +223,9 @@ public static partial class Game
             chaos = (int)keptTotal - keptNonChaos;
         }
         recoupable -= diverted;
-        RecordIncomingHitTriggers(player, (int)Math.Min(int.MaxValue, (long)physical + other + chaos), at, stunned: false, attacker: attacker);
+        int hitTotal = (int)Math.Min(int.MaxValue, (long)physical + other + chaos);
+        RecordIncomingHitTriggers(player, hitTotal, at, stunned: false, attacker: attacker);
+        if (hitTotal > 0) GameEvents.RunPlayerHit(player, hitTotal, at, attacker);
         (physical, other, chaos) = AbsorbPlayerWard(player, physical, other, chaos, at, playerStats);
         if (Get(Stat.DamageRemovedFromMarkedTargetBeforeLifeOrEsPct) is > 0 and var markPct)
         {
