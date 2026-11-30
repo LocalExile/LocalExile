@@ -42,19 +42,29 @@ public static class GatewayProjectileSkillProfiles
     internal static bool IsSelfThrownSpectralWeapon(string? effect) =>
         effect is "SpectralThrow" or "SpectralThrowAltX" or "SpectralThrowRoyale";
     internal static bool IsSpectralThrowTrap(string? effect) => effect == "SpectralThrowAltY";
-    public static bool IsLightningArrow(string effect) => effect is "LightningArrow" or "LightningArrowRoyale" or "VaalLightningArrow";
+    // A transfigured variant (AltX / AltY) or a Royale effect counts as its base skill: the caller's
+    // isVariantOf reads the skill's ActiveSkills row and its TransfigureBase (SkillCatalog.IsVariantOf).
+    // The hand-written list stays: a Vaal skill has its own ActiveSkills row with no TransfigureBase,
+    // so a pure data rule would drop it. Without a reader the list decides, exactly as before.
+    public static bool IsLightningArrow(string effect, Func<string, bool>? isVariantOf = null) =>
+        effect is "LightningArrow" or "LightningArrowRoyale" or "VaalLightningArrow"
+        || isVariantOf?.Invoke("lightning_arrow") == true;
     internal static bool IsIceShot(string? effect) => effect is "IceShot" or "IceShotAltX" or "IceShotAltY" or "IceShotRoyale" or "VaalIceShot";
     internal static bool IsShatteringSteel(string? effect) => effect is "ShatteringSteel" or "ShatteringSteelAltX" or "ShatteringSteelRoyale";
     internal static bool IsHolyFlameTotem(string? effect) =>
         effect is "HolyFlameTotem" or "HolyFlameTotemAltX" or "HolyFlameTotemRoyale";
     internal static bool IsForbiddenRite(string? effect) => effect is "ForbiddenRite" or "ForbiddenRiteAltX";
-    public static bool IsMoltenStrike(string? effect) =>
-        effect is "MoltenStrike" or "MoltenStrikeAltX" or "MoltenStrikeAltY" or "VaalMoltenStrike";
+    public static bool IsMoltenStrike(string? effect, Func<string, bool>? isVariantOf = null) =>
+        effect is "MoltenStrike" or "MoltenStrikeAltX" or "MoltenStrikeAltY" or "VaalMoltenStrike"
+        || isVariantOf?.Invoke("molten_strike") == true;
     public static bool IsCausticArrow(string? effect) =>
         effect is "CausticArrow" or "CausticArrowAltX" or "CausticArrowAltY" or "VaalCausticArrow";
+    static bool IsRollingMagma(string? effect, Func<string, bool>? isVariantOf = null) =>
+        effect is "RollingMagma" or "RollingMagmaAltX" or "RollingMagmaAltY" or "RollingMagmaRoyale"
+        || isVariantOf?.Invoke("rolling_magma") == true;
 
     public static ProjectileProfile Resolve(string effect, string metadata, Func<uint, int> get, double speed, bool attack,
-        bool arrows = false)
+        bool arrows = false, Func<string, bool>? isVariantOf = null)
     {
         if (effect == Game.SpectrumHitEffect && !arrows) metadata = "Metadata/Projectiles/ElementalHitWandCombined";
         var p = GatewayProjectileDefaults.Create(metadata, get, speed, arrows) with
@@ -130,13 +140,13 @@ public static class GatewayProjectileSkillProfiles
         // The client's bounces go straight on without seeking an enemy (Frida 2026-11-01, trace-chain-decisions.js).
         // shortcut: 16 cells between impacts and the 14-cell base radius (SkillArea.BaseRadius) are not read from the
         // client; it takes 375 ms per bounce, slower than this flight at the orb's speed, so a bounce's hits land ~0.1 s early.
-        else if (effect is "RollingMagma" or "RollingMagmaAltX" or "RollingMagmaAltY" or "RollingMagmaRoyale")
+        else if (IsRollingMagma(effect, isVariantOf))
             p = p with
             {
                 Lobbed = true, DirectDamage = false, GroundBounceDistance = RollingMagmaBounceCells,
                 EndArea = new("rolling-magma", 0), EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing }
             };
-        else if (IsLightningArrow(effect) && get(Stat.LightningArrowMaximumNumberOfExtraTargets) is > 0 and var extra)
+        else if (IsLightningArrow(effect, isVariantOf) && get(Stat.LightningArrowMaximumNumberOfExtraTargets) is > 0 and var extra)
             p = p with
             {
                 ContactTargets = new("lightning-arrow-targets", extra, 18)
@@ -163,7 +173,7 @@ public static class GatewayProjectileSkillProfiles
         // Molten Strike's balls are lobbed onto sampled landing cells and deal area damage there without direct contacts,
         // piercing, forking, splitting or monster chaining (3.29.3c RE: 0x141b6ade0 / 0x141b6baa0, base radius 9).
         // Vaal Molten Strike / Wildfire enable ground-chaining along the sampled trajectory (0x141b6b710 / 0x141b6b790).
-        else if (IsMoltenStrike(effect))
+        else if (IsMoltenStrike(effect, isVariantOf))
             p = p with
             {
                 Lobbed = true, DirectDamage = false,
@@ -276,7 +286,7 @@ public static class GatewayProjectileSkillProfiles
                 SpreadRadians = 0,
                 ParallelOrigins = new(p.Count / 2, parallelGap / WorldUnits.PerCell, 0),
             };
-        if (IsMoltenStrike(effect))
+        if (IsMoltenStrike(effect, isVariantOf))
         {
             bool groundChains = get(Stat.MoltenStrikeProjectilesChainWhenImpactingGround) != 0;
             int groundChainCount = groundChains ? Math.Max(0, p.Chain + get(Stat.MoltenStrikeChainCountPlus)) : 0;
@@ -294,9 +304,15 @@ public static class GatewayProjectileSkillProfiles
         if (Game.IsCreepingFrost(effect) && get(Stat.ModifiersToProjectileCountDoNotApply) != 0)
             p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
         // Its chains bounce on the ground instead of seeking another monster.
-        if (effect is "RollingMagma" or "RollingMagmaRoyale") p = p with { GroundChains = p.Chain, Chain = 0 };
-        if (effect == "HolyFlameTotemAltX" && get(Stat.ModifiersToProjectileCountDoNotApply) != 0)
-            p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
+        if (effect is "RollingMagma" or "RollingMagmaAltX" or "RollingMagmaAltY" or "RollingMagmaRoyale")
+            p = p with { GroundChains = p.Chain, Chain = 0 };
+        if (effect == "HolyFlameTotemAltX")
+        {
+            if (get(Stat.ModifiersToProjectileCountDoNotApply) != 0)
+                p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
+            if (get(Stat.ActiveSkillProjectileSpeedPlusPctFinal) is int speedFinal and not 0)
+                p = p with { Speed = p.Speed * Math.Max(.01, 1 + speedFinal / 100.0) };
+        }
         // Spectral Throw pierces every enemy and flies back to the thrower, hitting again on the way back.
         if (effect is "SpectralThrow" or "SpectralThrowRoyale" || IsSpectralThrowTrap(effect))
         {
@@ -323,7 +339,7 @@ public static class GatewayProjectileSkillProfiles
         if (IsTornadoShot(effect)) p = TornadoShotChildren(p, get);
         // The endpoint cluster uses the same already-resolved quantity as each contact cluster.
         if (p.ContactArea is { RequiresEnemyHit: false } contact && !IsIceShot(effect)) p = p with { EndArea = contact };
-        return ScaleAreas(p, effect, get, spell: !attack);
+        return ScaleAreas(p, effect, get, spell: !attack, isVariantOf);
     }
 
     static ProjectileProfile SoulrendSpiral(ProjectileProfile profile, Func<uint, int> get)
@@ -481,7 +497,8 @@ public static class GatewayProjectileSkillProfiles
         };
     }
 
-    public static ProjectileProfile ScaleAreas(ProjectileProfile p, string effect, Func<uint, int> get, bool spell)
+    public static ProjectileProfile ScaleAreas(ProjectileProfile p, string effect, Func<uint, int> get, bool spell,
+        Func<string, bool>? isVariantOf = null)
     {
         int Value(uint key, int fallback) => get(key) is > 0 and var value ? value : fallback;
         if (Game.MovingBallLightning(effect) && p.Pulse is { } pulse)
@@ -498,7 +515,7 @@ public static class GatewayProjectileSkillProfiles
             var area = contact with { Radius = blast, Offset = placement, MinimumOffset = placement };
             return p with { ContactArea = area, EndArea = area };
         }
-        if (IsLightningArrow(effect) && p.ContactTargets is { } targets)
+        if (IsLightningArrow(effect, isVariantOf) && p.ContactTargets is { } targets)
             return p with { ContactTargets = targets with
                 { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 18), get, spell) } };
         if (effect == Game.SpectrumHitEffect && p.ContactArea is { } spectrum)
@@ -510,7 +527,7 @@ public static class GatewayProjectileSkillProfiles
             int basis = Value(Stat.ActiveSkillBaseAreaOfEffectRadius, effect == "IceShotAltX" ? 26 : 24);
             return p with { ContactArea = iceCone with { Radius = SkillArea.Radius(basis, AreaStat, spell) } };
         }
-        if (IsMoltenStrike(effect) && p.EndArea is { } moltenArea)
+        if (IsMoltenStrike(effect, isVariantOf) && p.EndArea is { } moltenArea)
         {
             int AreaStat(uint name) => name == SkillArea.BaseIncreased
                 ? get(name) + get(Stat.MoltenStrikeRadiusPlusPct) : get(name);
