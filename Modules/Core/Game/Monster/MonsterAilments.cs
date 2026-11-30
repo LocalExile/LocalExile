@@ -363,7 +363,7 @@ public static partial class Game
     /// spreading ignite's own radius (cells) of the monster it is on, a corpse included, burns with the strongest that
     /// reaches it (MonsterIgnites.Proliferated). A monster that starts burning from it gets the ignited buff. Under the
     /// Monsters lock.</summary>
-    static void ProliferateIgnitesLocked(Player player, double now, List<(byte[] Packet, string Log)> packets)
+    static void ProliferateIgnitesLocked(Player player, double now)
     {
         if (!MonsterIgnites.AnySpreadAdded && !player.Area.HasProliferatedIgnites) return;
         List<(uint Id, SpawnedMonster M, (int X, int Y) At, double Dps, double Until, int Radius, KillLootSupport Loot)>? sources = null;
@@ -597,7 +597,7 @@ public static partial class Game
         if (playerHit && spell) ArcaneSurgeOnSpellHitLocked(player, playerStats, now, random);
         // "on Critical Strike against Marked Unique Enemy" (Loyalty Tattoo of Rakiata).
         if (playerHit && critical) LoyaltyCritVsMarkedUniqueLocked(player, m, playerStats);
-        if (playerHit && !spell && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "HolyRelic"))
+        if (playerHit && !spell && player.Summons.Fighters.Count > 0 && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "HolyRelic"))
             HolyRelicsOnHitLocked(player, targetId, m, now);
         if (playerHit && !spell && m.Hostile && skill?.GetValueOrDefault(Stat.GainVaalSoulOnHitCooldownMs) is int soulInterval and > 0
             && skill.GetValueOrDefault(Stat.PreventVaalSoulsOnHit) == 0)
@@ -889,44 +889,66 @@ public static partial class Game
         AreaAilmentChangesLocked(player, now);
 
     /// <summary><see cref="MonsterAilmentChangesLocked"/> for the whole area.</summary>
-    public static List<(byte[] Packet, string Log)> AreaAilmentChangesLocked(Player player, double now)
+    public static List<(byte[] Packet, string Log)> AreaAilmentChangesLocked(Player player, double now) =>
+        CollectAreaAilmentChangesLocked(player, now) ?? [];
+
+    internal static IReadOnlyList<(byte[] Packet, string Log)> AreaAilmentChangesReadOnlyLocked(Player player, double now) =>
+        CollectAreaAilmentChangesLocked(player, now) is { } list ? list : [];
+
+    static List<(byte[] Packet, string Log)>? CollectAreaAilmentChangesLocked(Player player, double now)
     {
         ProliferateLocked(player, now);
-        var packets = new List<(byte[], string)>();
-        ExpireConversionTrapsLocked(player, now, packets);
-        ProliferateIgnitesLocked(player, now, packets);
+        List<(byte[] Packet, string Log)>? changes = null;
+        if (ConvertedMonsters.TryGetValue(player.Area, out var converted) && converted.Count > 0)
+            ExpireConversionTrapsLocked(player, now, changes ??= []);
+        ProliferateIgnitesLocked(player, now);
         if (!MonsterElementalAilments.AnyApplied && !player.Area.HasProliferatedAilments && !player.Area.HasSpiderWebs)
         {
             var living = player.Area.SyncLivingMonsters();
             for (int i = 0; i < living.Count; i++)
             {
                 var (id, m) = living[i];
-                ProcessMonsterAilmentLocked(player, id, m, now, packets);
+                if (m.Dead || m.Life <= 0 || m.Asleep) continue;
+                ProcessMonsterAilmentLocked(player, id, m, now, ref changes);
             }
-            return packets;
+            return changes;
         }
         foreach (var (id, m) in player.Area.Monsters)
-            ProcessMonsterAilmentLocked(player, id, m, now, packets);
-        return packets;
+        {
+            if (m.Asleep) continue;
+            if ((m.Dead || m.Life <= 0)
+                && (m.CorpseConsumed || m.Ailments.Shattered
+                    || (m.Ailments.Idle && m.RuleAilments.Idle && m.TemporaryAllyUntil <= 0
+                        && m.KnockbackPending is null && !BearTraps.TryGetValue(m, out _))))
+                continue;
+            ProcessMonsterAilmentLocked(player, id, m, now, ref changes);
+        }
+        return changes;
     }
 
-    static void ProcessMonsterAilmentLocked(Player player, uint id, SpawnedMonster m, double now, List<(byte[] Packet, string Log)> packets)
+    static void ProcessMonsterAilmentLocked(Player player, uint id, SpawnedMonster m, double now,
+        ref List<(byte[] Packet, string Log)>? packets)
     {
         if (m.TemporaryAllyUntil > 0 && (now >= m.TemporaryAllyUntil || m.Dead || m.Life == 0))
-            EndConversionTrap(player, id, m, now, packets);
-        BearTrapChangesLocked(player, id, m, now, packets);
+            EndConversionTrap(player, id, m, now, packets ??= []);
+        if (BearTraps.TryGetValue(m, out _))
+            BearTrapChangesLocked(player, id, m, now, packets ??= []);
         // A knockback is presented before the ailment-idle skip: an idle monster still moves.
         if (m.KnockbackPending is (int kx, int ky))
         {
             m.KnockbackPending = null;
-            packets.Add((InstanceProtocol.Teleport(id, kx, ky),
+            (packets ??= []).Add((InstanceProtocol.Teleport(id, kx, ky),
                 $"0x0f8 monster 0x{id:x} ({m.Label}) knocked back to ({kx}, {ky})"));
         }
         var a = m.Ailments;
         double vines = ToxicWalkFactor(m);
         double trap = BearTrapWalkFactor(m, now);
         double snare = EnsnaredWalkFactor(m, now);
-        if (!m.RuleAilments.Idle) packets.AddRange(AlternateAilmentBuffs(id, $"monster 0x{id:x} ({m.Label})", m.RuleAilments, now));
+        if (!m.RuleAilments.Idle)
+        {
+            var alternateBuffs = AlternateAilmentBuffs(id, $"monster 0x{id:x} ({m.Label})", m.RuleAilments, now);
+            if (alternateBuffs.Count > 0) (packets ??= []).AddRange(alternateBuffs);
+        }
         int groundHinder = Math.Max(StormbindHinder(player.Area, m, now),
             Math.Max(VoidSphereHinder(player.Area, m, now), TornadoHinder(player.Area, m, now)));
         bool elementalIdle = a.Idle && now >= m.ReceivedActionUntil;
@@ -944,8 +966,8 @@ public static partial class Game
             }
         }
         double action = MonsterActionFactor(m, now, freeze: false);
-        var (walk, increasedMovementPct) = MonsterWalkModifiers(m, now, action, vines, trap, snare, groundHinder);
-        int movementPct = MonsterClientMovementPct(m.Effects, increasedMovementPct);
+        int speed = (int)Math.Round(100 * (action - 1));
+        var (walk, movementPct) = MonsterWalkModifiers(m, now, speed, vines, trap, snare, groundHinder);
         if (walk != a.WalkFactor)
         {
             // PlayerWalk cannot represent zero. Keep the last recoverable speed so thawing or an expiry can restore
@@ -963,7 +985,6 @@ public static partial class Game
             }
             a.WalkFactor = walk;
         }
-        int speed = (int)Math.Round(100 * (action - 1));
         if (speed != a.SentActionSpeed && Stat.VirtualActionSpeedPlusPct is var key)
         {
             RetimeMonsterMeleeClockLocked(m, now, speed);
@@ -988,16 +1009,34 @@ public static partial class Game
         }
     }
 
-    static (double Factor, int Pct) MonsterWalkModifiers(SpawnedMonster m, double now, double action, double vines, double trap, double snare, int groundHinder = 0)
+    static (double Factor, int Pct) MonsterWalkModifiers(SpawnedMonster m, double now, int actionSpeedPct, double vines, double trap, double snare, int groundHinder = 0)
     {
         // Maim changes movement only. Bear Trap's movement multiplier also enters the client's movement_velocity stat.
         bool speedFloored = m.Effects[Stat.MovementSpeedCannotBeReducedBelowBase] > 0;
         var movement = MaimedMovementFactor(m, now, groundHinder);
+        int finalPct = movement.Pct;
         double lessMove = trap * snare * (now < m.CoveredInAshUntil ? .8 : 1) * (Enervated(m, now) ? .8 : 1);
         if (lessMove != 1 && !(speedFloored && lessMove < 1))
-            movement = (movement.Factor * lessMove, (int)Math.Round((100 + movement.Pct) * lessMove - 100));
-        double walk = (speedFloored ? Math.Max(1, action) : action) * movement.Factor;
-        return (speedFloored ? walk : walk * vines, movement.Pct);
+            finalPct = (int)Math.Round((100 + finalPct) * lessMove - 100);
+        // Match the client's float32 walk speed by deriving both factors from the exact integer-rounded
+        // VirtualActionSpeedPlusPct and MovementVelocityPlusPct stats published in 0x01b3.
+        double clientAction = Math.Max(0, 1 + actionSpeedPct / 100.0);
+        int clientBasePct = MonsterClientMovementPct(m.Effects, m.Effects.MovementPct);
+        int clientFinalPct = MonsterClientMovementPct(m.Effects, finalPct);
+        double movementFactor;
+        if (lessMove == 0 && !speedFloored)
+            movementFactor = 0;
+        else if (clientFinalPct == clientBasePct)
+            movementFactor = 1;
+        else
+        {
+            double Movement(int pct) => m.Variety is { } variety
+                ? MonsterSpeedRoll.Factor(m.SpeedRoll) * Math.Max(1, variety.MovementSpeed * (100 + pct) / 100.0)
+                : Math.Max(.01, 1 + pct / 100.0);
+            movementFactor = Movement(clientFinalPct) / Movement(clientBasePct);
+        }
+        double walk = (speedFloored ? Math.Max(1, clientAction) : clientAction) * movementFactor;
+        return (speedFloored ? walk : walk * vines, clientFinalPct);
     }
 
     /// <summary>

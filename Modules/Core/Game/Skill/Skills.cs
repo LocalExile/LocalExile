@@ -95,7 +95,9 @@ public static partial class Game
         {
             // AsyncLocal restoration affects only this flow. A frame loop or delayed action can retain the same
             // scope, so retire its snapshot too. Native attack timing reads the current skill stats (0x141b58740).
-            if (owned is not null) owned.Active = false;
+            // Idempotent so a `using var` scope can also be disposed eagerly before an await without corrupting later scopes.
+            if (owned is null || !owned.Active) return;
+            owned.Active = false;
             StatsScope.Value = outer;
         }
     }
