@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GameServer.Core;
@@ -620,11 +621,22 @@ public static partial class MapStrongboxes
         if (box.Unique == StrongboxCatalog.AtziriVessel)
         {
             var vessel = box with { Phase = 2 };
+            var items = PlaceRewards(player, vessel).ToArray();
             area.Boxes![box.Index] = vessel;
             Keep(player, area);
-            await OpenPresentation(player, vessel);
             await GameEvents.RunContainerOpened(player, StrongboxCatalog.AtziriVessel);
-            await Rewards(player, vessel);
+            if (Survivor(player) is { } viewer)
+            {
+                try
+                {
+                    await OpenPresentation(viewer, vessel);
+                    foreach (var item in items) await PresentReward(viewer, vessel, item);
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException)
+                {
+                    Console.WriteLine($"[map-content] Atziri's Vessel 0x{vessel.Id:x}: presentation ended: {ex.Message}");
+                }
+            }
             return;
         }
         bool first = area.Boxes!.All(b => b.Unique == StrongboxCatalog.AtziriVessel || b.Phase == 0 && b.Cycle == 0);
@@ -923,8 +935,16 @@ public static partial class MapStrongboxes
     /// <summary>The box's items (<see cref="StrongboxLoot"/>) on the ground around it.</summary>
     static async Task Rewards(Player player, Box box)
     {
+        foreach (var item in PlaceRewards(player, box)) await PresentReward(player, box, item);
+    }
+
+    static Task PresentReward(Player player, Box box, (uint Id, WorldItemObject Ground, string Name) item) =>
+        SendGroundItem(player, item.Id, item.Ground, $"strongbox 0x{box.Id:x} drops {item.Name}", justDropped: true);
+
+    static IEnumerable<(uint Id, WorldItemObject Ground, string Name)> PlaceRewards(Player player, Box box)
+    {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)
-            || StrongboxCatalog.Find(box.Type) is not { } type) return;
+            || StrongboxCatalog.Find(box.Type) is not { } type) yield break;
         var catalog = ItemsFor(player).Mods;
         var mods = box.Explicits;
         var contents = StrongboxLoot.Roll(player, type,
@@ -942,7 +962,7 @@ public static partial class MapStrongboxes
             var at = player.Layout.Near((box.X + (int)Math.Round(Math.Cos(turn) * reach), box.Y + (int)Math.Round(Math.Sin(turn) * reach)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"strongbox 0x{box.Id:x} drops {drop.Type.Name}", justDropped: true);
+            yield return (id, ground, drop.Type.Name);
         }
         Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {Label(player, box)} ({type.Kind}, {type.Items} base items) dropped {items.Count} item(s)");
     }
