@@ -1224,7 +1224,7 @@ public static partial class Game
         int SpeedStat(uint name) => GolemStat(a.Stats, name)
             + (name == Stat.SupportSlowerProjectilesProjectileSpeedPlusPctFinal ? mods[name] : 0);
         double speed = ProjectileSpeed.CellsPerSecond(p.Speed,
-            _ => mods[Stat.ProjectileSpeedPlusPct] + mods[Stat.BaseProjectileSpeedPlusPct], SpeedStat);
+            key => key == Stat.ProjectileSpeedPlusPct ? mods[Stat.ProjectileSpeedPlusPct] + mods[Stat.BaseProjectileSpeedPlusPct] : 0, SpeedStat);
         double maxRange = p.Lobbed ? distance : Math.Max(SystemSettings.Default.ProjectileMaximumRangeCells, distance + 10);
         var profile = GatewayProjectileDefaults.Create(p.Metadata, k => mods[k], speed, arrows: g.Weapon is { Bow: true }) with
         {

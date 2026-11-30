@@ -150,6 +150,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Ultimatum: four paid objectives, choice time stop, independent party votes/rewards, ten player debuffs and four Lightning Rune tiers; [limits](../docs/game/league-encounters.md#ultimatum).
+
 - **Settlers of Kalguur / Kingsmarch (`Modules/Core/Content/Settlers`, verified live in 3.29.3d):** Karui Shores
   Johan/Faustus intro & tutorial quests, native `kingsmarch.arm` `0x02bb` hub (349 objects, zero client patches),
   ruleset `0x9b` town/workers/production/shipping/mapping/disenchanting/dual-mode recombinator, all 6 map ore/dust

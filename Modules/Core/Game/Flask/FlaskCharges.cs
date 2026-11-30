@@ -208,6 +208,8 @@ public static partial class Game
         // "Players cannot gain Flask Charges" (map_players_cannot_gain_flask_charges): a hard block, whatever increases
         // the character's flask charge gain.
         if (MapModsOf(player)?.Get(Stat.MapPlayersCannotGainFlaskCharges) > 0) return false;
+        playerStats ??= PlayerStatValues(player);
+        if (playerStats.GetValueOrDefault(Stat.CannotGainFlaskCharges) != 0) return false;
         var activeEffect = player.UtilityFlaskEffects.Of(flask.Id);
         local ??= FlaskLocalStats(player, flask.Item);
         double now = AreaTime(player);
@@ -221,7 +223,7 @@ public static partial class Game
         if (rules.UtilityFlaskChargesWhileActive || catalog.ByHash(flask.Item.TypeHash) is not { } type
             || catalog.UtilityFlaskOf(type) is null) return true;
         bool exception = rules.UtilityFlaskExceptionStat is { } stat && Stats.Key(stat) is uint key
-            && (playerStats ?? PlayerStatValues(player)).GetValueOrDefault(key) > 0;
+            && playerStats.GetValueOrDefault(key) > 0;
         return LeagueGameplay.CanGainUtilityCharges(!rules.UtilityFlaskChargesWhileActive, running, exception);
     }
 
