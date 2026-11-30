@@ -49,13 +49,6 @@ public static partial class Game
             : stash.IsTrade ? player.Connection.TradeStashTabsSent
             : player.Connection.StashTabsSent;
 
-    // The tabs of that stash whose UI page/view has been bound on this connection (0x00c8 TabLoaded sent).
-    // Tracked separately from TabsSentOf because area-entry currency preload sends 0x00c0 without 0x00c8.
-    public static HashSet<int> TabViewsLoadedOf(Player player, AccountStash stash) =>
-        stash.IsGuild ? player.Connection.GuildStashTabViewsLoaded
-            : stash.IsTrade ? player.Connection.TradeStashTabViewsLoaded
-            : player.Connection.StashTabViewsLoaded;
-
     static (StashCatalog.Placement Personal, StashCatalog.Placement Guild)? AdditionalTownStashes(Player player) => player.Layout.Id switch
     {
         "1_2_town" => (new(192, 283, 0), new(182, 283, 0)),
@@ -295,7 +288,7 @@ public static partial class Game
             await Send(player, InstanceInventories.AddInventory(inventory, slot, manager, items),
                 $"0x00c0 stash tab {tab} inventory {inventory} ({slot.Width} x {slot.Height}): {items.Count} item(s)");
         }
-        TabViewsLoadedOf(player, stash).Add(tab);
+        if (!stash.IsGuild && !stash.IsTrade) player.Connection.StashTabsPreloadedOnly.Remove(tab);
         await Send(player, InstanceStash.TabLoaded(tab, inventory, stash.StashKind), $"0x00c8 stash {kind} tab {tab} loaded");
         foreach (int child in stash.UniqueChildren(tab)) await SendUniqueChild(player, stash, child);
     }
@@ -313,14 +306,13 @@ public static partial class Game
             await Send(player, InstanceInventories.AddInventory(stash.InventoryOf(tab), slot, manager, items),
                 $"Unique category {stash.NameOf(tab)}: {items.Count} items");
         }
-        TabViewsLoadedOf(player, stash).Add(tab);
+        if (!stash.IsGuild && !stash.IsTrade) player.Connection.StashTabsPreloadedOnly.Remove(tab);
         await Send(player, InstanceStash.TabLoaded((ushort)tab, stash.InventoryOf(tab), stash.StashKind), null);
     }
 
     public static async Task RefreshUniqueCollection(Player player, AccountStash stash, int parent)
     {
         var sent = TabsSentOf(player, stash);
-        var views = TabViewsLoadedOf(player, stash);
         byte kind = stash.StashKind;
         // Advertise hidden category records before the loaded notifications that bind the native collection pages.
         await Send(player, InstanceStash.TabList(stash.Records(null, sent), kind), "Unique collection category list");
@@ -328,7 +320,7 @@ public static partial class Game
         {
             if (sent.Remove(child))
             {
-                views.Remove(child);
+                if (!stash.IsGuild && !stash.IsTrade) player.Connection.StashTabsPreloadedOnly.Remove(child);
                 await Send(player, InstanceInventories.RemoveInventory(stash.InventoryOf(child),
                     stash.IsGuild ? InstanceStash.GuildManager : (byte)0), null);
             }
@@ -346,7 +338,6 @@ public static partial class Game
         IReadOnlyList<uint>? gone = null, IReadOnlyList<InventoryItem>? now = null)
     {
         var sent = TabsSentOf(player, stash);
-        var views = TabViewsLoadedOf(player, stash);
         if (sent.Add(tab))
         {
             var (slot, items) = stash.Inventory(tab);
@@ -364,11 +355,11 @@ public static partial class Game
             byte manager = stash.IsGuild ? InstanceStash.GuildManager : (byte)0;
             await Send(player, InstanceInventories.AddInventory(stash.InventoryOf(tab), slot, manager, items),
                 $"0x00c0 stash tab {tab} inventory {stash.InventoryOf(tab)} (registered before change)");
-            views.Add(tab);
+            if (!stash.IsGuild && !stash.IsTrade) player.Connection.StashTabsPreloadedOnly.Remove(tab);
             await Send(player, InstanceStash.TabLoaded((ushort)tab, stash.InventoryOf(tab), stash.StashKind), $"0x00c8 stash tab {tab} loaded");
             return;
         }
-        if (now is { Count: > 0 } && views.Add(tab))
+        if (!stash.IsGuild && !stash.IsTrade && now is { Count: > 0 } && player.Connection.StashTabsPreloadedOnly.Remove(tab))
         {
             await Send(player, InstanceStash.TabLoaded((ushort)tab, stash.InventoryOf(tab), stash.StashKind),
                 $"0x00c8 stash tab {tab} view bound before change");
