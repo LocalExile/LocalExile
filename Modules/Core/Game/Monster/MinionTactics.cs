@@ -55,12 +55,13 @@ public static partial class Game
     // Puppet Master's Feeding Frenzy buff on the player (BuffDefinitions row).
     const ushort FeedingFrenzyBuffRow = 1372;
 
-    static double MinionTacticsBaseDamage(Player player, GolemState.Golem fighter, double now)
+    static double MinionTacticsBaseDamage(Player player, GolemState.Golem fighter, double now,
+        IReadOnlyDictionary<uint, int> ownerStats)
     {
         double more = Math.Max(0, 1 + GolemStat(fighter.Own, Stat.DeathmarkMinionDamagePlusPctFinal) / 100d);
         if (player.PlayerLife > 0 && (now < player.Summons.FeedingFrenzyUntil
-            || GolemStat(fighter.Player, Stat.HasPuppetMaster) != 0 && !player.Area.Buffs.HasRow(player.Id, FeedingFrenzyBuffRow)
-            || GolemStat(fighter.Player, Stat.VirtualYouHaveFeedingFrenzy) != 0))
+            || GolemStat(ownerStats, Stat.HasPuppetMaster) != 0 && !player.Area.Buffs.HasRow(player.Id, FeedingFrenzyBuffRow)
+            || GolemStat(ownerStats, Stat.VirtualYouHaveFeedingFrenzy) != 0))
             more *= 1.1 * Math.Max(0, 1 + GolemStat(fighter.Own,
                 Stat.SupportMinionOffensiveStanceMinionDamagePlusPctFinalWhileYouHavePuppetMaster) / 100d);
         return more;
@@ -68,7 +69,7 @@ public static partial class Game
 
     static double MinionTacticsDamage(Player player, GolemState.Golem fighter, uint id, SpawnedMonster target, double now)
     {
-        double more = MinionTacticsBaseDamage(player, fighter, now);
+        double more = MinionTacticsBaseDamage(player, fighter, now, fighter.Player);
         if (IsPrey(player, fighter.Own, id, target, now))
             more *= Math.Max(0, 1 + GolemStat(fighter.Own, Stat.SupportMinionFocusFireDamagePlusPctFinalVsFocussedTarget) / 100d);
         return more * MeatShieldDamage(player, fighter.Own, target, now);
