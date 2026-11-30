@@ -243,7 +243,8 @@ public static partial class Game
     static async Task<bool> RunNpcOption(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk,
         bool usesLeagueFlags, bool onClick = false)
     {
-        if (!await GameEvents.AllowNpcOption(player, talk)) return false;
+        // A module can veto the generic script after handling the shortcut itself (Valerie opens the chart device).
+        if (!await GameEvents.AllowNpcOption(player, talk)) return player.TalkingTo != id || player.InNpcTalk;
         // A row that sets a quest item's remove_flag takes the item (Nessa's Medicine Chest, Fairgraves' Allflame).
         if (!await HandInQuestItems(player, talk, npc.Npc.Id)) return false;
         if (usesLeagueFlags)
