@@ -28,23 +28,24 @@ public static class UltimatumTables
         ushort NpcRow, ushort TextAudioRow, int RoundsMin, int RoundsMax);
     public static IReadOnlyList<TrialmasterAudioLine> TrialmasterAudio { get; private set; } = [];
     static readonly Dictionary<UltimatumObjective.Kind, (ushort NpcRow, ushort AudioRow)> roundStartAudio = [];
+    public static (ushort NpcRow, ushort AudioRow)? WithdrawalAudio { get; private set; }
     public static (ushort NpcRow, ushort AudioRow)? RoundStartAudio(UltimatumObjective.Kind kind) =>
         roundStartAudio.TryGetValue(kind, out var line) ? line : null;
 
     public static (ushort NpcRow, ushort AudioRow)? PickTrialmasterAudio(string id, int streak = 0, int lastRounds = 0)
     {
-        var matches = TrialmasterAudio.Where(a => a.Id == id).ToArray();
-        if (matches.Length == 0) return null;
-        if (id == "ApproachShout" && lastRounds > 0)
+        TrialmasterAudioLine? mood = null;
+        foreach (var line in TrialmasterAudio)
         {
-            var byRounds = matches.FirstOrDefault(a => a.RoundsMin <= lastRounds && lastRounds <= a.RoundsMax);
-            if (byRounds is not null) return (byRounds.NpcRow, byRounds.TextAudioRow);
+            if (line.Id != id || streak < line.StreakMin || streak > line.StreakMax) continue;
+            if (id == "ApproachShout" && line.RoundsMin > 0)
+            {
+                if (lastRounds >= line.RoundsMin && lastRounds <= line.RoundsMax)
+                    return (line.NpcRow, line.TextAudioRow);
+            }
+            else mood = line;
         }
-        var pool = id == "ApproachShout" ? matches.Where(a => a.RoundsMin == 0 && a.RoundsMax == 0).ToArray() : matches;
-        var chosen = pool.FirstOrDefault(a => a.StreakMin <= streak && streak <= a.StreakMax)
-            ?? pool.FirstOrDefault(a => a.StreakMin <= 0 && 0 <= a.StreakMax)
-            ?? matches[0];
-        return (chosen.NpcRow, chosen.TextAudioRow);
+        return mood is null ? null : (mood.NpcRow, mood.TextAudioRow);
     }
 
     /// <summary>Matching Vaal encounter rows use the implemented Vaal Guard population.</summary>
@@ -147,9 +148,11 @@ public static class UltimatumTables
         TrialmasterAudio = lines;
 
         roundStartAudio.Clear();
+        WithdrawalAudio = null;
         foreach (var r in textAudio)
         {
-            UltimatumObjective.Kind? kind = r.TextOrNull("Id") switch
+            string? id = r.TextOrNull("Id");
+            UltimatumObjective.Kind? kind = id switch
             {
                 "TrialmasterChoiceMadeKillChallengeRandom" => UltimatumObjective.Kind.Exterminate,
                 "TrialmasterChoiceMadeProtectChallengeRandom" => UltimatumObjective.Kind.Defense,
@@ -157,10 +160,12 @@ public static class UltimatumTables
                 "TrialmasterChoiceMadeConquerChallengeRandom" => UltimatumObjective.Kind.Conquer,
                 _ => null,
             };
-            if (kind is null || r.Index is < 0 or > ushort.MaxValue) continue;
+            if ((kind is null && id != "TrialmasterPlayerTookRewardRandom") || r.Index is < 0 or > ushort.MaxValue) continue;
             int[] npcs = r.Has("NPCs") && !r.IsNull("NPCs") ? r.Ints("NPCs") : [];
             if (npcs.Length == 0 || npcs[0] is < 0 or > ushort.MaxValue) continue;
-            roundStartAudio[kind.Value] = ((ushort)npcs[0], (ushort)r.Index);
+            var line = ((ushort)npcs[0], (ushort)r.Index);
+            if (kind is { } objective) roundStartAudio[objective] = line;
+            else WithdrawalAudio = line;
         }
     }
 

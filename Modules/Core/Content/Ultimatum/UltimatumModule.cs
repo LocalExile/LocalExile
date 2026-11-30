@@ -22,7 +22,7 @@ public sealed partial class UltimatumModule : IModule
     {
         public uint Npc, AltarMaximum, AltarLife;
         public int AltarState = -1;
-        public bool Preview;
+        public bool Preview, ApproachShouted;
         public readonly HashSet<uint> Objects = [];
         public readonly Dictionary<uint, uint> Animations = [];
         public ushort[] Effects = [];
@@ -47,7 +47,6 @@ public sealed partial class UltimatumModule : IModule
 
         public double LastTick = -1, NextProgress, NextRefill;
         public int Batches;
-        public bool ApproachShouted;
         public uint Altar = saved.Altar;
         public uint[] Runes = saved.Runes ?? [];
         public readonly Dictionary<uint, AltarContact> Contacts = [];
@@ -150,22 +149,35 @@ public sealed partial class UltimatumModule : IModule
         catch (Exception e) when (e is IOException or ObjectDisposedException) { }
     }
 
-    async Task SayTrialmaster(Player p, Live live, (ushort NpcRow, ushort AudioRow)? line, string label)
+    async Task SayTrialmaster(Player p, (ushort NpcRow, ushort AudioRow)? line, string label)
     {
-        if (line is not var (npcRow, audioRow)) return;
-        foreach (var peer in Clients(p))
+        if (line is not var (npcRow, audioRow) || !p.HasClient || p.Closed || p.LeavingArea || !p.Connection.PlayerSent) return;
+        uint npcId = views.TryGetValue(p, out var view) ? view.Npc : 0;
+        if (npcId == 0)
+            lock (p.Npcs) npcId = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
+        if (npcId == 0) return;
+        try
         {
-            if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
-            uint npcId = views.TryGetValue(peer, out var view) ? view.Npc : 0;
-            if (npcId == 0)
-                lock (peer.Npcs) npcId = peer.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
-            try
-            {
-                await PlayerOf(peer).Send(InstanceNpcs.TextAudio(npcId, npcRow, audioRow),
-                    $"0x01c7 Trialmaster {label} (NPCs {npcRow}, NPCTextAudio {audioRow})");
-            }
-            catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+            await PlayerOf(p).Send(InstanceNpcs.TextAudio(npcId, npcRow, audioRow),
+                $"0x01c7 Trialmaster {label} (NPCs {npcRow}, NPCTextAudio {audioRow})");
         }
+        catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+    }
+
+    Task Greet(Player p, View view)
+    {
+        if (view.ApproachShouted || view.Npc == 0) return Task.CompletedTask;
+        view.ApproachShouted = true;
+        var history = TrialmasterHistory.For(CharacterName(p));
+        return SayTrialmaster(p, UltimatumTables.PickTrialmasterAudio("ApproachShout", history.Streak, history.WithdrawnRound), "approach shout");
+    }
+
+    Task TrialResult(Player p, string character, bool won)
+    {
+        int previous = TrialmasterHistory.Finish(character, won);
+        var peer = Clients(p).FirstOrDefault(c => CharacterName(c) == character);
+        string result = won ? "PlayerWon" : "PlayerLost";
+        return peer is null ? Task.CompletedTask : SayTrialmaster(peer, UltimatumTables.PickTrialmasterAudio(result, previous), result);
     }
 
     static bool CanPlace(Player p) => MapDevices.IsMapArea(p.Layout.Hash)
@@ -206,6 +218,7 @@ public sealed partial class UltimatumModule : IModule
         var view = views.GetValue(p, _ => new());
         // A new scene has a new inventory manager even if restored NPC ids happen to match the previous scene.
         view.Preview = false;
+        view.ApproachShouted = false;
         p.Instance.ContentState.TryRemove(PreviewKey(p), out _);
         view.Objects.Clear();
         view.Animations.Clear(); view.AltarMaximum = 0; view.AltarState = -1;
@@ -244,11 +257,7 @@ public sealed partial class UltimatumModule : IModule
                         live.Party.Join(CharacterName(peer), CharacterSaves.ToSaved(preview));
                 }
                 if (!live.Party.Any) return true;
-                if (!live.ApproachShouted)
-                {
-                    live.ApproachShouted = true;
-                    await SayTrialmaster(p, live, UltimatumTables.PickTrialmasterAudio("ApproachShout"), "approach shout");
-                }
+                await Greet(p, views.GetValue(p, _ => new()));
                 live.Run.Open(live.Encounter, FaridunModifiers(p)); Keep(p, live);
                 await Pause(p, live); await Publish(p, live);
             }
@@ -278,6 +287,7 @@ public sealed partial class UltimatumModule : IModule
             if (stopped || !Active(p, live) || p.PlayerLife == 0 || view.Npc == 0) return true;
             if (choice.Index == 255 && choice.Confirmed)
             {
+                bool early = live.Run.Current == UltimatumRun.Stage.Choosing && live.Run.Completed > 0;
                 if (live.Run.Current is not (UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Complete)
                     || live.Party.Withdraw(CharacterName(p)) is not { } rewards) return true;
                 if (!live.Party.Any) live.Run.Claim();
@@ -289,11 +299,11 @@ public sealed partial class UltimatumModule : IModule
                     created.Add((p.Instance.Ground.Add(ground, p, shared: false), ground));
                 }
                 Keep(p, live);
+                if (early) TrialmasterHistory.Withdraw(CharacterName(p), live.Run.Completed);
                 await Pause(p, live);
                 foreach (var (id, ground) in created)
                     await SendGroundItem(p, id, ground, "Ultimatum earned reward", justDropped: true);
-                if (live.Run.Completed > 0 && !live.Party.Any)
-                    await SayTrialmaster(p, live, UltimatumTables.PickTrialmasterAudio("PlayerWon", lastRounds: live.Run.Completed), "withdraw victory");
+                if (early) await SayTrialmaster(p, UltimatumTables.WithdrawalAudio, "reward taken");
                 await StartVotedRound(p, live);
                 await Publish(p, live);
                 return true;
@@ -323,7 +333,8 @@ public sealed partial class UltimatumModule : IModule
         await BuildWave(p, live);
         if (live.Run.Current == UltimatumRun.Stage.Fighting)
         {
-            await SayTrialmaster(p, live, UltimatumTables.RoundStartAudio(ObjectiveKind(live)), $"round {live.Run.Completed + 1} start");
+            var line = UltimatumTables.RoundStartAudio(ObjectiveKind(live));
+            foreach (var peer in Clients(p)) await SayTrialmaster(peer, line, $"round {live.Run.Completed + 1} start");
             try { await BuildHazards(p, live); }
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException)
             {
@@ -424,22 +435,20 @@ public sealed partial class UltimatumModule : IModule
     Task Tick(Player p) => Of(p) is { } live
         ? live.Run.Current switch
         {
-            UltimatumRun.Stage.Waiting when !live.ApproachShouted => TickApproach(p, live),
+            UltimatumRun.Stage.Waiting when views.TryGetValue(p, out var view) && !view.ApproachShouted => TickApproach(p, live, view),
             UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Fighting => TickActive(p, live),
             _ => Task.CompletedTask,
         }
         : Task.CompletedTask;
 
-    async Task TickApproach(Player p, Live live)
+    async Task TickApproach(Player p, Live live, View view)
     {
-        if (live.ApproachShouted || !p.HasClient || p.Closed || p.LeavingArea || p.PlayerLife == 0) return;
+        if (!p.HasClient || p.Closed || p.LeavingArea || p.PlayerLife == 0) return;
         if (Distance(p.Walk.Position(AreaTime(p)), (live.X, live.Y)) > Radius(p, live) + 20) return;
         if (!await live.Gate.WaitAsync(0)) return;
         try
         {
-            if (live.ApproachShouted || live.Run.Current != UltimatumRun.Stage.Waiting) return;
-            live.ApproachShouted = true;
-            await SayTrialmaster(p, live, UltimatumTables.PickTrialmasterAudio("ApproachShout"), "approach shout");
+            if (live.Run.Current == UltimatumRun.Stage.Waiting) await Greet(p, view);
         }
         finally { live.Gate.Release(); }
     }
@@ -470,7 +479,12 @@ public sealed partial class UltimatumModule : IModule
                 string name = CharacterName(peer);
                 if (Distance(peer.Walk.Position(now), (live.X, live.Y)) <= Radius(p, live)) live.Outside.Remove(name);
                 else if (!live.Outside.TryGetValue(name, out double since)) live.Outside[name] = now;
-                else if (now - since >= 5) { live.Party.Fail(name); changed = true; }
+                else if (now - since >= 5 && live.Party.Fail(name))
+                {
+                    changed = true;
+                    Keep(p, live);
+                    await TrialResult(p, name, won: false);
+                }
             }
             if (!live.Party.Any) { await EndFight(p, live); changed = true; }
             if (live.Run.Current == UltimatumRun.Stage.Fighting)
@@ -480,7 +494,7 @@ public sealed partial class UltimatumModule : IModule
                 live.Run.Objective?.Advance(seconds, Challengers(p, live).Select(peer => peer.Walk.Position(now)));
                 if (live.Run.Objective?.State.Kind == UltimatumObjective.Kind.Defense) await Defend(p, live, now);
                 await TickHazards(p, live, now);
-                if (live.Run.Objective?.Destroyed == true) { await EndFight(p, live); changed = true; }
+                if (live.Run.Objective?.Destroyed == true) { await EndFight(p, live, objectiveLost: true); changed = true; }
                 else if (live.Run.Ready) { await Finish(p, live); changed = true; }
                 else if (live.Run.Objective?.Replenishes == true && now >= live.NextRefill)
                 {
@@ -527,10 +541,10 @@ public sealed partial class UltimatumModule : IModule
                 live.Party.Preview(CharacterName(peer), CharacterSaves.ToSaved(next));
         }
         Keep(p, live);
+        if (live.Run.Current == UltimatumRun.Stage.Complete)
+            await Task.WhenAll(live.Party.Active.Select(member => TrialResult(p, member.Name, won: true)));
         await Pause(p, live);
         await ShowAllObjectives(p, live);
-        if (live.Run.Current == UltimatumRun.Stage.Complete)
-            await SayTrialmaster(p, live, UltimatumTables.PickTrialmasterAudio("PlayerWon", lastRounds: live.Run.Completed), "trial complete");
     }
 
     static async Task RemoveFighters(Player p, Live live)
@@ -551,16 +565,18 @@ public sealed partial class UltimatumModule : IModule
         foreach (uint id in removed) await SendWorldRemoval(p, id, "Ultimatum ended");
     }
 
-    async Task EndFight(Player p, Live live)
+    async Task EndFight(Player p, Live live, bool objectiveLost = false)
     {
         // Disconnect can reject output; the forfeiture is authoritative before any cleanup packet is awaited.
         live.Run.Fail();
-        foreach (var member in live.Party.Active.ToArray()) live.Party.Fail(member.Name);
+        var active = live.Party.Active.ToArray();
+        foreach (var member in active) live.Party.Fail(member.Name);
         Keep(p, live);
+        if (objectiveLost)
+            await Task.WhenAll(active.Select(member => TrialResult(p, member.Name, won: false)));
         await Pause(p, live);
         await RemoveFighters(p, live);
         await ShowAllObjectives(p, live);
-        await SayTrialmaster(p, live, UltimatumTables.PickTrialmasterAudio("PlayerLost", lastRounds: live.Run.Completed), "trial failed");
     }
 
     async Task Fail(Player p)
@@ -570,7 +586,11 @@ public sealed partial class UltimatumModule : IModule
         try
         {
             if (live.Run.Current is not (UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting)) return;
-            live.Party.Fail(CharacterName(p)); Keep(p, live);
+            string name = CharacterName(p);
+            if (!live.Party.Fail(name)) return;
+            Keep(p, live);
+            if (live.Run.Current == UltimatumRun.Stage.Fighting || live.Run.Completed > 0)
+                await TrialResult(p, name, won: false);
             if (!live.Party.Any) await EndFight(p, live);
             else await StartVotedRound(p, live);
             await Publish(p, live);
