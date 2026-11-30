@@ -26,6 +26,7 @@ public static class SkillDurationModifiers
     [
         Stat.SupportReducedDurationSkillEffectDurationPlusPctFinal, Stat.SupportMoreDurationSkillEffectDurationPlusPctFinal,
         Stat.SupportSwiftAfflictionSkillEffectAndDamagingAilmentDurationPlusPctFinal,
+        Stat.UniqueEbbAndFlowSupportDurationPlusPctFinal,
     ];
 
     // The Duration masteries' more and less duration (PassiveSkillMasteryEffects Duration1 / Duration2), the player's.

@@ -4,6 +4,7 @@ using GameServer.Modding;
 public sealed record ChannelPaymentReceipt(ushort Skill, int Effect, int Action, int Generation, IModuleLifetime Rules)
 {
     public double StartedAt { get; init; } = double.NaN;
+    public (int Key, int Version, SingleUseCooldownState State)? DeferredCooldown { get; init; }
 }
 
 public sealed partial class Player
