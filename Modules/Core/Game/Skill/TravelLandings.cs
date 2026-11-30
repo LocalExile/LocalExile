@@ -30,27 +30,36 @@ public static partial class Game
     const string VaalLightningWarpEffect = "VaalLightningWarpInstant";
 
     internal static bool IsLightningWarpEffect(string? effect) =>
-        effect is "LightningWarp" or "LightningWarpHardMode" or "LightningWarpRoyale" or VaalLightningWarpEffect;
+        IsRegularLightningWarp(effect) || effect == VaalLightningWarpEffect;
+
+    static bool IsRegularLightningWarp(string? effect) =>
+        effect is "LightningWarp" or "LightningWarpHardMode" or "LightningWarpRoyale";
 
     static bool ScheduleLightningWarp(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
-        Func<bool> current, SkillCriticalRoll? critical, double vaalDamageMore)
+        Func<bool> current, SkillCriticalRoll? critical, double vaalDamageMore = 1, bool triggered = false)
     {
         var session = ProjectilesFor(player);
         var source = SupportedSkill(player, gem.Id);
         bool vaal = SkillsFor(player).EffectId(gem.Effect) == VaalLightningWarpEffect;
         int Own(uint name) => GolemStat(source.Stats, name);
-        if (CastMs(player, gem.Effect, gem.Id) is not int cast) return false;
+        int? cast = triggered ? 0 : CastMs(player, gem.Effect, gem.Id);
+        if (cast is null) return false;
         var lifetime = CombatLifetime;
+        var sourceLifetime = CaptureGemSourceLifetimeLocked(player, gem.Id, gem.Effect);
         double started = AreaTime(player);
-        bool Active() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && player.PlayerLife > 0;
+        bool Active() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && player.PlayerLife > 0
+            && !player.LeavingArea && player.PendingTransfer is null;
+        bool SourceCurrent() => Active() && (sourceLifetime is null || player.GemSourceLifetimes.IsCurrent(sourceLifetime))
+            && SameTriggerSource(source, SupportedSkill(player, gem.Id));
         // At the cast clip's contact like every other spell, not at its end: the next action arrives about then
         // and would retire this one (current) with its cost already paid.
-        long release = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(started + cast / 1000d
-            * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject)));
+        double windup = triggered ? 0 : cast.Value / 1000d
+            * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        long release = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(started + windup));
         session.Runtime.Schedule(release, () =>
         {
-            if (!Active() || !current() || !SameTriggerSource(source, SupportedSkill(player, gem.Id))
+            if (!SourceCurrent() || !current()
                 || !vaal && session.WarpCount >= Own(Stat.MaxNumberOfLightningWarpMarkers)) return;
             double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
             var origin = vaal || session.WarpCount == 0 ? player.Walk.Position(now) : session.LastWarpDestination;
@@ -63,7 +72,7 @@ public static partial class Game
             {
                 session.Runtime.Schedule(session.Runtime.Now + ProjectileRuntime.Time(delay), () =>
                 {
-                    if (Active()) WarpEnemies(player, session, gem, origin, landing, source, critical, Active, vaalDamageMore);
+                    if (SourceCurrent()) WarpEnemies(player, session, gem, origin, landing, source, critical, SourceCurrent, vaalDamageMore);
                 });
                 return;
             }
@@ -74,14 +83,13 @@ public static partial class Game
             session.Runtime.Schedule(due, () =>
             {
                 session.WarpCount--;
-                if (!Active()) return;
+                if (!SourceCurrent()) return;
                 session.Enqueue(async () =>
                 {
-                    bool Current() => Active() && SameTriggerSource(source, SupportedSkill(player, gem.Id));
-                    if (await CommitTravelLanding(player, landing, Current) is not { } departure) return;
-                    var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem);
+                    if (await CommitTravelLanding(player, landing, SourceCurrent) is not { } departure) return;
+                    var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem, triggered: triggered);
                     Task Hit((int X, int Y) at) => AreaSkillHit(player, gem.Id, gem, at, at,
-                        immediate: true, criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: Current);
+                        immediate: true, criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: SourceCurrent);
                     await Hit(departure);
                     await Hit(landing);
                 });

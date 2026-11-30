@@ -481,6 +481,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   at departure.
   Clones use arrows, arrow rain or elemental shots.
   Lightning Warp queues teleports and hits both endpoints.
+  Eligible spell triggers skip the cast windup and use the same delayed teleport queue.
   Bodyswap selects a corpse first on an untargeted cast and uses the explicit valid target when selected.
   Both ends deal spell damage and a consumed corpse adds a separate fire hit.
 - Misty Reflection backs away from the aim and leaves a taunting copy. A hostile hit or damaging ailment that kills
