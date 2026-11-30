@@ -1612,6 +1612,9 @@ public sealed class SkillCatalog
     /// 5-cell drop area.</summary>
     public sealed record StormInfo(int DurationMs, int DelayMs, double Radius, DamagePacket Damage)
     {
+        public double FirstDamageFactor { get; init; } = 1;
+        public double FirstAreaFactor { get; init; } = 1;
+        public double FirstPlacementFactor { get; init; } = 1;
         /// <summary>Each individual fall's explosion radius in cells. Kept separate from <see cref="Radius"/> (the drop
         /// scatter zone) so large-spread storms like Gravicius's (+600% storm area) do not inflate each fireball's blast
         /// to the whole arena, and zero-spread storms (-100% storm area) keep their base blast radius.</summary>
