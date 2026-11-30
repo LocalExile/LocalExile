@@ -954,7 +954,7 @@ public static partial class Game
                 fighter.Id = id; fighter.Monster = monster;
                 monster.DamageImmune = damageImmune;
                 if (replacement is not null)
-                    TransferIncomingReplacementStateLocked(replacement.Old, fighter, committed);
+                    TransferIncomingReplacementStateLocked(player, replacement.Old, fighter, committed);
                 if (replacement is not null) RetireReplacementLocked(player, replacement, committed);
                 fighter.SummonedAt = replacement?.SummonedAt ?? reformingSpectre?.SummonedAt ?? committed;
                 if (freshMeat > 0) fighter.FreshMeatUntil = committed + freshMeat;

@@ -12,16 +12,19 @@ public static partial class Game
     sealed record FriendlyAttackDamage(DamagePacket Raw, MonsterModEffects Mods, byte Level, double Effectiveness);
     static readonly RuleTable<MonsterAttack, FriendlyAttackDamage> FriendlyAttackDamageInputs = new();
 
-    static DamagePacket FriendlyHitAgainst(MonsterAttack attack, SpawnedMonster target, double now, DamageRange addedFire = default)
+    static DamagePacket FriendlyHitAgainst(SpawnedMonster attacker, MonsterAttack attack, SpawnedMonster target,
+        double now, DamageRange addedFire = default)
     {
         var added = PoachersAddedPhysical(target, now);
-        if (added.IsZero && addedFire.IsZero
-            || !FriendlyAttackDamageInputs.TryGetValue(attack, out var source) || source.Effectiveness == 0)
-            return attack.Damage;
+        bool brined = HasAllyBrine(attacker);
+        if (!brined && added.IsZero && addedFire.IsZero) return attack.Damage;
+        if (!FriendlyAttackDamageInputs.TryGetValue(attack, out var source))
+            return brined ? MonsterModEffects.AddedTo(attack.Damage, BrineAllyStats) : attack.Damage;
+        if (!brined && source.Effectiveness == 0) return attack.Damage;
         var raw = source.Raw;
         if (!added.IsZero) raw = raw.Add(DamageType.Physical, added.Scale(source.Effectiveness));
         if (!addedFire.IsZero) raw = raw.Add(DamageType.Fire, addedFire.Scale(source.Effectiveness));
-        return source.Mods.Hit(raw, source.Level);
+        return (brined ? attacker.Effects : source.Mods).Hit(raw, source.Level);
     }
 
     // A fighting minion reaches a monster's edge: its attack's distance (MaximumAttackDistance, as a monster's reach of the
@@ -101,7 +104,7 @@ public static partial class Game
         if (!a.Spell && !a.Secondary && !TauntPreventsAttackEvasion(player, t, now))
         {
             int hitAccuracy = accuracy ?? m.Mods.Effects.Accuracy(Monsters.BaseAccuracy(m.Level) ?? 0);
-            int evasion = UnderBlind(player, targetId, t.Mods.Effects.Evasion(Monsters.BaseEvasion(t.Level) ?? 0));
+            int evasion = UnderBlind(player, targetId, t.Effects.Evasion(Monsters.BaseEvasion(t.Level) ?? 0));
             if (!DamageModel.Hits(MonsterAdditionalEvasion(t, DamageModel.AccuracyHitChance(evasion, hitAccuracy)), random.Next(100))) return null;
         }
         if (!a.Secondary && MonsterBlocks(t, random, spell: a.Spell)) return null;
@@ -109,7 +112,7 @@ public static partial class Game
         MinionHitProfile? profile = null;
         if (supported is not null) MinionHitProfiles.TryGetValue(supported, out profile);
         DamagePacket offense = supported is not null
-            ? MinionHitAgainst(supported, profile, t, now, addedFire) : FriendlyHitAgainst(a, t, now, addedFire);
+            ? MinionHitAgainst(supported, profile, t, now, addedFire) : FriendlyHitAgainst(m, a, t, now, addedFire);
         if (t.Rarity == MonsterRarity.Unique && m.Variety?.Id == "Metadata/Monsters/Masters/Einhar")
         {
             int increased = MapModsOf(player)?.Get(Stat.MapEinharDamageVsUniqueMonstersPlusPctFinal) ?? 0;

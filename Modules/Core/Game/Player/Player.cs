@@ -301,6 +301,7 @@ public static partial class Game
         ClearRageOnDeath(player);
         ClearGhorrHunger(player);
         ClearPactConditionsOnDeath(player);
+        using (ProjectileMutation(player, advance: false)) ClearRavenousLocked(player);
         player.Area.Buffs.Clear(player.Id, LuckyArcBuffRow, player.Id);
         if (player.ProjectileRuntime is ProjectileSession projectiles)
         {
