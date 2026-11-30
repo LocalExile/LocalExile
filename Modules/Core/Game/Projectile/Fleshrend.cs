@@ -110,7 +110,7 @@ public static partial class Game
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
         double dps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
             * more * Math.Max(0, multiplier)
-            * DamageStats.EssenceSkillDotMore(DamageType.Physical, Get);
+            * DamageStats.SkillDotMore(DamageType.Physical, Get);
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Character, Own);
         var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Physical, dps, duration));
         int radius = SkillRadius(player, FleshrendRadius, skillStats, spell: true, effect, caster);

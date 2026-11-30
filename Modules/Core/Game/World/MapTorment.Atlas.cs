@@ -12,9 +12,9 @@ using static Program;
 public static partial class MapTorment
 {
     const string SeanceKey = "Torment/seance", RandomUniqueKey = "Torment/random-unique";
-    // Our own values: how many spirits surround a map boss ("several"), how far a possessed rare's minions are from it
-    // (the server keeps no pack membership on a monster), and how far a dug-up monster rises from the kill.
-    const int SurroundCount = 3, MinionRange = 25, DigRange = 6;
+    public static readonly GameEvent<Func<SpawnedMonster, bool>> IsMapRogueExile = new();
+    // Our own values: how many spirits surround a map boss ("several"), and how far a dug-up monster rises from the kill.
+    const int SurroundCount = 3, DigRange = 6;
     // Speaker of the Dead: "can Possess Players for 20 seconds"; poewiki: each spirit touches up to 40 monsters.
     const double PlayerPossessionSeconds = 20;
     const int PlayerTouchLimit = 40;
@@ -53,11 +53,12 @@ public static partial class MapTorment
         var surround = new List<(int X, int Y)>();
         int scarab = AreaStat(player, Stat.Map25PctChanceForRareMonstersToBePossessedUpToXTimes);
         int rareChance = AreaStat(player, Stat.MapRareMonstersPossessedChancePct);
+        int exileChance = IsMapRogueExile.Any ? AreaStat(player, Stat.MapRogueExilesPossessedPctChance) : 0;
         int seance = player.Instance.ContentState.TryGetValue(SeanceKey, out string? left) && int.TryParse(left, out int n) ? n : 0;
         bool boss = AreaStat(player, Stat.MapBossIsPossessed) > 0;
         int surroundChance = AreaStat(player, Stat.MapBossChanceToBeSurroundedBySpiritsPct);
         bool randomUnique = AreaStat(player, Stat.MapRandomUniqueMonsterIsPossessed) > 0 && !player.Instance.HasState(RandomUniqueKey);
-        bool rolls = scarab > 0 || rareChance > 0 || seance > 0 || boss || surroundChance > 0 || randomUnique;
+        bool rolls = scarab > 0 || rareChance > 0 || exileChance > 0 || seance > 0 || boss || surroundChance > 0 || randomUnique;
         // Nothing to roll and nothing marked (a kept instance's monsters come back under new ids): no scan.
         bool marked;
         lock (area.Marks) marked = area.Marks.Count > 0;
@@ -77,9 +78,8 @@ public static partial class MapTorment
             bool minions = false;
             if (m.Rarity == MonsterRarity.Rare)
             {
-                // The Possession scarab: "a quarter chance to be Possessed by up to {0} Tormented Spirits", read as a
-                // quarter chance for each of the {0} (3 per scarab: more scarabs, more chance and more spirits).
-                for (int i = 0; i < scarab; i++) if (random.Next(4) == 0) spirits++;
+                // One quarter chance per rare; the stacked scarabs set the cap on successful possessions.
+                if (scarab > 0 && random.Next(4) == 0) spirits += 1 + random.Next(scarab);
                 if (rareChance > 0 && random.Next(100) < rareChance) spirits++;
                 if (seance > 0) { spirits++; minions = true; seance--; }
             }
@@ -87,6 +87,8 @@ public static partial class MapTorment
             {
                 bool mapBoss = m.Variety is { } v && bosses.Contains(v.Row);
                 if (mapBoss && boss) spirits++;
+                if (exileChance > 0 && IsMapRogueExile.For(player).Any(isExile => isExile(m))
+                    && RandomRolls.Chance(exileChance, 100, random)) spirits++;
                 if (randomUnique && player.Instance.SetState(RandomUniqueKey)) { spirits++; randomUnique = false; }
                 if (mapBoss && surroundChance > 0 && random.Next(100) < surroundChance)
                 {
@@ -105,10 +107,9 @@ public static partial class MapTorment
                     Apply(player, area, id, m, last = spirit, grip: true, now);
             if (minions && last is not null)
             {
-                var here = m.Walk.Position(now);
                 foreach (var (other, o) in player.Area.Monsters)
                     if (o.Rarity is MonsterRarity.Normal or MonsterRarity.Magic && Touchable(o) && !TormentCatalog.Has(o.Mods, grip: false)
-                        && Distance(o.Walk.Position(now), here) <= MinionRange)
+                        && (o.SummonerId == id || m.PackId > 0 && o.PackId == m.PackId))
                         Apply(player, area, other, o, last, grip: false, now);
             }
             changed = true;

@@ -53,7 +53,7 @@ public static partial class MapEssences
             return Task.FromResult(false);
         var items = ItemsOf(player);
         foreach (byte row in CurrencyRows)
-            if (items.Items(row).FirstOrDefault(i => i.Item.TypeHash == req.TypeHash && items.RowOf(i.Id) == row) is { } stack)
+            if (items.Items(row).LastOrDefault(i => i.Item.TypeHash == req.TypeHash && items.RowOf(i.Id) == row) is { } stack)
                 return UseItemOnCore(player, new(PlayerInventories.InventoryId(row), stack.Id, req.TargetObjectId));
         Console.WriteLine($"[map-content] essence 0x{req.TargetObjectId:x}: 0x0079 type 0x{req.TypeHash:x8} not found in inventory");
         return Task.FromResult(true);
@@ -201,14 +201,17 @@ public static partial class MapEssences
         area.Monoliths[index] = source with { ReleaseEffectsApplied = true };
         int chance = MapModsOf(player)?.Get(Stat.MapEssenceReleasingImprisonedMonstersGrantsRandomEssenceToOtherImprisonedMonstersChancePct) ?? 0;
         if (chance <= 0 || source.Essences.Count == 0 || AreaRng(player).Next(100) >= chance) return;
-        var candidates = area.Monoliths.Where(m => m.Index != index && m.Stage < 4 && m.Monster == 0 && !m.ForcedRelease).ToArray();
+        var candidates = area.Monoliths.Where(m => m.Index != index && m.Stage < 4 && m.Monster == 0 && !m.ForcedRelease)
+            .Select(target => source.Essences.Select(row => (Row: row, Changed: Inherit(target, row)))
+                .Where(candidate => candidate.Changed is not null).ToArray())
+            .Where(choices => choices.Length > 0).ToArray();
         if (candidates.Length == 0) return;
-        var target = candidates[AreaRng(player).Next(candidates.Length)];
-        int row = source.Essences[AreaRng(player).Next(source.Essences.Count)];
-        if (Inherit(target, row) is not { } changed) return;
-        area.Monoliths[target.Index] = changed;
-        area.Dirty.Add(target.Index);
-        Console.WriteLine($"[map-content] essence adaptation source=0x{source.Id:x} target=0x{target.Id:x} essence={row}");
+        var choices = candidates[AreaRng(player).Next(candidates.Length)];
+        var (row, inherited) = choices[AreaRng(player).Next(choices.Length)];
+        var changed = inherited!;
+        area.Monoliths[changed.Index] = changed;
+        area.Dirty.Add(changed.Index);
+        Console.WriteLine($"[map-content] essence adaptation source=0x{source.Id:x} target=0x{changed.Id:x} essence={row}");
     }
 
     static async Task PresentDirty(Player player, Area area)

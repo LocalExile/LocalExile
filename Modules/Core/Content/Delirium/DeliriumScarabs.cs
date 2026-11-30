@@ -9,6 +9,20 @@ namespace GameServer.Modules.Delirium;
 public static class DeliriumScarabs
 {
     public const string Content = "DeliriumMirror", Delusions = "Delirium.Delusions";
+    const string Orb = "Metadata/Items/Currency/CurrencyAfflictionOrb";
+    static readonly IReadOnlyDictionary<string, int> OrbRewards = new Dictionary<string, int>
+    {
+        [Orb + "Currency"] = 0, [Orb + "Uniques"] = 1, [Orb + "Gems"] = 2,
+        [Orb + "Maps"] = 3, [Orb + "Trinkets"] = 4, [Orb + "Armour"] = 5,
+        [Orb + "Weapons"] = 6, [Orb + "Abyss"] = 7, [Orb + "Perandus"] = 8,
+        [Orb + "Harbinger"] = 9, [Orb + "Breach"] = 10, [Orb + "Essences"] = 11,
+        [Orb + "Fragments"] = 13, [Orb + "Scarabs"] = 14, [Orb + "Fossils"] = 15,
+        [Orb + "Prophecies"] = 16, [Orb + "DivinationCards"] = 17, [Orb + "Generic"] = 18,
+        [Orb + "Talismans"] = 19, [Orb + "Labyrinth"] = 20, [Orb + "Incubators"] = 22,
+        [Orb + "Blight"] = 23, [Orb + "Metamorphosis"] = 24,
+    };
+    const int MaximumLayers = 5;
+
     static ModCatalog.Mod? stacks;
     static ModCatalog.Mod[] rewards = [];
 
@@ -50,16 +64,49 @@ public static class DeliriumScarabs
         var layer = stacks;
         if (chance <= 0 || layer is null || rewards.Length < 5 || item.Rarity == ItemRarity.Unique
             || catalog.ByHash(item.TypeHash) is not { Class: "Map" or "MapKey" } type
-            || !CurrencyEffects.IsMap(item, type)
-            || item.Mods.Any(m => catalog.Mods.ByHash(m.Hash)?.Id == layer.Id)
+            || !CurrencyEffects.IsMap(item, type) || global::Game.MapDevices?.Atlas?.IsSpecialKey(type.Hash) == true
+            || item.Mods.Any(mod => mod.Hash == layer.Hash) || IsBlighted(item, catalog)
             || !RandomRolls.Chance(chance, 100, rng)) return item;
         // The client gives the 20% layer and nine reward slots, but not the distribution of found layers/types.
         // Uniform 1..5 layers and reward types are estimates until an official drop capture supplies the weights.
-        int count = rng.Next(1, 6);
+        int count = rng.Next(1, MaximumLayers + 1);
         var mods = item.Mods.ToList();
-        mods.Add(new(ModSection.Enchant, layer.Hash, [20 * count]));
         var pool = DeliriumMirrorEncounter.MirrorRewardPool;
-        for (int i = 0; i < count; i++) mods.Add(new(ModSection.Enchant, rewards[i].Hash, [pool[rng.Next(pool.Length)] + 1]));
+        for (int i = 0; i < count; i++) mods.Add(RewardSlot(rewards[i], pool[rng.Next(pool.Length)]));
+        return WithLayers(item, mods, layer, count);
+    }
+
+    public static bool IsDeliriumOrb(ItemCatalog catalog, ItemCatalog.BaseType type) =>
+        OrbRewards.ContainsKey(type.Id) && catalog.CurrencyAction(type) == "apply_affliction_reward";
+
+    public static Item? ApplyOrb(Item item, ItemCatalog catalog, ItemCatalog.BaseType orb)
+    {
+        if (!OrbRewards.TryGetValue(orb.Id, out int reward) || stacks is not { } layer
+            || rewards.Length < MaximumLayers || item.Corrupted || item.Mirrored || item.Rarity == ItemRarity.Unique
+            || catalog.ByHash(item.TypeHash) is not { Class: "Map" or "MapKey", Unmodifiable: false } type
+            || !CurrencyEffects.IsMap(item, type) || IsBlighted(item, catalog)) return null;
+        ModCatalog.Mod? freeSlot = null;
+        int count = 0;
+        foreach (var slot in rewards.Take(MaximumLayers))
+            if (item.Mods.Any(mod => mod.Hash == slot.Hash)) count++;
+            else freeSlot ??= slot;
+        if (freeSlot is null) return null;
+        var mods = item.Mods.ToList();
+        mods.Add(RewardSlot(freeSlot, reward));
+        return WithLayers(item, mods, layer, count + 1);
+    }
+
+    static bool IsBlighted(Item item, ItemCatalog catalog) => item.Mods.Any(mod =>
+        catalog.Mods.ByHash(mod.Hash)?.Stats.Any(stat => stat.Id == Stat.IsBlightedMap) == true);
+
+    static ItemMod RewardSlot(ModCatalog.Mod slot, int reward) => new(ModSection.Enchant, slot.Hash, [reward + 1]);
+
+    static Item WithLayers(Item item, List<ItemMod> mods, ModCatalog.Mod layer, int count)
+    {
+        var stacksMod = new ItemMod(ModSection.Enchant, layer.Hash, [20 * count]);
+        int index = mods.FindIndex(mod => mod.Hash == layer.Hash);
+        if (index < 0) mods.Insert(item.Mods.Count, stacksMod);
+        else mods[index] = stacksMod;
         return item with { Mods = mods };
     }
 }

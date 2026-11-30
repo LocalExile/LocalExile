@@ -83,17 +83,21 @@ public sealed class BenchCrafting
                 // 3.29 replaced the single-colour crafts with "At Least N Non-White Sockets" ("NN"/"NNN"/"NNNN" in
                 // CraftingBenchOptions SocketColours): the colours are rerolled and the result keeps at least N coloured.
                 int need = recipe.Colours.Length;
-                if (need == 0 || item.Sockets.Count < need || capacity == 0) return null;
+                var ordinary = Enumerable.Range(0, item.Sockets.Count).Where(i => item.Sockets[i].Colour != SocketColour.Abyss).ToArray();
+                if (need == 0 || ordinary.Length < need || capacity == 0) return null;
                 var sockets = item.Sockets.ToArray();
                 for (int attempt = 0; attempt < 25 && sockets.Count(s => SocketColours.IsColoured(s.Colour)) < need; attempt++)
-                    for (int i = 0; i < sockets.Length; i++)
+                    foreach (int i in ordinary)
                         sockets[i] = sockets[i] with
                         {
                             Colour = SocketColours.Roll(requirements, item.ItemLevel, item.Quality, rng, chromatic: true),
                         };
-                for (int i = 0; i < sockets.Length && sockets.Count(s => SocketColours.IsColoured(s.Colour)) < need; i++)
+                foreach (int i in ordinary)
+                {
+                    if (sockets.Count(s => SocketColours.IsColoured(s.Colour)) >= need) break;
                     if (sockets[i].Colour == SocketColour.White)
                         sockets[i] = sockets[i] with { Colour = SocketColours.Colour(requirements, rng) };
+                }
                 result = item with { Sockets = sockets };
             }
             if (item.Corrupted)

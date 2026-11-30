@@ -1549,7 +1549,7 @@ public static partial class Game
         more *= 1.0 + Math.Max(0, stages) * perStage / 100.0;
         double dotMult = Math.Max(0, 1.0 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ColdDotMultiplierPlus)) / 100.0);
         return baseDps * Math.Max(0, 1 + increased / 100.0) * more * dotMult
-            * DamageStats.EssenceSkillDotMore(DamageType.Cold, Get);
+            * DamageStats.SkillDotMore(DamageType.Cold, Get);
     }
 
     static void ActivateWintertideBrandLocked(Player player, BrandState state, ActiveBrand brand,
