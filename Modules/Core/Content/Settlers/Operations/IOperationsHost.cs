@@ -117,6 +117,21 @@ public interface IOperationsHost
 
     /// <summary>Opens an Abandoned Port portal to Sasan, the Bandit Lord to rescue kidnapped mappers.</summary>
     Task<bool> OpenBanditBossPortalAsync(Player player, int deviceIndex);
+
+    /// <summary>Returns the current account+league shared items for row 87 (<c>KalguurDisenchanting</c>) or 88 (<c>KalguurMapping</c>).</summary>
+    IReadOnlyList<InventoryItem> GetSharedInventoryItems(string account, string league, byte row, ItemCatalog catalog);
+
+    /// <summary>Fast check whether account+league shared row 87 or 88 currently holds any items.</summary>
+    bool HasSharedInventoryItems(string account, string league, byte row);
+
+    /// <summary>Atomically mutates account+league shared row 87 or 88 under the town lock.</summary>
+    T MutateSharedInventory<T>(
+        string account,
+        string league,
+        byte row,
+        ItemCatalog catalog,
+        Func<List<InventoryItem>, Func<uint>, (bool Changed, T Result)> mutate,
+        bool persistNow = true);
 }
 
 /// <summary>
@@ -494,6 +509,49 @@ public sealed class StandaloneOperationsHost : IOperationsHost
         return false;
     }
 
+    public IReadOnlyList<InventoryItem> GetSharedInventoryItems(string account, string league, byte row, ItemCatalog catalog)
+    {
+        if (!VillageSharedInventories.IsSharedRow(row)) return [];
+        var snap = ReadSnapshot(account, league);
+        if (snap is null) return [];
+        var (_, dis, map) = VillageSharedInventories.ReadFromStateJson(snap.Town.StateJson);
+        return VillageSharedInventories.DeserializeList(row == VillageSharedInventories.DisenchantRow ? dis : map, catalog);
+    }
+
+    public bool HasSharedInventoryItems(string account, string league, byte row)
+    {
+        if (!VillageSharedInventories.IsSharedRow(row)) return false;
+        var snap = ReadSnapshot(account, league);
+        if (snap is null) return false;
+        var (_, dis, map) = VillageSharedInventories.ReadFromStateJson(snap.Town.StateJson);
+        return (row == VillageSharedInventories.DisenchantRow ? dis : map).Count > 0;
+    }
+
+    public T MutateSharedInventory<T>(
+        string account,
+        string league,
+        byte row,
+        ItemCatalog catalog,
+        Func<List<InventoryItem>, Func<uint>, (bool Changed, T Result)> mutate,
+        bool persistNow = true)
+    {
+        return MutateSnapshot(account, league, snap =>
+        {
+            var (nextId, dis, map) = VillageSharedInventories.ReadFromStateJson(snap.Town.StateJson);
+            var targetSaved = row == VillageSharedInventories.DisenchantRow ? dis : map;
+            var items = VillageSharedInventories.DeserializeList(targetSaved, catalog);
+            var (changed, result) = mutate(items, () => nextId++);
+            if (!changed) return (null, result);
+
+            var serialized = VillageSharedInventories.SerializeList(items, catalog.Mods);
+            if (row == VillageSharedInventories.DisenchantRow) dis = serialized;
+            else map = serialized;
+
+            string nextJson = VillageSharedInventories.WriteIntoStateJson(snap.Town.StateJson, nextId, dis, map);
+            return (snap with { Town = snap.Town with { StateJson = nextJson } }, result);
+        }, persistNow);
+    }
+
     /// <summary>
     /// Parses worker skills from <c>village_workers.skills_json</c>, supporting <c>town-idle</c>'s exact
     /// <c>{"firstWord":..,"lastWord":..,"skills":[{"j":..,"r":..}]}</c> schema as well as array and flat-object forms.
@@ -608,8 +666,20 @@ public static class OperationsSubsystem
         GameEvents.Packet(InstanceVillage.RecombinatorQuickMoveId).Add(id, Recombinator.HandleQuickMoveAsync);
         GameEvents.Packet(InstanceVillage.RecombinateId).Add(id, Recombinator.HandleRecombinateAsync);
 
-        // Inventory placement validation, pickup lock, and post-change notifications.
-        GameEvents.InventoryPick.Add(id, GuardInventoryPickAsync);
+        // Account+league shared rows 87 (KalguurDisenchanting) & 88 (KalguurMapping):
+        // migrate any legacy per-character items before 0x00c0 AddInventory, then populate via 0x00bf on enter.
+        GameEvents.InventorySlot.Add(id, (player, slot) =>
+        {
+            if (VillageSharedInventories.IsSharedRow(slot.Row))
+                VillageSharedInventories.EnsureMigrated(player, Host);
+            return null;
+        });
+        GameEvents.EnterMessages.Add(id, player => VillageSharedInventories.BuildEnterSyncMessages(player, Host));
+
+        // Inventory placement validation, shared row 87/88 pickup/place/swap interception, and post-change notifications.
+        GameEvents.InventoryPick.Add(id, HandleInventoryPickAsync);
+        GameEvents.InventoryPlace.Add(id, HandleInventoryPlaceAsync);
+        GameEvents.InventoryItemAction.Add(id, HandleInventoryItemActionAsync);
         GameEvents.InventoryRefusal.Add(id, ValidateInventoryRefusal);
         GameEvents.InventoryPlacementRefusal.Add(id, ValidateInventoryPlacementRefusal);
         GameEvents.InventoryChanged.Add(id, OnInventoryChangedAsync);
@@ -637,7 +707,8 @@ public static class OperationsSubsystem
                 accum = 0;
 
                 var (account, league) = VillageStore.ScopeOf(player);
-                bool hasDisenchantItems = ItemsOf(player).Items(PlayerInventories.KalguurDisenchanting).Count > 0;
+                bool hasDisenchantItems = Host.HasSharedInventoryItems(account, league, PlayerInventories.KalguurDisenchanting)
+                    || ItemsOf(player).Items(PlayerInventories.KalguurDisenchanting).Count > 0;
                 if (!Host.HasActiveWork(account, league) && !hasDisenchantItems)
                     return;
 
@@ -679,14 +750,14 @@ public static class OperationsSubsystem
         };
     }
 
-    static Task<bool> GuardInventoryPickAsync(Player player, InstanceItems.PickUpItem pick)
-    {
-        if (PlayerInventories.Row(pick.InventoryId) != PlayerInventories.KalguurMapping)
-            return Task.FromResult(false);
-        var item = ItemsOf(player).Items(PlayerInventories.KalguurMapping).FirstOrDefault(i => i.Id == pick.ItemId);
-        if (item is null) return Task.FromResult(false);
-        return Task.FromResult(Mapping.IsSlotLocked(player, item.Y, item.X));
-    }
+    static Task<bool> HandleInventoryPickAsync(Player player, InstanceItems.PickUpItem pick) =>
+        VillageSharedInventories.HandlePickUpAsync(player, pick, Host, Mapping, Disenchanting);
+
+    static Task<bool> HandleInventoryPlaceAsync(Player player, InstanceItems.PlaceItem place) =>
+        VillageSharedInventories.HandlePlaceAsync(player, place, Host, Mapping, Disenchanting);
+
+    static Task<bool> HandleInventoryItemActionAsync(Player player, InstanceItems.ItemAction action) =>
+        VillageSharedInventories.HandleItemActionAsync(player, action, Host, Mapping, Disenchanting);
 
     static string? ValidateInventoryRefusal(Player player, byte row, Item item) => row switch
     {
@@ -716,6 +787,8 @@ public static class OperationsSubsystem
 
     static async Task OnPlayerEnteredAsync(Player player)
     {
+        VillageSharedInventories.EnsureMigrated(player, Host);
+
         // Flush any funded offline catch-up / arrived ships / map runs / disenchants on area enter.
         await TickOperationsAsync(player, 0.0);
 

@@ -448,6 +448,7 @@ public sealed class VillageMappingService(IOperationsHost host)
     async Task<bool> TryStartNextMapAsync(Player player, string account, string league, int deviceIdx, bool clearPause)
     {
         OperationsData.EnsureLoaded();
+        VillageSharedInventories.EnsureMigrated(player, host);
         var mappers = host.GetWorkersForJob(account, league, (byte)(OperationsData.JobMappingFirst + deviceIdx));
         if (mappers.Count == 0) return false;
 
@@ -456,8 +457,9 @@ public sealed class VillageMappingService(IOperationsHost host)
         if (existingBefore is { State: DeviceStateRunning or DeviceStateKidnapped }) return false;
         int completedCount = existingBefore is not null ? ParseSummary(existingBefore.SummaryJson).CompletionPercents.Length : 0;
 
-        var inv = ItemsOf(player);
-        var queued = inv.Items(PlayerInventories.KalguurMapping)
+        var catalog = ItemsFor(player);
+        var sharedMaps = host.GetSharedInventoryItems(account, league, PlayerInventories.KalguurMapping, catalog);
+        var queued = sharedMaps
             .Where(i => i.Y == deviceIdx && i.X >= completedCount)
             .OrderBy(i => i.X)
             .FirstOrDefault();
@@ -465,22 +467,32 @@ public sealed class VillageMappingService(IOperationsHost host)
 
         // Keep completed slots 0..completedCount-1 and the next running map tightly packed from X=0 so
         // KalguurMapRunnersWindow (0x14053d2f0) aligns slot index X 1:1 with CompletionPercents[X].
-        if (queued.X != completedCount && completedCount < 12
-            && !inv.Items(PlayerInventories.KalguurMapping).Any(i => i.Y == deviceIdx && i.X == completedCount))
+        if (queued.X != completedCount && completedCount < 12)
         {
-            if (inv.Remove(PlayerInventories.KalguurMapping, queued.Id) is { } movedOld)
+            var packed = host.MutateSharedInventory<(InventoryItem? Removed, InventoryItem? Added)>(
+                account, league, PlayerInventories.KalguurMapping, catalog, (items, nextId) =>
+                {
+                    if (items.Any(i => i.Y == deviceIdx && i.X == completedCount))
+                        return (false, (null, null));
+                    int idx = items.FindIndex(i => i.Id == queued.Id);
+                    if (idx < 0) return (false, (null, null));
+                    var oldItem = items[idx];
+                    items.RemoveAt(idx);
+                    var movedNew = new InventoryItem(nextId(), (byte)completedCount, (byte)deviceIdx, oldItem.Item);
+                    items.Add(movedNew);
+                    return (true, (oldItem, movedNew));
+                }, persistNow: true);
+
+            if (packed.Removed is { } movedOld && packed.Added is { } movedNew)
             {
-                var movedNew = inv.Add(PlayerInventories.KalguurMapping, (byte)completedCount, (byte)deviceIdx, movedOld.Item);
-                await Send(player, InstanceItems.InventoryChange(
-                    PlayerInventories.InventoryId(PlayerInventories.KalguurMapping),
-                    inv.NextRevision(PlayerInventories.KalguurMapping),
-                    [movedOld.Id], [movedNew]),
+                await VillageSharedInventories.BroadcastRowChangeAsync(
+                    player, account, league, PlayerInventories.KalguurMapping,
+                    [movedOld.Id], [movedNew],
                     $"0x00bf village mapping pack slot ({movedOld.X}->{completedCount}) on device {deviceIdx}");
                 queued = movedNew;
             }
         }
 
-        var catalog = ItemsFor(player);
         var (tier, mapName) = ResolveMapInfo(queued.Item, catalog);
         int diffPct = ComputeDifficultyPercent(queued.Item, tier, catalog);
         int teamPower = mappers.Sum(m => OperationsData.WorkerPowerForRank(m.MappingRank));
@@ -765,60 +777,65 @@ public sealed class VillageMappingService(IOperationsHost host)
     public async Task OnRewardsEmptiedAsync(Player player, int deviceIdx)
     {
         if (deviceIdx < 0 || deviceIdx >= OperationsData.MapDeviceCount) return;
+        VillageSharedInventories.EnsureMigrated(player, host);
         var (account, league) = VillageStore.ScopeOf(player);
+        var catalog = ItemsFor(player);
 
-        int completedCount = host.MutateSnapshot(account, league, snap =>
+        var removedIds = new List<uint>();
+        var addedItems = new List<InventoryItem>();
+        int completedCount = 0;
+
+        host.WithTownTransaction(account, league, () =>
         {
-            var dev = snap.MapDevices.FirstOrDefault(d => d.DeviceIndex == deviceIdx);
-            if (dev is null) return (null, 0);
-            var summary = ParseSummary(dev.SummaryJson);
-            int count = summary.CompletionPercents.Length;
-            if (count == 0) return (null, 0);
-            var nextSummary = summary with { CompletionPercents = [] };
-            int nextActiveSlot = dev.State == DeviceStateRunning && dev.ActiveMapSlot >= count
-                ? dev.ActiveMapSlot - count
-                : dev.ActiveMapSlot;
-            var devices = snap.MapDevices.Where(d => d.DeviceIndex != deviceIdx).ToList();
-            devices.Add(dev with
+            completedCount = host.MutateSnapshot(account, league, snap =>
             {
-                ActiveMapSlot = nextActiveSlot,
-                SummaryJson = SerializeSummary(nextSummary, running: dev.State == DeviceStateRunning),
-            });
-            devices.Sort((a, b) => a.DeviceIndex.CompareTo(b.DeviceIndex));
-            return (snap with { MapDevices = devices }, count);
-        }, persistNow: true);
+                var dev = snap.MapDevices.FirstOrDefault(d => d.DeviceIndex == deviceIdx);
+                if (dev is null) return (null, 0);
+                var summary = ParseSummary(dev.SummaryJson);
+                int count = summary.CompletionPercents.Length;
+                if (count == 0) return (null, 0);
+                var nextSummary = summary with { CompletionPercents = [] };
+                int nextActiveSlot = dev.State == DeviceStateRunning && dev.ActiveMapSlot >= count
+                    ? dev.ActiveMapSlot - count
+                    : dev.ActiveMapSlot;
+                var devices = snap.MapDevices.Where(d => d.DeviceIndex != deviceIdx).ToList();
+                devices.Add(dev with
+                {
+                    ActiveMapSlot = nextActiveSlot,
+                    SummaryJson = SerializeSummary(nextSummary, running: dev.State == DeviceStateRunning),
+                });
+                devices.Sort((a, b) => a.DeviceIndex.CompareTo(b.DeviceIndex));
+                return (snap with { MapDevices = devices }, count);
+            }, persistNow: true);
 
-        if (completedCount > 0)
+            if (completedCount <= 0) return;
+
+            host.MutateSharedInventory(account, league, PlayerInventories.KalguurMapping, catalog, (items, nextId) =>
+            {
+                var rowItems = items.Where(i => i.Y == deviceIdx).OrderBy(i => i.X).ToList();
+                if (rowItems.Count == 0) return (false, false);
+
+                items.RemoveAll(i => i.Y == deviceIdx);
+                foreach (var it in rowItems)
+                {
+                    removedIds.Add(it.Id);
+                    if (it.X >= completedCount)
+                    {
+                        var shifted = new InventoryItem(nextId(), (byte)(it.X - completedCount), (byte)deviceIdx, it.Item);
+                        items.Add(shifted);
+                        addedItems.Add(shifted);
+                    }
+                }
+                return (true, true);
+            }, persistNow: true);
+        });
+
+        if (removedIds.Count > 0 || addedItems.Count > 0)
         {
-            var inv = ItemsOf(player);
-            var rowItems = inv.Items(PlayerInventories.KalguurMapping)
-                .Where(i => i.Y == deviceIdx)
-                .OrderBy(i => i.X)
-                .ToList();
-
-            var removedIds = new List<uint>();
-            var toShift = new List<(byte NewX, Item Item)>();
-            foreach (var it in rowItems)
-            {
-                if (inv.Remove(PlayerInventories.KalguurMapping, it.Id) is not { } rem) continue;
-                removedIds.Add(rem.Id);
-                if (rem.X >= completedCount)
-                    toShift.Add(((byte)(rem.X - completedCount), rem.Item));
-            }
-
-            var addedItems = new List<InventoryItem>(toShift.Count);
-            foreach (var (newX, item) in toShift)
-                addedItems.Add(inv.Add(PlayerInventories.KalguurMapping, newX, (byte)deviceIdx, item));
-
-            if (removedIds.Count > 0 || addedItems.Count > 0)
-            {
-                await Send(player, InstanceItems.InventoryChange(
-                    PlayerInventories.InventoryId(PlayerInventories.KalguurMapping),
-                    inv.NextRevision(PlayerInventories.KalguurMapping),
-                    removedIds,
-                    addedItems),
-                    $"0x00bf village mapping cleared {completedCount} completed map(s) on device {deviceIdx}");
-            }
+            await VillageSharedInventories.BroadcastRowChangeAsync(
+                player, account, league, PlayerInventories.KalguurMapping,
+                removedIds, addedItems,
+                $"0x00bf village mapping cleared {completedCount} completed map(s) on device {deviceIdx}");
         }
 
         if (OperationsSubsystem.IsVillageArea(player))

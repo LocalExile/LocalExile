@@ -43,6 +43,19 @@ public static class VillageTownService
     public static void TrackPlayer(Player player) => OnlinePlayers[player] = 0;
     public static void UntrackPlayer(Player player) => OnlinePlayers.TryRemove(player, out _);
 
+    /// <summary>Returns all tracked online players currently belonging to <paramref name="scope"/>.</summary>
+    public static IReadOnlyList<Player> OnlinePlayersInScope(TownScope scope)
+    {
+        List<Player>? result = null;
+        foreach (var player in OnlinePlayers.Keys)
+        {
+            if (player.Closed || player.LeavingArea) continue;
+            if (ScopeOf(player) != scope) continue;
+            (result ??= []).Add(player);
+        }
+        return result ?? (IReadOnlyList<Player>)[];
+    }
+
     public static TownScope ScopeOf(Player player)
     {
         var (account, league) = VillageStore.ScopeOf(player);

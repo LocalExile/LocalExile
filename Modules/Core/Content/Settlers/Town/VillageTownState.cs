@@ -596,6 +596,13 @@ public sealed class VillageTownState
     public List<VillageStore.RewardItemRow> RewardItems { get; } = [];
     public List<VillageStore.DisenchantQueueRow> DisenchantQueue { get; } = [];
 
+    /// <summary>Monotonic item ID allocator for account+league shared rows 87 (<c>KalguurDisenchanting</c>) and 88 (<c>KalguurMapping</c>).</summary>
+    public uint NextSharedItemId { get; set; } = Operations.VillageSharedInventories.FirstSharedItemId;
+    /// <summary>Account+league shared items in <c>KalguurDisenchanting1</c> (row 87, 12×10).</summary>
+    public List<Operations.VillageSharedInventories.SavedSharedItem> DisenchantItems { get; } = [];
+    /// <summary>Account+league shared items in <c>KalguurMapping1</c> (row 88, 12×3).</summary>
+    public List<Operations.VillageSharedInventories.SavedSharedItem> MappingItems { get; } = [];
+
     public byte NibbleLo { get; set; }
     public byte NibbleHi { get; set; }
     public byte ActiveRewardNotice { get; set; }
@@ -732,7 +739,10 @@ public sealed class VillageTownState
         byte ShipKidnapFlag,
         byte MapKidnapSlot1Based,
         byte MapKidnapFlag,
-        double PendingDisenchantSeconds = 0.0);
+        double PendingDisenchantSeconds = 0.0,
+        uint NextSharedItemId = Operations.VillageSharedInventories.FirstSharedItemId,
+        List<Operations.VillageSharedInventories.SavedSharedItem>? DisenchantItems = null,
+        List<Operations.VillageSharedInventories.SavedSharedItem>? MappingItems = null);
 
     public VillageStore.TownSnapshot ToStoreSnapshot()
     {
@@ -749,7 +759,10 @@ public sealed class VillageTownState
             ShipKidnapFlag,
             MapKidnapSlot1Based,
             MapKidnapFlag,
-            PendingDisenchantSeconds);
+            PendingDisenchantSeconds,
+            NextSharedItemId,
+            DisenchantItems.Count > 0 ? [.. DisenchantItems] : null,
+            MappingItems.Count > 0 ? [.. MappingItems] : null);
 
         var townRow = new VillageStore.TownRow(
             Account,
@@ -877,6 +890,18 @@ public sealed class VillageTownState
                     state.MapKidnapSlot1Based = extra.MapKidnapSlot1Based;
                     state.MapKidnapFlag = extra.MapKidnapFlag;
                     state.PendingDisenchantSeconds = Math.Max(0.0, extra.PendingDisenchantSeconds);
+                    uint nextShared = Math.Max(Operations.VillageSharedInventories.FirstSharedItemId, extra.NextSharedItemId);
+                    if (extra.DisenchantItems is { Count: > 0 })
+                    {
+                        state.DisenchantItems.AddRange(extra.DisenchantItems);
+                        foreach (var it in extra.DisenchantItems) if (it.Id >= nextShared) nextShared = it.Id + 1;
+                    }
+                    if (extra.MappingItems is { Count: > 0 })
+                    {
+                        state.MappingItems.AddRange(extra.MappingItems);
+                        foreach (var it in extra.MappingItems) if (it.Id >= nextShared) nextShared = it.Id + 1;
+                    }
+                    state.NextSharedItemId = nextShared;
                 }
             }
             catch (JsonException) { }
@@ -1041,6 +1066,11 @@ public sealed class VillageTownState
         DisenchantQueue.Clear();
         DisenchantQueue.AddRange(parsed.DisenchantQueue);
         PendingDisenchantSeconds = parsed.PendingDisenchantSeconds;
+        NextSharedItemId = parsed.NextSharedItemId;
+        DisenchantItems.Clear();
+        DisenchantItems.AddRange(parsed.DisenchantItems);
+        MappingItems.Clear();
+        MappingItems.AddRange(parsed.MappingItems);
 
         if (DisenchantQueue.Count > 0)
         {

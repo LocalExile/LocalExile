@@ -209,4 +209,168 @@ public sealed class SettlersFollowUpTests
             TestEnvironment.ReleaseOwnSaves();
         }
     }
+
+    [Fact]
+    public async Task Shared_rows_87_88_are_account_league_scoped_across_characters_and_migrate_legacy_items()
+    {
+        OperationsData.EnsureLoaded();
+        TestEnvironment.OpenOwnSaves("settlers-9b-shared-rows");
+        string suffix = Guid.NewGuid().ToString("N")[..6];
+        string account = "SharedAcc" + suffix;
+        string league = "Standard";
+        string otherLeague = "Hardcore";
+        string charA = "SharedA" + suffix;
+        string charB = "SharedB" + suffix;
+        string charHC = "SharedHC" + suffix;
+        var prevClock = VillageTownService.ClockUtcSeconds;
+        var prevLogic = Program.GameLogicOrNull;
+        Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
+        try
+        {
+            long now = 1_760_100_000L;
+            VillageTownService.ClockUtcSeconds = () => now;
+            VillageTownService.Reset();
+
+            var bridge = new TownOperationsBridge
+            {
+                SettingsOverride = () => SettlersSettings.Default with
+                {
+                    BossAmbushChanceMultiplier = 0.0,
+                    MappingDeathChanceMultiplier = 0.0,
+                },
+            };
+            OperationsSubsystem.SetHost(bridge);
+
+            var catalog = Program.Items;
+            var playerA = MakePlayer(account, charA, league);
+            var playerB = MakePlayer(account, charB, league);
+            var playerHC = MakePlayer(account, charHC, otherLeague);
+            Program.DriveByServer(playerA, charA);
+            Program.DriveByServer(playerB, charB);
+            Program.DriveByServer(playerHC, charHC);
+
+            var invA = PlayerInventories.For(charA, catalog);
+            var invB = PlayerInventories.For(charB, catalog);
+            var invHC = PlayerInventories.For(charHC, catalog);
+            invA.ClearRow(PlayerInventories.Cursor);
+            invB.ClearRow(PlayerInventories.Cursor);
+
+            // Seed mapper + treasury so Character B can run and claim Character A's queued map.
+            var state = VillageTownService.GetState(account, league);
+            lock (state.Gate)
+            {
+                state.TreasuryGold = 50_000;
+                state.LastSimulatedUtc = now;
+                state.Workers.Add(new TownWorker
+                {
+                    WorkerId = state.NextWorkerId++,
+                    FirstNameWordKey = VillageData.FirstNames[0].Hash32,
+                    LastNameWordKey = VillageData.LastNames[0].Hash32,
+                    Name = "Shared Mapper",
+                    WagePerHour = 100,
+                    AssignedJobRow = OperationsData.JobMappingFirst,
+                    Skills = [new(OperationsData.JobTypeMapping, 5)],
+                });
+                VillageTownService.SaveLocked(state);
+            }
+
+            // 1. Character A places a ring into row 87 and a map into row 88 via shared place handler (C->S 0x002a).
+            var ring = MakeRareRing(catalog);
+            var map = MakeTier1Map(catalog);
+            invA.Add(PlayerInventories.Cursor, 0, 0, ring);
+            Assert.True(await VillageSharedInventories.HandlePlaceAsync(
+                playerA,
+                new InstanceItems.PlaceItem(PlayerInventories.InventoryId(PlayerInventories.KalguurDisenchanting), 0, 0, 0, 0, 0, 0),
+                bridge, OperationsSubsystem.Mapping, OperationsSubsystem.Disenchanting));
+            Assert.Empty(invA.Items(PlayerInventories.Cursor));
+            Assert.Empty(invA.Items(PlayerInventories.KalguurDisenchanting));
+
+            invA.Add(PlayerInventories.Cursor, 0, 0, map);
+            Assert.True(await VillageSharedInventories.HandlePlaceAsync(
+                playerA,
+                new InstanceItems.PlaceItem(PlayerInventories.InventoryId(PlayerInventories.KalguurMapping), 0, 0, 0, 0, 0, 0),
+                bridge, OperationsSubsystem.Mapping, OperationsSubsystem.Disenchanting));
+            Assert.Empty(invA.Items(PlayerInventories.Cursor));
+            Assert.Empty(invA.Items(PlayerInventories.KalguurMapping));
+
+            // 2. Character B in same account+league gets enter-sync packets for BOTH shared rows, while Hardcore char sees none.
+            var syncB = VillageSharedInventories.BuildEnterSyncMessages(playerB, bridge).ToList();
+            Assert.Equal(2, syncB.Count);
+            Assert.Empty(VillageSharedInventories.BuildEnterSyncMessages(playerHC, bridge));
+
+            var sharedDis = bridge.GetSharedInventoryItems(account, league, PlayerInventories.KalguurDisenchanting, catalog);
+            var sharedMap = bridge.GetSharedInventoryItems(account, league, PlayerInventories.KalguurMapping, catalog);
+            var placedRing = Assert.Single(sharedDis);
+            Assert.True(placedRing.Id >= VillageSharedInventories.FirstSharedItemId);
+            Assert.Single(sharedMap);
+
+            // 3. Character B picks up Character A's ring from row 87 onto B's cursor; row 87 is now empty for both A and B.
+            Assert.True(await VillageSharedInventories.HandlePickUpAsync(
+                playerB,
+                new InstanceItems.PickUpItem(PlayerInventories.InventoryId(PlayerInventories.KalguurDisenchanting), placedRing.Id, 0, 0, 0),
+                bridge, OperationsSubsystem.Mapping, OperationsSubsystem.Disenchanting));
+            Assert.Single(invB.Items(PlayerInventories.Cursor), i => i.Id == placedRing.Id);
+            Assert.Empty(bridge.GetSharedInventoryItems(account, league, PlayerInventories.KalguurDisenchanting, catalog));
+            invB.ClearRow(PlayerInventories.Cursor);
+
+            // 4. Character B starts and completes Character A's queued map on device 0, then claims rewards & clears completed slot.
+            await OperationsSubsystem.Mapping.HandleStartMappingAsync(playerB, new InstanceVillage.StartMappingCommand(0));
+            Assert.Equal(VillageMappingService.DeviceStateRunning,
+                bridge.ReadSnapshot(account, league)!.MapDevices.Single(d => d.DeviceIndex == 0).State);
+            now += 3600;
+            await OperationsSubsystem.TickOperationsAsync(playerB, 0.0);
+            Assert.True(OperationsSubsystem.Rewards.HasAnyRewards(account, league, VillageRewardsService.SourceMapping, 0));
+            await OperationsSubsystem.Rewards.HandleOpenRewardInventoryAsync(playerB, new(VillageRewardsService.SourceMapping, 0));
+            await OperationsSubsystem.Rewards.HandleDiscardAllRewardsAsync(playerB);
+            Assert.Empty(bridge.GetSharedInventoryItems(account, league, PlayerInventories.KalguurMapping, catalog));
+
+            // 5. Legacy per-character migration: seed colliding (0, 0) items in legacy per-character rows on BOTH charA and charB
+            //    plus an active DisenchantQueue referencing charA's legacy item ID!
+            var legacyRingA = invA.Add(PlayerInventories.KalguurDisenchanting, 0, 0, ring);
+            var legacyMapA = invA.Add(PlayerInventories.KalguurMapping, 0, 0, map);
+            var legacyRingB = invB.Add(PlayerInventories.KalguurDisenchanting, 0, 0, ring);
+            var legacyMapB = invB.Add(PlayerInventories.KalguurMapping, 0, 0, map);
+            bridge.MutateSnapshot(account, league, snap =>
+                (snap with { DisenchantQueue = [new VillageStore.DisenchantQueueRow(0, legacyRingA.Id, 500, 0, 120.0, 35.0)] }, true),
+                persistNow: true);
+
+            Assert.True(VillageSharedInventories.EnsureMigrated(playerA, bridge));
+            Assert.True(VillageSharedInventories.EnsureMigrated(playerB, bridge));
+            Assert.False(VillageSharedInventories.EnsureMigrated(playerA, bridge)); // Idempotent second call
+
+            Assert.Empty(invA.Items(PlayerInventories.KalguurDisenchanting));
+            Assert.Empty(invA.Items(PlayerInventories.KalguurMapping));
+            Assert.Empty(invB.Items(PlayerInventories.KalguurDisenchanting));
+            Assert.Empty(invB.Items(PlayerInventories.KalguurMapping));
+
+            // Reload from SQLite after cache reset to prove full persistence and queue ID remapping.
+            VillageTownService.Reset();
+            var reloadedDis = bridge.GetSharedInventoryItems(account, league, PlayerInventories.KalguurDisenchanting, catalog);
+            var reloadedMap = bridge.GetSharedInventoryItems(account, league, PlayerInventories.KalguurMapping, catalog);
+            Assert.Equal(2, reloadedDis.Count);
+            Assert.Equal(2, reloadedMap.Count);
+            Assert.NotEqual((reloadedDis[0].X, reloadedDis[0].Y), (reloadedDis[1].X, reloadedDis[1].Y));
+            Assert.NotEqual((reloadedMap[0].X, reloadedMap[0].Y), (reloadedMap[1].X, reloadedMap[1].Y));
+
+            var reloadedQueue = Assert.Single(bridge.ReadSnapshot(account, league)!.DisenchantQueue);
+            Assert.Equal(35.0, reloadedQueue.ElapsedSeconds);
+            Assert.True(reloadedQueue.ItemId >= VillageSharedInventories.FirstSharedItemId);
+            Assert.Contains(reloadedDis, i => i.Id == (uint)reloadedQueue.ItemId);
+            Assert.NotEqual(legacyRingA.Id, (uint)reloadedQueue.ItemId);
+            Assert.NotEqual(legacyRingB.Id, legacyMapA.Id + legacyMapB.Id + 999999u);
+        }
+        finally
+        {
+            VillageTownService.ClockUtcSeconds = prevClock;
+            PlayerInventories.Forget(charA);
+            PlayerInventories.Forget(charB);
+            PlayerInventories.Forget(charHC);
+            AccountStash.Forget(account);
+            AccountStash.Forget(AccountStash.Key(account, otherLeague));
+            VillageTownService.Reset();
+            OperationsSubsystem.SetHost(OperationsSubsystem.DefaultHost);
+            if (prevLogic is not null) Program.SetGameLogic(prevLogic);
+            TestEnvironment.ReleaseOwnSaves();
+        }
+    }
 }

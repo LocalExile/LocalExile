@@ -339,6 +339,75 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
         return portalId is not null;
     }
 
+    public IReadOnlyList<InventoryItem> GetSharedInventoryItems(string account, string league, byte row, ItemCatalog catalog)
+    {
+        if (!VillageSharedInventories.IsSharedRow(row)) return [];
+        var state = StateFor(account, league);
+        lock (state.Gate)
+        {
+            var source = row == VillageSharedInventories.DisenchantRow ? state.DisenchantItems : state.MappingItems;
+            return VillageSharedInventories.DeserializeList(source, catalog);
+        }
+    }
+
+    public bool HasSharedInventoryItems(string account, string league, byte row)
+    {
+        if (!VillageSharedInventories.IsSharedRow(row)) return false;
+        var state = StateFor(account, league);
+        lock (state.Gate)
+            return (row == VillageSharedInventories.DisenchantRow ? state.DisenchantItems : state.MappingItems).Count > 0;
+    }
+
+    public T MutateSharedInventory<T>(
+        string account,
+        string league,
+        byte row,
+        ItemCatalog catalog,
+        Func<List<InventoryItem>, Func<uint>, (bool Changed, T Result)> mutate,
+        bool persistNow = true)
+    {
+        var state = StateFor(account, league);
+        var db = _dbOverride ?? Saves.Db;
+        lock (state.Gate)
+        {
+            var savedList = row == VillageSharedInventories.DisenchantRow ? state.DisenchantItems : state.MappingItems;
+            var beforeSaved = savedList.ToArray();
+            uint beforeNextId = state.NextSharedItemId;
+            var items = VillageSharedInventories.DeserializeList(savedList, catalog);
+            uint nextId = Math.Max(VillageSharedInventories.FirstSharedItemId, state.NextSharedItemId);
+            foreach (var it in items) if (it.Id >= nextId) nextId = it.Id + 1;
+
+            var (changed, result) = mutate(items, () => nextId++);
+            if (!changed) return result;
+
+            if (persistNow && db.InAtomic)
+            {
+                RestoreOnRollback(state, () =>
+                {
+                    savedList.Clear();
+                    savedList.AddRange(beforeSaved);
+                    state.NextSharedItemId = beforeNextId;
+                });
+            }
+
+            savedList.Clear();
+            savedList.AddRange(VillageSharedInventories.SerializeList(items, catalog.Mods));
+            state.NextSharedItemId = nextId;
+
+            if (persistNow)
+            {
+                VillageTownService.SaveLocked(state, _dbOverride);
+                _dirty.TryRemove(state.Scope, out _);
+            }
+            else
+            {
+                state.Dirty = true;
+                _dirty[state.Scope] = 1;
+            }
+            return result;
+        }
+    }
+
     /// <summary>
     /// <see cref="IVillageOreSink"/> entry point called by <c>MapOres</c> (all 6 ore/dust encounters + Refiner's Bargain).
     /// Updates the authoritative <see cref="VillageTownState"/> + SQLite and pushes a live sync when applicable.
