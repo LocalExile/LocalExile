@@ -16,6 +16,8 @@ internal static class VoidstoneRewards
     {
         var player = roll.Player;
         if (global::Game.MapRunOf(player) is not { Atlas: true, Area.Tier: > 0 } run
+            || AtlasProgress.OfArea(run.Area.Id) is not { IsNormalMap: true, RequiresSpecificItem: false }
+            || ValdoMaps.InValdoMap(player)
             || !(run.Mods.ContentFlags.Contains(MapInfluence.OriginatorVoidstoneRewards)
                 || player.Character.LeagueQuestFlags.Contains(MemoryTears.LqfDreadDefeated))) return;
         roll.Changes.Add((drop, random) =>
