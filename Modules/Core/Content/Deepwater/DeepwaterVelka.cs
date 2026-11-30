@@ -1454,6 +1454,7 @@ public static partial class DeepwaterVelka
                 memberDrops.Add(new(ItemCatalog.Create(allflameType) with { ItemLevel = (byte)level }, allflameType));
 
             if (scriptureType is not null
+                && DeepwaterUpgrades.VesperAwake(member)
                 && !HasLeagueFlag(member, UpgradePiece5TurnedInLeagueFlag)
                 && !ClientHasQuestFlag(member, HaveUpgradePiece5Flag)
                 && !CarriesHash(member, scriptureHash))
