@@ -5,6 +5,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Soul Splitting grants level 20 Summon Dark Effigy. Casting costs 50% of maximum Life. The effigy scales with the
+  caster's level and diverts enemy hits between both Life pools while tethered.
+- Black Mass and The Selfish Shepherd grant Affliction. Eligible owned minions take increasing physical damage
+  over time, feed the owner's Life regeneration, and burst at one fifth Life. Foul Pact grants them Onslaught.
 - Bloodthirst uses the shared Low Life condition for added physical weapon damage and its quality bonus.
 - Item Rarity and Item Quantity on degeneration deaths follow the oldest active effect among ignite, bleed, poison,
   Decay, Contagion, Essence Drain, damage auras and the ground from Caustic Arrow, Cold Snap, Creeping Frost, Vortex,
@@ -12,12 +16,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   Soulrend and Pestilent Strike also participate.
 - Decay applies from supported hits and deals chaos damage over time for eight seconds. Repeated hits refresh it.
 - Innervate grants timed global added lightning damage when a supported hit kills a shocked enemy.
+- The Sentinel's shield modifier doubles hits from compatible triggered socketed skills. Triple damage takes precedence.
 - Bonechill increases cold damage taken while its chill lasts. Supported chilling areas remove that bonus on leave.
 - Multistrike reselects targets for the player's repeat swings using the first aim and targets picked earlier.
 - Tawhoa's Felling triggers Tawhoa's Chosen from the active weapon on non-Vaal Slams and Strikes near an enemy.
   The mirage repeats the attack under the shared trigger cooldown.
 - Olroth's Volatile Runes triggers Ward Shatter from Ward available before the hit. Enervation slows hit monsters
   and stops their Life and Energy Shield recovery until it expires.
+- Velka's Tide Caller triggers Surging Torrent from elemental spell casts, with a delayed cold hit and Brine Ground.
+  Walking also leaves Brine Ground. Overlapping patches apply one buff or debuff per recipient.
+- The Vertex's item-granted support halves the Mana cost of its socketed gems. Mana reservation uses its own calculation.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
 - Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
   and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.
@@ -43,6 +51,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md), conditional critical policy.
 - Generic Rage (#281), including effective-Rage scaling (`rage_effect_+%`) for per-Rage attack speed (Crave the Slaughter), armour, movement speed and stun threshold. Docs: [26](../docs/protocol/26-rage.md).
 - Berserk requires and drains Rage, scales its effects, and holds its cooldown until the buff ends.
+- Unbound Avatar consumes 100 Unbound Fury. Its 500 ms base cooldown starts when the ten-second buff ends.
 - Withering Step grants Elusive and Phasing, Withers each enemy once per use, and holds Blink recovery while active.
 - Plague Bearer displays its stored value in the native buff. Infection damage and drain use the value at the start
   of infection. It returns to incubation when depleted.
@@ -139,6 +148,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Player curses (monster, strongbox, Harbinger, Doedre pillar, and map hexes) deduplicate per curse type so only the
   strongest active source applies; Temporal Chains uses its buff row, enforces the -75% action-speed cap and
   unaffected-by-Temporal-Chains protections, and updates walk speed on stat publication and removal.
+- Shackles of the Wretched reflects applied socketed hexes from direct casts and triggers. Its Blasphemy hexes stay on enemies.
+- Rotblood Promise applies curse auras from its socket to the wearer while they are active, including when no enemy is nearby.
+- Fog of War uses compatible supports socketed in Kongming's Stratagem, including unlinked supports.
+- Horror, Hysteria and Delirium apply their socketed damage multipliers to player skills. Hysteria checks Low Life.
 - Linked spells resolve offline. See [linked spells](../docs/protocol/25-gem-supports.md#native-linked-spell-payloads).
 - Mark Mastery blinds around the live marked enemy in offline tests, using the server's 35-cell nearby blind reach.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
@@ -152,6 +165,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Summoned followers stop pathless walk orders and retry when a route becomes available.
 - Spell-totem summons keep their minion identity instead of inheriting their summoning skill's totem flags.
+- The Crustacean's Call applies Crab Totem Support's damage penalty to hits, damaging ailments, and skill damage over time. Crab totems
+  path toward enemies before casting when the spell needs a closer or clear position.
 - Held summon casts each raise their minion: the next cast or a walk does not cancel a cast whose mana was paid.
 - Righteous Fire's enemy burn with linked supports, plus spell damage scaling for Arcane Devotion.
   Docs: [11](../docs/protocol/11-skills.md) §12.

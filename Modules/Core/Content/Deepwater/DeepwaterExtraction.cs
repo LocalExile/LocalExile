@@ -35,6 +35,9 @@ internal static class DeepwaterExtraction
         public bool Retired { get; set; }
         /// <summary>A Voyage's entry capsule beside the start Bathysphere: it can only call the Bathysphere (the wiki).</summary>
         public bool Entry { get; init; }
+        /// <summary>A Bathysphere whose hatch opened when it became usable (its <c>open</c> clip), and one that is closing
+        /// for the ride up.</summary>
+        public bool HatchOpen, Closing;
         public string Name => Entry ? "entry capsule" : Kind.ToString();
         public string Type => Kind switch
         {
@@ -60,6 +63,14 @@ internal static class DeepwaterExtraction
     const string CollectionChest = "Metadata/Terrain/Leagues/Deepwater/Objects/CollectionChest";
     const string LootSpiralMarker = "Metadata/Terrain/Leagues/Deepwater/Objects/LootSpiralMarker";
     const string Sulphur = "Metadata/Items/Currency/CurrencyDeepwater";
+    /// <summary>MainBathysphere01.ao's rig (MainBathyspheres/rig.amd, clips in file order): <c>close</c> 0 (1666 ms:
+    /// HatchCreak, HatchClose, HatchSpin), <c>land_01</c> 7 (1666 ms), <c>open</c> 8 (1666 ms: steam, HatchOpen, its light,
+    /// the <c>blast</c> event). ExtractionObject.ot has no state hook for <c>open</c> or <c>close</c>, so only the server
+    /// plays them: <c>open</c> once the Bathysphere can be used (after <c>land_01</c> for a called one), <c>close</c> at
+    /// the ride up, which waits for it. The .ao's <c>open_idle_01</c> (a looping view of <c>open</c>'s last frame) has no
+    /// clip index that is known, so the hatch is left as <c>open</c> ends (G: whether it holds open; check live).</summary>
+    const uint HatchCloseClip = 0, HatchOpenClip = 8;
+    const double HatchSeconds = 1.666, LandSeconds = 1.666;
 
     static Dictionary<string, StateMachineData?> States = [];
 
@@ -146,11 +157,34 @@ internal static class DeepwaterExtraction
             devices = [.. run.Devices];
             stage = run.Phase == DeepwaterRun.RunPhase.Descending && run.LandAt > 0 ? DropStage(run.DescentStart, now) : null;
         }
-        foreach (var device in devices) await Create(player, device, stage);
+        foreach (var device in devices)
+        {
+            await Create(player, device, stage);
+            // G: a hatch that opened before this entry opens again, as the clip's end pose has no create state.
+            if (device.HatchOpen && !device.Closing) await PlayHatch(player, device, open: true);
+        }
         if (run.Phase == DeepwaterRun.RunPhase.Descending && run.LandAt > now)
             await PlayerOf(player).Send(InstanceTimers.CountdownTimer((uint)Math.Max(1, Math.Ceiling(run.LandAt - now))),
                 $"0x0162 countdown timer: {Math.Max(1, Math.Ceiling(run.LandAt - now)):0} s (Bathysphere descent)");
         if (run.DeckChest != 0) await ShowDeckChest(player, run);
+    }
+
+    static Task PlayHatch(Player player, Device device, bool open) =>
+        global::Game.SendWorldRecord(PlayerOf(player), device.Id, InstanceProtocol.AnimationUpdate(device.Id, 0, open ? HatchOpenClip : HatchCloseClip, 1),
+            $"0x01b2 Allflame Bathysphere 0x{device.Id:x} hatch {(open ? "opens" : "closes")}");
+
+    /// <summary>The Bathysphere that can be used now (a Chart's start one, a Voyage's called one once landed) opens its
+    /// hatch on every member's connection; once per Bathysphere.</summary>
+    public static async Task OpenHatch(Player player, DeepwaterRun run)
+    {
+        Device? device;
+        lock (run.Gate)
+        {
+            device = run.Devices.LastOrDefault(d => d.Kind == Kind.Bathysphere && !d.Retired && (run.Voyage ? d.Landed == 1 : d.Landed == 2));
+            if (device is null || device.HatchOpen || run.Phase == DeepwaterRun.RunPhase.Ended) return;
+            device.HatchOpen = true;
+        }
+        foreach (var member in DeepwaterLoot.Members(player)) await PlayHatch(member, device, open: true);
     }
 
     static async Task Transition(Player player, Device device)
@@ -237,9 +271,28 @@ internal static class DeepwaterExtraction
         switch (device.Kind)
         {
             case Kind.Bathysphere:
-                module.Log($"{modPlayer.Character} <= 0x0024 Allflame Bathysphere 0x{device.Id:x}: ride up");
-                await End(module, player, run, backup: false);
+            {
+                bool closing;
+                lock (run.Gate)
+                {
+                    closing = device.Closing;
+                    device.Closing = true;
+                }
+                if (closing)
+                {
+                    await DeepwaterLoot.EndAction(player);
+                    return true;
+                }
+                // The hatch closes behind the riders, then they go up (G: the real server's hold is unknown; the clip's
+                // length here). The run ends at the teleport, so a death within the hold still fails it.
+                module.Log($"{modPlayer.Character} <= 0x0024 Allflame Bathysphere 0x{device.Id:x}: ride up after the hatch closes");
+                foreach (var member in DeepwaterLoot.Members(player)) await PlayHatch(member, device, open: false);
+                var rider = player;
+                var instance = player.Instance;
+                run.After(arrivedAt + HatchSeconds, ticking =>
+                    End(module, !rider.Closed && !rider.LeavingArea && rider.Instance == instance ? rider : ticking, run, backup: false));
                 break;
+            }
             case Kind.Backup:
                 lock (run.Gate)
                 {
@@ -531,11 +584,13 @@ internal static class DeepwaterExtraction
             }
             // The light at the capsule holds (G: the lanterns of its cell and any lighting it); the others collapse.
             var cell = run.Board.CellAt((capsule.X, capsule.Y));
-            await DeepwaterCollapse.Start(module, player, run, l =>
+            if (await DeepwaterCollapse.Start(module, player, run, l =>
             {
                 long dx = l.X - capsule.X, dy = l.Y - capsule.Y;
                 return !(cell is not null && cell.Contains((l.X, l.Y)) || dx * dx + dy * dy <= (long)DeepwaterConstants.BaseLanternRadius * DeepwaterConstants.BaseLanternRadius);
-            }, null);
+            }, null))
+                // Valerie's warning, as at a Chart's collapse (lantern.ot LanternShrinkDialogueSubsequent).
+                foreach (var member in DeepwaterLoot.Members(player)) await DeepwaterSpeech.LanternsShrinking(member, run);
         });
     }
 
@@ -569,6 +624,8 @@ internal static class DeepwaterExtraction
 
     static async Task SendCount(Player player)
     {
+        // Ruleset 171 is only in the encounter areas (03 §8); The Sovereign's CollectionChest has no count to follow.
+        if (!DeepwaterGrid.IsEncounter(PlayerOf(player).AreaId)) return;
         int count = ItemsOf(player).Items(CollectionRow).Count;
         if (DeepwaterRuleset.CollectionCount((uint)count) is { } message)
             await PlayerOf(player).Send(message, $"0x02c9 ruleset DeepwaterRules mode 4: collection {count} items");
@@ -626,6 +683,8 @@ internal static class DeepwaterExtraction
             await PlayerOf(member).Send(InstanceTimers.HideCountdownTimer(),
                 "0x0162 hide countdown timer (Bathysphere landed)");
         }
+        // The hatch opens once land_01 is over.
+        run.After(now + LandSeconds, ticking => OpenHatch(ticking, run));
     }
 
     // ---- the ends ----

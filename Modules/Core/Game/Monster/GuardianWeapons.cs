@@ -46,16 +46,21 @@ public static partial class Game
         }
     }
 
-    static async Task GuardianWeaponsTick(Player player)
+    static Task GuardianWeaponsTick(Player player)
     {
-        if (!PendingGuardianWeapons.TryGetValue(player, out var queue)) return;
+        if (!PendingGuardianWeapons.TryGetValue(player, out var queue)) return Task.CompletedTask;
         GuardianWeaponSummon[] pending;
         using (ProjectileMutation(player, advance: false))
         {
-            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || queue.Count == 0) return;
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || queue.Count == 0) return Task.CompletedTask;
             pending = [.. queue];
             queue.Clear();
         }
+        return SummonGuardianWeapons(player, pending);
+    }
+
+    static async Task SummonGuardianWeapons(Player player, GuardianWeaponSummon[] pending)
+    {
         foreach (var request in pending)
         {
             bool Current() => CurrentGameWork && player.ProjectileActive(request.Epoch)

@@ -23,6 +23,11 @@ public static partial class Game
             orderKey: orderKey, checkpoint: checkpoint);
     }
 
+    /// <summary>Plays <paramref name="art"/> once at <paramref name="at"/>, drawn <paramref name="radius"/> cells wide:
+    /// an area a server-run actor's hit makes there, which the client does not predict for it.</summary>
+    public static void PresentAreaImpact(Player player, string art, (int X, int Y) from, (int X, int Y) at, double radius) =>
+        ProjectilesFor(player).Enqueue(() => PresentMeleeImpact(player, art, from, at, AreaArtScale(radius, art)));
+
     static async Task PresentMeleeImpact(Player player, string art, (int X, int Y) from, (int X, int Y) at, float scale = 1)
     {
         var session = ProjectilesFor(player);

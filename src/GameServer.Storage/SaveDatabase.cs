@@ -28,6 +28,7 @@ public sealed class SaveDatabase : IDisposable
     List<Action>? _undo;
     long _ended;
     SqliteCommand? _dataVersion;
+    SqliteCommand? _preparedRead;
 
     /// <summary>The characters database.</summary>
     public string Path { get; }
@@ -322,6 +323,38 @@ public sealed class SaveDatabase : IDisposable
         lock (_gate) return read();
     }
 
+    /// <summary>Runs a read under the connection lock and retains one prepared statement batch for repeated queries.</summary>
+    public T ReadPrepared<T>(string sql, Func<SqliteDataReader, T> read, params (string Name, object Value)[] parameters)
+    {
+        lock (_gate)
+        {
+            if (_inAtomic && _tx is null) _tx = _db.BeginTransaction();
+            var command = _preparedRead ?? _db.CreateCommand();
+            _preparedRead = null; // A nested read needs its own command while this reader is open.
+            try
+            {
+                command.Transaction = _tx;
+                bool prepare = command.CommandText != sql;
+                if (prepare) command.CommandText = sql;
+                foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
+                if (prepare) command.Prepare();
+
+                T result;
+                using (var reader = command.ExecuteReader()) result = read(reader);
+                command.Parameters.Clear();
+                command.Transaction = null;
+                _preparedRead?.Dispose();
+                _preparedRead = command;
+                return result;
+            }
+            catch
+            {
+                command.Dispose();
+                throw;
+            }
+        }
+    }
+
     /// <summary>A command on the connection, in the current transaction. Use it under <see cref="Read{T}"/> or
     /// <see cref="Atomically{T}"/>, which hold the connection's lock.</summary>
     public SqliteCommand Command(string sql, params (string Name, object Value)[] parameters)
@@ -343,6 +376,7 @@ public sealed class SaveDatabase : IDisposable
         lock (_gate)
         {
             _dataVersion?.Dispose();
+            _preparedRead?.Dispose();
             _db.Dispose();
         }
     }

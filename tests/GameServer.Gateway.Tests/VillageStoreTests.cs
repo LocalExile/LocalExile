@@ -45,6 +45,19 @@ public sealed class VillageStoreTests
             long updatedDust = VillageStore.AddResource(db, "alice", "Standard", 20, 500);
             Assert.Equal(10_000, updatedDust);
 
+            // Reusing the reader must still see a commit on another connection and writes in the current transaction.
+            using (var other = new SaveDatabase(db.Path))
+                VillageStore.AddResource(other, "alice", "Standard", 20, 7);
+            long ReadDust() => VillageStore.Load(db, "alice", "Standard")!.Resources.Single(r => r.ResourceId == 20).Amount;
+            Assert.Equal(10_007, ReadDust());
+            Assert.Throws<InvalidOperationException>(() => db.Atomically(() =>
+            {
+                VillageStore.AddResource(db, "alice", "Standard", 20, 1);
+                Assert.Equal(10_008, ReadDust());
+                throw new InvalidOperationException("undo resource grant");
+            }));
+            Assert.Equal(10_007, ReadDust());
+
             // Waypoint settings.json must parse cleanly with retail 3.29 defaults.
             string settingsPath = Path.Combine("Modules", "Core", "Content", "Settlers", "settings.json");
             var schema = ModSettings.Parse(File.ReadAllText(settingsPath));

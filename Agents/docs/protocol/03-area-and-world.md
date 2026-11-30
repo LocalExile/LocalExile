@@ -171,10 +171,10 @@ minimap marker inside the town outline). The character model is not visible yet.
 `u16 0x001f, u8 Rulesets.dat row, u32` (big-endian; the factories ignore it). Instance dispatcher 0x142150ae0 case 8 calls
 the instance's slot 8 (0x1415a6800), which builds the row's ruleset from the factory table and appends it to the
 instance's ruleset list, unless one of that row is already there; a row without a factory logs "Failed to create
-ruleset". The optional initial ruleset list in 0x1d precedes the world's creation. The WorldAreas `Ruleset` column is not read. Client code finds
+ruleset". The initial ruleset list in 0x1d is built after the level is generated and before 0x7d; retail lists its league encounters there. The WorldAreas `Ruleset` column is not read. Client code finds
 a ruleset in that list by its row: a Sacred Grove Extractor's label (0x140c87de0) looks up HarvestRules (row 105) once,
-when it turns targetable, and the client crashes later without it (live 2026-11-18). Send it after 0x7d: the
-HarvestRules constructor (0x14168d750) looks for the layout's `harvest_grid_anchor` point.
+when it turns targetable, and the client crashes later without it (live 2026-11-18). The
+HarvestRules constructor (0x14168d750) looks for the layout's `harvest_grid_anchor` point, which exists by then.
 
 S→C 0x2c9 (the ruleset's data) and C→S 0x2ca (its actions; The Sovereign's opcodes 0-9
 come from `0x14041b5d0` and its neighbours) share the layout `u16 id, u8 Rulesets row, compact-uint n, n bytes`
@@ -220,7 +220,7 @@ is no op 3. Adding a chart to the Voyage board sends nothing (`0x14041c610`): th
 |---|---|---|
 | 0 OpenMission | u8 n, n × u8: per board slot the chart's x in inventory 104, 0xff empty; n 4 (2 × 2, slot i = cell i) or 9 | the Voyage window's "Set Forth!" (`0x14041b5d0`), only when its validator `0x141fbeda0` passes |
 | 1 Open1x1Mission | – | the Chart window's "Descend" (`0x14040cea0`): needs an identified chart in 103 and room in 104 (ClientStrings 8466, 8426) |
-| 2 DoCraft | u32 LE currencyInvId, u32 LE currencyItemId | Vesper's Allflame Crafting (`0x140412df0`): target item is read from inventory 105 (omitted for Changeling's Ducat); outputs go into inventory 106 and the four `GhostflameCraftingOutput` `HeistRewardDisplay` vats (`0x141eb4120`: u8 hasPrimary, u8 hasSecondary, raw Item.Payload() × present, i32 LE openAttempts) |
+| 2 DoCraft | u32 LE currencyInvId, u32 LE currencyItemId | Vesper's Allflame Crafting (`0x140412df0`): target item is read from inventory 105 (omitted for Changeling's Ducat); outputs go into inventory 106 and the four `GhostflameCraftingOutput` `HeistRewardDisplay` vats (`0x141eb4120`: u8 hasPrimary, u8 hasSecondary, raw Item.Payload() × present, i32 LE openAttempts; the same reader is the component's 0x2bc reader, so `InstanceEntities.RewardDisplayUpdate` changes the item or the crack in place: the crack effect shows while 0 < openAttempts < `required_open_attempts`) |
 | 4 MoveStoredChart | u8 from, u8 to | a drag inside 104 (`0x140414530`) |
 | 5 RotateStoredChart | u8 x in 104 | a right click on a stored chart or a board slot (`0x140413f10`, `0x14041c3b0`); the client leaves the item alone, so the server turns the chart's rotation ([13](13-items.md) §2) and resends it |
 | 6 DeleteStoredChart | u8 x in 104 | `0x140419390` from a callback (a confirm, M) |

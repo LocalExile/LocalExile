@@ -207,6 +207,17 @@ public static class MercenaryTables
     public static double SpawnWeight(Class kind, IReadOnlyDictionary<uint, int> stats) =>
         kind.SpawnChanceStats.Aggregate(1.0, (w, key) => stats.GetValueOrDefault(key) is int x and not 0 ? w * Math.Max(0, 100 + x) / 100.0 : w);
 
+    /// <summary>Which of its build's skill lists a GrantedEffects row comes from: 1 for <c>Skills1</c> (the build's main
+    /// skills, always rolled), 2 for <c>Skills2</c>, 3 for <c>Skills3</c> (the secondary pools), 4 when it is in none.
+    /// The panel lists them in that order.</summary>
+    public static int SkillTier(Build build, int grantedEffect)
+    {
+        if (!BuildSkillsData.TryGetValue(build.Row, out var listed)) return 4;
+        bool In(int[] rows) => rows.Any(r => SkillRowsData.TryGetValue(r, out var s)
+            && (s.GrantedEffect == grantedEffect || s.EncounterGrantedEffect == grantedEffect));
+        return In(listed.Skills1) ? 1 : In(listed.Skills2) ? 2 : In(listed.Skills3) ? 3 : 4;
+    }
+
     /// <summary>The GrantedEffects rows a mercenary of this build fights with.</summary>
     public static IReadOnlyList<int> SkillsOf(Build build, int level, Random rng, bool encounter = true)
     {
