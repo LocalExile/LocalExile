@@ -11,19 +11,6 @@ public static partial class Game
         GolemState.Golem Guardian, Item Weapon, (int X, int Y) Position, int Epoch);
     static readonly RuleTable<Player, Queue<GuardianWeaponSummon>> PendingGuardianWeapons = new();
 
-    static long GuardianWeaponDamageIncrease(Player player, GolemState.Golem guardian, IReadOnlyDictionary<uint, int> stats)
-    {
-        if (guardian.Definition.Kind != "AnimatedGuardian"
-            || GolemStat(stats, Stat.AnimateGuardianDamagePlusPctPerAnimatedWeapon) is not (not 0 and var perWeapon))
-            return 0;
-        int active = 0;
-        foreach (var minion in player.Summons.Fighters.Values)
-            if (minion.Definition.Kind is ("AnimatedWeapon" or "VaalAnimatedWeapon")
-                && minion.Monster is { Dead: false, Life: > 0 })
-                active++;
-        return (long)perWeapon * active;
-    }
-
     static int? AnimatedMinionSplashPenalty(GolemState.Golem fighter) =>
         fighter.Definition.Kind is "AnimatedGuardian" or "AnimatedWeapon" or "VaalAnimatedWeapon"
         && GolemStat(fighter.Player, Stat.AnimatedMinionsMeleeSplash) != 0

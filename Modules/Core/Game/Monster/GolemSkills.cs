@@ -81,8 +81,6 @@ public static partial class Game
         GolemOwnerResistances? ownerResistances = null)
     {
         var values = new Dictionary<uint, int>(golem.InheritedMods.Effects.Stats);
-        if (GuardianWeaponDamageIncrease(player, golem, playerStats) is long increase and not 0)
-            values[Stat.DamagePlusPct] = ActorScale.Saturate(values.GetValueOrDefault(Stat.DamagePlusPct) + increase);
         foreach (var (key, value) in playerStats)
         {
             string name = Stats.Name(key);
@@ -455,6 +453,16 @@ public static partial class Game
         return (int)Math.Min(int.MaxValue, (long)localShield * percent / 100);
     }
 
+    static int GuardianAnimatedWeaponDamage(Player player, GolemState.Golem guardian, IReadOnlyDictionary<uint, int> playerStats)
+    {
+        if (guardian.Definition.Kind != "AnimatedGuardian") return 0;
+        int perWeapon = playerStats.GetValueOrDefault(Stat.AnimateGuardianDamagePlusPctPerAnimatedWeapon);
+        if (perWeapon == 0) return 0;
+        int weapons = player.Summons.Fighters.Values.Count(minion =>
+            (minion.Definition.Kind is "AnimatedWeapon" or "VaalAnimatedWeapon") && !minion.Monster.Dead && minion.Monster.Life > 0);
+        return ActorScale.Saturate((long)perWeapon * weapons);
+    }
+
     public static IReadOnlyList<GolemState.Ability> GolemAbilities(Player player, MonsterCatalog.Variety variety, byte level,
         GolemState.Golem golem, IReadOnlyDictionary<uint, int> playerStats, DamageType element) =>
         GolemAbilities(player, variety, level, golem, playerStats, at: null, prismatic: element);
@@ -468,6 +476,7 @@ public static partial class Game
         double now = at ?? AreaTime(player);
         var mods = GolemModifiers(player, golem, playerStats, now, ownerResistances).Effects;
         int shieldChaos = SkeletonShieldChaos(player, golem, playerStats);
+        int animatedWeaponDamage = GuardianAnimatedWeaponDamage(player, golem, playerStats);
         bool avatarOfFire = golem.Definition.Kind switch
         {
             "Skeleton" or "VaalSkeleton" => GolemStat(playerStats, Stat.SummonedSkeletonsHaveAvatarOfFire) != 0,
@@ -634,7 +643,7 @@ public static partial class Game
                     if (effect == ElementalHitCloneShot && path.Type != prismatic) continue;
                     if (DamageStats.Prohibited(path.Type, DamageStat, attack: !spell)
                         || GemSupportDamage.Prohibited(path.Type, supportStats)) continue;
-                    double increase = (double)mods[Stat.DamagePlusPct]
+                    double increase = (double)mods[Stat.DamagePlusPct] + animatedWeaponDamage
                         + (spell ? mods[Stat.SpellDamagePlusPct] : mods[Stat.AttackDamagePlusPct])
                         + (Raw(Stat.IsAreaDamage) != 0 ? mods[Stat.AreaDamagePlusPct] : 0);
                     if (projectileSkill && IsBeastCompanionKind(golem.Definition.Kind))
@@ -866,7 +875,6 @@ public static partial class Game
         hash.Add(PlaguebringerArea(player, playerStats, now));
         hash.Add(MinionPhysicalFromHelmet(player, playerStats));
         hash.Add(MinionHeraldCount(player, playerStats));
-        hash.Add(GuardianWeaponDamageIncrease(player, golem, playerStats));
         hash.Add(PresentMinionDevouredSoulsLocked(player, golem, now));
         hash.Add(FreshMeatActive(golem, now));
         hash.Add(ExemplarAttackCriticals(player, golem, now));
@@ -884,6 +892,7 @@ public static partial class Game
         hash.Add(NecromanticShield(player, playerStats));
         hash.Add(MinionOwnerAttackCritical(player, playerStats));
         hash.Add(SharedMinionStrength(playerStats));
+        hash.Add(GuardianAnimatedWeaponDamage(player, golem, playerStats));
         if (golem.Definition.Kind == "HolyRelic")
             hash.Add(GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct));
         if (golem.Definition.Kind == "RagingSpirit")
