@@ -137,22 +137,13 @@ static class RitualWire
     /// u32 BE tribute, u8 rerollsUsed, u8 count, count × (u32 BE itemId, u16 BE buyCost, u16 BE originalCost, u8 flag),
     /// u8 totalAltars, u8 completedAltars. Rows MUST be sorted ascending by ItemId (binary searched by 0x140320c60).</summary>
     public static byte[] Favours(int tribute, int rerollsUsed,
-        IReadOnlyList<(uint Id, ushort BuyCost, ushort OriginalCost, byte Flag)> rows, int altars, int done)
-    {
-        int count = Math.Min(rows.Count, byte.MaxValue);
-        InstanceRulesets.RitualHudEntry[]? entries = count == 0 ? null : new InstanceRulesets.RitualHudEntry[count];
-        for (int i = 0; i < count; i++)
-        {
-            var (id, buy, orig, flag) = rows[i];
-            entries![i] = new(id, buy, orig, flag);
-        }
-        return InstanceRulesets.RitualHudStatus(
+        IReadOnlyList<(uint Id, ushort BuyCost, ushort OriginalCost, byte Flag)> rows, int altars, int done) =>
+        InstanceRulesets.RitualHudStatus(
             (uint)Math.Max(0, tribute),
             (byte)Math.Clamp(rerollsUsed, 0, byte.MaxValue),
             (byte)Math.Clamp(altars, 0, byte.MaxValue),
             (byte)Math.Clamp(done, 0, byte.MaxValue),
-            entries);
-    }
+            rows);
 
     public static byte[] Favours(int tribute, IReadOnlyList<(uint Id, ushort BuyCost, ushort OriginalCost, byte Flag)> rows, int altars, int done) =>
         Favours(tribute, 0, rows, altars, done);
