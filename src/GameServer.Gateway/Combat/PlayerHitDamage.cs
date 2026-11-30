@@ -135,6 +135,7 @@ public static class PlayerHitDamage
         if (get(Stat.HierophantPassiveDamagePlusPctFinalPerTotem) is var perTotem and not 0)
             result = result.Scale(Math.Max(0, 1 + (double)perTotem * get(Stat.NumberOfActiveTotems) / 100));
         // Aspect of Carnage (Berserker 40% / Ascendant 15%): "X% more Damage".
+        if (DamageStats.HeraldOfTheHiveMore(get) is var hiveMore and not 1) result = result.Scale(hiveMore);
         if (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
             result = result.Scale(Math.Max(0, 1 + berserkerMore / 100.0));
         // Trickster Polymath: "3% more Damage for each different type of Mastery you have Allocated" (1% Ascendant).

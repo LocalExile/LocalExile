@@ -392,8 +392,14 @@ public sealed partial class UniqueCatalog
         if (!RollEncounterModifiers(definition, random, mods)) return null;
         if (ForbiddenJewels.Is(definition.Name)) ForbiddenJewels.Apply(mods, items.Mods, definition.CreationVariant, random);
         item = item with { Mods = mods };
-        if (definition.Name.Equals("Tabula Rasa", StringComparison.OrdinalIgnoreCase)
-            && definition.BaseTypeId == "Metadata/Items/Armours/BodyArmours/BodyInt1")
+        return WithUniqueSockets(item, type, items, random);
+    }
+
+    public static Item WithUniqueSockets(Item item, ItemCatalog.BaseType type, ItemCatalog items, Random random,
+        bool fixedOnly = false)
+    {
+        if (item.Rarity == ItemRarity.Unique && type.Id == "Metadata/Items/Armours/BodyArmours/BodyInt1"
+            && !item.Mods.Any(m => m.Section == ModSection.Explicit))
             return item with
             {
                 Sockets = Enumerable.Range(0, 6).Select(_ => new ItemSocket(SocketColour.White)).ToArray(),
@@ -452,6 +458,7 @@ public sealed partial class UniqueCatalog
         }
         if (local.Keys.Any(id => id is Stat.LocalHasXSockets or Stat.LocalAllSocketsAreWhite
             or Stat.LocalHasXAbyssSockets or Stat.LocalCannotHaveNonAbyssalSockets)) return item;
+        if (fixedOnly) return item;
         var (sockets, links) = items.DefaultSockets(type, item.ItemLevel, item.Quality, random, noWhite);
         return item with { Sockets = sockets, Links = links };
     }

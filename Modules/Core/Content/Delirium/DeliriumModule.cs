@@ -107,6 +107,7 @@ public sealed partial class DeliriumModule : IModule
     {
         AfflictionRuleset.LoadGameData();
         DeliriumScarabs.Load();
+        LoadRewardData();
     }
 
     public void Load(IModuleContext module)
@@ -118,6 +119,13 @@ public sealed partial class DeliriumModule : IModule
         GameEvents.MapOpening.Add(module.Manifest.Id, request => SimulacrumRules.Resolve(request, global::Game.AreaRng(request.Player)));
         GameEvents.MapOpening.Add(module.Manifest.Id, DeliriumScarabs.Opening);
         GameEvents.GroundItemPreparing.Add(module.Manifest.Id, DeliriumScarabs.Prepare);
+        GameEvents.ItemCurrencyEffect.Add(module.Manifest.Id, (player, type) =>
+        {
+            var catalog = global::Game.ItemsFor(player);
+            return DeliriumScarabs.IsDeliriumOrb(catalog, type)
+                ? (target, _) => DeliriumScarabs.ApplyOrb(target, catalog, type)
+                : null;
+        });
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, mirror.QuestFlags);
         InstanceEvents.TerrainPluginStates.Add(module.Manifest.Id, DeliriumMirrorEncounter.PlanTerrain);
         GameEvents.AreaRuleset.Add(module.Manifest.Id, player =>

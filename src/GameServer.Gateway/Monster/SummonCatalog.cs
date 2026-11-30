@@ -113,7 +113,10 @@ public sealed class SummonedMinions
     public readonly Dictionary<uint, SummonCatalog.Definition> Definitions = [];
     public readonly Dictionary<uint, GameServer.Core.Protocol.Instance.Item> Weapons = [];
     public sealed record Offering(string Effect, double Until, ushort Buff, ushort Source,
-        Dictionary<uint, int> Stats, Dictionary<uint, int> BaseStats, int EffectIncrease);
+        Dictionary<uint, int> Stats, Dictionary<uint, int> BaseStats, int EffectIncrease)
+    {
+        public bool AlsoAffectsOwner { get; init; }
+    }
     public readonly List<Offering> Offerings = [];
     public Dictionary<uint, int> PlayerOfferingStats = [];
     public readonly Dictionary<ushort, (Offering Offering, ushort Instance)> PlayerOfferingBuffs = [];

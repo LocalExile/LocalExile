@@ -5,6 +5,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- The Whispering Ice grants Icestorm. Intelligence scales its cold damage and duration. Impacts create chilled ground,
+  and a ninth storm replaces the oldest. Spell totems, traps and mines deliver the same storm.
+- Gifts from Above and Replica Gifts from Above trigger level 10 Consecrate at the player's position on an enemy critical hit, with a shared five-second base cooldown.
+- The Rippling Thoughts and The Surging Thoughts trigger Storm Cascade on attack use. The six lightning bursts
+  share a 250 ms base cooldown when both swords are equipped.
+- The Queen's Hunger triggers Bone, Flesh and Spirit Offering in sequence at five-second intervals. Offerings
+  from the armour affect both the wearer and their minions.
+- Relic of the Pact grants Blood Sacrament. It reserves Life in stages while channelled and releases a physical nova whose radius and damage scale with the Life reserved.
 - Black Zenith's socketed projectile spells gain hit damage, shorter skill duration, and an added cooldown.
   Triggered spells respect it, and a direct channel starts recovery when it ends.
 - Soul Splitting grants level 20 Summon Dark Effigy. Casting costs 50% of maximum Life. The effigy scales with the
@@ -37,6 +45,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Velka's Tide Caller triggers Surging Torrent from elemental spell casts, with a delayed cold hit and Brine Ground.
   Walking also leaves Brine Ground. Overlapping patches apply one buff or debuff per recipient.
 - The Vertex's item-granted support halves the Mana cost of its socketed gems. Mana reservation uses its own calculation.
+- The Hungry Loop consumes up to four distinct uncorrupted supports when they reach their natural maximum through
+  either gem level-up action. The learned supports persist and apply to the ring's socketed skill at native level and zero quality.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
 - Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
   and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.
@@ -528,6 +538,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   a Warp that uses the weapon’s hit, the spell’s cost and its built-in trigger cooldown. The legacy grant casts manually.
   Bodyswap selects a corpse first on an untargeted cast and uses the explicit valid target when selected.
   Both ends deal spell damage and a consumed corpse adds a separate fire hit.
+- The Runesmithing fire enchantment triggers socketed fire spells from hits by its weapon. Seven Teachings triggers
+  socketed spells from unarmed melee critical strikes. Both cycle eligible sockets and pay each spell’s cost.
+- Festering Resentment adds its rolled spell block chance in the active off hand.
+- The triggered spell poison modifiers shared by Festering Resentment and the Reliquarian apply on projectile and area
+  spell hits. They grant guaranteed poison and allow other damage types to contribute independently.
 - Misty Reflection backs away from the aim and leaves a taunting copy. A hostile hit or damaging ailment that kills
   the copy applies its four-second area debuff. The copy wears the player's equipment and uses the native mist visual.
 - Instant skills, shared Blink and Guard cooldowns (a guard skill cast from the bar as well as one a trigger releases),
@@ -541,6 +556,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `Frostblink of Wintry Blast` (`FrostblinkAltX`) teleports at cast contact with 32/42-cell IceDash clamping, hits both
   ends at 20 base radius without chilled ground, scales hit damage per 5% target chill and removes chill on hit
   (verified live).
+  Legacy Star of Wraeclast grants Illusory Warp, which leaves chilled ground at both ends of a cast and checks
+  layer-1 sight before spending mana or cooldown. Newly generated amulets grant Frostblink.
   Royale Frostblink uses its own cooldown and recovery values, and Royale Dash respects attack-in-place reversal.
   Quickstep crosses terrain with clear sight, stops short of enemies and applies its Presence-based recovery on use.
   A guard's bar entry is held at the
@@ -584,6 +601,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Herald of Ash's on-kill explosion drawn at the burning's radius) and
   permanent spell buffs, including Mana-Infused Staff's fixed reservation and block wave and Spellslinger's linked
   reservations and wand triggers (several Spellslingers at once, each with its own buff).
+  Lost Unity grants Herald of the Hive, with its own reservation, per-Herald damage bonus and ailment-driven pulses.
   Docs: [11](../docs/protocol/11-skills.md) §13.
 - Animated equipment, including Self Reflection. Docs: [11](../docs/protocol/11-skills.md) Â§10h.
   Animated Guardian keeps its equipment on death and is unavailable in that non-hideout instance.

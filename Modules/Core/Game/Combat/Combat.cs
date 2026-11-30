@@ -1276,6 +1276,7 @@ public static partial class Game
         bool flicker = moves && SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action, flickers = false;
         bool ambush = SkillsFor(player).EffectId(gem.Effect) == AmbushEffect;
         bool ravenous = SkillsFor(player).EffectId(gem.Effect) == RavenousEffect;
+        bool illusoryWarp = SkillsFor(player).EffectId(gem.Effect) == IllusoryWarpEffect;
         var moveEffect = moves ? SkillsFor(player).EffectId(gem.Effect) : null;
         bool flameDash = IsFlameDashEffect(moveEffect);
         bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
@@ -1353,12 +1354,18 @@ public static partial class Game
                 double t = ProjectileWorldTime(player);
                 return FindAmbushTarget(player, gem.Effect, use.TargetId, m.Walk.Position(t), t) is not null
                     && CanPaySkillCost(player, use.SkillId);
-            } : ravenous ? () => FindRavenousCorpseLocked(player, default, use.TargetId) is not null : null);
+            } : ravenous ? () => FindRavenousCorpseLocked(player, default, use.TargetId) is not null
+                : illusoryWarp ? () =>
+                {
+                    double t = ProjectileWorldTime(player);
+                    return IllusoryWarpLanding(player, player.Walk.Position(t), m.Walk.Position(t)) is not null;
+                } : null);
         if (!admitted)
         {
             if (noFlickerTarget) await FlickerRefused(player, gem.Name!);
             else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
             else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
+            else if (illusoryWarp) await SendPlayerMana(player, "Illusory Warp: skill refused, cost back");
             return;
         }
         Action? startCharge = null;
@@ -2215,6 +2222,8 @@ public static partial class Game
         if (gem.Name is not null && !IsTotemSkill(player, skillId)
             && IsLightningWarpEffect(SkillsFor(player).EffectId(gem.Effect)))
             return CompleteSupportedUse(ScheduleLightningWarp(player, gem, to, Current, criticalRoll, vaalUse?.PactDamageMore ?? 1));
+        if (gem.Name is not null && spellCastMs is int warpCast && SkillsFor(player).EffectId(gem.Effect) == IllusoryWarpEffect)
+            return CompleteSupportedUse(ScheduleIllusoryWarp(player, skillId, gem.Effect, to, warpCast, swingAt, Current));
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == MistyReflectionEffect)
             return CompleteSupportedUse(movedByCast && await CreateMistyReflection(player, skillId, from, TotemPlacementCurrent));
         if (corporealTarget is { } body && spellCastMs is int corporealCast)
@@ -3033,7 +3042,7 @@ public static partial class Game
         // Storm Call sets a marker at every landing (each repeat and cascade area) that strikes later (StormCall.cs).
         bool stormCall = IsStormCall(SkillsFor(player).EffectId(gem.Effect));
         var timedAreaCast = TimedAreaSpellEffect(SkillsFor(player).EffectId(gem.Effect)) ? CastMs(player, gem.Effect, skillId) : null;
-        var firestorm = IsFirestorm(player, gem.Effect) && CastMs(player, gem.Effect, skillId) is int stormCast
+        var fallingStorm = IsFallingStorm(player, gem.Effect) && CastMs(player, gem.Effect, skillId) is int stormCast
             ? (Session: ProjectilesFor(player), Cast: stormCast) : ((ProjectileSession Session, int Cast)?)null;
         bool CanReleaseTimedSpell() => cooldownUse?.Current(player) ?? (actionToken is null || player.ActionCount == actionToken);
         if (doubleStrikePairs is { } pairs) return PlayDoubleStrikePairs(pairs);
@@ -3157,12 +3166,12 @@ public static partial class Game
                     session.ScheduleTimedAreaSpell(gem, area, 0, windup, sequence, CanReleaseTimedSpell, criticalRoll, sacrifice, more, repeat);
                 continue;
             }
-            if (firestorm is { } storm)
+            if (fallingStorm is { } storm)
             {
                 double windup = sealDelay + storm.Cast / 1000d
                     * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
                 foreach (var area in cascadeAreas.Prepend(to))
-                    storm.Session.ScheduleFirestorm(gem, area, windup, CanReleaseTimedSpell, sacrifice, criticalRoll, repeat, more);
+                    storm.Session.ScheduleFallingStorm(gem, area, windup, CanReleaseTimedSpell, sacrifice, criticalRoll, repeat, more);
                 continue;
             }
             if (stormCall)

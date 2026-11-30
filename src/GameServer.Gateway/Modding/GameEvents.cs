@@ -826,6 +826,8 @@ public static class GameEvents
     /// <summary>A currency orb is about to craft a target item: return a replacement crafted item to override the default roll,
     /// or null to leave the default crafting roll unchanged.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, Random, Task<Item?>>> CurrencyCrafting = new();
+    /// <summary>Finds a module's item currency effect. The returned calculation must be free of side effects so preview and use agree.</summary>
+    public static readonly GameEvent<Func<Player, ItemCatalog.BaseType, Func<Item, Random, Item?>?>> ItemCurrencyEffect = new();
     /// <summary>A currency item applied to (or previewed via Hinekora's Lock on) a target item, carrying the full
     /// currency <see cref="Item"/> (for <see cref="Item.GemExperience"/> / <see cref="Item.ContentData"/>). Runs before
     /// vanilla corrupted-target gates so mods can handle custom currencies on corrupted items; stops once a subscriber
@@ -1113,6 +1115,18 @@ public static class GameEvents
             Item? answer = null;
             if (await GameEventOwners.Guard(owner, nameof(CurrencyCrafting), async () => answer = await run(player, target, currencyTypeHash, random)) && answer is not null)
                 return answer;
+        }
+        return null;
+    }
+
+    public static Func<Item, Random, Item?>? ResolveItemCurrencyEffect(Player player, ItemCatalog.BaseType type)
+    {
+        if (!ItemCurrencyEffect.Any) return null;
+        foreach (var (owner, run) in ItemCurrencyEffect.Subscribers(player))
+        {
+            Func<Item, Random, Item?>? effect = null;
+            if (GameEventOwners.Guard(owner, nameof(ItemCurrencyEffect), () => effect = run(player, type)) && effect is not null)
+                return effect;
         }
         return null;
     }
