@@ -1473,16 +1473,16 @@ public static partial class Game
                     ContactDamage(player, m, now, spider.Stats) with { AddedPhysical = addedPhysical });
             double targetMore = burningMorePct != 0 && BurningTarget(player, m, now)
                 ? Math.Max(0, 1 + burningMorePct / 100d) : 1;
+            var rolled = WithConditionalSupportDamageLocked(player, placed.Own, !spell, m,
+                profile.Hit.Scale(hitMore).Roll(AreaRng(player), extraRolls), now);
+            if (targetMore != 1) rolled = rolled.Scale(targetMore);
             if (morePerCurse != 0 && m.HasCurses)
             {
                 int curses = 0;
                 foreach (var activeCurse in m.Curses.All.Values)
                     if (now < activeCurse.Until) curses++;
-                targetMore *= Math.Max(0, 1 + morePerCurse * (long)curses / 100d);
+                if (curses > 0) rolled = rolled.Scale(Math.Max(0, 1 + morePerCurse * (long)curses / 100d));
             }
-            var rolled = WithConditionalSupportDamageLocked(player, placed.Own, !spell, m,
-                profile.Hit.Scale(hitMore).Roll(AreaRng(player), extraRolls), now);
-            if (targetMore != 1) rolled = rolled.Scale(targetMore);
             if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
             var hex = hexblast ? HexblastHex(m, now) : null;
             if (hex is not null)

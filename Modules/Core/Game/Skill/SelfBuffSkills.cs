@@ -351,7 +351,8 @@ public static partial class Game
                 double now = AreaTime(player);
                 if (now < LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(skill.Effect)) return;
                 var gem = SupportedSkill(player, skill.Id);
-                if (!gem.RequirementsMet || gem.WornGrant != item || gem.Supports.Any(s => s.Effect.Added.Contains(36))
+                if (!gem.RequirementsMet || gem.WornGrant != item || PlacedKind(gem) is not (false, false)
+                    || IsTotemSkill(player, skill.Id) || gem.Supports.Any(s => s.Effect.Added.Contains(36))
                     || GemSkillInstanceDisabled(player, gem.Effect, skill.Id, triggered: true) is not null
                     || SelfBuffs.TryGetValue(player, out var set) && set.BloodRage is { } buff
                         && now < buff.Until && buff.Level > gem.Level) return;

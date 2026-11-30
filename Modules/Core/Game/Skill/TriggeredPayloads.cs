@@ -23,7 +23,8 @@ public static partial class Game
         string? payload = SkillsFor(player).EffectId(gem.Effect);
         if (FocusTriggerSupport(gem) is not null && (CooldownTriggerSelfBuff(payload) || IsRighteousFireEffect(payload)))
             return true;
-        if (gem.WornGrant is { EffectId: JunBloodRageEffect }) return true;
+        if (gem.WornGrant is { EffectId: JunBloodRageEffect })
+            return !gem.Supports.Any(s => s.Effect.Added.Any(t => t is 25 or 32 or 35 or 36));
         if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate)) return true;
         if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or AmbushEffect
             || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;

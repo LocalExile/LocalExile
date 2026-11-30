@@ -5,9 +5,9 @@ public static partial class Game
     const string JorrhastAnimateWeaponEffect = "TriggeredAnimateWeapon";
     const string LingeringBladeDagger = "Metadata/Items/Weapons/OneHandWeapons/Daggers/Dagger1";
 
-    static void QueueJorrhastOnKillLocked(Player player, EquipmentKillSource source, (int X, int Y) at)
+    static void QueueJorrhastOnKillLocked(Player player, SpawnedMonster victim, EquipmentKillSource source, (int X, int Y) at)
     {
-        if (!RandomRolls.Chance(source.Chance, 100, AreaRng(player))) return;
+        if (KingInMists.IsFetish(victim.Variety) || !RandomRolls.Chance(source.Chance, 100, AreaRng(player))) return;
         int epoch = player.ProjectileEpoch;
         var lifetime = CombatLifetime;
         player.Area.Defer(_ =>

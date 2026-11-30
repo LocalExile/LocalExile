@@ -23,7 +23,7 @@ public static partial class Game
     static bool CanStartBloodSacrament(Player player, ushort skill)
     {
         int required = BloodSacramentRequired(player, skill, 1);
-        return required > 0 && required < LifeCap(player) && required < player.PlayerLife;
+        return required > 0 && player.PlayerLife > 0 && required < LifeCap(player);
     }
 
     static bool TryReserveBloodSacramentStage(Player player, ushort skill, BloodSacramentReservation reservation)
@@ -32,7 +32,7 @@ public static partial class Game
         int extra = required - reservation.Reserved;
         uint cap = LifeCap(player);
         uint before = player.PlayerLife;
-        if (required == 0 || extra < 0 || extra >= cap || extra >= before) return false;
+        if (required == 0 || before == 0 || extra < 0 || extra >= cap) return false;
 
         reservation.Stages++;
         reservation.Reserved = required;
