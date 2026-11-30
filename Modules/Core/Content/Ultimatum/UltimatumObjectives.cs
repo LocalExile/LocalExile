@@ -13,13 +13,13 @@ public sealed partial class UltimatumModule
 
     static void LoadObjectives()
     {
+        var types = ClientTables.TableOrNull("object_types");
         var shared = ObjectTypes.SharedStates();
-        AltarData = ([], null); RuneData = ([], null);
-        foreach (var (path, row) in ObjectTypes.All())
-        {
-            if (path == AltarType) AltarData = (ObjectTypes.Components(row), ObjectTypes.StateMachine(row, shared));
-            if (path == RuneType) RuneData = (ObjectTypes.Components(row), ObjectTypes.StateMachine(row, shared));
-        }
+        (IReadOnlyList<string>, StateMachineData?) Read(string path) =>
+            types is { Count: > 0 } && types.First("type", path) is { } row
+                ? (ObjectTypes.Components(row), ObjectTypes.StateMachine(row, shared)) : ([], null);
+        AltarData = Read(AltarType);
+        RuneData = Read(RuneType);
     }
 
     static bool ObjectivesSupported()

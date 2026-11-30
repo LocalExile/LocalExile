@@ -51,10 +51,19 @@ public static class UltimatumTables
             && m.Id != "MonsterBuffAcceleratingSpeed" // Its three speed values are timed caps, not flat spawn bonuses.
             && m.Mods.Count > 0 && m.Mods.All(row => Items.Mods.Row(row) is { } mod
                 && mod.Stats.All(s => MonsterModCatalog.Modelled.Contains(s.Id) || s.Id == Stat.Of("resist_all_%"))))];
-        Monsters = [.. ClientTables.TableOrEmpty("MonsterVarieties")
-            .Where(r => r.TextOrNull("Id") is { } id && id.StartsWith("Metadata/Monsters/LeagueUltimatum/Guard/", StringComparison.Ordinal)
-                && !new[] { "Spectre", "AllFlame", "Weak", "Clone", "Ruin" }.Any(s => id.Contains(s, StringComparison.OrdinalIgnoreCase)))
-            .Select(r => global::Game.Monsters.Find(r.Text("Id") ?? "")).OfType<MonsterCatalog.Variety>().Where(m => m.Supported).ToArray()];
+        string[] excluded = ["Spectre", "AllFlame", "Weak", "Clone", "Ruin"];
+        bool Eligible(string id)
+        {
+            if (!id.StartsWith("Metadata/Monsters/LeagueUltimatum/Guard/", StringComparison.Ordinal)) return false;
+            foreach (string variant in excluded)
+                if (id.Contains(variant, StringComparison.OrdinalIgnoreCase)) return false;
+            return true;
+        }
+        var guards = new List<MonsterCatalog.Variety>();
+        foreach (var row in ClientTables.TableOrEmpty("MonsterVarieties"))
+            if (row.TextOrNull("Id") is { } id && Eligible(id) && global::Game.Monsters.Find(id) is { Supported: true } guard)
+                guards.Add(guard);
+        Monsters = guards;
         Defenders = [.. Monsters.Where(m => m.Id.EndsWith("/GuardSpear_", StringComparison.Ordinal)
             || m.Id.EndsWith("/GuardDaggers", StringComparison.Ordinal))];
         playerBuffs.Clear();
