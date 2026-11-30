@@ -274,6 +274,15 @@ public static class KaruiShoresIntro
             return false; // Let NpcScripts.EndTalkScript send 0x007b for the exact screen!
         }
 
+        // Kingsmarch DirtyStateMachine() NPCTalk rows (no FinishNPCChat/OpenScreen, so they run on option pick).
+        if (option.Row is 3555 or 3564 or 3565 or 3592 or 3593 or 3601 or 3608
+            && KingsmarchHubWorld.IsKingsmarch(player))
+        {
+            await KingsmarchHubWorld.SyncWorldVisualsAsync(player, VillageTownService.GetState(player));
+            if (option.Row is 3555 or 3608)
+                await KingsmarchHubWorld.SyncKingsmarchNpcsAsync(player);
+        }
+
         return false;
     }
 
@@ -293,14 +302,6 @@ public static class KaruiShoresIntro
             if (AreaTransitionCatalog.HashOf(WaypointCatalog.Kingsmarch) is { } kingsmarch && player.Layout.Hash != kingsmarch)
                 await G.ChangeArea(player, new PendingTransfer(kingsmarch, 0, false, AtSpawn: true), $"{npc.Npc.Name}: GoToKingsmarch");
             return true;
-        }
-        // Kingsmarch DirtyStateMachine() NPCTalk rows: refresh hub props and NPC state cleanly.
-        if (talk.Row is 3555 or 3564 or 3565 or 3592 or 3593 or 3601 or 3608
-            && KingsmarchHubWorld.IsKingsmarch(player))
-        {
-            await KingsmarchHubWorld.SyncWorldVisualsAsync(player, VillageTownService.GetState(player));
-            if (talk.Row is 3555 or 3608)
-                await KingsmarchHubWorld.SyncKingsmarchNpcsAsync(player);
         }
         return false;
     }
@@ -358,14 +359,20 @@ public static class KaruiShoresIntro
             string fn = acc.FaustusNearbyPlayed ? "PlayWildAudio" : "TriggerNearbyAudio";
             acc.FaustusNearbyPlayed = true;
             acc.NextHubCalloutAt = acc.Elapsed + 45.0;
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = player;
             try { await G.SendWorldRecord(player, faustusId, InstanceEntities.CallFunction(faustusId, fn), $"0x0285 VillageFaustus {fn}"); }
             catch { }
+            finally { Program.ViewOf.Value = previousView; }
         }
         else if (recruiterId != 0)
         {
             acc.NextHubCalloutAt = acc.Elapsed + 45.0;
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = player;
             try { await G.SendWorldRecord(player, recruiterId, InstanceEntities.CallFunction(recruiterId, "PlayWildAudio"), "0x0285 VillageRecruiter PlayWildAudio"); }
             catch { }
+            finally { Program.ViewOf.Value = previousView; }
         }
     }
 

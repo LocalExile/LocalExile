@@ -136,6 +136,8 @@ class RepoFiles:
                             self._paths.append(rel)
             self._paths.sort()
         else:
+            if self.ref.startswith("-"):
+                raise ValueError(f"Invalid git ref: {self.ref!r}")
             out = subprocess.check_output(
                 ["git", "ls-tree", "-r", "--name-only", self.ref, "--", "Modules", "src", "Leagues"],
                 cwd=REPO,

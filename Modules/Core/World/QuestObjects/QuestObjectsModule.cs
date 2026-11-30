@@ -173,12 +173,7 @@ public sealed class QuestObjectsModule : IModule
             finally { Program.ViewOf.Value = null; }
             await BanditChoices.OnAreaGenerated(player);
         });
-        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(async (player, _) =>
-        {
-            await QuestobjectsRules.TickHideoutClaim(player);
-            if (!ClientHasQuestFlag(player, WaypointTutorialFlag) && !ClientHasQuestFlag(player, Quests.CompletedAllTutorials))
-                await SyncWaypointTutorial(player);
-        }));
+        GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => QuestobjectsRules.TickHideoutClaim(player)));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(Act6Areas.Beacon, TickBeacon));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(TutorialObjects.Strand, SyncTutorialWalls));
         // The quests after a kill's flags: quest drops (Hailrake's Medicine Chest), second forms (Merveil), NPCs that appear

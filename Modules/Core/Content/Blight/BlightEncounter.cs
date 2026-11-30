@@ -800,28 +800,31 @@ public sealed class BlightEncounter
                     if (ly < minY) minY = ly; if (ly > maxY) maxY = ly;
                 }
                 bool isBoss = d.BossLanes.Contains(i);
-                int encRow = Math.Max(0, d.LaneEncounterTypes.GetValueOrDefault(i, 0));
+                int encRowRaw = d.LaneEncounterTypes.TryGetValue(i, out int er) ? er : -1;
+                byte encRow = encRowRaw is >= 0 and < byte.MaxValue ? (byte)encRowRaw : InstanceBlight.NoRow;
                 string rewardId = d.LaneRewards.GetValueOrDefault(i, "");
-                int rewardRow = BlightTables.RewardTypes.FirstOrDefault(r => string.Equals(r.Id, rewardId, StringComparison.OrdinalIgnoreCase))?.Row ?? 0;
+                int? rewardRowRaw = BlightTables.RewardTypes.FirstOrDefault(r => string.Equals(r.Id, rewardId, StringComparison.OrdinalIgnoreCase))?.Row;
+                byte rewardRow = rewardRowRaw is >= 0 and < byte.MaxValue ? (byte)rewardRowRaw.Value : InstanceBlight.NoRow;
                 byte laneState = phase switch
                 {
                     Phase.Won => InstanceBlight.LaneChestClosed,
                     Phase.Lost => InstanceBlight.LaneHidden,
-                    Phase.Building => isBoss ? InstanceBlight.LanePortalBossInactive : InstanceBlight.LanePortalInactive,
-                    _ => isBoss ? InstanceBlight.LanePortalBossActive : InstanceBlight.LanePortalActive,
+                    Phase.Building => InstanceBlight.LanePortalInactive,
+                    _ => InstanceBlight.LanePortalActive,
                 };
-                lanes.Add(new((uint)i, laneState, 1, isBoss, (ushort)encRow, (ushort)Math.Max(0, rewardRow)));
+                lanes.Add(new((uint)i, laneState, 1, isBoss, BossActive: isBoss && phase == Phase.Running, encRow, rewardRow));
             }
         }
-        uint hudState = phase switch
+        byte hudState = phase switch
         {
             Phase.Ready => InstanceBlight.StateIdle,
             Phase.Won => InstanceBlight.StateVictory,
             Phase.Lost => InstanceBlight.StateDefeat,
             _ => InstanceBlight.StateActive,
         };
-        return InstanceBlight.HudSnapshot(visible: phase != Phase.Ready, hudState, lanes, hp, maxHp, ffSeconds,
-            minX - 24, minY - 24, maxX + 24, maxY + 24, resource);
+        return InstanceBlight.HudSnapshot(lanes, hp, maxHp,
+            minX - 24, minY - 24, maxX + 24, maxY + 24,
+            resource, hudState, ffSeconds);
     }
 
     static Task SendHudSnapshotTo(Player player, Defence d, double now) =>
@@ -1081,7 +1084,8 @@ public sealed class BlightEncounter
             }
             await RemoveMonster(player, id, m);
             await SendPumpStates(player, d, $"health {d.Durability}");
-            await BroadcastHudSnapshot(player, d, now);
+            await Tell(player, () => InstanceBlight.PumpDurability((byte)Math.Clamp(d.Durability, 0, byte.MaxValue)),
+                $"0x0266 Blight pump durability {d.Durability}");
             if (d.Durability == 0) { await Finish(player, d, now, won: false); return; }
         }
     }

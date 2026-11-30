@@ -406,6 +406,9 @@ public sealed class BreachHive
 
         await SetObjectStates(player, hive.StabiliserId, StabiliserType, ("interaction_state", 1), ("bomb_defence", PhaseRunning));
 
+        // Remove any idle wild Ailith NPC before spawning the combat ally monster at the same cell.
+        await RemoveWildAilithsAsync(members, hive);
+
         // Spawn Ailith (ChayulaFarmerWild) as defendable ally at the Hive core
         if (Monsters.Find(ChayulaFarmerWildMonsterId) is { Supported: true } ailithVariety)
         {
@@ -781,6 +784,22 @@ public sealed class BreachHive
         await SetObjectBlocked(player, wall.Id, BlockerType, blocked: false);
     }
 
+    static async Task RemoveWildAilithsAsync(IReadOnlyList<Player> members, HiveState hive)
+    {
+        if (hive.WildAilithByPlayer.Count == 0) return;
+        foreach (var member in members)
+        {
+            if (!hive.WildAilithByPlayer.Remove(member.Id, out uint npcId) || npcId == 0) continue;
+            lock (member.Npcs) member.Npcs.Remove(npcId);
+            if (member.Closed || member.LeavingArea) continue;
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = member;
+            try { await SendWorldRemoval(member, npcId, $"0x02bd remove idle wild Ailith 0x{npcId:x}"); }
+            finally { Program.ViewOf.Value = previousView; }
+        }
+        hive.WildAilithByPlayer.Clear();
+    }
+
     static async Task<uint> EnsureWildAilithAsync(Player member, HiveState hive, bool portalIn)
     {
         if (member.Closed || member.LeavingArea) return 0;
@@ -790,8 +809,10 @@ public sealed class BreachHive
                 if (member.Npcs.ContainsKey(existing)) return existing;
         }
         if (global::Game.Npcs.Find(ChayulaFarmerNpcType) is not { Supported: true } baseNpc) return 0;
+        // chayulafarmerwild.ot: create_state_exists_0 disables rendering (only PortalIn's on_emerge_portal_01 re-enables it),
+        // so direct spawns without PortalIn must create with exists = 1 to remain visible.
         var npc = baseNpc.StateMachine is { } sm
-            ? baseNpc with { StateMachine = sm.Set("exists", 0) }
+            ? baseNpc with { StateMachine = sm.Set("exists", portalIn ? 0 : 1) }
             : baseNpc;
         uint npcId = await global::Game.SpawnNpc(member, npc, hive.AilithX, hive.AilithY, 0f);
         hive.WildAilithByPlayer[member.Id] = npcId;

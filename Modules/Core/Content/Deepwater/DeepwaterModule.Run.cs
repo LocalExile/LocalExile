@@ -215,8 +215,7 @@ public sealed partial class DeepwaterModule
             return;
         }
         module.Log($"{PlayerOf(player).Character}: the run's first lantern drops at ({at.X}, {at.Y})");
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
-            DeepwaterLanterns.Show(module, member, run, lantern, dropping: true));
+        await DeepwaterLanterns.BroadcastShow(module, DeepwaterLoot.Members(player).ToList(), run, lantern, dropping: true);
         run.After(lantern.LitAt, t => LanternLit(module, t, run, lantern.Id, last: false));
     }
 
@@ -289,8 +288,7 @@ public sealed partial class DeepwaterModule
         }
         module.Log($"{PlayerOf(player).Character} {source}: lantern {placed}/{total}{note}");
         var members = DeepwaterLoot.Members(player).ToList();
-        await global::Game.SendToAreaMembers(members, member =>
-            DeepwaterLanterns.Show(module, member, run, lantern, dropping: true));
+        await DeepwaterLanterns.BroadcastShow(module, members, run, lantern, dropping: true);
         foreach (var member in members)
             await DeepwaterLanterns.SendCount(member, run);
         // Its light, packs and Sulphur (and a Chart's collapse after the last) wait for the drop clip's light event.

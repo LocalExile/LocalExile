@@ -146,32 +146,38 @@ public static class KingsmarchHubWorld
         lock (player.Npcs)
             npcs = player.Npcs.Select(kv => (kv.Key, kv.Value.Npc.Id)).ToList();
 
-        foreach (var (id, npcId) in npcs)
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
         {
-            switch (npcId)
+            foreach (var (id, npcId) in npcs)
             {
-                // StateMachine component index 6: shared states [visible, idle_talking], shared timer 0 = idle_talking_timer
-                case "Metadata/NPC/League/Kalguur/VillageDannig":
-                case "Metadata/NPC/League/Kalguur/VillageFarmer":
-                case "Metadata/NPC/League/Kalguur/VillageIsla":
-                case "Metadata/NPC/League/Kalguur/VillageRog":
-                case "Metadata/NPC/League/Kalguur/VillageTujen":
+                switch (npcId)
                 {
-                    var sm = new StateMachineData([1, 1], 1).SetTimer(0, 45f);
-                    try { await G.SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, 6, sm), $"0x02bc {npcId.Split('/')[^1]} visible+idle_talking"); }
-                    catch { }
-                    break;
-                }
-                // StateMachine component index 6: shared states [can_talk, disable_proximity_trigger, visible], 0 shared timers
-                case "Metadata/NPC/League/Kalguur/VillageRecruiter":
-                {
-                    var sm = new StateMachineData([1, 0, 1], 0);
-                    try { await G.SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, 6, sm), "0x02bc VillageRecruiter visible"); }
-                    catch { }
-                    break;
+                    // StateMachine component index 6: shared states [visible, idle_talking], shared timer 0 = idle_talking_timer
+                    case "Metadata/NPC/League/Kalguur/VillageDannig":
+                    case "Metadata/NPC/League/Kalguur/VillageFarmer":
+                    case "Metadata/NPC/League/Kalguur/VillageIsla":
+                    case "Metadata/NPC/League/Kalguur/VillageRog":
+                    case "Metadata/NPC/League/Kalguur/VillageTujen":
+                    {
+                        var sm = new StateMachineData([1, 1], 1).SetTimer(0, 45f);
+                        try { await G.SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, 6, sm), $"0x02bc {npcId.Split('/')[^1]} visible+idle_talking"); }
+                        catch { }
+                        break;
+                    }
+                    // StateMachine component index 6: shared states [can_talk, disable_proximity_trigger, visible], 0 shared timers
+                    case "Metadata/NPC/League/Kalguur/VillageRecruiter":
+                    {
+                        var sm = new StateMachineData([1, 0, 1], 0);
+                        try { await G.SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, 6, sm), "0x02bc VillageRecruiter visible"); }
+                        catch { }
+                        break;
+                    }
                 }
             }
         }
+        finally { Program.ViewOf.Value = previousView; }
     }
     public static void OnPlayerLeaving(Player player)
     {

@@ -212,7 +212,7 @@ internal static class DeepwaterExtraction
     public static async Task SyncFlags(Player player, DeepwaterRun run)
     {
         bool extract = run.Phase == DeepwaterRun.RunPhase.Extractable || run.Phase == DeepwaterRun.RunPhase.Collapsing && !run.Voyage;
-        bool defend = run.Phase is DeepwaterRun.RunPhase.Descending or DeepwaterRun.RunPhase.Extractable;
+        bool defend = run.Phase == DeepwaterRun.RunPhase.Descending;
         var on = new List<string>();
         var off = new List<string>();
         void Want(string flag, bool want) { if (player.Character.HasQuestFlag(flag) != want) (want ? on : off).Add(flag); }
