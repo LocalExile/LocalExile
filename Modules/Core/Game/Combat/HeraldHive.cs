@@ -60,7 +60,8 @@ public static partial class Game
 
     static void TickHeraldHiveLocked(Player player, double now)
     {
-        if (player.Auras.Count == 0 || ReservationAura(player, HeraldHiveEffect) is not { AffectsSelf: true } aura)
+        if (player.PlayerLife == 0 || InTown(player)
+            || player.Auras.Count == 0 || ReservationAura(player, HeraldHiveEffect) is not { AffectsSelf: true } aura)
         {
             ClearHeraldHiveLocked(player);
             return;

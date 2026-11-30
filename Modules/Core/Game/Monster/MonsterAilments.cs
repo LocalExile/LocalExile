@@ -108,10 +108,13 @@ public static partial class Game
     /// owner's. Under the Monsters lock.</summary>
     const string PoisonedChaosResistance = "poisoned_chaos_resistance";
 
-    public static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until)
+    public static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until) =>
+        InflictedLocked(player, m, type, until, countAsInflicted: true);
+
+    internal static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until, bool countAsInflicted)
     {
         m.MarkSource(player.Id, InflictedKeys[(int)type], until);
-        GainHeraldHivePressureLocked(player);
+        if (countAsInflicted) GainHeraldHivePressureLocked(player);
         if (type == AilmentType.Poison)
             m.SetSourceValue(player.Id, PoisonedChaosResistance, PlayerStat(player, Stat.EnemiesPoisonedByYouChaosResistancePlusPct));
     }
@@ -128,10 +131,13 @@ public static partial class Game
 
     /// <summary><see cref="InflictedLocked(Player, SpawnedMonster, AilmentType, double)"/> for a chill, freeze or
     /// shock the player's hit or effect put on it (null: none).</summary>
-    public static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect)
+    public static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect) =>
+        InflictedLocked(player, m, effect, countAsInflicted: true);
+
+    internal static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect, bool countAsInflicted)
     {
         if (effect is null) return;
-        InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until);
+        InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted);
         if (effect.Kind == Kind.Chill)
         {
             player.RecentEvents.Record(StatConditions.ChilledEnemy, effect.From);

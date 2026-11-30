@@ -4,7 +4,6 @@ public static partial class Game
     const string QueensHungerFlesh = "TriggerBoneOfferingSkillUnique__1__";
     const string QueensHungerSpirit = "TriggerSpiritOfferingSkillUnique__1";
     const int QueensHungerIntervalMs = 5_000;
-    const int QueensHungerTargetRadius = 15;
 
     static readonly IReadOnlyDictionary<string, string[]> QueensHungerLinkedGrants = new Dictionary<string, string[]>
     {
@@ -25,7 +24,7 @@ public static partial class Game
         public int NextOffering;
     }
 
-    static readonly RuleTable<Player, QueensHungerTimer> QueensHungerTimers = new();
+    static readonly RuleTable<PlayerUpdatesState, QueensHungerTimer> QueensHungerTimers = new();
 
     static bool IsQueensHungerOffering(WornGrantedSkills.Grant grant)
     {
@@ -36,31 +35,34 @@ public static partial class Game
 
     static void ReconcileQueensHungerLocked(Player player)
     {
+        if (player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)) return;
         var body = ItemsOf(player).Items(PlayerInventories.BodyArmour).FirstOrDefault();
         if (body is not null)
         {
             foreach (var mod in ItemModStats.AllMods(body.Item))
             {
                 if (ItemsFor(player).Mods.ByHash(mod.Hash)?.Id != QueensHungerTrigger) continue;
-                if (QueensHungerTimers.TryGetValue(player, out var running) && running.Host == body.Id) return;
+                if (QueensHungerTimers.TryGetValue(updates, out var running) && running.Host == body.Id) return;
                 var timer = new QueensHungerTimer(body.Id);
-                QueensHungerTimers.AddOrUpdate(player, timer);
+                QueensHungerTimers.AddOrUpdate(updates, timer);
                 EveryAsPlayer(player, QueensHungerIntervalMs,
-                    () => !player.LeavingArea && QueensHungerTimers.TryGetValue(player, out var current) && current == timer,
-                    p => TriggerQueensHunger(p, timer));
+                    () => PlayerUpdatesCurrent(player, updates)
+                        && QueensHungerTimers.TryGetValue(updates, out var current) && current == timer,
+                    p => TriggerQueensHunger(p, updates, timer));
                 return;
             }
         }
-        QueensHungerTimers.Remove(player);
+        QueensHungerTimers.Remove(updates);
     }
 
-    static async Task TriggerQueensHunger(Player player, QueensHungerTimer timer)
+    static async Task TriggerQueensHunger(Player player, PlayerUpdatesState updates, QueensHungerTimer timer)
     {
         uint mana, life;
         using (ProjectileMutation(player, advance: false))
         {
-            if (!QueensHungerTimers.TryGetValue(player, out var current) || current != timer
-                || player.PlayerLife == 0 || InTown(player)) return;
+            if (!PlayerUpdatesCurrent(player, updates)
+                || !QueensHungerTimers.TryGetValue(updates, out var current) || current != timer
+                || player.PendingTransfer is not null || player.PlayerLife == 0 || InTown(player)) return;
             var (effect, mod, offering) = QueensHungerSequence[timer.NextOffering];
             var source = PlayerSkillSourcesLocked(player).FirstOrDefault(s => s.Active
                 && s.WornGrant is { } grant && grant.Host == timer.Host && grant.EffectId == effect && grant.ModId == mod);
@@ -76,7 +78,7 @@ public static partial class Game
             bool livingZombies = GolemStat(stats, Stat.RaisedZombiesAreUsableAsCorpsesWhenAlive) > 0;
             bool minionSkill = SkillsFor(player).HasType(gem.Effect, "Minion");
             bool cannotUseSpectreCorpses = GolemStat(gem.Stats, Stat.CannotUseSpectreCorpses) != 0;
-            var corpse = FindOfferingCorpse(player, aim, now, QueensHungerTargetRadius, livingZombies, minionSkill, cannotUseSpectreCorpses);
+            var corpse = FindOfferingCorpse(player, aim, now, OfferingRadius(player, gem), livingZombies, minionSkill, cannotUseSpectreCorpses);
             if (corpse is null && GolemStat(stats, Stat.OfferingSkillsDoNotRequireCorpses) == 0) return;
             if (!PayMana(player, source.Id, out mana, out life, 100, triggered: true)) return;
             if (!StartOfferingLocked(player, source.Id, gem, offering, aim, corpse?.ObjectId ?? 0, now)) return;

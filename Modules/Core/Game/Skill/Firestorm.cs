@@ -49,7 +49,8 @@ public static partial class Game
                 bool ice = effect == IcestormEffect;
                 int radius = SkillRadius(Player, area, spell: true, gem.Effect);
                 bool emitArt = ice || triggered || placedHit is not null;
-                double chilledGround = ice ? Own(Stat.FirestormDropGroundIceDurationMs) / 1000d : 0;
+                double chilledGround = ice && Own(Stat.FirestormDropGroundIceDurationMs) is int groundMs and > 0
+                    ? SkillDurationModifiers.Seconds(groundMs, Caster, Own, DurationKinds(Player, gem.Effect)) : 0;
                 var chillStats = chilledGround > 0 ? MergeSkillStats(playerStats, source.Stats) : null;
                 if (effect == "FirestormAltX")
                 {
