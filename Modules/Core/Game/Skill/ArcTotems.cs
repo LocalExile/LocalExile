@@ -121,7 +121,8 @@ public static partial class Game
 
             void Land(uint victim, int remaining, (int X, int Y) from)
             {
-                var at = player.Area.Monsters[victim].Walk.Position(now);
+                if (!player.Area.Monsters.TryGetValue(victim, out var target) || target.Dead || target.Life == 0) return;
+                var at = target.Walk.Position(now);
                 double chainMore = Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
                 var task = AreaSkillHitForUse(null, player, gem.Id, gem, from, at, immediate: true, sequence: sequence,
                     repeat: repeat, radiusOverride: 1, damageMore: damageMore, criticalRoll: critical, sacrifice: sacrifice,
