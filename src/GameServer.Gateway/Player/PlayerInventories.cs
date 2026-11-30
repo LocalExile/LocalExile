@@ -741,7 +741,12 @@ public sealed partial class PlayerInventories
 
     /// <summary>Updates socketed gems using the owning item and original socket under the inventory lock.</summary>
     public IReadOnlyList<(byte Row, InventoryItem Item, IReadOnlyList<(Item Before, Item After)> Gems)> ChangeSocketedGems(
-        Func<uint, Item, ItemSocket, Item?> change)
+        Func<uint, Item, ItemSocket, Item?> change) => ChangeSocketedGems(change, null);
+
+    /// <summary>Allows a gem change to update its host atomically. The returned gem pairs describe each change before
+    /// the host is finalized, even if finalizing removes a gem.</summary>
+    public IReadOnlyList<(byte Row, InventoryItem Item, IReadOnlyList<(Item Before, Item After)> Gems)> ChangeSocketedGems(
+        Func<uint, Item, ItemSocket, Item?> change, Func<Item, Item, Item>? finishHost)
     {
         var changed = new List<(byte, InventoryItem, IReadOnlyList<(Item, Item)>)>();
         lock (_lock)
@@ -750,21 +755,25 @@ public sealed partial class PlayerInventories
                 if (!_items.TryGetValue(row, out var items)) continue;
                 for (int at = 0; at < items.Count; at++)
                 {
-                    if (items[at].Item.Sockets is not { Count: > 0 } held) continue;
+                    var original = items[at];
+                    var host = original.Item;
+                    if (host.Sockets is not { Count: > 0 } held) continue;
                     var sockets = held.ToArray();
                     var gems = new List<(Item, Item)>();
                     for (int socket = 0; socket < sockets.Length; socket++)
                         if (sockets[socket] is { Colour: not (SocketColour.Abyss or SocketColour.Delve), Gem: { } gem } entry
-                            && change(items[at].Id, items[at].Item, entry) is { } after)
+                            && change(original.Id, original.Item, entry) is { } after)
                         {
                             after = PreserveGemIdentity(gem, after);
                             gems.Add((gem, after));
-                            sockets[socket] = sockets[socket] with { Gem = after };
+                            sockets[socket] = entry with { Gem = after };
                         }
                     if (gems.Count == 0) continue;
+                    var updated = host with { Sockets = sockets };
+                    if (finishHost is not null) updated = finishHost(host, updated);
                     _unsaved = true;
                     Interlocked.Increment(ref _mutations);
-                    items[at] = items[at] with { Item = items[at].Item with { Sockets = sockets } };
+                    items[at] = original with { Item = updated };
                     changed.Add((row, items[at], gems));
                 }
             }
