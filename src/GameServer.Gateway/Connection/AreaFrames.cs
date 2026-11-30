@@ -163,11 +163,25 @@ public sealed class AreaFrames
         }
     }
 
+    /// <summary>Every area whose world exists (including temporarily empty kept instances and pre-framed entries): an
+    /// unloading module drops its source from all of them so stale rules never resume when a player returns.</summary>
+    public static GameArea[] AllAreas()
+    {
+        lock (live)
+        {
+            live.RemoveAll(w => !w.TryGetTarget(out _));
+            return [.. live.Select(w => w.TryGetTarget(out var f) ? f : null).OfType<AreaFrames>()
+                .Where(f => f.Area is not null).Select(f => f.Area!)];
+        }
+    }
+
     /// <summary>Asks the rules of <paramref name="conn"/>'s league to set up <paramref name="area"/> (GameEvents.AreaStarted).</summary>
     public static void StartRules(GameArea area, Player player)
     {
+        long revision = GameEvents.AreaStarted.Revision;
         foreach (var (owner, run) in GameEvents.AreaStarted.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(GameEvents.AreaStarted), () => run(area, player));
+        Volatile.Write(ref area.RulesRevision, revision);
     }
 
     /// <summary>The frame time for the loops: the last boundary stepped while the frames run, else the Clock.</summary>
@@ -843,6 +857,16 @@ public sealed class AreaFrames
         {
             foreach (var (id, joined) in changes)
                 if (joined) area.Entities.Add(id, EntityKind.Player); else area.Entities.Remove(id);
+            // Kept empty instances miss AreaSetup.Load during hot reload; re-run AreaStarted after any deferred Drop.
+            if (Volatile.Read(ref area.RulesRevision) != GameEvents.AreaStarted.Revision && now.Length > 0)
+            {
+                Player? startPlayer = View;
+                if (startPlayer is null)
+                    for (int i = 0; i < now.Length; i++)
+                        if (!now[i].Detached && !now[i].Player.Closed) { startPlayer = now[i].Player; break; }
+                if (startPlayer is not null)
+                    area.Defer(a => { if (Volatile.Read(ref a.RulesRevision) != GameEvents.AreaStarted.Revision) StartRules(a, startPlayer); });
+            }
             // The area's own frame count: the driver's keeps counting while paused, and the area's timers must not run
             // the paused frames' ticks at once on the resume.
             OnFrame(() => area.Step(area.Frame + 1, time));

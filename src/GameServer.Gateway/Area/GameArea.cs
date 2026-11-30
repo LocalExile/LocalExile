@@ -14,6 +14,8 @@ public sealed class GameArea(ulong seed)
     public ulong Seed { get; internal set; } = seed;
     /// <summary>The league this area instance belongs to (set when the area is created for its first player).</summary>
     public LeagueRuntime? League { get; internal set; }
+    // Last GameEvents.AreaStarted.Revision applied to this area so kept empty areas pick up hot-reloaded rules on return.
+    internal long RulesRevision = -1;
     public readonly Entities Entities = new();
     public readonly AreaEvents Events = new();
     public readonly AreaSystems Systems = new();

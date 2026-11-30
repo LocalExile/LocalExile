@@ -67,7 +67,7 @@ public static class AreaSetup
     {
         public void Dispose()
         {
-            foreach (var (area, _) in AreaFrames.LiveAreas()) area.Defer(a => a.Drop(source));
+            foreach (var area in AreaFrames.AllAreas()) area.Defer(a => a.Drop(source));
         }
     }
 }
