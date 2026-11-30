@@ -309,7 +309,7 @@ public static partial class Game
                     // Plague Bearer's chaos DoT is unaffected by player damage modifiers (KillNoDamageModifiers);
                     // only enemy chaos resistance and damage-taken modifiers apply.
                     double total = state.AuraCarry.GetValueOrDefault(id)
-                        + effectiveDt * dps * RavenousDealtFactor(player, m) * MonsterDotTaken(m, DamageType.Chaos, now);
+                        + effectiveDt * dps * MonsterDotTaken(m, DamageType.Chaos, now);
                     int damage = (int)Math.Min(int.MaxValue, Math.Floor(total));
                     state.AuraCarry[id] = total - damage;
                     if (damage <= 0) continue;
