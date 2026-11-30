@@ -565,6 +565,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   High-Impact Mine applies stacking double-damage chance against enemies in range of armed mines.
   Mine detonation orders eligible mines by distance to the targeted point.
   Blastchain scales damage by the number of mines already detonated in the same sequence.
+  Blastchain, High-Impact and Locus Mine Supports derive reservation from the linked skill's base mana or life cost.
+  Reservation efficiency applies to those mines separately from the cost of throwing them.
   Fire Trap uses area-wide strongest burning ground. Fire Trap and Blasting have a base radius of 15 cells.
   Traps with an additional trigger chance can rearm once and stay in the placement limit while rearming.
   Explosive Trap and Shrapnel resolve their timed secondary explosions at the client's seeded positions.

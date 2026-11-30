@@ -1441,15 +1441,17 @@ public static partial class Game
     public static SkillCatalog.ReservationCost? SupportedReservationCost(Player player, ushort skillId)
     {
         var gem = SupportedSkill(player, skillId);
-        if (SkillsFor(player).EffectId(gem.Effect) is not { } effectId) return null;
+        var skills = SkillsFor(player);
+        if (skills.EffectId(gem.Effect) is not { } effectId) return null;
         if (effectId == SpellslingerEffect) return SpellslingerReservation(player, skillId);
         if (IsBlessing(gem)) return null;
-        var sourceReservation = SkillsFor(player).Reservation(gem.Effect, gem.Level);
-        if (CurseCatalog.Hex(effectId) || effectId == "TemporalChains")
+        var convertedMineReservation = ConvertedMineBaseReservation(skills, gem);
+        var sourceReservation = skills.Reservation(gem.Effect, gem.Level) ?? convertedMineReservation;
+        if (convertedMineReservation is null && (CurseCatalog.Hex(effectId) || effectId == "TemporalChains"))
         {
             var blasphemy = gem.Supports.FirstOrDefault(s => IsBlasphemySupport(s.Effect.Id));
             if (blasphemy is null) return null;
-            sourceReservation = SkillsFor(player).Reservation(blasphemy.Effect.Row, blasphemy.Gem.Level);
+            sourceReservation = skills.Reservation(blasphemy.Effect.Row, blasphemy.Gem.Level);
             var curseSources = StatSourceValues(player);
             if (CurseNoReservationStat(effectId) is uint free && curseSources.GetValueOrDefault(free) != 0)
                 return new(0, 0, 0, 0);
@@ -1468,7 +1470,7 @@ public static partial class Game
         int manaFlat = reservation.ManaFlat, manaPercent = reservation.ManaPercent;
         int lifeFlat = reservation.LifeFlat, lifePercent = reservation.LifePercent;
         bool curse = gem.Supports.Any(s => IsBlasphemySupport(s.Effect.Id));
-        bool lifeInstead = ReservesLifeInstead(player, gem, curse, Get);
+        bool lifeInstead = ReservesLifeInstead(player, gem, curse, Get, convertedMineReservation);
         if (lifeInstead)
         {
             lifeFlat += manaFlat;
@@ -1487,7 +1489,7 @@ public static partial class Game
             return new(0, 4500, (int)Math.Floor(lifeFlat * factor), (int)Math.Floor(lifePercent * factor))
                 { FixedMana = true };
         decimal manaFactor = Get(Stat.KeystoneSupremeEgo) != 0
-            && SkillsFor(player).IsAura(gem.Effect, gem.Supports.Select(s => s.Effect.Row)) ? factor * 1.4m : factor;
+            && skills.IsAura(gem.Effect, gem.Supports.Select(s => s.Effect.Row)) ? factor * 1.4m : factor;
         return new((int)Math.Floor(manaFlat * manaFactor), (int)Math.Floor(manaPercent * manaFactor),
             (int)Math.Floor(lifeFlat * factor), (int)Math.Floor(lifePercent * factor));
     }
