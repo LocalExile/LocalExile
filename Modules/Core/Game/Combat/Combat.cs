@@ -811,7 +811,7 @@ public static partial class Game
                     HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee), targetId);
                 (damage, stored, impaled) = WithImpaleHitLocked(player, m, damage, ownRolled, critical,
                     sourceCriticalMultiplier + FullLifeCriticalMultiplier(m, playerStats, ownPenetration),
-                    WeaponImpaleSettings(playerStats, Stats, attack: true, ownPenetration, weapon, critical), splashDamageMore);
+                    WeaponImpaleRules(playerStats, Stats, attack: true, ownPenetration, weapon, critical, melee: weapon.Melee), splashDamageMore);
                 if (impaled) player.RecentEvents.Record("impaled", at);
                 impaleStacks = m.Impale.Stacks;
                 impaleStored = m.Impale.Bonus;
@@ -836,6 +836,7 @@ public static partial class Game
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
                 AlchemistChargeOnHitLocked(player, m, contactAt);
                 PenanceMarkOnHitLocked(player, m, contactAt);
+                TryRestoreWardOnHitLocked(player, contactAt, playerStats);
                 if (m.Life == 0 && weapon.Melee)
                     FearsomeWarriorOnMeleeKillLocked(player, m, contactAt,
                         playerStats.GetValueOrDefault(Stat.ChanceToIntimidateNearbyEnemiesOnMeleeKillPct),
@@ -4711,7 +4712,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? weaponLocal = null;
         int weaponWitherChance = 0;
         string? sweepWeaponClass = null, secondSweepWeaponClass = null;
-        ImpaleStats.Settings impale = default, criticalImpale = default;
+        ImpaleRules impale = default, criticalImpale = default;
         // Every monster gets its hit before the sweep's deaths run their loot, experience and quest work, and before a
         // Mirrored monster's reflected ailments reach the player (its freeze would end the action between two targets).
         var deaths = new List<(uint Id, SpawnedMonster M)>();
@@ -4941,9 +4942,10 @@ public static partial class Game
                                 ? retainedAttack.Accuracy
                                 : SupportedAccuracy(player, skillId, hand, exertedAcc);
                         }
-                        leech = HitLeechSources(playerStats, !spell, skillStats, local, !spell && SkillsFor(player).IsMelee(gem.Effect));
-                        impale = WeaponImpaleSettings(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon);
-                        criticalImpale = WeaponImpaleSettings(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, critical: true);
+                        bool meleeStrike = !spell && SkillsFor(player).IsMelee(gem.Effect);
+                        leech = HitLeechSources(playerStats, !spell, skillStats, local, meleeStrike);
+                        impale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, melee: meleeStrike);
+                        criticalImpale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, critical: true, melee: meleeStrike);
                         if (removeStunAndKnockback)
                         {
                             var adjusted = new Dictionary<uint, int>(skillStats)
@@ -5272,6 +5274,7 @@ public static partial class Game
                     applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, rampagePlayer, allyAt: null,
                         cull: cull, cullPlayer: playerStats, chaosDamage: chaosDamage,
                         ignoresProximityShield: Stat(global::Stat.IgnoresProximityShield) != 0,
+                        ownHit: ownerContact,
                         reapHitOwner: reap ? player : null);
                     if (applied is not null)
                     {
@@ -5869,7 +5872,12 @@ public static partial class Game
         if (damage > 0 && m.Effects[Stat.AvoidDamagePct] is > 0 and var avoid && Random.Shared.Next(100) < avoid) return null;
         double hitNow = ProjectileWorldTime(player);
         if (impale is { } contact)
-            damage = ApplyImpaleContact(m, damage, contact.Physical, contact.At, hitNow, contact.Settings, contact.Random).Damage;
+        {
+            int beforeImpales = m.Impale.Stacks;
+            var impaleResult = ApplyImpaleContact(m, damage, contact.Physical, contact.At, hitNow, contact.Rules, contact.Random);
+            damage = impaleResult.Damage;
+            if (impaleResult.Applied || m.Impale.Stacks != beforeImpales) NotifyMonsterImpaleChanged(player, m);
+        }
         int afterShell = AbsorbSomaticShell(m, damage, ref chaosDamage, hitNow, bypassesShell);
         int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterShell, chaosDamage, AreaTime(player));
         uint before = m.Life;
@@ -5877,7 +5885,11 @@ public static partial class Game
         (m.Life, bool starts) = TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
         if (hitContact && damage >= 0)
         {
-            if (ownHit ?? (allyAt is null)) AlchemistChargeOnHitLocked(player, m, hitNow);
+            if (ownHit ?? (allyAt is null))
+            {
+                AlchemistChargeOnHitLocked(player, m, hitNow);
+                TryRestoreWardOnHitLocked(player, hitNow, playerStats);
+            }
             PenanceMarkOnHitLocked(player, m, hitNow);
         }
         if (m.Life == 0) m.Overkill = (int)Math.Clamp((long)lifeDamage - before, 0, int.MaxValue);

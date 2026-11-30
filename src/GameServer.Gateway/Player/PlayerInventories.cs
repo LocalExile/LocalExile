@@ -1370,6 +1370,30 @@ public sealed partial class PlayerInventories
         }
     }
 
+    /// <summary>Consumes two unchanged inputs and optionally puts their result in an empty output row, in one save.</summary>
+    public bool TryExchangePair(byte inputRow, InventoryItem first, InventoryItem second, byte outputRow, Item? result,
+        out InventoryItem? placed)
+    {
+        placed = null;
+        lock (_lock)
+        {
+            var inputs = ItemsIn(inputRow);
+            var outputs = ItemsIn(outputRow);
+            if (first.Id == second.Id || outputs.Count != 0 || _offered.ContainsKey(first.Id) || _offered.ContainsKey(second.Id)
+                || !inputs.Contains(first) || !inputs.Contains(second)) return false;
+            inputs.Remove(first);
+            inputs.Remove(second);
+            if (result is not null)
+            {
+                placed = new InventoryItem(_nextItemId++, 0, 0, result);
+                outputs.Add(placed);
+            }
+            if (inputRow == Cursor || outputRow == Cursor) _heldFrom = null;
+        }
+        Persist();
+        return true;
+    }
+
     /// <summary>Takes an item out of an inventory; null when it is not there.</summary>
     public InventoryItem? Remove(byte row, uint itemId)
     {

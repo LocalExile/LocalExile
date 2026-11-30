@@ -14,6 +14,19 @@ public static partial class Game
 
     public static void AddRecentEnemyHitStatsLocked(Player player, StatMap stats)
     {
+        double now = AreaTime(player);
+        int wardDelayPerHit = stats.GetValueOrDefault(Stat.WardDelayRecoveryPlusPctPerEnemyHitTakenRecently);
+        int? recentCount = null;
+        bool scheduledChange = false;
+        if (wardDelayPerHit != 0)
+        {
+            recentCount = player.RecentEnemyHits.Count(now);
+            if (player.RecentEnemyHits.NextChangeIn(now) is double wardLeft) StatsChangeIn(wardLeft);
+            scheduledChange = true;
+            if (recentCount.Value > 0)
+                stats[Stat.WardDelayRecoveryPlusPct] = ActorScale.Saturate(
+                    (long)stats.GetValueOrDefault(Stat.WardDelayRecoveryPlusPct) + (long)recentCount.Value * wardDelayPerHit);
+        }
         int perHit = stats.GetValueOrDefault(RecentEnemyHits.PerHit);
         int generic = stats.GetValueOrDefault(RecentEnemyHits.GenericChance);
         if (perHit == 0 && generic == 0)
@@ -22,10 +35,11 @@ public static partial class Game
             if (stats.GetValueOrDefault(RecentEnemyHits.VirtualChance) != 0) stats[RecentEnemyHits.VirtualChance] = 0;
             return;
         }
-        var value = RecentEnemyHitStatsLocked(player, stats);
-        if (player.RecentEnemyHits.NextChangeIn(AreaTime(player)) is double left) StatsChangeIn(left);
-        if (RecentEnemyHits.Counter is var counter) stats[counter] = value.Count;
-        if (RecentEnemyHits.VirtualChance is var chance) stats[chance] = value.Chance;
+        int count = recentCount ?? player.RecentEnemyHits.Count(now);
+        int chance = RecentEnemyHits.Chance(count, perHit, generic);
+        if (!scheduledChange && player.RecentEnemyHits.NextChangeIn(now) is double left) StatsChangeIn(left);
+        if (RecentEnemyHits.Counter is var counter) stats[counter] = count;
+        if (RecentEnemyHits.VirtualChance is var chanceStat) stats[chanceStat] = chance;
     }
 
     public static RecentEnemyHits.Decision IncomingArmourLocked(Player player, bool relevant, int priorContacts,
