@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -44,23 +45,22 @@ public sealed class NativeSpellStatsTests
         string path = Path.Combine(Path.GetTempPath(), $"cold-ground-dot-{Guid.NewGuid():N}.db");
         var previous = Program.GameLogicOrNull;
         var previousLifetime = Game.CombatLifetime;
+        var previousUpdates = Game.AreaUpdateContext.Value;
         var lifetime = new ModuleLifetime("Game"); Game.CombatLifetime = lifetime;
         Saves.Open(path); Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
         var selfPlayer = SpellTotemExecutionTests.PlayerOf("VortexSelf");
         var totemPlayer = SpellTotemExecutionTests.PlayerOf("ColdTotem");
         try
         {
+            // Keep the release and hit on the simulated timeline even while client data loads.
+            Game.AreaUpdateContext.Value = new(lifetime, new CastClock());
             // Self-cast Vortex creates chilled ground and deals cold DoT.
-            var previousUpdates = Game.AreaUpdateContext.Value;
-            try
             {
                 var items = Game.ItemsOf(selfPlayer);
                 var wand = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Weapons/OneHandWeapons/Wands/Wand1")!);
                 var vortexGem = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Gems/SkillGemFrostBoltNova")!);
                 items.Add(PlayerInventories.Weapon1, 0, 0, wand with { Sockets = [new ItemSocket(SocketColour.Blue, vortexGem)] });
                 var gem = Assert.Single(Game.GemSkillEffects(selfPlayer));
-                var clock = new GlacialHammerTests.Clock();
-                Game.AreaUpdateContext.Value = new(lifetime, clock);
                 using var wire = new SpellTotemExecutionTests.Wire();
                 selfPlayer.Connection.Session = new("test", wire.Stream, wire.Ciphers);
                 var session = new Game.ProjectileSession(selfPlayer);
@@ -68,7 +68,7 @@ public sealed class NativeSpellStatsTests
                 var monster = new SpawnedMonster("vortex-dummy", new(105, 100, 0), 0, 0, 50000) { Hostile = true };
                 selfPlayer.Area.Monsters[910] = monster;
 
-                long start = GameServer.Core.Projectiles.ProjectileRuntime.Time(clock.At);
+                long start = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(Game.AreaTime(selfPlayer)));
                 session.ScheduleSpatialSpell(gem, (100, 100), (105, 100), 0, () => true,
                     new Game.SacrificeUse(selfPlayer, gem.Id, gem.Effect, gem.Gem), null);
                 // Stop at release so ground damage cannot satisfy the initial-hit assertion.
@@ -78,16 +78,13 @@ public sealed class NativeSpellStatsTests
                 await hitDone.Task;
                 uint lifeAfterHit = monster.Life;
                 Assert.True(lifeAfterHit < 50000, $"Expected Vortex initial hit to damage monster, life={lifeAfterHit}");
+                monster.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, Game.AreaTime(selfPlayer));
 
-                session.AdvanceTo(start + GameServer.Core.Projectiles.ProjectileRuntime.Time(1.5));
-                double now = session.Runtime.Now / (double)GameServer.Core.Projectiles.ProjectileRuntime.QuantaPerSecond;
+                session.AdvanceTo(start + ProjectileRuntime.Time(0.55));
+                double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                 Assert.True(monster.Life < lifeAfterHit, $"Expected Vortex cold DoT to reduce life below {lifeAfterHit}, got {monster.Life}");
                 Assert.True(monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0);
                 session.Invalidate();
-            }
-            finally
-            {
-                Game.AreaUpdateContext.Value = previousUpdates;
             }
 
             // Totem-cast Vortex and Cold Snap create chilled ground and deal cold DoT.
@@ -111,10 +108,10 @@ public sealed class NativeSpellStatsTests
                 totemPlayer.Area.Monsters.Clear();
                 var monster = new SpawnedMonster("totem-dummy", new(105, 100, 0), 0, 0, 50000) { Hostile = true };
                 totemPlayer.Area.Monsters[920] = monster;
-                totemPlayer.Clock.Start();
                 using var wire = new SpellTotemExecutionTests.Wire();
                 totemPlayer.Connection.Session = new("test", wire.Stream, wire.Ciphers);
-                var session = Game.ProjectilesFor(totemPlayer);
+                var session = new Game.ProjectileSession(totemPlayer);
+                totemPlayer.ProjectileRuntimeState = session;
                 var totem = new TotemState.Totem(800, gem.Id, (100, 100), 100, 100, null)
                 {
                     Effect = gem.Effect, SourceGem = gem.Gem, SourceHost = source.Host, SourceItem = source.SourceGem
@@ -123,15 +120,15 @@ public sealed class NativeSpellStatsTests
                 Game.TickSpellTotemsLocked(totemPlayer, new List<byte>());
                 Assert.True(totem.NextCast > 0);
                 double castAt = totem.NextCast;
-                long castQuanta = Math.Max(session.Runtime.Now, GameServer.Core.Projectiles.ProjectileRuntime.Time(castAt));
+                long castQuanta = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(castAt));
                 session.AdvanceTo(castQuanta);
                 uint lifeAfterHit = monster.Life;
                 Assert.True(lifeAfterHit < 50000, $"Expected {gemId} totem hit to damage monster, life={lifeAfterHit}");
 
                 // Stop totem from casting a second hit so we isolate ground DoT ticks.
                 totem.DiedAt = castAt + 0.01;
-                session.AdvanceTo(castQuanta + GameServer.Core.Projectiles.ProjectileRuntime.Time(1.2));
-                double now = session.Runtime.Now / (double)GameServer.Core.Projectiles.ProjectileRuntime.QuantaPerSecond;
+                session.AdvanceTo(castQuanta + ProjectileRuntime.Time(1.2));
+                double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                 Assert.True(monster.Life < lifeAfterHit, $"Expected {gemId} totem ground DoT to reduce life below {lifeAfterHit}, got {monster.Life}");
                 Assert.True(monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0);
                 session.Invalidate();
@@ -139,6 +136,7 @@ public sealed class NativeSpellStatsTests
         }
         finally
         {
+            Game.AreaUpdateContext.Value = previousUpdates;
             selfPlayer.Closed = true;
             totemPlayer.Closed = true;
             lifetime.Stop(_ => { });
@@ -148,5 +146,11 @@ public sealed class NativeSpellStatsTests
             Program.SetGameLogic(previous!);
             TestEnvironment.ReleaseSaves(path);
         }
+    }
+
+    sealed class CastClock : IPlayerUpdateSchedule
+    {
+        public double Now(Player player) => 1;
+        public Task Wait(int milliseconds, CancellationToken stopping) => Task.Delay(Timeout.Infinite, stopping);
     }
 }

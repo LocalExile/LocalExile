@@ -261,10 +261,10 @@ public static partial class Game
             player.NextAttackAt = AttackTiming.After(startAt, baseNext, endSeconds);
             if (player.Connection.LockstepClient)
             {
-                double frameEnd = player.Connection.LockstepFrame?.End ?? startAt;
+                double frameStart = player.Connection.LockstepFrame?.Start ?? startAt;
                 string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
                 double cutIn = endSeconds * Animations.AttackCutIn(ao, AnimationWeaponProfileFor(player), "bash1");
-                player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, Math.Min(startAt + endSeconds, frameEnd + cutIn));
+                player.LockstepBusyUntil = Math.Max(player.LockstepBusyUntil, Math.Min(startAt + endSeconds, frameStart + cutIn));
             }
             return run.Token;
         }

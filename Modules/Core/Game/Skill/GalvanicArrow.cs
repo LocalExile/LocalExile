@@ -14,7 +14,8 @@ static partial class Game
         int speedBonus = context.Get(Stat.GalvanicArrowProjectileSpeedPlusPct);
         int ordinarySpeed = context.PlayerStat(Stat.ProjectileSpeedPlusPct) + context.Own(Stat.BaseProjectileSpeedPlusPct);
         int Area(uint key) => areaStats.GetValueOrDefault(key);
-        int radius = SkillArea.Radius(SkillArea.BaseRadius(effect, Area), Area, spell: false);
+        int radius = SkillArea.Radius(SkillArea.BaseRadius(effect, Area), Area, spell: false,
+            context.SingleBowProjectileAreaMultiplier);
         var cone = new ProjectileAreaRecipe("galvanic cone", radius)
         {
             ConeHalfAngle = Math.PI / 4,

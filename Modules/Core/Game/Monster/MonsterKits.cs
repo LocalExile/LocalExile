@@ -695,21 +695,31 @@ public static class MonsterKits
 
     /// <summary>When a hostile monster dies, nearby living kin carrying <c>monster_gain_frenzy_charge_on_kin_death</c>
     /// (Dread Primates / Chieftain apes / Maternal Rhex) or <c>monster_gain_power_charge_on_kin_death</c> (Undying
-    /// Grapplers) gain a Frenzy or Power charge via <see cref="Game.GrantMonsterChargeLocked"/>.</summary>
+    /// Grapplers) gain their respective charges. A death-side Frenzy grant can reach any nearby hostile ally.</summary>
     public static void GrantKinDeathChargesLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
     {
-        if (dead.KinDeathChargesGranted || !dead.Hostile || dead.Variety is not { } deadVariety) return;
+        if (dead.KinDeathChargesGranted || !dead.Hostile) return;
+        int frenzyRadius = dead.Effects[Stat.MonsterGrantsFrenzyChargesToAlliesWithinDistanceOnDeath];
+        if (dead.Variety is null && frenzyRadius <= 0) return;
         dead.KinDeathChargesGranted = true;
         var origin = dead.Walk.Position(now);
         double r2 = KinDeathChargeRadiusCells * KinDeathChargeRadiusCells;
+        double frenzyR2 = (double)frenzyRadius * frenzyRadius;
         int deadPack = dead.PackId;
-        int deadType = deadVariety.MonsterType;
-        string deadFolder = FolderOf(deadVariety.Id);
+        int deadType = dead.Variety?.MonsterType ?? -1;
+        string deadFolder = dead.Variety is { } deadVariety ? FolderOf(deadVariety.Id) : "";
 
-        foreach (var (allyId, ally) in area.MonstersNear(origin, (int)KinDeathChargeRadiusCells + 4))
+        int searchRadius = (int)Math.Max(KinDeathChargeRadiusCells, frenzyRadius) + 4;
+        foreach (var (allyId, ally) in area.MonstersNear(origin, searchRadius))
         {
-            if (allyId == deadId || !ally.Hostile || ally.Dead || ally.Life == 0 || ally.Variety is not { } allyVariety)
-                continue;
+            if (allyId == deadId || !ally.Hostile || ally.Dead || ally.Life == 0) continue;
+            var at = ally.Walk.Position(now);
+            double dx = at.X - origin.X, dy = at.Y - origin.Y;
+            double distanceSquared = dx * dx + dy * dy;
+            if (frenzyRadius > 0 && distanceSquared <= frenzyR2)
+                GrantMonsterChargeLocked(area, allyId, ally, ChargeType.Frenzy, now);
+
+            if (distanceSquared > r2 || dead.Variety is null || ally.Variety is not { } allyVariety) continue;
             int frenzyOnKin = ally.Effects[Stat.MonsterGainFrenzyChargeOnKinDeath];
             int powerOnKin = ally.Effects[Stat.MonsterGainPowerChargeOnKinDeath];
             if (frenzyOnKin <= 0 && powerOnKin <= 0) continue;
@@ -719,10 +729,6 @@ public static class MonsterKits
                 || (deadType >= 0 && allyVariety.MonsterType == deadType)
                 || (deadFolder.Length > 0 && FolderOf(allyVariety.Id).Equals(deadFolder, StringComparison.OrdinalIgnoreCase));
             if (!sameKin) continue;
-
-            var at = ally.Walk.Position(now);
-            double dx = at.X - origin.X, dy = at.Y - origin.Y;
-            if (dx * dx + dy * dy > r2) continue;
 
             if (frenzyOnKin > 0) GrantMonsterChargeLocked(area, allyId, ally, ChargeType.Frenzy, now);
             if (powerOnKin > 0) GrantMonsterChargeLocked(area, allyId, ally, ChargeType.Power, now);

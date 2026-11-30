@@ -81,21 +81,22 @@ public static partial class Game
         bool shatter = cull.ShatterFrozen && !cull.CannotKill && m.Rarity != MonsterRarity.Unique
             && beforeHit * 3L < m.MaxLife
             && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, ProjectileWorldTime(player)) > 0;
-        var hit = TakeOwnerDamageLocked(player, m, damage, rampageSource, playerStats);
+        var hit = TakeOwnerDamageLocked(player, m, damage, rampageSource, playerStats, deferLifeLoss: true);
         // Glacial Hammer's shatter has its own condition and leaves no overkill damage or cull recovery.
         if (shatter && hit.Life > 0 && !hit.StageStarts && !m.StageRunning)
         {
             m.Overkill = 0;
             m.Life = hit.Life;
-            return TakeOwnerDamageLocked(player, m, (int)Math.Min(int.MaxValue, hit.Life), rampageSource, playerStats);
+            hit = TakeOwnerDamageLocked(player, m, (int)Math.Min(int.MaxValue, hit.Life), rampageSource, playerStats, deferLifeLoss: true);
+            return Complete(hit);
         }
         // The direct hit's excess feeds overkill effects; a subsequent cull contributes no overkill.
         m.Overkill = beforeHit > 0 && hit.Life == 0
             ? (int)Math.Clamp((long)damage - beforeHit, 0, int.MaxValue) : 0;
         if (threshold == 0 || hit.Life == 0 || hit.StageStarts || m.StageRunning
-            || hit.Life * 100L > m.MaxLife * (long)threshold || m.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return hit;
+            || hit.Life * 100L > m.MaxLife * (long)threshold || m.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return Complete(hit);
         m.Life = hit.Life;
-        hit = TakeOwnerDamageLocked(player, m, (int)hit.Life, rampageSource, playerStats);
+        hit = TakeOwnerDamageLocked(player, m, (int)hit.Life, rampageSource, playerStats, deferLifeLoss: true);
         if (hit.Life == 0 && m.Hostile && cullStats is not null)
             player.RecentEvents.Record(StatConditions.Culled, AreaTime(player));
         bool cannotRecoverLife = cullStats is not null && LifeRecovery.NonLeechBlocked(
@@ -137,7 +138,14 @@ public static partial class Game
                 leech.InstantManaChanged |= before != player.PlayerMana;
             }
         }
-        return hit;
+        return Complete(hit);
+
+        (uint Life, bool StageStarts) Complete((uint Life, bool StageStarts) result)
+        {
+            if (result.Life > 0 && result.Life < beforeHit)
+                GainFrenzyFromQuarterLifeLostLocked(player.Area, m, beforeHit, result.Life, ProjectileWorldTime(player));
+            return result;
+        }
     }
 
     // Burning covers the supported non-ignite sources too. Righteous Fire only puts its aura on the monsters in range

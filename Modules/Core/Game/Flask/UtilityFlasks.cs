@@ -56,7 +56,7 @@ public static partial class Game
         if (FlaskGrounds.OnUse(local).Any(g => g.Kind != FlaskGrounds.Kind.Taunt)) _ = FlaskGroundArt;
         // Payment and installation are one admitted transaction. A reload after the inventory send cannot
         // strand paid charges without their accepted snapshot, deadline, Adjacent edge and presentation.
-        if (await SpendFlask(player, flask, charges, slot, () => CurrentUse(charges), _ =>
+        if (await CommitFlaskUse(player, flask, charges, slot, () => CurrentUse(charges), (_, spentCharges) =>
         {
             var state = Automation(player);
             if (signal is { } step) state.Accepted(step, flask.Id);
@@ -93,7 +93,7 @@ public static partial class Game
             if (player.UtilityFlaskEffects.Of(flask.Id) is { } previous)
                 QueueUtilityFlaskEnd(player, state, previous, "refreshed");
             UtilityFlasks.Start(player, effect, () => RecomputePoolsAndSpeed(player));
-            gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, charges.ChargesPerUse, now, effectPower, Get);
+            gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
             if (local.GetValueOrDefault(Stat.LocalFlaskConsumesXFrenzyChargesOnUse) is > 0 and var frenzyCost)
             {
                 int spentFrenzy = SpendCharacterChargesOnFlaskUse(player, ChargeType.Frenzy, frenzyCost, now);
@@ -344,6 +344,25 @@ public static partial class Game
         active.PeriodicThrough = clock.Through = last + elapsed;
         int count = ActorScale.Saturate((long)elapsed * active.LocalStats!.GetValueOrDefault(stat));
         ChargesOf(player).Enqueue(new ChargeEvent.Grant(ChargeType.Endurance, count, "utility flask periodic effect"));
+    }
+
+    static void EndFlaskEffectsOnMonsterHitLocked(Player player, double now)
+    {
+        const string reason = "removed by a monster hit";
+        bool recoveryChanged = player.FlaskEffects.Any
+            && FinishRecoveryFlaskEffects(player, player.FlaskEffects.End(_ => true), reason);
+        var state = Automation(player);
+        if (!player.UtilityFlaskEffects.Any)
+        {
+            if (recoveryChanged) state.StatRevision++;
+            return;
+        }
+
+        AccrueUtilityFlaskDamage(player, now);
+        var ended = UtilityFlasks.EndDue(player, now, dead: false, _ => true,
+            () => RecomputePoolsAndSpeed(player), out _);
+        foreach (var effect in ended) EndUtilityFlaskLocked(player, state, effect, now, reason, triggered: true);
+        if (recoveryChanged || ended.Count > 0) state.StatRevision++;
     }
 
     static void EndOnWardBreakLocked(Player player, double now)

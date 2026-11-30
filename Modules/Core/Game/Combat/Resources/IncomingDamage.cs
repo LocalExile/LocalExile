@@ -180,6 +180,13 @@ public static partial class Game
             && Get(Stat.PassiveMasteryPhysicalDamageTakenPlusPctFinalWhileOnFullEnergyShield) is int fullShield and not 0)
             physical = ActorScale.Saturate((long)Math.Round(physical * Math.Max(0, 100d + fullShield) / 100d));
         chaos = ApplyUnhingedTaken(chaos, DamageType.Chaos, Get);
+        if (Get(Stat.AlternateAscendancyDamageTakenWhenHitPlusPctFinal) is int hitFinal and not 0)
+        {
+            double factor = Math.Max(0, 1 + hitFinal / 100d);
+            physical = (int)Math.Min(int.MaxValue, physical * factor);
+            other = (int)Math.Min(int.MaxValue, other * factor);
+            chaos = (int)Math.Min(int.MaxValue, chaos * factor);
+        }
         (physical, other, chaos) = MitigateTriggeredGuardHit(player, physical, other, chaos, at);
         (physical, other, chaos) = VaalArcticArmourHit(player, physical, other, chaos, at);
         // Redirect the mitigated non-chaos and chaos hit before Aegis, Guard absorption, Ward, ES and Life, retaining
@@ -211,6 +218,21 @@ public static partial class Game
         recoupable -= diverted;
         RecordIncomingHitTriggers(player, (int)Math.Min(int.MaxValue, (long)physical + other + chaos), at, stunned: false, attacker: attacker);
         (physical, other, chaos) = AbsorbPlayerWard(player, physical, other, chaos, at, playerStats);
+        if (Get(Stat.DamageRemovedFromMarkedTargetBeforeLifeOrEsPct) is > 0 and var markPct)
+        {
+            long pending = (long)physical + other + chaos;
+            int markShare = (int)Math.Min(int.MaxValue, pending * Math.Min(100, markPct) / 100);
+            int shared = ShareHitWithMarkedTargetLocked(player, markShare, at);
+            if (shared > 0)
+            {
+                int physicalShare = (int)((long)physical * shared / pending);
+                int nonChaosShare = (int)(((long)physical + other) * shared / pending);
+                physical -= physicalShare;
+                other -= nonChaosShare - physicalShare;
+                chaos -= shared - nonChaosShare;
+                recoupable = Math.Max(0, recoupable - shared);
+            }
+        }
         (physical, other, chaos) = InterceptSoulLinkHit(player, physical, other, chaos, at);
         CrabPhysicalHitLocked(player, physical, at, playerStats);
         bool divineFlesh = Get(Stat.KeystoneDivineFlesh) != 0;
@@ -234,9 +256,17 @@ public static partial class Game
         int toMana = protectsMana ? player.EnergyShield.Damage(fromMana, false, at) : fromMana;
         player.PlayerMana -= (uint)Math.Min(toMana, player.PlayerMana);
         if (ResourceEffectsCurrent(player, state))
-            state.Mana.Hit(at, recoupable,
-                Get(Stat.DamageTakenGoesToManaPct) + Get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct),
-                ManaRecoupSeconds(Get), ManaRecoupRate(Get));
+        {
+            int warcryRecoup = Get(Stat.WarcryDamageTakenGoesToManaPct);
+            int manaRecoup = ActorScale.Saturate((long)Get(Stat.DamageTakenGoesToManaPct)
+                + Get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct));
+            if (warcryRecoup != 0 && player.RecentEvents.Happened(StatConditions.UsedWarcry, at))
+                manaRecoup = ActorScale.Saturate((long)manaRecoup + warcryRecoup);
+            state.Mana.Hit(at, recoupable, manaRecoup, ManaRecoupSeconds(Get), ManaRecoupRate(Get));
+            int delayedPct = Get(Stat.FourSecondsAfterBeingHitLoseLifeEqualToXPctOfHit);
+            long delayed = recoupable * (long)delayedPct / 100;
+            if (delayed > 0) state.DelayedHitLifeLoss.Enqueue((uint)Math.Min(uint.MaxValue, delayed), at + 4);
+        }
         // Petrified Blood sees the life loss after Ward, Energy Shield and Mana: it protects Life, not the other pools.
         // Vaal Immortal Call's "you cannot die" holds that Life at 1 (wiki); the hit and its effects still land.
         int lifeDamage = VaalImmortalCallHitLife(player,
@@ -244,6 +274,26 @@ public static partial class Game
                 Get(Stat.LifeLossPctToPreventToLoseOverTime)), at);
         RecordRechargeLifeDamage(player, lifeDamage, at, playerStats);
         return lifeDamage;
+    }
+
+    static int ShareHitWithMarkedTargetLocked(Player player, int damage, double now)
+    {
+        if (damage <= 0 || ActiveMarkTarget(player, now) is not { Invulnerable: false } marked
+            || marked.Effects[Stat.BaseCannotBeDamaged] > 0) return 0;
+        uint before = marked.Life;
+        (marked.Life, bool stageStarts) = TakeOwnerDamageLocked(player, marked, damage);
+        if (marked.Kit.Count > 0) BossKits.TakeDamage(marked, (long)before - marked.Life);
+        if (stageStarts) CommitBossStage(player, marked.ObjectId, marked, now);
+        if (marked.Life == 0)
+        {
+            marked.LastHitBy = player;
+            marked.Aggro = false;
+            marked.Dead = true;
+            CleanupDeadMonsterLocked(player.Area, marked.ObjectId, marked);
+            CollectVaalSoulAtDeathLocked(player, marked);
+            CommitAcceptedKillLocked(player, marked.ObjectId, marked, now, playerKill: true);
+        }
+        return (int)Math.Min(damage, Math.Max(0, (long)before - marked.Life));
     }
 
     /// <summary>Takes already-mitigated Chaos damage over time through Energy Shield (when not bypassed) and then from

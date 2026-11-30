@@ -299,8 +299,9 @@ public sealed class KillExplosionBatchTests
             items.Add(PlayerInventories.BodyArmour, 0, 0, sporeguard);
 
             player.ProjectileRuntimeState = fixture.Session;
+            const double groundTickAt = 1.5;
             Game.SporeguardOnKillLocked(player, (140, 100), 1);
-            await Game.TickSporeguardFungalGround(player, 1.5);
+            await Game.TickSporeguardFungalGround(player, groundTickAt);
             await Drain(fixture.Session);
             var fungalIds = player.Area.Objects.SnapshotCreates().Select(c => c.Id).ToList();
             Assert.NotEmpty(fungalIds);
@@ -313,7 +314,13 @@ public sealed class KillExplosionBatchTests
             var near = new SpawnedMonster("fungal-target", new(145, 100, 0), 1, 0, 10_000) { Hostile = true };
             player.Area.Monsters[0xE001] = corpse;
             player.Area.Monsters[0xE002] = near;
-            Assert.True(await Game.ExplodeOnKill(player, 0xE001, corpse, (140, 100)));
+            var previous = Game.AreaUpdateContext.Value;
+            Game.AreaUpdateContext.Value = new(fixture.Lifetime, new TestClock { At = groundTickAt });
+            try
+            {
+                Assert.True(await Game.ExplodeOnKill(player, 0xE001, corpse, (140, 100)));
+            }
+            finally { Game.AreaUpdateContext.Value = previous; }
             Assert.Equal(9900u, near.Life);
 
             Game.EndAreaSporeguard(player);

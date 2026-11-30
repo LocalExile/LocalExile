@@ -54,31 +54,35 @@ public static partial class Game
             }
         }
         var request = player.LockstepSkill;
-        if (request.Target is { } target)
+        var target = request.Target;
+        var skill = request.Skill;
+        var flags = request.Flags;
+        var aim = request.Aim;
+        if (target is { } objectTarget)
         {
             _ = AreaFrames.Start(async () =>
             {
                 using var skillStats = new PlayerStatScope(player);
-                try { await OnUseObject(player, new(target, request.Skill, sequence, request.Flags), at); }
+                try { await OnUseObject(player, new(objectTarget, skill, sequence, flags), at); }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
                 finally { ReleaseIfRejected(); }
             });
             return;
         }
-        if (LockstepGroundAttack(player, request.Skill, request.Flags))
+        if (LockstepGroundAttack(player, skill, flags))
         {
             _ = RunGroundAttack();
             return;
             async Task RunGroundAttack()
             {
                 using var skillStats = new PlayerStatScope(player);
-                try { await StartLockstepGroundAttack(player, request.Aim, request.Skill, sequence, request.Flags); }
+                try { await StartLockstepGroundAttack(player, aim, skill, sequence, flags); }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
                 finally { ReleaseIfRejected(); }
             }
         }
-        byte[] use = new LoginWriter().U16(InstanceProtocol.UseSkillAtLocationId).U32((uint)request.Aim.X).U32((uint)request.Aim.Y)
-            .U16(request.Skill).U16(sequence).U16(request.Flags).ToArray();
+        byte[] use = new LoginWriter().U16(InstanceProtocol.UseSkillAtLocationId).U32((uint)aim.X).U32((uint)aim.Y)
+            .U16(skill).U16(sequence).U16(flags).ToArray();
         _ = AreaFrames.Start(async () =>
         {
             try

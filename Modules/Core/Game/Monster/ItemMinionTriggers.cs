@@ -240,15 +240,16 @@ public static partial class Game
             return await player.Frames.Run(() => FireItemMinionTrigger(player, trigger, now));
 
         var definition = trigger.Definition;
+        bool refreshes = definition.Family is "SpectralWolf" or "SpectralTiger";
         bool AtCap() => player.Summons.Fighters.Values.Count(fighter => fighter.Definition.Kind == definition.Family
             && !fighter.Monster.Dead && fighter.Monster.Life > 0 && GolemCurrent(player, fighter))
             >= SummonLimit(player, definition, SupportedSkill(player, trigger.Skill));
         bool Current() => CurrentGameWork && ReferenceEquals(trigger.Rules, CombatLifetime)
             && player.ProjectileActive(trigger.Epoch) && !player.Paused && player.PlayerLife > 0
+            && SupportedSkill(player, trigger.Skill) is { RequirementsMet: true } gem
             && (trigger.Passive is { } passive
                 ? CurrentPlayerSkillSourceLocked(player, trigger.Skill) is { Active: true } source && source.PassiveGrant == passive
-                : SupportedSkill(player, trigger.Skill) is { RequirementsMet: true, WornGrant: { } grant } && grant == trigger.Grant);
-        bool refreshes = definition.Family is "SpectralWolf" or "SpectralTiger";
+                : gem.WornGrant is { } grant && grant == trigger.Grant);
         (uint Id, SpawnedMonster Corpse)[] corpses = [];
         int remaining = 0;
         using (ProjectileMutation(player))
