@@ -80,10 +80,13 @@ public static class MercenaryEquipment
             entries.Add((look, row, pool));
         }
 
-        List<UniqueCatalog.Definition> UniqueCandidates(ItemCatalog.BaseType[] pool) =>
+        List<UniqueCatalog.Definition> UniqueCandidates(ItemCatalog.BaseType[] pool, int row) =>
             uniques.All.Where(d => !d.EncounterOnly && !d.Corrupted && !d.Mirrored
                 && !MercenaryTables.IsDisabledUnique(d.Name)
-                && Program.Items.Find(d.BaseTypeId) is { } t && pool.Any(p => p.Row == t.Row))
+                && Program.Items.Find(d.BaseTypeId) is { } t && (pool.Any(p => p.Row == t.Row)
+                    // A Mercenary-exclusive unique may be on a base outside the general drops (Hand of Heresy's Martyr Gloves).
+                    || ExclusiveUniques.Contains(d.Name) && t.ClassRow == row && t.DropLevel <= level
+                        && t.Tags.Any(tag => kind.AttributeTagIds.Contains(tag))))
             .OrderBy(d => d.Name, StringComparer.Ordinal).ToList();
 
         // An Infamous Mercenary wears at least one unique: choose from non-Body slots that have eligible uniques at this
@@ -91,7 +94,7 @@ public static class MercenaryEquipment
         byte? forcedUnique = null;
         if (build.Infamous && !allUnique)
         {
-            var eligible = entries.Where(e => e.Look.Slot != MercenaryGear.Body && UniqueCandidates(e.Pool).Count > 0)
+            var eligible = entries.Where(e => e.Look.Slot != MercenaryGear.Body && UniqueCandidates(e.Pool, e.Row).Count > 0)
                 .Select(e => e.Look.Slot).ToArray();
             if (eligible.Length > 0) forcedUnique = eligible[rng.Next(eligible.Length)];
         }
@@ -105,7 +108,7 @@ public static class MercenaryEquipment
                 || look.Slot != MercenaryGear.Body && rng.Next(10000) < (long)UniqueChancePct * Math.Max(0L, 100L + uniqueChancePlusPct);
             if (wantUnique)
             {
-                var candidates = UniqueCandidates(pool);
+                var candidates = UniqueCandidates(pool, row);
                 while (candidates.Count > 0 && item is null)
                 {
                     // The Mercenary-exclusive uniques drop only from Mercenaries, so they are weighted up among the rest.
