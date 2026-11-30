@@ -375,6 +375,8 @@ public static partial class Game
         uint inventory = PlayerInventories.InventoryId(row);
         await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [.. identified.Select(i => i.Id)], identified),
             $"0x00bf inventory {inventory}: {npc.Npc.Name} identified {identified.Count} item(s)");
+        // NPCTalk IdentifyItems scripts emit SendSoundEffect(IdentifyAll) (SoundEffects row 704) & IdentifyAllClick (705).
+        await Send(player, InstanceProtocol.PlaySoundEffect(0, 704), "0x01c9 sound IdentifyAll");
         foreach (var i in identified)
             Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} identified item {i.Id}: {string.Join("; ", i.Item.Mods.Select(Items.Mods.Describe))}");
         // ClientStrings IdentifyItemsChatMessage / IdentifyItemsChatMessageSingle, as a chat line (S→C 0x17).

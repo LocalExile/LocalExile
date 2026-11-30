@@ -209,7 +209,10 @@ public static class VilentaEncounter
                 foreach (var (type, dp) in doorPlacements)
                 {
                     if (Distance(pos0, (dp.X, dp.Y)) > 140) continue;
-                    if (await CreateGate(runner, type, dp, startLocked: false, lockedState: 2, unlockedState: 1) is { } g)
+                    bool startsOpen = type == GenericDoorToggleOpenType;
+                    byte locked = startsOpen ? (byte)1 : (byte)2;
+                    byte unlocked = startsOpen ? (byte)2 : (byte)1;
+                    if (await CreateGate(runner, type, dp, startLocked: false, lockedState: locked, unlockedState: unlocked) is { } g)
                         Gates.Add(g);
                 }
             }
@@ -402,7 +405,13 @@ public static class VilentaEncounter
             var pos = boss.Walk.Position(now);
             await CastAction(runner, ownerId, boss, VilentaEffects, HideEffect, pos, now, DamageType.Fire, 0.5, 10, "Vilenta");
             SetInvulnerable(runner, ownerId, boss, true, CannotBeDamagedBuff);
-            await SetWorldHidden(runner, ownerId, boss, true);
+            uint hideId = ownerId;
+            _ = AreaFrames.Start(async () =>
+            {
+                await AreaDelay(runner, 0.45);
+                if (!stopped && airborne && CurrentGameWork && runner.Area.Monsters.TryGetValue(hideId, out var m))
+                    await SetWorldHidden(runner, hideId, m, true);
+            });
 
             // Spawn Test Subject & Kiln Crawler add wave (NoRewards = true).
             var rng = AreaRng(runner);

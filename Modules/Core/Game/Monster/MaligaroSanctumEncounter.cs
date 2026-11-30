@@ -337,7 +337,13 @@ public static class MaligaroSanctumEncounter
             // it must carry Maligaro's own object id rather than 0.
             await CastAction(runner, maligaroId, maligaro, 6426, pos, 0.8, now, "[Maligaro] Vanish", targetObjectId: maligaroId);
             SetInvulnerable(runner, maligaroId, maligaro, true, CannotBeDamagedBuff);
-            await SetWorldHidden(runner, maligaroId, maligaro, true);
+            uint hideId = maligaroId;
+            _ = AreaFrames.Start(async () =>
+            {
+                await AreaDelay(runner, 0.65);
+                if (!stopped && vanished && CurrentGameWork && runner.Area.Monsters.TryGetValue(hideId, out var m))
+                    await SetWorldHidden(runner, hideId, m, true);
+            });
 
             if (sub == 1)
             {
