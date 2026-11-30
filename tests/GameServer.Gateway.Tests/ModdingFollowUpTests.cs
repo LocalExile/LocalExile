@@ -309,6 +309,8 @@ public sealed class ModdingFollowUpTests
         area.Step(4, 0.133);
         Assert.Equal(-50, monster2.Effects.Resistance(DamageType.Fire));
         Assert.Equal(60.0, monster2.Walk.Speed, 8);
+        await Game.SendAttackerSlows(player, monsterId2);
+        Assert.Equal(0.5, monster2.SwingSecondsSent);
 
         area.RemoveStatBuff(entity2, timedOwner);
         area.Step(5, 0.166);
@@ -319,6 +321,8 @@ public sealed class ModdingFollowUpTests
         Assert.Equal(100.0, Game.MonsterTemporaryHit(monster2, baseHit, new Random(1)).MinTotal, 8);
         Assert.Equal(1.0, Game.MonsterSwingSeconds(player, monster2, 0.166), 8);
         Assert.Equal(40.0, monster2.Walk.Speed, 8);
+        await Game.SendAttackerSlows(player, monsterId2);
+        Assert.Null(monster2.SwingSecondsSent);
 
         player.Closed = true;
     }

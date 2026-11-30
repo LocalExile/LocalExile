@@ -65,7 +65,11 @@ public static class VillageGoldLedger
             // Phase 1 prepared intent without crediting treasury; Phase 2 debited stash + wrote receipt.
             // If Phase 2 committed, roll forward by crediting treasury; otherwise roll back by clearing intent.
             if (appliedInStash)
+            {
                 state.TreasuryGold = SaturatingAdd(state.TreasuryGold, pending.Amount);
+                if (pending.Amount > 0)
+                    state.TutorialFlags |= VillageTutorialFlags.FirstGoldDeposited;
+            }
         }
         else if (pending.Direction == GoldTransferDirection.Withdraw)
         {

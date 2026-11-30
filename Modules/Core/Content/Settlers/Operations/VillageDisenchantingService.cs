@@ -191,7 +191,8 @@ public sealed class VillageDisenchantingService(IOperationsHost host)
             if (existing is not null && initialItems.Any(i => i.Id == existing.ItemId))
                 return (null, false);
             var firstEligible = initialItems.FirstOrDefault(i => CheckEligibility(i.Item, catalog) is null);
-            if (firstEligible is null) return (null, false);
+            if (firstEligible is null)
+                return snap.DisenchantQueue.Count > 0 ? (snap with { DisenchantQueue = [] }, true) : (null, false);
             return (snap with { DisenchantQueue = [CreateQueueRow(firstEligible, catalog, hardMode, settings.DustYieldMultiplier)] }, true);
         }, persistNow: true);
         if (seeded) anyChanged = true;

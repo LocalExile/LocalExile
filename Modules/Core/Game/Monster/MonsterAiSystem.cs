@@ -61,15 +61,19 @@ public static partial class Game
             {
                 sync.SpeedPending = false;
                 int beforePct = sync.BeforeMovementPct;
-                if (after.MovementPct == beforePct) return;
-                double nextSpeed = beforePct > -100 && after.MovementPct > -100
-                    ? monster.Walk.Speed * (100.0 + after.MovementPct) / (100.0 + beforePct)
-                    : monster.Variety is { } v
-                        ? after.MovementSpeed(v.MovementSpeed) * MonsterSpeedRoll.Factor(monster.SpeedRoll) * Math.Max(0.01, monster.Ailments.WalkFactor)
-                        : Math.Max(1, monster.Walk.Speed * Math.Max(1, 100.0 + after.MovementPct) / Math.Max(1, 100.0 + beforePct));
-                monster.Walk.SetSpeed(Math.Max(1, nextSpeed), area.Time);
-                if (frames?.View is { } view)
-                    SetStats(view, entity.Value, [(Stat.MovementVelocityPlusPct, MonsterClientMovementPct(after, after.MovementPct))]);
+                if (after.MovementPct != beforePct)
+                {
+                    double nextSpeed = beforePct > -100 && after.MovementPct > -100
+                        ? monster.Walk.Speed * (100.0 + after.MovementPct) / (100.0 + beforePct)
+                        : monster.Variety is { } v
+                            ? after.MovementSpeed(v.MovementSpeed) * MonsterSpeedRoll.Factor(monster.SpeedRoll) * Math.Max(0.01, monster.Ailments.WalkFactor)
+                            : Math.Max(1, monster.Walk.Speed * Math.Max(1, 100.0 + after.MovementPct) / Math.Max(1, 100.0 + beforePct));
+                    monster.Walk.SetSpeed(Math.Max(1, nextSpeed), area.Time);
+                    if (frames?.View is { } moveView)
+                        SetStats(moveView, entity.Value, [(Stat.MovementVelocityPlusPct, MonsterClientMovementPct(after, after.MovementPct))]);
+                }
+                if (frames?.View is { } swingView && monster.Attack is not null)
+                    SendAttackerSlows(swingView, entity.Value);
             });
         }
         monster.PresentationChanged?.Invoke();
