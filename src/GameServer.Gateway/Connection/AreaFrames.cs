@@ -155,15 +155,64 @@ public sealed class AreaFrames
     /// them (GameArea.Defer, at their next frame).</summary>
     public static (GameArea Area, Player View)[] LiveAreas()
     {
+        var areas = new List<(GameArea, Player)>();
+        foreach (var frames in KnownFrames())
+            if (frames.View is { } view) areas.Add((frames.Area!, view));
+        return [.. areas];
+    }
+
+    static AreaFrames[] KnownFrames()
+    {
         lock (live)
         {
             live.RemoveAll(w => !w.TryGetTarget(out _));
-            return [.. live.Select(w => w.TryGetTarget(out var f) ? f : null).OfType<AreaFrames>()
-                .Where(f => f.Area is not null && f.View is not null).Select(f => (f.Area!, f.View!))];
+            return [.. live.Select(w => w.TryGetTarget(out var f) ? f : null).OfType<AreaFrames>()];
         }
     }
 
-    /// <summary>Asks the rules of <paramref name="conn"/>'s league to set up <paramref name="area"/> (GameEvents.AreaStarted).</summary>
+    HashSet<string>? pendingRules;
+    bool rulesScheduled;
+
+    /// <summary>Installs one module's current area rules on the next occupied frame in each league that uses it.</summary>
+    public static void RefreshModuleRules(string module)
+    {
+        foreach (var frames in KnownFrames())
+        {
+            if (frames.Area!.League?.Modules.Contains(module) != true) continue;
+            lock (frames.gate)
+            {
+                (frames.pendingRules ??= new(StringComparer.OrdinalIgnoreCase)).Add(module);
+                frames.SchedulePendingRules();
+            }
+        }
+    }
+
+    // Under gate. A parked area retains only module ids and takes its player from the frame that actually applies them.
+    void SchedulePendingRules()
+    {
+        if (pendingRules is null || rulesScheduled || members.Count == 0) return;
+        rulesScheduled = true;
+        Area!.Defer(ApplyPendingRules);
+    }
+
+    void ApplyPendingRules(GameArea area)
+    {
+        Player player;
+        HashSet<string> pending;
+        lock (gate)
+        {
+            rulesScheduled = false;
+            if (members.FirstOrDefault(m => !m.Detached && !m.Player.Closed) is not { } member) return;
+            player = member.Player;
+            pending = pendingRules!;
+            pendingRules = null;
+        }
+        foreach (var subscriber in GameEvents.AreaStarted.Snapshot)
+            if (subscriber.Rank == GameEventOwners.ModuleRank && pending.Contains(subscriber.Owner))
+                GameEventOwners.Guard(subscriber.Owner, nameof(GameEvents.AreaStarted), () => subscriber.Run(area, player));
+    }
+
+    /// <summary>Asks the rules of <paramref name="player"/>'s league to set up <paramref name="area"/> (GameEvents.AreaStarted).</summary>
     public static void StartRules(GameArea area, Player player)
     {
         foreach (var (owner, run) in GameEvents.AreaStarted.Subscribers(player))
@@ -264,6 +313,7 @@ public sealed class AreaFrames
     // Under gate.
     void StartDriver()
     {
+        SchedulePendingRules();
         if (running) return;
         running = true;
         long generation = ++driverGeneration;

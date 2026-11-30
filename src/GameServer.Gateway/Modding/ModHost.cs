@@ -220,18 +220,30 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     /// <summary>Reloads a mod (and the mods that depend on it) from its folder now; every mod when id is null.</summary>
     public void Reload(string? id = null)
     {
+        List<string>? reloaded = null;
         lock (_gate)
         {
             if (modules)
             {
-                foreach (string one in id is null ? [.. _loaded.Keys] : new[] { id }) HotReload(one);
-                return;
+                foreach (string one in id is null ? [.. _loaded.Keys] : new[] { id })
+                {
+                    HotReload(one, out var affected);
+                    if (affected is null) continue;
+                    reloaded ??= [];
+                    foreach (string item in affected)
+                        if (!reloaded.Contains(item)) reloaded.Add(item);
+                }
             }
-            if (id is null) foreach (string all in UnloadOrder([.. _loaded.Keys])) Unload(all);
-            else foreach (string affected in UnloadOrder(Dependents(id))) Unload(affected);
-            if (id is null) _failed.Clear(); else _failed.Remove(id);
-            LoadMissing();
+            else
+            {
+                if (id is null) foreach (string all in UnloadOrder([.. _loaded.Keys])) Unload(all);
+                else foreach (string affected in UnloadOrder(Dependents(id))) Unload(affected);
+                if (id is null) _failed.Clear(); else _failed.Remove(id);
+                LoadMissing();
+            }
         }
+        // Notify dependent hosts after releasing _gate so ServerMods -> ServerModules.LoadedModule cannot AB-BA deadlock.
+        if (reloaded is { Count: > 0 }) Reloaded?.Invoke(reloaded);
     }
 
     /// <summary>Turns a mod on or off, now and at every start; off also unloads the mods that depend on it, and on loads
@@ -354,12 +366,13 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     {
         bool busy;
         int tries;
+        List<string>? reloaded = null;
         lock (_gate)
         {
             if (!_pending.Remove(id, out var pending)) return;
             pending.Timer.Dispose();
             tries = pending.Busy;
-            if (modules) busy = HotReload(id);
+            if (modules) busy = HotReload(id, out reloaded);
             else if (id == StateFile) busy = !ChoicesChanged();
             else
             {
@@ -369,6 +382,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
                 busy = _failed.TryGetValue(id, out string? error) && error.StartsWith("busy:", StringComparison.Ordinal);
             }
         }
+        if (reloaded is { Count: > 0 }) Reloaded?.Invoke(reloaded);
         // A file still being written: try again a few times before leaving the error.
         if (busy && tries < BusyRetries) Later(id, tries + 1);
     }
@@ -377,8 +391,9 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
     // with the new files (a failed compile, a half-written build, a deleted folder) leaves the running one as it is, and one
     // that throws while loading goes back to the assemblies it had. A folder that was not loaded at start waits for the next.
     // True when a file was still being written.
-    bool HotReload(string id)
+    bool HotReload(string id, out List<string>? reloaded)
     {
+        reloaded = null;
         if (!_loaded.TryGetValue(id, out var old) || old.Context is null) return false;
         if (!Directory.Exists(old.Folder))
         {
@@ -410,7 +425,7 @@ public sealed class ModHost(string folder, Action<string> log, bool modules = fa
             Tell($"{Tag} {id} keeps running as it was, the new build did not load: {why}");
         }
         foreach (var dependent in before.Where(m => m != old).Reverse()) Load(dependent.Manifest, dependent.Folder, dependent.Images);
-        Reloaded?.Invoke(affected);
+        reloaded = affected;
         return false;
     }
 
