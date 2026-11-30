@@ -1586,7 +1586,7 @@ public static partial class Game
     static async Task<bool> CastGemSkillWithAdmission(Player player, Action<Action>? onShieldChargeReady,
         ushort skillId, (int X, int Y) from, (int X, int Y) to, uint targetId = 0, ushort sequence = 0,
         int? actionToken = null, CooldownUseTicket? cooldownUse = null, bool locationInstant = false,
-        DashUseReceipt? dashReceipt = null, double? swingAt = null, LeapSlam.Use? leap = null, Action? guardStart = null,
+        DashUseReceipt? dashReceipt = null, double? swingAt = null, LeapSlam.Use? leap = null, Action? instantBuffStart = null,
         bool movedByCast = false)
     {
         int action = actionToken ?? player.ActionCount;
@@ -2242,11 +2242,12 @@ public static partial class Game
             return await ActivateTimedVaalAura(player, skillId, auraEffect, auraRow, Current);
         if (gem.Name is not null && IsBlessing(SupportedSkill(player, skillId)))
             return ScheduleBlessing(player, skillId, recoveryGeneration, Current);
-        // A guard skill cast from the skill bar starts its buff in CastSelfBuff. An instant cast passes guardStart, and
-        // the caller starts it after the instant action, so the buff, its stats and its session records cannot take
-        // the send gate first. Its readiness was admitted before any cost or cooldown use was spent (Cooldowns.cs).
-        if (gem.Name is not null && guardStart is not null && GuardSpellEffect(SkillsFor(player).EffectId(gem.Effect)))
+        // The instant action publishes its buff after the skill acknowledgement and before secondary casts.
+        bool focus = SkillsFor(player).EffectId(gem.Effect) == FocusEffect;
+        if (instantBuffStart is not null && (focus || GuardSpellEffect(SkillsFor(player).EffectId(gem.Effect))))
             return true;
+        if (focus)
+            return StartFocus(player, skillId, to);
         if (spellCastMs is int pactCast && IsPactSkill(player, gem.Effect))
             return CompleteSupportedUse(SchedulePact(player, skillId, to == from ? null : to, pactCast,
                 recoveryGeneration, swingAt, Current));
@@ -2359,6 +2360,7 @@ public static partial class Game
     {
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
         bool guard = gem.Name is not null && GuardSpellEffect(SkillsFor(player).EffectId(gem.Effect));
+        bool focus = gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == FocusEffect;
         if (gem.Name is not null && GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null) return;
         if (gem.Name is not null && targetId is uint target && InstantLocationSkill.Supported(SkillsFor(player), gem.Effect))
         {
@@ -2384,15 +2386,15 @@ public static partial class Game
         }
         // The guard starts after the instant action, so the action's record carries no guard work before it and the
         // guard's one lock entry goes out right behind it (StartGuard publishes it).
-        Action? guardStart = guard
+        Action? instantBuffStart = guard
             ? () =>
             {
                 var session = ProjectilesFor(player);
                 StartTriggeredGuard(player, session, skillId, AreaTime(player));
             }
-            : null;
+            : focus ? () => StartFocus(player, skillId, aim ?? at) : null;
         if (await CastGemSkill(player, skillId, at, aim ?? at, targetId ?? 0, cooldownUse: cooldownUse,
-                guardStart: guardStart))
+                guardStart: instantBuffStart))
         {
             // A guard's cooldown is server-owned and held at full while its buff runs. Publish that held rate-0 entry
             // before the instant action: the client skips its press prediction (startCooldown) when a zero-rate entry
@@ -2412,7 +2414,7 @@ public static partial class Game
                     committed = true;
                     return PlayerInstantAction(player, skillId, aim ?? at, targetId);
                 });
-            if (committed) guardStart?.Invoke();
+            if (committed) instantBuffStart?.Invoke();
             await SendNativeCooldownRefresh(player);
             // The client's own use refresh may run after the guard's held entry: S→C 0x1ce waits for the area frame
             // while the held send goes out at once, so the action consumes that entry and starts its sweeping
@@ -2449,7 +2451,8 @@ public static partial class Game
         if (!InstantLocationSkill.Supported(SkillsFor(player), gem.Effect))
         {
             // A self buff aimed at empty ground uses 0x190 too; it still applies at its caster.
-            if (IsMineDetonation(SkillsFor(player).EffectId(gem.Effect)))
+            string? effect = SkillsFor(player).EffectId(gem.Effect);
+            if (IsMineDetonation(effect) || effect == FocusEffect)
             {
                 if (aim.X < player.Layout.GridW && aim.Y < player.Layout.GridH)
                     await UseInstantSkill(player, skillId, null, player.Walk.Position(AreaTime(player)), ((int)aim.X, (int)aim.Y));

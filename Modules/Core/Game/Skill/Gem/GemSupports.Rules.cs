@@ -8,7 +8,8 @@ public static partial class Game
     /// <summary>Fills the item-granted skills at startup (the world loader, before the Gateway listens); the Ruthless
     /// set is built with the HardMode data (LoadHardModeData).</summary>
     public static void LoadWornGrantedSkillsData() =>
-        WornGrantedSkillCatalog = new(Skills, Items.Mods, legacyGrantMods: LegacyWornGrantMods);
+        WornGrantedSkillCatalog = new(Skills, Items.Mods, ruthless: false, folder: "data",
+            legacyGrantMods: LegacyWornGrantMods, statGrantRows: WornGrantStats);
 
     // Older and generated items can carry only the display mod. The native grant owns the exact trigger level.
     static readonly Dictionary<string, string> LegacyWornGrantMods = new()
@@ -19,6 +20,8 @@ public static partial class Game
 
     static WornGrantedSkills WornGrantedSkillCatalog = default!;
     static WornGrantedSkills RuthlessWornGrantedSkillCatalog = default!;
+    // The grant stat points to the active skill; the helmet mod's explicit GEPL is its trigger support.
+    static readonly Dictionary<uint, int> WornGrantStats = new() { [Stat.GrantFocusSkill] = 57956 };
     public sealed record SupportedGem(int Effect, int Level, int Quality, IReadOnlyList<GemSupports.Applied> Supports,
         IReadOnlyDictionary<uint, int> Stats, Item? SourceGem = null, bool RequirementsMet = true, bool Granted = false,
         WornGrantedSkills.Grant? WornGrant = null, uint Host = 0, int Group = -1)
@@ -55,14 +58,16 @@ public static partial class Game
         IReadOnlyList<(byte Row, InventoryItem Item)>? equipment = null)
     {
         equipment ??= ItemsOf(player).EquipmentSnapshot();
-        return [.. AllWornGrantedSkillsOf(player, equipment).Where(g => !g.Support && (g.ManuallyCast
+        var worn = AllWornGrantedSkillsOf(player, equipment);
+        var focus = worn.FirstOrDefault(g => g.EffectId == FocusEffect && !IsInactive(player, g.Host));
+        return [.. worn.Where(g => (g.EffectId != FocusEffect || g == focus) && !g.Support && (g.ManuallyCast
                 || g.EffectId is SpiritBurstEffect or GuardianWeaponEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
                     or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect or GoreShockwaveEffect
                     or HydrosphereTriggeredEffect or TornadoTriggeredEffect
                 || TriggeredItemMinion(g) is not null)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (ItemEffectRules.Enabled && ItemEffectRules.Current.Marks(SkillsFor(player), g).Length != 0
-                || g.EffectId == UnhingeEffect || g.EffectId == MadnessEffect || IsDashEffect(g.EffectId)
+                || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect || IsDashEffect(g.EffectId)
                 || SkillsFor(player).IsWarcry(g.Effect)
                 || IsSummonBeastialCompanionEffect(g.EffectId) || g.EffectId == TwisterEffect || g.EffectId == CatStealthCryEffect
                 || g.EffectId is SnipeEffect or SpiritBurstEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect

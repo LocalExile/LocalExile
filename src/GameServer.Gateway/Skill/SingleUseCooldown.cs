@@ -10,6 +10,11 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
 
     public static SingleUseCooldown? ForSkill(SkillCatalog skills, StatCatalog catalog, int effect, int level,
         IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own, int additionalMilliseconds)
+        => ForSkill(skills, catalog, effect, level, player, own, additionalMilliseconds, managesActivePause: false);
+
+    public static SingleUseCooldown? ForSkill(SkillCatalog skills, StatCatalog catalog, int effect, int level,
+        IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own, int additionalMilliseconds,
+        bool managesActivePause)
     {
         int Get(IReadOnlyDictionary<uint, int> values, uint name) => name is var key ? values.GetValueOrDefault(key) : 0;
         int native = skills.CooldownMs(effect, level);
@@ -31,7 +36,7 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
         bool warcry = skills.IsWarcry(effect);
         bool castable = effectId == "Unhinge" || skills.IsSpell(effect) || skills.IsAttack(effect) || warcry
             || effectId?.StartsWith("TriggerSummonedAncestor", StringComparison.Ordinal) == true;
-        if (ms <= 0 || uses <= 0 || skills.CooldownPausesWhileActive(effect) || !castable)
+        if (ms <= 0 || uses <= 0 || !castable || skills.CooldownPausesWhileActive(effect) && !managesActivePause)
             return null;
         uses += (long)Get(player, Stat.BaseAddedCooldownCount) + Get(own, Stat.BaseAddedCooldownCount)
             + Get(player, Stat.VirtualAddedCooldownCount) + Get(own, Stat.VirtualAddedCooldownCount);
