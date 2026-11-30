@@ -473,6 +473,7 @@ public static partial class Game
         var catalog = SkillsFor(player); var result = new List<GolemState.Ability>();
         double now = at ?? AreaTime(player);
         var mods = GolemModifiers(player, golem, playerStats, now, ownerResistances).Effects;
+        bool brined = HasAllyBrine(golem.Monster);
         int shieldChaos = SkeletonShieldChaos(player, golem, playerStats);
         int animatedWeaponDamage = GuardianAnimatedWeaponDamage(player, golem, playerStats);
         bool avatarOfFire = golem.Definition.Kind switch
@@ -583,7 +584,8 @@ public static partial class Game
                 conversion.AddSkill(DamageType.Physical, type, Raw(Stat.Of($"base_physical_damage_%_to_convert_to_{slug}")) + Raw(Stat.Of($"skill_physical_damage_%_to_convert_to_{slug}")));
                 conversion.AddGlobal(DamageType.Physical, type, mods[Stat.Of($"physical_damage_%_to_convert_to_{slug}")]
                     + mods[Stat.Of($"base_physical_damage_%_to_convert_to_{slug}")]);
-                conversion.AddGain(DamageType.Physical, type, mods[Stat.Of($"physical_damage_%_to_add_as_{slug}")]);
+                uint gain = Stat.Of($"physical_damage_%_to_add_as_{slug}");
+                conversion.AddGain(DamageType.Physical, type, mods[gain] + (brined ? BrineAllyStats.GetValueOrDefault(gain) : 0));
             }
             conversion.AddGlobal(DamageType.Fire, DamageType.Chaos, mods[Stat.BaseFireDamagePctToConvertToChaos]);
             int physicalAsChaos = GolemStat(playerStats, Stat.MinionsDealPctOfPhysicalDamageAsAdditionalChaosDamage);
@@ -854,6 +856,7 @@ public static partial class Game
         golem.Auras = MinionAuraStats(player, golem);
         var hash = new HashCode();
         hash.Add(CombatLifetime);
+        if (HasAllyBrine(golem.Monster)) hash.Add(BrineAllyBuff);
         hash.Add(GolemSummonedInPastEightSeconds(golem, now));
         hash.Add(HasRecentCreationEffects(playerStats) && MinionCreatedRecently(golem, now));
         hash.Add(OwnerUsedMinionSkillRecently(player, playerStats, now));

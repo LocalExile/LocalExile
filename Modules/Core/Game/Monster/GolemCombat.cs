@@ -901,7 +901,7 @@ public static partial class Game
                 ? player.Pools.Accuracy
                 : g.Monster.Mods.Effects.Accuracy((Monsters.BaseAccuracy(g.Monster.Level) ?? 0)
                     + g.Monster.Mods.Effects[Stat.AccuracyRating]);
-            int evasion = UnderBlind(player, id, target.Mods.Effects.Evasion(Monsters.BaseEvasion(target.Level) ?? 0));
+            int evasion = UnderBlind(player, id, target.Effects.Evasion(Monsters.BaseEvasion(target.Level) ?? 0));
             if (!DamageModel.Hits(DamageModel.AccuracyHitChance(evasion, accuracy), AreaRng(player).Next(100))) return false;
         }
         var effects = g.Monster.Mods.Effects;

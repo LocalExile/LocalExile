@@ -33,6 +33,9 @@ public static partial class Game
 
     static readonly RuleTable<GameArea, BrineArea> BrineAreas = new();
 
+    static bool HasAllyBrine(SpawnedMonster? monster) => monster is { TemporaryStats.Count: > 0 }
+        && monster.TemporaryStats.TryGetValue(BrineGroundStatKey, out var stats) && ReferenceEquals(stats, BrineAllyStats);
+
     static bool HasTideCaller(Player player) => player.Character.DescendancyNodes.Contains(TideCallerNode);
     static bool BrineSourceActive(Player player) => !player.Closed && !player.LeavingArea
         && player.PendingTransfer is null && player.PlayerLife > 0 && HasTideCaller(player);
@@ -237,7 +240,7 @@ public static partial class Game
                 {
                     if (area.Monsters.TryGetValue(id.Value, out var monster))
                         return monster is { Dead: false, Life: > 0, WorldHidden: false }
-                            && (monster.Hostile || monster.TemporarilyAllied || monster.OwnerId is not null) ? 0 : null;
+                            && (monster.Hostile || monster.FightsForPlayers || monster.OwnerId is not null) ? 0 : null;
                     foreach (var peer in ground.Players)
                         if (peer.Id == id.Value && peer.PlayerLife > 0 && !peer.Closed && !peer.LeavingArea) return 0;
                     return null;
