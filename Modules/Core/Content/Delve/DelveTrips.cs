@@ -169,6 +169,8 @@ public sealed partial class DelveModule
                     if (!trip.TryStart(position)) continue;
                     await RemoveStartBoundary(modPlayer, state);
                     module.Log($"Delve trip started: player left the {DelveJourney.StartRadius}-cell starting circle");
+                    if (!ClientHasQuestFlag(player, DelveInProgressFlag))
+                        await SetQuestFlags(player, [DelveInProgressFlag]);
                 }
                 double step = trip.EscortStep(position, seconds, moving);
                 bool advance = step > .001;
@@ -261,6 +263,10 @@ public sealed partial class DelveModule
                     Console.WriteLine($"[gateway] {player.Connection.Remote} Delve trip finished at {target}, sulphite {trip.Charged}/{trip.Cost}");
                     await BlockCrawler(module, modPlayer, state, target.X, target.Y, heading);
                     if (questPacks.Length == 0) throw new InvalidOperationException("The Delve route has no supported encounter packs for its final waves.");
+                    if (ClientHasQuestFlag(player, DelveInProgressFlag))
+                        await SetQuestFlags(player, [DelveInProgressFlag], on: false);
+                    if (!ClientHasQuestFlag(player, DelvePathCompleteFlag))
+                        await SetQuestFlags(player, [DelvePathCompleteFlag]);
                     int queuedWaves = 0;
                     previous = AreaTime(player);
                     // Arrival starts a timed defence, not a save. All three waves must finish spawning before any
@@ -286,6 +292,8 @@ public sealed partial class DelveModule
                                     if (created == 0) throw new InvalidOperationException("A Delve final wave spawned no monsters; the checkpoint cannot be saved.");
                                     trip.WaveSpawned();
                                     module.Log($"Delve final wave {trip.WavesSpawned}/{DelveJourney.FinaleWaveCount}, depth {trip.Depth}, level {level}");
+                                    if (trip.WavesSpawned == 1 && !ClientHasQuestFlag(player, DelveEncounterStartedFlag))
+                                        await SetQuestFlags(player, [DelveEncounterStartedFlag]);
                                 }
                             }
                         }
@@ -361,6 +369,11 @@ public sealed partial class DelveModule
             await SetQuestFlags(player, ["NikoHaveEnoughAzurite"]);
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete))
             await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
+        List<string>? clearSession = null;
+        if (ClientHasQuestFlag(player, DelveInProgressFlag)) (clearSession ??= []).Add(DelveInProgressFlag);
+        if (ClientHasQuestFlag(player, DelvePathCompleteFlag)) (clearSession ??= []).Add(DelvePathCompleteFlag);
+        if (ClientHasQuestFlag(player, DelveEncounterStartedFlag)) (clearSession ??= []).Add(DelveEncounterStartedFlag);
+        if (clearSession is not null) await SetQuestFlags(player, clearSession, on: false);
         if (azuriteBalance is uint azuriteTotal)
             await modPlayer.Send(InstanceDelve.AzuriteChanged(azuriteTotal), $"0x0227 Delve azurite: {azuriteTotal}");
         await modPlayer.Send(InstanceDelve.ChartDelta([.. attempt.Plan.Route.Select(p => p.Wire)]),

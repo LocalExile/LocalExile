@@ -101,6 +101,8 @@ public sealed class BreachFortress
         [JsonIgnore] internal bool ObjectsCreated;
         [JsonIgnore] internal HashSet<uint> AllMonsterIds { get; } = [];
         [JsonIgnore] internal List<(uint Id, SpawnedMonster Monster)> PendingKills { get; } = [];
+        [JsonIgnore] internal HashSet<uint> SpottedPlayers { get; } = [];
+        [JsonIgnore] internal HashSet<uint> CentreSpottedPlayers { get; } = [];
     }
 
     readonly ConditionalWeakTable<InstanceState, FortressState> _fortresses = new();
@@ -374,6 +376,7 @@ public sealed class BreachFortress
             else if (wall is not null && !wall.Destroyed)
             {
                 wall.Destroyed = true;
+                await CallObjectFunction(player, wall.Id, BlockerType, "ExplodeOut", FunctionArg.Objects(player.Id));
                 await SetObjectStates(player, wall.Id, BlockerType, ("destroyed", 1), ("breakable_by_players", 0));
                 await SetObjectBlocked(player, wall.Id, BlockerType, blocked: false);
             }
@@ -423,7 +426,11 @@ public sealed class BreachFortress
         }
         await SendFortressRulesetUpdate(members, state);
         foreach (var m in members)
+        {
+            await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialAilithCalledIn, on: true);
+            await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: false);
             await PlayerOf(m).Tell($"Defend Ailith in the Hive Fortress Core! Wave 1/{state.TotalWaves}");
+        }
         Console.WriteLine($"[breach] Hive Fortress core defense started ({state.TotalWaves} waves)");
     }
 
@@ -440,14 +447,33 @@ public sealed class BreachFortress
             var atlas = AtlasOf(runner, state);
             bool dirty = false;
 
+            if (state.Phase == PhaseIdle)
+            {
+                foreach (var m in members)
+                {
+                    if (m.PlayerLife == 0) continue;
+                    var (mx, my) = m.Walk.Position(now);
+                    double dist = double.Hypot(state.CoreX - mx, state.CoreY - my);
+                    if (dist <= 85 && state.SpottedPlayers.Add(m.Id))
+                    {
+                        await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfNpcSeen);
+                        await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialHiveSpotted);
+                    }
+                    if (dist <= 32 && state.CentreSpottedPlayers.Add(m.Id))
+                        await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialHiveCentreSpotted);
+                }
+            }
+
             if (state.Phase is PhaseIdle or PhaseDefense)
             {
                 // Auto-burn core walls on player proximity
                 foreach (var wall in state.Walls.Where(w => !w.Destroyed))
                 {
-                    if (members.Any(m => m.PlayerLife > 0 && double.Hypot(wall.X - m.Walk.Position(now).X, wall.Y - m.Walk.Position(now).Y) <= 8))
+                    var breaker = members.FirstOrDefault(m => m.PlayerLife > 0 && double.Hypot(wall.X - m.Walk.Position(now).X, wall.Y - m.Walk.Position(now).Y) <= 8);
+                    if (breaker is not null)
                     {
                         wall.Destroyed = true;
+                        await CallObjectFunction(runner, wall.Id, BlockerType, "ExplodeOut", FunctionArg.Objects(breaker.Id));
                         await SetObjectStates(runner, wall.Id, BlockerType, ("destroyed", 1), ("breakable_by_players", 0));
                         await SetObjectBlocked(runner, wall.Id, BlockerType, blocked: false);
                         dirty = true;
@@ -496,7 +522,11 @@ public sealed class BreachFortress
                                 state.Phase = PhaseFailed;
                                 await SetObjectStates(runner, state.StabiliserId, StabiliserType, ("bomb_defence", 3));
                                 if (state.AilithId != 0) await SetMonsterStates(runner, state.AilithId, ("bomb_defence", 3));
-                                foreach (var m in members) await PlayerOf(m).Tell("Failed to Defend Ailith in the Hive Fortress.");
+                                foreach (var m in members)
+                                {
+                                    await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: true);
+                                    await PlayerOf(m).Tell("Failed to Defend Ailith in the Hive Fortress.");
+                                }
                                 // As BreachHive.FailDefense: Step stops at PhaseFailed, so nothing would clear these later.
                                 foreach (var pad in state.Skills)
                                 {
@@ -587,9 +617,11 @@ public sealed class BreachFortress
         if (state.StalkId != 0)
             await SetObjectStates(runner, state.StalkId, StalkFortressType, ("fortress_complete", 1));
 
+        uint explodeOrigin = state.AilithId != 0 ? state.AilithId : state.StabiliserId;
         foreach (var wall in state.Walls.Where(w => !w.Destroyed))
         {
             wall.Destroyed = true;
+            await CallObjectFunction(runner, wall.Id, BlockerType, "ExplodeOutFinal", FunctionArg.Objects(explodeOrigin));
             await SetObjectStates(runner, wall.Id, BlockerType, ("destroyed", 2), ("breakable_by_players", 0));
             await SetObjectBlocked(runner, wall.Id, BlockerType, blocked: false);
         }
@@ -630,6 +662,7 @@ public sealed class BreachFortress
         int baseBlood = 280 + state.Wave * 30;
         foreach (var m in members)
         {
+            await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: false);
             await GiveHiveblood(m, atlas.ScaleHiveblood(m, baseBlood, enragedBonus: state.Enraged));
             for (int g = 0; g < 2; g++)
             {
@@ -640,7 +673,10 @@ public sealed class BreachFortress
             if (MakeHivebrainGland(m, level) is { } gland)
                 await DropGroundItem(m, (state.CoreX, state.CoreY), gland, "Hive Fortress Hivebrain Gland");
             if (BreachHub.TryRollBodyPart(m, level, rng) is { } bodyPart)
+            {
                 await DropGroundItem(m, (state.CoreX, state.CoreY), bodyPart, "Hive Fortress quest body part");
+                await BreachHub.NotifyBodyPartDroppedAsync(m, bodyPart);
+            }
             await PlayerOf(m).Tell($"The Hive Fortress is destabilising! Loot the core and escape within {EscapeSeconds} seconds!");
         }
         Console.WriteLine($"[breach] Hive Fortress core destroyed; escape sequence started ({EscapeSeconds}s)");
@@ -691,7 +727,11 @@ public sealed class BreachFortress
         {
             case 4: // Heal Ailith
                 state.HitsTaken = Math.Max(0, state.HitsTaken - 7);
-                if (state.AilithId != 0) await SetMonsterStates(player, state.AilithId, ("number_of_hits", state.HitsTaken));
+                if (state.AilithId != 0)
+                {
+                    await SetMonsterStates(player, state.AilithId, ("number_of_hits", state.HitsTaken));
+                    await CallMonsterFunction(player, state.AilithId, "HealAilith");
+                }
                 await SendFortressRulesetUpdate(Members(player), state);
                 break;
             case 5: // Shield Ailith
@@ -700,9 +740,11 @@ public sealed class BreachFortress
                 await SendFortressRulesetUpdate(Members(player), state);
                 break;
             case 8: // Wall Destruction
+                uint wallSource = state.AilithId != 0 ? state.AilithId : player.Id;
                 foreach (var w in state.Walls.Where(w => !w.Destroyed))
                 {
                     w.Destroyed = true;
+                    await CallObjectFunction(player, w.Id, BlockerType, "ExplodeOut", FunctionArg.Objects(wallSource));
                     await SetObjectStates(player, w.Id, BlockerType, ("destroyed", 1), ("breakable_by_players", 0));
                     await SetObjectBlocked(player, w.Id, BlockerType, blocked: false);
                 }

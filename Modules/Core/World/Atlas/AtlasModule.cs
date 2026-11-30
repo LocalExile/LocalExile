@@ -113,6 +113,8 @@ public sealed class AtlasModule : IModule
                 else if (completed) await AtlasFeature.SyncTreeFlags(peer);
                 await MemoryTears.OnMapCompleted(peer, node);
                 await AstrolabesAndVaults.OnMapCompleted(peer, node);
+                if (AtlasFeature.IsKiracMissionRun(mapRun))
+                    await AtlasFeature.OnKiracMissionCompleted(peer);
                 if (node.IsNormalMap && !node.RequiresSpecificItem)
                     await AtlasAnomalies.TryDiscoverOnMapCompletion(peer);
             }
@@ -182,6 +184,14 @@ public sealed class AtlasModule : IModule
         {
             await EnvoyEncounters.OnPlayerEntered(player);
             await MavenWitnessing.OnPlayerEntered(player);
+            await AtlasFeature.ArmKaruiKiracTalkTimer(player);
+            if (AtlasFeature.IsKiracMissionRun(global::Game.MapRunOf(player)))
+                await AtlasFeature.OnKiracMissionEntered(player);
+        });
+        GameEvents.PlayerDeath.Add(module.Manifest.Id, async death =>
+        {
+            if (global::Game.MapRunOf(death.Player) is { } run && AtlasFeature.IsKiracMissionRun(run))
+                await AtlasFeature.OnKiracMissionDeath(death.Player, run);
         });
         GameEvents.AreaTick.Add(module.Manifest.Id, EnvoyEncounters.TickBinding);
         GameEvents.AreaTick.Add(module.Manifest.Id, MavenWitnessing.TickBinding);
@@ -207,6 +217,7 @@ public sealed class AtlasModule : IModule
         {
             await EldritchAltars.OnMonsterKilled(kill.Player, kill.Monster);
             await CompleteMapOnBossKill(kill.Player, kill.Monster);
+            await AtlasFeature.RecordPinnacleBossFlags(kill.Player, kill.Monster, InstanceClients(kill.Player));
             await EnvoyEncounters.OnBossKilled(kill.Player, kill.Monster);
             await MavenWitnessing.OnMonsterKilled(kill.Player, kill.Monster);
         });
@@ -229,6 +240,8 @@ public sealed class AtlasModule : IModule
             {
                 kill.Later(() => CompleteMapOnBossKill(kill.Player, monster));
             }
+            if (AtlasFeature.IsPinnacleOrAtziriBoss(kill.Player.Layout.Id, kill.VarietyId))
+                kill.Later(() => AtlasFeature.RecordPinnacleBossFlags(kill.Player, monster, InstanceClients(kill.Player)));
             if (EnvoyEncounters.PostBossEnvoyForKill(kill.Player.Layout.Id, kill.VarietyId) is not null)
                 kill.Later(() => EnvoyEncounters.OnBossKilled(kill.Player, monster));
             if (kill.Player.Layout.Id is MavenWitnessing.MavenHubAreaId or MavenWitnessing.MavenBossAreaId
@@ -437,6 +450,193 @@ public static class AtlasFeature
     {
         if (talk.Npc != 410 || talk.RewardOffer is not null) return [];
         return [.. talk.HeardLeagueFlags.Where(f => !player.Character.LeagueQuestFlags.Contains(f))];
+    }
+
+    // ---- Pinnacle & Atziri LeagueProgressQuestFlags (client.db QuestFlags / LeagueProgressQuestFlags) ----
+
+    const string Atziri1Variety = "Metadata/Monsters/Atziri/Atziri";
+    const string Atziri2Variety = "Metadata/Monsters/Atziri/Atziri2";
+    const string ShaperVariety = "Metadata/Monsters/AtlasBosses/TheShaperBoss";
+    const string ElderVariety = "Metadata/Monsters/AtlasBosses/TheElder/TheElder";
+    const string UberElderElderVariety = "Metadata/Monsters/AtlasBosses/TheElder/TheElderUber";
+    const string UberElderShaperVariety = "Metadata/Monsters/AtlasBosses/TheShaperBossUberElder";
+    const string SirusVariety = "Metadata/Monsters/AtlasExiles/AtlasExile5";
+    const string MavenBrainVariety = "Metadata/Monsters/MavenBoss/MavenBrainBoss";
+    const string EaterVariety = "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss";
+    const string ExarchVariety = "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss";
+    const string VenariusVariety = "Metadata/Monsters/LeagueSynthesis/SynthesisVenariusBoss";
+
+    internal static bool IsPinnacleOrAtziriBoss(string areaId, string varietyId) => varietyId switch
+    {
+        Atziri1Variety => areaId == "MapAtziri1",
+        Atziri2Variety => areaId == "MapAtziri2",
+        ShaperVariety => areaId is "MapWorldsShapersRealm" or "MapAtlasShapersRealm",
+        ElderVariety => areaId == "MapWorldsElderArena",
+        UberElderElderVariety or UberElderShaperVariety => areaId == "MapWorldsElderArenaUber",
+        SirusVariety => areaId == "AtlasExilesBoss5",
+        MavenBrainVariety => areaId == MavenWitnessing.MavenBossAreaId,
+        EaterVariety => areaId == "MapWorldsPrimordialBoss4",
+        ExarchVariety => areaId == "MapWorldsPrimordialBoss3",
+        VenariusVariety => areaId == "Synthesis_MapBoss",
+        _ => false,
+    };
+
+    static bool IsUberBossRun(Player player, MapDevice.Run? run, uint keystoneStat = 0)
+    {
+        if (run is { Area.Level: >= 85 }) return true;
+        if (run is { ItemRow: >= 4179 and <= 4185 }) return true;
+        if (run?.Mods.Get(Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone) < 0) return true;
+        if (keystoneStat != 0 && player.Instance.AreaStats(() => global::Game.AreaLeagueStats(player)).GetValueOrDefault(keystoneStat) > 0)
+            return true;
+        return false;
+    }
+
+    /// <summary>Sets character <c>LeagueProgressQuestFlags</c> (<c>KilledAtziri</c>, <c>KilledAtziri2</c>,
+    /// normal and <c>Uber*Defeated</c> pinnacle flags) for every live party member in the boss arena.</summary>
+    internal static async Task RecordPinnacleBossFlags(Player player, MonsterInfo monster, IEnumerable<Player> peers)
+    {
+        string areaId = player.Layout.Id;
+        string varietyId = monster.VarietyId;
+        if (!IsPinnacleOrAtziriBoss(areaId, varietyId)) return;
+
+        // Uber Elder requires both The Elder and The Shaper dead before crediting defeat.
+        if (areaId == "MapWorldsElderArenaUber")
+        {
+            string other = varietyId == UberElderElderVariety ? UberElderShaperVariety : UberElderElderVariety;
+            bool otherAlive = player.Area.Monsters.Values.Any(m =>
+                !m.Dead && m.Life > 0 && m.Variety?.Id == other && (monster.ObjectId == 0 || m.ObjectId != monster.ObjectId));
+            if (otherAlive) return;
+        }
+
+        var run = global::Game.MapRunOf(player);
+        List<string> flags = [];
+        switch (varietyId)
+        {
+            case Atziri1Variety:
+                flags.Add("KilledAtziri");
+                break;
+            case Atziri2Variety:
+                flags.Add("KilledAtziri2");
+                break;
+            case ShaperVariety:
+                flags.Add("ShaperDefeated");
+                if (IsUberBossRun(player, run, Stat.AtlasKeystoneUberShaper)) flags.Add("UberShaperDefeated");
+                break;
+            case ElderVariety:
+                flags.Add("ElderDefeated");
+                break;
+            case UberElderElderVariety:
+            case UberElderShaperVariety:
+                flags.Add("UberElderDefeated");
+                if (IsUberBossRun(player, run, Stat.AtlasKeystoneUberShaper)) flags.Add("UberUberElderDefeated");
+                break;
+            case SirusVariety:
+                flags.Add("SirusDefeated");
+                if (IsUberBossRun(player, run, Stat.AtlasKeystoneUberSirus)) flags.Add("UberSirusDefeated");
+                break;
+            case MavenBrainVariety:
+                flags.Add("MavenEnragedDefeated");
+                if (IsUberBossRun(player, run, Stat.AtlasKeystoneUberMaven)) flags.Add("UberMavenDefeated");
+                break;
+            case EaterVariety:
+                flags.Add("ConsumeBossDefeated");
+                if (IsUberBossRun(player, run, Stat.AtlasKeystoneUberEaterOfWorlds)) flags.Add("UberEaterDefeated");
+                break;
+            case ExarchVariety:
+                flags.Add("CleansingBossDefeated");
+                if (IsUberBossRun(player, run, Stat.AtlasKeystoneUberSearingExarch)) flags.Add("UberExarchDefeated");
+                break;
+            case VenariusVariety:
+                if (IsUberBossRun(player, run, Stat.AtlasKeystoneUberCortex)) flags.Add("UberVenariusDefeated");
+                break;
+        }
+        if (flags.Count == 0) return;
+
+        foreach (var peer in peers)
+        {
+            var missing = flags.Where(f => !ClientHasQuestFlag(peer, f)).ToList();
+            if (missing.Count > 0)
+                await SetQuestFlags(peer, missing);
+        }
+    }
+
+    // ---- Karui Shores Kirac idle timer & MapMission-* QuestFlags ----
+
+    const string KiracNpcId = "Metadata/NPC/Epilogue/Kirac";
+    // Verified in metadata/npc/epilogue/kirac.ot: min_random_dialogue_time += 180, max_random_dialogue_time += 300.
+    const float KiracTalkTimerDefaultSeconds = 180f;
+
+    /// <summary>Arms Kirac's <c>kirac_talktimer</c> on Karui Shores (<c>2_11_endgame_town</c>) entry when declared as a
+    /// shared StateMachine timer. In 3.29.3d <c>kirac.ot</c>, <c>kirac_talktimer</c> is client-local (<c>define_timer</c>
+    /// under <c>client { StateMachine }</c>, started by <c>ControlZone.on_enter</c> with 180..300s) and
+    /// <c>object_types.shared_timers</c> is empty, so guarding with <see cref="StateMachineData.IndexOfTimer"/> avoids
+    /// sending a mismatched shared-timer count.</summary>
+    internal static async Task ArmKaruiKiracTalkTimer(Player player)
+    {
+        if (player.Layout.Id != "2_11_endgame_town" || player.Closed || player.LeavingArea) return;
+        uint npcId = 0;
+        SpawnedNpc? kirac = null;
+        lock (player.Npcs)
+        {
+            foreach (var (id, entry) in player.Npcs)
+            {
+                if (string.Equals(entry.Npc.Id, KiracNpcId, StringComparison.Ordinal))
+                {
+                    npcId = id;
+                    kirac = entry;
+                    break;
+                }
+            }
+        }
+        if (npcId == 0 || kirac?.Npc.StateMachine is not { } sm || kirac.Npc.Components is not { } comps) return;
+        if (sm.IndexOfTimer("kirac_talktimer") < 0) return;
+        int smIdx = comps.ToList().IndexOf("StateMachine");
+        if (smIdx < 0) return;
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            await global::Game.SendWorldRecord(player, npcId,
+                InstanceEntities.StateMachineUpdate(npcId, (byte)smIdx, sm.SetTimer("kirac_talktimer", KiracTalkTimerDefaultSeconds)),
+                $"0x02bc Kirac 0x{npcId:x} kirac_talktimer={KiracTalkTimerDefaultSeconds:0}s");
+        }
+        finally { Program.ViewOf.Value = previous; }
+    }
+
+    internal static bool IsKiracMissionRun(MapDevice.Run? run) =>
+        run is not null
+        && (run.Mods.Get(Stat.MapAtlasMission) > 0
+            || run.Mods.Get(Stat.MapMissionId) > 0
+            || (run.ContentData?.ContainsKey("atlas.shapedNode") == true)
+            || (run.ContentData?.TryGetValue("memory.itemId", out string? mem) == true
+                && mem.Contains("Kirac", StringComparison.OrdinalIgnoreCase)));
+
+    internal static async Task OnKiracMissionEntered(Player player)
+    {
+        if (player.Instance is null) return;
+        if (!player.Instance.ContentState.TryAdd($"atlas.missionOpened:{player.Id}", "1")) return;
+        var clear = new List<string>(2);
+        if (ClientHasQuestFlag(player, "MapMission-Complete")) clear.Add("MapMission-Complete");
+        if (ClientHasQuestFlag(player, "MapMission-Failed")) clear.Add("MapMission-Failed");
+        if (clear.Count > 0) await SetQuestFlags(player, clear, on: false);
+        if (!ClientHasQuestFlag(player, "MapMission-MapOpened"))
+            await SetQuestFlags(player, ["MapMission-MapOpened"]);
+    }
+
+    internal static async Task OnKiracMissionCompleted(Player player)
+    {
+        if (ClientHasQuestFlag(player, "MapMission-Failed"))
+            await SetQuestFlags(player, ["MapMission-Failed"], on: false);
+        if (!ClientHasQuestFlag(player, "MapMission-Complete"))
+            await SetQuestFlags(player, ["MapMission-Complete"]);
+    }
+
+    internal static async Task OnKiracMissionDeath(Player player, MapDevice.Run run)
+    {
+        if (ClientHasQuestFlag(player, "MapMission-Complete") || ClientHasQuestFlag(player, "MapMission-Failed"))
+            return;
+        if (MapDevice.OpenOf(run.Owner) is { PortalsLeft: > 0 }) return;
+        await SetQuestFlags(player, ["MapMission-Failed"]);
     }
 
     internal static async Task<int> EnsureUnlocked(Player player)

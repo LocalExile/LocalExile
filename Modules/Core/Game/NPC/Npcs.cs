@@ -40,7 +40,7 @@ public static partial class Game
     {
         var notes = new List<string>();
         var furniture = HideoutFurniture(player);
-        var placements = furniture?.Npcs ?? NpcCatalog.In(player.Layout.Hash, player.Seed, notes);
+        var placements = furniture?.Npcs ?? NpcCatalog.In(player.Layout.Hash, player.Seed, notes, player.Layout.Level?.Rooms);
         if (player.Layout.Id == "1_4_town")
             placements = [.. placements, new("Metadata/NPC/League/Delve/DelveMiner", 352, 618, 280 * MathF.PI / 180)];
         foreach (var note in notes) Console.WriteLine($"[gateway] {player.Connection.Remote} npcs: {note}");

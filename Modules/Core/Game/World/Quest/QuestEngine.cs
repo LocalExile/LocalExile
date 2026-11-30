@@ -1030,8 +1030,8 @@ public static partial class Game
             try
             {
                 await AreaDelay(player, 5.8);
-                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return;
-                await SendWorldRemoval(player, portalId, $"0x02bd Piety retreat portal 0x{portalId:x} closed");
+                if (LiveAreaPlayer(player, instance) is not { } live) return;
+                await SendWorldRemoval(live, portalId, $"0x02bd Piety retreat portal 0x{portalId:x} closed");
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         });

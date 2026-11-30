@@ -24,13 +24,11 @@ public sealed partial class DeliriumModule
         }
         run.VisualVersion = 1;
         Save(player, run);
-        foreach (var peer in Clients(player))
-            foreach (var update in updates)
-            {
-                if (!MonsterShown(peer, update.Id)) continue;
-                await SendWorldRecord(peer, update.Id,
-                    InstanceEntities.StateMachineUpdate(update.Id, update.Component, update.States), null);
-            }
+        var peers = Clients(player).ToList();
+        foreach (var update in updates)
+            await global::Game.SendToAreaMembers(peers.Where(peer => MonsterShown(peer, update.Id)),
+                peer => SendWorldRecord(peer, update.Id,
+                    InstanceEntities.StateMachineUpdate(update.Id, update.Component, update.States), null));
         if (updates.Count > 0) context.Log($"Simulacrum {player.InstanceNumber}: revealed {updates.Count} existing monsters");
     }
 
@@ -69,34 +67,40 @@ public sealed partial class DeliriumModule
 
     async Task CreateStarter(Player player, View view, Run run)
     {
-        if (view.Entity != 0)
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
         {
-            player.Area.Monsters.Remove(view.Entity); player.MinionOrigins.TryRemove(view.Entity, out _);
-            await SendWorldRemoval(player, view.Entity, "Replace Simulacrum initiator");
+            if (view.Entity != 0)
+            {
+                player.Area.Monsters.Remove(view.Entity); player.MinionOrigins.TryRemove(view.Entity, out _);
+                await SendWorldRemoval(player, view.Entity, "Replace Simulacrum initiator");
+            }
+            string type = StarterType(player.Layout.Id);
+            var placed = player.Layout.Level?.TileQuestObjects.FirstOrDefault(o => o.Type.EndsWith(type.Split('/')[^1], StringComparison.OrdinalIgnoreCase));
+            var spot = StarterSpot(player.Layout.Id);
+            var at = spot is { } s ? player.Layout.Near((s.X, s.Y))
+                : placed is null ? player.Layout.Near((player.Layout.SpawnX + 18, player.Layout.SpawnY + 12)) : (placed.X, placed.Y);
+            float turn = spot?.Turn ?? placed?.Rotation ?? 0;
+            var preview = Preview(player, run);
+            var affixes = preview?.Affixes ?? run.Affixes;
+            var rewardMods = preview?.RewardMods ?? run.RewardMods;
+            var obj = new QuestObject(at.Item1, at.Item2, StarterComponents, Rotation: turn)
+            {
+                StateMachine = StarterStates(run),
+                Mods = [.. affixes, .. rewardMods],
+                Stats = [.. rewardMods.Select((m, i) => (Stat.Of($"map_endgame_affliction_reward_{i + 1}"), m.Values[0]))
+                    .Where(s => StatCatalog.IsClientId(s.Item1))],
+            };
+            uint id = player.TakeObjectId();
+            await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
+                InstanceEntities.ObjectTypeHash(placed?.Type ?? type), obj.Blob()),
+                    $"Simulacrum native starter {type} at {at}, wave {run.Wave}, active {run.Active}, " +
+                    $"reward types [{string.Join(", ", rewardMods.Select(m => m.Values[0]))}]", wake: true, awaitBirth: false);
+            view.Entity = id; view.At = at; view.Native = true;
+            SaveView(player, view);
         }
-        string type = StarterType(player.Layout.Id);
-        var placed = player.Layout.Level?.TileQuestObjects.FirstOrDefault(o => o.Type.EndsWith(type.Split('/')[^1], StringComparison.OrdinalIgnoreCase));
-        var spot = StarterSpot(player.Layout.Id);
-        var at = spot is { } s ? player.Layout.Near((s.X, s.Y))
-            : placed is null ? player.Layout.Near((player.Layout.SpawnX + 18, player.Layout.SpawnY + 12)) : (placed.X, placed.Y);
-        float turn = spot?.Turn ?? placed?.Rotation ?? 0;
-        var preview = Preview(player, run);
-        var affixes = preview?.Affixes ?? run.Affixes;
-        var rewardMods = preview?.RewardMods ?? run.RewardMods;
-        var obj = new QuestObject(at.Item1, at.Item2, StarterComponents, Rotation: turn)
-        {
-            StateMachine = StarterStates(run),
-            Mods = [.. affixes, .. rewardMods],
-            Stats = [.. rewardMods.Select((m, i) => (Stat.Of($"map_endgame_affliction_reward_{i + 1}"), m.Values[0]))
-                .Where(s => StatCatalog.IsClientId(s.Item1))],
-        };
-        uint id = player.TakeObjectId();
-        await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
-            InstanceEntities.ObjectTypeHash(placed?.Type ?? type), obj.Blob()),
-                $"Simulacrum native starter {type} at {at}, wave {run.Wave}, active {run.Active}, " +
-                $"reward types [{string.Join(", ", rewardMods.Select(m => m.Values[0]))}]", wake: true, awaitBirth: false);
-        view.Entity = id; view.At = at; view.Native = true;
-        SaveView(player, view);
+        finally { Program.ViewOf.Value = previousView; }
     }
 
     async Task PublishStarter(Player player, Run run, bool recreate)
@@ -105,8 +109,14 @@ public sealed partial class DeliriumModule
         {
             if (ViewOf(peer) is not { } view) continue;
             if (!view.Native || recreate) { await CreateStarter(peer, view, run); continue; }
-            await SendWorldRecord(peer, view.Entity,
-                InstanceEntities.StateMachineUpdate(view.Entity, 2, StarterStates(run)), $"Simulacrum initiator wave {run.Wave}/15, active={run.Active}");
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = peer;
+            try
+            {
+                await SendWorldRecord(peer, view.Entity,
+                    InstanceEntities.StateMachineUpdate(view.Entity, 2, StarterStates(run)), $"Simulacrum initiator wave {run.Wave}/15, active={run.Active}");
+            }
+            finally { Program.ViewOf.Value = previousView; }
         }
     }
 }

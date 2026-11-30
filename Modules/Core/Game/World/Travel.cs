@@ -912,10 +912,15 @@ public static partial class Game
 
     // To the character's hideout (21-hideouts.md §3): "/hideout" (C→S 0x16 command 45) or the World panel's Hideout button
     // (C→S 0x17a). Its own instance (Auth re-enters the live one), arriving next to its waypoint.
-    public static async Task WarpToHideout(Player player, string why, byte transitionType = InstanceTransfer.TransitionExit)
+    public static async Task WarpToHideout(Player player, string why, byte transitionType = InstanceTransfer.TransitionExit, bool allowAutoCreate = true)
     {
         if (!HasPersonalHideout(player) || HomeHideout(player) is not { } hideout)
         {
+            if (allowAutoCreate && AccountUnlockedHideouts(player).Count > 0 && !HardcoreProgressBlocked(player))
+            {
+                await CreateHideoutForPlayer(player, null, why, transitionType);
+                return;
+            }
             Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: hideout not unlocked");
             if (player.Commands is not null)
                 await player.Commands.Reply("To earn a personal Hideout, complete the quest \"Safe and Sound\" in Act 2.");

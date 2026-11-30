@@ -410,6 +410,8 @@ public sealed class BreachEncounter
         try
         {
             var atlas = AtlasOf(player, encounter);
+            if (player.Layout.Id == CoastAreaId)
+                await BreachHub.SetTutorialFlagAsync(player, BreachHub.QfNpcSeen);
             foreach (var breach in encounter.Breaches.Where(b => !b.Gone && b.Line >= 0))
                 await Send(player, LineFor(row, breach, breach.Line, atlas), $"0x02c9 Breach {breach.Index} ruleset (state {breach.State})");
             if (encounter.EnvironmentOn && EnvRow is { } onEnv)
@@ -796,7 +798,10 @@ public sealed class BreachEncounter
                         await DropGroundItem(member, (breach.X, breach.Y), gift, "Stabilised Breach Wombgift");
                 }
                 if (BreachHub.TryRollBodyPart(member, level, rng) is { } bodyPart)
+                {
                     await DropGroundItem(member, (breach.X, breach.Y), bodyPart, "Breach quest body part");
+                    await BreachHub.NotifyBodyPartDroppedAsync(member, bodyPart);
+                }
             }
         }
         Console.WriteLine($"[breach] Breach {breach.Index} {(stabilised ? "stabilised" : "collapsed")} (kills={breach.Kills}, score={breach.KillScore:0.0})");

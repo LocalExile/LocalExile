@@ -44,13 +44,13 @@ public sealed class NpcDialogueModule : IModule
             // Bestel's Respecialisation (script: SendOpenScreen( CharacterPassiveTreeScreen, 1 )): the character's passive tree,
             // S→C 0x7b kind 0x5f with 1. Its refunds come back as C→S 0x36 (per node) and 0x37 (Refund All), paid in gold.
             case "RespecPassivePointsForGold":
-                world.NpcEndTalk();
+                await world.NpcClose("0x0084 close NPC dialogue for passive tree respec");
                 await talk.ModPlayer.Send(InstanceWaypoints.OpenUi(InstanceNpcs.PassiveTreeUi, 1), "0x007b open the passive tree (respec)");
                 return true;
             // Kirac's Atlas Respecialisation (script: SendOpenScreen( AtlasPassiveTreeScreen, 1 )): the Atlas passive tree
             // in gold-respec mode, S→C 0x7b kind 0x11 with 1. Refunds come back as C→S 0x3f (gold flag) and 0x40 (Refund All).
             case "RespecAtlasPassivePointsForGold":
-                world.NpcEndTalk();
+                await world.NpcClose("0x0084 close NPC dialogue for Atlas passive tree respec");
                 await talk.ModPlayer.Send(InstanceWaypoints.OpenUi(InstanceWaypoints.AtlasUi, 1), "0x007b open the Atlas passive tree (respec)");
                 return true;
             // Nessa's Identify Items (script: triggerer.IdentifyItems(), then the IdentifyAll sound): every unidentified item

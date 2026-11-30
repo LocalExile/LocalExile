@@ -108,6 +108,9 @@ public sealed class BreachHive
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal bool ObjectsCreated;
         [JsonIgnore] internal HashSet<uint> AllMonsterIds { get; } = [];
+        [JsonIgnore] internal HashSet<uint> SpottedPlayers { get; } = [];
+        [JsonIgnore] internal HashSet<uint> CentreSpottedPlayers { get; } = [];
+        [JsonIgnore] internal Dictionary<uint, uint> WildAilithByPlayer { get; } = [];
     }
 
     readonly ConditionalWeakTable<InstanceState, HiveState> _hives = new();
@@ -351,9 +354,9 @@ public sealed class BreachHive
             else if (skillPad is not null && hive.Phase == PhaseRunning)
                 await ExecuteAilithSkill(player, hive, skillPad);
             else if (spawner is not null && !spawner.Broken)
-                await BreakSpawner(player, hive, spawner);
+                await BreakSpawner(player, hive, spawner, player.Id);
             else if (wall is not null && !wall.Destroyed)
-                await DestroyWall(player, hive, wall);
+                await DestroyWall(player, hive, wall, player.Id);
             else if (chest is not null && !chest.Opened)
                 await OpenHiveChest(player, hive, chest);
             Save(instance, hive);
@@ -403,6 +406,9 @@ public sealed class BreachHive
 
         await SetObjectStates(player, hive.StabiliserId, StabiliserType, ("interaction_state", 1), ("bomb_defence", PhaseRunning));
 
+        // Remove any idle wild Ailith NPC before spawning the combat ally monster at the same cell.
+        await RemoveWildAilithsAsync(members, hive);
+
         // Spawn Ailith (ChayulaFarmerWild) as defendable ally at the Hive core
         if (Monsters.Find(ChayulaFarmerWildMonsterId) is { Supported: true } ailithVariety)
         {
@@ -432,7 +438,11 @@ public sealed class BreachHive
 
         await SendHiveRulesetUpdate(members, hive);
         foreach (var m in members)
+        {
+            await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialAilithCalledIn, on: true);
+            await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: false);
             await PlayerOf(m).Tell($"Defend Ailith! Wave 1/{hive.TotalWaves} has begun.");
+        }
         Console.WriteLine($"[breach] Hive defense started in {player.Layout.Id} ({hive.TotalWaves} waves)");
     }
 
@@ -449,24 +459,49 @@ public sealed class BreachHive
             var atlas = AtlasOf(runner, hive);
             bool dirty = false;
 
+            // Track ChayulaTutorial Hive spotting and wild Ailith portal-in while idle
+            if (hive.Phase == PhaseIdle)
+            {
+                foreach (var m in members)
+                {
+                    if (m.PlayerLife == 0) continue;
+                    var (mx, my) = m.Walk.Position(now);
+                    double dist = double.Hypot(hive.CentreX - mx, hive.CentreY - my);
+                    if (dist <= 85 && hive.SpottedPlayers.Add(m.Id))
+                    {
+                        await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfNpcSeen);
+                        await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialHiveSpotted);
+                    }
+                    if (dist <= 32 && hive.CentreSpottedPlayers.Add(m.Id))
+                    {
+                        await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialHiveCentreSpotted);
+                        uint wildId = await EnsureWildAilithAsync(m, hive, portalIn: true);
+                        if (wildId != 0 && !m.Character.LeagueQuestFlags.Contains(BreachHub.LqfTutorialEncounterComplete))
+                            await CallNpcFunction(m, wildId, "BeforeFirstHiveDefeatedComment", FunctionArg.Objects(m.Id));
+                    }
+                }
+            }
+
             // Allow players to burn walls & break spawner covers by walking right through them (matching 3.29 flare aura)
             if (hive.Phase is PhaseIdle or PhaseRunning)
             {
                 foreach (var wall in hive.Walls)
                 {
                     if (wall.Destroyed) continue;
-                    if (members.Any(m => { if (m.PlayerLife == 0) return false; var (mx, my) = m.Walk.Position(now); return double.Hypot(wall.X - mx, wall.Y - my) <= 8; }))
+                    var breaker = members.FirstOrDefault(m => { if (m.PlayerLife == 0) return false; var (mx, my) = m.Walk.Position(now); return double.Hypot(wall.X - mx, wall.Y - my) <= 8; });
+                    if (breaker is not null)
                     {
-                        await DestroyWall(runner, hive, wall);
+                        await DestroyWall(runner, hive, wall, breaker.Id);
                         dirty = true;
                     }
                 }
                 foreach (var sp in hive.Spawners)
                 {
                     if (sp.Broken) continue;
-                    if (members.Any(m => { if (m.PlayerLife == 0) return false; var (mx, my) = m.Walk.Position(now); return double.Hypot(sp.X - mx, sp.Y - my) <= 9; }))
+                    var breaker = members.FirstOrDefault(m => { if (m.PlayerLife == 0) return false; var (mx, my) = m.Walk.Position(now); return double.Hypot(sp.X - mx, sp.Y - my) <= 9; });
+                    if (breaker is not null)
                     {
-                        await BreakSpawner(runner, hive, sp);
+                        await BreakSpawner(runner, hive, sp, breaker.Id);
                         dirty = true;
                     }
                 }
@@ -684,7 +719,11 @@ public sealed class BreachHive
                 break;
             case 4: // ChayulaAilithHealDaemon: Heal Ailith
                 hive.HitsTaken = Math.Max(0, hive.HitsTaken - 6);
-                if (hive.AilithId != 0) await SetMonsterStates(player, hive.AilithId, ("number_of_hits", hive.HitsTaken));
+                if (hive.AilithId != 0)
+                {
+                    await SetMonsterStates(player, hive.AilithId, ("number_of_hits", hive.HitsTaken));
+                    await CallMonsterFunction(player, hive.AilithId, "HealAilith");
+                }
                 await SendHiveRulesetUpdate(Members(player), hive);
                 await PlayerOf(player).Tell("Ailith restores her vitality!");
                 break;
@@ -704,8 +743,9 @@ public sealed class BreachHive
                 await PlayerOf(player).Tell("Grasping Hands erupt beneath the Hiveborn!");
                 break;
             case 8: // ChayulaWallDestructionDaemon: Destroy the Hive walls around Ailith
+                uint wallSource = hive.AilithId != 0 ? hive.AilithId : player.Id;
                 foreach (var w in hive.Walls.Where(w => !w.Destroyed))
-                    await DestroyWall(player, hive, w);
+                    await DestroyWall(player, hive, w, wallSource);
                 pad.CooldownUntil = double.MaxValue;
                 await PlayerOf(player).Tell("Ailith shatters the surrounding Hive walls!");
                 break;
@@ -716,12 +756,13 @@ public sealed class BreachHive
         }
     }
 
-    async Task BreakSpawner(Player player, HiveState hive, SpawnerObj sp)
+    async Task BreakSpawner(Player player, HiveState hive, SpawnerObj sp, uint sourceId)
     {
         if (sp.Broken) return;
         sp.Broken = true;
         hive.BrokenSpawners++;
         var atlas = AtlasOf(player, hive);
+        await CallObjectFunction(player, sp.CoverId, SpawnerCoverType, "ExplodeOut", FunctionArg.Objects(sourceId));
         await SetObjectStates(player, sp.CoverId, SpawnerCoverType, ("destroyed", 1), ("minimap_icon_visible", 1));
         await SetObjectBlocked(player, sp.CoverId, SpawnerCoverType, blocked: false);
         await SetObjectStates(player, sp.SpawnerId, SpawnerType, ("spawning", 2), ("spawned", 1));
@@ -734,12 +775,50 @@ public sealed class BreachHive
         await GiveHiveblood(player, atlas.ScaleHiveblood(player, 20, hive.BrokenSpawners));
     }
 
-    async Task DestroyWall(Player player, HiveState hive, WallObj wall)
+    async Task DestroyWall(Player player, HiveState hive, WallObj wall, uint sourceId)
     {
         if (wall.Destroyed) return;
         wall.Destroyed = true;
+        await CallObjectFunction(player, wall.Id, BlockerType, "ExplodeOut", FunctionArg.Objects(sourceId));
         await SetObjectStates(player, wall.Id, BlockerType, ("destroyed", 1), ("breakable_by_players", 0));
         await SetObjectBlocked(player, wall.Id, BlockerType, blocked: false);
+    }
+
+    static async Task RemoveWildAilithsAsync(IReadOnlyList<Player> members, HiveState hive)
+    {
+        if (hive.WildAilithByPlayer.Count == 0) return;
+        foreach (var member in members)
+        {
+            if (!hive.WildAilithByPlayer.Remove(member.Id, out uint npcId) || npcId == 0) continue;
+            lock (member.Npcs) member.Npcs.Remove(npcId);
+            if (member.Closed || member.LeavingArea) continue;
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = member;
+            try { await SendWorldRemoval(member, npcId, $"0x02bd remove idle wild Ailith 0x{npcId:x}"); }
+            finally { Program.ViewOf.Value = previousView; }
+        }
+        hive.WildAilithByPlayer.Clear();
+    }
+
+    static async Task<uint> EnsureWildAilithAsync(Player member, HiveState hive, bool portalIn)
+    {
+        if (member.Closed || member.LeavingArea) return 0;
+        if (hive.WildAilithByPlayer.TryGetValue(member.Id, out uint existing))
+        {
+            lock (member.Npcs)
+                if (member.Npcs.ContainsKey(existing)) return existing;
+        }
+        if (global::Game.Npcs.Find(ChayulaFarmerNpcType) is not { Supported: true } baseNpc) return 0;
+        // chayulafarmerwild.ot: create_state_exists_0 disables rendering (only PortalIn's on_emerge_portal_01 re-enables it),
+        // so direct spawns without PortalIn must create with exists = 1 to remain visible.
+        var npc = baseNpc.StateMachine is { } sm
+            ? baseNpc with { StateMachine = sm.Set("exists", portalIn ? 0 : 1) }
+            : baseNpc;
+        uint npcId = await global::Game.SpawnNpc(member, npc, hive.AilithX, hive.AilithY, 0f);
+        hive.WildAilithByPlayer[member.Id] = npcId;
+        if (portalIn)
+            await CallNpcFunction(member, npcId, "PortalIn");
+        return npcId;
     }
 
     async Task SucceedDefense(Player runner, List<Player> members, HiveState hive, BreachAtlas atlas)
@@ -751,14 +830,25 @@ public sealed class BreachHive
             await SetMonsterStates(runner, hive.AilithId, ("bomb_defence", PhaseSucceeded), ("shielded", 0));
 
         // Explode all remaining walls and finish spawners
+        uint explodeOrigin = hive.AilithId != 0 ? hive.AilithId : hive.StabiliserId;
         foreach (var w in hive.Walls.Where(w => !w.Destroyed))
         {
             w.Destroyed = true;
+            await CallObjectFunction(runner, w.Id, BlockerType, "ExplodeOutFinal", FunctionArg.Objects(explodeOrigin));
             await SetObjectStates(runner, w.Id, BlockerType, ("destroyed", 2), ("breakable_by_players", 0));
             await SetObjectBlocked(runner, w.Id, BlockerType, blocked: false);
         }
         foreach (var sp in hive.Spawners)
+        {
+            if (!sp.Broken)
+            {
+                sp.Broken = true;
+                await CallObjectFunction(runner, sp.CoverId, SpawnerCoverType, "ExplodeOut", FunctionArg.Objects(explodeOrigin));
+                await SetObjectStates(runner, sp.CoverId, SpawnerCoverType, ("destroyed", 2), ("minimap_icon_visible", 1));
+                await SetObjectBlocked(runner, sp.CoverId, SpawnerCoverType, blocked: false);
+            }
             await SetObjectStates(runner, sp.SpawnerId, SpawnerType, ("spawning", 3));
+        }
         foreach (var pad in hive.Skills)
         {
             pad.Ready = false;
@@ -799,6 +889,17 @@ public sealed class BreachHive
         foreach (var m in members)
         {
             await BreachHub.UnlockMonasteryForAsync(m);
+            await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: false);
+            uint wildId = await EnsureWildAilithAsync(m, hive, portalIn: false);
+            if (wildId != 0)
+            {
+                await CallNpcFunction(m, wildId, "BecomeInteractable");
+                if (!m.Character.LeagueQuestFlags.Contains(BreachHub.LqfTutorialEncounterComplete))
+                {
+                    await CallNpcFunction(m, wildId, "AfterFirstHiveDefeatedComment", FunctionArg.Objects(m.Id));
+                    await SetLeagueQuestFlags(m, [BreachHub.LqfTutorialEncounterComplete]);
+                }
+            }
             await GiveHiveblood(m, atlas.ScaleHiveblood(m, baseBlood, hive.BrokenSpawners, hive.EnragedWave));
             int gifts = rng.NextDouble() < 0.5 * atlas.WombgiftChanceFactor(hive.BrokenSpawners, enragedBonus: hive.EnragedWave) ? 2 : 1;
             for (int g = 0; g < gifts; g++)
@@ -812,7 +913,10 @@ public sealed class BreachHive
             if (rng.NextDouble() < glandChance && MakeHivebrainGland(m, level) is { } gland)
                 await DropGroundItem(m, (hive.CentreX, hive.CentreY), gland, "Breach Hive Hivebrain Gland");
             if (BreachHub.TryRollBodyPart(m, level, rng) is { } bodyPart)
+            {
                 await DropGroundItem(m, (hive.CentreX, hive.CentreY), bodyPart, "Breach Hive quest body part");
+                await BreachHub.NotifyBodyPartDroppedAsync(m, bodyPart);
+            }
             await PlayerOf(m).Tell("Breach Hive Successfully Destroyed!");
         }
         Console.WriteLine($"[breach] Hive succeeded in {runner.Layout.Id} (kills={hive.Kills}, brokenSpawners={hive.BrokenSpawners})");
@@ -839,7 +943,10 @@ public sealed class BreachHive
         await SendHiveRulesetUpdate(members, hive);
         await ClearMonsters(runner, hive.Monsters, hive.AllMonsterIds);
         foreach (var m in members)
+        {
+            await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: true);
             await PlayerOf(m).Tell("Failed to Defend Ailith.");
+        }
         Console.WriteLine($"[breach] Hive defense failed in {runner.Layout.Id} at wave {hive.Wave}/{hive.TotalWaves}");
     }
 

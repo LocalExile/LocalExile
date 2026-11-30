@@ -25,6 +25,9 @@ public sealed class BetrayalEncounter
 
     /// <summary>How close a character walks to the MakeChoice to use it (its Positioned object_size).</summary>
     public const int ChoiceReach = 3;
+    public const string StartedFlag = "BetrayalEncounterStarted";
+    public const string ChoicesReadyFlag = "BetrayalChoicesReady";
+    public const string CompleteFlag = "BetrayalEncounterComplete";
 
     /// <summary>The member's states at the kneel [capture 4/4]: defeated 1 (the client stops targeting it), post_emerge 3,
     /// walk_emerge_ended 1, stasis −1; a non-Transportation member is also put in shackles 1.</summary>
@@ -134,6 +137,14 @@ public sealed class BetrayalEncounter
         foreach (var member in clients) await Send(member, message.ToArray(), log);
     }
 
+    static async Task SayJun(Player player, (ushort NpcRow, ushort AudioRow)? line, string label)
+    {
+        if (line is not var (npcRow, audioRow)) return;
+        foreach (var member in Clients(player))
+            await Send(member, InstanceNpcs.TextAudio(0, npcRow, audioRow),
+                $"0x01c7 Jun {label} (NPCs {npcRow}, NPCTextAudio {audioRow})");
+    }
+
     static double Distance((int X, int Y) a, (int X, int Y) b) => double.Hypot(a.X - b.X, a.Y - b.Y);
 
     // ---- the area ------------------------------------------------------------------------------------------------
@@ -203,8 +214,18 @@ public sealed class BetrayalEncounter
     /// Jun, the carts, the member and its MakeChoice come with the area's objects and monsters.</summary>
     public async Task Entered(Player player)
     {
-        if (RulesetPayload(AllOf(player)) is { } payload && AssassinationRules is { } row)
+        var all = AllOf(player);
+        if (RulesetPayload(all) is { } payload && AssassinationRules is { } row)
             await Send(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
+        if (all.Length == 0) return;
+        List<string>? flags = null;
+        if (all.Any(l => l.Run.Current >= BetrayalRun.Stage.Fight) && !ClientHasQuestFlag(player, StartedFlag))
+            (flags ??= []).Add(StartedFlag);
+        if (all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated) && !ClientHasQuestFlag(player, ChoicesReadyFlag))
+            (flags ??= []).Add(ChoicesReadyFlag);
+        if (all.All(l => l.Run.Current >= BetrayalRun.Stage.Chosen) && !ClientHasQuestFlag(player, CompleteFlag))
+            (flags ??= []).Add(CompleteFlag);
+        if (flags is not null) await SetQuestFlags(player, flags);
     }
 
     // ---- the tick ------------------------------------------------------------------------------------------------
@@ -274,6 +295,14 @@ public sealed class BetrayalEncounter
             await SendWorldRecord(player, cart, InstanceProtocol.EnterWakeZone(cart), $"0x01a9 cart 0x{cart:x} enters wake zone");
         if (RulesetPayload(AllOf(player)) is { } payload && AssassinationRules is { } row)
             await Broadcast(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
+        if (!live.Reinforcement)
+        {
+            foreach (var member in Clients(player))
+                if (!ClientHasQuestFlag(member, StartedFlag))
+                    await SetQuestFlags(member, [StartedFlag]);
+            var arrivalLine = (plan.Job == Job.Transportation ? JunArrivalCartAudio : JunArrivalInterventionAudio) ?? JunGenericIntroAudio;
+            await SayJun(player, arrivalLine, $"arrival ({plan.Job})");
+        }
         var cell = plan.MemberCell;
         if (Monsters.All.ElementAtOrDefault(plan.Member.Variety) is { Supported: true } variety)
         {
@@ -414,6 +443,14 @@ public sealed class BetrayalEncounter
         if (run.Spawners.Count > 0) run.After(BetrayalRun.SpawnersFrames, BetrayalRun.Due.RemoveSpawners);
         if (RulesetPayload(AllOf(player)) is { } payload && AssassinationRules is { } row)
             await Broadcast(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
+        foreach (var member in Clients(player))
+            if (!ClientHasQuestFlag(member, ChoicesReadyFlag))
+                await SetQuestFlags(member, [ChoicesReadyFlag]);
+        if (AllOf(player).All(l => l.Run.Current >= BetrayalRun.Stage.Defeated))
+        {
+            var readyLine = plan.Job == Job.Transportation ? JunChoicesCartAudio : JunChoicesInterventionAudio;
+            await SayJun(player, readyLine, $"choices ready ({plan.Job})");
+        }
     }
 
     /// <summary>The member's states change: the update, and the instance's copy for whoever enters later.</summary>
@@ -521,7 +558,16 @@ public sealed class BetrayalEncounter
             run.Jun = player.Instance.World.TakeObjectId();
             byte[] jun = BetrayalWire.Create(run.Jun, BetrayalWire.JunType, BetrayalWire.JunBody(plan.Jun, plan.JunRotation, flag: 2));
             await SendWorldCreate(player, run.Jun, () => jun, $"0x02bb Jun 0x{run.Jun:x} comes back", awaitBirth: false);
+            await SayJun(player, JunInterrogateAudio, "interrogate");
         }
+        if (AllOf(player).All(l => l.Run.Current >= BetrayalRun.Stage.Chosen))
+            foreach (var member in Clients(player))
+            {
+                if (ClientHasQuestFlag(member, ChoicesReadyFlag))
+                    await SetQuestFlags(member, [ChoicesReadyFlag], on: false);
+                if (!ClientHasQuestFlag(member, CompleteFlag))
+                    await SetQuestFlags(member, [CompleteFlag]);
+            }
         run.After(BetrayalRun.InterrogateFrames, BetrayalRun.Due.Interrogate);
         run.After(BetrayalRun.LeaveFrames, BetrayalRun.Due.Leave);
     }

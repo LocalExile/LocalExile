@@ -461,8 +461,7 @@ public static class DeepwaterFairgraves
             {
                 corpse.Spawning = 2;
                 spot = player.Layout.Near((corpse.X, corpse.Y));
-                foreach (var member in DeepwaterLoot.Members(player))
-                    await SendSpawnerState(member, corpse);
+                await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => SendSpawnerState(member, corpse));
             }
             else
             {
@@ -545,16 +544,21 @@ public static class DeepwaterFairgraves
         int transIndex = QuestObject.TransitionableIndex(BarrierComponents());
         byte level = (byte)Math.Clamp(kill.Monster.Level > 0 ? kill.Monster.Level : AreaLevel(kill.Player), 1, 100);
 
-        foreach (var member in DeepwaterLoot.Members(kill.Player))
+        var members = DeepwaterLoot.Members(kill.Player).ToList();
+        foreach (var member in members)
         {
             if (!HasLeagueFlag(member, FairgravesSeenLeagueFlag))
                 await SetLeagueQuestFlags(member, [FairgravesSeenLeagueFlag]);
             if (!member.Character.HasQuestFlag(KilledFairgravesFlag))
                 await SetQuestFlags(member, [KilledFairgravesFlag]);
-
             if (state.BarrierId != 0)
-            {
                 ApplyBarrierBlocking(member, state, blocked: false);
+            if (NeedsAllflameDrop(member))
+                await DropAllflame(module, member, kill.Monster.X, kill.Monster.Y, level);
+        }
+        if (state.BarrierId != 0)
+            await global::Game.SendToAreaMembers(members, async member =>
+            {
                 if (transIndex >= 0)
                     await global::Game.SendWorldRecord(PlayerOf(member), state.BarrierId,
                         InstanceEntities.TransitionableUpdate(state.BarrierId, (byte)transIndex, BarrierOpenState),
@@ -562,11 +566,7 @@ public static class DeepwaterFairgraves
                 await global::Game.SendWorldRecord(PlayerOf(member), state.BarrierId,
                     InstanceEntities.BlockageUpdate(state.BarrierId, false),
                     $"0x01c6 FlameBarrier1 0x{state.BarrierId:x} unblocked");
-            }
-
-            if (NeedsAllflameDrop(member))
-                await DropAllflame(module, member, kill.Monster.X, kill.Monster.Y, level);
-        }
+            });
 
         module.Log($"{CharacterName(kill.Player)}: defeated Deepwater Captain Fairgraves; {KilledFairgravesFlag} set, FlameBarrier1 opened");
     }
@@ -613,9 +613,11 @@ public static class DeepwaterFairgraves
         lock (state.Gate) state.Open = true;
         if (state.BarrierId == 0) return;
         int transIndex = QuestObject.TransitionableIndex(BarrierComponents());
-        foreach (var member in DeepwaterLoot.Members(player))
-        {
+        var members = DeepwaterLoot.Members(player).ToList();
+        foreach (var member in members)
             ApplyBarrierBlocking(member, state, blocked: false);
+        await global::Game.SendToAreaMembers(members, async member =>
+        {
             if (transIndex >= 0)
                 await global::Game.SendWorldRecord(PlayerOf(member), state.BarrierId,
                     InstanceEntities.TransitionableUpdate(state.BarrierId, (byte)transIndex, BarrierOpenState),
@@ -623,7 +625,7 @@ public static class DeepwaterFairgraves
             await global::Game.SendWorldRecord(PlayerOf(member), state.BarrierId,
                 InstanceEntities.BlockageUpdate(state.BarrierId, false),
                 $"0x01c6 FlameBarrier1 0x{state.BarrierId:x} unblocked");
-        }
+        });
     }
 
     static void ApplyBarrierBlocking(Player player, FairgravesState state, bool blocked)

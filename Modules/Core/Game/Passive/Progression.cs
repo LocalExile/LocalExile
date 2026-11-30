@@ -163,26 +163,63 @@ public static partial class Game
             if (player.Character.LeagueQuestFlags.Add(id)) added.Add(id);
         }
 
-        // Account-wide hideout unlock propagation across leagues.
+        // Account-wide hideout unlock propagation across leagues and characters (including skip-campaign / legacy saves).
         var unlockedHideouts = AccountUnlockedHideouts(player);
         var home = HomeHideout(player);
-        if (home is null && unlockedHideouts.Count == 0 && save is not null && !HardcoreProgressBlocked(player)
-            && (save.HideoutPlacements is { Count: > 0 }
-                || save.MonsterStatues is { Count: > 0 }
-                || (player.Character.HasQuestFlag(Quests.EndGameAvailable) && (save.AtlasPassivePoints > 0 || player.Character.AtlasPassivePoints > 0))
-                || player.Character.HasQuestFlag(Quests.HideoutCleared)
-                || player.Character.HasQuestFlag("HideoutCongratulated")))
+        if (home is null && unlockedHideouts.Count == 0 && !HardcoreProgressBlocked(player))
         {
-            bool hadUnlockedHideouts = player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts);
-            bool hadHaveHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
-            if (BackfillLegacyAccountHideout(player, save, HideoutCatalog.DefaultArea) is not null)
+            static bool SaveHasHideoutProgress(CharacterSaves.Save s, IReadOnlySet<string>? liveFlags = null, IReadOnlySet<string>? liveVisited = null)
             {
-                unlockedHideouts = AccountUnlockedHideouts(player);
-                home = HomeHideout(player);
-                if (!hadUnlockedHideouts && player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts))
-                    added.Add(Quests.League.UnlockedHideouts);
-                if (!hadHaveHideout && player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout))
-                    added.Add(Quests.League.HaveHideout);
+                bool HasFlag(string f) => (liveFlags is not null && liveFlags.Contains(f))
+                    || (s.QuestFlags is not null && s.QuestFlags.Contains(f));
+                bool HasArea(string a) => (liveVisited is not null && liveVisited.Contains(a))
+                    || (s.Visited is not null && s.Visited.Contains(a));
+                return s.SelectedHideout is { Length: > 0 }
+                    || s.HideoutPlacements is { Count: > 0 }
+                    || s.MonsterStatues is { Count: > 0 }
+                    || HasFlag(Quests.HideoutCleared)
+                    || HasFlag("HideoutCongratulated")
+                    || HasArea("2_11_lab")
+                    || (HasFlag(Quests.EndGameAvailable) && (s.AtlasPassivePoints > 0 || HasArea("2_11_endgame_town") || HasArea("2_11_lab")));
+            }
+
+            CharacterSaves.Save? sourceSave = null;
+            if (save is not null && SaveHasHideoutProgress(save, player.Character.QuestFlags, player.Character.Visited))
+                sourceSave = save;
+            else if (Saves.IsOpen && !string.IsNullOrWhiteSpace(player.Character.Account))
+            {
+                var store = new GameServer.Storage.SqliteAccountStore(Saves.Db);
+                if (store.FindAccount(player.Character.Account) is { } identity)
+                {
+                    foreach (var other in store.CharactersOf(identity.Id))
+                    {
+                        if (CharacterSaves.Load(other.Name) is { } otherSave && SaveHasHideoutProgress(otherSave))
+                        {
+                            sourceSave = otherSave;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (sourceSave is not null)
+            {
+                string defaultArea = sourceSave.SelectedHideout is { Length: > 0 } chosen && HideoutCatalog.ByAreaId(chosen) is not null
+                    ? chosen
+                    : sourceSave.Visited is not null && sourceSave.Visited.Contains("2_11_lab") && sourceSave.HideoutPlacements is not { Count: > 0 }
+                        ? "HideoutTemplarLab"
+                        : HideoutCatalog.DefaultArea;
+                bool hadUnlockedHideouts = player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts);
+                bool hadHaveHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+                if (BackfillLegacyAccountHideout(player, sourceSave, defaultArea) is not null)
+                {
+                    unlockedHideouts = AccountUnlockedHideouts(player);
+                    home = HomeHideout(player);
+                    if (!hadUnlockedHideouts && player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts))
+                        added.Add(Quests.League.UnlockedHideouts);
+                    if (!hadHaveHideout && player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout))
+                        added.Add(Quests.League.HaveHideout);
+                }
             }
         }
         if (unlockedHideouts.Count > 0) EnsureLqf(Quests.League.UnlockedHideouts);
@@ -219,7 +256,8 @@ public static partial class Game
                 EnsureLqf(Quests.League.LillyHideoutUnlocked);
 
             if (player.Character.HasQuestFlag(Quests.EndGameAvailable)
-                && (save.AtlasPassivePoints > 0 || player.Character.AtlasPassivePoints > 0))
+                && (save.AtlasPassivePoints > 0 || player.Character.AtlasPassivePoints > 0
+                    || visited.Contains("2_11_endgame_town") || visited.Contains("2_11_lab")))
             {
                 EnsureLqf(Quests.League.AtlasUnlocked);
                 EnsureLqf(Quests.League.UsedMapDevice);
