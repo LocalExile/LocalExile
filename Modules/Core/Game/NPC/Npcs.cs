@@ -180,7 +180,8 @@ public static partial class Game
                 if (speaker is not null && await EndTalkScript(player, id, speaker, script)) return;
             }
             if (await ContinueQuestConversation(player, id)) return;
-            await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (0x85 after a talk)");
+            if (player.TalkingTo == id)
+                await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (0x85 after a talk)");
             return;
         }
         player.TalkingTo = 0;

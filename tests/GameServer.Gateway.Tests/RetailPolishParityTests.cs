@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
@@ -56,11 +55,13 @@ public class RetailPolishParityTests : IDisposable
     }
 
     [Fact]
-    public async Task Npc_Talk_orders_after_queued_0x2bc_flag_update_in_AreaDelta_for_sender_only()
+    public async Task Npc_talk_follows_private_flags_and_a_close_supersedes_older_pages()
     {
         var layout = new AreaLayout(ushort.MaxValue, "PolishTalkOrder", 128, 128, 32, 32, null, []);
         var player = new Player(layout, 1, 1);
         var peer = new Player(layout, 1, 2);
+        using var wire = new Wire();
+        player.Connection.Session = new("polish-talk", wire.Stream, wire.Ciphers);
         player.Connection.WorldOutput.Begin(1);
 
         byte[] flags = InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, [1841]);
@@ -72,15 +73,28 @@ public class RetailPolishParityTests : IDisposable
         {
             player.Area.Delta.Add(player.Id, flags, "0x02bc league flags", AreaDelta.Kind.World, only: player);
             await Program.Send(player, talk, "0x0084 npc options refresh");
-            // Talk(0) must NOT be buffered into AreaDelta (must stay immediate so it precedes subsequent 0x007b OpenUi).
-            await Program.Send(player, closeTalk, "0x0084 close dialogue");
-
             var records = player.Area.Delta.Take();
-            Assert.Equal(2, records.Count);
-            Assert.Equal(InstanceEntities.ComponentUpdateId, BinaryPrimitives.ReadUInt16BigEndian(records[0].Bytes.AsSpan(0, 2)));
-            Assert.Equal(InstanceNpcs.TalkId, BinaryPrimitives.ReadUInt16BigEndian(records[1].Bytes.AsSpan(0, 2)));
-            Assert.True(records[1].For(player));
-            Assert.False(records[1].For(peer));
+            Assert.All(records, r => Assert.False(r.For(peer)));
+            Assert.True(await Program.EndWorldFrame(player, (0, 0.033), records));
+            wire.Expect(flags);
+            wire.Expect(talk);
+            wire.Expect(InstanceProtocol.FrameEnd());
+
+            await Program.Send(player, talk, "npc options refresh before close");
+            records = player.Area.Delta.Take();
+            await Program.Send(player, closeTalk, "close dialogue");
+            byte[] panel = InstanceWaypoints.OpenUi(InstanceWaypoints.AtlasUi, 1);
+            await Program.Send(player, panel, "open replacement panel");
+            // A fresh interaction with this NPC can already be waiting for the following frame.
+            await Program.Send(player, talk, "open the same NPC again");
+            Assert.True(await Program.EndWorldFrame(player, (0.033, 0.066), records));
+            wire.Expect(closeTalk);
+            wire.Expect(panel);
+            wire.Expect(InstanceProtocol.FrameEnd());
+
+            Assert.True(await Program.EndWorldFrame(player, (0.066, 0.099), player.Area.Delta.Take()));
+            wire.Expect(talk);
+            wire.Expect(InstanceProtocol.FrameEnd());
         }
         finally
         {

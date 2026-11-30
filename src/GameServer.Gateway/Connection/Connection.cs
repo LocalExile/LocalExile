@@ -51,6 +51,32 @@ public sealed partial class Connection(Player player)
     public HashSet<uint> ShownTransitions = [];
     public HashSet<uint> ScriptShownTransitions = [];
     public readonly WorldOutput WorldOutput = new();
+    // A direct Talk (closing a panel, for example) supersedes older Talks still waiting for a world frame.
+    List<byte[]>? pendingTalks;
+    int supersededTalks;
+    internal void QueueTalk(byte[] bytes)
+    {
+        var pages = LazyInitializer.EnsureInitialized(ref pendingTalks);
+        lock (pages) pages.Add(bytes);
+    }
+    internal void SupersedeTalks()
+    {
+        if (Volatile.Read(ref pendingTalks) is { } pages)
+            lock (pages) supersededTalks = pages.Count;
+    }
+    internal bool TakeTalk(byte[] bytes)
+    {
+        var pages = pendingTalks!;
+        lock (pages)
+        {
+            int index = pages.IndexOf(bytes);
+            if (index < 0) return false;
+            pages.RemoveAt(index);
+            if (index >= supersededTalks) return true;
+            supersededTalks--;
+            return false;
+        }
+    }
     // The mode-only C→S messages this connection (one area) has had, by mode (ClientPackets, 07 §6). A client sends
     // only one mode's, so the first one is the mode the handlers serve; one of each is a fault to report. Until then a
     // client is served in Lockstep, the default way of playing: the mode with no desync, which a local server's latency

@@ -20,7 +20,7 @@ All inventory, stash, vendor, and trade item-placement sounds fire client-side f
 
 `S→C 0x0084` (`Talk`, world handler `0x14218e573 → 0x142150700 → 0x140dc9fb0 → NPCDialogueWindow::Show 0x140720d10`) has no same-NPC guard: it unconditionally clears all three listboxes (`0x1407263b0`) and re-evaluates `NPCTalk` against the client's current `Player+0x1b8` (`QuestFlags`) and `Player+0x1d0` (`LeagueQuestFlags`) at `0x141e7d1a0`.
 
-`NPCDialogueWindow` does not subscribe to `Player+0x18` flag-change listeners (`0x141e85520`). Therefore `0x0084` must arrive **after** any `S→C 0x02bc` quest/league flag update. `Program.Send` routes player-private `0x0084` records into `AreaDelta` (`only: player`) whenever an area frame is active so `0x02bc` and `0x0084` flush in strict call order inside the same world frame.
+`NPCDialogueWindow` does not subscribe to `Player+0x18` flag-change listeners (`0x141e85520`). A dialogue refresh must reach the client after the quest or league flag update (`0x02bc`). In an active area frame the server queues the refresh for that player. A close (`Talk(0)`) goes out immediately before replacement panels or travel and cancels older dialogue pages still waiting for that player's frame.
 
 ## 3. Verified 3.29.3d S→C Presentation Message Layouts
 

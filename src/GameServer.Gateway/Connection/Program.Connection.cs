@@ -600,7 +600,9 @@ public partial class Program
             if (PlayerWorldMessage(bytes) is true)
             {
                 performance?.SyncPublished(sync!);
-                ToArea(player, bytes, log, only: player);
+                player.Connection.QueueTalk(bytes);
+                player.Area.Delta.Add(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)),
+                    bytes, log, AreaDelta.Kind.NpcTalk, only: player);
                 return Task.CompletedTask;
             }
             if (EntityMessage(bytes) is true)
@@ -713,6 +715,7 @@ public partial class Program
     public static async Task WritePacket(string remote, NetworkStream stream, ConnectionCiphers ciphers,
         byte[] bytes, string? log, WorldOutput.Packet? record = null)
     {
+        SupersedeQueuedTalks(ciphers, bytes);
         string? trace = Written(remote, ciphers, bytes, log, record);
         await Write(stream, ciphers, bytes).ConfigureAwait(false);
         if (trace is not null) Console.WriteLine($"[move-trace] qpc={Stopwatch.GetTimestamp()} send {trace}");
@@ -792,6 +795,14 @@ public partial class Program
                 ? Convert.ToHexString(bytes) : null;
     }
 
+    // At the send gate so an already-taken frame cannot reopen a panel after a direct close reaches the client.
+    static void SupersedeQueuedTalks(ConnectionCiphers ciphers, byte[] bytes)
+    {
+        if (bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) == InstanceNpcs.TalkId
+            && PlayersByCiphers.TryGetValue(ciphers, out var player))
+            player.Connection.SupersedeTalks();
+    }
+
     // A run of sends that each would take the send gate on their own (the player tick's eleven state publications: Antiquarian,
     // Onslaught, totems, Spirit Chieftain, recent hits, attacker slows, Lifetap, leech, Petrified Blood, enemy auras,
     // blind) queue in a batch and take the gate once, in their order, each still evaluated at the gate as on its own; the
@@ -841,6 +852,7 @@ public partial class Program
                 }
                 if (bytes.Length == 0) continue;
                 if (item.Sync is not null) performance.SyncPublished(item.Sync);
+                SupersedeQueuedTalks(ciphers, bytes);
                 if (item.Log is not null)
                 {
                     string line = $"[gateway] {remote} => {item.Log}: {Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 96)))}";
