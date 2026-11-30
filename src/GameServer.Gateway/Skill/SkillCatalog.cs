@@ -725,6 +725,8 @@ public sealed class SkillCatalog
 
     public bool GemHasTag(int gemRow, int variantIndex, string tag) => _families.HasTag(gemRow, variantIndex, tag);
 
+    public bool IndexableGemMatches(int index, int gemRow) => _families.IndexableMatches(index, gemRow);
+
     readonly SkillGemFamilies _families;
 
     /// <summary>The ItemClasses rows a GrantedEffects row's skill can be used with (its ActiveSkill's
@@ -1992,7 +1994,7 @@ public sealed class SkillCatalog
         public long IncreasedDamage(IReadOnlyDictionary<uint, int>? player)
         {
             long increased = 0;
-            foreach (uint k in (uint[])[Stat.DamagePlusPct, Stat.AttackDamagePlusPct, Stat.PhysicalDamagePlusPct])
+            foreach (uint k in (uint[])[Stat.DamagePlusPct, Stat.OnWeaponGlobalDamagePlusPct, Stat.AttackDamagePlusPct, Stat.PhysicalDamagePlusPct])
                 increased += player?.GetValueOrDefault(k) ?? 0;
             if (Melee) increased += (long)(player?.GetValueOrDefault(Stat.MeleeDamagePlusPct) ?? 0)
                 + (player?.GetValueOrDefault(Stat.MeleePhysicalDamagePlusPct) ?? 0);

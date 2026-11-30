@@ -1522,7 +1522,7 @@ public static partial class Game
         double baseDps = Get(Stat.BaseColdDamageToDealPerMinute) / 60.0;
         if (!(baseDps > 0) || DamageStats.Prohibited(DamageType.Cold, Get)) return 0;
 
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.ColdDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ColdDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ColdDamageOverTimePlusPct) + Get(Stat.AreaDamagePlusPct)
             + Get(Stat.SigilDamagePlusPct) + Get(Stat.WinterBrandDamagePlusPct)
             + (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(Get) : 0);

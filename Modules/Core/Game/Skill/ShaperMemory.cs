@@ -181,7 +181,7 @@ public static partial class Game
                         or "support_hypothermia_cold_damage_over_time_+%_final")) continue;
                     more *= Math.Max(0, 1 + BrandStat(own, stat) / 100d);
                 }
-                double amount = GolemStat(own, term) / 600d * Math.Max(0, 1 + (Get(Stat.DamagePlusPct) + DamageStats.SpellIncrease(Get)
+                double amount = GolemStat(own, term) / 600d * Math.Max(0, 1 + (DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get)
                     + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ElementalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)) / 100d)
                     * Math.Max(0, 1 + Get(Stat.DotMultiplierPlus) / 100d) * more
                     * DamageStats.SkillDotMore(type, Get);

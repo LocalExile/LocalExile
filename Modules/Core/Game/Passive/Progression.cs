@@ -298,8 +298,6 @@ public static partial class Game
         if (sources.GetValueOrDefault(Stat.AdditiveModifiersToMinionCastSpeedAlsoAffectYou) != 0)
             sources[Stat.BaseCastSpeedPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseCastSpeedPlusPct)
                 + sources.GetValueOrDefault(Stat.MinionCastSpeedPlusPct) + sources.GetValueOrDefault(Stat.MinionAttackAndCastSpeedPlusPct));
-        if (sources.GetValueOrDefault(Stat.OnWeaponGlobalDamagePlusPct) is int weaponGlobalDamage and not 0)
-            sources[Stat.DamagePlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.DamagePlusPct) + weaponGlobalDamage);
         int lightRadius = sources.GetValueOrDefault(Stat.LightRadiusPlusPct);
         if (lightRadius != 0)
         {

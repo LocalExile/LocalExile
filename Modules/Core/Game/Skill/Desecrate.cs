@@ -70,7 +70,7 @@ public static partial class Game
             int Get(uint stat) => ActorScale.Saturate((long)Own(stat) + Caster(stat));
             if (DamageStats.Prohibited(DamageType.Chaos, Get)) return;
             var placed = PlacedKind(gem);
-            double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.ChaosDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
+            double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
                 + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct)
                 + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.DesecrateDamagePlusPct);
             if (placed.Trap || placed.Mine)
