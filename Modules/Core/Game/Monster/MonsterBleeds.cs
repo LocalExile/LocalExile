@@ -154,7 +154,7 @@ public static partial class Game
         if (playerOwned)
         {
             InflictedLocked(player, target, AilmentType.Bleed, now + settings.Seconds / target.Bleeds.ExpiryRate);
-            if (target.Hostile) player.RecentEvents.Record(StatConditions.BledEnemy, AreaTime(player));
+            if (target.Hostile) player.RecentEvents.Record(StatConditions.BledEnemy, now);
         }
         // Rupture Support: the critical strike that inflicted this bleeding also ruptures the target.
         if (critical && settings.RupturePercent > 0)

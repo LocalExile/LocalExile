@@ -349,8 +349,6 @@ public static class StatConditions
         if (DedicatedConsumers.Contains(statId) || Program.Stats.Key(statId) is uint id
             && (ChargeEffects.Expands(id) || IncomingAilmentEffects.Expands(id))) return null;
         if (candidate is not { } plain) return null;
-        if (statId == "additional_physical_damage_reduction_%_while_affected_by_determination")
-            plain = "base_additional_physical_damage_reduction_%";
         // Table spellings shared by several conditional rolls, mapped to the existing unconditional consumer.
         plain = plain switch
         {
@@ -441,7 +439,7 @@ public static class StatConditions
             "unaffected_by_bleeding" or "unaffected_by_bleed" => "base_unaffected_by_bleeding",
             "unaffected_by_poison" => "base_unaffected_by_poison",
             "damage_removed_from_mana_before_life_%" => "base_damage_removed_from_mana_before_life_%",
-            "physical_damage_reduction_%" => "base_additional_physical_damage_reduction_%",
+            "physical_damage_reduction_%" or "additional_physical_damage_reduction_%" => "base_additional_physical_damage_reduction_%",
             "minimum_added_cold_damage" => "global_minimum_added_cold_damage",
             "maximum_added_cold_damage" => "global_maximum_added_cold_damage",
             "minimum_added_fire_damage" => "global_minimum_added_fire_damage",

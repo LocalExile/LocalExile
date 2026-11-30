@@ -112,6 +112,15 @@ public sealed class StatAuditP0ConditionsTests
             Assert.Equal(StatConditions.State.Holds, StatConditions.Of(statId, active));
         }
 
+        // Negated damaged-by-a-hit recent stat folds onto the active player PDR consumer (base_additional_physical_damage_reduction_%).
+        Assert.Equal("base_additional_physical_damage_reduction_%",
+            StatConditions.Fold("additional_physical_damage_reduction_%_if_not_damaged_by_a_hit_recently", Exists));
+        Assert.Equal(StatConditions.State.Holds,
+            StatConditions.Of("additional_physical_damage_reduction_%_if_not_damaged_by_a_hit_recently", emptyRecent));
+        Assert.Equal(StatConditions.State.Fails,
+            StatConditions.Of("additional_physical_damage_reduction_%_if_not_damaged_by_a_hit_recently",
+                new StatConditions.Subject(Recent: new HashSet<string> { StatConditions.TakenDamage }, KnownRecent: Game.TrackedItemRecentEvents)));
+
         // Per-ailment unapplied-recently duration stat must remain on its own id (never folded globally).
         Assert.Null(StatConditions.Fold("base_all_ailment_duration_+%_if_you_have_not_applied_that_ailment_recently", Exists));
         Assert.Equal(StatConditions.State.NotModelled,
@@ -490,6 +499,17 @@ public sealed class StatAuditP0ConditionsTests
             clock.At += 4.1;
             fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
             Assert.Equal(6.4, Game.DefaultAttackIgnite(player, masteryStats).Seconds, 6);
+
+            // AilmentsOnHitLocked checks and records against its own `now` parameter even when it differs from AreaTime(player).
+            double explicitNow = clock.At + 10.0;
+            var clockTarget1 = new SpawnedMonster("elem-clock-1", new(104, 100, 0), 0, 0, 100) { Hostile = true };
+            Game.AilmentsOnHitLocked(player, 923, clockTarget1, coldLightning, spell: false, critical: true,
+                criticalMultiplier: 150, masteryStats, new Dictionary<uint, int>(), explicitNow, new Random(1));
+            Assert.Equal(3.2, clockTarget1.Ailments.Remaining(MonsterElementalAilments.Kind.Shock, explicitNow), 3);
+            var clockTarget2 = new SpawnedMonster("elem-clock-2", new(104, 100, 0), 0, 0, 100) { Hostile = true };
+            Game.AilmentsOnHitLocked(player, 924, clockTarget2, coldLightning, spell: false, critical: true,
+                criticalMultiplier: 150, masteryStats, new Dictionary<uint, int>(), explicitNow, new Random(1));
+            Assert.Equal(2.0, clockTarget2.Ailments.Remaining(MonsterElementalAilments.Kind.Shock, explicitNow), 3);
         }
         finally
         {

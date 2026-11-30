@@ -455,15 +455,16 @@ public static partial class Game
                     critical ? criticalImpale : impale, more).Damage;
                 var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats,
                     weaponClass: (swingWeapon ?? WeaponFor(player)).ItemClass ?? "");
-                if (IsTwoHandMeleeClass(weapon.ItemClass))
                 {
                     var priorStun = stun.OnStunDuration;
+                    bool twoHandedMeleeStun = m.Hostile && IsTwoHandMeleeClass(weapon.ItemClass);
                     stun = stun with
                     {
                         OnStunDuration = seconds =>
                         {
                             priorStun?.Invoke(seconds);
-                            if (m.Hostile) player.RecentEvents.Record(StatConditions.StunnedWithTwoHandedMeleeWeapon, now);
+                            player.RecentEvents.Record(StatConditions.StunnedEnemy, now);
+                            if (twoHandedMeleeStun) player.RecentEvents.Record(StatConditions.StunnedWithTwoHandedMeleeWeapon, now);
                         }
                     };
                 }

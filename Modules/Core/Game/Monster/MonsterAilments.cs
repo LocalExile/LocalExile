@@ -667,7 +667,7 @@ public static partial class Game
                         Stat.VirtualFrostburnDurationPlusPct => StatConditions.BrittleEnemy,
                         _ => StatConditions.SappedEnemy,
                     };
-                    if (!player.RecentEvents.Happened(eventKey, AreaTime(player)))
+                    if (!player.RecentEvents.Happened(eventKey, now))
                         value = ActorScale.Saturate((long)value + unapplied);
                 }
             }
@@ -705,13 +705,14 @@ public static partial class Game
         if (playerHit)
         {
             RecordUnboundFuryAilmentsLocked(player, added, alternate, now);
-            for (int i = 0; i < alternate.Count; i++)
-                player.RecentEvents.Record(alternate[i].A.Kind switch
-                {
-                    AlternateKind.Scorch => StatConditions.ScorchedEnemy,
-                    AlternateKind.Brittle => StatConditions.BrittleEnemy,
-                    _ => StatConditions.SappedEnemy,
-                }, now);
+            if (m.Hostile)
+                for (int i = 0; i < alternate.Count; i++)
+                    player.RecentEvents.Record(alternate[i].A.Kind switch
+                    {
+                        AlternateKind.Scorch => StatConditions.ScorchedEnemy,
+                        AlternateKind.Brittle => StatConditions.BrittleEnemy,
+                        _ => StatConditions.SappedEnemy,
+                    }, now);
         }
         foreach (var effect in added)
         {

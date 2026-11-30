@@ -118,7 +118,7 @@ public static partial class Game
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
             InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate);
-            if (target.Hostile) player.RecentEvents.Record(StatConditions.PoisonedEnemy, AreaTime(player));
+            if (target.Hostile) player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);
         }
         ReservationPoisonLocked(player, now);
         return true;

@@ -44,6 +44,7 @@ public static partial class Game
             ExtraIncreased = extraIncreased,
             HasTargetConditions = hasTargetConditions,
             AddedDamageEffectiveness = inputs.AddedDamageEffectiveness,
+            Owner = player,
         };
     }
 
@@ -100,7 +101,7 @@ public static partial class Game
         var context = new AilmentPanelStats.Context(hand, Spell: !source.Attack && !source.Secondary, source.Melee) { WeaponStats = source.Local };
         long ailmentIncreased = increased + target.AilmentIncrease;
         var rows = AilmentPanelStats.Compute(context, raw, source.Conversion, Get, ailmentIncreased);
-        var owner = Program.ActingPlayer.Value;
+        var owner = source.Owner ?? Program.ActingPlayer.Value;
         var ignite = WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, source.Conversion, Get, Get,
             ailmentIncreased, player: owner), source.Stats, null, context.Spell, hand).ScaleDamage(source.IgniteFactor);
         var poison = PoisonSettingsFrom(rows, hand, Get, source.Local, projectileAttack: source.Attack && source.Projectile, player: owner);

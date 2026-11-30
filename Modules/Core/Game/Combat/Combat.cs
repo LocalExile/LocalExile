@@ -5347,7 +5347,7 @@ public static partial class Game
                         if (ownerContact)
                         {
                             var priorStun = stun.OnStunDuration;
-                            bool twoHandedMeleeStun = weaponAttack
+                            bool twoHandedMeleeStun = m.Hostile && weaponAttack
                                 && (IsTwoHandMeleeClass(sweepWeaponClass) || IsTwoHandMeleeClass(secondSweepWeaponClass));
                             stun = stun with
                             {
@@ -5427,8 +5427,9 @@ public static partial class Game
                         {
                             RecordWeaponContactLocked(player, at, weaponContactSource, secondWeaponContactSource);
                             if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at);
-                            RecordWeaponHitEventsLocked(player, at, hand, sweepWeaponClass, weaponLocal, critical,
-                                secondSweepWeaponClass, offHandLocal);
+                            if (m.Hostile)
+                                RecordWeaponHitEventsLocked(player, at, hand, sweepWeaponClass, weaponLocal, critical,
+                                    secondSweepWeaponClass, offHandLocal);
                             if (critical)
                             {
                                 ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
