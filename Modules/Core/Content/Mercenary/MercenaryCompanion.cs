@@ -1153,9 +1153,9 @@ public sealed partial class MercenaryModule
         return sum;
     }
 
-    /// <summary>How near (cells) the hired Mercenary must be to share a shrine buff: a party member's range from the shrine
-    /// (ShrineManager.NearbyRadius), measured from its owner, who stands at the shrine to claim it.</summary>
-    const double CompanionShrineShareRange = 20.0;
+    /// <summary>[ESTIMATE] How near (cells) the hired Mercenary must be to its owner to share a shrine buff: on screen. Wider
+    /// than a party member's 20 cells from the shrine (ShrineManager.NearbyRadius), by choice.</summary>
+    const double CompanionShrineShareRange = 60.0;
 
     /// <summary>A buff shrine its owner claims also goes to their hired Mercenary when it is near, like to a nearby party
     /// member: only buff shrines (a spell shrine acts around the player, and a lesser shrine is not shared), with the
