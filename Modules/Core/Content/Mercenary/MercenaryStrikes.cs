@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.World;
 using Ailment = MonsterElementalAilments.Kind;
 
@@ -38,15 +39,18 @@ public sealed partial class MercenaryModule
         SpawnedMonster target, (int X, int Y) at, double now)
     {
         int effect = pending.Skill.Effect;
+        string? active = SkillPoisonStats.ActiveSkillId(effect);
+        if (active is not ("frost_blades" or "lightning_strike" or "molten_strike" or "vaal_molten_strike" or "wild_strike" or "elemental_hit"))
+            return false;
         var catalog = SkillsFor(player);
         byte level = comp.Mercenary.Level;
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
         var baseAttack = UnscaledBaseAttack(comp, effect, pending.Skill.Attack);
         var from = comp.Monster.Walk.Position(now);
-        double areaScale = EvaluateForEffectLocked(player, comp, effect, baseAttack, target, now, pending.UseOffHand).AreaScaleFactor;
+        double AreaScale() => EvaluateForEffectLocked(player, comp, effect, baseAttack, target, now, pending.UseOffHand).AreaScaleFactor;
 
-        switch (SkillPoisonStats.ActiveSkillId(effect))
+        switch (active)
         {
             case "frost_blades":
                 Volley(Shot(FrostBladesShot), seek: true);
@@ -57,13 +61,12 @@ public sealed partial class MercenaryModule
                 return true;
             case "molten_strike" or "vaal_molten_strike":
                 if (BossKits.ArtShot(catalog, effect, level) is { } ball)
-                    // shortcut: the balls land on a ring 15 cells out rather than on sampled cells, and Vaal's ground
-                    // chains are left out; sample landings like Game.MoltenStrike if they look wrong.
+                    // shortcut: Vaal's ground chains are left out; add them with Vaal skill use.
                     Volley(ball with
                     {
                         Lobbed = true, SpreadRadians = Math.Tau,
                         AreaRadius = MoltenStrikeBallRadius + Get(Stat.ActiveSkillBaseRadiusPlus),
-                    }, reach: 15);
+                    }, reach: 15, molten: true);
                 return true;
             case "wild_strike":
                 WildStrike();
@@ -85,7 +88,7 @@ public sealed partial class MercenaryModule
         // gem's spread, and pass through it. seek: each flies at a different enemy inside the spread and resolved projectile
         // range, nearest first, the rest spread evenly (Game.FrostBladesVolley).
         void Volley(SkillCatalog.MonsterProjectileInfo? shot, double reach = 0, bool fromUser = false, bool seek = false,
-            string? art = null)
+            string? art = null, bool molten = false)
         {
             if (shot is null) return;
             if (reach <= 0) reach = SystemSettings.Default.ProjectileMaximumRangeCells;
@@ -114,14 +117,31 @@ public sealed partial class MercenaryModule
                 for (int i = 0; i < free; i++) toward.Add(free == 1 ? 0 : -half + 2 * half * i / (free - 1));
                 return [.. toward];
             };
+            // The balls land around the struck enemy as the player's do, so near ones hit it (MoltenStrikeGeometry).
+            (ProjectileVector[], double[], double) Balls(int count)
+            {
+                var start = ProjectileSession.Vector(origin);
+                int Stats(uint key) => Get(key) + comp.Computed.StatValues.GetValueOrDefault(key);
+                var (min, max) = MoltenStrikeGeometry.DistanceBounds((int)Math.Round(AreaScale() * 100) - 100,
+                    Stats(Stat.ProjectileSpeedPlusPct), Stats(Stat.ChainingRangePlusPct));
+                double clip = (catalog.Clips(shot.Metadata)?.Flight?.Ms ?? MoltenStrikeGeometry.DefaultClipSeconds * 1000) / 1000.0;
+                int animation = MoltenStrikeGeometry.EffectiveAnimationSpeedPct(Stats(Stat.MoltenStrikeProjectileAnimationSpeedPlusPct), count);
+                var targets = new ProjectileVector[count];
+                var speeds = new double[count];
+                for (int i = 0; i < count; i++)
+                    (targets[i], speeds[i]) = MoltenStrikeGeometry.SampleBall(start, new(dx, dy), min, max, clip, animation, AreaRng(player));
+                return (targets, speeds, clip / Math.Max(0.01, 1 + animation / 100.0));
+            }
             // The follow-up is a projectile of the skill: its supports' projectile terms apply (Evaluate: isProjectile).
             LaunchCompanionProjectileLocked(player, comp, effect, baseAttack with { Projectile = shot }, shot, origin, aim, now,
-                pending.UseOffHand, useOverrideBase: true, excludeTarget: pending.TargetId, volleyAngles: angles,
-                flightVisual: art);
+                pending.UseOffHand, useOverrideBase: true, excludeTarget: molten ? 0 : pending.TargetId, volleyAngles: angles,
+                flightVisual: art, landings: molten ? Balls : null, sequence: pending.Sequence);
         }
 
         void WildStrike()
         {
+            // The follow-up is not a melee hit (Game.WildStrikeDamageSource drops the type for the player's).
+            var followUp = baseAttack with { Ranged = true };
             switch (comp.StrikeElement)
             {
                 case DamageType.Cold:
@@ -129,9 +149,9 @@ public sealed partial class MercenaryModule
                     break;
                 case DamageType.Fire:
                 {
-                    double radius = WildStrikeFireRadius * areaScale;
-                    ApplyCompanionAreaDamageLocked(player, comp, effect, baseAttack, at, radius, now, pending.UseOffHand,
-                        useOverrideBase: true, excludeTarget: pending.TargetId);
+                    double radius = WildStrikeFireRadius * AreaScale();
+                    ApplyCompanionAreaDamageLocked(player, comp, effect, followUp, at, radius, now, pending.UseOffHand,
+                        useOverrideBase: true, excludeTarget: pending.TargetId, sequence: pending.Sequence);
                     PresentAreaImpact(player, WildStrikeFireArt, from, at, radius);
                     break;
                 }
@@ -139,6 +159,7 @@ public sealed partial class MercenaryModule
                 {
                     var offence = EvaluateForEffectLocked(player, comp, effect, baseAttack, target, now, pending.UseOffHand);
                     int chains = Math.Clamp(Get(Stat.AdditionalBeamOnlyChains) + offence.AdditionalChains, 0, 12);
+                    var session = ProjectilesFor(player);
                     var seen = new HashSet<uint> { pending.TargetId };
                     var centre = at;
                     for (int i = 0; i <= chains; i++)
@@ -150,12 +171,14 @@ public sealed partial class MercenaryModule
                             if (seen.Contains(id) || !MinionMayTarget(enemy)) continue;
                             var enemyAt = enemy.Walk.Position(now);
                             double d = Dist(centre, enemyAt);
-                            if (d <= WildStrikeBeamRange && d < best) (best, next) = (d, (id, enemy, enemyAt));
+                            if (d <= WildStrikeBeamRange && d < best && session.TraceTerrain(ProjectileSession.Vector(centre),
+                                ProjectileSession.Vector(enemyAt)) is null) (best, next) = (d, (id, enemy, enemyAt));
                         }
                         if (next is not { } beam) break;
                         seen.Add(beam.Id);
-                        var hit = EvaluateForEffectLocked(player, comp, effect, baseAttack, beam.Monster, now, pending.UseOffHand);
-                        CommitCompanionSingleHitLocked(player, comp, beam.Id, beam.Monster, hit, now, isProjectile: false);
+                        var hit = EvaluateForEffectLocked(player, comp, effect, followUp, beam.Monster, now, pending.UseOffHand, useOverrideBase: true);
+                        CommitCompanionSingleHitLocked(player, comp, beam.Id, beam.Monster, hit, now, isProjectile: false,
+                            sequence: pending.Sequence);
                         PresentAreaImpact(player, WildStrikeBeamHitArt, centre, beam.At, 6);
                         centre = beam.At;
                     }
@@ -173,7 +196,7 @@ public sealed partial class MercenaryModule
             // shortcut: an Elemental Hit that may roll several elements shows one at random here, while its damage keeps
             // the kit's conversion; only the cold-only Mercenary variant is in a build today.
             int element = allowed[AreaRng(player).Next(allowed.Length)];
-            double radius = (BossKits.AreaRadius(catalog, effect, level) ?? 14) * areaScale;
+            double radius = (BossKits.AreaRadius(catalog, effect, level) ?? 14) * AreaScale();
             bool ailing = element switch
             {
                 0 => target.Ignites.IgnitedAt(now),
@@ -182,7 +205,7 @@ public sealed partial class MercenaryModule
             };
             if (ailing && Get(Stat.ElementalHitAreaOfEffectPlus100PctFinalVsEnemyWithAssociatedAilment) != 0) radius *= 1.8;
             ApplyCompanionAreaDamageLocked(player, comp, effect, baseAttack, at, radius, now, pending.UseOffHand,
-                useOverrideBase: true, excludeTarget: pending.TargetId);
+                useOverrideBase: true, excludeTarget: pending.TargetId, sequence: pending.Sequence);
             PresentAreaImpact(player, ElementalHitArt[element], from, at, radius);
         }
     }

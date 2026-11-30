@@ -300,12 +300,18 @@ public sealed class AreaFrames
         return int.MaxValue;
     }
 
+    Member? WaitingFirstFrameLocked(Player player)
+    {
+        foreach (var member in members)
+            if (!member.Detached && ReferenceEquals(member.Player, player))
+                return double.IsNaN(member.LastEnded) ? member : null;
+        return null;
+    }
+
     /// <summary>True while <paramref name="player"/> is an attached member whose first area frame has not ended yet.</summary>
     public bool WaitingFirstFrame(Player player)
     {
-        lock (gate)
-            return members.FirstOrDefault(m => !m.Detached && ReferenceEquals(m.Player, player)) is { LastEnded: var ended }
-                && double.IsNaN(ended);
+        lock (gate) return WaitingFirstFrameLocked(player) is not null;
     }
 
     /// <summary>Runs <paramref name="action"/> once <paramref name="player"/>'s first area frame has ended (or now if it
@@ -314,8 +320,7 @@ public sealed class AreaFrames
     {
         lock (gate)
         {
-            var member = members.FirstOrDefault(m => !m.Detached && ReferenceEquals(m.Player, player));
-            if (member is not null && double.IsNaN(member.LastEnded))
+            if (WaitingFirstFrameLocked(player) is { } member)
             {
                 member.OnFirstFrame += action;
                 return;

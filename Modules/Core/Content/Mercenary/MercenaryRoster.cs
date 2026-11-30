@@ -811,7 +811,9 @@ public sealed partial class MercenaryModule
             var invRow = PlayerInventories.MercenaryRowForKey(key);
             var items = invRow is byte r ? ItemsOf(player).Items(r) : [];
             var looks = MercenaryEquipment.VisualsFromItems(kind, build, items);
-            var received = companions.TryGetValue(player, out var reached) && reached.Mercenary.Key == key ? ReceivedStats(reached) : null;
+            Dictionary<uint, int>? received = null;
+            using (ProjectileMutation(player))
+                if (companions.TryGetValue(player, out var reached) && reached.Mercenary.Key == key) received = ReceivedStats(reached);
             var computed = MercenaryEquipment.ComputeStats(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
                 merc.Skills, received);
 
@@ -838,6 +840,7 @@ public sealed partial class MercenaryModule
             monster.MaxLife = computed.MaxLife;
             if (monster.Life > monster.MaxLife) monster.Life = monster.MaxLife;
             IReadOnlyList<GrantedSkill>? updatedSkills = null;
+            bool skillsChanged = false;
             ushort[] removedSkillIds = [];
             if (activeComp is not null)
             {
@@ -845,7 +848,11 @@ public sealed partial class MercenaryModule
                 activeComp.ShieldPool.SetMaximum(computed.MaxEnergyShield);
                 if (player.Companion is { } ac && ac.EntityId == entityId)
                     ac.EquippedUniqueCount = computed.EquippedUniqueCount;
+                var oldKit = activeComp.Kit;
                 (updatedSkills, removedSkillIds) = RebuildCompanionKitAndAuras(player, activeComp, kind, build);
+                // The client times each action from its skill record, so a speed change (Haste) sends the records again.
+                skillsChanged = !oldKit.Select(k => (k.Effect, k.Attack.Seconds, k.Attack.Projectile?.Count))
+                    .SequenceEqual(activeComp.Kit.Select(k => (k.Effect, k.Attack.Seconds, k.Attack.Projectile?.Count)));
             }
 
             // Diff against last sent snapshot so unchanged equipment/stats/life do not spam the wire
@@ -866,7 +873,7 @@ public sealed partial class MercenaryModule
                     await SendWorldRecord(player, entityId, equipUpdate, $"0x02bc mercenary 0x{entityId:x} equipment update");
             }
 
-            if (updatedSkills is { Count: > 0 } && (equipmentChanged || statsChanged || removedSkillIds.Length > 0))
+            if (updatedSkills is { Count: > 0 } && (equipmentChanged || statsChanged || skillsChanged || removedSkillIds.Length > 0))
             {
                 await SendWorldRecord(player, entityId,
                     InstanceEntities.PlayerSkillsChange(entityId, updatedSkills, removedSkillIds),

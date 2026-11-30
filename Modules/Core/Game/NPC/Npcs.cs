@@ -134,10 +134,17 @@ public static partial class Game
         // was picked from the list: Nessa's Sell Items, Purchase Items and Identify Items, Faustus' Currency Exchange.
         // A talk the NPC still has for the player came first, above. An NPC without that shortcut, or an option nothing
         // answers (a league without its module), lists the options as a plain click does.
-        if (Npcs.ShortcutOf(npc.Npc, NpcCatalog.ShortcutFor(use.Ctrl, use.Alt), Quests.Names(PlayerQuestFlags(player))) is { } shortcut)
+        var keys = NpcCatalog.ShortcutFor(use.Ctrl, use.Alt);
+        if (keys != NpcCatalog.Shortcut.None)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} {(use.Ctrl ? "Ctrl + " : "")}{(use.Alt ? "Alt + " : "")}click: NPCTalk row {shortcut.Row} \"{shortcut.Option}\" ({shortcut.Category})");
-            if (await RunNpcOption(player, id, npc, shortcut, onClick: true)) return;
+            bool usesLeagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc);
+            var shortcut = Npcs.ShortcutOf(npc.Npc, keys, Quests.Names(PlayerQuestFlags(player)),
+                usesLeagueFlags ? new HashSet<int>(player.Character.LeagueQuestFlags) : null);
+            if (shortcut is not null)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} {(use.Ctrl ? "Ctrl + " : "")}{(use.Alt ? "Alt + " : "")}click: NPCTalk row {shortcut.Row} \"{shortcut.Option}\" ({shortcut.Category})");
+                if (await RunNpcOption(player, id, npc, shortcut, usesLeagueFlags, onClick: true)) return;
+            }
         }
         await Send(player, InstanceNpcs.Talk(id), $"0x0084 talk to npc 0x{id:x} {npc.Npc.Name}",
             still: () => PlayerActionCurrent(player, action));
@@ -224,22 +231,20 @@ public static partial class Game
 
     public static async Task ExecuteQuestConversation(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk)
     {
-        if (!await BanditChoices.ChooseDialogue(player, id, npc, talk))
-            await RunNpcOption(player, id, npc, talk);
-    }
-
-    // An NPCTalk row takes effect: picked from the list (0x82), next in a quest's talk, or the click's shortcut
-    // (onClick: no talk is open). False when the row is not for this character now, or nothing answers it.
-    static async Task<bool> RunNpcOption(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk, bool onClick = false)
-    {
+        if (await BanditChoices.ChooseDialogue(player, id, npc, talk)) return;
         var flags = Quests.Names(PlayerQuestFlags(player));
         bool usesLeagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc);
-        if (usesLeagueFlags)
-        {
-            if (!talk.Available(flags, new HashSet<int>(player.Character.LeagueQuestFlags))) return false;
-        }
-        else if (!talk.Available(flags)) return false;
-        if (!await GameEvents.AllowNpcOption(player, talk)) return false;
+        if (usesLeagueFlags ? talk.Available(flags, new HashSet<int>(player.Character.LeagueQuestFlags)) : talk.Available(flags))
+            await RunNpcOption(player, id, npc, talk, usesLeagueFlags);
+    }
+
+    // An available NPCTalk row takes effect: picked from the list (0x82), next in a quest's talk, or the click's
+    // shortcut (onClick: no talk is open). False when the option is refused or nothing answers it.
+    static async Task<bool> RunNpcOption(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk,
+        bool usesLeagueFlags, bool onClick = false)
+    {
+        // A module can veto the generic script after handling the shortcut itself (Valerie opens the chart device).
+        if (!await GameEvents.AllowNpcOption(player, talk)) return player.TalkingTo != id || player.InNpcTalk;
         // A row that sets a quest item's remove_flag takes the item (Nessa's Medicine Chest, Fairgraves' Allflame).
         if (!await HandInQuestItems(player, talk, npc.Npc.Id)) return false;
         if (usesLeagueFlags)
@@ -254,7 +259,6 @@ public static partial class Game
         player.NpcTalkScript = null;
         var option = new NpcOption(player, npc.Npc.Name, talk.Category, talk.Option,
             talk.Script, talk.TextAudio.Count > 0, talk.Index, talk.Row, talk.OpensGuildHideouts, talk.RewardOffer);
-        bool offeredScript = false;
         // A scripted row's end (FinishNPCChat, DoNPCChat, a screen, a move): after its talk, or now when it has none.
         if (EndsWithScript(talk)
             && (talk.Category is "Gossip" or "Quests" or "QuestReward"
@@ -271,22 +275,26 @@ public static partial class Game
                     if (!player.Character.LeagueQuestFlags.Contains(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
                 }
                 // Let the owning module execute its no-audio script before generic FinishNPCChat consumes it.
-                offeredScript = true;
                 if (await GameEvents.AnyNpcOption(option)) return true;
-                // On the click itself a script that only ends the talk shows nothing: FinishNPCChat with a screen or an
-                // event of a system the server does not have (Einhar's BestiaryScreen). The caller lists the options.
                 if (onClick && talk.NextChat is null && talk.AreaTransition is null && !talk.GoToKingsmarch
-                    && !(talk.OpensScreen is { } screen && ScriptScreens.ContainsKey(screen)))
+                    && !(talk.OpensScreen is { } screen && ScriptScreens.ContainsKey(screen))
+                    && talk.ScriptTextAudios.Count == 0 && talk.PlayAnimations.Count == 0)
                 {
-                    Console.WriteLine($"[gateway] {player.Connection.Remote} npc option {talk.Category} \"{talk.Option}\": its script shows nothing here ({talk.Script.Trim()})");
-                    return false;
+                    var events = talk.RulesetEvents;
+                    var dialogs = talk.MavenDialogs;
+                    if (events.Count == 0 && dialogs.Count == 0)
+                    {
+                        Console.WriteLine($"[gateway] {player.Connection.Remote} npc option {talk.Category} \"{talk.Option}\": its script shows nothing here ({talk.Script.Trim()})");
+                        return false;
+                    }
+                    if (!talk.UnlocksHideout && !talk.CreatesHideout && !events.Contains("create_hideout", StringComparer.OrdinalIgnoreCase))
+                        return await RunShortcutEvents(player, id, npc, talk, events, dialogs);
                 }
-                if (await EndTalkScript(player, id, npc, talk)) return true;
+                return await EndTalkScript(player, id, npc, talk);
             }
         }
         // What an option does is a module's (Modules/Core/npcdialogue); one nothing answers does nothing.
-        if (!offeredScript && await GameEvents.AnyNpcOption(new(player, npc.Npc.Name, talk.Category, talk.Option, talk.Script, talk.TextAudio.Count > 0,
-                talk.Index, talk.Row, talk.OpensGuildHideouts, talk.RewardOffer))) return true;
+        if (await GameEvents.AnyNpcOption(option)) return true;
         Console.WriteLine($"[gateway] {player.Connection.Remote} npc option category {talk.Category}: no module answers it");
         return false;
     }

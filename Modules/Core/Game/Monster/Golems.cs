@@ -195,7 +195,7 @@ public static partial class Game
         };
     }
 
-    static void TransferIncomingReplacementStateLocked(GolemState.Golem oldGolem, GolemState.Golem replacement, double now)
+    static void TransferIncomingReplacementStateLocked(Player player, GolemState.Golem oldGolem, GolemState.Golem replacement, double now)
     {
         var old = oldGolem.Monster;
         var target = replacement.Monster;
@@ -203,6 +203,13 @@ public static partial class Game
         old.Bleeds.MoveTo(target.Bleeds);
         old.Poisons.MoveTo(target.Poisons);
         old.Ailments.MoveTo(target.Ailments);
+        if (AfflictedMinions.TryGetValue(oldGolem, out var affliction))
+        {
+            AfflictedMinions.Remove(oldGolem);
+            AfflictedMinions.Add(replacement, affliction);
+            player.Area.Buffs.Clear(oldGolem.Id, AfflictionDamageBuff, player.Id);
+            player.Area.Buffs.Set(replacement.Id, new(AfflictionDamageBuff, player.Id));
+        }
         if (MinionLifeLeeches.TryGetValue(oldGolem, out var leech))
             MinionLifeLeeches.Add(replacement, leech);
         if (MinionShieldLeeches.TryGetValue(oldGolem, out var shieldLeech))
@@ -502,7 +509,7 @@ public static partial class Game
                     ? null : CaptureReplacementResources(replacement.Old, committed);
                 probe.Id = id; probe.Monster = m;
                 if (replacement is not null)
-                    TransferIncomingReplacementStateLocked(replacement.Old, probe, committed);
+                    TransferIncomingReplacementStateLocked(player, replacement.Old, probe, committed);
                 if (replacement is not null) RetireReplacementLocked(player, replacement, committed);
                 else if (player.Golems.Replacement(definition.Kind, limit) is { } old)
                 {
@@ -592,6 +599,7 @@ public static partial class Game
     static void RemoveGolemBodyLocked(Player player, GolemState.Golem golem, double now, bool reconcileBlessing, bool dies)
     {
         bool shown = golem.Monster.Dead || golem.Monster.Life == 0;
+        ClearMinionAfflictionLocked(player, golem);
         ClearSharedMinionAuras(player, golem.Id);
         ClearMinionFlasksLocked(player, golem, now);
         ReconcileLinkedMinionModifiersLocked(player, golem, now, dead: true);

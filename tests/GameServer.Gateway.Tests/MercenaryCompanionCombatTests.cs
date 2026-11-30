@@ -434,6 +434,13 @@ public sealed class MercenaryCompanionCombatTests
             uint dmgB = enemyB.MaxLife - enemyB.Life;
             Assert.True(dmgA >= 500, $"Expected meaningful scaled spell/projectile damage on enemyA (got {dmgA})");
             Assert.True(dmgB >= 500, $"Expected AoE/multi-projectile damage on clustered enemyB (got {dmgB})");
+
+            // 5. A shared map shrine buff changes its stats for the buff's duration and no longer.
+            int before = compMonster.Effects[Stat.BaseFireDamageResistancePct];
+            await GameEvents.RunShrineBuffGranted(player, 1, [(Stat.BaseFireDamageResistancePct, 20)], 30);
+            Assert.Equal(before + 20, compMonster.Effects[Stat.BaseFireDamageResistancePct]);
+            await StepCompanionTicks(player, 100, 100.1);
+            Assert.Equal(before, compMonster.Effects[Stat.BaseFireDamageResistancePct]);
         }
         finally
         {

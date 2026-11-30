@@ -41,6 +41,7 @@ public static class AreaSetup
             bool moved;
             if (Game.AreaSteps(players[0])) Game.StepAreaWalkers(players[0], a.Time);
             moved = Game.PlaceWalkers(players, a.Time, a.Grid);
+            Game.AdvanceBrineGround(a, players);
             // Who is inside each zone (auras, grounds, burning radii) follows the walkers' moves.
             a.Zones.Update(moved);
             if (moved) foreach (var p in players) Game.PresentNearby(p);
