@@ -67,7 +67,7 @@ public static partial class Game
                 || g.EffectId is SpiritBurstEffect or GuardianWeaponEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
                     or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect or GoreShockwaveEffect
                     or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
-                || IsMoonbenderWarp(g) || TriggeredItemMinion(g) is not null)
+                || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || TriggeredItemMinion(g) is not null)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (ItemEffectRules.Enabled && ItemEffectRules.Current.Marks(SkillsFor(player), g).Length != 0
                 || IsQueensHungerOffering(g)
@@ -85,6 +85,7 @@ public static partial class Game
                 || TriggeredItemMinion(g) is not null
                 || g.EffectId is ShaperMemoryEffect or GluttonyOfElementsEffect or AfflictionEffect or RavenousEffect
                 || IsSocketedFlameDashGrant(g)
+                || g.EffectId == QueensDemandEffect || IsJudgementPayload(g.EffectId)
                 || SummonData.Find(g.EffectId) is { Family: "DoedresEffigy" or ItemHarbingerFamily }
                 || AuraCatalog.Supported(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))))];
@@ -316,6 +317,9 @@ public static partial class Game
         if ((IsSocketedFlameDashGrant(grant) || IsMoonbenderWarp(grant)) && triggerLevel > 0
             && skills.EffectRow(UniqueWeaponTriggerSupport) is int trigger and >= 0)
             candidates.Add(new(trigger, triggerLevel, 0, host.Sockets.Count));
+        // Queen's Demand can repeat, but cannot be converted to a proxy or triggered by another skill.
+        if (grant.EffectId == QueensDemandEffect)
+            candidates.RemoveAll(c => Supports.Of(c.Effect)?.Added.Any(type => type is 25 or 32 or 35 or 36) == true);
         var supports = ResolveEquippedSupports(player, supportTarget ?? grant.Effect, grant.Level, candidates, equipment,
             requirements.Inactive, sourceIsGem: false);
         var own = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(kv => kv.Item1, kv => kv.Item2);
