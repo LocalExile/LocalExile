@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using GameServer.Core.Accounts;
@@ -311,6 +312,7 @@ public sealed class MercenaryCompanionCombatTests
         TestEnvironment.OpenOwnSaves("merc-comp-skills");
         var previousLogic = Program.GameLogicOrNull;
         var previousLifetime = Game.CombatLifetime;
+        var previousOutgoing = Program.Outgoing;
         var lifetime = new ModuleLifetime("Game");
         Game.CombatLifetime = lifetime;
         Program.SetGameLogic(new GameLogic(lifetime));
@@ -391,28 +393,36 @@ public sealed class MercenaryCompanionCombatTests
             // Step companion AI across 6 seconds of deterministic game time (no sleeps).
             var session = Game.ProjectilesFor(player);
             var usedSkillIds = new HashSet<ushort>();
+            // The projectile output worker can drain pending packets during a tick. Observe the actual sends.
+            Program.Outgoing = (recipient, packet) =>
+            {
+                previousOutgoing?.Invoke(recipient, packet);
+                if (!ReferenceEquals(recipient, player) || packet.Length < 18
+                    || BinaryPrimitives.ReadUInt16BigEndian(packet) != InstanceProtocol.ActionStartedId
+                    || BinaryPrimitives.ReadUInt32BigEndian(packet.AsSpan(2)) != comp.EntityId)
+                    return;
+
+                ushort skill = BinaryPrimitives.ReadUInt16BigEndian(packet.AsSpan(packet.Length - 4));
+                if (skill >= 0x4000) lock (usedSkillIds) usedSkillIds.Add(skill);
+            };
             bool sawSelfBuff = false;
             bool sawCurse = false;
             for (double t = 0.1; t <= 6.0; t += 0.1)
             {
-                player.Minions.OutputQueue.Clear();
                 foreach (var tick in GameEvents.CompanionTick.For(player))
                     await tick(player, t);
                 using (Game.ProjectileMutation(player))
                     session.Runtime.AdvanceTo(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(t)));
-
-                // Inspect ActionStarted packets emitted by the companion to verify multi-skill rotation.
-                foreach (var msg in player.Minions.OutputQueue)
-                {
-                    if (msg.Packet.Length >= 18 && msg.Packet[0] == 0x01 && msg.Packet[1] == 0xab)
-                    {
-                        ushort sid = (ushort)((msg.Packet[^4] << 8) | msg.Packet[^3]);
-                        if (sid >= 0x4000) usedSkillIds.Add(sid);
-                    }
-                }
                 if (compMonster.BuffStats is { Count: > 0 }) sawSelfBuff = true;
                 if (enemyA.HasCurses && enemyA.Curses.All.ContainsKey((comp.EntityId, "Conductivity"))) sawCurse = true;
             }
+
+            var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.Enqueue(() => Game.PublishMinionOutcomes(player));
+            session.Enqueue(() => { flushed.TrySetResult(); return Task.CompletedTask; });
+            await flushed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            ushort[] sentSkillIds;
+            lock (usedSkillIds) sentSkillIds = [.. usedSkillIds];
 
             // 1. Companion executed its self-buff (Molten Shell) and hex (Conductivity).
             Assert.True(sawSelfBuff, "Expected companion to cast self-buff (Molten Shell) in combat");
@@ -426,8 +436,8 @@ public sealed class MercenaryCompanionCombatTests
                 $"Expected ranged caster mercenary to stay at range, not walk into melee (dist={Game.Dist(endPos, enemyA.Walk.Position(6.0)):0.0})");
 
             // 3. Companion used multiple distinct 0x4000+ skills (buff, curse, projectile/AoE rotation).
-            Assert.True(usedSkillIds.Count >= 3,
-                $"Expected companion to execute >= 3 distinct build skills (got {usedSkillIds.Count}: {string.Join(", ", usedSkillIds.Select(x => $"0x{x:x4}"))})");
+            Assert.True(sentSkillIds.Length >= 3,
+                $"Expected companion to execute >= 3 distinct build skills (got {sentSkillIds.Length}: {string.Join(", ", sentSkillIds.Select(x => $"0x{x:x4}"))})");
 
             // 4. Both enemies took substantial real damage (projectiles/AoE hitting multiple targets, not chip damage).
             uint dmgA = enemyA.MaxLife - enemyA.Life;
@@ -444,6 +454,7 @@ public sealed class MercenaryCompanionCombatTests
         }
         finally
         {
+            Program.Outgoing = previousOutgoing;
             player.Closed = true;
             PlayerInventories.Forget(player.Character.Name!);
             module.Stop(ex => throw ex);

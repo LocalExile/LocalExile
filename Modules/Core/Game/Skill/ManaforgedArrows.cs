@@ -16,12 +16,13 @@ public static partial class Game
             && skills.VaalBudget(gem.Effect, gem.Level) is null && TriggerPayloadAvailable(player, gem);
     }
 
-    // A normal paid bow use is the driver. Automatic payload payment does not enter this callback.
+    // Player payments include a bow attack's placement cost. A totem, trap or mine executing its payload has no
+    // player payment, and the Manaforged Arrows release itself cannot charge another link.
     static void RecordPaidBowAttackLocked(Player player, ushort driver, SupportedGem source, uint mana, (int X, int Y) aim)
     {
         var skills = SkillsFor(player);
-        if (!skills.IsAttack(source.Effect) || !WeaponProfileFor(player, activeSet: true).Bow
-            || source.Stats.GetValueOrDefault(Stat.IsTotem) != 0 || source.Supports.Any(s => s.Effect.Added.Contains(36))) return;
+        if (mana == 0 || !skills.IsAttack(source.Effect) || !WeaponProfileFor(player, activeSet: true).Bow
+            || source.Stats.GetValueOrDefault(Stat.SupportManaforgedArrowsManaCostPctThreshold) > 0) return;
 
         var state = LinkedTriggersOf(player);
         var progress = state.Manaforged;
