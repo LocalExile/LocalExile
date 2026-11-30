@@ -14,28 +14,27 @@ public static partial class Game
         (DamageType.Chaos, Stat.ChaosDamageToReturnToMeleeAttacker, Stat.MinimumChaosDamageToReturnToMeleeAttacker, Stat.MaximumChaosDamageToReturnToMeleeAttacker),
     ];
 
-    /// <summary>Builds the raw melee thorns damage packet from both flat (<c>*_damage_to_return_to_melee_attacker</c>)
-    /// and ranged (<c>minimum/maximum_*_damage_to_return_to_melee_attacker</c>) player stats.
-    /// Pass <paramref name="panelResolved"/> = <c>true</c> for <c>PlayerStatValues</c> snapshots where
-    /// <c>PanelStats.Compute</c> has already folded the flat thorns stats into the minimum/maximum totals.</summary>
+    /// <summary>Panel-resolved snapshots already contain flat thorns in both endpoints.</summary>
     public static DamagePacket BuildMeleeThornsPacket(IReadOnlyDictionary<uint, int> stats, Func<Random> rngFactory,
-        bool panelResolved = false)
+        bool panelResolved = false) => BuildMeleeThornsPacket(stats, panelResolved, null, rngFactory);
+
+    static DamagePacket BuildMeleeThornsPacket(IReadOnlyDictionary<uint, int> stats, bool panelResolved,
+        Random? rng, Func<Random>? rngFactory)
     {
         var raw = DamagePacket.Empty;
-        Random? rng = null;
-        for (int i = 0; i < MeleeThornsStats.Length; i++)
+        foreach (var (type, flatStat, minStat, maxStat) in MeleeThornsStats)
         {
-            var (type, flatStat, minStat, maxStat) = MeleeThornsStats[i];
-            int flat = panelResolved ? 0 : Math.Max(0, stats.GetValueOrDefault(flatStat));
             int lo = Math.Max(0, stats.GetValueOrDefault(minStat));
             int hi = Math.Max(lo, stats.GetValueOrDefault(maxStat));
-            int rolled = lo == hi ? lo : lo + (rng ??= rngFactory()).Next(hi - lo + 1);
-            long total = (long)flat + rolled;
-            if (total > 0)
+            int rolled = lo;
+            if (hi > lo)
             {
-                int dmg = ActorScale.Saturate(total);
-                raw = raw.Add(type, new(dmg, dmg));
+                rng ??= rngFactory!();
+                rolled = hi - lo == int.MaxValue ? (int)rng.NextInt64(0, (long)hi + 1) : lo + rng.Next(hi - lo + 1);
             }
+            int flat = panelResolved ? 0 : Math.Max(0, stats.GetValueOrDefault(flatStat));
+            int damage = ActorScale.Saturate((long)flat + rolled);
+            if (damage > 0) raw = raw.Add(type, new(damage, damage));
         }
         return raw;
     }
@@ -46,7 +45,7 @@ public static partial class Game
         if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
             || m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects[Stat.ImmuneToReflectedDamage] != 0)
             return;
-        var raw = BuildMeleeThornsPacket(stats, () => AreaRng(player), panelResolved: true);
+        var raw = BuildMeleeThornsPacket(stats, panelResolved: true, AreaRng(player), null);
         if (raw.MaxTotal <= 0) return;
 
         bool physImmune = m.Effects[Stat.CannotTakeReflectedPhysicalDamage] != 0
@@ -208,13 +207,13 @@ public static partial class Game
         return (int)Math.Clamp(reduction, 0L, 100L);
     }
 
-    static void ReflectAttackSelfHitMitigatedLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now,
-        IReadOnlyDictionary<uint, int>? skillStats = null)
+    static void ReflectAttackSelfHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now,
+        IReadOnlyDictionary<uint, int>? skillStats, bool critical)
     {
         if (player.PlayerLife == 0) return;
         int physical = playerStats.GetValueOrDefault(Stat.MinimumPhysicalDamageToReflectToSelfOnAttack);
         if (physical <= 0) return;
-        int preventPct = PlayerReflectReductionPct(player, DamageType.Physical, playerStats, now, skillStats);
+        int preventPct = PlayerReflectReductionPct(player, DamageType.Physical, playerStats, now, skillStats, critical);
         if (preventPct >= 100) return;
         int remaining = preventPct <= 0 ? physical : (int)Math.Round(physical * (100 - preventPct) / 100d);
         if (remaining <= 0) return;
@@ -223,34 +222,40 @@ public static partial class Game
     }
 
     static void ApplyMonsterReflectToPlayerLocked(Player player, uint enemyId, SpawnedMonster monster,
-        DamagePacket hit, bool critical, double now, IReadOnlyDictionary<uint, int> playerStats,
-        IReadOnlyDictionary<uint, int>? skillStats = null)
+        DamagePacket hit, int dealt, bool critical, double now, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? skillStats, HitTakenRules? takenRules = null, bool spell = false)
     {
-        if (!monster.Hostile || player.PlayerLife == 0 || player.Immune
-            || playerStats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0)
+        if (dealt <= 0 || !monster.Hostile || monster.Invulnerable || player.PlayerLife == 0 || player.Immune)
             return;
 
-        int physThorns = monster.Rarity == MonsterRarity.Rare ? monster.Effects[Stat.PhysicalThornsBaseDamage] : 0;
-        int elemThorns = monster.Rarity == MonsterRarity.Rare ? monster.Effects[Stat.ElementalThornsBaseDamage] : 0;
+        var effects = monster.Effects;
         var mapMods = MapModsOf(player);
+        if (effects.Ids.Count == 0 && mapMods is null) return;
+        int physThorns = monster.Rarity == MonsterRarity.Rare ? effects[Stat.PhysicalThornsBaseDamage] : 0;
+        int elemThorns = monster.Rarity == MonsterRarity.Rare ? effects[Stat.ElementalThornsBaseDamage] : 0;
         int physPct = Math.Max(0, (mapMods?.Get(Stat.MapMonstersReflectPctPhysicalDamage) ?? 0)
-            + monster.Effects[Stat.MapMonstersReflectPctPhysicalDamage]);
+            + effects[Stat.MapMonstersReflectPctPhysicalDamage]);
         int elemPct = Math.Max(0, (mapMods?.Get(Stat.MapMonstersReflectPctElementalDamage) ?? 0)
-            + monster.Effects[Stat.MapMonstersReflectPctElementalDamage]);
+            + effects[Stat.MapMonstersReflectPctElementalDamage]);
         if (physThorns <= 0 && elemThorns <= 0 && physPct <= 0 && elemPct <= 0) return;
+        if (playerStats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0) return;
+        if (takenRules is { } rules) hit = MonsterTakenComponents(monster, hit, spell, now, rules);
+        // Split the direct hit actually dealt across its types. Critical strikes and splash change
+        // its size; released impales are a separate reflected hit and cannot themselves reflect.
+        double hitScale = (physPct > 0 || elemPct > 0) && hit.MinTotal > 0 ? dealt / hit.MinTotal : 0;
 
         double rawPhys = 0;
         var rawElem = DamagePacket.Empty;
         bool anyElem = false;
 
         if (physPct > 0 && hit[DamageType.Physical].Min > 0)
-            rawPhys += hit[DamageType.Physical].Min * physPct / 100d;
+            rawPhys += hit[DamageType.Physical].Min * hitScale * physPct / 100d;
         if (elemPct > 0)
         {
             foreach (var (type, range) in hit.Components)
                 if (DamageTypes.IsElemental(type) && range.Min > 0)
                 {
-                    double part = range.Min * elemPct / 100d;
+                    double part = range.Min * hitScale * elemPct / 100d;
                     if (part > 0) { rawElem = rawElem.Add(type, new(part, part)); anyElem = true; }
                 }
         }
@@ -260,24 +265,17 @@ public static partial class Game
             var activation = MapThornsActivated.GetOrCreateValue(monster);
             var received = PlayerMapThornsReceived.GetOrCreateValue(player);
             if (physThorns > 0 && hit[DamageType.Physical].Min > 0
-                && TryTriggerMonsterThorns(player, enemyId, monster, 2759, now, ref activation.PhysicalAt, ref received.PhysicalAt))
-                rawPhys += physThorns;
-            if (elemThorns > 0)
+                && MapThornsActiveLocked(player, enemyId, monster, 2759, now, ref activation.PhysicalAt, received.PhysicalAt))
             {
-                DamageType strongestType = default;
-                double strongestMin = 0;
-                foreach (var (type, range) in hit.Components)
-                    if (DamageTypes.IsElemental(type) && range.Min > strongestMin)
-                    {
-                        strongestType = type;
-                        strongestMin = range.Min;
-                    }
-                if (strongestMin > 0
-                    && TryTriggerMonsterThorns(player, enemyId, monster, 2760, now, ref activation.ElementalAt, ref received.ElementalAt))
-                {
-                    rawElem = rawElem.Add(strongestType, new(elemThorns, elemThorns));
-                    anyElem = true;
-                }
+                rawPhys += physThorns;
+                received.PhysicalAt = now;
+            }
+            if (elemThorns > 0 && MapThornsElement(hit) is { } strongestType
+                && MapThornsActiveLocked(player, enemyId, monster, 2760, now, ref activation.ElementalAt, received.ElementalAt))
+            {
+                rawElem = rawElem.Add(strongestType, new(elemThorns, elemThorns));
+                anyElem = true;
+                received.ElementalAt = now;
             }
         }
 
@@ -316,24 +314,4 @@ public static partial class Game
         }
     }
 
-    static bool TryTriggerMonsterThorns(Player player, uint enemyId, SpawnedMonster monster, ushort buffRow,
-        double now, ref double activatedAt, ref double receivedAt)
-    {
-        var area = player.Area;
-        if (now >= activatedAt + MapThornsCooldown && !monster.Dead)
-        {
-            activatedAt = now;
-            area.Buffs.Set(enemyId, new(buffRow, enemyId, U68: Buff.Seconds(MapThornsDuration)));
-            long frames = (long)Math.Ceiling(MapThornsDuration / FrameSeconds);
-            area.Timers.After(area.Frame, frames, _ =>
-            {
-                if (ReferenceEquals(area.Monsters.GetValueOrDefault(enemyId), monster))
-                    area.Buffs.Clear(enemyId, buffRow, enemyId);
-            }, source: CombatLifetime);
-        }
-        if (now >= activatedAt + MapThornsDuration || now < receivedAt + MapThornsHitInterval)
-            return false;
-        receivedAt = now;
-        return true;
-    }
 }

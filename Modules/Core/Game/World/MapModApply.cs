@@ -12,13 +12,13 @@ public static partial class Game
     {
         if (MapRunOf(player) is not { } run) return null;
         if (player.Instance?.KeptAreaStats is not { Count: > 0 } stats) return run.Mods;
-        return MapModsByStats.GetValue(stats, s =>
+        return MapModsByStats.GetOrAdd(stats, static (s, run) =>
         {
             var byId = new Dictionary<uint, int>();
             foreach (var (key, value) in s)
                 if (key >= 1 && key <= Stats.Names.Count) byId[key] = byId.GetValueOrDefault(key) + value;
             return new MapMods(byId, run.Mods.Quality) { ContentFlags = run.Mods.ContentFlags };
-        });
+        }, run);
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyDictionary<uint, int>, MapMods> MapModsByStats = new();

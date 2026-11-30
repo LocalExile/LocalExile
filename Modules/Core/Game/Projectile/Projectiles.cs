@@ -1326,12 +1326,14 @@ public static partial class Game
             int directDamage = damage;
             int chaosDamage = MonsterHitChaosDamage(target, mitigated, shot.Spell, at, damage, takenRules);
             bool immune = target.Invulnerable;
+            DamagePacket? taken = null;
             if (shot.FromMine)
                 LeechPlacedMineHitLocked(Player, target, mitigated, shot.Spell, damage, at, player, contact.Target.Id, takenRules);
             else if (!shot.FromTrapOrMine)
-                LeechOnHitTargetLocked(Player, target,
-                    MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules), damage,
-                    shot.Leech, contact.Target.Id);
+            {
+                taken = MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules);
+                LeechOnHitTargetLocked(Player, target, taken, damage, shot.Leech, contact.Target.Id);
+            }
             if (!immune)
             {
                 var rules = shot.ImpaleFor(critical);
@@ -1409,9 +1411,12 @@ public static partial class Game
                 && !shot.FromTrapOrMine && !shot.FromTotem && !shot.Mirage
                 && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
                 CaptureAttackKillExplosionLocked(target, player, wand: shot.WeaponClass == "Wand");
-            if (ownHit && !immune && !shot.Spell && target.Hostile
-                && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
-                ReflectAttackSelfHitLocked(Player, player, at);
+            if (ownHit && !immune && target.Hostile)
+            {
+                ApplyMonsterReflectToPlayerLocked(Player, contact.Target.Id, target, taken!, directDamage, critical, at, player, shot.SkillStats);
+                if (!shot.Spell && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
+                    ReflectAttackSelfHitLocked(Player, player, at, shot.SkillStats, critical);
+            }
             bool froze = false;
             bool preCursed = target.HasCurses && target.Curses.HasActive(at);
             if (!immune)

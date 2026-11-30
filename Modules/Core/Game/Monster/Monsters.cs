@@ -3449,7 +3449,7 @@ public static partial class Game
             ApplyPlayerAilmentsLocked(player, dotBaseHit, takenForAilments,
                 monsterCritical, blocked, now, stats, incomingAilments, source: id);
             AlternateAilmentsOnPlayerLocked(player, m, takenForAilments,
-                blocked, now, AlternateAilmentStats(player, now, stats), incomingAilments, critical: monsterCritical);
+                blocked, now, stats, incomingAilments, critical: monsterCritical);
         }
         ApplyMonsterDamagingAilmentsLocked(player, id, m, dotBaseHit, blocked, now, attack: attackHit, prepared: stats,
             skillPoisonChance: a.PoisonChance, skillPoisonSeconds: a.PoisonSeconds, critical: monsterCritical,

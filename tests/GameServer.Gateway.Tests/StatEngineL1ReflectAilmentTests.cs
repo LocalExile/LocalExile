@@ -292,6 +292,47 @@ public sealed class StatEngineL1ReflectAilmentTests
             Assert.Equal(player.PlayerMaxLife - 500u, player.PlayerLife);
             overrides.Remove(Stat.ImmuneToReflectDamageIfCastPunishmentInPast10Seconds);
 
+            // A normal monster can have percentage reflect without either of the rare-only thorns buffs.
+            player.Area.Monsters.Remove(960);
+            var reflector = new SpawnedMonster("projectile-reflect", new(125, 100, 0), 0, 0, 100_000)
+            {
+                Hostile = true,
+                Mods = new([], [], new(new Dictionary<uint, int> { [Stat.MapMonstersReflectPctPhysicalDamage] = 50 })),
+            };
+            player.Area.Monsters[961] = reflector;
+            player.Area.Grid.Set(new(961), (125, 100));
+            overrides[Stat.MinimumPhysicalDamageToReflectToSelfOnAttack] = 80;
+            var shot = new ProjectileOffense(DamagePacket.Of(DamageType.Physical, 100, 100),
+                Spell: false, Accuracy: 1000, CriticalChance: 0, CriticalMultiplier: 150, Label: "reflect")
+            {
+                AlwaysHits = true, WeaponAttack = true,
+            };
+            var projectile = new ProjectileProfile("reflect") { Speed = 120, Range = 60, Radius = 2, Lifetime = ProjectileRuntime.Time(1) };
+            async Task CheckProjectile(ProjectileOffense offense, uint expectedLoss)
+            {
+                player.PlayerLife = player.PlayerMaxLife;
+                uint before = reflector.Life;
+                f.Session.Runtime.Release(new ProjectileUse(projectile, new(player.Id), new(player.Id), 1, new(100, 100), new(125, 100))
+                    { Seed = 1, Payload = offense });
+                for (int i = 0; i < 60 && reflector.Life == before; i++)
+                {
+                    clock.At += 0.02;
+                    f.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+                    await Drain(f.Session);
+                }
+                Assert.Equal(before - 100u, reflector.Life);
+                Assert.Equal(player.PlayerMaxLife - expectedLoss, player.PlayerLife);
+            }
+            await CheckProjectile(shot, 130); // A weapon attack returns 50 from the monster and 80 from the item.
+            await CheckProjectile(shot with { Spell = true, WeaponAttack = false }, 50);
+            await CheckProjectile(shot with { FromTotem = true }, 0);
+            await CheckProjectile(shot with { FromTrapOrMine = true }, 0);
+            await CheckProjectile(shot with { Mirage = true }, 0);
+            overrides[Stat.PctOfYourPhysicalDamageCannotBeReflected] = 50;
+            await CheckProjectile(shot, 65);
+            overrides[Stat.PctOfYourPhysicalDamageCannotBeReflected] = 100;
+            await CheckProjectile(shot, 0);
+
             // 2. Table-driven melee attacker thorns (*_damage_to_return_to_melee_attacker) vs melee & ranged monster attacks.
             var thornsCases = new (uint StatId, uint? MaxStatId, int Amount)[]
             {
