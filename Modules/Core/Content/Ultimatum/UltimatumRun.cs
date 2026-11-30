@@ -5,7 +5,8 @@ public sealed class UltimatumRun
 {
     public enum Stage { Waiting, Choosing, Building, Fighting, Complete, Failed, Claimed }
     public sealed record Snapshot(int Version, int Seed, Stage Stage, int Completed, int Limit, bool Boss,
-        ushort[] Active, ushort[] Offered, uint[] Living, CharacterSaves.SavedItem[] Rewards);
+        ushort[] Active, ushort[] Offered, uint[] Living, CharacterSaves.SavedItem[] Rewards,
+        UltimatumObjective.Snapshot? Objective = null);
 
     public int Seed { get; }
     public Stage Current { get; private set; }
@@ -13,6 +14,8 @@ public sealed class UltimatumRun
     public int Limit { get; }
     public bool HasBoss { get; }
     public bool BossRound => HasBoss && Completed + 1 == Limit;
+    public UltimatumObjective? Objective { get; private set; }
+    public bool Ready => Current == Stage.Fighting && (Objective?.Ready ?? living.Count == 0);
     readonly List<ushort> active = [];
     readonly List<ushort> offered = [];
     readonly HashSet<uint> living = [];
@@ -41,19 +44,31 @@ public sealed class UltimatumRun
         ushort chosen = offered[index];
         if (UltimatumTables.Find(chosen)?.Previous is int previous)
             active.RemoveAll(h => UltimatumTables.Find(h)?.Row == previous);
-        active.Add(chosen); offered.Clear(); Current = Stage.Building;
+        active.Add(chosen); offered.Clear(); Objective = null; Current = Stage.Building;
         return chosen;
     }
 
-    public void Spawned(IEnumerable<uint> ids)
+    public void Spawned(IEnumerable<uint> ids, UltimatumObjective? objective = null)
     {
         if (Current != Stage.Building || living.Count != 0) throw new InvalidOperationException("No new wave is pending");
         living.UnionWith(ids);
         if (living.Count == 0) throw new InvalidOperationException("A trial wave needs actual spawned monsters");
-        Current = Stage.Fighting;
+        Objective = objective; Current = Stage.Fighting;
     }
 
-    public bool Killed(uint id) => Current == Stage.Fighting && living.Remove(id) && living.Count == 0;
+    public void Replenished(IEnumerable<uint> ids)
+    {
+        if (Current != Stage.Fighting || Objective?.Replenishes != true || Ready)
+            throw new InvalidOperationException("This objective cannot replenish monsters");
+        living.UnionWith(ids);
+    }
+
+    public bool Killed(uint id)
+    {
+        if (Current != Stage.Fighting || !living.Remove(id)) return false;
+        Objective?.Kill();
+        return Ready;
+    }
 
     public void CancelBuild()
     {
@@ -63,7 +78,8 @@ public sealed class UltimatumRun
 
     public bool Finish(CharacterSaves.SavedItem reward)
     {
-        if (Current != Stage.Fighting || living.Count != 0) return false;
+        if (!Ready) return false;
+        living.Clear();
         rewards.Add(reward); Completed++;
         Current = Completed == Limit ? Stage.Complete : Stage.Choosing;
         if (Current == Stage.Choosing) offered.AddRange(UltimatumTables.Offers(active, Seed, Completed));
@@ -85,7 +101,7 @@ public sealed class UltimatumRun
     }
 
     public Snapshot Save() => new(1, Seed, Current, Completed, Limit, HasBoss,
-        [.. active], [.. offered], [.. living], [.. rewards]);
+        [.. active], [.. offered], [.. living], [.. rewards], Objective?.State);
 
     public static UltimatumRun? Restore(Snapshot snapshot)
     {
@@ -95,13 +111,15 @@ public sealed class UltimatumRun
             || snapshot.Active.Length > 13 || snapshot.Offered.Length > 3
             || snapshot.Rewards.Length != snapshot.Completed && snapshot.Stage is not (Stage.Failed or Stage.Claimed)
             || snapshot.Stage is Stage.Complete && snapshot.Completed != snapshot.Limit
-            || snapshot.Stage is Stage.Fighting && snapshot.Living.Length == 0
+            || snapshot.Stage is Stage.Fighting && snapshot.Living.Length == 0 && snapshot.Objective is null
+            || snapshot.Objective is { } objective && UltimatumObjective.Restore(objective) is null
             || snapshot.Active.Distinct().Count() != snapshot.Active.Length
             || snapshot.Offered.Distinct().Count() != snapshot.Offered.Length
             || snapshot.Living.Any(id => id == 0) || snapshot.Living.Distinct().Count() != snapshot.Living.Length
             || snapshot.Active.Concat(snapshot.Offered).Any(h => UltimatumTables.Find(h) is null)) return null;
         var run = new UltimatumRun(snapshot.Seed, snapshot.Limit, snapshot.Boss)
-            { Current = snapshot.Stage, Completed = snapshot.Completed };
+            { Current = snapshot.Stage, Completed = snapshot.Completed,
+                Objective = snapshot.Objective is { } progress ? UltimatumObjective.Restore(progress) : null };
         run.active.AddRange(snapshot.Active); run.offered.AddRange(snapshot.Offered);
         run.living.UnionWith(snapshot.Living); run.rewards.AddRange(snapshot.Rewards);
         return run;

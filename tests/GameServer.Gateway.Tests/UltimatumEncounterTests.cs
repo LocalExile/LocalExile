@@ -1,5 +1,7 @@
 using System.Text.Json;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Modules.Ultimatum;
 
 namespace GameServer.Gateway.Tests;
@@ -66,6 +68,69 @@ public sealed class UltimatumEncounterTests
             Assert.InRange(rare.Affixes.Count(), 4, 6);
             Assert.All(rare.Affixes, mod => Assert.NotNull(Program.Items.Mods.ByHash(mod.Hash)));
         }
+
+        foreach (var kind in new[] { UltimatumObjective.Kind.Survival, UltimatumObjective.Kind.Conquer })
+        {
+            var timed = new UltimatumRun(505, 1);
+            timed.Open(); timed.Accept(0, true);
+            var objective = kind == UltimatumObjective.Kind.Survival ? new UltimatumObjective(kind, 15)
+                : new UltimatumObjective(kind, 5, circleRadius: 8, circles: [new(10, 10), new(40, 40)]);
+            timed.Spawned([81], objective);
+            objective.Advance(2, 10, 10);
+            Assert.False(timed.Killed(81));
+            Assert.False(timed.Finish(reward));
+            var resumed = UltimatumRun.Restore(JsonSerializer.Deserialize<UltimatumRun.Snapshot>(JsonSerializer.Serialize(timed.Save()))!)!;
+            Assert.Empty(resumed.Living);
+            resumed.Replenished([82, 83]);
+            Assert.Null(resumed.Claim());
+            if (kind == UltimatumObjective.Kind.Conquer)
+            {
+                resumed.Objective!.Advance(10, 100, 100);
+                Assert.Equal(2, resumed.Objective.State.Circles[0].Seconds);
+                resumed.Objective.Advance(3, 10, 10);
+                Assert.Equal(1, resumed.Objective.Captured);
+                Assert.False(resumed.Finish(reward));
+                resumed.Objective.Advance(5, 40, 40);
+            }
+            else resumed.Objective!.Advance(13, 100, 100);
+            Assert.True(resumed.Ready);
+            Assert.True(resumed.Finish(reward));
+            Assert.Empty(resumed.Living);
+            Assert.Single(resumed.Claim()!);
+            Assert.Null(resumed.Claim());
+        }
+
+        var defence = new UltimatumRun(505, 1);
+        defence.Open(); defence.Accept(0, true);
+        var altar = new UltimatumObjective(UltimatumObjective.Kind.Defense, 2, altarLife: 100);
+        defence.Spawned([91, 92], altar);
+        altar.Advance(500, 0, 0);
+        Assert.Equal(100u, altar.State.AltarLife);
+        var enemy = new SpawnedMonster("attacker", new(0, 0, 1, width: 20, height: 20), 60, 5, 100) { Life = 100 };
+        var hit = new MonsterAttack(0x4000, 1, 8, DamagePacket.Of(DamageType.Physical, 20, 20));
+        Assert.InRange(UltimatumModule.AltarHit(enemy, hit, altar, 0, new Random(505)), 20u, 26u);
+        enemy.SetTemporaryStats("altar immunity", new Dictionary<uint, int> { [Stat.CannotDamageUltimatumAltar] = 1 });
+        Assert.Equal(0u, UltimatumModule.AltarHit(enemy, hit, altar, 0, new Random(505)));
+        enemy.RemoveTemporaryStats("altar immunity");
+        enemy.Dead = true;
+        Assert.Equal(0u, UltimatumModule.AltarHit(enemy, hit, altar, 0, new Random(505)));
+        Assert.False(defence.Killed(91));
+        altar.Damage(1000);
+        Assert.True(altar.Destroyed);
+        Assert.False(defence.Killed(92));
+        Assert.False(defence.Finish(reward));
+        defence.Fail(); Assert.Null(defence.Claim());
+        Assert.Null(UltimatumObjective.Restore(altar.State with { Target = double.NaN }));
+        Assert.Null(UltimatumObjective.Restore(altar.State with { AltarLife = 101 }));
+
+        string[] objectives = ["exterminate", "survival", "defense", "conquer"];
+        for (int kind = 0; kind < objectives.Length; kind++)
+        {
+            int selected = kind;
+            var picked = UltimatumTables.PickEncounter(new Random(505), id =>
+                id == $"map_ultimatum_{objectives[selected]}_encounter_chance_+%" ? 0 : -100);
+            Assert.Equal(kind, picked!.Kind);
+        }
     }
 
     [Fact]
@@ -83,5 +148,16 @@ public sealed class UltimatumEncounterTests
         Assert.Equal("016D0000000100000002", Convert.ToHexString(InstanceUltimatum.Progress(1, 2)));
         Assert.Equal("016E00", Convert.ToHexString(InstanceUltimatum.Encounter(0)));
         Assert.Equal("01700178563412FF000000", Convert.ToHexString(InstanceUltimatum.Votes([(0x12345678, 255)])));
+        using var fixture = new TriggeredSummonTests.Fixture();
+        var states = ObjectTypes.SharedStates();
+        foreach (string type in new[] { "UltimatumChallengeInteractable", "CaptureRune" })
+        {
+            var row = ObjectTypes.All().Single(e => e.Type == "Metadata/Terrain/Leagues/Ultimatum/Objects/" + type).Row;
+            var components = ObjectTypes.Components(row);
+            var sm = ObjectTypes.StateMachine(row, states)!;
+            byte[] blob = type == "CaptureRune" ? new QuestObject(10, 20, components) { StateMachine = sm }.Blob()
+                : new MonsterObject(10, 20, 100, components, StateMachine: sm, Team: 0).Blob();
+            Assert.NotEmpty(blob);
+        }
     }
 }

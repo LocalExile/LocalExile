@@ -15,6 +15,20 @@ public static class UltimatumTables
     public static IReadOnlyList<Modifier> Modifiers { get; private set; } = [];
     public static IReadOnlyList<Modifier> MonsterChoices { get; private set; } = [];
     public static IReadOnlyList<MonsterCatalog.Variety> Monsters { get; private set; } = [];
+    public static IReadOnlyList<MonsterCatalog.Variety> Defenders { get; private set; } = [];
+
+    /// <summary>Matching Vaal encounter rows use the implemented Vaal Guard population.</summary>
+    public static Encounter? PickEncounter(Random rng, Func<string, int> stat)
+    {
+        string[] names = ["exterminate", "survival", "defense", "conquer"];
+        var pool = Encounters.Where(e => e.Id is "BasicWavesVaal" or "TimedSurvivalWavesVaal" or "DefenseVaal" or "CaptureVaal")
+            .Select(e => (Encounter: e, Weight: Math.Clamp(100L + stat($"map_ultimatum_{names[e.Kind]}_encounter_chance_+%"), 0, int.MaxValue))).ToArray();
+        long total = pool.Sum(e => e.Weight);
+        if (total == 0) return null;
+        long roll = rng.NextInt64(total);
+        foreach (var e in pool) if ((roll -= e.Weight) < 0) return e.Encounter;
+        return null;
+    }
 
     public static void LoadData()
     {
@@ -32,6 +46,8 @@ public static class UltimatumTables
             .Where(r => r.TextOrNull("Id") is { } id && id.StartsWith("Metadata/Monsters/LeagueUltimatum/Guard/", StringComparison.Ordinal)
                 && !new[] { "Spectre", "AllFlame", "Weak", "Clone", "Ruin" }.Any(s => id.Contains(s, StringComparison.OrdinalIgnoreCase)))
             .Select(r => global::Game.Monsters.Find(r.Text("Id") ?? "")).OfType<MonsterCatalog.Variety>().Where(m => m.Supported).ToArray()];
+        Defenders = [.. Monsters.Where(m => m.Id.EndsWith("/GuardSpear_", StringComparison.Ordinal)
+            || m.Id.EndsWith("/GuardDaggers", StringComparison.Ordinal))];
     }
 
     public static Modifier? Find(ushort hash) => Modifiers.FirstOrDefault(m => m.Hash == hash);
