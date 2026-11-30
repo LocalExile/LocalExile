@@ -19,9 +19,10 @@ public static partial class Game
         bool panelResolved = false) => BuildMeleeThornsPacket(stats, panelResolved, null, rngFactory);
 
     static DamagePacket BuildMeleeThornsPacket(IReadOnlyDictionary<uint, int> stats, bool panelResolved,
-        Random? rng, Func<Random>? rngFactory)
+        Player? player, Func<Random>? rngFactory)
     {
         var raw = DamagePacket.Empty;
+        Random? rng = null;
         foreach (var (type, flatStat, minStat, maxStat) in MeleeThornsStats)
         {
             int lo = Math.Max(0, stats.GetValueOrDefault(minStat));
@@ -29,7 +30,7 @@ public static partial class Game
             int rolled = lo;
             if (hi > lo)
             {
-                rng ??= rngFactory!();
+                rng ??= player is null ? rngFactory!() : AreaRng(player);
                 rolled = hi - lo == int.MaxValue ? (int)rng.NextInt64(0, (long)hi + 1) : lo + rng.Next(hi - lo + 1);
             }
             int flat = panelResolved ? 0 : Math.Max(0, stats.GetValueOrDefault(flatStat));
@@ -45,9 +46,12 @@ public static partial class Game
         if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
             || m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects[Stat.ImmuneToReflectedDamage] != 0)
             return;
-        var raw = BuildMeleeThornsPacket(stats, panelResolved: true, AreaRng(player), null);
-        if (raw.MaxTotal <= 0) return;
+        var raw = BuildMeleeThornsPacket(stats, panelResolved: true, player, null);
+        if (!ReferenceEquals(raw, DamagePacket.Empty)) ApplyMeleeThornsDamageLocked(player, id, m, raw, now);
+    }
 
+    static void ApplyMeleeThornsDamageLocked(Player player, uint id, SpawnedMonster m, DamagePacket raw, double now)
+    {
         bool physImmune = m.Effects[Stat.CannotTakeReflectedPhysicalDamage] != 0
             || m.Effects[Stat.VirtualCannotTakeReflectedPhysicalDamage] != 0;
         bool elemImmune = m.Effects[Stat.CannotTakeReflectedElementalDamage] != 0
