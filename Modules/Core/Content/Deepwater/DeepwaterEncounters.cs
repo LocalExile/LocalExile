@@ -410,12 +410,15 @@ internal static class DeepwaterEncounters
         global::Game.SendAfter(player, seconds, async () =>
         {
             await area.Gate.WaitAsync();
+            var previousView = Program.ViewOf.Value;
             try
             {
                 int miIdx = QuestObjectTypes.Find(e.Type)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
                 foreach (var member in members)
                 {
                     if (member.Closed || member.LeavingArea || member.Instance != instance) continue;
+                    // Each member's own object, as Enter makes it: one shared create per member would reach every client twice.
+                    Program.ViewOf.Value = member;
                     member.RemoveBlocker(was);
                     // Hide MinimapIcon before 0x02bd: DeepwaterCoral/CursedTreasure/BrinerotStores have MinimapIcons.__col3 == 0,
                     // so removing a still-visible entity detaches and permanently pins its icon on the minimap/tab map.
@@ -427,7 +430,11 @@ internal static class DeepwaterEncounters
                 }
                 if (e.WasId == was) e.WasId = 0;
             }
-            finally { area.Gate.Release(); }
+            finally
+            {
+                Program.ViewOf.Value = previousView;
+                area.Gate.Release();
+            }
         });
     }
 
