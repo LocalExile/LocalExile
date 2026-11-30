@@ -688,7 +688,8 @@ public sealed class DeliriumMirrorEncounter
                 state.LastTimerSeconds = 0;
                 hideTimerPacket = InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Affliction);
             }
-            pausePacket = AfflictionRuleset.EncounterPause(state.PauseTimer, pausedNow);
+            if (!state.IsDeliriousMap)
+                pausePacket = AfflictionRuleset.EncounterPause(state.PauseTimer, pausedNow);
             SaveLocked(player, state);
         }
         if (pausePacket is not null || hideTimerPacket is not null)

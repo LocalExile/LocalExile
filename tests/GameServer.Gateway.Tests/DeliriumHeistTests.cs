@@ -830,9 +830,16 @@ public class DeliriumHeistTests
             Assert.True(wire2.AsSpan().IndexOf(AfflictionRuleset.FogEnvironment(true)!) >= 0);
             Assert.True(wire2.AsSpan().IndexOf(expectedTiles) >= 0);
 
+            encounter.OnPauseChanged(player, paused: true);
+            encounter.OnPauseChanged(player, paused: false);
+
             player.Closed = true;
             writer.Dispose();
             await drain;
+            byte[] wire1 = capture.ToArray();
+            new ConnectionCiphers(key, true).Receive.Process(wire1);
+            Assert.True(wire1.AsSpan().IndexOf(AfflictionRuleset.EncounterPause(0f, true)!) < 0);
+            Assert.True(wire1.AsSpan().IndexOf(AfflictionRuleset.EncounterPause(0f, false)!) < 0);
         }
         finally
         {

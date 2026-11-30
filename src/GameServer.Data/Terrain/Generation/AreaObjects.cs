@@ -170,8 +170,6 @@ public static class AreaObjects
     public static (int X, int Y, float Angle)? Start(GenerationResult result) =>
         result.Start is { } room && room.Room.Points.FirstOrDefault(p => p.Name == "default") is { } p ? Place(room, p.X, p.Y, p.Angle) : null;
 
-    /// <summary>The best non-feature placed room's <c>default</c> point: prefers explicit entrance rooms
-    /// (<c>entrance</c>, <c>map_entrance</c>, <c>mapentrance</c>, or <c>default</c> node description) and never picks a
     /// <summary>The best <c>default</c> spawn point across non-feature rooms: prefers non-boss entrance rooms
     /// (ranked by <see cref="EntranceRoomTier"/>), falling back to a boss/arena <c>default</c> point only when no
     /// non-boss room carries one (e.g. Elder Guardian or Primordial boss arenas).</summary>

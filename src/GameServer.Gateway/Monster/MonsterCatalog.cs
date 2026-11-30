@@ -809,7 +809,7 @@ public sealed class MonsterCatalog
                 // The add-on types (AddonMonsterTypeIndex) join the client's type after the base: their shared states and
                 // timers follow the base's in the StateMachine data. Without them a Coconut Crab (add-on
                 // DeepwaterBaseWaveOnly: state size, timer despawn) gave "Buffer Underflow" (live 2026-11-19, the client
-                // read wave_monster, size and one timer). Add-on components are not merged (not traced). An add-on the type
+                // read wave_monster, size and one timer). Other add-on components are not merged (not traced). An add-on the type
                 // already inherits adds nothing (Abberath2Gauntlet lists itself).
                 var typeComponents = components.Count == 0 ? null : components.GetValueOrDefault(type);
                 List<string>? mergedComponents = null;
@@ -832,7 +832,7 @@ public sealed class MonsterCatalog
                                 .. extra.TimerNames ?? Enumerable.Repeat("", extra.SharedTimers)],
                         };
                     }
-                    else if (typeComponents is not null)
+                    else if (!hasStateMachine && typeComponents is not null)
                     {
                         mergedComponents ??= [.. typeComponents];
                         if (!mergedComponents.Contains("StateMachine"))

@@ -1176,7 +1176,7 @@ public sealed class ExpeditionEncounter : IDisposable
 
     public static async Task NotifyArtifactsCreditedAsync(Player player, IReadOnlyDictionary<uint, int> artifacts)
     {
-        if (artifacts.Count == 0) return;
+        if (artifacts.Count == 0 || player.Closed || player.LeavingArea) return;
         var catalog = ItemsFor(player);
         System.Text.StringBuilder? sb = null;
         foreach (var (hash, count) in artifacts)
