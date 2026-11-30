@@ -857,7 +857,8 @@ public static partial class Game
         double walkSpeed = mods.Effects.MovementSpeed(variety.MovementSpeed) * MonsterSpeedRoll.Factor(speedRoll) * movement.SpeedFactor;
         // An owned spawn must not send a native object and then lose its roster callback across reload.
         // Commit the neutral identity with its create/wake bytes at one current send gate.
-        bool admitted = false, asleep = false;
+        bool admitted = false;
+        bool asleep = (owned is null || bulk) && (variety.BossHealthBar || waits) && FarFromPlayers(player, (x, y));
         byte[] create = InstanceEntities.CreateObject(id, type, monster.Blob());
         string? createLog = !log ? null :
             $"0x02bb create {rarity}{(friendly ? " friendly" : "")}{(waits ? $" {emerge.ToString().ToLowerInvariant()}" : "")} monster 0x{id:x} {variety}{(name is null ? "" : $" \"{name}\"")} type=0x{type:x8} at ({x}, {y}), life {life}, speed {walkSpeed:0.##}{(speedRoll == 0 ? "" : $" (roll {speedRoll:+0;-0}%)")}, components {string.Join(", ", variety.ComponentsOrBase)}";
@@ -872,8 +873,8 @@ public static partial class Game
                     AddMonsterLocked(); admitted = true;
                     return create;
                 }
-            }, createLog, wake: (monster.ObjectFlags & 0x02) == 0,   // flag 0x02 wakes it itself (CreateInWakeZone)
-                afterCreation: initialDeath ? () => [InstanceProtocol.LifeUpdate(id, 0)] : null);
+            }, createLog, wake: !asleep && (monster.ObjectFlags & 0x02) == 0,   // flag 0x02 wakes it itself (CreateInWakeZone)
+                awaitBirth: !bulk, afterCreation: initialDeath ? () => [InstanceProtocol.LifeUpdate(id, 0)] : null);
             if (!admitted) return 0;
         }
         else
@@ -883,18 +884,16 @@ public static partial class Game
             // long before a buried monster rises at MonsterEmerge.Range (24 cells). Woken at creation far away, the
             // client put its far copy to sleep on its own while the server still had it awake, and a 0x2bc update for
             // it crashed the client at 0x1401297ca (an Actor lookup on an object without components, live 2026-11-05).
-            bool farBoss = (variety.BossHealthBar || waits) && FarFromPlayers(player, (x, y));
             // Bulk (an area's population): the create carries its wake and its rarity glow, so the client reads them in the
             // same admission and the producer waits for neither — each waited for a birth otherwise, a frame per object on
             // a lockstep client (746 monsters, 3.2 s). A far boss still wakes when the player comes near.
             ushort glow = MonsterRarityBuffs.Row(rarity) ?? 0;
             if (!await SendWorldCreate(player, id, () => create, createLog,
-                wake: bulk && !farBoss, awaitBirth: !bulk)) return 0;
+                wake: bulk && !asleep, awaitBirth: !bulk)) return 0;
             // A magic or rare monster's glow is a buff of its own (MonsterRarityBuffs.cs), cancelled by the client at death.
             if (glow != 0) player.Area.Buffs.Set(id, new(glow));
-            if (farBoss) asleep = true;
-            else if (!bulk) await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), !log ? null : $"0x01a9 monster 0x{id:x} enters wake zone");
-            if (farBoss && log) Console.WriteLine($"[gateway] {player.Connection.Remote} boss 0x{id:x} {variety} created asleep: far from the player");
+            if (!asleep && !bulk) await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), !log ? null : $"0x01a9 monster 0x{id:x} enters wake zone");
+            if (asleep && log) Console.WriteLine($"[gateway] {player.Connection.Remote} boss 0x{id:x} {variety} created asleep: far from the player");
         }
         // Its weapons' stance: the client picks it only when the equipment changes (InstanceEntities.MonsterEquipmentUpdate).
         if (InstanceEntities.MonsterEquipmentUpdate(id, monster) is { } stance)

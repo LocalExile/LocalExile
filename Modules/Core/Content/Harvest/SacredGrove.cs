@@ -652,14 +652,22 @@ public static class SacredGrove
                     crop.NextHatch++;
                     continue;
                 }
+                var tag = new MonsterTag(SeedColour(tables, seed.Row, crop.Colour), seed.Tier, index, seed.Faridun);
                 uint id = await SpawnMonster(host, variety, level,
                     seed.Tier >= 4 ? MonsterRarity.Unique : MonsterRarity.Normal, seedObject.X + k % 2 * 3, seedObject.Y + k / 2 * 3,
-                    unrisen: false, alone: false, extraMods: life, bulk: true);
-                if (id == 0 && !Present(host, instance)) continue;
+                    unrisen: false, alone: false, extraMods: life, bulk: true,
+                    owned: (spawnId, _) =>
+                    {
+                        crop.Monsters.Add(spawnId);
+                        lock (grove.Monsters) grove.Monsters[spawnId] = tag;
+                    },
+                    ownedCurrent: () => Present(host, instance));
+                if (id == 0)
+                {
+                    if (Present(host, instance)) return false;
+                    continue;
+                }
                 crop.NextHatch++;
-                if (id == 0) continue;
-                crop.Monsters.Add(id);
-                lock (grove.Monsters) grove.Monsters[id] = new(SeedColour(tables, seed.Row, crop.Colour), seed.Tier, index, seed.Faridun);
             }
             if (Host() is not { } viewer) return false;
             // State 2 ends infusion and plays the hatch animation before the seed objects are removed.
