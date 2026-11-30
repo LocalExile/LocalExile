@@ -340,6 +340,32 @@ public static partial class Game
         }
     }
 
+    const string FreezingBowSupport = "SupportTriggerSpellOnBowAttackFreezeHit";
+
+    static LinkedTriggerSource? CaptureFreezingBowTrigger(Player player, ushort skill, int enabled)
+    {
+        if (enabled == 0 || ItemsOf(player).Items(PlayerInventories.Weapon1).FirstOrDefault() is not { } host
+            || IsInactive(player, host.Id) || !HasModStat(player, host.Item, Stat.MainHandTriggerSocketedSpellOnFreezingHit))
+            return null;
+        LinkedSpell[] spells = [.. GemSkillEffects(player).Select(s => new LinkedSpell(s.Id, SupportedSkill(player, s.Id)))
+            .Where(s => s.Gem.Host == host.Id && TriggeredSpellExecutable(player, s.Skill, s.Gem)
+                && s.Gem.Supports.Any(support => support.Effect.Id == FreezingBowSupport
+                    && SupportHas(support, Stat.SkillHasTriggerFromUniqueItem)))];
+        return spells.Length == 0 ? null
+            : new(skill, SupportedSkill(player, skill), spells, player.ProjectileEpoch, CombatLifetime);
+    }
+
+    static void ReleaseFreezingBowTriggerLocked(Player player, ProjectileSession session, LinkedTriggerSource source,
+        (int X, int Y) aim, double at)
+    {
+        uint host = source.Spells[0].Gem.Host;
+        bool BowActive() => ItemsOf(player).Items(PlayerInventories.Weapon1).Any(i => i.Id == host)
+            && !IsInactive(player, host);
+        if (!session.Active || !LinkedSourceCurrent(player, source) || !BowActive()) return;
+        ReleaseLinkedSpell(player, session, source, "Wing of the Wyvern", aim, at, Stat.SkillHasTriggerFromUniqueItem,
+            activeTarget: BowActive, rotation: (host, -1), supportEffect: FreezingBowSupport);
+    }
+
     // Called only after attack accuracy, block and critical confirmation, as ReleaseCriticalTrigger is.
     public static bool ReleaseItemCriticalTrigger(Player player, ProjectileSession session, LinkedTriggerSource[]? sources,
         bool critical, bool hostile, (int X, int Y) aim, double at)

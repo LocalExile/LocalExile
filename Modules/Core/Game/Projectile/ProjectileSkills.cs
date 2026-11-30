@@ -166,9 +166,12 @@ public static partial class Game
                 // supported stats over the area-specific player snapshot, then scale each base radius once.
                 var own = context.CapturedStats ?? SupportedSkill(context.Player, context.SkillId).Stats;
                 var areaStats = SkillAreaStats(context.Player, own, context.Gem.Effect);
+                if (context.RepeatAreaIncrease != 0)
+                    areaStats[SkillArea.BaseIncreased] = ActorScale.Saturate((long)areaStats.GetValueOrDefault(SkillArea.BaseIncreased)
+                        + context.RepeatAreaIncrease);
                 int Get(uint id) => areaStats.GetValueOrDefault(id);
                 use = use with { Profile = GatewayProjectileSkillProfiles.ScaleAreas(use.Profile, effect, Get,
-                    !Skills.IsAttack(context.Gem.Effect),
+                    !Skills.IsAttack(context.Gem.Effect), context.SingleBowProjectileAreaMultiplier,
                     baseId => Skills.IsVariantOf(Skills.EffectRow(effect), baseId)) };
                 if (effect is "LancingSteel" or "LancingSteelAltX" or "ShatteringSteelAltX" or "SplittingSteelAltX"
                     or SteelShrapnelBallistaEffect)

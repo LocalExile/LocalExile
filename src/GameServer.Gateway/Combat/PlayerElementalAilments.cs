@@ -16,12 +16,16 @@ public sealed class PlayerElementalAilments
         public bool NeverFreeze { get; init; }
         public bool AllDamageCanIgnite { get; init; }
         public bool AllDamageCanFreeze { get; init; }
+        public bool PhysicalDamageCanChill { get; init; }
         public bool AllDamageCanShock { get; init; }
         /// <summary>The source skill's own stats, for the rules that read more of them than the fields above.</summary>
         public Func<uint, int>? SourceStats { get; init; }
     }
     // Source: the monster whose hit inflicted it, for damage taken from that enemy (an ignite from a Blinded one).
-    sealed record Effect(Kind Kind, double From, double Until, double Magnitude, uint? Source = null);
+    sealed record Effect(Kind Kind, double From, double Until, double Magnitude, uint? Source = null)
+    {
+        public uint? Holder { get; init; }
+    }
     readonly List<Effect> effects = [];
     readonly double[] protectedUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
     double carry;
@@ -38,7 +42,8 @@ public sealed class PlayerElementalAilments
             rate = Math.Max(.25, rate);
             retimed = rate != expiryRate && effects.Count > 0;
             for (int i = 0; i < effects.Count; i++)
-                effects[i] = effects[i] with { Until = RecipientEffectTime.RetimedDeadline(effects[i].Until, now, expiryRate, rate) };
+                if (effects[i].Holder is null)
+                    effects[i] = effects[i] with { Until = RecipientEffectTime.RetimedDeadline(effects[i].Until, now, expiryRate, rate) };
             expiryRate = rate;
         }
         if (retimed) Changed?.Invoke();
@@ -105,6 +110,9 @@ public sealed class PlayerElementalAilments
     {
         lock (effects) return now < protectedUntil[(int)kind];
     }
+
+    /// <summary>Ends one elemental ailment kind without granting protection.</summary>
+    public bool Remove(double now, Kind kind) => RemoveOrProtect(now, 0, kind);
 
     /// <summary>Conditional flask suffixes ("Grants Immunity to ... for X seconds if Used while ..."): remove the
     /// triggering ailment(s) when currently afflicted and block new applications for the rolled duration. Without an
@@ -234,7 +242,8 @@ public sealed class PlayerElementalAilments
             double freeze = settings.AllDamageCanFreeze ? taken.MinTotal / maxLife : cold;
             double lightning = (settings.AllDamageCanShock ? taken.MinTotal : taken[DamageType.Lightning].Min) / maxLife;
             // Changing Seasons (all_damage_taken_can_chill): every type of the hit's damage counts toward its chill.
-            double chilling = get(Stat.AllDamageTakenCanChill) != 0 ? taken.MinTotal / maxLife : cold;
+            double chilling = get(Stat.AllDamageTakenCanChill) != 0 ? taken.MinTotal / maxLife
+                : cold + (settings.PhysicalDamageCanChill ? taken[DamageType.Physical].Min / maxLife : 0);
             double chill = Math.Min(30, Math.Floor(50 * Math.Pow(chilling, .4)
                 * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100.0)
                 * Math.Max(0, 1 + settings.ChillEffectFinalPct / 100.0)));
@@ -285,6 +294,26 @@ public sealed class PlayerElementalAilments
                     Math.Floor(magnitude * Math.Max(0, 1 + EffectOnSelfPct(kind, get) / 100.0)));
             if (kind is not (Kind.Chill or Kind.Shock) || magnitude >= 5) AddLocked(kind, magnitude, seconds, now, get, random);
         }
+    }
+
+    /// <summary>Holds a non-damaging ailment until its external condition ends. Other sources retain their duration.</summary>
+    public void HoldChill(uint holder, double baseMagnitude, double until, double now, Func<uint, int> get)
+    {
+        lock (effects)
+        {
+            double magnitude = until <= now || Immune(Kind.Chill, get) || IsProtected(Kind.Chill, now) ? 0
+                : Math.Min(30, Math.Floor(baseMagnitude * Math.Max(0, 1 + EffectOnSelfPct(Kind.Chill, get) / 100d)));
+            int index = effects.FindIndex(effect => effect.Kind == Kind.Chill && effect.Holder == holder);
+            if (index >= 0)
+            {
+                var old = effects[index];
+                if (magnitude >= 5 && old.Magnitude == magnitude && old.Until == until) return;
+                effects.RemoveAt(index);
+            }
+            else if (magnitude < 5) return;
+            if (magnitude >= 5) effects.Add(new(Kind.Chill, now, until, magnitude) { Holder = holder });
+        }
+        Changed?.Invoke();
     }
 
     // Integrate strongest ignite through every start/end boundary: a weaker, longer ignite can resume.

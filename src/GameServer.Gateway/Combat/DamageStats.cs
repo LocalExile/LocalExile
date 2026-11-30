@@ -311,6 +311,10 @@ public static class DamageStats
             if (p.From == DamageType.Physical && attack is bool b) Gain(b ? p.AttackGain : p.SpellGain, p.From, p.To);
         }
 
+        if (Get(Stat.ConvertAllElementalDamageToChaos) != 0)
+            foreach (var type in Types)
+                if (DamageTypes.IsElemental(type)) conversion.AddGlobal(type, DamageType.Chaos, 100);
+
         // Non-chaos to chaos is a common wording (e.g. "gain 15% of non-chaos damage as extra chaos damage").
         int nonChaos = Get(Stat.NonChaosDamageToAddAsChaosDamagePct);
         if (nonChaos > 0)

@@ -178,7 +178,7 @@ public static partial class Game
         {
             g.BlockedAt = now;
             int linkedRecovery = protective
-                ? ScaledLinkStat(link!, Stat.BulwarkLinkGrantsRecoverXLifeOnBlock, LinkBuffPercent(player, g, currentPlayer)) : 0;
+                ? ScaledLinkStat(link!, Stat.BulwarkLinkGrantsRecoverXLifeOnBlock, LinkBuffPercent(player, g, link!, currentPlayer, now)) : 0;
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(name => effects[name]))
             {
                 long recovery = m.MaxLife * (long)effects[Stat.RecoverPctOfMaximumLifeOnBlock] / 100
@@ -231,7 +231,7 @@ public static partial class Game
                 prevented = Math.Clamp(DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
         }
         var rejuvenation = RejuvenationTotemAt(player, m.Walk.Position(now));
-        long damage = 0, nonChaos = 0;
+        long damage = 0, nonChaos = 0, damageAfterInterception = 0;
         int chaos = 0;
         var mitigated = DamagePacket.Empty;
         int interceptedPct = 0;
@@ -239,7 +239,7 @@ public static partial class Game
         long interceptedCarry = 0;
         if (link is { EffectId: "SoulLink" })
         {
-            long effect = LinkBuffPercent(player, g, currentPlayer);
+            long effect = LinkBuffPercent(player, g, link, currentPlayer, now);
             soulDamageTaken = SoulLinkDamageTaken(link, effect);
             interceptedPct = Math.Clamp(ScaledLinkStat(link, Stat.SoulLinkGrantsTakePctOfHitDamageFromSoulLinkSourceEnergyShieldBeforeYou,
                 effect), 0, 100);
@@ -310,6 +310,7 @@ public static partial class Game
             }
             if (source.Hostile && value > 0 && HasFrostShieldZones(player))
                 value = AbsorbFrostShield(player, m.Walk.Position(now), source.Walk.Position(now), value, now);
+            damageAfterInterception += value;
             damage += g.ShieldPool.Damage(value, isChaos && !chaosNoBypass, now);
         }
 
@@ -322,8 +323,9 @@ public static partial class Game
             else if (!MinionInstabilityLocked(player, g, now)) ShatteringIceGolemBurstLocked(player, g, now);
             return true;
         }
-        StealMapChargesLocked(player, attacker, source, g, now, random);
+        StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
         GainMonsterHitChargesLocked(player.Area, attacker, source, now, random);
+        LeechFromMonsterHit(source, now, damageAfterInterception);
         if (!elementalImmune)
             m.Ailments.Inflict(rolled, critical, m.MaxLife, now, n => n == Stat.NeverFreeze && attack.Ailments.NeverFreeze ? 1 : source.Effects[n], n => effects[n], random);
         if (EqualisingPercent(player, source) is > 0 and var equalising)

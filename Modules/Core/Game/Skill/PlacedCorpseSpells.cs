@@ -126,7 +126,8 @@ public static partial class Game
                 var contact = added.IsZero ? hit : ResolveHit(packet.Add(DamageType.Physical, added));
                 if (contact.IsZero) continue;
                 var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
-                    contact.Roll(rng, hitRolls.DamageExtraRolls), critical: false, attack: false, now, mods, penetration,
+                    contact.Roll(rng, hitRolls.DamageExtraRolls), critical: false, attack: false, now, mods,
+                    PenetrationAgainst(Player, id, now, penetration),
                     hitRolls.InvertsResistance(rng), rng, trapOrMine: device is not null, spell: false);
                 int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);
                 if (ApplyTypedMonsterHitLocked(Player, monster, damage, chaos,

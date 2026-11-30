@@ -6,15 +6,20 @@ using GameServer.Core.World;
 public readonly record struct AttackAccuracyProfile(int Rating, int MoreVsUnique = 0, int MoreInCloseRange = 0,
     bool CannotBeEvaded = false)
 {
+    public bool CannotBeEvadedVsBlinded { get; init; }
+
     public static AttackAccuracyProfile From(CharacterStats.Pools pools, IReadOnlyDictionary<uint, int> player,
         StatCatalog catalog, IReadOnlyDictionary<uint, int>? own = null,
         IReadOnlyDictionary<uint, int>? local = null)
     {
         bool Flag(uint key) => (player.GetValueOrDefault(key) != 0 || (own?.GetValueOrDefault(key) ?? 0) != 0);
-        return new(pools.Accuracy, pools.AccuracyMoreVsUniquePct, pools.AccuracyMoreInCloseRangePct,
+        return new AttackAccuracyProfile(pools.Accuracy, pools.AccuracyMoreVsUniquePct, pools.AccuracyMoreInCloseRangePct,
             // Resolute Technique: "Your hits can't be Evaded".
             Flag(Stat.GlobalAlwaysHit) || (local?.GetValueOrDefault(Stat.LocalAlwaysHit) ?? 0) != 0
-            || Flag(Stat.ResoluteTechnique));
+            || Flag(Stat.ResoluteTechnique))
+        {
+            CannotBeEvadedVsBlinded = Flag(Stat.HitsCannotBeEvadedVsBlindedEnemies),
+        };
     }
 
     public int Chance(int evasion, bool unique, bool close) => CannotBeEvaded ? 100

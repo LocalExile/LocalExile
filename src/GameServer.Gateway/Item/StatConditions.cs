@@ -187,11 +187,12 @@ public static class StatConditions
         || TrailingUnits.Any(unit => id.EndsWith(condition + unit, StringComparison.Ordinal));
 
     static bool IsRecipientRule(string statId) =>
-        // Resource and ailment rules consume these flags at the point where they apply.
+        // Damage, resource and ailment rules consume these stats at the point where they apply.
         statId is "energy_shield_leech_does_not_stop_on_full_energy_shield"
             or "energy_shield_leech_from_attacks_does_not_stop_on_full_energy_shield"
             or "minion_chance_to_deal_double_damage_while_on_full_life_%"
             or "minion_no_extra_bleed_damage_while_moving"
+            or "extra_damage_taken_from_crit_while_no_power_charges_+%"
             or "no_extra_bleed_damage_while_moving";
 
     static string? StateSuffix(string statId) =>
@@ -607,6 +608,7 @@ public static class StatConditions
     ];
 
     /// <summary>The recent-event keys <see cref="Subject.Recent"/> carries, as this class uses them.</summary>
+    public const string TakenFireHitDamage = "fire_hit_damage_taken";
     public const string HitEnemyWithWeapon = "hit_enemy_with_weapon";
     public const string HitUniqueEnemy = "hit_unique_enemy";
     public const string SummonedTotem = "summoned_totem";
@@ -672,8 +674,14 @@ public static class StatConditions
         };
     }
 
+    public const string MaximumFortification = "_while_at_maximum_fortification";
+
     static Func<Subject, State> ParseKnownCondition(string statId)
     {
+        // Willowgift's native stat name uses the generic Fortify suffix, but requires maximum Fortification.
+        if (statId == "attack_and_cast_speed_+%_while_you_have_fortify")
+            return static subject => subject.Flags is { } flags && flags.TryGetValue(MaximumFortification, out bool active)
+                ? active ? State.Holds : State.Fails : State.NotModelled;
         // Placed mines choose this modifier when they release their area damage. Keep the source available at placement.
         if (statId is "mine_area_damage_+%_if_detonated_mine_recently"
             or "local_display_trigger_level_x_smoke_cloud_on_trap_triggered"
@@ -935,7 +943,7 @@ public static class StatConditions
         : left is State.Holds || right is State.Holds ? State.Holds : State.None;
 
     static readonly System.Text.RegularExpressions.Regex RecentAmountId =
-        new(@"_per_(?:(?<unit>\d+)_)?(?<event>enemy_killed|mana_spent|warcry_used)_recently(?:_up_to_(?<cap>\d+)%)?$", System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"_per_(?:(?<unit>\d+)_)?(?<event>enemy_killed|mana_spent|warcry_used|fire_hit_damage_taken)_recently(?:_up_to_(?<cap>\d+)%)?$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     public static bool TryRecentAmount(string id, out string key, out long unit, out int? cap)
     {
@@ -952,6 +960,7 @@ public static class StatConditions
         {
             "enemy_killed" => KilledEnemy,
             "warcry_used" => UsedWarcry,
+            "fire_hit_damage_taken" => TakenFireHitDamage,
             _ => SpentMana,
         };
         return true;

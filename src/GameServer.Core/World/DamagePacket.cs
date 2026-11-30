@@ -202,16 +202,29 @@ public sealed class DamagePacket
     public DamagePacket Round() =>
         Select((_, range) => range.Round());
 
-    public DamagePacket Roll(Random random, int extraRolls = 0) => Roll(random, extraRolls, extraRolls);
+    public DamagePacket Roll(Random random, int extraRolls = 0) => Roll(random, extraRolls, null, 0);
 
-    public DamagePacket Roll(Random random, int extraRolls, int physicalExtraRolls)
+    public DamagePacket Roll(Random random, int extraRolls, int physicalExtraRolls) =>
+        Roll(random, extraRolls, DamageType.Physical, physicalExtraRolls);
+
+    public DamagePacket Roll(Random random, int extraRolls, DamageType? extraRollType, int typeExtraRolls) =>
+        Roll(random, extraRolls, extraRollType, typeExtraRolls, null, 0);
+
+    public DamagePacket Roll(Random random, int extraRolls, int physicalExtraRolls, int lightningExtraRolls) =>
+        Roll(random, extraRolls, DamageType.Physical, physicalExtraRolls, DamageType.Lightning, lightningExtraRolls);
+
+    DamagePacket Roll(Random random, int extraRolls, DamageType? extraRollType, int typeExtraRolls,
+        DamageType? secondType, int secondTypeRolls)
     {
+        int changed = extraRollType is DamageType type ? (int)type : -1;
+        int second = secondType is DamageType otherType ? (int)otherType : -1;
         var ranges = new DamageRange[5];
         var physicalOrigin = _physicalOrigin is null ? null : new DamageRange[5];
         for (int i = 0; i < ranges.Length; i++)
         {
             var range = _ranges[i];
-            int roll = range.Roll(random, i == (int)DamageType.Physical ? physicalExtraRolls : extraRolls);
+            int count = i == changed ? typeExtraRolls : i == second ? secondTypeRolls : extraRolls;
+            int roll = range.Roll(random, count);
             ranges[i] = new(roll, roll);
             if (physicalOrigin is null || _physicalOrigin![i].IsZero) continue;
             var physical = _physicalOrigin[i];
@@ -294,6 +307,16 @@ public sealed class DamageConversion
                 $"{from} cannot be gained as {to}; the conversion order is physical → lightning → cold → fire → chaos");
         _gain[(int)from, (int)to] = _gain[(int)from, (int)to] + percent;
         return this;
+    }
+
+    public DamageConversion WithAdditionalGain(DamageType from, DamageType to, int percent)
+    {
+        if (percent <= 0) return this;
+        var result = new DamageConversion();
+        Array.Copy(_global, result._global, _global.Length);
+        Array.Copy(_skill, result._skill, _skill.Length);
+        Array.Copy(_gain, result._gain, _gain.Length);
+        return result.AddGain(from, to, percent);
     }
 
     /// <summary>The raw skill + global conversion for a pair, before the 100% cap.</summary>

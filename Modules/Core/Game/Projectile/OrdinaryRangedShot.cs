@@ -38,13 +38,17 @@ public sealed record OrdinaryRangedShot(DamagePacket Hit, int Accuracy, int Crit
         { ImpaleSettings = impale,
             Leech = LeechSources.From(name => (int)Math.Clamp((long)Get(name) + Own(name), int.MinValue, int.MaxValue),
                 attack: true, name => weapon.LocalSources?.GetValueOrDefault(name) ?? 0),
-            AccuracyProfile = new(accuracy,
+            AccuracyProfile = new AttackAccuracyProfile(accuracy,
                 Get(Stat.AccuracyRatingPlusPctFinalVsUniqueEnemiesFromMastery),
                 Get(Stat.AccuracyRatingPlusPctFinalVsEnemiesInCloseRangeFromMastery),
                 Get(Stat.GlobalAlwaysHit) != 0 || Own(Stat.GlobalAlwaysHit) != 0
-                    || (weapon.LocalSources?.GetValueOrDefault(Stat.LocalAlwaysHit) ?? 0) != 0),
+                    || (weapon.LocalSources?.GetValueOrDefault(Stat.LocalAlwaysHit) ?? 0) != 0)
+            {
+                CannotBeEvadedVsBlinded = Get(Stat.HitsCannotBeEvadedVsBlindedEnemies) != 0
+                    || Own(Stat.HitsCannotBeEvadedVsBlindedEnemies) != 0,
+            },
             Penetration = global::Penetration.Of(character, catalog, attack: true, own, weapon.LocalSources),
-            ResistanceMods = Game.HitResistMods(character, own) };
+            ResistanceMods = Game.HitResistMods(character, own, weapon.LocalSources) };
 
         int Own(uint key) => own.GetValueOrDefault(key);
     }
