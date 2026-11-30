@@ -41,12 +41,7 @@ public static partial class Game
     // primary: the use's first target; once-per-use grants (the Frenzy gem) come only from it. skillStats: the used
     // skill's stats with its supports' (Power Charge on Critical); without them the gem's own.
     public static void ChargesOnHit(Player player, SpawnedMonster m, bool critical, bool spell, int effect = -1, int level = 1,
-        int quality = 0, bool? melee = null, bool primary = true, IReadOnlyDictionary<uint, int>? skillStats = null) =>
-        ChargesOnHit(player, m, critical, spell, null, effect, level, quality, melee, primary, skillStats);
-
-    internal static void ChargesOnHit(Player player, SpawnedMonster m, bool critical, bool spell,
-        IReadOnlyDictionary<uint, int>? playerStats, int effect = -1, int level = 1, int quality = 0,
-        bool? melee = null, bool primary = true, IReadOnlyDictionary<uint, int>? skillStats = null)
+        int quality = 0, bool? melee = null, bool primary = true, IReadOnlyDictionary<uint, int>? skillStats = null)
     {
         if (critical)
             TryGainElusiveLocked(player, critical: true, kill: false, ProjectileWorldTime(player),
@@ -75,7 +70,7 @@ public static partial class Game
             skill, Killed: m.Dead || m.Life == 0, Primary: primary, Frozen: facts.Frozen, Bleeding: facts.Bleeding, Marked: facts.Marked,
             SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned) { NoArmour = facts.NoArmour });
         CurseCharges(player, m, death: false, now);
-        PlayerGrantsNearbyChargesLocked(player, kill: false, now, playerStats);
+        PlayerGrantsNearbyChargesLocked(player, kill: false, now);
     }
 
     // The player died (PlayerDied): every gained charge goes now, not at the ticker's next step, which a pause holds back.
@@ -153,7 +148,7 @@ public static partial class Game
         if (RandomRolls.Chance(stats.GetValueOrDefault(Stat.EnergyShieldRechargesOnKillPct), 100, AreaRng(player)))
             player.EnergyShield.StartRecharge(AreaTime(player), stats.GetValueOrDefault);
         CurseCharges(player, m, death: true, now);
-        PlayerGrantsNearbyChargesLocked(player, kill: true, now, stats);
+        PlayerGrantsNearbyChargesLocked(player, kill: true, now);
     }
 
     static void RecordPlayerMonsterKill(Player player, SpawnedMonster monster, double now)

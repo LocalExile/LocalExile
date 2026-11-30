@@ -458,10 +458,9 @@ public sealed class CombatCacheTests
     }
 
     [Fact]
-    public void Charges_on_hit_and_kill_preserve_nearby_grants_without_rebuilding_sources_when_solo_or_given_stats()
+    public void Charges_on_hit_and_kill_use_current_equipment_and_skip_source_rebuilds_when_solo_or_cached()
     {
-        // 1. Off-frame solo ChargesOnHit (same shape as PerfBench's sweep probe) must not rebuild CharacterStatSources
-        //    and must stay near baseline allocation (~1 KB/call, not ~39 KB/call).
+        // PerfBench's off-frame sweep probe hits a monster while the player is alone.
         using (var f = new TriggeredSummonTests.Fixture())
         {
             var player = f.Player;
@@ -503,13 +502,17 @@ public sealed class CombatCacheTests
             Assert.Equal(0, sourceCalls);
             Assert.InRange(bytesPerCall, 0, 6 * 1024);
 
-            // 2. With a nearby living minion and party peer present, passing playerStats avoids StatSourceValues even
-            //    off-frame, and both hit and kill nearby-charge grants still reach minions and party peers (not owner).
             var minionMonster = new SpawnedMonster("minion", new(105, 100, 0), 60, 8, 1000) { Hostile = false };
             var minionDef = new GolemCatalog.Definition(-1, "test", "Zombie", "test", 0, [], false, false, false);
             var minion = new GolemState.Golem(0x4100, minionMonster, minionDef, 0);
             player.Area.Monsters[minion.Id] = minionMonster;
             player.Summons.Fighters[minion.Id] = minion;
+            grantNearby = true;
+            Game.ChargesOnHit(player, target, false, false);
+            Assert.Equal(1, minion.CombatCharges!.Held(ChargeType.Frenzy));
+            Assert.Equal(1, minion.CombatCharges.Held(ChargeType.Endurance));
+            grantNearby = false;
+            minion.CombatCharges = null;
 
             var ally = new Player(player.Layout, 2, 2)
             {
@@ -528,20 +531,18 @@ public sealed class CombatCacheTests
             player.PlayerUpdatesState = updates;
             try
             {
-                var emptyStats = new Dictionary<uint, int>();
                 sourceCalls = 0;
-                Game.ChargesOnHit(player, target, false, true, emptyStats, nova.Effect, nova.Level, nova.Quality);
-                Assert.Equal(0, sourceCalls);
+                Game.ChargesOnHit(player, target, false, true, nova.Effect, nova.Level, nova.Quality);
+                Assert.Equal(1, sourceCalls);
                 Assert.Null(minion.CombatCharges);
 
-                // In-frame with nearby-ally stats active and passed via playerStats: grants hit & kill charges with 0 rebuilds.
+                // Both the ally and the minion receive charges from the current frame's cached item stats.
                 grantNearby = true;
                 Assert.True(player.PlayerUpdatesWorker.TryStart(player, updates.Rules, null, updates, out updates.Generation));
                 Game.StepPlayerStats(player);
-                var activeStats = Game.PlayerStatValues(player);
 
                 sourceCalls = 0;
-                Game.ChargesOnHit(player, target, false, true, activeStats, nova.Effect, nova.Level, nova.Quality);
+                Game.ChargesOnHit(player, target, false, true, nova.Effect, nova.Level, nova.Quality);
                 Assert.Equal(0, sourceCalls);
                 Assert.Equal(1, minion.CombatCharges!.Held(ChargeType.Frenzy));
                 Assert.Equal(1, minion.CombatCharges.Held(ChargeType.Endurance));
@@ -562,6 +563,30 @@ public sealed class CombatCacheTests
                 Game.ChargesOf(ally).Step(2, _ => 0, () => default, alive: true, moving: false, inTown: false, new Random(1));
                 Assert.Equal(1, ally.PlayerChargeState.Held(ChargeType.Power));
                 Assert.Equal(1, ally.PlayerChargeState.Held(ChargeType.Frenzy));
+
+                // A projectile can hit and kill after a weapon swap but before the next stats phase.
+                // Use Victario's Charity's two modifiers at 100% so both outcomes are deterministic.
+                grantNearby = false;
+                var shield = ItemCatalog.Create(Program.Items.Find("Splintered Tower Shield")!) with
+                {
+                    Mods = [new(ModSection.Explicit, Program.Items.Mods.ById("GrantAlliesFrenzyChargeOnHitUnique__1")!.Hash, [100]),
+                        new(ModSection.Explicit, Program.Items.Mods.ById("GrantAlliesPowerChargeOnKillUnique__1")!.Hash, [100])],
+                };
+                var items = Game.ItemsOf(player);
+                items.Put(PlayerInventories.Offhand2, new(2, 0, 0, shield));
+                foreach (bool shieldNowActive in new[] { true, false })
+                {
+                    Game.StepPlayerStats(player);
+                    var previousStats = Game.CharacterPlayerStats(player);
+                    Assert.Equal(shieldNowActive ? 0 : 100, previousStats.GetValueOrDefault(Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct));
+                    items.SwapWeaponSets();
+                    minion.CombatCharges = null;
+                    Game.ChargesOnHit(player, target, false, true);
+                    Game.ChargesOnKill(player, target);
+                    int expected = shieldNowActive ? 1 : 0;
+                    Assert.Equal((expected, expected), (minion.CombatCharges?.Held(ChargeType.Frenzy) ?? 0,
+                        minion.CombatCharges?.Held(ChargeType.Power) ?? 0));
+                }
             }
             finally
             {
@@ -570,34 +595,6 @@ public sealed class CombatCacheTests
                 player.Instance.Presence.RemovePlayer(player.Id);
                 PlayerInventories.Forget(ally.Character.Name!);
             }
-        }
-
-        // 3. Off-frame ChargesOnHit omitting playerStats still grants nearby charges when recipients exist.
-        using (var f = new TriggeredSummonTests.Fixture())
-        {
-            var player = f.Player;
-            player.Clock.Stop();
-            player.Walk.Teleport(100, 100, 0);
-            var target = new SpawnedMonster("target", new(110, 100, 0), 0, 0, 1_000_000) { Hostile = true };
-            var minionMonster = new SpawnedMonster("minion", new(105, 100, 0), 60, 8, 1000) { Hostile = false };
-            var minion = new GolemState.Golem(0x4101, minionMonster,
-                new GolemCatalog.Definition(-1, "test", "Zombie", "test", 0, [], false, false, false), 0);
-            player.Area.Monsters[minion.Id] = minionMonster;
-            player.Summons.Fighters[minion.Id] = minion;
-
-            using var hook = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
-            {
-                if (ReferenceEquals(owner, player))
-                {
-                    values[Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct] = 100;
-                    values[Stat.ChanceToGrantEnduranceChargeToNearbyAlliesOnHitPct] = 100;
-                }
-                return values;
-            });
-
-            Game.ChargesOnHit(player, target, false, false);
-            Assert.Equal(1, minion.CombatCharges!.Held(ChargeType.Frenzy));
-            Assert.Equal(1, minion.CombatCharges.Held(ChargeType.Endurance));
         }
     }
 }

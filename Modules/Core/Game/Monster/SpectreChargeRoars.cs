@@ -43,26 +43,25 @@ public static partial class Game
     // The native on-hit/on-kill modifier rows describe allies within four metres.
     const int NearbyChargeRadius = 40;
 
-    static bool HasLivingUtilityFighter(Player player)
+    static bool HasLivingFighter(Dictionary<uint, GolemState.Golem> fighters)
     {
-        foreach (var g in player.Golems.All.Values)
-            if (!g.Monster.Dead && g.Monster.Life > 0) return true;
-        foreach (var g in player.Summons.Fighters.Values)
-            if (!g.Monster.Dead && g.Monster.Life > 0) return true;
-        foreach (var g in player.Reservations.Fighters.Values)
-            if (!g.Monster.Dead && g.Monster.Life > 0) return true;
+        foreach (var fighter in fighters.Values)
+            if (!fighter.Monster.Dead && fighter.Monster.Life > 0) return true;
         return false;
     }
 
     static bool HasNearbyChargeRecipients(Player player) =>
-        HasLivingUtilityFighter(player) || player.Instance.PlayersExcept(player.Id).Length > 0;
+        HasLivingFighter(player.Golems.All) || HasLivingFighter(player.Summons.Fighters)
+        || HasLivingFighter(player.Reservations.Fighters) || player.Instance.PlayersExcept(player.Id).Length > 0;
 
-    static void PlayerGrantsNearbyChargesLocked(Player player, bool kill, double now,
-        IReadOnlyDictionary<uint, int>? playerStats = null)
+    static void PlayerGrantsNearbyChargesLocked(Player player, bool kill, double now)
     {
-        // Off-frame callers without playerStats skip a ~38 KB CharacterStatSources rebuild when nobody else can receive.
-        if (playerStats is null && !HasNearbyChargeRecipients(player)) return;
-        var stats = playerStats ?? StatSourceValues(player);
+        var stats = CurrentFrameStatSources(player);
+        if (stats is null)
+        {
+            if (!HasNearbyChargeRecipients(player)) return;
+            stats = CharacterStatSources(player).Stats;
+        }
         uint first = kill ? Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct : Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct;
         uint second = kill ? Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnKillPct : Stat.ChanceToGrantEnduranceChargeToNearbyAlliesOnHitPct;
         int firstChance = GolemStat(stats, first);

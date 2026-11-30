@@ -709,7 +709,6 @@ public static partial class Game
             string igniteLog = "", bleedLog = "";
             StunHit stun;
             SpawnedMonster.NativeKnockback? nativeKnockback = null;
-            IReadOnlyDictionary<uint, int> playerStats;
             using (ProjectileMutation(player))
             {
                 if (m.Life == 0) return true;
@@ -722,7 +721,7 @@ public static partial class Game
                 using var contactStats = new PlayerStatScope(player, fresh: true);
                 // Settle Rage at accepted contact before this hit's gain. It is a final multiplier on the attack packet,
                 // never on an existing impale bonus or on generic damage/DoT.
-                playerStats = CharacterPlayerStats(player);
+                var playerStats = CharacterPlayerStats(player);
                 long defaultExertedAccuracy = ExertedAttackAccuracyIncrease(defaultTotalWarcries, playerStats, ownPenetration);
                 var accuracy = AttackAccuracyProfile.From(player.Pools, playerStats, Stats, ownPenetration, weapon.LocalSources)
                     with { Rating = HandAccuracy(player, hand, playerStats, defaultExertedAccuracy) };
@@ -911,7 +910,7 @@ public static partial class Game
                 if (player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
                 if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, at);
             }
-            ChargesOnHit(player, m, critical, spell: false, playerStats, primary: !primaryCharged);
+            ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
             primaryCharged = true;
             if (critical) _ = GainFlaskChargesOnCrit(player);   // the hit landed
             if (critical) await MaybeCreateProfaneGround(player, target);
@@ -5476,7 +5475,7 @@ public static partial class Game
                     {
                         if (ownerContact)
                         {
-                            ChargesOnHit(player, m, critical, spell, playerStats, gem.Effect, gem.Level, gem.Quality, primary: !primaryChargeUsed, skillStats: skillStats);
+                            ChargesOnHit(player, m, critical, spell, gem.Effect, gem.Level, gem.Quality, primary: !primaryChargeUsed, skillStats: skillStats);
                             primaryChargeUsed = true;
                         }
                         if (reflected.Count > 0 && playerStats is not null)
@@ -5506,7 +5505,7 @@ public static partial class Game
                     knockback: nativeKnockback);
                 await SendDotBuff(player, ignited, igniteLog);
                 await SendDotBuff(player, bled, bleedLog);
-                ChargesOnHit(player, m, critical, spell, playerStats, gem.Effect, gem.Level, gem.Quality, primary: !primaryChargeUsed, skillStats: skillStats);
+                ChargesOnHit(player, m, critical, spell, gem.Effect, gem.Level, gem.Quality, primary: !primaryChargeUsed, skillStats: skillStats);
                 primaryChargeUsed = true;
             }
         }

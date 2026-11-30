@@ -21,18 +21,15 @@ else that needs the lock waits behind it.
   `RuleTable` so it empties with the module; (3) take the equipment and the active items the caller already has
   instead of reading them again; (4) do not call `CharacterStatSources` to find out whether the character has the
   feature's item when the lookup that is running can hand that over.
-- **`StatSourceValues(player)` inside stat steps and hot combat paths**: `StatSourceValues(player)` only reuses
-  `frame.Outputs.Sources` when `!StatGraph.InRule && frame.ByFrame`; inside any `PlayerStatSteps.cs` step
-  (`StatGraph.InRule == true`) or in off-frame callers (`PerfBench`, tests), it rebuilds `CharacterStatSources(player)`
-  (~38 KB per call) and skips `StatGraph` read tracking. Inside `PlayerStatSteps.cs` and helpers reachable from it
-  (`PlayerAccuracy`, `PlayerEvasion`, `PlayerBlindValue`, `SyncRadiantFaithPools`), pass the in-scope `StatMap` instead
-  of falling back to `StatSourceValues(player)`. On per-hit, per-kill, and per-tick helpers (`ChargesOnHit`,
-  `ChargesOnKill`, sweeps, projectile contacts), propagate the caller's `playerStats` dictionary and short-circuit cheap
-  guards (no eligible recipients, dead actor, inactive state) before calling `StatSourceValues(player)`.
-- **The guards** in `tests/GameServer.Gateway.Tests/CombatCacheTests.cs` check deterministic `CharacterStatSources`
-  rebuild counts and allocation budgets across `CharacterPlayerStats`, incremental `StepPlayerStats` runs
-  (`ClassAttributes`, `Blind`, `Recovery`, `Auras`), and off-frame `ChargesOnHit` calls. Raise a budget only with
-  before/after `PerfBench` allocation measurements (`stats`, `sweep`, `statflips`).
+- **Stat rules** read their inputs through the rule's `StatMap` so the graph can rerun them when an input changes.
+  A `StatSourceValues` call inside a rule or outside frame updates rebuilds `CharacterStatSources` (about 38 KB in
+  `PerfBench`). Between rules the frame's raw sources can be reused while the inventory and its revision match.
+  An in-flight projectile can hit after a shield swap and before the next stats phase. Nearby charge grants use the
+  current equipment and skip rebuilding its sources when there is nobody to receive a charge.
+- **Regression checks.** `A_stat_sources_lookup_with_nothing_changed_sums_no_item_mods` verifies that an unchanged
+  item lookup calls `ItemModStats.Sum` zero times and stays within its allocation budget. `CombatCacheTests` also
+  covers stat-rule rebuild counts, solo hit allocations, and charge grants across a weapon swap. Changes to an
+  allocation budget need before/after `PerfBench` measurements (`stats`, `sweep`, `statflips`).
 - **Measure a change to player stat building before and after**: compare deterministic allocations with
   `PerfBench` (`stats`, `sweep`, `statflips` in Release), and for live CPU run `live.ps1 -Release` with
   `Game_TRACE=lag,latency`, a minute of fighting on each build, and the Gateway log's `stat-builds=N/s=P%cpu`
