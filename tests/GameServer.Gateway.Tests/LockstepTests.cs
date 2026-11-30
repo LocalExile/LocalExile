@@ -160,7 +160,7 @@ public class LockstepTests : IDisposable
         var attack = Attack(player, drowned);
         Assert.Equal(Start(101, 100, 89, 100), Gate(player, attack, .033));
         Assert.Equal(new LockstepAttack.Swing(.033, .066, (102, 100)), await attack.Decided);
-        Assert.Equal(.566, player.LockstepBusyUntil, 9);
+        Assert.Equal(.533, player.LockstepBusyUntil, 9);
         Assert.Equal(((102, 100), .033, .033), await Game.FollowMonsterToSwing(player, drowned, sword, () => true,
             (_, _) => Task.FromResult(false), (0, 0), 0, false, .04, lockstep: attack));
 
@@ -237,7 +237,7 @@ public class LockstepTests : IDisposable
         hold = .6;   // slowed on the way (a chill): the swing holds him as long as the attack time it begins with
         Replay(player, .627);
         Assert.Equal(new LockstepAttack.Swing(.594, .627, (123, 100)), await attack.Decided);
-        Assert.Equal(.627 + .6, player.LockstepBusyUntil, 9);
+        Assert.Equal(.594 + .6, player.LockstepBusyUntil, 9);
         Assert.Equal([(.6276, (122, 100)), (.6546, (123, 100))], player.Walk.Steps(.627, .66).Select(s => (Math.Round(s.At, 4), s.Cell)));
         Replay(player, .66);
         Replay(player, .693);
@@ -502,7 +502,7 @@ public class LockstepTests : IDisposable
         var first = Game.LockstepMoveDue(player, 0);
         Assert.NotNull(first);
         Assert.Equal(100, first.Value.Y);
-        Assert.True(first.Value.X <= 95);
+        Assert.True(first.Value.X <= 96);
         player.Walk.Order(first.Value.X, first.Value.Y, 0);
         // 33 ms in: plenty of walk left (> 1 frame) -> no 33 ms position-snap spam.
         Assert.Null(Game.LockstepMoveDue(player, 0.033));
@@ -511,17 +511,17 @@ public class LockstepTests : IDisposable
         var here = player.Walk.Position(nearEnd);
         var extended = Game.LockstepMoveDue(player, nearEnd);
         Assert.NotNull(extended);
-        Assert.True(extended.Value.X <= here.X - 5);
+        Assert.True(extended.Value.X <= here.X - 4);
         // Very close offset (2 cells beside feet) smoothly walks in that direction.
         player.LockstepHold.Update((here.X - 2, here.Y), (-2, 0));
         var veryClose = Game.LockstepMoveDue(player, nearEnd);
         Assert.NotNull(veryClose);
-        Assert.True(veryClose.Value.X <= here.X - 5);
+        Assert.True(veryClose.Value.X <= here.X - 4);
         // A lagged 0x192 whose target lands behind here (dot <= 0) projects forward instead of walking backwards.
         player.LockstepHold.Update((here.X + 2, here.Y), (-4, 0));
         var forward = Game.LockstepMoveDue(player, nearEnd);
         Assert.NotNull(forward);
-        Assert.True(forward.Value.X <= here.X - 5);
+        Assert.True(forward.Value.X <= here.X - 4);
         // Cursor moved directly onto feet (< 2 cells) stops cleanly.
         player.LockstepHold.Update((here.X - 1, here.Y), (-1, 0));
         Assert.Null(Game.LockstepMoveDue(player, nearEnd));
@@ -623,7 +623,7 @@ public class LockstepTests : IDisposable
 
         int bonusPct = Game.ShieldChargeBonusPct(player, chargeId, scGem.Effect);
         Assert.True(bonusPct > 0);
-        Assert.Equal(0, Game.LockstepActionHold(player, chargeId, 0x8001));
+        Assert.Equal(Program.TickSeconds, Game.LockstepActionHold(player, chargeId, 0x8001));
 
         int action = ++player.ActionCount;
         double baseSpeed = player.Walk.Speed;

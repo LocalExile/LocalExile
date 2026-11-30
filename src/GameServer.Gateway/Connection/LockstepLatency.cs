@@ -10,7 +10,7 @@ using System.Diagnostics;
 public sealed class LockstepLatency
 {
     public const double Lost = 1000;
-    public const int Window = 16, Enough = 8;
+    public const int Window = 6, Enough = 4;
 
     readonly Queue<double> _samples = new();
 
@@ -30,9 +30,20 @@ public sealed class LockstepLatency
         }
     }
 
-    /// <summary>The lowest round trip of the window.</summary>
+    /// <summary>The lowest round trip of the window; partial windows containing only lost probes return NaN so a single
+    /// dropped probe never poisons the estimate to <see cref="Lost"/>.</summary>
     public double Lowest
     {
-        get { lock (_samples) return _samples.Count == 0 ? double.NaN : _samples.Min(); }
+        get
+        {
+            lock (_samples)
+            {
+                if (_samples.Count == 0) return double.NaN;
+                double min = double.PositiveInfinity;
+                foreach (double sample in _samples)
+                    if (sample < min) min = sample;
+                return min >= Lost && _samples.Count < Window ? double.NaN : min;
+            }
+        }
     }
 }

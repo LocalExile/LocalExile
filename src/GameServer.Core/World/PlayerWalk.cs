@@ -136,18 +136,29 @@ public sealed class PlayerWalk
     /// entered, in order, as <see cref="Position"/> reports them. A hold delays them.</summary>
     public List<(double At, (int X, int Y) Cell)> Steps(double from, double to)
     {
-        var steps = new List<(double, (int, int))>();
-        foreach (var s in _segments)
+        var steps = new List<(double At, (int X, int Y) Cell)>();
+        Steps(from, to, steps);
+        return steps;
+    }
+
+    /// <summary>Zero-allocation overload of <see cref="Steps(double, double)"/>: clears <paramref name="output"/> and
+    /// appends due steps in (<paramref name="from"/>, <paramref name="to"/>].</summary>
+    public void Steps(double from, double to, List<(double At, (int X, int Y) Cell)> output)
+    {
+        output.Clear();
+        var segments = _segments;
+        if (segments.Count == 0 || segments[^1].End <= from) return;
+        for (int i = 0; i < segments.Count; i++)
         {
+            var s = segments[i];
             if (s.End <= from) continue;
             for (int k = 1; k <= s.Cells.Length; k++)
             {
                 double at = s.T0 + k * (double)s.Step;
-                if (at > to) return steps;
-                if (at > from) steps.Add((at, s.Cells[k - 1]));
+                if (at > to) return;
+                if (at > from) output.Add((at, s.Cells[k - 1]));
             }
         }
-        return steps;
     }
 
     /// <summary>Ends the walk before its step at <paramref name="at"/> (a time from <see cref="Steps"/>): the client found
@@ -155,14 +166,15 @@ public sealed class PlayerWalk
     /// 0x141e82310). The steps before stay, so a position asked for an earlier time is still the walked cell.</summary>
     public void StopAt(double at)
     {
-        var here = At(at - 1e-9, out _);
-        _facing = PathFacing(at - 1e-9);
+        double before = at - 1e-9;
+        var here = At(before, out _);
+        _facing = PathFacing(before);
         var kept = new List<Segment>();
         foreach (var s in _segments)
         {
-            if (s.End < at - 1e-9) { kept.Add(s); continue; }
-            int k = (int)Math.Round((at - s.T0) / s.Step);
-            if (k > 1) kept.Add(s with { Cells = s.Cells[..(k - 1)] });
+            if (before >= s.End) { kept.Add(s); continue; }
+            int done = Math.Min(s.Cells.Length, (int)Math.Max(0, (before - s.T0) / s.Step));
+            if (done > 0) kept.Add(done == s.Cells.Length ? s : s with { Cells = s.Cells[..done] });
             break;
         }
         _rest = here;
@@ -302,7 +314,7 @@ public sealed class PlayerWalk
         var end = _segments[last].Cells[^1];
         if (end == here) return;
         float step = StepTime(here, end);
-        double start = now < left.T0 ? left.T0 : now - fraction * step;
+        double start = now < left.T0 ? left.T0 : left.Joined ? now : now - fraction * step;
         var walk = new List<Segment>(_segments.Count - last) { new(here, ClientPathfinder.LineRest(here, end), start, step) };
         for (int j = last + 1; j < _segments.Count; j++)
         {
@@ -718,6 +730,7 @@ public sealed class PlayerWalk
     /// time, not at the walking speed.</summary>
     public void Slide(int x, int y, double seconds, double now)
     {
+        now = Frame(now);
         var here = At(now, out _);
         var cells = ClientPathfinder.LineRest(here, (x, y));
         if (cells.Length == 0 || seconds <= 0)
@@ -796,17 +809,20 @@ public sealed class PlayerWalk
             }
         }
         if (due == 0) return walk;
+        float minGap = Math.Max(float.Epsilon, (float)(Math.BitIncrement(now) - now));
+        while (now + (double)minGap <= now) minGap = MathF.BitIncrement(minGap);
         float gap;
         if (FrameOf?.Invoke(now) is { } frame)
         {
             if (frame.End <= now) return walk;
             gap = (float)((Math.Min(next, frame.End) - now) / (due + 1));
+            if (!(gap > 0f) || now + (double)gap <= now) gap = minGap;
         }
         else
         {
             // With no known client frame, retain the continuous clock. Due steps belong just after the order, so its
             // origin stays put and the collision pass sees every step. Use clock precision, not an invented tick delay.
-            gap = Math.Max(float.Epsilon, (float)(Math.BitIncrement(now) - now));
+            gap = minGap;
         }
         var placed = new List<Segment>();
         int before = 0;

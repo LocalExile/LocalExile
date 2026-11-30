@@ -35,18 +35,40 @@ public static partial class Game
         return [];
     }
 
-    // The stats whose arrival makes the client lay a walking actor's piece again (0x141ea3840) or change its
-    // Pathfinding::GetSpeed (0x141e827a0): movement_velocity_+%, virtual_action_speed_+%, movement_velocity_cap and 0x7b5.
-    static readonly uint[] WalkRelayStats = [Stat.MovementVelocityPlusPct, Stat.VirtualActionSpeedPlusPct, Stat.MovementVelocityCap, 0x7b5];
-
-    // A player stats message (S→C 0x1b3) written for an area's player (AreaStats.Written). The client sets
-    // each stat it lists and tells the stat's listeners whether the value changed or not; for a movement stat the Actor
-    // runs its active MoveTo's piece again from the cell the player stands on at the newly published speed. ApplyMovementSpeedAt
-    // reads the published AreaStats values and calls Walk.SetSpeed(speed, frame.Start), which both updates the speed on
-    // the exact frame 0x1b3 reaches the client and relays the active walk segment.
+    // A stats message (S→C 0x1b3) written for an area's entity (AreaStats.Written). The client sets each stat it lists
+    // and tells the stat's listeners whether the value changed or not; for a movement stat (0x141ea3840 / 0x141e827a0:
+    // movement_velocity_+%, virtual_action_speed_+%, movement_velocity_cap and 0x7b5) the Actor runs its active MoveTo's
+    // piece again from the cell the actor stands on at the newly published speed.
     static void RelayWalkForStats(GameArea area, uint id, IReadOnlyList<(uint Key, int Value)> stats)
     {
-        if (!stats.Any(s => Array.IndexOf(WalkRelayStats, s.Key) >= 0)) return;
+        bool hasWalkStat = false;
+        for (int i = 0; i < stats.Count; i++)
+        {
+            uint key = stats[i].Key;
+            if (key is Stat.MovementVelocityPlusPct or Stat.VirtualActionSpeedPlusPct or Stat.MovementVelocityCap or 0x7b5)
+            {
+                hasWalkStat = true;
+                break;
+            }
+        }
+        if (!hasWalkStat) return;
+        if (area.Monsters.TryGetValue(id, out var monster))
+        {
+            double frameStart = area.Time;
+            foreach (var player in InGame.Keys)
+            {
+                if (!ReferenceEquals(player.Frames.Area, area)) continue;
+                if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame)
+                {
+                    frameStart = frame.Start;
+                    StepWalkers(player, frameStart);
+                    break;
+                }
+            }
+            if (monster.Walk.Moving(frameStart))
+                monster.Walk.Relay(frameStart);
+            return;
+        }
         foreach (var player in InGame.Keys)
         {
             if (player.Id != id || !ReferenceEquals(player.Frames.Area, area)) continue;
