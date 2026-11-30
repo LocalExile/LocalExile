@@ -43,6 +43,9 @@ public sealed partial class Connection(Player player)
     public readonly HashSet<int> StashTabsSent = [];
     public readonly HashSet<int> GuildStashTabsSent = [];
     public readonly HashSet<int> TradeStashTabsSent = [];
+    public readonly HashSet<int> StashTabViewsLoaded = [];
+    public readonly HashSet<int> GuildStashTabViewsLoaded = [];
+    public readonly HashSet<int> TradeStashTabViewsLoaded = [];
     // The area transitions created on this instance's client (ids), and those a script showed before their quest flag
     // (Game.TransitionShown).
     public HashSet<uint> ShownTransitions = [];

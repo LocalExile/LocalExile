@@ -587,13 +587,22 @@ public partial class Program
         Func<bool>? still = null, Func<byte[]?>? atGate = null, string? sync = null)
     {
         // In the area's frame a message about an entity goes to every client in the area, the sender's too, at the frame's end.
-        if (player.Area.Owned && player.Connection.WorldOutput.Started && EntityMessage(atGate is null ? bytes : null) is not false)
+        // Player-private world messages (such as S→C 0x0084 NPC Talk) also go into the frame (only: player) so they stay
+        // strictly ordered behind queued 0x02bc quest/league-flag updates instead of overtaking them on the socket.
+        if (player.Area.Owned && player.Connection.WorldOutput.Started
+            && (EntityMessage(atGate is null ? bytes : null) is not false || PlayerWorldMessage(atGate is null ? bytes : null) is not false))
         {
             var performance = sync is not null ? MetricsFor(player.Connection.Session.Ciphers) : null;
             if (performance is not null && !performance.SyncReady(sync!, SyncPublishMilliseconds)) return Task.CompletedTask;
             if (still is not null && !still()) return Task.CompletedTask;
             if (atGate is not null) bytes = atGate() ?? [];
             if (bytes.Length == 0) return Task.CompletedTask;
+            if (PlayerWorldMessage(bytes) is true)
+            {
+                performance?.SyncPublished(sync!);
+                ToArea(player, bytes, log, only: player);
+                return Task.CompletedTask;
+            }
             if (EntityMessage(bytes) is true)
             {
                 performance?.SyncPublished(sync!);
@@ -606,10 +615,17 @@ public partial class Program
             : Task.CompletedTask;
     }
 
+    /// <summary>Whether a message is a player-private world-group message that must preserve order with <see cref="AreaDelta"/>
+    /// world records (such as <c>0x02bc</c> quest/league flags) without broadcasting to other players in the area.</summary>
+    static bool? PlayerWorldMessage(byte[]? bytes) => bytes is null ? null
+        : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is InstanceNpcs.TalkId;
+
     /// <summary>Whether a message is about one entity (null: not known yet, its bytes are made at the gate).</summary>
     static bool? EntityMessage(byte[]? bytes) => bytes is null ? null : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is
         InstanceProtocol.ActionStartedId or 0x1ac or InstanceProtocol.ActionTargetId or InstanceProtocol.ActionHitId
         or InstanceProtocol.InstantActionId or InstanceProtocol.AnimationUpdateId or InstanceProtocol.ActorAnimationId
+        or InstanceProtocol.AnimatedSwapRowId or InstanceProtocol.AnimatedSwapPathId or InstanceProtocol.AnimatedSpeedId
+        or InstanceNpcs.ConversationId
         or InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId or InstanceEntities.StatsUpdateId or InstanceProtocol.TeleportId or InstanceProtocol.MoveToId
         or InstanceProtocol.EnterWakeZoneId or InstanceProtocol.LeaveWakeZoneId
         or InstanceEntities.CreateObjectId or InstanceProtocol.RemoveObjectId;
