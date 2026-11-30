@@ -129,7 +129,7 @@ public static class SacredGrove
     public static bool IsActivePause(Player player) =>
         player.Instance is { } instance && Areas.TryGetValue(instance, out var area) && area.Running;
     static readonly RuleTable<Player, HashSet<uint>> Presented = new();
-    // Rulesets "HarvestRules" (row 105): the client's Harvest ruleset, created by S→C 0x1f.
+    // Rulesets "HarvestRules" (row 105): the client's Harvest ruleset, listed in the area header (0x1d).
     static byte? HarvestRules;
     static string Refusal = "You cannot perform that action while a Harvest encounter is in progress.";
 
@@ -321,12 +321,24 @@ public static class SacredGrove
 
     static void Keep(Player player, Grove grove) => player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(grove);
 
+    /// <summary>Whether this instance has a grove: the prepared layout carries a HarvestEncounter (or memory-line)
+    /// record, or the whole area is the Overgrown Grove, and the area runs on a map run. The same guard <see cref="Load"/>
+    /// uses, so the header (0x1d) and Enter read the same answer.</summary>
+    static bool HasGrove(Player player) =>
+        player.Instance is not null && player.Layout.Level is { } level && (GroveRecords(level).Any() || WholeArea(player, level))
+        && MapRunOf(player) is not null;
+
+    /// <summary>The header's (0x1d) answer for this player: row 105 when the instance has a grove, else no opinion.</summary>
+    public static (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player) =>
+        HarvestRules is byte rules && HasGrove(player) ? (rules, null) : null;
+
     /// <summary>The instance's grove, built on first entry or restored from its saved state (after a module reload);
     /// null on a layout without one. Call under no gate.</summary>
     static async Task<Area?> Load(Player player)
     {
-        if (player.Instance is null || player.Layout.Level is not { } level || !GroveRecords(level).Any() && !WholeArea(player, level)
-            || MapRunOf(player) is not { } run) return null;
+        // The grove plan is the header's answer too: read it instead of re-deciding, so the header and Enter
+        // can never disagree. MapRunOf is still read here for the run (Build needs run.Area.Level).
+        if (player.Instance is null || !HasGrove(player) || MapRunOf(player) is not { } run) return null;
         var area = Areas.GetOrCreateValue(player.Instance);
         if (area.Grove is not null) return area;
         await area.Gate.WaitAsync();
@@ -399,10 +411,10 @@ public static class SacredGrove
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HarvestOshabiIntroduced))
             await SetLeagueQuestFlags(player, [Quests.League.HarvestOshabiIntroduced]);
         // The client's HarvestRules ruleset must exist before an Extractor turns targetable: its label looks the ruleset up
-        // once and the client crashes without it (live 2026-11-18).
+        // once and the client crashes without it (live 2026-11-18). The ruleset now comes from the header (0x1d row 105),
+        // as the official does, so Enter sends only the snapshot.
         if (HarvestRules is byte rules)
         {
-            await Send(player, InstanceProtocol.AddRuleset(rules), $"0x001f ruleset HarvestRules (row {rules})");
             await Send(player, InstanceHarvest.HarvestRulesSnapshot(area.Running, rules),
                 $"0x02c9 HarvestRules snapshot (inProgress={area.Running})");
         }
