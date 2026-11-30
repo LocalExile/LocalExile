@@ -851,6 +851,7 @@ public static class AreaPopulation
                 notes.Add($"named mini-boss pack {miniPack.Id} at {at}");
             }
         }
+        bool mapArea = ServerLevels.IsMapArea(area.AreaId);
         foreach (var request in additionalPacks ?? [])
         {
             int placed = 0, first = spawns.Count;
@@ -863,7 +864,7 @@ public static class AreaPopulation
                         || centres.AnyNear(c) || scatterable is not null && !scatterable(c.X, c.Y)) continue;
                     var pack = choices[rng.Next(choices.Count)];
                     int before = spawns.Count;
-                    AddPack(spawns, taken, ReachableMember, c, pack, RollRarity(rng.Next(100), ServerLevels.IsMapArea(area.AreaId)), true, rng, spawnable, packSize: request.Size, packId: nextPackId++);
+                    AddPack(spawns, taken, ReachableMember, c, pack, RollRarity(rng.Next(100), mapArea), true, rng, spawnable, packSize: request.Size, packId: nextPackId++);
                     if (spawns.Count == before) continue;
                     centres.Add(c);
                     placed++;
@@ -876,7 +877,8 @@ public static class AreaPopulation
             * SystemSettings.Default.MonsterPackDensityMultiplier * area.Density);
         // Room packs consume only the ordinary budget. Explicit additional packs still stand even when the rooms
         // already exceed that budget.
-        wanted = Math.Max(0, wanted - roomPlaced) + scale.ExtraNormal + scale.ExtraMagic + scale.ExtraRare;
+        wanted = Math.Max(0, wanted - roomPlaced)
+            + Math.Max(0, scale.ExtraNormal) + Math.Max(0, scale.ExtraMagic) + Math.Max(0, scale.ExtraRare);
         if (wanted <= 0) { notes.Add($"{roomPlaced} room pack point(s) place the area's packs"); return spawns; }
         var plans = new List<((int X, int Y) At, PackCatalog.Pack Pack)>();
         bool hasGroundFilter = grounds is not null && packs.Any(p => p.Pack.RequiredGrounds.Count > 0 || p.Pack.ExcludedGrounds.Count > 0);
@@ -908,15 +910,15 @@ public static class AreaPopulation
         {
             // Rarity per pack: rare (one rare member), magic (all members) or normal; at least MinRares rares, and in a map
             // at least a quarter of the packs [ESTIMATE], so an unlucky roll still has a map's density of rares.
-            bool mapArea = ServerLevels.IsMapArea(area.AreaId);
             rarities = plans.Select(_ => RollRarity(rng.Next(100), mapArea)).ToList();
             int minRares = Math.Min(mapArea ? Math.Max(MinRares, plans.Count / 4) : MinRares, plans.Count);
-            for (int i = 0; rarities.Count(r => r == MonsterRarity.Rare) < minRares && i < 1000; i++)
-                rarities[rng.Next(plans.Count)] = MonsterRarity.Rare;
+            int rareCount = rarities.Count(r => r == MonsterRarity.Rare);
+            if (rareCount < minRares)
+                RaiseRandomToRare(rarities, minRares - rareCount, rng);
             int baseRares = rarities.Count(r => r == MonsterRarity.Rare);
             int baseMagics = rarities.Count(r => r == MonsterRarity.Magic);
-            int extraRarePromotes = scale.ExtraRare + (int)Math.Round(Math.Max(baseRares, 1) * scale.RareIncrease / 100.0);
-            int extraMagicPromotes = scale.ExtraMagic + (int)Math.Round(Math.Max(baseMagics, 1) * scale.MagicIncrease / 100.0);
+            int extraRarePromotes = PromotionCount(scale.ExtraRare, baseRares, scale.RareIncrease, plans.Count);
+            int extraMagicPromotes = PromotionCount(scale.ExtraMagic, baseMagics, scale.MagicIncrease, plans.Count);
             // A map's "increased number of rare/magic monsters" scales the packs of that rarity it rolled. Magic first, then
             // rare, so neither undoes the other.
             Promote(rarities, MonsterRarity.Magic, extraMagicPromotes);
@@ -1182,6 +1184,39 @@ public static class AreaPopulation
         int rare = (int)Math.Round(map ? SystemSettings.Default.MapPackRareChancePct : SystemSettings.Default.CampaignPackRareChancePct, MidpointRounding.AwayFromZero);
         int magic = (int)Math.Round(map ? SystemSettings.Default.MapPackMagicChancePct : SystemSettings.Default.CampaignPackMagicChancePct, MidpointRounding.AwayFromZero);
         return roll < rare ? MonsterRarity.Rare : roll < rare + magic ? MonsterRarity.Magic : MonsterRarity.Normal;
+    }
+
+    static void RaiseRandomToRare(List<MonsterRarity> rarities, int needed, Random rng)
+    {
+        // Promote random normal packs first so the rare floor preserves magic packs while it can, without replacement.
+        var normals = new List<int>(rarities.Count);
+        var magics = new List<int>(rarities.Count);
+        for (int i = 0; i < rarities.Count; i++)
+        {
+            if (rarities[i] == MonsterRarity.Normal) normals.Add(i);
+            else if (rarities[i] == MonsterRarity.Magic) magics.Add(i);
+        }
+        void Pick(List<int> pool)
+        {
+            while (needed > 0 && pool.Count > 0)
+            {
+                int i = rng.Next(pool.Count);
+                rarities[pool[i]] = MonsterRarity.Rare;
+                pool[i] = pool[^1];
+                pool.RemoveAt(pool.Count - 1);
+                needed--;
+            }
+        }
+        Pick(normals);
+        Pick(magics);
+    }
+
+    static int PromotionCount(int extra, int baseCount, int increasePct, int limit)
+    {
+        double added = Math.Max(0, extra);
+        if (increasePct > 0)
+            added += Math.Round(Math.Max(baseCount, 1) * (double)increasePct / 100.0, MidpointRounding.AwayFromZero);
+        return (int)Math.Min(added, Math.Max(0, limit));
     }
 
     static PackCatalog.Pack PickPack(List<(PackCatalog.Pack Pack, int Weight)> packs, Random rng)

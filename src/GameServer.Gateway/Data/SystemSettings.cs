@@ -241,7 +241,9 @@ public sealed class SystemSettings
             || key.Equals("drop_campaign_card_chance_pct", StringComparison.OrdinalIgnoreCase)
             || key.Equals("drop_divine_vessel_chance_pct", StringComparison.OrdinalIgnoreCase)
             || key.Equals("campaign_pack_magic_chance_pct", StringComparison.OrdinalIgnoreCase)
-            || key.Equals("campaign_pack_rare_chance_pct", StringComparison.OrdinalIgnoreCase))
+            || key.Equals("campaign_pack_rare_chance_pct", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("map_pack_magic_chance_pct", StringComparison.OrdinalIgnoreCase)
+            || key.Equals("map_pack_rare_chance_pct", StringComparison.OrdinalIgnoreCase))
         {
             if (!double.IsFinite(value) || value < 0 || value > 100)
                 error = $"{key} is a number 0..100";
