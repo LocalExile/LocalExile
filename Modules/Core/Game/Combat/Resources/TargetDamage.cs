@@ -31,9 +31,9 @@ public static partial class Game
         || get(Stat.TinctureApplied) != 0 && get(TinctureDamageVsLowLife) != 0;
 
     internal static bool ProjectileTargetChangesDamage(SpiderDamageSource source, bool blinded, int webs, bool ignited,
-        bool bleeding, bool lowLife, bool maimed, TargetContact contact)
+        bool bleeding, bool lowLife, bool maimed, TargetContact contact, TargetStateEffects targetEffects = default)
     {
-        if (contact != default) return true;
+        if (contact != default || targetEffects.HasDamageModifiers) return true;
         if (!source.HasTargetConditions) return false;
         int Get(uint key) => source.Stats.GetValueOrDefault(key);
         bool attack = source.Attack && !source.Secondary;
@@ -55,7 +55,15 @@ public static partial class Game
     static bool HasConditionalHitDamage(SupportedHitInputs inputs) => HasLowLifeDamage(inputs.Get)
         || inputs.Melee && inputs.Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0
         || inputs.Attack && !inputs.Secondary && inputs.Get(Stat.AttackDamagePlusPctVsMaimedEnemies) != 0
-        || HasContactDamage(inputs.Get);
+        || HasContactDamage(inputs.Get)
+        || TargetStateModifiers.HasAnyHitModifier(inputs.Get, inputs.WeaponStats);
+
+    internal static TargetStateSnapshot TargetStateSnapshotLocked(Player player, uint targetId, SpawnedMonster target,
+        double at, bool blinded, bool nearby = false) =>
+        TargetStateSnapshot.From(target, at, player.Id, blinded: blinded,
+            burning: BurningTarget(player, target, at),
+            nearby: nearby,
+            onConsecratedGround: EnemyOnConsecratedGround(player, targetId));
 
     static bool InCloseRange(Player player, SpawnedMonster target, double at) =>
         TargetAccuracy.InCloseRange(Dist(player.Walk.Position(at), target.Walk.Position(at)));

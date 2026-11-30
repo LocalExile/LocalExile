@@ -6,6 +6,7 @@ using GameServer.Core.World;
 public readonly record struct AttackAccuracyProfile(int Rating, int MoreVsUnique = 0, int MoreInCloseRange = 0,
     bool CannotBeEvaded = false)
 {
+    public int MoreVsMarked { get; init; }
     public bool CannotBeEvadedVsBlinded { get; init; }
 
     public static AttackAccuracyProfile From(CharacterStats.Pools pools, IReadOnlyDictionary<uint, int> player,
@@ -18,11 +19,15 @@ public readonly record struct AttackAccuracyProfile(int Rating, int MoreVsUnique
             Flag(Stat.GlobalAlwaysHit) || (local?.GetValueOrDefault(Stat.LocalAlwaysHit) ?? 0) != 0
             || Flag(Stat.ResoluteTechnique))
         {
+            MoreVsMarked = TargetStateModifiers.MarkedAccuracyMorePct(player, own),
             CannotBeEvadedVsBlinded = Flag(Stat.HitsCannotBeEvadedVsBlindedEnemies),
         };
     }
 
-    public int Chance(int evasion, bool unique, bool close) => CannotBeEvaded ? 100
+    public int Chance(int evasion, bool unique, bool close) => Chance(evasion, unique, close, marked: false, blinded: false);
+
+    public int Chance(int evasion, bool unique, bool close, bool marked, bool blinded = false) =>
+        CannotBeEvaded || (CannotBeEvadedVsBlinded && blinded) ? 100
         : DamageModel.AccuracyHitChance(evasion,
-            TargetAccuracy.AgainstTarget(Rating, MoreVsUnique, MoreInCloseRange, unique, close));
+            TargetAccuracy.AgainstTarget(Rating, MoreVsUnique, MoreInCloseRange, unique, close, marked ? MoreVsMarked : 0));
 }

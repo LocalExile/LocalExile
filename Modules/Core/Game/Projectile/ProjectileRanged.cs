@@ -128,7 +128,8 @@ public static partial class Game
                 HasTargetConditions = damagePerChain != 0 || damagePerPierce != 0
                     || HasSpiderDamage(Get) || HasLowLifeDamage(Get) || HasTypedTargetDamage(Get)
                     || HasContactDamage(Get) || HasLocalTargetDamage(sourceWeapon.LocalSources)
-                    || Get(Stat.AttackDamagePlusPctVsMaimedEnemies) != 0,
+                    || Get(Stat.AttackDamagePlusPctVsMaimedEnemies) != 0
+                    || TargetStateModifiers.HasAnyHitModifier(Get, sourceWeapon.LocalSources),
                 ProjectileAttackHitIncrease = (long)SupportedAttackDamage.HitModifiers(sourceWeapon, Get, handAccuracy)(Stat.ProjectileDamagePlusPct)
                     - Get(Stat.ProjectileDamagePlusPct),
             },

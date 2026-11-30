@@ -144,6 +144,8 @@ public static partial class Game
                 && player.RecentEvents.Happened(StatConditions.ConsumedCorpse, now))
                 AddTo(stats, SkillArea.BaseIncreased, corpseArea);
             AddPlayerNecromancerCorpseAuras(player, stats, now);
+            DynamicScalingStats.ApplyElementalConflux(stats);
+            if (DynamicScalingStats.ApplyCorpseStats(player, stats, now)) StatsChangeIn(0.5);
             if (GetIn(stats, Stat.LifeRegenerationPctPerMinuteIfPlayerMinionDiedRecently) is int minionDiedRegen and not 0
                 && player.RecentEvents.Happened(StatConditions.OwnedMinionDied, now))
                 AddTo(stats, Stat.LifeRegenerationRatePerMinutePct, minionDiedRegen);
@@ -335,6 +337,7 @@ public static partial class Game
                 GetIn(stats, Stat.IncreaseCritChanceByLowestOfStrOrInt));
             if (attributeCritical != 0)
                 AddTo(stats, Stat.CriticalStrikeChancePlusPct, attributeCritical);
+            DynamicScalingStats.ApplyAttributeAndPoolStats(stats, player.Pools.Ward);
         });
         // The overcapped lightning resistance's increased crit (PoolsFor derived it once into Pools): the spell consumers read
         // the raw increased stats here (SpellCriticalStrike), while the attack and panel chances already fold the same value

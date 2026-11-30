@@ -49,6 +49,18 @@ public static partial class Game
             : GainFlaskCharges(player, (_, _) => charges, "Alchemist's Mark"));
     }
 
+    static void NonUniqueFlaskChargeOnHitLocked(Player player, SpawnedMonster target,
+        IReadOnlyDictionary<uint, int>? playerStats, double now)
+    {
+        if (player.PlayerLife == 0 || target is not { Hostile: true, Invulnerable: false }
+            || target.Rarity == GameServer.Core.Protocol.Instance.MonsterRarity.Unique || now < player.NonUniqueFlaskChargeReadyAt) return;
+        int charges = (playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.FlasksGainXChargesOnHitOncePerSecondVsNonUnique);
+        if (charges <= 0) return;
+        player.NonUniqueFlaskChargeReadyAt = now + 1;
+        ProjectilesFor(player).EnqueueLater(() => player.Closed || player.LeavingArea ? Task.CompletedTask
+            : GainFlaskCharges(player, (_, _) => charges, "non-unique hit"));
+    }
+
     static void AlchemistGroundOnAilmentLocked(Player player, SpawnedMonster target, DamageType type, double now)
     {
         bool fire = type == DamageType.Fire;

@@ -770,6 +770,38 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Pride's more Physical Damage taken, ramped by the time this monster has stayed in the aura (EnemyDebuffsTick).
     public double PrideSince = double.NaN;
     public double PridePhysicalMore;
+    // Cumulative time rare/unique enemies have spent in each player's Presence (War of Attrition).
+    Dictionary<uint, (double EnteredAt, double Accumulated)>? presenceTimers;
+    public int PresenceSecondsAt(uint playerId, double now)
+    {
+        if (presenceTimers is null) return 0;
+        if (playerId != 0)
+            return presenceTimers.TryGetValue(playerId, out var t) ? ElapsedSeconds(t, now) : 0;
+        int max = 0;
+        foreach (var t in presenceTimers.Values)
+            max = Math.Max(max, ElapsedSeconds(t, now));
+        return max;
+    }
+    public void StepPresence(uint playerId, double now, bool inPresence)
+    {
+        if (playerId == 0) return;
+        if (presenceTimers is null)
+        {
+            if (!inPresence) return;
+            presenceTimers = [];
+        }
+        if (presenceTimers.TryGetValue(playerId, out var current))
+        {
+            bool wasIn = !double.IsNaN(current.EnteredAt);
+            if (wasIn == inPresence) return;
+            if (inPresence) presenceTimers[playerId] = (now, current.Accumulated);
+            else presenceTimers[playerId] = (double.NaN, current.Accumulated + Math.Max(0, now - current.EnteredAt));
+        }
+        else if (inPresence)
+            presenceTimers[playerId] = (now, 0);
+    }
+    static int ElapsedSeconds((double EnteredAt, double Accumulated) t, double now) =>
+        (int)Math.Floor(t.Accumulated + (double.IsNaN(t.EnteredAt) ? 0 : Math.Max(0, now - t.EnteredAt)));
     // Fleeing (MonsterFlee): from a hit's roll until its walk to the flee point ends; FleeTo is the point until the AI
     // orders that walk.
     public bool Fleeing;
@@ -1689,6 +1721,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public double StationarySince = double.NegativeInfinity;
     public bool OnBurningGround;
     public bool InCausticCloud;
+    public double NonUniqueFlaskChargeReadyAt = double.NegativeInfinity;
     /// <summary>The degeneration on the player from what is around them (a trial's trap, an encounter's pool, a ground or a
     /// debuff), points a second, energy shield first: StartResourceRecovery deals the total, and while any runs the client is
     /// sent no recovery rates to predict a rise with. In the area's frame.</summary>

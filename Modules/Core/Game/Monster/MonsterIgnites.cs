@@ -260,14 +260,20 @@ public static partial class Game
     /// main-hand rows from the weapon's raw packet and the character's conversion.</summary>
     public static MonsterIgnites.Settings DefaultAttackIgnite(Player player, IReadOnlyDictionary<uint, int> playerStats,
         SkillCatalog.Unarmed? weapon = null, long additionalIncreased = 0, DamageConversion? conversion = null,
-        int? accuracy = null)
+        int? accuracy = null, TargetStateEffects targetEffects = default)
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         var sourceWeapon = weapon ?? WeaponFor(player);
-        var context = new AilmentPanelStats.Context("main_hand", Spell: false, Melee: true) { WeaponStats = sourceWeapon.LocalSources };
-        var raw = SupportedAttackDamage.Raw(sourceWeapon, Get, new(accuracy ?? PlayerAccuracy(player, playerStats)), melee: true);
-        var damageConversion = conversion ?? SupportedAttackDamage.WithWeaponGains(
-            DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get);
+        var context = new AilmentPanelStats.Context("main_hand", Spell: false, Melee: true)
+        {
+            WeaponStats = sourceWeapon.LocalSources,
+            TargetIncreases = targetEffects.AilmentIncreases,
+        };
+        var raw = targetEffects.AddBaseTo(
+            SupportedAttackDamage.Raw(sourceWeapon, Get, new(accuracy ?? PlayerAccuracy(player, playerStats)), melee: true),
+            1.0);
+        var damageConversion = targetEffects.ApplyConversionGain(conversion ?? SupportedAttackDamage.WithWeaponGains(
+            DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get));
         var rows = AilmentPanelStats.Compute(context, raw, damageConversion, Get, additionalIncreased);
         return WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, damageConversion, Get, Get, additionalIncreased, player: player),
             playerStats, null, spell: false, "main_hand");
@@ -293,6 +299,22 @@ public static partial class Game
         if (target.Invulnerable) return null;
         if (settings.ChilledTarget is { } chilled && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
             settings = settings.WithRanges(chilled);
+        if (playerIgnite && target.HasCurses && target.Curses.HasActive(now))
+        {
+            var stats = StatSourceValues(player);
+            int extraChance = stats.GetValueOrDefault(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies);
+            int igniteVsCursed = stats.GetValueOrDefault(Stat.IgniteDamageAgainstCursedEnemiesPlusPct);
+            if (extraChance != 0)
+                settings = settings with { Chance = ActorScale.Saturate((long)settings.Chance + extraChance) };
+            if (igniteVsCursed != 0)
+            {
+                long baseIncreased = 100L;
+                foreach (uint key in IgniteIncreases)
+                    baseIncreased += stats.GetValueOrDefault(key);
+                if (baseIncreased > 0)
+                    settings = settings.ScaleDamage(Math.Max(0, (baseIncreased + igniteVsCursed) / (double)baseIncreased));
+            }
+        }
         var e = target.Mods.Effects;
         settings = settings with
         {

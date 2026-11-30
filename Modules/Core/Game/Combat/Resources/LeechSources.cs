@@ -12,7 +12,13 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
     public int InstantLeechPerEnemyPower { get; init; }
     public int LifeOnBlindedHit { get; init; }
     public int LifeLeechVsBleeding { get; init; }
+    public int LifeLeechVsShocked { get; init; }
+    public int LifeLeechVsChilled { get; init; }
+    public int EnergyShieldLeechVsFrozen { get; init; }
+    public int LifeLeechVsMaimed { get; init; }
     public int LifeLeechVsCursed { get; init; }
+    public int ManaLeechVsPoisoned { get; init; }
+    public int EnergyShieldLeechFromSpellPerCurse { get; init; }
     public int LifeOnBleedingHit { get; init; }
     public int LifeOnIgnitedHit { get; init; }
     public (int Life, int Mana) GainOnCursedAttackHit { get; init; }
@@ -70,8 +76,14 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
             InstantLeechPerEnemyPower = attack ? Local(Stat.HitsHaveLeechPctIsInstantPerMonsterPower) : 0,
             LifeOnBlindedHit = attack ? Math.Max(0, Local(Stat.LocalLifeGainPerTargetVsBlindedEnemies)) : 0,
             LifeLeechVsBleeding = attack ? Math.Max(0, get(Stat.LifeLeechFromAttackDamagePermyriadVsBleedingEnemies)) : 0,
-            LifeOnBleedingHit = Math.Max(0, get(Stat.LifeGainedOnBleedingEnemyHit)),
+            LifeLeechVsShocked = Math.Max(0, get(Stat.BaseLifeLeechPermyriadVsShockedEnemies)),
+            LifeLeechVsChilled = attack ? Math.Max(0, get(Stat.BaseLifeLeechFromAttackDamagePermyriadVsChilledEnemies)) : 0,
+            EnergyShieldLeechVsFrozen = Math.Max(0, get(Stat.EnergyShieldLeechPermyriadVsFrozenEnemies)),
+            LifeLeechVsMaimed = attack ? Math.Max(0, get(Stat.LifeLeechFromAttackDamagePermyriadVsMaimedEnemies)) : 0,
             LifeLeechVsCursed = Math.Max(0, get(Stat.LifeLeechPermyriadVsCursedEnemies)),
+            ManaLeechVsPoisoned = attack ? Math.Max(0, get(Stat.ManaLeechFromAttackDamagePermyriadVsPoisonedEnemies)) : 0,
+            EnergyShieldLeechFromSpellPerCurse = !attack ? Math.Max(0, get(Stat.EnergyShieldLeechFromSpellDamagePermyriadPerCurseOnEnemy)) : 0,
+            LifeOnBleedingHit = Math.Max(0, get(Stat.LifeGainedOnBleedingEnemyHit)),
             LifeOnIgnitedHit = attack ? Math.Max(0, get(Stat.LifeGainOnIgnitedEnemyHit)) : 0,
             GainOnCursedAttackHit = attack ? (Positive(get(Stat.LifeGainedOnAttackHitVsCursedEnemies)),
                 Positive(get(Stat.ManaGainedOnAttackHitVsCursedEnemies))) : default,
@@ -82,12 +94,25 @@ public sealed record LeechSources(DamagePacket Life, DamagePacket Mana, DamagePa
 
     // Preserve the existing whole direct-hit total while retaining its post-mitigation type proportions.
     // Impale reflection and damage over time never enter this method. Overkill is still damage dealt by the hit.
-    public (double Life, double Mana, double EnergyShield) Amounts(DamagePacket taken, int directDamage)
+    public (double Life, double Mana, double EnergyShield) Amounts(DamagePacket taken, int directDamage) =>
+        Amounts(taken, directDamage, 0, 0, 0);
+
+    public (double Life, double Mana, double EnergyShield) Amounts(DamagePacket taken, int directDamage,
+        long extraLife, long extraMana, long extraEnergyShield)
     {
         if (directDamage <= 0 || taken.MinTotal <= 0) return default;
         double scale = directDamage / taken.MinTotal / 10_000;
-        double Amount(DamagePacket coefficients) => taken.Components.Sum(c => c.Range.Min * coefficients[c.Type].Min) * scale;
-        return (Amount(Life), Amount(Mana), Amount(EnergyShield));
+        double Amount(DamagePacket coefficients, long extra)
+        {
+            double sum = 0;
+            foreach (var type in DamageTypes.ConversionOrder)
+            {
+                double val = taken[type].Min;
+                if (val > 0) sum += val * (coefficients[type].Min + extra);
+            }
+            return sum * scale;
+        }
+        return (Amount(Life, extraLife), Amount(Mana, extraMana), Amount(EnergyShield, extraEnergyShield));
     }
 
     /// <summary>The Life leeched from the hit's overkill: what it deals beyond <paramref name="targetLife"/>.</summary>

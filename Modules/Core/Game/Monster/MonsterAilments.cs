@@ -562,7 +562,25 @@ public static partial class Game
             ? HighestElementalDamageTaken(m, mitigated, now) : null;
         int witherAgainstCursed = ActorScale.Saturate((long)Player(Stat.WitheredOnHitChancePctVsCursedEnemies)
             + Skill(Stat.WitheredOnHitChancePctVsCursedEnemies));
-        bool preCursed = witherAgainstCursed != 0 && m.HasCurses && m.Curses.HasActive(now);
+        bool preCursed = m.HasCurses && m.Curses.HasActive(now);
+        long sapChilling = (long)Player(Stat.ChanceToSapPctVsEnemiesInChillingAreas)
+            + Skill(Stat.ChanceToSapPctVsEnemiesInChillingAreas);
+        long coldSnapSap = (long)Player(Stat.CreepingFrostColdSnapChanceToSapPctVsEnemiesInChillingAreas)
+            + Skill(Stat.CreepingFrostColdSnapChanceToSapPctVsEnemiesInChillingAreas);
+        long extraSapChance = 0;
+        if ((sapChilling != 0 || coldSnapSap != 0)
+            && (ProjectileSession.OnChillingDamageGround(player.Area, m, now)
+                || InFlaskGround(player, FlaskGrounds.Kind.ChilledGround, targetId)))
+        {
+            extraSapChance = sapChilling;
+            if (coldSnapSap != 0)
+            {
+                int effect = sourceEffect >= 0 ? sourceEffect : sourceSkill != 0 ? SupportedSkill(player, sourceSkill).Effect : -1;
+                if (effect >= 0 && SkillsFor(player).EffectId(effect) is { } effectId
+                    && (IsColdSnap(effectId) || IsCreepingFrost(effectId)))
+                    extraSapChance += coldSnapSap;
+            }
+        }
         HitSummonsOnHitLocked(player, m, skill, sourceSkill, now, random);
         if (playerHit) QueueLivingLightningLocked(player, targetId, m, sourceSkill, skill, mitigated, now);
         if (playerHit && !spell && skill is not null && GolemStat(skill, Stat.HolyStrikeAnimatesOwnersMainHandWeapon) != 0)
@@ -640,7 +658,13 @@ public static partial class Game
             OnslaughtOnHitLocked(player, now, critical && (ownHit ?? playerHit)
                 ? playerStats.GetValueOrDefault(Stat.OnslaughtOnCritDurationMs) : 0);
         if (playerHit && m.Hostile && m.Rarity == MonsterRarity.Unique)
+        {
             player.RecentEvents.Record(StatConditions.HitUniqueEnemy, now);
+            int surgeVsUnique = ActorScale.Saturate((long)Player(Stat.GainArcaneSurgeOnHitVsUniqueEnemyPctChance)
+                + Skill(Stat.GainArcaneSurgeOnHitVsUniqueEnemyPctChance));
+            if (surgeVsUnique > 0 && RandomRolls.Chance(surgeVsUnique, 100, random))
+                GainArcaneSurgeLocked(player, now);
+        }
         if (playerHit && spell) ArcaneSurgeOnSpellHitLocked(player, playerStats, now, random);
         // "on Critical Strike against Marked Unique Enemy" (Loyalty Tattoo of Rakiata).
         if (playerHit && critical) LoyaltyCritVsMarkedUniqueLocked(player, m, playerStats);
@@ -686,10 +710,19 @@ public static partial class Game
                 _ => 0,
             };
             if (effect != 0) value = ActorScale.Saturate(value + effect);
+            long cursedAilmentChance = preCursed
+                ? (long)Player(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies)
+                    + Skill(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies)
+                : 0;
             if (name == Stat.ChanceToShockPct)
-                value = ActorScale.Saturate((long)value + frozenShock + extraShockChance + galvanic.Chance);
+                value = ActorScale.Saturate((long)value + frozenShock + extraShockChance + galvanic.Chance + cursedAilmentChance);
             if (name == Stat.VirtualShockDurationPlusPct)
                 value = ActorScale.Saturate((long)value + galvanic.Duration);
+            if (preCursed && name == Stat.VirtualFreezeDurationPlusPct)
+                value = ActorScale.Saturate((long)value + Player(Stat.FreezeDurationAgainstCursedEnemiesPlusPct)
+                    + Skill(Stat.FreezeDurationAgainstCursedEnemiesPlusPct));
+            if (extraSapChance != 0 && name == Stat.ChanceToInflictSappedPct)
+                value = ActorScale.Saturate((long)value + extraSapChance);
             if (playerAilmentOwned && name is Stat.VirtualChillDurationPlusPct or Stat.VirtualFreezeDurationPlusPct
                 or Stat.VirtualShockDurationPlusPct or Stat.VirtualScorchDurationPlusPct
                 or Stat.VirtualFrostburnDurationPlusPct or Stat.VirtualSapDurationPlusPct)
@@ -711,7 +744,8 @@ public static partial class Game
                         value = ActorScale.Saturate((long)value + unapplied);
                 }
             }
-            if (name == Stat.ChanceToFreezePct) value = ActorScale.Saturate((long)value + projectileFreezeChance);
+            if (name == Stat.ChanceToFreezePct)
+                value = ActorScale.Saturate((long)value + projectileFreezeChance + cursedAilmentChance);
             if (!tinctureWeapon) return value;
             return name switch
             {
@@ -791,7 +825,11 @@ public static partial class Game
                 CaptureEquippedHitExplosionLocked(m, playerStats);
             // Shatter (wiki Shatter, Freeze): a non-unique monster a hit kills while frozen, the killing hit's own freeze
             // included, leaves no corpse, so nothing spreads from it and the kill's shock has nothing to land on.
-            if (m.Rarity != MonsterRarity.Unique && m.Ailments.Magnitude(Kind.Freeze, now) > 0)
+            bool shatterByState = (Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
+                    && m.Bleeds.IgnitedAt(now)
+                || (Player(Stat.ShatterOnKillVsPoisonedEnemies) != 0 || Skill(Stat.ShatterOnKillVsPoisonedEnemies) != 0)
+                    && m.Poisons.Stacks(now) > 0;
+            if (m.Rarity != MonsterRarity.Unique && (m.Ailments.Magnitude(Kind.Freeze, now) > 0 || shatterByState))
             {
                 m.Ailments.Shatter();
                 m.RuleAilments.Clear();
@@ -886,7 +924,7 @@ public static partial class Game
                 };
         }
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
-                poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned))
+                poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed))
         {
             player.Area.ActivePoisonMonsters.Add(targetId);
             if (owned) AlchemistGroundOnAilmentLocked(player, m, DamageType.Chaos, now);

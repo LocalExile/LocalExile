@@ -108,14 +108,21 @@ public static partial class Game
     /// <summary>The default melee attack's bleed, from the rows <see cref="DefaultAttackIgnite"/> reads.</summary>
     public static MonsterIgnites.Settings DefaultAttackBleed(Player player, IReadOnlyDictionary<uint, int> playerStats,
         SkillCatalog.Unarmed? weapon = null, long additionalIncreased = 0, DamageConversion? conversion = null,
-        int? accuracy = null)
+        int? accuracy = null, TargetStateEffects targetEffects = default)
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         var sourceWeapon = weapon ?? WeaponFor(player);
-        return BleedSettings(AilmentPanelStats.Compute(new("main_hand", Spell: false, Melee: true) { WeaponStats = sourceWeapon.LocalSources },
+        var raw = targetEffects.AddBaseTo(
             SupportedAttackDamage.Raw(sourceWeapon, Get, new(accuracy ?? PlayerAccuracy(player, playerStats)), melee: true),
-            conversion ?? SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get),
-            Get, additionalIncreased),
+            1.0);
+        var damageConversion = targetEffects.ApplyConversionGain(conversion ?? SupportedAttackDamage.WithWeaponGains(
+            DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get));
+        return BleedSettings(AilmentPanelStats.Compute(new("main_hand", Spell: false, Melee: true)
+            {
+                WeaponStats = sourceWeapon.LocalSources,
+                TargetIncreases = targetEffects.AilmentIncreases,
+            },
+            raw, damageConversion, Get, additionalIncreased),
             "main_hand", Get, sourceWeapon.LocalSources, melee: true, bow: false, player: player);
     }
 
@@ -143,8 +150,59 @@ public static partial class Game
             target.Bleeds.Aggravate();
         if (settings.Seconds <= 0 || settings.OnlyFromCrit && !critical
             || (critical ? settings.CriticalMax : settings.Max) <= 0) return null;
+        long extraChance = 0;
+        if (playerOwned)
+        {
+            var stats = StatSourceValues(player);
+            bool cursed = target.HasCurses && target.Curses.HasActive(now);
+            bool maimed = target.MaimedUntil > now;
+            int poisonStacks = target.Poisons.Stacks(now);
+            if (cursed)
+            {
+                if (stats.GetValueOrDefault(Stat.AttacksCauseBleedingVsCursedEnemies) != 0)
+                    extraChance = 100;
+                else
+                    extraChance = 25L * stats.GetValueOrDefault(Stat.AttacksChanceToBleed25PctVsCursedEnemies);
+            }
+            if (maimed || poisonStacks > 0)
+            {
+                long vsInc = (maimed ? (long)stats.GetValueOrDefault(Stat.BleedingDamagePlusPctVsMaimedEnemies) : 0)
+                    + (poisonStacks > 0 ? stats.GetValueOrDefault(Stat.BleedingDamagePlusPctVsPoisonedEnemies) : 0);
+                double scale = 1;
+                if (vsInc != 0)
+                {
+                    long baseInc = 100L + stats.GetValueOrDefault(Stat.DamagePlusPct)
+                        + stats.GetValueOrDefault(Stat.OnWeaponGlobalDamagePlusPct)
+                        + stats.GetValueOrDefault(Stat.DamageOverTimePlusPct)
+                        + stats.GetValueOrDefault(Stat.PhysicalDamagePlusPct)
+                        + stats.GetValueOrDefault(Stat.PhysicalDamageOverTimePlusPct)
+                        + stats.GetValueOrDefault(Stat.BleedingDamagePlusPct)
+                        + stats.GetValueOrDefault(Stat.BaseAilmentDamagePlusPct)
+                        + stats.GetValueOrDefault(Stat.AttackAilmentDamagePlusPct);
+                    if (baseInc > 0)
+                        scale *= Math.Max(0, (baseInc + vsInc) / (double)baseInc);
+                }
+                if (maimed && stats.GetValueOrDefault(Stat.BleedDamagePlusPctVsMaimedEnemiesFinal) is int maimedMore and not 0)
+                    scale *= Math.Max(0, 1 + maimedMore / 100.0);
+                if (poisonStacks > 0 && stats.GetValueOrDefault(Stat.KeystoneAilmentCrit) == 0
+                    && stats.GetValueOrDefault(Stat.BleedingDotMultiplierPlusVsPoisonedEnemies) is int dotVsPoisoned and not 0)
+                {
+                    long baseMulti = 100L + stats.GetValueOrDefault(Stat.DotMultiplierPlus)
+                        + stats.GetValueOrDefault(Stat.PhysicalDotMultiplierPlus)
+                        + stats.GetValueOrDefault(Stat.AilmentDotMultiplierPlus)
+                        + stats.GetValueOrDefault(Stat.BleedingDotMultiplierPlus)
+                        + (critical && !settings.NeverFromCrit
+                            ? (long)stats.GetValueOrDefault(Stat.CriticalAilmentDotMultiplierPlus)
+                                + stats.GetValueOrDefault(Stat.CriticalBleedingDotMultiplierPlus)
+                            : 0);
+                    if (baseMulti > 0)
+                        scale *= Math.Max(0, (baseMulti + dotVsPoisoned) / (double)baseMulti);
+                }
+                if (scale != 1) settings = settings.ScaleDamage(scale);
+            }
+        }
         int chance = ActorScale.Saturate((long)(critical ? settings.CriticalChance : settings.Chance)
-            + target.Effects[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
+            + extraChance + target.Effects[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
         if (!RandomRolls.Chance(chance, 100, player.IgniteRandom)) return null;
         var e = target.Mods.Effects;
         if (!target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now, e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct],

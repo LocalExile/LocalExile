@@ -34,6 +34,7 @@ public static class AilmentPanelStats
         public bool Attack => Hand is "main_hand" or "off_hand";
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
         internal bool AllDamageWithTriggeredSpell { get; init; }
+        public HitIncreases TargetIncreases { get; init; }
     }
 
     public const int BleedPercent = 70, IgnitePercent = 90, PoisonPercent = 30;
@@ -250,9 +251,10 @@ public static class AilmentPanelStats
             if (bowAttack && (path.History & DamageTypeHistory.Physical) != 0) increased += get(Stat.PhysicalBowDamagePlusPct);
             if (bowAttack && ((path.History | DamageTypes.HistoryOf(ailmentType)) & DamageTypeHistory.Elemental) != 0)
                 increased += get(Stat.BowElementalDamagePlusPct);
-            if ((path.History & DamageTypeHistory.Physical) != 0) increased += weaponExtra.Physical;
+            if ((path.History & DamageTypeHistory.Physical) != 0)
+                increased += weaponExtra.Physical + context.TargetIncreases.Physical;
             if (((path.History | DamageTypes.HistoryOf(ailmentType)) & DamageTypeHistory.Elemental) != 0)
-                increased += weaponExtra.Elemental;
+                increased += weaponExtra.Elemental + context.TargetIncreases.Elemental;
             if (weaponExtra.Typed is { } weaponTyped)
                 foreach (var source in weaponTyped)
                     if ((path.History & source.History) != 0) increased += source.Increased;
@@ -274,6 +276,8 @@ public static class AilmentPanelStats
             if ((DamageTypes.HistoryOf(ailmentType) & DamageTypeHistory.Elemental) != 0)
                 factor *= DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal))
                     * Math.Max(0, 1 + get(Stat.KeystoneElementalOverloadDamagePlusPctFinal) / 100.0);
+            if ((types & DamageTypeHistory.Chaos) != 0 && context.TargetIncreases.ChaosMorePct != 0)
+                factor *= Math.Max(0, 1 + context.TargetIncreases.ChaosMorePct / 100.0);
             min += path.Range.Min * factor;
             max += path.Range.Max * factor;
         }
