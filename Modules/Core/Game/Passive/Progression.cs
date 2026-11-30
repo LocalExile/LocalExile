@@ -258,6 +258,7 @@ public static partial class Game
                 + (long)Math.Min(8, sources.GetValueOrDefault(Stat.NumberOfNearbyEnemies)) * perEnemy);
         // The stat buffs on the player's entity in its area (AreaStatBuffs): sources like any other, so the pools have them.
         if (player.Frames.Area is { } statArea) statArea.AddStatBuffs(new EntityId(player.Id), sources);
+        AddAugyreStats(player, sources);
         AddWarcryStats(player, sources);
         sources = WithSummonBuffs(player, sources);
         sources = WithRighteousFireBonuses(player, sources);
@@ -1442,6 +1443,7 @@ public static partial class Game
         conditional.AppliedTotemPlacementCritical = player.RecentEvents.Happened(TotemPlacementCriticalEvent, conditionalNow);
         // The stat sources first: they decide which worn items are inactive, which the weapon profile reads.
         var snapshot = CharacterStatSources(player, level: level);
+        conditional.AppliedAugyreWindow = AugyreWindowActive(player);
         // Cat starts its Stealth phase in the same build that first sees its accepted root aura. Re-read sources because
         // Bite's conditional base critical chance becomes qualified only once the exact root owner exists.
         if (CatAspectReconcileLocked(player, AreaTime(player), snapshot.Stats) && CatAspectRootActiveLocked(player))
