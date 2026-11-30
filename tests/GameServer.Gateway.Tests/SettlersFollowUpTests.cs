@@ -3,6 +3,7 @@ using GameServer.Core.World;
 using GameServer.Modules.Settlers;
 using GameServer.Modules.Settlers.Operations;
 using GameServer.Modules.Settlers.Town;
+using GameServer.Storage;
 using Xunit;
 
 namespace GameServer.Gateway.Tests;
@@ -371,6 +372,159 @@ public sealed class SettlersFollowUpTests
             OperationsSubsystem.SetHost(OperationsSubsystem.DefaultHost);
             if (prevLogic is not null) Program.SetGameLogic(prevLogic);
             TestEnvironment.ReleaseOwnSaves();
+        }
+    }
+
+    sealed class SimulatedCrashException() : Exception("simulated mid-transfer crash");
+
+    [Fact]
+    public void Gold_transfers_are_crash_consistent_across_pinned_stash_rollbacks_and_two_phase_recovery()
+    {
+        OperationsData.EnsureLoaded();
+        TestEnvironment.OpenOwnSaves("settlers-9c-gold-crash");
+        string suffix = Guid.NewGuid().ToString("N")[..6];
+        string account = "GoldAcc" + suffix;
+        string league = "Standard";
+        string charName = "GoldChar" + suffix;
+        string splitDir = Path.Combine(Path.GetTempPath(), $"localexile-settlers-9c-split-{suffix}");
+        Directory.CreateDirectory(splitDir);
+        var prevClock = VillageTownService.ClockUtcSeconds;
+        var prevLogic = Program.GameLogicOrNull;
+        Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
+        try
+        {
+            long now = 1_760_200_000L;
+            VillageTownService.ClockUtcSeconds = () => now;
+            VillageTownService.Reset();
+
+            var catalog = Program.Items;
+            var player = MakePlayer(account, charName, league);
+            Program.DriveByServer(player, charName);
+            var stash = AccountStash.For(account, catalog);
+            stash.AddGold(100_000);
+
+            var state = VillageTownService.GetState(account, league);
+            lock (state.Gate)
+            {
+                state.TreasuryGold = 25_000;
+                state.LastSimulatedUtc = now;
+                VillageTownService.SaveLocked(state);
+            }
+
+            // 1. Pinned session: Deposit & Withdraw commit BOTH stash_saves.gold AND village_towns.treasury_gold
+            //    immediately on SQLite before UnpinAndFlushSession (zero crash dupe or loss on hard crash).
+            Saves.PinSession(charName, account, league);
+            try
+            {
+                var dep = VillageGoldLedger.Deposit(player, 40_000);
+                Assert.Equal(40_000u, dep.ActualAmount);
+                Assert.Equal(60_000u, dep.PlayerGoldAfter);
+
+                // Inspect raw SQLite rows while still pinned!
+                Assert.Equal(60_000u, SaveRows.LoadStash(Saves.Db, account)!.Gold);
+                Assert.Equal(65_000L, VillageStore.Load(Saves.Db, account, league)!.Town.TreasuryGold);
+
+                var wdr = VillageGoldLedger.Withdraw(player, 15_000);
+                Assert.Equal(15_000u, wdr.ActualAmount);
+                Assert.Equal(75_000u, wdr.PlayerGoldAfter);
+
+                Assert.Equal(75_000u, SaveRows.LoadStash(Saves.Db, account)!.Gold);
+                Assert.Equal(50_000L, VillageStore.Load(Saves.Db, account, league)!.Town.TreasuryGold);
+
+                // 2. Write failure mid-transaction rolls back BOTH AccountStash and VillageTownState (in-memory and on-disk).
+                using (var guard = Saves.Db.Command("CREATE TEMP TRIGGER refuse_town_update BEFORE UPDATE ON village_towns BEGIN SELECT RAISE(ABORT, 'disk full'); END"))
+                    guard.ExecuteNonQuery();
+                try
+                {
+                    Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => VillageGoldLedger.Deposit(player, 10_000));
+                }
+                finally
+                {
+                    using var drop = Saves.Db.Command("DROP TRIGGER refuse_town_update");
+                    drop.ExecuteNonQuery();
+                }
+
+                // Total gold strictly conserved (75,000 + 50,000 = 125,000).
+                Assert.Equal(75_000u, SaveRows.LoadStash(Saves.Db, account)!.Gold);
+                Assert.Equal(50_000L, VillageStore.Load(Saves.Db, account, league)!.Town.TreasuryGold);
+                Assert.Equal(75_000u, AccountStash.For(account, catalog).Gold);
+                lock (state.Gate) Assert.Equal(50_000u, state.TreasuryGold);
+            }
+            finally { Saves.UnpinAndFlushSession(charName, account, league); }
+
+            // 3. Two-phase crash recovery across independent databases (AccountStash in Saves.Db, VillageStore in splitDb):
+            //    Simulate crashes between Phase 1 -> 2 and Phase 2 -> 3 for BOTH Deposit and Withdraw!
+            using var splitDb = new SaveDatabase(Path.Combine(splitDir, "village.db"));
+            VillageTownService.Reset();
+            var splitState = VillageTownService.GetState(account, league, splitDb);
+            lock (splitState.Gate)
+            {
+                splitState.TreasuryGold = 50_000;
+                splitState.LastSimulatedUtc = now;
+                VillageTownService.SaveLocked(splitState, splitDb);
+            }
+            // Total gold invariant = 75,000 (stash) + 50,000 (treasury) = 125,000.
+
+            // 3a. Deposit crashes AFTER Phase 1 (intent written), BEFORE Phase 2 (stash debit) -> rolls back cleanly.
+            Assert.Throws<SimulatedCrashException>(() => VillageGoldLedger.DepositTwoPhase(
+                splitState, AccountStash.For(account, catalog), splitDb, 20_000, account, charName, account, league, now,
+                onAfterPhase1: _ => throw new SimulatedCrashException()));
+            VillageTownService.Reset();
+            AccountStash.Forget(account);
+            var recovered3a = VillageTownService.GetState(account, league, splitDb);
+            Assert.Equal(75_000u, AccountStash.For(account, catalog).Gold);
+            Assert.Equal(50_000u, recovered3a.TreasuryGold);
+            Assert.Null(recovered3a.PendingGoldTransfer);
+            // Idempotent re-run:
+            lock (recovered3a.Gate) Assert.False(VillageGoldLedger.ReconcilePendingLocked(recovered3a, AccountStash.For(account, catalog), splitDb));
+            Assert.Equal(125_000u, AccountStash.For(account, catalog).Gold + recovered3a.TreasuryGold);
+
+            // 3b. Deposit crashes AFTER Phase 2 (stash debited + receipted), BEFORE Phase 3 (treasury credit) -> rolls forward cleanly!
+            Assert.Throws<SimulatedCrashException>(() => VillageGoldLedger.DepositTwoPhase(
+                recovered3a, AccountStash.For(account, catalog), splitDb, 20_000, account, charName, account, league, now,
+                onAfterPhase2: _ => throw new SimulatedCrashException()));
+            VillageTownService.Reset();
+            AccountStash.Forget(account);
+            var recovered3b = VillageTownService.GetState(account, league, splitDb);
+            Assert.Equal(55_000u, AccountStash.For(account, catalog).Gold);
+            Assert.Equal(70_000u, recovered3b.TreasuryGold);
+            Assert.Null(recovered3b.PendingGoldTransfer);
+            Assert.Equal(125_000u, AccountStash.For(account, catalog).Gold + recovered3b.TreasuryGold);
+
+            // 3c. Withdraw crashes AFTER Phase 1 (treasury reserved + intent written), BEFORE Phase 2 (stash credit) -> rolls back cleanly!
+            Assert.Throws<SimulatedCrashException>(() => VillageGoldLedger.WithdrawTwoPhase(
+                recovered3b, AccountStash.For(account, catalog), splitDb, 30_000, account, charName, account, league, now,
+                onAfterPhase1: _ => throw new SimulatedCrashException()));
+            VillageTownService.Reset();
+            AccountStash.Forget(account);
+            var recovered3c = VillageTownService.GetState(account, league, splitDb);
+            Assert.Equal(55_000u, AccountStash.For(account, catalog).Gold);
+            Assert.Equal(70_000u, recovered3c.TreasuryGold);
+            Assert.Null(recovered3c.PendingGoldTransfer);
+            Assert.Equal(125_000u, AccountStash.For(account, catalog).Gold + recovered3c.TreasuryGold);
+
+            // 3d. Withdraw crashes AFTER Phase 2 (treasury reserved AND stash credited + receipted), BEFORE Phase 3 -> completes cleanly!
+            Assert.Throws<SimulatedCrashException>(() => VillageGoldLedger.WithdrawTwoPhase(
+                recovered3c, AccountStash.For(account, catalog), splitDb, 30_000, account, charName, account, league, now,
+                onAfterPhase2: _ => throw new SimulatedCrashException()));
+            VillageTownService.Reset();
+            AccountStash.Forget(account);
+            var recovered3d = VillageTownService.GetState(account, league, splitDb);
+            Assert.Equal(85_000u, AccountStash.For(account, catalog).Gold);
+            Assert.Equal(40_000u, recovered3d.TreasuryGold);
+            Assert.Null(recovered3d.PendingGoldTransfer);
+            Assert.Equal(125_000u, AccountStash.For(account, catalog).Gold + recovered3d.TreasuryGold);
+        }
+        finally
+        {
+            VillageTownService.ClockUtcSeconds = prevClock;
+            PlayerInventories.Forget(charName);
+            AccountStash.Forget(account);
+            VillageTownService.Reset();
+            OperationsSubsystem.SetHost(OperationsSubsystem.DefaultHost);
+            if (prevLogic is not null) Program.SetGameLogic(prevLogic);
+            TestEnvironment.ReleaseOwnSaves();
+            if (Directory.Exists(splitDir)) Directory.Delete(splitDir, recursive: true);
         }
     }
 }

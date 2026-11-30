@@ -82,6 +82,15 @@ public static class VillageTownService
         if (snapshot is not null)
         {
             var loaded = VillageTownState.FromStoreSnapshot(snapshot);
+            if (loaded.PendingGoldTransfer is { } pending && Saves.IsOpen && Program.Items.All.Count > 0)
+            {
+                try
+                {
+                    var stash = AccountStash.For(pending.StashKey, Program.Items);
+                    VillageGoldLedger.ReconcilePendingLocked(loaded, stash, db);
+                }
+                catch (Exception ex) { Console.WriteLine($"[settlers] pending gold transfer recovery deferred: {ex.Message}"); }
+            }
             if (loaded.Recruits.Count == 0)
             {
                 VillageWorkersAndEconomy.PopulateRecruitsLocked(loaded, isSuper: false, SettlersModule.Settings, Random.Shared);
@@ -461,13 +470,20 @@ public static class VillageTownService
         return updated;
     }
 
-    /// <summary>Atomically spends <paramref name="amount"/> gold from the player's account gold (sending S→C <c>0x02aa</c>).</summary>
+    /// <summary>Atomically spends <paramref name="amount"/> gold from the player's account gold (flushing pinned stash gold
+    /// to SQLite in the same transaction and sending S→C <c>0x02aa</c>).</summary>
     public static async Task<bool> TrySpendGoldAsync(Player player, uint amount, string reason)
     {
         if (amount == 0) return true;
         var stash = G.PersonalStashOf(player);
-        if (stash.TrySpendGold(amount) is not uint after) return false;
-        await Program.Send(player, InstanceEntities.Gold(after), $"0x02aa {reason} (-{amount}g, now {after}g)");
+        uint? after = Saves.Atomically(() =>
+        {
+            if (stash.TrySpendGold(amount) is not uint left) return (uint?)null;
+            Saves.FlushSession(Program.CharacterName(player), player.Character.Account, player.Character.League);
+            return left;
+        });
+        if (after is not uint remaining) return false;
+        await Program.Send(player, InstanceEntities.Gold(remaining), $"0x02aa {reason} (-{amount}g, now {remaining}g)");
         return true;
     }
 

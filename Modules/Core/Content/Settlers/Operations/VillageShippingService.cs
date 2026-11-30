@@ -361,33 +361,48 @@ public sealed class VillageShippingService(IOperationsHost host)
         if (cmd.PortRow < 1 || cmd.PortRow > OperationsData.PortCount) return true;
 
         var (account, league) = VillageStore.ScopeOf(player);
-        bool shipEnRoute = host.ReadSnapshot(account, league)?.Ships
-            .Any(s => s.State == ShipStateSailing && s.PortId == cmd.PortRow) ?? false;
-        if (shipEnRoute)
-        {
-            if (player.Commands is { } cmds) await cmds.Reply("Cannot reroll port quotas while a ship is en route to that port.");
-            return true;
-        }
+        List<VillageStore.PortQuotaRow>? newQuotas = null;
+        uint? playerGoldAfter = null;
+        string? refusal = null;
 
-        if (!await host.TrySpendPlayerOrTreasuryGoldAsync(player, OperationsData.QuotaRerollCost, "Kingsmarch port quota reroll"))
+        host.WithTownTransaction(account, league, () =>
         {
-            if (player.Commands is { } cmds) await cmds.Reply($"Need {OperationsData.QuotaRerollCost:N0} gold to reroll port quotas.");
-            return true;
-        }
-
-        List<VillageStore.PortQuotaRow> newQuotas = host.MutateSnapshot(account, league, snap =>
-        {
-            int seed = unchecked((int)(snap.Town.ShippingSeed ^ (cmd.PortRow * 7919) ^ DateTimeOffset.UtcNow.Ticks));
-            var generated = GeneratePortQuotas(cmd.PortRow, new Random(seed));
-            var all = snap.PortQuotas.Where(q => q.PortId != cmd.PortRow).Concat(generated)
-                .OrderBy(q => q.PortId).ThenBy(q => q.QuotaIndex).ToList();
-            return (snap with
+            bool shipEnRoute = host.ReadSnapshot(account, league)?.Ships
+                .Any(s => s.State == ShipStateSailing && s.PortId == cmd.PortRow) ?? false;
+            if (shipEnRoute)
             {
-                Town = snap.Town with { ShippingSeed = snap.Town.ShippingSeed + 1 },
-                PortQuotas = all,
-            }, generated);
-        }, persistNow: true);
+                refusal = "Cannot reroll port quotas while a ship is en route to that port.";
+                return;
+            }
 
+            if (!host.TrySpendPlayerOrTreasuryGoldInTransaction(player, OperationsData.QuotaRerollCost, out playerGoldAfter))
+            {
+                refusal = $"Need {OperationsData.QuotaRerollCost:N0} gold to reroll port quotas.";
+                return;
+            }
+
+            newQuotas = host.MutateSnapshot(account, league, snap =>
+            {
+                int seed = unchecked((int)(snap.Town.ShippingSeed ^ (cmd.PortRow * 7919) ^ host.ClockUtcSeconds));
+                var generated = GeneratePortQuotas(cmd.PortRow, new Random(seed));
+                var all = snap.PortQuotas.Where(q => q.PortId != cmd.PortRow).Concat(generated)
+                    .OrderBy(q => q.PortId).ThenBy(q => q.QuotaIndex).ToList();
+                return (snap with
+                {
+                    Town = snap.Town with { ShippingSeed = snap.Town.ShippingSeed + 1 },
+                    PortQuotas = all,
+                }, generated);
+            }, persistNow: true);
+        });
+
+        if (refusal is not null || newQuotas is null)
+        {
+            if (refusal is not null && player.Commands is { } cmds) await cmds.Reply(refusal);
+            return true;
+        }
+
+        if (playerGoldAfter is uint after)
+            await Send(player, InstanceEntities.Gold(after), $"0x02aa Kingsmarch port quota reroll (-{OperationsData.QuotaRerollCost}g, now {after}g)");
         await Send(player, InstanceVillage.PortQuotas((byte)(cmd.PortRow - 1), BuildQuotaWireSlots(newQuotas)),
             $"0x02c9 village PortQuotas(portIdx={cmd.PortRow - 1}, rerolled)");
         await host.SyncFullVillageStateAsync(player);
@@ -408,7 +423,7 @@ public sealed class VillageShippingService(IOperationsHost host)
         return true;
     }
 
-    /// <summary>C→S <c>0x02ca</c> subtag <c>0x09</c>: PayShipRansom (<c>RansomCost = 50,000</c> gold).</summary>
+    /// <summary>C→S <c>0x02ca</c> subtag <c>0x09</c>: PayShipRansom (<c>RansomCost = 50,000</c> gold, atomic with ship release).</summary>
     public async Task<bool> HandlePayShipRansomAsync(Player player)
     {
         OperationsData.EnsureLoaded();
@@ -416,19 +431,19 @@ public sealed class VillageShippingService(IOperationsHost host)
         int shipIdx = FindCommandeeredShip(account, league);
         if (shipIdx < 0) return true;
 
-        if (!await host.TrySpendPlayerOrTreasuryGoldAsync(player, OperationsData.RansomCost, "Kingsmarch ship ransom"))
+        bool insufficientGold = false;
+        uint? playerGoldAfter = null;
+        await CompleteCommandeeredShipAsync(player, shipIdx, rescueBonus: false, payRansom: true,
+            onInsufficientGold: () => insufficientGold = true,
+            onPlayerGoldSpent: left => playerGoldAfter = left);
+
+        if (insufficientGold)
         {
             if (player.Commands is { } cmds) await cmds.Reply($"Need {OperationsData.RansomCost:N0} gold to ransom the commandeered ship.");
             return true;
         }
-
-        if (!await CompleteCommandeeredShipAsync(player, shipIdx, rescueBonus: false))
-        {
-            // Concurrently rescued or abandoned between check and spend — refund ransom gold cleanly.
-            var stash = PersonalStashOf(player);
-            uint after = stash.AddGold(OperationsData.RansomCost);
-            await Send(player, InstanceEntities.Gold(after), $"0x02aa refund Kingsmarch ship ransom (+{OperationsData.RansomCost}g)");
-        }
+        if (playerGoldAfter is uint after)
+            await Send(player, InstanceEntities.Gold(after), $"0x02aa Kingsmarch ship ransom (-{OperationsData.RansomCost}g, now {after}g)");
         return true;
     }
 
@@ -688,40 +703,68 @@ public sealed class VillageShippingService(IOperationsHost host)
         await FinalizeShipmentRewardsAsync(player, account, league, ship, cargo, failureRow, rewardMultiplier);
     }
 
-    async Task<bool> CompleteCommandeeredShipAsync(Player player, int shipIdx, bool rescueBonus)
+    sealed record CommittedShipmentResult(
+        VillageStore.ShipRow Ship,
+        bool HasRewards,
+        byte WirePort,
+        uint[] WireCargo,
+        int FailureRow,
+        List<VillageStore.PortQuotaRow>? UpdatedQuotas);
+
+    async Task<bool> CompleteCommandeeredShipAsync(
+        Player player,
+        int shipIdx,
+        bool rescueBonus,
+        bool payRansom = false,
+        Action? onInsufficientGold = null,
+        Action<uint>? onPlayerGoldSpent = null)
     {
         var (account, league) = VillageStore.ScopeOf(player);
-        var ship = host.MutateSnapshot<VillageStore.ShipRow?>(account, league, snap =>
-        {
-            var found = snap.Ships.FirstOrDefault(s => s.ShipIndex == shipIdx && s.BossPending && s.State == ShipStateCommandeered);
-            if (found is null) return (null, null);
-            var ships = snap.Ships.Select(s => s.ShipIndex == shipIdx ? s with { State = ShipStateResolving, BossPending = false } : s).ToList();
-            return (snap with { Ships = ships }, found);
-        }, persistNow: false);
+        CommittedShipmentResult? committed = null;
+        uint? goldSpentAfter = null;
+        bool lackedGold = false;
 
-        if (ship is null) return false;
-        try
+        host.WithTownTransaction(account, league, () =>
         {
-            player.Instance?.ContentState.TryRemove($"settlers.pirate.portal.{shipIdx}", out _);
-            uint[] cargo = ParseCargo(ship.CargoJson);
-            double bonus = rescueBonus ? 1.35 : 1.0;
-            await FinalizeShipmentRewardsAsync(player, account, league, ship, cargo, failureRow: 0, rewardMultiplier: bonus);
-            if (OperationsSubsystem.IsVillageArea(player))
-                await host.SyncFullVillageStateAsync(player);
-            return true;
-        }
-        catch
-        {
-            host.MutateSnapshot(account, league, snap =>
+            var found = host.ReadSnapshot(account, league)?.Ships
+                .FirstOrDefault(s => s.ShipIndex == shipIdx && s.BossPending && s.State == ShipStateCommandeered);
+            if (found is null) return;
+
+            if (payRansom && !host.TrySpendPlayerOrTreasuryGoldInTransaction(player, OperationsData.RansomCost, out goldSpentAfter))
             {
-                var nextShips = snap.Ships.Select(s => s.ShipIndex == shipIdx && s.State == ShipStateResolving ? ship : s).ToList();
-                return (snap with { Ships = nextShips }, true);
-            }, persistNow: false);
-            throw;
-        }
+                lackedGold = true;
+                return;
+            }
+
+            uint[] cargo = ParseCargo(found.CargoJson);
+            double bonus = rescueBonus ? 1.35 : 1.0;
+            committed = CommitShipmentRewardsInTransaction(player, account, league, found, cargo, failureRow: 0, rewardMultiplier: bonus);
+        });
+
+        if (lackedGold) { onInsufficientGold?.Invoke(); return false; }
+        if (committed is null) return false;
+        if (goldSpentAfter is uint left) onPlayerGoldSpent?.Invoke(left);
+        player.Instance?.ContentState.TryRemove($"settlers.pirate.portal.{shipIdx}", out _);
+        await SendFinalizedShipmentAsync(player, committed);
+        return true;
     }
 
     async Task FinalizeShipmentRewardsAsync(
+        Player player,
+        string account,
+        string league,
+        VillageStore.ShipRow ship,
+        uint[] survivingCargo,
+        int failureRow,
+        double rewardMultiplier)
+    {
+        CommittedShipmentResult committed = null!;
+        host.WithTownTransaction(account, league, () =>
+            committed = CommitShipmentRewardsInTransaction(player, account, league, ship, survivingCargo, failureRow, rewardMultiplier));
+        await SendFinalizedShipmentAsync(player, committed);
+    }
+
+    CommittedShipmentResult CommitShipmentRewardsInTransaction(
         Player player,
         string account,
         string league,
@@ -766,15 +809,20 @@ public sealed class VillageShippingService(IOperationsHost host)
             return (snap with { Ships = ships }, true);
         }, persistNow: true);
 
+        return new CommittedShipmentResult(ship, hasRewards, wirePort, wireCargo, failureRow, updatedQuotas);
+    }
+
+    async Task SendFinalizedShipmentAsync(Player player, CommittedShipmentResult result)
+    {
         if (OperationsSubsystem.IsVillageArea(player))
         {
-            byte wireFail = failureRow > 0 ? (byte)failureRow : InstanceVillage.NoneRow;
-            await Send(player, InstanceVillage.ShipUpdate((byte)ship.ShipIndex, wirePort, wireFail, wireCargo),
-                $"0x02c9 village ShipUpdate(ship={ship.ShipIndex}, {(hasRewards ? "returned-rewards" : "idle")}, port={wirePort}, fail={wireFail})");
-            if (updatedQuotas is not null && ship.PortId is >= 1 and <= OperationsData.PortCount)
+            byte wireFail = result.FailureRow > 0 ? (byte)result.FailureRow : InstanceVillage.NoneRow;
+            await Send(player, InstanceVillage.ShipUpdate((byte)result.Ship.ShipIndex, result.WirePort, wireFail, result.WireCargo),
+                $"0x02c9 village ShipUpdate(ship={result.Ship.ShipIndex}, {(result.HasRewards ? "returned-rewards" : "idle")}, port={result.WirePort}, fail={wireFail})");
+            if (result.UpdatedQuotas is not null && result.Ship.PortId is >= 1 and <= OperationsData.PortCount)
             {
-                await Send(player, InstanceVillage.PortQuotas((byte)(ship.PortId - 1), BuildQuotaWireSlots(updatedQuotas)),
-                    $"0x02c9 village PortQuotas(portIdx={ship.PortId - 1}, updated)");
+                await Send(player, InstanceVillage.PortQuotas((byte)(result.Ship.PortId - 1), BuildQuotaWireSlots(result.UpdatedQuotas)),
+                    $"0x02c9 village PortQuotas(portIdx={result.Ship.PortId - 1}, updated)");
             }
             await host.SyncFullVillageStateAsync(player);
             await OperationsSubsystem.Rewards.SyncRewardVisibilityAsync(player);

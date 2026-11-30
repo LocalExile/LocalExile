@@ -303,7 +303,7 @@ public sealed class VillageMappingService(IOperationsHost host)
         return true;
     }
 
-    /// <summary>C→S <c>0x02ca</c> subtag <c>0x10</c>: PayMapperRansom (<c>50,000</c> gold).</summary>
+    /// <summary>C→S <c>0x02ca</c> subtag <c>0x10</c>: PayMapperRansom (<c>50,000</c> gold, atomic with mapper release).</summary>
     public async Task<bool> HandlePayMapperRansomAsync(Player player)
     {
         OperationsData.EnsureLoaded();
@@ -311,19 +311,19 @@ public sealed class VillageMappingService(IOperationsHost host)
         int devIdx = FindKidnappedDevice(account, league);
         if (devIdx < 0) return true;
 
-        if (!await host.TrySpendPlayerOrTreasuryGoldAsync(player, OperationsData.RansomCost, "Kingsmarch mapper ransom"))
+        bool insufficientGold = false;
+        uint? playerGoldAfter = null;
+        await ReleaseKidnappedDeviceAsync(player, account, league, devIdx, rescueBonus: false, payRansom: true,
+            onInsufficientGold: () => insufficientGold = true,
+            onPlayerGoldSpent: left => playerGoldAfter = left);
+
+        if (insufficientGold)
         {
             if (player.Commands is { } cmds) await cmds.Reply($"Need {OperationsData.RansomCost:N0} gold to ransom the kidnapped Atlas Runners.");
             return true;
         }
-
-        if (!await ReleaseKidnappedDeviceAsync(player, account, league, devIdx, rescueBonus: false))
-        {
-            // Concurrently rescued or abandoned between check and spend — refund ransom gold cleanly.
-            var stash = PersonalStashOf(player);
-            uint after = stash.AddGold(OperationsData.RansomCost);
-            await Send(player, InstanceEntities.Gold(after), $"0x02aa refund Kingsmarch mapper ransom (+{OperationsData.RansomCost}g)");
-        }
+        if (playerGoldAfter is uint after)
+            await Send(player, InstanceEntities.Gold(after), $"0x02aa Kingsmarch mapper ransom (-{OperationsData.RansomCost}g, now {after}g)");
         return true;
     }
 
@@ -652,35 +652,64 @@ public sealed class VillageMappingService(IOperationsHost host)
         return await TryStartNextMapAsync(player, account, league, deviceIdx, clearPause: false);
     }
 
-    async Task<bool> ReleaseKidnappedDeviceAsync(Player player, string account, string league, int devIdx, bool rescueBonus)
+    async Task<bool> ReleaseKidnappedDeviceAsync(
+        Player player,
+        string account,
+        string league,
+        int devIdx,
+        bool rescueBonus,
+        bool payRansom = false,
+        Action? onInsufficientGold = null,
+        Action<uint>? onPlayerGoldSpent = null)
     {
-        DeviceSummary? summary = host.MutateSnapshot<DeviceSummary?>(account, league, snap =>
-        {
-            var dev = snap.MapDevices.FirstOrDefault(d => d.DeviceIndex == devIdx && d.BossAmbushPending && d.State == DeviceStateKidnapped);
-            if (dev is null) return (null, null);
-            var s = ParseSummary(dev.SummaryJson);
-            var nextCompletions = s.CompletionPercents.Append((byte)100).TakeLast(12).ToArray();
-            var next = s with { CurrentMapName = "", CompletionPercents = nextCompletions, ElapsedProgress = 0, ProgressTarget = 0, FailedAckPending = false };
-            var devices = snap.MapDevices.Where(d => d.DeviceIndex != devIdx).ToList();
-            devices.Add(dev with
-            {
-                State = DeviceStateIdle,
-                ActiveMapSlot = -1,
-                BossAmbushPending = false,
-                RansomGold = 0,
-                SummaryJson = SerializeSummary(next, running: false),
-            });
-            devices.Sort((a, b) => a.DeviceIndex.CompareTo(b.DeviceIndex));
-            return (snap with { MapDevices = devices }, s);
-        }, persistNow: true);
+        DeviceSummary? summary = null;
+        uint? goldSpentAfter = null;
+        bool lackedGold = false;
 
-        if (summary is not null)
+        host.WithTownTransaction(account, league, () =>
         {
+            var dev = host.ReadSnapshot(account, league)?.MapDevices
+                .FirstOrDefault(d => d.DeviceIndex == devIdx && d.BossAmbushPending && d.State == DeviceStateKidnapped);
+            if (dev is null) return;
+
+            if (payRansom && !host.TrySpendPlayerOrTreasuryGoldInTransaction(player, OperationsData.RansomCost, out goldSpentAfter))
+            {
+                lackedGold = true;
+                return;
+            }
+
+            summary = host.MutateSnapshot<DeviceSummary?>(account, league, snap =>
+            {
+                var cur = snap.MapDevices.FirstOrDefault(d => d.DeviceIndex == devIdx && d.BossAmbushPending && d.State == DeviceStateKidnapped);
+                if (cur is null) return (null, null);
+                var s = ParseSummary(cur.SummaryJson);
+                var nextCompletions = s.CompletionPercents.Append((byte)100).TakeLast(12).ToArray();
+                var next = s with { CurrentMapName = "", CompletionPercents = nextCompletions, ElapsedProgress = 0, ProgressTarget = 0, FailedAckPending = false };
+                var devices = snap.MapDevices.Where(d => d.DeviceIndex != devIdx).ToList();
+                devices.Add(cur with
+                {
+                    State = DeviceStateIdle,
+                    ActiveMapSlot = -1,
+                    BossAmbushPending = false,
+                    RansomGold = 0,
+                    SummaryJson = SerializeSummary(next, running: false),
+                });
+                devices.Sort((a, b) => a.DeviceIndex.CompareTo(b.DeviceIndex));
+                return (snap with { MapDevices = devices }, s);
+            }, persistNow: true);
+
+            if (summary is not null)
+            {
+                int tier = Math.Clamp(summary.MapTier, 1, 17);
+                var loot = GenerateMapRunLoot(player, tier, summary.MapIIQ + (rescueBonus ? 60 : 0), 100, Random.Shared);
+                OperationsSubsystem.Rewards.AddRewards(account, league, VillageRewardsService.SourceMapping, devIdx, loot, ItemsFor(player).Mods);
+            }
+        });
+
+        if (lackedGold) { onInsufficientGold?.Invoke(); return false; }
+        if (goldSpentAfter is uint left) onPlayerGoldSpent?.Invoke(left);
+        if (summary is not null)
             player.Instance?.ContentState.TryRemove($"settlers.bandit.portal.{devIdx}", out _);
-            int tier = Math.Clamp(summary.MapTier, 1, 17);
-            var loot = GenerateMapRunLoot(player, tier, summary.MapIIQ + (rescueBonus ? 60 : 0), 100, Random.Shared);
-            OperationsSubsystem.Rewards.AddRewards(account, league, VillageRewardsService.SourceMapping, devIdx, loot, ItemsFor(player).Mods);
-        }
 
         if (OperationsSubsystem.IsVillageArea(player))
         {

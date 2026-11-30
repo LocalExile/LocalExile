@@ -100,6 +100,13 @@ public interface IOperationsHost
     /// <summary>Tries to spend gold from the player's account gold (or treasury fallback) and syncs <c>S→C 0x02aa</c>.</summary>
     Task<bool> TrySpendPlayerOrTreasuryGoldAsync(Player player, uint amount, string reason);
 
+    /// <summary>
+    /// Spends <paramref name="amount"/> gold from the player's <see cref="AccountStash"/> (flushing pinned stash gold)
+    /// or Kingsmarch treasury inside an already-open <see cref="WithTownTransaction"/>.
+    /// Sets <paramref name="playerGoldAfter"/> when deducted from the player's stash (null when deducted from treasury).
+    /// </summary>
+    bool TrySpendPlayerOrTreasuryGoldInTransaction(Player player, uint amount, out uint? playerGoldAfter);
+
     /// <summary>Workers currently assigned to a specific <c>VillageJobs</c> row (17=Disenchanting, 18..20=Mapping, 21..23=Shipping).</summary>
     IReadOnlyList<OperationsWorkerView> GetWorkersForJob(string account, string league, byte villageJobRow);
 
@@ -359,13 +366,15 @@ public sealed class StandaloneOperationsHost : IOperationsHost
         return snap is null ? 0u : (uint)Math.Clamp(snap.Town.TreasuryGold, 0, uint.MaxValue);
     }
 
-    public async Task<bool> TrySpendPlayerOrTreasuryGoldAsync(Player player, uint amount, string reason)
+    public bool TrySpendPlayerOrTreasuryGoldInTransaction(Player player, uint amount, out uint? playerGoldAfter)
     {
+        playerGoldAfter = null;
         if (amount == 0) return true;
         var stash = PersonalStashOf(player);
         if (stash.TrySpendGold(amount) is uint left)
         {
-            await Send(player, InstanceEntities.Gold(left), $"0x02aa gold: {left} ({reason}, -{amount})");
+            playerGoldAfter = left;
+            if (Saves.IsOpen) Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
             return true;
         }
         var (account, league) = VillageStore.ScopeOf(player);
@@ -374,6 +383,19 @@ public sealed class StandaloneOperationsHost : IOperationsHost
             if (snap.Town.TreasuryGold < amount) return (null, false);
             return (snap with { Town = snap.Town with { TreasuryGold = snap.Town.TreasuryGold - amount } }, true);
         }, persistNow: true);
+    }
+
+    public async Task<bool> TrySpendPlayerOrTreasuryGoldAsync(Player player, uint amount, string reason)
+    {
+        if (amount == 0) return true;
+        var (account, league) = VillageStore.ScopeOf(player);
+        uint? leftAfter = null;
+        bool ok = false;
+        WithTownTransaction(account, league, () => ok = TrySpendPlayerOrTreasuryGoldInTransaction(player, amount, out leftAfter));
+        if (!ok) return false;
+        if (leftAfter is uint left)
+            await Send(player, InstanceEntities.Gold(left), $"0x02aa gold: {left} ({reason}, -{amount})");
+        return true;
     }
 
     public IReadOnlyList<OperationsWorkerView> GetWorkersForJob(string account, string league, byte villageJobRow)

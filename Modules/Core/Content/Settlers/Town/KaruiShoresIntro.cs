@@ -120,6 +120,7 @@ public static class KaruiShoresIntro
     {
         if (!NeedsVillageRuleset(player)) return;
         VillageTownService.TrackPlayer(player);
+        VillageGoldLedger.ReconcilePendingIfNeeded(player);
 
         if (KingsmarchHubWorld.IsKingsmarch(player))
         {

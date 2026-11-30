@@ -236,21 +236,45 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             return state.TreasuryGold;
     }
 
-    public async Task<bool> TrySpendPlayerOrTreasuryGoldAsync(Player player, uint amount, string reason)
+    public bool TrySpendPlayerOrTreasuryGoldInTransaction(Player player, uint amount, out uint? playerGoldAfter)
     {
+        playerGoldAfter = null;
         if (amount == 0) return true;
-        if (await VillageTownService.TrySpendGoldAsync(player, amount, reason))
-            return true;
         var (account, league) = VillageStore.ScopeOf(player);
         var state = StateFor(account, league);
+        var db = _dbOverride ?? Saves.Db;
         lock (state.Gate)
         {
+            var stash = PersonalStashOf(player);
+            if (stash.TrySpendGold(amount) is uint left)
+            {
+                playerGoldAfter = left;
+                if (Saves.IsOpen) Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+                return true;
+            }
+            uint beforeTreasury = state.TreasuryGold;
+            uint beforeRemainder = state.GoldBurnRemainder;
             if (!VillageTownService.TrySpendTreasuryGoldLocked(state, amount))
                 return false;
-            VillageTownService.SaveLocked(state, _dbOverride);
+            if (db.InAtomic)
+                RestoreOnRollback(state, () => { state.TreasuryGold = beforeTreasury; state.GoldBurnRemainder = beforeRemainder; });
+            VillageTownService.SaveLocked(state, db, changesOnly: true);
             _dirty.TryRemove(state.Scope, out _);
             return true;
         }
+    }
+
+    public async Task<bool> TrySpendPlayerOrTreasuryGoldAsync(Player player, uint amount, string reason)
+    {
+        if (amount == 0) return true;
+        var (account, league) = VillageStore.ScopeOf(player);
+        uint? leftAfter = null;
+        bool ok = false;
+        WithTownTransaction(account, league, () => ok = TrySpendPlayerOrTreasuryGoldInTransaction(player, amount, out leftAfter));
+        if (!ok) return false;
+        if (leftAfter is uint left)
+            await Send(player, InstanceEntities.Gold(left), $"0x02aa {reason} (-{amount}g, now {left}g)");
+        return true;
     }
 
     public IReadOnlyList<OperationsWorkerView> GetWorkersForJob(string account, string league, byte villageJobRow)

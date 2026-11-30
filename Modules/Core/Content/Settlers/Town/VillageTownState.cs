@@ -603,6 +603,11 @@ public sealed class VillageTownState
     /// <summary>Account+league shared items in <c>KalguurMapping1</c> (row 88, 12×3).</summary>
     public List<Operations.VillageSharedInventories.SavedSharedItem> MappingItems { get; } = [];
 
+    /// <summary>Monotonic ID for two-phase crash-consistent gold transfers between <see cref="AccountStash"/> and treasury.</summary>
+    public long NextGoldTransferId { get; set; } = 1;
+    /// <summary>In-flight two-phase gold transfer awaiting completion or rollback after a crash.</summary>
+    public PendingGoldTransfer? PendingGoldTransfer { get; set; }
+
     public byte NibbleLo { get; set; }
     public byte NibbleHi { get; set; }
     public byte ActiveRewardNotice { get; set; }
@@ -742,7 +747,9 @@ public sealed class VillageTownState
         double PendingDisenchantSeconds = 0.0,
         uint NextSharedItemId = Operations.VillageSharedInventories.FirstSharedItemId,
         List<Operations.VillageSharedInventories.SavedSharedItem>? DisenchantItems = null,
-        List<Operations.VillageSharedInventories.SavedSharedItem>? MappingItems = null);
+        List<Operations.VillageSharedInventories.SavedSharedItem>? MappingItems = null,
+        long NextGoldTransferId = 1,
+        PendingGoldTransfer? PendingGoldTransfer = null);
 
     public VillageStore.TownSnapshot ToStoreSnapshot()
     {
@@ -762,7 +769,9 @@ public sealed class VillageTownState
             PendingDisenchantSeconds,
             NextSharedItemId,
             DisenchantItems.Count > 0 ? [.. DisenchantItems] : null,
-            MappingItems.Count > 0 ? [.. MappingItems] : null);
+            MappingItems.Count > 0 ? [.. MappingItems] : null,
+            NextGoldTransferId,
+            PendingGoldTransfer);
 
         var townRow = new VillageStore.TownRow(
             Account,
@@ -902,6 +911,10 @@ public sealed class VillageTownState
                         foreach (var it in extra.MappingItems) if (it.Id >= nextShared) nextShared = it.Id + 1;
                     }
                     state.NextSharedItemId = nextShared;
+                    state.NextGoldTransferId = Math.Max(1L, extra.NextGoldTransferId);
+                    state.PendingGoldTransfer = extra.PendingGoldTransfer;
+                    if (state.PendingGoldTransfer is { } pending && pending.TransferId >= state.NextGoldTransferId)
+                        state.NextGoldTransferId = pending.TransferId + 1;
                 }
             }
             catch (JsonException) { }
@@ -1071,6 +1084,8 @@ public sealed class VillageTownState
         DisenchantItems.AddRange(parsed.DisenchantItems);
         MappingItems.Clear();
         MappingItems.AddRange(parsed.MappingItems);
+        NextGoldTransferId = parsed.NextGoldTransferId;
+        PendingGoldTransfer = parsed.PendingGoldTransfer;
 
         if (DisenchantQueue.Count > 0)
         {
