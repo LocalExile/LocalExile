@@ -71,7 +71,11 @@ public class AreaExitsLinkTests
         Assert.True(exits[0].Target is { X: >= 230 and < 322, Y: >= 0 and < 92 }, $"hideout gate lands at {exits[0].Target}");
         Assert.True(exits[1].Target is { X: >= 0 and < 92, Y: >= 0 and < 92 }, $"return gate lands at {exits[1].Target}");
         Assert.Equal(ExitKind.Unused, exits[2].Kind);
+    }
 
+    [GameFilesFact]
+    public void Dread_thicket_pairs_hideout_claim_portals_and_walkable_helena()
+    {
         // Real production path on Act 2 The Dread Thicket (1_2_13) with seed 1353479086.
         var areaHash = AreaTransitionCatalog.HashOf("1_2_13")!.Value;
         var layout = AreaLayouts.For(areaHash, 1353479086);
