@@ -151,7 +151,8 @@ public static class AreaExits
                 {
                     if (record.FeatureWorldArea >= 0) areas.TryAdd(row, record.FeatureWorldArea);
                     foreach (var room in record.Rooms)
-                        if (room.Feature is null && Link(room.Descriptions)) add(sub, row, room);
+                        if (room.Feature is null && Link(room.Descriptions) && SubAreaTagOf(room.Descriptions) is null)
+                            add(sub, row, room);
                 }
         }, exposeFeature: true);
         PairByKey(StringComparer.OrdinalIgnoreCase, (add, subPool, subTarget, subAreas) =>

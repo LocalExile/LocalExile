@@ -50,17 +50,17 @@ static partial class QuestobjectsRules
     static (int X, int Y) NearestWalkable(AreaLayout layout, (int X, int Y) anchor, (int X0, int Y0, int X1, int Y1) bounds)
     {
         if (layout.Walkable is not { } walkable) return layout.Near(anchor);
+        bool Valid(int cx, int cy) => cx >= bounds.X0 && cx <= bounds.X1 && cy >= bounds.Y0 && cy <= bounds.Y1 && walkable(cx, cy);
         if (walkable(anchor.X, anchor.Y)) return anchor;
         int maxR = Math.Max(64, Math.Max(bounds.X1 - bounds.X0, bounds.Y1 - bounds.Y0));
         for (int r = 1; r <= maxR; r++)
         {
             for (int d = -r; d <= r; d++)
             {
-                foreach (var (cx, cy) in new[] { (anchor.X + d, anchor.Y - r), (anchor.X + d, anchor.Y + r), (anchor.X - r, anchor.Y + d), (anchor.X + r, anchor.Y + d) })
-                {
-                    if (cx >= bounds.X0 && cx <= bounds.X1 && cy >= bounds.Y0 && cy <= bounds.Y1 && walkable(cx, cy))
-                        return (cx, cy);
-                }
+                if (Valid(anchor.X + d, anchor.Y - r)) return (anchor.X + d, anchor.Y - r);
+                if (Valid(anchor.X + d, anchor.Y + r)) return (anchor.X + d, anchor.Y + r);
+                if (Valid(anchor.X - r, anchor.Y + d)) return (anchor.X - r, anchor.Y + d);
+                if (Valid(anchor.X + r, anchor.Y + d)) return (anchor.X + r, anchor.Y + d);
             }
         }
         return layout.Near(anchor);
@@ -135,10 +135,12 @@ static partial class QuestobjectsRules
                 await SetQuestFlags(player, [Quests.HideoutFound]);
             await CheckHideoutClaimCleared(player, state);
         }
-        if (state.Cleared && !ClientHasQuestFlag(player, Quests.HideoutCleared))
+        if (state.Cleared)
         {
-            await SetQuestFlags(player, [Quests.HideoutCleared]);
-            await UnlockHideoutForPlayer(player, state.Claim.AreaId, $"cleared {state.Claim.Name}");
+            if (!ClientHasQuestFlag(player, Quests.HideoutCleared))
+                await SetQuestFlags(player, [Quests.HideoutCleared]);
+            if (!AccountUnlockedHideouts(player).Contains(state.Claim.AreaId))
+                await UnlockHideoutForPlayer(player, state.Claim.AreaId, $"cleared {state.Claim.Name}");
         }
     }
 

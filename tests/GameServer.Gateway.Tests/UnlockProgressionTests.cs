@@ -207,5 +207,7 @@ public sealed class UnlockProgressionTests : IDisposable
         Assert.Equal("HideoutForest", Game.HomeHideout(defaultLegacy)?.AreaId);
         Assert.Contains(Quests.League.UnlockedHideouts, defaultLegacy.Character.LeagueQuestFlags);
         Assert.Contains(Quests.League.HaveHideout, defaultLegacy.Character.LeagueQuestFlags);
+        Assert.Contains(Quests.League.UnlockedHideouts, Game.PersonalStashOf(defaultLegacy).LeagueQuestFlags);
+        Assert.Contains(Quests.League.HaveHideout, Game.PersonalStashOf(defaultLegacy).LeagueQuestFlags);
     }
 }

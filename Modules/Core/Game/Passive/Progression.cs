@@ -173,12 +173,16 @@ public static partial class Game
                 || player.Character.HasQuestFlag(Quests.HideoutCleared)
                 || player.Character.HasQuestFlag("HideoutCongratulated")))
         {
+            bool hadUnlockedHideouts = player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts);
+            bool hadHaveHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
             if (CreateAccountHideout(player, HideoutCatalog.DefaultArea) is not null)
             {
                 unlockedHideouts = AccountUnlockedHideouts(player);
                 home = HomeHideout(player);
-                EnsureLqf(Quests.League.UnlockedHideouts);
-                EnsureLqf(Quests.League.HaveHideout);
+                if (!hadUnlockedHideouts && player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts))
+                    added.Add(Quests.League.UnlockedHideouts);
+                if (!hadHaveHideout && player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout))
+                    added.Add(Quests.League.HaveHideout);
             }
         }
         if (unlockedHideouts.Count > 0) EnsureLqf(Quests.League.UnlockedHideouts);
