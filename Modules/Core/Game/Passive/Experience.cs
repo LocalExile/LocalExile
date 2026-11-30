@@ -70,6 +70,22 @@ public static partial class Game
         }
     }
 
+    public static (bool Spent, ExperienceChange? Change) ExchangeForExperience(Player player, uint gain, Func<bool> spend)
+    {
+        var updates = LevelUpdatesFor(player);
+        lock (updates.Gate)
+        {
+            if (HardcoreProgressBlocked(player)) return (false, null);
+            return Saves.Atomically<(bool, ExperienceChange?)>(() =>
+            {
+                if (!spend()) return (false, null);
+                var change = RecordExperienceGain(player, gain);
+                if (change is not null) CharacterSaves.SaveExperience(CharacterName(player));
+                return (true, change);
+            });
+        }
+    }
+
     public static uint CurrentExperience(Player player) =>
         CharacterSaves.Experience(CharacterName(player)) ?? player.Character.Experience;
 

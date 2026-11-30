@@ -160,13 +160,23 @@ public sealed class HitAndKillRecoveryTests
         {
             var player = new Player(new(1, "kill", 300, 300, 100, 100, null, []), 1, 1)
             {
-                Pools = new(10, 1000, 200, 2, 0), PlayerLife = 500, PlayerMana = 50,
+                Pools = new(10, 1049, 200, 2, 0, EnergyShield: 101), PlayerLife = 500, PlayerMana = 50,
             };
-            Game.LeechOf(player).OnKill = new KillRecovery(10, 2, 5, 3, 0, 0) { When = new(IgnitedLife: 7, 0, 0, FrozenMana: 4) };
+            player.EnergyShield.SetMaximum(101, refill: false);
+            var stats = new Dictionary<uint, int>
+            {
+                [Stat.BaseLifeGainedOnEnemyDeath] = 10, [Stat.RecoverPctMaximumLifeOnKill] = 2,
+                [Stat.BaseManaGainedOnEnemyDeath] = 5, [Stat.RecoverPctMaximumManaOnKill] = 3,
+                [Stat.BaseEnergyShieldGainedOnEnemyDeath] = 7, [Stat.RecoverEnergyShieldPctOnKill] = 5,
+                [Stat.LifeGainedOnKillingIgnitedEnemies] = 7, [Stat.RecoverXManaOnKillingFrozenEnemy] = 4,
+            };
+            Game.ConfigureLeech(player, stats.GetValueOrDefault, onLowLife: false);
+            Assert.Equal(KillRecovery.From(stats.GetValueOrDefault, 10), Game.LeechOf(player).OnKill);
             var corpse = new SpawnedMonster("kill", new(100, 100, 0), 0, 0, 100);
             Game.RecoverOnKill(player, corpse);
-            Assert.Equal(530u, player.PlayerLife);   // 10 + 2% of 1000
+            Assert.Equal(530u, player.PlayerLife);   // floor(10 + 2% of 1049)
             Assert.Equal(61u, player.PlayerMana);    // floor(5 + 3% of 200); it was not frozen
+            Assert.Equal(12u, player.EnergyShield.Current);
             Assert.True(Game.LeechOf(player).InstantLifeChanged && Game.LeechOf(player).InstantManaChanged);
             corpse.Ailments.ShockOnKill(0, _ => 0, _ => 0);   // Within the Tempest shocks the corpse after the death
             Assert.True(corpse.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, 1) > 0);
@@ -174,12 +184,17 @@ public sealed class HitAndKillRecoveryTests
             corpse.Ailments.Shatter();             // a shattered kill was of a frozen enemy
             corpse.Ignites.Clear(burnt: true);     // and its ignite's last tick killed it
             Game.RecoverOnKill(player, corpse);
-            Assert.Equal(567u, player.PlayerLife);   // 530 + 10 + 7 + 2% of 1000
+            Assert.Equal(567u, player.PlayerLife);   // 530 + floor(10 + 7 + 2% of 1049)
             Assert.Equal(76u, player.PlayerMana);    // floor(5 + 4 + 3% of 200)
+            Assert.Equal(24u, player.EnergyShield.Current);
+            player.PetrifiedBlood.Activate(1, 2, 81, 40, 40, manaPercent: 3500, lowLifeThresholdPct: 50, buff: 7, now: 0);
+            player.PlayerMana = 126;
+            Game.RecoverOnKill(player, corpse);
+            Assert.Equal(130u, player.PlayerMana);   // 35% of maximum Mana is reserved.
             player.PlayerLife = 0;
             Game.RecoverOnKill(player, corpse);
             Assert.Equal(0u, player.PlayerLife);
-            Assert.Equal(76u, player.PlayerMana);
+            Assert.Equal(130u, player.PlayerMana);
         }
 
         // Each Onslaught-on-kill stat rolls its own duration, and a gain never shortens a longer one.

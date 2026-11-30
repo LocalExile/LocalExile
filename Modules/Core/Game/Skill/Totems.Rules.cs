@@ -516,6 +516,8 @@ public static partial class Game
             return CollisionEscape.Find(around, width, height, Floor, blockers,
                 maxRadius: TotemPlacementSearchRadius, moverSize: bodySize) ?? around;
         }
+        bool walkingCrab = spellTotem && variety.Id == "Metadata/Monsters/Totems/CrabTotem";
+        int movementPct = walkingCrab ? GolemStat(stats, Stat.TotemMovementSpeedPlusPct) : 0;
         bool onslaughtChanged = false;
         void Activate(uint objectId, WorldRecordBuilder bytes)
         {
@@ -528,7 +530,10 @@ public static partial class Game
                 PhysicalDamageReductionPct = Get(Stat.TotemAdditionalPhysicalDamageReductionPct),
                 SourceHost = SupportedSkill(player, skillId).Host, SourceItem = SupportedSkill(player, skillId).SourceGem,
                 DecoyRadius = decoy && grantedId != 0 ? TotemTargetRange(player, skillId) : 0, BodySize = Math.Max(0, bodySize),
-                PlacementGroup = placementGroup };
+                PlacementGroup = placementGroup,
+                Movement = walkingCrab ? new(player.NewMonsterWalk(objectId, place.X, place.Y,
+                    variety.MovementSpeed * Math.Max(0, 1 + movementPct / 100d), bodySize, unique: false),
+                    () => AreaTime(player), variety.AggroRange) : null };
             int ordinaryLimit = OrdinaryTotemLimit(playerStats);
             bool singleTotem = SingleTotem();
             if (searingBond) SearingBondSources.AddOrUpdate(placed, new(own));
@@ -563,7 +568,8 @@ public static partial class Game
                 TotemsDiedLocked(player, now, playerStats);
             }
             // A player totem blocks enemy monsters while players pass through it (Positioned +0x1e0 bit 15).
-            if (bodySize >= 0) player.SetObjectBlocker(objectId, place.X, place.Y, bodySize, true, null, blocksPlayer: false);
+            if (bodySize >= 0 && !walkingCrab)
+                player.SetObjectBlocker(objectId, place.X, place.Y, bodySize, true, null, blocksPlayer: false);
             if (NativeProjectileTotem(player, effect) && seconds > 0)
             {
                 var groundStats = SkillAreaStats(player, own, effect, playerStats);
@@ -600,6 +606,7 @@ public static partial class Game
             var objectStats = new List<(uint, int)>();
             if (life != baseLife) objectStats.Add((Stat.MaximumLife, (int)life));
             if (spellTotem && Stat.UsesNoMana is var noMana) objectStats.Add((noMana, 1));
+            if (movementPct != 0) objectStats.Add((Stat.BaseMovementVelocityPlusPct, movementPct));
             if (TotemElementalResistanceBonus(stats) is int eleRes and not 0)
                 objectStats.Add((Stat.BaseResistAllElementsPct, eleRes));
             if (GolemStat(stats, Stat.TotemsActionSpeedCannotBeModifiedBelowBase) != 0)
@@ -851,6 +858,7 @@ public static partial class Game
                 StopTotemChannel(t, bytes);
                 StopSearingBond(t, bytes);
                 TotemChannels.Remove(t);
+                RetireWinterOrbTotem(player, t);
                 TotemRegen.Remove(t);
                 player.Area.Buffs.Clear(t.Id, TrarthanRuin, t.Id);
                 // Source 0 takes it off the roster; once, in the batch that carries its death.
@@ -898,6 +906,7 @@ public static partial class Game
             {
                 player.RemoveBlocker(totem.Id);
                 TotemChannels.Remove(totem);
+                RetireWinterOrbTotem(player, totem);
                 TotemRegen.Remove(totem);
                 player.Area.Buffs.Clear(totem.Id, TrarthanRuin, totem.Id);
                 if (SearingBondSources.TryGetValue(totem, out var source))
@@ -1079,7 +1088,6 @@ public static partial class Game
         if (baseChaos > 0) inputs = inputs with { Raw = inputs.Raw.Add(GameServer.Core.World.DamageType.Chaos, new(baseChaos, baseChaos)) };
         var ownerStats = CharacterPlayerStats(player);
         var caster = TotemCasterStats(ownerStats);
-        var blind = BlindHitInput.Capture(caster, skill.Stats);
         bool attack = SkillsFor(player).IsAttack(skill.Effect);
         var damageContext = new SkillDamageContext(attack ? SkillHitKind.Attack : SkillHitKind.Spell, caster);
         var hit = damageContext.Hit(SupportedHitFrom(inputs, suppress: false));
@@ -1091,6 +1099,7 @@ public static partial class Game
         var resistance = HitResistMods(caster, skill.Stats);
         var weaponLocal = attack && !SkillsFor(player).RequiresShield(skill.Effect)
             ? HandWeapon(player, AttackHand.Main).LocalSources : null;
+        var blind = BlindHitInput.Capture(caster, skill.Stats, weaponLocal);
         var ailmentSkillStats = attack ? WithWeaponAilmentStats(skill.Stats, weaponLocal) : skill.Stats;
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
             elementalSkill: IsElementalSkill(player, skill.Effect))

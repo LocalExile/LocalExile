@@ -245,6 +245,8 @@ public static partial class Game
             foreach (var (k, v) in AuraCatalog.RawStats(personalAuras, player.Pools.AuraEffectPct, SkillsFor(player), Stats,
                          heraldEffectPct, effectForAura).Concat(minionAuras.SelectMany(a => a.Stats)).ToList())
                 AddTo(stats, k, v);
+            if (GetIn(stats, Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou) != 0)
+                AddTo(stats, Stat.NumberOfActiveHeralds, heralds != 0 ? heralds : ActiveHeraldCount(auras));
             // Commander of Darkness ("You and nearby Allies deal 30% increased Damage"): applies to the caster even
             // with zero active auras, deduplicated against any Commander damage already counted by AuraCatalog.
             int ownCommanderDamage = Math.Max(0, GetIn(stats, Stat.DamagePlusPctForYouAndAlliesAffectedByYourAuras));
@@ -270,7 +272,7 @@ public static partial class Game
                 }
                 if (auraDamage != 0) AddTo(stats, Stat.DamagePlusPct, auraDamage);
             }
-            SyncRadiantFaithPools(player);
+            SyncRadiantFaithPools(player, stats);
         });
         Step(PlayerStatStep.AuraPenetration, (player, stats, _) =>
         {
@@ -305,7 +307,7 @@ public static partial class Game
             var seen = new HashSet<uint>();
             foreach (var (k, v) in ClassAttributes(player.Character.ClassRow, player.Pools with
             {
-                Accuracy = PlayerAccuracy(player), Evasion = PlayerEvasion(player),
+                Accuracy = PlayerAccuracy(player, stats), Evasion = PlayerEvasion(player, stats),
                 FireResistance = Resistance(player, DamageType.Fire), ColdResistance = Resistance(player, DamageType.Cold),
                 LightningResistance = Resistance(player, DamageType.Lightning), ChaosResistance = Resistance(player, DamageType.Chaos),
             })) if (seen.Add(k)) stats[k] = v;
@@ -417,7 +419,7 @@ public static partial class Game
             bool moving = player.Walk.Moving(statsAt);
             var recovery = PanelStats.WhileMoving(Get, moving);
             if (Stat.EvasionRating is var evasionKey)
-                stats[evasionKey] = PlayerEvasion(player, statsAt);
+                stats[evasionKey] = PlayerEvasion(player, statsAt, stats);
             WithLeechConditions(player, stats);
             // The low-life flag the damage pipeline reads (Pain Attunement's "30% more Spell Damage when on Low Life"), kept
             // here with the other live state flags so it cannot go stale with the cached stat head.

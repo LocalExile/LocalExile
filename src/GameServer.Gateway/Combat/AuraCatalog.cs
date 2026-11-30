@@ -92,6 +92,7 @@ public static class AuraCatalog
         ["HeraldOfThunder"] = 346,
         ["HeraldOfPurity"] = 1173,
         ["HeraldOfAgony"] = 1177,
+        ["HeraldOfTheBreach"] = 348,
         ["SummonSkitterbots"] = 1390,
         ["TemporalRift"] = 1915,
         ["CatAspect"] = 1036,
@@ -463,6 +464,10 @@ public static class AuraCatalog
                     case "HeraldOfAgony":
                         Add(Stat.BaseChanceToPoisonOnHitPct, Stat.SkillBuffGrantsChanceToPoisonPct);
                         Add(Stat.HeraldOfAgonyPoisonDamagePlusPctFinal);
+                        break;
+                    case "HeraldOfTheBreach":
+                        Add(Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou, Stat.SkillBuffGrantsDamagePlusPctFinalPerHeraldSkillAffectingYou);
+                        family[Stat.AffectedByHeraldOfTheBreach] = 1;
                         break;
                     case "Anger":
                         Add(Stat.AttackMinimumAddedFireDamage); Add(Stat.AttackMaximumAddedFireDamage);

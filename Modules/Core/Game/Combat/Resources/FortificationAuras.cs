@@ -320,10 +320,7 @@ public static partial class Game
 
     public static int MinionDoubleDamageChanceLocked(Player player, GolemState.Golem g, bool minionFullLife, double now)
     {
-        int total = 0;
-        if (minionFullLife)
-            total += GolemStat(g.Player, Stat.MinionChanceToDealDoubleDamageWhileOnFullLifePct);
-        total += g.Monster.Effects[Stat.MinionChanceToDealDoubleDamagePct];
+        int total = g.Monster.Effects[Stat.MinionChanceToDealDoubleDamagePct];
         int perFort = GolemStat(g.Player, Stat.MinionChanceToDealDoubleDamagePctPerFortification);
         if (perFort > 0)
             total += EvaluateFortificationLocked(player, now, g.Player).Value.Current * perFort;

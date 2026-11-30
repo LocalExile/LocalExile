@@ -7,6 +7,11 @@ public static partial class Game
     public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random)
     {
         if (monster.EncounterStats is null && monster.TemporaryStats.Count == 0) return hit;
+        if (monster.EncounterStats is null && monster.TemporaryStats.Count == 1)
+        {
+            foreach (var only in monster.TemporaryStats.Values)
+                return TemporaryMonsterDamage(hit, only, random);
+        }
         var extra = new Dictionary<uint, int>();
         void Add(IReadOnlyDictionary<uint, int> source)
         {

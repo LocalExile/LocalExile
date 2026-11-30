@@ -224,6 +224,10 @@ public static class GameEvents
     /// things and their quest view (the NPCs and quest blockers their quest state shows them).</summary>
     public static readonly GameEvent<Func<Player, Task>> PlayerEntered = new();
 
+    /// <summary>A shrine granted the player a timed buff (BuffDefinitions row, its final stats after the player's shrine
+    /// effect modifiers, and its duration in seconds), for the subscribers that pass it on to the player's allies.</summary>
+    public static readonly GameEvent<Func<Player, ushort, IReadOnlyList<(uint Key, int Value)>, double, Task>> ShrineBuffGranted = new();
+
     /// <summary>The player's client finished entering an area (after initial area population, <see cref="PlayerEntered"/>,
     /// and arrival grace setup). Fires once per area connection.</summary>
     public static readonly GameEvent<Func<Player, Task>> ClientReady = new();
@@ -510,6 +514,12 @@ public static class GameEvents
     public static async Task RunPlayerEntered(Player player)
     {
         foreach (var (owner, run) in PlayerEntered.Subscribers(player)) await GameEventOwners.Guard(owner, nameof(PlayerEntered), () => run(player));
+    }
+
+    public static async Task RunShrineBuffGranted(Player player, ushort buffRow, IReadOnlyList<(uint Key, int Value)> stats, double seconds)
+    {
+        foreach (var (owner, run) in ShrineBuffGranted.Subscribers(player))
+            await GameEventOwners.Guard(owner, nameof(ShrineBuffGranted), () => run(player, buffRow, stats, seconds));
     }
 
     public static async Task RunCharacterAtRest(Player player)
@@ -816,6 +826,8 @@ public static class GameEvents
     /// <summary>A currency orb is about to craft a target item: return a replacement crafted item to override the default roll,
     /// or null to leave the default crafting roll unchanged.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, Random, Task<Item?>>> CurrencyCrafting = new();
+    /// <summary>Finds a module's item currency effect. The returned calculation must be free of side effects so preview and use agree.</summary>
+    public static readonly GameEvent<Func<Player, ItemCatalog.BaseType, Func<Item, Random, Item?>?>> ItemCurrencyEffect = new();
     /// <summary>A currency item applied to (or previewed via Hinekora's Lock on) a target item, carrying the full
     /// currency <see cref="Item"/> (for <see cref="Item.GemExperience"/> / <see cref="Item.ContentData"/>). Runs before
     /// vanilla corrupted-target gates so mods can handle custom currencies on corrupted items; stops once a subscriber
@@ -1103,6 +1115,18 @@ public static class GameEvents
             Item? answer = null;
             if (await GameEventOwners.Guard(owner, nameof(CurrencyCrafting), async () => answer = await run(player, target, currencyTypeHash, random)) && answer is not null)
                 return answer;
+        }
+        return null;
+    }
+
+    public static Func<Item, Random, Item?>? ResolveItemCurrencyEffect(Player player, ItemCatalog.BaseType type)
+    {
+        if (!ItemCurrencyEffect.Any) return null;
+        foreach (var (owner, run) in ItemCurrencyEffect.Subscribers(player))
+        {
+            Func<Item, Random, Item?>? effect = null;
+            if (GameEventOwners.Guard(owner, nameof(ItemCurrencyEffect), () => effect = run(player, type)) && effect is not null)
+                return effect;
         }
         return null;
     }

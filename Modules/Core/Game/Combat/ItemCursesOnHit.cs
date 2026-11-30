@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 
 public static partial class Game
 {
@@ -25,6 +26,37 @@ public static partial class Game
         if (mayTriggerMark && !ItemEffectRules.Enabled)
             TryTriggeredAssassinsMarkLocked(player, target, hitStats.GetValueOrDefault(Stat.CurseOnHitLevelAssassinsMark),
                 now, hitStats, "AssassinsMarkTriggered");
+    }
+
+    readonly record struct SocketedHitHex(ushort Skill, SupportedGem Gem, int Chance);
+
+    static SocketedHitHex[] CaptureSocketedHitHexes(Player player, ActiveSkillSet? active)
+    {
+        List<SocketedHitHex>? hexes = null;
+        var skills = SkillsFor(player);
+        var gems = active is null ? GemSkillEffects(player) : active.Gems;
+        foreach (var (id, effect, _, _, _, gemId) in gems)
+        {
+            if (gemId == 0 || !CurseCatalog.Hex(skills.EffectId(effect))) continue;
+            var gem = BaseSupportedSkill(player, id);
+            int chance = gem.Stats.GetValueOrDefault(Stat.UniqueCurseEnemiesWithSocketedCurseOnHitPctChance);
+            if (gem.RequirementsMet && chance > 0 && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1)
+                (hexes ??= []).Add(new(id, gem, chance));
+        }
+        return hexes?.ToArray() ?? [];
+    }
+
+    static void ApplySocketedHitHexesLocked(Player player, SpawnedMonster target, double now,
+        IReadOnlyDictionary<uint, int> hitStats, Random random)
+    {
+        // Mark of Submission's own support carries the Hex's chance. Cache the compatible sockets, including
+        // the empty result, for the lifetime of the current active skills.
+        var active = CurrentActiveSkills(player);
+        var hexes = active is null ? CaptureSocketedHitHexes(player, null)
+            : (active.HitHexes ??= CaptureSocketedHitHexes(player, active));
+        foreach (var hex in hexes)
+            if (RandomRolls.Chance(hex.Chance, 100, random))
+                ApplyCurseLocked(player, target, hex.Skill, now, aura: false, hex.Gem, hitStats);
     }
 
     static void TryDeathmarkedLocked(Player player, SpawnedMonster target, double now, IReadOnlyDictionary<uint, int> stats) =>

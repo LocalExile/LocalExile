@@ -528,9 +528,15 @@ public static partial class Game
             // (0x141b3860a) and without it died on their first tick, so none was drawn.
             if (Stat.BaseSkillEffectDuration is var baseDurationKey && own.GetValueOrDefault(baseDurationKey) > 0
                 && Stat.SkillEffectDuration is var durationKey)
-                stats[durationKey] = (int)Math.Round(1000 * SkillDurationModifiers.Seconds(own[baseDurationKey],
+            {
+                int baseDuration = effectId == IcestormEffect
+                    ? IcestormBaseDuration(own[baseDurationKey], playerStats.GetValueOrDefault(Stat.Intelligence),
+                        own.GetValueOrDefault(Stat.SkillEffectDurationPer100Int))
+                    : own[baseDurationKey];
+                stats[durationKey] = (int)Math.Round(1000 * SkillDurationModifiers.Seconds(baseDuration,
                     name => playerStats.GetValueOrDefault(name),
                     name => own.GetValueOrDefault(name), DurationKinds(player, effect)));
+            }
             if (TraumaBaseDurationMs(own) is int traumaBaseMs and > 0)
                 stats[Stat.TraumaDurationMs] = (int)Math.Round(1000 * SkillDurationModifiers.Seconds(traumaBaseMs,
                     name => playerStats.GetValueOrDefault(name),
@@ -941,6 +947,22 @@ public static partial class Game
                 && Get(Stat.SkillLifeCostPlusPctFinalWhileOnLowLife) is var lowLifeCost and not 0
                 && CriticalOnLowLife(player, stats))
                 Publish(Stat.LifeCost, LowLifeSkillCost(lifeCost, lowLifeCost));
+            // Whispers of Infinity: the final Mana and Life costs go on the wire as one es_cost, matching admission
+            // (SkillCostLocked), so the client checks and spends Energy Shield instead of Mana or Life.
+            if (Get(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0)
+            {
+                long upfront = (long)Math.Max(0, Get(Stat.ManaCost)) + Math.Max(0, Get(Stat.LifeCost));
+                if (upfront > 0)
+                {
+                    Publish(Stat.EsCost, (int)Math.Min(int.MaxValue, Math.Max(0, Get(Stat.EsCost)) + upfront));
+                    Publish(Stat.ManaCost, 0);
+                    Publish(Stat.LifeCost, 0);
+                }
+            }
+            // Transformer, Reciprocation and Battery Staves grant spend_energy_shield_for_costs_before_mana locally to
+            // socketed skills; network skill stats run no calculator, so publish its public virtual flag for the client.
+            if (own.GetValueOrDefault(Stat.SpendEnergyShieldForCostsBeforeMana) != 0)
+                Publish(Stat.VirtualSpendEnergyShieldForCostsBeforeMana, 1);
             // Bladefall of Trarthus' volley interval: 0 hung the client on its first use (#584).
             if (Get(Stat.BladefallBaseVolleyFrequencyMs) is int volleyMs and > 0)
                 Publish(Stat.BladefallVolleyFrequencyMs, BladefallVolleys.FrequencyMs(volleyMs,
@@ -1477,7 +1499,18 @@ public static partial class Game
         if (gem.WornGrant is not null && !gem.RequirementsMet) return "the granting item is inactive";
         if (!triggered && gem.WornGrant is { } grant && TriggeredItemMinion(grant) is not null)
             return "this minion is triggered by its item";
-        if (GolemStat(gem.Stats, Stat.CannotCastCurses) != 0) return "this curse is triggered by Hextouch";
+        if (GolemStat(gem.Stats, Stat.CannotCastCurses) != 0)
+        {
+            if (GloveCurseTrigger(gem) is not null)
+            {
+                if (!triggered) return "this curse is triggered by casting another curse";
+            }
+            else if (GolemStat(gem.Stats, Stat.UniqueCurseEnemiesWithSocketedCurseOnHitPctChance) > 0)
+                return "this curse is applied on hit by the item it is socketed in";
+            else if (GolemStat(gem.Stats, Stat.HexAppliedWhenTrapTriggers) > 0)
+                return "this curse is applied to the enemy that triggers your trap";
+            else return "this curse is triggered by Hextouch";
+        }
         if (!triggered && CurseCatalog.Hex(SkillsFor(player).EffectId(effect)) && IsBaneLinkedHex(player, gem))
             return "this curse is triggered by Bane";
         if ((TravelSkillsExceptDashDisabled(player, effect, skillId) ?? TravelSkillsDisabledByMap(player, effect)) is { } travel) return travel;
@@ -1485,7 +1518,9 @@ public static partial class Game
             && !TriggeredSpellExecutable(player, skillId, gem)
             && !CooldownTriggerExecutable(player, gem)
             && !SnipeTriggeredAttackExecutable(player, skillId, gem)
-            && !ManaforgedAttackExecutable(player, skillId, gem)) return "this trigger payload has no server executor";
+            && !ManaforgedAttackExecutable(player, skillId, gem)
+            && !MaloneyAttackExecutable(player, gem)
+            && !EnduranceLossWarcryExecutable(gem)) return "this trigger payload has no server executor";
         if (SkillsFor(player).EffectId(effect) == EnergyBladeEffect)
         {
             if (triggered) return "Energy Blade must be used directly";

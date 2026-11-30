@@ -39,11 +39,18 @@ public static partial class Game
         // is only for a predictive client's server object.
         bool lockstep = player.Connection.LockstepClient;
         double acceptedAt = swingAt ?? (lockstep ? LockstepFrameStart(player) : AreaTime(player));
+        if (projectileId == OrdinaryRangedAttack.Arrow)
+        {
+            QueueAsenathBowSpell(player, aim);
+            QueueMaloneyBowAttack(player, aim);
+        }
         var (delay, release) = OrdinaryRangedContact(player, attackSeconds, projectileId, sequence, clientClock: lockstep);
+        var pen = projectileId == OrdinaryRangedAttack.Wand
+            ? SchedulePoetsPen(player, session, SkillCatalog.FirstSkillId, sequence, action, acceptedAt + attackSeconds, aim) : null;
         session.Schedule(ProjectileRuntime.Time(lockstep ? LockstepShotAt(acceptedAt, delay) : acceptedAt + AttackReleaseDelay(delay)),
             () => OrdinaryRangedReleaseCurrent(player, action, epoch)
                 && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == projectileId,
-            () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release));
+            () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release), pen);
         return Task.CompletedTask;
     }
 
@@ -100,6 +107,7 @@ public static partial class Game
         {
             WeaponAttack = true,
             WeaponClass = sourceWeapon.ItemClass,
+            BowKillTrigger = CaptureBowKillTrigger(player, sourceWeapon, character),
             DirectAttackContact = true,
             TinctureKill = TinctureKillBonusFor(player, character, hand),
             NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(character),
@@ -145,7 +153,7 @@ public static partial class Game
             LocalStunThresholdReduction = sourceWeapon.LocalSources?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
             AlwaysHits = Get(Stat.GlobalAlwaysHit) != 0, FarShot = Get(Stat.PlayerFarShot) != 0,
             PointBlank = Get(Stat.KeystonePointBlank) != 0,
-            ReturnMultiplier = ProjectileReturn.DamageMore(Get), Blind = BlindHitInput.Capture(character),
+            ReturnMultiplier = ProjectileReturn.DamageMore(Get), Blind = BlindHitInput.Capture(character, weaponLocal: sourceWeapon.LocalSources),
             // The object flies at the height the clip releases it (the bow's nock, the wand's tip).
             Presentation = (wand ? OrdinaryWandPresentation : OrdinaryArrowPresentation) with { LaunchHeight = release?.HeightSteps },
             // The target's blood and particles on contact, matched to this shot's action (0x1af, kind 3).

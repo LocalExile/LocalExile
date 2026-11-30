@@ -183,7 +183,7 @@ public static partial class Game
         int range = Get(Stat.ArcChainDistance);
         int chains = Math.Max(0, Get(Stat.NumberOfChains));
         string? effect = SkillsFor(player).EffectId(skill.Effect);
-        int extraRolls = ArcExtraRolls(player, effect, caster);
+        int extraRolls = hitRolls.WithSkillLuck(ArcExtraRolls(player, effect, caster)).DamageExtraRolls;
         void Land(uint id, int remaining, (int X, int Y) from)
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;

@@ -13,6 +13,7 @@ public static partial class Game
         public readonly Dictionary<int, double> ReadyAt = [];
         public Dictionary<ushort, ManaforgedProgress>? Manaforged;
         public readonly Dictionary<(uint Host, int Group, string Family), (LinkedSpell[]? Spells, int Next)> Rotation = [];
+        public double EnduranceLossWarcryReadyAt;
     }
     static readonly Store<Player, LinkedTriggerState> LinkedTriggers = new();
     static LinkedTriggerState LinkedTriggersOf(Player player)
@@ -176,10 +177,8 @@ public static partial class Game
                 state.Rotation[key] = (source.Spells, (index + 1) % source.Spells.Length);
                 return false;
             }
-            int milliseconds = Math.Max(SkillsFor(player).CooldownMs(gem.Effect, gem.Level),
+            int milliseconds = TriggeredSpellCooldownMilliseconds(player, gem,
                 SkillsFor(player).CooldownMs(trigger.Gem.Effect, trigger.Gem.Level));
-            if (gem.Stats.GetValueOrDefault(Stat.SpellCastTimeAddedToCooldownIfTriggered) != 0)
-                milliseconds += SkillsFor(player).CastTimeMs(gem.Effect);
             var playerStats = CharacterPlayerStats(player);
             double rate = Math.Max(0, 1 + (GolemStat(playerStats, Stat.VirtualCooldownSpeedPlusPct)
                 + GolemStat(playerStats, Stat.BaseSpellCooldownSpeedPlusPct) + GolemStat(gem.Stats, Stat.BaseSpellCooldownSpeedPlusPct)

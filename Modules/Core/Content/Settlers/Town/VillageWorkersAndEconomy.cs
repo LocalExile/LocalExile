@@ -65,23 +65,49 @@ public static class VillageWorkersAndEconomy
     {
         if (isSuper && !VillageData.CanSuperReroll) return;
         uint cost = VillageData.RerollCost(isSuper);
-        if (!await VillageTownService.TrySpendGoldAsync(player, cost, isSuper ? "super reroll recruits" : "reroll recruits"))
-            return;
 
         var state = VillageTownService.GetState(player);
+        var stash = G.PersonalStashOf(player);
         long now = VillageTownService.ClockUtcSeconds();
-        byte[] recruitPkt;
+        byte[]? recruitPkt = null;
+        uint? goldAfter = null;
+
         lock (state.Gate)
         {
-            VillageTownService.SimulateLocked(state, now);
-            PopulateRecruitsLocked(state, isSuper, SettlersModule.Settings, Random.Shared);
-            state.LastRerollUtc = now;
-            state.RerollCostGold = VillageData.RerollCost(false);
-            state.SuperRerollCostGold = VillageData.RerollCost(true);
-            VillageTownService.SaveLocked(state);
-            recruitPkt = InstanceVillage.RecruitPool(state.RecruitPoolFlag, state.ToWireRecruits());
+            VillageGoldLedger.ReconcilePendingLocked(state, stash);
+            Saves.Atomically(() =>
+            {
+                var before = state.ToStoreSnapshot();
+                bool beforeDirty = state.Dirty;
+                long beforeLastSaved = state.LastSavedUtc;
+                Saves.Db.OnRollback(() =>
+                {
+                    state.ApplyFromStoreSnapshot(before);
+                    state.Dirty = beforeDirty;
+                    state.LastSavedUtc = beforeLastSaved;
+                });
+
+                if (cost > 0)
+                {
+                    if (stash.TrySpendGold(cost) is not uint after) return;
+                    goldAfter = after;
+                }
+
+                VillageTownService.SimulateLocked(state, now);
+                PopulateRecruitsLocked(state, isSuper, SettlersModule.Settings, Random.Shared);
+                state.LastRerollUtc = now;
+                state.RerollCostGold = VillageData.RerollCost(false);
+                state.SuperRerollCostGold = VillageData.RerollCost(true);
+                VillageTownService.SaveLocked(state, Saves.Db, changesOnly: true);
+                if (cost > 0)
+                    Saves.FlushSession(Program.CharacterName(player), player.Character.Account, player.Character.League);
+                recruitPkt = InstanceVillage.RecruitPool(state.RecruitPoolFlag, state.ToWireRecruits());
+            });
         }
 
+        if (recruitPkt is null) return;
+        if (goldAfter is uint remaining)
+            await Program.Send(player, InstanceEntities.Gold(remaining), $"0x02aa {(isSuper ? "super reroll recruits" : "reroll recruits")} (-{cost}g, now {remaining}g)");
         await Program.Send(player, recruitPkt, $"0x02c9[0x01] recruit pool ({(isSuper ? "super" : "normal")} reroll)");
         await VillageTownService.SyncStateAsync(player, state);
     }
@@ -103,39 +129,55 @@ public static class VillageWorkersAndEconomy
 
         lock (state.Gate)
         {
-            VillageTownService.SimulateLocked(state, now);
-            if (recruitIndex >= state.Recruits.Count || state.Workers.Count >= VillageData.MaxWorkers)
-                return;
-
-            var recruit = state.Recruits[recruitIndex];
-            hireCost = recruit.HireCost;
-            if (stash.TrySpendGold(hireCost) is not uint after)
-                return;
-
-            goldAfter = after;
-            state.Recruits.RemoveAt(recruitIndex);
-            hired = new TownWorker
+            VillageGoldLedger.ReconcilePendingLocked(state, stash);
+            Saves.Atomically(() =>
             {
-                WorkerId = state.NextWorkerId++,
-                FirstNameWordKey = recruit.FirstNameWordKey,
-                LastNameWordKey = recruit.LastNameWordKey,
-                Name = recruit.Name,
-                WagePerHour = recruit.WagePerHour,
-                AssignedJobRow = VillageData.JobIdling,
-                Status = 0,
-                Skills = [.. recruit.Skills],
-            };
-            state.Workers.Add(hired);
-            if (!state.TutorialFlags.HasFlag(VillageTutorialFlags.FirstRecruitHired))
-            {
-                state.TutorialFlags |= VillageTutorialFlags.FirstRecruitHired;
-                firstHire = true;
-            }
-            VillageTownService.SaveLocked(state);
-            addWorkerPkt = InstanceVillage.AddWorker(hired.ToWireHired());
-            recruitPkt = InstanceVillage.RecruitPool(state.RecruitPoolFlag, state.ToWireRecruits());
+                var before = state.ToStoreSnapshot();
+                bool beforeDirty = state.Dirty;
+                long beforeLastSaved = state.LastSavedUtc;
+                Saves.Db.OnRollback(() =>
+                {
+                    state.ApplyFromStoreSnapshot(before);
+                    state.Dirty = beforeDirty;
+                    state.LastSavedUtc = beforeLastSaved;
+                });
+
+                VillageTownService.SimulateLocked(state, now);
+                if (recruitIndex >= state.Recruits.Count || state.Workers.Count >= VillageData.MaxWorkers)
+                    return;
+
+                var recruit = state.Recruits[recruitIndex];
+                hireCost = recruit.HireCost;
+                if (stash.TrySpendGold(hireCost) is not uint after)
+                    return;
+
+                goldAfter = after;
+                state.Recruits.RemoveAt(recruitIndex);
+                hired = new TownWorker
+                {
+                    WorkerId = state.NextWorkerId++,
+                    FirstNameWordKey = recruit.FirstNameWordKey,
+                    LastNameWordKey = recruit.LastNameWordKey,
+                    Name = recruit.Name,
+                    WagePerHour = recruit.WagePerHour,
+                    AssignedJobRow = VillageData.JobIdling,
+                    Status = 0,
+                    Skills = [.. recruit.Skills],
+                };
+                state.Workers.Add(hired);
+                if (!state.TutorialFlags.HasFlag(VillageTutorialFlags.FirstRecruitHired))
+                {
+                    state.TutorialFlags |= VillageTutorialFlags.FirstRecruitHired;
+                    firstHire = true;
+                }
+                VillageTownService.SaveLocked(state, Saves.Db, changesOnly: true);
+                Saves.FlushSession(Program.CharacterName(player), player.Character.Account, player.Character.League);
+                addWorkerPkt = InstanceVillage.AddWorker(hired.ToWireHired());
+                recruitPkt = InstanceVillage.RecruitPool(state.RecruitPoolFlag, state.ToWireRecruits());
+            });
         }
 
+        if (hired is null || addWorkerPkt is null || recruitPkt is null) return;
         await Program.Send(player, InstanceEntities.Gold(goldAfter), $"0x02aa hire worker {hired.Name} (-{hireCost}g, now {goldAfter}g)");
         await Program.Send(player, addWorkerPkt, $"0x02c9[0x05] add worker {hired.Name}");
         await Program.Send(player, recruitPkt, "0x02c9[0x01] recruit pool updated after hire");
@@ -310,65 +352,24 @@ public static class VillageWorkersAndEconomy
     static async Task HandleDepositGoldAsync(Player player, uint amount)
     {
         if (amount == 0) return;
-        var state = VillageTownService.GetState(player);
-        var stash = G.PersonalStashOf(player);
-        long now = VillageTownService.ClockUtcSeconds();
+        var res = VillageGoldLedger.Deposit(player, amount);
+        if (res.ActualAmount == 0) return;
 
-        uint actualDeposit = 0;
-        uint playerGoldAfter = stash.Gold;
-        bool firstDeposit = false;
-
-        lock (state.Gate)
-        {
-            VillageTownService.SimulateLocked(state, now);
-            uint treasuryRoom = uint.MaxValue - state.TreasuryGold;
-            uint requested = Math.Min(amount, treasuryRoom);
-            if (requested == 0) return;
-            uint available = stash.Gold;
-            actualDeposit = Math.Min(requested, available);
-            if (actualDeposit == 0) return;
-            if (stash.TrySpendGold(actualDeposit) is not uint after) return;
-
-            playerGoldAfter = after;
-            state.TreasuryGold += actualDeposit;
-            if (!state.TutorialFlags.HasFlag(VillageTutorialFlags.FirstGoldDeposited))
-            {
-                state.TutorialFlags |= VillageTutorialFlags.FirstGoldDeposited;
-                firstDeposit = true;
-            }
-            VillageTownService.SaveLocked(state);
-        }
-
-        await Program.Send(player, InstanceEntities.Gold(playerGoldAfter), $"0x02aa deposit gold into Kingsmarch treasury (-{actualDeposit}g, now {playerGoldAfter}g)");
-        if (firstDeposit) await KaruiShoresIntro.OnFirstGoldDepositedAsync(player);
-        await VillageTownService.SyncStateAsync(player, state);
+        await Program.Send(player, InstanceEntities.Gold(res.PlayerGoldAfter),
+            $"0x02aa deposit gold into Kingsmarch treasury (-{res.ActualAmount}g, now {res.PlayerGoldAfter}g)");
+        if (res.FirstDeposit) await KaruiShoresIntro.OnFirstGoldDepositedAsync(player);
+        await VillageTownService.SyncStateAsync(player);
     }
 
     static async Task HandleWithdrawGoldAsync(Player player, uint amount)
     {
         if (amount == 0) return;
-        var state = VillageTownService.GetState(player);
-        var stash = G.PersonalStashOf(player);
-        long now = VillageTownService.ClockUtcSeconds();
+        var res = VillageGoldLedger.Withdraw(player, amount);
+        if (res.ActualAmount == 0) return;
 
-        uint actualWithdraw = 0;
-        uint playerGoldAfter = stash.Gold;
-
-        lock (state.Gate)
-        {
-            VillageTownService.SimulateLocked(state, now);
-            uint playerRoom = uint.MaxValue - stash.Gold;
-            actualWithdraw = Math.Min(Math.Min(amount, state.TreasuryGold), playerRoom);
-            if (actualWithdraw == 0) return;
-
-            state.TreasuryGold -= actualWithdraw;
-            if (state.TreasuryGold == 0) state.GoldBurnRemainder = 0;
-            playerGoldAfter = stash.AddGold(actualWithdraw);
-            VillageTownService.SaveLocked(state);
-        }
-
-        await Program.Send(player, InstanceEntities.Gold(playerGoldAfter), $"0x02aa withdraw gold from Kingsmarch treasury (+{actualWithdraw}g, now {playerGoldAfter}g)");
-        await VillageTownService.SyncStateAsync(player, state);
+        await Program.Send(player, InstanceEntities.Gold(res.PlayerGoldAfter),
+            $"0x02aa withdraw gold from Kingsmarch treasury (+{res.ActualAmount}g, now {res.PlayerGoldAfter}g)");
+        await VillageTownService.SyncStateAsync(player);
     }
 
     // ---- Worker generation (Rank 1..5, Words.dat HASH32 names, WageMultiplier) --------------------------------------

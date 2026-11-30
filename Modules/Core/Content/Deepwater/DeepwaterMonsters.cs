@@ -25,15 +25,19 @@ internal static class DeepwaterMonsters
     static Dictionary<int, int> PacksPerRoom = [];
     static Dictionary<int, int> MinLevels = [];
     static Dictionary<int, int> MoreLife = [];
+    static HashSet<int> BrineKingRooms = [];
 
     public static void LoadGameData()
     {
-        PacksPerRoom = ClientTables.TableOrEmpty("DeepwaterRooms")
-            .ToDictionary(r => r.Index, r => r.IntOrNull("__col8") ?? 0);
+        var rooms = ClientTables.TableOrEmpty("DeepwaterRooms");
+        PacksPerRoom = rooms.ToDictionary(r => r.Index, r => r.IntOrNull("__col8") ?? 0);
+        BrineKingRooms = rooms.Where(r => r.Ints("Stats").Zip(r.Ints("StatValues")).Any(pair =>
+            pair.First + 1 == Stat.MapRareMonstersAreBrineKingTouched && pair.Second > 0)).Select(r => r.Index).ToHashSet();
         MinLevels = ClientTables.TableOrEmpty("MonsterPacks")
             .ToDictionary(r => r.Index, r => r.IntOrNull("MinLevel") ?? 0);
         MoreLife = ClientTables.TableOrEmpty("DeepwaterLifeScalingPerLevel")
             .Where(r => r.IntOrNull("Level") is not null).ToDictionary(r => r.Int("Level"), r => r.IntOrNull("Life") ?? 0);
+        DeepwaterSpawners.LoadGameData();
     }
 
     /// <summary>DeepwaterLifeScalingPerLevel's Life (percent more life) at a level, clamped to the table.</summary>
@@ -75,6 +79,8 @@ internal static class DeepwaterMonsters
             bool allMagic = stats?.GetValueOrDefault(Stat.MapAllMonsterPacksMagicAndAllowRareChancePct) > 0;
             double packSize = stats is null ? 1.0 : Math.Max(0.1, (100 + stats.GetValueOrDefault(Stat.MapPackSizePlusPct)) / 100.0);
             var kinds = new List<string>();
+            int pieces = AddSetPieces(cell, plan, taken);
+            if (pieces > 0) kinds.Add($"{pieces} set-piece monsters");
             for (int i = 0; i < count + extra.Count; i++)
             {
                 if (Centre(layout, cell, start, centres, random) is not { } at) break;
@@ -119,6 +125,35 @@ internal static class DeepwaterMonsters
         log($"Allflame monsters: {plan.Count} packs, {plan.Sum(p => p.Members.Count)} monsters planned at level {run.Level} (life +{LifeAt(run.Level)}% more); "
             + string.Join("; ", notes));
         return plan;
+    }
+
+    const string LeagueMonsters = "Metadata/Monsters/DeepwaterLeague/";
+    static readonly PackCatalog.Pack SetPiecePack = new(-2, "DeepwaterRoomSetPiece", 1, 1, 0, 0, [], [], new Dictionary<int, int>());
+
+    /// <summary>A room's own monsters, at its points named after a variety (the .arm's monster points): the Sea Pillars'
+    /// pillar starfish (DeepwaterRooms 46/47: 2 <c>GiantStarfishPillarShort</c>, 3 <c>GiantStarfishPillarTall_</c> on the
+    /// starfish columns) and the Infested Bathyspheres' octopuses (21/22: 5 <c>OctopusParasiteBathysphere</c>). Each is
+    /// a one-member pack released by the light like the others and then held in its waiting pose for its trigger
+    /// (DeepwaterSpawners). G: one bathysphere octopus per room is Rare (the upgrade's Alchemical Exchange drops from
+    /// a rare Wriggling Horror there, DeepwaterUpgrades.Drops; the room's Sandy packs have no octopus); the rest are
+    /// Normal. No random draw, so the packs' placement stays as it was.</summary>
+    static int AddSetPieces(DeepwaterBoard.Cell cell, List<Pack> plan, List<(int X, int Y)> taken)
+    {
+        int added = 0;
+        bool rareGiven = false;
+        foreach (var (name, x, y, angle) in cell.Points)
+        {
+            if (!name.StartsWith(LeagueMonsters, StringComparison.Ordinal)
+                || Monsters.Find(name) is not { Supported: true } variety) continue;
+            var rarity = MonsterRarity.Normal;
+            if (variety.Id == LeagueMonsters + "OctopusParasiteBathysphere" && !rareGiven) { rarity = MonsterRarity.Rare; rareGiven = true; }
+            var spawn = new AreaPopulation.Spawn(variety.Row, x, y, rarity, SetPiecePack.Id);
+            Angles.AddOrUpdate(spawn, new(angle));
+            plan.Add(new Pack(cell.Index, SetPiecePack, x, y, rarity, [spawn]));
+            taken.Add((x, y));
+            added++;
+        }
+        return added;
     }
 
     /// <summary>Picks a supported monster variety Id from <paramref name="biome"/>'s scattered packs (fallback
@@ -216,24 +251,78 @@ internal static class DeepwaterMonsters
         return dx * dx + dy * dy < (long)distance * distance;
     }
 
+    // G: the packs of one lantern arrive as a wave out from it, over this many seconds across its light.
+    const double WaveSeconds = 0.6;
+
     /// <summary>Spawns the planned packs whose centre is inside <paramref name="lantern"/>'s full light, and takes them off
     /// the plan. Called on each lantern placement (and for the first lantern), never per tick. The monsters belong to
     /// the instance (kept for a re-entry), carry <c>is_near_deepwater_lantern</c> and <c>deepwater_lantern_touched</c>
-    /// (G that the real server set them so) and rise as their base does.</summary>
-    public static async Task Release(IModuleContext module, Player player, DeepwaterRun run, DeepwaterRun.Lantern lantern)
+    /// (G that the real server set them so) and make their entrance (DeepwaterEntrances: the Emerge clip where their
+    /// .act has one). They come in a wave out from the lantern (G), each pack staggered as a buried pack rises
+    /// (MonsterEmerge.SchedulePackEmergeLocked), on the area's frames after this returns: one array per lantern, no
+    /// per-monster task.</summary>
+    public static Task Release(IModuleContext module, Player player, DeepwaterRun run, DeepwaterRun.Lantern lantern)
     {
         List<Pack> due;
         int radius = DeepwaterConstants.BaseLanternRadius;
         lock (run.Gate)
         {
             due = run.Planned.Where(p => Near((p.X, p.Y), (lantern.X, lantern.Y), radius + 1)).ToList();
-            if (due.Count == 0) return;
+            if (due.Count == 0) return Task.CompletedTask;
             run.Planned.RemoveAll(due.Contains);
             run.ReleasedPacks += due.Count;
         }
-        int spawned = await Spawn(player, run, due.SelectMany(p => p.Members));
-        lock (run.Gate) run.ReleasedMonsters += spawned;
-        module.Log($"{CharacterName(player)}: lantern {lantern.Order} at ({lantern.X}, {lantern.Y}) woke {due.Count} packs, {spawned} monsters ("
+        var random = AreaRng(player);
+        int total = 0;
+        foreach (var p in due) total += p.Members.Count;
+        var order = new (double At, Pack Pack, int Member)[total];
+        int k = 0;
+        foreach (var p in due)
+        {
+            double dx = p.X - lantern.X, dy = p.Y - lantern.Y;
+            double start = Math.Min(1, Math.Sqrt(dx * dx + dy * dy) / Math.Max(1, radius)) * WaveSeconds;
+            for (int i = 0; i < p.Members.Count; i++) order[k++] = (start + DeepwaterEntrances.Stagger(i, random), p, i);
+        }
+        Array.Sort(order, static (a, b) => a.At.CompareTo(b.At));
+        global::Game.SendAfter(player, 0, () => Arrive(module, player, run, lantern, due, order));
+        return Task.CompletedTask;
+    }
+
+    // The lantern's packs, member by member at their times; what a connection that leaves does not spawn goes back on the
+    // plan (the next lantern over it, or whoever runs the instance next, brings it).
+    static async Task Arrive(IModuleContext module, Player player, DeepwaterRun run, DeepwaterRun.Lantern lantern, List<Pack> due,
+        (double At, Pack Pack, int Member)[] order)
+    {
+        int spawned = 0, next = 0;
+        double start = AreaTime(player);
+        try
+        {
+            for (; next < order.Length; next++)
+            {
+                if (player.Closed || player.LeavingArea) break;
+                double wait = start + order[next].At - AreaTime(player);
+                if (wait > 0.02) await AreaDelay(player, wait);
+                if (player.Closed || player.LeavingArea) break;
+                var (_, pack, member) = order[next];
+                if (await SpawnOne(player, run, pack.Members[member], wave: false) != 0) spawned++;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // The connection closed while sending.
+        }
+        finally
+        {
+            lock (run.Gate)
+            {
+                run.ReleasedMonsters += spawned;
+                if (next < order.Length)
+                    foreach (var group in order.Skip(next).GroupBy(o => o.Pack))
+                        run.Planned.Add(group.Key with { Members = [.. group.Select(o => group.Key.Members[o.Member])] });
+            }
+        }
+        module.Log($"{CharacterName(player)}: lantern {lantern.Order} at ({lantern.X}, {lantern.Y}) woke {due.Count} packs, {spawned} monsters"
+            + (next < order.Length ? $" ({order.Length - next} put back: the connection left)" : "") + " ("
             + string.Join(", ", due.Select(p => $"{p.Kind.Id} cell {p.Cell} at ({p.X}, {p.Y})")) + ")");
     }
 
@@ -243,49 +332,97 @@ internal static class DeepwaterMonsters
         (Stat.DeepwaterLanternTouched, 1),
     ];
 
-    // Spawns monsters at the run's level with its more life and the lantern stats (G that the real server set them so).
-    static async Task<int> Spawn(Player player, DeepwaterRun run, IEnumerable<AreaPopulation.Spawn> members)
+    // DeepwaterBaseWaveOnly.ot: wave_monster 1 in the creation (its on_spawned_alive reads it: the water-skin entrance);
+    // size 1 for the large types (the .ot's own on_initial_position_set writes it; sent as well, harmless if the client
+    // also does: its despawn picks water_skin_large.epk).
+    static readonly Func<MonsterObject, MonsterObject> WaveShape = o => o with { StateMachine = o.StateMachine?.Set("wave_monster", 1) };
+    static readonly Func<MonsterObject, MonsterObject> WaveLargeShape = o => o with { StateMachine = o.StateMachine?.Set("wave_monster", 1).Set("size", 1) };
+
+    static bool Large(MonsterCatalog.Variety variety) => variety.StateMeta.TryGetValue("size", out var meta) && meta.HasClientWriter;
+
+    /// <summary>The rotation of a room's set-piece monster (its point's angle), by its planned spawn.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AreaPopulation.Spawn, System.Runtime.CompilerServices.StrongBox<float>> Angles = new();
+
+    // Spawns one monster at the run's level with its more life and the lantern stats (G that the real server set them
+    // so), and plays its entrance: a swarm's wave_monster entrance, else DeepwaterEntrances' (a set piece is held for
+    // its trigger, DeepwaterSpawners). Returns its id, 0 when none was spawned. Also the seabed spawners' (DeepwaterSpawners),
+    // which give their own rotation.
+    internal static async Task<uint> SpawnOne(Player player, DeepwaterRun run, AreaPopulation.Spawn m, bool wave, float? rotation = null)
     {
+        if (player.Closed || player.LeavingArea) return 0;
+        if (Monsters.Find(m.Variety.ToString()) is not { Supported: true } variety) return 0;
         byte level = (byte)Math.Clamp(run.Level, 1, MaxLevel);
         var runMods = run.RunMods ?? ModsFor(level, null);
-        int spawned = 0;
-        foreach (var m in members)
+        int cell = run.CellIndex(m.X, m.Y);
+        // map_rare_monsters_trapped_in_essences: imprison rare monsters in Essence monoliths (respecting cell/upgrade mods).
+        if (m.Rarity == MonsterRarity.Rare && run.CellRules is { } essenceRules
+            && (uint)cell < (uint)essenceRules.Length && essenceRules[cell].RareTrappedInEssence)
         {
-            if (player.Closed || player.LeavingArea) break;
-            if (Monsters.Find(m.Variety.ToString()) is not { Supported: true } variety) continue;
-            int cell = run.CellIndex(m.X, m.Y);
-            // map_rare_monsters_trapped_in_essences: imprison rare monsters in Essence monoliths (respecting cell/upgrade mods).
-            if (m.Rarity == MonsterRarity.Rare && run.CellRules is { } essenceRules
-                && (uint)cell < (uint)essenceRules.Length && essenceRules[cell].RareTrappedInEssence)
-            {
-                var cellMods = run.Plan is not null ? new MapMods(run.Plan.Effective(cell)) : (MapModsOf(player) ?? MapMods.None);
-                string source = $"{m.Pack}/{m.Variety}/{m.X}/{m.Y}";
-                if (await MapEssences.ImprisonVariety(player, m.X, m.Y, variety.Id, source, level, cellMods,
-                    new Random(unchecked((int)player.Seed ^ m.X * 397 ^ m.Y))))
-                    continue;
-            }
-            // A Voyage cell's own mods (DeepwaterRun.CellMods, precomputed with the more life).
-            var extraMods = run.CellMods is { } cells && (uint)cell < (uint)cells.Length ? cells[cell] : runMods;
-            MonsterModSet? rolledMods = null;
-            if (m.Rarity == MonsterRarity.Magic && run.CellRules is { } magicRules
-                && (uint)cell < (uint)magicRules.Length && magicRules[cell].MagicExtraMods is int extraMagic and > 0)
-            {
-                rolledMods = MonsterModsFor(player, variety, level, m.Rarity, null, alone: false, extraMagicMods: extraMagic);
-            }
-            uint id = await SpawnMonster(player, variety, level, m.Rarity, m.X, m.Y, log: false,
-                mods: rolledMods, alone: false, extraStats: LanternMonsterStats, extraMods: extraMods, instanceOwned: true);
-            if (id != 0) spawned++;
+            var cellMods = run.Plan is not null ? new MapMods(run.Plan.Effective(cell)) : (MapModsOf(player) ?? MapMods.None);
+            string source = $"{m.Pack}/{m.Variety}/{m.X}/{m.Y}";
+            if (await MapEssences.ImprisonVariety(player, m.X, m.Y, variety.Id, source, level, cellMods,
+                new Random(unchecked((int)player.Seed ^ m.X * 397 ^ m.Y))))
+                return 0;
         }
-        return spawned;
+        // A Voyage cell's own mods (DeepwaterRun.CellMods, precomputed with the more life).
+        var extraMods = run.CellMods is { } cells && (uint)cell < (uint)cells.Length ? cells[cell] : runMods;
+        MonsterModSet? rolledMods = null;
+        if (m.Rarity == MonsterRarity.Magic && run.CellRules is { } magicRules
+            && (uint)cell < (uint)magicRules.Length && magicRules[cell].MagicExtraMods is int extraMagic and > 0)
+        {
+            rolledMods = MonsterModsFor(player, variety, level, m.Rarity, null, alone: false, extraMagicMods: extraMagic);
+        }
+        if (m.Rarity == MonsterRarity.Rare && PantheonTouchFor(player, run, cell) is { } touch)
+            rolledMods = RollRareWithForced(player, variety, level, AreaRng(player), touch);
+        var entrance = DeepwaterEntrances.Of(variety);
+        if (wave && entrance != DeepwaterEntrances.Entrance.Framework) entrance = DeepwaterEntrances.Entrance.None;
+        var shape = wave ? (Large(variety) ? WaveLargeShape : WaveShape) : DeepwaterEntrances.Shape(entrance);
+        // A room's set piece stands exactly at its point (a pillar starfish on its column, which is not walkable floor).
+        bool setPiece = Angles.TryGetValue(m, out var angle);
+        float facing = rotation ?? (setPiece ? angle!.Value : 0);
+        uint id = await SpawnMonster(player, variety, level, m.Rarity, m.X, m.Y, log: false,
+            mods: rolledMods, alone: false, unrisen: DeepwaterEntrances.Unrisen(entrance), rotation: facing,
+            extraStats: LanternMonsterStats, extraMods: extraMods,
+            placement: setPiece ? MonsterPlacement.Established : MonsterPlacement.Proposed, instanceOwned: true, shape: shape);
+        if (id == 0) return 0;
+        if (DeepwaterEntrances.Waits(entrance))
+        {
+            DeepwaterEntrances.Hold(player, id);
+            DeepwaterSpawners.HoldForTrigger(run, id, m.X, m.Y, entrance);
+        }
+        else await DeepwaterEntrances.Play(player, id, entrance);
+        return id;
+    }
+
+    static ModCatalog.Mod? PantheonTouchFor(Player player, DeepwaterRun run, int cell)
+    {
+        if ((uint)cell < (uint)run.Board.Cells.Count && BrineKingRooms.Contains(run.Board.Cells[cell].Room))
+            return MonsterModRolls.Mods.ById("MonsterModBrineKingTouched");
+        int pantheon = run.Plan is { } plan && (uint)cell < (uint)run.Board.Cells.Count
+            ? plan.Effective(cell).GetValueOrDefault(Stat.ChartRareMonstersPantheonMods)
+            : MapModsOf(player)?.Get(Stat.ChartRareMonstersPantheonMods) ?? 0;
+        if (pantheon <= 0) return null;
+        var pool = PantheonTouchPool();
+        return pool.Length == 0 ? null : pool[AreaRng(player).Next(pool.Length)];
     }
 
     // G: the swarm's ring around the player.
     const int SwarmNear = 40, SwarmFar = 70;
 
+    // G: how long a swarm monster's corpse lies before it is taken away (no dissolve), and how often the sweep looks.
+    const double SwarmCorpseSeconds = 6, SwarmSweepSeconds = 2;
+    // The dissolve: DeepwaterBaseWaveOnly.ot's shared timer despawn, started when the sweep finds the corpse (G: 4 s, so
+    // the corpse goes about when it did before), plays corpse_removal/epk/water_skin(_large).epk at zero; the corpse is
+    // removed once that has played (G: corpse_removal/wave.ao's combined_01 timeline is 1.87 s; the .epk is not extracted).
+    const float DissolveDelaySeconds = 4;
+    const double DissolveSeconds = 2;
+    // G: a swarm pack's sweep ends after this long even if some of it is still alive (the run is long over by then).
+    const double SwarmSweepLimit = 900;
+
     /// <summary>One swarm pack of the collapse (G: the wiki's "enemies swarm" with no numbers): a pack of the biome of the
-    /// player's cell, 40-70 cells from the player on walkable ground, spawned as the lit packs are. The real server
-    /// marked these <c>wave_monster</c> (their water-skin entrance and despawn timer), which is not built: they stay
-    /// behind as ordinary monsters. Returns the monsters spawned.</summary>
+    /// player's cell, 40-70 cells from the player on walkable ground, spawned as the lit packs are but marked
+    /// <c>wave_monster</c> in the creation (DeepwaterBaseWaveOnly.ot: the client's water-skin entrance) instead of an
+    /// Emerge, and its corpses taken away after 6 s (G). Returns the monsters spawned.</summary>
     public static async Task<int> Swarm(IModuleContext module, Player player, DeepwaterRun run)
     {
         var at = player.Walk.Position(AreaTime(player));
@@ -302,10 +439,80 @@ internal static class DeepwaterMonsters
             var kind = Pick(pool, random);
             var members = AreaPopulation.AtPacks([(kind, x, y, Rarity(random))], (px, py) => layout.WalkableFor(px, py, 1), Spawnable, random.Next());
             if (members.Count == 0) continue;
-            int spawned = await Spawn(player, run, members);
+            var ids = new uint[members.Count];
+            int spawned = 0;
+            foreach (var member in members)
+                if (await SpawnOne(player, run, member, wave: true) is uint id and not 0) ids[spawned++] = id;
+            if (spawned > 0) global::Game.SendAfter(player, SwarmSweepSeconds, () => SweepCorpses(player, run, ids, spawned));
             module.Log($"{CharacterName(player)}: Allflame swarm {kind.Id} ({spawned} monsters) at ({x}, {y}), {distance:0} cells from ({at.X}, {at.Y})");
             return spawned;
         }
         return 0;
+    }
+
+    /// <summary>Takes a swarm pack's corpses away. When the sweep (every 2 s, over the pack's few ids) first finds one
+    /// dead, its <c>despawn</c> timer starts (DeepwaterBaseWaveOnly.ot <c>on_timer_despawn</c>: the water-skin dissolve) and
+    /// the corpse is removed once the dissolve has played; a type without the timer is removed silently after
+    /// <see cref="SwarmCorpseSeconds"/>.</summary>
+    static async Task SweepCorpses(Player player, DeepwaterRun run, uint[] ids, int count)
+    {
+        var removeAt = new double[count];
+        int left = count;
+        double until = AreaTime(player) + SwarmSweepLimit;
+        while (left > 0 && !player.Closed && !player.LeavingArea && AreaTime(player) < until)
+        {
+            double now = AreaTime(player);
+            for (int i = 0; i < count; i++)
+            {
+                uint id = ids[i];
+                if (id == 0) continue;
+                if (!player.Area.Monsters.TryGetValue(id, out var m)) { ids[i] = 0; left--; continue; }
+                if (!m.Dead) continue;
+                if (removeAt[i] == 0)
+                {
+                    removeAt[i] = now + (await StartDissolve(player, id, m) ? DissolveDelaySeconds + DissolveSeconds : SwarmCorpseSeconds);
+                    continue;
+                }
+                if (now < removeAt[i]) continue;
+                ids[i] = 0;
+                left--;
+                await RemoveCorpse(player, id, m);
+            }
+            if (left > 0) await AreaDelay(player, SwarmSweepSeconds);
+        }
+    }
+
+    /// <summary>Starts a swarm corpse's <c>despawn</c> timer with a 0x2bc of the states it has (wave_monster and size
+    /// as they are), sent as the module's other monster-state updates are; the stored states keep the timer idle, so a
+    /// client created later is not given a stale countdown. False (nothing sent) when its type has no such timer.</summary>
+    static async Task<bool> StartDissolve(Player player, uint id, SpawnedMonster m)
+    {
+        if (m.CorpseConsumed || m.Variety is not { } variety || m.States is not { } states || variety.StateMachineComponentIndex < 0)
+            return false;
+        var timed = DeepwaterClientCalls.WithTimer(states, variety.BaseType, "despawn", DissolveDelaySeconds);
+        if (timed.Timers is null) return false;
+        await global::Game.SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)variety.StateMachineComponentIndex, timed),
+            $"0x02bc Allflame swarm corpse 0x{id:x} despawn timer {DissolveDelaySeconds} s");
+        return true;
+    }
+
+    // A dead swarm monster's corpse leaves the area (as a corpse destroyed on a hit kill does: Unhinged's), for every client
+    // and for a later entry.
+    static async Task RemoveCorpse(Player player, uint id, SpawnedMonster m)
+    {
+        bool removed = false;
+        using (ProjectileMutation(player))
+        {
+            if (m.Dead && !m.CorpseConsumed && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m))
+            {
+                m.CorpseConsumed = true;
+                player.Area.Monsters.Remove(id);
+                foreach (var peer in player.Frames.Players()) peer.ReleaseCorpseBody(id, m);
+                removed = true;
+            }
+        }
+        if (!removed) return;
+        player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
+        await global::Game.SendWorldRemoval(player, id, $"0x02bd Allflame swarm corpse 0x{id:x} taken away");
     }
 }

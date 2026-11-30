@@ -6,6 +6,48 @@ namespace GameServer.Gateway.Tests;
 public sealed class ItemEffectRuleTests
 {
     [Fact]
+    public void A_world_reload_changes_flat_kill_recovery_on_the_next_stat_frame()
+    {
+        ChargeWorldRuleTests.InTestWorld(edit =>
+        {
+            using var battle = new ArrowRainAndMirageTests.Battle("Fireball");
+            var player = battle.Player;
+            battle.StatOverrides[Stat.BaseLifeGainedOnEnemyDeath] = 7;
+            battle.StatOverrides[Stat.BaseManaGainedOnEnemyDeath] = 11;
+            battle.StatOverrides[Stat.BaseEnergyShieldGainedOnEnemyDeath] = 13;
+            var updates = new PlayerUpdatesState(Game.CombatLifetime!, Game.PlayerUpdatesSchedule);
+            player.Connection.PlayerSent = true;
+            player.PlayerUpdatesState = updates;
+            Assert.True(player.PlayerUpdatesWorker.TryStart(player, updates.Rules, null, updates, out updates.Generation));
+
+            void Check((int Life, int Mana, int EnergyShield) expected)
+            {
+                Game.StepPlayerStats(player);
+                var amounts = Game.LeechOf(player).OnKill;
+                Assert.Equal(ItemEffectRules.Enabled ? expected : (7, 11, 13), (amounts.Life, amounts.Mana, amounts.EnergyShield));
+            }
+
+            try
+            {
+                Check((7, 11, 13));
+                edit("""UPDATE fx_rule_do SET args = '{"pool":"mana"}' WHERE rule = 'flat_energy_shield_on_kill';""");
+                Check((7, 24, 0));
+                edit("UPDATE fx_rules SET enabled = 0 WHERE id = 'flat_mana_on_kill';");
+                Check((7, 13, 0));
+
+                using var validation = GameData.Validating.Add("Game", ItemEffectRules.Validate);
+                var active = GameData.Current;
+                Assert.Throws<InvalidDataException>(() => edit("""
+                    UPDATE fx_rule_do SET args = '{"pool":"rage"}' WHERE rule = 'flat_energy_shield_on_kill';
+                    """));
+                Assert.Same(active, GameData.Current);
+                Check((7, 13, 0));
+            }
+            finally { player.RetirePlayerUpdates(); }
+        });
+    }
+
+    [Fact]
     public void Kill_rules_match_the_original_independent_rolls_and_refreshes()
     {
         // Invalid data must fail before a candidate world snapshot is used by combat.

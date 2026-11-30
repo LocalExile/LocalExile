@@ -41,6 +41,10 @@ public sealed class BreachWorldHost
         await Hives.OnActivateEncounterSkill(player, targetOrIndex)
         || await Fortresses.OnActivateEncounterSkill(player, targetOrIndex);
 
+    bool Established(Player player) =>
+        player.Instance is { } instance && (Hives.HasHive(player) || Fortresses.Of(instance) is not null
+            || BreachFortress.HasFortress(player, out _, out _));
+
     public void Register(IModuleContext module)
     {
         string id = module.Manifest.Id;
@@ -59,10 +63,10 @@ public sealed class BreachWorldHost
             await Fortresses.AreaGenerated(player);
             await Bosses.AreaGenerated(player);
         });
-        GameEvents.EnterMessages.Add(id, player =>
-            Unstable.EnterMessages(player)
-                .Concat(Hives.EnterMessages(player))
-                .Concat(Fortresses.EnterMessages(player)));
+        // The 0x1d header is built before PopulateArea: it lists the rows for what the area places, as retail does.
+        GameEvents.AreaRuleset.Add(id, Unstable.HeaderRuleset);
+        GameEvents.AreaRuleset.Add(id, player => EstablishedRulesetRow is { } row && Established(player) ? (row, null) : null);
+        GameEvents.AreaRuleset.Add(id, player => BarrierRulesetRow is { } row && Established(player) ? (row, null) : null);
         GameEvents.PlayerEntered.Add(id, async player =>
         {
             await Unstable.Enter(player);
@@ -193,6 +197,7 @@ public sealed class BreachEncounter
         public int BreachesOpened { get; set; }
         public bool EnvironmentOn { get; set; }
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
+        /// <summary>The cells a Breach's wave may stand on: reachable from its cell. Not kept: learnt again after a reload.</summary>
         [JsonIgnore] internal Dictionary<byte, bool[]?> Reach { get; } = [];
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal HashSet<uint> AllMonsterIds { get; } = [];
@@ -211,6 +216,7 @@ public sealed class BreachEncounter
 
     static bool Enrage => SystemSettings.Default.Get("breach_enrage") != 0;
 
+    /// <summary>The instance's Breaches, or null when it placed none.</summary>
     public Encounter? Of(InstanceState instance)
     {
         if (encounters.TryGetValue(instance, out var known)) return known;
@@ -248,14 +254,10 @@ public sealed class BreachEncounter
         if (RulesetRow is not { } row || Initiator is not { } initiator) return "the client data has no Breach ruleset or Initiator";
         var (components, states, _) = initiator;
         var layout = player.Layout;
-        if (layout.Id is FortressAreaId or BossAreaId or MonasteryAreaId) return "Breach sub-area";
-        bool isMap = MapDevices.IsMapArea(layout.Hash);
-        bool campaignPart2 = !isMap && layout.Id.StartsWith("2_", StringComparison.Ordinal) && !IsNonCombatHub(player);
-        if (!isMap && !campaignPart2) return "not a map or Part 2 combat area";
+        if (!Eligible(player)) return "not a map or Part 2 combat area";
         if (layout.Walkable is null) return "no walk map";
-        var (count, roll) = Count(area);
-        if (count <= 0 && campaignPart2 && layout.Id == "2_6_2"
-            && !player.Character.LeagueQuestFlags.Contains(BreachHub.LqfLeagueAreaUnlocked))
+        var (count, roll) = Count(player, unchecked((uint)area.Seed));
+        if (count <= 0 && layout.Id == CoastAreaId && !player.Character.LeagueQuestFlags.Contains(BreachHub.LqfLeagueAreaUnlocked))
             (count, roll) = (1, "Act 6 Coast Breach introduction");
         if (count <= 0) return $"the roll gave none ({roll})";
         var rng = new Random(unchecked(area.Seed ^ (int)RollSalt));
@@ -284,7 +286,6 @@ public sealed class BreachEncounter
         Save(instance, encounter);
         var members = Members(player);
         if (!members.Contains(player)) members.Insert(0, player);
-        await Broadcast(members, InstanceProtocol.AddRuleset(row), $"0x001f ruleset ExpandingBrequelEncounterRules (row {row})");
         uint type = InstanceEntities.ObjectTypeHash(InitiatorType);
         foreach (var breach in encounter.Breaches)
         {
@@ -336,20 +337,38 @@ public sealed class BreachEncounter
         }
     }
 
-    (int Count, string Roll) Count(AreaPopulated area)
+    /// <summary>The Act 6 Coast, whose introduction places one Breach for a host who has not unlocked the league area.</summary>
+    const string CoastAreaId = "2_6_2";
+
+    /// <summary>The areas that can hold Unstable Breaches: maps and Part 2 combat areas, not the Breach sub-areas.</summary>
+    static bool Eligible(Player player) =>
+        player.Layout.Id is not (FortressAreaId or BossAreaId or MonasteryAreaId)
+        && (MapDevices.IsMapArea(player.Layout.Hash)
+            || player.Layout.Id.StartsWith("2_", StringComparison.Ordinal) && !IsNonCombatHub(player));
+
+    /// <summary>The area header's (0x1d) row: the area holds Breaches, or its population will place some. Every member's header
+    /// must agree with whoever hosts the population, so the Coast, where the introduction depends on the host, always has it.</summary>
+    public (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player)
     {
-        var player = area.Player;
+        if (player.Instance is not { } instance || RulesetRow is not { } row || !Eligible(player)) return null;
+        return Of(instance) is { Breaches.Count: > 0 } || player.Layout.Id == CoastAreaId
+            || Count(player, unchecked((uint)AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed))).Count > 0 ? (row, null) : null;
+    }
+
+    (int Count, string Roll) Count(Player player, uint seed)
+    {
+        string layoutId = player.Layout.Id;
         if (LeagueChances.Current.LeagueOf(LeagueChances.Breach) is { } league && LeagueChances.Forced(league.Id) is int forced)
-            return (LeagueChances.Current.Count(player.Layout.Id, LeagueChances.Breach, new Random(unchecked(area.Seed ^ (int)RollSalt))),
+            return (LeagueChances.Current.Count(layoutId, LeagueChances.Breach, new Random(unchecked((int)(seed ^ RollSalt)))),
                 $"Game_LEAGUE_CHANCES {forced}%");
-        var info = areaInfos.GetOrAdd((player.Layout.Id, AreaLevel(player)), static k =>
+        var info = areaInfos.GetOrAdd((layoutId, AreaLevel(player)), static k =>
         {
             try { return AreaInfo.Load(GamePack.Default.TryRead, k.Area, k.Level); }
             catch (Exception e) when (e is ArgumentException or IOException or KeyNotFoundException) { return null; }
         });
         if (info is null) return (0, "area row not read");
         var stats = player.Instance.KeptAreaStats?.ToDictionary(s => (int)s.Key, s => s.Value) ?? [];
-        return (UnstableBreaches(info with { Stats = stats }, new LevelRandom(unchecked((uint)area.Seed ^ RollSalt), false)), "the area's roll");
+        return (UnstableBreaches(info with { Stats = stats }, new LevelRandom(unchecked(seed ^ RollSalt), false)), "the area's roll");
     }
 
     public static int UnstableBreaches(AreaInfo area, LevelRandom rng)
@@ -383,10 +402,6 @@ public sealed class BreachEncounter
         return count;
     }
 
-    public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player) =>
-        player.Instance is { } instance && RulesetRow is { } row && Of(instance) is { } encounter && encounter.Breaches.Any(b => !b.Gone)
-            ? [($"0x001f ruleset ExpandingBrequelEncounterRules (row {row})", InstanceProtocol.AddRuleset(row))] : [];
-
     public async Task Enter(Player player)
     {
         if (player.Instance is not { } instance || RulesetRow is not { } row || Of(instance) is not { } encounter
@@ -395,7 +410,6 @@ public sealed class BreachEncounter
         try
         {
             var atlas = AtlasOf(player, encounter);
-            await Send(player, InstanceProtocol.AddRuleset(row), $"0x001f ruleset ExpandingBrequelEncounterRules (row {row})");
             foreach (var breach in encounter.Breaches.Where(b => !b.Gone && b.Line >= 0))
                 await Send(player, LineFor(row, breach, breach.Line, atlas), $"0x02c9 Breach {breach.Index} ruleset (state {breach.State})");
             if (encounter.EnvironmentOn && EnvRow is { } onEnv)
@@ -619,15 +633,12 @@ public sealed class BreachEncounter
                     double age = now - breach.TouchedAt!.Value;
                     if (age < ClipActivate) break;
                     double effectiveCollapse = atlas.EffectiveCollapseSeconds + breach.BonusSeconds;
-                    bool stabilisedByKills = breach.KillScore >= StabiliseScore;
-                    bool rampFinished = breach.Ramp >= BreachRulesets.Steps;
-                    if (Enrage && (stabilisedByKills || rampFinished))
+                    if (Enrage && breach.Kills > 0 && breach.KillScore >= StabiliseScore)
                     {
                         await SetState(runner, breach, Enraged, now);
-                        await SendLine(members, row, breach, Enraged, atlas, stabilisedByKills ? "enraged (stabilised)" : "enraged (ramp end)");
+                        await SendLine(members, row, breach, Enraged, atlas, "enraged (stabilised)");
                         await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
-                        // The ramp always ends before the collapse timer, so only the kill score earns the stabilised rewards.
-                        await AwardCompletion(runner, members, breach, atlas, stabilised: stabilisedByKills);
+                        await AwardCompletion(runner, members, breach, atlas, stabilised: true);
                         changed = true;
                     }
                     else if (age >= effectiveCollapse)

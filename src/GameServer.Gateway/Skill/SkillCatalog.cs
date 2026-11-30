@@ -605,6 +605,16 @@ public sealed class SkillCatalog
             ? null : new(r.ManaFlat, r.ManaPercent, r.LifeFlat, r.LifePercent);
     }
 
+    // Unmodified mana and life costs from GrantedEffectsPerLevel. Percentage costs use whole percentage points.
+    public (int ManaFlat, int ManaPercent, int LifeFlat, int LifePercent) BaseResourceCosts(int effectRow, int level)
+    {
+        if (_tables is not { } t) return default;
+        int row = PickLevel(t.PerLevel, effectRow, level);
+        if (row < 0) return default;
+        var percent = t.PercentCosts.GetValueOrDefault(row);
+        return (t.ManaCost[row], percent.Mana, t.LifeCost[row], percent.Life);
+    }
+
     public readonly record struct ReservationCost(int ManaFlat, int ManaPercent, int LifeFlat, int LifePercent)
     {
         public bool FixedMana { get; init; }

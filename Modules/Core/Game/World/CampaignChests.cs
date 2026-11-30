@@ -215,6 +215,7 @@ public static class CampaignChests
 
     static ChestTier ClassifyTier(string id, string name)
     {
+        id = id[(id.LastIndexOf('/') + 1)..];
         if (id.Contains("Epic", StringComparison.OrdinalIgnoreCase)
             || id.Contains("GoldenChest", StringComparison.OrdinalIgnoreCase)
             || id.Contains("SilverChest", StringComparison.OrdinalIgnoreCase)
@@ -507,16 +508,24 @@ public static class CampaignChests
     }
 
     /// <summary>GameEvents.ChestsOpened: chest-opening warcries open nearby campaign chests and breakables.</summary>
-    public static async Task OpenNear(Player player, (int X, int Y) at, int radius)
+    public static Task OpenNear(Player player, (int X, int Y) at, int radius) => OpenNear(player, at, radius, false);
+
+    internal static async Task OpenNear(Player player, (int X, int Y) at, int radius, bool breakablesOnly)
     {
-        if (player.Instance is null || !Areas.TryGetValue(player.Instance, out var area) || area.Chests is null) return;
+        if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var area) || area.Chests is null) return;
         await area.Gate.WaitAsync();
         try
         {
-            foreach (var chest in area.Chests.ToArray())
-                if (!player.Instance.ChestOpened(chest.X, chest.Y)
-                    && (long)(chest.X - at.X) * (chest.X - at.X) + (long)(chest.Y - at.Y) * (chest.Y - at.Y) <= (long)radius * radius)
+            for (int i = 0; i < area.Chests.Count; i++)
+            {
+                var chest = area.Chests[i];
+                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return;
+                if (!instance.ChestOpened(chest.X, chest.Y)
+                    && (long)(chest.X - at.X) * (chest.X - at.X) + (long)(chest.Y - at.Y) * (chest.Y - at.Y) <= (long)radius * radius
+                    && (!breakablesOnly || Catalog.TryGetValue(chest.Type, out var definition) && definition.Tier == ChestTier.Breakable
+                        && MeleeArcSight(player, at, (chest.X, chest.Y))))
                     await Open(player, area, chest);
+            }
         }
         finally { area.Gate.Release(); }
     }

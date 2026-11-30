@@ -51,7 +51,8 @@ public static partial class Game
         double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)
             + Get(Stat.DotMultiplierPlusWithBowSkills)) / 100);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100)
-            * more * dotMultiplier * (shot.Mirage ? MirageDamageFactor(own) : 1) * damageFactor;
+            * more * dotMultiplier * (shot.Mirage ? MirageDamageFactor(own) : 1) * damageFactor
+            * DamageStats.SkillDotMore(DamageType.Fire, Get);
         if (DamageStats.Prohibited(DamageType.Fire, Get)) dps = 0;
         return new SkillDamageContext(SkillHitKind.Attack, caster).OverTime(new(DamageType.Fire, dps, seconds));
     }

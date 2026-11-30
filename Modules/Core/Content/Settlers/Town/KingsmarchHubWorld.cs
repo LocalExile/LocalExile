@@ -251,6 +251,7 @@ public static class KingsmarchHubWorld
 
         // Sync fresh town state right before opening the window so timers & balances are exact.
         await VillageTownService.TickPlayerAsync(player);
+        await Operations.OperationsSubsystem.TickOperationsAsync(player, 0.0);
         await VillageTownService.SyncStateAsync(player);
         await Program.Send(player, InstanceWaypoints.OpenUi(entry.ScreenKind, entry.Param1),
             $"0x007b kingsmarch open {entry.Label} (kind=0x{entry.ScreenKind:x2}, p1={entry.Param1})",

@@ -28,6 +28,7 @@ public static partial class Game
         Stat.CastOnDamageTakenDamagePlusPctFinal, Stat.SupportCastOnCritSpellDamagePlusPctFinal,
         Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal, Stat.SupportSpellslingerDamagePlusPctFinal,
         Stat.SupportDivineCryDamagePlusPctFinal, Stat.SupportBrandDamagePlusPctFinal,
+        Stat.UniqueRingSupportEffectDamagePlusPctFinal,
     ];
 
     static void ApplySkillDecayLocked(Player player, uint id, SpawnedMonster target,
@@ -57,7 +58,7 @@ public static partial class Game
         {
             increased += Get(Stat.TotemDamagePlusPct);
             more *= More(Stat.SupportTotemDamagePlusPctFinal) * More(Stat.SupportAdditionalTotemDamagePlusPctFinal)
-                * More(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal);
+                * More(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal) * More(Stat.SupportCrabTotemDamagePlusPctFinal);
         }
         if (contact.Actor is DecayActor.Trap or DecayActor.Mine)
         {
@@ -67,7 +68,7 @@ public static partial class Game
             more *= More(Stat.SkitterbotsTrapMineDamagePlusPctFinal);
         }
         double dps = basis * Math.Max(0, 1 + increased / 100) * Math.Max(0, 1 + multiplier / 100) * more
-            * HitRollsFor(caster).DamageFactor;
+            * HitRollsFor(caster).DamageFactor * DamageStats.SkillDotMore(DamageType.Chaos, Get);
         ApplyDecayToMonsterLocked(player, id, target, dps, now, contact.Source == 0 ? player.Id : contact.Source,
             KillLootSupport.Read(skill));
     }

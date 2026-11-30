@@ -29,8 +29,8 @@ public static partial class Game
                 HardModeAtlas = new(HardModeItems);
                 HardModeCrafting = new(HardModeItems, HardModeRolls);
                 RuthlessGrantedSkills = NewGrantedSkills(ruthless: true);
-                RuthlessWornGrantedSkillCatalog = new(HardModeSkills, HardModeItems.Mods, ruthless: true,
-                    legacyGrantMods: LegacyWornGrantMods);
+                RuthlessWornGrantedSkillCatalog = new(HardModeSkills, HardModeItems.Mods, QueensHungerLinkedGrants,
+                    ruthless: true, folder: "data", legacyGrantMods: LegacyWornGrantMods, statGrantRows: WornGrantStatsFor(HardModeSkills));
                 VendorPrices.For(HardModeItems, hardMode: true);
                 foreach (bool supports in new[] { true, false })
                     GemVendorStock.For(HardModeItems, Npcs, HardModeSkills, hardMode: true, supportGems: supports);

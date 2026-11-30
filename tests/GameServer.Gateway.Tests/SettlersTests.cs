@@ -357,4 +357,54 @@ public sealed class SettlersTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void MapOre_fungal_spawners_and_petrified_wood_addon_state_machine_work()
+    {
+        var spawners = GameServer.Modules.Settlers.MapOres.MapOreTables.FungalSpawnerObjects;
+        Assert.Equal(4, spawners.Length);
+        Assert.Equal(
+            [
+                "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner1",
+                "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner2",
+                "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner3",
+                "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner4",
+            ],
+            spawners);
+        Assert.DoesNotContain(spawners, s => s.EndsWith("FungalSpawner5", StringComparison.Ordinal));
+
+        Assert.True(GameServer.Modules.Settlers.MapOres.MapOreEncounter.TryGetDecoSpawnerComponents(
+            GameServer.Modules.Settlers.MapOres.MapOreTables.CopperSpawner1Object, out var copper1));
+        Assert.Same(GameServer.Modules.Settlers.MapOres.MapOreTables.CopperSpawnerComponents, copper1);
+
+        Assert.True(GameServer.Modules.Settlers.MapOres.MapOreEncounter.TryGetDecoSpawnerComponents(
+            spawners[0], out var fungal1));
+        Assert.Same(GameServer.Modules.Settlers.MapOres.MapOreTables.FungalSpawnerComponents, fungal1);
+
+        Assert.False(GameServer.Modules.Settlers.MapOres.MapOreEncounter.TryGetDecoSpawnerComponents(
+            "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner5", out _));
+        Assert.False(GameServer.Modules.Settlers.MapOres.MapOreEncounter.TryGetDecoSpawnerComponents(
+            "Metadata/Unknown/Spawner", out _));
+
+        foreach (string id in new[]
+        {
+            "Metadata/Monsters/LeagueKalguur/PetrifiedWood/PetrifiedWoodFungusZombie_",
+            "Metadata/Monsters/LeagueKalguur/PetrifiedWood/PetrifiedWoodPrimordialMonster3__",
+        })
+        {
+            var variety = Game.Monsters.Find(id);
+            Assert.NotNull(variety);
+            Assert.True(variety!.Supported);
+            Assert.NotNull(variety.Components);
+            Assert.Contains("StateMachine", variety.Components!);
+            Assert.NotNull(variety.StateMachine);
+            Assert.Contains("visible", variety.StateMachine!.Names ?? []);
+            var blob = new MonsterObject(10, 10, 100, variety.Components!, StateMachine: variety.StateMachine)
+            {
+                LifeData = variety.LifeData,
+                Chain = variety.Chain,
+            }.Blob();
+            Assert.NotEmpty(blob);
+        }
+    }
 }
