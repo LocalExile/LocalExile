@@ -211,6 +211,27 @@ public sealed class UltimatumEncounterTests
                 await GameEvents.AnyPacket(peer.Player, InstanceUltimatum.WithdrawId, [1, 0x6a]);
                 Assert.Single(instance.Ground.All());
             }
+            var next = new UltimatumRun(505, 1);
+            next.Open();
+            var remaining = new UltimatumParty();
+            remaining.Join(owner.Player.Character.Name!, reward); remaining.Join(peer.Player.Character.Name!, reward);
+            remaining.Vote(peer.Player.Character.Name!, 0, true, next.Offered.Count);
+            instance.ContentState["Ultimatum/Trial"] = JsonSerializer.Serialize(new
+            {
+                Owner = owner.Player.Character.Name, X = 100, Y = 100, Level = (byte)70, Encounter = (byte)0,
+                Preview = reward, Run = next.Save(), Party = remaining.Save(),
+            });
+            await owner.DisposeAsync();
+            using (var context = new Context())
+            {
+                new UltimatumModule().Load(context);
+                await GameEvents.RunPlayerDied(owner.Player, 0);
+                Assert.Equal(((int)UltimatumRun.Stage.Fighting).ToString(), Stage());
+                Assert.Contains(peer.Player.Area.Monsters.Values, m => !m.Dead);
+                await GameEvents.RunPlayerDied(peer.Player, 0);
+                Assert.Equal(((int)UltimatumRun.Stage.Failed).ToString(), Stage());
+                Assert.False(peer.Player.Paused);
+            }
         }
         finally
         {

@@ -275,8 +275,10 @@ public sealed partial class UltimatumModule : IModule
     async Task StartVotedRound(Player p, Live live)
     {
         if (live.Run.Current != UltimatumRun.Stage.Choosing
+            || Challengers(p, live).Where(peer => peer.PlayerLife > 0).MinBy(peer => peer.Id) is not { } driver
             || live.Party.Resolve(live.Run.Seed ^ live.Run.Completed, live.Run.Offered.Count) is not byte index
             || live.Run.Accept(index, true) is null) return;
+        p = driver;
         live.Party.ClearVotes();
         Keep(p, live);
         foreach (var peer in Challengers(p, live)) await PlayerEffects(peer, live);
