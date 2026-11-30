@@ -261,6 +261,9 @@ public sealed class ItemDrops
         var pools = Build(catalog, folder, hardMode, league, dropData);
         var disabledCards = DisabledCardRows();
         var cards = LoadCards(catalog, disabledCards);
+        var sourceExclusiveCards = GetCardAreaIndex(dropData).SourceExclusiveCards;
+        List<ItemCatalog.BaseType> genericCards = [.. cards.Where(t => !t.Tags.Contains("boss_drop_card")
+            && !sourceExclusiveCards.Contains(t.Id) && !sourceExclusiveCards.Contains(t.Name))];
         var cardWeights = PublishedWeights(dropData, "card");
         var scarabWeights = PublishedWeights(dropData, "scarab");
         var scarabs = LoadScarabs(catalog, folder);
@@ -339,7 +342,7 @@ public sealed class ItemDrops
         long stamp = Interlocked.Increment(ref _stateBuildCount);
         return new PoolState(
             stamp, dropData, dropOverlayRev, itemRev, uniqueRev, uniqueWeightRev, gemRev,
-            pools, cards, [.. cards.Where(t => !t.Tags.Contains("boss_drop_card"))], cardWeights, scarabs, scarabWeights, uniqueIndex,
+            pools, cards, genericCards, cardWeights, scarabs, scarabWeights, uniqueIndex,
             currencyOverlays, equipmentOverlays, flaskOverlays, tinctureOverlays, gemOverlays,
             cardOverlays, scarabOverlays, uniqueOverlays, bossOverlays, generalOverlays, uniqueOverlaysByName);
 

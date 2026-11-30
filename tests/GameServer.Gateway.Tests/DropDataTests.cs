@@ -63,6 +63,34 @@ public sealed class DropDataTests
     }
 
     [Fact]
+    public void Source_exclusive_divination_cards_are_absent_from_generic_pool_but_drop_from_their_boss()
+    {
+        const string card = "Metadata/Items/DivinationCards/DivinationCardTheAspirant";
+        const string ordinary = "Metadata/Items/DivinationCards/DivinationCardRainOfChaos";
+        const string boss = "Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss";
+        var provider = new DropDataProvider();
+        GameDataDrops.Reload(GameData.Store!, provider);
+        var drops = new ItemDrops(Program.Items, dropData: provider);
+        var weights = new DropWeights();
+        foreach (var item in Program.Items.All.Where(item => item.Class == "DivinationCard"))
+            weights.Items[item.Id] = 0;
+        weights.Items[card] = 1;
+
+        var random = new Random(1);
+        Assert.Null(drops.Card(random, 83, weights));
+        Assert.Null(drops.Card(random, 83, weights, DropContext.Strongbox()));
+
+        weights.Items[ordinary] = 1;
+        Assert.Equal(ordinary, drops.Card(random, 83, weights)?.Type.Id);
+        Assert.Contains(drops.BossDrops(boss, 83, new LowestRoll()), drop => drop.Type.Id == card);
+    }
+
+    sealed class LowestRoll : Random
+    {
+        public override double NextDouble() => 0;
+    }
+
+    [Fact]
     public void HardMode_drops_include_atlas_maps()
     {
         var ruthless = new League("Ruthless", "Standard", false, false) { DataSet = "HardMode" };
