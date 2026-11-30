@@ -248,9 +248,14 @@ public static partial class Game
             }
             var minionAuras = SelectMinionAuras(player, player.Id, auras, player.Pools.AuraEffectPct);
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
-            int thunderEffect = GetIn(stats, Stat.HeraldOfThunderBuffEffectPlusPct);
-            Func<AuraCatalog.Aura, int>? effectForAura = thunderEffect == 0 ? null
-                : aura => aura is { IsHerald: true, EffectId: "HeraldOfThunder" } ? thunderEffect : 0;
+            if (GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0)
+                personalAuras = personalAuras.Select(a => a.IsHerald && a.MoreEffectPct == 0 ? a with { MoreEffectPct = 50 } : a);
+            bool hasSpecificHerald = GetIn(stats, Stat.HeraldOfAshBuffEffectPlusPct) != 0
+                || GetIn(stats, Stat.HeraldOfIceBuffEffectPlusPct) != 0
+                || GetIn(stats, Stat.HeraldOfThunderBuffEffectPlusPct) != 0
+                || GetIn(stats, Stat.HeraldOfLightBuffEffectPlusPct) != 0
+                || GetIn(stats, Stat.HeraldOfAgonyBuffEffectPlusPct) != 0;
+            Func<AuraCatalog.Aura, int>? effectForAura = !hasSpecificHerald ? null : aura => HeraldBuffEffectPct(aura, stats);
             foreach (var (k, v) in AuraCatalog.RawStats(personalAuras, player.Pools.AuraEffectPct, SkillsFor(player), Stats,
                          heraldEffectPct, effectForAura).Concat(minionAuras.SelectMany(a => a.Stats)).ToList())
                 AddTo(stats, k, v);

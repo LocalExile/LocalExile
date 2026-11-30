@@ -9,6 +9,16 @@ static partial class Game
         .Where(a => a.IsHerald && a.AffectsSelf && a.ExternalEffectPct is null)
         .Select(a => a.EffectId).Distinct(StringComparer.Ordinal).Count();
 
+    internal static int HeraldBuffEffectPct(AuraCatalog.Aura aura, StatMap stats) => !aura.IsHerald ? 0 : AuraCatalog.Family(aura.EffectId) switch
+    {
+        "HeraldOfAsh" => stats.GetValueOrDefault(Stat.HeraldOfAshBuffEffectPlusPct),
+        "HeraldOfIce" => stats.GetValueOrDefault(Stat.HeraldOfIceBuffEffectPlusPct),
+        "HeraldOfThunder" => stats.GetValueOrDefault(Stat.HeraldOfThunderBuffEffectPlusPct),
+        "HeraldOfPurity" => stats.GetValueOrDefault(Stat.HeraldOfLightBuffEffectPlusPct),
+        "HeraldOfAgony" => stats.GetValueOrDefault(Stat.HeraldOfAgonyBuffEffectPlusPct),
+        _ => 0,
+    };
+
     static IEnumerable<AuraCatalog.Aura> WithHeraldScaledOwnAuras(IEnumerable<AuraCatalog.Aura> auras,
         SkillCatalog skills, int perHerald, int heralds)
     {
