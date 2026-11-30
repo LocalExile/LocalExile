@@ -21,7 +21,9 @@ public sealed class CombatSkillsAuditTests
         try
         {
             var skill = Game.GemSkillEffects(player).Single(g => Game.SkillsFor(player).EffectId(g.Effect) == "SummonDarkEffigy");
-            Assert.True(await Game.CastGemSkill(player, skill.Id, (100, 100), (104, 100)));
+            Assert.True(Game.TryBeginSkillCooldownUse(player, skill.Id, skill.Effect, Game.CooldownForSkill(player, skill.Id),
+                instant: false, () => { }, out var ticket));
+            Assert.True(await Game.CastGemSkill(player, skill.Id, (100, 100), (120, 100), cooldownUse: ticket));
             var effigy = Assert.Single(player.Area.Monsters.Values);
             uint life = player.PlayerLife, effigyLife = effigy.Life;
             Assert.True(Game.TrySyntheticEnemyHit(player, DamageType.Physical, 100, block: false, spell: true, suppress: false, out var hit));
