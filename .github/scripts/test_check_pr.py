@@ -206,7 +206,9 @@ class GitDiffChecksTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             repo = make_repo(tmp)
             (repo / "src" / "Code.cs").write_text(
-                "class Code {\n" + "".join(f"  int P{i}() => {i};\n" for i in range(10)) + "}\n",
+                "class Code {\n"
+                + "".join(f"  int _p{i} = {i};\n" for i in range(10))
+                + "}\n",
                 encoding="utf-8",
             )
             (repo / "tests" / "CodeTests.cs").write_text(
@@ -225,6 +227,189 @@ class GitDiffChecksTests(unittest.TestCase):
             )
             self.assertTrue(result["ok"])
             self.assertEqual(result["warnings"], [])
+
+    def test_status_line_wrap_and_union_duplicates(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            repo = make_repo(tmp)
+            run_git(repo, "checkout", "main")
+            status_dir = repo / "Agents" / "status"
+            status_dir.mkdir(parents=True)
+            status_file = status_dir / "world.md"
+            # Pre-existing long line on main must NOT fail untouched lines.
+            status_file.write_text(
+                "## Works\n"
+                "- Existing item already on main.\n"
+                "- " + ("x" * 130) + " untouched legacy line.\n",
+                encoding="utf-8",
+            )
+            run_git(repo, "add", "Agents/status/world.md")
+            run_git(repo, "commit", "-m", "docs: seed status")
+            run_git(repo, "checkout", "-B", "feature")
+
+            # Add an overlong line (>120) and a duplicate bullet line.
+            status_file.write_text(
+                "## Works\n"
+                "- Existing item already on main.\n"
+                "- Existing item already on main.\n"
+                "- " + ("x" * 130) + " untouched legacy line.\n"
+                "- " + ("word " * 27) + "exceeds wrap limit.\n",
+                encoding="utf-8",
+            )
+            run_git(repo, "commit", "-am", "docs: status bad wrap and dup")
+
+            result, _ = check_pr.evaluate_pr(
+                "main", "feature", "docs: update world status", VALID_BODY,
+                repo / ".github" / "CODEOWNERS", cwd=repo,
+            )
+            self.assertFalse(result["ok"])
+            self.assertTrue(any("line length > 120" in e for e in result["errors"]))
+            self.assertTrue(any("Duplicate status/roadmap entry" in e for e in result["errors"]))
+
+            # Long line only because of markdown link target is allowed; removing dup makes it pass.
+            status_file.write_text(
+                "## Works\n"
+                "- Existing item already on main.\n"
+                "- " + ("x" * 130) + " untouched legacy line.\n"
+                "- Short entry pointing at [a very descriptive link](../docs/protocol/very-long-file-name-for-protocol-reference-section-12345.md).\n",
+                encoding="utf-8",
+            )
+            run_git(repo, "commit", "-am", "docs: fix wrap and dup")
+            result2, _ = check_pr.evaluate_pr(
+                "main", "feature", "docs: update world status", VALID_BODY,
+                repo / ".github" / "CODEOWNERS", cwd=repo,
+            )
+            self.assertTrue(result2["ok"], result2["errors"])
+
+    def test_module_layer_and_test_budget_with_label_override(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            repo = make_repo(tmp)
+            (repo / "Modules" / "Custom").mkdir(parents=True)
+            (repo / "Modules" / "Custom" / "Foo.cs").write_text(
+                "class Foo { [Fact] void BadModTest() {} }\n", encoding="utf-8"
+            )
+            (repo / "tests" / "CodeTests.cs").write_text(
+                "class CodeTests {\n"
+                "  [Fact] void A() {}\n"
+                "  [Theory] void B() {}\n"
+                "  [GameFilesFact] void C() {}\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            run_git(repo, "add", ".")
+            run_git(repo, "commit", "-m", "feat: bad module path and too many tests")
+
+            result, _ = check_pr.evaluate_pr(
+                "main", "feature", "feat: custom mod and tests", VALID_BODY,
+                repo / ".github" / "CODEOWNERS", cwd=repo,
+            )
+            self.assertFalse(result["ok"])
+            self.assertTrue(any("Invalid Modules/ path" in e for e in result["errors"]))
+            self.assertTrue(any("inside `Modules/`" in e for e in result["errors"]))
+            self.assertTrue(any("Net added test cases is +4" in e for e in result["errors"]))
+
+            # Remove Modules/Custom; 3 gateway tests still fail without label, pass with extra-tests label.
+            run_git(repo, "rm", "-rf", "Modules")
+            run_git(repo, "commit", "-m", "fix: drop invalid module")
+            res_no_label, _ = check_pr.evaluate_pr(
+                "main", "feature", "test: three gateway tests", VALID_BODY,
+                repo / ".github" / "CODEOWNERS", cwd=repo,
+            )
+            self.assertFalse(res_no_label["ok"])
+            self.assertTrue(any("Net added test cases is +3" in e for e in res_no_label["errors"]))
+
+            res_labeled, _ = check_pr.evaluate_pr(
+                "main", "feature", "test: three gateway tests", VALID_BODY,
+                repo / ".github" / "CODEOWNERS", cwd=repo, labels=["extra-tests"],
+            )
+            self.assertTrue(res_labeled["ok"], res_labeled["errors"])
+            self.assertTrue(any("extra-tests" in w for w in res_labeled["warnings"]))
+
+    def test_raw_cwt_in_game_module(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            repo = make_repo(tmp)
+            game_dir = repo / "Modules" / "Core" / "Game" / "Combat"
+            game_dir.mkdir(parents=True)
+            (game_dir / "BadRule.cs").write_text(
+                "using System.Runtime.CompilerServices;\n"
+                "class BadRule {\n"
+                "    static readonly ConditionalWeakTable<Player, State> Bad = new();\n"
+                "    static readonly ConditionalWeakTable<SkillCatalog, Cache> SafeCatalog = new();\n"
+                "    static readonly RuleTable<Player, ConditionalWeakTable<Item, Hit>> SafeNested = new();\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            run_git(repo, "add", ".")
+            run_git(repo, "commit", "-m", "feat: add combat rule")
+
+            result, _ = check_pr.evaluate_pr(
+                "main", "feature", "feat: combat rule", VALID_BODY,
+                repo / ".github" / "CODEOWNERS", cwd=repo,
+            )
+            self.assertFalse(result["ok"])
+            cwt_errs = [e for e in result["errors"] if "ConditionalWeakTable" in e]
+            self.assertEqual(len(cwt_errs), 1)
+            self.assertIn("BadRule.cs:3", cwt_errs[0])
+            self.assertNotIn("BadRule.cs:4", cwt_errs[0])
+            self.assertNotIn("BadRule.cs:5", cwt_errs[0])
+
+    def test_uncalled_methods_private_internal_error_and_public_warning(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            repo = make_repo(tmp)
+            (repo / "src" / "Code.cs").write_text(
+                "class Code {\n"
+                "    public static int ActiveEntry() => UsedPrivate() + UsedInternal();\n"
+                "    static int UsedPrivate() => 1;\n"
+                "    static int OrphanPrivateHelper() => 2;\n"
+                "    internal static int UsedInternal() => 3;\n"
+                "    internal static int TestHookInternal() => 4;\n"
+                "    internal static int OrphanInternalHelper() => 5;\n"
+                "    public static int OrphanPublicEncoder() => 6;\n"
+                "    static void Main() { _ = ActiveEntry(); }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (repo / "tests" / "CodeTests.cs").write_text(
+                "class CodeTests { void T() { _ = Code.TestHookInternal(); } }\n",
+                encoding="utf-8",
+            )
+            run_git(repo, "commit", "-am", "feat: add helpers")
+
+            result, _ = check_pr.evaluate_pr(
+                "main", "feature", "feat: add helpers", VALID_BODY,
+                repo / ".github" / "CODEOWNERS", cwd=repo,
+            )
+            self.assertFalse(result["ok"])
+            dead_errs = [e for e in result["errors"] if "private`/`internal" in e]
+            self.assertEqual(len(dead_errs), 1)
+            self.assertIn("OrphanPrivateHelper", dead_errs[0])
+            self.assertIn("OrphanInternalHelper", dead_errs[0])
+            self.assertNotIn("UsedPrivate", dead_errs[0])
+            self.assertNotIn("TestHookInternal", dead_errs[0])
+
+            pub_warns = [w for w in result["warnings"] if "public` method" in w]
+            self.assertEqual(len(pub_warns), 1)
+            self.assertIn("OrphanPublicEncoder", pub_warns[0])
+            self.assertNotIn("ActiveEntry", pub_warns[0])
+
+    def test_large_pr_and_cross_review_advisories(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            repo = make_repo(tmp)
+            saves_dir = repo / "src" / "GameServer.Gateway" / "Saves"
+            saves_dir.mkdir(parents=True)
+            (saves_dir / "SaveRows.cs").write_text(
+                "class SaveRows {\n" + "".join(f"    int _f{i} = {i};\n" for i in range(1005)) + "}\n",
+                encoding="utf-8",
+            )
+            run_git(repo, "add", ".")
+            run_git(repo, "commit", "-m", "feat: big save change")
+
+            result, _ = check_pr.evaluate_pr(
+                "main", "feature", "feat: expand save rows", VALID_BODY,
+                repo / ".github" / "CODEOWNERS", cwd=repo,
+            )
+            self.assertTrue(result["ok"], result["errors"])
+            self.assertTrue(any("Large PR advisory" in w for w in result["warnings"]))
+            self.assertTrue(any("Cross-review advisory" in w for w in result["warnings"]))
 
     def test_codeowners_protected_paths(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
