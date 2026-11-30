@@ -1,5 +1,7 @@
 using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+using GameServer.Modules.Game;
 
 namespace GameServer.Gateway.Tests;
 
@@ -214,5 +216,388 @@ public sealed class CombatCacheTests
         Assert.True(Game.MayExplodeOnKill(antiq, corpse, null, new Dictionary<uint, int> { [Stat.ExplodeEnemiesFor10PctLifeAsPhysicalOnKillChancePctWhileUsingPride] = 10 }));
         Assert.True(Game.MayExplodeOnKill(antiq, corpse, null, new Dictionary<uint, int> { [Stat.ExplodeCursedEnemiesFor25PctLifeAsChaosOnKillChancePct] = 25 }));
         Assert.True(Game.MayExplodeOnKill(antiq, corpse, null, new Dictionary<uint, int> { [Stat.EnemiesNearCursedCorpsesAreBlindedAndExplodeOnDeathForPctLifeAsPhysicalDamage] = 10 }));
+    }
+
+    [Fact]
+    public void Player_stat_steps_reuse_in_scope_stats_for_blind_and_radiant_faith_without_rebuilding_sources()
+    {
+        // 1. Blind parity (timed blind, KeystoneBlindMonk, YouAreBlind, CannotBeBlinded, UnaffectedByBlind) both
+        //    off-frame and in-frame, with zero extra CharacterStatSources rebuilds in ClassAttributes/Blind/Recovery.
+        using (var f = new TriggeredSummonTests.Fixture())
+        {
+            var player = f.Player;
+            player.Clock.Stop();
+            player.Connection.Outbox = (_, _) => Task.CompletedTask;
+            Game.ItemsOf(player).Remove(PlayerInventories.Weapon1, 1);
+
+            int testThread = Environment.CurrentManagedThreadId;
+            int sourceCalls = 0, inRuleSourceCalls = 0;
+            int blindMonk = 0, youAreBlind = 0, cannotBeBlinded = 0, unaffectedByBlind = 0;
+            using var statHook = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
+            {
+                if (!ReferenceEquals(owner, player)) return values;
+                if (Environment.CurrentManagedThreadId == testThread)
+                {
+                    sourceCalls++;
+                    if (StatGraph.InRule) inRuleSourceCalls++;
+                }
+                values[Stat.AdditionalDexterity] = values.GetValueOrDefault(Stat.AdditionalDexterity) + 200;
+                values[Stat.BaseEvasionRating] = values.GetValueOrDefault(Stat.BaseEvasionRating) + 1000;
+                if (blindMonk != 0) values[Stat.KeystoneBlindMonk] = blindMonk;
+                if (youAreBlind != 0) values[Stat.YouAreBlind] = youAreBlind;
+                if (cannotBeBlinded != 0) values[Stat.CannotBeBlinded] = cannotBeBlinded;
+                if (unaffectedByBlind != 0) values[Stat.UnaffectedByBlind] = unaffectedByBlind;
+                return values;
+            });
+
+            player.Pools = Game.PoolsFor(player, 100);
+            int baseAcc = player.Pools.Accuracy;
+            int baseEva = player.Pools.Evasion;
+            Assert.True(baseAcc > 0 && baseEva > 0);
+            int blindedAcc = TimedBlind.Apply(baseAcc, 20);
+            int blindedEva = TimedBlind.Apply(baseEva, 20);
+
+            sourceCalls = 0;
+            var offFrame = Game.CharacterPlayerStats(player);
+            Assert.InRange(sourceCalls, 1, 2);
+            Assert.Equal(baseAcc, offFrame[Stat.AccuracyRating]);
+            Assert.Equal(baseEva, offFrame[Stat.EvasionRating]);
+            Assert.Equal(0, offFrame.GetValueOrDefault(973u));
+
+            var updates = new PlayerUpdatesState(f.Lifetime, Game.PlayerUpdatesSchedule);
+            player.PlayerUpdatesState = updates;
+            try
+            {
+                Assert.True(player.PlayerUpdatesWorker.TryStart(player, updates.Rules, null, updates, out updates.Generation));
+                Game.StepPlayerStats(player);
+                Game.StepPlayerStats(player); // settles initial frame.Conditions mark from the first step
+                Assert.True(Game.StatsPublishedByFrame(player));
+                Assert.Equal(baseAcc, Game.PlayerStat(player, Stat.AccuracyRating));
+                Assert.Equal(baseEva, Game.PlayerStat(player, Stat.EvasionRating));
+
+                // Re-running Recovery alone must not call CharacterStatSources.
+                inRuleSourceCalls = 0;
+                Game.MarkPlayerStats(player, PlayerStatStep.Recovery);
+                Game.StepPlayerStats(player);
+                Assert.Equal(0, inRuleSourceCalls);
+
+                // Inflicting timed blind marks ClassAttributes/Blind/Recovery without rebuilding CharacterStatSources inside rules.
+                inRuleSourceCalls = 0;
+                player.Clock.Start();
+                Assert.True(Game.InflictPlayerBlind(player, 60));
+                player.Clock.Stop();
+                Game.StepPlayerStats(player);
+                Assert.Equal(0, inRuleSourceCalls);
+                Assert.Equal(blindedAcc, Game.PlayerStat(player, Stat.AccuracyRating));
+                Assert.Equal(blindedEva, Game.PlayerStat(player, Stat.EvasionRating));
+                Assert.Equal(1, Game.PlayerStat(player, 973u));
+                Assert.Equal(-20, Game.PlayerStat(player, 15023u));
+                Assert.Equal(-20, Game.PlayerStat(player, 15024u));
+
+                // CannotBeBlinded clears timed blind and restores full accuracy/evasion via StatGraph tracking.
+                cannotBeBlinded = 1;
+                Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+                inRuleSourceCalls = 0;
+                Game.StepPlayerStats(player);
+                Assert.Equal(1, inRuleSourceCalls);
+                Assert.Equal(baseAcc, Game.PlayerStat(player, Stat.AccuracyRating));
+                Assert.Equal(baseEva, Game.PlayerStat(player, Stat.EvasionRating));
+                Assert.Equal(0, Game.PlayerStat(player, 973u));
+
+                cannotBeBlinded = 0;
+                Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+                Game.StepPlayerStats(player);
+
+                // KeystoneBlindMonk self-blinds in-frame and off-frame.
+                blindMonk = 1;
+                Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+                inRuleSourceCalls = 0;
+                Game.StepPlayerStats(player);
+                Assert.Equal(1, inRuleSourceCalls);
+                Assert.Equal(blindedAcc, Game.PlayerStat(player, Stat.AccuracyRating));
+                Assert.Equal(blindedEva, Game.PlayerStat(player, Stat.EvasionRating));
+                Assert.Equal(1, Game.PlayerStat(player, 973u));
+                Assert.Equal(blindedAcc, Game.PlayerAccuracy(player));
+                Assert.Equal(blindedEva, Game.PlayerEvasion(player));
+
+                // UnaffectedByBlind keeps the Blind flag active while removing accuracy/evasion penalties.
+                unaffectedByBlind = 1;
+                Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+                inRuleSourceCalls = 0;
+                Game.StepPlayerStats(player);
+                Assert.Equal(1, inRuleSourceCalls);
+                Assert.Equal(baseAcc, Game.PlayerStat(player, Stat.AccuracyRating));
+                Assert.Equal(baseEva, Game.PlayerStat(player, Stat.EvasionRating));
+                Assert.Equal(1, Game.PlayerStat(player, 973u));
+                Assert.Equal(0, Game.PlayerStat(player, 15023u));
+                Assert.Equal(0, Game.PlayerStat(player, 15024u));
+                Assert.Equal(baseAcc, Game.PlayerAccuracy(player));
+                Assert.Equal(baseEva, Game.PlayerEvasion(player));
+
+                // YouAreBlind self-blinds and respects CannotBeBlinded both in-frame and off-frame.
+                unaffectedByBlind = 0;
+                blindMonk = 0;
+                youAreBlind = 1;
+                Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+                inRuleSourceCalls = 0;
+                Game.StepPlayerStats(player);
+                Assert.Equal(1, inRuleSourceCalls);
+                Assert.Equal(blindedAcc, Game.PlayerStat(player, Stat.AccuracyRating));
+                Assert.Equal(blindedEva, Game.PlayerStat(player, Stat.EvasionRating));
+                Assert.Equal(1, Game.PlayerStat(player, 973u));
+
+                sourceCalls = 0;
+                var offBlinded = Game.CharacterPlayerStatsSnapshot(player, out _, out _);
+                Assert.InRange(sourceCalls, 1, 2);
+                Assert.Equal(blindedAcc, offBlinded[Stat.AccuracyRating]);
+                Assert.Equal(blindedEva, offBlinded[Stat.EvasionRating]);
+
+                cannotBeBlinded = 1;
+                Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+                inRuleSourceCalls = 0;
+                Game.StepPlayerStats(player);
+                Assert.Equal(1, inRuleSourceCalls);
+                Assert.Equal(baseAcc, Game.PlayerStat(player, Stat.AccuracyRating));
+                Assert.Equal(baseEva, Game.PlayerStat(player, Stat.EvasionRating));
+                Assert.Equal(0, Game.PlayerStat(player, 973u));
+            }
+            finally
+            {
+                player.RetirePlayerUpdates();
+            }
+        }
+
+        // 2. Guardian SyncRadiantFaithPools updates pools on reservation changes without rebuilding CharacterStatSources
+        //    inside PlayerStatStep.Auras.
+        using (var f = new TriggeredSummonTests.Fixture())
+        {
+            var guardian = f.Player;
+            guardian.Clock.Stop();
+            guardian.Connection.Outbox = (_, _) => Task.CompletedTask;
+            GameModule.RegisterRadiantFaithAndCosmeticEvents("Game");
+
+            ushort claritySkill = Assert.Single(f.Equip(("Clarity", 20)));
+            var clarityGem = Game.SupportedSkill(guardian, claritySkill);
+            var clarity = new AuraCatalog.Aura(claritySkill, clarityGem.Effect, "Clarity", "Clarity", 1,
+                AuraCatalog.BuffRow("Clarity"), 279, 0, Level: clarityGem.Level, Quality: clarityGem.Quality,
+                SkillStats: [.. clarityGem.Stats.Select(kv => (kv.Key, kv.Value))]);
+
+            int testThread = Environment.CurrentManagedThreadId;
+            int sourceCalls = 0, inRuleSourceCalls = 0;
+            using var sources = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
+            {
+                if (!ReferenceEquals(owner, guardian)) return values;
+                if (Environment.CurrentManagedThreadId == testThread)
+                {
+                    sourceCalls++;
+                    if (StatGraph.InRule) inRuleSourceCalls++;
+                }
+                values[Stat.GuardianReservedManaPctGivenToYouAndNearbyAlliesAsBaseMaximumEnergyShield] = 10;
+                values[Stat.GuardianReservedManaGrantedToYouAndAlliesAsArmourPct] = 25;
+                values[Stat.VirtualStrengthForRequirements] = 1000;
+                values[Stat.VirtualDexterityForRequirements] = 1000;
+                values[Stat.VirtualIntelligenceForRequirements] = 1000;
+                return values;
+            });
+
+            var updates = new PlayerUpdatesState(f.Lifetime, Game.PlayerUpdatesSchedule);
+            guardian.PlayerUpdatesState = updates;
+            try
+            {
+                guardian.Pools = Game.PoolsFor(guardian, 100);
+                int baseArmour = guardian.Pools.Armour;
+                uint baseEs = guardian.Pools.EnergyShield;
+
+                sourceCalls = 0;
+                _ = Game.CharacterPlayerStats(guardian);
+                Assert.InRange(sourceCalls, 1, 2);
+
+                Assert.True(guardian.PlayerUpdatesWorker.TryStart(guardian, updates.Rules, null, updates, out updates.Generation));
+                Game.StepPlayerStats(guardian);
+                Game.StepPlayerStats(guardian); // settles initial frame.Conditions mark from the first step
+                Assert.True(Game.StatsPublishedByFrame(guardian));
+
+                // Steady-state Auras step with RadiantFaithStates populated must not rebuild CharacterStatSources.
+                inRuleSourceCalls = 0;
+                Game.MarkPlayerStats(guardian, PlayerStatStep.Auras);
+                Game.StepPlayerStats(guardian);
+                Assert.Equal(0, inRuleSourceCalls);
+
+                // Adding a reservation aura and stepping Auras updates pools through SyncRadiantFaithPools.
+                guardian.Auras[claritySkill] = clarity;
+                Game.MarkPlayerStats(guardian, PlayerStatStep.Auras);
+                Game.StepPlayerStats(guardian);
+                Assert.True(guardian.Pools.Armour > baseArmour);
+                Assert.True(guardian.Pools.EnergyShield > baseEs);
+
+                // Settle the resulting Pools input mark, then confirm steady-state Auras and off-frame builds stay cheap.
+                Game.StepPlayerStats(guardian);
+                inRuleSourceCalls = 0;
+                Game.MarkPlayerStats(guardian, PlayerStatStep.Auras);
+                Game.StepPlayerStats(guardian);
+                Assert.Equal(0, inRuleSourceCalls);
+
+                sourceCalls = 0;
+                _ = Game.CharacterPlayerStatsSnapshot(guardian, out _, out _);
+                Assert.InRange(sourceCalls, 1, 2);
+
+                // Clearing the reservation aura restores base pools on the next Auras step.
+                guardian.Auras.Clear();
+                Game.MarkPlayerStats(guardian, PlayerStatStep.Auras);
+                Game.StepPlayerStats(guardian);
+                Assert.Equal(baseArmour, guardian.Pools.Armour);
+                Assert.Equal(baseEs, guardian.Pools.EnergyShield);
+            }
+            finally
+            {
+                guardian.RetirePlayerUpdates();
+                Game.RadiantFaithLeaving(guardian);
+                GameEventOwners.Release("Game", GameEventOwners.ModuleRank);
+            }
+        }
+    }
+
+    [Fact]
+    public void Charges_on_hit_and_kill_preserve_nearby_grants_without_rebuilding_sources_when_solo_or_given_stats()
+    {
+        // 1. Off-frame solo ChargesOnHit (same shape as PerfBench's sweep probe) must not rebuild CharacterStatSources
+        //    and must stay near baseline allocation (~1 KB/call, not ~39 KB/call).
+        using (var f = new TriggeredSummonTests.Fixture())
+        {
+            var player = f.Player;
+            player.Clock.Stop();
+            player.Walk.Teleport(100, 100, 0);
+            f.Equip(("Ice Nova", 20));
+            var nova = Game.GemSkillEffects(player).Single(g => g.Name.Contains("Ice Nova"));
+            var target = new SpawnedMonster("target", new(110, 100, 0), 0, 0, 1_000_000) { Hostile = true };
+
+            int testThread = Environment.CurrentManagedThreadId;
+            int sourceCalls = 0;
+            bool grantNearby = false;
+            using var hook = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
+            {
+                if (!ReferenceEquals(owner, player)) return values;
+                if (Environment.CurrentManagedThreadId == testThread) sourceCalls++;
+                if (grantNearby)
+                {
+                    values[Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct] = 100;
+                    values[Stat.ChanceToGrantEnduranceChargeToNearbyAlliesOnHitPct] = 100;
+                    values[Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct] = 100;
+                    values[Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnKillPct] = 100;
+                }
+                return values;
+            });
+
+            for (int i = 0; i < 50; i++)
+                Game.ChargesOnHit(player, target, false, true, nova.Effect, nova.Level, nova.Quality);
+            Game.ChargesOf(player).Die();
+
+            sourceCalls = 0;
+            const int calls = 200;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < calls; i++)
+                Game.ChargesOnHit(player, target, false, true, nova.Effect, nova.Level, nova.Quality);
+            long bytesPerCall = (GC.GetAllocatedBytesForCurrentThread() - before) / calls;
+            Game.ChargesOf(player).Die();
+
+            Assert.Equal(0, sourceCalls);
+            Assert.InRange(bytesPerCall, 0, 6 * 1024);
+
+            // 2. With a nearby living minion and party peer present, passing playerStats avoids StatSourceValues even
+            //    off-frame, and both hit and kill nearby-charge grants still reach minions and party peers (not owner).
+            var minionMonster = new SpawnedMonster("minion", new(105, 100, 0), 60, 8, 1000) { Hostile = false };
+            var minionDef = new GolemCatalog.Definition(-1, "test", "Zombie", "test", 0, [], false, false, false);
+            var minion = new GolemState.Golem(0x4100, minionMonster, minionDef, 0);
+            player.Area.Monsters[minion.Id] = minionMonster;
+            player.Summons.Fighters[minion.Id] = minion;
+
+            var ally = new Player(player.Layout, 2, 2)
+            {
+                Instance = player.Instance,
+                Character = { Name = "NearbyChargeAlly_" + Guid.NewGuid().ToString("N"), Experience = player.Character.Experience },
+                PlayerLife = 1000,
+                Pools = new(100, 1000, 1000, 2, 0),
+                LeagueModule = player.LeagueModule,
+                Connection = { PlayerSent = true, Outbox = (_, _) => Task.CompletedTask },
+            };
+            ally.Clock.Stop();
+            ally.Walk.Teleport(105, 100, 0);
+            player.Instance.Presence.AddPlayer(player);
+            player.Instance.Presence.AddPlayer(ally);
+            var updates = new PlayerUpdatesState(f.Lifetime, Game.PlayerUpdatesSchedule);
+            player.PlayerUpdatesState = updates;
+            try
+            {
+                var emptyStats = new Dictionary<uint, int>();
+                sourceCalls = 0;
+                Game.ChargesOnHit(player, target, false, true, nova.Effect, nova.Level, nova.Quality, playerStats: emptyStats);
+                Assert.Equal(0, sourceCalls);
+                Assert.Null(minion.CombatCharges);
+
+                // In-frame with nearby-ally stats active and passed via playerStats: grants hit & kill charges with 0 rebuilds.
+                grantNearby = true;
+                Assert.True(player.PlayerUpdatesWorker.TryStart(player, updates.Rules, null, updates, out updates.Generation));
+                Game.StepPlayerStats(player);
+                var activeStats = Game.PlayerStatValues(player);
+
+                sourceCalls = 0;
+                Game.ChargesOnHit(player, target, false, true, nova.Effect, nova.Level, nova.Quality, playerStats: activeStats);
+                Assert.Equal(0, sourceCalls);
+                Assert.Equal(1, minion.CombatCharges!.Held(ChargeType.Frenzy));
+                Assert.Equal(1, minion.CombatCharges.Held(ChargeType.Endurance));
+                Game.ChargesOf(ally).Step(1, _ => 0, () => default, alive: true, moving: false, inTown: false, new Random(1));
+                Assert.Equal(1, ally.PlayerChargeState.Held(ChargeType.Frenzy));
+                Assert.Equal(1, ally.PlayerChargeState.Held(ChargeType.Endurance));
+                Game.ChargesOf(player).Step(1, _ => 0, () => default, alive: true, moving: false, inTown: false, new Random(1));
+                Assert.Equal(0, player.PlayerChargeState.Held(ChargeType.Frenzy));
+                Assert.Equal(0, player.PlayerChargeState.Held(ChargeType.Endurance));
+
+                minion.CombatCharges = null;
+                Game.ChargesOf(ally).Die();
+                sourceCalls = 0;
+                Game.ChargesOnKill(player, target, playerStats: activeStats);
+                Assert.Equal(0, sourceCalls);
+                Assert.Equal(1, minion.CombatCharges!.Held(ChargeType.Power));
+                Assert.Equal(1, minion.CombatCharges.Held(ChargeType.Frenzy));
+                Game.ChargesOf(ally).Step(2, _ => 0, () => default, alive: true, moving: false, inTown: false, new Random(1));
+                Assert.Equal(1, ally.PlayerChargeState.Held(ChargeType.Power));
+                Assert.Equal(1, ally.PlayerChargeState.Held(ChargeType.Frenzy));
+            }
+            finally
+            {
+                player.RetirePlayerUpdates();
+                player.Instance.Presence.RemovePlayer(ally.Id);
+                player.Instance.Presence.RemovePlayer(player.Id);
+                PlayerInventories.Forget(ally.Character.Name!);
+            }
+        }
+
+        // 3. Off-frame ChargesOnHit omitting playerStats still grants nearby charges when recipients exist.
+        using (var f = new TriggeredSummonTests.Fixture())
+        {
+            var player = f.Player;
+            player.Clock.Stop();
+            player.Walk.Teleport(100, 100, 0);
+            var target = new SpawnedMonster("target", new(110, 100, 0), 0, 0, 1_000_000) { Hostile = true };
+            var minionMonster = new SpawnedMonster("minion", new(105, 100, 0), 60, 8, 1000) { Hostile = false };
+            var minion = new GolemState.Golem(0x4101, minionMonster,
+                new GolemCatalog.Definition(-1, "test", "Zombie", "test", 0, [], false, false, false), 0);
+            player.Area.Monsters[minion.Id] = minionMonster;
+            player.Summons.Fighters[minion.Id] = minion;
+
+            using var hook = GameEvents.PlayerStatSources.Add("Game", (owner, values) =>
+            {
+                if (ReferenceEquals(owner, player))
+                {
+                    values[Stat.ChanceToGrantFrenzyChargeToNearbyAlliesOnHitPct] = 100;
+                    values[Stat.ChanceToGrantEnduranceChargeToNearbyAlliesOnHitPct] = 100;
+                }
+                return values;
+            });
+
+            Game.ChargesOnHit(player, target, false, false);
+            Assert.Equal(1, minion.CombatCharges!.Held(ChargeType.Frenzy));
+            Assert.Equal(1, minion.CombatCharges.Held(ChargeType.Endurance));
+        }
     }
 }

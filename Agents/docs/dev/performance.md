@@ -21,12 +21,23 @@ else that needs the lock waits behind it.
   `RuleTable` so it empties with the module; (3) take the equipment and the active items the caller already has
   instead of reading them again; (4) do not call `CharacterStatSources` to find out whether the character has the
   feature's item when the lookup that is running can hand that over.
-- **The guard** is the Gateway test `A_stat_sources_lookup_with_nothing_changed_sums_no_item_mods`: an unchanged lookup
-  calls `ItemModStats.Sum` zero times and allocates within a budget. Raise the budget only with the measurement below.
-- **Measure a change to player stat building before and after**: `live.ps1 -Release` with `Game_TRACE=lag,latency`, a
-  minute of fighting on each build, and the Gateway log's `stat-builds=N/s=P%cpu` (2026-11-17: 2-7 % of a core) and
-  `[latency-lookup]` (a hit's cost; the lag probe's lines are in [debugging](debugging.md)). For
-  where the time goes, sample the Gateway during the fight:
+- **`StatSourceValues(player)` inside stat steps and hot combat paths**: `StatSourceValues(player)` only reuses
+  `frame.Outputs.Sources` when `!StatGraph.InRule && frame.ByFrame`; inside any `PlayerStatSteps.cs` step
+  (`StatGraph.InRule == true`) or in off-frame callers (`PerfBench`, tests), it rebuilds `CharacterStatSources(player)`
+  (~38 KB per call) and skips `StatGraph` read tracking. Inside `PlayerStatSteps.cs` and helpers reachable from it
+  (`PlayerAccuracy`, `PlayerEvasion`, `PlayerBlindValue`, `SyncRadiantFaithPools`), pass the in-scope `StatMap` instead
+  of falling back to `StatSourceValues(player)`. On per-hit, per-kill, and per-tick helpers (`ChargesOnHit`,
+  `ChargesOnKill`, sweeps, projectile contacts), propagate the caller's `playerStats` dictionary and short-circuit cheap
+  guards (no eligible recipients, dead actor, inactive state) before calling `StatSourceValues(player)`.
+- **The guards** in `tests/GameServer.Gateway.Tests/CombatCacheTests.cs` check deterministic `CharacterStatSources`
+  rebuild counts and allocation budgets across `CharacterPlayerStats`, incremental `StepPlayerStats` runs
+  (`ClassAttributes`, `Blind`, `Recovery`, `Auras`), and off-frame `ChargesOnHit` calls. Raise a budget only with
+  before/after `PerfBench` allocation measurements (`stats`, `sweep`, `statflips`).
+- **Measure a change to player stat building before and after**: compare deterministic allocations with
+  `PerfBench` (`stats`, `sweep`, `statflips` in Release), and for live CPU run `live.ps1 -Release` with
+  `Game_TRACE=lag,latency`, a minute of fighting on each build, and the Gateway log's `stat-builds=N/s=P%cpu`
+  (2026-11-17: 2-7 % of a core) and `[latency-lookup]` (a hit's cost; the lag probe's lines are in
+  [debugging](debugging.md)). For where the time goes, sample the Gateway during the fight:
   `dotnet-trace collect -p <pid> --profile dotnet-sampled-thread-time --format Speedscope`.
 
 ## Measuring
@@ -67,6 +78,7 @@ One scenario per process (catalogues load once per process). Results go to stdou
 | `single` | one player's Gateway: the startup loads (`GameData.Open`), then the town, a combat area (The Coast, its packs) and a boss area (The Twilight Strand, Hillock), each entered and held as a connection does; after each, the heap, its large-object part and private bytes. The runtime files come from the extracted game pack |
 | `idle` | one player standing in town with the per-connection loops a connection starts (recovery, player tick, charges, rage, server frames, monster AI â€¦): process CPU, allocation and bytes sent per second |
 | `sweep` | one level 20 Ice Nova (`AreaSkillHit`, every packet encrypted and sent) on 100, 300 and 500 monsters inside its radius, with huge life (hits only, no deaths); then the per-call cost of each input the sweep's loop reads (player stats, hit, crit chance and multiplier, the roll and mitigation, charges, leech, the hit's sends) |
+| `stats` | tight loop of `CharacterPlayerStats` for `Game_PERF_SECONDS` seconds: time and exact allocation per call |
 | `statflips` | one player's stat builds (`CharacterPlayerStats`) in two stages that flip one input at a time: poison stacks on and off while standing still, then moving on and off while never poisoned. Each stage reports the sources sum's cache misses per build, the miss reasons, and the time and allocation per build on a flip build against a steady one. `Game_PERF_CYCLES=N` sets the flip cycles per stage (default 10); `Game_PERF_CHARACTER` runs it on a saved character's gear (which must carry no conditional stats); `Game_PERF_STATFLIPS_STAGE=poison|moving|both` picks the stages (default both) |
 | `charges` | one charge roll (`ChargeGains.Roll`) per event kind, for a character with no, a few and every charge stat: time and allocation per roll; then compiling the world's effect rules for a snapshot. Before the rules moved to rows (2026-11-27): 250–880 ns a roll, after: 60–500 ns, the same allocation |
 
