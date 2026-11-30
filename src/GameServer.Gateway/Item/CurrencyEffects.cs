@@ -66,6 +66,9 @@ public static class CurrencyEffects
     /// the local weighting. An item without both implicits, or with no valid move, is refused before the orb is spent.</summary>
     public static Item? Conflict(Item item, ItemRolls rolls, Random random) => rolls.Conflict(item, random);
 
+    /// <summary>Orb of Dominance: its rules are the Core Game module's (OrbOfDominance, through CurrencyResult).</summary>
+    public const string OrbOfDominance = "Metadata/Items/Currency/CurrencyUpgradeInfluenceMod";
+
     public const string OrbOfBinding = "Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSockets";
 
     /// <summary>Orb of Binding, the documented LocalExile rule: a normal, uncorrupted weapon or armour piece that can hold
@@ -355,7 +358,7 @@ public static class CurrencyEffects
             or FoulbornOrbOfAugmentation or FoulbornRegalOrb or FoulbornExaltedOrb
             or ArmourersScrap or SacredOrb or BlacksmithsWhetstone or OrbOfChance or VaalOrb or GlassblowersBauble
             or GemcuttersPrism or FacetorsLens or FracturingOrb or CartographersChisel or EldritchChaosOrb or EldritchExaltedOrb
-            or EldritchAnnulmentOrb or OrbOfBinding or OrbOfUnmaking or OrbOfConflict
+            or EldritchAnnulmentOrb or OrbOfBinding or OrbOfUnmaking or OrbOfConflict or OrbOfDominance
             or TaintedChaosOrb or TaintedExaltedOrb or TaintedChromaticOrb or TaintedOrbOfFusing or TaintedJewellersOrb
             or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst
             or LesserEldritchIchor or GreaterEldritchIchor or GrandEldritchIchor or ExceptionalEldritchIchor
