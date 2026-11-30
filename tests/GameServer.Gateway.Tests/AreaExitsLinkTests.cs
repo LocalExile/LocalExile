@@ -78,7 +78,11 @@ public class AreaExitsLinkTests
         Assert.Equal(ExitKind.Teleport, exits[4].Kind);
         Assert.Equal(164, exits[3].FeatureWorldArea);
         Assert.Equal("OriathStreetsAreaName", exits[4].Label);
+    }
 
+    [GameFilesFact]
+    public void Dread_thicket_pairs_hideout_claim_portals_and_walkable_helena()
+    {
         // Real production path on Act 2 The Dread Thicket (1_2_13) with seed 1353479086.
         var areaHash = AreaTransitionCatalog.HashOf("1_2_13")!.Value;
         var layout = AreaLayouts.For(areaHash, 1353479086);
