@@ -1713,6 +1713,17 @@ public static partial class Game
             await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
             return false;
         }
+        // Detonate Dead finds its corpse only at release, after the cost is paid: refuse
+        // before payment when no usable corpse is in reach of the aim. Totem, trap and
+        // mine casts and already-paid uses keep the release's own check.
+        if (gem.Name is not null && placedAdmission is null && cooldownUse?.Paid is null && !IsTotemSkill(player, skillId)
+            && DetonateDeadEffect(SkillsFor(player).EffectId(gem.Effect))
+            && !ProjectilesFor(player).DetonateDeadCorpseInReach(to, targetId, SkillsFor(player).EffectId(gem.Effect), ProjectileWorldTime(player)))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: no corpse in reach");
+            await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
+            return false;
+        }
         (uint Id, SpawnedMonster Corpse)? ravenousCorpse = null;
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == RavenousEffect)
         {

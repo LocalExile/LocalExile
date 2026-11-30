@@ -67,6 +67,18 @@ public static partial class Game
                 && Dist(entry.Value.Walk.Position(now), at) <= radius)
             .OrderBy(entry => Dist(entry.Value.Walk.Position(now), at)).ThenBy(entry => entry.Key);
 
+        // The corpse a Detonate Dead cast would detonate: the same eligibility and reach
+        // check the timed release uses, so the pre-cast admission and the release agree.
+        internal bool DetonateDeadCorpseInReach((int X, int Y) aim, uint targetId, string? effect, double now)
+        {
+            if (targetId != 0)
+                return Player.Area.Monsters.TryGetValue(targetId, out var direct) && DetonateDeadUsable(direct, effect);
+            return PlacedSpellCorpses(aim, PlacedCorpseSearchRadius, now).Any(entry => DetonateDeadUsable(entry.Value, effect));
+        }
+
+        internal bool DetonateDeadUsable(SpawnedMonster m, string? effect) => IsCorpse(m) && m.Hostile && !m.Ailments.Shattered
+            && (effect != "DetonateDeadAltX" || !m.CreatedAsCorpse);
+
         internal void ConsumeSpellCorpse(uint id, SpawnedMonster corpse, double now, bool playerConsumes = true)
         {
             corpse.CorpseConsumed = true;
