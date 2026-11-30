@@ -811,7 +811,9 @@ public sealed partial class MercenaryModule
             var invRow = PlayerInventories.MercenaryRowForKey(key);
             var items = invRow is byte r ? ItemsOf(player).Items(r) : [];
             var looks = MercenaryEquipment.VisualsFromItems(kind, build, items);
-            var received = companions.TryGetValue(player, out var reached) && reached.Mercenary.Key == key ? reached.AuraStats : null;
+            Dictionary<uint, int>? received = null;
+            using (ProjectileMutation(player))
+                if (companions.TryGetValue(player, out var reached) && reached.Mercenary.Key == key) received = ReceivedStats(reached);
             var computed = MercenaryEquipment.ComputeStats(player, kind, build, merc.Level, AreaLevelOf(player), items, merc.IsPermanent,
                 merc.Skills, received);
 
