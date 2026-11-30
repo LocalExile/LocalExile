@@ -61,6 +61,8 @@ public sealed class HarvestModule : IModule, IDisposable
         });
         GameEvents.FeatureFilled.Add(module.Manifest.Id, (_, row) => SacredGrove.FeatureRows.Contains(row));
         GameEvents.MapOpening.Add(module.Manifest.Id, SacredGrove.Opening);
+        // Retail lists row 105 in the area header (0x1d), which is built before PopulateArea.
+        GameEvents.AreaRuleset.Add(module.Manifest.Id, SacredGrove.HeaderRuleset);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
         {
             var previousView = Program.ViewOf.Value;

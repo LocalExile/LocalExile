@@ -171,10 +171,10 @@ minimap marker inside the town outline). The character model is not visible yet.
 `u16 0x001f, u8 Rulesets.dat row, u32` (big-endian; the factories ignore it). Instance dispatcher 0x142150ae0 case 8 calls
 the instance's slot 8 (0x1415a6800), which builds the row's ruleset from the factory table and appends it to the
 instance's ruleset list, unless one of that row is already there; a row without a factory logs "Failed to create
-ruleset". The optional initial ruleset list in 0x1d precedes the world's creation. The WorldAreas `Ruleset` column is not read. Client code finds
+ruleset". The initial ruleset list in 0x1d is built after the level is generated and before 0x7d; retail lists its league encounters there. The WorldAreas `Ruleset` column is not read. Client code finds
 a ruleset in that list by its row: a Sacred Grove Extractor's label (0x140c87de0) looks up HarvestRules (row 105) once,
-when it turns targetable, and the client crashes later without it (live 2026-11-18). Send it after 0x7d: the
-HarvestRules constructor (0x14168d750) looks for the layout's `harvest_grid_anchor` point.
+when it turns targetable, and the client crashes later without it (live 2026-11-18). The
+HarvestRules constructor (0x14168d750) looks for the layout's `harvest_grid_anchor` point, which exists by then.
 
 S→C 0x2c9 (the ruleset's data) and C→S 0x2ca (its actions; The Sovereign's opcodes 0-9
 come from `0x14041b5d0` and its neighbours) share the layout `u16 id, u8 Rulesets row, compact-uint n, n bytes`
