@@ -86,7 +86,7 @@ public static partial class Game
             player.FreezeHeldUntil = frozenUntil;
             CancelMeleeRepeats(player, now);
             Interlocked.Increment(ref player.ActionCount);
-            player.ChannelSkill = 0;
+            SetChannelSkill(player, 0, now);
             // A lockstep client's walk ends with the freeze's 0x1d1 instead (ShowFreeze), as with a hit's recovery.
             if (!player.Connection.LockstepClient) player.Walk.Pause(now, frozenUntil - now);
         }

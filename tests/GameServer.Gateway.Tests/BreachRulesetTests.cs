@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Modding;
@@ -9,9 +10,9 @@ using GameServer.Modules.Breach;
 namespace GameServer.Gateway.Tests;
 
 /// <summary>
-/// A Breach is the instance's: rolled and placed once when its population is placed, with the ruleset row (0x1f) before
-/// the Initiator and its idle 0x2c9 line; a party member who enters later, and the module after a reload, find the same
-/// Breach, and the entering client is sent the row and the line again. The lines are computed: they match an official
+/// A Breach is the instance's: rolled and placed once when its population is placed, with its idle 0x2c9 line,
+/// and the area header (0x1d) lists its ruleset row; a party member who enters later, and the module after a reload, find the same
+/// Breach, and the entering client is sent the line again. The lines are computed: they match an official
 /// Breach's measured lines (the constant ones exactly, the enraged one within the fit), and the ramp follows its formulas.
 /// </summary>
 public sealed class BreachRulesetTests
@@ -21,6 +22,20 @@ public sealed class BreachRulesetTests
     {
         await using var area = await BreachArea.Open();
         var encounter = new BreachEncounter();
+        // The header lists the row before anything is placed, and only where a Breach can be.
+        Assert.Equal((byte)164, encounter.HeaderRuleset(area.B)?.Row);
+        var layout = area.B.Layout;
+        area.B.Use(layout with { Id = "1_1_2", Hash = AreaHash("1_1_2") });
+        Assert.Null(encounter.HeaderRuleset(area.B));
+        // The Coast's introduction depends on the populating host, so every member's header has the row there.
+        Environment.SetEnvironmentVariable("Game_LEAGUE_CHANCES", "Breach=0");
+        area.B.Use(layout with { Id = "2_6_2", Hash = AreaHash("2_6_2") });
+        area.B.Character.LeagueQuestFlags.Add(BreachHub.LqfLeagueAreaUnlocked);
+        Assert.Equal((byte)164, encounter.HeaderRuleset(area.B)?.Row);
+        area.B.Use(layout);
+        Assert.Null(encounter.HeaderRuleset(area.B));
+        Environment.SetEnvironmentVariable("Game_LEAGUE_CHANCES", "Breach=100");
+        static ushort AreaHash(string id) => (ushort)ClientTables.Table("WorldAreas").First(r => r.TextOrNull("Id") == id).Int("HASH16");
         Assert.Null(await encounter.Populate(new AreaPopulated(area.A, area.Level, 7, [])));
         var breach = Assert.Single(encounter.Of(area.Instance)!.Breaches);
         Assert.NotNull(await encounter.Populate(new AreaPopulated(area.A, area.Level, 7, [])));
@@ -69,16 +84,16 @@ public sealed class BreachRulesetTests
         BinaryPrimitives.WriteInt32LittleEndian(aimed.AsSpan(6), breach.Y);
         byte[] idle = InstanceRulesets.Data(164, aimed), row = InstanceProtocol.AddRuleset(164);
 
-        // The party member who comes later: the row before the area's objects, then the row and the line again.
-        Assert.Equal(row, Assert.Single(encounter.EnterMessages(area.B)).Message);
+        // The party member who comes later gets the line again. The row is in the area header (0x1d), as the
+        // official lists it, never as a 0x001f.
         await encounter.Enter(area.B);
         // A reloaded module reads the instance's Breach back.
         var reloaded = new BreachEncounter();
         Assert.Equal(breach.Initiator, Assert.Single(reloaded.Of(area.Instance)!.Breaches).Initiator);
 
         byte[] a = await area.WireA.Finish(), b = await area.WireB.Finish();
-        Assert.True(BreachArea.Find(a, row) is int ruleset && BreachArea.Find(a, idle) > ruleset, "A: the row, then the idle line");
-        Assert.True(BreachArea.Find(b, row) >= 0 && BreachArea.Find(b, idle) >= 0, "B: the row and the idle line");
+        Assert.True(BreachArea.Find(a, row) < 0 && BreachArea.Find(a, idle) >= 0, "A: the idle line, no 0x001f");
+        Assert.True(BreachArea.Find(b, row) < 0 && BreachArea.Find(b, idle) >= 0, "B: the idle line, no 0x001f");
     }
 }
 

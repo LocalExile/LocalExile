@@ -579,14 +579,18 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
 
     public sealed class StateMachineSnapshotConverter : System.Text.Json.Serialization.JsonConverter<StateMachineData>
     {
-        sealed record Machine(IReadOnlyList<int> SharedStates, int SharedTimers, IReadOnlyList<string>? Names, int[]? Overridden);
+        // Timer values are not kept: a running timer is a countdown the client started when it was sent.
+        sealed record Machine(IReadOnlyList<int> SharedStates, int SharedTimers, IReadOnlyList<string>? Names, int[]? Overridden,
+            IReadOnlyList<string>? TimerNames = null);
         public override StateMachineData? Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options)
         {
             var machine = System.Text.Json.JsonSerializer.Deserialize<Machine>(ref reader, options);
-            return machine is null ? null : new(machine.SharedStates, machine.SharedTimers, machine.Names) { Overridden = machine.Overridden?.ToHashSet() ?? [] };
+            return machine is null ? null : new(machine.SharedStates, machine.SharedTimers, machine.Names)
+                { Overridden = machine.Overridden?.ToHashSet() ?? [], TimerNames = machine.TimerNames };
         }
         public override void Write(System.Text.Json.Utf8JsonWriter writer, StateMachineData value, System.Text.Json.JsonSerializerOptions options) =>
-            System.Text.Json.JsonSerializer.Serialize(writer, new Machine(value.SharedStates, value.SharedTimers, value.Names, value.Overridden?.ToArray()), options);
+            System.Text.Json.JsonSerializer.Serialize(writer, new Machine(value.SharedStates, value.SharedTimers, value.Names,
+                value.Overridden?.ToArray(), value.TimerNames), options);
     }
 
     /// <summary>The living monsters: <paramref name="monsters"/> (the connection's) and the ones waiting to rise

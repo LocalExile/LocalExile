@@ -72,25 +72,15 @@ public static partial class Game
 
     public static Dictionary<uint, int> MinionAuraStats(Player player, GolemState.Golem minion)
     {
-        // A minion without a body stands with its owner: every aura of his reaches it.
-        bool Reaches(uint owner, ushort skill) => minion.Monster is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, minion.Id);
-        var skills = SkillsFor(player);
         bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
         bool linked = linkedOnly && minion.Monster is not null && ActiveMinionLink(player, minion, AreaTime(player)) is not null;
         int ownMinionEffect = StatSourceValues(player).GetValueOrDefault(Stat.MinionsHaveNonCurseAuraEffectPlusPctFromParentSkills);
-        var own = player.PlayerLife == 0 || InTown(player) ? [] : player.Auras.Values
-            .Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId) && (linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
-            .Select(a => a with { AffectsSelf = true, ExternalEffectPct = ActorScale.Saturate((long)player.Pools.AuraEffectPct
-                + a.SupportEffectPct + ownMinionEffect) });
-        var directAvian = SharedAvianAuras(player).Where(a => Reaches(player.Id, a.Aura.SkillId))
-            .Select(a => a.Aura with { ExternalEffectPct = ActorScale.Saturate((long)a.Effect + ownMinionEffect) });
-        var auras = own.Concat(directAvian).Concat(player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0)
-                .SelectMany(p => p.SharedAuras.Where(a => Reaches(p.Id, a.Aura.SkillId))
-                    .Select(a => a.Aura with { AffectsSelf = true, ExternalEffectPct = a.Effect })))
-            .ToList();
-        var shared = SelectMinionAuras(player, minion.Id, auras, 0);
-        var values = AuraCatalog.RawStats(auras, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
-        WithTemporaryAuraStats(auras, 0, values);
+        var values = AllyAuraValues(player, minion.Id, minion.Monster, linkedOnly, linked, ownMinionEffect, out var at, out double auraTime);
+        void Add(uint name, decimal raw)
+        {
+            int value = (int)Math.Clamp(raw, int.MinValue, int.MaxValue);
+            if (value != 0) values[name] = values.GetValueOrDefault(name) + value;
+        }
         if (minion.Monster is { } monster && MinionWarcryGrants.TryGetValue(monster, out var cries))
         {
             double now = AreaTime(player);
@@ -107,6 +97,58 @@ public static partial class Game
         if (MinionIntimidatingCryMovement(player, minion.Monster) is > 0 and var cryMovement)
             values[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)values.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
                 + cryMovement);
+        if (minion.Monster is not null)
+        {
+            AddMinionNecromancerCorpseAuras(player, minion, values, auraTime);
+            AddSpectreSkeletonDamage(player, minion, values, auraTime);
+        }
+        var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
+        Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
+        AddMinionSigilLightning(player, at, auraTime, values);
+        return values;
+    }
+
+    /// <summary>The aura stats a Mercenary (an ally, not a minion) receives where it stands: every non-curse aura of its
+    /// owner and of the other players whose radius reaches it, at the caster's own aura effect, as a minion gets them
+    /// but without the minion-only aura effect and the minion-only sources.
+    /// <paramref name="icons"/> is each player aura reaching it, by buff row and caster, for its buff bar.</summary>
+    public static Dictionary<uint, int> AllyAuraStats(Player player, uint id, SpawnedMonster body, out List<(ushort Row, uint Source)> icons)
+    {
+        // shortcut: under "non-curse auras only apply to you and linked targets" a Mercenary is never counted as linked;
+        // read the Luminary link to it here when that keystone and link skills meet.
+        bool linkedOnly = player.Auras.Count > 0 && NonCurseAurasOnlyReachLinks(player);
+        icons = [];
+        if (player.PlayerLife > 0 && !InTown(player) && !linkedOnly)
+            foreach (var a in player.Auras.Values)
+                if (!a.SelfOnly && SharedPlayerAura(a.EffectId) && SharedAuraReaches(player, player.Id, a.SkillId, id))
+                    icons.Add((a.BuffRow, player.Id));
+        foreach (var p in player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0))
+            foreach (var a in p.SharedAuras)
+                if (SharedAuraReaches(player, p.Id, a.Aura.SkillId, id)) icons.Add((a.Aura.BuffRow, p.Id));
+        return AllyAuraValues(player, id, body, linkedOnly, linked: false, ownEffect: 0, out _, out _);
+    }
+
+    // The auras reaching an allied body (a minion, or a Mercenary): its owner's whose zone holds it (a body-less minion stands
+    // with its owner, so all of his), the other players', their raw and temporary stats, the selected minion-aura stats, the
+    // aura bonuses and the owner's Commander of Darkness when near.
+    static Dictionary<uint, int> AllyAuraValues(Player player, uint id, SpawnedMonster? body, bool linkedOnly, bool linked,
+        int ownEffect, out (int X, int Y) at, out double auraTime)
+    {
+        bool Reaches(uint owner, ushort skill) => body is null ? owner == player.Id : SharedAuraReaches(player, owner, skill, id);
+        var skills = SkillsFor(player);
+        var own = player.PlayerLife == 0 || InTown(player) ? [] : player.Auras.Values
+            .Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId) && (linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
+            .Select(a => a with { AffectsSelf = true, ExternalEffectPct = ActorScale.Saturate((long)player.Pools.AuraEffectPct
+                + a.SupportEffectPct + ownEffect) });
+        var directAvian = SharedAvianAuras(player).Where(a => Reaches(player.Id, a.Aura.SkillId))
+            .Select(a => a.Aura with { ExternalEffectPct = ActorScale.Saturate((long)a.Effect + ownEffect) });
+        var auras = own.Concat(directAvian).Concat(player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0)
+                .SelectMany(p => p.SharedAuras.Where(a => Reaches(p.Id, a.Aura.SkillId))
+                    .Select(a => a.Aura with { AffectsSelf = true, ExternalEffectPct = a.Effect })))
+            .ToList();
+        var shared = SelectMinionAuras(player, id, auras, 0);
+        var values = AuraCatalog.RawStats(auras, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
+        WithTemporaryAuraStats(auras, 0, values);
         foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock", "scorch", "brittle", "sap" })
             if (values.GetValueOrDefault(Stat.Of($"base_immune_to_{ailment}")) != 0) values[Stat.Of($"immune_to_{ailment}")] = 1;
         var bonus = AuraCatalog.Bonus(auras, 0, skills, Stats);
@@ -129,10 +171,10 @@ public static partial class Game
         Add(Stat.BasePhysicalDamageReductionRating, bonus.Armour);
         Add(Stat.DeterminationAuraArmourPlusPctFinal, bonus.ArmourMorePct);
         Add(Stat.BaseEvasionRating, bonus.Evasion); Add(Stat.GraceAuraEvasionRatingPlusPctFinal, bonus.EvasionMorePct);
-        double auraTime = AreaTime(player);
-        var at = minion.Monster?.Walk.Position(auraTime) ?? player.Walk.Position(auraTime);
+        auraTime = AreaTime(player);
+        at = body?.Walk.Position(auraTime) ?? player.Walk.Position(auraTime);
         if (player.PlayerLife > 0 && !InTown(player)
-            && (minion.Monster is null || Dist(at, player.Walk.Position(auraTime)) <= AuraCatalog.BaseRadius))
+            && (body is null || Dist(at, player.Walk.Position(auraTime)) <= AuraCatalog.BaseRadius))
         {
             var (_, ownCommanderRes, ownCommanderDamage) = CommanderOfDarkness(StatSourceValues(player));
             if (ownCommanderRes > 0 || ownCommanderDamage > 0)
@@ -154,14 +196,6 @@ public static partial class Game
                 if (ownCommanderDamage > auraDmg) Add(Stat.DamagePlusPct, ownCommanderDamage - auraDmg);
             }
         }
-        if (minion.Monster is not null)
-        {
-            AddMinionNecromancerCorpseAuras(player, minion, values, auraTime);
-            AddSpectreSkeletonDamage(player, minion, values, auraTime);
-        }
-        var fortAlly = MinionAllyFortificationLocked(player, minion, at, auraTime);
-        Add(Stat.BaseCriticalStrikeMultiplierPlus, fortAlly.KingmakerCritMulti);
-        AddMinionSigilLightning(player, at, auraTime, values);
         return values;
     }
 }
