@@ -1497,7 +1497,7 @@ public static partial class Game
             && !CooldownTriggerExecutable(player, gem)
             && !SnipeTriggeredAttackExecutable(player, skillId, gem)
             && !ManaforgedAttackExecutable(player, skillId, gem)
-            && GolemStat(gem.Stats, Stat.UniqueSocketedWarcryTriggered) == 0) return "this trigger payload has no server executor";
+            && !EnduranceLossWarcryExecutable(gem)) return "this trigger payload has no server executor";
         if (SkillsFor(player).EffectId(effect) == EnergyBladeEffect)
         {
             if (triggered) return "Energy Blade must be used directly";

@@ -3,7 +3,7 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     static bool IsSocketedFlameDashGrant(WornGrantedSkills.Grant grant) =>
-        grant.EffectId == "FlameDash" && grant.ModId is "TriggerFlameDashOnSocketedSkillUseImplicitE1"
+        grant.EffectId is "FlameDash" or "FlameDashHardMode" && grant.ModId is "TriggerFlameDashOnSocketedSkillUseImplicitE1"
             or "TriggerFlameDashOnSocketedSkillUseImplicitE2" or "TriggerFlameDashOnSocketedSkillUseImplicitE3_";
 
     static bool IsSocketedFlameDashPayload(SupportedGem gem) =>

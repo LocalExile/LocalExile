@@ -2,6 +2,10 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    static bool EnduranceLossWarcryExecutable(SupportedGem gem) =>
+        GolemStat(gem.Stats, Stat.UniqueSocketedWarcryTriggered) != 0
+        && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1;
+
     static void ApplyTrapTriggerHexesLocked(Player player, SpawnedMonster enemy, double now,
         IReadOnlyDictionary<uint, int> playerStats)
     {
@@ -10,7 +14,8 @@ public static partial class Game
         {
             if (skill.Gem == 0 || !CurseCatalog.Hex(skills.EffectId(skill.Effect))) continue;
             var gem = SupportedSkill(player, skill.Id);
-            if (gem.RequirementsMet && gem.Stats.GetValueOrDefault(Stat.HexAppliedWhenTrapTriggers) > 0)
+            if (gem.RequirementsMet && gem.Stats.GetValueOrDefault(Stat.HexAppliedWhenTrapTriggers) > 0
+                && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1)
                 ApplyCurseLocked(player, enemy, skill.Id, now, aura: false, gem, playerStats);
         }
     }
@@ -38,6 +43,7 @@ public static partial class Game
         else target = 0;
 
         // These casts release in socket order during the manual cast's windup and use their own costs and timers.
+        bool anyTriggered = false;
         foreach (var source in PlayerSkillSourcesLocked(player).Where(s => s.Active && s.Id != sourceSkill && s.Identity.Host == gloves.Id
             && s.SourceGem is not null && CurseCatalog.All.ContainsKey(SkillsFor(player).EffectId(s.Effect) ?? ""))
             .OrderBy(s => s.Identity.Socket))
@@ -64,7 +70,12 @@ public static partial class Game
             session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Vixen's Entrapment triggers socketed curse"));
             if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
                 session.Enqueue(() => SendSkillCost(player, paid.Life, "Vixen's Entrapment curse cost"));
+            anyTriggered = true;
+        }
+        if (anyTriggered)
+        {
             session.Enqueue(() => SendNativeCooldownRefresh(player));
+            session.Enqueue(() => EnemyDebuffsTick(player, now));
         }
     }
 
@@ -72,6 +83,8 @@ public static partial class Game
     {
         if (!CurrentGameRules || player.Closed || player.LeavingArea || player.PendingTransfer is not null
             || player.Paused || player.PlayerLife == 0 || InTown(player)) return;
+        var session = ProjectilesFor(player);
+        if (!session.Active) return;
         var shield = ItemsOf(player).Items(PlayerInventories.Offhand1).FirstOrDefault();
         if (shield is null || !HasModStat(player, shield.Item, Stat.TriggerSocketedWarcryWhenEnduranceChargeExpiresOrConsumedPctChance)
             || IsInactive(player, shield.Id)) return;
@@ -81,8 +94,7 @@ public static partial class Game
         var skills = SkillsFor(player);
         var cries = GemSkillEffects(player).Where(skill => skills.IsWarcry(skill.Effect))
             .Select(skill => (skill.Id, Gem: SupportedSkill(player, skill.Id)))
-            .Where(skill => skill.Gem.Host == shield.Id
-                && GolemStat(skill.Gem.Stats, Stat.UniqueSocketedWarcryTriggered) != 0).ToArray();
+            .Where(skill => skill.Gem.Host == shield.Id && EnduranceLossWarcryExecutable(skill.Gem)).ToArray();
         var key = (shield.Id, -1, "EnduranceLossWarcry");
         int next = state.Rotation.GetValueOrDefault(key).Next;
         for (int i = 0; i < cries.Length; i++)
@@ -106,7 +118,6 @@ public static partial class Game
             var action = InstanceProtocol.InstantAction(player.Id, id, x, y,
                 sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
                 flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-            var session = ProjectilesFor(player);
             session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Eternal Apple triggers socketed warcry"));
             if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
                 session.Enqueue(() => SendSkillCost(player, paid.Life, "Eternal Apple warcry cost"));

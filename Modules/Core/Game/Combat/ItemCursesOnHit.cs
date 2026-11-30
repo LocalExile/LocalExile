@@ -40,7 +40,7 @@ public static partial class Game
             if (gemId == 0 || !CurseCatalog.Hex(skills.EffectId(effect))) continue;
             var gem = BaseSupportedSkill(player, id);
             int chance = gem.Stats.GetValueOrDefault(Stat.UniqueCurseEnemiesWithSocketedCurseOnHitPctChance);
-            if (gem.RequirementsMet && chance > 0)
+            if (gem.RequirementsMet && chance > 0 && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1)
                 (hexes ??= []).Add(new(id, gem, chance));
         }
         return hexes?.ToArray() ?? [];

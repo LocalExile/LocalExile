@@ -51,9 +51,10 @@ public static partial class Game
         if (aim == origin && PlacedSpellTarget(player, origin, 60, now).Value is { } enemy)
             aim = enemy.Walk.Position(now);
         var epoch = player.ProjectileEpoch;
-        foreach (var source in PlayerSkillSourcesLocked(player))
+        foreach (var source in PlayerSkillSourcesLocked(player)
+            .Where(s => s.Active && s.Identity.Host == helmet.Id && s.SourceGem is not null)
+            .OrderBy(s => s.Identity.Socket))
         {
-            if (!source.Active || source.Identity.Host != helmet.Id || source.SourceGem is null) continue;
             var gem = SupportedSkill(player, source.Id);
             if (FocusTriggerSupport(gem) is null || !TriggeredSpellExecutable(player, source.Id, gem)
                 || GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null

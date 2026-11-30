@@ -9,7 +9,7 @@ public static partial class Game
     /// set is built with the HardMode data (LoadHardModeData).</summary>
     public static void LoadWornGrantedSkillsData() =>
         WornGrantedSkillCatalog = new(Skills, Items.Mods, ruthless: false, folder: "data",
-            legacyGrantMods: LegacyWornGrantMods, statGrantRows: WornGrantStats);
+            legacyGrantMods: LegacyWornGrantMods, statGrantRows: WornGrantStatsFor(Skills));
 
     // Older and generated items can carry only the display mod. The native grant owns the exact trigger level.
     static readonly Dictionary<string, string> LegacyWornGrantMods = new()
@@ -21,7 +21,10 @@ public static partial class Game
     static WornGrantedSkills WornGrantedSkillCatalog = default!;
     static WornGrantedSkills RuthlessWornGrantedSkillCatalog = default!;
     // The grant stat points to the active skill; the helmet mod's explicit GEPL is its trigger support.
-    static readonly Dictionary<uint, int> WornGrantStats = new() { [Stat.GrantFocusSkill] = 57956 };
+    static Dictionary<uint, int> WornGrantStatsFor(SkillCatalog skills) =>
+        skills.Find(0, FocusEffect, 1) is { } focus
+            ? new() { [Stat.GrantFocusSkill] = (int)focus.EffectsPerLevelRow }
+            : [];
     public sealed record SupportedGem(int Effect, int Level, int Quality, IReadOnlyList<GemSupports.Applied> Supports,
         IReadOnlyDictionary<uint, int> Stats, Item? SourceGem = null, bool RequirementsMet = true, bool Granted = false,
         WornGrantedSkills.Grant? WornGrant = null, uint Host = 0, int Group = -1)
