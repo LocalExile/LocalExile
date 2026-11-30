@@ -42,13 +42,12 @@ public static class GatewayProjectileSkillProfiles
     internal static bool IsSelfThrownSpectralWeapon(string? effect) =>
         effect is "SpectralThrow" or "SpectralThrowAltX" or "SpectralThrowRoyale";
     internal static bool IsSpectralThrowTrap(string? effect) => effect == "SpectralThrowAltY";
-    // A transfigured variant (AltX / AltY) or a Royale effect counts as its base skill: the caller's
-    // isVariantOf reads the skill's ActiveSkills row and its TransfigureBase (SkillCatalog.IsVariantOf).
-    // The hand-written list stays: a Vaal skill has its own ActiveSkills row with no TransfigureBase,
-    // so a pure data rule would drop it. Without a reader the list decides, exactly as before.
+    // Only the versions that have the extra-targets area: the base skill, its AltY variant, the
+    // Royale effect and the Vaal skill all carry the Area type and grant the extra-targets stat.
+    // isVariantOf is intentionally not consulted: it would also match the AltX variant, which
+    // has neither the Area type nor the stat.
     public static bool IsLightningArrow(string effect, Func<string, bool>? isVariantOf = null) =>
-        effect is "LightningArrow" or "LightningArrowRoyale" or "VaalLightningArrow"
-        || isVariantOf?.Invoke("lightning_arrow") == true;
+        effect is "LightningArrow" or "LightningArrowAltY" or "LightningArrowRoyale" or "VaalLightningArrow";
     internal static bool IsIceShot(string? effect) => effect is "IceShot" or "IceShotAltX" or "IceShotAltY" or "IceShotRoyale" or "VaalIceShot";
     internal static bool IsShatteringSteel(string? effect) => effect is "ShatteringSteel" or "ShatteringSteelAltX" or "ShatteringSteelRoyale";
     internal static bool IsHolyFlameTotem(string? effect) =>
@@ -306,13 +305,10 @@ public static class GatewayProjectileSkillProfiles
         // Its chains bounce on the ground instead of seeking another monster.
         if (effect is "RollingMagma" or "RollingMagmaAltX" or "RollingMagmaAltY" or "RollingMagmaRoyale")
             p = p with { GroundChains = p.Chain, Chain = 0 };
-        if (effect == "HolyFlameTotemAltX")
-        {
-            if (get(Stat.ModifiersToProjectileCountDoNotApply) != 0)
-                p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
-            if (get(Stat.ActiveSkillProjectileSpeedPlusPctFinal) is int speedFinal and not 0)
-                p = p with { Speed = p.Speed * Math.Max(.01, 1 + speedFinal / 100.0) };
-        }
+        // Projectile speed already includes this stat: ProjectileSpeed.CellsPerSecond applies it
+        // before Resolve, so applying it here squared it.
+        if (effect == "HolyFlameTotemAltX" && get(Stat.ModifiersToProjectileCountDoNotApply) != 0)
+            p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
         // Spectral Throw pierces every enemy and flies back to the thrower, hitting again on the way back.
         if (effect is "SpectralThrow" or "SpectralThrowRoyale" || IsSpectralThrowTrap(effect))
         {
