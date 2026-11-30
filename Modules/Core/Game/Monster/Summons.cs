@@ -711,7 +711,8 @@ public static partial class Game
 
     internal static Task<bool> CastSummon(Player player,
         ushort source, SummonCatalog.Definition definition, (int X, int Y) aim, uint target, int recovery, Func<bool> current,
-        bool triggered = false, bool playerConsumesCorpse = true, SpawnedMonster? plannedCorpse = null) =>
+        bool triggered = false, bool playerConsumesCorpse = true, SpawnedMonster? plannedCorpse = null,
+        Func<bool>? payForAnimatedSource = null) =>
         RepeatSummonCast(player, source, recovery, current, triggered, async () =>
         {
             var gem = SupportedSkill(player, source);
@@ -757,7 +758,8 @@ public static partial class Game
                 else
                 {
                     uint summoned = await SummonFighterCore(player, source, definition, aim, target,
-                        current: current, triggered: triggered, playerConsumesCorpse: playerConsumesCorpse, plannedCorpse: plannedCorpse);
+                        current: current, triggered: triggered, playerConsumesCorpse: playerConsumesCorpse, plannedCorpse: plannedCorpse,
+                        payForAnimatedSource: payForAnimatedSource);
                     if (summoned == 0) continue;
                     released = true;
                     if (definition.Family == "AnimatedWeapon" && current()
@@ -796,7 +798,8 @@ public static partial class Game
         GolemState.Golem? replacingOld = null, bool triggered = false, SpawnedMonster? consumedCorpse = null, bool playerConsumesCorpse = true, MonsterModSet? inheritedMods = null,
         MonsterRarity rarity = MonsterRarity.Normal, IReadOnlyDictionary<uint, int>? retainedStats = null,
         AnimatedSource? preparedEquipment = null, GolemState.Golem? reformingSpectre = null,
-        SpectreChildSummon? spectreChild = null, bool arrival = false, SpawnedMonster? plannedCorpse = null)
+        SpectreChildSummon? spectreChild = null, bool arrival = false, SpawnedMonster? plannedCorpse = null,
+        Func<bool>? payForAnimatedSource = null)
     {
         int mageVariant = definition.Id == "SummonSkeletonsAltY" ? AreaRng(player).Next(1, 4) : 1;
         if (replacingOld is null)
@@ -879,6 +882,7 @@ public static partial class Game
             animated = preparedEquipment ?? AnimatedItems(player, definition, gem, aim, target, restoredEquipment);
             if (animated is null) return 0;
             if (animated.Ground is { } item) aim = (item.GridX, item.GridY);
+            else if (animated.BladeAt is { } bladeAt) aim = bladeAt;
         }
         if (definition.Id == "SummonSkeletonsAltY" && restoredVariety is null)
             path = ResolveSummonCosmeticVariety(player, source, definition, mageVariant)
@@ -980,7 +984,7 @@ public static partial class Game
             ownedBaseData: baseData,
             ownedAdmission: () => (replacement is null || SummonReplacementCurrentLocked(player, replacement))
                 && (animated?.GuardianGear is not { } guardian || AnimatedGuardianGearCurrentLocked(player, guardian))
-                && ConsumeAnimatedSourceLocked(player, animated),
+                && ConsumeAnimatedSourceLocked(player, animated, payForAnimatedSource),
             ownedCurrent: () => player.PlayerLife > 0 && (current?.Invoke() ?? true) && (consumed is null || !consumed.CorpseConsumed)
                 && (reformingSpectre is null || CanReformSpectreLocked(player, reformingSpectre, AreaTime(player)))
                 && (replacement is { } admission

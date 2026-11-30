@@ -40,6 +40,8 @@ public static partial class Game
     {
         if (gem.WornGrant is { EffectId: JunBloodRageEffect })
             return "the granting item triggers Blood Rage when you kill an enemy";
+        if (gem.WornGrant is { EffectId: JorrhastAnimateWeaponEffect })
+            return "the granting item triggers Animate Weapon when you kill an enemy";
         if (gem.Granted && gem.Stats.GetValueOrDefault(Stat.TriggerOnWardBreakPctChance) > 0)
             return "this spell can only trigger when Ward breaks";
         if (gem.Granted && gem.Stats.GetValueOrDefault(Stat.CastOnElementalSpellUsePct) > 0)

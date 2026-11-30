@@ -1,3 +1,5 @@
+using GameServer.Core.Protocol.Instance;
+
 // Kills by what the player owns. A kill by the player's own totem, trap or mine, or by their minion, reaches
 // GameEvents.Kill with PlayerKill false, and the effects that read PlayerKill are not changed here. Those kill sites
 // mark the monster before its kill is committed, so an on-kill rule whose own reference counts such kills as its
@@ -35,7 +37,8 @@ public static partial class Game
 
     readonly record struct EquipmentKillSource(uint Host, int Chance);
     sealed record EquippedLocalKillFlags(PlayerInventories Items, long Mutations, HashSet<uint>? Inactive, long ModsRevision,
-        bool HasGravebind, bool HasCreateFungalGroundOnKill, EquipmentKillSource[] SocketedSpells, EquipmentKillSource[] BloodRage);
+        bool HasGravebind, bool HasCreateFungalGroundOnKill, EquipmentKillSource[] SocketedSpells,
+        EquipmentKillSource[] BloodRage, EquipmentKillSource? AnimateWeapon);
     static readonly RuleTable<Player, EquippedLocalKillFlags> EquippedLocalKillFlagsByPlayer = new();
 
     static EquippedLocalKillFlags ReadEquippedLocalKillFlags(Player player)
@@ -54,6 +57,7 @@ public static partial class Game
 
         bool gravebind = false;
         bool fungalOnKill = false;
+        EquipmentKillSource? animateWeapon = null;
         List<EquipmentKillSource>? socketedSpells = null, bloodRage = null;
         foreach (var (row, equipped) in items.EquipmentSnapshot())
         {
@@ -71,9 +75,14 @@ public static partial class Game
                 && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayTriggerLevel1BloodRageOnKillChancePct)
                     is > 0 and var bloodRageChance)
                 (bloodRage ??= []).Add(new(equipped.Id, bloodRageChance));
+            // Jorrhast's chance is a global stat despite its name. Its grant is on the active two-handed weapon.
+            if (row == PlayerInventories.Weapon1 && equipped.Item.Rarity == ItemRarity.Unique
+                && PlainItemSum(equipped.Item, mods).GetValueOrDefault(Stat.LocalDisplayCastAnimateWeaponOnKillPctChance)
+                    is > 0 and var animateChance)
+                animateWeapon = new(equipped.Id, animateChance);
         }
         var computed = new EquippedLocalKillFlags(items, mutations, inactive, revision, gravebind, fungalOnKill,
-            socketedSpells?.ToArray() ?? [], bloodRage?.ToArray() ?? []);
+            socketedSpells?.ToArray() ?? [], bloodRage?.ToArray() ?? [], animateWeapon);
         if (items.Mutations == mutations)
             EquippedLocalKillFlagsByPlayer.AddOrUpdate(player, computed);
         return computed;

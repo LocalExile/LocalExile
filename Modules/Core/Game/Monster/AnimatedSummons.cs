@@ -7,7 +7,7 @@ public static partial class Game
     sealed record AnimatedGuardianGear(Dictionary<byte, Item> Reference, Dictionary<byte, Item> Equipment);
 
     sealed record AnimatedSource(uint Id, WorldItemObject? Ground, Dictionary<byte, Item> Equipment,
-        AnimatedGuardianGear? GuardianGear = null, BladefallTrarthusState? BladeSource = null);
+        AnimatedGuardianGear? GuardianGear = null, BladefallTrarthusState? BladeSource = null, (int X, int Y)? BladeAt = null);
 
     static string AnimatedGuardianDeathKey(Player player) =>
         "Game.AnimatedGuardianDeath:" + CharacterName(player).ToUpperInvariant();
@@ -67,6 +67,9 @@ public static partial class Game
             var found = player.Instance.Ground.Within(aim.X, aim.Y, radius, p => Slot(p.Item) != 0)
                 .Where(p => Visible(p.Id)).OrderBy(p => Dist((p.Item.GridX, p.Item.GridY), aim)).FirstOrDefault();
             id = found.Id; ground = found.Item;
+            if (definition.Id == JorrhastAnimateWeaponEffect
+                && JorrhastBlade(player, aim, ground is null ? radius : Dist((ground.GridX, ground.GridY), aim)) is { } blade)
+                return blade;
         }
         var gear = guardian is null ? [] : new Dictionary<byte, Item>(guardian.Equipment);
         if (ground is null) return gear.Count > 0 ? new(0, null, gear, guardian) : null;

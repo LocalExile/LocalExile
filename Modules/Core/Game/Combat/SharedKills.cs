@@ -70,7 +70,9 @@ public static partial class Game
                 {
                     RecordPlayerMonsterKill(other, m, AreaTime(other));
                     ChargesOnKill(other, m, skillStats: null);
-                    QueueBloodRageOnKillLocked(other, m, ReadEquippedLocalKillFlags(other).BloodRage);
+                    var sources = ReadEquippedLocalKillFlags(other);
+                    QueueBloodRageOnKillLocked(other, m, sources.BloodRage);
+                    if (sources.AnimateWeapon is { } animateWeapon) QueueJorrhastOnKillLocked(other, animateWeapon, at);
                     await GameEvents.RunMonsterKilled(new(other, monster));
                     await ExplodeOnKill(other, id, m, at);
                 }
