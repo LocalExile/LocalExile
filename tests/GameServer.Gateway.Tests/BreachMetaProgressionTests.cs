@@ -152,9 +152,15 @@ public sealed class BreachMetaProgressionTests
                 new BreachGenesisTree.SavedTreeState { Allocated = [8017, sampleMcOption.Value] }, [0, 0, 0, 0]);
             Assert.Equal((byte)1, clampedTree[2]);
 
-            var allQuestFlags = new HashSet<int> { BreachHub.LqfTutorialCompleted };
-            for (int i = 0; i < 10; i++) allQuestFlags.Add(BreachHub.LqfTurnInBodyPartFirst + i);
-            for (int i = 0; i < 7; i++) allQuestFlags.Add(BreachHub.LqfTreeJuicedTurnedInFirst + i);
+            Assert.Equal([0, 0, 0, 0], BreachGenesisTree.EarnedPointsForFlags(new HashSet<int> { BreachHub.LqfTutorialCompleted }));
+            var bodyPartFlags = new HashSet<int>(Enumerable.Range(0, 10).Select(i => BreachHub.LqfTurnInBodyPartFirst + i));
+            var fruitQuestFlags = new HashSet<int>(Enumerable.Range(0, 7).Select(i => BreachHub.LqfTreeJuicedTurnedInFirst + i));
+            Assert.Equal([8, 5, 8, 2], BreachGenesisTree.EarnedPointsForFlags(bodyPartFlags));
+            Assert.Equal([8, 2, 5, 1], BreachGenesisTree.EarnedPointsForFlags(fruitQuestFlags));
+            Assert.Equal([2, 0, 0, 0], BreachGenesisTree.EarnedPointsForFlags(new HashSet<int> { BreachHub.LqfTreeJuicedTurnedInFirst }));
+            Assert.Equal([1, 0, 0, 1], BreachGenesisTree.EarnedPointsForFlags(new HashSet<int> { BreachHub.LqfTreeJuicedTurnedInFirst + 5 }));
+            Assert.Equal([1, 0, 1, 0], BreachGenesisTree.EarnedPointsForFlags(new HashSet<int> { BreachHub.LqfTreeJuicedTurnedInFirst + 6 }));
+            var allQuestFlags = new HashSet<int>(bodyPartFlags.Concat(fruitQuestFlags)) { BreachHub.LqfTutorialCompleted };
             Assert.Equal([16, 7, 13, 3], BreachGenesisTree.EarnedPointsForFlags(allQuestFlags));
 
             // 1b. HideoutScene reserves a second small station spot so Heist & Wombgift lockers never overlap.
