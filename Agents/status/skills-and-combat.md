@@ -154,6 +154,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Asenath's Mark and Chant rotate through the helmet's socketed spells on the owner's bow attack, with a 300 ms trigger cooldown.
 - Maloney's Mechanism rotates through its socketed bow skills on bow attacks. The Replica triggers when casting a spell
   while wielding a bow. Each triggered skill pays its cost and has at least a one-second base cooldown.
+- Manaforged Arrows counts Mana spent on direct bow attacks and bow attacks triggered by other effects, including
+  Maloney's Mechanism and Snipe. Its own triggers cannot charge another Manaforged link.
 - Mark Mastery blinds around the live marked enemy in offline tests, using the server's 35-cell nearby blind reach.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.

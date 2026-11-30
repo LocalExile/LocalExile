@@ -181,7 +181,12 @@ public static partial class Game
         ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: true);
         release();
         if (ticket.Paid is { } cost && (cost.Mana > 0 || cost.Life > 0))
+        {
             session.Enqueue(() => SendSkillCost(player, cost.Life, label));
+            if (cost.Mana > 0 && SkillsFor(player).IsAttack(spell.Gem.Effect))
+                using (ProjectileMutation(player, advance: false))
+                    RecordPaidBowAttackLocked(player, spell.Skill, spell.Gem, cost.Mana, aim);
+        }
         return true;
     }
 
