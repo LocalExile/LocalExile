@@ -411,7 +411,7 @@ public static partial class Game
         bool trap = false, bool mine = false, bool recentMine = false)
     {
         if (DamageStats.Prohibited(DamageType.Chaos, get)) return 0;
-        double increased = (double)get(Stat.DamagePlusPct) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
             + get(Stat.ProjectileDamagePlusPct) + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + (totem ? get(Stat.TotemDamagePlusPct) : 0)
             + (trap || mine ? (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct)
@@ -427,7 +427,7 @@ public static partial class Game
         return Math.Max(0, get(Stat.BaseChaosDamageToDealPerMinute) / 60d) * more * Math.Max(0, 1 + increased / 100)
             * Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ChaosDotMultiplierPlus)
                 + get(Stat.DotMultiplierPlusWithBowSkills)) / 100)
-            * DamageStats.EssenceSkillDotMore(DamageType.Chaos, get);
+            * DamageStats.SkillDotMore(DamageType.Chaos, get);
     }
 }
 

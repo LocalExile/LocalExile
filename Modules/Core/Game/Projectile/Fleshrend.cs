@@ -97,9 +97,9 @@ public static partial class Game
         int Own(uint stat) => skillStats.GetValueOrDefault(stat);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
 
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.PhysicalDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
-        if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += Get(Stat.SpellDamagePlusPct);
+        if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         double more = Math.Max(0, 1 + Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + Own(Stat.SupportPhysChaosProjectilePhysicalDamageOverTimePlusPctFinal) / 100d);
         foreach (uint stat in EssenceDrainSupportMore)
@@ -110,7 +110,7 @@ public static partial class Game
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
         double dps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
             * more * Math.Max(0, multiplier)
-            * DamageStats.EssenceSkillDotMore(DamageType.Physical, Get);
+            * DamageStats.SkillDotMore(DamageType.Physical, Get);
         double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Character, Own);
         var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Physical, dps, duration));
         int radius = SkillRadius(player, FleshrendRadius, skillStats, spell: true, effect, caster);
@@ -124,6 +124,7 @@ public static partial class Game
                 : baseCount + Get(Stat.NumberOfAdditionalProjectiles) + Get(Stat.SpellsNumberOfAdditionalProjectiles);
         }
         if (Get(Stat.MaximumNumberOfProjectilesToFireIs1) != 0) count = Math.Min(1, count);
+        if (Get(Stat.MinimumNumberOfProjectilesToFireIs1) != 0) count = Math.Max(1, count);
 
         int baseSpeed = SkillsFor(player).Projectile("Metadata/Projectiles/Fleshrend")?.Speed ?? 500;
         double speed = ProjectileSpeed.CellsPerSecond(baseSpeed, Character, Own);

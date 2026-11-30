@@ -121,7 +121,8 @@ public static partial class Game
 
             void Land(uint victim, int remaining, (int X, int Y) from)
             {
-                var at = player.Area.Monsters[victim].Walk.Position(now);
+                if (!player.Area.Monsters.TryGetValue(victim, out var target) || target.Dead || target.Life == 0) return;
+                var at = target.Walk.Position(now);
                 double chainMore = Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
                 var task = AreaSkillHitForUse(null, player, gem.Id, gem, from, at, immediate: true, sequence: sequence,
                     repeat: repeat, radiusOverride: 1, damageMore: damageMore, criticalRoll: critical, sacrifice: sacrifice,
@@ -182,7 +183,7 @@ public static partial class Game
         int range = Get(Stat.ArcChainDistance);
         int chains = Math.Max(0, Get(Stat.NumberOfChains));
         string? effect = SkillsFor(player).EffectId(skill.Effect);
-        int extraRolls = ArcExtraRolls(player, effect, caster);
+        int extraRolls = hitRolls.WithSkillLuck(ArcExtraRolls(player, effect, caster)).DamageExtraRolls;
         void Land(uint id, int remaining, (int X, int Y) from)
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;
@@ -197,7 +198,8 @@ public static partial class Game
                 SupportedCriticalChanceVsBlinded(player, skillId, false), SupportedCriticalChanceVsGround(player, skillId, false));
             bool crit = RollCriticalStrike(player, chance, skill.Stats, attack: false, skillRoll: criticalRoll, playerStats: caster);
             rolled = hitRolls.Against(m, now).ForCriticalStrike(crit, caster, skill.Stats).ApplyDamageMultiplier(rolled, AreaRng(player));
-            var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, false, now, resistance, penetration,
+            var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, crit, false, now, resistance,
+                PenetrationAgainst(player, id, now, penetration),
                 hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: !totem);
             if (crit) damage = DamageModel.CriticalDamage(damage,
                 CriticalMultiplierOn(m, SupportedCriticalMultiplier(player, skillId), now, caster, skill.Stats));

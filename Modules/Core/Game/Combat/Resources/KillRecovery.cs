@@ -17,17 +17,24 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
         public int LifePctPerWither { get; init; }
     }
     public Ailing When { get; init; }
+    public int LifeLossPct { get; init; }
+    public int EnergyShieldLossPct { get; init; }
 
-    public static KillRecovery From(Func<uint, int> get, int level)
+    public static KillRecovery From(Func<uint, int> get, int level) => From(get, level, null);
+
+    internal static KillRecovery From(Func<uint, int> get, int level, ItemEffectRules? rules)
     {
         bool life = !LifeRecovery.NonLeechBlocked(get), shield = get(Stat.CannotRecoverEnergyShield) == 0;
-        int flatLife = ActorScale.Saturate((long)get(Stat.BaseLifeGainedOnEnemyDeath) + (long)get(Stat.LifeGainedOnEnemyDeathPerLevel) * level);
+        var (baseLife, baseMana, baseShield) = rules?.FlatKillRecovery(get) ??
+            (get(Stat.BaseLifeGainedOnEnemyDeath), get(Stat.BaseManaGainedOnEnemyDeath),
+                shield ? get(Stat.BaseEnergyShieldGainedOnEnemyDeath) : 0);
+        int flatLife = ActorScale.Saturate(baseLife + (long)get(Stat.LifeGainedOnEnemyDeathPerLevel) * level);
         return new(
             life ? flatLife : Math.Min(0, flatLife),
             life ? get(Stat.RecoverPctMaximumLifeOnKill) : 0,
-            get(Stat.BaseManaGainedOnEnemyDeath) + get(Stat.ManaGainedOnEnemyDeathPerLevel) * level,
+            baseMana + get(Stat.ManaGainedOnEnemyDeathPerLevel) * level,
             get(Stat.RecoverPctMaximumManaOnKill) + get(Stat.MaximumManaPctGainedOnKill),
-            shield ? get(Stat.BaseEnergyShieldGainedOnEnemyDeath) + get(Stat.EnergyShieldGainedOnEnemyDeathPerLevel) * level : 0,
+            shield ? baseShield + get(Stat.EnergyShieldGainedOnEnemyDeathPerLevel) * level : 0,
             shield ? get(Stat.RecoverEnergyShieldPctOnKill) : 0)
         {
             When = new(life ? get(Stat.LifeGainedOnKillingIgnitedEnemies) : 0,
@@ -40,6 +47,8 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
                 CursedEnergyShieldPct = shield ? get(Stat.RecoverPctMaximumEnergyShieldOnKillingCursedEnemy) : 0,
                 LifePctPerWither = life ? get(Stat.LifeGainedOnKillPerWitherStackOnSlainEnemyPct) : 0,
             },
+            LifeLossPct = Math.Max(0, get(Stat.MaximumLifePctLostOnKill)),
+            EnergyShieldLossPct = Math.Max(0, get(Stat.MaximumEnergyShieldPctLostOnKill)),
         };
     }
 
@@ -88,12 +97,21 @@ public static partial class Game
             Mana = k.Mana + m.Curses[Stat.ManaGrantedWhenKilled] + (tincture?.Mana ?? 0) };
         static double Amount(int flat, int pct, uint maximum) => Math.Floor(flat + maximum * (double)pct / 100);
         uint life = player.PlayerLife, mana = player.PlayerMana;
+        int medallionPct = session.RecoversLife && !session.LifeGainOnHitBlocked ? BloodsoakedRecoveryPct(player, attackHit: false) : 0;
         double lifeChange = conditions.LifePermyriadPerPoison == 0 || poisonStacks == 0
-            ? Amount(k.Life, k.LifePct, player.PlayerMaxLife)
+            ? Amount(k.Life, k.LifePct + medallionPct, player.PlayerMaxLife)
             : (double)decimal.Floor(k.Life + player.PlayerMaxLife
-                * (k.LifePct * 100m + poisonStacks * (decimal)conditions.LifePermyriadPerPoison) / 10_000m);
+                * ((k.LifePct + (decimal)medallionPct) * 100m + poisonStacks * (decimal)conditions.LifePermyriadPerPoison) / 10_000m);
         player.PlayerLife = lifeChange < 0 ? VaalImmortalCallLife(player, (uint)Math.Max(0, life + lifeChange), now)
             : PetrifiedBlood.RecoverLife(player, life, lifeChange, ref session.LifeInstantCarry, minimum: 1);
+        if (k.LifeLossPct > 0)
+            player.PlayerLife = VaalImmortalCallLife(player,
+                (uint)Math.Max(0, player.PlayerLife - player.PlayerMaxLife * (long)k.LifeLossPct / 100), now);
+        if (k.EnergyShieldLossPct > 0)
+        {
+            double carry = 0;
+            player.EnergyShield.Lose(player.EnergyShield.Maximum * (long)k.EnergyShieldLossPct / 100, ref carry);
+        }
         // Sent with the next vitals update, as instant leech is.
         session.InstantLifeChanged |= life != player.PlayerLife;
         if (player.PlayerLife == 0)

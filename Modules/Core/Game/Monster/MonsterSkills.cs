@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using DamageType = GameServer.Core.World.DamageType;
 using static Game;
 using static Program;
 
@@ -111,7 +112,11 @@ public static partial class MonsterSkills
         {
             MonsterSkillShape.Travel => new(shape, 0, 0, stats, TravelMinRange),
             MonsterSkillShape.Curse => new(shape, row, seconds ?? CurseSeconds, stats),
-            _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, 1), stats),
+            _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, 1), stats)
+            {
+                SelfEnduranceCharges = skills.EffectId(effect) == "MonsterEnduringCry"
+                    ? GolemData.Skill(skills, effect, level).Stats.GetValueOrDefault(Stat.EnduringCryGrantsXAdditionalEnduranceCharges) : 0,
+            },
         };
     }
 
@@ -362,53 +367,66 @@ public static partial class MonsterSkills
             await Charge(player, id, m, action, a, chargePct > 0 ? chargePct : 75);
             return;
         }
-        double startedAt = 0, seconds = a.Seconds;
+        string? effectId = a.Effect is int effectRow && use.Shape == MonsterSkillShape.Travel
+            ? SkillsFor(player).EffectId(effectRow) : null;
+        bool delayedWarp = use.Shape == MonsterSkillShape.Travel && a.Effect is int warpEffect
+            && SkillCatalog.ActionTypeId(warpEffect) == "LightningWarp";
+        double startedAt = 0, seconds = a.Seconds, warpDelay = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
-            if (MonsterSwingOrderLocked(player, m, a, action, false, seconds, AreaTime(player), seq) is not { } order) return null;
-            (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
-            from = order.From;
+            double now = AreaTime(player);
+            double preStart = LockstepOrderStart(player, now);
+            (int X, int Y) preFrom = m.Walk.Position(preStart), prePlayer = player.Walk.Position(preStart);
             bool isDash = use.Shape == MonsterSkillShape.Travel && a.Effect is int dashEffect && IsDash(dashEffect);
+            (int X, int Y) preTarget = default;
             if (use.Shape == MonsterSkillShape.Travel)
             {
                 if (isDash)
                 {
-                    target = Game.DashLanding(player.Layout, player.Barrier, from,
-                        order.Player, TravelPct(player, a.Effect!.Value, m.Level), false, m.Variety?.ObjectSize ?? 1,
+                    preTarget = Game.DashLanding(player.Layout, player.Barrier, preFrom,
+                        prePlayer, TravelPct(player, a.Effect!.Value, m.Level), false, m.Variety?.ObjectSize ?? 1,
                         player.SightBarrier);
                 }
                 else
                 {
-                    if (Landing(player, m, from, order.Player) is not { } land) return null;
-                    target = land;
+                    if (Landing(player, m, preFrom, prePlayer) is not { } land) return null;
+                    preTarget = land;
                 }
                 // Refuse travels whose straight line crosses a solid wall, closed door, or (for ground-sliding
-                // movement attacks like Whirling Blades) unwalkable floor.
+                // movement attacks like Whirling Blades) unwalkable floor before locking BusyUntil.
                 if (player.Layout.Sight is { } sight
-                    && GameServer.Core.World.ClientPathfinder.LineBelow(from, target, sight, 1))
+                    && GameServer.Core.World.ClientPathfinder.LineBelow(preFrom, preTarget, sight, 1))
                     return null;
                 bool groundSlide = a.Effect is int slideEffect
                     && SkillCatalog.ActionTypeId(slideEffect) is "BladeFlurry" or "WhirlingBlades"
                         or "ShieldCharge" or "NewShieldCharge" or "NewNewShieldCharge";
                 var travelBarrier = isDash ? player.SightBarrier : player.Barrier;
-                foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(from, target))
+                foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(preFrom, preTarget))
                 {
                     if (travelBarrier.Contains(cell)) return null;
-                    if (groundSlide && cell != from && !m.Walk.Floor(cell.X, cell.Y)) return null;
+                    if (groundSlide && cell != preFrom && !m.Walk.Floor(cell.X, cell.Y)) return null;
                 }
+                if (delayedWarp && (m.Walk.Speed <= 0 || preFrom == preTarget)) return null;
             }
-            else
-            {
-                target = use.Shape == MonsterSkillShape.Self ? from : order.Player;
-            }
+            if (MonsterSwingOrderLocked(player, m, a, action, false, seconds, now, seq) is not { } order) return null;
+            (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
+            from = order.From;
+            target = use.Shape == MonsterSkillShape.Travel ? preTarget
+                : use.Shape == MonsterSkillShape.Self ? from : order.Player;
             // The client's action carries its copy to the target once it starts, whatever the server does after: the
             // estimate goes there with the order, not at the contact a retarget or a death can skip.
             // A Dash's copy crosses its line over the action's time, not at once: Ainsley Varrich's 36 cells take the
             // 0.25 s action on the client (sync trace 2026-11-17: a slide over the action is 6 cells RMS off the drawn
             // position mid-Dash, the jump at the order 17).
-            if (isDash) m.Walk.Slide(target.X, target.Y, seconds, startedAt);
+            if (delayedWarp)
+            {
+                var own = GolemData.Skill(SkillsFor(player), a.Effect!.Value, m.Level).Stats;
+                int walkMs = (int)Math.Min(int.MaxValue, 1000 * Dist(from, target) / m.Walk.Speed);
+                warpDelay = .1 + SkillDurationModifiers.Seconds(walkMs, key => m.Effects[key], key => own.GetValueOrDefault(key));
+            }
+            else if (isDash) m.Walk.Slide(target.X, target.Y, seconds, startedAt);
             else if (use.Shape == MonsterSkillShape.Travel) m.Walk.Teleport(target.X, target.Y, startedAt);
             uint? targetObject = use.Shape == MonsterSkillShape.Curse ? player.Id : null;
             // FireShield reads the target's Life component at contact even when the caster shields itself.
@@ -417,10 +435,17 @@ public static partial class MonsterSkills
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags,
                 targetObjectId: targetObject);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) uses {use.Shape} skill 0x{a.SkillId:x4}, {seconds:0.00} s")) return;
-        if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * (StanceContact(player, m, a, seq) ?? .6))) return;
+        if (!await WaitMonsterActionTime(player, id, m, action,
+            startedAt + seconds * (StanceContact(player, m, a, seq) ?? .6) + warpDelay)) return;
         switch (use.Shape)
         {
             case MonsterSkillShape.Travel:
+                if (delayedWarp)
+                {
+                    await LandMonsterWarp(player, id, m, action, a, target, seq);
+                    break;
+                }
+                if (effectId == "FemaleCannibalBossFlameDash") await LayMonsterFlameDashGround(player, id, m, a.Effect!.Value, from, target);
                 if (!a.Damage.IsZero)
                 {
                     if (a.AreaRadius > 0)
@@ -433,11 +458,58 @@ public static partial class MonsterSkills
                 if (use.RallyCharge is ChargeType rallyType)
                     RallyAllies(player, id, m, rallyType, Math.Max(1, use.RallyCount), use.Radius > 0 ? use.Radius : 45);
                 else
+                {
+                    if (use.SelfEnduranceCharges > 0 && MonsterPresent(player, id, m) && !m.Dead && m.Life > 0)
+                        GrantMonsterChargeLocked(player.Area, id, m, ChargeType.Endurance, AreaTime(player), use.SelfEnduranceCharges);
                     await BuffSelf(player, id, m, use);
+                }
                 break;
             case MonsterSkillShape.Curse:
                 await Curse(player, id, use);
                 break;
+        }
+    }
+
+    static async Task LandMonsterWarp(Player player, uint id, SpawnedMonster monster, int action, MonsterAttack attack,
+        (int X, int Y) destination, ushort sequence)
+    {
+        (int X, int Y) departure = default;
+        if (!await SendMonsterAction(player, id, monster, action, () =>
+        {
+            if (!player.Layout.WalkableFor(destination.X, destination.Y, 0) || player.Barrier.Contains(destination)) return null;
+            double now = AreaTime(player);
+            departure = monster.Walk.Position(now);
+            monster.Walk.Teleport(destination.X, destination.Y, now);
+            return InstanceProtocol.Teleport(id, destination.X, destination.Y);
+        })) return;
+        if (attack.Damage.IsZero) return;
+        double radius = (attack.AreaRadius > 0 ? attack.AreaRadius : 16) * monster.Effects.AreaScaleFactor;
+        var hit = attack with { Use = null };
+        await MonsterAreaHit(player, id, monster, hit, action, departure, radius, sequence);
+        await MonsterAreaHit(player, id, monster, hit, action, destination, radius, sequence);
+    }
+
+    static async Task LayMonsterFlameDashGround(Player player, uint id, SpawnedMonster monster, int effect,
+        (int X, int Y) from, (int X, int Y) to)
+    {
+        if (from == to || GroundKindOf("Fire") is not { } kind) return;
+        var own = GolemData.Skill(SkillsFor(player), effect, monster.Level).Stats;
+        int baseDamage = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute);
+        if (baseDamage <= 0) return;
+        int damage = (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(baseDamage, DamageType.Fire)), 0, int.MaxValue);
+        double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            key => monster.Effects[key], key => own.GetValueOrDefault(key));
+        if (damage <= 0 || duration <= 0) return;
+        var stats = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = damage };
+        int steps = Math.Max(1, (int)Math.Ceiling(Dist(from, to) / 5));
+        var area = player.Area;
+        for (int i = 0; i <= steps; i++)
+        {
+            if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)) break;
+            double fraction = (double)i / steps;
+            var at = (from.X + (int)Math.Round((to.X - from.X) * fraction),
+                from.Y + (int)Math.Round((to.Y - from.Y) * fraction));
+            await PlaceHostileGround(player, id, kind, stats, at, 7, duration);
         }
     }
 

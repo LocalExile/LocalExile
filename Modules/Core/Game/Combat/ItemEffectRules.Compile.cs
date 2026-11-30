@@ -18,7 +18,7 @@ sealed partial class ItemEffectRules
             if (row.Do.Count > 1 && !row.Do.All(d => (d.Action, d.Target) == ("charge", "self")))
                 throw new FormatException("only charge rules may have several actions");
             foreach (var d in row.Do)
-                if (!Matches(d.TargetArgs, "{}") || !Matches(d.Value, "{}"))
+                if (!Matches(d.TargetArgs, "{}") || !Matches(d.Value, d.Action == "recover" ? """{"from":"roll"}""" : "{}"))
                     throw new FormatException("unsupported target or value arguments");
             var actors = new List<Actor>();
             foreach (var (eventName, eventArgs) in row.When)
@@ -46,6 +46,22 @@ sealed partial class ItemEffectRules
 
             switch (trigger, action, target)
             {
+                case ("kill", "recover", "self") when Matches(timers, "[]"):
+                    if (JsonNode.Parse(args) is not JsonObject { Count: 1 } recover)
+                        throw new FormatException("expected a recovery pool");
+                    var pool = (string?)recover["pool"] switch
+                    {
+                        "life" => flatLifeOnKill,
+                        "mana" => flatManaOnKill,
+                        "energy shield" => flatEnergyShieldOnKill,
+                        _ => throw new FormatException("unknown recovery pool"),
+                    };
+                    foreach (uint stat in Sources("stat"))
+                    {
+                        if (pool.Contains(stat)) throw new FormatException($"{Stats.Name(stat)} already supplies this recovery pool on kill");
+                        pool.Add(stat);
+                    }
+                    break;
                 case ("kill", "buff", "self") when Matches(args, """{"buff":"onslaught"}"""):
                     var stats = Sources("stat");
                     bool roll = Take("chance", """{"percent":{"from":"roll"}}""");
@@ -204,8 +220,10 @@ sealed partial class ItemEffectRules
             ("hit", "self_bleeding") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { SelfBleeding: true },
             ("hit", "self_poisoned") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { SelfPoisoned: true },
             ("hit", "primary_target") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Hit { Primary: true },
-            ("hit", "used_skill") when !negate && args.Count == 1 && (string?)args["id"] is { Length: > 0 } id =>
-                (e, _) => e is ChargeEvent.Hit h && h.SkillEffect == id,
+            ("hit", "used_skill") when !negate && UsedSkills(args) is { } hitSkills =>
+                (e, _) => e is ChargeEvent.Hit { SkillEffect: { } skill } && hitSkills(skill),
+            ("stun", "used_skill") when !negate && UsedSkills(args) is { } stunSkills =>
+                (e, _) => e is ChargeEvent.Stun { SkillEffect: { } skill } && stunSkills(skill),
             ("kill", "enemy_frozen_at_death") when !negate && NoArgs() => static (e, _) => e is ChargeEvent.Kill { Frozen: true },
             ("kill", "enemy_poison_count_at_death") when args.Count == 1 && args["at_least"] is JsonValue bound
                 && bound.TryGetValue<int>(out int threshold) && threshold >= 0 =>
@@ -213,6 +231,19 @@ sealed partial class ItemEffectRules
             _ => null,
         };
         return check ?? throw new FormatException($"unsupported {name} condition for {trigger}");
+    }
+
+    static Func<string, bool>? UsedSkills(JsonObject args)
+    {
+        if (args.Count != 1) return null;
+        if (args["id"] is JsonValue single && single.TryGetValue<string>(out var id) && !string.IsNullOrWhiteSpace(id))
+            return skill => skill == id;
+        if (args["ids"] is not JsonArray { Count: > 0 } multiple) return null;
+        var skills = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in multiple)
+            if (entry is not JsonValue value || !value.TryGetValue<string>(out var skill)
+                || string.IsNullOrWhiteSpace(skill) || !skills.Add(skill)) return null;
+        return skills.Contains;
     }
 
     static bool Matches(string json, string expected) => JsonNode.DeepEquals(JsonNode.Parse(json), JsonNode.Parse(expected));

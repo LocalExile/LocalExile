@@ -22,6 +22,8 @@ public static class BetrayalTables
     static int leagueRow = -1;
     static byte? assassinationRules;
     static IReadOnlyList<Member> members = [], targets = [], candidates = [];
+    static (ushort NpcRow, ushort AudioRow)? junArrivalCart, junArrivalIntervention, junGenericIntro,
+        junChoicesCart, junChoicesIntervention, junInterrogate;
 
     /// <summary>The CoreLeagues row of Betrayal, looked up by its Id (a bit of MapDisableLeagues).</summary>
     public static int LeagueRow => leagueRow;
@@ -36,6 +38,12 @@ public static class BetrayalTables
     public static IReadOnlyList<Member> Members => members;
     public static IReadOnlyList<Member> Targets => targets;
     public static IReadOnlyList<Member> Candidates => candidates;
+    public static (ushort NpcRow, ushort AudioRow)? JunArrivalCartAudio => junArrivalCart;
+    public static (ushort NpcRow, ushort AudioRow)? JunArrivalInterventionAudio => junArrivalIntervention;
+    public static (ushort NpcRow, ushort AudioRow)? JunGenericIntroAudio => junGenericIntro;
+    public static (ushort NpcRow, ushort AudioRow)? JunChoicesCartAudio => junChoicesCart;
+    public static (ushort NpcRow, ushort AudioRow)? JunChoicesInterventionAudio => junChoicesIntervention;
+    public static (ushort NpcRow, ushort AudioRow)? JunInterrogateAudio => junInterrogate;
 
     /// <summary>Reads the module's tables; called from the module's <c>Load</c>.</summary>
     public static void LoadGameData()
@@ -48,6 +56,26 @@ public static class BetrayalTables
                 (ushort)r.Int("MonsterVarietiesKey")) { Rank = r.IntOrNull("BetrayalRanksKey") ?? 0 })];
         members = [.. targets.Where(m => m.Job is Job.Transportation or Job.Intervention)];
         candidates = [.. targets.Where(m => m.Job is Job.Unassigned or Job.Transportation or Job.Intervention)];
+        junArrivalCart = junArrivalIntervention = junGenericIntro = junChoicesCart = junChoicesIntervention = junInterrogate = null;
+        foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
+        {
+            string? id = r.TextOrNull("Id");
+            if (id is not ("JunOrtoiCloseToCart" or "JunOrtoiAssassinationOngoingArrival" or "JunOrtoiGenericMissionIntro"
+                or "JunOrtoiOnCompletionCart" or "JunOrtoiAssassinationOverArrival" or "JunOrtoiIfRelease"))
+                continue;
+            int[] npcs = r.Ints("NPCs");
+            if (npcs.Length == 0 || npcs[0] is < 0 or > ushort.MaxValue || r.Index is < 0 or > ushort.MaxValue) continue;
+            var entry = ((ushort)npcs[0], (ushort)r.Index);
+            switch (id)
+            {
+                case "JunOrtoiCloseToCart": junArrivalCart = entry; break;
+                case "JunOrtoiAssassinationOngoingArrival": junArrivalIntervention = entry; break;
+                case "JunOrtoiGenericMissionIntro": junGenericIntro = entry; break;
+                case "JunOrtoiOnCompletionCart": junChoicesCart = entry; break;
+                case "JunOrtoiAssassinationOverArrival": junChoicesIntervention = entry; break;
+                case "JunOrtoiIfRelease": junInterrogate = entry; break;
+            }
+        }
     }
 
     /// <summary>The row of <paramref name="table"/> whose Id is <paramref name="id"/>, or −1.</summary>

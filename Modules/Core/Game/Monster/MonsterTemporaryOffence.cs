@@ -6,8 +6,16 @@ public static partial class Game
     /// its permanent monster modifiers; temporary type increases also apply to newly gained damage.</summary>
     public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random)
     {
-        if (monster.EncounterStats is null && monster.TemporaryStats.Count == 0) return hit;
+        int randomGain = monster.Mods.Effects[Stat.PhysicalDamagePctToAddAsRandomElement];
+        if (randomGain <= 0 && monster.EncounterStats is null)
+        {
+            if (monster.TemporaryStats.Count == 0) return hit;
+            if (monster.TemporaryStats.Count == 1)
+                foreach (var only in monster.TemporaryStats.Values)
+                    return TemporaryMonsterDamage(hit, only, random);
+        }
         var extra = new Dictionary<uint, int>();
+        if (randomGain > 0) extra[Stat.PhysicalDamagePctToAddAsRandomElement] = randomGain;
         void Add(IReadOnlyDictionary<uint, int> source)
         {
             foreach (var (key, value) in source)
@@ -29,9 +37,17 @@ public static partial class Game
         int elementalChaos = Get(Stat.ElementalDamagePctToAddAsChaos) + Get(Stat.NonChaosDamageToAddAsChaosDamagePct);
         foreach (var type in new[] { DamageType.Fire, DamageType.Cold, DamageType.Lightning })
             conversion.AddGain(type, DamageType.Chaos, elementalChaos);
+        DamageType RandomElement() => random.Next(3) switch
+        {
+            0 => DamageType.Fire,
+            1 => DamageType.Cold,
+            _ => DamageType.Lightning,
+        };
         int randomConversion = Get(Stat.BaseConvertPctPhysicalDamageToRandomElement);
-        if (randomConversion > 0)
-            conversion.Add(DamageType.Physical, random.Next(3) switch { 0 => DamageType.Fire, 1 => DamageType.Cold, _ => DamageType.Lightning }, randomConversion);
+        if (randomConversion > 0) conversion.Add(DamageType.Physical, RandomElement(), randomConversion);
+        int randomGain = Get(Stat.PhysicalDamagePctToAddAsRandomElement);
+        if (randomGain > 0 && hit[DamageType.Physical].Max > 0)
+            conversion.AddGain(DamageType.Physical, RandomElement(), randomGain);
         var result = DamagePacket.Empty;
         foreach (var path in conversion.Trace(hit))
         {

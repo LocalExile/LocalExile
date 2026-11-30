@@ -18,7 +18,7 @@ public static partial class Game
     public static bool SpellTotemEffect(Player player, int effect) => SkillsFor(player).IsSpell(effect)
         && !SkillsFor(player).IsAttack(effect) && (!SkillsFor(player).IsTravel(effect)
             || SkillsFor(player).EffectId(effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect)
-        && (SkillsFor(player).EffectId(effect) == WitherEffect || Supports.Of(effect)?.Types.Contains(47) != true)
+        && (SkillsFor(player).EffectId(effect) == WitherEffect || IsWinterOrb(effect) || Supports.Of(effect)?.Types.Contains(47) != true)
         && (TotemSummon(player, effect) is not null || GolemData.Find(SkillsFor(player).EffectId(effect)) is not null
             || SkillsFor(player).EffectId(effect) is BloodOfferingEffect or CorpseBodyswapEffect or BodyswapSacrificeEffect or WitherEffect or ForceWallEffect or FlameWallEffect
             || CurseCatalog.All.ContainsKey(SkillsFor(player).EffectId(effect) ?? "")
@@ -30,11 +30,11 @@ public static partial class Game
                 || OrbOfStormsEffect(SkillsFor(player).EffectId(effect))
                 || IsPurifyingFlame(SkillsFor(player).EffectId(effect)) || IsWaveOfConviction(SkillsFor(player).EffectId(effect))
                 || IsGroundBladeBlast(SkillsFor(player).EffectId(effect)) || IsBladeBlastOfUnloading(SkillsFor(player).EffectId(effect))
-                || IsBladeVortex(SkillsFor(player).EffectId(effect))
+                || IsBladeVortex(SkillsFor(player).EffectId(effect)) || IsWinterOrb(effect)
                 || SkillsFor(player).EffectId(effect) is VaalBladeVortexEffect or VaalReapEffect
                 || IsCracklingLance(SkillsFor(player).EffectId(effect)) || IsHexblastEffect(SkillsFor(player).EffectId(effect))
                 || IsLightningConduit(SkillsFor(player).EffectId(effect)) || IsBloodSpell(SkillsFor(player).EffectId(effect))
-                || SkillsFor(player).EffectId(effect) == ManabondEffect
+                || SkillsFor(player).EffectId(effect) is ManabondEffect or IcestormEffect
                 || IsVortex(SkillsFor(player).EffectId(effect))
                 || SkillsFor(player).EffectId(effect) is "ColdSnap" or "ColdSnapAltX" or "ColdSnapAltY" or "ColdSnapRoyale"
                 || IsVoltaxicBurst(SkillsFor(player).EffectId(effect)) || IsFrostWall(SkillsFor(player).EffectId(effect))
@@ -127,12 +127,12 @@ public static partial class Game
             var area = SkillAreaStats(player, gem.Stats, gem.Effect, caster);
             double duration = SkillDurationModifiers.Seconds(gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
                 caster.GetValueOrDefault, gem.Stats.GetValueOrDefault, DurationKinds(player, gem.Effect));
-            if (SkillsFor(player).IsNova(gem.Effect) && caster.GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0)
-                payload[Stat.VirtualSelfTargetedSkillsTargetLocationInstead] = 1;
             payload[Stat.SkillBehaviourVariation] = SkillsFor(player).BehaviourVariation(gem.Effect);
             payload[Stat.SkillEffectDuration] = (int)Math.Round(1000 * duration);
             payload[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] = SkillArea.RadiusPercent(area.GetValueOrDefault, spell: true);
         }
+        if (SkillsFor(player).IsNova(gem.Effect) && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0)
+            payload[Stat.VirtualSelfTargetedSkillsTargetLocationInstead] = 1;
         if (!SkillsFor(player).IsAttack(gem.Effect) && TotemCastSeconds(player, skill) is double seconds && Stat.CastSpeedPlusPct is var speed)
             payload[speed] = (int)Math.Round(100 * (SkillsFor(player).CastTimeMs(gem.Effect) / (seconds * 1000) - 1));
         if (SkillsFor(player).IsAttack(gem.Effect))
@@ -281,6 +281,7 @@ public static partial class Game
                 player.RemoveBlocker(totem.Id);
                 StopTotemChannel(totem, bytes);
                 TotemChannels.Remove(totem);
+                RetireWinterOrbTotem(player, totem);
                 MarkPlayerStats(player, PlayerStatStep.TotemAura);
                 PresentNearby(player);
                 continue;
@@ -294,6 +295,11 @@ public static partial class Game
             double range = TotemTargetRange(player, totem.SkillId);
             var gem = GemSkillEffects(player).First(g => g.Id == totem.SkillId);
             string effect = SkillsFor(player).EffectId(gem.Effect) ?? "";
+            if (IsWinterOrb(effect))
+            {
+                TickWinterOrbTotem(player, totem, range, now, bytes, gem.Gem);
+                continue;
+            }
             if (effect == CorpseBodyswapEffect)
             {
                 CastCorpseBodyswapTotem(player, totem, now, bytes);
@@ -579,6 +585,15 @@ public static partial class Game
                 bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
                 session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
                     WitherPulseLocked(player, SupportedSkill(player, totem.SkillId), ReleaseAim(), ProjectileWorldTime(player), totem: true));
+                continue;
+            }
+            if (effect == IcestormEffect)
+            {
+                bool Current() => session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem);
+                var sacrifice = new SacrificeUse(player, totem.SkillId, gem.Effect, gem.Gem, triggered: true);
+                session.ScheduleContact(ProjectileRuntime.Time(totem.NextCast), Current, () =>
+                    session.ScheduleFallingStorm(gem, ReleaseAim(), 0, Current, sacrifice,
+                        CaptureSkillCriticalRoll(player, totem.SkillId), totem: totem, sequence: sequence));
                 continue;
             }
             if (effect == ManabondEffect)

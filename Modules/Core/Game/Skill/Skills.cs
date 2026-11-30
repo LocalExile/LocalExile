@@ -95,7 +95,9 @@ public static partial class Game
         {
             // AsyncLocal restoration affects only this flow. A frame loop or delayed action can retain the same
             // scope, so retire its snapshot too. Native attack timing reads the current skill stats (0x141b58740).
-            if (owned is not null) owned.Active = false;
+            // Idempotent so a `using var` scope can also be disposed eagerly before an await without corrupting later scopes.
+            if (owned is null || !owned.Active) return;
+            owned.Active = false;
             StatsScope.Value = outer;
         }
     }
@@ -528,9 +530,15 @@ public static partial class Game
             // (0x141b3860a) and without it died on their first tick, so none was drawn.
             if (Stat.BaseSkillEffectDuration is var baseDurationKey && own.GetValueOrDefault(baseDurationKey) > 0
                 && Stat.SkillEffectDuration is var durationKey)
-                stats[durationKey] = (int)Math.Round(1000 * SkillDurationModifiers.Seconds(own[baseDurationKey],
+            {
+                int baseDuration = effectId == IcestormEffect
+                    ? IcestormBaseDuration(own[baseDurationKey], playerStats.GetValueOrDefault(Stat.Intelligence),
+                        own.GetValueOrDefault(Stat.SkillEffectDurationPer100Int))
+                    : own[baseDurationKey];
+                stats[durationKey] = (int)Math.Round(1000 * SkillDurationModifiers.Seconds(baseDuration,
                     name => playerStats.GetValueOrDefault(name),
                     name => own.GetValueOrDefault(name), DurationKinds(player, effect)));
+            }
             if (TraumaBaseDurationMs(own) is int traumaBaseMs and > 0)
                 stats[Stat.TraumaDurationMs] = (int)Math.Round(1000 * SkillDurationModifiers.Seconds(traumaBaseMs,
                     name => playerStats.GetValueOrDefault(name),
@@ -848,9 +856,10 @@ public static partial class Game
                 && own.GetValueOrDefault(Stat.TriggeredByInfernalCry) == 0
                 && own.GetValueOrDefault(Stat.TriggeredByShockwaveSupport) == 0
                 && own.GetValueOrDefault(Stat.TriggeredByPyreSupport) == 0
-                && supported.WornGrant is not { EffectId: GoreShockwaveEffect }
+                && supported.WornGrant is not { EffectId: GoreShockwaveEffect or StormCascadeEffect or ConsecrateEffect }
                 && own.GetValueOrDefault(Stat.TriggeredByDivineCry) == 0
-                && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(supported) is not null)
+                && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(supported) is not null
+                || SupportWeaponDisabledReason(player, effect, own) is not null)
                 stats[OwnAuraRestriction.SkillDisabled] = 1;
             // These display aliases use the same raw snapshot as the character derivation. Apply them after
             // runtime radius calculations so an already-derived selected AoE alias cannot count its base twice.
@@ -941,6 +950,22 @@ public static partial class Game
                 && Get(Stat.SkillLifeCostPlusPctFinalWhileOnLowLife) is var lowLifeCost and not 0
                 && CriticalOnLowLife(player, stats))
                 Publish(Stat.LifeCost, LowLifeSkillCost(lifeCost, lowLifeCost));
+            // Whispers of Infinity: the final Mana and Life costs go on the wire as one es_cost, matching admission
+            // (SkillCostLocked), so the client checks and spends Energy Shield instead of Mana or Life.
+            if (Get(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0)
+            {
+                long upfront = (long)Math.Max(0, Get(Stat.ManaCost)) + Math.Max(0, Get(Stat.LifeCost));
+                if (upfront > 0)
+                {
+                    Publish(Stat.EsCost, (int)Math.Min(int.MaxValue, Math.Max(0, Get(Stat.EsCost)) + upfront));
+                    Publish(Stat.ManaCost, 0);
+                    Publish(Stat.LifeCost, 0);
+                }
+            }
+            // Transformer, Reciprocation and Battery Staves grant spend_energy_shield_for_costs_before_mana locally to
+            // socketed skills; network skill stats run no calculator, so publish its public virtual flag for the client.
+            if (own.GetValueOrDefault(Stat.SpendEnergyShieldForCostsBeforeMana) != 0)
+                Publish(Stat.VirtualSpendEnergyShieldForCostsBeforeMana, 1);
             // Bladefall of Trarthus' volley interval: 0 hung the client on its first use (#584).
             if (Get(Stat.BladefallBaseVolleyFrequencyMs) is int volleyMs and > 0)
                 Publish(Stat.BladefallVolleyFrequencyMs, BladefallVolleys.FrequencyMs(volleyMs,
@@ -1406,6 +1431,8 @@ public static partial class Game
 
     public static string? ActorSkillDisabledCore(Player player, int effect, ushort? skillId)
     {
+        if (HasPlayerDebuff(player, SilencePlayerBuffRow) && (CastingSpell(player, effect) || SkillsFor(player).IsWarcry(effect)))
+            return "Silence prevents using this skill";
         if (SkillsFor(player).EffectId(effect) is "AnimateGuardian" or "AnimateGuardianAltX"
             && AnimatedGuardianUnavailable(player)) return "the Animated Guardian died in this area";
         if (EternalBlessingDisables(player, skillId)) return "Eternal Blessing disables mana reservations";
@@ -1477,7 +1504,18 @@ public static partial class Game
         if (gem.WornGrant is not null && !gem.RequirementsMet) return "the granting item is inactive";
         if (!triggered && gem.WornGrant is { } grant && TriggeredItemMinion(grant) is not null)
             return "this minion is triggered by its item";
-        if (GolemStat(gem.Stats, Stat.CannotCastCurses) != 0) return "this curse is triggered by Hextouch";
+        if (GolemStat(gem.Stats, Stat.CannotCastCurses) != 0)
+        {
+            if (GloveCurseTrigger(gem) is not null)
+            {
+                if (!triggered) return "this curse is triggered by casting another curse";
+            }
+            else if (GolemStat(gem.Stats, Stat.UniqueCurseEnemiesWithSocketedCurseOnHitPctChance) > 0)
+                return "this curse is applied on hit by the item it is socketed in";
+            else if (GolemStat(gem.Stats, Stat.HexAppliedWhenTrapTriggers) > 0)
+                return "this curse is applied to the enemy that triggers your trap";
+            else return "this curse is triggered by Hextouch";
+        }
         if (!triggered && CurseCatalog.Hex(SkillsFor(player).EffectId(effect)) && IsBaneLinkedHex(player, gem))
             return "this curse is triggered by Bane";
         if ((TravelSkillsExceptDashDisabled(player, effect, skillId) ?? TravelSkillsDisabledByMap(player, effect)) is { } travel) return travel;
@@ -1485,12 +1523,16 @@ public static partial class Game
             && !TriggeredSpellExecutable(player, skillId, gem)
             && !CooldownTriggerExecutable(player, gem)
             && !SnipeTriggeredAttackExecutable(player, skillId, gem)
-            && !ManaforgedAttackExecutable(player, skillId, gem)) return "this trigger payload has no server executor";
+            && !ManaforgedAttackExecutable(player, skillId, gem)
+            && !MaloneyAttackExecutable(player, gem)
+            && !EnduranceLossWarcryExecutable(gem)) return "this trigger payload has no server executor";
         if (SkillsFor(player).EffectId(effect) == EnergyBladeEffect)
         {
             if (triggered) return "Energy Blade must be used directly";
             if (!CanUseEnergyBlade(player)) return "Energy Blade requires swords in the active weapon set";
         }
+        if (!triggered && gem.Granted && SkillsFor(player).EffectId(effect) == CompanionWolfEffect)
+            return "this minion is triggered on a critical strike";
         if (triggered && SkillsFor(player).EffectId(effect) == ThunderstormEffect)
             return "Thunderstorm must be used directly";
         if (!triggered && TriggerOnlyReason(gem) is { } trigger) return trigger;
@@ -1498,10 +1540,23 @@ public static partial class Game
             return "Spellslinger requires a linked spell";
         if (SkillsFor(player).EffectId(effect) == ManaInfusedStaffEffect && player.Pools.Mana == 0)
             return "Mana-Infused Staff requires mana to reserve";
-        if ((ActorSkillInstanceDisabled(player, effect, skillId) ?? WeaponRestricted(player, effect)
+        if ((SupportWeaponDisabledReason(player, effect, gem.Stats)
+                ?? ActorSkillInstanceDisabled(player, effect, skillId) ?? WeaponRestricted(player, effect)
                 ?? GemRequirementsUnmet(player, gem.SourceGem)) is { } disabled)
             return disabled;
         return SkillsFor(player).EffectId(effect) is { } effectId ? ProjectileDefinition(effectId)?.Unavailable?.Invoke(player) : null;
+    }
+
+    static string? SupportWeaponDisabledReason(Player player, int effect, IReadOnlyDictionary<uint, int> own)
+    {
+        if (own.GetValueOrDefault(Stat.DisableSkillIfMeleeAttack) != 0
+            && SkillsFor(player).IsAttack(effect)
+            && (SkillsFor(player).IsMelee(effect) || WeaponProfileFor(player, activeSet: true).Melee))
+            return "supported attack skills cannot be used with melee weapons";
+        if (own.GetValueOrDefault(Stat.DisableSkillIfWeaponNotBow) != 0
+            && !WeaponProfileFor(player, activeSet: true).Bow)
+            return "this skill requires a bow";
+        return null;
     }
 
     static string? TravelSkillsExceptDashDisabled(Player player, int effect, ushort skillId)

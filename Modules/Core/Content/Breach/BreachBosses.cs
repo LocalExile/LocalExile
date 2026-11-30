@@ -287,7 +287,7 @@ public sealed class BreachBosses
         if (state.DoorId != 0)
             await CreateWorldObject(player, state.DoorId, BossDoorType, state.DoorX, state.DoorY, state.DoorRot,
                 blocked: state.Started && state.Phase < 4,
-                transitionState: (byte)(state.Started && state.Phase < 4 ? 1 : 2));
+                transitionState: (byte)(state.Started && state.Phase < 4 ? 2 : 1));
         await CreateWorldObject(player, state.DescensionAltarId, DescensionObjectType, state.AltarX, state.AltarY, state.AltarRot,
             log: $"0x02bb BreachlordDescensionObject 0x{state.DescensionAltarId:x}",
             states: [("visible", state.Phase == 4 ? 1 : 0), ("enabled", state.Phase == 4 ? 1 : 0)]);
@@ -413,7 +413,10 @@ public sealed class BreachBosses
 
         await SetObjectStates(runner, state.BirthingSackId, BirthingSackType, ("emerge", 1));
         if (state.DoorId != 0)
+        {
             await SetObjectBlocked(runner, state.DoorId, BossDoorType, blocked: true);
+            await SetObjectTransition(runner, state.DoorId, BossDoorType, state: 2);
+        }
 
         int bossScale = BossLifeScale(state.Level);
         var extra = bossScale > 0
@@ -452,7 +455,10 @@ public sealed class BreachBosses
     {
         state.Phase = 4;
         if (state.DoorId != 0)
+        {
             await SetObjectBlocked(runner, state.DoorId, BossDoorType, blocked: false);
+            await SetObjectTransition(runner, state.DoorId, BossDoorType, state: 1);
+        }
 
         // Clean up leftover Volatile Orbs
         foreach (uint oid in state.Orbs)
@@ -485,7 +491,10 @@ public sealed class BreachBosses
                     await DropGroundItem(member, (state.ArenaX + (i == 0 ? 6 : -6), state.ArenaY), gift, "Hive Colony Wombgift");
             }
             if (BreachHub.TryRollBodyPart(member, state.Level, rng, BreachHub.BodyPartSource.Breachlords) is { } bodyPart)
+            {
                 await DropGroundItem(member, (state.ArenaX, state.ArenaY + 6), bodyPart, "Hive Colony quest body part");
+                await BreachHub.NotifyBodyPartDroppedAsync(member, bodyPart);
+            }
             await PlayerOf(member).Tell("It That Was Tul and It That Was Esh have been defeated! The Breachlord Altar and Exit Portal have appeared.");
         }
 

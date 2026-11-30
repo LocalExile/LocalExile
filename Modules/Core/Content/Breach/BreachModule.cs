@@ -81,6 +81,7 @@ public sealed class BreachModule : IModule
         GameEvents.ObjectUse.Add(id, (player, use, at) => BreachHub.OnObjectUseAsync(module, player, use, at));
         GameEvents.NpcUsesLeagueFlags.Add(id, BreachHub.UsesLeagueFlags);
         GameEvents.NpcOptionPicked.Add(id, (player, talk) => BreachHub.OnNpcOptionPickedAsync(module, player, talk));
+        GameEvents.NpcTalkScript.Add(id, BreachHub.OnNpcTalkScriptAsync);
         GameEvents.MessagesHandled.Add(id, async (player, ids) =>
         {
             if (ids.Contains(InstanceItems.PlaceItemId) || ids.Contains(InstanceItems.PickUpItemId))

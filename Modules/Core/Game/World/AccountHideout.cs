@@ -201,6 +201,30 @@ public static partial class Game
         return area;
     }
 
+    /// <summary>Backfills a legacy character's default hideout when <c>SelectedHideout</c> was never saved, migrating
+    /// any character-scoped <c>HideoutPlacements</c> and <c>MonsterStatues</c> into the shared account profile so
+    /// existing furniture and statue layouts are preserved.</summary>
+    static string? BackfillLegacyAccountHideout(Player player, CharacterSaves.Save save, string defaultArea) => Saves.Atomically(() =>
+    {
+        if (HideoutCatalog.ByAreaId(defaultArea) is null) return null;
+        if (player.Character.Account is not null && (save.HideoutPlacements is { Count: > 0 } || save.MonsterStatues is { Count: > 0 }))
+        {
+            ChangeSharedHideout(player, p =>
+            {
+                var placements = p.Placements.Count == 0 && save.HideoutPlacements is { Count: > 0 }
+                    ? new Dictionary<string, Dictionary<string, HideoutPlacement>>(save.HideoutPlacements)
+                    : p.Placements;
+                var statues = p.Statues.Count == 0 && save.MonsterStatues is { Count: > 0 }
+                    ? new Dictionary<string, List<CharacterSaves.SavedMonsterStatue>>(save.MonsterStatues)
+                    : p.Statues;
+                return ReferenceEquals(placements, p.Placements) && ReferenceEquals(statues, p.Statues)
+                    ? p
+                    : p with { Placements = placements, Statues = statues };
+            });
+        }
+        return CreateAccountHideout(player, defaultArea);
+    });
+
     static void SynchronizeHomeSelection(string account, string area)
     {
         var store = new SqliteAccountStore(Saves.Db);

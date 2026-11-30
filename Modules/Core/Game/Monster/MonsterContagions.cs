@@ -61,7 +61,7 @@ static partial class Game
 
         double perSecond = Get(Stat.BaseChaosDamageToDealPerMinute) / 60.0;
         if (!(perSecond > 0) || DamageStats.Prohibited(DamageType.Chaos, Get)) return null;
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.SpellDamagePlusPct) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct);
         var placed = PlacedKind(gem);
         if (placed.Trap || placed.Mine)
@@ -69,7 +69,7 @@ static partial class Game
         double more = ChaosAreaDotSupportMore.Aggregate(1.0, (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100.0;
         double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
-            * GhorrDotMore(player, skillId) * DamageStats.EssenceSkillDotMore(DamageType.Chaos, Get);
+            * GhorrDotMore(player, skillId) * DamageStats.SkillDotMore(DamageType.Chaos, Get);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own);
         int radius = SkillRadius(player, own, spell: true, effect);
         return new(dps, seconds, radius, id == "ContagionAltX" ? 0.75 : 1, skillId, Caster: player)
@@ -476,7 +476,8 @@ static partial class Game
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos, AreaTime(player));
                 bool stageStarts = false;
                 if (lifeDamage > 0)
-                    (m.Life, stageStarts) = owner is null ? TakeDamageLocked(m, lifeDamage) : TakeOwnerDamageLocked(owner, m, lifeDamage);
+                    (m.Life, stageStarts) = owner is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
+                        : TakeOwnerDamageLocked(owner, m, lifeDamage);
                 m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {

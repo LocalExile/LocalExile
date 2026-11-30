@@ -152,6 +152,15 @@ public static partial class Game
                 AddTo(stats, Stat.CastSpeedPlusPct, CorpsePactSpeed(player, stats, now));
                 MarkLaterStep(player, PlayerStatStep.Rage);
             }
+            if (GetIn(stats, Stat.ArmourPlusPctPerSecondWhileStationaryUpTo100) > 0 && player.PlayerLife > 0)
+            {
+                StatGraph.ReadInput((int)StatInput.Walk);
+                int armour = StationaryArmour(player, sources, now);
+                if (armour > 0) AddTo(stats, Stat.PhysicalDamageReductionRatingPlusPct, armour);
+                double arrives = player.Walk.ArrivesAt;
+                if (armour < 100 && double.IsFinite(arrives))
+                    StatsChangeIn(arrives + Math.Max(0, Math.Floor(now - arrives)) + 1 - now);
+            }
             int totemSpeed = GetIn(stats, Stat.AttackAndCastSpeedPlusPctOnPlacingTotem);
             if (totemSpeed != 0 && player.RecentEvents.Happened(StatConditions.SummonedTotem, now))
             {
@@ -239,12 +248,19 @@ public static partial class Game
             }
             var minionAuras = SelectMinionAuras(player, player.Id, auras, player.Pools.AuraEffectPct);
             var personalAuras = WithHeraldScaledOwnAuras(auras.Where(a => a.AffectsSelf), SkillsFor(player), auraPerHerald, heralds);
-            int thunderEffect = GetIn(stats, Stat.HeraldOfThunderBuffEffectPlusPct);
-            Func<AuraCatalog.Aura, int>? effectForAura = thunderEffect == 0 ? null
-                : aura => aura is { IsHerald: true, EffectId: "HeraldOfThunder" } ? thunderEffect : 0;
+            if (GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0)
+                personalAuras = personalAuras.Select(a => a.IsHerald && a.MoreEffectPct == 0 ? a with { MoreEffectPct = 50 } : a);
+            bool hasSpecificHerald = GetIn(stats, Stat.HeraldOfAshBuffEffectPlusPct) != 0
+                || GetIn(stats, Stat.HeraldOfIceBuffEffectPlusPct) != 0
+                || GetIn(stats, Stat.HeraldOfThunderBuffEffectPlusPct) != 0
+                || GetIn(stats, Stat.HeraldOfLightBuffEffectPlusPct) != 0
+                || GetIn(stats, Stat.HeraldOfAgonyBuffEffectPlusPct) != 0;
+            Func<AuraCatalog.Aura, int>? effectForAura = !hasSpecificHerald ? null : aura => HeraldBuffEffectPct(aura, stats);
             foreach (var (k, v) in AuraCatalog.RawStats(personalAuras, player.Pools.AuraEffectPct, SkillsFor(player), Stats,
                          heraldEffectPct, effectForAura).Concat(minionAuras.SelectMany(a => a.Stats)).ToList())
                 AddTo(stats, k, v);
+            if (GetIn(stats, Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou) != 0)
+                AddTo(stats, Stat.NumberOfActiveHeralds, heralds != 0 ? heralds : ActiveHeraldCount(auras));
             // Commander of Darkness ("You and nearby Allies deal 30% increased Damage"): applies to the caster even
             // with zero active auras, deduplicated against any Commander damage already counted by AuraCatalog.
             int ownCommanderDamage = Math.Max(0, GetIn(stats, Stat.DamagePlusPctForYouAndAlliesAffectedByYourAuras));
@@ -329,6 +345,7 @@ public static partial class Game
                 stats[critInc] = (int)Math.Clamp((long)stats.GetValueOrDefault(critInc) + overCrit, int.MinValue, int.MaxValue);
             bool firePenetration = GetIn(stats, Stat.OvercappedFireResistanceGainAsFirePenetration) != 0;
             int coldDot = GetIn(stats, Stat.ColdDamageOverTimeMultiplierPlusPer4PctOvercappedColdResistance);
+            int missingResistanceDamage = GetIn(stats, Stat.ElementalDamagePlusPctPerMissingLightningColdFireResistance);
             if (firePenetration)
                 AddTo(stats, Stat.BaseReduceEnemyFireResistancePct,
                     Math.Min(200, DamageModel.Overcap(Resistance(player, DamageType.Fire), MaxResistance(player, DamageType.Fire))));
@@ -337,7 +354,14 @@ public static partial class Game
                 int overcap = DamageModel.Overcap(Resistance(player, DamageType.Cold), MaxResistance(player, DamageType.Cold));
                 AddTo(stats, Stat.ColdDotMultiplierPlus, (long)coldDot * (overcap / 4));
             }
-            if (firePenetration || coldDot != 0)
+            if (missingResistanceDamage != 0)
+            {
+                long Missing(DamageType type) => Math.Max(0L, (long)MaxResistance(player, type) - Resistance(player, type));
+                long missing = Missing(DamageType.Fire) + Missing(DamageType.Cold) + Missing(DamageType.Lightning);
+                long increase = Math.Min(missing, 450) * missingResistanceDamage;
+                AddTo(stats, Stat.ElementalDamagePlusPct, Math.Clamp(increase, -450, 450));
+            }
+            if (firePenetration || coldDot != 0 || missingResistanceDamage != 0)
             {
                 double now = AreaTime(player);
                 if (player.RuleAilments.NextExpiry((int)AlternateKind.Scorch, now) is double expiry)
@@ -374,6 +398,12 @@ public static partial class Game
             if (OwnConsecratedGroundAccuracy(player, FlaskGet) is long accuracy and not 0)
                 AddTo(stats, Stat.AccuracyRatingPlusPct, accuracy);
             AddItemUtilityFlaskRawStats(stats, running, Stats);
+            if (TimedUnholyMightActive(player, AreaTime(player))) stats[Stat.HasUnholyMight] = 1;
+            if (GetIn(stats, Stat.HasUnholyMight) > 0)
+            {
+                AddTo(stats, Stat.PhysicalDamagePctToConvertToChaos, 100);
+                AddTo(stats, Stat.WitheredOnHitFor2SecondsPctChance, 25);
+            }
             ApplyWiseOak(stats, running);
             if (player.FlaskGrounds.Consecrated
                 && GetIn(stats, Stat.ConsecratedGroundAlliesRecoverEsAsWellAsLifeFromLifeRegeneration) != 0)
@@ -383,6 +413,11 @@ public static partial class Game
         {
             var selfVulnerability = AddSelfVulnerabilityStats(player, stats);
             AddMapHexStats(player, MapModsOf(player), stats, existingVulnerability: selfVulnerability);
+            const uint conditional = Stat.DamageTakenPlusPctIfNotHitRecentlyFinal;
+            if (stats.GetValueOrDefault(conditional) == 0 ||
+                player.RecentEvents.LastWindow(StatConditions.BeenHit) is not { } hit || hit.Until <= AreaTime(player)) return;
+            stats[conditional] = 0;
+            StatsChangeAt(hit.Until, () => AreaTime(player));
         });
         Step(PlayerStatStep.Onslaught, (player, stats, _) =>
         {
@@ -442,9 +477,20 @@ public static partial class Game
             var value = EvaluateFortificationLocked(player, now, stats).Value;
             if (value.NextExpiry is double expires) StatsChangeIn(expires - now);
             AddFortificationCounts(stats, value);
+            int perStack = stats.GetValueOrDefault(Stat.DurationOfAilmentsOnSelfPlusPctPerFortification);
+            if (perStack != 0 && value.Current > 0)
+                AddTo(stats, Stat.BaseAllAilmentDurationOnSelfPlusPct, ActorScale.Saturate((long)perStack * value.Current));
             if (FortificationSession.Regeneration is var regen)
                 stats[regen] = (int)Math.Clamp((long)stats.GetValueOrDefault(regen)
                     + value.LifeRegenerationPerMinutePercent(session.RegenPerStack), int.MinValue, int.MaxValue);
+            int magmatic = GetIn(stats, Stat.Every10SecondsPhysicalDamagePctToAddAsFireFor3Seconds);
+            if (magmatic != 0)
+            {
+                double cycle = now % 10;
+                bool active = now >= 10 && cycle < 4;
+                if (active) AddTo(stats, Stat.PhysicalDamagePctToAddAsFire, magmatic);
+                StatsChangeIn(active ? 4 - cycle : 10 - cycle);
+            }
         });
         Step(PlayerStatStep.TailPanels, (player, stats, _) => ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Panels));
         Step(PlayerStatStep.Rampage, (player, stats, _) => WithRampage(player, stats));

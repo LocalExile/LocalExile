@@ -197,6 +197,7 @@ public sealed class BreachEncounter
         public int BreachesOpened { get; set; }
         public bool EnvironmentOn { get; set; }
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
+        /// <summary>The cells a Breach's wave may stand on: reachable from its cell. Not kept: learnt again after a reload.</summary>
         [JsonIgnore] internal Dictionary<byte, bool[]?> Reach { get; } = [];
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal HashSet<uint> AllMonsterIds { get; } = [];
@@ -215,6 +216,7 @@ public sealed class BreachEncounter
 
     static bool Enrage => SystemSettings.Default.Get("breach_enrage") != 0;
 
+    /// <summary>The instance's Breaches, or null when it placed none.</summary>
     public Encounter? Of(InstanceState instance)
     {
         if (encounters.TryGetValue(instance, out var known)) return known;
@@ -408,6 +410,8 @@ public sealed class BreachEncounter
         try
         {
             var atlas = AtlasOf(player, encounter);
+            if (player.Layout.Id == CoastAreaId)
+                await BreachHub.SetTutorialFlagAsync(player, BreachHub.QfNpcSeen);
             foreach (var breach in encounter.Breaches.Where(b => !b.Gone && b.Line >= 0))
                 await Send(player, LineFor(row, breach, breach.Line, atlas), $"0x02c9 Breach {breach.Index} ruleset (state {breach.State})");
             if (encounter.EnvironmentOn && EnvRow is { } onEnv)
@@ -631,15 +635,12 @@ public sealed class BreachEncounter
                     double age = now - breach.TouchedAt!.Value;
                     if (age < ClipActivate) break;
                     double effectiveCollapse = atlas.EffectiveCollapseSeconds + breach.BonusSeconds;
-                    bool stabilisedByKills = breach.KillScore >= StabiliseScore;
-                    bool rampFinished = breach.Ramp >= BreachRulesets.Steps;
-                    if (Enrage && (stabilisedByKills || rampFinished))
+                    if (Enrage && breach.Kills > 0 && breach.KillScore >= StabiliseScore)
                     {
                         await SetState(runner, breach, Enraged, now);
-                        await SendLine(members, row, breach, Enraged, atlas, stabilisedByKills ? "enraged (stabilised)" : "enraged (ramp end)");
+                        await SendLine(members, row, breach, Enraged, atlas, "enraged (stabilised)");
                         await SpawnEnrageReinforcements(runner, encounter, breach, atlas);
-                        // The ramp always ends before the collapse timer, so only the kill score earns the stabilised rewards.
-                        await AwardCompletion(runner, members, breach, atlas, stabilised: stabilisedByKills);
+                        await AwardCompletion(runner, members, breach, atlas, stabilised: true);
                         changed = true;
                     }
                     else if (age >= effectiveCollapse)
@@ -797,7 +798,10 @@ public sealed class BreachEncounter
                         await DropGroundItem(member, (breach.X, breach.Y), gift, "Stabilised Breach Wombgift");
                 }
                 if (BreachHub.TryRollBodyPart(member, level, rng) is { } bodyPart)
+                {
                     await DropGroundItem(member, (breach.X, breach.Y), bodyPart, "Breach quest body part");
+                    await BreachHub.NotifyBodyPartDroppedAsync(member, bodyPart);
+                }
             }
         }
         Console.WriteLine($"[breach] Breach {breach.Index} {(stabilised ? "stabilised" : "collapsed")} (kills={breach.Kills}, score={breach.KillScore:0.0})");

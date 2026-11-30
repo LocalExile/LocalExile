@@ -81,6 +81,8 @@ public sealed class MapOreEncounter
         // Bismuth tornadoes (map_bismuth_tornados)
         public readonly List<uint> TornadoIds = [];
         public double NextTornadoPulseAt;
+        public double TornadoDespawnAt = double.PositiveInfinity;
+        public bool TornadoCleanupSent;
 
         // Marker light-up timer (claimed 2 -> 3)
         public double LightUpMarkersAt = double.PositiveInfinity;
@@ -545,13 +547,11 @@ public sealed class MapOreEncounter
             }
         }
 
-        // Recreate any spawned encounter spawners (CopperSpawner1/2, FungalSpawner1..5) on re-entry.
+        // Recreate any spawned encounter spawners (CopperSpawner1/2, FungalSpawner1..4) on re-entry.
         foreach (var (decoId, decoType, dx, dy, drot) in node.DecoObjects)
         {
             if (player.Area.Objects.Has(decoId)) continue;
-            string[] comps = decoType.Contains("CopperSpawner", StringComparison.Ordinal)
-                ? MapOreTables.CopperSpawnerComponents
-                : MapOreTables.FungalSpawnerComponents;
+            if (!TryGetDecoSpawnerComponents(decoType, out var comps)) continue;
             var dq = new QuestObject(dx, dy, comps, drot, layout.GroundHeight(dx, dy), Blocked: false);
             await CreateSharedObject(player, decoId, decoType, dq.Blob(), null);
         }
@@ -572,6 +572,22 @@ public sealed class MapOreEncounter
 
     static AreaTransitionObject MakeStarfallTransition(OreNodeState node) =>
         new(node.X, node.Y, MapOreTables.StarfallAreaHash16, MapOreTables.StarfallTransitionModel, Rotation: node.Rotation) { Kind = 2 };
+
+    internal static bool TryGetDecoSpawnerComponents(string decoType, out string[] components)
+    {
+        if (decoType is MapOreTables.CopperSpawner1Object or MapOreTables.CopperSpawner2Object)
+        {
+            components = MapOreTables.CopperSpawnerComponents;
+            return true;
+        }
+        if (Array.IndexOf(MapOreTables.FungalSpawnerObjects, decoType) >= 0)
+        {
+            components = MapOreTables.FungalSpawnerComponents;
+            return true;
+        }
+        components = [];
+        return false;
+    }
 
     // ---- Player Interaction (ObjectUse) ----
 
@@ -626,6 +642,8 @@ public sealed class MapOreEncounter
                 double now = AreaTime(player);
                 state.Now = now;
                 node.StartedAt = now;
+                if (!ClientHasQuestFlag(player, "InvestigateStrangeOre"))
+                    await SetQuestFlags(player, ["InvestigateStrangeOre"]);
 
                 switch (node.Kind)
                 {
@@ -681,6 +699,8 @@ public sealed class MapOreEncounter
             {
                 uint podId = await SpawnOreMonster(player, state, node, podVariety, MonsterRarity.Rare, pos.X, pos.Y, isPod: true);
                 if (podId != 0) node.AlivePods.TryAdd(podId, 0);
+                if (podId != 0)
+                    await SendWorldRecord(player, podId, InstanceEntities.CallFunction(podId, "pulse"), "0x0285 SmallGrowth pulse");
             }
             await SpawnWavePack(player, state, node, MapOreTables.CrimsonFodder, MapOreTables.CrimsonElites, pos, 3, rng);
         }
@@ -756,7 +776,7 @@ public sealed class MapOreEncounter
                 node.X, node.Y, name: "Petrified Amber Tree", friendly: true, log: false);
         }
 
-        // Spawn FungalSpawner1..5 around the tree and first wave of attackers.
+        // Spawn FungalSpawner1..4 around the tree and first wave of attackers.
         var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x303));
         for (int f = 0; f < MapOreTables.FungalSpawnerObjects.Length; f++)
         {
@@ -815,6 +835,8 @@ public sealed class MapOreEncounter
                 uint tid = await SpawnMonster(player, tv, (byte)state.AreaLevel, MonsterRarity.Normal, pos.X, pos.Y, log: false);
                 if (tid != 0) node.TornadoIds.Add(tid);
             }
+            if (node.TornadoIds.Count > 0)
+                node.TornadoDespawnAt = state.Now + 12.0;
         }
 
         await CompleteOreNode(player, state, node, encounterMultiplier: 1.0);
@@ -1063,6 +1085,20 @@ public sealed class MapOreEncounter
                         await UpdateStateMachine(player, marker.Id, MapOreTables.ClaimedMarkerSmIndex, msm);
                     }
                 }
+                // Bismuth tornado clean_up animation (StateMachine index 12, clean_up = 1) before despawn.
+                if (node.TornadoIds.Count > 0 && !node.TornadoCleanupSent && now >= node.TornadoDespawnAt - 0.5)
+                {
+                    node.TornadoCleanupSent = true;
+                    var cleanSm = new StateMachineData([1], 0);
+                    foreach (uint tid in node.TornadoIds)
+                        await UpdateStateMachine(player, tid, 12, cleanSm);
+                }
+                if (node.TornadoIds.Count > 0 && now >= node.TornadoDespawnAt)
+                {
+                    foreach (uint tid in node.TornadoIds)
+                        await RemoveSharedObject(player, tid, "Bismuth tornado expired");
+                    node.TornadoIds.Clear();
+                }
 
                 // Verisium hold-to-channel progression.
                 if (node.Kind == MapOreSlotKind.Verisium && node.Stage == NodeStage.Channelling)
@@ -1101,6 +1137,7 @@ public sealed class MapOreEncounter
                             double dmgScale = Math.Max(0.1, (100.0 + state.Stats.AmberTreeDamageTakenPlusPct) / 100.0);
                             int dmg = Math.Max(1, (int)Math.Round(attackersNear * Math.Max(8, state.AreaLevel * 0.65) * dmgScale));
                             node.TreeLife = Math.Max(0, node.TreeLife - dmg);
+                            await SendWorldRecord(player, node.PrimaryId, InstanceEntities.CallFunction(node.PrimaryId, "im_hit"), "0x0285 PetrifiedWood im_hit");
                             if (node.TreeLife == 0)
                             {
                                 await FailPetrifiedAmber(player, state, node);
@@ -1141,6 +1178,11 @@ public sealed class MapOreEncounter
             double angle = s * Math.Tau / 3.0 + node.WavesSpawned * 0.5;
             var pos = player.Layout.Near((node.X + (int)(18 * Math.Cos(angle)), node.Y + (int)(18 * Math.Sin(angle))));
             await SpawnWavePack(player, state, node, fodder, elites, pos, 4, rng);
+        }
+        if (node.Kind == MapOreSlotKind.CrimsonIron)
+        {
+            foreach (uint podId in node.AlivePods.Keys)
+                await SendWorldRecord(player, podId, InstanceEntities.CallFunction(podId, "pulse"), "0x0285 SmallGrowth pulse");
         }
     }
 

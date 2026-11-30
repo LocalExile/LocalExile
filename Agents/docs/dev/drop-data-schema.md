@@ -37,14 +37,38 @@ seed; nothing is read from the docs:
 |---|---|
 | `drop_currency_weights` | `ItemDrops.Currency` (24 rows) and 12 more core orbs from `currency_drop_gaps` (estimated), each with its `BaseItemTypes.DropLevel` |
 | `drop_bosses` | `WorldAreas.Bosses_MonsterVarietiesKeys` (630 distinct boss ids), plus the three Tier 4 Sacred Grove bosses, which drop the Sacred Blossom, and Oshabi (634 rows); the category comes from the area's `IsUniqueMapArea`/`IsMapArea`/`IsLabyrinthArea`/`IsLabyrinthBossArea` flags, else `campaign` (act > 0) or `other` |
-| `drop_boss_items` | 120 rows: major boss unique pools (PoEDB), boss-only currency, the King in the Mists exact chances (109); the Tier 4 Sacred Grove bosses' Sacred Blossom (3); Oshabi's rewards (8) |
-| `drop_card_areas` | 555 area/card pairs from PoEDB |
+| `drop_boss_items` | 268 rows across 55 bosses: pinnacle/endgame boss unique pools (PoEDB/PoEwiki), Shaper/Elder/Conqueror/Memory/T17 fragments, boss-only currency, King in the Mists exact chances, Tier 4 Sacred Grove Sacred Blossom, Oshabi, and Breach bosses |
+| `drop_card_areas` | 788 area/card pairs (campaign + PoEDB map areas) |
 | `drop_card_sources` | the boss cards in `drop_boss_items` (currently The Endless Darkness) |
 | `drop_item_weights` | 531 rows: 422 cards and 109 scarabs from the poedata.dev MLE calculations (cards 3.27.0, scarabs 3.28.0) |
 
-`chance` is `NULL` when the source does not publish it. That is deliberate: it
-means unknown, not zero. The King in the Mists uniques are the only exact boss
-distribution in the tables (40/35/20/5%); Maven's Orb is an estimated 25%.
+`chance` is `NULL` when GGG does not publish per-item probabilities. For
+`item_kind = 'unique'` rows in `drop_boss_items`, `chance IS NULL` (with
+`override_chance IS NULL`) is reserved specifically for bosses that **guarantee
+one unique drop per kill from their boss-specific pool** on retail Path of Exile
+(individual per-item shares unpublished): Atziri, The Shaper, The Elder, Uber
+Elder, Sirus, Nucleus of the Maven (`MavenBrainBoss`), The Searing Exarch, The
+Eater of Worlds, the Incarnations of Fear/Dread/Neglect (normal and Uber),
+Olroth, Lycia, and The Trialmaster (sources: PoEwiki boss drop pages for each
+encounter and PoEDB boss unique tabs, e.g.
+[The Shaper](https://www.poewiki.net/wiki/The_Shaper),
+[The Elder](https://www.poewiki.net/wiki/The_Elder),
+[Atziri](https://www.poewiki.net/wiki/Atziri,_Queen_of_the_Vaal),
+[Sirus](https://www.poewiki.net/wiki/Sirus,_Awakener_of_Worlds),
+[The Maven](https://www.poewiki.net/wiki/The_Maven),
+[The Searing Exarch](https://www.poewiki.net/wiki/The_Searing_Exarch),
+[The Eater of Worlds](https://www.poewiki.net/wiki/The_Eater_of_Worlds),
+[Incarnation of Fear](https://www.poewiki.net/wiki/Incarnation_of_Fear),
+[Incarnation of Dread](https://www.poewiki.net/wiki/Incarnation_of_Dread),
+[Incarnation of Neglect](https://www.poewiki.net/wiki/Incarnation_of_Neglect),
+[Olroth](https://www.poewiki.net/wiki/Olroth,_Origin_of_the_Fall),
+[Lycia](https://www.poewiki.net/wiki/Lycia,_Herald_of_the_Scourge), and
+[The Trialmaster](https://www.poewiki.net/wiki/The_Trialmaster)). Any boss whose
+unique drop is **not** guaranteed (such as ordinary map/campaign bosses or
+independent bonus drops) must specify an explicit `chance` in `(0, 1]` rather
+than `NULL`. The King in the Mists (40/35/20/5%), Oshabi (50/19/19/12%), and
+Breach lords carry explicit community-sampled shares; Maven's Orb of Dominance
+is an estimated 25%.
 `confidence` is one of the three values above; a wiki sample is `estimated`
 and the citation stays in `source`/`notes`. The poedata weights are community MLE
 estimates, so they are `estimated`, and `source`/`patch`/`sampled_at` keep the
@@ -67,11 +91,25 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   `drop_card_chance_pct` (0.5) and `drop_scarab_chance_pct` (0.2) per kill,
   scaled by item quantity; both are our own numbers (`system_settings`). The map
   device's card/scarab stats stay separate.
-- The generic rolls do not read the boss tables yet; the current generic unique
-  rolls stay the fallback. The Harvest module reads its own `drop_boss_items`
-  rows: the Sacred Blossom chance and Oshabi's rows. Under Oshabi, the `unique`
-  rows are the shares of one guaranteed unique and the other rows roll
-  independently.
+- `KillRewards` calls `ItemDrops.EncounterJewels` and `ItemDrops.BossDrops` on
+  unique boss kills (skipping `BossDrops` for bosses owned by dedicated module
+  drop handlers: `KingInMists`, `Sirus` when active, and `LeagueHarvest` /
+  Oshabi). In `ItemDrops.BossDrops`:
+  - `item_kind = 'unique'` rows with `chance IS NULL` and `override_chance IS NULL`
+    form the boss's guaranteed-1-unique pool, picking one unidentified unique
+    weighted by `unique_weights` (`StockUniqueWeight`, 0.05 floor). Rows with an
+    explicit `chance` or `override_chance` are skipped here so `EncounterJewels`
+    or dedicated handlers never double-roll them.
+  - Non-unique rows (`other`, `currency`, `gem`, `card`) roll by
+    `override_chance ?? chance`. Mutually-exclusive `other` fragment pools (2+
+    fractional rows whose chances sum to `0.95..1.05`, e.g. Shaper/Elder Uber
+    fragments and T17 Uber fragments) select exactly one fragment per kill; all
+    other rows roll independently.
+  - The Harvest module reads its own `drop_boss_items` rows: the Sacred Blossom
+    chance and Oshabi's rows. Under Oshabi, the `unique` rows are the shares of
+    one guaranteed unique and the other rows roll independently.
+  - The generic monster drop roll remains alongside boss drops as the baseline
+    pool for ordinary monsters and non-exclusive boss loot.
 - A bad row fails the load with a line naming the table, key and value. Accept
   nothing silently: non-finite or negative weights, `chance` outside 0..1,
   duplicate keys and a confidence outside the three values are errors.
@@ -91,8 +129,10 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   leaving 109.
 - The 430 map bosses and 140 unique-map bosses still need their own unique pools;
   the 108 rows here are the major bosses and the known extras.
-- Exact boss chances need community samples; the table's `NULL` is the honest
-  state until then.
+- Exact per-item unique weights inside guaranteed boss pools need community
+  samples; `NULL` keeps the boss in the guaranteed-1-unique weighted fallback
+  until per-item shares are published or sampled (non-guaranteed bosses must
+  always carry an explicit `chance`).
 
 ### Encounter jewel overrides
 

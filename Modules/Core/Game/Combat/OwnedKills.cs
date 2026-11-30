@@ -1,3 +1,5 @@
+using GameServer.Core.Protocol.Instance;
+
 // Kills by what the player owns. A kill by the player's own totem, trap or mine, or by their minion, reaches
 // GameEvents.Kill with PlayerKill false, and the effects that read PlayerKill are not changed here. Those kill sites
 // mark the monster before its kill is committed, so an on-kill rule whose own reference counts such kills as its
@@ -33,8 +35,10 @@ public static partial class Game
     public const int GravebindRadius = 60;
     static readonly RuleTable<SpawnedMonster, object> GravebindPartyClaims = new();
 
+    readonly record struct EquipmentKillSource(uint Host, int Chance);
     sealed record EquippedLocalKillFlags(PlayerInventories Items, long Mutations, HashSet<uint>? Inactive, long ModsRevision,
-        bool HasGravebind, bool HasCreateFungalGroundOnKill);
+        bool HasGravebind, bool HasCreateFungalGroundOnKill, EquipmentKillSource[] SocketedSpells,
+        EquipmentKillSource[] BloodRage, EquipmentKillSource? AnimateWeapon);
     static readonly RuleTable<Player, EquippedLocalKillFlags> EquippedLocalKillFlagsByPlayer = new();
 
     static EquippedLocalKillFlags ReadEquippedLocalKillFlags(Player player)
@@ -53,16 +57,32 @@ public static partial class Game
 
         bool gravebind = false;
         bool fungalOnKill = false;
-        foreach (var (_, equipped) in items.EquipmentSnapshot())
+        EquipmentKillSource? animateWeapon = null;
+        List<EquipmentKillSource>? socketedSpells = null, bloodRage = null;
+        foreach (var (row, equipped) in items.EquipmentSnapshot())
         {
             if (inactive?.Contains(equipped.Id) == true) continue;
             if (!gravebind && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou) != 0)
                 gravebind = true;
             if (!fungalOnKill && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayTriggerLevelXCreateFungalGroundOnKill) > 0)
                 fungalOnKill = true;
-            if (gravebind && fungalOnKill) break;
+            if (row is PlayerInventories.Ring1 or PlayerInventories.Ring2
+                && equipped.Item.Sockets.Any(socket => socket.Gem is not null)
+                && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayChanceToTriggerSocketedSpellOnKillPct)
+                    is > 0 and var chance)
+                (socketedSpells ??= []).Add(new(equipped.Id, chance));
+            if (row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
+                && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayTriggerLevel1BloodRageOnKillChancePct)
+                    is > 0 and var bloodRageChance)
+                (bloodRage ??= []).Add(new(equipped.Id, bloodRageChance));
+            // Jorrhast's chance is a global stat despite its name. Its grant is on the active two-handed weapon.
+            if (row == PlayerInventories.Weapon1 && equipped.Item.Rarity == ItemRarity.Unique
+                && PlainItemSum(equipped.Item, mods).GetValueOrDefault(Stat.LocalDisplayCastAnimateWeaponOnKillPctChance)
+                    is > 0 and var animateChance)
+                animateWeapon = new(equipped.Id, animateChance);
         }
-        var computed = new EquippedLocalKillFlags(items, mutations, inactive, revision, gravebind, fungalOnKill);
+        var computed = new EquippedLocalKillFlags(items, mutations, inactive, revision, gravebind, fungalOnKill,
+            socketedSpells?.ToArray() ?? [], bloodRage?.ToArray() ?? [], animateWeapon);
         if (items.Mutations == mutations)
             EquippedLocalKillFlagsByPlayer.AddOrUpdate(player, computed);
         return computed;

@@ -9,10 +9,7 @@ namespace GameServer.Modules.Delve;
 public sealed partial class DelveModule
 {
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
-    public static void LoadDelveRoutesData()
-    {
-        TripPrices = LoadTripPrices();
-    }
+    public static void LoadDelveRoutesData() => DelveMine.LoadDepthScaling();
 
     static string DestinationFlag(IPlayer player) => $"Delve.Destination.{CharacterName(PlayerOf(player))}";
     sealed class Attempt(DelveMine.Plan plan, ISavedData account)
@@ -26,15 +23,7 @@ public sealed partial class DelveModule
         public uint Seed => Plan.SceneSeed == 0 ? DelveTerrain.Seed(Plan.From, Plan.To) : Plan.SceneSeed;
     }
     readonly ConcurrentDictionary<Guid, Attempt> _attempts = new();
-    static int[] TripPrices = default!;
-
-    static int[] LoadTripPrices()
-    {
-        var doc = ClientTables.Table("DelveLevelScaling");
-        return doc.OrderBy(r => r.Int("Depth"))
-            .Select(r => r.Int("SulphiteCost")).ToArray();
-    }
-    static int Price(int depth) => TripPrices[Math.Clamp(depth - 1, 0, TripPrices.Length - 1)];
+    static int Price(int depth) => DelveMine.Scaling(depth).SulphiteCost;
 
     // Each native window starts at the current checkpoint; only the initial route contains the camp entrance.
     byte MineLevel(IModuleContext module, IPlayer player)
@@ -171,6 +160,15 @@ public sealed partial class DelveModule
             if (!PlayerOf(modPlayer).Closed && !PlayerOf(modPlayer).LeavingArea)
                 foreach (uint id in state.Trail) await RemoveSceneObject(modPlayer, id);
             state.Trail.Clear();
+        }
+        var leavingPlayer = PlayerOf(modPlayer);
+        if (!leavingPlayer.Closed && !leavingPlayer.LeavingArea && leavingPlayer.Connection.PlayerSent)
+        {
+            List<string>? clearSession = null;
+            if (ClientHasQuestFlag(leavingPlayer, DelveInProgressFlag)) (clearSession ??= []).Add(DelveInProgressFlag);
+            if (ClientHasQuestFlag(leavingPlayer, DelvePathCompleteFlag)) (clearSession ??= []).Add(DelvePathCompleteFlag);
+            if (ClientHasQuestFlag(leavingPlayer, DelveEncounterStartedFlag)) (clearSession ??= []).Add(DelveEncounterStartedFlag);
+            if (clearSession is not null) await SetQuestFlags(leavingPlayer, clearSession, on: false);
         }
         module.Log($"Delve attempt {attempt.Plan.Id} reset to saved checkpoint: {reason}");
     }

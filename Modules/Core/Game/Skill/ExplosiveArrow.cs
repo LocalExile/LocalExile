@@ -34,15 +34,15 @@ public static partial class Game
         int baseRadius = Math.Max(0, 15 + stats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus));
         var damage = new ProjectileOffenseAlternate(SupportedHitFrom(explosion, suppress: false), null,
             WithOverheat(player, skill, NotedIgnite(player, skill, WithIgniteSpread(
-                IgniteSettingsFrom(rows, hand, context.Get), playerStats, own, spell: false, hand))),
-            WithOverheat(player, skill, BleedSettings(rows, hand, context.Get, local, melee: false, bow: true, projectileAttack: true)),
-            WithOverheat(player, skill, PoisonSettingsFrom(rows, hand, context.Get, local, projectileAttack: true)));
+                IgniteSettingsFrom(rows, hand, context.Get, player), playerStats, own, spell: false, hand))),
+            WithOverheat(player, skill, BleedSettings(rows, hand, context.Get, local, melee: false, bow: true, projectileAttack: true, player: player)),
+            WithOverheat(player, skill, PoisonSettingsFrom(rows, hand, context.Get, local, projectileAttack: true, player: player)));
         double seconds = SkillDurationModifiers.Seconds(context.Own(Stat.BaseSkillEffectDuration), context.PlayerStat,
             key => context.Own(key) + (key == Stat.SkillEffectDurationPlusPct ? context.Get(Stat.ExplosiveArrowDurationPlusPct) : 0));
         return new(Math.Max(1, ProjectileRuntime.Time(seconds)), Math.Clamp(context.Get(Stat.ExplosiveArrowStackLimit), 1, 256),
             baseRadius, context.Get(Stat.FuseArrowExplosionRadiusPlusPerFuseArrowOrb),
             context.Get(Stat.ExplosiveArrowMaximumBonusExplosionRadius),
-            1 + SkillArea.RadiusPercent(Area, spell: false) / 100d,
+            1 + SkillArea.RadiusPercent(Area, spell: false, context.SingleBowProjectileAreaMultiplier) / 100d,
             context.Get(Stat.ExplosiveArrowHitDamagePlusPctFinalPerStack),
             context.Get(Stat.ExplosiveArrowAilmentDamagePlusPctFinalPerStack),
             Art.AnimatedInPlaceOf(ExplosiveArrowExplosion, context.Variation), damage) { HitInputs = explosion };

@@ -87,6 +87,7 @@ public static partial class Game
         {
             var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
             bool ravenous = SkillsFor(player).EffectId(gem.Effect) == RavenousEffect;
+            bool detonateDead = gem.Name is not null && NeedsDetonateDeadCorpseAdmission(player, use.SkillId, gem.Effect);
             double at = AreaTime(player);
             (int X, int Y) self = default, aim = default;
             if (!TryBeginSkillCooldownUse(player, use.SkillId, gem.Effect,
@@ -99,9 +100,16 @@ public static partial class Game
                     player.Walk.Order(self.X, self.Y, at);
                 }, out var cooldownUse, requestedAt: requestedAt, admit: ravenous
                     ? () => FindRavenousCorpseLocked(player, recipient.Walk.Position(ProjectileWorldTime(player)), use.TargetId) is not null
+                    : detonateDead ? () =>
+                    {
+                        double t = ProjectileWorldTime(player);
+                        return DetonateDeadCorpseInReachLocked(player, use.SkillId, gem.Effect,
+                            player.Walk.Position(t), recipient.Walk.Position(t), use.TargetId, t);
+                    }
                     : null))
             {
                 if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
+                else if (detonateDead) await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
                 return;
             }
             bool acknowledged = false;
@@ -904,10 +912,15 @@ public static partial class Game
 
     // To the character's hideout (21-hideouts.md §3): "/hideout" (C→S 0x16 command 45) or the World panel's Hideout button
     // (C→S 0x17a). Its own instance (Auth re-enters the live one), arriving next to its waypoint.
-    public static async Task WarpToHideout(Player player, string why, byte transitionType = InstanceTransfer.TransitionExit)
+    public static async Task WarpToHideout(Player player, string why, byte transitionType = InstanceTransfer.TransitionExit, bool allowAutoCreate = true)
     {
         if (!HasPersonalHideout(player) || HomeHideout(player) is not { } hideout)
         {
+            if (allowAutoCreate && AccountUnlockedHideouts(player).Count > 0 && !HardcoreProgressBlocked(player))
+            {
+                await CreateHideoutForPlayer(player, null, why, transitionType);
+                return;
+            }
             Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: hideout not unlocked");
             if (player.Commands is not null)
                 await player.Commands.Reply("To earn a personal Hideout, complete the quest \"Safe and Sound\" in Act 2.");

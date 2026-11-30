@@ -57,15 +57,15 @@ public static partial class Game
     {
         double basis = skill.GetValueOrDefault(Stat.BaseColdDamageToDealPerMinute) / 60d;
         if (basis <= 0 || DamageStats.Prohibited(DamageType.Cold, get)) return 0;
-        double increased = (double)get(Stat.DamagePlusPct) + get(Stat.ColdDamagePlusPct) + get(Stat.ElementalDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ColdDamagePlusPct) + get(Stat.ElementalDamagePlusPct)
             + get(Stat.DamageOverTimePlusPct) + get(Stat.ColdDamageOverTimePlusPct) + get(Stat.AreaDamagePlusPct)
-            + (get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? get(Stat.SpellDamagePlusPct) : 0);
+            + (get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(get) : 0);
         double more = WintertideDotSupportMore.Aggregate(1.0, (factor, name) =>
             factor * Math.Max(0, 1 + BrandStat(skill, name) / 100d));
         double dotMultiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
         return basis * Math.Max(0, 1 + increased / 100d) * more * dotMultiplier
             * DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal))
-            * DamageStats.EssenceSkillDotMore(DamageType.Cold, get);
+            * DamageStats.SkillDotMore(DamageType.Cold, get);
     }
 
     static bool InsideBondBeam((int X, int Y) at, (int X, int Y) from, (int X, int Y) to, int radius)

@@ -9,9 +9,11 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     public IModuleLifetime? Source { get; } = source;
     public long Generation;
     public readonly ManaRecoupState Mana = new();
+    internal readonly PriorityQueue<uint, double> DelayedHitLifeLoss = new();
     public readonly TimedBlind PlayerBlind = new();
     internal FlameTouchedState? FlameTouched;
     internal VaalTemptationState? Temptation;
+    internal Dictionary<GemSourceLifetimes.SourceLifetime, double>? VaalTailwindUses;
     internal double MinionLifeLossCarry, MinionShieldLossCarry;
     public readonly Dictionary<uint, (SpawnedMonster Target, TimedBlind Blind)> Targets = [];
     readonly HashSet<(uint Actor, ushort Buff)> retired = [];
@@ -21,6 +23,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         Game.CarriedChargeDegeneration? ChargeDegeneration = null,
         Game.CarriedRecentHitLifeLoss? RecentHitLifeLoss = null, ReservationState.PausedCatCycle? Cat = null)
     {
+        public (uint Amount, double Remaining)[] DelayedHitLifeLoss { get; init; } = [];
         internal VaalTemptationState.Snapshot? Temptation { get; init; }
     }
     public Snapshot? TransferCheckpoint;
@@ -40,7 +43,12 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         player is null ? null : Game.CaptureElusive(player, at),
         player is null ? null : Game.CaptureChargeDegeneration(player, at),
         player is null ? null : Game.CaptureRecentHitLifeLoss(player, at),
-        player is null ? null : Game.CaptureCatCycle(player, at)) { Temptation = Temptation?.Capture(at) };
+        player is null ? null : Game.CaptureCatCycle(player, at))
+    {
+        DelayedHitLifeLoss = [.. DelayedHitLifeLoss.UnorderedItems.Select(loss =>
+            (loss.Element, Math.Max(0, loss.Priority - at)))],
+        Temptation = Temptation?.Capture(at),
+    };
     public void CollectRetiredTargets(Player player)
     {
         foreach (var (id, value) in Targets.ToArray())
@@ -71,6 +79,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
             Game.RestoreChargeDegeneration(player, degeneration, at);
         if (player is not null) Game.RestoreRecentHitLifeLoss(player, TransferCheckpoint?.RecentHitLifeLoss, at);
         if (player is not null) Game.RestoreCatCycle(player, TransferCheckpoint?.Cat);
+        if (TransferCheckpoint is { } snapshot) RestoreDelayedHitLifeLoss(snapshot, at);
         RestoreTemptation(TransferCheckpoint?.Temptation, at);
         Mana.Take(at); Mana.DiscardRecoveryFraction(); PlayerBlind.Read(at); TransferCheckpoint = null;
     }
@@ -85,8 +94,16 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
         if (player is not null && value.ChargeDegeneration is { } degeneration) Game.RestoreChargeDegeneration(player, degeneration, at);
         if (player is not null) Game.RestoreRecentHitLifeLoss(player, value.RecentHitLifeLoss, at);
         if (player is not null) Game.RestoreCatCycle(player, value.Cat);
+        RestoreDelayedHitLifeLoss(value, at);
         RestoreTemptation(value.Temptation, at);
     }
+
+    void RestoreDelayedHitLifeLoss(Snapshot value, double at)
+    {
+        DelayedHitLifeLoss.Clear();
+        foreach (var (amount, remaining) in value.DelayedHitLifeLoss) DelayedHitLifeLoss.Enqueue(amount, at + remaining);
+    }
+
     void RestoreTemptation(VaalTemptationState.Snapshot? value, double at)
     {
         if (player is null) return;
@@ -96,6 +113,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     public void Clear()
     {
         MinionLifeLossCarry = MinionShieldLossCarry = 0;
+        VaalTailwindUses = null;
         if (player is not null)
         {
             Temptation?.Clear(player);
@@ -119,7 +137,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
             || player.Closed || player.RageRetired))
             foreach (var effect in player.FlaskEffects.End(e => e.CopyManaToLife))
                 if (effect.Buff != 0) retired.Add((player.Id, effect.Buff));
-        Mana.Clear(); PlayerBlind.Clear(); Targets.Clear(); TransferCheckpoint = null;
+        Mana.Clear(); PlayerBlind.Clear(); Targets.Clear(); DelayedHitLifeLoss.Clear(); TransferCheckpoint = null;
     }
 }
 
@@ -189,6 +207,12 @@ public static partial class Game
             }
         }
         else player.RecentEvents.Record(StatConditions.UsedSkill, now);
+        if (activated && effect >= 0)
+        {
+            var skills = SkillsFor(player);
+            if (skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.UsedAttack, now);
+            if (skills.IsSpell(effect) && !skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.CastSpell, now);
+        }
         var raw = StatSourceValues(player);
         if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
         ApplySiphoningSkillUseLocked(player, now, raw);
@@ -241,8 +265,10 @@ public static partial class Game
         if (player.PlayerLife > 0) AdvanceFlameTouchedDamage(player, now, stats);
         if (player.PlayerLife > 0) AdvanceUtilityFlaskChaosDamageLocked(player, now, stats);
         if (player.PlayerLife > 0) AdvanceChargeDegenerationLocked(player, now, stats);
+        if (player.PlayerLife > 0) AdvanceRageLifeLossLocked(player, stats, now);
         if (player.PlayerLife > 0) AdvanceVaalTemptationLocked(player, from, now, stats);
         if (player.PlayerLife > 0) AdvanceRecentHitLifeLossLocked(player, now);
+        if (player.PlayerLife > 0) AdvanceDelayedHitLifeLossLocked(player, now);
         if (player.PlayerLife > 0) AdvanceMinionPoolLossLocked(player, from, now, stats);
         if (player.PlayerLife == 0)
         {
@@ -255,6 +281,22 @@ public static partial class Game
         player.PlayerMana = RecoveryPool.Advance(player.PlayerMana, manaCap, earnedMana + recoup, ref manaCarry);
         if (player.PlayerMana >= manaCap && ResourceEffectsCurrent(player, state)) state.Mana.DiscardRecoveryFraction();
         return true;
+    }
+
+    static void AdvanceDelayedHitLifeLossLocked(Player player, double now)
+    {
+        if (player.ResourceEffectsState is not ResourceEffectsState state || !ResourceEffectsCurrent(player, state)
+            || state.Loading || player.LeavingArea) return;
+        while (state.DelayedHitLifeLoss.TryPeek(out uint amount, out double due) && due <= now)
+        {
+            state.DelayedHitLifeLoss.Dequeue();
+            player.PlayerLife = VaalImmortalCallLife(player, player.PlayerLife - Math.Min(player.PlayerLife, amount), due);
+            if (player.PlayerLife > 0) continue;
+            state.DelayedHitLifeLoss.Clear();
+            player.InvalidateIncomingHits();
+            RecordHardcoreDeath(player);
+            break;
+        }
     }
 
     static void AdvanceMinionPoolLossLocked(Player player, double from, double now, IReadOnlyDictionary<uint, int> stats)

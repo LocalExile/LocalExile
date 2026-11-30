@@ -213,10 +213,11 @@ public static class AreaLayouts
         }
         if (cells is not null)
         {
-            // The area's start point (a room's "default", e.g. The Twilight Strand's beach), else the generator's entrance room, else the deepest cell.
+            // The area's start point (a room's "default", e.g. The Twilight Strand's beach), else the generator's tiered
+            // entrance room, else the legacy room-point fallback, else the deepest cell.
+            start ??= entrance;
             if (start is null && AreaPopulation.LoadPoints(id, seed, []).FirstOrDefault(p => p.Name == "default") is { } point)
                 start = (point.X, point.Y, point.Angle);
-            start ??= entrance;
             var walkable = Walkable(cells, w, h);
             (int X, int Y) spawn;
             if (start is { } marker)

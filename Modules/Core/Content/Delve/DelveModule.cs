@@ -12,9 +12,38 @@ namespace GameServer.Modules.Delve;
 /// upgrades, account checkpoints and route trips. Darkness and biome-specific encounter scripts remain partial.</summary>
 public sealed partial class DelveModule : IModule
 {
+    const string NikoEnoughSulphiteFlag = "NikoHaveEnoughSulphite",
+        EnteredDelveMineFlag = "EnteredDelveMine",
+        DelveInProgressFlag = "DelveInProgress",
+        DelvePathCompleteFlag = "DelvePathComplete",
+        DelveEncounterStartedFlag = "DelveEncounterStarted",
+        NikoMissionReceivedFlag = "NikoMission-Received",
+        NikoMissionCompleteFlag = "NikoMission-Complete",
+        NikoMissionFailedFlag = "NikoMission-Failed";
+
+    static (ushort NpcRow, ushort AudioRow)? NikoFindFirstOreAudio, NikoFirstOreFoundAudio,
+        NikoClaimOreAudio, NikoFullGeneratorAudio;
+
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadDelveModuleData()
     {
+        NikoFindFirstOreAudio = NikoFirstOreFoundAudio = NikoClaimOreAudio = NikoFullGeneratorAudio = null;
+        foreach (var row in ClientTables.TableOrEmpty("NPCTextAudio"))
+        {
+            string? id = row.TextOrNull("Id");
+            if (id is not ("NikoFindFirstOre" or "NikoFirstOreFound" or "NikoClaimOreFirstRandom" or "NikoFullGeneratorFirstRandom"))
+                continue;
+            int[] npcs = row.Ints("NPCs");
+            if (npcs.Length == 0 || npcs[0] is < 0 or > ushort.MaxValue || row.Index is < 0 or > ushort.MaxValue) continue;
+            var entry = ((ushort)npcs[0], (ushort)row.Index);
+            switch (id)
+            {
+                case "NikoFindFirstOre": NikoFindFirstOreAudio = entry; break;
+                case "NikoFirstOreFound": NikoFirstOreFoundAudio = entry; break;
+                case "NikoClaimOreFirstRandom": NikoClaimOreAudio = entry; break;
+                case "NikoFullGeneratorFirstRandom": NikoFullGeneratorAudio = entry; break;
+            }
+        }
     }
 
     /// <summary>The Azurite Mine Encampment (<c>WorldAreas</c> Delve_Hub).</summary>
@@ -199,8 +228,16 @@ public sealed partial class DelveModule : IModule
         GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
         {
             var modPlayer = PlayerOf(player);
-            if (modPlayer.AreaId is HubId or "Delve_Main" && !player.Character.HasQuestFlag("DelveOwner"))
-                await SetQuestFlags(player, ["DelveOwner"]);
+            if (modPlayer.AreaId is HubId or "Delve_Main")
+            {
+                List<string>? enterFlags = null;
+                if (!player.Character.HasQuestFlag("DelveOwner")) (enterFlags ??= []).Add("DelveOwner");
+                if (modPlayer.AreaId == "Delve_Main" && !ClientHasQuestFlag(player, EnteredDelveMineFlag))
+                    (enterFlags ??= []).Add(EnteredDelveMineFlag);
+                if (Sulphite(WorldOf(modPlayer).CharacterData) >= DelveMine.FirstDepthCost && !player.Character.HasQuestFlag(NikoEnoughSulphiteFlag))
+                    (enterFlags ??= []).Add(NikoEnoughSulphiteFlag);
+                if (enterFlags is not null) await SetQuestFlags(player, enterFlags);
+            }
             if (modPlayer.AreaId == HubId && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedDelveMine))
                 await SetLeagueQuestFlags(player, [Quests.League.VisitedDelveMine]);
             _states.GetOrCreateValue(modPlayer).GaugePending = true;
@@ -311,6 +348,8 @@ public sealed partial class DelveModule : IModule
             world.CharacterData.Change(SulphiteKey, _ => amount.ToString());
             await PlayerOf(player).Send(DelveData(world), $"0x0228 Delve data: {amount} sulphite (/sulphite)");
             await RefreshGauge(PlayerOf(player), world);
+            if (amount >= DelveMine.FirstDepthCost && !player.Character.HasQuestFlag(NikoEnoughSulphiteFlag))
+                await SetQuestFlags(player, [NikoEnoughSulphiteFlag]);
             await PlayerOf(player).Tell($"Sulphite: {amount}");
         });
         GameEvents.Command(module.Manifest.Id, "delve_chart", "/delve_chart <u32> <u16> [<u16> <u16> <u64> <u8> <u32> ...] (dev: what the next Delve chart (S→C 0x240) carries, to work out its fields)", async (player, args) =>

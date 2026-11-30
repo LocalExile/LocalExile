@@ -22,6 +22,16 @@ public static partial class Game
         }
     }
 
+    static void IntimidateOnRuthlessHitLocked(SpawnedMonster monster, double ruthlessMore,
+        IReadOnlyDictionary<uint, int> playerStats, double now)
+    {
+        // Every native Ruthless Support level has a positive more multiplier on its Ruthless Blow.
+        if (ruthlessMore <= 1 || playerStats.GetValueOrDefault(Stat.RuthlessHitsIntimidateEnemiesFor4Seconds) == 0
+            || !monster.Hostile || monster.Dead || monster.Life == 0) return;
+        monster.IntimidatedUntil = Math.Max(monster.IntimidatedUntil, now + HitDebuffSeconds);
+        monster.PresentationChanged?.Invoke();
+    }
+
     public const double HitDebuffSeconds = 4;
     public const int HitDebuffTakenPct = 10;
     // BuffDefinitions intimidated and unnerved; neither is IsRecovery, so 0x1c1 carries no values.
@@ -144,10 +154,12 @@ public static partial class Game
     }
 
     /// <summary>Whether a hit blinds: global_chance_to_blind_on_hit_% (the Blind support's 10%), attacks_chance_to_blind_on_hit_%
-    /// for an attack and %_chance_to_blind_on_critical_strike on a critical strike, one roll for their sum.</summary>
+    /// (plus local_chance_to_blind_on_hit_% on the weapon) for an attack and %_chance_to_blind_on_critical_strike on a
+    /// critical strike, one roll for their sum.</summary>
     public static bool BlindRoll(Func<uint, int> get, bool spell, bool critical, Random random) =>
-        RandomRolls.Chance(get(Stat.GlobalChanceToBlindOnHitPct) + (spell ? 0 : get(Stat.AttacksChanceToBlindOnHitPct))
-            + (critical ? get(Stat.PctChanceToBlindOnCriticalStrike) : 0), 100, random);
+        RandomRolls.Chance(ActorScale.Saturate((long)get(Stat.GlobalChanceToBlindOnHitPct)
+            + (spell ? 0 : (long)get(Stat.AttacksChanceToBlindOnHitPct) + get(Stat.LocalChanceToBlindOnHitPct))
+            + (critical ? get(Stat.PctChanceToBlindOnCriticalStrike) : 0)), 100, random);
 
     /// <summary>A Blind's duration: 4 s base (poedb Blind), with blind_duration_+%.</summary>
     public static double BlindSeconds(Func<uint, int> get) =>
@@ -276,6 +288,10 @@ public static partial class Game
         [Stat.DebilitateMovementSpeedPlusPctFinal] = DebilitateMovementPct,
     };
 
+    internal static IReadOnlyList<MonsterDebuffSpec> MonsterSkillHitDebuffs(Func<uint, int> get) =>
+        get(Stat.DebilitateOnHitMs) is > 0 and var milliseconds
+            ? [new(DebilitateBuffRow, DebilitateStats, milliseconds / 1000d)] : [];
+
     static void ApplyPunishmentOnHitLocked(Player player, SpawnedMonster monster, double now)
     {
         if (!monster.HasCurses || monster.Curses[Stat.DebilitateSelfForXMillisecondsOnHit] <= 0
@@ -307,7 +323,7 @@ public static partial class Game
         monster.DebilitatedUntil = double.NegativeInfinity;
     }
 
-    internal static bool TimedWalkDebuff(double now, SpawnedMonster m) => m.MaimedUntil > now || m.HinderedUntil > now
+    internal static bool TimedWalkDebuff(double now, SpawnedMonster m) => EnemyMaimed(m, now) || m.HinderedUntil > now
         || m.TotemHinderedUntil > now || m.CoveredInAshUntil > now || HasNearbyAsh(m) || m.DebilitatedUntil > now
         || Enervated(m, now) || WitherHinder(m, now) > 0 || BlightHinder(m, now).Slow > 0;
 
@@ -317,7 +333,8 @@ public static partial class Game
 
     /// <summary>The physical damage reduction Crush takes away from a monster at <paramref name="now"/> (15% while
     /// crushed, 0 otherwise); without a time Crush does not count.</summary>
-    public static int CrushReduction(SpawnedMonster m, double now) => m.CrushedUntil > now ? CrushReductionPct : 0;
+    public static int CrushReduction(SpawnedMonster m, double now) => m.CrushedUntil > now
+        || m.PlayerAuras.Count > 0 && m.PlayerAuras.Keys.Any(key => key.Definition == CrushedBuffRow) ? CrushReductionPct : 0;
 
     /// <summary>The increased physical damage a maimed monster takes from its actual support at <paramref name="now"/>;
     /// plain Maim gives 0.</summary>
@@ -492,6 +509,26 @@ public static partial class Game
         if (seconds > 0) ApplyWitherStacksLocked(m, 1, seconds, get, now, source, random);
     }
 
+    sealed record WitherExpiryFloor(double Until);
+    static readonly RuleTable<SpawnedMonster, WitherExpiryFloor> WitherExpiryFloors = new();
+
+    static double ActiveWitherExpiryFloor(SpawnedMonster m, double now) =>
+        WitherExpiryFloors.TryGetValue(m, out var floor) && floor.Until > now && m.Ignites.IgnitedAt(now) ? floor.Until : 0;
+
+    static void ExtendWitherThroughIgniteLocked(SpawnedMonster m, double now, double until)
+    {
+        if (until <= ActiveWitherExpiryFloor(m, now)) return;
+        PruneTimedWitherLocked(m, now);
+        WitherExpiryFloors.AddOrUpdate(m, new(until));
+        if (m.Withered.Count > 0) m.PresentationChanged?.Invoke();
+    }
+
+    static void PruneTimedWitherLocked(SpawnedMonster m, double now)
+    {
+        if (m.Withered.Count > 0 && ActiveWitherExpiryFloor(m, now) == 0)
+            m.Withered.RemoveAll(s => s.Until <= now);
+    }
+
     // Adds <paramref name="stacks"/> Withered stacks with already-scaled duration <paramref name="seconds"/>
     // (capped at WitheredMaxStacks = 15, replacing the earliest-ending stack).
     public static void ApplyWitherStacksLocked(SpawnedMonster m, int stacks, double seconds, Func<uint, int> get, double now) =>
@@ -507,7 +544,7 @@ public static partial class Game
         seconds *= Math.Max(0, 1 + m.Effects[Stat.SelfWitherDurationPlusPct] / 100d);
         if (seconds <= 0) return;
         double pct = WitheredPct * Math.Max(0, 1 + get(Stat.WitheredEffectPlusPct) / 100.0);
-        m.Withered.RemoveAll(s => s.Until <= now);
+        PruneTimedWitherLocked(m, now);
         if (random is not null && RandomRolls.Chance(get(Stat.ApplyMaximumWitherStacksPctChanceWhenYouApplyWithered), 100, random))
             stacks = Math.Max(stacks, WitheredMaxStacks - m.Withered.Count);
         for (int i = 0; i < stacks; i++)
@@ -533,19 +570,20 @@ public static partial class Game
 
     // A Withering pod contributes once while an enemy is in its radius. It shares the timed stacks' cap, and
     // leaving removes that pod immediately without changing any of the Withered stacks from hits or other skills.
-    static (int Count, double Taken, double Until, double DisplayPct, int Own) ReadWithered(SpawnedMonster m, double now,
+    static (int Count, double Taken, double Until, int Own) ReadWithered(SpawnedMonster m, double now,
         uint? source = null)
     {
         int count = 0, own = 0;
-        double taken = 0, latest = 0, display = 0;
+        double taken = 0, latest = 0;
+        double expiryFloor = m.Withered.Count > 0 ? ActiveWitherExpiryFloor(m, now) : 0;
         foreach (var (until, pct, owner) in m.Withered)
         {
-            if (until <= now) continue;
+            double expiry = Math.Max(until, expiryFloor);
+            if (expiry <= now) continue;
             count++;
             if (source is uint id && owner == id) own++;
             taken += pct;
-            latest = Math.Max(latest, until);
-            display = pct;
+            latest = Math.Max(latest, expiry);
         }
         if (count < WitheredMaxStacks && ToxicVines.TryGetValue(m, out var pods) && m.Mods.Effects[Stat.ImmuneToWither] == 0)
             lock (pods)
@@ -556,10 +594,9 @@ public static partial class Game
                     if (source is uint id && pod.Source == id) own++;
                     taken += pct;
                     latest = Math.Max(latest, pod.Until);
-                    display = pct;
                     if (count == WitheredMaxStacks) break;
                 }
-        return (count, taken, latest, display, own);
+        return (count, taken, latest, own);
     }
 
     /// <summary>The increased damage a hit takes from them at <paramref name="now"/>: Intimidate's on an attack, Unnerve's

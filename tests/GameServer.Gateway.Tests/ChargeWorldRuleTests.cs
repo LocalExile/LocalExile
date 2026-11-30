@@ -326,7 +326,8 @@ public sealed class ChargeWorldRuleTests
                 Coin(), Coin(), Coin(), Coin(), Coin()) { NoArmour = Coin() },
             2 => new ChargeEvent.WhenHit(Coin()),
             3 => new ChargeEvent.Block(Coin()),
-            4 => new ChargeEvent.Stun(Coin(), Skill()),
+            4 => new ChargeEvent.Stun(Coin(), Skill())
+                { SkillEffect = One<string?>([null, "Sweep", "GroundSlam", "VaalGroundSlam"]) },
             _ => new ChargeEvent.SkillUse(Coin(), Coin(), Coin()),
         };
         var rules = ItemEffectRules.Current;
@@ -385,7 +386,7 @@ public sealed class ChargeWorldRuleTests
         return monster;
     }
 
-    static void InTestWorld(Action<Action<string>> test)
+    internal static void InTestWorld(Action<Action<string>> test)
     {
         string path = Path.ChangeExtension(TestEnvironment.ScratchWorld, Guid.NewGuid() + ".db");
         try
@@ -400,7 +401,7 @@ public sealed class ChargeWorldRuleTests
                 command.CommandText = sql;
                 command.ExecuteNonQuery();
                 transaction.Commit();
-                GameData.Reload("charge rule test");
+                GameData.Reload("effect rule test");
             }
             test(Edit);
         }

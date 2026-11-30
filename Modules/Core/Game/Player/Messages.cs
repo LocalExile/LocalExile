@@ -142,11 +142,13 @@ public static partial class Game
                 // The client buffers a click from the last part of a hold and sends it as its own hold ends, which can be a
                 // few ms before the server's. On localhost it arrives inside them: dropped, the client acts alone.
                 // A paused world never reaches the hold's end, and the resume (C→S 0x1d4 0) queues behind this message.
-                while (!player.Paused && HoldEndsWithin(player, HoldEndGraceSeconds) is > 0 and var left)
-                {
-                    await AreaDelay(player, left + .001);
-                    readAt = 0;
-                }
+                // Lockstep already gated admission in StartLockstepActions at frameStart.
+                if (!player.Connection.LockstepClient)
+                    while (!player.Paused && HoldEndsWithin(player, HoldEndGraceSeconds) is > 0 and var left)
+                    {
+                        await AreaDelay(player, left + .001);
+                        readAt = 0;
+                    }
                 if (PlayerActionBlocked(player, player.ClockAt(readAt), AreaTime(player)))
                 {
                     // The client starts the newest click when it can again: the server walks it then (ReleaseHeldMove).
@@ -205,7 +207,10 @@ public static partial class Game
                 if (use.SkillId == SkillCatalog.FirstSkillId
                     && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) is { } ordinaryProjectile)
                 {
-                    _ = UseOrdinaryRangedAtGround(player, use, at, ordinaryProjectile);
+                    if (player.Connection.LockstepClient)
+                        await UseOrdinaryRangedAtGround(player, use, at, ordinaryProjectile);
+                    else
+                        _ = UseOrdinaryRangedAtGround(player, use, at, ordinaryProjectile);
                     continue;
                 }
                 Mark("ordinary");
@@ -331,6 +336,9 @@ public static partial class Game
                 var moveEffect = cast && gem.Name is not null && chargeBonus == 0 ? SkillsFor(player).EffectId(gem.Effect) : null;
                 bool ambush = moveEffect == AmbushEffect;
                 bool ravenous = moveEffect == RavenousEffect;
+                bool detonateDead = cast && gem.Name is not null && chargeBonus == 0
+                    && NeedsDetonateDeadCorpseAdmission(player, use.SkillId, gem.Effect);
+                bool illusoryWarp = moveEffect == IllusoryWarpEffect;
                 AmbushTarget? ambushTarget = null;
                 bool flameDash = IsFlameDashEffect(moveEffect);
                 bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
@@ -411,11 +419,22 @@ public static partial class Game
                         CooldownForSkill(player, use.SkillId),
                         false, StartAction, out cooldownUse, reserve: !ambush, requestedAt: at,
                         admit: flicker ? FlickerAdmit : ambush ? AmbushAdmit
-                            : ravenous ? () => FindRavenousCorpseLocked(player, (use.X, use.Y), 0) is not null : null))
+                            : ravenous ? () => FindRavenousCorpseLocked(player, (use.X, use.Y), 0) is not null
+                            : detonateDead ? () =>
+                            {
+                                double t = ProjectileWorldTime(player);
+                                return DetonateDeadCorpseInReachLocked(player, use.SkillId, gem.Effect,
+                                    player.Walk.Position(t), (use.X, use.Y), 0, t);
+                            }
+                            : illusoryWarp ? () => IllusoryWarpLanding(player, player.Walk.Position(ProjectileWorldTime(player)),
+                                (use.X, use.Y)) is not null
+                            : null))
                     {
                         if (noFlickerTarget) await FlickerRefused(player, gem.Name);
                         else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
                         else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
+                        else if (detonateDead) await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
+                        else if (illusoryWarp) await SendPlayerMana(player, "Illusory Warp: skill refused, cost back");
                         continue;
                     }
                 }
@@ -483,6 +502,8 @@ public static partial class Game
                 Mark("echo");
                 if (chargeBonus != 0 && !acknowledged) continue;
                 if (!projectileRuntime && !acknowledged) continue;
+                if (!cast && inPlace && use.SkillId == SkillCatalog.FirstSkillId)
+                    TriggerStormCascade(player, (use.X, use.Y));
                 if (!cast && HasOpenInteraction(player) && SkillsFor(player).ActionName(use.SkillId) == "Move")
                     await CloseInteractionsIfMovingAway(player, (use.X, use.Y), at);
                 if (cooldownUse?.Current(player) == false) continue;
@@ -725,12 +746,11 @@ public static partial class Game
                 await UseItemOn(player, InstanceItems.ReadUseItemOn(bytes), Convert.ToHexString(bytes));
             else if (id == InstanceItems.UseItemTypeOnId)
             {
-                // Shift held: the currency stays on the cursor and is named by type; use a stack of it from the inventories,
-                // the main inventory first.
+                // Shift held: empty the most recently added matching stack in the inventory before moving to another.
                 var again = InstanceItems.ReadUseItemTypeOn(bytes);
                 var items = ItemsOf(player);
                 byte[] rows = [PlayerInventories.MainInventory, .. Enumerable.Range(0, InstanceInventories.PlayerDefaults.Length).Select(r => (byte)r)];
-                var stack = rows.Select(r => (Row: r, Item: items.Items(r).FirstOrDefault(i => i.Item.TypeHash == again.TypeHash))).FirstOrDefault(s => s.Item is not null);
+                var stack = rows.Select(r => (Row: r, Item: items.Items(r).LastOrDefault(i => i.Item.TypeHash == again.TypeHash))).FirstOrDefault(s => s.Item is not null);
                 // None in the inventories: the currency was taken from the open stash, so use a stack of it from a stash tab.
                 var stash = StashOf(player);
                 (int Tab, InventoryItem Item)? inStash = null;
@@ -1274,14 +1294,14 @@ public static partial class Game
             }
             else if (PlayerInventories.Row(preferredInventoryId) is byte prefRow
                 && (prefRow == PlayerInventories.MainInventory || (expandedAllowed && prefRow == PlayerInventories.ExpandedInventory))
-                && items.Items(prefRow).FirstOrDefault(i => i.Item.TypeHash == typeHash) is { } prefInvHit)
+                && items.Items(prefRow).LastOrDefault(i => i.Item.TypeHash == typeHash) is { } prefInvHit)
                 return (preferredInventoryId, prefInvHit.Id);
         }
         byte[] rows = expandedAllowed
             ? [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory]
             : [PlayerInventories.MainInventory];
         foreach (byte row in rows)
-            if (items.Items(row).FirstOrDefault(i => i.Item.TypeHash == typeHash) is { } hit)
+            if (items.Items(row).LastOrDefault(i => i.Item.TypeHash == typeHash) is { } hit)
                 return (PlayerInventories.InventoryId(row), hit.Id);
         if (stashAllowed)
             for (int t = 0; t < stash.Count; t++)

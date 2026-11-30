@@ -573,9 +573,11 @@ public static partial class DeepwaterVelka
         if (Info(barrier.Type) is not { } info) return;
         int tIdx = QuestObject.TransitionableIndex(info.Components);
         byte state = (byte)(closed ? 2 : 1);
-        foreach (var member in DeepwaterLoot.Members(player))
-        {
+        var members = DeepwaterLoot.Members(player).ToList();
+        foreach (var member in members)
             SetBarrierCells(member, barrier, closed);
+        await global::Game.SendToAreaMembers(members, async member =>
+        {
             if (tIdx >= 0)
                 await global::Game.SendWorldRecord(PlayerOf(member), barrier.Id,
                     InstanceEntities.TransitionableUpdate(barrier.Id, (byte)tIdx, state),
@@ -583,7 +585,7 @@ public static partial class DeepwaterVelka
             await global::Game.SendWorldRecord(PlayerOf(member), barrier.Id,
                 InstanceEntities.BlockageUpdate(barrier.Id, closed),
                 $"0x01c6 Allflame VelkaFlameBarrierFight 0x{barrier.Id:x} blocked={closed}");
-        }
+        });
     }
 
     static void SetBarrierCells(Player player, PlacedObj barrier, bool blocked)
@@ -619,12 +621,10 @@ public static partial class DeepwaterVelka
             player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = states } };
         int component = variety.ComponentsOrBase.ToList().IndexOf("StateMachine");
         if (component < 0) return;
-        foreach (var member in DeepwaterLoot.Members(player))
-        {
-            if (!member.Area.Monsters.TryGetValue(id, out var m) || m.Asleep) continue;
-            await global::Game.SendWorldRecord(member, id,
-                InstanceEntities.StateMachineUpdate(id, (byte)component, states), null);
-        }
+        await global::Game.SendToAreaMembers(
+            DeepwaterLoot.Members(player).Where(m => m.Area.Monsters.TryGetValue(id, out var mo) && !mo.Asleep),
+            member => global::Game.SendWorldRecord(member, id,
+                InstanceEntities.StateMachineUpdate(id, (byte)component, states), null));
     }
 
     // ---- no-drown arena safe zone (hot path: O(1), 0 alloc) ----
@@ -679,13 +679,13 @@ public static partial class DeepwaterVelka
     {
         b.Seen = true;
         var taunt = BaseStates(PreFightType)?.Set("active", 1).Set("lantern", 1);
-        foreach (var member in DeepwaterLoot.Members(player))
-        {
+        var members = DeepwaterLoot.Members(player).ToList();
+        foreach (var member in members)
             if (!ClientHasQuestFlag(member, WaterWallSeenFlag))
                 await SetQuestFlags(member, [WaterWallSeenFlag]);
-            if (taunt is not null)
-                await SendObjectStates(member, b.PreFight, taunt, "active=1 (Velka_Taunt)");
-        }
+        if (taunt is not null)
+            await global::Game.SendToAreaMembers(members, member =>
+                SendObjectStates(member, b.PreFight, taunt, "active=1 (Velka_Taunt)"));
         module.Log($"{CharacterName(player)}: saw Velka's water wall in Kishara's Rest (#29); set {WaterWallSeenFlag} (QF 3612)");
     }
 
@@ -740,14 +740,16 @@ public static partial class DeepwaterVelka
         var tpOn = BaseStates(ArenaTeleporterType)?.Set("active", 1);
         var pfIntro = BaseStates(PreFightType)?.Set("active", 2).Set("lantern", 2);
         var rightSplash = BaseStates(RightEelLocatorType)?.Set("splash", 1);
-        foreach (var member in DeepwaterLoot.Members(player))
-        {
+        var members = DeepwaterLoot.Members(player).ToList();
+        foreach (var member in members)
             if (!ClientHasQuestFlag(member, VelkaSeenFlag))
                 await SetQuestFlags(member, [VelkaSeenFlag]);
+        await global::Game.SendToAreaMembers(members, async member =>
+        {
             if (tpOn is not null) await SendObjectStates(member, a.Teleporter, tpOn, "active=1");
             if (pfIntro is not null) await SendObjectStates(member, a.PreFight, pfIntro, "active=2, lantern=2 (emerge)");
             if (rightSplash is not null) await SendObjectStates(member, a.RightPool, rightSplash, "splash=1");
-        }
+        });
         module.Log($"{CharacterName(player)}: entered Kishara's Rest boss arena (#30); barrier sealed, ArenaTeleporter active, {VelkaSeenFlag} set");
     }
 
@@ -814,8 +816,8 @@ public static partial class DeepwaterVelka
     {
         if (a.PreFightRemoved) return;
         a.PreFightRemoved = true;
-        foreach (var member in DeepwaterLoot.Members(player))
-            await global::Game.SendWorldRemoval(PlayerOf(member), a.PreFight.Id, $"0x02bd remove VelkaPreFight 0x{a.PreFight.Id:x}");
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+            global::Game.SendWorldRemoval(PlayerOf(member), a.PreFight.Id, $"0x02bd remove VelkaPreFight 0x{a.PreFight.Id:x}"));
     }
 
     /// <summary>Cressie's Emerge has played (the client's <c>on_end_Emerge</c> sets <c>rider = 1</c> itself): the server's
@@ -1281,13 +1283,13 @@ public static partial class DeepwaterVelka
         a.CressiePool = nextPool;
         var leftSplash = BaseStates(LeftEelLocatorType)?.Set("splash", nextPool == 1 ? 1 : 0);
         var rightSplash = BaseStates(RightEelLocatorType)?.Set("splash", nextPool == 2 ? 1 : 0);
-        foreach (var member in DeepwaterLoot.Members(player))
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
         {
             await global::Game.SendWorldRecord(PlayerOf(member), a.CressieId, InstanceProtocol.Teleport(a.CressieId, dest.X, dest.Y),
                 $"0x01b7 Cressie pool swap -> {(nextPool == 1 ? "Left" : "Right")} ({dest.X}, {dest.Y})");
             if (leftSplash is not null) await SendObjectStates(member, a.LeftPool, leftSplash, $"splash={(nextPool == 1 ? 1 : 0)}");
             if (rightSplash is not null) await SendObjectStates(member, a.RightPool, rightSplash, $"splash={(nextPool == 2 ? 1 : 0)}");
-        }
+        });
         await BossStates(player, a.CressieId, ("pool", nextPool));
         // DeepwaterEelBoss.ot's "Pool Leap" client Function eel_dive re-attaches her rider (DetachAllOfType + AddAttached of
         // DeepwaterBossNoClaws.ao), so only while Velka rides (Phase 1: rider = 1), as she dives into the new pool (G: the
@@ -1301,11 +1303,11 @@ public static partial class DeepwaterVelka
     {
         var leftOff = BaseStates(LeftEelLocatorType)?.Set("splash", 0);
         var rightOff = BaseStates(RightEelLocatorType)?.Set("splash", 0);
-        foreach (var member in DeepwaterLoot.Members(player))
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
         {
             if (leftOff is not null) await SendObjectStates(member, a.LeftPool, leftOff, "splash=0");
             if (rightOff is not null) await SendObjectStates(member, a.RightPool, rightOff, "splash=0");
-        }
+        });
     }
 
     /// <summary>A player who died in the arena while a boss stands gets Velka's remark (<c>Velka_PlayerDies_*</c>), once
@@ -1396,11 +1398,12 @@ public static partial class DeepwaterVelka
         int altarSize = Math.Max(1, Info(DescensionObjectType)?.Size ?? 3);
 
         foreach (var member in members)
+            member.SetBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, altarSize);
+        await global::Game.SendToAreaMembers(members, async member =>
         {
             if (tpOff is not null) await SendObjectStates(member, a.Teleporter, tpOff, "active=0");
             if (altarOn is not null) await SendObjectStates(member, a.Altar, altarOn, "enabled=1, visible=1 (Velka Bloodline)");
-            member.SetBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, altarSize);
-        }
+        });
 
         await GrantKill(player);
         await DropVictoryLoot(module, player, run, a, members);

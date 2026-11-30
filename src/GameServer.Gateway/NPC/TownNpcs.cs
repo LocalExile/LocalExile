@@ -74,11 +74,19 @@ public static class TownNpcs
 
         /// <summary>The town's NPCs for an instance of <paramref name="seed"/>: a room whose origin was captured with
         /// another seed is left out, with a note.</summary>
-        public List<NpcCatalog.Placement> Placements(uint seed, List<string>? notes = null)
+        public List<NpcCatalog.Placement> Placements(uint seed, List<string>? notes = null,
+            IReadOnlyList<GameServer.Data.Terrain.Generation.PlacedArmRoom>? rooms = null)
         {
             var list = new List<NpcCatalog.Placement>();
             foreach (var part in Parts)
             {
+                if (rooms is { Count: > 0 }
+                    && rooms.FirstOrDefault(r => string.Equals(r.Path, part.Room.Arm, StringComparison.OrdinalIgnoreCase)) is { } placed)
+                {
+                    var resolved = part with { Room = part.Room with { OffsetX = placed.X, OffsetY = placed.Y, Code = placed.Code, Seed = null } };
+                    list.AddRange(resolved.Placements());
+                    continue;
+                }
                 if (part.Room.Seed is uint known && known != seed)
                 {
                     notes?.Add($"{AreaId}: {part.Room.Arm} was placed with seed {known}, not {seed}; its {part.Npcs.Length} NPC(s) are not placed");

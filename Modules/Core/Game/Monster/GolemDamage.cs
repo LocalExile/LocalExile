@@ -50,12 +50,40 @@ public static partial class Game
     static (GolemState.Golem? G, double Distance) GolemTargetLocked(Player player, uint id, SpawnedMonster enemy,
         (int X, int Y) here, double now, double ownerDistance)
     {
-        if (player.Golems.All.Count + player.Reservations.Fighters.Count + player.Summons.Fighters.Count == 0) return default;
-        return player.Golems.All.Values.Concat(player.Reservations.Fighters.Values).Concat(player.Summons.Fighters.Values).Where(g => !g.Monster.Dead && g.Monster.Life > 0
-                && (g.Definition.IsGolem || g.Definition.Kind == "Purity" || player.Summons.Definitions.GetValueOrDefault(g.Id)?.Targetable == true))
-            .Select(g => (G: g, Distance: Dist(here, g.Monster.Walk.Position(now))))
-            .Where(t => t.Distance <= enemy.AggroRange && (t.Distance < ownerDistance || t.G.Taunts.GetValueOrDefault(id) > now))
-            .OrderByDescending(t => t.G.Taunts.GetValueOrDefault(id) > now).ThenBy(t => t.Distance).FirstOrDefault();
+        var golems = player.Golems.All;
+        var reservations = player.Reservations.Fighters;
+        var summons = player.Summons.Fighters;
+        if (golems.Count + reservations.Count + summons.Count == 0) return default;
+        GolemState.Golem? bestG = null;
+        bool bestTaunted = false;
+        double bestDist = 0;
+        var summonDefs = player.Summons.Definitions;
+        double aggroRange = enemy.AggroRange;
+        Scan(golems);
+        Scan(reservations);
+        Scan(summons);
+        return (bestG, bestDist);
+
+        void Scan(Dictionary<uint, GolemState.Golem> source)
+        {
+            if (source.Count == 0) return;
+            foreach (var g in source.Values)
+            {
+                if (g.Monster.Dead || g.Monster.Life == 0) continue;
+                if (!g.Definition.IsGolem && g.Definition.Kind != "Purity"
+                    && (!summonDefs.TryGetValue(g.Id, out var def) || !def.Targetable)) continue;
+                double dist = Dist(here, g.Monster.Walk.Position(now));
+                if (dist > aggroRange) continue;
+                bool taunted = g.Taunts.Count > 0 && g.Taunts.GetValueOrDefault(id) > now;
+                if (dist >= ownerDistance && !taunted) continue;
+                if (bestG is null || (taunted && !bestTaunted) || (taunted == bestTaunted && dist < bestDist))
+                {
+                    bestG = g;
+                    bestTaunted = taunted;
+                    bestDist = dist;
+                }
+            }
+        }
     }
 
     static byte[]? GolemIncomingPresentation(Player player, PlayerMinions.Output output)
@@ -129,8 +157,13 @@ public static partial class Game
             int accuracy = source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0);
             if (random.Next(100) >= DamageModel.AccuracyHitChance(evasion, accuracy)) return false;
         }
-        int block = attack.Spell ? Player(Stat.MinionAdditionalSpellBlockPct) + effects[Stat.BaseSpellBlockPct]
-            : Player(Stat.MinionBlockPct) + effects[Stat.MonsterBaseBlockPct];
+        int block = attack.Spell
+            ? Player(Stat.MinionAdditionalSpellBlockPct) + effects[Stat.BaseSpellBlockPct]
+                + (player.RecentEvents.Happened(StatConditions.CastSpell, now)
+                    ? Player(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) : 0)
+            : Player(Stat.MinionBlockPct) + effects[Stat.MonsterBaseBlockPct]
+                + (player.RecentEvents.Happened(StatConditions.UsedAttack, now)
+                    ? Player(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) : 0);
         var link = ActiveMinionLink(player, g, now);
         bool protective = link?.EffectId == "ProtectiveLink";
         int maximumBlock = Math.Clamp(DamageModel.DefaultMaxBlockChance
@@ -145,7 +178,7 @@ public static partial class Game
         {
             g.BlockedAt = now;
             int linkedRecovery = protective
-                ? ScaledLinkStat(link!, Stat.BulwarkLinkGrantsRecoverXLifeOnBlock, LinkBuffPercent(g, currentPlayer)) : 0;
+                ? ScaledLinkStat(link!, Stat.BulwarkLinkGrantsRecoverXLifeOnBlock, LinkBuffPercent(player, g, link!, currentPlayer, now)) : 0;
             if (m.Life < m.MaxLife && !LifeRecovery.NonLeechBlocked(name => effects[name]))
             {
                 long recovery = m.MaxLife * (long)effects[Stat.RecoverPctOfMaximumLifeOnBlock] / 100
@@ -198,7 +231,7 @@ public static partial class Game
                 prevented = Math.Clamp(DamageModel.SpellSuppressionEffect + effects[Stat.BaseSpellDamagePctSuppressed], 0, 100);
         }
         var rejuvenation = RejuvenationTotemAt(player, m.Walk.Position(now));
-        long damage = 0, nonChaos = 0;
+        long damage = 0, nonChaos = 0, damageAfterInterception = 0;
         int chaos = 0;
         var mitigated = DamagePacket.Empty;
         int interceptedPct = 0;
@@ -206,7 +239,7 @@ public static partial class Game
         long interceptedCarry = 0;
         if (link is { EffectId: "SoulLink" })
         {
-            long effect = LinkBuffPercent(g, currentPlayer);
+            long effect = LinkBuffPercent(player, g, link, currentPlayer, now);
             soulDamageTaken = SoulLinkDamageTaken(link, effect);
             interceptedPct = Math.Clamp(ScaledLinkStat(link, Stat.SoulLinkGrantsTakePctOfHitDamageFromSoulLinkSourceEnergyShieldBeforeYou,
                 effect), 0, 100);
@@ -277,6 +310,7 @@ public static partial class Game
             }
             if (source.Hostile && value > 0 && HasFrostShieldZones(player))
                 value = AbsorbFrostShield(player, m.Walk.Position(now), source.Walk.Position(now), value, now);
+            damageAfterInterception += value;
             damage += g.ShieldPool.Damage(value, isChaos && !chaosNoBypass, now);
         }
 
@@ -289,8 +323,9 @@ public static partial class Game
             else if (!MinionInstabilityLocked(player, g, now)) ShatteringIceGolemBurstLocked(player, g, now);
             return true;
         }
-        StealMapChargesLocked(player, attacker, source, g, now, random);
+        StealChargesOnMonsterHitLocked(player, attacker, source, g, now, random);
         GainMonsterHitChargesLocked(player.Area, attacker, source, now, random);
+        LeechFromMonsterHit(source, now, damageAfterInterception);
         if (!elementalImmune)
             m.Ailments.Inflict(rolled, critical, m.MaxLife, now, n => n == Stat.NeverFreeze && attack.Ailments.NeverFreeze ? 1 : source.Effects[n], n => effects[n], random);
         if (EqualisingPercent(player, source) is > 0 and var equalising)
@@ -377,11 +412,7 @@ public static partial class Game
         MinionLifeLeeches.Remove(g);
         MinionShieldLeeches.Remove(g);
         ClearSpectreArcaneSurgeLocked(player, g);
-        if (g.DevouredSouls is not null)
-        {
-            g.DevouredSouls = null;
-            player.Area.Buffs.Clear(g.Id, SoulEaterBuffRow, g.Id);
-        }
+        ClearMinionSoulEaterLocked(player, g);
         MinionFortification.Remove(g);
         player.Area.Buffs.Clear(g.Id, FortificationBuffRow, g.Id);
         if (g.Definition.Kind == "Phantasm")

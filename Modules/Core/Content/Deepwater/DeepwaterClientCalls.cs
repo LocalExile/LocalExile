@@ -103,8 +103,9 @@ internal static class DeepwaterClientCalls
             await global::Game.SendWorldRecord(player, id, bytes, log);
             return true;
         }
-        foreach (var member in DeepwaterLoot.Members(player))
-            if (!member.Closed && !member.LeavingArea) await global::Game.SendWorldRecord(member, id, bytes, log);
+        await global::Game.SendToAreaMembers(
+            DeepwaterLoot.Members(player).Where(m => !m.Closed && !m.LeavingArea),
+            member => global::Game.SendWorldRecord(member, id, bytes, log));
         return true;
     }
 }

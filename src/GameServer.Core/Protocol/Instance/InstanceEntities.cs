@@ -359,6 +359,15 @@ public static class InstanceEntities
         return ComponentUpdate(entityId, componentIndex, w.ToArray());
     }
 
+    /// <summary>S→C 0x2bc to a Pointer component: slot 17 (0x1415daf60) jumps to slot 20 (0x141e2fa00), so updates
+    /// carry the creation layout (<see cref="PointerData.Write"/>).</summary>
+    public static byte[] PointerUpdate(uint entityId, byte componentIndex, PointerData pointer)
+    {
+        var w = new BlobWriter();
+        pointer.Write(w);
+        return ComponentUpdate(entityId, componentIndex, w.ToArray());
+    }
+
     public const ushort CallFunctionId = 0x285;
 
     /// <summary>The id of an .ot <c>Functions { name = {...} }</c> entry in S→C 0x285: FNV-1 (offset basis 0, prime

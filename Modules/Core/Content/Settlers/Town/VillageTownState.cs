@@ -477,6 +477,8 @@ public sealed class TownShip
     public byte FailureRow { get; set; } = InstanceVillage.NoneRow;
     public long DepartedUtc { get; set; }
     public long ArrivalUtc { get; set; }
+    /// <summary>Funded voyage seconds accumulated while treasury had gold (or 0x burn); freezes at 0 treasury.</summary>
+    public double ElapsedSeconds { get; set; }
     public uint TimerElapsed { get; set; }
     public uint TimerTotal { get; set; }
     public int RiskPercent { get; set; }
@@ -484,7 +486,11 @@ public sealed class TownShip
     public uint[] CargoExports { get; set; } = new uint[VillageData.ExportCount];
     public long RansomGold { get; set; }
     public bool BossPending { get; set; }
-    public bool IsAtSea => State == 1 && !BossPending;
+    public long TotalVoyageSeconds => Math.Max(1L, ArrivalUtc > DepartedUtc ? ArrivalUtc - DepartedUtc : 1L);
+    public bool IsVoyageComplete => State == 1 && !BossPending
+        && ((TimerTotal > 0 && TimerElapsed >= TimerTotal)
+            || (ArrivalUtc > DepartedUtc && ElapsedSeconds >= TotalVoyageSeconds - 1e-6));
+    public bool IsAtSea => State == 1 && !BossPending && !IsVoyageComplete;
 }
 
 /// <summary>One of the 3 Atlas Runner map devices (<c>device_index = 0..2</c>).</summary>
@@ -498,6 +504,8 @@ public sealed class TownMapDevice
     public long MapDurationSeconds { get; set; }
     public uint TimerElapsed { get; set; }
     public uint TimerTotal { get; set; }
+    /// <summary>Funded simulation seconds paid by <see cref="VillageTownService.SimulateLocked"/> waiting to be applied by <c>VillageMappingService</c>.</summary>
+    public double PendingFundedSeconds { get; set; }
     /// <summary>Bit 0 = isStopped (1 when idle/OPEN MAP, 0 when running/EXIT MAP); bit 1 = pause after current; bit 2 = failed ack.</summary>
     public byte StateFlags1 { get; set; } = 0x01;
     public byte StateFlags2 { get; set; }
@@ -583,8 +591,22 @@ public sealed class VillageTownState
 
     public uint DisenchantElapsed { get; set; }
     public uint DisenchantTotal { get; set; }
+    /// <summary>Funded simulation seconds paid by <see cref="VillageTownService.SimulateLocked"/> waiting to be applied by <c>VillageDisenchantingService</c>.</summary>
+    public double PendingDisenchantSeconds { get; set; }
     public List<VillageStore.RewardItemRow> RewardItems { get; } = [];
     public List<VillageStore.DisenchantQueueRow> DisenchantQueue { get; } = [];
+
+    /// <summary>Monotonic item ID allocator for account+league shared rows 87 (<c>KalguurDisenchanting</c>) and 88 (<c>KalguurMapping</c>).</summary>
+    public uint NextSharedItemId { get; set; } = Operations.VillageSharedInventories.FirstSharedItemId;
+    /// <summary>Account+league shared items in <c>KalguurDisenchanting1</c> (row 87, 12×10).</summary>
+    public List<Operations.VillageSharedInventories.SavedSharedItem> DisenchantItems { get; } = [];
+    /// <summary>Account+league shared items in <c>KalguurMapping1</c> (row 88, 12×3).</summary>
+    public List<Operations.VillageSharedInventories.SavedSharedItem> MappingItems { get; } = [];
+
+    /// <summary>Monotonic ID for two-phase crash-consistent gold transfers between <see cref="AccountStash"/> and treasury.</summary>
+    public long NextGoldTransferId { get; set; } = 1;
+    /// <summary>In-flight two-phase gold transfer awaiting completion or rollback after a crash.</summary>
+    public PendingGoldTransfer? PendingGoldTransfer { get; set; }
 
     public byte NibbleLo { get; set; }
     public byte NibbleHi { get; set; }
@@ -623,12 +645,16 @@ public sealed class VillageTownState
         for (int i = 0; i < VillageData.ShipCount; i++)
         {
             var s = Ships[i];
-            if (s.State == 1 && s.ArrivalUtc > s.DepartedUtc)
+            if (s.State == 1)
             {
-                long totalSec = Math.Max(1, s.ArrivalUtc - s.DepartedUtc);
-                long elapsedSec = Math.Clamp((long)serverNowSeconds - s.DepartedUtc, 0, totalSec);
-                uint target = Operations.VillageShippingService.ComputeTravelTime(s.PortRow, 0, 1.0).ProgressTarget;
-                uint elapsedProg = (uint)Math.Clamp((long)Math.Round(target * (elapsedSec / (double)totalSec)), 0, target);
+                uint target = s.TimerTotal > 0
+                    ? s.TimerTotal
+                    : Operations.VillageShippingService.ComputeTravelTime(s.PortRow, 0, 1.0).ProgressTarget;
+                uint elapsedProg = s.TimerTotal > 0
+                    ? Math.Min(s.TimerElapsed, target)
+                    : (s.ArrivalUtc > s.DepartedUtc
+                        ? (uint)Math.Clamp((long)Math.Round(target * (s.ElapsedSeconds / s.TotalVoyageSeconds)), 0, target)
+                        : 0u);
                 shipTimers[i] = new(elapsedProg, target);
             }
             else if (s.State is 2 or 3)
@@ -703,8 +729,8 @@ public sealed class VillageTownState
 
     sealed record WorkerSkillsBlob(uint FirstWord, uint LastWord, List<SkillBlob> Skills);
     sealed record SkillBlob(byte J, byte R);
-    sealed record ShipCargoBlob(uint[] Exports, uint Elapsed, uint Total);
-    sealed record MapSummaryBlob(uint Elapsed, uint Total, byte F1, byte F2, List<byte> Percents, string CurrentMapName, string? Extra);
+    sealed record ShipCargoBlob(uint[] Exports, uint Elapsed, uint Total, double? ElapsedSec = null);
+    sealed record MapSummaryBlob(uint Elapsed, uint Total, byte F1, byte F2, List<byte> Percents, string CurrentMapName, string? Extra, double? PendingSec = null);
     sealed record TownExtraState(
         uint GoldBurnRemainder,
         uint[] ProductionProgress,
@@ -717,7 +743,13 @@ public sealed class VillageTownState
         byte ShipKidnapSlot1Based,
         byte ShipKidnapFlag,
         byte MapKidnapSlot1Based,
-        byte MapKidnapFlag);
+        byte MapKidnapFlag,
+        double PendingDisenchantSeconds = 0.0,
+        uint NextSharedItemId = Operations.VillageSharedInventories.FirstSharedItemId,
+        List<Operations.VillageSharedInventories.SavedSharedItem>? DisenchantItems = null,
+        List<Operations.VillageSharedInventories.SavedSharedItem>? MappingItems = null,
+        long NextGoldTransferId = 1,
+        PendingGoldTransfer? PendingGoldTransfer = null);
 
     public VillageStore.TownSnapshot ToStoreSnapshot()
     {
@@ -733,7 +765,13 @@ public sealed class VillageTownState
             ShipKidnapSlot1Based,
             ShipKidnapFlag,
             MapKidnapSlot1Based,
-            MapKidnapFlag);
+            MapKidnapFlag,
+            PendingDisenchantSeconds,
+            NextSharedItemId,
+            DisenchantItems.Count > 0 ? [.. DisenchantItems] : null,
+            MappingItems.Count > 0 ? [.. MappingItems] : null,
+            NextGoldTransferId,
+            PendingGoldTransfer);
 
         var townRow = new VillageStore.TownRow(
             Account,
@@ -782,7 +820,7 @@ public sealed class VillageTownState
         for (int i = 0; i < VillageData.ShipCount; i++)
         {
             var s = Ships[i];
-            var cargo = new ShipCargoBlob([.. s.CargoExports], s.TimerElapsed, s.TimerTotal);
+            var cargo = new ShipCargoBlob([.. s.CargoExports], s.TimerElapsed, s.TimerTotal, s.ElapsedSeconds > 0 ? s.ElapsedSeconds : null);
             shipRows.Add(new(
                 s.ShipIndex, s.State, s.PortRow, s.DepartedUtc, s.ArrivalUtc,
                 s.RiskPercent, s.ShipmentValue,
@@ -806,7 +844,8 @@ public sealed class VillageTownState
         {
             var d = MapDevices[i];
             var sum = new MapSummaryBlob(d.TimerElapsed, d.TimerTotal, d.StateFlags1, d.StateFlags2,
-                [.. d.MapCompletionPercents], d.CurrentMapName, d.SummaryJson);
+                [.. d.MapCompletionPercents], d.CurrentMapName, d.SummaryJson,
+                d.PendingFundedSeconds > 0 ? d.PendingFundedSeconds : null);
             devRows.Add(new(
                 d.DeviceIndex, d.State, d.ActiveMapSlot, d.MapStartedUtc, d.MapDurationSeconds,
                 d.MapCompletionPercents.Count > 0 ? d.MapCompletionPercents[^1] : 0,
@@ -859,6 +898,23 @@ public sealed class VillageTownState
                     state.ShipKidnapFlag = extra.ShipKidnapFlag;
                     state.MapKidnapSlot1Based = extra.MapKidnapSlot1Based;
                     state.MapKidnapFlag = extra.MapKidnapFlag;
+                    state.PendingDisenchantSeconds = Math.Max(0.0, extra.PendingDisenchantSeconds);
+                    uint nextShared = Math.Max(Operations.VillageSharedInventories.FirstSharedItemId, extra.NextSharedItemId);
+                    if (extra.DisenchantItems is { Count: > 0 })
+                    {
+                        state.DisenchantItems.AddRange(extra.DisenchantItems);
+                        foreach (var it in extra.DisenchantItems) if (it.Id >= nextShared) nextShared = it.Id + 1;
+                    }
+                    if (extra.MappingItems is { Count: > 0 })
+                    {
+                        state.MappingItems.AddRange(extra.MappingItems);
+                        foreach (var it in extra.MappingItems) if (it.Id >= nextShared) nextShared = it.Id + 1;
+                    }
+                    state.NextSharedItemId = nextShared;
+                    state.NextGoldTransferId = Math.Max(1L, extra.NextGoldTransferId);
+                    state.PendingGoldTransfer = extra.PendingGoldTransfer;
+                    if (state.PendingGoldTransfer is { } pending && pending.TransferId >= state.NextGoldTransferId)
+                        state.NextGoldTransferId = pending.TransferId + 1;
                 }
             }
             catch (JsonException) { }
@@ -926,6 +982,10 @@ public sealed class VillageTownState
                         Array.Copy(cargo.Exports, ship.CargoExports, Math.Min(cargo.Exports.Length, ship.CargoExports.Length));
                     ship.TimerElapsed = cargo.Elapsed;
                     ship.TimerTotal = cargo.Total;
+                    if (cargo.ElapsedSec is double sec && sec >= 0.0)
+                        ship.ElapsedSeconds = sec;
+                    else if (cargo.Total > 0 && s.ArrivalUtc > s.DepartedUtc)
+                        ship.ElapsedSeconds = Math.Clamp((double)cargo.Elapsed / cargo.Total * (s.ArrivalUtc - s.DepartedUtc), 0.0, s.ArrivalUtc - s.DepartedUtc);
                 }
             }
             catch (JsonException) { }
@@ -965,6 +1025,7 @@ public sealed class VillageTownState
                     dev.MapCompletionPercents = sum.Percents ?? [];
                     dev.CurrentMapName = sum.CurrentMapName ?? "";
                     dev.SummaryJson = sum.Extra ?? "{}";
+                    dev.PendingFundedSeconds = sum.PendingSec is > 0 ? sum.PendingSec.Value : 0.0;
                 }
             }
             catch (JsonException) { }
@@ -1017,6 +1078,14 @@ public sealed class VillageTownState
         RewardItems.AddRange(parsed.RewardItems);
         DisenchantQueue.Clear();
         DisenchantQueue.AddRange(parsed.DisenchantQueue);
+        PendingDisenchantSeconds = parsed.PendingDisenchantSeconds;
+        NextSharedItemId = parsed.NextSharedItemId;
+        DisenchantItems.Clear();
+        DisenchantItems.AddRange(parsed.DisenchantItems);
+        MappingItems.Clear();
+        MappingItems.AddRange(parsed.MappingItems);
+        NextGoldTransferId = parsed.NextGoldTransferId;
+        PendingGoldTransfer = parsed.PendingGoldTransfer;
 
         if (DisenchantQueue.Count > 0)
         {

@@ -827,7 +827,14 @@ public sealed class ItemDrops
     public IReadOnlyList<Drop> Roll(int monsterLevel, MonsterRarity rarity, Random rng, int increasedRarity,
         double quantityMultiplier, double rarityMultiplier, int mapTier, MapMods? mods, string? areaId,
         double scarabQuantity = 1, int? characterLevel = null, int? areaLevel = null, DropWeights? weights = null,
-        DropContext? context = null)
+        DropContext? context = null) =>
+        Roll(monsterLevel, rarity, rng, increasedRarity, quantityMultiplier, rarityMultiplier, mapTier, mods, areaId,
+            scarabQuantity, characterLevel, areaLevel, weights, context, equipmentLevelBonus: 0);
+
+    public IReadOnlyList<Drop> Roll(int monsterLevel, MonsterRarity rarity, Random rng, int increasedRarity,
+        double quantityMultiplier, double rarityMultiplier, int mapTier, MapMods? mods, string? areaId,
+        double scarabQuantity, int? characterLevel, int? areaLevel, DropWeights? weights, DropContext? context,
+        int equipmentLevelBonus)
     {
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill, rarity, isBoss: false, areaId: areaId);
@@ -852,7 +859,8 @@ public sealed class ItemDrops
             // No draw for a whole multiplier, so the ordinary 1 rolls exactly as before.
             int times = whole + ((quantity < 1 || part > 0) && rng.NextDouble() < part ? 1 : 0);
             for (int r = 0; r < times; r++)
-                if (RollOne(state, monsterLevel, itemLevel, chances, rng, in ctx, inMap: mapTier > 0, dropPenalty: dropPenalty, weights: weights) is { } d)
+                if (RollOne(state, monsterLevel, itemLevel, chances, rng, in ctx, inMap: mapTier > 0, dropPenalty: dropPenalty,
+                    weights: weights, equipmentLevelBonus: equipmentLevelBonus) is { } d)
                     drops.Add(d);
         }
         if (mapTier > 0)
@@ -1466,7 +1474,7 @@ public sealed class ItemDrops
 
     // One item: its kind, for equipment its slot and level-weighted base, then its rarity (stages 2 to 4).
     Drop? RollOne(PoolState state, int level, int itemLevel, Chances chances, Random rng, in DropContext context,
-        bool inMap = false, double dropPenalty = 1.0, DropWeights? weights = null)
+        bool inMap = false, double dropPenalty = 1.0, DropWeights? weights = null, int equipmentLevelBonus = 0)
     {
         var pools = state.Pools;
         var settings = SystemSettings.Default;
@@ -1514,6 +1522,7 @@ public sealed class ItemDrops
         else if (kind < currencyWeight + gemWeight + flaskWeight + equipmentWeight)
         {
             type = PickEquipmentBase(state, level, inMap, rng, in context);
+            if (equipmentLevelBonus != 0) itemLevel = (int)Math.Clamp((long)itemLevel + equipmentLevelBonus, 1, 100);
         }
         else if (kind < currencyWeight + gemWeight + flaskWeight + equipmentWeight + generalWeight && generalWeighted is { Count: > 0 })
         {
@@ -1660,45 +1669,140 @@ public sealed class ItemDrops
 
     // Balance flask sub-pools so Tinctures do not take 31% of flask drops (~55% Recovery / 35% Utility / 10% Tincture).
     // Recovery flasks use level-weighted tiering; Utility flasks & Tinctures stay accessible at all levels once unlocked.
+    // Flask overlays honor DropPoolEntry.IsUtilityFlask (true -> utility, false -> recovery, null -> infer from BaseType.Class).
+    static bool IsUtilityFlaskClass(string itemClass) => itemClass is "UtilityFlask" or "UtilityFlaskCritical";
+
+    static int CountEligible(List<ItemCatalog.BaseType> pool, int level)
+    {
+        int count = 0;
+        for (int i = 0; i < pool.Count; i++)
+            if (pool[i].DropLevel <= level) count++;
+        return count;
+    }
+
+    static ItemCatalog.BaseType? PickEligibleAt(List<ItemCatalog.BaseType> pool, int level, int index)
+    {
+        for (int i = 0; i < pool.Count; i++)
+        {
+            if (pool[i].DropLevel > level) continue;
+            if (index-- == 0) return pool[i];
+        }
+        return null;
+    }
+
+    static ItemCatalog.BaseType? PickRecoveryFlask(List<ItemCatalog.BaseType> stock, int stockCount,
+        IReadOnlyList<ResolvedOverlayEntry> flaskOverlays, double ovWeight, int level, Random rng)
+    {
+        int maxDropLevel = 0;
+        if (stockCount > 0)
+        {
+            for (int i = 0; i < stock.Count; i++)
+                if (stock[i].DropLevel <= level && stock[i].DropLevel > maxDropLevel)
+                    maxDropLevel = stock[i].DropLevel;
+        }
+        double stockTotal = 0;
+        if (stockCount > 0)
+        {
+            for (int i = 0; i < stock.Count; i++)
+                if (stock[i].DropLevel <= level)
+                    stockTotal += BaseLevelWeight(stock[i].DropLevel, level, maxDropLevel);
+        }
+        double total = stockTotal + ovWeight;
+        if (total <= 0) return null;
+        double roll = rng.NextDouble() * total;
+        if (roll < stockTotal)
+        {
+            ItemCatalog.BaseType? lastStock = null;
+            for (int i = 0; i < stock.Count; i++)
+            {
+                if (stock[i].DropLevel > level) continue;
+                lastStock = stock[i];
+                double w = BaseLevelWeight(stock[i].DropLevel, level, maxDropLevel);
+                if (roll < w) return stock[i];
+                roll -= w;
+            }
+            return lastStock;
+        }
+        double ovPick = roll - stockTotal;
+        ItemCatalog.BaseType? lastOv = null;
+        for (int i = 0; i < flaskOverlays.Count; i++)
+        {
+            var ov = flaskOverlays[i];
+            double w = ov.Entry.Weight;
+            if (w <= 0 || ov.BaseType is not { } bt) continue;
+            if (ov.Entry.IsUtilityFlask ?? IsUtilityFlaskClass(bt.Class)) continue;
+            lastOv = bt;
+            if (ovPick < w) return bt;
+            ovPick -= w;
+        }
+        return lastOv;
+    }
+
+    static ItemCatalog.BaseType? PickUniformWithOverlays(List<ItemCatalog.BaseType> stock, int stockCount,
+        IReadOnlyList<ResolvedOverlayEntry> overlays, double ovWeight, int level, Random rng, bool? wantUtility)
+    {
+        if (ovWeight <= 0)
+            return stockCount > 0 ? PickEligibleAt(stock, level, rng.Next(stockCount)) : null;
+        double stockTotal = stockCount;
+        double total = stockTotal + ovWeight;
+        if (total <= 0) return null;
+        double roll = rng.NextDouble() * total;
+        if (roll < stockTotal)
+            return PickEligibleAt(stock, level, Math.Min(stockCount - 1, (int)roll));
+        double ovPick = roll - stockTotal;
+        ItemCatalog.BaseType? lastOv = null;
+        for (int i = 0; i < overlays.Count; i++)
+        {
+            var ov = overlays[i];
+            double w = ov.Entry.Weight;
+            if (w <= 0 || ov.BaseType is not { } bt) continue;
+            if (wantUtility is bool want && (ov.Entry.IsUtilityFlask ?? IsUtilityFlaskClass(bt.Class)) != want)
+                continue;
+            lastOv = bt;
+            if (ovPick < w) return bt;
+            ovPick -= w;
+        }
+        return lastOv;
+    }
+
     ItemCatalog.BaseType? PickFlask(PoolState state, int level, Random rng, in DropContext context)
     {
         var pools = state.Pools;
-        var recovery = pools.RecoveryFlasks.Where(f => f.DropLevel <= level).ToList();
-        var utility = pools.UtilityFlasks.Where(f => f.DropLevel <= level).ToList();
-        var tincture = pools.Tinctures.Where(f => f.DropLevel <= level).ToList();
+        int recoveryCount = CountEligible(pools.RecoveryFlasks, level);
+        int utilityCount = CountEligible(pools.UtilityFlasks, level);
+        int tinctureCount = CountEligible(pools.Tinctures, level);
         var flaskOverlays = MatchingOverlays(state.FlaskOverlays, level, in context);
         var tinctureOverlays = MatchingOverlays(state.TinctureOverlays, level, in context);
-        double wRec = recovery.Count > 0 ? 55.0 : 0;
-        double wUtil = utility.Count > 0 ? 35.0 : 0;
-        double wTinc = tincture.Count > 0 ? 10.0 : 0;
-        double wOv = 0;
-        for (int i = 0; i < flaskOverlays.Count; i++) if (flaskOverlays[i].Entry.Weight > 0) wOv += flaskOverlays[i].Entry.Weight;
-        for (int i = 0; i < tinctureOverlays.Count; i++) if (tinctureOverlays[i].Entry.Weight > 0) wOv += tinctureOverlays[i].Entry.Weight;
-        double total = wRec + wUtil + wTinc + wOv;
-        if (total <= 0) return null;
-        double pick = rng.NextDouble() * total;
-        if (pick < wRec) return PickLevelWeighted(recovery, level, rng);
-        if (pick < wRec + wUtil) return utility[rng.Next(utility.Count)];
-        if (pick < wRec + wUtil + wTinc) return tincture[rng.Next(tincture.Count)];
-        double ovPick = pick - (wRec + wUtil + wTinc);
-        ItemCatalog.BaseType? last = null;
+
+        double recoveryOvWeight = 0, utilityOvWeight = 0, tinctureOvWeight = 0;
         for (int i = 0; i < flaskOverlays.Count; i++)
         {
-            double w = Math.Max(0, flaskOverlays[i].Entry.Weight);
-            if (w <= 0 || flaskOverlays[i].BaseType is not { } bt) continue;
-            last = bt;
-            if (ovPick < w) return bt;
-            ovPick -= w;
+            var ov = flaskOverlays[i];
+            if (ov.Entry.Weight <= 0 || ov.BaseType is not { } bt) continue;
+            if (ov.Entry.IsUtilityFlask ?? IsUtilityFlaskClass(bt.Class))
+                utilityOvWeight += ov.Entry.Weight;
+            else
+                recoveryOvWeight += ov.Entry.Weight;
         }
         for (int i = 0; i < tinctureOverlays.Count; i++)
         {
-            double w = Math.Max(0, tinctureOverlays[i].Entry.Weight);
-            if (w <= 0 || tinctureOverlays[i].BaseType is not { } bt) continue;
-            last = bt;
-            if (ovPick < w) return bt;
-            ovPick -= w;
+            var ov = tinctureOverlays[i];
+            if (ov.Entry.Weight > 0 && ov.BaseType is not null)
+                tinctureOvWeight += ov.Entry.Weight;
         }
-        return last;
+
+        double wRec = (recoveryCount > 0 || recoveryOvWeight > 0) ? 55.0 : 0;
+        double wUtil = (utilityCount > 0 || utilityOvWeight > 0) ? 35.0 : 0;
+        double wTinc = (tinctureCount > 0 || tinctureOvWeight > 0) ? 10.0 : 0;
+        double total = wRec + wUtil + wTinc;
+        if (total <= 0) return null;
+
+        double pick = rng.NextDouble() * total;
+        if (pick < wRec)
+            return PickRecoveryFlask(pools.RecoveryFlasks, recoveryCount, flaskOverlays, recoveryOvWeight, level, rng);
+        if (pick < wRec + wUtil)
+            return PickUniformWithOverlays(pools.UtilityFlasks, utilityCount, flaskOverlays, utilityOvWeight, level, rng, wantUtility: true);
+        return PickUniformWithOverlays(pools.Tinctures, tinctureCount, tinctureOverlays, tinctureOvWeight, level, rng, wantUtility: null);
     }
 
     ItemCatalog.BaseType? PickEquipmentBase(PoolState state, int level, bool inMap, Random rng, in DropContext context)

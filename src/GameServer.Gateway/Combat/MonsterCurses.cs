@@ -21,6 +21,7 @@ public sealed class MonsterCurses(Action? changed = null)
         public DelayedBuff? Delayed { get; init; }
         public ushort VisibleRow(double now) => Delayed is { } later && now >= later.StartsAt ? later.Row : Row;
         public double AmplifiesAt { get; init; } = double.PositiveInfinity;
+        public double MaledictionAt { get; init; } = double.PositiveInfinity;
         public IReadOnlyDictionary<uint, int>? AmplifiedStats { get; init; }
         public int ExpandedCapacity { get; init; }
         public bool IgnoresLimit { get; init; }
@@ -34,7 +35,7 @@ public sealed class MonsterCurses(Action? changed = null)
     public int Version, PresentedVersion;
     public bool HexTransferResolved { get; set; }
     Dictionary<uint, int> stats = [];
-    bool hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse, hasDelayedBuff;
+    bool hasCursedDamageTaken, hasCriticalPrevention, hasExpandedCurse, hasDelayedBuff, hasMalediction;
     List<Curse>? endedTriggers;
 
     public bool HasActive(double now)
@@ -68,6 +69,14 @@ public sealed class MonsterCurses(Action? changed = null)
     {
         foreach (var mark in All.Values)
             if (mark.Mark && mark.Caster == caster && mark.Until > now) return true;
+        return false;
+    }
+
+    public bool Malediction(double now)
+    {
+        if (!hasMalediction) return false;
+        foreach (var curse in All.Values)
+            if (curse.MaledictionAt <= now && curse.Until > now) return true;
         return false;
     }
 
@@ -180,6 +189,7 @@ public sealed class MonsterCurses(Action? changed = null)
                 AmplifiesAt = RecipientEffectTime.RetimedDeadline(curse.AmplifiesAt, now, curse.Rate, rate),
                 Delayed = curse.Delayed is { } delayed ? delayed with
                 { StartsAt = RecipientEffectTime.RetimedDeadline(delayed.StartsAt, now, curse.Rate, rate) } : null,
+                MaledictionAt = RecipientEffectTime.RetimedDeadline(curse.MaledictionAt, now, curse.Rate, rate),
             };
         }
     }
@@ -187,13 +197,14 @@ public sealed class MonsterCurses(Action? changed = null)
     void Rebuild()
     {
         stats = [];
-        hasCursedDamageTaken = hasCriticalPrevention = hasExpandedCurse = hasDelayedBuff = false;
+        hasCursedDamageTaken = hasCriticalPrevention = hasExpandedCurse = hasDelayedBuff = hasMalediction = false;
         foreach (var curse in All.Values)
         {
             hasCursedDamageTaken |= curse.CursedDamageTaken > 0;
             hasCriticalPrevention |= curse.PreventsCriticalStrikes;
             hasExpandedCurse |= curse.ExpandedCapacity > 0;
             hasDelayedBuff |= curse.Delayed is not null;
+            hasMalediction |= double.IsFinite(curse.MaledictionAt);
         }
         // The same curse from several casters never stacks; take the strongest application as a whole.
         foreach (var family in All.Values.GroupBy(c => c.Effect))

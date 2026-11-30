@@ -43,13 +43,13 @@ public static partial class Game
     }
 
     public static RecentEnemyHits.Decision IncomingArmourLocked(Player player, bool relevant, int priorContacts,
-        IReadOnlyDictionary<uint, int> stats)
+        IReadOnlyDictionary<uint, int> stats, bool projectile = false)
     {
         // The caller captures membership before ALL stat readers, which may prune a later clock boundary.
         EnsureConditionalItemPools(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         int doubleArmourChance = RecentEnemyHits.Chance(priorContacts, Get(RecentEnemyHits.PerHit), Get(RecentEnemyHits.GenericChance));
-        int armour = HitArmour(player, player.Pools.Armour, stats);
+        int armour = HitArmour(player, player.Pools.Armour, stats, projectile);
         if (!relevant || armour <= 0 || doubleArmourChance == 100)
             return RecentEnemyHits.Resolve(armour, doubleArmourChance, relevant, player.IncomingHitRandom);
         int perMissingShield = Get(Stat.ChanceToDefendWith150PctArmourPctPer5PctMissingEnergyShield);
@@ -70,8 +70,13 @@ public static partial class Game
         return new(armour, doubleArmourChance, false);
     }
 
-    static int HitArmour(Player player, int ordinary, IReadOnlyDictionary<uint, int> stats)
-        => stats.GetValueOrDefault(Stat.KeystoneVoranasAdaption) == 0 ? ordinary : WardDefenceRating(player);
+    static int HitArmour(Player player, int ordinary, IReadOnlyDictionary<uint, int> stats, bool projectile = false)
+    {
+        if (stats.GetValueOrDefault(Stat.KeystoneVoranasAdaption) != 0) return WardDefenceRating(player);
+        return projectile
+            ? PanelStats.ProjectileArmour(player.Pools, stats.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPctAgainstProjectiles))
+            : ordinary;
+    }
 
     static int WardDefenceRating(Player player) => ActorScale.Saturate(2L * player.Pools.Ward);
 

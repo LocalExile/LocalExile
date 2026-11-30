@@ -408,7 +408,8 @@ public static partial class Game
         GolemState.Golem? replacingOld = null, GemSourceLifetimes.SourceLifetime? retainedSource = null,
         bool claimActivation = true, bool atProxy = false, (int X, int Y)? casterAt = null)
     {
-        if (replacingOld is null && Monsters.Find(definition.Variety) is { Supported: true } preVariety)
+        string varietyPath = ResolveGolemCosmeticVariety(player, source, definition) ?? definition.Variety;
+        if (replacingOld is null && Monsters.Find(varietyPath) is { Supported: true } preVariety)
         {
             var preSupported = SupportedSkill(player, source);
             if (preSupported.Effect == definition.Effect && preSupported.RequirementsMet)
@@ -443,7 +444,7 @@ public static partial class Game
         if (supported.Effect != definition.Effect || !supported.RequirementsMet
             || !CanHaveMinion(playerStats, OwnedMinionFamily.Golem)
             || gemSource is null || replacingOld is null && fresh is null
-            || Monsters.Find(definition.Variety) is not { Supported: true } variety) return 0;
+            || Monsters.Find(varietyPath) is not { Supported: true } variety) return 0;
         if (!DarkMonarchAllows("Golem", playerStats)) return 0;
         int Own(uint name) => GolemStat(supported.Stats, name);
         int limit = GolemRosterLimit(supported.Stats, playerStats);

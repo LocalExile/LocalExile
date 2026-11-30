@@ -543,12 +543,13 @@ internal static class DeepwaterLoot
             total = run.Sulphur;
         }
         var members = Members(player).ToList();
-        foreach (var member in members)
+        await global::Game.SendToAreaMembers(members, async member =>
         {
             await DeepwaterLanterns.Flare(member, lantern);
             foreach (var node in due) await SendStates(member, node);
+        });
+        foreach (var member in members)
             await SendGauge(member, run);
-        }
         await CollectionBeams(player, run, lantern, due, members);
         module.Log($"{CharacterName(player)}: lantern {lantern.Order} at ({lantern.X}, {lantern.Y}) collected {due.Count} Sulphur nodes, +{due.Sum(t => t.Sulphur)} (run {total}/{run.SulphurCap})"
             + (CollectionBeamRow is null ? "; MiscBeams DeepwaterCollectionBeam is missing, no beams" : ""));
@@ -572,16 +573,21 @@ internal static class DeepwaterLoot
             uint id = ids[i] = player.TakeObjectId();
             var beam = new BeamEffectObject(lantern.X, lantern.Y, lantern.Id, node.X * BeamEffectObject.WorldPerCell, node.Y * BeamEffectObject.WorldPerCell,
                 node.Id, row, FlameBone);
-            foreach (var member in members)
-                if (await global::Game.SendWorldCreate(PlayerOf(member), id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()),
+            var beamBlob = beam.Blob();
+            await global::Game.SendToAreaMembers(members, async member =>
+            {
+                if (await global::Game.SendWorldCreate(PlayerOf(member), id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beamBlob),
                     $"0x02bb Allflame collection beam 0x{id:x}: lantern 0x{lantern.Id:x} to Sulphur 0x{node.Id:x}"))
                     await global::Game.SendWorldRecord(PlayerOf(member), id, InstanceProtocol.EnterWakeZone(id));
+            });
         }
         // Through the members here by then (a connection may have been replaced by a same-instance reload).
         run.After(AreaTime(player) + CollectionBeamSeconds, async ticking =>
         {
-            foreach (var member in Members(ticking))
+            await global::Game.SendToAreaMembers(Members(ticking), async member =>
+            {
                 foreach (uint id in ids) await global::Game.SendWorldRemoval(PlayerOf(member), id);
+            });
         });
     }
 
@@ -646,7 +652,7 @@ internal static class DeepwaterLoot
             module.Log($"{modPlayer.Character} <= 0x0024 Allflame {thing.Kind} 0x{thing.Id:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}) used");
             if (!info.Components.Contains("Chest"))
             {
-                foreach (var member in Members(player)) await SendStates(member, thing);
+                await global::Game.SendToAreaMembers(Members(player), member => SendStates(member, thing));
                 await Reward(module, player, run, thing);
                 return true;
             }
@@ -656,13 +662,13 @@ internal static class DeepwaterLoot
             // Its states first (activated and located 1): the closed object leaves the lantern pointer's list
             // (globals.deepwater_poi, which on_state_located_1 empties) before it is removed, and stops being targetable.
             var open = OpenClip(thing.Model ?? info.AnimatedModel, module.Log);
-            foreach (var member in Members(player))
+            await global::Game.SendToAreaMembers(Members(player), async member =>
             {
                 await SendStates(member, thing);
                 if (open is { } clip)
                     await global::Game.SendWorldRecord(PlayerOf(member), thing.Id, InstanceProtocol.AnimationUpdate(thing.Id, 0, clip.Index, 1),
                         $"0x01b2 Allflame {thing.Kind} 0x{thing.Id:x} plays its open clip {clip.Index}");
-            }
+            });
             string opener = CharacterName(player);
             async Task Opened(Player ticking)
             {
@@ -672,12 +678,16 @@ internal static class DeepwaterLoot
                     was = thing.Id;
                     thing.Id = ticking.TakeObjectId();
                 }
-                foreach (var member in Members(ticking))
+                var members = Members(ticking).ToList();
+                foreach (var member in members) member.RemoveBlocker(was);
+                await global::Game.SendToAreaMembers(members, async member =>
                 {
-                    member.RemoveBlocker(was);
                     await global::Game.SendWorldRemoval(PlayerOf(member), was);
                     await Create(member, thing, thing.Id);
-                }
+                });
+                if (info.Blocking)
+                    foreach (var member in members)
+                        member.SetObjectBlocker(thing.Id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest);
                 // The loot is the opener's, by character (a same-instance reload replaces the connection): none when they left.
                 if (Members(ticking).FirstOrDefault(m => CharacterName(m) == opener) is { } here) await Reward(module, here, run, thing);
             }
@@ -692,6 +702,48 @@ internal static class DeepwaterLoot
     public static Task EndAction(Player player, int? action = null) =>
         global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
             still: action is int a ? () => PlayerActionCurrent(player, a) : null);
+
+    /// <summary>Creates the per-player client-driven <c>Deepwater/Objects/Pointer</c> arrow (<c>ghostflame_arrow.ao</c>)
+    /// under <c>Program.ViewOf.Value = player</c>. The client drives it automatically from <c>globals.deepwater_poi</c>.</summary>
+    public static async Task SpawnPointer(Player player, DeepwaterRun run)
+    {
+        if (player.Closed || player.LeavingArea || run.Phase == DeepwaterRun.RunPhase.Ended) return;
+        uint id;
+        lock (run.Gate)
+        {
+            if (run.Pointers.ContainsKey(player.Id)) return;
+            id = player.TakeObjectId();
+            run.Pointers[player.Id] = id;
+        }
+        var at = player.Walk.Position(AreaTime(player));
+        var blob = new QuestObject(at.X, at.Y, ["Positioned", "Pointer"]) { Pointer = new PointerData(player.Id, ClientDriven: true) }.Blob();
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            var modPlayer = PlayerOf(player);
+            if (await global::Game.SendWorldCreate(modPlayer, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(DeepwaterConstants.Pointer), blob),
+                $"0x02bb Allflame Pointer 0x{id:x} for 0x{player.Id:x}"))
+                await global::Game.SendWorldRecord(modPlayer, id, InstanceProtocol.EnterWakeZone(id));
+        }
+        finally { Program.ViewOf.Value = previousView; }
+    }
+
+    /// <summary>Removes <paramref name="player"/>'s per-player <c>Deepwater/Objects/Pointer</c> arrow, if spawned.</summary>
+    public static async Task RemovePointer(Player player, DeepwaterRun run)
+    {
+        uint id;
+        lock (run.Gate)
+            if (!run.Pointers.Remove(player.Id, out id)) return;
+        if (player.Closed) return;
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            await global::Game.SendWorldRemoval(PlayerOf(player), id, $"0x02bd remove Allflame Pointer 0x{id:x}");
+        }
+        finally { Program.ViewOf.Value = previousView; }
+    }
 
     static async Task Reward(IModuleContext module, Player player, DeepwaterRun run, Thing thing)
     {

@@ -16,6 +16,7 @@ public static partial class Game
     static void RefreshPlayerLinkStats(Player caster, Player peer, LinkSkills.Link link, IReadOnlyDictionary<uint, int> source)
     {
         long effect = Math.Max(0, 100L + source.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPct)
+            + LinkTimingEffectIncrease(caster, link, source, AreaTime(caster))
             + PlayerStatValues(peer).GetValueOrDefault(Stat.LinkBuffEffectOnSelfPlusPct));
         int Scale(uint key) => ScaledLinkStat(link, key, effect);
         int maxBlock = caster.Pools.BlockChanceMax;

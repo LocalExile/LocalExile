@@ -78,7 +78,7 @@ public static partial class Game
         session.Configure(now,
             LeechLimits.Resolve(WithVampiricCap, player.Pools.Life, player.Pools.Mana, player.Pools.EnergyShield, Replacement, onLowLife),
             get, Replacement, claws);
-        session.OnKill = KillRecovery.From(get, player.Pools.Level);
+        session.OnKill = KillRecovery.From(get, player.Pools.Level, ItemEffectRules.Enabled ? ItemEffectRules.Current : null);
         TrimLeechLocked(player);
     }
 
@@ -122,8 +122,13 @@ public static partial class Game
                     sources.GainOnHit.Mana + target.Curses[Stat.ManaGrantedWhenHitByAttacks], sources.GainOnHit.EnergyShield) };
         }
         double now = ProjectileWorldTime(player);
-        if (sources.LifeLeechVsBleeding is > 0 and var leechVsBleeding && target.Bleeds.IgnitedAt(now))
-            sources = sources with { Life = sources.Life.Add(DamagePacket.Empty.Select((_, _) => new(leechVsBleeding, leechVsBleeding))) };
+        long conditionalLifeLeech = 0;
+        if (sources.LifeLeechVsBleeding > 0 && target.Bleeds.IgnitedAt(now))
+            conditionalLifeLeech += sources.LifeLeechVsBleeding;
+        if (sources.LifeLeechVsCursed > 0 && target.Curses.HasActive(now))
+            conditionalLifeLeech += sources.LifeLeechVsCursed;
+        if (conditionalLifeLeech > 0)
+            sources = sources with { Life = sources.Life.Add(DamagePacket.Empty.Select((_, _) => new(conditionalLifeLeech, conditionalLifeLeech))) };
         var amounts = sources.Amounts(taken, directDamage);
         // Called before the hit's damage is applied, so the target's Life is what the hit has to overkill.
         amounts.Life += sources.OverkillLife(directDamage, target.Life);
@@ -164,13 +169,15 @@ public static partial class Game
             if (targetId != 0 && Blinded(player, targetId, now))
                 gain.Life = ActorScale.Saturate((long)gain.Life + sources.LifeOnBlindedHit);
         }
+        double percentageLife = sources.Attack ? player.PlayerMaxLife * BloodsoakedRecoveryPct(player, attackHit: true) / 100d : 0;
         uint life = player.PlayerLife, mana = player.PlayerMana;
         // Instant portions and the gain per enemy hit resolve in this hit transaction, so a later enemy hit sees the
         // recovered resource. Keep sub-point recovery between hits, and discard overflow at a full pool. Petrified
         // Blood caps the actual recovery like regeneration/Recoup; the leech instance itself remains until full Life.
         // Vaal Pact blocks the life gain on hit (it is not leech); the leeched instant life still recovers.
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, life,
-            instant.Life + (session.RecoversLife && !session.LifeGainOnHitBlocked ? gain.Life : 0), ref session.LifeInstantCarry, minimum: 1);
+            instant.Life + (session.RecoversLife && !session.LifeGainOnHitBlocked ? gain.Life + percentageLife : 0),
+            ref session.LifeInstantCarry, minimum: 1);
         player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), instant.Mana + gain.Mana,
             ref session.ManaInstantCarry);
         player.EnergyShield.Gain(instant.EnergyShield + (session.RecoversEnergyShield ? gain.EnergyShield : 0));

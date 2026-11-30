@@ -140,6 +140,29 @@ internal static class DeepwaterLanterns
     /// are missing).</summary>
     public static async Task<bool> Show(IModuleContext module, Player player, DeepwaterRun run, DeepwaterRun.Lantern lantern, bool dropping)
     {
+        if (!await ShowWorld(module, player, run, lantern, dropping)) return false;
+        await BindForMember(player, lantern);
+        return true;
+    }
+
+    /// <summary>Broadcasts a newly dropped lantern across <paramref name="members"/>: sends the shared world create/wake
+    /// once through <see cref="Game.SendToAreaMembers"/>, then registers the blocker and sends the per-player
+    /// <c>0x02c9</c> lantern anchor to every member.</summary>
+    public static async Task BroadcastShow(IModuleContext module, IReadOnlyList<Player> members, DeepwaterRun run, DeepwaterRun.Lantern lantern, bool dropping)
+    {
+        bool created = false;
+        await global::Game.SendToAreaMembers(members, async member =>
+        {
+            if (await ShowWorld(module, member, run, lantern, dropping)) created = true;
+        });
+        if (!created) return;
+        foreach (var member in members)
+            if (!member.Closed && !member.LeavingArea)
+                await BindForMember(member, lantern);
+    }
+
+    static async Task<bool> ShowWorld(IModuleContext module, Player player, DeepwaterRun run, DeepwaterRun.Lantern lantern, bool dropping)
+    {
         double now = AreaTime(player);
         lantern = lantern.Restated(now);
         bool shrinking, extinguished, collected, unlit;
@@ -166,10 +189,15 @@ internal static class DeepwaterLanterns
             + (extinguished ? "out" : unlit ? "not lit yet" : $"task (a {lantern.A}, {lantern.RateA}/s, b {lantern.B}, {lantern.RateB}/s)")))
             return false;
         await global::Game.SendWorldRecord(modPlayer, lantern.Id, InstanceProtocol.EnterWakeZone(lantern.Id));
-        player.SetObjectBlocker(lantern.Id, lantern.X, lantern.Y, Math.Max(1, info.Size), info.ActorOrChest);
-        if (DeepwaterRuleset.Anchor(lantern.X, lantern.Y, lantern.Id) is { } anchor)
-            await modPlayer.Send(anchor, $"0x02c9 ruleset DeepwaterRules mode 0: lantern anchor ({lantern.X}, {lantern.Y}) 0x{lantern.Id:x}");
         return true;
+    }
+
+    static async Task BindForMember(Player player, DeepwaterRun.Lantern lantern)
+    {
+        if (QuestObjectTypes.Find(DeepwaterConstants.Lantern) is { } info)
+            player.SetObjectBlocker(lantern.Id, lantern.X, lantern.Y, Math.Max(1, info.Size), info.ActorOrChest);
+        if (DeepwaterRuleset.Anchor(lantern.X, lantern.Y, lantern.Id) is { } anchor)
+            await PlayerOf(player).Send(anchor, $"0x02c9 ruleset DeepwaterRules mode 0: lantern anchor ({lantern.X}, {lantern.Y}) 0x{lantern.Id:x}");
     }
 
     /// <summary>The lantern's <c>collected_resource</c> = 1 (0x2bc to its StateMachine): its collection flare (the beams

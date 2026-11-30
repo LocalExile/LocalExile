@@ -42,19 +42,28 @@ public static class GatewayProjectileSkillProfiles
     internal static bool IsSelfThrownSpectralWeapon(string? effect) =>
         effect is "SpectralThrow" or "SpectralThrowAltX" or "SpectralThrowRoyale";
     internal static bool IsSpectralThrowTrap(string? effect) => effect == "SpectralThrowAltY";
-    public static bool IsLightningArrow(string effect) => effect is "LightningArrow" or "LightningArrowRoyale" or "VaalLightningArrow";
+    // Only the versions that have the extra-targets area: the base skill, its AltY variant, the
+    // Royale effect and the Vaal skill all carry the Area type and grant the extra-targets stat.
+    // SkillCatalog.IsVariantOf is intentionally not consulted: it would also match AltX, which
+    // has neither the Area type nor the stat.
+    public static bool IsLightningArrow(string effect) =>
+        effect is "LightningArrow" or "LightningArrowAltY" or "LightningArrowRoyale" or "VaalLightningArrow";
     internal static bool IsIceShot(string? effect) => effect is "IceShot" or "IceShotAltX" or "IceShotAltY" or "IceShotRoyale" or "VaalIceShot";
     internal static bool IsShatteringSteel(string? effect) => effect is "ShatteringSteel" or "ShatteringSteelAltX" or "ShatteringSteelRoyale";
     internal static bool IsHolyFlameTotem(string? effect) =>
         effect is "HolyFlameTotem" or "HolyFlameTotemAltX" or "HolyFlameTotemRoyale";
     internal static bool IsForbiddenRite(string? effect) => effect is "ForbiddenRite" or "ForbiddenRiteAltX";
-    public static bool IsMoltenStrike(string? effect) =>
-        effect is "MoltenStrike" or "MoltenStrikeAltX" or "MoltenStrikeAltY" or "VaalMoltenStrike";
+    public static bool IsMoltenStrike(string? effect, Func<string, bool>? isVariantOf = null) =>
+        effect is "MoltenStrike" or "MoltenStrikeAltX" or "MoltenStrikeAltY" or "VaalMoltenStrike"
+        || isVariantOf?.Invoke("molten_strike") == true;
     public static bool IsCausticArrow(string? effect) =>
         effect is "CausticArrow" or "CausticArrowAltX" or "CausticArrowAltY" or "VaalCausticArrow";
+    static bool IsRollingMagma(string? effect, Func<string, bool>? isVariantOf = null) =>
+        effect is "RollingMagma" or "RollingMagmaAltX" or "RollingMagmaAltY" or "RollingMagmaRoyale"
+        || isVariantOf?.Invoke("rolling_magma") == true;
 
     public static ProjectileProfile Resolve(string effect, string metadata, Func<uint, int> get, double speed, bool attack,
-        bool arrows = false)
+        bool arrows = false, Func<string, bool>? isVariantOf = null)
     {
         if (effect == Game.SpectrumHitEffect && !arrows) metadata = "Metadata/Projectiles/ElementalHitWandCombined";
         var p = GatewayProjectileDefaults.Create(metadata, get, speed, arrows) with
@@ -130,7 +139,7 @@ public static class GatewayProjectileSkillProfiles
         // The client's bounces go straight on without seeking an enemy (Frida 2026-11-01, trace-chain-decisions.js).
         // shortcut: 16 cells between impacts and the 14-cell base radius (SkillArea.BaseRadius) are not read from the
         // client; it takes 375 ms per bounce, slower than this flight at the orb's speed, so a bounce's hits land ~0.1 s early.
-        else if (effect is "RollingMagma" or "RollingMagmaAltX" or "RollingMagmaAltY" or "RollingMagmaRoyale")
+        else if (IsRollingMagma(effect, isVariantOf))
             p = p with
             {
                 Lobbed = true, DirectDamage = false, GroundBounceDistance = RollingMagmaBounceCells,
@@ -163,7 +172,7 @@ public static class GatewayProjectileSkillProfiles
         // Molten Strike's balls are lobbed onto sampled landing cells and deal area damage there without direct contacts,
         // piercing, forking, splitting or monster chaining (3.29.3c RE: 0x141b6ade0 / 0x141b6baa0, base radius 9).
         // Vaal Molten Strike / Wildfire enable ground-chaining along the sampled trajectory (0x141b6b710 / 0x141b6b790).
-        else if (IsMoltenStrike(effect))
+        else if (IsMoltenStrike(effect, isVariantOf))
             p = p with
             {
                 Lobbed = true, DirectDamage = false,
@@ -276,7 +285,7 @@ public static class GatewayProjectileSkillProfiles
                 SpreadRadians = 0,
                 ParallelOrigins = new(p.Count / 2, parallelGap / WorldUnits.PerCell, 0),
             };
-        if (IsMoltenStrike(effect))
+        if (IsMoltenStrike(effect, isVariantOf))
         {
             bool groundChains = get(Stat.MoltenStrikeProjectilesChainWhenImpactingGround) != 0;
             int groundChainCount = groundChains ? Math.Max(0, p.Chain + get(Stat.MoltenStrikeChainCountPlus)) : 0;
@@ -294,7 +303,8 @@ public static class GatewayProjectileSkillProfiles
         if (Game.IsCreepingFrost(effect) && get(Stat.ModifiersToProjectileCountDoNotApply) != 0)
             p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
         // Its chains bounce on the ground instead of seeking another monster.
-        if (effect is "RollingMagma" or "RollingMagmaRoyale") p = p with { GroundChains = p.Chain, Chain = 0 };
+        if (IsRollingMagma(effect, isVariantOf))
+            p = p with { GroundChains = p.Chain, Chain = 0 };
         if (effect == "HolyFlameTotemAltX" && get(Stat.ModifiersToProjectileCountDoNotApply) != 0)
             p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
         // Spectral Throw pierces every enemy and flies back to the thrower, hitting again on the way back.
@@ -323,7 +333,7 @@ public static class GatewayProjectileSkillProfiles
         if (IsTornadoShot(effect)) p = TornadoShotChildren(p, get);
         // The endpoint cluster uses the same already-resolved quantity as each contact cluster.
         if (p.ContactArea is { RequiresEnemyHit: false } contact && !IsIceShot(effect)) p = p with { EndArea = contact };
-        return ScaleAreas(p, effect, get, spell: !attack);
+        return ScaleAreas(p, effect, get, spell: !attack, isVariantOf);
     }
 
     static ProjectileProfile SoulrendSpiral(ProjectileProfile profile, Func<uint, int> get)
@@ -481,55 +491,60 @@ public static class GatewayProjectileSkillProfiles
         };
     }
 
-    public static ProjectileProfile ScaleAreas(ProjectileProfile p, string effect, Func<uint, int> get, bool spell)
+    public static ProjectileProfile ScaleAreas(ProjectileProfile p, string effect, Func<uint, int> get, bool spell,
+        Func<string, bool>? isVariantOf = null) =>
+        ScaleAreas(p, effect, get, spell, 1, isVariantOf);
+
+    internal static ProjectileProfile ScaleAreas(ProjectileProfile p, string effect, Func<uint, int> get, bool spell,
+        double areaMore, Func<string, bool>? isVariantOf = null)
     {
         int Value(uint key, int fallback) => get(key) is > 0 and var value ? value : fallback;
         if (Game.MovingBallLightning(effect) && p.Pulse is { } pulse)
         {
             int basis = Value(Stat.ActiveSkillBaseAreaOfEffectRadius, effect == "BallLightningRoyale" ? 18 : 20);
-            return p with { Pulse = pulse with { Radius = SkillArea.Radius(basis, get, spell) } };
+            return p with { Pulse = pulse with { Radius = SkillArea.Radius(basis, get, spell, areaMore) } };
         }
         if (IsKineticBlast(effect) && p.ContactArea is { } contact)
         {
             bool clustering = effect == "KineticBlastAltX";
-            int blast = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, clustering ? 19 : 14), get, spell);
-            int placement = SkillArea.Radius(Value(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius, clustering ? 28 : 20), get, spell);
+            int blast = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, clustering ? 19 : 14), get, spell, areaMore);
+            int placement = SkillArea.Radius(Value(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius, clustering ? 28 : 20), get, spell, areaMore);
             // Centers lie on the scaled placement circle; only the angle is sampled within each sector.
             var area = contact with { Radius = blast, Offset = placement, MinimumOffset = placement };
             return p with { ContactArea = area, EndArea = area };
         }
         if (IsLightningArrow(effect) && p.ContactTargets is { } targets)
             return p with { ContactTargets = targets with
-                { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 18), get, spell) } };
+                { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 18), get, spell, areaMore) } };
         if (effect == Game.SpectrumHitEffect && p.ContactArea is { } spectrum)
-            return p with { ContactArea = spectrum with { Radius = SkillArea.Radius(SkillArea.BaseRadius(effect, get), get, spell) } };
+            return p with { ContactArea = spectrum with { Radius = SkillArea.Radius(SkillArea.BaseRadius(effect, get), get, spell, areaMore) } };
         if (IsIceShot(effect) && p.ContactArea is { } iceCone)
         {
             int AreaStat(uint key) => key == SkillArea.BaseIncreased
                 ? ActorScale.Add(key, get(key), get(Stat.IceShotRadiusPlusPct)) : get(key);
             int basis = Value(Stat.ActiveSkillBaseAreaOfEffectRadius, effect == "IceShotAltX" ? 26 : 24);
-            return p with { ContactArea = iceCone with { Radius = SkillArea.Radius(basis, AreaStat, spell) } };
+            return p with { ContactArea = iceCone with { Radius = SkillArea.Radius(basis, AreaStat, spell, areaMore) } };
         }
-        if (IsMoltenStrike(effect) && p.EndArea is { } moltenArea)
+        if (IsMoltenStrike(effect, isVariantOf) && p.EndArea is { } moltenArea)
         {
             int AreaStat(uint name) => name == SkillArea.BaseIncreased
                 ? get(name) + get(Stat.MoltenStrikeRadiusPlusPct) : get(name);
             int baseRadius = Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 9);
-            return p with { EndArea = moltenArea with { Radius = SkillArea.Radius(baseRadius, AreaStat, spell) } };
+            return p with { EndArea = moltenArea with { Radius = SkillArea.Radius(baseRadius, AreaStat, spell, areaMore) } };
         }
         if (IsForbiddenRite(effect) && p.EndArea is { } riteArea)
             return p with { EndArea = riteArea with
-                { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 8), get, spell) } };
+                { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 8), get, spell, areaMore) } };
         if (IsCausticArrow(effect) && p.ContactArea is { } causticArea)
         {
             int AreaStat(uint name) => name == SkillArea.BaseIncreased
                 ? get(name) + get(Stat.CausticArrowRadiusPlusPct) : get(name);
             int baseRadius = Value(Stat.CausticArrowExplodeOnHitBaseAreaOfEffectRadius, 12);
-            var scaled = causticArea with { Radius = SkillArea.Radius(baseRadius, AreaStat, spell) };
+            var scaled = causticArea with { Radius = SkillArea.Radius(baseRadius, AreaStat, spell, areaMore) };
             return p with { ContactArea = scaled, EndArea = scaled };
         }
         if (Game.IsPyroclastMine(effect) && p.EndArea is { } pyroclast)
-            return p with { EndArea = pyroclast with { Radius = SkillArea.Radius(12, get, spell) } };
+            return p with { EndArea = pyroclast with { Radius = SkillArea.Radius(12, get, spell, areaMore) } };
         if (IsSplittingSteel(effect) && p.EndArea is { } splitArea && p.SplitForm is { EndArea: { } shardArea } splitForm)
         {
             int basis = SkillArea.BaseRadius(effect, get);
@@ -543,13 +558,13 @@ public static class GatewayProjectileSkillProfiles
         if (p.EndArea is { } terminal)
         {
             int basis = SkillArea.BaseRadius(effect, get);
-            terminal = terminal with { Radius = SkillArea.Radius(basis, get, spell) };
+            terminal = terminal with { Radius = SkillArea.Radius(basis, get, spell, areaMore) };
             if (terminal.Stage == "fireball-explosion"
                 && get(Stat.FireballBaseRadiusUpToPlusAtLongerRanges) is int maxTravelBonus and not 0)
             {
                 // The client adds flat base radius before area scaling and reaches the full bonus at 50 cells.
                 terminal = terminal with { RadiusForTravel = distance => SkillArea.Radius(
-                    basis + (int)(Math.Clamp((float)distance / 50, 0, 1) * maxTravelBonus), get, spell) };
+                    basis + (int)(Math.Clamp((float)distance / 50, 0, 1) * maxTravelBonus), get, spell, areaMore) };
             }
             return p with { EndArea = terminal };
         }

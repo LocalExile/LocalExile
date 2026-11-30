@@ -174,10 +174,11 @@ public static partial class Game
             AddStat(Stat.BaseMovementVelocityPlusPct, ActorScale.Saturate((long)heralds
                 * GolemStat(playerStats, Stat.MinionMovementVelocityPlusPctForEachHeraldAffectingYou)));
         }
-        if (golem.DevouredSouls?.Stacks(now) is > 0 and int souls)
+        if (MinionSoulEaterStacksLocked(golem, now) is > 0 and int souls)
         {
             AddStat(Stat.AttackSpeedPlusPct, 5 * souls);
             AddStat(Stat.CastSpeedPlusPct, 5 * souls);
+            AddStat(Stat.CappedActorScalePlusPct, Math.Min(souls, 50));
         }
         if (link.MainHandCrit is int linkedCrit)
         {
@@ -617,6 +618,8 @@ public static partial class Game
             more *= 1 + .04 * (golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0);
             if (spellEcho) more *= Math.Max(0, 1 + Own(Stat.SupportEchoDamagePlusPctFinal) / 100d);
             if (golem.Definition.Kind != "Reaper") more *= Math.Max(0, 1 + GolemStat(playerStats, Stat.ActiveSkillNonReaperMinionDamagePlusPctFinal) / 100d);
+            if (IsHeraldAura(golem.Definition.Id) && GolemStat(playerStats, Stat.KeystoneHeraldOfDoom) != 0)
+                more *= 1.25;
             var types = new HashSet<int>();
             if (spell) types.Add(1);
             else { types.Add(0); if (catalog.IsMelee(effect) && projectile is null && golem.Weapon is not { Melee: false }) types.Add(19); }
@@ -864,6 +867,7 @@ public static partial class Game
         hash.Add(MinionPhysicalFromHelmet(player, playerStats));
         hash.Add(MinionHeraldCount(player, playerStats));
         hash.Add(PresentMinionDevouredSoulsLocked(player, golem, now));
+        hash.Add(MinionSoulEaterAuraActiveLocked(golem, now));
         hash.Add(FreshMeatActive(golem, now));
         hash.Add(ExemplarAttackCriticals(player, golem, now));
         hash.Add(MinionHasOnslaught(golem, playerStats, now));
@@ -886,6 +890,7 @@ public static partial class Game
         if (golem.Definition.Kind == "RagingSpirit")
             hash.Add(GolemStat(playerStats, Stat.RagingSpiritsAlwaysIgnite));
         hash.Add(LivingZombieCorpse(golem, playerStats));
+        if (golem.Definition.Kind == "RagingSpirit") hash.Add(GolemStat(playerStats, Stat.SummonRagingSpiritMeleeSplashFireDamageOnly));
         if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
         {
             hash.Add(GolemStat(playerStats, Stat.SummonedSkeletonPctPhysicalToChaos));

@@ -17,11 +17,26 @@ public static class DamageStats
         get(Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife) is int bonus and not 0
             && get(Stat.OnLowLife) != 0 ? Math.Max(0, 1 + bonus / 100d) : 1;
 
+    public static double HeraldOfTheHiveMore(Func<uint, int> get) =>
+        get(Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou) is var perHerald and not 0
+            ? Math.Max(0, 1 + perHerald * (double)get(Stat.NumberOfActiveHeralds) / 100) : 1;
+
+    public static double SkillDotMore(DamageType type, Func<uint, int> get) =>
+        EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get);
+
     public static double EssenceSkillDotMore(DamageType type, Func<uint, int> get) =>
         Math.Max(0, 1 + get(Stat.EssenceSupportDamageOverTimePlusPctFinal) / 100d)
         * ((DamageTypes.HistoryOf(type) & DamageTypeHistory.Elemental) != 0
             ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1)
         * EssenceLowLifeMore(get);
+
+    /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>).</summary>
+    public static double GlobalDamageIncrease(Func<uint, int> get) =>
+        (double)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct);
+
+    /// <summary>Additive increased spell damage, including Iron Will's Strength bonus when active.</summary>
+    public static double SpellIncrease(Func<uint, int> get) =>
+        (double)get(Stat.SpellDamagePlusPct) + (get(Stat.StrongCasting) != 0 ? StrengthDamageBonus(get) : 0);
 
     // Arcane Might: transfer increased/reduced spell damage into the attack's increased bucket at the strongest grant's
     // ratio (ArcaneMight: the flag, the 150% keystone, the actor/skill ratios, the wand-only and retaliation-only ones),
@@ -29,8 +44,26 @@ public static class DamageStats
     public static double SpellAttackIncrease(Func<uint, int> get, bool wieldingWand = false, bool retaliation = false) =>
         ArcaneMight.Increase(get, wieldingWand, retaliation);
 
+    public static double SpellAttackIncrease(Func<uint, int> get, bool wieldingWand, bool retaliation, bool includeIronWill) =>
+        ArcaneMight.Increase(get, wieldingWand, retaliation, includeIronWill);
+
     public static double SpellAttackIncrease(IReadOnlyDictionary<uint, int>? stats, bool wieldingWand = false,
         bool retaliation = false) => ArcaneMight.Increase(stats, wieldingWand, retaliation);
+
+    /// <summary>Strength's attack-damage contribution from Iron Grip and/or Iron Will (via Arcane Might),
+    /// excluding melee physical portions where Strength's inherent bonus already applies directly.</summary>
+    public static double AttackStrengthBonus(Func<uint, int> get, bool melee, bool projectile, bool physicalHistory,
+        bool wieldingWand = false, bool retaliation = false)
+    {
+        if (melee && physicalHistory) return 0;
+        double strength = StrengthDamageBonus(get);
+        if (strength == 0) return 0;
+        double ironWill = get(Stat.StrongCasting) != 0
+            ? strength * (ArcaneMight.RatioPercent(get, wieldingWand, retaliation) / 100.0) : 0;
+        double ironGrip = !melee && projectile && physicalHistory && get(Stat.KeystoneStrongBowman) != 0
+            ? strength : 0;
+        return Math.Max(ironWill, ironGrip);
+    }
 
     public static DamageRange IncreaseAttackRange(DamageRange range, double increased)
     {
@@ -44,7 +77,7 @@ public static class DamageStats
     /// (<paramref name="wieldingWand"/> and <paramref name="retaliation"/> select Arcane Might's conditional grants).</summary>
     public static double AttackIncrease(Func<uint, int> get, DamageType type, bool melee,
         bool area = false, bool projectile = false, bool wieldingWand = false, bool retaliation = false) =>
-        (double)get(Stat.DamagePlusPct) + get(Stat.AttackDamagePlusPct) + get(Stat.Of($"{type.ToString().ToLowerInvariant()}_damage_+%"))
+        GlobalDamageIncrease(get) + get(Stat.AttackDamagePlusPct) + get(Stat.Of($"{type.ToString().ToLowerInvariant()}_damage_+%"))
         + (DamageTypes.IsElemental(type)
             ? (double)get(Stat.ElementalDamagePlusPct) + get(Stat.ElementalDamageWithAttackSkillsPlusPct)
                 + get(type switch
@@ -57,16 +90,14 @@ public static class DamageStats
         + (melee ? get(Stat.MeleeDamagePlusPct) : 0)
         + (type == DamageType.Physical ? (double)get(Stat.PhysicalAttackDamagePlusPct)
             + (melee ? get(Stat.MeleePhysicalDamagePlusPct) : 0) : 0)
-        // Iron Grip: Strength's physical damage bonus also applies to projectile attacks.
-        + (!melee && projectile && type == DamageType.Physical && get(Stat.KeystoneStrongBowman) != 0
-            ? StrengthDamageBonus(get) : 0)
         + (area ? get(Stat.AreaDamagePlusPct) : 0) + (projectile ? get(Stat.ProjectileDamagePlusPct) : 0)
-        + SpellAttackIncrease(get, wieldingWand, retaliation);
+        + SpellAttackIncrease(get, wieldingWand, retaliation, includeIronWill: false)
+        + AttackStrengthBonus(get, melee, projectile, type == DamageType.Physical, wieldingWand, retaliation);
 
     /// <summary>Strength's damage bonus as PoB's actor.strDmgBonus does it: floor(Strength / 5), 0 with
     /// gain_no_inherent_bonus_from_strength.</summary>
     public static double StrengthDamageBonus(Func<uint, int> get) =>
-        get(Stat.GainNoInherentBonusFromStrength) != 0 ? 0 : get(Stat.Strength) / 5;
+        get(Stat.GainNoInherentBonusFromStrength) != 0 ? 0 : Math.Max(0, get(Stat.Strength)) / 5;
 
     /// <summary>"Attack skills have added lightning damage equal to % of maximum mana" (Stats.dat row 11881, client key
     /// 11882): PassiveSkills.dat graph id 22720, Whisperer "we know all", grants row 11881 with the value 6.</summary>
@@ -114,6 +145,8 @@ public static class DamageStats
             Stat.AttackMaximumAddedPhysicalDamagePerLevel, Stat.Level, 1),
         (DamageType.Chaos, Stat.MinAttackAddedChaosDamagePer100Mana,
             Stat.MaxAttackAddedChaosDamagePer100Mana, Stat.MaximumMana, 100),
+        (DamageType.Physical, Stat.AttackMinimumAddedPhysicalDamagePer10Rage,
+            Stat.AttackMaximumAddedPhysicalDamagePer10Rage, Stat.EffectiveRageForPerRageEffects, 10),
     ];
 
     public static readonly (DamageType Type, uint Minimum, uint Maximum, uint Attribute, int Per)[]
@@ -190,10 +223,16 @@ public static class DamageStats
             // The charm's "Adds X to Y Physical Damage if you've dealt a Critical Strike Recently" is a global physical
             // added range whose id keeps its condition, so StatConditions leaves it under that id.
             if (type == DamageType.Physical)
+            {
                 range = range.Add(new DamageRange(get(Stat.Of("minimum_added_physical_damage")),
                     get(Stat.Of("maximum_added_physical_damage"))))
                     .Add(new DamageRange(get(Stat.MinimumAddedPhysicalDamageIfHaveCritRecently),
                         get(Stat.MaximumAddedPhysicalDamageIfHaveCritRecently)));
+                if (!spell && get(Stat.CurrentRage) >= 10)
+                    range = range.Add(new DamageRange(
+                        get(Stat.AttackMinimumAddedPhysicalDamageWithAtLeast10Rage),
+                        get(Stat.AttackMaximumAddedPhysicalDamageWithAtLeast10Rage)));
+            }
             range = range.Add(AttributeAdded(get, type, spell));
             if (!spell && type == DamageType.Lightning)
             {
@@ -283,6 +322,10 @@ public static class DamageStats
             Gain(p.SkillGain, p.From, p.To);
             if (p.From == DamageType.Physical && attack is bool b) Gain(b ? p.AttackGain : p.SpellGain, p.From, p.To);
         }
+
+        if (Get(Stat.ConvertAllElementalDamageToChaos) != 0)
+            foreach (var type in Types)
+                if (DamageTypes.IsElemental(type)) conversion.AddGlobal(type, DamageType.Chaos, 100);
 
         // Non-chaos to chaos is a common wording (e.g. "gain 15% of non-chaos damage as extra chaos damage").
         int nonChaos = Get(Stat.NonChaosDamageToAddAsChaosDamagePct);

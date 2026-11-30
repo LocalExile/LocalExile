@@ -18,6 +18,7 @@ public static partial class Game
         get(Stat.ActiveSkillIgniteDamagePlusPctFinal))
     {
         NeverFreeze = get(Stat.NeverFreeze) != 0,
+        PhysicalDamageCanChill = get(Stat.PhysicalDamageCanChill) != 0,
         AllDamageCanIgnite = get(Stat.AllDamageCanIgnite) != 0 || get(Stat.AllDamageCanIgniteFreezeShock) != 0,
         AllDamageCanFreeze = get(Stat.AllDamageCanFreeze) != 0 || get(Stat.AllDamageCanIgniteFreezeShock) != 0,
         AllDamageCanShock = get(Stat.AllDamageCanShock) != 0 || get(Stat.AllDamageCanIgniteFreezeShock) != 0,
@@ -40,7 +41,7 @@ public static partial class Game
         if (blocked || player.Immune || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
             || !baseHit.Components.Concat(taken.Components).Any(c => DamageTypes.IsElemental(c.Type))
                 && !settings.AllDamageCanIgnite && !settings.AllDamageCanFreeze && !settings.AllDamageCanShock
-                && Get(Stat.AllDamageTakenCanChill) == 0) return;
+                && !settings.PhysicalDamageCanChill && Get(Stat.AllDamageTakenCanChill) == 0) return;
         // Ailment damage is a separate ordinary roll from the pre-hit range. Hit luck and the hit's critical
         // multiplier cannot alter its distribution; non-damaging ailments still use the actual mitigated hit.
         var ailmentBase = DamagePacket.Empty;
@@ -68,9 +69,15 @@ public static partial class Game
         var previousAilments = player.ElementalAilments.Snapshot(now);
         double previousFreeze = player.ElementalAilments.FreezeStatusUntil(now);
         double previousAction = player.ElementalAilments.ActionFactor(now);
+        long previousIgnite = player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite);
+        long previousShock = player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock);
         apply(player.ElementalAilments);
         if (player.ElementalAilments.FreezeStatusUntil(now) > previousFreeze)
             player.RecentEvents.Record(StatConditions.BeenFrozen, now);
+        if (player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite) > previousIgnite)
+            player.RecentEvents.Record(StatConditions.BeenIgnited, now);
+        if (player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) > previousShock)
+            player.RecentEvents.Record(StatConditions.BeenShocked, now);
         QueueFlaskAilmentChanges(player, previousAilments, player.ElementalAilments.Snapshot(now));
         PlayerAilmentsChangedLocked(player, previousAction, now);
     }
@@ -265,8 +272,18 @@ public static partial class Game
             // Commit the mode outcome inside lethal damage, before disconnects or network writes can intervene.
             RecordHardcoreDeath(player);
         }
+        RefreshIncomingAilmentChillsLocked(player, until, stats);
         if (previousAction != player.ElementalAilments.ActionFactor(until)) player.ApplyMovementSpeed();
         return damage;
+    }
+
+    static void RefreshIncomingAilmentChillsLocked(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    {
+        bool Enabled(uint stat) => player.PlayerLife > 0 && stats.GetValueOrDefault(stat) != 0;
+        double bleed = Enabled(Stat.ChilledWhileBleeding) ? player.IncomingAilments.BleedingUntil(now) : double.NegativeInfinity;
+        double poison = Enabled(Stat.ChilledWhilePoisoned) ? player.IncomingAilments.PoisonUntil(now) : double.NegativeInfinity;
+        player.ElementalAilments.HoldChill(Stat.ChilledWhileBleeding, 10, bleed, now, stats.GetValueOrDefault);
+        player.ElementalAilments.HoldChill(Stat.ChilledWhilePoisoned, 10, poison, now, stats.GetValueOrDefault);
     }
 
     /// <summary>
@@ -354,6 +371,19 @@ public static partial class Game
             if (now > 0) SetAilmentBuff(player, id, kind, now, id);
             else player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
         }
+    }
+
+    internal static void CleanseTimeOfNeedElementalAilmentsLocked(Player player, double now)
+    {
+        double previousAction = player.ElementalAilments.ActionFactor(now);
+        var before = player.ElementalAilments.Snapshot(now);
+        player.ElementalAilments.Clear();
+        player.FreezeHeldUntil = double.NegativeInfinity;
+        if (before != default)
+            PlayerAilmentBuffs(player, before, default);
+        RemovePlayerAlternateElementalAilments(player, now);
+        if (previousAction != player.ElementalAilments.ActionFactor(now))
+            player.ApplyMovementSpeed();
     }
 
     // The bleeding and poisoned buffs on the player (one each, whoever caused them), set when they change.

@@ -318,12 +318,21 @@ public static class PanelStats
         _ => null,
     };
 
-    static long QualifiedProjectileChance(Sum sum, Func<uint, int> get,
+    static long QualifiedProjectileChance(Sum sum, Func<uint, long> get,
         bool mainProjectileAttack, bool offProjectileAttack)
     {
         if (sum.Hand == Hand.Main ? !mainProjectileAttack : sum.Hand == Hand.Off && !offProjectileAttack) return 0;
-        return QualifiedProjectileSource(sum) is { } source ? get(source) : 0;
+        long chance = QualifiedProjectileSource(sum) is { } source ? get(source) : 0;
+        if (get(Stat.KeystoneBarbedTips) != 0 && sum.Display is
+            Stat.VirtualTotalMainHandChanceToBleedOnHitPct or Stat.VirtualTotalOffHandChanceToBleedOnHitPct or
+            Stat.MainHandMaimOnHitPct or Stat.OffHandMaimOnHitPct)
+            chance += 100;
+        return chance;
     }
+
+    static long QualifiedProjectileChance(Sum sum, Func<uint, int> get,
+        bool mainProjectileAttack, bool offProjectileAttack) =>
+        QualifiedProjectileChance(sum, k => (long)get(k), mainProjectileAttack, offProjectileAttack);
 
     static readonly Sum[] SelectedSums = [.. Sums.Where(s => s.Display is Stat.SkillAreaOfEffectPlusPct
         or Stat.DisplaySkillIncreasedItemRarityPlusPct or Stat.DisplaySkillIncreasedItemQuantityPlusPct or Stat.VirtualMinionDamagePlusPct or Stat.BrandsPerTargetLimit
@@ -360,9 +369,7 @@ public static class PanelStats
             + Total(sum.Local, sum.Hand switch { Hand.Main => mainHand, Hand.Off => offHand, _ => null }, level)
             + (sum.Hand switch { Hand.Main => mainArmed, Hand.Off => offArmed, _ => false }
                 ? sum.Armed?.Sum(s => Combined(s.Name) * s.Mul / s.Div) ?? 0 : 0)
-            + (QualifiedProjectileSource(sum) is { } source
-                && (sum.Hand == Hand.Main ? mainProjectileAttack : sum.Hand == Hand.Off && offProjectileAttack)
-                    ? Combined(source) : 0);
+            + QualifiedProjectileChance(sum, Combined, mainProjectileAttack, offProjectileAttack);
         return [.. SelectedSums.Select(sum => (sum.Display,
             blockElemental && Penetration.IsElementalDisplay(sum.Display) ? 0
                 : Project(sum, BleedFlags(sum, SelectedSum(sum), Combined,
@@ -483,6 +490,15 @@ public static class PanelStats
     /// null (no DefaultMonsterStats row for the level) leaves the rows that need them out rather than estimating
     /// against a 0-damage, 0-accuracy attacker.
     /// </summary>
+    /// <summary>Armour rating after projectile-only increased/reduced modifiers, which join ordinary armour increases.</summary>
+    public static int ProjectileArmour(CharacterStats.Pools pools, int projectilePct)
+    {
+        if (projectilePct == 0 || pools.Armour <= 0) return pools.Armour;
+        long baseline = 100L + pools.ArmourPct;
+        return baseline <= 0 ? pools.Armour
+            : (int)Math.Clamp((long)pools.Armour * Math.Max(0, baseline + projectilePct) / baseline, 0, int.MaxValue);
+    }
+
     public static List<(uint Stat, int Value)> Defence(Func<uint, int> get, CharacterStats.Pools pools,
         int? referenceDamage, int? referenceAccuracy)
     {
@@ -496,10 +512,7 @@ public static class PanelStats
             result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonPct, Estimate(pools.Armour, damage, additional)));
             if (get(Stat.PhysicalDamageReductionRatingPlusPctAgainstProjectiles) is int projectilePct and not 0)
             {
-                // The projectile-only increase joins the ordinary increases; the pools hold their total, so scale by ratio.
-                long baseline = 100L + pools.ArmourPct;
-                int armour = baseline <= 0 ? pools.Armour
-                    : (int)Math.Clamp((long)pools.Armour * Math.Max(0, baseline + projectilePct) / baseline, 0, int.MaxValue);
+                int armour = ProjectileArmour(pools, projectilePct);
                 result.Add((Stat.PhysicalDamageReductionRatingAgainstProjectiles, armour));
                 result.Add((Stat.ArmourDiffersAgainstProjectiles, 1));
                 result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonAgainstProjectilesPct, Estimate(armour, damage, additional)));

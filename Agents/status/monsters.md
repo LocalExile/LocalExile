@@ -228,8 +228,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   three `MercenaryMarker` standards with the banner art behind them, and the owner's at the hideout's MercenaryBanner
   decorations, which the editor moves and turns with their Mercenary in front.
   Generated gear uses general-drop bases only (no Heist, Breach, Kalandra or Atlas), armour of its own attributes, its
-  build's weapon types and items within 70% of their level. A hired Mercenary gets its owner's nearby map shrine buffs
-  and every player aura reaching it (Defence panel included); it notices at MinAgroRange 105, chases to 200, leads with
+  build's weapon types and items within 70% of their level. A hired Mercenary on screen gets its owner's buff shrines
+  (not spell or lesser shrines) and every player aura reaching it (Defence panel included); it notices at MinAgroRange 105, chases to 200, leads with
   its strongest no-cooldown attack (Smite included) and uses cooldown set-up skills when ready. Cyclone is not in its kit.
   Its strikes release their follow-ups (Frost Blades, Lightning Strike, Molten Strike, Wild Strike, Elemental Hit),
   its projectiles fly at their row's speed, Frost Bomb is a pulsing crystal and spells are cast in place; its other
@@ -424,7 +424,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
-- Area monsters: pack counts, magic/rare chances and rare mod counts are our own numbers;
+- Area monsters: pack counts, magic/rare chances (maps: 30% rare, 20% magic, at least a quarter rare) and rare mod
+  counts are our own numbers;
   Act 1 Twilight Strand caps new populations at a provisional 45 including Hillock and the tutorial zombie, with
   scattered packs kept Normal rarity only (Hillock is the sole non-normal monster).
   The reference capture misses its opening, so this is calibration rather than a verified official total;

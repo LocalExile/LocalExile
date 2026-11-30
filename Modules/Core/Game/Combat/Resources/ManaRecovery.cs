@@ -69,8 +69,8 @@ public static class ManaRecoveryRules
     {
         if (efficiency == 0) return scaled;
         decimal denominator = 100m + efficiency;
-        return denominator <= 0 ? scaled == 0 ? 0 : int.MaxValue
-            : decimal.Round(scaled * 100m / denominator, 0, MidpointRounding.AwayFromZero);
+        return denominator <= 0 ? scaled <= 0 ? 0 : int.MaxValue
+            : decimal.Round(scaled * 100 / denominator, 0, MidpointRounding.AwayFromZero);
     }
 
     /// <summary>Percentage of Mana cost paid as Life instead: Life6 Mastery's
@@ -160,15 +160,12 @@ public static class ManaRecoveryRules
     public static bool ConvertsManaToLife(Func<uint, int> stat) => stat(Stat.KeystoneBloodMagic) != 0
         || stat(Lifetap.CostLifeStat) != 0 || stat(Lifetap.AlternateCostLifeStat) != 0;
 
-    public static int LifeCost(long nativeLife, Func<uint, int> stat)
-    {
-        decimal scaled = Math.Clamp(decimal.Floor(nativeLife * Math.Max(0m, 100m + stat(Stat.BaseCostPlusPct)
-            + stat(Stat.BaseLifeCostPlusPct) + stat(Stat.LifeCostPlusPct)) / 100m), 0m, int.MaxValue);
-        long efficiency = (long)stat(Stat.BaseSkillCostEfficiencyPlusPct) + stat(Stat.BaseLifeCostEfficiencyPlusPct);
-        if (efficiency != 0)
-            scaled = ApplyCostEfficiency(scaled, efficiency);
-        return (int)Math.Clamp(scaled, 0m, int.MaxValue);
-    }
+    public static int ResourceCost(decimal scaled, long efficiency) =>
+        (int)Math.Clamp(efficiency != 0 ? ApplyCostEfficiency(scaled, efficiency) : scaled, 0, int.MaxValue);
+
+    public static int LifeCost(long nativeLife, Func<uint, int> stat) =>
+        ResourceCost(decimal.Floor(nativeLife * Math.Max(0m, 100m + stat(Stat.BaseCostPlusPct)
+            + stat(Stat.BaseLifeCostPlusPct) + stat(Stat.LifeCostPlusPct)) / 100m), (long)stat(Stat.BaseSkillCostEfficiencyPlusPct) + stat(Stat.BaseLifeCostEfficiencyPlusPct));
 }
 
 /// <summary>Owned mana-spend progress and exact hit recoup. ReminderTextRecoup pins four game seconds, which "Recoup
@@ -208,11 +205,16 @@ public sealed class ManaRecoupState
     /// <param name="seconds">The window the hit's recoup is paid over: <see cref="RecoupSeconds"/>, or three with
     /// "Recoup Effects instead occur over 3 seconds" (<see cref="Game.ManaRecoupSeconds"/>). The total is the same;
     /// only the rate changes.</param>
-    public void Hit(double now, int damage, int percent, double seconds)
+    public void Hit(double now, int damage, int percent, double seconds) => Hit(now, damage, percent, seconds, 1);
+
+    public void Hit(double now, int damage, int percent, double seconds, double recoveryRate)
     {
         Integrate(now);
-        if (damage > 0 && percent > 0 && seconds > 0)
-            recoup.Add(new(now + seconds, damage * (decimal)percent / 100 / (decimal)seconds, damage * (decimal)percent / 100));
+        if (damage <= 0 || percent <= 0 || !(seconds > 0) || !double.IsFinite(seconds)
+            || !(recoveryRate > 0) || !double.IsFinite(recoveryRate)) return;
+        decimal total = damage * (decimal)percent / 100m * (decimal)recoveryRate;
+        if (total > 0)
+            recoup.Add(new(now + seconds, total / (decimal)seconds, total));
     }
     void Integrate(double now)
     {

@@ -581,6 +581,16 @@ public sealed class SkillCatalog
         _tables is { } t && t.EffectRows.TryGetValue(effectId, out var effect)
             ? _modeEffects.GetValueOrDefault(effect.Row, effect.Row) : -1;
 
+    /// <summary>Whether a GrantedEffects row's skill is the named base ActiveSkill, or a variant of it:
+    /// its ActiveSkills row is the base row, or its TransfigureBase points at the base row. A Royale
+    /// effect has no ActiveSkills row of its own and points at the base's row, so it answers yes too.
+    /// This answers "is a variant of", never "behaves identically": a variant may lack (or add) an
+    /// ActiveSkillType its base has, so a grouping whose behaviour depends on such a type must not be
+    /// widened on this alone. False when the tables are missing or the rows do not resolve.</summary>
+    public bool IsVariantOf(int effectRow, string baseActiveSkillId) =>
+        effectRow >= 0 && _activeSkillRows.TryGetValue(baseActiveSkillId, out int baseRow)
+        && _baseActiveSkillOfEffect.GetValueOrDefault(effectRow, -1) == baseRow;
+
     /// <summary>
     /// The resources a skill reserves at a level: GrantedEffectsPerLevel's mana and life flat/percent fields
     /// (permyriad: 5000 = 50%). Null when the row reserves neither resource.
@@ -593,6 +603,16 @@ public sealed class SkillCatalog
         var r = t.Reservations[row];
         return r.ManaFlat == 0 && r.ManaPercent == 0 && r.LifeFlat == 0 && r.LifePercent == 0
             ? null : new(r.ManaFlat, r.ManaPercent, r.LifeFlat, r.LifePercent);
+    }
+
+    // Unmodified mana and life costs from GrantedEffectsPerLevel. Percentage costs use whole percentage points.
+    public (int ManaFlat, int ManaPercent, int LifeFlat, int LifePercent) BaseResourceCosts(int effectRow, int level)
+    {
+        if (_tables is not { } t) return default;
+        int row = PickLevel(t.PerLevel, effectRow, level);
+        if (row < 0) return default;
+        var percent = t.PercentCosts.GetValueOrDefault(row);
+        return (t.ManaCost[row], percent.Mana, t.LifeCost[row], percent.Life);
     }
 
     public readonly record struct ReservationCost(int ManaFlat, int ManaPercent, int LifeFlat, int LifePercent)
@@ -704,6 +724,8 @@ public sealed class SkillCatalog
     public bool IsExceptional(int gemRow, int variantIndex) => _families.IsExceptional(gemRow, variantIndex);
 
     public bool GemHasTag(int gemRow, int variantIndex, string tag) => _families.HasTag(gemRow, variantIndex, tag);
+
+    public bool IndexableGemMatches(int index, int gemRow) => _families.IndexableMatches(index, gemRow);
 
     readonly SkillGemFamilies _families;
 
@@ -1024,6 +1046,45 @@ public sealed class SkillCatalog
         foreach (var e in ClientTables.Table("GrantedEffects"))
         {
             if (e.IntOrNull("ActiveSkill") is int a) result[row] = a;
+            row++;
+        }
+        return result;
+    }
+
+    /// <summary>An ActiveSkills row by its Id, or nothing when the tables are missing.</summary>
+    private readonly Dictionary<string, int> _activeSkillRows = LoadActiveSkillRows();
+
+    static Dictionary<string, int> LoadActiveSkillRows()
+    {
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (ClientTables.TableOrNull("ActiveSkills") is not { } active) return result;
+        int row = 0;
+        foreach (var r in active)
+        {
+            if (r.Text("Id") is { } id) result.TryAdd(id, row);
+            row++;
+        }
+        return result;
+    }
+
+    /// <summary>Each GrantedEffects row's base ActiveSkills row: its own ActiveSkills row, or the row its
+    /// TransfigureBase points at (-1 when the row does not resolve).</summary>
+    private readonly Dictionary<int, int> _baseActiveSkillOfEffect = LoadBaseActiveSkillOfEffect();
+
+    static Dictionary<int, int> LoadBaseActiveSkillOfEffect()
+    {
+        Dictionary<int, int> result = [];
+        if (ClientTables.TableOrNull("GrantedEffects") is not { } effects
+            || ClientTables.TableOrNull("ActiveSkills") is not { } active) return result;
+        int[] transfigure = [.. active.Select(r => r.IntOrNull("TransfigureBase") ?? -1)];
+        int row = 0;
+        foreach (var e in effects)
+        {
+            if (e.IntOrNull("ActiveSkill") is int a && a >= 0 && a < transfigure.Length)
+            {
+                int b = transfigure[a];
+                result[row] = b >= 0 && b < transfigure.Length ? b : a;
+            }
             row++;
         }
         return result;
@@ -1933,7 +1994,7 @@ public sealed class SkillCatalog
         public long IncreasedDamage(IReadOnlyDictionary<uint, int>? player)
         {
             long increased = 0;
-            foreach (uint k in (uint[])[Stat.DamagePlusPct, Stat.AttackDamagePlusPct, Stat.PhysicalDamagePlusPct])
+            foreach (uint k in (uint[])[Stat.DamagePlusPct, Stat.OnWeaponGlobalDamagePlusPct, Stat.AttackDamagePlusPct, Stat.PhysicalDamagePlusPct])
                 increased += player?.GetValueOrDefault(k) ?? 0;
             if (Melee) increased += (long)(player?.GetValueOrDefault(Stat.MeleeDamagePlusPct) ?? 0)
                 + (player?.GetValueOrDefault(Stat.MeleePhysicalDamagePlusPct) ?? 0);

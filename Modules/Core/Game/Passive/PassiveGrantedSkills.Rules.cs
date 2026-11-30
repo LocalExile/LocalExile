@@ -403,12 +403,22 @@ public static partial class Game
 
     // A granted skill resolved like a gem: its own stats at the granted level and the aura markers SupportedSkillAt
     // adds. No EffectiveGemLevel or GemQualityBonus: those raise gems.
-    static SupportedGem GrantedSupportedSkill(Player player, PassiveGrantedSkills.Grant grant)
+    static SupportedGem GrantedSupportedSkill(Player player, PassiveGrantedSkills.Grant grant, ushort skillId,
+        IReadOnlyList<(byte Row, InventoryItem Item)> equipment, IReadOnlySet<uint>? inactive)
     {
         var own = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(kv => kv.Item1, kv => kv.Item2);
-        if (SkillsFor(player).IsAura(grant.Effect)) own[OwnAuraRestriction.BaseAura] = 1;
+        // Pearl of Tsoatha's "Skills granted by your Passive Tree are Supported by ..." rolls.
+        IReadOnlyList<GemSupports.Applied> supports = [];
+        var candidates = PearlSupports(player, skillId, PearlPassiveTree, equipment, inactive);
+        if (candidates.Count > 0)
+        {
+            supports = ResolveEquippedSupports(player, grant.Effect, grant.Level, [.. candidates], equipment, inactive, sourceIsGem: false);
+            ApplySupportStats(player, own, supports);
+            AddIntensityBaseStats(player, grant.Effect, own);
+        }
+        if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row))) own[OwnAuraRestriction.BaseAura] = 1;
         own[OwnAuraRestriction.Aura] = OwnAuraRestriction.IsAura(own) ? 1 : 0;
-        return new(grant.Effect, grant.Level, 0, [], own, Granted: true);
+        return new(grant.Effect, grant.Level, 0, supports, own, Granted: true);
     }
 
     sealed class FootstepTimer { public bool Has, Running; public double Last = double.NaN; }
@@ -574,8 +584,8 @@ public static partial class Game
                     Merged, conversion, spell: true,
                     area: Merged(Stat.IsAreaDamage) != 0, skillTypes: types, additionalIncreased: increased + staffSpell));
                 var rows = AilmentPanelStats.Compute(new("spell", Spell: true), woven, conversion, Merged, increased);
-                var ignite = IgniteSettingsFrom(rows, "spell", Merged);
-                var poison = PoisonSettingsFrom(rows, "spell", Merged);
+                var ignite = IgniteSettingsFrom(rows, "spell", Merged, player);
+                var poison = PoisonSettingsFrom(rows, "spell", Merged, player: player);
                 double fireFactor = context.OverTime(new(DamageType.Fire, 1, 1)).DamagePerSecond;
                 double chaosFactor = context.OverTime(new(DamageType.Chaos, 1, 1)).DamagePerSecond;
                 return new(hit,
@@ -599,7 +609,7 @@ public static partial class Game
             int multiplier = CriticalHitMultiplier((long)player.Pools.SpellCriticalStrikeMultiplier
                 + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, own);
             var hitRolls = HitRollsFor(playerStats);
-            var damageRoll = (hitRolls with { DamageMorePct = 0 }).ForSkill(Own, spell: true,
+            var damageRoll = hitRolls.WithoutDamageScaling().ForSkill(Own, spell: true,
                 elementalSkill: IsElementalSkill(player, skill.Effect));
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, own);
             bool rageGranted = false;
@@ -626,12 +636,13 @@ public static partial class Game
                 bool critical = RollCriticalStrike(player, CriticalChanceOn(player, id, chance, vsBlinded, vsProfane), own, attack: false);
                 rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, hitAt, playerStats);
-                var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, hitAt, mods, pen,
+                var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, hitAt, mods,
+                    PenetrationAgainst(player, id, hitAt, pen),
                     hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental);
                 if (critical) damage = DamageModel.CriticalDamage(damage, CriticalMultiplierOn(m, multiplier, hitAt, playerStats, own));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, hitAt, damage, takenRules);
                 var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, own);
-                var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage);
+                var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, critical: critical);
                 if (applied is { StageStarts: true } staged)
                 {
                     CommitBossStage(player, id, m, ProjectileWorldTime(player));

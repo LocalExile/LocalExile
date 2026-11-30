@@ -44,6 +44,7 @@ public static partial class Game
             ExtraIncreased = extraIncreased,
             HasTargetConditions = hasTargetConditions,
             AddedDamageEffectiveness = inputs.AddedDamageEffectiveness,
+            Owner = player,
         };
     }
 
@@ -62,6 +63,8 @@ public static partial class Game
             claw: attack && source.Claw, contact: contact);
         long increased = SpiderDamageIncrease(Get, webs) + (blinded ? Get(PlayerHitDamage.VsBlindedDamageStat) : 0) + source.ExtraIncreased;
         var raw = SpiderRawDamage(source.Raw, Get, webs, source.Effectiveness);
+        if (!source.Secondary && contact.AilmentTargetFlatDamage is { } flat)
+            raw = raw.Add(flat.Scale(source.Effectiveness));
         if (!contact.AddedFire.IsZero)
             raw = raw.Add(DamageType.Fire, contact.AddedFire.Scale(source.AddedDamageEffectiveness));
         var hitRaw = contact.AddedPhysical.IsZero ? raw
@@ -71,9 +74,10 @@ public static partial class Game
             int value = TargetHitStat(name, Get(name), contact);
             return name == Stat.ProjectileDamagePlusPct ? ActorScale.Saturate(value + source.ProjectileAttackHitIncrease) : value;
         }
+        var conversion = source.Conversion.WithAdditionalGain(DamageType.Cold, DamageType.Fire, contact.ColdAsFire);
         var hitGet = WeaponAttributeDamage.Read(source.Armed ?? (attack && WeaponAttributeDamage.Armed(
             Get(source.OffHand ? Stat.OffHandWeaponType : Stat.MainHandWeaponType))), HitStat);
-        var hit = PlayerHitDamage.Resolve(hitRaw, hitGet, source.Conversion, spell: !source.Attack && !source.Secondary,
+        var hit = PlayerHitDamage.Resolve(hitRaw, hitGet, conversion, spell: !source.Attack && !source.Secondary,
             melee: source.Melee, area: source.Area, projectile: source.Projectile, supportModifiers: source.Modifiers,
             skillTypes: source.Types, secondary: source.Secondary, wieldingWand: source.WieldingWand,
             retaliation: source.Attack && source.Types.Contains(120),
@@ -95,22 +99,30 @@ public static partial class Game
             hit = new SkillDamageContext(source.Secondary ? SkillHitKind.Secondary
                 : source.Attack ? SkillHitKind.Attack : SkillHitKind.Spell, source.Caster).Hit(hit);
         if (target.HitMore != 1) hit = hit.Scale(target.HitMore);
+        hit = contact.ApplyTypedMore(hit);
         if (hitOnly) return new(hit, default, default, default);
         string hand = source.Secondary ? "secondary" : !source.Attack ? "spell" : source.OffHand ? "off_hand" : "main_hand";
-        var context = new AilmentPanelStats.Context(hand, Spell: !source.Attack && !source.Secondary, source.Melee) { WeaponStats = source.Local };
+        var context = new AilmentPanelStats.Context(hand, Spell: !source.Attack && !source.Secondary, source.Melee)
+        { WeaponStats = source.Local, PoisonOnlyIncrease = contact.PoisonOnlyIncrease };
         long ailmentIncreased = increased + target.AilmentIncrease;
-        var rows = AilmentPanelStats.Compute(context, raw, source.Conversion, Get, ailmentIncreased);
-        var ignite = WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, source.Conversion, Get, Get,
-            ailmentIncreased), source.Stats, null, context.Spell, hand).ScaleDamage(source.IgniteFactor);
-        var poison = PoisonSettingsFrom(rows, hand, Get, source.Local, projectileAttack: source.Attack && source.Projectile);
+        var rows = AilmentPanelStats.Compute(context, raw, conversion, Get, ailmentIncreased);
+        var owner = source.Owner ?? Program.ActingPlayer.Value;
+        var ignite = WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, conversion, Get, Get,
+            ailmentIncreased, player: owner), source.Stats, null, context.Spell, hand).ScaleDamage(source.IgniteFactor);
+        var poison = PoisonSettingsFrom(rows, hand, Get, source.Local, projectileAttack: source.Attack && source.Projectile, player: owner);
         poison = poison with { Min = poison.Min * source.PoisonFactor, Max = poison.Max * source.PoisonFactor,
             CriticalMin = poison.CriticalMin * source.PoisonFactor, CriticalMax = poison.CriticalMax * source.PoisonFactor };
         var bleed = source.Attack ? BleedSettings(rows, hand, Get, source.Local, source.Melee, source.Bow,
-            projectileAttack: source.Projectile) : MonsterIgnites.Settings.None;
+            projectileAttack: source.Projectile, player: owner) : MonsterIgnites.Settings.None;
         double ailmentMore = target.AilmentMore * source.ReleaseAilmentMore;
-        if (ailmentMore == 1) return new(hit, ignite, bleed, poison);
-        return new(hit, RepeatAilment(ignite, ailmentMore), RepeatAilment(bleed, ailmentMore),
-            RepeatAilment(poison, ailmentMore));
+        if (ailmentMore != 1)
+        {
+            ignite = RepeatAilment(ignite, ailmentMore);
+            bleed = RepeatAilment(bleed, ailmentMore);
+        }
+        double poisonMore = ailmentMore * contact.ChaosFactor;
+        if (poisonMore != 1) poison = RepeatAilment(poison, poisonMore);
+        return new(hit, ignite, bleed, poison);
     }
 
     static IReadOnlyDictionary<uint, int> SpiderAttackStats(IReadOnlyDictionary<uint, int> player, int webs)
