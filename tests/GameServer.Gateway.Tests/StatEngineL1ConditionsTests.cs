@@ -235,15 +235,19 @@ public sealed class StatEngineL1ConditionsTests
         Assert.True(ailments.Snapshot(10).Chill > 0);
         ailments.Reconcile(k => k == Stat.CannotReceiveElementalAilments ? 1 : 0);
         Assert.Equal(0, ailments.Snapshot(10).Chill);
-        ailments.Reconcile(k => k == Stat.ChilledWhileBleeding ? 1 : 0, bleeding: true, poisoned: false);
-        Assert.Equal(10, ailments.Snapshot(10).Chill);
-        Assert.True(ailments.ActionFactor(10) < 1.0);
-        ailments.Reconcile(k => k == Stat.ChilledWhileBleeding ? 1 : 0, bleeding: false, poisoned: false);
-        Assert.Equal(0, ailments.Snapshot(10).Chill);
-        ailments.Reconcile(k => k == Stat.ChilledWhilePoisoned ? 1 : 0, bleeding: false, poisoned: true);
-        Assert.Equal(10, ailments.Snapshot(10).Chill);
-        ailments.Reconcile(k => k is Stat.ChilledWhilePoisoned or Stat.BaseCannotBeChilled ? 1 : 0, bleeding: false, poisoned: true);
-        Assert.Equal(0, ailments.Snapshot(10).Chill);
+        // Venopuncture and Icefang use one held chill, scaled by effect on self and suspended by flask immunity.
+        int ReducedChill(uint stat) => stat == Stat.ChillEffectivenessOnSelfPlusPct ? -50 : 0;
+        foreach (uint holder in new[] { Stat.ChilledWhileBleeding, Stat.ChilledWhilePoisoned })
+        {
+            ailments.HoldChill(holder, 10, 30, 10, ReducedChill);
+            Assert.Equal(5, ailments.Snapshot(10).Chill);
+            Assert.True(ailments.RemoveOrProtectChillFreeze(11, 4));
+            ailments.HoldChill(holder, 10, 30, 12, ReducedChill);
+            Assert.Equal(0, ailments.Snapshot(12).Chill);
+            ailments.HoldChill(holder, 10, 30, 15, ReducedChill);
+            Assert.Equal(5, ailments.Snapshot(15).Chill);
+            ailments.Clear();
+        }
 
         var charges = new ChargeSession();
         charges.Observe(k => k == Stat.PctChanceToGainEnduranceChargeEachSecondWhileChannelling ? 100 : 0);

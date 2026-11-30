@@ -50,7 +50,7 @@ public sealed class PlayerElementalAilments
         }
         if (retimed) Changed?.Invoke();
     }
-    double actionFloor, actionCeiling = double.PositiveInfinity, freezeEffect = 1, selfChillMagnitude;
+    double actionFloor, actionCeiling = double.PositiveInfinity, freezeEffect = 1;
     bool chillReversed, unaffectedByChill, unaffectedByFreeze, unaffectedByShock, unaffectedByIgnite;
 
     public (bool Ignite, int Chill, bool Freeze, int Shock) Snapshot(double now) =>
@@ -99,11 +99,10 @@ public sealed class PlayerElementalAilments
         bool had;
         lock (effects)
         {
-            had = effects.Count > 0 || selfChillMagnitude > 0;
+            had = effects.Count > 0;
             effects.Clear();
             Array.Fill(protectedUntil, double.NegativeInfinity);
             carry = 0;
-            selfChillMagnitude = 0;
             latestIgniteStart = double.NegativeInfinity;
         }
         if (had) Changed?.Invoke();
@@ -153,8 +152,7 @@ public sealed class PlayerElementalAilments
                 if (effect.Kind == kind && effect.From <= now && now < effect.Until
                     && (highest is null || effect.Magnitude.CompareTo(highest.Value) > 0))
                     highest = effect.Magnitude;
-            double max = highest ?? 0;
-            return kind == Kind.Chill ? Math.Max(max, selfChillMagnitude) : max;
+            return highest ?? 0;
         }
     }
     /// <summary>When the freeze on the player ends; <paramref name="now"/> without one.</summary>
@@ -192,16 +190,15 @@ public sealed class PlayerElementalAilments
         Math.Max(0, 1 + ((unaffectedByShock || suppressShock ? 0 : Magnitude(Kind.Shock, now)) + increasedPct) / 100);
 
     static string Name(Kind kind) => kind.ToString().ToLowerInvariant();
-    // Per Kind: immune_to_*, base_immune_to_*, cannot_be_*, base_cannot_be_*, self_*_duration_-% and avoid_*_% / base_avoid_*_%.
-    static readonly (uint Immune, uint BaseImmune, uint CannotBe, uint BaseCannotBe, uint SelfDuration, uint Avoid, uint BaseAvoid)[] KindStats =
+    // Per Kind: immune_to_*, base_immune_to_*, cannot_be_*, base_cannot_be_*, self_*_duration_-% and avoid_*_%.
+    static readonly (uint Immune, uint BaseImmune, uint CannotBe, uint BaseCannotBe, uint SelfDuration, uint Avoid)[] KindStats =
     [.. Enum.GetValues<Kind>().Select(kind =>
         (Stat.Of($"immune_to_{Name(kind)}"),
             Stat.Of($"base_immune_to_{Name(kind)}"),
             Stat.Of($"cannot_be_{kind switch { Kind.Ignite => "ignited", Kind.Chill => "chilled", Kind.Freeze => "frozen", _ => "shocked" }}"),
             Stat.Of($"base_cannot_be_{kind switch { Kind.Ignite => "ignited", Kind.Chill => "chilled", Kind.Freeze => "frozen", _ => "shocked" }}"),
             Stat.Of($"self_{Name(kind)}_duration_-%"),
-            Stat.Of($"avoid_{Name(kind)}_%"),
-            Stat.Of($"base_avoid_{Name(kind)}_%")))];
+            Stat.Of($"avoid_{Name(kind)}_%")))];
 
     static bool Immune(Kind kind, Func<uint, int> get)
     {
@@ -213,70 +210,12 @@ public sealed class PlayerElementalAilments
             || kind is Kind.Ignite or Kind.Shock && get(Stat.ImmuneToIgniteAndShock) != 0;
     }
 
-    static bool PanelAvoidSummed(Func<uint, int> get)
-    {
-        int all = get(Stat.AvoidAllElementalStatusPct);
-        if (all > 0)
-            return get(Stat.AvoidIgnitePct) >= get(Stat.BaseAvoidIgnitePct) + all
-                && get(Stat.AvoidChillPct) >= get(Stat.BaseAvoidChillPct) + all
-                && get(Stat.AvoidFreezePct) >= get(Stat.BaseAvoidFreezePct) + all
-                && get(Stat.AvoidShockPct) >= get(Stat.BaseAvoidShockPct) + all;
-        return get(Stat.BaseAvoidShockPct) != 0 && get(Stat.AvoidShockPct) >= get(Stat.BaseAvoidShockPct)
-            || get(Stat.BaseAvoidIgnitePct) != 0 && get(Stat.AvoidIgnitePct) >= get(Stat.BaseAvoidIgnitePct)
-            || get(Stat.BaseAvoidChillPct) != 0 && get(Stat.AvoidChillPct) >= get(Stat.BaseAvoidChillPct)
-            || get(Stat.BaseAvoidFreezePct) != 0 && get(Stat.AvoidFreezePct) >= get(Stat.BaseAvoidFreezePct);
-    }
-
-    /// <summary>Player's shock avoidance modifiers excluding generic Avoid Elemental Ailments (for Stormshroud).</summary>
-    public static int ShockAvoidanceModifier(Func<uint, int> get) =>
-        PanelAvoidSummed(get)
-            ? get(Stat.AvoidShockPct) - get(Stat.AvoidAllElementalStatusPct)
-            : get(Stat.AvoidShockPct) + get(Stat.BaseAvoidShockPct);
-
-    /// <summary>Elemental ailment avoidance granted by Ancestral Vision from spell suppression chance modifiers.</summary>
-    public static int TransferredSuppressionAvoidance(Func<uint, int> get, int? uncappedSuppressionOverride = null)
-    {
-        int pct = get(Stat.SpellSuppressionChanceModifiersApplyToAvoidAllElementalAilmentsAtPctValue);
-        if (pct <= 0) return 0;
-        int suppression = uncappedSuppressionOverride ?? (get(Stat.BaseSpellSuppressionChancePct)
-            + get(Stat.SpellSuppressionChancePct)
-            + get(Stat.BaseSpellSuppressionChance150PctOfValue) * 3 / 2);
-        return suppression > 0 ? (int)((long)suppression * pct / 100) : 0;
-    }
-
-    /// <summary>Total avoidance chance (0..100%) for <paramref name="kind"/>, including Stormshroud and Ancestral Vision.</summary>
-    public static int AvoidanceChance(Kind kind, Func<uint, int> get, int extraAvoidPct = 0)
-    {
-        var entry = KindStats[(int)kind];
-        int baseChance = PanelAvoidSummed(get)
-            ? get(entry.Avoid)
-            : get(entry.Avoid) + get(entry.BaseAvoid) + get(Stat.AvoidAllElementalStatusPct);
-        int stormshroud = kind != Kind.Shock && get(Stat.HasAvoidShockAsAvoidAllElementalAilments) != 0
-            ? Math.Max(0, ShockAvoidanceModifier(get))
-            : 0;
-        int ancestralVision = TransferredSuppressionAvoidance(get);
-        return (int)Math.Clamp((long)baseChance + stormshroud + ancestralVision + extraAvoidPct, 0, 100);
-    }
-
-    public void Reconcile(Func<uint, int> get, bool? bleeding = null, bool? poisoned = null)
+    public void Reconcile(Func<uint, int> get)
     {
         bool changed = false;
         lock (effects)
         {
             if (effects.RemoveAll(e => Immune(e.Kind, get)) > 0) changed = true;
-            double nextSelfChill = selfChillMagnitude;
-            if (bleeding is bool b)
-            {
-                bool self = get(Stat.ChilledWhileBleeding) != 0 && b
-                    || get(Stat.ChilledWhilePoisoned) != 0 && (poisoned ?? false);
-                nextSelfChill = self ? 10 : 0;
-            }
-            if (Immune(Kind.Chill, get)) nextSelfChill = 0;
-            if (nextSelfChill != selfChillMagnitude)
-            {
-                selfChillMagnitude = nextSelfChill;
-                changed = true;
-            }
             freezeEffect = Math.Max(0, 1 + get(Stat.BaseFrozenEffectOnSelfPlusPct) / 100.0);
             unaffectedByChill = get(Stat.UnaffectedByChill) != 0 || get(Stat.VirtualUnaffectedByChill) != 0;
             unaffectedByFreeze = get(Stat.UnaffectedByFreeze) != 0;
@@ -352,7 +291,7 @@ public sealed class PlayerElementalAilments
         if (kind == Kind.Ignite)
             seconds *= Math.Max(0, 1 + get(Stat.PantheonAbberathIgniteDurationOnSelfPlusPctFinal) / 100.0);
         if (magnitude <= 0 || seconds <= 0 || kind == Kind.Freeze && seconds < .3 || Immune(kind, get)
-            || RandomRolls.Chance(AvoidanceChance(kind, get, extraAvoidPct), 100, random)) return;
+            || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
         effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source));
         addedCounts[(int)kind]++;
         if (kind == Kind.Ignite) latestIgniteStart = now;

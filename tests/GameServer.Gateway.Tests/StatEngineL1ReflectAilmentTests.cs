@@ -40,20 +40,6 @@ public sealed class StatEngineL1ReflectAilmentTests
 
     void Ailment_avoidance_transfers_cursed_enemy_immunity_and_unaffected_by_damaging_ailments()
     {
-        // 1. Stormshroud + Ancestral Vision: table-driven avoidance chance across raw & PanelStats-summed inputs.
-        var avoidCases = new (string Name, Dictionary<uint, int> Stats, PlayerElementalAilments.Kind Kind, int Expected)[]
-        {
-            ("stormshroud raw base shock", new() { [Stat.BaseAvoidShockPct] = 60, [Stat.AvoidAllElementalStatusPct] = 20, [Stat.HasAvoidShockAsAvoidAllElementalAilments] = 1 }, PlayerElementalAilments.Kind.Ignite, 80),
-            ("stormshroud panel summed no double count", new() { [Stat.BaseAvoidShockPct] = 60, [Stat.AvoidAllElementalStatusPct] = 20, [Stat.AvoidShockPct] = 80, [Stat.AvoidIgnitePct] = 20, [Stat.AvoidChillPct] = 20, [Stat.AvoidFreezePct] = 20, [Stat.HasAvoidShockAsAvoidAllElementalAilments] = 1 }, PlayerElementalAilments.Kind.Ignite, 80),
-            ("stormshroud shock itself not doubled", new() { [Stat.BaseAvoidShockPct] = 60, [Stat.AvoidAllElementalStatusPct] = 20, [Stat.HasAvoidShockAsAvoidAllElementalAilments] = 1 }, PlayerElementalAilments.Kind.Shock, 80),
-            ("ancestral vision 50 pct suppression", new() { [Stat.BaseSpellSuppressionChancePct] = 100, [Stat.SpellSuppressionChanceModifiersApplyToAvoidAllElementalAilmentsAtPctValue] = 50 }, PlayerElementalAilments.Kind.Freeze, 50),
-            ("stormshroud + ancestral vision stack", new() { [Stat.BaseAvoidShockPct] = 50, [Stat.HasAvoidShockAsAvoidAllElementalAilments] = 1, [Stat.BaseSpellSuppressionChancePct] = 100, [Stat.SpellSuppressionChanceModifiersApplyToAvoidAllElementalAilmentsAtPctValue] = 50 }, PlayerElementalAilments.Kind.Chill, 100),
-        };
-        foreach (var c in avoidCases)
-        {
-            Assert.Equal(c.Expected, PlayerElementalAilments.AvoidanceChance(c.Kind, k => c.Stats.GetValueOrDefault(k)));
-        }
-
         // Verify Stormshroud + Ancestral Vision live application (both ordinary and alternate Scorch/Brittle) + Doedre's Tongue + Shadowed Blood.
         var clock = new TestClock { At = 10 };
         using var f = new TriggeredSummonTests.Fixture(clock);
@@ -82,12 +68,25 @@ public sealed class StatEngineL1ReflectAilmentTests
             Game.RecomputePoolsAndSpeed(player);
             player.PlayerLife = player.Pools.Life;
 
-            // Stormshroud (50% avoid shock) + Ancestral Vision (50% of 100% suppression = 50%) => 100% avoid all elemental ailments (ordinary & alternate).
-            overrides[Stat.BaseAvoidShockPct] = 50;
-            overrides[Stat.HasAvoidShockAsAvoidAllElementalAilments] = 1;
-            overrides[Stat.BaseSpellSuppressionChancePct] = 100;
+            // Both client aliases report the same capped suppression. Transfer the uncapped equipment value once.
+            overrides[Stat.BaseSpellSuppressionChancePct] = 120;
             overrides[Stat.SpellSuppressionChanceModifiersApplyToAvoidAllElementalAilmentsAtPctValue] = 50;
             Game.RecomputePoolsAndSpeed(player);
+            var vision = Game.CharacterPlayerStats(player);
+            Assert.Equal(100, vision[Stat.BaseSpellSuppressionChancePct]);
+            Assert.Equal(100, vision[Stat.SpellSuppressionChancePct]);
+            Assert.Equal(60, vision[Stat.AvoidFreezePct]);
+            Assert.Equal(60, vision[Stat.AvoidAllElementalStatusPct]);
+
+            // Stormshroud transfers only shock-specific avoidance. The existing shock row already includes it.
+            overrides[Stat.HasAvoidShockAsAvoidAllElementalAilments] = 1;
+            overrides[Stat.BaseAvoidShockPct] = 50;
+            overrides[Stat.BaseSpellSuppressionChancePct] = 100;
+            Game.RecomputePoolsAndSpeed(player);
+            var combined = Game.CharacterPlayerStats(player);
+            Assert.Equal(100, combined[Stat.AvoidShockPct]);
+            Assert.Equal(100, combined[Stat.AvoidIgnitePct]);
+            Assert.Equal(100, combined[Stat.AvoidAllElementalStatusPct]);
 
             var elemPacket = DamagePacket.Of(DamageType.Fire, 1200, 1200)
                 .Add(DamageType.Cold, new(1200, 1200))
