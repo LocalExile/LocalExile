@@ -577,13 +577,11 @@ internal static class DeepwaterLoot
                     $"0x02bb Allflame collection beam 0x{id:x}: lantern 0x{lantern.Id:x} to Sulphur 0x{node.Id:x}"))
                     await global::Game.SendWorldRecord(PlayerOf(member), id, InstanceProtocol.EnterWakeZone(id));
         }
-        var instance = player.Instance;
-        run.After(AreaTime(player) + CollectionBeamSeconds, async _ =>
+        // Through the members here by then (a connection may have been replaced by a same-instance reload).
+        run.After(AreaTime(player) + CollectionBeamSeconds, async ticking =>
         {
-            // Only the connections that were sent the beams, still here.
-            foreach (var member in members)
-                if (!member.Closed && !member.LeavingArea && member.Instance == instance)
-                    foreach (uint id in ids) await global::Game.SendWorldRemoval(PlayerOf(member), id);
+            foreach (var member in Members(ticking))
+                foreach (uint id in ids) await global::Game.SendWorldRemoval(PlayerOf(member), id);
         });
     }
 
@@ -665,8 +663,7 @@ internal static class DeepwaterLoot
                     await global::Game.SendWorldRecord(PlayerOf(member), thing.Id, InstanceProtocol.AnimationUpdate(thing.Id, 0, clip.Index, 1),
                         $"0x01b2 Allflame {thing.Kind} 0x{thing.Id:x} plays its open clip {clip.Index}");
             }
-            var opener = player;
-            var instance = player.Instance;
+            string opener = CharacterName(player);
             async Task Opened(Player ticking)
             {
                 uint was;
@@ -681,8 +678,8 @@ internal static class DeepwaterLoot
                     await global::Game.SendWorldRemoval(PlayerOf(member), was);
                     await Create(member, thing, thing.Id);
                 }
-                // The loot is the opener's (as before): none when they left within the clip.
-                if (!opener.Closed && !opener.LeavingArea && opener.Instance == instance) await Reward(module, opener, run, thing);
+                // The loot is the opener's, by character (a same-instance reload replaces the connection): none when they left.
+                if (Members(ticking).FirstOrDefault(m => CharacterName(m) == opener) is { } here) await Reward(module, here, run, thing);
             }
             if (open is { } played) run.After(arrivedAt + played.Seconds, Opened);
             else await Opened(player);

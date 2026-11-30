@@ -448,8 +448,12 @@ internal static class DeepwaterEncounters
             $"0x02bb BrinerotSpawnPoof at ({x}, {y})")) return;
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null);
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 0, 1), null);
-        global::Game.SendAfter(player, PoofSeconds, () => global::Game.SendWorldRemoval(player, id, null));
+        global::Game.SendAfter(player, PoofSeconds, () => RemoveEffect(player, id));
     }
+
+    /// <summary>Removes an area effect through whoever of the instance is still here (its maker may have left).</summary>
+    static Task RemoveEffect(Player maker, uint id) =>
+        DeepwaterLoot.Members(maker).FirstOrDefault() is { } member ? global::Game.SendWorldRemoval(member, id, null) : Task.CompletedTask;
 
     /// <summary>The encounter's guards (G: counts from world.db; rarity as the league's packs, magic and rare possible:
     /// 3.29.3's "rare monsters in specific Allflame encounters").</summary>
@@ -541,7 +545,7 @@ internal static class DeepwaterEncounters
             new BeamEffectObject(at.X, at.Y, crawler, e.X * BeamEffectObject.WorldPerCell, e.Y * BeamEffectObject.WorldPerCell, e.Id, row).Blob()),
             $"0x02bb DeepwaterCrawlerDeathBeam 0x{id:x} from crawler 0x{crawler:x} to the chest 0x{e.Id:x}")) return;
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null);
-        global::Game.SendAfter(player, DeathBeamSeconds, () => global::Game.SendWorldRemoval(player, id, null));
+        global::Game.SendAfter(player, DeathBeamSeconds, () => RemoveEffect(player, id));
     }
 
     // ---- tick ----
