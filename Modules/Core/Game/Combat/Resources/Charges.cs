@@ -68,7 +68,7 @@ public static partial class Game
         var facts = ChargeHitFacts(player, m, now);
         ChargesOf(player).Enqueue(new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
             skill, Killed: m.Dead || m.Life == 0, Primary: primary, Frozen: facts.Frozen, Bleeding: facts.Bleeding, Marked: facts.Marked,
-            SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned) { NoArmour = facts.NoArmour });
+            SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned) { NoArmour = facts.NoArmour, NoEvasion = facts.NoEvasion });
         CurseCharges(player, m, death: false, now);
         PlayerGrantsNearbyChargesLocked(player, kill: false, now);
     }
@@ -114,7 +114,7 @@ public static partial class Game
     }
 
     // The target's and the player's state at a hit, as the "on hit" charge rules read it.
-    internal static (bool Frozen, bool Bleeding, bool Marked, bool SelfBleeding, bool SelfPoisoned, bool NoArmour) ChargeHitFacts(
+    internal static (bool Frozen, bool Bleeding, bool Marked, bool SelfBleeding, bool SelfPoisoned, bool NoArmour, bool NoEvasion) ChargeHitFacts(
         Player player, SpawnedMonster m, double now)
     {
         bool marked = false;
@@ -123,7 +123,8 @@ public static partial class Game
             if (curse.Mark && curse.Caster == player.Id) { marked = true; break; }
         return (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0, m.Bleeds.Burning, marked,
             player.IncomingAilments.Bleeding(now), player.IncomingAilments.PoisonStacks(now) > 0,
-            m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0) == 0);
+            m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0) == 0,
+            m.Effects.Evasion(Monsters?.BaseEvasion(m.Variety, m.Level) ?? 0) <= 0);
     }
 
     // A hostile monster the player killed (MonsterKilled): its "on kill" gains, "on Killing a Frozen Enemy" too when the

@@ -196,6 +196,19 @@ public static partial class Game
                 && ground.Source.Active && ReferenceEquals(ground.Source.Player, owner) && GroundCoversPoint(ground, point));
         }
 
+        internal static bool OnChillingDamageGround(GameArea area, SpawnedMonster target, double now)
+        {
+            if (!DamageGroundsByArea.TryGetValue(area, out var state) || state.Grounds.Count == 0) return false;
+            long at = ProjectileRuntime.Time(now);
+            var atCell = Vector(target.Walk.Position(now));
+            foreach (var ground in state.Grounds)
+            {
+                if (ground.ChillStats is null || !ActiveDamageGround(ground) || ground.Start > at || at >= ground.End) continue;
+                if (GroundCoversPoint(ground, atCell)) return true;
+            }
+            return false;
+        }
+
         void ClearDamageGrounds()
         {
             if (damageGroundArea is not { } area) return;

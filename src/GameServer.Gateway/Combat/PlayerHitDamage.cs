@@ -82,6 +82,10 @@ public static class PlayerHitDamage
             if (physicalHistory)
                 increased += (double)physicalAttack + meleePhysical + additional.Physical
                     + (lifeLeech ? (double)get(Stat.PhysicalDamagePlusPctWhileLifeLeeching) : 0);
+            if (additional.Fire != 0 && (path.History & DamageTypeHistory.Fire) != 0) increased += additional.Fire;
+            if (additional.Cold != 0 && (path.History & DamageTypeHistory.Cold) != 0) increased += additional.Cold;
+            if (additional.Lightning != 0 && (path.History & DamageTypeHistory.Lightning) != 0) increased += additional.Lightning;
+            if (additional.Chaos != 0 && (path.History & DamageTypeHistory.Chaos) != 0) increased += additional.Chaos;
             if (!spell && !secondary)
                 increased += DamageStats.AttackStrengthBonus(get, melee, projectile, physicalHistory, wieldingWand, retaliation);
             if (additional.Typed is { } extra)
@@ -131,6 +135,8 @@ public static class PlayerHitDamage
             if ((path.History & DamageTypeHistory.Chaos) != 0
                 && get(Stat.OccultistChaosDamagePlusPctFinal) is var occultistChaos and not 0)
                 range = range.Scale(Math.Max(0, 1 + occultistChaos / 100.0));
+            if ((path.History & DamageTypeHistory.Chaos) != 0 && additional.ChaosMorePct != 0)
+                range = range.Scale(Math.Max(0, 1 + additional.ChaosMorePct / 100.0));
             if ((path.History & additional.MaximumMore.History) != 0 && additional.MaximumMore.Percent != 0)
                 range = range with { Max = Math.Max(range.Min,
                     range.Max * Math.Max(0, 100d + additional.MaximumMore.Percent) / 100d) };
@@ -201,4 +207,9 @@ public readonly record struct HitIncreases(int Physical = 0, int Elemental = 0,
     public int AdditionalMeleePhysicalMorePct { get; init; }
     public (DamageTypeHistory History, int Percent) MaximumMore { get; init; }
     public int AttackMorePct { get; init; }
+    public int Fire { get; init; }
+    public int Cold { get; init; }
+    public int Lightning { get; init; }
+    public int Chaos { get; init; }
+    public int ChaosMorePct { get; init; }
 }

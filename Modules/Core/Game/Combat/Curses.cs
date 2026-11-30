@@ -438,7 +438,7 @@ public static partial class Game
         {
             TemporalChainsOnSuccessfulHitLocked(player, target, now, hitStats,
                 hitStats.GetValueOrDefault(Stat.CurseOnHitPctTemporalChains), random);
-            ItemCursesOnHitLocked(player, target, hitStats, now, ownHit);
+            ItemCursesOnHitLocked(player, target, hitStats, now, ownHit, random);
         }
         if (ownHit) ApplySocketedHitHexesLocked(player, target, now, hitStats, random);
         bool markOnHit = ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;

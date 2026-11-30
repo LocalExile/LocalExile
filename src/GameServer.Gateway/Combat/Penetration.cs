@@ -43,7 +43,7 @@ public static class Penetration
         || HandDisplays.Contains(stat);
 
     /// <summary>The hit's penetration per damage type, in whole percents; <paramref name="ColdVsChilled"/> adds to cold
-    /// against a chilled target.</summary>
+    /// against a chilled target and <paramref name="FireVsBlinded"/> adds to fire against a blinded target.</summary>
     public readonly record struct PerType(int Fire, int Cold, int Lightning, int Chaos, int ColdVsChilled = 0)
     {
         public int FireVsBlinded { get; init; }
@@ -57,6 +57,10 @@ public static class Penetration
             DamageType.Chaos => Chaos,
             _ => 0,
         };
+
+        public PerType ResolveTarget(bool blinded) => FireVsBlinded != 0 && blinded
+            ? this with { Fire = (int)Math.Clamp((long)Fire + FireVsBlinded, int.MinValue, int.MaxValue), FireVsBlinded = 0 }
+            : this;
     }
 
     /// <summary>The penetration of one hit: the general stats on every hit, the attack-only ones added for an attack.

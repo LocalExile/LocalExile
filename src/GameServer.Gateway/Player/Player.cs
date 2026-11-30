@@ -766,10 +766,43 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         foreach (var key in sourceValues.Keys.Where(k => k.Source == source).ToList()) sourceValues.Remove(key);
         foreach (var key in sourceMarks.Keys.Where(k => k.Source == source).ToList()) sourceMarks.Remove(key);
+        presenceTimers?.Remove(source);
     }
     // Pride's more Physical Damage taken, ramped by the time this monster has stayed in the aura (EnemyDebuffsTick).
     public double PrideSince = double.NaN;
     public double PridePhysicalMore;
+    // Cumulative time rare/unique enemies have spent in each player's Presence (War of Attrition).
+    Dictionary<uint, (double EnteredAt, double Accumulated)>? presenceTimers;
+    public int PresenceSecondsAt(uint playerId, double now)
+    {
+        if (presenceTimers is null) return 0;
+        if (playerId != 0)
+            return presenceTimers.TryGetValue(playerId, out var t) ? ElapsedSeconds(t, now) : 0;
+        int max = 0;
+        foreach (var t in presenceTimers.Values)
+            max = Math.Max(max, ElapsedSeconds(t, now));
+        return max;
+    }
+    public void StepPresence(uint playerId, double now, bool inPresence)
+    {
+        if (playerId == 0) return;
+        if (presenceTimers is null)
+        {
+            if (!inPresence) return;
+            presenceTimers = [];
+        }
+        if (presenceTimers.TryGetValue(playerId, out var current))
+        {
+            bool wasIn = !double.IsNaN(current.EnteredAt);
+            if (wasIn == inPresence) return;
+            if (inPresence) presenceTimers[playerId] = (now, current.Accumulated);
+            else presenceTimers[playerId] = (double.NaN, current.Accumulated + Math.Max(0, now - current.EnteredAt));
+        }
+        else if (inPresence)
+            presenceTimers[playerId] = (now, 0);
+    }
+    static int ElapsedSeconds((double EnteredAt, double Accumulated) t, double now) =>
+        (int)Math.Floor(t.Accumulated + (double.IsNaN(t.EnteredAt) ? 0 : Math.Max(0, now - t.EnteredAt)));
     // Fleeing (MonsterFlee): from a hit's roll until its walk to the flee point ends; FleeTo is the point until the AI
     // orders that walk.
     public bool Fleeing;

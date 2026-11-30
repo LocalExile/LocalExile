@@ -386,7 +386,7 @@ public static class StatConditions
             "mana_recharge_rate_per_minute" when EquipmentCollectionId.IsMatch(statId)
                 => "base_mana_regeneration_rate_per_minute",
             "life_gain_per_target" => "base_life_gain_per_target",
-            "maximum_life_+" => "base_maximum_life",
+            "maximum_life_+" or "maximum_life" => "base_maximum_life",
             "damage_taken_+%" => "base_damage_taken_+%",
             "damage_taken_goes_to_mana_over_4_seconds_%" => "damage_taken_goes_to_mana_%",
             "your_ailments_deal_damage_faster_%" => "damaging_ailments_deal_damage_+%_faster",

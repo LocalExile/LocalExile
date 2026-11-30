@@ -235,9 +235,10 @@ public static partial class Game
     static DamagePacket ObserveFullLifeHitForIntimidate(Player player, IReadOnlyDictionary<uint, int> playerStats,
         SpawnedMonster monster, DamagePacket rolled)
     {
-        if (playerStats.GetValueOrDefault(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0
-            && monster is { Hostile: true, Dead: false, MaxLife: > 0 } && monster.Life >= monster.MaxLife
-            && !double.IsPositiveInfinity(monster.IntimidatedUntil))
+        if ((playerStats.GetValueOrDefault(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0
+                && !double.IsPositiveInfinity(monster.IntimidatedUntil)
+                || playerStats.GetValueOrDefault(Stat.CrushOnHitMsVsFullLifeEnemies) > 0)
+            && monster is { Hostile: true, Dead: false, MaxLife: > 0 } && monster.Life >= monster.MaxLife)
             FullLifeHitMarks.GetOrCreateValue(monster).MarkedAt = AreaTime(player);
         return rolled;
     }

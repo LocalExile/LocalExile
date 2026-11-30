@@ -13,6 +13,8 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public bool DoubleDamageToChilled { get; init; }
     public bool ZeroChaosResistance { get; init; }
     public bool IgnoreLightningResistance { get; init; }
+    public int DoubleDamageVsBleedingChance { get; init; }
+    int DoubleStrikeDoubleDamageVsBleedingChance { get; init; }
 
     public static HitRollModifiers From(Func<uint, int> get) => new(
         get(Stat.BaseExtraDamageRolls), get(Stat.BaseEnemyExtraDamageRolls),
@@ -27,6 +29,8 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         SappedDamagePct = get(Stat.SappedDamagePlusPctFinal),
         ZeroChaosResistance = get(Stat.ZeroChaosResistance) != 0,
         IgnoreLightningResistance = get(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0,
+        DoubleDamageVsBleedingChance = get(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies),
+        DoubleStrikeDoubleDamageVsBleedingChance = get(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies),
     };
 
     public int DebilitateDamagePct { get; init; }
@@ -37,7 +41,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     /// spell_echo_plus_chance_double_damage_%_final. A skill's guarantee, including the socketed trigger support,
     /// is independent of chance modifiers. Attribute-scaled skill stats use complete groups of ten.</summary>
     public HitRollModifiers ForSkill(Func<uint, int> skill, bool spell, bool finalRepeat = false, int intelligence = 0,
-        bool elementalSkill = false) => this with
+        bool elementalSkill = false, string? effectId = null) => this with
     {
         DamageExtraRolls = ActorScale.Saturate((long)DamageExtraRolls + skill(Stat.BaseExtraDamageRolls)),
         DoubleDamageChance = ActorScale.Saturate((long)DoubleDamageChance + skill(Stat.ChanceToDealDoubleDamagePct)
@@ -45,6 +49,12 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
             + (spell ? SpellDoubleDamageChance : 0)
             + (spell && finalRepeat ? skill(Stat.SpellEchoPlusChanceDoubleDamagePctFinal) : 0)),
         AlwaysDoubleDamage = AlwaysDoubleDamage || skill(Stat.AlwaysDealDoubleDamage) != 0,
+        DoubleDamageVsBleedingChance = ActorScale.Saturate((long)DoubleDamageVsBleedingChance
+            + skill(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies)
+            + (TargetStateModifiers.IsDoubleStrikeEffect(effectId)
+                ? (long)DoubleStrikeDoubleDamageVsBleedingChance
+                    + skill(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies)
+                : 0)),
         TripleDamageChance = ElementalTripleDamage && elementalSkill ? 100 : TripleDamageChance,
     };
 
@@ -92,6 +102,8 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         long extra = Game.HighImpactDoubleDamage(target, now);
         if (DoubleDamageToChilled && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
             extra += 100;
+        if (DoubleDamageVsBleedingChance > 0 && target.Bleeds.IgnitedAt(now))
+            extra += DoubleDamageVsBleedingChance;
         return extra > 0 ? WithExtraDoubleDamage(extra) : this;
     }
 

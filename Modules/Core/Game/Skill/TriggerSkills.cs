@@ -309,7 +309,8 @@ public static partial class Game
             support is { } trigger ? SkillsFor(player).CooldownMs(trigger.Gem.Effect, trigger.Gem.Level) : 0);
         long speedPct = (long)playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
             + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
-            + gem.Stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct);
+            + gem.Stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
+            + WardCooldownRecoveryPct(player, playerStats, gem.Stats);
         if (SkillsFor(player).IsSpell(gem.Effect))
             speedPct += (long)playerStats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct)
                 + gem.Stats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct);
@@ -332,12 +333,13 @@ public static partial class Game
         return ActorScale.Saturate(milliseconds);
     }
 
-    static double TriggerCooldownRate(IReadOnlyDictionary<uint, int> playerStats, SupportedGem gem) => Math.Max(0.01,
+    static double TriggerCooldownRate(Player player, IReadOnlyDictionary<uint, int> playerStats, SupportedGem gem) => Math.Max(0.01,
         1 + (GolemStat(playerStats, Stat.VirtualCooldownSpeedPlusPct)
             + GolemStat(playerStats, Stat.BaseSpellCooldownSpeedPlusPct)
             + GolemStat(gem.Stats, Stat.BaseSpellCooldownSpeedPlusPct)
             + GolemStat(gem.Stats, Stat.BaseCooldownSpeedPlusPct)
-            + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)) / 100.0);
+            + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)
+            + WardCooldownRecoveryPct(player, playerStats, gem.Stats)) / 100.0);
 
     public static void TriggerCraftedWeaponSpells(Player player, (int X, int Y) aim, double at)
     {
@@ -395,7 +397,7 @@ public static partial class Game
                 if (supportCdMs <= 0) supportCdMs = 4000;
                 int cdMs = TriggeredSpellCooldownMilliseconds(player, gem, supportCdMs);
 
-                double rate = TriggerCooldownRate(playerStats, gem);
+                double rate = TriggerCooldownRate(player, playerStats, gem);
                 bool Current() => state.Epoch == player.ProjectileEpoch && CurrentGameRules
                     && ReferenceEquals(state.Rules, CombatLifetime) && session.Active && !player.Paused
                     && player.PlayerLife > 0 && !player.LeavingArea && player.PendingTransfer is null

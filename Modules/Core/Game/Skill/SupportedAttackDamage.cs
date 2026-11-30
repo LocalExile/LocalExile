@@ -32,15 +32,22 @@ public static class SupportedAttackDamage
             Stat.Of($"attack_maximum_added_{t.ToString().ToLowerInvariant()}_damage_with_bow"),
             Stat.Of($"attack_maximum_added_{t.ToString().ToLowerInvariant()}_damage_with_bows")))];
 
+    static readonly uint[] WeaponScopedStats =
+    [
+        ColdPerDexterityMin, ColdPerDexterityMax, Stat.WeaponPhysicalDamagePctToAddAsEachElement,
+        Stat.HitsHaveCriticalStrikeMultiplerPlusPerMonsterPower, Stat.HitsHaveLeechPctIsInstantPerMonsterPower,
+        Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct, Stat.LocalHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance,
+        Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons, Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons,
+        Stat.MinimumAddedFireDamageToHitsVsBlindedEnemies, Stat.MaximumAddedFireDamageToHitsVsBlindedEnemies,
+    ];
+
     // These weapon-scoped stats belong to attacks by their source hand; base weapon construction reads the local packet.
     public static IReadOnlyDictionary<uint, int> WeaponSources(Item item, ModCatalog mods)
     {
         var sources = ItemModStats.Local(item, mods);
         var other = Game.PlainItemSum(item, mods);
-        foreach (uint name in new[] { ColdPerDexterityMin, ColdPerDexterityMax, Stat.WeaponPhysicalDamagePctToAddAsEachElement,
-            Stat.HitsHaveCriticalStrikeMultiplerPlusPerMonsterPower, Stat.HitsHaveLeechPctIsInstantPerMonsterPower,
-            Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct, Stat.LocalHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance })
-            if (other.TryGetValue(name, out int value)) sources[name] = value;
+        for (int i = 0; i < WeaponScopedStats.Length; i++)
+            if (other.TryGetValue(WeaponScopedStats[i], out int value)) sources[WeaponScopedStats[i]] = value;
         return sources.ToFrozenDictionary();
     }
 

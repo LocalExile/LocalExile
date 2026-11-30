@@ -307,7 +307,7 @@ public static partial class Game
 
     static int MonsterTakesMitigatedCore(SpawnedMonster m, DamagePacket mitigated, bool spell, double now,
         int additionalTakenPct, bool ignorePhysicalReduction, Random? random, int additionalElementalTakenPct = 0,
-        int overwhelmPhysicalReduction = 0, double? physicalAfterReduction = null)
+        int overwhelmPhysicalReduction = 0, double? physicalAfterReduction = null, bool cannotSuppress = false)
     {
         // The shrine aura's base_cannot_be_damaged (MonsterAuraEffect, temporary stats by name): the Divine shrine's
         // monsters cannot be damaged while it is unclaimed, as the row's own buff promises.
@@ -337,7 +337,7 @@ public static partial class Game
         double damage = (total - elementalDamage) * factor + elementalDamage * elementalFactor + withered
             + physicalTaken * factor * (physicalFactor - 1) + typed / 100.0 * elementalFactor
             + coldDamage * (coldFactor - elementalFactor);
-        if (spell && e[Stat.BaseSpellSuppressionChancePct] is int chance and > 0
+        if (!cannotSuppress && spell && e[Stat.BaseSpellSuppressionChancePct] is int chance and > 0
             && GameServer.Core.World.RandomRolls.Chance(chance, 100, random ?? Random.Shared))
         {
             int prevented = Math.Clamp(DamageModel.SpellSuppressionEffect + e[Stat.BaseSpellDamagePctSuppressed], 0, 100);
@@ -346,7 +346,7 @@ public static partial class Game
         return (int)Math.Round(damage);
     }
 
-    readonly record struct HitTakenRules(int General, int Elemental, bool IgnorePhysicalReduction);
+    internal readonly record struct HitTakenRules(int General, int Elemental, bool IgnorePhysicalReduction, int OverwhelmPhysicalReduction = 0);
 
     /// <summary>Computes the explicit chaos-damage portion of <paramref name="finalDamage"/> (after crits, suppression,
     /// and global multipliers, before physical Impale reflection) so <see cref="AbsorbMonsterEnergyShieldLocked"/> lets
@@ -365,6 +365,8 @@ public static partial class Game
         double physReduction = HitMitigation.PhysicalReduction(Monsters, m, physical,
             e.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
         if (rules.IgnorePhysicalReduction && physReduction > 0) physReduction = 0;
+        else if (rules.OverwhelmPhysicalReduction > 0 && physReduction > 0)
+            physReduction = Math.Max(0, physReduction - rules.OverwhelmPhysicalReduction);
         double physicalTaken = physical * Math.Max(0, 1 - physReduction / 100.0)
             * (1 + MaimedPhysicalTaken(m, now) / 100.0);
         double total = mitigated.MinTotal - physical + physicalTaken;
@@ -442,6 +444,8 @@ public static partial class Game
         double physReduction = HitMitigation.PhysicalReduction(Monsters, m, mitigated[DamageType.Physical].Min,
             effects.PhysicalReduction - CrushReduction(m, now), MonsterArmourEnabled);
         if (rules.IgnorePhysicalReduction && physReduction > 0) physReduction = 0;
+        else if (rules.OverwhelmPhysicalReduction > 0 && physReduction > 0)
+            physReduction = Math.Max(0, physReduction - rules.OverwhelmPhysicalReduction);
         var (common, elemental, chaos, cold) = HitTakenFactors(m, spell, now, rules.General,
             rules.Elemental, !mitigated[DamageType.Chaos].IsZero, !mitigated[DamageType.Cold].IsZero);
         double physical = common * PhysicalHitTakenFactor(m, effects, now) * Math.Max(0, 1 - physReduction / 100.0)
@@ -485,11 +489,13 @@ public static partial class Game
     /// to both attack and spell block, <see cref="Stat.GlobalReduceEnemyBlockPct"/> reduces attack block without
     /// double-counting shared dictionaries, and a blocked supported hit applies Overpowered.</summary>
     public static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now = 0,
-        IReadOnlyDictionary<uint, int>? skill = null, IReadOnlyDictionary<uint, int>? attacker = null) => MonsterBlocks(m, random, spell, now, skill, attacker, projectile: false);
+        IReadOnlyDictionary<uint, int>? skill = null, IReadOnlyDictionary<uint, int>? attacker = null, uint playerId = 0) =>
+        MonsterBlocks(m, random, spell, now, skill, attacker, projectile: false, playerId: playerId);
 
     static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now,
-        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? attacker, bool projectile)
+        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? attacker, bool projectile, uint playerId = 0)
     {
+        if (TargetStateModifiers.CannotBeBlockedOrSuppressed(m, now, playerId, attacker, skill)) return false;
         var effects = m.Effects;
         int baseChance = spell ? effects.SpellBlockChance : effects.BlockChance;
         if (projectile && ChargeProjectileBlocks.TryGetValue(m, out var charge) && now < charge.Until)
