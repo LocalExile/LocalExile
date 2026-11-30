@@ -2972,7 +2972,7 @@ public static partial class Game
         // Storm Call sets a marker at every landing (each repeat and cascade area) that strikes later (StormCall.cs).
         bool stormCall = IsStormCall(SkillsFor(player).EffectId(gem.Effect));
         var timedAreaCast = TimedAreaSpellEffect(SkillsFor(player).EffectId(gem.Effect)) ? CastMs(player, gem.Effect, skillId) : null;
-        var firestorm = IsFirestorm(player, gem.Effect) && CastMs(player, gem.Effect, skillId) is int stormCast
+        var fallingStorm = IsFallingStorm(player, gem.Effect) && CastMs(player, gem.Effect, skillId) is int stormCast
             ? (Session: ProjectilesFor(player), Cast: stormCast) : ((ProjectileSession Session, int Cast)?)null;
         bool CanReleaseTimedSpell() => cooldownUse?.Current(player) ?? (actionToken is null || player.ActionCount == actionToken);
         if (doubleStrikePairs is { } pairs) return PlayDoubleStrikePairs(pairs);
@@ -3096,12 +3096,12 @@ public static partial class Game
                     session.ScheduleTimedAreaSpell(gem, area, 0, windup, sequence, CanReleaseTimedSpell, criticalRoll, sacrifice, more, repeat);
                 continue;
             }
-            if (firestorm is { } storm)
+            if (fallingStorm is { } storm)
             {
                 double windup = sealDelay + storm.Cast / 1000d
                     * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
                 foreach (var area in cascadeAreas.Prepend(to))
-                    storm.Session.ScheduleFirestorm(gem, area, windup, CanReleaseTimedSpell, sacrifice, criticalRoll, repeat, more);
+                    storm.Session.ScheduleFallingStorm(gem, area, windup, CanReleaseTimedSpell, sacrifice, criticalRoll, repeat, more);
                 continue;
             }
             if (stormCall)

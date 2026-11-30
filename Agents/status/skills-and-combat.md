@@ -5,6 +5,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- The Whispering Ice grants Icestorm. Intelligence scales its cold damage and duration. Impacts create chilled ground,
+  and a ninth storm replaces the oldest. Spell totems, traps and mines deliver the same storm.
+- Gifts from Above and Replica Gifts from Above trigger level 10 Consecrate at the player's position on an enemy critical hit, with a shared five-second base cooldown.
+- The Rippling Thoughts and The Surging Thoughts trigger Storm Cascade on attack use. The six lightning bursts
+  share a 250 ms base cooldown when both swords are equipped.
 - The Queen's Hunger triggers Bone, Flesh and Spirit Offering in sequence at five-second intervals. Offerings
   from the armour affect both the wearer and their minions.
 - Relic of the Pact grants Blood Sacrament. It reserves Life in stages while channelled and releases a physical nova whose radius and damage scale with the Life reserved.
