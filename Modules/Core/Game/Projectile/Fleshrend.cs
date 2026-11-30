@@ -124,6 +124,7 @@ public static partial class Game
                 : baseCount + Get(Stat.NumberOfAdditionalProjectiles) + Get(Stat.SpellsNumberOfAdditionalProjectiles);
         }
         if (Get(Stat.MaximumNumberOfProjectilesToFireIs1) != 0) count = Math.Min(1, count);
+        if (Get(Stat.MinimumNumberOfProjectilesToFireIs1) != 0) count = Math.Max(1, count);
 
         int baseSpeed = SkillsFor(player).Projectile("Metadata/Projectiles/Fleshrend")?.Speed ?? 500;
         double speed = ProjectileSpeed.CellsPerSecond(baseSpeed, Character, Own);

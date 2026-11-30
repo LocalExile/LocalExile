@@ -58,7 +58,6 @@ public static partial class Game
                     && before.TryGetValue(c.Id, out var prev)
                     && c.X == prev.X && c.Y == prev.Y
                     && c.Item.Components.Contains("Charges")
-                    && c.Item.Charges != prev.Item.Charges
                     && (c.Item with { Charges = prev.Item.Charges }) == prev.Item);
             if (chargesOnly)
             {
@@ -98,11 +97,13 @@ public static partial class Game
         {
             if (still is not null && !still()) return null;
             bool enough = false;
+            var spendStats = CharacterPlayerStats(player);
             var done = items.Change(PlayerInventories.Flask, flask.Id, i =>
             {
-                var after = Flasks.Spend(i, charges);
-                enough = after is not null;
-                return after ?? i;
+                if (i.Charges < charges.ChargesPerUse) return i;
+                enough = true;
+                bool consume = FlaskCharges.ShouldConsumeCharges(spendStats.GetValueOrDefault, AreaRng(player));
+                return Flasks.Spend(i, charges, consume) ?? i;
             });
             if (!enough || done is null) return null;
             spent = done;

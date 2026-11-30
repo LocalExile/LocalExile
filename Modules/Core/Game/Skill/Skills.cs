@@ -856,7 +856,8 @@ public static partial class Game
                 && own.GetValueOrDefault(Stat.TriggeredByPyreSupport) == 0
                 && supported.WornGrant is not { EffectId: GoreShockwaveEffect }
                 && own.GetValueOrDefault(Stat.TriggeredByDivineCry) == 0
-                && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(supported) is not null)
+                && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(supported) is not null
+                || SupportWeaponDisabledReason(player, effect, own) is not null)
                 stats[OwnAuraRestriction.SkillDisabled] = 1;
             // These display aliases use the same raw snapshot as the character derivation. Apply them after
             // runtime radius calculations so an already-derived selected AoE alias cannot count its base twice.
@@ -1533,10 +1534,23 @@ public static partial class Game
             return "Spellslinger requires a linked spell";
         if (SkillsFor(player).EffectId(effect) == ManaInfusedStaffEffect && player.Pools.Mana == 0)
             return "Mana-Infused Staff requires mana to reserve";
-        if ((ActorSkillInstanceDisabled(player, effect, skillId) ?? WeaponRestricted(player, effect)
+        if ((SupportWeaponDisabledReason(player, effect, gem.Stats)
+                ?? ActorSkillInstanceDisabled(player, effect, skillId) ?? WeaponRestricted(player, effect)
                 ?? GemRequirementsUnmet(player, gem.SourceGem)) is { } disabled)
             return disabled;
         return SkillsFor(player).EffectId(effect) is { } effectId ? ProjectileDefinition(effectId)?.Unavailable?.Invoke(player) : null;
+    }
+
+    static string? SupportWeaponDisabledReason(Player player, int effect, IReadOnlyDictionary<uint, int> own)
+    {
+        if (own.GetValueOrDefault(Stat.DisableSkillIfMeleeAttack) != 0
+            && SkillsFor(player).IsAttack(effect)
+            && (SkillsFor(player).IsMelee(effect) || WeaponProfileFor(player, activeSet: true).Melee))
+            return "supported attack skills cannot be used with melee weapons";
+        if (own.GetValueOrDefault(Stat.DisableSkillIfWeaponNotBow) != 0
+            && !WeaponProfileFor(player, activeSet: true).Bow)
+            return "this skill requires a bow";
+        return null;
     }
 
     static string? TravelSkillsExceptDashDisabled(Player player, int effect, ushort skillId)

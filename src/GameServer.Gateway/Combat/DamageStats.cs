@@ -141,6 +141,8 @@ public static class DamageStats
             Stat.AttackMaximumAddedPhysicalDamagePerLevel, Stat.Level, 1),
         (DamageType.Chaos, Stat.MinAttackAddedChaosDamagePer100Mana,
             Stat.MaxAttackAddedChaosDamagePer100Mana, Stat.MaximumMana, 100),
+        (DamageType.Physical, Stat.AttackMinimumAddedPhysicalDamagePer10Rage,
+            Stat.AttackMaximumAddedPhysicalDamagePer10Rage, Stat.EffectiveRageForPerRageEffects, 10),
     ];
 
     public static readonly (DamageType Type, uint Minimum, uint Maximum, uint Attribute, int Per)[]
@@ -217,10 +219,16 @@ public static class DamageStats
             // The charm's "Adds X to Y Physical Damage if you've dealt a Critical Strike Recently" is a global physical
             // added range whose id keeps its condition, so StatConditions leaves it under that id.
             if (type == DamageType.Physical)
+            {
                 range = range.Add(new DamageRange(get(Stat.Of("minimum_added_physical_damage")),
                     get(Stat.Of("maximum_added_physical_damage"))))
                     .Add(new DamageRange(get(Stat.MinimumAddedPhysicalDamageIfHaveCritRecently),
                         get(Stat.MaximumAddedPhysicalDamageIfHaveCritRecently)));
+                if (!spell && get(Stat.CurrentRage) >= 10)
+                    range = range.Add(new DamageRange(
+                        get(Stat.AttackMinimumAddedPhysicalDamageWithAtLeast10Rage),
+                        get(Stat.AttackMaximumAddedPhysicalDamageWithAtLeast10Rage)));
+            }
             range = range.Add(AttributeAdded(get, type, spell));
             if (!spell && type == DamageType.Lightning)
             {

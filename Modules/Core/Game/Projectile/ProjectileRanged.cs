@@ -146,7 +146,8 @@ public static partial class Game
                     projectileAttack: true),
                 PoisonSettingsFrom(blindedRows, "main_hand", Get, sourceWeapon.LocalSources,
                     projectileAttack: true)),
-            MaimChance = Get(Stat.ProjectileAttacksChanceToMaimOnHitPctIfYouHaveBeastMinion),
+            MaimChance = ActorScale.Saturate((long)Get(Stat.ProjectileAttacksChanceToMaimOnHitPctIfYouHaveBeastMinion)
+                + (Get(Stat.KeystoneBarbedTips) != 0 ? 100 : 0)),
             CriticalRoll = criticalRoll, Leech = captured.Leech, WeaponLocal = sourceWeapon.LocalSources,
             OffHandWeapon = hand == AttackHand.Off,
             AccuracyMoreUnique = player.Pools.AccuracyMoreVsUniquePct, AccuracyMoreClose = player.Pools.AccuracyMoreInCloseRangePct,
