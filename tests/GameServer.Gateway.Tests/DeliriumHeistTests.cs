@@ -753,10 +753,7 @@ public class DeliriumHeistTests
         DeliriumModule.LoadData();
 
         var noGems = new HashSet<int>();
-        var stackableIncubator = Program.Items.Find("Metadata/Items/Currency/CurrencyIncubationEssenceStackable")!;
-        Assert.Equal("IncubatorStackable", stackableIncubator.Class);
-        Assert.True(DeliriumModule.Eligible(22, stackableIncubator, noGems));
-        Assert.DoesNotContain(Program.Items.All, t => t.Class == "Incubator" && DeliriumModule.Eligible(22, t, noGems));
+        Assert.DoesNotContain(Program.Items.All, t => DeliriumModule.Eligible(22, t, noGems));
 
         var beachHash = AreaTransitionCatalog.HashOf("MapWorldsBeach")!.Value;
         var deliriousStats = new Dictionary<uint, int>
@@ -794,7 +791,11 @@ public class DeliriumHeistTests
             Assert.Null(encounter.EntryObject(player));
             Assert.True(state.Wave.NeverDissipates);
             Assert.True(state.IsCellInFog(999, 999));
-            Assert.Equal([0, 22], state.Rewards);
+            Assert.Equal(2, state.Rewards.Length);
+            Assert.Equal(0, state.Rewards[0]);
+            Assert.NotEqual(0, state.Rewards[1]);
+            Assert.DoesNotContain(state.Rewards[1], new[] { 7, 15, 22 });
+            Assert.Empty(DeliriumModule.RollMirrorRewards(player, 80, [22], [1], 0));
 
             await encounter.OnPlayerEntered(player);
             ushort fogRow = AfflictionRuleset.FogEnvironmentRow!.Value;

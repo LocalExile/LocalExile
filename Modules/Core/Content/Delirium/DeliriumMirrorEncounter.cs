@@ -314,6 +314,14 @@ public sealed class DeliriumMirrorEncounter
                         if (val > 0 && val - 1 <= byte.MaxValue)
                             rewards.Add(val - 1);
                     }
+                    // Old enchanted maps can still name retired Abyss, fossil, or Legion reward kinds.
+                    // Give those slots an available reward without changing the other enchantments.
+                    for (int i = 0; i < rewards.Count; i++)
+                    {
+                        if (rewards[i] is not (7 or 15 or 22)) continue;
+                        var pool = MirrorRewardPool.Where(kind => !rewards.Contains(kind)).ToArray();
+                        rewards[i] = pool[rng.Next(pool.Length)];
+                    }
                     int depthPercent = Math.Clamp(stats.GetValueOrDefault(Stat.MapEndgameFogDepth), 20, 100);
                     if (rewards.Count == 0)
                     {
