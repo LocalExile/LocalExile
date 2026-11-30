@@ -48,6 +48,7 @@ public static class UltimatumTables
                 r.IntOrNull("PreviousTier"), r.Ints("Types"), r.Ints("TypesFiltered"), r.Ints("TypesExtra")))];
         // Only choices with a complete executor enter the offered pool.
         MonsterChoices = [.. Modifiers.Where(m => m.Id.StartsWith("Monster", StringComparison.Ordinal)
+            && m.Id != "MonsterBuffAcceleratingSpeed" // Its three speed values are timed caps, not flat spawn bonuses.
             && m.Mods.Count > 0 && m.Mods.All(row => Items.Mods.Row(row) is { } mod
                 && mod.Stats.All(s => MonsterModCatalog.Modelled.Contains(s.Id) || s.Id == Stat.Of("resist_all_%"))))];
         Monsters = [.. ClientTables.TableOrEmpty("MonsterVarieties")

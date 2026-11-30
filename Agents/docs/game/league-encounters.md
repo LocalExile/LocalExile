@@ -77,6 +77,7 @@ and crash the displayed modifier list at `0x1416e8d1f`. Counts alone do not veri
 Retained saves use hashes and project them to rows only at the wire boundary.
 The numeric choices include wave life/damage rows; Lethal Rare Monsters adds two affixes.
 The resistance choice projects the legacy `resist_all_%` into the monster combat model's elemental resistance stat.
+Escalating Monster Speed stays outside the offer pool until monsters can gain speed with time spent alive.
 
 Survival advances on the instance clock; clearing a wave does not complete it. Survival and circles refill below
 half capacity and retire living trial monsters at completion. Circles keep separate progress while unoccupied and

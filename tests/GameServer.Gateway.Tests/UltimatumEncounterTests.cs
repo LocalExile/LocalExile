@@ -15,7 +15,8 @@ public sealed class UltimatumEncounterTests
         using var fixture = new TriggeredSummonTests.Fixture();
         UltimatumTables.LoadData();
         Assert.NotEmpty(UltimatumTables.Monsters);
-        Assert.True(UltimatumTables.MonsterChoices.Count >= 10);
+        Assert.True(UltimatumTables.MonsterChoices.Count >= 3);
+        Assert.DoesNotContain(UltimatumTables.Choices, m => m.Id == "MonsterBuffAcceleratingSpeed");
         var runes = UltimatumTables.Choices.Where(m => UltimatumTables.LightningRune(m.Hash) is not null)
             .OrderBy(m => m.Row).ToArray();
         var offers = UltimatumTables.Offers([runes[2].Hash], seed: 21, wave: 3);
@@ -26,6 +27,7 @@ public sealed class UltimatumEncounterTests
         var capture = UltimatumTables.Encounters.Single(e => e.Id == "CaptureVaal");
         var impurity = UltimatumTables.Choices.Single(m => m.Id == "PlayerDebuffMinusMaxElementalResistances");
         var circleChoices = UltimatumTables.EligibleChoices(capture.Row, faridun: false).ToHashSet();
+        Assert.True(circleChoices.Count(m => m.Previous is null) >= 10);
         Assert.DoesNotContain(impurity, circleChoices);
         Assert.DoesNotContain(runes[0], circleChoices);
         Assert.Contains(impurity, UltimatumTables.EligibleChoices(capture.Row, faridun: true));
