@@ -531,11 +531,13 @@ public sealed partial class DeepwaterModule
         if (state.Armed is null)
         {
             module.Log($"{modPlayer.Character} <= 0x0024 the deck's Bathysphere 0x{state.Portal:x}: no chart run is armed");
+            await DeepwaterLoot.EndAction(player);
             return true;
         }
         if (state.PortalOpenAt > 0)
         {
             module.Log($"{modPlayer.Character} <= 0x0024 the deck's Bathysphere 0x{state.Portal:x}: still opening");
+            await DeepwaterLoot.EndAction(player);
             return true;
         }
         if (!await WorldOf(player).WalkUpTo(state.PortalAt.X, state.PortalAt.Y, state.PortalReach, at)) return true;

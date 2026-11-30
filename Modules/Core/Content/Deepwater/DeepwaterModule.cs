@@ -324,6 +324,12 @@ public sealed partial class DeepwaterModule : IModule
             DeepwaterProgression.ForgetQuestPickups(player);
             DeepwaterLanterns.ForgetAuto(player);
             var state = _states.GetOrCreateValue(PlayerOf(player));
+            // The owner left with a run armed: the others' Bathysphere closes (the chart comes back at the next entry).
+            if (state.Armed is not null)
+            {
+                (state.Armed, state.ArmedPlan, state.PortalOpenAt) = (null, null, 0);
+                await SetPortalReady(player, 0);
+            }
             if (player.PendingTransfer is { } transfer)
                 state.SameInstanceReload = !transfer.New
                     && transfer.Area == player.Layout.Hash
