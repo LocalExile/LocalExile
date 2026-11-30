@@ -4697,6 +4697,9 @@ public static partial class Game
         int extraArcRolls = 0;
         AreaSkillDamageProfile sweepProfile = default!;
         AreaSkillDamageProfile? blindedProfile = null;
+        DamagePacket? alternateBurningHit = null, alternateBlindedBurningHit = null;
+        bool initiallyBurning = false;
+        int burningMain = 0, burningOff = 0;
         SpiderDamageSource? sweepSpider = null, sweepOffSpider = null;
         double mainHandMore = 1, dualWieldMore = 1;
         int sweepMultiplier = 0;
@@ -4883,13 +4886,31 @@ public static partial class Game
                             totalExertWarcries, seismicExerted, ancestralTargets > 0);
                         long additionalIncreased = PlayerHitDamage.VsBlindedDamageStat is var key
                             ? (long)playerStats.GetValueOrDefault(key) + admittedGem.Stats.GetValueOrDefault(key) : 0;
-                        AreaSkillDamageProfile Profile(long increased)
+                        DamagePacket Hit(long increased, bool? burning = null)
                         {
-                            var hit = shield is not null ? SupportedHitFrom(capturedInputs, suppress: true, additionalIncreased: increased)
-                                : SupportedSwingHit(player, skillId, hand, w => SupportedHitFrom(w is not null && offInputs is not null
-                                    ? offInputs : capturedInputs, suppress: true, additionalIncreased: increased));
+                            DamagePacket HandHit(SupportedHitInputs inputs) => SupportedHitFrom(
+                                burning is bool active ? inputs with
+                                { BurningWeaponMeleeBonus = active ? inputs.BurningWeaponMeleeModifier : 0 } : inputs,
+                                suppress: true, additionalIncreased: increased);
+                            var hit = shield is not null ? HandHit(capturedInputs)
+                                : SupportedSwingHit(player, skillId, hand, w => HandHit(w is not null && offInputs is not null
+                                    ? offInputs : capturedInputs));
                             if (ruthless.HitMore != 1) hit = hit.Scale(ruthless.HitMore);
                             if (scaledBlastChaos > 0) hit = hit.Add(DamageType.Chaos, new(scaledBlastChaos, scaledBlastChaos));
+                            return hit;
+                        }
+                        burningMain = capturedInputs.BurningWeaponMeleeModifier;
+                        burningOff = offInputs?.BurningWeaponMeleeModifier ?? 0;
+                        if (burningMain != 0 || burningOff != 0)
+                        {
+                            initiallyBurning = capturedInputs.BurningWeaponMeleeBonus != 0 || (offInputs?.BurningWeaponMeleeBonus ?? 0) != 0;
+                            alternateBurningHit = Hit(exertedIncreased, !initiallyBurning);
+                            if (additionalIncreased != 0)
+                                alternateBlindedBurningHit = Hit(exertedIncreased + additionalIncreased, !initiallyBurning);
+                        }
+                        AreaSkillDamageProfile Profile(long increased)
+                        {
+                            var hit = Hit(increased);
                             var (handMain, handDual) = !spell && shield is null
                                 ? HandDamageMore(player, admittedGem.Stats) : (1d, 1d);
                             if (hand == AttackHand.Off) handMain = 1;
@@ -4981,9 +5002,13 @@ public static partial class Game
                                 offHand: hand == AttackHand.Off, otherWeapon: offInputs is not null ? bothOff?.LocalSources : null);
                     }
                     // The target's condition is chosen before accuracy, crit RNG, on-hit hooks and the hit's own Blind.
-                    var profile = Blinded(player, id) && blindedProfile is not null
-                        ? blindedProfile : sweepProfile;
+                    bool useBlindedProfile = blindedProfile is not null && Blinded(player, id);
+                    var profile = useBlindedProfile ? blindedProfile! : sweepProfile;
                     double hitAt = ProjectileWorldTime(player);
+                    // Both hit variants use the admitted hand. Contacts can straddle a change in burning state.
+                    bool burningChanged = alternateBurningHit is not null && PlayerBurningAt(player, hitAt) != initiallyBurning;
+                    if (burningChanged)
+                        profile = profile with { Hit = useBlindedProfile ? alternateBlindedBurningHit! : alternateBurningHit! };
                     var addedPhysical = PoachersAddedPhysical(m, hitAt).Add(MasterOfMetalAddedPhysical(playerStats, m));
                     var immolateFire = sweepSpider is not null
                         ? ImmolateAddedFire(player, sweepSpider.Stats, m, hitAt) : default;
@@ -4991,6 +5016,8 @@ public static partial class Game
                     {
                         var effectiveSpider = immolateFire.IsZero ? spider
                             : spider with { Raw = spider.Raw.Add(DamageType.Fire, immolateFire.Scale(spider.AddedDamageEffectiveness)) };
+                        if (burningChanged)
+                            effectiveSpider = effectiveSpider with { BurningWeaponMeleeBonus = initiallyBurning ? 0 : burningMain };
                         int webs = m.SpiderWebs.Count(hitAt);
                         bool maimed = m.MaimedUntil > hitAt, lowLife = EnemyOnLowLife(m);
                         bool targetIgnited = m.Ignites.IgnitedAt(hitAt), bleeding = m.Bleeds.IgnitedAt(hitAt);
@@ -5007,6 +5034,8 @@ public static partial class Game
                         {
                             var effectiveOff = immolateFire.IsZero ? off
                                 : off with { Raw = off.Raw.Add(DamageType.Fire, immolateFire.Scale(off.AddedDamageEffectiveness)) };
+                            if (burningChanged)
+                                effectiveOff = effectiveOff with { BurningWeaponMeleeBonus = initiallyBurning ? 0 : burningOff };
                             offWoven = SpiderDamageProfile(effectiveOff, webs, blinded, targetIgnited, bleeding,
                                 lowLife, maimed, close, ContactDamage(player, m, hitAt, off.Stats, off.Local)
                                     with { AddedPhysical = addedPhysical });

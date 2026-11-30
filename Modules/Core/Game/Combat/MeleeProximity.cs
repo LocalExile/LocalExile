@@ -10,15 +10,20 @@ public static partial class Game
     static readonly uint[] MeleeProximityStats = [Stat.SlayerDamagePlusPctFinalFromDistance,
         Stat.SupportSlashingDamagePlusPctFinalFromDistance, Stat.ShieldCrushDamagePlusPctFinalFromDistance];
 
+    static int BurningWeaponMeleeModifier(SkillCatalog.Unarmed weapon) =>
+        weapon.LocalSources?.GetValueOrDefault(Stat.GhostCutlassMeleeDamagePlusPctFinalWhileBurning) ?? 0;
+
     static int BurningWeaponMeleeBonus(Player player, SkillCatalog.Unarmed weapon, double now)
     {
-        if (weapon.LocalSources?.GetValueOrDefault(Stat.GhostCutlassMeleeDamagePlusPctFinalWhileBurning) is not int bonus
-            || bonus == 0) return 0;
-        return player.OnBurningGround
+        int bonus = BurningWeaponMeleeModifier(weapon);
+        return bonus != 0 && PlayerBurningAt(player, now) ? bonus : 0;
+    }
+
+    static bool PlayerBurningAt(Player player, double now) =>
+        player.OnBurningGround
             || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) > 0
             || player.RighteousFire is { } rf && RighteousFireOwnerCurrentLocked(player, rf)
-            || FlameTouchedActive(player) || HerEmbraceOf(player).Until > now ? bonus : 0;
-    }
+            || FlameTouchedActive(player) || HerEmbraceOf(player).Until > now;
 
     public static double MeleeProximityMore(Func<uint, int> get, double distance)
     {
