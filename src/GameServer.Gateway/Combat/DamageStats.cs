@@ -30,6 +30,10 @@ public static class DamageStats
             ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1)
         * EssenceLowLifeMore(get);
 
+    /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>).</summary>
+    public static double GlobalDamageIncrease(Func<uint, int> get) =>
+        (double)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct);
+
     /// <summary>Additive increased spell damage, including Iron Will's Strength bonus when active.</summary>
     public static double SpellIncrease(Func<uint, int> get) =>
         (double)get(Stat.SpellDamagePlusPct) + (get(Stat.StrongCasting) != 0 ? StrengthDamageBonus(get) : 0);
@@ -73,7 +77,7 @@ public static class DamageStats
     /// (<paramref name="wieldingWand"/> and <paramref name="retaliation"/> select Arcane Might's conditional grants).</summary>
     public static double AttackIncrease(Func<uint, int> get, DamageType type, bool melee,
         bool area = false, bool projectile = false, bool wieldingWand = false, bool retaliation = false) =>
-        (double)get(Stat.DamagePlusPct) + get(Stat.AttackDamagePlusPct) + get(Stat.Of($"{type.ToString().ToLowerInvariant()}_damage_+%"))
+        GlobalDamageIncrease(get) + get(Stat.AttackDamagePlusPct) + get(Stat.Of($"{type.ToString().ToLowerInvariant()}_damage_+%"))
         + (DamageTypes.IsElemental(type)
             ? (double)get(Stat.ElementalDamagePlusPct) + get(Stat.ElementalDamageWithAttackSkillsPlusPct)
                 + get(type switch
@@ -141,6 +145,8 @@ public static class DamageStats
             Stat.AttackMaximumAddedPhysicalDamagePerLevel, Stat.Level, 1),
         (DamageType.Chaos, Stat.MinAttackAddedChaosDamagePer100Mana,
             Stat.MaxAttackAddedChaosDamagePer100Mana, Stat.MaximumMana, 100),
+        (DamageType.Physical, Stat.AttackMinimumAddedPhysicalDamagePer10Rage,
+            Stat.AttackMaximumAddedPhysicalDamagePer10Rage, Stat.EffectiveRageForPerRageEffects, 10),
     ];
 
     public static readonly (DamageType Type, uint Minimum, uint Maximum, uint Attribute, int Per)[]
@@ -217,10 +223,16 @@ public static class DamageStats
             // The charm's "Adds X to Y Physical Damage if you've dealt a Critical Strike Recently" is a global physical
             // added range whose id keeps its condition, so StatConditions leaves it under that id.
             if (type == DamageType.Physical)
+            {
                 range = range.Add(new DamageRange(get(Stat.Of("minimum_added_physical_damage")),
                     get(Stat.Of("maximum_added_physical_damage"))))
                     .Add(new DamageRange(get(Stat.MinimumAddedPhysicalDamageIfHaveCritRecently),
                         get(Stat.MaximumAddedPhysicalDamageIfHaveCritRecently)));
+                if (!spell && get(Stat.CurrentRage) >= 10)
+                    range = range.Add(new DamageRange(
+                        get(Stat.AttackMinimumAddedPhysicalDamageWithAtLeast10Rage),
+                        get(Stat.AttackMaximumAddedPhysicalDamageWithAtLeast10Rage)));
+            }
             range = range.Add(AttributeAdded(get, type, spell));
             if (!spell && type == DamageType.Lightning)
             {

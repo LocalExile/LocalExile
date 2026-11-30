@@ -97,6 +97,8 @@ public static partial class Game
             || hit.Life * 100L > m.MaxLife * (long)threshold || m.Mods.Effects[Stat.ImmuneToCullingStrike] != 0) return Complete(hit);
         m.Life = hit.Life;
         hit = TakeOwnerDamageLocked(player, m, (int)hit.Life, rampageSource, playerStats, deferLifeLoss: true);
+        if (hit.Life == 0 && m.Hostile && cullStats is not null)
+            player.RecentEvents.Record(StatConditions.Culled, AreaTime(player));
         bool cannotRecoverLife = cullStats is not null && LifeRecovery.NonLeechBlocked(
             key => cullStats.GetValueOrDefault(key));
         if (!cannotRecoverLife && hit.Life == 0 && cull.RecoverLifePct > 0 && player.PlayerLife > 0)

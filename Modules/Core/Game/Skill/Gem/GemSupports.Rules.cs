@@ -66,23 +66,25 @@ public static partial class Game
         return [.. worn.Where(g => (g.EffectId != FocusEffect || g == focus) && !g.Support && (g.ManuallyCast
                 || g.EffectId is SpiritBurstEffect or GuardianWeaponEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
                     or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect or GoreShockwaveEffect
-                    or HydrosphereTriggeredEffect or TornadoTriggeredEffect
-                || IsMoonbenderWarp(g) || TriggeredItemMinion(g) is not null)
+                    or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
+                || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || IsConsecrateGrant(g) || TriggeredItemMinion(g) is not null)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (ItemEffectRules.Enabled && ItemEffectRules.Current.Marks(SkillsFor(player), g).Length != 0
-                || IsQueensHungerOffering(g)
-                || IsMoonbenderGrant(g)
+                || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g) || IsConsecrateGrant(g)
                 || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect || IsDashEffect(g.EffectId)
                 || SkillsFor(player).IsWarcry(g.Effect)
                 || IsSummonBeastialCompanionEffect(g.EffectId) || g.EffectId == TwisterEffect || g.EffectId == CatStealthCryEffect
                 || g.EffectId is SnipeEffect or SpiritBurstEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
+                    or BreachHandTrapEffect
                     or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect
-                    or GoreShockwaveEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect or "DoryanisTouch" or ApproachingFlamesEffect
+                    or GoreShockwaveEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
+                    or "DoryanisTouch" or ApproachingFlamesEffect or BloodSacramentEffect
                     or "BearTrap" or "WintertideBrand" or "DecoyTotem" or "Smite" or "Frostblink" or CallOfSteelEffect or PenanceMarkEffect or PacifyEffect
                     or "SummonStoneGolem" or "Convocation" or BloodOfferingEffect or "EnduringCry" or "IntimidatingCry" or GuardianWeaponEffect
                 || TriggeredItemMinion(g) is not null
                 || g.EffectId is ShaperMemoryEffect or GluttonyOfElementsEffect or AfflictionEffect or RavenousEffect
                 || IsSocketedFlameDashGrant(g)
+                || g.EffectId == QueensDemandEffect || IsJudgementPayload(g.EffectId)
                 || SummonData.Find(g.EffectId) is { Family: "DoedresEffigy" or ItemHarbingerFamily }
                 || AuraCatalog.Supported(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))))];
@@ -316,11 +318,20 @@ public static partial class Game
         if ((IsSocketedFlameDashGrant(grant) || IsMoonbenderWarp(grant)) && triggerLevel > 0
             && skills.EffectRow(UniqueWeaponTriggerSupport) is int trigger and >= 0)
             candidates.Add(new(trigger, triggerLevel, 0, host.Sockets.Count));
+        // Queen's Demand can repeat, but cannot be converted to a proxy or triggered by another skill.
+        if (grant.EffectId == QueensDemandEffect)
+            candidates.RemoveAll(c => Supports.Of(c.Effect)?.Added.Any(type => type is 25 or 32 or 35 or 36) == true);
+        if (grant.EffectId == BloodSacramentEffect)
+            candidates.RemoveAll(candidate => Supports.Of(candidate.Effect)?.Added.Contains(25) == true);
         var supports = ResolveEquippedSupports(player, supportTarget ?? grant.Effect, grant.Level, candidates, equipment,
             requirements.Inactive, sourceIsGem: false);
         var own = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+        // The triggered row omits the actor level explicitly listed on the regular Animate Weapon row.
+        if (grant.EffectId == JorrhastAnimateWeaponEffect)
+            own.TryAdd(Stat.BaseDisplayMinionActorLevel, SkillsFor(player).PlayerLevelReq(grant.Effect, grant.Level));
         ApplySupportStats(player, own, supports);
         if (grant.EffectId == IcestormEffect) own[Stat.FirestormUseServerEffects] = 1;
+        if (grant.EffectId == BreachHandTrapEffect) ApplyBreachHandSocketDamage(host, own);
         AddIntensityBaseStats(player, grant.Effect, own);
         if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row)))
             own[OwnAuraRestriction.BaseAura] = 1;

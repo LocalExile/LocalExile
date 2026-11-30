@@ -203,7 +203,7 @@ public static partial class Game
                 session.EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
             else if (player.PlayerLife > 0)
                 GainPhasingOnKill(player);
-            QueueSocketedKillSpellsLocked(player, monster, position);
+            QueueEquipmentKillTriggersLocked(player, monster, position);
             var explosionStats = PlayerStatValues(player);
             var explosionEquipment = CaptureKillEquipment(player, monster, position, now, explosionStats);
             SporeguardOnKillLocked(player, position, now);

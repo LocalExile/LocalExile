@@ -149,7 +149,8 @@ public static partial class Game
                 ProjectilesFor(player).EnqueueLater(() => SendKillOnslaught(player));
             if (RecoverOnKill(player, monster, tincture: null) is int deathEpoch)
                 ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
-            QueueSocketedKillSpellsLocked(player, monster, at);
+            SelfBuffsOnKill(player);
+            QueueEquipmentKillTriggersLocked(player, monster, at);
             var explosionEquipment = CaptureKillEquipment(player, monster, at, now);
             SporeguardOnKillLocked(player, at, now);
             ProjectilesFor(player).EnqueueLater(async () => await ExplodeOnKill(player, victimId, monster, at, explosionEquipment));

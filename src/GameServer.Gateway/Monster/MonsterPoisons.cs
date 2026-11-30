@@ -35,7 +35,7 @@ public sealed class MonsterPoisons
 
         /// <summary><paramref name="local"/>: the attacking weapon's local stats (none for a spell).</summary>
         public static Settings From(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
-            IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false)
+            IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false, int additionalDurationPct = 0)
         {
             if (Prohibited(get)) return None;
             var r = rows.ToDictionary(x => x.Stat, x => x.Value);
@@ -46,7 +46,7 @@ public sealed class MonsterPoisons
             long chance = (long)get(Stat.BaseChanceToPoisonOnHitPct) + get(Stat.ChaosDamageChanceToPoisonPct);
             int projectileChance = projectileAttack
                 ? Math.Clamp(get(Stat.ProjectileAttacksChanceToPoisonOnHitPctIfYouHaveBeastMinion), 0, 100) : 0;
-            double seconds = BaseSeconds(get) / faster * MonsterIgnites.DurationMultiplier(get);
+            double seconds = BaseSeconds(get, additionalDurationPct) / faster * MonsterIgnites.DurationMultiplier(get);
             return new((int)Math.Clamp(chance, 0, 100), Row("minimum", "non_critical"), Row("maximum", "non_critical"),
                 Row("minimum", "critical"), Row("maximum", "critical"), seconds,
                 local?.GetValueOrDefault(Stat.LocalPoisonOnHitPct) ?? 0, projectileChance, Secondary: hand == "secondary",
@@ -67,9 +67,9 @@ public sealed class MonsterPoisons
     public static bool Prohibited(Func<uint, int> get) =>
         get(Stat.NeverDamagingAilments) != 0 || DamageStats.Prohibited(DamageType.Chaos, get);
 
-    public static double BaseSeconds(Func<uint, int> get) => Ailments.PoisonDurationSeconds
+    public static double BaseSeconds(Func<uint, int> get, int additionalDurationPct = 0) => Ailments.PoisonDurationSeconds
         * Math.Max(0, 1 + ((double)get(Stat.BasePoisonDurationPlusPct) + get(Stat.PoisonDurationPlusPct)
-            + get(Stat.BaseAllAilmentDurationPlusPct)) / 100);
+            + get(Stat.BaseAllAilmentDurationPlusPct) + additionalDurationPct) / 100);
 
     public static double Faster(Func<uint, int> get) =>
         Math.Max(0, 1 + ((double)get(Stat.FasterPoisonPct) + get(Stat.DamagingAilmentsDealDamagePlusPctFaster)) / 100.0);

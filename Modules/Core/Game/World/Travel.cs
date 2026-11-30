@@ -87,6 +87,7 @@ public static partial class Game
         {
             var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == use.SkillId);
             bool ravenous = SkillsFor(player).EffectId(gem.Effect) == RavenousEffect;
+            bool detonateDead = gem.Name is not null && NeedsDetonateDeadCorpseAdmission(player, use.SkillId, gem.Effect);
             double at = AreaTime(player);
             (int X, int Y) self = default, aim = default;
             if (!TryBeginSkillCooldownUse(player, use.SkillId, gem.Effect,
@@ -99,9 +100,16 @@ public static partial class Game
                     player.Walk.Order(self.X, self.Y, at);
                 }, out var cooldownUse, requestedAt: requestedAt, admit: ravenous
                     ? () => FindRavenousCorpseLocked(player, recipient.Walk.Position(ProjectileWorldTime(player)), use.TargetId) is not null
+                    : detonateDead ? () =>
+                    {
+                        double t = ProjectileWorldTime(player);
+                        return DetonateDeadCorpseInReachLocked(player, use.SkillId, gem.Effect,
+                            player.Walk.Position(t), recipient.Walk.Position(t), use.TargetId, t);
+                    }
                     : null))
             {
                 if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
+                else if (detonateDead) await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
                 return;
             }
             bool acknowledged = false;

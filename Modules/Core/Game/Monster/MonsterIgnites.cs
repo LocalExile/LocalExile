@@ -5,9 +5,12 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    static MonsterIgnites.Settings IgniteSettingsFrom(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get)
+    static MonsterIgnites.Settings IgniteSettingsFrom(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
+        Player? player = null)
     {
-        var settings = MonsterIgnites.Settings.From(rows, hand, get, get(Stat.BaseElementalStatusAilmentDurationPlusPct));
+        var settings = MonsterIgnites.Settings.From(rows, hand, get,
+            get(Stat.BaseElementalStatusAilmentDurationPlusPct)
+            + UnappliedAilmentDurationPct(player, StatConditions.IgnitedEnemy, get));
         double factor = Math.Max(0, 1 + get(Stat.EmberglowIgniteDurationPlusPctFinal) / 100d)
             * Math.Max(0, 1 + get(Stat.UniqueReplicaVolkuursGuidanceIgniteDurationPlusPctFinal) / 100d);
         return settings with
@@ -23,7 +26,7 @@ public static partial class Game
 
     // The increases the wiki's Ignite lists (Damage, Damage over Time, Elemental, Fire, Burning, Ignite Damage) and
     // ailment damage; hit-only ones (spell, area, attack, melee damage) never reach an ailment.
-    static readonly uint[] IgniteIncreases = [Stat.DamagePlusPct, Stat.DamageOverTimePlusPct, Stat.ElementalDamagePlusPct, Stat.FireDamagePlusPct,
+    static readonly uint[] IgniteIncreases = [Stat.DamagePlusPct, Stat.OnWeaponGlobalDamagePlusPct, Stat.DamageOverTimePlusPct, Stat.ElementalDamagePlusPct, Stat.FireDamagePlusPct,
         Stat.FireDamageOverTimePlusPct, Stat.BurnDamagePlusPct, Stat.IgniteDamagePlusPct, Stat.BaseAilmentDamagePlusPct];
 
     /// <summary>
@@ -38,7 +41,7 @@ public static partial class Game
     /// <see cref="MonsterIgnites.Settings.From"/>. <paramref name="attacker"/> gives the player's and the skill's stats.
     /// </summary>
     public static DamageOverTime? IgniteFromHit(double baseFire, bool critical, Func<uint, int> attacker, double more,
-        SpawnedMonster m, Random random)
+        SpawnedMonster m, Random random, Player? player = null)
     {
         if (baseFire <= 0 || attacker(Stat.ApplyScorchInsteadOfIgnite) != 0
             || MonsterElementalAilments.CannotInflict("ignite", attacker)
@@ -53,7 +56,8 @@ public static partial class Game
         var ignite = GameServer.Core.World.Ailments.Ignite(DamagePacket.Of(DamageType.Fire, baseFire, baseFire),
             IgniteIncreases.Sum(attacker), more * multiplier);
         double faster = MonsterIgnites.Faster(attacker);
-        double seconds = faster > 0 ? ignite.RemainingSeconds * Math.Max(0, 1 + attacker(Stat.IgniteDurationPlusPct) / 100.0)
+        double seconds = faster > 0 ? ignite.RemainingSeconds * Math.Max(0, 1 + (attacker(Stat.IgniteDurationPlusPct)
+            + UnappliedAilmentDurationPct(player ?? Program.ActingPlayer.Value, StatConditions.IgnitedEnemy, attacker)) / 100.0)
             * MonsterIgnites.SelfDuration(name => m.Mods.Effects[name]) / faster : 0;
         return ignite.DamagePerSecond > 0 && seconds > 0
             ? ignite with { DamagePerSecond = ignite.DamagePerSecond * faster, RemainingSeconds = seconds } : null;
@@ -69,6 +73,7 @@ public static partial class Game
                 aggravated: false, spread: 0, damageTakenPct: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat))) return null;
         RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: false);
         InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds);
+        if (m.Hostile) player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
         ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
         return [];
     }
@@ -152,9 +157,9 @@ public static partial class Game
         string hand = spell ? "spell" : "main_hand";
         NoteIgniteArt(player, skillId);
         var inputs = capturedInputs ?? SupportedHitInputsFor(player, skillId, weapon: weapon);
-        var settings = inputs is null ? IgniteSettingsFrom([], hand, get)
+        var settings = inputs is null ? IgniteSettingsFrom([], hand, get, player)
             : IgniteWithTargetCondition(SupportedAilmentRowsFrom(inputs, hand, additionalIncreased), inputs, hand, get,
-                additionalIncreased);
+                additionalIncreased, player);
         // Controlled Blaze: "(10-18)% more Damage with Ignite per Enemy Ignited Recently", capped by the support.
         int per = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinal);
         if (per > 0)
@@ -169,21 +174,21 @@ public static partial class Game
     }
 
     static MonsterIgnites.Settings IgniteWithTargetCondition(List<(uint Stat, int Value)> rows, SupportedHitInputs inputs,
-        string hand, Func<uint, int> get, long additionalIncreased = 0) =>
+        string hand, Func<uint, int> get, long additionalIncreased = 0, Player? player = null) =>
         IgniteWithTargetCondition(rows, AilmentContext(inputs, hand), inputs.Raw, inputs.Conversion, inputs.Get, get,
-            additionalIncreased, hand);
+            additionalIncreased, hand, player);
 
     static MonsterIgnites.Settings IgniteWithTargetCondition(List<(uint Stat, int Value)> rows,
         AilmentPanelStats.Context context, DamagePacket raw, DamageConversion conversion, Func<uint, int> damageStats,
-        Func<uint, int> get, long additionalIncreased, string? hand = null)
+        Func<uint, int> get, long additionalIncreased, string? hand = null, Player? player = null)
     {
         hand ??= context.Hand;
-        var settings = IgniteSettingsFrom(rows, hand, get);
+        var settings = IgniteSettingsFrom(rows, hand, get, player);
         int increasedAgainstChilled = get(Stat.IgniteDamagePlusPctVsChilledEnemies);
         if (settings.Seconds <= 0 || increasedAgainstChilled == 0) return settings;
         var chilled = AilmentPanelStats.Ignite(context, raw, conversion, damageStats,
             additionalIncreased + increasedAgainstChilled);
-        return settings with { ChilledTarget = IgniteSettingsFrom(chilled, hand, get).Ranges };
+        return settings with { ChilledTarget = IgniteSettingsFrom(chilled, hand, get, player).Ranges };
     }
 
     static MonsterIgnites.Settings VoraciousFlame(MonsterIgnites.Settings settings, Func<uint, int> get)
@@ -264,7 +269,7 @@ public static partial class Game
         var damageConversion = conversion ?? SupportedAttackDamage.WithWeaponGains(
             DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get);
         var rows = AilmentPanelStats.Compute(context, raw, damageConversion, Get, additionalIncreased);
-        return WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, damageConversion, Get, Get, additionalIncreased),
+        return WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, damageConversion, Get, Get, additionalIncreased, player: player),
             playerStats, null, spell: false, "main_hand");
     }
 

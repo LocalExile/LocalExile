@@ -142,14 +142,20 @@ public static partial class Game
 
     internal static bool OnConsecratedGround(FlaskGrounds.State state, bool alive, IEnumerable<FlaskGrounds.Ground> covering, double now)
     {
-        FlaskGrounds.Coverage coverage = default, curseCoverage = default;
+        FlaskGrounds.Coverage coverage = default, curseCoverage = default, enhancedRegenCoverage = default;
+        int enhancedRegen = 0;
         foreach (var ground in covering)
         {
             if (ground.Kind != FlaskGrounds.Kind.ConsecratedGround) continue;
             coverage = CoverWithGround(coverage, ground);
             if (ground.GrantsCurseImmunity) curseCoverage = CoverWithGround(curseCoverage, ground);
+            if (ground.LifeRegenerationPerMinutePct > FlaskGrounds.DefaultConsecratedRegenPerMinutePct)
+            {
+                enhancedRegenCoverage = CoverWithGround(enhancedRegenCoverage, ground);
+                enhancedRegen = Math.Max(enhancedRegen, ground.LifeRegenerationPerMinutePct);
+            }
         }
-        return state.OnConsecrated(alive, now, coverage, curseCoverage, ResolveGroundLinger);
+        return state.OnConsecrated(alive, now, coverage, curseCoverage, enhancedRegenCoverage, enhancedRegen, ResolveGroundLinger);
     }
 
     static FlaskGrounds.Coverage CoverWithGround(FlaskGrounds.Coverage coverage, FlaskGrounds.Ground ground)
@@ -258,8 +264,11 @@ public static partial class Game
         var covering = state.Grounds.Where(g => g.Kind == FlaskGrounds.Kind.ConsecratedGround
             && (InZone(player, player.Id, FlaskGroundZones, g.Id, player.Id) || g.Covers(here)));
         bool wasCurseImmune = state.CurseImmune;
+        int previousRegen = state.EnhancedLifeRegenerationPerMinutePct;
         bool consecratedChanged = SetConsecratedGroundBuff(player, OnConsecratedGround(state, alive, covering, now));
-        if (consecratedChanged || wasCurseImmune != state.CurseImmune)
+        bool regenerationChanged = previousRegen != state.EnhancedLifeRegenerationPerMinutePct;
+        if (regenerationChanged) MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
+        if (consecratedChanged || regenerationChanged || wasCurseImmune != state.CurseImmune)
         {
             pending.StatRevision++;
             if (HasMapHexes(MapModsOf(player)) || consecratedChanged && HasOwnConsecratedGroundAccuracy(player))

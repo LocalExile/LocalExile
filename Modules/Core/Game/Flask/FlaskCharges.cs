@@ -2,7 +2,6 @@ using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Diagnostics;
-using GameServer.Core.World;
 
 public static partial class Game
 {
@@ -59,7 +58,6 @@ public static partial class Game
                     && before.TryGetValue(c.Id, out var prev)
                     && c.X == prev.X && c.Y == prev.Y
                     && c.Item.Components.Contains("Charges")
-                    && c.Item.Charges != prev.Item.Charges
                     && (c.Item with { Charges = prev.Item.Charges }) == prev.Item);
             if (chargesOnly)
             {
@@ -104,12 +102,12 @@ public static partial class Game
             if (still is not null && !still()) return null;
             bool enough = false;
             int spentCharges = 0;
-            int preserveChance = accepted is null ? 0 : PlayerStat(player, Stat.FlasksPctChanceToNotConsumeCharges);
             var done = items.Change(PlayerInventories.Flask, flask.Id, i =>
             {
-                var after = Flasks.Spend(i, charges);
-                enough = after is not null;
-                if (after is null || preserveChance > 0 && RandomRolls.Chance(preserveChance, 100, AreaRng(player))) return i;
+                if (i.Charges < charges.ChargesPerUse) return i;
+                enough = true;
+                bool consume = accepted is null || FlaskCharges.ShouldConsumeCharges(key => PlayerStat(player, key), AreaRng(player));
+                var after = Flasks.Spend(i, charges, consume) ?? i;
                 spentCharges = i.Charges - after.Charges;
                 return after;
             });

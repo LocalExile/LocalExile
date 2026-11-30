@@ -139,6 +139,10 @@ public static class FlaskCharges
         }
     }
 
+    /// <summary>Whether a flask use consumes its charges (<c>flasks_%_chance_to_not_consume_charges</c>).</summary>
+    public static bool ShouldConsumeCharges(Func<uint, int> character, Random random) =>
+        !GameServer.Core.World.RandomRolls.Chance(character(Stat.FlasksPctChanceToNotConsumeCharges), 100, random);
+
     /// <summary>The flask's charges per use and maximum with its local mods (<paramref name="local"/>, by Stats.dat Id)
     /// and the character's stats (<paramref name="character"/>; null: none, e.g. for refills, which only need the
     /// maximum).</summary>

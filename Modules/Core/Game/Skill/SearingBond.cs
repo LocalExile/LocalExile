@@ -43,7 +43,7 @@ public static partial class Game
     {
         var stats = MergeSkillStats(caster, source.Stats);
         int Get(uint key) => stats.GetValueOrDefault(key);
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
             + Get(Stat.TotemDamagePlusPct) + Get(Stat.SearingBondDamagePlusPct);
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
