@@ -465,6 +465,7 @@ public static partial class Game
                 if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, now, damage, takenRules);
                 LeechOnHitTargetLocked(player, m, taken, damage, leech, id);
+                int directDamage = damage;
                 damage = WithImpaleHitLocked(player, m, damage, rolled, critical,
                     sourceMultiplier + FullLifeCriticalMultiplier(m, playerStats, skillStats),
                     critical ? criticalImpale : impale, more).Damage;
@@ -569,7 +570,8 @@ public static partial class Game
                     TriggerPyreLocked(player, skillId, supported, hand, weapon, SwingWeaponCritical(player, hand), mAt, now);
                 if (goreShockwave is { } gore)
                     TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(now), now);
-                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now);
+                ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, now, playerStats, skillStats);
+                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, now, skillStats, critical);
                 results.Add((id, m, hit, damage, critical, resistance, ignited, igniteLog, bled, bleedLog, stun));
             }
 

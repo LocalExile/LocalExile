@@ -30,6 +30,35 @@ public static partial class Game
         bool critical, bool blocked, double now, IReadOnlyDictionary<uint, int> stats, uint? source = null) =>
         ApplyPlayerAilmentsLocked(player, baseHit, taken, critical, blocked, now, stats, default, source);
 
+    internal static bool BlockedByCursedEnemyAilmentImmunity(SpawnedMonster attacker,
+        IReadOnlyDictionary<uint, int> playerStats, double now) =>
+        playerStats.GetValueOrDefault(Stat.CannotReceiveElementalAilmentsFromCursedEnemies) != 0
+        && attacker.HasCurses && attacker.Curses.HasActive(now);
+
+    // The regular ailment panel rows already contain generic avoidance. Transfer only the shock-specific
+    // part to the other ailments. Alternate ailments read the generic row directly.
+    static void ApplyElementalAilmentAvoidanceTransfers(Player player, StatMap stats, double now)
+    {
+        int stormshroud = stats.GetValueOrDefault(Stat.HasAvoidShockAsAvoidAllElementalAilments) == 0 ? 0
+            : Math.Max(0, stats.GetValueOrDefault(Stat.AvoidShockPct) - stats.GetValueOrDefault(Stat.AvoidAllElementalStatusPct));
+        int pct = stats.GetValueOrDefault(Stat.SpellSuppressionChanceModifiersApplyToAvoidAllElementalAilmentsAtPctValue);
+        long vision = 0;
+        if (pct > 0)
+        {
+            long suppression = CharacterStats.UncappedSuppressionChance(player.Pools,
+                CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats), player.Walk.Moving(now),
+                now - player.LastEnemyHitAt <= RecentlySeconds, player.PlayerLife > 0 && player.EnergyShield.Full);
+            vision = Math.Clamp(suppression, 0, int.MaxValue) * pct / 100;
+        }
+        long all = vision + stormshroud;
+        if (all == 0) return;
+        AddTo(stats, Stat.AvoidAllElementalStatusPct, all);
+        AddTo(stats, Stat.AvoidIgnitePct, all);
+        AddTo(stats, Stat.AvoidChillPct, all);
+        AddTo(stats, Stat.AvoidFreezePct, all);
+        AddTo(stats, Stat.AvoidShockPct, vision);
+    }
+
     public static void ApplyPlayerAilmentsLocked(Player player, DamagePacket baseHit, DamagePacket taken,
         bool critical, bool blocked, double now, IReadOnlyDictionary<uint, int> stats,
         PlayerElementalAilments.HitSettings settings, uint? source = null)
@@ -39,6 +68,8 @@ public static partial class Game
         // Changing Seasons lets any hit chill (all_damage_taken_can_chill), so a physical one is not skipped, and so does
         // physical damage taken as an element (PlayerDamageTaken.Shift).
         if (blocked || player.Immune || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
+            || (source is uint monsterId && player.Area.Monsters.TryGetValue(monsterId, out var attacker)
+                && BlockedByCursedEnemyAilmentImmunity(attacker, stats, now))
             || !baseHit.Components.Concat(taken.Components).Any(c => DamageTypes.IsElemental(c.Type))
                 && !settings.AllDamageCanIgnite && !settings.AllDamageCanFreeze && !settings.AllDamageCanShock
                 && !settings.PhysicalDamageCanChill && Get(Stat.AllDamageTakenCanChill) == 0) return;
@@ -229,6 +260,11 @@ public static partial class Game
                     };
                 }
             }
+            if (Get(Stat.UnaffectedByDamagingAilments) != 0)
+            {
+                var innerGet = ailmentGet;
+                ailmentGet = key => key is Stat.BaseUnaffectedByBleeding or Stat.BaseUnaffectedByPoison ? 1 : innerGet(key);
+            }
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + player.IncomingAilments.Advance(from, until,
                 player.Pools, player.EnergyShield, ailmentGet, bleedRes, bleedMaxRes,
                 poisonRes, poisonMaxRes, cannotBeDamaged,
@@ -407,6 +443,8 @@ public static partial class Game
                 U68: Buff.Seconds(after.PoisonUntil - now)));
             else buffs.Clear(id, PoisonBuffRow, id);
         }
+        if (before.Bleeding != after.Bleeding || (before.Poisons > 0) != (after.Poisons > 0))
+            MarkPlayerStats(player, PlayerStatStep.Sources);
     }
 
     public static bool PlayerActionBlocked(Player player, double requestedAt, double now, bool instant = false) =>

@@ -190,31 +190,45 @@ public sealed class PlayerElementalAilments
         Math.Max(0, 1 + ((unaffectedByShock || suppressShock ? 0 : Magnitude(Kind.Shock, now)) + increasedPct) / 100);
 
     static string Name(Kind kind) => kind.ToString().ToLowerInvariant();
-    // Per Kind: immune_to_*, cannot_be_*, self_*_duration_-% and avoid_*_%.
-    static readonly (uint Immune, uint CannotBe, uint SelfDuration, uint Avoid)[] KindStats = [.. Enum.GetValues<Kind>().Select(kind =>
+    // Per Kind: immune_to_*, base_immune_to_*, cannot_be_*, base_cannot_be_*, self_*_duration_-% and avoid_*_%.
+    static readonly (uint Immune, uint BaseImmune, uint CannotBe, uint BaseCannotBe, uint SelfDuration, uint Avoid)[] KindStats =
+    [.. Enum.GetValues<Kind>().Select(kind =>
         (Stat.Of($"immune_to_{Name(kind)}"),
+            Stat.Of($"base_immune_to_{Name(kind)}"),
             Stat.Of($"cannot_be_{kind switch { Kind.Ignite => "ignited", Kind.Chill => "chilled", Kind.Freeze => "frozen", _ => "shocked" }}"),
-            Stat.Of($"self_{Name(kind)}_duration_-%"), Stat.Of($"avoid_{Name(kind)}_%")))];
+            Stat.Of($"base_cannot_be_{kind switch { Kind.Ignite => "ignited", Kind.Chill => "chilled", Kind.Freeze => "frozen", _ => "shocked" }}"),
+            Stat.Of($"self_{Name(kind)}_duration_-%"),
+            Stat.Of($"avoid_{Name(kind)}_%")))];
 
-    static bool Immune(Kind kind, Func<uint, int> get) => get(KindStats[(int)kind].Immune) != 0
-        || get(KindStats[(int)kind].CannotBe) != 0;
+    static bool Immune(Kind kind, Func<uint, int> get)
+    {
+        var entry = KindStats[(int)kind];
+        return get(entry.Immune) != 0 || get(entry.BaseImmune) != 0
+            || get(entry.CannotBe) != 0 || get(entry.BaseCannotBe) != 0
+            || get(Stat.ImmuneToElementalAilments) != 0
+            || get(Stat.CannotReceiveElementalAilments) != 0
+            || kind is Kind.Ignite or Kind.Shock && get(Stat.ImmuneToIgniteAndShock) != 0;
+    }
 
     public void Reconcile(Func<uint, int> get)
     {
+        bool changed = false;
         lock (effects)
         {
-            if (effects.RemoveAll(e => Immune(e.Kind, get)) > 0) Changed?.Invoke();
+            if (effects.RemoveAll(e => Immune(e.Kind, get)) > 0) changed = true;
             freezeEffect = Math.Max(0, 1 + get(Stat.BaseFrozenEffectOnSelfPlusPct) / 100.0);
-            unaffectedByChill = get(Stat.UnaffectedByChill) != 0;
+            unaffectedByChill = get(Stat.UnaffectedByChill) != 0 || get(Stat.VirtualUnaffectedByChill) != 0;
             unaffectedByFreeze = get(Stat.UnaffectedByFreeze) != 0;
-            unaffectedByShock = get(Stat.UnaffectedByShock) != 0;
-            unaffectedByIgnite = get(Stat.UnaffectedByIgnite) != 0;
+            unaffectedByShock = get(Stat.UnaffectedByShock) != 0 || get(Stat.VirtualUnaffectedByShock) != 0;
+            unaffectedByIgnite = get(Stat.UnaffectedByIgnite) != 0 || get(Stat.VirtualUnaffectedByIgnite) != 0
+                || get(Stat.UnaffectedByDamagingAilments) != 0;
             actionFloor = get(Stat.ActionSpeedCannotBeReducedBelowBase) != 0
                 || get(Stat.NotAffectedByActionSpeedModifiers) != 0 ? 1
                 : get(Stat.ActionSpeedIsAtLeast90Pct) != 0 ? 0.9 : 0;
             actionCeiling = get(Stat.NotAffectedByActionSpeedModifiers) != 0 ? 1 : double.PositiveInfinity;
             chillReversed = get(Stat.ChillEffectIsReversed) != 0;
         }
+        if (changed) Changed?.Invoke();
     }
 
     // Damaging ailments use the pre-critical base, not damage taken. Non-damaging ailments use damage dealt
@@ -276,9 +290,8 @@ public sealed class PlayerElementalAilments
         seconds *= Math.Max(0, 1 - reducedPct / 100.0);
         if (kind == Kind.Ignite)
             seconds *= Math.Max(0, 1 + get(Stat.PantheonAbberathIgniteDurationOnSelfPlusPctFinal) / 100.0);
-        uint avoid = KindStats[(int)kind].Avoid;
         if (magnitude <= 0 || seconds <= 0 || kind == Kind.Freeze && seconds < .3 || Immune(kind, get)
-            || RandomRolls.Chance(get(avoid) + extraAvoidPct, 100, random)) return;
+            || RandomRolls.Chance(ActorScale.Saturate((long)get(KindStats[(int)kind].Avoid) + extraAvoidPct), 100, random)) return;
         effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source));
         addedCounts[(int)kind]++;
         if (kind == Kind.Ignite) latestIgniteStart = now;

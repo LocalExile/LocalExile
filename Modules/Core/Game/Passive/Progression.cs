@@ -877,6 +877,8 @@ public static partial class Game
                 e.Row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
                 && activeItems.Any(item => ReferenceEquals(item, e.Item.Item))
                 && ItemsFor(player).ByHash(e.Item.Item.TypeHash)?.Class is "One Hand Axe" or "Two Hand Axe");
+            var rings = ConditionalRings(equipment, activeItems);
+            var hands = ConditionalHands(equipment, activeItems, catalog.Mods);
             return new(DualWield: weapons.DualWield, Shield: weapons.Shield, TwoHanded: weapons.TwoHand,
                 OneHanded: weapons.OneHand, OffHandEmpty: offHandEmpty, Axe: axe, Auras: auraEffects, Recent: recentEvents,
                 Value: name => name switch
@@ -885,7 +887,7 @@ public static partial class Game
                     "life" => life, "mana" => mana, "energy_shield" => energyShield,
                     _ => equipmentValues.TryGetValue(name, out int count) ? count : null,
                 }, KnownRecent: TrackedItemRecentEvents, Flags: itemFlags, Amounts: recentAmounts,
-                ItemValue: ConditionalRings(equipment, activeItems).Value, NamedConditions: NamedItemConditionSuffixes,
+                ItemValue: (item, key) => rings.Value(item, key) ?? hands.Value(item, key), NamedConditions: NamedItemConditionSuffixes,
                 InfluencedEquipment: influencedEquipment);
         }
 
@@ -1224,6 +1226,17 @@ public static partial class Game
         AttributeOffenceSources.Apply(sources, Stats,
             finalAttributes.Strength, finalAttributes.Dexterity, finalAttributes.Intelligence);
         AttributeDefenceSources.Apply(sources, Stats, finalAttributes.Strength);
+        int damageStrDivisor = sources.GetValueOrDefault(Stat.DamagePlus1PctPerXStrengthWhenInMainHand) != 0
+            && equipment.FirstOrDefault(e => e.Row == PlayerInventories.Weapon1
+                && (active is null || active.Any(item => ReferenceEquals(item, e.Item.Item)))).Item is { } mainWeapon
+            ? PlainItemSum(mainWeapon.Item, catalog.Mods).GetValueOrDefault(Stat.DamagePlus1PctPerXStrengthWhenInMainHand)
+            : 0;
+        if (damageStrDivisor > 0)
+            sources[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct,
+                sources.GetValueOrDefault(Stat.DamagePlusPct), Math.Max(0, finalAttributes.Strength) / damageStrDivisor);
+        if (sources.GetValueOrDefault(Stat.DamagePlus1PctPerXStrength) is int plainStrDivisor and > 0)
+            sources[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct,
+                sources.GetValueOrDefault(Stat.DamagePlusPct), Math.Max(0, finalAttributes.Strength) / plainStrDivisor);
         LevelItemSources.Apply(sources, Stats, sourcesKey.Level);
         OwnedCountItemStats.Apply(sources, Stats, sourcesKey.Amounts);
         if (sources.GetValueOrDefault(Stat.MovementSpeedPlusPctWhileNotUsingFlask) is int flasklessSpeed and not 0
@@ -1731,6 +1744,9 @@ public static partial class Game
                 LightningResistance = ActorScale.Saturate((long)bonus.LightningResistance + helmetResistance),
             };
         }
+        if (EquipmentInput(Stat.BodyArmourDefencesDoubledWhileNoGemsInBodyArmour) != 0
+            && Gemless(PlayerInventories.BodyArmour))
+            bonus = bonus with { DoubleBodyDefences = true, BodyWard = body.Ward };
         List<AuraCatalog.Aura> auras;
         auras = AffectingAuras(player);
         var minionAuras = SelectMinionAuras(player, player.Id, auras, bonus.AuraEffectPct);

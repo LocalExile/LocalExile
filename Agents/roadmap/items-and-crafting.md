@@ -80,7 +80,7 @@ essence upgrading remain separate features.
   Sacred Orb rerolls, local zero-ES rules, equipment ES-to-Life conversion and corrupted-item global ES increases
   are implemented with automated coverage and historical native controls (13 §2c, §4; Status).
   Remaining: fresh real-client checks of the merged branch, Ward calculations and unsupported unique/conditional
-  defence mechanics.
+  defence mechanics beyond Doon Cuebiyari's off-hand armour bonus.
   Shield-specific increases and exclusions now feed ordinary defence pools with native final half-up rounding.
   Remaining special mechanics include Ward conversions, ring-slot and jewel-radius operators.
   Sacred Orb rerolls use the ordinary/Shift currency path and atomic inventory/stash saves.

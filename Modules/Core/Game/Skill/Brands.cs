@@ -1904,11 +1904,12 @@ public static partial class Game
         if (critical) damage = DamageModel.CriticalDamage(damage, critMult);
         if (damage <= 0) return;
 
+        DamagePacket? brandTaken = null;
         if (placement is null)
         {
-            var taken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
+            brandTaken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
             var leech = HitLeechSources(playerStats, attack: false, gem.Stats, null, melee: false);
-            LeechOnHitLocked(player, m, taken, damage, leech);
+            LeechOnHitLocked(player, m, brandTaken, damage, leech);
         }
         else if (placement.Device.Mine)
             LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, playerStats, monsterId, takenRules);
@@ -1923,6 +1924,7 @@ public static partial class Game
 
         if (placement is null)
         {
+            ApplyMonsterReflectToPlayerLocked(player, monsterId, m, brandTaken!, damage, critical, now, playerStats, gem.Stats);
             ChargesOnHit(player, m, critical, spell: true, gem.Effect, gem.Level, gem.Quality, melee: false, primary: true, skillStats: gem.Stats);
             CrueltyOnHitLocked(player, skillId, damage, m.Life + (uint)damage, m.MaxLife, gem.Stats, now);
             ArcaneSurgeOnSpellHitLocked(player, playerStats, m);

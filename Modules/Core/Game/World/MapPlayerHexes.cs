@@ -49,7 +49,16 @@ public static partial class Game
                     || Get(Stat.UnaffectedByVulnerabilityWhileAffectedByDetermination) != 0 && HasAura("Determination"))
                 || name == "TemporalChains" && (Get(Stat.UnaffectedByTemporalChains) != 0
                     || Get(Stat.VirtualUnaffectedByTemporalChains) != 0
-                    || Get(Stat.UnaffectedByTemporalChainsWhileAffectedByHaste) != 0 && HasAura("Haste"))) continue;
+                    || Get(Stat.UnaffectedByTemporalChainsWhileAffectedByHaste) != 0 && HasAura("Haste"))
+                || name switch
+                {
+                    "ElementalWeakness" => Get(Stat.VirtualUnaffectedByElementalWeakness) != 0,
+                    "Flammability" => Get(Stat.VirtualUnaffectedByFlammability) != 0,
+                    "Frostbite" => Get(Stat.VirtualUnaffectedByFrostbite) != 0,
+                    "Conductivity" => Get(Stat.VirtualUnaffectedByConductivity) != 0,
+                    "Enfeeble" => Get(Stat.VirtualUnaffectedByEnfeeble) != 0,
+                    _ => false,
+                }) continue;
 
             var native = rows.GetOrAdd((name, level), static (hex, skills) =>
                 [.. skills.EffectStats(skills.EffectRow(hex.Effect), hex.Level)], catalog);
