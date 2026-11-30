@@ -392,19 +392,19 @@ public sealed partial class UniqueCatalog
         if (!RollEncounterModifiers(definition, random, mods)) return null;
         if (ForbiddenJewels.Is(definition.Name)) ForbiddenJewels.Apply(mods, items.Mods, definition.CreationVariant, random);
         item = item with { Mods = mods };
-        if (definition.Name.Equals("Tabula Rasa", StringComparison.OrdinalIgnoreCase)
-            && definition.BaseTypeId == "Metadata/Items/Armours/BodyArmours/BodyInt1")
-            return item with
-            {
-                Sockets = Enumerable.Range(0, 6).Select(_ => new ItemSocket(SocketColour.White)).ToArray(),
-                Links = [6],
-            };
         return WithUniqueSockets(item, type, items, random);
     }
 
     public static Item WithUniqueSockets(Item item, ItemCatalog.BaseType type, ItemCatalog items, Random random,
         bool fixedOnly = false)
     {
+        if (item.Rarity == ItemRarity.Unique && type.Id == "Metadata/Items/Armours/BodyArmours/BodyInt1"
+            && !item.Mods.Any(m => m.Section == ModSection.Explicit))
+            return item with
+            {
+                Sockets = Enumerable.Range(0, 6).Select(_ => new ItemSocket(SocketColour.White)).ToArray(),
+                Links = [6],
+            };
         // The seed omits layout metadata, so the layout comes from the modifiers the client itself reads.
         var local = ItemModStats.Local(item, items.Mods);
         bool noWhite = local.ContainsKey(Stat.LocalSocketsCannotBeWhite);

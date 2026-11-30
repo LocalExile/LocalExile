@@ -373,7 +373,7 @@ internal static class DeepwaterMonsters
             rolledMods = MonsterModsFor(player, variety, level, m.Rarity, null, alone: false, extraMagicMods: extraMagic);
         }
         if (m.Rarity == MonsterRarity.Rare && PantheonTouchFor(player, run, cell) is { } touch)
-            rolledMods = MonsterModRolls.Roll(variety, level, m.Rarity, AreaRng(player), forced: [touch]);
+            rolledMods = RollRareWithForced(player, variety, level, AreaRng(player), touch);
         var entrance = DeepwaterEntrances.Of(variety);
         if (wave && entrance != DeepwaterEntrances.Entrance.Framework) entrance = DeepwaterEntrances.Entrance.None;
         var shape = wave ? (Large(variety) ? WaveLargeShape : WaveShape) : DeepwaterEntrances.Shape(entrance);

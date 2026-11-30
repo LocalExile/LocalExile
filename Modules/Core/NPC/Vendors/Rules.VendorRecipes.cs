@@ -100,24 +100,31 @@ sealed partial class VendorRecipes
         if (count == 0) return;
 
         int cursor = 0;
+        bool anyConverted = false;
         for (int group = 0; group < count; group++)
         {
             int remaining = 3;
+            int probe = cursor;
             var excluded = new DropWeights();
+            var taken = new List<(Ingredient Entry, int Used)>(3);
             while (remaining > 0)
             {
-                var entry = entries[cursor];
+                var entry = entries[probe];
                 int used = Math.Min(remaining, entry.Left);
                 excluded.Items[entry.Type.Id] = 0;
+                taken.Add((entry, used));
                 remaining -= used;
-                entry.Left -= used;
-                if (entry.Left == 0) cursor++;
+                if (entry.Left == used) probe++;
             }
             if (_scarabDrops.Scarab(rng, level: 0, mods: null, factors: excluded) is not { } scarab)
-                throw new InvalidOperationException("No eligible Scarab reward for the submitted types.");
+                break;
+            foreach (var (entry, used) in taken) entry.Left -= used;
+            cursor = probe;
+            anyConverted = true;
             rewards.Add(scarab.Item);
             recipes.Add("three scarabs for a different scarab");
         }
+        if (!anyConverted) return;
         foreach (var entry in entries.Skip(cursor))
         {
             if (entry.Left == 0) continue;
@@ -554,7 +561,7 @@ sealed partial class VendorRecipes
     void RecipeUniques(List<Ingredient> pool, List<Item> rewards, Random rng, Func<string, int, bool> has,
         Func<string, int, bool> spend, Action<string, Ingredient[]> use)
     {
-        var offered = pool.Where(i => i.Item.Rarity == ItemRarity.Unique && Empty(i.Item)).ToArray();
+        var offered = pool.Where(i => i.Item.Rarity == ItemRarity.Unique && !i.Item.Mirrored && Empty(i.Item)).ToArray();
         if (offered.Length < 2) return;
         var uniques = _uniques;
         Ingredient? FindNamed(string name)
@@ -567,8 +574,9 @@ sealed partial class VendorRecipes
 
         bool Award(string name, Ingredient[] materials)
         {
-            if (uniques.Find(name) is not { } definition || definition.Name != name
-                || uniques.Create(definition, rng) is not { } reward) return false;
+            if (uniques.Find(name) is not { } definition || definition.Name != name) return false;
+            byte itemLevel = materials.Min(i => i.Item.ItemLevel);
+            if (uniques.Create(definition with { ItemLevel = itemLevel }, rng) is not { } reward) return false;
             var influence = materials[0].Item.Influences;
             if (influence is ItemInfluence.Shaper or ItemInfluence.Elder
                 && materials.All(i => i.Item.Influences == influence))

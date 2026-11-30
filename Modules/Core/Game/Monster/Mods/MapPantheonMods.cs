@@ -12,12 +12,19 @@ public static partial class Game
     internal static ModCatalog.Mod[] PantheonTouchPool() =>
         PantheonTouches.Select(MonsterModRolls.Mods.ById).OfType<ModCatalog.Mod>().ToArray();
 
+    internal static MonsterModSet RollRareWithForced(Player player, MonsterCatalog.Variety variety, byte level,
+        Random random, ModCatalog.Mod forced, int extraRareMods = 0)
+    {
+        int rareExtra = Math.Max(0, extraRareMods + (MapModsOf(player)?.Get(Stat.MapRareMonsterNumAdditionalModifiers) ?? 0));
+        int? affixCount = rareExtra > 0 ? MonsterModCatalog.AffixCount(MonsterRarity.Rare, level, random) + rareExtra : null;
+        return MonsterModRolls.Roll(variety, level, MonsterRarity.Rare, random, count: affixCount, forced: [forced]);
+    }
+
     static Dictionary<AreaPopulation.Spawn, MonsterModSet>? MapPantheonMods(Player player,
         IReadOnlyList<AreaPopulation.Spawn> population, byte level)
     {
         int count = MapModsOf(player)?.Get(Stat.MapRareMonstersPantheonTouchedNum) ?? 0;
         if (count <= 0) return null;
-        var catalog = MonsterModRolls;
         var touches = PantheonTouchPool();
         if (touches.Length == 0) return null;
         var rares = population.Where(spawn => spawn.Rarity == MonsterRarity.Rare
@@ -28,8 +35,7 @@ public static partial class Game
         foreach (var spawn in rares.Take(count))
         {
             var variety = Monsters.Find(spawn.Variety.ToString())!;
-            assigned[spawn] = catalog.Roll(variety, level, MonsterRarity.Rare, random,
-                forced: [touches[random.Next(touches.Length)]]);
+            assigned[spawn] = RollRareWithForced(player, variety, level, random, touches[random.Next(touches.Length)]);
         }
         return assigned;
     }

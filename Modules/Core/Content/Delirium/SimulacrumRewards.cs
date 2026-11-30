@@ -51,9 +51,10 @@ public sealed partial class DeliriumModule
         /// <summary>One item of one AfflictionRewardTypes kind, or null when its pool has nothing at this level.</summary>
         public Item? Kind(int kind, int orbChancePct = 0)
         {
+            if (kind == 18)
+                kind = DeliriumMirrorEncounter.MirrorRewardPool[Random.Next(DeliriumMirrorEncounter.MirrorRewardPool.Length)];
             Item? item;
-            // A legacy instance can still have an earned Catalyst tile. Pay its cycles as currency.
-            if (kind is 0 or 24) item = Currency();
+            if (kind is 0 or 9 or 16) item = Currency();
             else if (kind == 14) item = Drops.Scarab(Random, Level)?.Item;
             else if (kind == 17) item = Drops.Card(Random, Level)?.Item;
             else if (kind == 3) item = Drops.Map(Level, MonsterRarity.Rare, Math.Clamp(Level - 67, 1, 16), Random, 0, 1, 0, 0, CorruptEightModMaps)?.Item;
@@ -181,6 +182,8 @@ public sealed partial class DeliriumModule
         22 => t.Class == "IncubatorStackable" || t.Id.Contains("CurrencyLegion", StringComparison.Ordinal),
         23 => t.Class == "StackableCurrency" && (BasicOilRows.Contains(t.Row)
             || t.Id == "Metadata/Items/Currency/CurrencyExtractOil"),
+        24 => t.Class == "StackableCurrency" && t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal)
+            && t.Id != CurrencyEffects.TaintedCatalyst,
         25 => t.Cluster is not null || (t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)
             && !t.Id.Contains("Harbinger", StringComparison.Ordinal)
             && !t.Id.Contains("Prophecies", StringComparison.Ordinal)

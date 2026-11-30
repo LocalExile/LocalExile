@@ -185,7 +185,7 @@ public static partial class Game
                 mapTier, mapMods, dropAreaId, MapScarabQuantity(mapMods),
                 characterLevel: player.Pools.Level,
                 areaLevel: areaLevel, weights: modded?.Weights, context: killContext,
-                equipmentLevelBonus: m.Mods.Effects[Stat.MonsterDropHigherLevelGear]));
+                equipmentLevelBonus: Math.Max(0, m.Mods.Effects[Stat.MonsterDropHigherLevelGear] - ItemDrops.ItemLevelBonus(m.Rarity))));
             drops.AddRange(PartyCurrency(player, drops, rng));
             if (RollMapDropForKill(player, m.Level, m.Rarity, mapTier, rng, modded?.MapRelated ?? 1) is { } mapDrop)
                 drops.Add(mapDrop);

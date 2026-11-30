@@ -368,7 +368,7 @@ public sealed partial class PlayerInventories
                 if (MercenarySlotAtX(x) is not { } spec || y < 0 || y >= spec.Height) { why = "invalid mercenary slot"; return null; }
                 if (!Accepts(spec.EquipmentRow, shape.Class)) { why = $"{shape.Class} does not go in mercenary slot {spec.EquipmentRow}"; return null; }
                 if (shape.Width > spec.Width || shape.Height > spec.Height) { why = "item does not fit in mercenary slot"; return null; }
-                if (MercenaryHandConflict(row, spec.EquipmentRow, shape.Class, shapeOf) is { } conflict) { why = conflict; return null; }
+                if (MercenaryHandConflict(row, spec.EquipmentRow, shape, shapeOf) is { } conflict) { why = conflict; return null; }
                 (x, y) = (spec.CellX, 0);
                 inTheWay = [.. ItemsIn(row).Where(i => i.X >= spec.CellX && i.X < spec.CellX + spec.Width)];
             }
@@ -841,14 +841,19 @@ public sealed partial class PlayerInventories
         return null;
     }
 
-    string? MercenaryHandConflict(byte row, byte equipmentRow, string itemClass, Func<Item, Shape?> shapeOf)
+    string? MercenaryHandConflict(byte row, byte equipmentRow, Shape shape, Func<Item, Shape?> shapeOf)
     {
         if (equipmentRow is not (Weapon1 or Offhand1)) return null;
         bool main = equipmentRow == Weapon1;
         var otherSpec = MercenarySlotForEquipmentRow(main ? Offhand1 : Weapon1)!.Value;
-        string? otherClass = _items.TryGetValue(row, out var list)
+        var otherShape = _items.TryGetValue(row, out var list)
             && list.FirstOrDefault(i => i.X >= otherSpec.CellX && i.X < otherSpec.CellX + otherSpec.Width) is { } other
-            ? shapeOf(other.Item)?.Class : null;
+            ? shapeOf(other.Item) : null;
+        string itemClass = shape.Class;
+        string? otherClass = otherShape?.Class;
+        if (shape.UsesBothHands)
+            return main && otherClass is null ? null : "this weapon uses both hand slots";
+        if (!main && otherShape?.UsesBothHands == true) return "the main hand weapon uses both hand slots";
         if (main)
         {
             if (itemClass == "Bow") return otherClass is null or "Quiver" ? null : "a bow goes only with an empty off hand or a quiver";
@@ -931,7 +936,7 @@ public sealed partial class PlayerInventories
             {
                 if (!Accepts(spec.EquipmentRow, shape.Class)) continue;
                 if (shape.Width > spec.Width || shape.Height > spec.Height) continue;
-                if (MercenaryHandConflict(targetRow, spec.EquipmentRow, shape.Class, shapeOf) is not null) continue;
+                if (MercenaryHandConflict(targetRow, spec.EquipmentRow, shape, shapeOf) is not null) continue;
                 if (canEquip is not null && !canEquip(spec.EquipmentRow, item.Item)) continue;
                 bool empty = !targetList.Any(i => i.X >= spec.CellX && i.X < spec.CellX + spec.Width);
                 if (empty) { chosen = spec; chosenEmpty = true; break; }
