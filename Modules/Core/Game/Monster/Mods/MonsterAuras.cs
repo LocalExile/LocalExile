@@ -20,6 +20,7 @@ public static partial class Game
     const ushort TemporalBubbleBuffRow = 2008; // archnemesis_time_bubble
     const double TemporalBubbleRadius = 32.0;
     const double AlliedAuraRadius = 50.0;
+    const int UndyingTotemRow = 1079;
     const double HinderAuraRadius = 30.0;
     const double RecoveryAuraRadius = 45.0;
     const double ConsecratedAuraRadius = 30.0;
@@ -77,6 +78,7 @@ public static partial class Game
 
     static readonly RuleTable<SpawnedMonster, MonsterAuraState> MonsterAuraStates = new();
     static readonly RuleTable<GameArea, AreaTemporalCounter> AreaTemporalShieldCounts = new();
+    static readonly RuleTable<GameArea, HashSet<SpawnedMonster>> AreaUndyingTotems = new();
     static readonly RuleTable<Player, PlayerAuraExposure> PlayerMonsterAuraExposures = new();
 
     static readonly IReadOnlyDictionary<uint, int> HinderAuraPlayerStats =
@@ -115,7 +117,7 @@ public static partial class Game
             1064 => MonsterAuraFlags.TotemRegen,
             1065 => MonsterAuraFlags.TotemDamage,
             1066 => MonsterAuraFlags.TotemSpeed,
-            1079 => MonsterAuraFlags.TotemUndying,
+            UndyingTotemRow => MonsterAuraFlags.TotemUndying,
             4872 => MonsterAuraFlags.HatredBanner,
             _ => MonsterAuraFlags.None,
         };
@@ -162,6 +164,8 @@ public static partial class Game
         var state = MonsterAuraStates.GetValue(m, _ => new MonsterAuraState());
         state.Checked = true;
         state.CarrierFlags = flags;
+        if ((flags & MonsterAuraFlags.TotemUndying) != 0)
+            AreaUndyingTotems.GetOrCreateValue(area).Add(m);
         if ((flags & MonsterAuraFlags.Temporal) != 0 && !state.HasTemporalShield)
         {
             state.HasTemporalShield = true;
@@ -171,10 +175,12 @@ public static partial class Game
 
     /// <summary>Zero-allocation hot-path check called from hit paths: blocks direct hits from attackers standing outside
     /// a Temporal Bubble monster's 32-cell proximity shield.</summary>
-    public static bool MonsterProximityShieldBlocksLocked(Player player, SpawnedMonster m, (int X, int Y)? attackerAt)
+    public static bool MonsterProximityShieldBlocksLocked(Player player, SpawnedMonster m, (int X, int Y)? attackerAt,
+        bool hitContact = true)
     {
         bool temporal = AreaTemporalShieldCounts.TryGetValue(player.Area, out var c) && c.Count > 0;
-        bool cast = MonsterCastShields.TryGetValue(player.Area, out var shields) && shields.Count > 0;
+        Dictionary<uint, MonsterCastShield>? shields = null;
+        bool cast = hitContact && MonsterCastShields.TryGetValue(player.Area, out shields) && shields.Count > 0;
         if (!temporal && !cast) return false;
         int radius = m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius];
         double now = AreaTime(player);
@@ -188,6 +194,24 @@ public static partial class Game
             if (!MonsterCastShieldCurrent(player.Area, id, shield, now)) continue;
             var centre = shield.Source.Walk.Position(now);
             if (InsideMonsterCastShield(to, centre) && !InsideMonsterCastShield(from, centre)) return true;
+        }
+        return false;
+    }
+
+    static bool UndyingTotemProtectsLocked(GameArea area, SpawnedMonster target)
+    {
+        if (!target.Hostile || target.Variety?.Row == UndyingTotemRow || target.EntranceGrace
+            || target.OnNonLethalZero is not null || !AreaUndyingTotems.TryGetValue(area, out var sources) || sources.Count == 0)
+            return false;
+        double now = area.Time;
+        var at = target.Walk.Position(now);
+        foreach (var source in sources)
+        {
+            if (!source.Hostile || source.Dead || source.Life == 0 || source.EntranceGrace || source.OnNonLethalZero is not null
+                || !area.Monsters.TryGetValue(source.ObjectId, out var current) || !ReferenceEquals(current, source)) continue;
+            var centre = source.Walk.Position(now);
+            double dx = at.X - centre.X, dy = at.Y - centre.Y;
+            if (dx * dx + dy * dy <= AlliedAuraRadius * AlliedAuraRadius) return true;
         }
         return false;
     }
@@ -207,13 +231,16 @@ public static partial class Game
             {
                 flags = st.CarrierFlags;
             }
-            else if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare || m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
+            else if (m.Rarity is MonsterRarity.Magic or MonsterRarity.Rare || m.Variety?.Row == UndyingTotemRow
+                || m.Effects[Stat.CannotBeDamagedByThingsOutsideRadius] > 0
                 || m.Effects[Stat.MaximumLifePctToAddAsMaximumEnergyShield] > 0)
             {
                 flags = DetectCarrierFlags(m);
                 var created = MonsterAuraStates.GetValue(m, _ => new MonsterAuraState());
                 created.Checked = true;
                 created.CarrierFlags = flags;
+                if ((flags & MonsterAuraFlags.TotemUndying) != 0)
+                    AreaUndyingTotems.GetOrCreateValue(area).Add(m);
                 if ((flags & MonsterAuraFlags.Temporal) != 0 && !created.HasTemporalShield)
                 {
                     created.HasTemporalShield = true;
@@ -266,7 +293,7 @@ public static partial class Game
                         received |= cf & MonsterAuraFlags.Consecrated;
                     if (d2 <= 60 * 60)
                         received |= cf & (MonsterAuraFlags.TotemSpeed | MonsterAuraFlags.TotemDamage | MonsterAuraFlags.TotemRegen);
-                    if (d2 <= 50 * 50 && m.Variety?.Row != 1079)
+                    if (d2 <= AlliedAuraRadius * AlliedAuraRadius && m.Variety?.Row != UndyingTotemRow)
                         received |= cf & MonsterAuraFlags.TotemUndying;
                     if (d2 <= HatredBannerRadius * HatredBannerRadius)
                         received |= cf & MonsterAuraFlags.HatredBanner;
@@ -509,10 +536,12 @@ public static partial class Game
         }
     }
 
-    /// <summary>Cleans up temporal and encounter proximity shield counters for <paramref name="area"/> when a monster dies.</summary>
+    /// <summary>Removes the monster's aura sources from the area when it dies or retires.</summary>
     public static void ClearMonsterAuraCarrier(GameArea area, SpawnedMonster m)
     {
         if (!MonsterAuraStates.TryGetValue(m, out var state)) return;
+        if ((state.CarrierFlags & MonsterAuraFlags.TotemUndying) != 0 && AreaUndyingTotems.TryGetValue(area, out var sources))
+            sources.Remove(m);
         if (state.HasTemporalShield)
         {
             state.HasTemporalShield = false;

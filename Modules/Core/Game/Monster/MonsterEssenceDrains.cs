@@ -187,7 +187,7 @@ static partial class Game
                 var owner = DotOwner(player, winner?.Caster);
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: true, AreaTime(player));
                 bool stageStarts = false;
-                if (lifeDamage > 0) (m.Life, stageStarts) = owner is null ? TakeDamageLocked(m, lifeDamage) : TakeOwnerDamageLocked(owner, m, lifeDamage);
+                if (lifeDamage > 0) (m.Life, stageStarts) = owner is null ? TakeDamageLocked(m, lifeDamage, player.Area) : TakeOwnerDamageLocked(owner, m, lifeDamage);
                 ApplyLosses(Math.Clamp((before - m.Life) / Math.Min(damage, before), 0, 1));
                 m.Aggro = m.Life > 0;
                 if (m.Life == 0)

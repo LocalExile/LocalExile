@@ -5857,7 +5857,7 @@ public static partial class Game
         if (m.Effects[Stat.BaseCannotBeDamaged] > 0) return null;
         // A proximity shield rejects hits outside the ring. Whole-hit avoidance is separate from type avoidance.
         if (!ignoresProximityShield && (MapEssences.ProximityShieldBlocksLocked(player, m, allyAt)
-            || MonsterProximityShieldBlocksLocked(player, m, allyAt))) return null;
+            || MonsterProximityShieldBlocksLocked(player, m, allyAt, hitContact))) return null;
         if (damage > 0 && AvoidsMonsterHit(m)) return null;
         double hitNow = ProjectileWorldTime(player);
         if (impale is { } contact)
@@ -6160,15 +6160,16 @@ public static partial class Game
 
     // A hit's damage off a monster's life (in the area's frame): the new life, and whether the hit starts its boss stage
     // (BossFights; the stage is then taken, so it runs once).
-    public static (uint Life, bool StageStarts) TakeDamageLocked(SpawnedMonster m, int damage)
+    public static (uint Life, bool StageStarts) TakeDamageLocked(SpawnedMonster m, int damage, GameArea? area = null)
     {
         // While the stage runs the boss cannot die: its life fills up at the end anyway. The humanoid King also waits for
         // the maze/treant phase before the treant form takes over; a burst cannot skip it. Its floor is 50% life (the
         // phase 2 trigger), while the treant's emergence grace refuses all damage. A Mystic Fetish is immune until the
         // King's ritual reaches it.
         if (m.Invulnerable) return (m.Life, false);
-        if (m.Life > 0 && m.TemporaryStats.GetValueOrDefault(AlliedAuraStatsKey)?.GetValueOrDefault(Stat.CannotDie) > 0)
-            damage = (int)Math.Min(damage, (long)m.Life - 1);
+        // An earlier aura tick cannot keep an ally alive after the totem dies or the ally leaves its range.
+        if (m.Life > 0 && damage >= m.Life && area is not null && UndyingTotemProtectsLocked(area, m))
+            damage = (int)(m.Life - 1);
         if (m.LifePhases is { } phases) return (phases.Damage(m.Life, m.MaxLife, damage), false);
         if (m.StageRunning || m.KingPhaseLocked)
             return ((uint)Math.Max(m.KingPhaseLocked ? (long)m.MaxLife * 50 / 100 : 1,

@@ -33,7 +33,7 @@ public static partial class Game
     static (uint Life, bool StageStarts) TakeOwnerDamageLocked(Player player, SpawnedMonster m, int damage,
         bool? rampageSource = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false)
     {
-        var result = TakeDamageLocked(m, damage);
+        var result = TakeDamageLocked(m, damage, player.Area);
         if (result.Life > 0 && result.Life < m.Life && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
             HarvestVaalSoulsAtLifeThresholdLocked(player, m, m.Life, result.Life);
         if (m.Life > 0 && result.Life == 0)

@@ -13,6 +13,30 @@ namespace GameServer.Gateway.Tests;
 public sealed class MonsterKitsTests
 {
     [Fact]
+    public void Undying_totem_protects_nearby_allies_only_while_it_lives()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        var area = f.Player.Area;
+        var totem = new SpawnedMonster("totem", new PlayerWalk(100, 100, 15, (_, _) => true), 0, 0, 100)
+        {
+            ObjectId = 0x3010,
+            Hostile = true,
+            Variety = Assert.IsType<MonsterCatalog.Variety>(Game.Monsters.Find("Metadata/Monsters/Totems/TotemAlliesCannotDie")),
+        };
+        var ally = new SpawnedMonster("ally", new PlayerWalk(101, 100, 15, (_, _) => true), 0, 0, 100) { Hostile = true };
+        var outside = new SpawnedMonster("outside", new PlayerWalk(151, 100, 15, (_, _) => true), 0, 0, 100) { Hostile = true };
+
+        area.Monsters[totem.ObjectId] = totem;
+        Game.RegisterMonsterAuraCarrier(area, totem);
+        Assert.Equal(1u, Game.TakeDamageLocked(ally, 100, area).Life);
+        Assert.Equal(0u, Game.TakeDamageLocked(outside, 100, area).Life);
+        Assert.Equal(0u, Game.TakeDamageLocked(totem, 100, area).Life);
+
+        totem.Life = 0;
+        Assert.Equal(0u, Game.TakeDamageLocked(ally, 100, area).Life);
+    }
+
+    [Fact]
     public async Task Kits_keep_mains_skills_and_combos_fire_their_children()
     {
         using var f = new MinionUtilityTests.Fixture();
