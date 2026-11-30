@@ -940,6 +940,7 @@ public static partial class Game
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
         public bool Armed { get; init; }
         public bool Claw { get; init; }
+        internal bool ApplyTriggeredSpellPoison { get; init; }
         public double ReleaseAilmentMore { get; init; } = 1;
         public double AddedDamageEffectiveness { get; init; } = 1;
     }
@@ -1021,6 +1022,11 @@ public static partial class Game
             : name is var k ? stats.GetValueOrDefault(k) : 0;
         bool attack = SkillsFor(player).IsAttack(gem.Effect);
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
+        // Trigger supports add Triggered to the spell and disallow direct casts. Placed skills use their own execution.
+        bool applyTriggeredSpellPoison = !attack && !totem && placed is (false, false)
+            && (Get(Stat.TriggeredSpellsPoisonOnHit) != 0 || Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0)
+            && skills.IsSpell(gem.Effect)
+            && (types.Contains(36) || gem.Supports.Any(support => support.Effect.Added.Contains(36)));
         // Rain attacks have separate projectile-speed/number support tags, but their landing hits are projectiles.
         if (attack && Get(Stat.BaseIsProjectile) != 0 && ArrowRain(skills.EffectId(gem.Effect)))
             types.Add(2);
@@ -1241,6 +1247,7 @@ public static partial class Game
             WieldingWand: attackWeapon?.WieldingWand == true, WieldingBow: attackWeapon?.Bow == true, Secondary: secondary, ActiveSkill: SkillPoisonStats.ActiveSkillId(gem.Effect))
         {
             FrozenStats = new Dictionary<uint, int>(stats),
+            ApplyTriggeredSpellPoison = applyTriggeredSpellPoison,
             AddedDamageEffectiveness = addedDamageEffectiveness,
             WeaponIncreased = attackWeapon is not null && !secondary ? SupportedAttackDamage.WeaponIncrease(attackWeapon, Get,
                 gem.Stats.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct))
@@ -1316,7 +1323,10 @@ public static partial class Game
 
     static AilmentPanelStats.Context AilmentContext(SupportedHitInputs inputs, string hand) =>
         new(inputs.Secondary ? "secondary" : hand, Spell: !inputs.Attack && !inputs.Secondary, inputs.Melee, inputs.ActiveSkill)
-        { WeaponStats = inputs.WeaponStats };
+        {
+            WeaponStats = inputs.WeaponStats,
+            AllDamageWithTriggeredSpell = inputs.ApplyTriggeredSpellPoison && inputs.Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
+        };
     public static AttackAccuracyProfile SupportedAccuracy(Player player, ushort skillId) =>
         SupportedAccuracy(player, skillId, extraIncreased: 0);
 
