@@ -406,6 +406,8 @@ public sealed partial class UltimatumModule : IModule
             double now = AreaTime(p);
             foreach (var peer in Challengers(p, live).ToArray())
             {
+                // BuildWave sets LastTick for a new round. A restored fight must reclaim its player buffs.
+                if (live.LastTick < 0) await PlayerEffects(peer, live);
                 string name = CharacterName(peer);
                 if (Distance(peer.Walk.Position(now), (live.X, live.Y)) <= Radius(p, live)) live.Outside.Remove(name);
                 else if (!live.Outside.TryGetValue(name, out double since)) live.Outside[name] = now;

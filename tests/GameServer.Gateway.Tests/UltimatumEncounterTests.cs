@@ -229,13 +229,16 @@ public sealed class UltimatumEncounterTests
             }
             var next = new UltimatumRun(505, 1);
             next.Open();
+            var noBlock = UltimatumTables.Choices.Single(m => m.Id == "PlayerDebuffCannotBlock");
+            ushort buffRow = Assert.Single(UltimatumTables.PlayerBuffs(noBlock.Hash)).Row;
+            bool HasNoBlock() => peer.Player.Area.Buffs.Has(peer.Player.Id, buffRow, peer.Player.Id);
             var remaining = new UltimatumParty();
             remaining.Join(owner.Player.Character.Name!, reward); remaining.Join(peer.Player.Character.Name!, reward);
             remaining.Vote(peer.Player.Character.Name!, 0, true, next.Offered.Count);
             instance.ContentState["Ultimatum/Trial"] = JsonSerializer.Serialize(new
             {
                 Owner = owner.Player.Character.Name, X = 100, Y = 100, Level = (byte)70, Encounter = (byte)0,
-                Preview = reward, Run = next.Save(), Party = remaining.Save(),
+                Preview = reward, Run = next.Save() with { Offered = [noBlock.Hash] }, Party = remaining.Save(),
             });
             await owner.DisposeAsync();
             using (var context = new Context())
@@ -244,7 +247,17 @@ public sealed class UltimatumEncounterTests
                 await GameEvents.RunPlayerDied(owner.Player, 0);
                 Assert.Equal(((int)UltimatumRun.Stage.Fighting).ToString(), Stage());
                 Assert.Contains(peer.Player.Area.Monsters.Values, m => !m.Dead);
+                Assert.True(HasNoBlock());
+            }
+            Assert.False(HasNoBlock());
+            using (var context = new Context())
+            {
+                new UltimatumModule().Load(context);
+                await new GameEvents.AreaTickRunner(peer.Player).Run(0);
+                Assert.Equal(((int)UltimatumRun.Stage.Fighting).ToString(), Stage());
+                Assert.True(HasNoBlock());
                 await GameEvents.RunPlayerDied(peer.Player, 0);
+                Assert.False(HasNoBlock());
                 Assert.Equal(((int)UltimatumRun.Stage.Failed).ToString(), Stage());
                 Assert.False(peer.Player.Paused);
             }
