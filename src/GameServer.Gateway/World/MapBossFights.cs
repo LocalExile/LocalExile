@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
@@ -25,6 +26,8 @@ public sealed class MapBossFights
 
     /// <summary>Account+league shared backing store for <c>AtlasUpgrades1</c> (row 39, disjoint IDs from <c>0x72000000</c>).</summary>
     public static readonly AccountSharedRow SharedVoidstones = new("atlas.voidstones.v1", 0x72000000u);
+
+    static readonly ConditionalWeakTable<AccountStash, StrongBox<int>> CachedMasks = new();
 
     public sealed record Invitation(int Slot, string Id, int ItemRow, int Count, IReadOnlyList<string> Bosses)
     {
@@ -54,6 +57,7 @@ public sealed class MapBossFights
     readonly Dictionary<string, Phase> _phases;
     readonly IReadOnlyList<Stone> _stones;
     readonly IReadOnlyList<string> _atlasBosses;
+    readonly string[][] _flagsByMask;
 
     MapBossFights(Dictionary<int, Invitation> invites, Dictionary<string, Phase> phases, IReadOnlyList<Stone> stones,
         IReadOnlyList<string> atlasBosses)
@@ -62,7 +66,28 @@ public sealed class MapBossFights
         _phases = phases;
         _stones = stones;
         _atlasBosses = atlasBosses;
+        _flagsByMask = BuildFlagsByMask(stones);
     }
+
+    static string[][] BuildFlagsByMask(IReadOnlyList<Stone> stones)
+    {
+        var table = new string[16][];
+        for (int mask = 0; mask < 16; mask++)
+        {
+            var flags = new List<string>(4);
+            for (int i = 0; i < stones.Count; i++)
+            {
+                var stone = stones[i];
+                if (stone.Slot is >= 0 and < 4 && (mask & (1 << stone.Slot)) != 0 && stone.Flag.Length > 0)
+                    flags.Add(stone.Flag);
+            }
+            table[mask] = flags.Count == 0 ? [] : flags.ToArray();
+        }
+        return table;
+    }
+
+    /// <summary>Zero-allocation lookup of transient Voidstone quest flags for a 4-bit slot mask (0..15).</summary>
+    public string[] AreaQuestFlagsForMask(int mask) => _flagsByMask[mask & 0xF];
 
     public static MapBossFights Current => Loaded;
 
@@ -226,11 +251,13 @@ public sealed class MapBossFights
     static void EnsureUnlockStateMigrated(AccountStash stash, string? legacyCharacter)
     {
         if (string.IsNullOrEmpty(legacyCharacter)) return;
-        string? legacyStones = CharacterSaves.ModuleData(legacyCharacter, StonesKey);
-        string? legacyParts = CharacterSaves.ModuleData(legacyCharacter, PartsKey);
-        if (string.IsNullOrWhiteSpace(legacyStones) && string.IsNullOrWhiteSpace(legacyParts)) return;
+        string? peekStones = CharacterSaves.ModuleData(legacyCharacter, StonesKey);
+        string? peekParts = CharacterSaves.ModuleData(legacyCharacter, PartsKey);
+        if (string.IsNullOrWhiteSpace(peekStones) && string.IsNullOrWhiteSpace(peekParts)) return;
         Saves.Atomically(() =>
         {
+            string? legacyStones = CharacterSaves.ModuleData(legacyCharacter, StonesKey);
+            string? legacyParts = CharacterSaves.ModuleData(legacyCharacter, PartsKey);
             if (!string.IsNullOrWhiteSpace(legacyStones))
             {
                 var fromChar = ParseSlots(legacyStones);
@@ -264,21 +291,112 @@ public sealed class MapBossFights
         });
     }
 
-    /// <summary>Migrates any legacy per-character Voidstones in <see cref="PlayerInventories.AtlasUpgrades"/> into
-    /// <see cref="SharedVoidstones"/> if the target slot is empty.</summary>
-    public static bool EnsureVoidstonesMigrated(PlayerInventories legacy, AccountStash stash, ItemCatalog catalog) =>
-        SharedVoidstones.MigrateLegacy(legacy, PlayerInventories.AtlasUpgrades, stash, catalog, (shared, old) =>
+    /// <summary>Computes the 4-bit Voidstone slot mask (bits 0..3) from <paramref name="items"/>.</summary>
+    public static int ComputeVoidstoneMask(IReadOnlyList<InventoryItem> items, ItemCatalog catalog)
+    {
+        int mask = 0;
+        var fights = Loaded;
+        for (int i = 0; i < items.Count; i++)
         {
-            var stone = catalog.ByHash(old.Item.TypeHash) is { } type ? Loaded?.StoneByItem(type.Id) : null;
-            byte slotX = (byte)(stone?.Slot ?? old.X);
-            if (slotX > 3 || shared.Any(i => i.X == slotX)) return null;
-            return (slotX, (byte)0);
+            var it = items[i];
+            int slot = fights is not null && catalog.ByHash(it.Item.TypeHash) is { } type
+                && fights.StoneByItem(type.Id) is { } stone
+                ? stone.Slot
+                : it.X;
+            if (slot is >= 0 and < 4) mask |= 1 << slot;
+        }
+        return mask;
+    }
+
+    /// <summary>Updates the lock-free cached 4-bit Voidstone slot mask for <paramref name="stash"/>.</summary>
+    public static void UpdateCachedVoidstoneMask(AccountStash stash, IReadOnlyList<InventoryItem> items, ItemCatalog catalog)
+    {
+        int mask = ComputeVoidstoneMask(items, catalog);
+        if (CachedMasks.TryGetValue(stash, out var box))
+            Volatile.Write(ref box.Value, mask);
+        else
+            CachedMasks.AddOrUpdate(stash, new StrongBox<int>(mask));
+    }
+
+    /// <summary>Returns the cached 4-bit Voidstone slot mask (0..15) for <paramref name="stash"/> with zero locks/allocations on cache hit.</summary>
+    public static int CachedVoidstoneMask(AccountStash stash, ItemCatalog catalog)
+    {
+        if (CachedMasks.TryGetValue(stash, out var box))
+            return Volatile.Read(ref box.Value);
+        int mask = ComputeVoidstoneMask(SharedVoidstones.Items(stash, catalog), catalog);
+        CachedMasks.AddOrUpdate(stash, new StrongBox<int>(mask));
+        return mask;
+    }
+
+    /// <summary>Migrates any legacy per-character Voidstones in <see cref="PlayerInventories.AtlasUpgrades"/> and legacy
+    /// unlock keys into <see cref="SharedVoidstones"/> / <paramref name="stash"/>. Redundant legacy Voidstones targeting
+    /// an already-occupied shared slot are removed from legacy row 39 so they cannot ghost or duplicate.</summary>
+    public static bool EnsureVoidstonesMigrated(
+        PlayerInventories legacy,
+        AccountStash stash,
+        ItemCatalog catalog,
+        string? legacyCharacter = null)
+    {
+        EnsureUnlockStateMigrated(stash, legacyCharacter);
+        if (legacy.Items(PlayerInventories.AtlasUpgrades).Count == 0)
+        {
+            if (!CachedMasks.TryGetValue(stash, out _))
+                UpdateCachedVoidstoneMask(stash, SharedVoidstones.Items(stash, catalog), catalog);
+            return false;
+        }
+        bool migrated = false;
+        Saves.Atomically(() =>
+        {
+            HashSet<int>? migratedSlots = null;
+            SharedVoidstones.Mutate(stash, catalog, (shared, nextId) =>
+            {
+                var pending = legacy.Items(PlayerInventories.AtlasUpgrades);
+                if (pending.Count == 0) return (false, false);
+                var copy = new List<InventoryItem>(pending);
+                bool sharedChanged = false;
+                for (int i = 0; i < copy.Count; i++)
+                {
+                    var old = copy[i];
+                    var stone = catalog.ByHash(old.Item.TypeHash) is { } type ? Loaded?.StoneByItem(type.Id) : null;
+                    byte slotX = (byte)(stone?.Slot ?? old.X);
+                    if (slotX > 3) continue;
+                    bool occupied = false;
+                    for (int j = 0; j < shared.Count; j++)
+                    {
+                        if (shared[j].X == slotX) { occupied = true; break; }
+                    }
+                    if (legacy.Remove(PlayerInventories.AtlasUpgrades, old.Id) is not { } taken) continue;
+                    if (occupied) continue;
+                    shared.Add(new InventoryItem(nextId(), slotX, 0, taken.Item));
+                    (migratedSlots ??= []).Add(slotX);
+                    sharedChanged = true;
+                    migrated = true;
+                }
+                return (sharedChanged, sharedChanged);
+            });
+            if (migratedSlots is { Count: > 0 })
+            {
+                stash.ChangeModuleData(StonesKey, current =>
+                {
+                    var merged = ParseSlots(current);
+                    int before = merged.Count;
+                    merged.UnionWith(migratedSlots);
+                    return merged.Count == before && !string.IsNullOrEmpty(current) ? null : string.Join(',', merged.Order());
+                });
+            }
         });
+        UpdateCachedVoidstoneMask(stash, SharedVoidstones.Items(stash, catalog), catalog);
+        return migrated;
+    }
 
     /// <summary>Returns the current account+league shared Voidstone items in <c>AtlasUpgrades1</c> (row 39).</summary>
-    public static IReadOnlyList<InventoryItem> VoidstoneItems(PlayerInventories legacy, AccountStash stash, ItemCatalog catalog)
+    public static IReadOnlyList<InventoryItem> VoidstoneItems(
+        PlayerInventories legacy,
+        AccountStash stash,
+        ItemCatalog catalog,
+        string? legacyCharacter = null)
     {
-        EnsureVoidstonesMigrated(legacy, stash, catalog);
+        EnsureVoidstonesMigrated(legacy, stash, catalog, legacyCharacter);
         return SharedVoidstones.Items(stash, catalog);
     }
 

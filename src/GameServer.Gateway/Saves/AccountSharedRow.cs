@@ -39,14 +39,18 @@ public sealed class AccountSharedRow
     /// <summary>Returns the current shared items in <paramref name="stash"/> (cached by raw JSON reference).</summary>
     public IReadOnlyList<InventoryItem> Items(AccountStash stash, ItemCatalog catalog)
     {
-        string? raw = stash.ModuleData(_storageKey);
-        if (string.IsNullOrWhiteSpace(raw)) return [];
         var entry = _cache.GetOrCreateValue(stash);
         long seenVersion;
         lock (entry)
         {
-            if (ReferenceEquals(entry.Raw, raw)) return entry.Items;
             seenVersion = entry.Version;
+        }
+        string? raw = stash.ModuleData(_storageKey);
+        if (string.IsNullOrWhiteSpace(raw)) return [];
+        lock (entry)
+        {
+            if (entry.Version != seenVersion) return entry.Items;
+            if (ReferenceEquals(entry.Raw, raw)) return entry.Items;
         }
         var (_, list) = Deserialize(raw, catalog);
         var snapshot = list.ToArray();
@@ -73,9 +77,16 @@ public sealed class AccountSharedRow
                 var (nextId, list) = Deserialize(currentRaw, catalog);
                 uint AllocateId()
                 {
-                    uint id = nextId++;
-                    while (list.Any(i => i.Id == id)) id = nextId++;
-                    return id;
+                    while (true)
+                    {
+                        uint id = nextId++;
+                        bool used = false;
+                        for (int i = 0; i < list.Count; i++)
+                        {
+                            if (list[i].Id == id) { used = true; break; }
+                        }
+                        if (!used) return id;
+                    }
                 }
                 var (changed, res) = mutate(list, AllocateId);
                 result = res;
@@ -128,10 +139,8 @@ public sealed class AccountSharedRow
         uint nextId = _firstItemId;
         var list = new List<InventoryItem>();
         if (string.IsNullOrWhiteSpace(raw)) return (nextId, list);
-        SavedBlob? blob;
-        try { blob = JsonSerializer.Deserialize<SavedBlob>(raw, JsonOpts); }
-        catch (JsonException) { return (nextId, list); }
-        if (blob is null) return (nextId, list);
+        var blob = JsonSerializer.Deserialize<SavedBlob>(raw, JsonOpts);
+        if (blob?.Items is null) return (nextId, list);
         if (blob.NextId >= _firstItemId) nextId = blob.NextId;
         foreach (var p in blob.Items)
         {

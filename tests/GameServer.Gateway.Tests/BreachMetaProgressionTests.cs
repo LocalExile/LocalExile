@@ -13,6 +13,7 @@ namespace GameServer.Gateway.Tests;
 /// MutatedUniqueCatalog mapping, Genesis Tree PSG graph/allocation/cost/reward flow, Wombgift Locker validation,
 /// and Breach boss drop tables.
 /// </summary>
+[Collection("Gateway")]
 public sealed class BreachMetaProgressionTests
 {
     static string Hex(byte[] bytes) => Convert.ToHexString(bytes).ToLowerInvariant();
@@ -236,16 +237,16 @@ public sealed class BreachMetaProgressionTests
     {
         BreachModule.LoadData();
         var dbPath = Path.Combine(Path.GetTempPath(), $"brequel-shared-{Guid.NewGuid():N}.db");
-        Saves.Open(dbPath);
         string account = "acct-" + Guid.NewGuid().ToString("N")[..8];
         string charAName = "BreachA" + Guid.NewGuid().ToString("N")[..6];
         string charBName = "BreachB" + Guid.NewGuid().ToString("N")[..6];
         string charOtherLeagueName = "BreachC" + Guid.NewGuid().ToString("N")[..6];
         try
         {
+            Saves.Open(dbPath);
+            using var fixture = new TriggeredSummonTests.Fixture();
             using var host = new ModHost("Modules", _ => { }, modules: true) { Wanted = () => new HashSet<string>(["Game", "Breach"]) };
             host.Start(watch: false);
-            using var fixture = new TriggeredSummonTests.Fixture();
             var leagueStd = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false), new HashSet<string>(["Game", "Breach"]));
             var leagueOther = new LeagueRuntime(new GameServer.Core.Accounts.League("Challenge", "Challenge", false, false), new HashSet<string>(["Game", "Breach"]));
 
@@ -278,9 +279,10 @@ public sealed class BreachMetaProgressionTests
             Assert.True(await BreachLocker.QuickMoveAsync(new TestBreachContext(), playerA, new InstanceItems.LeagueWindowMove(bagItem.Id, false, true)));
             Assert.Empty(Game.ItemsOf(playerA).Items(BreachLocker.LockerRow));
 
-            // Char B (same account & league) receives both shared items on enter and can withdraw one.
-            var syncMessages = BreachLocker.BuildEnterSyncMessages(playerB).ToList();
-            Assert.Single(syncMessages);
+            // Char B (same account & league) receives both shared items via InventoryItems (0x00c0) and can withdraw one.
+            var resolvedB = GameEvents.ResolveInventoryItems(playerB, BreachLocker.LockerRow);
+            Assert.NotNull(resolvedB);
+            Assert.Equal(2, resolvedB!.Count);
             var sharedB = BreachLocker.Items(playerB);
             Assert.Equal(2, sharedB.Count);
             Assert.DoesNotContain(sharedB, i => i.Id == legacyItem.Id); // migrated onto disjoint 0x71000000+ ID

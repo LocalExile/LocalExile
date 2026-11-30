@@ -94,32 +94,48 @@ public static class BreachLocker
     static string ScopeKey(Player player) =>
         AccountStash.Key(player.Character.Account ?? CharacterName(player), player.Character.League);
 
-    /// <summary>Migrates any legacy per-character row 101 Wombgifts into the account+league shared store.</summary>
-    public static bool EnsureMigrated(Player player) =>
-        Shared.MigrateLegacy(ItemsOf(player), LockerRow, PersonalStashOf(player), ItemsFor(player), (shared, old) =>
+    /// <summary>Migrates any legacy per-character row 101 Wombgifts into the account+league shared store, spilling
+    /// overflow items to main/expanded inventory if the shared locker is full.</summary>
+    public static bool EnsureMigrated(Player player)
+    {
+        var inv = ItemsOf(player);
+        bool migrated = Shared.MigrateLegacy(inv, LockerRow, PersonalStashOf(player), ItemsFor(player), (shared, old) =>
         {
             var shape = ShapeOf(old.Item) ?? new(1, 1, WombgiftItemClass);
             if (FitsInLocker(shared, old.X, old.Y, shape))
                 return (old.X, old.Y);
             return FreeLockerCell(shared, shape);
         });
-
+        if (inv.Items(LockerRow).Count > 0)
+        {
+            Saves.Atomically(() =>
+            {
+                var leftover = new List<InventoryItem>(inv.Items(LockerRow));
+                for (int i = 0; i < leftover.Count; i++)
+                {
+                    var old = leftover[i];
+                    var shape = ShapeOf(old.Item) ?? new(1, 1, WombgiftItemClass);
+                    byte destRow = PlayerInventories.MainInventory;
+                    var cell = inv.FreeCell(destRow, shape.Width, shape.Height, ShapeOf);
+                    if (cell is null)
+                    {
+                        destRow = PlayerInventories.ExpandedInventory;
+                        cell = inv.FreeCell(destRow, shape.Width, shape.Height, ShapeOf);
+                    }
+                    if (cell is not { } dest) continue;
+                    if (inv.Remove(LockerRow, old.Id) is not { } taken) continue;
+                    inv.Add(destRow, dest.X, dest.Y, taken.Item);
+                    migrated = true;
+                }
+            });
+        }
+        return migrated;
+    }
     /// <summary>Returns the current account+league shared Wombgifts in <c>BrequelStorage1</c>.</summary>
     public static IReadOnlyList<InventoryItem> Items(Player player)
     {
         EnsureMigrated(player);
         return Shared.Items(PersonalStashOf(player), ItemsFor(player));
-    }
-
-    /// <summary>Builds post-<c>0x0021</c> <c>0x00bf</c> packets populating row 101 from the account+league shared store.</summary>
-    public static IEnumerable<(string Log, byte[] Message)> BuildEnterSyncMessages(Player player)
-    {
-        var items = Items(player);
-        if (items.Count == 0) yield break;
-        uint invId = PlayerInventories.InventoryId(LockerRow);
-        yield return (
-            $"0x00bf shared Wombgift Locker ({items.Count} item(s))",
-            InstanceItems.InventoryChange(invId, ItemsOf(player).NextRevision(LockerRow), [], items));
     }
 
     /// <summary>Whether <paramref name="item"/> is a Wombgift eligible for the Wombgift Locker.</summary>
@@ -307,18 +323,65 @@ public static class BreachLocker
         });
     }
 
-    /// <summary>Restores a previously consumed shared Wombgift if Hiveblood payment fails.</summary>
-    public static void RestoreSharedWombgift(Player player, InventoryItem item)
+    /// <summary>Restores a previously consumed shared Wombgift if Hiveblood payment fails, broadcasting relocation
+    /// or spilling to main/expanded inventory if the locker is full (never saving an overlapping item).</summary>
+    public static async Task RestoreSharedWombgiftAsync(Player player, InventoryItem item)
     {
-        Shared.Mutate(PersonalStashOf(player), ItemsFor(player), (shared, nextId) =>
+        InventoryItem? restoredInLocker = null;
+        bool relocated = false;
+        InventoryItem? spilled = null;
+        byte spillRow = PlayerInventories.MainInventory;
+        var inv = ItemsOf(player);
+
+        Saves.Atomically(() =>
         {
-            if (shared.Any(i => i.Id == item.Id)) return (false, false);
-            var shape = ShapeOf(item.Item) ?? new(1, 1, WombgiftItemClass);
-            var cell = FitsInLocker(shared, item.X, item.Y, shape) ? (item.X, item.Y) : FreeLockerCell(shared, shape);
-            var restored = cell is { } c ? item with { X = c.X, Y = c.Y } : item;
-            shared.Add(restored);
-            return (true, true);
+            Shared.Mutate(PersonalStashOf(player), ItemsFor(player), (shared, _) =>
+            {
+                for (int i = 0; i < shared.Count; i++)
+                    if (shared[i].Id == item.Id) return (false, false);
+                var shape = ShapeOf(item.Item) ?? new(1, 1, WombgiftItemClass);
+                if (FitsInLocker(shared, item.X, item.Y, shape))
+                {
+                    restoredInLocker = item;
+                    shared.Add(item);
+                    return (true, true);
+                }
+                if (FreeLockerCell(shared, shape) is { } free)
+                {
+                    restoredInLocker = item with { X = free.X, Y = free.Y };
+                    relocated = true;
+                    shared.Add(restoredInLocker);
+                    return (true, true);
+                }
+                return (false, false);
+            });
+            if (restoredInLocker is null)
+            {
+                var shape = ShapeOf(item.Item) ?? new(1, 1, WombgiftItemClass);
+                var cell = inv.FreeCell(PlayerInventories.MainInventory, shape.Width, shape.Height, ShapeOf);
+                if (cell is null)
+                {
+                    spillRow = PlayerInventories.ExpandedInventory;
+                    cell = inv.FreeCell(spillRow, shape.Width, shape.Height, ShapeOf);
+                }
+                if (cell is { } dest)
+                    spilled = inv.Add(spillRow, dest.X, dest.Y, item.Item);
+            }
         });
+
+        if (relocated && restoredInLocker is not null)
+        {
+            await BroadcastLockerChangeAsync(player, [item.Id], [restoredInLocker],
+                $"0x00bf inventory {PlayerInventories.InventoryId(LockerRow)}: relocate restored Wombgift {restoredInLocker.Id} to ({restoredInLocker.X}, {restoredInLocker.Y})");
+        }
+        else if (spilled is not null)
+        {
+            await BroadcastLockerChangeAsync(player, [item.Id], [],
+                $"0x00bf inventory {PlayerInventories.InventoryId(LockerRow)}: remove Wombgift {item.Id} (locker full on rollback)");
+            await PlayerOf(player).Send(
+                InstanceItems.InventoryChange(PlayerInventories.InventoryId(spillRow), inv.NextRevision(spillRow), [], [spilled]),
+                $"0x00bf inventory {PlayerInventories.InventoryId(spillRow)}: spill Wombgift {spilled.Id} to ({spilled.X}, {spilled.Y})");
+        }
     }
 
     /// <summary><c>C→S 0x010d</c>: Ctrl+click quick-move between Main/Expanded inventory and

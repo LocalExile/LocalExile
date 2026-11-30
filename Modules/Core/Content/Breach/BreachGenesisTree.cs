@@ -498,7 +498,7 @@ public static partial class BreachGenesisTree
         if (!await BreachHiveblood.TrySpendAsync(player, cost, countTowardTreeQuests: true, reason: $"fertilise {fruit.BaseItemId}"))
         {
             // Roll back item removal if concurrent Hiveblood spend failed.
-            if (fromSharedLocker) BreachLocker.RestoreSharedWombgift(player, removed);
+            if (fromSharedLocker) await BreachLocker.RestoreSharedWombgiftAsync(player, removed);
             else Saves.Atomically(() => items.Put(row, removed));
             return ("insufficient Hiveblood", []);
         }
