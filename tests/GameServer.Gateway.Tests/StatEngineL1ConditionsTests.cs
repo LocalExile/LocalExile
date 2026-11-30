@@ -399,6 +399,12 @@ public sealed class StatEngineL1ConditionsTests
         var nearRare = new SpawnedMonster("nr", new(120, 100, 0), 0, 0, 100) { ObjectId = 3, Hostile = true, Life = 100, Variety = zombie, Rarity = MonsterRarity.Rare };
         player.Area.Monsters[1] = normalMob;
         player.Area.Monsters[2] = farRare;
+        Assert.False(Game.ItemConditionFlags(player, clock.At).ContainsKey("_if_rare_or_unique_enemy_nearby"));
+        var nearbySpeed = Program.Items.Mods.ById("JunMaster2AttackSpeedPercentIfRareOrUniqueEnemyNearby1h3")!;
+        items.Change(PlayerInventories.Weapon1, 101, sword => sword with
+        {
+            Mods = [new(ModSection.Explicit, nearbySpeed.Hash, [11])],
+        });
         Assert.False(Game.ItemConditionFlags(player, clock.At)["_if_rare_or_unique_enemy_nearby"]);
         player.Area.Monsters[3] = nearRare;
         Assert.True(Game.ItemConditionFlags(player, clock.At)["_if_rare_or_unique_enemy_nearby"]);
@@ -426,6 +432,18 @@ public sealed class StatEngineL1ConditionsTests
             _ = Game.RareOrUniqueEnemyNearbyLocked(player, clock.At);
         long afterAlloc = GC.GetAllocatedBytesForCurrentThread();
         Assert.Equal(0L, afterAlloc - beforeAlloc);
+
+        var updates = new PlayerUpdatesState(fixture.Lifetime, clock);
+        player.PlayerUpdatesState = updates;
+        Assert.True(player.PlayerUpdatesWorker.TryStart(player, updates.Rules, null, updates, out updates.Generation));
+        Game.StepPlayerStats(player);
+        int speedWithRare = Game.PlayerStat(player, Stat.AttackSpeedPlusPct);
+        player.Area.Monsters.Remove(3);
+        Game.StepPlayerStats(player);
+        Assert.Equal(speedWithRare - 11, Game.PlayerStat(player, Stat.AttackSpeedPlusPct));
+        player.Area.Monsters[3] = nearRare;
+        Game.StepPlayerStats(player);
+        Assert.Equal(speedWithRare, Game.PlayerStat(player, Stat.AttackSpeedPlusPct));
         }
         finally
         {

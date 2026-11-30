@@ -43,16 +43,29 @@ public static partial class Game
             && BossMods.Has(m.Variety, BossMods.PinnacleAtlasBoss) && Dist(m.Walk.Position(now), here) <= PresenceRadius);
     }
 
-    /// <summary>Whether any living hostile Rare or Unique monster is within presence/nearby radius (80 cells), zero-alloc.</summary>
+    [ThreadStatic] static List<EntityId>? nearbyRareCandidates;
+
+    static bool RareOrUniqueForStatSnapshot(Player player, double now)
+    {
+        // Only the area frame owns its grid. Readers elsewhere use its last published condition.
+        if (player.Area.Driven && !player.Area.Owned)
+            return player.StatSourcesCache?.Key.Flags is ReadFlags known
+                && known.TryGetValueUnrecorded(NearbyRareOrUniqueFlag, out bool nearby) && nearby;
+        return RareOrUniqueEnemyNearbyLocked(player, now);
+    }
+
+    /// <summary>Whether a living hostile Rare or Unique monster is within the 80-cell radius.</summary>
     public static bool RareOrUniqueEnemyNearbyLocked(Player player, double now)
     {
-        if (player.Area.Monsters.Count == 0) return false;
+        var area = player.Area;
+        if (area.Monsters.Count == 0) return false;
         var here = player.Walk.Position(now);
-        var living = player.Area.SyncLivingMonsters();
-        for (int i = 0; i < living.Count; i++)
+        var candidates = nearbyRareCandidates ??= [];
+        candidates.Clear();
+        area.Grid.Near(here, PresenceRadius + GameArea.WalkSlack, candidates);
+        foreach (var id in candidates)
         {
-            var m = living[i].Monster;
-            if (m.Hostile && !m.Dead && m.Life > 0
+            if (area.Monsters.TryGetValue(id.Value, out var m) && m.Hostile && !m.Dead && m.Life > 0
                 && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
                 && Dist(m.Walk.Position(now), here) <= PresenceRadius)
                 return true;
