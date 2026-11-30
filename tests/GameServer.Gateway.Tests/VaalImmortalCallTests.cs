@@ -69,7 +69,12 @@ public sealed class VaalImmortalCallTests
         }
 
         player.PlayerLife = 50;
-        Game.LeechOf(player).OnKill = new(-100, 0, 0, 0, 0, 0);
+        Game.ConfigureLeech(player, stat => stat switch
+        {
+            Stat.BaseLifeGainedOnEnemyDeath => -100,
+            Stat.CannotRecoverLife => 1,
+            _ => 0
+        }, onLowLife: true);
         await Kill(901);
         Assert.Equal(1u, f.Player.PlayerLife);
         Assert.Equal(0, f.Player.PlayerDeaths);

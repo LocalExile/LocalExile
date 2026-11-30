@@ -325,6 +325,8 @@ public static partial class Game
         if (!ReferenceEquals(items, frame.Items) || items.Changes != frame.ItemChanges || frame.WorldRevision != worldRevision)
         {
             if (frame.Items is not null) graph.MarkInput((int)StatInput.Items);
+            // Reconfigure cached effects even when a world rule changed but its source stat still has the same value.
+            if (frame.WorldRevision != worldRevision) frame.Updated = true;
             (frame.Items, frame.ItemChanges, frame.WorldRevision) = (items, items.Changes, worldRevision);
         }
         long statsRev = GameEvents.Stats.Revision;
