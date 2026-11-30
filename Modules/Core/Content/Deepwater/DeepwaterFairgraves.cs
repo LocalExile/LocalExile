@@ -1,12 +1,16 @@
 using System.Runtime.CompilerServices;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Deepwater;
 
 /// <summary>Act 1 Deepwater Fairgraves in The Ship Graveyard (<c>1_1_9</c>, league category 59): spawns
-/// <c>SkeletonBossFairgravesDeepwater</c> (<c>MonsterVarieties#551</c>) at <c>Transitionable</c> state 4 (visible and
-/// targetable; states 1–3 hide/disable targetable in <c>SkeletonBossEmergeDeepwater.ot</c>) and <c>FlameBarrier1</c>
+/// <c>SkeletonBossFairgravesDeepwater</c> (<c>MonsterVarieties#551</c>) hidden at <c>Transitionable</c> state 1
+/// (<c>SkeletonBossEmergeDeepwater.ot create_state_1</c>: paused Emerge pose, no rendering, untargetable) and reveals him
+/// when a player comes near (2: rendering and the transform effect, his Emerge action and his Engage line; 3:
+/// collidable; 4: targetable), with the six <c>FairgravesCrewFastSpawnerDeepwater</c> crew corpses around him that his
+/// command (<c>EmptyActionFairgravesCommand</c>) raises as <c>Fairgraves' Crewman</c> waves; places <c>FlameBarrier1</c>
 /// (<c>Transitionable</c> state 1 blocked → state 2 open on kill), sets <c>LQF 1856</c> on approach, sets <c>QF 47</c>
 /// (<c>a1q6-KilledFairgraves</c>) and drops <c>AllFlameLanternDeepwater</c> (<c>BaseItemTypes#1536</c>,
 /// <c>QF 3583 HaveDeepwaterAllflame</c>) on defeat. Leaves vanilla <c>a1q6</c> (category 60) completely untouched.</summary>
@@ -17,6 +21,13 @@ public static class DeepwaterFairgraves
     public const string FlameBarrierType = "Metadata/Terrain/Leagues/Deepwater/Act1_ShipGraveyard/FlameBarrier1";
     public const string FlameBarrierModel = "Metadata/Effects/Environment/League_Deepwater/FairgravesBarrier/fairgravesBarrier.ao";
     public const string AllflameItemId = "Metadata/Items/QuestItems/AllFlameLanternDeepwater";
+    /// <summary><c>MonsterVarieties#827</c> <c>Fairgraves' Crewman</c>, the Deepwater crew his command raises.</summary>
+    public const string CrewVariety = "Metadata/Monsters/Skeletons/SkeletonMeleeFairgravesCrewStandardFastDeepwater";
+    /// <summary>The crew corpses placed around him in both Deepwater Fairgraves rooms (<c>server_only</c>: a random Brinerot
+    /// corpse with a blood pack; <c>spawning = 2</c> fades it as the crewman rises).</summary>
+    public const string CrewSpawnerType = "Metadata/Monsters/Skeletons/Skeleton/FairgravesCrewFastSpawnerDeepwater";
+    /// <summary><c>GrantedEffects#8078</c> <c>EmptyActionFairgravesCommand</c> (<c>Snipe</c> → <c>spell_aoe_sword_sword</c>).</summary>
+    public const int CommandEffect = 8078;
 
     public static uint AllflameItemHash => InstanceEntities.ObjectTypeHash(AllflameItemId);
 
@@ -34,6 +45,8 @@ public static class DeepwaterFairgraves
 
     /// <summary>Transitionable state 4 on <c>SkeletonBossEmergeDeepwater.ot</c> (states 1–3 disable targetable / state 1 hides rendering).</summary>
     public const byte FairgravesActiveTransitionState = 4;
+    /// <summary>His hidden state (<c>create_state_1</c>) until a player comes within <see cref="ApproachRange"/>.</summary>
+    public const byte FairgravesHiddenTransitionState = 1;
 
     /// <summary><c>FlameBarrier1</c> Transitionable states: 1 = closed/blocked (<c>PlayAnimationByIndex(1)</c>),
     /// 2 = open/unblocked (<c>PlayAnimationByIndex(0)</c>).</summary>
@@ -42,6 +55,42 @@ public static class DeepwaterFairgraves
     // G: approach radius (cells) to set LQF 1856, and server walk-map blocker radius for fairgravesBarrier.ao while closed.
     public const int ApproachRange = 50;
     const int BarrierBlockSize = 4;
+    // G: the reveal's beats after his Emerge clip (emerge_sword 0.6 s): collidable, then targetable and fighting.
+    const double EmergeFallbackSeconds = 0.6, CollidableToTargetable = 0.4;
+    // G: crew waves on the reveal and at 68% / 35% life (as the vanilla Fairgraves' EarlyActBossPolish), two corpses each,
+    // at most six crewmen alive; the corpses rise halfway through his command clip.
+    const int WavePercent2 = 68, WavePercent3 = 35, CrewPerWave = 2, MaxLivingCrew = 6;
+    const double SpawnerSearchRange = 120;
+
+    static StateMachineData? SpawnerStates;
+    static (ushort Row, ushort Npc)? EngageLine;
+
+    /// <summary>Resolves the crew corpse's states and his Engage line (<c>NPCTextAudio Fairgraves_Deepwater_Engage</c>) by
+    /// Id from <c>client.db</c> (called from <see cref="DeepwaterVelka.LoadGameData"/>).</summary>
+    public static void LoadGameData()
+    {
+        SpawnerStates = DeepwaterLoot.StatesOf(new HashSet<string>(StringComparer.Ordinal) { CrewSpawnerType }).GetValueOrDefault(CrewSpawnerType);
+        EngageLine = null;
+        foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
+        {
+            if (r.TextOrNull("Id") != "Fairgraves_Deepwater_Engage" || r.Index is < 0 or > ushort.MaxValue) continue;
+            int[] npcs = r.Has("NPCs") ? r.Ints("NPCs") : [];
+            if (npcs.Length > 0 && npcs[0] is >= 0 and <= ushort.MaxValue) EngageLine = ((ushort)r.Index, (ushort)npcs[0]);
+            break;
+        }
+    }
+
+    sealed class CrewSpawner
+    {
+        public required uint Id { get; init; }
+        public required int X { get; init; }
+        public required int Y { get; init; }
+        public required float Rotation { get; init; }
+        public float? Height { get; init; }
+        public required int Variant { get; init; }
+        public required int Pose { get; init; }
+        public int Spawning;
+    }
 
     /// <summary>Deserialized components of <c>flamebarrier1.ot</c> (in exact wire order; fallback because
     /// <c>FlameBarrier1</c> is not in <c>client.db</c>'s <c>object_types</c> table).</summary>
@@ -69,6 +118,15 @@ public static class DeepwaterFairgraves
         public bool Open;
         public bool KilledInInstance;
         public bool CreatorAlreadyDone;
+        // The reveal: 0 hidden, 1 rising (state 2), 2 collidable (state 3), 3 fighting (state 4); when the next beat is due.
+        public int RevealStage;
+        public double RevealNextAt;
+        // One ticker runs the encounter's async beats at a time (Interlocked).
+        public int Stepping;
+        public readonly List<CrewSpawner> Spawners = [];
+        public readonly List<uint> Crew = [];
+        public int Waves;
+        public double WaveRaiseAt;
     }
 
     static readonly ConditionalWeakTable<InstanceState, FairgravesState> States = new();
@@ -135,6 +193,28 @@ public static class DeepwaterFairgraves
                     KilledInInstance = false,
                     CreatorAlreadyDone = alreadyDone,
                 };
+                // The crew corpses of his room (both Deepwater Fairgraves rooms place six around him).
+                if (bossAt is not null && QuestObjectTypes.Find(CrewSpawnerType) is not null && SpawnerStates is not null)
+                {
+                    var rng = AreaRng(player);
+                    foreach (var o in lines)
+                    {
+                        if (o.Type != CrewSpawnerType) continue;
+                        long dx = o.X - bossAt.X, dy = o.Y - bossAt.Y;
+                        if (dx * dx + dy * dy > SpawnerSearchRange * SpawnerSearchRange) continue;
+                        state.Spawners.Add(new CrewSpawner
+                        {
+                            Id = player.TakeObjectId(),
+                            X = o.X,
+                            Y = o.Y,
+                            Rotation = o.Rotation,
+                            Height = float.IsNaN(o.Z) ? null : o.Z,
+                            // The .ot's set_animated_0..2 corpse and set_pose_0..1 pose (this.RandomNumber / RandomNumberPose).
+                            Variant = rng.Next(3),
+                            Pose = rng.Next(2),
+                        });
+                    }
+                }
                 States.Add(instance, state);
                 created = true;
             }
@@ -157,6 +237,7 @@ public static class DeepwaterFairgraves
 
         if (state.BarrierId != 0)
             await CreateBarrier(player, state, open);
+        await CreateSpawners(player, state);
 
         if (spawnForJoiner)
         {
@@ -199,10 +280,16 @@ public static class DeepwaterFairgraves
         }
 
         byte level = AreaLevel(player);
-        // SkeletonBossEmergeDeepwater has TransitionStates = 4; Emerges.Kind returns None for Unique with >1 states,
-        // so SpawnMonster creates Fairgraves directly at TransitionState = 4 (visible & targetable).
+        // SkeletonBossEmergeDeepwater has TransitionStates = 4, which MonsterEmerge does not play (Kind None): he is created
+        // hidden at state 1 (create_state_1) and held, untouchable, until a player comes near (Tick → Reveal). His command
+        // goes on his actor as a skill only the encounter plays.
+        List<MonsterKitSkill>? extra = DeepwaterBossActions.ClipSeconds(FairgravesVariety, "Snipe") is double command
+            ? [DeepwaterBossActions.ScriptedEntry(player, variety, level, CommandEffect, command)] : null;
+        lock (state.Gate) { state.RevealStage = 0; state.Waves = 0; state.WaveRaiseAt = 0; }
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Unique,
-            state.BossX, state.BossY, unrisen: false, rotation: state.BossRotation, instanceOwned: true);
+            state.BossX, state.BossY, unrisen: false, rotation: state.BossRotation, instanceOwned: true, extraKit: extra,
+            shape: o => o with { TransitionState = FairgravesHiddenTransitionState });
+        if (id != 0 && player.Area.Monsters.TryGetValue(id, out var held)) DeepwaterBossActions.Hold(held);
 
         if (id == 0)
         {
@@ -218,18 +305,14 @@ public static class DeepwaterFairgraves
     static async Task CloseBarrierForOthers(Player player, FairgravesState state)
     {
         if (state.BarrierId == 0) return;
-        int transIndex = QuestObject.TransitionableIndex(BarrierComponents());
+        // flamebarrier1.ot has no on_untransition: a 2 → 1 update would leave the faded wall blocking. The members who
+        // hold it open get it again, created closed (create_untransitioned plays the closed clip).
         foreach (var member in DeepwaterLoot.Members(player))
         {
             if (ReferenceEquals(member, player)) continue;
-            ApplyBarrierBlocking(member, state, blocked: true);
-            if (transIndex >= 0)
-                await global::Game.SendWorldRecord(PlayerOf(member), state.BarrierId,
-                    InstanceEntities.TransitionableUpdate(state.BarrierId, (byte)transIndex, BarrierClosedState),
-                    $"0x02bc FlameBarrier1 0x{state.BarrierId:x} closes (state {BarrierClosedState})");
-            await global::Game.SendWorldRecord(PlayerOf(member), state.BarrierId,
-                InstanceEntities.BlockageUpdate(state.BarrierId, true),
-                $"0x01c6 FlameBarrier1 0x{state.BarrierId:x} blocked");
+            await global::Game.SendWorldRemoval(PlayerOf(member), state.BarrierId,
+                $"0x02bd FlameBarrier1 0x{state.BarrierId:x} (re-created closed)");
+            await CreateBarrier(member, state, open: false);
         }
     }
 
@@ -241,27 +324,202 @@ public static class DeepwaterFairgraves
         if (player.Closed || player.LeavingArea || player.Instance is not { } instance || !States.TryGetValue(instance, out var state)) return;
 
         uint bossId;
-        int bx, by;
+        int bx, by, stage;
         lock (state.Gate)
         {
             if (state.KilledInInstance || state.FairgravesId == 0) return;
             bossId = state.FairgravesId;
             bx = state.BossX;
             by = state.BossY;
+            stage = state.RevealStage;
         }
 
-        if (HasLeagueFlag(player, FairgravesSeenLeagueFlag)) return;
+        bool seen = HasLeagueFlag(player, FairgravesSeenLeagueFlag);
+        // Fighting with no wave due and the flag set: nothing to do (no allocation).
+        if (seen && stage == 3 && !WaveDue(player, state, bossId)) return;
 
         double now = AreaTime(player);
         var playerAt = player.Walk.Position(now);
         if (player.Area.Monsters.TryGetValue(bossId, out var boss) && !boss.Dead)
             (bx, by) = boss.Walk.Position(now);
-
         long dx = playerAt.X - bx, dy = playerAt.Y - by;
-        if (dx * dx + dy * dy > (long)ApproachRange * ApproachRange) return;
+        bool near = player.PlayerLife > 0 && dx * dx + dy * dy <= (long)ApproachRange * ApproachRange;
 
+        if (stage < 3 || WaveDue(player, state, bossId))
+            await StepEncounter(module, player, state, bossId, near, now);
+
+        if (seen || !near) return;
         await SetLeagueQuestFlags(player, [FairgravesSeenLeagueFlag]);
         module.Log($"{CharacterName(player)}: approached Deepwater Fairgraves (LQF {FairgravesSeenLeagueFlag} set)");
+    }
+
+    /// <summary>Whether a crew wave is owed: one raising now, or his life has passed the next wave's threshold.</summary>
+    static bool WaveDue(Player player, FairgravesState state, uint bossId)
+    {
+        if (state.WaveRaiseAt > 0) return true;
+        if (state.Waves >= 3 || !player.Area.Monsters.TryGetValue(bossId, out var boss) || boss.Dead) return false;
+        int percent = state.Waves == 1 ? WavePercent2 : WavePercent3;
+        return state.Waves == 0 || (ulong)boss.Life * 100 <= (ulong)Math.Max(1u, boss.MaxLife) * (ulong)percent;
+    }
+
+    /// <summary>The encounter's beats, run by one ticker at a time: the reveal (hidden → 2 with his Emerge and Engage line
+    /// → 3 → 4, then the AI takes him) and the crew waves.</summary>
+    static async Task StepEncounter(IModuleContext module, Player player, FairgravesState state, uint bossId, bool near, double now)
+    {
+        if (Interlocked.CompareExchange(ref state.Stepping, 1, 0) != 0) return;
+        try
+        {
+            if (!player.Area.Monsters.TryGetValue(bossId, out var boss) || boss.Dead) return;
+            int stage;
+            double nextAt;
+            lock (state.Gate) (stage, nextAt) = (state.RevealStage, state.RevealNextAt);
+            switch (stage)
+            {
+                case 0:
+                {
+                    if (!near) return;
+                    var at = boss.Walk.Position(now);
+                    // 2: EnableRendering and the transform effect (on_transition_to_2), then his Emerge clip from the paused
+                    // pose create_state_1 left; the Engage line with it.
+                    await DeepwaterBossActions.Transition(player, bossId, boss, 2, "Deepwater Fairgraves");
+                    // SkeletonBossEmergeDeepwater.ot client Function music_start: the boss music parameter 0 and the
+                    // DeepwaterFairgraves interlude (his death's 2 is the client's own Life on_death).
+                    await DeepwaterClientCalls.CallOnMonster(player, bossId, DeepwaterClientCalls.FairgravesType, "music_start", "Deepwater Fairgraves");
+                    double seconds = DeepwaterBossActions.ClipSeconds(FairgravesVariety, "Emerge") ?? EmergeFallbackSeconds;
+                    if (global::Game.Emerges?.SkillId is ushort emerge)
+                        await DeepwaterBossActions.Play(player, bossId, boss, emerge, at, at, seconds, "Emerge (emerge_sword)");
+                    if (EngageLine is { } line)
+                        await DeepwaterBossActions.Say(player, bossId, line.Npc, line.Row, "Fairgraves_Deepwater_Engage");
+                    lock (state.Gate) (state.RevealStage, state.RevealNextAt) = (1, now + seconds);
+                    module.Log($"{CharacterName(player)}: Deepwater Fairgraves 0x{bossId:x} rises (Transitionable 2, Emerge {seconds:0.00} s)");
+                    return;
+                }
+                case 1:
+                    if (now < nextAt) return;
+                    await DeepwaterBossActions.Transition(player, bossId, boss, 3, "Deepwater Fairgraves");
+                    lock (state.Gate) (state.RevealStage, state.RevealNextAt) = (2, now + CollidableToTargetable);
+                    return;
+                case 2:
+                    if (now < nextAt) return;
+                    await DeepwaterBossActions.Transition(player, bossId, boss, FairgravesActiveTransitionState, "Deepwater Fairgraves");
+                    DeepwaterBossActions.Release(player, boss);
+                    // music_fight: the boss music parameter 1 as he starts fighting.
+                    await DeepwaterClientCalls.CallOnMonster(player, bossId, DeepwaterClientCalls.FairgravesType, "music_fight", "Deepwater Fairgraves");
+                    lock (state.Gate) state.RevealStage = 3;
+                    module.Log($"{CharacterName(player)}: Deepwater Fairgraves 0x{bossId:x} fights (Transitionable 4)");
+                    return;
+                default:
+                    await StepWaves(module, player, state, bossId, boss, now);
+                    return;
+            }
+        }
+        finally { Volatile.Write(ref state.Stepping, 0); }
+    }
+
+    /// <summary>A crew wave: he plays his command (<c>EmptyActionFairgravesCommand</c>) when not mid-swing, and halfway
+    /// through it two unused corpses fade (<c>spawning = 2</c>) as a crewman rises at each with the Emerge action. With no
+    /// corpse left, the crewmen rise around him.</summary>
+    static async Task StepWaves(IModuleContext module, Player player, FairgravesState state, uint bossId, SpawnedMonster boss, double now)
+    {
+        if (state.WaveRaiseAt > 0)
+        {
+            if (now < state.WaveRaiseAt) return;
+            state.WaveRaiseAt = 0;
+            await RaiseCrew(module, player, state, bossId, boss, now);
+            return;
+        }
+        if (boss.BusyUntil > now) return;
+        state.Waves++;
+        double raiseIn = 0;
+        if (DeepwaterBossActions.KitSkill(boss, CommandEffect) is ushort command
+            && DeepwaterBossActions.ClipSeconds(FairgravesVariety, "Snipe") is double clip)
+        {
+            var at = boss.Walk.Position(now);
+            if (await DeepwaterBossActions.Play(player, bossId, boss, command, at, at, clip, "command (EmptyActionFairgravesCommand)"))
+                raiseIn = clip / 2;
+        }
+        state.WaveRaiseAt = now + Math.Max(0.05, raiseIn);
+        module.Log($"{CharacterName(player)}: Deepwater Fairgraves 0x{bossId:x} commands crew wave {state.Waves}/3");
+    }
+
+    static async Task RaiseCrew(IModuleContext module, Player player, FairgravesState state, uint bossId, SpawnedMonster boss, double now)
+    {
+        if (Monsters.Find(CrewVariety) is not { Supported: true } crew) return;
+        state.Crew.RemoveAll(id => !player.Area.Monsters.TryGetValue(id, out var m) || m.Dead);
+        int room = Math.Min(CrewPerWave, MaxLivingCrew - state.Crew.Count);
+        if (room <= 0) return;
+        var rng = AreaRng(player);
+        var bossAt = boss.Walk.Position(now);
+        byte level = boss.Level > 0 ? (byte)Math.Clamp((int)boss.Level, 1, 100) : AreaLevel(player);
+        for (int i = 0; i < room; i++)
+        {
+            (int X, int Y) spot;
+            CrewSpawner? corpse = null;
+            foreach (var s in state.Spawners)
+                if (s.Spawning == 0 && (corpse is null || rng.Next(2) == 0)) corpse = s;
+            if (corpse is not null)
+            {
+                corpse.Spawning = 2;
+                spot = player.Layout.Near((corpse.X, corpse.Y));
+                foreach (var member in DeepwaterLoot.Members(player))
+                    await SendSpawnerState(member, corpse);
+            }
+            else
+            {
+                double angle = rng.NextDouble() * Math.Tau;
+                spot = player.Layout.Near((bossAt.X + (int)Math.Round(Math.Cos(angle) * 14), bossAt.Y + (int)Math.Round(Math.Sin(angle) * 14)));
+            }
+            uint id = await SpawnMonster(player, crew, level, MonsterRarity.Normal, spot.X, spot.Y, alone: false, unrisen: false,
+                instanceOwned: true, rotation: (float)(rng.NextDouble() * Math.Tau));
+            if (id == 0 || !player.Area.Monsters.TryGetValue(id, out var m)) continue;
+            m.NoRewards = true;
+            m.SummonerId = bossId;
+            m.Aggro = true;
+            state.Crew.Add(id);
+            if (global::Game.Emerges?.SkillId is ushort emerge)
+                await DeepwaterBossActions.Play(player, id, m, emerge, spot, spot,
+                    DeepwaterBossActions.ClipSeconds(CrewVariety, "Emerge") ?? 0.8, "Emerge (crewman rises)");
+        }
+        module.Log($"{CharacterName(player)}: Deepwater Fairgraves 0x{bossId:x} raised {room} crewm{(room == 1 ? "a" : "e")}n (wave {state.Waves}/3)");
+    }
+
+    static QuestObject? SpawnerObject(CrewSpawner s)
+    {
+        if (QuestObjectTypes.Find(CrewSpawnerType) is not { } info || SpawnerStates is not { } states
+            || !QuestObject.CanSerialize(info.Components, true)) return null;
+        return new QuestObject(s.X, s.Y, info.Components, s.Rotation, s.Height, null, TransitionState: 1)
+        {
+            StateMachine = states.Set("spawning", s.Spawning),
+            IntVariables = new Dictionary<uint, int>
+            {
+                [QuestObject.VariableHash("RandomNumber")] = s.Variant,
+                [QuestObject.VariableHash("RandomNumberPose")] = s.Pose,
+            },
+        };
+    }
+
+    /// <summary>Creates the crew corpses on <paramref name="player"/>'s client in their current state.</summary>
+    static async Task CreateSpawners(Player player, FairgravesState state)
+    {
+        foreach (var s in state.Spawners)
+        {
+            if (SpawnerObject(s) is not { } obj) return;
+            var modPlayer = PlayerOf(player);
+            if (!await global::Game.SendWorldCreate(modPlayer, s.Id,
+                InstanceEntities.CreateObject(s.Id, InstanceEntities.ObjectTypeHash(CrewSpawnerType), obj.Blob()),
+                $"0x02bb FairgravesCrewFastSpawnerDeepwater 0x{s.Id:x} at ({s.X}, {s.Y}) spawning={s.Spawning}"))
+                continue;
+            await global::Game.SendWorldRecord(modPlayer, s.Id, InstanceProtocol.EnterWakeZone(s.Id));
+        }
+    }
+
+    static async Task SendSpawnerState(Player player, CrewSpawner s)
+    {
+        if (QuestObjectTypes.Find(CrewSpawnerType) is not { } info || SpawnerStates is not { } states) return;
+        int index = info.Components.ToList().IndexOf("StateMachine");
+        if (index < 0) return;
+        await global::Game.SendWorldRecord(PlayerOf(player), s.Id, InstanceEntities.StateMachineUpdate(s.Id, (byte)index, states.Set("spawning", s.Spawning)),
+            $"0x02bc FairgravesCrewFastSpawnerDeepwater 0x{s.Id:x} spawning={s.Spawning}");
     }
 
     /// <summary><c>GameEvents.MonsterKilled</c> handler: on Deepwater Fairgraves's death, sets <c>QF 47</c>

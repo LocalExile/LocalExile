@@ -62,6 +62,8 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             var (next, result) = mutate(current);
             if (next is not null)
             {
+                if (persistNow && (_dbOverride ?? Saves.Db).InAtomic)
+                    RestoreOnRollback(state, () => state.ApplyFromStoreSnapshot(current));
                 state.ApplyFromStoreSnapshot(next);
                 if (persistNow)
                 {
@@ -70,11 +72,52 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
                 }
                 else
                 {
+                    state.Dirty = true;
                     _dirty[state.Scope] = 1;
                 }
             }
             return result;
         }
+    }
+
+    public void WithTownTransaction(string account, string league, Action work)
+    {
+        var state = StateFor(account, league);
+        lock (state.Gate) (_dbOverride ?? Saves.Db).Atomically(work);
+    }
+
+    public void MutateRewardItems(string account, string league,
+        Func<IReadOnlyList<VillageStore.RewardItemRow>, List<VillageStore.RewardItemRow>?> change)
+    {
+        var state = StateFor(account, league);
+        var db = _dbOverride ?? Saves.Db;
+        lock (state.Gate) db.Atomically(() =>
+        {
+            if (change(state.RewardItems) is not { } next) return;
+            VillageStore.SaveRewardItems(db, state.Account, state.League, next);
+            var before = state.RewardItems.ToArray();
+            db.OnRollback(() =>
+            {
+                state.RewardItems.Clear();
+                state.RewardItems.AddRange(before);
+            });
+            state.RewardItems.Clear();
+            state.RewardItems.AddRange(next);
+        });
+    }
+
+    void RestoreOnRollback(VillageTownState state, Action restore)
+    {
+        bool dirty = state.Dirty;
+        long lastSaved = state.LastSavedUtc;
+        bool pendingFlush = _dirty.ContainsKey(state.Scope);
+        (_dbOverride ?? Saves.Db).OnRollback(() =>
+        {
+            restore();
+            state.Dirty = dirty;
+            state.LastSavedUtc = lastSaved;
+            if (pendingFlush) _dirty[state.Scope] = 1;
+        });
     }
 
     public void FlushIfDirty(string account, string league)
@@ -111,14 +154,26 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             if (amt == 0) continue;
             totals[rid] = (uint)Math.Min((long)totals.GetValueOrDefault(rid) + amt, uint.MaxValue);
         }
-        lock (state.Gate)
+        var db = _dbOverride ?? Saves.Db;
+        lock (state.Gate) return db.Atomically(() =>
         {
+            uint[] before = [.. state.Resources];
             if (!VillageTownService.TrySpendResourcesLocked(state, totals))
                 return false;
-            VillageTownService.SaveLocked(state, _dbOverride);
-            _dirty.TryRemove(state.Scope, out _);
+            RestoreOnRollback(state, () => before.CopyTo(state.Resources, 0));
+            if (state.Dirty)
+            {
+                // Unflushed production may have supplied the resources being spent.
+                VillageTownService.SaveLocked(state, db, changesOnly: true);
+                _dirty.TryRemove(state.Scope, out _);
+            }
+            else
+            {
+                foreach (int resourceId in totals.Keys)
+                    VillageStore.SetResourceBalance(db, state.Account, state.League, resourceId, state.Resources[resourceId]);
+            }
             return true;
-        }
+        });
     }
 
     public uint GetTreasuryGold(string account, string league)

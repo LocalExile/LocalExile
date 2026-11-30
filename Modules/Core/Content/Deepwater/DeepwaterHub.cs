@@ -37,9 +37,15 @@ public sealed partial class DeepwaterModule
         GameEvents.NpcOptionPicked.Add(id, async (player, talk) =>
             await DeepwaterUpgrades.TryTurnIn(module, player, talk)
             && await DeepwaterCrafting.TryOpenOption(module, player, talk, HubOwner(player))
-            && await DeepwaterProgression.OnNpcOption(module, player, talk, HubOwner(player),
-                onVesperAwoke: c => DeepwaterUpgrades.UpdateStage1Bench(c, disableTargetable: true))
+            && await DeepwaterProgression.OnNpcOption(module, player, talk, HubOwner(player))
             && await ValerieOption(module, player, talk));
+        // A row's talk ended: the hand-ins and cues that its Script runs after FinishNPCChat (DeepwaterProgression).
+        GameEvents.NpcTalkScript.Add(id, (player, _, _, talk) => DeepwaterProgression.OnTalkEnded(module, player, talk,
+            onVesperAwoke: async c =>
+            {
+                await DeepwaterUpgrades.UpdateStage1Bench(c, disableTargetable: true);
+                await DeepwaterUpgrades.TryGrantHubPieces(module, c);
+            }));
         // Offer 130 (Valerie's tutorial chart): the chart device opens with the reward window, as her 3930's script says
         // (FinishNPCChat, open_deepwater_device_1x1). The client lets the chart be picked from the reward window only while
         // the device's window is open (live 2026-11-19: no C→S 0x88 or 0x8a without it, and the pick and 0x88 with it).
@@ -109,7 +115,7 @@ public sealed partial class DeepwaterModule
     {
         var modPlayer = PlayerOf(player);
         var state = _states.GetOrCreateValue(modPlayer);
-        (state.Locker, state.Portal, state.LockerOpen, state.DeckSpawned) = (0, 0, false, false);
+        (state.Locker, state.Portal, state.Locator, state.LockerOpen, state.DeckSpawned) = (0, 0, 0, false, false);
         (state.Armed, state.ArmedPlan, state.PortalOpenAt, state.Confirm) = (null, null, 0, null);
         if (modPlayer.AreaId != HubId) return;
         await PopulateDeck(module, player, state);
@@ -128,7 +134,7 @@ public sealed partial class DeepwaterModule
             await SetQuestFlags(player, [DeepwaterConstants.MapOwner]);
         await FourCharts(module, player, live: true);
         await DeepwaterCursedDucats.SyncFlags(player);
-        await DeepwaterUpgrades.TryGrantHubSulphurPurifier(module, player);
+        await DeepwaterUpgrades.TryGrantHubPieces(module, player);
         await PopulateDeck(module, player, state);
     }
 
@@ -139,9 +145,13 @@ public sealed partial class DeepwaterModule
         if (lines.FirstOrDefault(o => o.Type == DeepwaterLocker.ChartLocker) is { } locker
             && await SpawnStateObject(module, player, locker, "open", 0) is { } l)
             (state.Locker, state.LockerAt, state.LockerReach) = (l.Id, (locker.X, locker.Y), l.Reach);
+        // Created open (its create_state pose) when another member's run waits at it.
+        int ready = DeckPortalReady(player);
         if (lines.FirstOrDefault(o => o.Type == ChartPortal) is { } portal
-            && await SpawnStateObject(module, player, portal, "ready", 0) is { } p)
+            && await SpawnStateObject(module, player, portal, "ready", ready) is { } p)
             (state.Portal, state.PortalAt, state.PortalReach) = (p.Id, (portal.X, portal.Y), OffFloorReach(player, (portal.X, portal.Y), p.Reach));
+        await SpawnDeckProps(module, player, state, ready);
+        await SpawnHubChest(module, player, state);
         await DeepwaterCrafting.SpawnVats(module, player, HubOwner(player));
         await DeepwaterProgression.SpawnHub(module, player);
         await DeepwaterUpgrades.SpawnBenchProps(module, player);
@@ -191,11 +201,16 @@ public sealed partial class DeepwaterModule
             $"0x02bc {type.Split('/')[^1]} 0x{id:x} {name} = {value}");
     }
 
-    /// <summary>The deck's Bathysphere <c>ready</c>: 0 closed, 1 opening, 2 open (G for 2's use).</summary>
+    /// <summary>The deck's Bathysphere <c>ready</c>: 0 closed, 1 opening, 2 open (G for 2's use), with its minimap locator,
+    /// for every member on this deck (each has the deck's objects of its own), so a party sees the one Bathysphere open.</summary>
     internal async Task SetPortalReady(Player player, int ready)
     {
-        if (_states.TryGetValue(PlayerOf(player), out var state) && state.Portal != 0)
-            await SetState(player, state.Portal, ChartPortal, "ready", ready);
+        foreach (var member in DeepwaterLoot.Members(player))
+        {
+            if (!IsOnDeck(member) || !_states.TryGetValue(PlayerOf(member), out var state)) continue;
+            if (state.Portal != 0) await SetState(member, state.Portal, ChartPortal, "ready", ready);
+            if (state.Locator != 0) await SetState(member, state.Locator, ChartPortalLocator, "ready", ready);
+        }
     }
 
     /// <summary>A click on the deck's Chart Locker or Bathysphere; false for another object.</summary>
@@ -214,6 +229,11 @@ public sealed partial class DeepwaterModule
             return true;
         }
         if (state.Portal != 0 && use.TargetId == state.Portal) return await UsePortal(module, player, state, at);
+        if (state.Chest != 0 && use.TargetId == state.Chest)
+        {
+            await UseHubChest(player, state, at);
+            return true;
+        }
         if (await DeepwaterCrafting.UseVat(module, player, use, at, HubOwner(player))) return true;
         if (await DeepwaterUpgrades.UseStage1Bench(module, player, use, at, HubOwner(player))) return true;
         return false;
@@ -225,6 +245,7 @@ public sealed partial class DeepwaterModule
     {
         if (!_states.TryGetValue(PlayerOf(player), out var state)) return;
         await TickPortal(player, state);
+        if (state.DeckSpawned) await DeepwaterProgression.TickBelowDeck(player);
         // A map owner who left hands the deck to a player still on it (every 2 s, not every tick).
         double now = AreaTime(player);
         if (IsOnDeck(player) && now >= state.NextOwnerCheck)
@@ -272,9 +293,13 @@ public sealed partial class DeepwaterModule
         if (owner && !player.Character.HasQuestFlag(DeepwaterConstants.MapOwner)) await SetQuestFlags(player, [DeepwaterConstants.MapOwner]);
         if (!player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.BoatUnlockedLeagueFlag))
             await SetLeagueQuestFlags(player, [DeepwaterConstants.BoatUnlockedLeagueFlag]);
+        // QF 3547 is a session flag (the save drops it): the CollectionChest is targetable while 114 holds items.
+        bool stored = ItemsOf(player).Items(DeepwaterExtraction.CollectionRow).Count > 0;
+        if (stored && !player.Character.HasQuestFlag(DeepwaterConstants.StoredItems)) await SetQuestFlags(player, [DeepwaterConstants.StoredItems]);
+        else if (!stored && player.Character.HasQuestFlag(DeepwaterConstants.StoredItems)) clearing.Add(DeepwaterConstants.StoredItems);
         await FourCharts(module, player, live: true);
         await DeepwaterCursedDucats.SyncFlags(player);
-        await DeepwaterUpgrades.TryGrantHubSulphurPurifier(module, player);
+        await DeepwaterUpgrades.TryGrantHubPieces(module, player);
         await DeepwaterProgression.SyncQuestItemFlags(player);
     }
 
@@ -283,8 +308,8 @@ public sealed partial class DeepwaterModule
     /// <summary>GameEvents.NpcOptionPicked for Valerie's device rows ("Chart Area" opens 0x7b 0x67, "Plan Voyage" opens
     /// 0x7b 0x6a after FinishNPCChat; "Take Chart" 3930 opens the device alongside its reward window and again once taken).
     /// League-flag filtering and <c>LeagueFlagsSet</c> application are handled by <c>Npcs.RunNpcOption</c> via
-    /// <see cref="DeepwaterProgression.UsesLeagueFlags"/>. <c>CallOnClient( ChartCallout )</c> (a voice line) has no known
-    /// message and is skipped.</summary>
+    /// <see cref="DeepwaterProgression.UsesLeagueFlags"/>. <c>CallOnClient( ChartCallout )</c> is
+    /// <see cref="DeepwaterSpeech.ChartCallout"/>.</summary>
     async Task<bool> ValerieOption(IModuleContext module, Player player, NpcCatalog.Talk talk)
     {
         if (Array.IndexOf(ValerieNpcs, talk.Npc) < 0) return true;

@@ -23,9 +23,9 @@ public static partial class Game
         RetireStormbind(player, player.ChannelGeneration);
         RetireIncinerateLocked(player, player.ChannelGeneration);
         int generation = ++player.ChannelGeneration;
-        player.ChannelSkill = skill;
-        player.ChannelSkillSequence = sequence;
         player.LastChannelUpdateAt = AreaTime(player);
+        SetChannelSkill(player, skill, player.LastChannelUpdateAt);
+        player.ChannelSkillSequence = sequence;
         if (player.Connection.LockstepClient) player.LockstepSkill.Channelling(sequence);
         player.PaidChannel = CombatLifetime is { IsActive: true } rules
             ? new(skill, effect, action, generation, rules) { StartedAt = player.LastChannelUpdateAt } : null;
@@ -39,6 +39,7 @@ public static partial class Game
         lock (LevelUpdatesFor(player).Gate)
         {
             if (player.ChannelGeneration != started) return;
+            ChannelHitSupports.Remove(player);
             double at = AreaTime(player);
             RetireChargedDashLocked(player, started);
             RetireBladeFlurry(player, started);
@@ -52,7 +53,7 @@ public static partial class Game
                 player.Walk.Order(x, y, at);
             }
             EndCycloneStages(player, started, at);
-            player.ChannelSkill = 0;
+            SetChannelSkill(player, 0, at);
             player.PaidChannel = null;
             player.ChannelGeneration++;
             SnipeWakeChannel(player);
@@ -97,7 +98,7 @@ public static partial class Game
             int action = Interlocked.Increment(ref player.ActionCount);
             var (x, y) = player.Walk.Position(requestedAt);
             player.Walk.Order(x, y, requestedAt);
-            player.ChannelSkill = skill;
+            SetChannelSkill(player, skill, requestedAt);
             player.ChannelSkillSequence = sequence;
             started = (action, x, y, CaptureSkillCriticalRoll(player, skill));
             return true;
@@ -1253,6 +1254,7 @@ public static partial class Game
         // Flicker Strike's client action strikes without moving the player: the server teleports it (FlickerStrike).
         bool flicker = moves && SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action, flickers = false;
         bool ambush = SkillsFor(player).EffectId(gem.Effect) == AmbushEffect;
+        bool ravenous = SkillsFor(player).EffectId(gem.Effect) == RavenousEffect;
         var moveEffect = moves ? SkillsFor(player).EffectId(gem.Effect) : null;
         bool flameDash = IsFlameDashEffect(moveEffect);
         bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
@@ -1330,11 +1332,12 @@ public static partial class Game
                 double t = ProjectileWorldTime(player);
                 return FindAmbushTarget(player, gem.Effect, use.TargetId, m.Walk.Position(t), t) is not null
                     && CanPaySkillCost(player, use.SkillId);
-            } : null);
+            } : ravenous ? () => FindRavenousCorpseLocked(player, default, use.TargetId) is not null : null);
         if (!admitted)
         {
             if (noFlickerTarget) await FlickerRefused(player, gem.Name!);
             else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
+            else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
             return;
         }
         Action? startCharge = null;
@@ -1516,7 +1519,7 @@ public static partial class Game
             if (beginAction) player.Walk.Order(from.X, from.Y, acceptedAt);
             player.Walk.Teleport(to.X, to.Y, acceptedAt);
             PhaseRunOnSkillUse(player, skillId);
-            RecordAcceptedGemUseAt(player, effect, to, acceptedAt);
+            RecordAcceptedGemUseAt(player, effect, to, acceptedAt, manualSkill: skillId);
             if (player.ProjectileRuntime is { Active: true } stormRuntime) stormRuntime.StormOrbOnLightningUse(effect, acceptedAt);
             if (CastingSpell(player, effect) && !SkillsFor(player).IsInstant(effect))
                 RecordNonInstantSpellUseLocked(player, effect, acceptedAt);
@@ -1699,6 +1702,17 @@ public static partial class Game
             await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
             return false;
         }
+        (uint Id, SpawnedMonster Corpse)? ravenousCorpse = null;
+        if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == RavenousEffect)
+        {
+            using (ProjectileMutation(player, advance: false))
+                ravenousCorpse = FindRavenousCorpseLocked(player, to, targetId);
+            if (ravenousCorpse is null)
+            {
+                await SendPlayerMana(player, "Ravenous: no usable corpse");
+                return false;
+            }
+        }
         BodyswapDestination? corporealTarget = null;
         if (SkillsFor(player).EffectId(gem.Effect) == CorpseBodyswapEffect && placedAdmission is null
             && !IsTotemSkill(player, skillId))
@@ -1779,19 +1793,19 @@ public static partial class Game
         if (gem.Name is not null && BannerAuraRow(SkillsFor(player).EffectId(gem.Effect)) != 0)
         {
             var (accepted, activated) = await ToggleBanner(player, skillId, Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated);
+            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
             return accepted;
         }
         if (gem.Name is not null && CooldownTriggerController(SkillsFor(player).EffectId(gem.Effect)) != 0)
         {
             var (accepted, activated) = await ToggleCooldownTrigger(player, skillId, Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated);
+            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
             return accepted;
         }
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == ApproachingFlamesEffect)
         {
             var (accepted, activated) = await ToggleApproachingFlames(player, skillId, Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated);
+            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
             return accepted;
         }
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == UnhingeEffect)
@@ -1799,7 +1813,7 @@ public static partial class Game
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == MadnessEffect)
         {
             var (accepted, activated) = await ToggleMadnessWithActivation(player, skillId, gem.Effect, Current, cooldownUse);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated);
+            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
             return accepted;
         }
         // An attack gem swings with the weapon's attack time, like the default attack (see Attack): while the button is held
@@ -1862,7 +1876,9 @@ public static partial class Game
         if (gem.Name is not null && IsLinkSkill(player, gem.Effect))
         {
             RecordSpellWindup();
-            return await CastLink(player, skillId, gem.Effect, targetId, Current);
+            if (!await CastLink(player, skillId, gem.Effect, targetId, Current)) return false;
+            TryTriggerBrineTorrent(player, skillId, gem.Effect, to, AreaTime(player));
+            return true;
         }
         if (placedAdmission is null && !vaalCast && gem.Name is not null && PlacedKind(SupportedSkill(player, skillId)) is { Trap: false, Mine: false }
             && SupportedReservationCost(player, skillId) is { } reservation)
@@ -1888,7 +1904,7 @@ public static partial class Game
                 accepted = await ToggleAura(player, skillId, gem.Effect, gem.Name, reservation,
                     SupportedSkill(player, skillId).Level, SupportedSkill(player, skillId).Quality);
             }
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated);
+            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, skillId);
             return accepted;
         }
         (int X, int Y) dashFrom = default, dashTo = default;
@@ -1964,6 +1980,8 @@ public static partial class Game
                     lock (LevelUpdatesFor(player).Gate)
                     {
                         channelGeneration = BeginPaidChannel(player, skillId, gem.Effect, action, sequence);
+                        if (player.PaidChannel is { } paidChannel)
+                            CaptureChannelHitSupport(player, paidChannel, paymentGem, ItemsOf(player));
                         if (IsDivineIre(player, gem.Effect))
                             BeginDivineIre(player, skillId, sequence, paymentGem, channelGeneration.Value, action, to);
                         if (IsStormbind(player, gem.Effect))
@@ -2039,7 +2057,7 @@ public static partial class Game
         }
         if (!locationInstant && gem.Name is not null && placedAdmission is null)
         {
-            RecordAcceptedGemUse(player, gem.Effect, to);
+            RecordAcceptedGemUse(player, gem.Effect, to, manualSkill: skillId);
             if (player.PlayerLife == 0)
             {
                 AbortStartedChannel(player, channelGeneration);
@@ -2150,6 +2168,15 @@ public static partial class Game
         if (corporealTarget is { } body && spellCastMs is int corporealCast)
             return CompleteSupportedUse(ScheduleCorpseBodyswap(player, gem, body, corporealCast, sequence,
                 swingAt, recoveryGeneration, Current, criticalRoll));
+        if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == DarkEffigyEffect)
+            return await RepeatSummonCast(player, skillId, recoveryGeneration, TotemPlacementCurrent, triggered: false,
+                () => ReleaseDarkEffigy(player, skillId, to, TotemPlacementCurrent));
+        if (ravenousCorpse is { } food)
+            return CompleteSupportedUse(await RepeatSummonCast(player, skillId, recoveryGeneration, TotemPlacementCurrent, triggered: false,
+                () => Task.FromResult(ReleaseRavenous(player, skillId, food, TotemPlacementCurrent))));
+        if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == AfflictionEffect)
+            return CompleteSupportedUse(await RepeatSummonCast(player, skillId, recoveryGeneration, TotemPlacementCurrent, triggered: false,
+                () => Task.FromResult(ReleaseAffliction(player, SupportedSkill(player, skillId), to, TotemPlacementCurrent))));
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == ShaperMemoryEffect)
             return CompleteSupportedUse(await CastShaperMemory(player, skillId, to, Current));
         // A summon's mana is paid at the cast's start and its minion arrives after the cast time, as a totem placement's does: the
@@ -2239,8 +2266,8 @@ public static partial class Game
 
     // Record only after payment/cooldown/effect admission. The instant-location path calls this after its own
     // final 0x1ce at-gate commit, so a stale or cancelled Frostblink cannot activate a recent event.
-    static void RecordAcceptedGemUse(Player player, int effect, (int X, int Y) aim, bool activated = true) =>
-        RecordAcceptedGemUseAt(player, effect, aim, AreaTime(player), activated);
+    static void RecordAcceptedGemUse(Player player, int effect, (int X, int Y) aim, bool activated = true,
+        ushort? manualSkill = null) => RecordAcceptedGemUseAt(player, effect, aim, AreaTime(player), activated, manualSkill);
 
     const string UsedTravelSkillRecently = "used_travel_skill";
 
@@ -2256,7 +2283,8 @@ public static partial class Game
             MarkPlayerStats(player, PlayerStatStep.Sources);
     }
 
-    internal static void RecordAcceptedGemUseAt(Player player, int effect, (int X, int Y) aim, double acceptedAt, bool activated = true)
+    internal static void RecordAcceptedGemUseAt(Player player, int effect, (int X, int Y) aim, double acceptedAt,
+        bool activated = true, ushort? manualSkill = null)
     {
         RecordUsedSkillLocked(player, acceptedAt, effect, activated);
         bool movement = SkillsFor(player).IsMovement(effect);
@@ -2301,6 +2329,7 @@ public static partial class Game
         SpiritBurstOnSkillUse(player, aim, acceptedAt);
         TriggerCraftedWeaponSpells(player, aim, acceptedAt);
         TriggerWeaponTornado(player, effect, aim, acceptedAt);
+        if (activated && manualSkill is ushort skill) TryTriggerBrineTorrent(player, skill, effect, aim, acceptedAt);
     }
 
     // Lockstep instant replies join the ordinary action sequence. At 0x14219c1f0, flag 0x100 reaches
@@ -2490,7 +2519,7 @@ public static partial class Game
                     }
                     PhaseRunOnSkillUse(player, skillId);
                     accepted = true;
-                    RecordAcceptedGemUseAt(player, gem.Effect, to, acceptedAt);
+                    RecordAcceptedGemUseAt(player, gem.Effect, to, acceptedAt, manualSkill: skillId);
                     return PlayerInstantAction(player, skillId, rawAim, monsterTarget ? targetObjectId : null);
                 }
             });
@@ -3121,6 +3150,13 @@ public static partial class Game
     public static double FocusedChannelMore(double seconds, int perSecond) =>
         1 + Math.Clamp(Math.Floor(seconds) * perSecond, 0, 60) / 100d;
 
+    // Focused Channelling's other half: "Supported Skills have 20% more Cost per second Channelled, up to a maximum of
+    // 100%" (poewiki; the client constant support_focus_channel_cost_+%_final_per_second_channelling_up_to_100% is 20 at
+    // every level). Paid ticks use the time since the current channel began, including for Winter Orb.
+    // Spells released by Cast while Channelling pay their own cost.
+    public static int FocusedChannelCostPercent(double seconds, int perSecond) =>
+        100 + (int)Math.Clamp(Math.Floor(seconds) * perSecond, 0, 100);
+
     public const double ChannelSilenceSeconds = 1.0;
 
     sealed class ChannelEndTracker { public int FinishedGeneration = -1; }
@@ -3269,11 +3305,11 @@ public static partial class Game
                 var activeGem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
                 if (activeGem.Name is null || activeGem.Effect != gem.Effect
                     || GemSkillInstanceDisabled(player, activeGem.Effect, skillId) is not null)
-                { player.ChannelSkill = 0; player.ChannelGeneration++; return; }
+                { SetChannelSkill(player, 0, now); player.ChannelGeneration++; return; }
                 gem = activeGem;
                 player.Connection.Performance.RecordMilliseconds(LatencyPhase.ChannelLate, (now - player.NextChannelHitAt) * 1000);
                 if (SupportedChannelSeconds(player, skillId) is not double interval)
-                { player.ChannelSkill = 0; player.ChannelGeneration++; player.PaidChannel = null; return; }
+                { SetChannelSkill(player, 0, now); player.ChannelGeneration++; player.PaidChannel = null; return; }
                 player.NextChannelHitAt = Math.Max(player.NextChannelHitAt, now - 0.05) + interval;
                 if (flameblast is not null)
                 {
@@ -3288,7 +3324,8 @@ public static partial class Game
                     cost = lifeCost = 0;
                     firstStagePaid = false;
                 }
-                else if (!PayMana(player, skillId, out cost, out lifeCost, 100, useSpell: false, triggered: true))
+                else if (!PayMana(player, skillId, out cost, out lifeCost, 100, useSpell: false, triggered: true,
+                             channelSeconds: now - channelStarted))
                 {
                     if (dash is not null || divineIre || stormbind || incinerate is not null || stormBurst) await EndPaidChannel(now);
                     else
@@ -3298,7 +3335,7 @@ public static partial class Game
                             if (!OwnsChannel()) return;
                             SnipeReleasedByInput(player, now);
                             _ = ReleaseBladeFlurry(player, now);
-                            player.ChannelSkill = 0;
+                            SetChannelSkill(player, 0, now);
                             player.ChannelGeneration++;
                             player.PaidChannel = null;
                         }
@@ -3407,6 +3444,8 @@ public static partial class Game
             {
                 if (player.PaidChannel is { } payment && payment.Generation == generation && payment.Action == action)
                     player.PaidChannel = null;
+                if (ChannelHitSupports.TryGetValue(player, out var support) && support.Generation == generation)
+                    ChannelHitSupports.Remove(player);
                 if (SkillsFor(player).EffectId(gem.Effect) == WitherEffect
                     && WitherChannels.TryGetValue(player, out var wither) && wither.Generation == generation)
                     WitherChannels.Remove(player);
@@ -3569,7 +3608,7 @@ public static partial class Game
                 var (x, y) = player.Walk.Position(at);
                 player.Walk.Order(x, y, at);
             }
-            player.ChannelSkill = 0;
+            SetChannelSkill(player, 0, at);
             player.PaidChannel = null;
             EndCycloneStages(player, player.ChannelGeneration, at);
             player.ChannelGeneration++;
@@ -6085,7 +6124,7 @@ public static partial class Game
         {
             CancelMeleeRepeats(player, now);
             EndShieldChargeIfInterrupted(player);
-            player.ChannelSkill = 0; player.NextAttackAt = now;
+            SetChannelSkill(player, 0, now); player.NextAttackAt = now;
             player.LockstepActionBackswingUntil = 0;
             player.LockstepActionScheduledAt = 0;
             // A predictive client stops for the recovery and then goes on with its walk (live 2026-11-01: 30 cells apart when
