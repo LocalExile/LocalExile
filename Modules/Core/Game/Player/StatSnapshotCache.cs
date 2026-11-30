@@ -122,10 +122,10 @@ public static partial class Game
         int Get(uint k) => stats.GetValueOrDefault(k);
         (Item Item, ItemCatalog.BaseType? Type)? ActiveMainHand() => ActiveHandIn(inputs.MainRow, inputs.Inactive, inputs.Items);
         (Item Item, ItemCatalog.BaseType? Type)? ActiveOffHand() => ActiveHandIn(inputs.OffRow, inputs.Inactive, inputs.Items);
-        SkillCatalog.Unarmed WeaponFor() => WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand())
+        SkillCatalog.Unarmed WeaponFor() => WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true)
             ?? inputs.Skills.UnarmedFor(inputs.ClassRow);
-        SkillCatalog.Unarmed? OffhandWeaponFor() => WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand()) is null
-            ? null : WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveOffHand());
+        SkillCatalog.Unarmed? OffhandWeaponFor() => WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true) is null
+            ? null : WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveOffHand(), offHand: true);
         WeaponProfile Profile() => WeaponProfileFrom(inputs.Row, inputs.Inactive, inputs.Items, activeSet: true,
             () => throw new InvalidOperationException("the active set's profile does not look at the stored off hands"));
         bool MeleeAttack() => Profile().Melee;
@@ -138,7 +138,7 @@ public static partial class Game
         {
             bool projectileAttack = OrdinaryRangedAttack.ProjectileId(Profile()) is not null;
             foreach (var (stat, value) in PanelStats.Compute(Get, n => mainLocal.GetValueOrDefault(n), n => offLocal.GetValueOrDefault(n),
-                playerLevel: pools.Level, mainArmed: WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand()) is not null,
+                playerLevel: pools.Level, mainArmed: WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true) is not null,
                 offArmed: OffhandWeaponFor() is not null, mainProjectileAttack: projectileAttack,
                 offProjectileAttack: projectileAttack && ActiveOffHand() is { Type.Class: "Wand" })
                 .Concat(PanelStats.FromPools(Get, pools))

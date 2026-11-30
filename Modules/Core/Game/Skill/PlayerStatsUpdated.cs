@@ -35,9 +35,11 @@ public static partial class Game
             state.Mana.Observe(RageStat(stats, ManaRecoveryRules.RagePer200),
                 Get(Stat.GainXFrenzyChargesAfterSpending200Mana), Get(Stat.LocalDisplayGainPowerChargeOnSpendingMana) > 0 ? 1 : 0);
         // A new immunity removes the ailments it rejects; the stats that read them follow.
-        var ailments = player.ElementalAilments.Snapshot(AreaTime(player));
-        player.ElementalAilments.Reconcile(PlayerElementalDefencesAt(player, now, Get));
-        if (player.ElementalAilments.Snapshot(AreaTime(player)) != ailments)
+        var ailments = player.ElementalAilments.Snapshot(now);
+        player.ElementalAilments.Reconcile(PlayerElementalDefencesAt(player, now, Get),
+            bleeding: player.IncomingAilments.Bleeding(now),
+            poisoned: player.IncomingAilments.PoisonStacks(now) > 0);
+        if (player.ElementalAilments.Snapshot(now) != ailments)
             foreach (var step in PlayerStatChangeReaders[(int)PlayerStatChange.ElementalAilments]) MarkPlayerStats(player, step);
         if (player.IncomingAilments.Reconcile(Get))
         {

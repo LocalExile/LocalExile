@@ -30,6 +30,85 @@ public static partial class Game
         bool critical, bool blocked, double now, IReadOnlyDictionary<uint, int> stats, uint? source = null) =>
         ApplyPlayerAilmentsLocked(player, baseHit, taken, critical, blocked, now, stats, default, source);
 
+    internal static bool BlockedByCursedEnemyAilmentImmunity(SpawnedMonster attacker,
+        IReadOnlyDictionary<uint, int> playerStats, double now) =>
+        playerStats.GetValueOrDefault(Stat.CannotReceiveElementalAilmentsFromCursedEnemies) != 0
+        && attacker.HasCurses && attacker.Curses.HasActive(now);
+
+    static int UncappedSuppressionForAilmentAvoid(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    {
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        int raw = Get(Stat.BaseSpellSuppressionChancePct) + Get(Stat.SpellSuppressionChancePct)
+            + Get(Stat.BaseSpellSuppressionChance150PctOfValue) * 3 / 2;
+        int fromPools = player.Pools.SpellSuppressionChanceUncapped ?? 0;
+        int baseVal = Math.Max(raw, fromPools);
+        if (CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, stats))
+            baseVal += player.Pools.SpellSuppressionWhileFullLife;
+        if (player.Walk.Moving(now))
+            baseVal += player.Pools.SpellSuppressionWhileMoving;
+        if (now - player.LastEnemyHitAt <= RecentlySeconds)
+            baseVal += player.Pools.SpellSuppressionIfHitRecently;
+        if (player.PlayerLife > 0 && player.EnergyShield.Full)
+            baseVal += player.Pools.SpellSuppressionWhileFullEnergyShield;
+        return baseVal;
+    }
+
+    static Func<uint, int> PlayerAilmentDefencesAt(Player player, double now, IReadOnlyDictionary<uint, int> stats)
+    {
+        int Get(uint key) => stats.GetValueOrDefault(key);
+        var defences = PlayerElementalDefencesAt(player, now, Get);
+        if (Get(Stat.SpellSuppressionChanceModifiersApplyToAvoidAllElementalAilmentsAtPctValue) <= 0)
+            return defences;
+        int raw = Get(Stat.BaseSpellSuppressionChancePct) + Get(Stat.SpellSuppressionChancePct)
+            + Get(Stat.BaseSpellSuppressionChance150PctOfValue) * 3 / 2;
+        int full = UncappedSuppressionForAilmentAvoid(player, now, stats);
+        if (full == raw) return defences;
+        return key => key switch
+        {
+            Stat.BaseSpellSuppressionChancePct => full,
+            Stat.SpellSuppressionChancePct or Stat.BaseSpellSuppressionChance150PctOfValue => 0,
+            _ => defences(key),
+        };
+    }
+
+    sealed class SingleStatOverrideMap(IReadOnlyDictionary<uint, int> inner, uint key, int value) : IReadOnlyDictionary<uint, int>
+    {
+        public int this[uint k] => k == key ? value : inner[k];
+        public IEnumerable<uint> Keys => inner.ContainsKey(key) ? inner.Keys : inner.Keys.Append(key);
+        public IEnumerable<int> Values => Keys.Select(k => this[k]);
+        public int Count => inner.ContainsKey(key) ? inner.Count : inner.Count + 1;
+        public bool ContainsKey(uint k) => k == key || inner.ContainsKey(k);
+        public bool TryGetValue(uint k, out int v)
+        {
+            if (k == key) { v = value; return true; }
+            return inner.TryGetValue(k, out v);
+        }
+        public IEnumerator<KeyValuePair<uint, int>> GetEnumerator()
+        {
+            foreach (var pair in inner)
+                yield return pair.Key == key ? new(key, value) : pair;
+            if (!inner.ContainsKey(key)) yield return new(key, value);
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    /// <summary>Augments <paramref name="stats"/> with Stormshroud and Ancestral Vision elemental ailment avoidance
+    /// transfers for <see cref="AlternateAilmentsOnPlayerLocked"/> (Scorch/Brittle), avoiding allocations on the fast path.</summary>
+    internal static IReadOnlyDictionary<uint, int> AlternateAilmentStats(Player player, double now,
+        IReadOnlyDictionary<uint, int> stats)
+    {
+        int stormshroud = stats.GetValueOrDefault(Stat.HasAvoidShockAsAvoidAllElementalAilments) != 0
+            ? Math.Max(0, PlayerElementalAilments.ShockAvoidanceModifier(stats.GetValueOrDefault)) : 0;
+        int ancestral = stats.GetValueOrDefault(Stat.SpellSuppressionChanceModifiersApplyToAvoidAllElementalAilmentsAtPctValue) > 0
+            ? PlayerElementalAilments.TransferredSuppressionAvoidance(stats.GetValueOrDefault,
+                UncappedSuppressionForAilmentAvoid(player, now, stats))
+            : 0;
+        long extra = (long)stormshroud + ancestral;
+        if (extra <= 0) return stats;
+        int total = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.AvoidAllElementalStatusPct) + extra);
+        return new SingleStatOverrideMap(stats, Stat.AvoidAllElementalStatusPct, total);
+    }
+
     public static void ApplyPlayerAilmentsLocked(Player player, DamagePacket baseHit, DamagePacket taken,
         bool critical, bool blocked, double now, IReadOnlyDictionary<uint, int> stats,
         PlayerElementalAilments.HitSettings settings, uint? source = null)
@@ -39,6 +118,8 @@ public static partial class Game
         // Changing Seasons lets any hit chill (all_damage_taken_can_chill), so a physical one is not skipped, and so does
         // physical damage taken as an element (PlayerDamageTaken.Shift).
         if (blocked || player.Immune || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)
+            || (source is uint monsterId && player.Area.Monsters.TryGetValue(monsterId, out var attacker)
+                && BlockedByCursedEnemyAilmentImmunity(attacker, stats, now))
             || !baseHit.Components.Concat(taken.Components).Any(c => DamageTypes.IsElemental(c.Type))
                 && !settings.AllDamageCanIgnite && !settings.AllDamageCanFreeze && !settings.AllDamageCanShock
                 && !settings.PhysicalDamageCanChill && Get(Stat.AllDamageTakenCanChill) == 0) return;
@@ -55,7 +136,7 @@ public static partial class Game
             }
         }
         double durationFactor = LetheShadeAilmentDuration(Get);
-        var defences = PlayerElementalDefencesAt(player, now, Get);
+        var defences = PlayerAilmentDefencesAt(player, now, stats);
         ApplyPlayerAilmentsLocked(player, now, ailments =>
             ailments.Apply(ailmentBase, taken, critical, player.PlayerMaxLife, now, defences, player.IncomingHitRandom, settings, source,
                 durationFactor));
@@ -228,6 +309,11 @@ public static partial class Game
                         return life;
                     };
                 }
+            }
+            if (Get(Stat.UnaffectedByDamagingAilments) != 0)
+            {
+                var innerGet = ailmentGet;
+                ailmentGet = key => key is Stat.BaseUnaffectedByBleeding or Stat.BaseUnaffectedByPoison ? 1 : innerGet(key);
             }
             lifeDamage = (int)Math.Min(int.MaxValue, (long)lifeDamage + player.IncomingAilments.Advance(from, until,
                 player.Pools, player.EnergyShield, ailmentGet, bleedRes, bleedMaxRes,
@@ -407,6 +493,8 @@ public static partial class Game
                 U68: Buff.Seconds(after.PoisonUntil - now)));
             else buffs.Clear(id, PoisonBuffRow, id);
         }
+        if (before.Bleeding != after.Bleeding || (before.Poisons > 0) != (after.Poisons > 0))
+            MarkPlayerStats(player, PlayerStatStep.Sources);
     }
 
     public static bool PlayerActionBlocked(Player player, double requestedAt, double now, bool instant = false) =>

@@ -98,12 +98,19 @@ public static partial class Game
         WeaponIn(player, mainHand) ?? SkillsFor(player).UnarmedFor(player.Character.ClassRow);
 
     // A hand's weapon attack (WeaponOf); null when the hand holds no weapon (empty, a shield, a quiver).
-    public static SkillCatalog.Unarmed? WeaponIn(Player player, (Item Item, ItemCatalog.BaseType? Type)? hand) =>
-        WeaponIn(SkillsFor(player), ItemsFor(player), player.Character.ClassRow, hand) is { } weapon && hand is { } active
-            ? weapon with { LocalSources = QualifiedHandLocalStats(player, active.Item, weapon.LocalSources!).ToFrozenDictionary() } : null;
+    public static SkillCatalog.Unarmed? WeaponIn(Player player, (Item Item, ItemCatalog.BaseType? Type)? hand)
+    {
+        var activeMain = ActiveMainHand(player);
+        var activeOff = ActiveOffHand(player);
+        bool isMain = hand is { } h && activeMain is { } m && ReferenceEquals(h.Item, m.Item);
+        bool isOff = hand is { } h2 && (activeOff is { } o && ReferenceEquals(h2.Item, o.Item)
+            || isMain && ItemModStats.LocalValue(h2.Item, ItemsFor(player).Mods, Stat.LocalUniqueCountsAsDualWielding) != 0);
+        return WeaponIn(SkillsFor(player), ItemsFor(player), player.Character.ClassRow, hand, isMain, isOff) is { } weapon && hand is { } active
+            ? weapon with { LocalSources = QualifiedHandLocalStats(player, active.Item, weapon.LocalSources!, isMain, isOff).ToFrozenDictionary() } : null;
+    }
 
     static Dictionary<uint, int> QualifiedHandLocalStats(Player player, Item item,
-        IReadOnlyDictionary<uint, int>? weaponSources = null)
+        IReadOnlyDictionary<uint, int>? weaponSources = null, bool isMain = false, bool isOff = false)
     {
         var result = new Dictionary<uint, int>(weaponSources ?? SupportedAttackDamage.WeaponSources(item, ItemsFor(player).Mods));
         var local = ItemModStats.Local(item, ItemsFor(player).Mods);
@@ -113,17 +120,33 @@ public static partial class Game
         // a conditional local mod always answers from the flag as it is now.
         var flags = ItemConditionFlags(player, ResourceEffectsTime(player));
         foreach (uint name in local.Keys) result.Remove(name);
-        foreach (var (name, value) in ItemModStats.Local(item, ItemsFor(player).Mods, new(Flags: flags), Stats.Has))
+        var subject = new StatConditions.Subject(Flags: flags, Value: key => key switch
+        {
+            "in_main_hand" => isMain ? 1 : 0,
+            "in_off_hand" => isOff ? 1 : 0,
+            _ => null,
+        });
+        foreach (var (name, value) in ItemModStats.Local(item, ItemsFor(player).Mods, subject, Stats.Has))
             result[name] = value;
         return result;
     }
 
     public static SkillCatalog.Unarmed? WeaponIn(SkillCatalog skills, ItemCatalog catalog, int classRow,
-        (Item Item, ItemCatalog.BaseType? Type)? hand)
+        (Item Item, ItemCatalog.BaseType? Type)? hand, bool mainHand = false, bool offHand = false)
     {
         var unarmed = skills.UnarmedFor(classRow);
         if (hand is not var (item, type) || type is null || skills.WeaponBase(type.Row) is not var (ms, min, max, range)) return null;
-        var local = ItemWeaponStats.Calculate(item, (ms, min, max, range), catalog.Mods);
+        bool effectiveOff = offHand || mainHand && ItemModStats.LocalValue(item, catalog.Mods, Stat.LocalUniqueCountsAsDualWielding) != 0;
+        var handSubject = mainHand || effectiveOff
+            ? new StatConditions.Subject(Value: key => key switch
+            {
+                "in_main_hand" => mainHand ? 1 : 0,
+                "in_off_hand" => effectiveOff ? 1 : 0,
+                _ => null,
+            })
+            : default;
+        var local = ItemWeaponStats.Calculate(item, (ms, min, max, range), catalog.Mods, handSubject,
+            mainHand || effectiveOff ? Stats.Has : null);
         var physical = local.Damage[GameServer.Core.World.DamageType.Physical];
         var sources = SupportedAttackDamage.WeaponSources(item, catalog.Mods);
         // "+# to Weapon Range" is in the same tenths of a metre as WeaponTypes' range.

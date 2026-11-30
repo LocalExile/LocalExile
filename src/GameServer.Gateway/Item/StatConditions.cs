@@ -132,6 +132,11 @@ public static class StatConditions
         "permanenet_mercenary_damage_+%_final_and_minion_damage_+%_final_per_equipped_unique",
         "damage_+%_final_per_equipped_unique",
         "minion_damage_+%_final_per_equipped_unique",
+        "maximum_life_+%_while_no_gems_in_gloves",
+        "elemental_resistance_%_while_no_gems_in_helmet",
+        "%_chance_to_gain_endurance_charge_each_second_while_channelling",
+        "wither_area_of_effect_+%_every_second_while_channelling_up_to_+200%",
+        "damage_+1%_per_X_strength_when_in_main_hand",
     };
 
     const string FullShieldSuppression = "spell_damage_%_suppressed_while_on_full_energy_shield";
@@ -153,7 +158,10 @@ public static class StatConditions
         "_while_leeching_energy_shield", "_while_leeching",
         "_while_at_maximum_endurance_charges", "_while_at_maximum_frenzy_charges", "_while_at_maximum_power_charges",
         "_while_using_flask", "_during_flask_effect", DuringAnyFlaskEffect, "_if_affected_by_no_flasks",
-        "_while_bleeding", "_while_poisoned", "_while_on_consecrated_ground",
+        "_while_affected_by_a_mana_flask",
+        "_while_bleeding", "_while_poisoned", "_while_burning", "_while_on_consecrated_ground",
+        "_while_no_gems_in_body_armour", "_while_no_gems_in_boots", "_while_no_gems_in_gloves", "_while_no_gems_in_helmet",
+        "_if_rare_or_unique_enemy_nearby",
         "_while_cursed", "_while_not_cursed",
         .. new[] { "frenzy", "power", "endurance" }.SelectMany(type => new[]
         {
@@ -180,8 +188,15 @@ public static class StatConditions
     const string MagicItemCondition = "_if_wearing_a_magic_item";
     const string NormalItemCondition = "_if_wearing_a_normal_item";
     const string EquippedAxeCondition = "_if_equipped_axe";
+    const string WhenInMainHand = "_when_in_main_hand";
+    const string WhenInOffHand = "_when_in_off_hand";
+    const string WhileInMainHand = "_while_in_main_hand";
+    const string WhileInOffHand = "_while_in_off_hand";
     static readonly string[] SlotConditionSuffixes =
-        ["_while_off_hand_is_empty", "_while_off_hand_empty", MagicRingCondition, MagicItemCondition, NormalItemCondition];
+    [
+        "_while_off_hand_is_empty", "_while_off_hand_empty", MagicRingCondition, MagicItemCondition, NormalItemCondition,
+        WhenInMainHand, WhenInOffHand, WhileInMainHand, WhileInOffHand,
+    ];
 
     static readonly string[] TrailingUnits = ["_permyriad", "_%_chance", "_+%", "_%", "_+"];
 
@@ -471,6 +486,23 @@ public static class StatConditions
             "maximum_added_lightning_damage" => "global_maximum_added_lightning_damage",
             "minimum_added_spell_lightning_damage" => "spell_minimum_added_lightning_damage",
             "maximum_added_spell_lightning_damage" => "spell_maximum_added_lightning_damage",
+            "unique_local_minimum_added_fire_damage" => "local_minimum_added_fire_damage",
+            "unique_local_maximum_added_fire_damage" => "local_maximum_added_fire_damage",
+            "unique_local_minimum_added_cold_damage" => "local_minimum_added_cold_damage",
+            "unique_local_maximum_added_cold_damage" => "local_maximum_added_cold_damage",
+            "unique_local_minimum_added_chaos_damage" => "local_minimum_added_chaos_damage",
+            "unique_local_maximum_added_chaos_damage" => "local_maximum_added_chaos_damage",
+            "additional_block_chance_%" => "additional_block_%",
+            "unique_spell_block_%" => "base_spell_block_%",
+            "unique_ignite_chance_%" => "base_chance_to_ignite_%",
+            "-%_of_your_elemental_damage_cannot_be_reflected" => "%_of_your_elemental_damage_cannot_be_reflected",
+            "-%_of_your_physical_damage_cannot_be_reflected" => "%_of_your_physical_damage_cannot_be_reflected",
+            "regenerate_%_life_over_1_second_when_hit" => "virtual_regenerate_%_life_over_1_second_when_hit",
+            "unaffected_by_conductivity" => "virtual_unaffected_by_conductivity",
+            "unaffected_by_elemental_weakness" => "virtual_unaffected_by_elemental_weakness",
+            "unaffected_by_enfeeble" => "virtual_unaffected_by_enfeeble",
+            "unaffected_by_flammability" => "virtual_unaffected_by_flammability",
+            "unaffected_by_frostbite" => "virtual_unaffected_by_frostbite",
             _ => plain,
         };
         return exists(plain) ? plain : null;
@@ -535,7 +567,9 @@ public static class StatConditions
     public static int ValueForFold(string statId, int value) => PlainOf(statId) switch
     {
         "extra_damage_taken_from_crit_+%" or "debuff_time_passed_-%"
-            or "elemental_ailment_duration_on_self_+%" => ActorScale.Saturate(-(long)value),
+            or "elemental_ailment_duration_on_self_+%"
+            or "-%_of_your_elemental_damage_cannot_be_reflected"
+            or "-%_of_your_physical_damage_cannot_be_reflected" => ActorScale.Saturate(-(long)value),
         "intimidate_enemies_on_hit" or "inflict_withered_for_2_seconds_on_hit" or "inflict_fire_exposure"
             or "inflict_cold_exposure" or "inflict_lightning_exposure" => value == 0 ? 0 : 100,
         _ => value,
@@ -718,7 +752,8 @@ public static class StatConditions
         if (statId is "life_regeneration_rate_per_minute_%_while_moving"
             or "life_regeneration_rate_per_minute_%_while_stationary"
             or "mana_regeneration_rate_+%_while_moving"
-            or "has_onslaught_if_totem_summoned_recently") return static _ => State.None;
+            or "has_onslaught_if_totem_summoned_recently"
+            or "wither_area_of_effect_+%_every_second_while_channelling_up_to_+200%") return static _ => State.None;
         var property = EquipmentPropertyThresholdId.Match(statId);
         if (property.Success)
         {
@@ -835,6 +870,12 @@ public static class StatConditions
         if (statId.EndsWith(EquippedAxeCondition, StringComparison.Ordinal))
             return static subject => subject.Axe is bool axe
                 ? axe ? State.Holds : State.Fails : State.NotModelled;
+        if (statId.EndsWith(WhenInMainHand, StringComparison.Ordinal)
+            || statId.EndsWith(WhileInMainHand, StringComparison.Ordinal))
+            return static subject => HandSlotState(subject, "in_main_hand");
+        if (statId.EndsWith(WhenInOffHand, StringComparison.Ordinal)
+            || statId.EndsWith(WhileInOffHand, StringComparison.Ordinal))
+            return static subject => HandSlotState(subject, "in_off_hand");
         var counted = RecentCountThreshold.Match(statId);
         if (counted.Success)
         {
@@ -955,7 +996,18 @@ public static class StatConditions
         or "local_display_nearby_enemies_are_chilled"
         or "local_display_nearby_enemies_have_fire_exposure"
         || RingConditionId.IsMatch(id)
-        && id.Contains("_if_other_ring_", StringComparison.Ordinal);
+        && id.Contains("_if_other_ring_", StringComparison.Ordinal)
+        || !id.StartsWith("unique_local_", StringComparison.Ordinal)
+        && !id.StartsWith("local_", StringComparison.Ordinal)
+        && (id.EndsWith(WhenInMainHand, StringComparison.Ordinal)
+            || id.EndsWith(WhenInOffHand, StringComparison.Ordinal)
+            || id.EndsWith(WhileInMainHand, StringComparison.Ordinal)
+            || id.EndsWith(WhileInOffHand, StringComparison.Ordinal));
+
+    static State HandSlotState(Subject subject, string key) =>
+        subject.Value?.Invoke(key) is int active
+            ? active != 0 ? State.Holds : State.Fails
+            : State.NotModelled;
 
     static State And(State left, State right) => left is State.Fails || right is State.Fails ? State.Fails
         : left is State.NotModelled || right is State.NotModelled ? State.NotModelled

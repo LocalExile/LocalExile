@@ -43,6 +43,23 @@ public static partial class Game
             && BossMods.Has(m.Variety, BossMods.PinnacleAtlasBoss) && Dist(m.Walk.Position(now), here) <= PresenceRadius);
     }
 
+    /// <summary>Whether any living hostile Rare or Unique monster is within presence/nearby radius (80 cells), zero-alloc.</summary>
+    public static bool RareOrUniqueEnemyNearbyLocked(Player player, double now)
+    {
+        if (player.Area.Monsters.Count == 0) return false;
+        var here = player.Walk.Position(now);
+        var living = player.Area.SyncLivingMonsters();
+        for (int i = 0; i < living.Count; i++)
+        {
+            var m = living[i].Monster;
+            if (m.Hostile && !m.Dead && m.Life > 0
+                && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+                && Dist(m.Walk.Position(now), here) <= PresenceRadius)
+                return true;
+        }
+        return false;
+    }
+
     // The Presence-gated Loyalty triggers (maximum Rage, Travel Skill, Energy Shield Recharge, Low Life). Under the
     // Monsters lock; false without a Unique in the player's presence.
     static bool LoyaltyInPresenceTriggerLocked(Player player, uint trigger, double now)
