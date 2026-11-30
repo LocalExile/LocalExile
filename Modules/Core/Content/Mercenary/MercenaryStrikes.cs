@@ -34,7 +34,7 @@ public sealed partial class MercenaryModule
         return pool[AreaRng(player).Next(pool.Length)];
     }
 
-    void StrikeFollowUpLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
+    bool StrikeFollowUpLocked(Player player, CompanionRuntime comp, PendingCompanionAttack pending,
         SpawnedMonster target, (int X, int Y) at, double now)
     {
         int effect = pending.Skill.Effect;
@@ -50,11 +50,11 @@ public sealed partial class MercenaryModule
         {
             case "frost_blades":
                 Volley(Shot(FrostBladesShot), seek: true);
-                break;
+                return true;
             case "lightning_strike":
                 // Released from the weapon as it swings, in an arc toward the target (wiki: ~85 degrees).
                 Volley(BossKits.ArtShot(catalog, effect, level), fromUser: true);
-                break;
+                return true;
             case "molten_strike" or "vaal_molten_strike":
                 if (BossKits.ArtShot(catalog, effect, level) is { } ball)
                     // shortcut: the balls land on a ring 15 cells out rather than on sampled cells, and Vaal's ground
@@ -64,13 +64,15 @@ public sealed partial class MercenaryModule
                         Lobbed = true, SpreadRadians = Math.Tau,
                         AreaRadius = MoltenStrikeBallRadius + Get(Stat.ActiveSkillBaseRadiusPlus),
                     }, reach: 15);
-                break;
+                return true;
             case "wild_strike":
                 WildStrike();
-                break;
+                return true;
             case "elemental_hit":
                 ElementalHit();
-                break;
+                return true;
+            default:
+                return false;
         }
 
         SkillCatalog.MonsterProjectileInfo? Shot(string metadata) =>
@@ -80,12 +82,13 @@ public sealed partial class MercenaryModule
                 : null;
 
         // The projectiles leave the struck enemy away from the Mercenary (or, fromUser, the Mercenary toward it), over the
-        // gem's spread, and pass through it. seek: each flies at a different enemy inside the spread, nearest first, the
-        // rest spread evenly (Game.FrostBladesVolley).
-        void Volley(SkillCatalog.MonsterProjectileInfo? shot, double reach = 60, bool fromUser = false, bool seek = false,
+        // gem's spread, and pass through it. seek: each flies at a different enemy inside the spread and resolved projectile
+        // range, nearest first, the rest spread evenly (Game.FrostBladesVolley).
+        void Volley(SkillCatalog.MonsterProjectileInfo? shot, double reach = 0, bool fromUser = false, bool seek = false,
             string? art = null)
         {
             if (shot is null) return;
+            if (reach <= 0) reach = SystemSettings.Default.ProjectileMaximumRangeCells;
             int degrees = Get(Stat.TotalProjectileSpreadAngleOverride) is > 0 and var total ? total : Get(Stat.FixedProjectileSpread);
             double half = degrees * Math.PI / 360;
             if (!shot.Lobbed && degrees > 0) shot = shot with { SpreadRadians = degrees * Math.PI / 180 };
@@ -94,14 +97,18 @@ public sealed partial class MercenaryModule
             var origin = fromUser ? from : at;
             var aim = ((int)Math.Round(origin.X + dx / length * reach), (int)Math.Round(origin.Y + dy / length * reach));
             double heading = Math.Atan2(dy, dx);
-            Func<int, double[]>? angles = !seek || half <= 0 ? null : count =>
+            Func<int, double, double[]>? angles = !seek || half <= 0 ? null : (count, seekRange) =>
             {
-                var toward = player.Area.MonstersNear(origin, reach)
+                double Offset((int X, int Y) p) =>
+                    p.X == origin.X && p.Y == origin.Y
+                        ? 0
+                        : Math.IEEERemainder(Math.Atan2(p.Y - origin.Y, p.X - origin.X) - heading, Math.Tau);
+                var toward = player.Area.MonstersNear(origin, seekRange)
                     .Where(e => e.Key != pending.TargetId && MinionMayTarget(e.Value))
                     .Select(e => e.Value.Walk.Position(now))
-                    .Where(p => Dist(origin, p) <= reach)
+                    .Where(p => Dist(origin, p) <= seekRange)
                     .OrderBy(p => Dist(origin, p))
-                    .Select(p => Math.IEEERemainder(Math.Atan2(p.Y - origin.Y, p.X - origin.X) - heading, Math.Tau))
+                    .Select(Offset)
                     .Where(a => Math.Abs(a) <= half).Take(count).ToList();
                 int free = count - toward.Count;
                 for (int i = 0; i < free; i++) toward.Add(free == 1 ? 0 : -half + 2 * half * i / (free - 1));
