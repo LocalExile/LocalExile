@@ -45,6 +45,7 @@ public static partial class Game
         if (!SkillsFor(player).IsAttack(effect) || IsTotemSkill(player, skill)) return;
         NotePlayerAttack(player);
         QueueAsenathBowSpell(player, aim, skill);
+        QueueMaloneyBowAttack(player, aim);
     }
 
     /// <summary>A focused totem starts with the attacks the owner used before it was placed already spent.</summary>

@@ -151,8 +151,13 @@ public static partial class Game
 
     static SocketedItemTriggerSpell[] CaptureStoredItemSpells(Player player, uint host, Func<GemSupports.Applied, bool> matches)
     {
+        return CaptureStoredItemSkills(player, CaptureItemTriggeredSpells(player, host, matches));
+    }
+
+    static SocketedItemTriggerSpell[] CaptureStoredItemSkills(Player player, IEnumerable<LinkedSpell> linked)
+    {
         List<SocketedItemTriggerSpell> spells = [];
-        foreach (var spell in CaptureItemTriggeredSpells(player, host, matches))
+        foreach (var spell in linked)
             if (CaptureGemSourceLifetimeLocked(player, spell.Skill, spell.Gem.Effect) is { } lifetime)
                 spells.Add(new(spell, lifetime));
         return [.. spells];

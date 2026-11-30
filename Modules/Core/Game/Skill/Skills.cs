@@ -1485,7 +1485,8 @@ public static partial class Game
             && !TriggeredSpellExecutable(player, skillId, gem)
             && !CooldownTriggerExecutable(player, gem)
             && !SnipeTriggeredAttackExecutable(player, skillId, gem)
-            && !ManaforgedAttackExecutable(player, skillId, gem)) return "this trigger payload has no server executor";
+            && !ManaforgedAttackExecutable(player, skillId, gem)
+            && !MaloneyAttackExecutable(player, gem)) return "this trigger payload has no server executor";
         if (SkillsFor(player).EffectId(effect) == EnergyBladeEffect)
         {
             if (triggered) return "Energy Blade must be used directly";

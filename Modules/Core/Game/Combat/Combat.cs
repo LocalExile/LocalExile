@@ -1520,7 +1520,7 @@ public static partial class Game
             if (beginAction) player.Walk.Order(from.X, from.Y, acceptedAt);
             player.Walk.Teleport(to.X, to.Y, acceptedAt);
             PhaseRunOnSkillUse(player, skillId);
-            RecordAcceptedGemUseAt(player, effect, to, acceptedAt);
+            RecordAcceptedGemUseAt(player, effect, to, acceptedAt, directSkill: skillId);
             if (player.ProjectileRuntime is { Active: true } stormRuntime) stormRuntime.StormOrbOnLightningUse(effect, acceptedAt);
             if (CastingSpell(player, effect) && !SkillsFor(player).IsInstant(effect))
                 RecordNonInstantSpellUseLocked(player, effect, acceptedAt);
@@ -1783,19 +1783,19 @@ public static partial class Game
         if (gem.Name is not null && BannerAuraRow(SkillsFor(player).EffectId(gem.Effect)) != 0)
         {
             var (accepted, activated) = await ToggleBanner(player, skillId, Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated);
+            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, directSkill: skillId);
             return accepted;
         }
         if (gem.Name is not null && CooldownTriggerController(SkillsFor(player).EffectId(gem.Effect)) != 0)
         {
             var (accepted, activated) = await ToggleCooldownTrigger(player, skillId, Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated);
+            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, directSkill: skillId);
             return accepted;
         }
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == ApproachingFlamesEffect)
         {
             var (accepted, activated) = await ToggleApproachingFlames(player, skillId, Current);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated);
+            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, directSkill: skillId);
             return accepted;
         }
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == UnhingeEffect)
@@ -1803,7 +1803,7 @@ public static partial class Game
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == MadnessEffect)
         {
             var (accepted, activated) = await ToggleMadnessWithActivation(player, skillId, gem.Effect, Current, cooldownUse);
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated);
+            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, directSkill: skillId);
             return accepted;
         }
         // An attack gem swings with the weapon's attack time, like the default attack (see Attack): while the button is held
@@ -1892,7 +1892,7 @@ public static partial class Game
                 accepted = await ToggleAura(player, skillId, gem.Effect, gem.Name, reservation,
                     SupportedSkill(player, skillId).Level, SupportedSkill(player, skillId).Quality);
             }
-            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated);
+            if (accepted) RecordAcceptedGemUse(player, gem.Effect, to, activated, directSkill: skillId);
             return accepted;
         }
         (int X, int Y) dashFrom = default, dashTo = default;
@@ -2044,7 +2044,7 @@ public static partial class Game
         }
         if (!locationInstant && gem.Name is not null && placedAdmission is null)
         {
-            RecordAcceptedGemUse(player, gem.Effect, to);
+            RecordAcceptedGemUse(player, gem.Effect, to, directSkill: skillId);
             if (player.PlayerLife == 0)
             {
                 AbortStartedChannel(player, channelGeneration);
@@ -2244,8 +2244,8 @@ public static partial class Game
 
     // Record only after payment/cooldown/effect admission. The instant-location path calls this after its own
     // final 0x1ce at-gate commit, so a stale or cancelled Frostblink cannot activate a recent event.
-    static void RecordAcceptedGemUse(Player player, int effect, (int X, int Y) aim, bool activated = true) =>
-        RecordAcceptedGemUseAt(player, effect, aim, AreaTime(player), activated);
+    static void RecordAcceptedGemUse(Player player, int effect, (int X, int Y) aim, bool activated = true, ushort? directSkill = null) =>
+        RecordAcceptedGemUseAt(player, effect, aim, AreaTime(player), activated, directSkill);
 
     const string UsedTravelSkillRecently = "used_travel_skill";
 
@@ -2261,7 +2261,8 @@ public static partial class Game
             MarkPlayerStats(player, PlayerStatStep.Sources);
     }
 
-    internal static void RecordAcceptedGemUseAt(Player player, int effect, (int X, int Y) aim, double acceptedAt, bool activated = true)
+    internal static void RecordAcceptedGemUseAt(Player player, int effect, (int X, int Y) aim, double acceptedAt,
+        bool activated = true, ushort? directSkill = null)
     {
         RecordUsedSkillLocked(player, acceptedAt, effect, activated);
         bool movement = SkillsFor(player).IsMovement(effect);
@@ -2294,7 +2295,11 @@ public static partial class Game
         if (SkillsFor(player).HasType(effect, "Cold"))
             player.RecentEvents.Record(StatConditions.UsedColdSkill, acceptedAt);
         if (SkillsFor(player).IsSpell(effect))
+        {
             player.RecentEvents.Record("cast_spell", acceptedAt);
+            if (activated && directSkill is ushort skill && !SkillsFor(player).IsAttack(effect))
+                QueueMaloneySpellCast(player, skill, aim);
+        }
         if (SkillsFor(player).IsAttack(effect))
             player.RecentEvents.Record("attacked", acceptedAt);
         if (SkillsFor(player).HasType(effect, "Mark"))
@@ -2495,7 +2500,7 @@ public static partial class Game
                     }
                     PhaseRunOnSkillUse(player, skillId);
                     accepted = true;
-                    RecordAcceptedGemUseAt(player, gem.Effect, to, acceptedAt);
+                    RecordAcceptedGemUseAt(player, gem.Effect, to, acceptedAt, directSkill: skillId);
                     return PlayerInstantAction(player, skillId, rawAim, monsterTarget ? targetObjectId : null);
                 }
             });

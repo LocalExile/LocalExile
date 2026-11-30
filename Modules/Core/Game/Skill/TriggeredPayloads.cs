@@ -40,7 +40,16 @@ public static partial class Game
     {
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
-        if (skill.Name is null || !TriggerPayloadAvailable(player, gem)) return null;
+        if (skill.Name is null) return null;
+        if (ArrowRain(SkillsFor(player).EffectId(gem.Effect)) && MaloneySupport(gem) is not null)
+        {
+            var critical = CaptureSkillCriticalRoll(player, id);
+            return () =>
+            {
+                if (current()) ReleaseArrowRain(session, id, skill, aim, critical, 0);
+            };
+        }
+        if (!TriggerPayloadAvailable(player, gem)) return null;
         if (brandOrigin is null && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease))
             return botRelease;
         uint preferredTarget = triggerTarget != 0 ? triggerTarget : brandedTarget?.ObjectId ?? 0;

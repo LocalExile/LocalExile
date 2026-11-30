@@ -39,7 +39,11 @@ public static partial class Game
         // is only for a predictive client's server object.
         bool lockstep = player.Connection.LockstepClient;
         double acceptedAt = swingAt ?? (lockstep ? LockstepFrameStart(player) : AreaTime(player));
-        if (projectileId == OrdinaryRangedAttack.Arrow) QueueAsenathBowSpell(player, aim);
+        if (projectileId == OrdinaryRangedAttack.Arrow)
+        {
+            QueueAsenathBowSpell(player, aim);
+            QueueMaloneyBowAttack(player, aim);
+        }
         var (delay, release) = OrdinaryRangedContact(player, attackSeconds, projectileId, sequence, clientClock: lockstep);
         var pen = projectileId == OrdinaryRangedAttack.Wand
             ? SchedulePoetsPen(player, session, SkillCatalog.FirstSkillId, sequence, action, acceptedAt + attackSeconds, aim) : null;

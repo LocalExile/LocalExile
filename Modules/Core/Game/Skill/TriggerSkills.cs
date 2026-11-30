@@ -79,6 +79,8 @@ public static partial class Game
             return "this spell can only trigger on an attack with its weapon";
         if (AsenathSupport(gem) is not null)
             return "this spell can only trigger on a bow attack";
+        if (MaloneySupport(gem) is not null)
+            return "this bow skill can only be triggered by the quiver";
         if (GolemStat(gem.Stats, Stat.UniqueMjolnerLightningSpellsTriggered) != 0)
             return "this skill can only trigger on a hit with the item it is socketed in";
         if (GolemStat(gem.Stats, Stat.SkillTriggeredBySnipe) != 0)
