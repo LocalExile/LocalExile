@@ -2,6 +2,19 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    static void ApplyTrapTriggerHexesLocked(Player player, SpawnedMonster enemy, double now,
+        IReadOnlyDictionary<uint, int> playerStats)
+    {
+        var skills = SkillsFor(player);
+        foreach (var skill in GemSkillEffects(player))
+        {
+            if (skill.Gem == 0 || !CurseCatalog.Hex(skills.EffectId(skill.Effect))) continue;
+            var gem = SupportedSkill(player, skill.Id);
+            if (gem.RequirementsMet && gem.Stats.GetValueOrDefault(Stat.HexAppliedWhenTrapTriggers) > 0)
+                ApplyCurseLocked(player, enemy, skill.Id, now, aura: false, gem, playerStats);
+        }
+    }
+
     static GemSupports.Applied? GloveCurseTrigger(SupportedGem gem) =>
         gem.Stats.GetValueOrDefault(Stat.CastWhenCastCursePct) <= 0 ? null
             : gem.Supports.FirstOrDefault(support => support.Effect.Id == "SupportUniqueCastCurseOnCurse");

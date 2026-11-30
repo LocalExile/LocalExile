@@ -24,6 +24,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   delay and each warcry's own cooldown.
 - Mark of Submission applies its socketed Hex to the enemy hit by the wearer.
 - Vixen's Entrapment triggers the socketed curses in order during a manual curse cast, with separate costs and cooldowns.
+- Hand of the Lords applies its socketed Hexes to the enemy that triggers the wearer's trap before the payload resolves.
 - Olroth's Volatile Runes triggers Ward Shatter from Ward available before the hit. Enervation slows hit monsters
   and stops their Life and Energy Shield recovery until it expires.
 - Velka's Tide Caller triggers Surging Torrent from elemental spell casts, with a delayed cold hit and Brine Ground.

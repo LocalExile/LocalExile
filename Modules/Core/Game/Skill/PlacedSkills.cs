@@ -1718,6 +1718,10 @@ public static partial class Game
                                 (chained ??= new()).Enqueue(other);
                             }
                     }
+                    if (nearby && !skitter && !chainTriggered && !expired
+                        && PlayerStat(player, Stat.ApplyHexOnEnemyThatTriggersTraps) > 0
+                        && (trigger.Value ?? PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now).Value) is { } enemy)
+                        ApplyTrapTriggerHexesLocked(player, enemy, now, PlayerStatValues(player));
                     if (placed.Mine && effect == SmokeMineEffect)
                         TriggerSmokeMine(player, PrepareInventionRelease(placed, now, bytes, out _, out _), now, bytes);
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);

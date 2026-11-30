@@ -1483,9 +1483,11 @@ public static partial class Game
             {
                 if (!triggered) return "this curse is triggered by casting another curse";
             }
-            else return GolemStat(gem.Stats, Stat.UniqueCurseEnemiesWithSocketedCurseOnHitPctChance) > 0
-                ? "this curse is applied on hit by the item it is socketed in"
-                : "this curse is triggered by Hextouch";
+            else if (GolemStat(gem.Stats, Stat.UniqueCurseEnemiesWithSocketedCurseOnHitPctChance) > 0)
+                return "this curse is applied on hit by the item it is socketed in";
+            else if (GolemStat(gem.Stats, Stat.HexAppliedWhenTrapTriggers) > 0)
+                return "this curse is applied to the enemy that triggers your trap";
+            else return "this curse is triggered by Hextouch";
         }
         if (!triggered && CurseCatalog.Hex(SkillsFor(player).EffectId(effect)) && IsBaneLinkedHex(player, gem))
             return "this curse is triggered by Bane";
