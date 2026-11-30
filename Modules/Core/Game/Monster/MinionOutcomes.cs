@@ -403,10 +403,11 @@ public static partial class Game
                 var changed = new List<InventoryItem>();
                 foreach (var flask in items.Items(PlayerInventories.Flask))
                 {
-                    if (!CanGainFlaskCharges(player, flask) || ItemsFor(player).ByHash(flask.Item.TypeHash) is not { } type
+                    if (ItemsFor(player).ByHash(flask.Item.TypeHash) is not { } type
                         || ItemsFor(player).FlaskChargesOf(type) is not { } basis) continue;
-                    var local = ItemModStats.Local(flask.Item, ItemsFor(player).Mods); var charges = FlaskCharges.Of(basis, local);
-                    if (flask.Item.Charges >= charges.MaxCharges) continue;
+                    var local = FlaskLocalStats(player, flask.Item);
+                    var charges = FlaskCharges.Of(basis, local);
+                    if (flask.Item.Charges >= charges.MaxCharges || !CanGainFlaskCharges(player, flask, local, playerStats)) continue;
                     double gain = reward.CritGains is { } gains ? gains.GetValueOrDefault(flask.Id) : FlaskCharges.FullShortcut ? int.MaxValue : FlaskCharges.KillCharges(reward.Rarity, ItemsFor(player).Mods, reward.KillChargesPct);
                     int whole = player.FlaskChargeCarry.Take(flask.Id,
                         gain * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease));
