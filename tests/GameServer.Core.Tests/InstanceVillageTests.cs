@@ -11,6 +11,7 @@ public sealed class InstanceVillageTests
     [Fact]
     public void Ruleset_and_village_s2c_and_c2s_codecs_match_3293c_wire_layout()
     {
+        Assert.Equal("01752B000000", Convert.ToHexString(InstanceVillage.RunesmithCraftCue()));
         // S→C 0x001f AttachRuleset(0x9b): u16be 0x001f, u8 0x9b, u32be 0
         byte[] attach = InstanceVillage.AttachRuleset();
         Assert.Equal([0x00, 0x1f, 0x9b, 0x00, 0x00, 0x00, 0x00], attach);

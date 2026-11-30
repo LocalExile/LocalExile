@@ -23,10 +23,10 @@ public sealed partial class DelveModule
         var world = WorldOf(modPlayer);
         var mine = Mine(module, modPlayer);
         var plan = mine.Select(route, Price, out string why);
-        if (plan is null) { await modPlayer.Tell(why); return; }
+        if (plan is null) { await PublishChart(module, modPlayer); await modPlayer.Tell(why); return; }
         if (mine.Pending?.Id == plan.Id) return;
         if (Sulphite(world.CharacterData) < plan.Cost)
-        { await modPlayer.Tell($"This trip requires {plan.Cost} sulphite."); return; }
+        { await PublishChart(module, modPlayer); await modPlayer.Tell($"This trip requires {plan.Cost} sulphite."); return; }
         // Validate the generated layout and rails before transferring, including the first trip.
         IEnumerable<string> previousShapes = mine.SeenRoutes ?? [];
         if (mine.LastScene is { SceneSeed: > 0 } last && last.RailShape?.StartsWith("v1:", StringComparison.Ordinal) != true
@@ -38,7 +38,7 @@ public sealed partial class DelveModule
         {
             DelveMine.Plan candidate;
             try { candidate = DelveTerrain.Procedural(mine, plan, AreaRng(player)); }
-            catch (ArgumentException ex) { await modPlayer.Tell(ex.Message); return; }
+            catch (ArgumentException ex) { await PublishChart(module, modPlayer); await modPlayer.Tell(ex.Message); return; }
             if (ServerLevels.PrepareDelve(candidate.SceneSeed, DelveMine.MonsterLevel(plan.Depth), candidate.Terrain!) is not { } scene) continue;
             var rails = DelveRailRoute.Load("Delve_Main", candidate.SceneSeed);
             if (rails is null || (mine.SeenTerrain ?? []).Contains(scene.TileHash))
@@ -48,13 +48,13 @@ public sealed partial class DelveModule
             prepared = candidate with { TerrainHash = scene.TileHash, RailShape = shape };
             break;
         }
-        if (prepared is null) { await modPlayer.Tell("A new connected mine route could not be generated. No sulphite was spent."); return; }
+        if (prepared is null) { await PublishChart(module, modPlayer); await modPlayer.Tell("A new connected mine route could not be generated. No sulphite was spent."); return; }
         plan = prepared;
         var attempt = new Attempt(plan, world.AccountData) { Player = modPlayer, Owner = CharacterName(player) };
         _attempts[plan.Id] = attempt;
         if (!DelveMine.Change(world.AccountData, m => m.Pending is null && m.Current == plan.From
             ? m with { Pending = plan, SceneSeeds = plan.SceneSeed == 0 ? m.SceneSeeds : [.. (m.SceneSeeds ?? []).Append(plan.SceneSeed)] } : null))
-        { _attempts.TryRemove(plan.Id, out _); return; }
+        { _attempts.TryRemove(plan.Id, out _); await PublishChart(module, modPlayer); return; }
         await modPlayer.Send(InstanceDelve.RouteConfirmed([.. plan.Route.Select(p => p.Wire)]),
             $"0x0242 Delve route confirmed ({plan.Route.Count} point(s), depth {plan.Depth})");
         try { await TransferChunk(module, modPlayer, attempt); }
@@ -83,7 +83,8 @@ public sealed partial class DelveModule
             await AbortTrip(module, modPlayer, attempt, "native rail geometry unavailable");
             await modPlayer.Tell("The mine geometry is unavailable. The trip was reset; no additional sulphite was spent.");
             if (!player.Closed && !player.LeavingArea)
-                await ChangeArea(player, new PendingTransfer(Hub, 0, false, AtWaypoint: true), "Return to camp: mine rails unavailable");
+                await ChangeArea(player, new PendingTransfer(Hub, 0, false, AtWaypoint: true)
+                    { TransitionType = InstanceTransfer.TransitionWaypoint }, "Return to camp: mine rails unavailable");
             return;
         }
         int depth = attempt.Plan.Depth, cost = attempt.Plan.Cost;

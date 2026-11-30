@@ -52,7 +52,7 @@ static partial class QuestobjectsRules
         (m.EntranceGrace, m.SummonerId, m.NoRewards) = (true, 0, true);
         slot = new PortalSlot(effect, id, m, (byte)variety.ComponentsOrBase.ToList().IndexOf("Transitionable"));
         if (effect.Returning)
-            await Send(player, [.. InstanceEntities.TransitionableUpdate(id, slot.Transitionable, IzaroPortals.ReturnedOpen),
+            await BroadcastIzaro(player, [.. InstanceEntities.TransitionableUpdate(id, slot.Transitionable, IzaroPortals.ReturnedOpen),
                 .. InstanceProtocol.AnimationUpdate(id, 0, IzaroPortals.ReturnedIdleClip, 1)], $"0x02bc {effect.Id} 0x{id:x} stands open at ({at.X}, {at.Y})");
         return slot;
     }
@@ -69,7 +69,7 @@ static partial class QuestobjectsRules
                 if (k > 0) await AreaDelay(player, IzaroPortals.RiseInterval);
                 var p = order[k];
                 if (arena.Over || !here()) return;
-                await Send(player, [.. LiftState(player, p.Lift!.Value.Id, p.Lift.Value.At, IzaroFights.Raising),
+                await BroadcastIzaro(player, [.. LiftState(player, p.Lift!.Value.Id, p.Lift.Value.At, IzaroFights.Raising),
                     .. InstanceEntities.TransitionableUpdate(p.Id, p.Transitionable, IzaroPortals.Raising),
                     .. InstanceProtocol.AnimationUpdate(p.Id, 0, IzaroPortals.AscendClip, 1)], $"0x02bc {p.Effect.Id} 0x{p.Id:x} rises");
                 _ = IzaroPortalRisen(player, arena, p, here);
@@ -88,7 +88,7 @@ static partial class QuestobjectsRules
             await AreaDelay(player, IzaroStatues.RiseSeconds);
             if (!here()) return;
             p.Monster.EntranceGrace = false;
-            await Send(player, [.. LiftState(player, p.Lift!.Value.Id, p.Lift.Value.At, IzaroFights.Raised),
+            await BroadcastIzaro(player, [.. LiftState(player, p.Lift!.Value.Id, p.Lift.Value.At, IzaroFights.Raised),
                 .. InstanceEntities.TransitionableUpdate(p.Id, p.Transitionable, IzaroPortals.Raised)], $"0x02bc {p.Effect.Id} 0x{p.Id:x} up");
             await RunIzaroPortal(player, arena, p, here);
         }
@@ -120,7 +120,7 @@ static partial class QuestobjectsRules
                     await AreaDelay(player, every);
                     continue;
                 }
-                await Send(player, InstanceProtocol.ActorAnimation(p.Id, (float)summon.CastSeconds, SummonAnimation), null);
+                await BroadcastIzaro(player, InstanceProtocol.ActorAnimation(p.Id, (float)summon.CastSeconds, SummonAnimation), null);
                 await AreaDelay(player, summon.CastSeconds / 2);
                 if (Stopped()) break;
                 var (at, to) = IzaroPortalWayOut(player, arena, p, summon.Offset / WorldUnits.PerCell);

@@ -311,6 +311,8 @@ public static class DeepwaterCrafting
         {
             string why = !isHubOwner ? "not the hub owner" : "unclaimed Ghostly Copies are waiting in the display cases";
             module.Log($"{modPlayer.Character} <= Vesper NPCTalk {talk.Row} \"{talk.Option}\": refused ({why})");
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
             return false;
         }
         player.TalkingTo = 0;

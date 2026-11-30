@@ -16,6 +16,61 @@ static partial class QuestobjectsRules
     // down on it (his Hide clip, the elevator's lower) while the doors open. The last trial he dies saying his line, and the
     // tier's flags are set. Either way the arena's ways out show (IzaroFights.Beaten, Game.TransitionFlag) and the run's
     // map loses his icon there. With the trial won in this instance the doors and the gate stand open, the elevator down.
+    sealed class IzaroInstanceObjects
+    {
+        public readonly object Sync = new();
+        public uint Lift, GateId;
+        public readonly List<uint> Doors = [], Railings = [], SmallLifts = [], Statues = [];
+        public bool TrialStarted;
+    }
+
+    static readonly RuleTable<InstanceState, IzaroInstanceObjects> IzaroObjects = new();
+
+    static uint SharedIzaroId(List<uint> ids, int index, Player player)
+    {
+        while (ids.Count <= index) ids.Add(player.TakeObjectId());
+        return ids[index];
+    }
+
+    static IEnumerable<Player> IzaroClients(Player player)
+    {
+        var instance = player.Instance;
+        var seen = new HashSet<Player>();
+        if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent && seen.Add(player))
+            yield return player;
+        if (instance is not null)
+        {
+            foreach (var peer in instance.PlayersExcept(player.Id))
+                if (!peer.Closed && !peer.LeavingArea && peer.Connection.PlayerSent && ReferenceEquals(peer.Instance, instance) && seen.Add(peer))
+                    yield return peer;
+            foreach (var peer in InGame.Keys)
+                if (peer.HasClient && !peer.Closed && !peer.LeavingArea && peer.Connection.PlayerSent && ReferenceEquals(peer.Instance, instance) && seen.Add(peer))
+                    yield return peer;
+        }
+    }
+
+    static async Task BroadcastIzaro(Player player, byte[] bytes, string? log)
+    {
+        if (bytes.Length == 0) return;
+        var previousView = Program.ViewOf.Value;
+        bool logged = false;
+        try
+        {
+            foreach (var peer in IzaroClients(player))
+            {
+                Program.ViewOf.Value = peer;
+                await Send(peer, logged ? (byte[])bytes.Clone() : bytes, logged ? null : log);
+                logged = true;
+            }
+            if (!logged && !player.Closed && !player.LeavingArea)
+            {
+                Program.ViewOf.Value = player;
+                await Send(player, bytes, log);
+            }
+        }
+        finally { Program.ViewOf.Value = previousView; }
+    }
+
     internal static async Task RunIzaroArena(Player player,
         List<AreaPopulation.RoomObject> all)
     {
@@ -29,51 +84,68 @@ static partial class QuestobjectsRules
         }
         var layout = player.Layout;
         bool beaten = player.Instance.HasState(IzaroFights.Beaten);
-        uint lift = player.TakeObjectId();
+        var shared = IzaroObjects.GetOrCreateValue(player.Instance);
+        uint lift;
+        var arenaDoors = all.Where(o => o.Type == IzaroFights.ArenaDoor).ToList();
+        var arenaRailings = all.Where(o => o.Type == IzaroFights.Railing).ToList();
+        var gateObj = all.FirstOrDefault(o => o.Type == IzaroFights.Gate);
+        uint gateId = 0;
+        var doors = new List<(uint Id, AreaPopulation.RoomObject Door)>();
+        var railings = new List<(uint Id, AreaPopulation.RoomObject At)>();
+        bool startTrial;
+        lock (shared.Sync)
+        {
+            if (shared.Lift == 0) shared.Lift = player.TakeObjectId();
+            lift = shared.Lift;
+            for (int i = 0; i < arenaDoors.Count; i++)
+                doors.Add((SharedIzaroId(shared.Doors, i, player), arenaDoors[i]));
+            for (int i = 0; i < arenaRailings.Count; i++)
+                railings.Add((SharedIzaroId(shared.Railings, i, player), arenaRailings[i]));
+            if (gateObj is not null)
+            {
+                if (shared.GateId == 0) shared.GateId = player.TakeObjectId();
+                gateId = shared.GateId;
+            }
+            startTrial = !beaten && !shared.TrialStarted;
+            if (startTrial) shared.TrialStarted = true;
+        }
         await Send(player, InstanceEntities.CreateObject(lift, InstanceEntities.ObjectTypeHash(elevator.Type),
             IzaroFights.Blob(elevator.Type, elevator.Model, elevator.X, elevator.Y, elevator.Angle, beaten ? IzaroFights.Down : IzaroFights.Lowered)),
             $"0x02bb Izaro's elevator 0x{lift:x} at ({elevator.X}, {elevator.Y})");
         await Send(player, InstanceProtocol.EnterWakeZone(lift), null);
-        var doors = new List<(uint Id, AreaPopulation.RoomObject Door)>();
-        foreach (var door in all.Where(o => o.Type == IzaroFights.ArenaDoor))
+        foreach (var (id, door) in doors)
         {
-            uint id = player.TakeObjectId();
             await Send(player, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(door.Type),
                 IzaroFights.Blob(door.Type, door.Model, door.X, door.Y, door.Angle, IzaroFights.DoorOpen)),
                 $"0x02bb Izaro's arena door 0x{id:x} at ({door.X}, {door.Y}), open");
             await Send(player, InstanceProtocol.EnterWakeZone(id), null);
-            doors.Add((id, door));
         }
         // The alcoves' railings stand up (a mechanic with monsters lowers them).
-        var railings = new List<(uint Id, AreaPopulation.RoomObject At)>();
-        foreach (var railing in all.Where(o => o.Type == IzaroFights.Railing))
+        foreach (var (id, railing) in railings)
         {
-            uint id = player.TakeObjectId();
             await Send(player, [.. InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(railing.Type),
                 IzaroFights.Blob(railing.Type, railing.Model, railing.X, railing.Y, railing.Angle, IzaroFights.RailingUp)),
                 .. InstanceProtocol.EnterWakeZone(id)], $"0x02bb alcove railing 0x{id:x} at ({railing.X}, {railing.Y})");
             CloseIzaroDoor(player, id, railing);
-            railings.Add((id, railing));
         }
-        if (all.FirstOrDefault(o => o.Type == IzaroFights.Gate) is { } gate)
+        if (gateObj is { } gate)
         {
             bool open = beaten || player.Instance.HasState(IzaroFights.GateOpen);
-            uint id = player.TakeObjectId();
-            await Send(player, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(gate.Type),
+            await Send(player, InstanceEntities.CreateObject(gateId, InstanceEntities.ObjectTypeHash(gate.Type),
                 IzaroFights.Blob(gate.Type, gate.Model, gate.X, gate.Y, gate.Angle, open ? IzaroFights.GateOpened : IzaroFights.GateShut)),
-                $"0x02bb Izaro's gate 0x{id:x} at ({gate.X}, {gate.Y}), {(open ? "open" : "shut")}");
-            await Send(player, InstanceProtocol.EnterWakeZone(id), null);
+                $"0x02bb Izaro's gate 0x{gateId:x} at ({gate.X}, {gate.Y}), {(open ? "open" : "shut")}");
+            await Send(player, InstanceProtocol.EnterWakeZone(gateId), null);
             if (!open)
             {
-                player.TrialObjects[id] = gate;
-                CloseIzaroDoor(player, id, gate);
+                player.TrialObjects[gateId] = gate;
+                CloseIzaroDoor(player, gateId, gate);
             }
         }
-        var mechanics = await PlaceIzaroMechanics(player, trial, all, railings, beaten);
+        var mechanics = await PlaceIzaroMechanics(player, trial, all, railings, beaten, shared);
         if (all.FirstOrDefault(o => o.Type == PrefightSpeech) is { } speech && !player.Instance.HasState(PrefightSaid))
             _ = IzaroPrefight(player, layout, trial, speech);
         Console.WriteLine($"[gateway] {player.Connection.Remote} {what} in {player.Layout.Id}: {(beaten ? "won in this instance" : $"Izaro {trial.Variety} from {trial.StartPercent}% to {trial.LeavesAtPercent}%, mechanic {trial.Mechanic ?? "none"}")}, {doors.Count} door(s)");
-        if (beaten) return;
+        if (!startTrial) return;
         _ = IzaroTrial(player, layout, trial, elevator, lift, doors, mechanics);
     }
 
@@ -83,11 +155,14 @@ static partial class QuestobjectsRules
         AreaPopulation.RoomObject gate)
     {
         if (!player.Instance.SetState(IzaroFights.GateOpen)) return;
-        await Send(player, [.. InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, IzaroFights.GateOpened),
+        await BroadcastIzaro(player, [.. InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, IzaroFights.GateOpened),
             .. InstanceEntities.BlockageUpdate(id, false)], $"0x02bc Izaro's gate 0x{id:x} at ({gate.X}, {gate.Y}) opens");
         OpenIzaroDoor(player, id);
-        player.TrialObjects.Remove(id);
-        await UpdateShownTransitions(player, "Izaro's gate opens");
+        foreach (var peer in IzaroClients(player))
+        {
+            peer.TrialObjects.Remove(id);
+            await UpdateShownTransitions(peer, "Izaro's gate opens");
+        }
     }
 
     // A shut door's cells on the server's walk map (its hull, as the client's TriggerableBlockage closes it), and opened.
@@ -95,8 +170,12 @@ static partial class QuestobjectsRules
     {
         if (player.Layout.Walkable is not { } walk) return;
         var (halfX, halfY) = LabyrinthTrials.DoorHull(door.Model);
-        player.DoorBarriers[id] = LabyrinthTrials.HullCells(door.X, door.Y, door.Angle, halfX, halfY).Where(c => walk(c.X, c.Y)).ToHashSet();
-        player.UpdateBarrier();
+        var cells = LabyrinthTrials.HullCells(door.X, door.Y, door.Angle, halfX, halfY).Where(c => walk(c.X, c.Y)).ToHashSet();
+        foreach (var peer in IzaroClients(player))
+        {
+            peer.DoorBarriers[id] = new HashSet<(int X, int Y)>(cells);
+            peer.UpdateBarrier();
+        }
     }
 
     // An elevator's state change, with its blockage: closed on the client (0x1c6) and on the server's walk map while it moves.
@@ -110,8 +189,11 @@ static partial class QuestobjectsRules
             for (int dy = -r; dy <= r; dy++)
                 for (int dx = -r; dx <= r; dx++)
                     if (dx * dx + dy * dy <= r * r && walk(lift.X + dx, lift.Y + dy)) cells.Add((lift.X + dx, lift.Y + dy));
-            player.DoorBarriers[id] = cells;
-            player.UpdateBarrier();
+            foreach (var peer in IzaroClients(player))
+            {
+                peer.DoorBarriers[id] = new HashSet<(int X, int Y)>(cells);
+                peer.UpdateBarrier();
+            }
         }
         else OpenIzaroDoor(player, id);
         return [.. InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, state), .. InstanceEntities.BlockageUpdate(id, moving)];
@@ -119,8 +201,11 @@ static partial class QuestobjectsRules
 
     static void OpenIzaroDoor(Player player, uint id)
     {
-        player.DoorBarriers.Remove(id);
-        player.UpdateBarrier();
+        foreach (var peer in IzaroClients(player))
+        {
+            peer.DoorBarriers.Remove(id);
+            peer.UpdateBarrier();
+        }
     }
 
     // He walks through his minions (the original, live): the client's Pathfinding reads this stat for its blocker filter
@@ -132,7 +217,7 @@ static partial class QuestobjectsRules
     static async Task IzaroSays(Player player, uint from, string? line)
     {
         if (line is null) return;
-        if (IzaroFights.Speech(from, line) is { } speech) await Send(player, speech, $"0x01c7 Izaro says {line}");
+        if (IzaroFights.Speech(from, line) is { } speech) await BroadcastIzaro(player, speech, $"0x01c7 Izaro says {line}");
         else Console.WriteLine($"[gateway] {player.Connection.Remote} Izaro's line {line}: not in NPCTextAudio");
     }
 
@@ -272,23 +357,23 @@ static partial class QuestobjectsRules
             // (EntranceGrace holds the AI's), the mini bar over him is hidden.
             IzaroLifeFloor(player, izaro, trial);
             global::Game.SetStats(player, izaro, [(Stat.HideMiniLifeBar, 1)]);
-            await Send(player, [.. LiftState(player, lift, elevator, IzaroFights.Raising)],
+            await BroadcastIzaro(player, [.. LiftState(player, lift, elevator, IzaroFights.Raising)],
                 $"0x02bc Izaro's elevator 0x{lift:x} rises, his life's floor {(trial.Last ? 0 : trial.LeavesAtPercent)}%");
             if (Emerges.SkillId is ushort emerge)
-                await Send(player, [.. InstanceProtocol.ActionStarted(izaro, elevator.X, elevator.Y, elevator.X, elevator.Y, emerge, 0xffff, player.MonsterOrderFlags),
+                await BroadcastIzaro(player, [.. InstanceProtocol.ActionStarted(izaro, elevator.X, elevator.Y, elevator.X, elevator.Y, emerge, 0xffff, player.MonsterOrderFlags),
                     .. InstanceProtocol.ActionEnded(izaro), .. IzaroGoddessEmerges(mechanics, elevator.X, elevator.Y, player)],
                     $"0x01ab Izaro 0x{izaro:x} rises on the elevator{(mechanics.Goddess != 0 ? ", the Goddess of Justice on his back" : "")}");
             await IzaroSays(player, izaro, IzaroFights.StartLine(trial));
             RiseIzaroMechanics(player, mechanics, izaro, boss, Here);
             foreach (var (id, door) in doors)
             {
-                await Send(player, [.. InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, IzaroFights.DoorShut),
+                await BroadcastIzaro(player, [.. InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, IzaroFights.DoorShut),
                     .. InstanceEntities.BlockageUpdate(id, true)], $"0x02bc Izaro's arena door 0x{id:x} at ({door.X}, {door.Y}) shuts");
                 CloseIzaroDoor(player, id, door);
             }
             await AreaDelay(player, IzaroFights.RiseSeconds);
             if (!Here()) return;
-            await Send(player, [.. LiftState(player, lift, elevator, IzaroFights.Raised),
+            await BroadcastIzaro(player, [.. LiftState(player, lift, elevator, IzaroFights.Raised),
                 .. InstanceEntities.TransitionableUpdate(izaro, transitionable, IzaroFights.Fighting)], $"0x02bc Izaro 0x{izaro:x} fights");
             global::Game.SetStats(player, izaro, [(Stat.HideMiniLifeBar, 0)]);
             (boss.BusyUntil, boss.Aggro, boss.EntranceGrace, boss.BossBarShown, boss.ScriptHeld) = (AreaTime(player), true, false, true, false);
@@ -337,6 +422,11 @@ static partial class QuestobjectsRules
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
         { if (!player.Closed) Console.WriteLine($"[gateway] {player.Connection.Remote} {what} stopped: {ServerLog.Describe(ex)}"); }
+        finally
+        {
+            if (IzaroObjects.TryGetValue(player.Instance, out var shared) && !player.Instance.HasState(IzaroFights.Beaten))
+                lock (shared.Sync) shared.TrialStarted = false;
+        }
     }
 
     // A trial before the last ends: his line, his swing played out, the walk to the elevator's middle, a stand, then down on
@@ -353,7 +443,7 @@ static partial class QuestobjectsRules
         if (swing > 0) await AreaDelay(player, swing + 0.1);
         if (!here()) return;
         double arrives = AreaTime(player);
-        await Send(player, InstanceProtocol.ActionEnded(izaro), null);
+        await BroadcastIzaro(player, InstanceProtocol.ActionEnded(izaro), null);
         await SendMonsterAction(player, izaro, boss, action, () =>
         {
             double at = AreaTime(player);
@@ -366,7 +456,7 @@ static partial class QuestobjectsRules
         double wait = Math.Max(arrives + IzaroFights.StandSeconds, said + IzaroFights.LineSeconds) - AreaTime(player);
         if (wait > 0) await AreaDelay(player, Math.Min(wait, 15));
         if (!here()) return;
-        await Send(player, [.. InstanceEntities.TransitionableUpdate(izaro, transitionable, IzaroFights.Defeated),
+        await BroadcastIzaro(player, [.. InstanceEntities.TransitionableUpdate(izaro, transitionable, IzaroFights.Defeated),
             .. InstanceProtocol.AnimationUpdate(izaro, 0, IzaroFights.LowerClip(trial.Weapon), 1),
             .. LiftState(player, lift, elevator, IzaroFights.Lowering)],
             $"0x02bc Izaro 0x{izaro:x} goes down, the elevator lowers");
@@ -376,7 +466,7 @@ static partial class QuestobjectsRules
         if (ReferenceEquals(player.Area.Monsters.GetValueOrDefault(izaro), boss)) player.Area.Monsters.Remove(izaro);
         byte[] goddess = IzaroArenas.TryGetValue(player, out var arena) ? IzaroGoddessGone(player, arena) : [];
         if (!here()) return;
-        await Send(player, [.. LiftState(player, lift, elevator, IzaroFights.Down), .. goddess,
+        await BroadcastIzaro(player, [.. LiftState(player, lift, elevator, IzaroFights.Down), .. goddess,
             .. InstanceProtocol.RemoveObject(izaro)], $"0x02bd Izaro 0x{izaro:x} is gone");
     }
 
@@ -388,13 +478,16 @@ static partial class QuestobjectsRules
         if (!player.Instance.SetState(IzaroFights.Beaten)) return;
         foreach (var (id, door) in doors)
         {
-            await Send(player, [.. InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, IzaroFights.DoorOpen),
+            await BroadcastIzaro(player, [.. InstanceEntities.TransitionableUpdate(id, IzaroFights.TransitionableIndex, IzaroFights.DoorOpen),
                 .. InstanceEntities.BlockageUpdate(id, false)], $"0x02bc Izaro's arena door 0x{id:x} at ({door.X}, {door.Y}) opens");
             OpenIzaroDoor(player, id);
         }
-        await UpdateShownTransitions(player, "Izaro's trial is won");
-        if (player.Character.Name is { Length: > 0 } character && LabyrinthDay.IzaroBeaten(character, trial.Number) is { } progress)
-            await Send(player, progress, $"0x01cb labyrinth progress: Izaro's trial {trial.Number} won");
-        if (trial.Last) await SetQuestFlags(player, IzaroFights.CompleteFlags(trial.Tier));
+        foreach (var peer in IzaroClients(player))
+        {
+            await UpdateShownTransitions(peer, "Izaro's trial is won");
+            if (peer.Character.Name is { Length: > 0 } character && LabyrinthDay.IzaroBeaten(character, trial.Number) is { } progress)
+                await Send(peer, progress, $"0x01cb labyrinth progress: Izaro's trial {trial.Number} won");
+            if (trial.Last) await SetQuestFlags(peer, IzaroFights.CompleteFlags(trial.Tier));
+        }
     }
 }

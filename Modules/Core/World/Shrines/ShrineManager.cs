@@ -331,7 +331,7 @@ public static class ShrineManager
             InstanceEntities.ShrineUpdate(shrine.ObjectId, (byte)shrine.Definition.Row, takerObjectId, claimed: true),
             $"0x02bc shrine 0x{shrine.ObjectId:x} {shrine.Definition.Id} claimed by 0x{takerObjectId:x}");
         if (shrine.Definition.Lesser)
-            await SendWorldRemoval(player, shrine.ObjectId, null);
+            RemoveAfterDelay(player, shrine.ObjectId, 0.8, $"0x02bd remove lesser shrine 0x{shrine.ObjectId:x}");
     }
 
     /// <summary>Whether this shrine's buff grants a stat the client only reads from the skill panel, so the panel has to

@@ -932,8 +932,8 @@ public sealed class ExpeditionEncounter : IDisposable
     // ---- The owner's actions ---------------------------------------------------------------------------------------------
 
     /// <summary>C→S 0x2ca for ExpeditionRules: type 00 places an explosive. Only the map owner places them (the client
-    /// sends placements only with the IsMapOwner quest flag, which <see cref="QuestFlags"/> gives it). True when the action was
-    /// this ruleset's.</summary>
+    /// sends placements only with the IsMapOwner quest flag, which <see cref="QuestFlags"/> gives it). Invalid placements
+    /// and unsupported undo actions resync the current 0x02c9 ruleset state so the client's explosive UI never drifts.</summary>
     public async Task<bool> RulesetAction(Player player, byte[] message)
     {
         if (ExpeditionTables.RulesetRow is not { } rules) return false;
@@ -942,13 +942,28 @@ public sealed class ExpeditionEncounter : IDisposable
         try { (row, payload) = InstanceRulesets.ReadAction(message); }
         catch (InvalidDataException) { return false; }
         if (row != rules) return false;
-        if (player.Instance is null || !_states.TryGetValue(player.Instance, out var state) || state.Plan is null
-            || ExpeditionWire.ReadPlacement(payload) is not { } cell) return true;
-        if (!Current(player) || player.PlayerLife == 0 || !ClientHasQuestFlag(player, MapOwnerFlag) || !IsOwner(player, state)) return true;
+        if (player.Instance is null || !_states.TryGetValue(player.Instance, out var state) || state.Plan is null) return true;
+        if (!Current(player)) return true;
         await state.Gate.WaitAsync();
-        try { await Place(player, state, cell); }
+        try
+        {
+            if (player.PlayerLife == 0 || !ClientHasQuestFlag(player, MapOwnerFlag) || !IsOwner(player, state)
+                || ExpeditionWire.ReadPlacement(payload) is not { } cell)
+            {
+                await ResyncRuleset(player, state);
+                return true;
+            }
+            await Place(player, state, cell);
+        }
         finally { Persist(player, state); state.Gate.Release(); }
         return true;
+    }
+
+    static async Task ResyncRuleset(Player player, State state)
+    {
+        if (!Current(player) || state.Plan is not { } plan) return;
+        foreach (var (what, msg) in Replay(state, plan))
+            await Send(player, msg, $"{what} (resync)");
     }
 
     static bool InMap(AreaLayout layout, (int X, int Y) cell) => cell.X >= 0 && cell.Y >= 0 && cell.X < layout.GridW && cell.Y < layout.GridH;
@@ -962,12 +977,20 @@ public sealed class ExpeditionEncounter : IDisposable
 
     /// <summary>An explosive: clamped to 90 cells from the chain's end, a pole every 17.5 cells of the chain as placed and
     /// a fuse per gap, then 0x74 01 and 03 [capture: 15 placements]. The client's cell is checked first: inside the map and on
-    /// floor, or the placement is dropped.</summary>
+    /// floor, or the placement is refused and 0x02c9 resynced.</summary>
     async Task Place(Player player, State state, (int X, int Y) want)
     {
-        if (state.Plan is not { } plan || state.Stage != Stage.Placing || state.Left <= 0) return;
+        if (state.Plan is not { } plan || state.Stage != Stage.Placing || state.Left <= 0)
+        {
+            await ResyncRuleset(player, state);
+            return;
+        }
         var layout = player.Layout;
-        if (!InMap(layout, want) || !layout.WalkableFor(want.X, want.Y, 0)) return;
+        if (!InMap(layout, want) || !layout.WalkableFor(want.X, want.Y, 0))
+        {
+            await ResyncRuleset(player, state);
+            return;
+        }
         var end = state.Explosives.Count == 0 ? plan.Detonator : state.Explosives[^1];
         double d = Distance(end, want);
         double maxRange = plan.PlaceRange > 0 ? plan.PlaceRange : ExpeditionTables.PlaceRange;
@@ -1150,8 +1173,9 @@ public sealed class ExpeditionEncounter : IDisposable
             await Raise(player, state, marker, broken, rng, level);
         }
         // The explosive, its poles and its fuses are spent: poles transition to exploded = 1 (scorched visual) before removal,
-        // while the explosive and its fuses are dropped with the blast.
-        await Update(player, state.ExplosiveIds[index], ExpeditionWire.StateUpdate(state.ExplosiveIds[index], ExplosiveType, [1, 2], false),
+        // and the explosive stays visible through its detonation blast animation before delayed removal.
+        uint explosiveId = state.ExplosiveIds[index];
+        await Update(player, explosiveId, ExpeditionWire.StateUpdate(explosiveId, ExplosiveType, [1, 2], false),
             "Expedition explosive state");
         foreach (uint id in state.Chains[index])
         {
@@ -1166,7 +1190,9 @@ public sealed class ExpeditionEncounter : IDisposable
                 gone.Add(Drop(player, state, id));
             }
         }
-        gone.Add(Drop(player, state, state.ExplosiveIds[index]));
+        state.Pieces.Remove(explosiveId);
+        RemoveAfterDelay(player, explosiveId, BlastFrames / ExpeditionTables.FramesPerSecond,
+            $"Expedition explosive 0x{explosiveId:x} removed after blast");
         await Task.WhenAll(gone);
         if (state.Blasts >= state.Explosives.Count) await UpdateDetonator(player, state);
     }

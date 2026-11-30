@@ -9,7 +9,22 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class InstanceRulesets
 {
-    public const ushort EventId = 0x1e, AttachId = InstanceProtocol.AddRulesetId, DataId = 0x2c9, ActionId = 0x2ca;
+    public const ushort EventId = 0x1e, AttachId = InstanceProtocol.AddRulesetId, DataId = 0x2c9, ActionId = 0x2ca, RitualHudStatusId = 0x0166;
+
+    /// <summary>S→C 0x0166 (instance group, vtable 0x1435e6f70, read 0x1421b5aa0 → 0x14250f110, handler 0x142156ee8 →
+    /// 0x140616700): updates Ritual HUD tribute and <c>{completedAltars}/{totalAltars}</c> counter/toast.</summary>
+    public static byte[] RitualHudStatus(uint tribute, byte flag, byte totalAltars, byte completedAltars,
+        IReadOnlyList<(uint Id, ushort BuyCost, ushort OriginalCost, byte Flag)>? entries = null)
+    {
+        int count = Math.Min(entries?.Count ?? 0, byte.MaxValue);
+        var w = new LoginWriter().U16(RitualHudStatusId).U32(tribute).U8(flag).U8((byte)count);
+        for (int i = 0; i < count; i++)
+        {
+            var e = entries![i];
+            w.U32(e.Id).U16(e.BuyCost).U16(e.OriginalCost).U8(e.Flag);
+        }
+        return w.U8(totalAltars).U8(completedAltars).ToArray();
+    }
 
     /// <summary>S→C 0x1f: attaches the ruleset of <c>Rulesets.dat</c> row <paramref name="row"/> to the instance.</summary>
     public static byte[] Attach(byte row, uint value = 0) => InstanceProtocol.AddRuleset(row, value);

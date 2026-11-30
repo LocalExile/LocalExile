@@ -117,6 +117,9 @@ public static class AbyssTables
     /// <summary>The CoreLeagues row of Abyss (a bit of MapDisableLeagues), looked up by its Id.</summary>
     public static int LeagueRow { get; private set; } = LeagueChances.Abyss;
 
+    /// <summary>The Environments row of LeagueAbyss (363), applied while an Abyss crack or pit is active.</summary>
+    public static ushort EnvironmentRow { get; private set; } = 363;
+
     static Dictionary<string, uint> animRows = new(StringComparer.Ordinal);
 
     /// <summary>The MiscAnimated row of a shape, or 0 when the table has none (the crack is then drawn with its type's own
@@ -134,6 +137,8 @@ public static class AbyssTables
             is { Table: not null } icon ? icon.Index : -1;
         LeagueRow = ClientTables.TableOrEmpty("CoreLeagues").FirstOrDefault(r => r.TextOrNull("Id") == "Abyss") is { Table: not null } league
             ? league.Index : LeagueChances.Abyss;
+        EnvironmentRow = ClientTables.TableOrEmpty("Environments").FirstOrDefault(r => r.TextOrNull("Id") == "LeagueAbyss") is { Table: not null } env
+            ? (ushort)env.Index : (ushort)363;
         var chest = ClientTables.TableOrEmpty("Chests").FirstOrDefault(r => r.TextOrNull("Id") == RewardChest);
         HasRewardChest = chest.Table is not null;
         ChestQuantityPct = HasRewardChest ? StatOf(chest, "chest_item_quantity_+%") : 0;

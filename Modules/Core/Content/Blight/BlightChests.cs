@@ -328,7 +328,8 @@ public static class BlightChests
     public static async Task<bool> UseChest(Player player, Run run, InstanceTransfer.UseSkillOnObject use, double requestedAt,
         Func<Player, Func<Player, Task>, Task> shared,
         Func<Player, IReadOnlyList<Player>> membersOf,
-        Action<Player, Run> save)
+        Action<Player, Run> save,
+        Func<Player, Defence, Task>? onChestOpened = null)
     {
         Defence? owner = null;
         BlightChestState? chest = null;
@@ -386,7 +387,12 @@ public static class BlightChests
             await shared(player, member => SendWorldRemoval(member, oldId, $"Blight chest 0x{oldId:x} opened{(reopened ? " (re-closed by Bounty/Epidemiology)" : "")}"));
             await ShowChest(player, nextState, shared, membersOf);
             await DropChestLoot(player, owner, nextState);
+            if (!reopened && onChestOpened is not null)
+                await onChestOpened(player, owner);
             save(player, run);
+            // The fungal rigs have idle_01 at 0 and open at 1. The salvaged tower has no open clip.
+            if (!reopened && !chest.IsSalvagedTower && info?.Components.Contains("Animated") == true)
+                await shared(player, member => ChestAnimations.PlayOpen(member, nextState.Id, 1));
         }
         finally
         {

@@ -888,7 +888,8 @@ public static class SettlersBosses
         if (PlayerActionCurrent(player, action) && player.PendingTransfer is null
             && PlayerWalk.InWalkUpRange(stop, portalAt, reach))
         {
-            await ChangeArea(player, new PendingTransfer(KingsmarchAreaHash, 0, false),
+            await ChangeArea(player, new PendingTransfer(KingsmarchAreaHash, 0, false)
+                { TransitionType = InstanceTransfer.TransitionMapPortal },
                 "settlers boss portal to Kingsmarch");
         }
         await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);

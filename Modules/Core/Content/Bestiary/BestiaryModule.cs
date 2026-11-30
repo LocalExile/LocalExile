@@ -29,7 +29,10 @@ public sealed class BestiaryModule : IModule
             return;
         }
         if (AreaTransitionCatalog.HashOf(WaypointCatalog.MenagerieHub) is { } menagerie && player.Layout.Hash != menagerie)
-            await ChangeArea(player, new PendingTransfer(menagerie, 0, false, AtSpawn: true), why);
+            await ChangeArea(player, new PendingTransfer(menagerie, 0, false, AtSpawn: true)
+            {
+                TransitionType = InstanceTransfer.TransitionWaypoint,
+            }, why);
     }
 
     /// <inheritdoc/>

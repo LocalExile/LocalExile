@@ -832,7 +832,19 @@ public sealed class IncursionEncounter
         if (run.Current == IncursionRun.Stage.Over) live.MissionFailed = !live.AnySuccess;
         foreach (var client in Clients(player))
         {
-            lock (client.Npcs) client.Npcs.Remove(finishedAlva);
+            bool closeAlva = false;
+            lock (client.Npcs)
+            {
+                if (finishedAlva != 0 && client.TalkingTo == finishedAlva)
+                {
+                    client.TalkingTo = 0;
+                    client.InNpcTalk = false;
+                    closeAlva = true;
+                }
+                client.Npcs.Remove(finishedAlva);
+            }
+            if (closeAlva && !client.Closed && !client.LeavingArea)
+                await Send(client, InstanceNpcs.Talk(0), $"0x0084 close finished Alva 0x{finishedAlva:x} dialogue");
             if (spotSuccess && !ClientHasQuestFlag(client, FirstCompleteFlag))
                 await SetQuestFlags(client, [FirstCompleteFlag]);
             await SyncPlayer(client, live);
@@ -867,8 +879,8 @@ public sealed class IncursionEncounter
         var layout = player.Layout;
         var back = (X: live.AlvaCell.X + IncursionTables.ExitOffset.X, Y: live.AlvaCell.Y + IncursionTables.ExitOffset.Y);
         var to = OnFloor(layout, back) ? back : OnFloor(layout, live.AlvaCell) ? live.AlvaCell : ((int X, int Y)?)null;
-        if (to is { } cell)
-            foreach (var client in inside) await Place(client, cell);
+        if (to is { } cell && inside.Count > 0)
+            await Task.WhenAll(inside.Select(client => Place(client, cell, "incursion return")));
     }
 
     /// <summary>Removes the run's monsters that are still alive from the instance and its objects from the client; a monster
@@ -888,13 +900,11 @@ public sealed class IncursionEncounter
         live.Treasures.Clear();
     }
 
-    /// <summary>Puts the character on a cell (0x1b7), the walk moved with it.</summary>
-    static async Task Place(Player player, (int X, int Y) cell)
+    /// <summary>Fades and teleports the character onto a cell (0x00bb + 0x00cb + 0x01b7).</summary>
+    static async Task Place(Player player, (int X, int Y) cell, string through = "incursion portal")
     {
         Interlocked.Increment(ref player.ActionCount);
-        player.Walk.Teleport(cell.X, cell.Y, AreaTime(player));
-        await SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, cell.X, cell.Y, 0x7fffffff),
-            $"incursion: the character to ({cell.X}, {cell.Y})");
+        await FadeTeleportPlayer(player, cell, through);
     }
 
     // ---- the wire ------------------------------------------------------------------------------------------------
