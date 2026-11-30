@@ -25,7 +25,7 @@ public static partial class Game
                 : checkNow;
             if (player.Connection.LockstepClient) StepWalkers(player, now);
             int action = Interlocked.Increment(ref player.ActionCount);
-            player.ChannelSkill = 0;
+            SetChannelSkill(player, 0, now);
             var (here, stop, arrive) = centreRange ? player.Walk.Approach(x, y, reach, now, tolerance) : player.Walk.WalkUpTo(x, y, (int)reach, now);
             started = (action, now, here, stop, arrive);
             return true;
@@ -276,7 +276,7 @@ public static partial class Game
             if (target is not null) aim = target.Walk.Position(actionAt);
             if (lockstep) player.Walk.Cancel(actionAt);
             else player.Walk.Order(px, py, at);
-            player.ChannelSkill = use.SkillId;
+            SetChannelSkill(player, use.SkillId, actionAt);
             player.ChannelSkillSequence = use.Sequence;
         }
         if (!TryBeginSkillCooldownUse(player, use.SkillId, gem.Effect,

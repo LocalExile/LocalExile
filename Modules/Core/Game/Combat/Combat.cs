@@ -23,9 +23,9 @@ public static partial class Game
         RetireStormbind(player, player.ChannelGeneration);
         RetireIncinerateLocked(player, player.ChannelGeneration);
         int generation = ++player.ChannelGeneration;
-        player.ChannelSkill = skill;
-        player.ChannelSkillSequence = sequence;
         player.LastChannelUpdateAt = AreaTime(player);
+        SetChannelSkill(player, skill, player.LastChannelUpdateAt);
+        player.ChannelSkillSequence = sequence;
         if (player.Connection.LockstepClient) player.LockstepSkill.Channelling(sequence);
         player.PaidChannel = CombatLifetime is { IsActive: true } rules
             ? new(skill, effect, action, generation, rules) { StartedAt = player.LastChannelUpdateAt } : null;
@@ -39,6 +39,7 @@ public static partial class Game
         lock (LevelUpdatesFor(player).Gate)
         {
             if (player.ChannelGeneration != started) return;
+            ChannelHitSupports.Remove(player);
             double at = AreaTime(player);
             RetireChargedDashLocked(player, started);
             RetireBladeFlurry(player, started);
@@ -52,7 +53,7 @@ public static partial class Game
                 player.Walk.Order(x, y, at);
             }
             EndCycloneStages(player, started, at);
-            player.ChannelSkill = 0;
+            SetChannelSkill(player, 0, at);
             player.PaidChannel = null;
             player.ChannelGeneration++;
             SnipeWakeChannel(player);
@@ -97,7 +98,7 @@ public static partial class Game
             int action = Interlocked.Increment(ref player.ActionCount);
             var (x, y) = player.Walk.Position(requestedAt);
             player.Walk.Order(x, y, requestedAt);
-            player.ChannelSkill = skill;
+            SetChannelSkill(player, skill, requestedAt);
             player.ChannelSkillSequence = sequence;
             started = (action, x, y, CaptureSkillCriticalRoll(player, skill));
             return true;
@@ -1986,6 +1987,8 @@ public static partial class Game
                     lock (LevelUpdatesFor(player).Gate)
                     {
                         channelGeneration = BeginPaidChannel(player, skillId, gem.Effect, action, sequence);
+                        if (player.PaidChannel is { } paidChannel)
+                            CaptureChannelHitSupport(player, paidChannel, paymentGem, ItemsOf(player));
                         if (IsDivineIre(player, gem.Effect))
                             BeginDivineIre(player, skillId, sequence, paymentGem, channelGeneration.Value, action, to);
                         if (IsStormbind(player, gem.Effect))
@@ -3154,6 +3157,13 @@ public static partial class Game
     public static double FocusedChannelMore(double seconds, int perSecond) =>
         1 + Math.Clamp(Math.Floor(seconds) * perSecond, 0, 60) / 100d;
 
+    // Focused Channelling's other half: "Supported Skills have 20% more Cost per second Channelled, up to a maximum of
+    // 100%" (poewiki; the client constant support_focus_channel_cost_+%_final_per_second_channelling_up_to_100% is 20 at
+    // every level). Paid ticks use the time since the current channel began, including for Winter Orb.
+    // Spells released by Cast while Channelling pay their own cost.
+    public static int FocusedChannelCostPercent(double seconds, int perSecond) =>
+        100 + (int)Math.Clamp(Math.Floor(seconds) * perSecond, 0, 100);
+
     public const double ChannelSilenceSeconds = 1.0;
 
     sealed class ChannelEndTracker { public int FinishedGeneration = -1; }
@@ -3302,11 +3312,11 @@ public static partial class Game
                 var activeGem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
                 if (activeGem.Name is null || activeGem.Effect != gem.Effect
                     || GemSkillInstanceDisabled(player, activeGem.Effect, skillId) is not null)
-                { player.ChannelSkill = 0; player.ChannelGeneration++; return; }
+                { SetChannelSkill(player, 0, now); player.ChannelGeneration++; return; }
                 gem = activeGem;
                 player.Connection.Performance.RecordMilliseconds(LatencyPhase.ChannelLate, (now - player.NextChannelHitAt) * 1000);
                 if (SupportedChannelSeconds(player, skillId) is not double interval)
-                { player.ChannelSkill = 0; player.ChannelGeneration++; player.PaidChannel = null; return; }
+                { SetChannelSkill(player, 0, now); player.ChannelGeneration++; player.PaidChannel = null; return; }
                 player.NextChannelHitAt = Math.Max(player.NextChannelHitAt, now - 0.05) + interval;
                 if (flameblast is not null)
                 {
@@ -3321,7 +3331,8 @@ public static partial class Game
                     cost = lifeCost = 0;
                     firstStagePaid = false;
                 }
-                else if (!PayMana(player, skillId, out cost, out lifeCost, 100, useSpell: false, triggered: true))
+                else if (!PayMana(player, skillId, out cost, out lifeCost, 100, useSpell: false, triggered: true,
+                             channelSeconds: now - channelStarted))
                 {
                     if (dash is not null || divineIre || stormbind || incinerate is not null || stormBurst) await EndPaidChannel(now);
                     else
@@ -3331,7 +3342,7 @@ public static partial class Game
                             if (!OwnsChannel()) return;
                             SnipeReleasedByInput(player, now);
                             _ = ReleaseBladeFlurry(player, now);
-                            player.ChannelSkill = 0;
+                            SetChannelSkill(player, 0, now);
                             player.ChannelGeneration++;
                             player.PaidChannel = null;
                         }
@@ -3440,6 +3451,8 @@ public static partial class Game
             {
                 if (player.PaidChannel is { } payment && payment.Generation == generation && payment.Action == action)
                     player.PaidChannel = null;
+                if (ChannelHitSupports.TryGetValue(player, out var support) && support.Generation == generation)
+                    ChannelHitSupports.Remove(player);
                 if (SkillsFor(player).EffectId(gem.Effect) == WitherEffect
                     && WitherChannels.TryGetValue(player, out var wither) && wither.Generation == generation)
                     WitherChannels.Remove(player);
@@ -3602,7 +3615,7 @@ public static partial class Game
                 var (x, y) = player.Walk.Position(at);
                 player.Walk.Order(x, y, at);
             }
-            player.ChannelSkill = 0;
+            SetChannelSkill(player, 0, at);
             player.PaidChannel = null;
             EndCycloneStages(player, player.ChannelGeneration, at);
             player.ChannelGeneration++;
@@ -6118,7 +6131,7 @@ public static partial class Game
         {
             CancelMeleeRepeats(player, now);
             EndShieldChargeIfInterrupted(player);
-            player.ChannelSkill = 0; player.NextAttackAt = now;
+            SetChannelSkill(player, 0, now); player.NextAttackAt = now;
             player.LockstepActionBackswingUntil = 0;
             player.LockstepActionScheduledAt = 0;
             // A predictive client stops for the recovery and then goes on with its walk (live 2026-11-01: 30 cells apart when

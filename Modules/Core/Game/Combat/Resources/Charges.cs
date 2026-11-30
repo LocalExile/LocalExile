@@ -355,10 +355,12 @@ public static partial class Game
     // apply it once to its totals as a monster's hit does.
     public static int TakenAfterResistance(Player player, DamageType type, int resisted, int effectiveArmour,
         IReadOnlyDictionary<uint, int> stats, bool attack, bool ranged, bool spell) =>
-        TakenAfterResistance(player, type, resisted, effectiveArmour, stats, attack, ranged, spell, additionalIncreased: 0);
+        TakenAfterResistance(player, type, resisted, effectiveArmour, stats, attack, ranged, spell, additionalIncreased: 0,
+            hitMore: InfusedChannellingHitFactor(player, AreaTime(player)));
 
     static int TakenAfterResistance(Player player, DamageType type, int resisted, int effectiveArmour,
-        IReadOnlyDictionary<uint, int> stats, bool attack, bool ranged, bool spell, int additionalIncreased)
+        IReadOnlyDictionary<uint, int> stats, bool attack, bool ranged, bool spell, int additionalIncreased,
+        double hitMore)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         int increased = ActorScale.Saturate((long)PlayerDamageTaken.IncreasedPct(type, melee: attack && !ranged, Get, spell: spell)
@@ -371,7 +373,7 @@ public static partial class Game
         if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, ranged, Get);
         double now = AreaTime(player);
         return (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now, increased)
-            * WindDancerHitFactor(player, attack, now, stats));
+            * WindDancerHitFactor(player, attack, now, stats) * hitMore);
     }
 
     // Release the accepted warcry on the area clock: taunt, any buffs or charges, then on-warcry effects.
