@@ -140,18 +140,18 @@ static class RitualWire
         IReadOnlyList<(uint Id, ushort BuyCost, ushort OriginalCost, byte Flag)> rows, int altars, int done)
     {
         int count = Math.Min(rows.Count, byte.MaxValue);
-        var w = new LoginWriter().U16(FavoursId)
-            .U32((uint)Math.Max(0, tribute))
-            .U8((byte)Math.Clamp(rerollsUsed, 0, byte.MaxValue))
-            .U8((byte)count);
+        InstanceRulesets.RitualHudEntry[]? entries = count == 0 ? null : new InstanceRulesets.RitualHudEntry[count];
         for (int i = 0; i < count; i++)
         {
             var (id, buy, orig, flag) = rows[i];
-            w.U32(id).U16(buy).U16(orig).U8(flag);
+            entries![i] = new(id, buy, orig, flag);
         }
-        return w.U8((byte)Math.Clamp(altars, 0, byte.MaxValue))
-            .U8((byte)Math.Clamp(done, 0, byte.MaxValue))
-            .ToArray();
+        return InstanceRulesets.RitualHudStatus(
+            (uint)Math.Max(0, tribute),
+            (byte)Math.Clamp(rerollsUsed, 0, byte.MaxValue),
+            (byte)Math.Clamp(altars, 0, byte.MaxValue),
+            (byte)Math.Clamp(done, 0, byte.MaxValue),
+            entries);
     }
 
     public static byte[] Favours(int tribute, IReadOnlyList<(uint Id, ushort BuyCost, ushort OriginalCost, byte Flag)> rows, int altars, int done) =>
