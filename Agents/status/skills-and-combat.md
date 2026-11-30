@@ -550,7 +550,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Blood Rage: attack speed and Frenzy Charge chance include helmet enchantments during the buff, and its physical
   degeneration follows maximum Life and Energy Shield. The buff also grants physical attack life leech;
   a kill refreshes it (not checked live). Docs: [11](../docs/protocol/11-skills.md) Â§12.
-- Auras, reservation, Pride, heralds (Herald of Thunder's bolts drawn in the worn skin; walls block them) and
+- Auras, reservation, Pride, heralds (Herald of Thunder's bolts drawn in the worn skin; walls block them;
+  Herald of Ash's on-kill explosion drawn at the burning's radius) and
   permanent spell buffs, including Mana-Infused Staff's fixed reservation and block wave and Spellslinger's linked
   reservations and wand triggers (several Spellslingers at once, each with its own buff).
   Docs: [11](../docs/protocol/11-skills.md) §13.
