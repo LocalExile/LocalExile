@@ -207,11 +207,27 @@ public sealed class RadiantFaithAndMtxTests
             var ordinaryZombie = player.Summons.Fighters[ordinaryZombieId];
             Assert.Equal("Metadata/Monsters/RaisedZombies/RaisedZombieMummy", ordinaryZombie.Monster.Variety?.Id);
 
+            player.Character.DescendancyRow = 2;
+            player.Character.DescendancyNodes = [52417]; // Black Mass grants Affliction.
+            player.MarkStatsDirty(StatInput.Passives);
+            var affliction = Game.GemSkillEffects(player).Single(g => Game.SkillsFor(player).EffectId(g.Effect) == "Affliction");
+            var previous = Game.AreaUpdateContext.Value;
+            Game.AreaUpdateContext.Value = new(f.Lifetime, new Clock());
+            try
+            {
+                Assert.True(await Game.CastGemSkill(player, affliction.Id, (100, 100), ordinaryZombie.Monster.Walk.Position(0)));
+            }
+            finally { Game.AreaUpdateContext.Value = previous; }
+            Assert.True(player.Area.Buffs.HasRow(ordinaryZombieId, 2337));
+
             CharacterSaves.SetSkillCosmetic(Program.CharacterName(player), ordinaryGem.Gem, 0,
                 new CharacterSaves.SavedCosmetic(celestialRecord.Id, 0, celestialMtxHash));
             await Game.RefreshSummonCosmetics(player, ordinaryGem.Gem);
             ordinaryZombie = Assert.Single(player.Summons.Fighters.Values);
             Assert.Equal("Metadata/Monsters/RaisedZombies/RaisedZombieCelestial", ordinaryZombie.Monster.Variety?.Id);
+            Assert.True(player.Area.Buffs.HasRow(ordinaryZombie.Id, 2337));
+            Assert.False(player.Area.Buffs.HasRow(ordinaryZombieId, 2337));
+            Assert.True(player.Area.Buffs.HasRow(player.Id, 2338));
 
             player.Area.Monsters[911] = new("target", new(103, 100, 0), 100, 3, 100000) { Hostile = true };
             ordinaryZombie.Monster.Walk.Teleport(100, 100, 0);
