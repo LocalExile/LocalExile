@@ -265,8 +265,6 @@ public static partial class Game
             if (atlas.TryGetValue(key, out int value) && value != 0) Add(key, value);
         foreach (var (source, _) in FoldedMapDropStats)
             if (atlas.TryGetValue(source, out int value) && value != 0) Add(source, value);
-        if (mods.AtlasCompletionQuantity > 0)
-            Add(Stat.MapUnscaledItemDropQuantityPlusPct, mods.AtlasCompletionQuantity);
         FoldEffectiveMapStats(stats, mods, atlas);
         foreach (uint key in EffectiveDisplayStats)
             if (stats.TryGetValue(key, out int value) && value == 0) stats.Remove(key);

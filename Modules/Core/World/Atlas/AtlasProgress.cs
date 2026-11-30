@@ -10,7 +10,7 @@ namespace GameServer.Modules.Atlas;
 /// with every area: S→C 0x1a3 replaces them from two row masks, S→C 0x1a4 adds one node. A node in the second set is drawn
 /// completed and opens its Connections. A map is completed when that area's last WorldAreas boss dies in it
 /// (Atziri, the Maven's Nucleus, Sirus); MapDeviceRecipes nodes (Shaper, Elder, Maven …) are included. The module
-/// saves the AtlasNode Ids per character.
+/// saves the AtlasNode Ids per account and league.
 /// </summary>
 public static class AtlasProgress
 {
@@ -91,9 +91,13 @@ public static class AtlasProgress
     {
         if (request.Campaign || request.Opening is not { Area.UsesAtlas: true } opening
             || OfArea(opening.Area.Id) is not { IsNormalMap: true, RequiresSpecificItem: false }) return;
-        var bonus = BonusCompleted(Program.WorldOf(Program.PlayerOf(request.Player)).CharacterData);
+        var bonus = BonusCompleted(Program.WorldOf(Program.PlayerOf(request.Player)).AccountData);
         int count = Maps.Count(node => node.IsNormalMap && !node.RequiresSpecificItem && bonus.Contains(node.Id));
-        if (count >= 4) request.Opening = opening with { Mods = opening.Mods.WithAtlasCompletionQuantity(count / 4) };
+        if (count < 4) return;
+
+        uint key = Stat.MapUnscaledItemDropQuantityPlusPct;
+        int quantity = opening.Mods.Fragments.GetValueOrDefault(key) + count / 4;
+        request.Opening = opening with { Mods = opening.Mods.WithFragmentStat(key, quantity) };
     }
 
     static void PreserveExistingCredit(ISavedData data)
@@ -505,7 +509,10 @@ public static class AtlasProgress
                 var list = areaRows[i].Bosses.Select(row => (Id: Variety(row), Name: BossName(row)))
                     .Where(b => b.Id.Length > 0).ToList();
                 if (list.Count == 0) continue;
-                if (IsPhasedBossList(areaRows[i].Id, list)) finals.Add(list[^1].Id);
+                string area = areaRows[i].Id;
+                if (area == BossForms.MaelstromArea && list.Any(b => b.Id == BossForms.MaelstromSecond))
+                    finals.Add(BossForms.MaelstromSecond);
+                else if (IsPhasedBossList(area, list)) finals.Add(list[^1].Id);
                 else foreach (var b in list) finals.Add(b.Id);
             }
             var atlasRow = nTable[kv.Key];
