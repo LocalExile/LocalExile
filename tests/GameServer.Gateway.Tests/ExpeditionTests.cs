@@ -132,6 +132,13 @@ public sealed class ExpeditionTests
         foreach (var (log, m) in encounter.EntryRecords(first.Player)) await Program.Send(first.Player, m, log);
         foreach (var (log, m) in encounter.EntryRecords(second.Player)) await Program.Send(second.Player, m, log);
         Assert.NotEmpty(encounter.EntryRecords(first.Player));
+        // The clock waits for the detonator's id: a reveal before it would create object 0.
+        var (site, _) = ExpeditionEncounter.RoomDetonator(layout)!.Value;
+        first.Player.Walk.Teleport(site.X, site.Y, 0);
+        Program.InGame[first.Player] = 0;
+        try { await encounter.TickFor(first.Player)!(first.Player, 0.1); }
+        finally { Program.InGame.TryRemove(first.Player, out _); }
+        Assert.False(first.Player.Area.Objects.Has(0));
 
         await encounter.OnAreaGenerated(_ => { }, first.Player);
         await encounter.OnPlayerEntered(_ => { }, first.Player);

@@ -363,6 +363,7 @@ public sealed class ExpeditionEncounter : IDisposable
             var plan = MakePlan(player, AreaLevel(player));
             if (plan is null)
             {
+                Console.WriteLine($"[gateway] Expedition: no site in {player.Layout.Id}");
                 state.Failed = true;
                 return false;
             }
@@ -419,8 +420,9 @@ public sealed class ExpeditionEncounter : IDisposable
         finally { Persist(player, state); state.Gate.Release(); }
     }
 
-    /// <summary>A player entered: the monster types the markers can raise. The ruleset's records went out before 0x21,
-    /// with the area entry list; the objects reach the player through the area's object records.</summary>
+    /// <summary>A player entered: the monster types the markers can raise. The ruleset's records went out before 0x21, with the
+    /// area entry list, and again here once the encounter is under way: a broadcast skips a player who is still being sent their
+    /// entry. The objects reach the player through the area's object records.</summary>
     public async Task OnPlayerEntered(Action<string> log, Player player)
     {
         if (StateOf(player) is not { } state || !Placed(player, state)) return;
@@ -437,6 +439,8 @@ public sealed class ExpeditionEncounter : IDisposable
             if (types.Count > 0) await Send(player, InstanceEntities.MonsterTypes(types), "0x0020 Expedition monsters");
             await SpawnLeader(log, player, state, plan, level);
             RegisterLeader(player, state);
+            if (state.Stage != Stage.Hidden)
+                foreach (var (what, message) in Replay(state, plan)) await Send(player, message, what);
         }
         finally { Persist(player, state); state.Gate.Release(); }
     }
@@ -481,29 +485,8 @@ public sealed class ExpeditionEncounter : IDisposable
 
     async Task Ensure(Action<string> log, Player player, State state)
     {
-        // The plan may already have been made synchronously by the entry messages (before 0x21); in that case only the
-        // detonator's object id is still missing. The lock keeps the two makers from racing each other.
-        lock (state)
-        {
-            if (!state.Made && !state.Failed)
-            {
-                var plan = MakePlan(player, AreaLevel(player));
-                if (plan is null)
-                {
-                    log($"{player.Layout.Id}: no Expedition site in this layout");
-                    state.Failed = true;
-                    return;
-                }
-                state.Plan = plan;
-                state.Left = plan.Explosives;
-                state.DetonatorId = player.TakeObjectId();
-                state.Made = true;
-            }
-            else if (state.Made && state.DetonatorId == 0)
-            {
-                state.DetonatorId = player.TakeObjectId();
-            }
-        }
+        if (!EnsurePlan(player, state)) return;
+        if (state.DetonatorId == 0) state.DetonatorId = player.TakeObjectId();
         // A new area of the instance (every one of its clients left and it was generated again) has none of the objects.
         if (state.Made && !ReferenceEquals(state.Area, player.Area))
         {
@@ -746,7 +729,7 @@ public sealed class ExpeditionEncounter : IDisposable
 
     async Task Advance(Player player, double seconds)
     {
-        if (!_states.TryGetValue(player.Instance, out var state) || state.Plan is not { } plan || state.Stage == Stage.Over) return;
+        if (!_states.TryGetValue(player.Instance, out var state) || state.Plan is not { } plan || state.DetonatorId == 0 || state.Stage == Stage.Over) return;
         if (!Drives(player)) return;
         await state.Gate.WaitAsync();
         var before = (state.Stage, state.Queue.Count, state.Blasts);
