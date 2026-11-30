@@ -1303,7 +1303,7 @@ public static partial class Game
                 allyAt: shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage ? null : ((int)contact.Projectile.Use.Origin.X, (int)contact.Projectile.Use.Origin.Y),
                 cull: Cull.Of(player, shot.SkillStats, critical, shot.Spell).WithWeapon(weaponLocal),
                 cullPlayer: null, chaosDamage: chaosDamage,
-                bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune);
+                bypassesShell: shot.BypassesSomaticShell, ownHit: ownHit && !immune, critical: critical);
             if (hit is null) return ProjectileHitResult.Miss;
             ApplyFlameWallBurn(contact, target, Player.Area);
             if (shot.FromTotem && !immune)

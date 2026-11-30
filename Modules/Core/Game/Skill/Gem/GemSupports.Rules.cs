@@ -67,10 +67,10 @@ public static partial class Game
                 || g.EffectId is SpiritBurstEffect or GuardianWeaponEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
                     or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect or GoreShockwaveEffect
                     or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
-                || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || TriggeredItemMinion(g) is not null)
+                || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || IsConsecrateGrant(g) || TriggeredItemMinion(g) is not null)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (ItemEffectRules.Enabled && ItemEffectRules.Current.Marks(SkillsFor(player), g).Length != 0
-                || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g)
+                || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g) || IsConsecrateGrant(g)
                 || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect || IsDashEffect(g.EffectId)
                 || SkillsFor(player).IsWarcry(g.Effect)
                 || IsSummonBeastialCompanionEffect(g.EffectId) || g.EffectId == TwisterEffect || g.EffectId == CatStealthCryEffect

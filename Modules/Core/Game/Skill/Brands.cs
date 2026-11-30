@@ -1914,9 +1914,9 @@ public static partial class Game
 
         var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
         int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
-        if (ApplyMonsterHitLocked(player, m, damage, null, null, allyAt: placement?.Device.At,
+        if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, allyAt: placement?.Device.At,
                 cull: placement is null ? Cull.Of(playerStats, gem.Stats, critical, spell: true) : default, cullPlayer: playerStats,
-                chaosDamage: chaosDamage)
+                chaosDamage: chaosDamage, critical: critical)
             is not { } applied) return;
         if (applied.StageStarts) { CommitBossStage(player, monsterId, m, now); applied = applied with { StageStarts = false }; }
 

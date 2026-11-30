@@ -866,6 +866,7 @@ public static partial class Game
                 // The "recently" stats (issue #504): hit an enemy, and crit with it when the roll was a critical one.
                 player.RecentEvents.RecordHit(m.PlayerHitAt, critical, attack: true);
                 if (m.Hostile) player.RecentEvents.Record(OwnedEnemyHitRecently, m.PlayerHitAt);
+                if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
                 TriggerIntuitivePlayerLinkLocked(player, m, at);
                 GainConvergenceOnHitLocked(player, m, ProjectileWorldTime(player), playerStats);
                 if (ElementalOverloadCritLocked(player, SkillCatalog.FirstSkillId, null, playerStats, critical) is { } eoBuff)
@@ -5365,7 +5366,7 @@ public static partial class Game
                         cull: cull, cullPlayer: playerStats, chaosDamage: chaosDamage,
                         ignoresProximityShield: Stat(global::Stat.IgnoresProximityShield) != 0,
                         ownHit: ownerContact,
-                        reapHitOwner: reap ? player : null);
+                        reapHitOwner: reap ? player : null, critical: critical);
                     if (applied is not null)
                     {
                         if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, at);
@@ -5928,8 +5929,8 @@ public static partial class Game
         ApplyMonsterHitLocked(player, m, damage, rampageSource, playerStats, allyAt, cull, null);
 
     static MonsterHit? ApplyTypedMonsterHitLocked(Player player, SpawnedMonster m, int damage, int chaosDamage,
-        (int X, int Y)? allyAt = null, IReadOnlyDictionary<uint, int>? playerStats = null, Cull cull = default) =>
-        ApplyMonsterHitLocked(player, m, damage, null, playerStats, allyAt, cull, null, chaosDamage);
+        (int X, int Y)? allyAt = null, IReadOnlyDictionary<uint, int>? playerStats = null, Cull cull = default, bool critical = false) =>
+        ApplyMonsterHitCoreLocked(player, m, damage, null, playerStats, allyAt, cull, null, chaosDamage, critical: critical);
 
     static MonsterHit? ApplyMonsterIndirectDamageLocked(Player player, SpawnedMonster monster, int damage,
         int chaosDamage = 0, (int X, int Y)? allyAt = null, IReadOnlyDictionary<uint, int>? playerStats = null) =>
@@ -5954,7 +5955,7 @@ public static partial class Game
         bool? rampageSource, IReadOnlyDictionary<uint, int>? playerStats, (int X, int Y)? allyAt,
         Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null,
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
-        Player? reapHitOwner = null)
+        Player? reapHitOwner = null, bool critical = false)
     {
         if (m.Dead || m.Life == 0) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
@@ -5984,6 +5985,7 @@ public static partial class Game
             {
                 AlchemistChargeOnHitLocked(player, m, hitNow);
                 TryRestoreWardOnHitLocked(player, hitNow, playerStats);
+                if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
             }
             PenanceMarkOnHitLocked(player, m, hitNow);
         }

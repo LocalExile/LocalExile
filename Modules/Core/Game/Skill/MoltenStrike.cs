@@ -460,9 +460,9 @@ public static partial class Game
                 var rampageSource = RampageOnMeleeHitLocked(player, m, melee: true, playerStats);
                 bool pyreTarget = skillStats.GetValueOrDefault(PyreTriggerChance) > 0 && m.Ignites.IgnitedAt(now);
                 uint lifeBefore = m.Life;
-                var applied = ApplyMonsterHitLocked(player, m, damage, rampageSource, playerStats, allyAt: null,
+                var applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, playerStats, allyAt: null,
                     cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: null,
-                    chaosDamage: chaosDamage);
+                    chaosDamage: chaosDamage, critical: critical);
                 if (applied is not { } hit) continue;
                 if (hit.Life < lifeBefore) RecordResonanceHitLocked(player, m, skillStats, rolled, now);
                 if (weapon.ItemClass is not null) RecordWeaponContactLocked(player, now, weaponContactSource);

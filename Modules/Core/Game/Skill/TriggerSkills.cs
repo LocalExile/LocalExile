@@ -136,6 +136,8 @@ public static partial class Game
             return "Summon Hiveborn triggers when you use a supported offering";
         if (gem.WornGrant is { } cascade && IsStormCascadeGrant(cascade))
             return "Storm Cascade triggers when you attack";
+        if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate))
+            return "Consecrate triggers on a critical hit against an enemy";
         if (gem.WornGrant is { } offering && IsQueensHungerOffering(offering))
             return "this offering is triggered by The Queen's Hunger";
         if (gem.WornGrant is { EffectId: GoreShockwaveEffect })

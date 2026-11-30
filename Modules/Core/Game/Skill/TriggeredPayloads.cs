@@ -24,6 +24,7 @@ public static partial class Game
         if (FocusTriggerSupport(gem) is not null && (CooldownTriggerSelfBuff(payload) || IsRighteousFireEffect(payload)))
             return true;
         if (gem.WornGrant is { EffectId: JunBloodRageEffect }) return true;
+        if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate)) return true;
         if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or AmbushEffect
             || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
         if (SpatialSpellEffect(payload)) return SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
@@ -78,6 +79,11 @@ public static partial class Game
         }
         if (brandOrigin is null && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease))
             return botRelease;
+        if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate))
+            return () =>
+            {
+                if (current()) ReleaseConsecrateLocked(player, session, gem, brandOrigin ?? aim);
+            };
         uint preferredTarget = triggerTarget != 0 ? triggerTarget : brandedTarget?.ObjectId ?? 0;
         if (IsRegularLightningWarp(SkillsFor(player).EffectId(gem.Effect)))
             return () => ScheduleLightningWarp(player, skill, aim, current,
