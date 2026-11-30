@@ -1,4 +1,5 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 
 namespace GameServer.Modules.Mercenary;
 
@@ -34,7 +35,8 @@ public sealed partial class MercenaryModule
         comp.ActiveStrikes.Add(new CompanionDelayedStrike(markerId, true, baseAttack, effect, aim, radius, now + seconds,
             FrostBombDischargeArt, 1.5)
         {
-            Pulse = debuff > 0 ? new(FrostBombPulseArt, Own(Stat.BaseColdDamageResistancePct),
+            Pulse = debuff > 0 ? new(FrostBombPulseArt,
+                InflictedExposure(k => Own(k) + Source(k), DamageType.Cold, Own(Stat.BaseColdDamageResistancePct)),
                 Own(Stat.LifeRegenerationRatePlusPct), debuff) : null,
             NextPulseAt = now,
         });
