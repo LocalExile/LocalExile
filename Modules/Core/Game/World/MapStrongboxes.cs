@@ -378,13 +378,19 @@ public static partial class MapStrongboxes
 
     static Box? PlanAtziriVessel(Player player, int index)
     {
-        if (player.Layout.Id != "MapWorldsVaalPyramidUnique"
+        if (player.Layout.Id != "MapWorldsVaalPyramidUnique" || player.Layout.Level is not { } level
             || StrongboxCatalog.FindUnique(StrongboxCatalog.AtziriVessel) is not { } vessel
-            || StrongboxCatalog.All.FirstOrDefault(type => type.Row == vessel.ChestRow) is not { } type
-            || player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type.Equals(type.Id, StringComparison.OrdinalIgnoreCase))
-                is not { } placement) return null;
-        return new(player.Instance.World.TakeObjectId(), index, placement.X, placement.Y, type.Id)
-            { Unique = vessel.Id, Rarity = 3 };
+            || StrongboxCatalog.All.FirstOrDefault(type => type.Row == vessel.ChestRow) is not { } type) return null;
+
+        foreach (var room in level.Records.SelectMany(record => record.Rooms))
+            foreach (var point in room.Room.Points)
+                if (point.Name.Equals(vessel.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    var (x, y, _) = AreaObjects.Place(room, point.X, point.Y, point.Angle);
+                    return new(player.Instance.World.TakeObjectId(), index, x, y, type.Id)
+                        { Unique = vessel.Id, Rarity = 3 };
+                }
+        return null;
     }
 
     static readonly string[] RarityNames = ["Normal", "Magic", "Rare", "Unique"];
