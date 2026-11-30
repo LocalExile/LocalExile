@@ -30,9 +30,9 @@ public static partial class Game
         int lifeChance = LifeChance(mods);
         var rng = AreaRng(player);
         SocketedItemTriggerSpell[] manaSpells = manaChance > 0 && RandomRolls.Chance(manaChance, 100, rng)
-            ? CaptureStoredItemSpells(player, helmet.Id, Stat.SupportCastOnManaSpent) : [];
+            ? CaptureStoredItemSpells(player, helmet.Id, s => SupportHas(s, Stat.SupportCastOnManaSpent)) : [];
         SocketedItemTriggerSpell[] lifeSpells = lifeChance > 0 && RandomRolls.Chance(lifeChance, 100, rng)
-            ? CaptureStoredItemSpells(player, helmet.Id, Stat.SupportCastOnLifeSpent) : [];
+            ? CaptureStoredItemSpells(player, helmet.Id, s => SupportHas(s, Stat.SupportCastOnLifeSpent)) : [];
         if (manaSpells.Length == 0 && lifeSpells.Length == 0) return;
 
         int epoch = player.ProjectileEpoch;

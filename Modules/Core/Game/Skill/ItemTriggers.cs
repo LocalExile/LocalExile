@@ -45,10 +45,12 @@ public static partial class Game
 
     /// <summary>The executable spells an item's own trigger support releases: every gem in that item it supports,
     /// independently of links (an item support is not in a socket group).</summary>
-    static LinkedSpell[] CaptureItemTriggeredSpells(Player player, uint host, uint spellFlag) =>
+    static LinkedSpell[] CaptureItemTriggeredSpells(Player player, uint host, Func<GemSupports.Applied, bool> matches) =>
         [.. GemSkillEffects(player).Select(s => new LinkedSpell(s.Id, SupportedSkill(player, s.Id)))
-            .Where(s => s.Gem.Host == host && TriggeredSpellExecutable(player, s.Skill, s.Gem)
-                && s.Gem.Supports.Any(trigger => SupportHas(trigger, spellFlag)))];
+            .Where(s => s.Gem.Host == host && TriggeredSpellExecutable(player, s.Skill, s.Gem) && s.Gem.Supports.Any(matches))];
+
+    static LinkedSpell[] CaptureItemTriggeredSpells(Player player, uint host, uint spellFlag) =>
+        CaptureItemTriggeredSpells(player, host, trigger => SupportHas(trigger, spellFlag));
 
     const string UniqueWeaponTriggerSupport = "UniqueWeaponTrigger";
 
@@ -129,7 +131,7 @@ public static partial class Game
         int chance = PlainItemSum(bow.Item, ItemsFor(player).Mods).GetValueOrDefault(chanceStat);
         if (chance <= 0) return null;
 
-        var spells = CaptureStoredItemSpells(player, bow.Id, Stat.UniqueBowMinionSpellsTriggered);
+        var spells = CaptureStoredItemSpells(player, bow.Id, s => SupportHas(s, Stat.UniqueBowMinionSpellsTriggered));
         return spells.Length == 0 ? null : new(spells, chance);
     }
 
@@ -147,10 +149,10 @@ public static partial class Game
         if (released) session.Enqueue(() => SendNativeCooldownRefresh(player));
     }
 
-    static SocketedItemTriggerSpell[] CaptureStoredItemSpells(Player player, uint host, uint flag)
+    static SocketedItemTriggerSpell[] CaptureStoredItemSpells(Player player, uint host, Func<GemSupports.Applied, bool> matches)
     {
         List<SocketedItemTriggerSpell> spells = [];
-        foreach (var spell in CaptureItemTriggeredSpells(player, host, flag))
+        foreach (var spell in CaptureItemTriggeredSpells(player, host, matches))
             if (CaptureGemSourceLifetimeLocked(player, spell.Skill, spell.Gem.Effect) is { } lifetime)
                 spells.Add(new(spell, lifetime));
         return [.. spells];
