@@ -75,7 +75,7 @@ public sealed partial class UltimatumModule
                 { view.Objects.Remove(id); view.Animations.Remove(id); }
             await SendWorldRemoval(p, id, "Ultimatum previous rune");
         }
-        live.Runes = []; live.Contacts.Clear(); live.Batches = 0; live.OutsideSince = -1;
+        live.Runes = []; live.Contacts.Clear(); live.Batches = 0; live.Outside.Clear();
     }
 
     async Task ShowAllObjectives(Player p, Live live)
@@ -206,7 +206,7 @@ public sealed partial class UltimatumModule
                 AltarHit(m, hit.Attack, objective, now, p.IncomingHitRandom);
         }
         if (objective.Destroyed) return;
-        var players = Clients(p).Where(peer => peer.PlayerLife > 0 && !InGracePeriod(peer)).ToArray();
+        var players = Challengers(p, live).Where(peer => peer.PlayerLife > 0 && !InGracePeriod(peer)).ToArray();
         foreach (uint id in live.Run.Living)
         {
             if (!p.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0 || m.EntranceGrace

@@ -24,17 +24,20 @@ public sealed class UltimatumObjective
 
     public void Kill() => State = State with { Kills = State.Kills + 1 };
 
-    public void Advance(double seconds, int x, int y)
+    public void Advance(double seconds, int x, int y) => Advance(seconds, [(x, y)]);
+
+    public void Advance(double seconds, IEnumerable<(int X, int Y)> positions)
     {
         if (!double.IsFinite(seconds) || seconds <= 0) return;
         if (State.Kind == Kind.Survival) State = State with { Elapsed = Math.Min(State.Target, State.Elapsed + seconds) };
         if (State.Kind != Kind.Conquer) return;
+        var present = positions.ToArray();
         var circles = State.Circles.ToArray();
         for (int i = 0; i < circles.Length; i++)
         {
             var c = circles[i];
-            double dx = (double)x - c.X, dy = (double)y - c.Y;
-            if (dx * dx + dy * dy <= State.CircleRadius * State.CircleRadius)
+            if (present.Any(p => ((double)p.X - c.X) * (p.X - c.X) + ((double)p.Y - c.Y) * (p.Y - c.Y)
+                <= State.CircleRadius * State.CircleRadius))
                 circles[i] = c with { Seconds = Math.Min(State.Target, c.Seconds + seconds) };
         }
         State = State with { Circles = circles };

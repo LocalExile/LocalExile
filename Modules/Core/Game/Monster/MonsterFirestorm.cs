@@ -20,7 +20,7 @@ public static partial class Game
         {
             var random = new AnimationVariantSelector.NativeRandom([sequence, (uint)i, owner, 0, 0, 0, 0, 0]);
             double angle = random.Range(0, 6.2831855f);
-            double distance = Math.Sqrt(random.Range(0, 1)) * storm.Radius;
+            double distance = Math.Sqrt(random.Range(0, 1)) * storm.Radius * (i == 0 ? storm.FirstPlacementFactor : 1);
             falls[i] = (startsAt + i * storm.IntervalSeconds,
                 ((int)Math.Round(aim.X + Math.Sin(angle) * distance), (int)Math.Round(aim.Y - Math.Cos(angle) * distance)));
         }
@@ -59,8 +59,15 @@ public static partial class Game
         if (profile.EndArea is not { } area) return;
         var offense = new HostileProjectileOffense(id, m, falling, action, $"{m.Label} {fall.Metadata}")
             { Sequence = sequence };
-        foreach (var (at, cell) in StormFalls(scaledStorm, startsAt, aim, id, sequence))
-            ScheduleMonsterFirestormFall(session, player, id, m, profile, area, offense, at, cell);
+        var falls = StormFalls(scaledStorm, startsAt, aim, id, sequence);
+        for (int i = 0; i < falls.Length; i++)
+        {
+            var (at, cell) = falls[i];
+            var hit = i == 0 && storm.FirstDamageFactor != 1 ? offense with
+                { Attack = falling with { Damage = falling.Damage.Scale(storm.FirstDamageFactor) } } : offense;
+            var hitArea = i == 0 && storm.FirstAreaFactor != 1 ? area with { Radius = area.Radius * storm.FirstAreaFactor } : area;
+            ScheduleMonsterFirestormFall(session, player, id, m, profile, hitArea, hit, at, cell);
+        }
     }
 
     /// <summary>One fall of a storm: no projectile object. At the fall's time, resolve the bolt's own EndArea where

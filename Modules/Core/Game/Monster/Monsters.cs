@@ -2584,7 +2584,7 @@ public static partial class Game
             // (141ba7c30 -> 141b6c630). Reacquiring here at release would turn a dodged shot toward the player.
             if (a.Projectile is { Variation: > 0, Lobbed: false }) projectileAim = playerAt;
             // A storm is aimed where the player stood when the cast began; its falls scatter around that cell.
-            if (a.Storm is not null) stormAim = playerAt;
+            if (a.Storm is not null) stormAim = a.AreaAtSelf ? from : playerAt;
             // An area skill lands where its action aims (a nova around its user), wherever the player goes meanwhile.
             areaAim = a.AreaAtSelf ? from : playerAt;
             seq = MonsterSwingSequence(player, m, walkUp, seq);
@@ -3234,7 +3234,8 @@ public static partial class Game
             blockChance = stats.GetValueOrDefault(a.Spell ? Stat.SpellProjectileBlockPct : Stat.ProjectileAttackBlockPct, blockChance);
         if (attackHit && StatOf(Stat.BlockChancePctVsCursedEnemies) is not 0 and var cursedBlock && m.Curses.HasActive(now))
             blockChance = (int)Math.Clamp((long)blockChance + cursedBlock, 0, Math.Max(0, player.Pools.BlockChanceMax));
-        if (StatOf(Stat.NeverBlock) != 0 || map is not null && (map.Get(Stat.MapPlayerCannotBlock) != 0
+        if (StatOf(Stat.NeverBlock) != 0 || StatOf(a.Spell ? Stat.CannotBlockSpells : Stat.CannotBlockAttacks) != 0
+            || map is not null && (map.Get(Stat.MapPlayerCannotBlock) != 0
             || map.Get(a.Spell ? Stat.MapPlayerCannotBlockSpells : Stat.MapPlayerCannotBlockAttacks) != 0))
             blockChance = 0;
         bool blocked = !a.Secondary && DamageModel.Blocks(blockChance,

@@ -67,7 +67,7 @@ The module places one instance-owned trial for `map_area_contains_ultimatum` in 
 survival, altar defence or stone-circle row using the four objective chance stats.
 The Trialmaster is each connection's NPC view; trial progress, spawned actors and banked rewards belong to the instance.
 Confirmed `0x016b` choices start a wave; `0x016a` takes rewards from completed rounds once.
-Leaving or dying during a started trial forfeits those rewards and removes its living actors.
+Leaving or dying during a started trial forfeits that challenger's rewards; survivors continue the shared trial.
 
 The native preview is a manager-1 inventory, created before its ruleset binding and altar-wake event.
 Removing an inventory before its first create throws in the client's `0x141d65a40` path.
@@ -87,7 +87,20 @@ Nearby players can intercept their attacks. The kill quota and an intact altar a
 Forfeiture is committed before disconnect cleanup sends; scene views and preview inventories rebuild independently
 of the retained objective, preventing duplicate objects and stale inventory removals after reload or reentry.
 
-This remains partial: daemon/player choices, time stop and party voting are absent.
+The first interaction enrolls up to six living nearby players. Each owns a preview, bank, vote and exit; late arrivals
+cannot enter a started trial. All remaining challengers confirm a choice; majority wins, with a seeded tie break.
+Native votes use `0x0170`. A choice holds the instance clock and sends the client pause and Ultimatum stop-time flags;
+Escape-menu unpause cannot release the module hold. Reload restores participants and their individual entitlements.
+Several players can capture separate circles; standing together never multiplies one circle's progress.
+
+Ten player choices resolve `BuffTemplates` into owned area stat buffs and native buff rows: recovery, area/projectile
+speed, buff expiry, cooldown speed, unlucky critical strikes, flask charge prevention, maximum resistance, aura effect
+and block prevention. The higher recovery tier replaces the lower one. Failed or withdrawn players lose these effects.
+The four Lightning Rune tiers create native daemon actors and cast their own typed storm skill. Its duration, cadence,
+damage, area and first-impact multipliers come from the granted effect; the first bolt stays at the rune's centre.
+Daemon counts come from `DaemonSpawningData`; placement within 25 cells and proximity reactivation remain calibration.
+
+This remains partial: the other daemon hazards and stateful player choices are absent, as is a timed party-vote deadline.
 Inscription conversion, full reward selection and the Trialmaster's authored encounter remain unimplemented.
 The kill population (up to 24 actors), radius (70 cells), survival duration (15 seconds), circles (1–4, five seconds
 each, eight-cell radius), altar life (50 times a normal guard's base life) and currency/catalyst reward weights are

@@ -3,19 +3,47 @@ using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using GameServer.Modules.Ultimatum;
+using GameServer.Modding;
 
 namespace GameServer.Gateway.Tests;
 
 public sealed class UltimatumEncounterTests
 {
     [Fact]
-    public void A_trial_requires_confirmed_choices_and_pays_only_completed_rounds_once()
+    public async Task A_trial_requires_confirmed_choices_and_pays_only_completed_rounds_once()
     {
         using var fixture = new TriggeredSummonTests.Fixture();
         UltimatumTables.LoadData();
         Assert.NotEmpty(UltimatumTables.Monsters);
         Assert.True(UltimatumTables.MonsterChoices.Count >= 10);
         var reward = CharacterSaves.ToSaved(ItemCatalog.Create(Program.Items.Find("Metadata/Items/Currency/CurrencyRerollRare")!));
+        var party = new UltimatumParty();
+        Assert.True(party.Join("Alice", reward)); Assert.True(party.Join("Bob", reward)); Assert.True(party.Join("Cara", reward));
+        Assert.False(party.Join("Alice", reward));
+        Assert.True(party.Vote("Alice", 1, true, 3)); Assert.True(party.Vote("Bob", 2, true, 3));
+        Assert.Null(party.Resolve(505, 3));
+        Assert.True(party.Vote("Cara", 1, false, 3)); Assert.Null(party.Resolve(505, 3));
+        Assert.True(party.Vote("Cara", 1, true, 3)); Assert.Equal((byte)1, party.Resolve(505, 3));
+        party.Bank(); Assert.All(party.Members, m => Assert.Single(m.Rewards));
+        Assert.All(party.Members, m => Assert.Null(m.Vote));
+        Assert.Single(party.Withdraw("Alice")!); Assert.Null(party.Withdraw("Alice"));
+        Assert.True(party.Fail("Bob")); Assert.Null(party.Withdraw("Bob"));
+        Assert.True(party.Any); Assert.Single(party.Active);
+        var restoredParty = UltimatumParty.Restore(JsonSerializer.Deserialize<UltimatumParty.Member[]>(JsonSerializer.Serialize(party.Save()))!)!;
+        Assert.True(restoredParty.Vote("Cara", 2, true, 3)); Assert.Equal((byte)2, restoredParty.Resolve(505, 3));
+        restoredParty.Bank(); Assert.Equal(2, restoredParty.Withdraw("Cara")!.Length); Assert.False(restoredParty.Any);
+        Assert.Null(UltimatumParty.Restore([party.Save()[0], party.Save()[0]]));
+        Assert.Null(UltimatumParty.Restore([party.Save()[0] with { Status = UltimatumParty.Status.Failed, Rewards = [reward] }]));
+        var circles = new UltimatumObjective(UltimatumObjective.Kind.Conquer, 5, circleRadius: 8, circles: [new(10, 10), new(40, 40)]);
+        circles.Advance(3, [(10, 10), (10, 10), (40, 40)]);
+        Assert.All(circles.State.Circles, c => Assert.Equal(3, c.Seconds));
+        circles.Advance(2, [(10, 10), (40, 40)]); Assert.True(circles.Ready);
+        await Game.SetModulePause(fixture.Player, "test/ultimatum", true);
+        Assert.True(fixture.Player.Paused);
+        await Game.SetPaused(fixture.Player, false); Assert.True(fixture.Player.Paused);
+        await Game.SetModulePause(fixture.Player, "test/other", true);
+        await Game.SetModulePause(fixture.Player, "test/ultimatum", false); Assert.True(fixture.Player.Paused);
+        await Game.SetModulePause(fixture.Player, "test/other", false); Assert.False(fixture.Player.Paused);
         var trial = new UltimatumRun(505, 2, boss: true);
         Assert.Null(trial.Claim());
         Assert.True(trial.Open());
@@ -131,6 +159,77 @@ public sealed class UltimatumEncounterTests
                 id == $"map_ultimatum_{objectives[selected]}_encounter_chance_+%" ? 0 : -100);
             Assert.Equal(kind, picked!.Kind);
         }
+        await SharedTrial(reward);
+    }
+
+    static async Task SharedTrial(CharacterSaves.SavedItem reward)
+    {
+        var instance = new InstanceState();
+        var layout = new AreaLayout(1, "Ultimatum test", 400, 400, 100, 100, (x, y) => x is > 0 and < 400 && y is > 0 and < 400, []);
+        await using var owner = await ScarabEncounterTests.Wire.Open(instance, layout, 505);
+        await using var peer = await ScarabEncounterTests.Wire.Open(instance, layout, 505);
+        foreach (var p in new[] { owner.Player, peer.Player })
+        {
+            p.LeagueModule = new(new GameServer.Core.Accounts.League("ultimatum-test", "Standard", false, false),
+                new HashSet<string>(["Game", "Ultimatum"]));
+            Program.InGame[p] = 0; instance.AddPlayer(p);
+        }
+        var trial = new UltimatumRun(505, 3);
+        trial.Open(); trial.Accept(0, true); trial.Spawned([100]); trial.Killed(100); trial.Finish(reward);
+        var party = new UltimatumParty();
+        party.Join(owner.Player.Character.Name!, reward, [reward]); party.Join(peer.Player.Character.Name!, reward, [reward]);
+        instance.ContentState["Ultimatum/Trial"] = JsonSerializer.Serialize(new
+        {
+            Owner = owner.Player.Character.Name, X = 100, Y = 100, Level = (byte)70, Encounter = (byte)0, Total = 1,
+            Preview = reward, Run = trial.Save(), Party = party.Save(),
+        });
+        string Stage() => JsonDocument.Parse(instance.ContentState["Ultimatum/Trial"]).RootElement.GetProperty("Run").GetProperty("Stage").GetInt32().ToString();
+        try
+        {
+            using (var context = new Context())
+            {
+                new UltimatumModule().Load(context);
+                await GameEvents.RunPlayerEntered(owner.Player); await GameEvents.RunPlayerEntered(peer.Player);
+                Assert.True(owner.Player.Paused); Assert.True(peer.Player.Paused);
+                await Game.SetPaused(peer.Player, false); Assert.True(peer.Player.Paused);
+            }
+            Assert.False(owner.Player.Paused);
+            using (var context = new Context())
+            {
+                new UltimatumModule().Load(context);
+                await GameEvents.RunPlayerEntered(owner.Player); await GameEvents.RunPlayerEntered(peer.Player);
+                Assert.True(owner.Player.Paused);
+                await GameEvents.RunPlayerDied(owner.Player, 0);
+                Assert.Equal(((int)UltimatumRun.Stage.Choosing).ToString(), Stage());
+                Assert.True(peer.Player.Paused);
+                Assert.True(await GameEvents.AnyPacket(owner.Player, InstanceUltimatum.WithdrawId, [1, 0x6a]));
+                Assert.Empty(instance.Ground.All());
+                Assert.True(await GameEvents.AnyPacket(peer.Player, InstanceUltimatum.WithdrawId, [1, 0x6a]));
+                Assert.Single(instance.Ground.All());
+                Assert.Equal(((int)UltimatumRun.Stage.Claimed).ToString(), Stage());
+                Assert.False(peer.Player.Paused);
+                await GameEvents.AnyPacket(peer.Player, InstanceUltimatum.WithdrawId, [1, 0x6a]);
+                Assert.Single(instance.Ground.All());
+            }
+        }
+        finally
+        {
+            foreach (var p in new[] { owner.Player, peer.Player })
+            { Program.InGame.TryRemove(p, out _); instance.RemovePlayer(p.Id); PlayerInventories.Forget(p.Character.Name!); }
+        }
+    }
+
+    sealed class Context : IModuleContext, IDisposable
+    {
+        readonly ModuleLifetime lifetime = new("Ultimatum");
+        public ModManifest Manifest => new("Ultimatum", "1.0.0", ModKind.Feature, ["Game"], "ultimatum.dll");
+        public IModuleLifetime Lifetime => lifetime;
+        public string Folder => "";
+        public void Log(string message) { }
+        public T Settings<T>() => throw new NotSupportedException();
+        public void SaveSettings<T>(T settings) => throw new NotSupportedException();
+        public void ProvideLeagueRules(Func<LeagueRules> rules) { }
+        public void Dispose() { lifetime.Stop(e => throw e); GameEventOwners.Release("Ultimatum", GameEventOwners.ModuleRank); }
     }
 
     [Fact]
@@ -151,6 +250,32 @@ public sealed class UltimatumEncounterTests
         using var fixture = new TriggeredSummonTests.Fixture();
         UltimatumTables.LoadData();
         var precise = UltimatumTables.Modifiers.Single(m => m.Id == "MonsterHitsCantBeEvaded");
+        foreach (string id in new[] { "PlayerDebuffRecoveryReduction1", "PlayerDebuffRecoveryReduction2",
+            "PlayerDebuffAreaAndProjectileSpeed", "PlayerDebuffBuffsExpireFaster", "PlayerDebuffCooldownSpeed",
+            "PlayerDebuffExtraCriticalRolls", "PlayerDebuffCancelFlaskEffectOnFlaskUse",
+            "PlayerDebuffMinusMaxElementalResistances", "PlayerDebuffReducedNonCurseAuraEffect", "PlayerDebuffCannotBlock" })
+        {
+            var choice = UltimatumTables.Modifiers.Single(m => m.Id == id);
+            Assert.Contains(choice, UltimatumTables.Choices);
+            Assert.NotEmpty(UltimatumTables.PlayerBuffs(choice.Hash));
+        }
+        var small = UltimatumTables.Modifiers.Single(m => m.Id == "PlayerDebuffAreaAndProjectileSpeed");
+        var areaStats = Assert.Single(UltimatumTables.PlayerBuffs(small.Hash)).Stats;
+        Assert.Equal(.4, SkillArea.Modifier(k => areaStats.GetValueOrDefault(k), true), 8);
+        Assert.Equal(40, ProjectileSpeed.CellsPerSecond(1087, k => areaStats.GetValueOrDefault(k), _ => 0), 0);
+        foreach (string id in new[] { "LightningRuneDaemon1", "LightningRuneDaemon2", "LightningRuneDaemon3", "LightningRuneDaemon4" })
+        {
+            var choice = UltimatumTables.Modifiers.Single(m => m.Id == id);
+            Assert.Contains(choice, UltimatumTables.Choices);
+            var rune = UltimatumTables.LightningRune(choice.Hash)!;
+            Assert.InRange(rune.Count, 3, 5);
+            var attack = UltimatumModule.RuneAttack(fixture.Player, rune.Variety, 83);
+            Assert.False(attack.Damage.IsZero); Assert.NotNull(attack.Storm);
+            Assert.InRange(attack.Storm!.Falls, 20, 30);
+            Assert.Equal(2.5, attack.Storm.FirstDamageFactor);
+            Assert.Equal((20, 30), Game.StormFalls(attack.Storm, 10, (20, 30), 42, 1)[0].Cell);
+            Assert.All(Game.StormFalls(attack.Storm, 10, (20, 30), 42, 1), fall => Assert.InRange(fall.At, 10, 13));
+        }
         Assert.Equal(75, precise.Row);
         Assert.Equal(new ushort[] { 75 }, UltimatumTables.WireRows([precise.Hash]));
         Assert.Equal("016F000000020000000000000000FF00014B000000",

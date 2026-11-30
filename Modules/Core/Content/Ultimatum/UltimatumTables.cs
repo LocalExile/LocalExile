@@ -14,6 +14,13 @@ public static class UltimatumTables
     public static IReadOnlyList<Encounter> Encounters { get; private set; } = [];
     public static IReadOnlyList<Modifier> Modifiers { get; private set; } = [];
     public static IReadOnlyList<Modifier> MonsterChoices { get; private set; } = [];
+    public sealed record PlayerBuff(ushort Row, IReadOnlyDictionary<uint, int> Stats);
+    static readonly Dictionary<ushort, PlayerBuff[]> playerBuffs = [];
+    public static IReadOnlyList<PlayerBuff> PlayerBuffs(ushort hash) => playerBuffs.GetValueOrDefault(hash) ?? [];
+    public static IReadOnlyList<Modifier> Choices { get; private set; } = [];
+    public sealed record RuneConfig(MonsterCatalog.Variety Variety, int Count);
+    static readonly Dictionary<ushort, RuneConfig> lightningRunes = [];
+    public static RuneConfig? LightningRune(ushort hash) => lightningRunes.GetValueOrDefault(hash);
     public static IReadOnlyList<MonsterCatalog.Variety> Monsters { get; private set; } = [];
     public static IReadOnlyList<MonsterCatalog.Variety> Defenders { get; private set; } = [];
 
@@ -38,7 +45,7 @@ public static class UltimatumTables
         Modifiers = [.. ClientTables.TableOrEmpty("UltimatumModifiers")
             .Select(r => new Modifier(r.Index, (ushort)r.Int("HASH16"), r.Text("Id") ?? "", r.Ints("ExtraMods"),
                 r.IntOrNull("PreviousTier"), r.Ints("Types")))];
-        // These choices are ordinary monster modifiers. Daemon and player-buff choices need their own executors.
+        // Only choices with a complete executor enter the offered pool.
         MonsterChoices = [.. Modifiers.Where(m => m.Id.StartsWith("Monster", StringComparison.Ordinal)
             && m.Mods.Count > 0 && m.Mods.All(row => Items.Mods.Row(row) is { } mod
                 && mod.Stats.All(s => MonsterModCatalog.Modelled.Contains(s.Id) || s.Id == Stat.Of("resist_all_%"))))];
@@ -48,6 +55,37 @@ public static class UltimatumTables
             .Select(r => global::Game.Monsters.Find(r.Text("Id") ?? "")).OfType<MonsterCatalog.Variety>().Where(m => m.Supported).ToArray()];
         Defenders = [.. Monsters.Where(m => m.Id.EndsWith("/GuardSpear_", StringComparison.Ordinal)
             || m.Id.EndsWith("/GuardDaggers", StringComparison.Ordinal))];
+        playerBuffs.Clear();
+        string[] supported = ["PlayerDebuffRecoveryReduction1", "PlayerDebuffRecoveryReduction2",
+            "PlayerDebuffAreaAndProjectileSpeed", "PlayerDebuffBuffsExpireFaster", "PlayerDebuffCooldownSpeed",
+            "PlayerDebuffExtraCriticalRolls", "PlayerDebuffCancelFlaskEffectOnFlaskUse",
+            "PlayerDebuffMinusMaxElementalResistances", "PlayerDebuffReducedNonCurseAuraEffect", "PlayerDebuffCannotBlock"];
+        foreach (var choice in Modifiers.Where(m => supported.Contains(m.Id)))
+        {
+            var resolved = new List<PlayerBuff>();
+            foreach (int row in ClientTables.Table("UltimatumModifiers")[choice.Row].Ints("BuffTemplates"))
+            {
+                var template = ClientTables.Table("BuffTemplates")[row];
+                var definition = ClientTables.Table("BuffDefinitions")[template.Int("BuffDefinitionsKey")];
+                var keys = definition.Ints("GrantedStats"); var values = template.Ints("Buff_StatValues");
+                if (keys.Length != values.Length) throw new InvalidDataException($"Ultimatum buff template {row} shape changed");
+                resolved.Add(new((ushort)definition.Index, keys.Zip(values).ToDictionary(x => (uint)(x.First + 1), x => x.Second)));
+            }
+            if (resolved.Count > 0) playerBuffs[choice.Hash] = [.. resolved];
+        }
+        lightningRunes.Clear();
+        foreach (var choice in Modifiers.Where(m => m.Id is "LightningRuneDaemon1" or "LightningRuneDaemon2"
+            or "LightningRuneDaemon3" or "LightningRuneDaemon4"))
+        {
+            int daemon = ClientTables.Table("UltimatumModifiers")[choice.Row].Int("DaemonSpawningData");
+            var data = ClientTables.Table("DaemonSpawningData")[daemon];
+            var ids = data.Ints("MonsterVarieties");
+            if (ids.Length != 1) continue;
+            string id = ClientTables.Table("MonsterVarieties")[ids[0]].Text("Id") ?? "";
+            if (global::Game.Monsters.Find(id) is { Supported: true, GrantedEffects.Count: 1 } variety)
+                lightningRunes[choice.Hash] = new(variety, Math.Clamp(data.Int("__col2"), 1, 5));
+        }
+        Choices = [.. Modifiers.Where(m => MonsterChoices.Contains(m) || playerBuffs.ContainsKey(m.Hash) || lightningRunes.ContainsKey(m.Hash))];
     }
 
     public static Modifier? Find(ushort hash) => Modifiers.FirstOrDefault(m => m.Hash == hash);
@@ -63,7 +101,7 @@ public static class UltimatumTables
     {
         var used = active.ToHashSet();
         var rng = new Random(unchecked(seed ^ wave * 0x554c5449));
-        return [.. MonsterChoices.Where(m => !used.Contains(m.Hash)
+        return [.. Choices.Where(m => !used.Contains(m.Hash)
                 && (m.Previous is null || Modifiers.Any(previous => previous.Row == m.Previous && used.Contains(previous.Hash))))
             .OrderBy(_ => rng.Next()).Take(3).Select(m => m.Hash)];
     }

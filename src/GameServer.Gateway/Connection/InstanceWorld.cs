@@ -35,6 +35,8 @@ public sealed class InstanceWorld
     /// <summary>The connection whose Escape menu stopped the Clock (Connection.SetPaused), until its pause ends. Under the
     /// Monsters lock.</summary>
     public Player? PausedBy;
+    /// <summary>Named module holds on the shared clock, independent of a connection's Escape menu.</summary>
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> PauseOwners = new(StringComparer.Ordinal);
 
     /// <summary>Server objects of the instance (effects, projectiles, stashes, minions): ids unique to all its clients, from
     /// 0x04000000. A client numbers the objects it makes itself (its predicted projectiles: a wand's bolt) from 0x3000:
