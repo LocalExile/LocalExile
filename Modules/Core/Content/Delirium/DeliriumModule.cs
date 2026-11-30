@@ -121,8 +121,10 @@ public sealed partial class DeliriumModule : IModule
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, mirror.QuestFlags);
         InstanceEvents.TerrainPluginStates.Add(module.Manifest.Id, DeliriumMirrorEncounter.PlanTerrain);
         GameEvents.AreaRuleset.Add(module.Manifest.Id, player =>
-            DeliriumMirrorEncounter.IsEligibleMap(player) && AfflictionRuleset.EncounterRow is { } row
-                ? (row, AfflictionRuleset.PreloadGroup) : null);
+            !DeliriumMirrorEncounter.IsEligibleMap(player) ? null
+            : DeliriumMirrorEncounter.IsDeliriousMap(player)
+                ? (AfflictionRuleset.Row is { } endRow ? (endRow, AfflictionRuleset.PreloadGroup) : null)
+                : (AfflictionRuleset.EncounterRow is { } encRow ? (encRow, AfflictionRuleset.PreloadGroup) : null));
         GameEvents.AreaHeader.Add(module.Manifest.Id, player => SimulacrumRules.IsArena(player.Layout.Id)
             ? new AreaHeader(null, null) { Level = (byte)SimulacrumRules.Level(State(player).Wave == 0 ? 1 : State(player).Wave) } : null);
         GameEvents.BeforeEnterMessages.Add(module.Manifest.Id, mirror.BeforeEnterMessages);
