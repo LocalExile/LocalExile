@@ -387,7 +387,7 @@ public static partial class Game
                     if (other.Closed || other.LeavingArea || other.Character.Ssf) continue;
                     if (!string.Equals(GameEvents.ResolveGuildStorageKey(other), guildKey, StringComparison.Ordinal)) continue;
                     if (!TabsSentOf(other, stash).Contains(tab)) continue;
-                    await Send(other, packet, label is null ? null : $"{label} (guild peer)");
+                    await SendGuildStashPeer(other, packet, label is null ? null : $"{label} (guild peer)");
                 }
             }
         }
@@ -728,10 +728,22 @@ public static partial class Game
                     if (other.Closed || other.LeavingArea || other.Character.Ssf || !other.GuildStashOpen) continue;
                     if (!string.Equals(GameEvents.ResolveGuildStorageKey(other), guildKey, StringComparison.Ordinal)) continue;
                     var peerTabs = stash.Records(null, TabsSentOf(other, stash));
-                    await Send(other, InstanceStash.TabList(peerTabs, stash.StashKind),
-                        $"0x0136 guild stash tab list again (guild peer)");
+                    await SendGuildStashPeer(other, InstanceStash.TabList(peerTabs, stash.StashKind),
+                        "0x0136 guild stash tab list again (guild peer)");
                 }
             }
+        }
+    }
+
+    // A failed write invalidates that viewer's cipher stream. Other viewers still receive the saved change.
+    static async Task SendGuildStashPeer(Player viewer, byte[] packet, string? label)
+    {
+        try { await Send(viewer, packet, label); }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+        {
+            viewer.Connection.CloseReason ??= $"guild stash update failed: {ex.Message}";
+            viewer.Closed = true;
+            viewer.Connection.Disconnect();
         }
     }
 
