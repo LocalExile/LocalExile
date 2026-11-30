@@ -8,7 +8,11 @@ public static class SpellCriticalStrike
     public const int RollSize = 10_000;
 
     public static int Chance(int? basePerMyriad, Func<uint, int> player, Func<uint, int>? skill = null,
-        long? playerIncrease = null)
+        long? playerIncrease = null) =>
+        Chance(basePerMyriad, player, skill, playerIncrease, 0);
+
+    internal static int Chance(int? basePerMyriad, Func<uint, int> player, Func<uint, int>? skill,
+        long? playerIncrease, int extraBaseCrit)
     {
         int Own(uint name) => skill?.Invoke(name) ?? 0;
         if (basePerMyriad is null or < 0 || player(Stat.GlobalCannotCrit) != 0 || Own(Stat.GlobalCannotCrit) != 0
@@ -16,7 +20,7 @@ public static class SpellCriticalStrike
         long increased = (playerIncrease ?? ((long)player(Stat.CriticalStrikeChancePlusPct)
             + player(Stat.SpellCriticalStrikeChancePlusPct)))
             + Own(Stat.CriticalStrikeChancePlusPct) + Own(Stat.SpellCriticalStrikeChancePlusPct);
-        return AddedBaseCriticalStrike.Chance(basePerMyriad.Value, increased, spell: true, player, skill);
+        return AddedBaseCriticalStrike.Chance((long)basePerMyriad.Value + extraBaseCrit, increased, spell: true, player, skill);
     }
 
     public static int Chance(int? basePerMyriad, StatCatalog stats, IReadOnlyDictionary<uint, int> player,

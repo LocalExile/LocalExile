@@ -36,6 +36,9 @@ public static class FlaskGrounds
     /// its effect: Game.CriticalChanceOn).</summary>
     public const uint VsConsecratedCriticalStat = Stat.CriticalStrikeChancePlusPctVsEnemiesOnConsecratedGround;
 
+    /// <summary>Added base critical strike chance against enemies on consecrated ground, in permyriad.</summary>
+    public const uint VsConsecratedBaseCriticalStat = Stat.CriticalStrikeChanceAgainstEnemiesOnConsecratedGroundPct;
+
     /// <summary>"Consecrated Ground you create applies X% increased Damage taken to Enemies" (Bottled Faith: ground created
     /// during its effect). The ground keeps the value it was created with (Ground.EnemyDamageTakenPct).</summary>
     public const uint EnemyDamageTakenStat = Stat.ConsecratedGroundEnemyDamageTakenPlusPct;

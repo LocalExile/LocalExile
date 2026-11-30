@@ -1431,7 +1431,7 @@ public static partial class Game
             && WeaponProfileFor(player, activeSet: true) is { Unarmed: false } mainHand)
             spellBase = mainHand.Critical;
         return DisplayedCriticalChance(player, SpellCriticalStrike.Chance(spellBase,
-            Player, Own, player.Pools.SpellCriticalStrikeChancePct + extraIncrease), Player);
+            Player, Own, player.Pools.SpellCriticalStrikeChancePct + extraIncrease, extraBaseCrit), Player);
     }
 
     // "<Curse> has no Reservation if Cast as an Aura" (Impresence's despair_no_reservation, the other hex uniques and

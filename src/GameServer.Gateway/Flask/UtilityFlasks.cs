@@ -121,6 +121,8 @@ public static class UtilityFlasks
         // and the increased damage taken that consecrated ground created during the effect applies (FlaskGrounds).
         (Stat.LocalUniqueFlaskCriticalStrikeChancePlusPctVsEnemiesOnConsecratedGroundDuringFlaskEffect,
             FlaskGrounds.VsConsecratedCriticalStat, 1, false),
+        (Stat.LocalFlaskCriticalStrikeChanceAgainstEnemiesOnConsecratedGroundPctDuringEffect,
+            FlaskGrounds.VsConsecratedBaseCriticalStat, 1, false),
         (Stat.LocalFlaskDuringEffectEnemyDamageTakenPlusPctOnConsecratedGround, FlaskGrounds.EnemyDamageTakenStat, 1, false),
         // Cinderswallow Urn: recovery on kill (KillRecovery.From reads the merged player stats), and the increased damage
         // taken retained by each ignite applied during the effect (MonsterIgnites).
@@ -202,7 +204,8 @@ public static class UtilityFlasks
         Stat.ExplodeEnemiesFor10PctLifeAsRandomElementOnKillChancePct,
         Stat.ImmuneToCorruptedBlood,
         Stat.BaseItemFoundQuantityPlusPct,   // ItemQuantityFactor
-        FlaskGrounds.VsConsecratedCriticalStat, FlaskGrounds.EnemyDamageTakenStat,   // Bottled Faith
+        FlaskGrounds.VsConsecratedCriticalStat, FlaskGrounds.VsConsecratedBaseCriticalStat,
+        FlaskGrounds.EnemyDamageTakenStat,   // Bottled Faith
         Stat.RecoverPctMaximumLifeOnKill, Stat.RecoverPctMaximumManaOnKill, Stat.RecoverEnergyShieldPctOnKill,
         IgnitedDuringEffectTakenStat,   // Cinderswallow Urn
         Stat.MonsterBaseBlockPct, Stat.BaseSpellBlockPct,   // Rumi's Concoction (Apply)

@@ -1875,9 +1875,10 @@ public static partial class Game
         var rolled = WithConditionalSupportDamageLocked(player, gem.Stats, attack: false, m,
             GameEvents.WithOutgoingDamage(player, playerStats, m, hit.Roll(AreaRng(player))), now);
 
-        int Chance(long extra) => SupportedCriticalChanceFor(player, gem, release: false, extra, null, 0, caster);
+        int Chance(long increase, int addedBase) =>
+            SupportedCriticalChanceFor(player, gem, release: false, increase, null, addedBase, caster);
         int blindedCrit = player.Pools.VsBlindedCriticalPct;
-        int critChance = CriticalChanceOn(player, monsterId, Chance(0), blindedCrit != 0 ? Chance(blindedCrit) : null,
+        int critChance = CriticalChanceOn(player, monsterId, Chance(0, 0), blindedCrit != 0 ? Chance(blindedCrit, 0) : null,
             SpellCriticalChanceVsGround(player, Chance, blindedCrit));
         bool critical = RollCriticalStrike(player, critChance, gem.Stats, attack: false, playerStats: playerStats);
         var hitRolls = critical ? multipliers.Critical : multipliers.Ordinary;

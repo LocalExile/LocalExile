@@ -594,7 +594,8 @@ public static partial class Game
             int? vsBlinded = Player(VsBlindedCriticalStat) is not 0 and var extra
                 ? SpellCriticalStrike.Chance(baseChance, Player, Own, player.Pools.SpellCriticalStrikeChancePct + (long)extra) : null;
             var vsProfane = SpellCriticalChanceVsGround(player,
-                extra => SpellCriticalStrike.Chance(baseChance, Player, Own, player.Pools.SpellCriticalStrikeChancePct + extra),
+                (increase, addedBase) => SpellCriticalStrike.Chance(baseChance, Player, Own,
+                    player.Pools.SpellCriticalStrikeChancePct + increase, addedBase),
                 Player(VsBlindedCriticalStat));
             int multiplier = CriticalHitMultiplier((long)player.Pools.SpellCriticalStrikeMultiplier
                 + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, own);
