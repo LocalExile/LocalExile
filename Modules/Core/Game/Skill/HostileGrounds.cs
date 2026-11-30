@@ -91,7 +91,7 @@ public static partial class Game
     {
         var placed = player.MonsterPlaced;
         var holders = GroundHolders.GetValue(player, _ => []);
-        if (placed.Grounds.Count == 0 && holders.Count == 0) return;
+        if (placed.Grounds.Count == 0 && holders.Count == 0 && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
         Dictionary<ushort, MonsterPlacedObjects.Ground?> standing = [];
         await SendWorldBatch(player, [], admission =>
         {
@@ -115,14 +115,19 @@ public static partial class Game
             ushort fireRow = GroundTypes.GetValueOrDefault("Fire").Buff;
             ushort causticRow = GroundTypes.GetValueOrDefault("CausticCloud").Buff;
             ushort fireBuff = unaffected.Burning ? fireRow : (ushort)0;
-            ushort iceBuff = unaffected.Chilled ? GroundTypes.GetValueOrDefault("Ice").Buff : (ushort)0;
-            ushort lightningBuff = unaffected.Shocked ? GroundTypes.GetValueOrDefault("Lightning").Buff : (ushort)0;
-            bool onBurning = false, inCaustic = false;
+            ushort iceRow = GroundTypes.GetValueOrDefault("Ice").Buff;
+            ushort lightningRow = GroundTypes.GetValueOrDefault("Lightning").Buff;
+            ushort iceBuff = unaffected.Chilled ? iceRow : (ushort)0;
+            ushort lightningBuff = unaffected.Shocked ? lightningRow : (ushort)0;
+            var contact = GroundContact.None;
+            bool inCaustic = false;
             foreach (ushort row in holders.Keys) standing[row] = null;
             foreach (var ground in placed.Grounds.Values)
             {
                 if (!exposed || Dist(playerAt, ground.At) > ground.Radius) continue;
-                if (fireRow != 0 && ground.BuffRow == fireRow) onBurning = true;
+                if (fireRow != 0 && ground.BuffRow == fireRow) contact |= GroundContact.Burning;
+                if (iceRow != 0 && ground.BuffRow == iceRow) contact |= GroundContact.Chilled;
+                if (lightningRow != 0 && ground.BuffRow == lightningRow) contact |= GroundContact.Shocked;
                 if (causticRow != 0 && ground.BuffRow == causticRow) inCaustic = true;
                 if (fireBuff != 0 && ground.BuffRow == fireBuff
                     || iceBuff != 0 && ground.BuffRow == iceBuff
@@ -130,8 +135,10 @@ public static partial class Game
                 if (standing.GetValueOrDefault(ground.BuffRow) is { } best && Strength(best) >= Strength(ground)) continue;
                 standing[ground.BuffRow] = ground;
             }
+            bool onBurning = (contact & GroundContact.Burning) != 0;
             bool burningChanged = player.OnBurningGround != onBurning;
             player.OnBurningGround = onBurning;
+            SetGroundContact(player, GroundContactSource.MonsterSkill, contact);
             player.InCausticCloud = inCaustic;
             if (burningChanged && PlayerStat(player, Stat.MovementSpeedPlusPctWhileOnBurningGround) != 0)
             {

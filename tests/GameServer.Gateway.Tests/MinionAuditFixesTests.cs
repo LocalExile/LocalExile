@@ -222,7 +222,8 @@ public sealed class MinionAuditFixesTests
         var fighter = f.Player.Summons.Fighters[skelId];
         f.Player.RecentEvents.Record(StatConditions.LinkedTarget, now);
         var linkStats = new Dictionary<uint, int> { [Stat.LinkSkillBuffEffectPlusPctIfLinkedTargetRecently] = 20 };
-        Assert.Equal(120, Game.LinkBuffPercent(f.Player, fighter, linkStats));
+        var link = new LinkSkills.Link(skelId, 0, "SoulLink") { HalfAt = now + 5 };
+        Assert.Equal(120, Game.LinkBuffPercent(f.Player, fighter, link, linkStats, now));
     }
 
     static void Art_monster_variety_resolves_golem_herald_absolution_and_spider_skins()

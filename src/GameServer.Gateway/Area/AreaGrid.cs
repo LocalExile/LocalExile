@@ -27,6 +27,7 @@ public sealed class AreaGrid
     }
 
     public int Count => entries.Count;
+    internal long Revision { get; private set; }
     /// <summary>The largest body set so far: queries reach this much past their radius.</summary>
     public int MaxBody { get; private set; }
 
@@ -34,7 +35,7 @@ public sealed class AreaGrid
     static (int Y, int X) ClientTileOf((int X, int Y) at) =>
         (at.Y / TilePlacement.CellsPerTile, at.X / TilePlacement.CellsPerTile);
 
-    /// <summary>Where the entity stands; true when it is new or changed cell.</summary>
+    /// <summary>Where the entity stands; true when it is new or changed position.</summary>
     public bool Set(EntityId id, (int X, int Y) at, int body = 0)
     {
         if (body > MaxBody) MaxBody = body;
@@ -42,6 +43,7 @@ public sealed class AreaGrid
         if (exists)
         {
             bool moved = entry.At != at;
+            if (moved || entry.Body != body) Revision++;
             if (moved)
             {
                 long oldBucket = BucketOf(entry.At), bucket = BucketOf(at);
@@ -59,6 +61,7 @@ public sealed class AreaGrid
         }
         List(id, BucketOf(at));
         entry = new Entry { At = at, Body = body, Pass = pass, ClientTileArrival = ++clientTileArrival };
+        Revision++;
         return true;
     }
 
@@ -78,6 +81,7 @@ public sealed class AreaGrid
     {
         if (!entries.Remove(id, out var entry)) return false;
         Unlist(id, BucketOf(entry.At));
+        Revision++;
         return true;
     }
 

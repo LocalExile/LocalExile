@@ -69,8 +69,8 @@ public static class ManaRecoveryRules
     {
         if (efficiency == 0) return scaled;
         decimal denominator = 100m + efficiency;
-        return denominator <= 0 ? scaled == 0 ? 0 : int.MaxValue
-            : decimal.Round(scaled * 100m / denominator, 0, MidpointRounding.AwayFromZero);
+        return denominator <= 0 ? scaled <= 0 ? 0 : int.MaxValue
+            : decimal.Round(scaled * 100 / denominator, 0, MidpointRounding.AwayFromZero);
     }
 
     /// <summary>Percentage of Mana cost paid as Life instead: Life6 Mastery's
@@ -160,15 +160,12 @@ public static class ManaRecoveryRules
     public static bool ConvertsManaToLife(Func<uint, int> stat) => stat(Stat.KeystoneBloodMagic) != 0
         || stat(Lifetap.CostLifeStat) != 0 || stat(Lifetap.AlternateCostLifeStat) != 0;
 
-    public static int LifeCost(long nativeLife, Func<uint, int> stat)
-    {
-        decimal scaled = Math.Clamp(decimal.Floor(nativeLife * Math.Max(0m, 100m + stat(Stat.BaseCostPlusPct)
-            + stat(Stat.BaseLifeCostPlusPct) + stat(Stat.LifeCostPlusPct)) / 100m), 0m, int.MaxValue);
-        long efficiency = (long)stat(Stat.BaseSkillCostEfficiencyPlusPct) + stat(Stat.BaseLifeCostEfficiencyPlusPct);
-        if (efficiency != 0)
-            scaled = ApplyCostEfficiency(scaled, efficiency);
-        return (int)Math.Clamp(scaled, 0m, int.MaxValue);
-    }
+    public static int ResourceCost(decimal scaled, long efficiency) =>
+        (int)Math.Clamp(efficiency != 0 ? ApplyCostEfficiency(scaled, efficiency) : scaled, 0, int.MaxValue);
+
+    public static int LifeCost(long nativeLife, Func<uint, int> stat) =>
+        ResourceCost(decimal.Floor(nativeLife * Math.Max(0m, 100m + stat(Stat.BaseCostPlusPct)
+            + stat(Stat.BaseLifeCostPlusPct) + stat(Stat.LifeCostPlusPct)) / 100m), (long)stat(Stat.BaseSkillCostEfficiencyPlusPct) + stat(Stat.BaseLifeCostEfficiencyPlusPct));
 }
 
 /// <summary>Owned mana-spend progress and exact hit recoup. ReminderTextRecoup pins four game seconds, which "Recoup

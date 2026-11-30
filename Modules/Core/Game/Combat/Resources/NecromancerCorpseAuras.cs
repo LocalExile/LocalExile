@@ -102,6 +102,52 @@ public static partial class Game
         return sample.Count = count;
     }
 
+    sealed class CorpsewalkerCount
+    {
+        public GameArea? Area;
+        public int Nearby;
+    }
+
+    static readonly RuleTable<Player, CorpsewalkerCount> CorpsewalkerCounts = new();
+
+    public static async Task TickCorpsewalker(Player player)
+    {
+        if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea) return;
+        var stats = player.StatSourcesCache?.Sources;
+        int count = 0;
+        if (stats is not null && player.PlayerLife > 0 && !InTown(player)
+            && (stats.GetValueOrDefault(Stat.MovementSpeedPlusPctPerNearbyCorpse) != 0
+                || stats.GetValueOrDefault(Stat.LifeRegenerationPerMinutePerNearbyCorpse) != 0))
+        {
+            double now = AreaTime(player);
+            var here = player.Walk.Position(now);
+            foreach (var corpse in player.Area.Monsters.Values)
+                if (IsCorpse(corpse) && !corpse.Ailments.Shattered && Dist(corpse.Walk.Position(now), here) <= NecromancerCorpseRadius)
+                    count++;
+        }
+        if (count == 0 && !CorpsewalkerCounts.TryGetValue(player, out _)) return;
+        var state = CorpsewalkerCounts.GetOrCreateValue(player);
+        if (state.Area == player.Area && state.Nearby == count) return;
+        state.Area = player.Area;
+        state.Nearby = count;
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        RecomputePoolsAndSpeed(player);
+        await SendCharacterStats(player, PlayerStatChange.Sources);
+    }
+
+    static void AddCorpsewalkerStats(Player player, Dictionary<uint, int> stats)
+    {
+        if (!CorpsewalkerCounts.TryGetValue(player, out var state) || state.Area != player.Area || state.Nearby == 0) return;
+        Add(Stat.MovementSpeedPlusPctPerNearbyCorpse, Stat.BaseMovementVelocityPlusPct);
+        Add(Stat.LifeRegenerationPerMinutePerNearbyCorpse, Stat.BaseLifeRegenerationRatePerMinute);
+
+        void Add(uint input, uint output)
+        {
+            if (stats.GetValueOrDefault(input) is var perCorpse and not 0)
+                stats[output] = ActorScale.Saturate((long)stats.GetValueOrDefault(output) + (long)perCorpse * state.Nearby);
+        }
+    }
+
     static void AddPlayerNecromancerCorpseAuras(Player player, StatMap stats, double now)
     {
         if (NecromancerCorpseStates.TryGetValue(player, out var state))

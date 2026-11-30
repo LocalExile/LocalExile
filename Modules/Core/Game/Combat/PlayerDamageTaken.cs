@@ -123,8 +123,10 @@ public static class PlayerDamageTaken
 
     /// <summary>"X% chance to Avoid Fire Damage from Hits" and the other types', plus "... Damage of each Type": this
     /// type's chance that a hit deals none of it, at most 75% (wiki Avoidance).</summary>
-    public static int AvoidPct(DamageType type, Func<uint, int> get) =>
-        Math.Clamp(get(TypedAvoid(type)) + get(AvoidEach), 0, AvoidCap);
+    public static int AvoidPct(DamageType type, Func<uint, int> get) => AvoidPct(type, get, 0);
+
+    static int AvoidPct(DamageType type, Func<uint, int> get, int shared) =>
+        (int)Math.Clamp((long)get(TypedAvoid(type)) + get(AvoidEach) + shared, 0, Math.Max(shared, AvoidCap));
 
     /// <summary>One roll of this type's avoidance; a type without a chance draws nothing.</summary>
     public static bool Avoids(DamageType type, Func<uint, int> get, Random random) =>
@@ -135,8 +137,8 @@ public static class PlayerDamageTaken
 
     /// <summary>The hit without the types it avoids, each rolled once in the packet's order (physical, lightning, cold,
     /// fire, chaos), after the shift (the types taken). Avoiding damage does not stop the hit: when-hit effects still
-    /// happen (wiki Avoidance). <paramref name="avoidAllPct"/> is a separate "Avoid All Damage" roll (Elusive). The
-    /// same packet when nothing is avoided.</summary>
+    /// happen (wiki Avoidance). <paramref name="avoidAllPct"/> adds to each type's chance and shares one threshold roll
+    /// across the packet when present. Returns the same packet when nothing is avoided.</summary>
     public static DamagePacket Avoid(DamagePacket hit, Func<uint, int> get, Random random, out DamageType[] avoided,
         int avoidAllPct = 0, bool projectile = false) =>
         Avoid(hit, get, random, out avoided, avoidAllPct, projectile, recentlyDamagedByProjectile: false);
@@ -144,8 +146,7 @@ public static class PlayerDamageTaken
     internal static DamagePacket Avoid(DamagePacket hit, Func<uint, int> get, Random random, out DamageType[] avoided,
         int avoidAllPct, bool projectile, bool recentlyDamagedByProjectile)
     {
-        if (avoidAllPct > 0 && AvoidsAll(avoidAllPct, random)
-            || projectile && RandomRolls.Chance((int)Math.Clamp((long)get(Stat.BaseAvoidProjectilesPctChance)
+        if (projectile && RandomRolls.Chance((int)Math.Clamp((long)get(Stat.BaseAvoidProjectilesPctChance)
                 + get(Stat.AvoidProjectilesPctChance)
                 + (recentlyDamagedByProjectile ? get(Stat.AvoidProjectilesPctChanceIfTakenProjectileDamageRecently) : 0), 0, AvoidCap), 100, random))
         {
@@ -156,8 +157,10 @@ public static class PlayerDamageTaken
         }
         var kept = DamagePacket.Empty;
         var dropped = new List<DamageType>();
+        int sharedPct = Math.Clamp(avoidAllPct, 0, 100);
+        int sharedRoll = sharedPct is > 0 and < 100 ? random.Next(0, 100) : 0;
         foreach (var (type, range) in hit.Components)
-            if (Avoids(type, get, random)) dropped.Add(type);
+            if (sharedPct == 0 ? Avoids(type, get, random) : sharedRoll < AvoidPct(type, get, sharedPct)) dropped.Add(type);
             else kept = kept.Add(type, range);
         avoided = [.. dropped];
         return dropped.Count > 0 ? kept : hit;
