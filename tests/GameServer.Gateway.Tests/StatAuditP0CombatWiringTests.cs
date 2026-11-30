@@ -7,7 +7,13 @@ namespace GameServer.Gateway.Tests;
 public sealed class StatAuditP0CombatWiringTests
 {
     [Fact]
-    public async Task Weapon_local_chilled_double_damage_and_blind_apply_only_to_that_weapon_hits()
+    public async Task Stat_audit_p0_combat_wiring_covers_chilled_double_damage_blind_block_and_projectile_armour()
+    {
+        await Weapon_local_chilled_double_damage_and_blind_apply_only_to_that_weapon_hits();
+        Global_reduce_enemy_block_and_projectile_armour_mitigate_real_combat_hits();
+    }
+
+    async Task Weapon_local_chilled_double_damage_and_blind_apply_only_to_that_weapon_hits()
     {
         // 1. Direct HitRollModifiers + BlindHitInput semantics (zero allocation for weapon-local attack modifiers).
         var weaponLocal = new Dictionary<uint, int>
@@ -147,8 +153,7 @@ public sealed class StatAuditP0CombatWiringTests
         }
     }
 
-    [Fact]
-    public void Global_reduce_enemy_block_and_projectile_armour_mitigate_real_combat_hits()
+    void Global_reduce_enemy_block_and_projectile_armour_mitigate_real_combat_hits()
     {
         // 1. global_reduce_enemy_block_% (Block Chance Reduction Support quality & gear) without double counting.
         SpawnedMonster Blocker(int block, int spellBlock = 0) =>

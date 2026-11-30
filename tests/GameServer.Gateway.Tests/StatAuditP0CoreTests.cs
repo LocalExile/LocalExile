@@ -10,7 +10,13 @@ namespace GameServer.Gateway.Tests;
 public sealed class StatAuditP0CoreTests
 {
     [Fact]
-    public async Task Placed_nova_hallow_magnitude_and_consecrated_ground_on_hit_respect_player_stats()
+    public async Task Stat_audit_p0_core_covers_placed_nova_hallow_consecrated_ground_and_iron_will()
+    {
+        await Placed_nova_hallow_magnitude_and_consecrated_ground_on_hit_respect_player_stats();
+        Iron_will_scales_spells_dots_and_arcane_might_attacks_without_melee_double_counting();
+    }
+
+    async Task Placed_nova_hallow_magnitude_and_consecrated_ground_on_hit_respect_player_stats()
     {
         using var fixture = new TriggeredSummonTests.Fixture();
         var player = fixture.Player;
@@ -134,8 +140,7 @@ public sealed class StatAuditP0CoreTests
         }
     }
 
-    [Fact]
-    public void Iron_will_scales_spells_dots_and_arcane_might_attacks_without_melee_double_counting()
+    void Iron_will_scales_spells_dots_and_arcane_might_attacks_without_melee_double_counting()
     {
         static Func<uint, int> StatsOf(params (uint Key, int Value)[] entries)
         {
