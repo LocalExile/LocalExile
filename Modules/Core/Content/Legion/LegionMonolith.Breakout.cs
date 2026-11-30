@@ -542,7 +542,7 @@ static partial class LegionMonolith
             foreach (var member in Members(player)) BlockBox(member, opened, info);
         await DropBox(module, player, e, opened, info.Size);
         if (info.Components.Contains("Animated"))
-            await LegionOutput.ToArea(player, member => ChestAnimations.PlayOpen(PlayerOf(member), opened.Id, 0));
+            await LegionOutput.ToArea(player, member => ChestAnimations.PlayOpen(member, opened.Id, 0));
         return true;
     }
 
