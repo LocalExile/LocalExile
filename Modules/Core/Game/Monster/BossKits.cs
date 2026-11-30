@@ -835,6 +835,8 @@ public static class BossKits
         // The action class may add its own radius to the stat's (ActionClasses: Cold Snap's 15, Rain of Arrows' 24);
         // a skill with neither has no area the server can name.
         int radius = Get(Stat.ActiveSkillBaseAreaOfEffectRadius) + (ActionClasses.OfEffect(effect)?.BaseRadius ?? 0);
+        // Voll's campaign slam has no radius stat. Its client action uses 35 for the circular entity query at the aim.
+        if (radius <= 0 && catalog.EffectId(effect) == "VollSlam") radius = 35;
         if (radius <= 0) return null;
         return SkillArea.Radius(radius, Get, catalog.IsSpell(effect));
     }
