@@ -715,9 +715,12 @@ public static partial class Game
             ReleaseEffect = projectile is null || effect < 0 ? null : effect,
             Release = projectile is null || effect < 0 ? null : MonsterReleaseFor(player, variety, effect, level, projectile),
         };
-        if (!attack.Scripted && effect >= 0
-            && BossKits.ActionGround(catalog.EffectId(effect), ActionClasses.OfEffect(effect)) is not null)
-            attack = BossKits.Shaped(player, variety, level, effect, attack) ?? attack;
+        if (!attack.Scripted && effect >= 0)
+        {
+            string? effectId = catalog.EffectId(effect);
+            if (BossKits.IsDelayedBlast(effectId) || BossKits.ActionGround(effectId, ActionClasses.OfEffect(effect)) is not null)
+                attack = BossKits.Shaped(player, variety, level, effect, attack) ?? attack;
+        }
         if (IsEssenceExplosiveInsect(variety.Id)) attack = EssenceInsectAttack(player, level, skillId, mods.Effects, EssenceInsectEffectFor(variety.Id));
         else if (friendly && !baseDamage.IsZero)
         {

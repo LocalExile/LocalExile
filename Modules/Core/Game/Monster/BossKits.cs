@@ -636,7 +636,7 @@ public static class BossKits
                 Range = effect == MonsterDirectedAttacks.BeastCleave ? 15 : attack.Range };
         if (attack.Storm is { CascadeCount: > 0 })
             return attack with { Projectile = null, Stationary = true };
-        if (effectId is "DelayedBlastSpectre" or "BellyTotemDelayedBlast")
+        if (IsDelayedBlast(effectId))
         {
             const string marker = "Metadata/Effects/Spells/monsters_effects/act3/citystalker_richmens/delayblast.ao";
             return attack with
@@ -730,6 +730,8 @@ public static class BossKits
         if (setOff) return attack with { AreaAtSelf = true };
         return catalog.HasType(effect, "Chains") || !attack.Ranged || (body && !attack.Damage.IsZero) ? attack : null;
     }
+
+    internal static bool IsDelayedBlast(string? effectId) => effectId is "DelayedBlastSpectre" or "BellyTotemDelayedBlast";
 
     /// <summary>The ground a skill's class leaves where <paramref name="at"/> says (ActionClasses.GroundSpec), its kind's
     /// buff holding the skill's stats (ActionClasses.BuffStats) for the class's duration stat: as wide as
