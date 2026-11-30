@@ -296,6 +296,7 @@ public static partial class Game
 
         if (distance > attack.Range + LivingCollision.Size(comp.Monster))
         {
+            if (MonsterImmobile(enemy)) return false;
             double factor = distance > 0 ? Math.Max(1, attack.Range - 1) / distance : 0;
             var aim = ((int)Math.Round(to.X + (here.X - to.X) * factor), (int)Math.Round(to.Y + (here.Y - to.Y) * factor));
             if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt) return true;

@@ -357,12 +357,8 @@ public static partial class MapStrongboxes
         foreach (var (id, variety, level, rarity, mods, at, remove) in dead)
         {
             if (remove) await SendWorldRemoval(player, id, null);
-            // Build from the original affix rolls. The spawn applies area scaling and the box's Onslaught once.
-            var original = MonsterModRolls.Create(mods.Mods, mods.NameWords, rarity, level);
-            if (rarity == MonsterRarity.Unique && MonsterSkills.Auras(SkillsFor(player), variety, level).Stats is { Count: > 0 } aura)
-                original = original with { Effects = original.Effects.Combine(aura) };
-            uint again = await SpawnMonster(player, variety, level, rarity, at.X, at.Y, alone: false, log: false,
-                mods: original, extraMods: onslaught, owned: (_, m) => m.Aggro = true);
+            // Rebuild native modifiers from the corpse's affix rolls before applying the box's Onslaught.
+            uint again = await ReviveMonster(player, variety, level, rarity, at, mods, onslaught);
             if (again != 0) risen.Add(again);
         }
         await area.Gate.WaitAsync();

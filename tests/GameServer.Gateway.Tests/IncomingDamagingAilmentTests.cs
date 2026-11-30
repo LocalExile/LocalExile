@@ -57,6 +57,32 @@ static class IncomingDamagingAilmentTestCases
         player.Closed = true;
     }
 
+    public static void Bleed_and_poison_use_the_life_flask_multiplier_only_while_life_is_recovering()
+    {
+        var player = Fresh();
+        player.Clock.Stop();
+        double now = player.Clock.Elapsed.TotalSeconds;
+        var stats = new Dictionary<uint, int> { [Stat.DamageTakenOverTimePlusPctFinalDuringLifeFlaskEffect] = -25 };
+        player.IncomingAilments.ApplyBleed(now, 100, 4);
+        player.IncomingAilments.ApplyPoison(now, 100, 4);
+
+        void ExpectLoss(double from, uint expected)
+        {
+            uint before = player.PlayerLife;
+            Game.AdvancePlayerAilmentsLocked(player, from, from + 1, stats);
+            Assert.Equal(before - expected, player.PlayerLife);
+        }
+
+        ExpectLoss(now, 200);
+        player.FlaskEffects.Start(new Flasks.Effect(0, 1, 1, 0, 10, now + 1, now + 2));
+        ExpectLoss(now + 1, 200);
+        player.FlaskEffects.Start(new Flasks.Effect(1, 1, 1, 10, 0, now + 2, now + 2));
+        ExpectLoss(now + 2, 200);
+        player.FlaskEffects.Start(new Flasks.Effect(1, 1, 1, 10, 0, now + 3, now + 4));
+        ExpectLoss(now + 3, 150);
+        player.Closed = true;
+    }
+
     public static void Resource_writer_preserves_stack_intervals_routing_and_paid_cleanse_protection()
     {
         var player = Fresh();

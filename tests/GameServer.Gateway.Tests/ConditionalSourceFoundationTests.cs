@@ -10,6 +10,7 @@ public class ConditionalSourceFoundationTests
         ConditionalOperatorCoreCases.Event_amounts_use_exact_independent_windows_and_saturating_coefficients();
         IncomingDamagingAilmentTestCases.Monster_applications_use_final_avoidance_and_rolled_damage_ranges();
         IncomingDamagingAilmentTestCases.Resource_writer_preserves_stack_intervals_routing_and_paid_cleanse_protection();
+        IncomingDamagingAilmentTestCases.Bleed_and_poison_use_the_life_flask_multiplier_only_while_life_is_recovering();
     }
 
     [Fact]

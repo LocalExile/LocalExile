@@ -221,10 +221,10 @@ public class DeliriumHeistTests
         Assert.True(DeliriumModule.Eligible(25, Program.Items.Find("Metadata/Items/Currency/CurrencyAfflictionOrbPerandus")!, noGems));
         Assert.True(DeliriumModule.Eligible(25, Program.Items.Find("Metadata/Items/Currency/CurrencyAfflictionOrbMetamorphosis")!, noGems));
         Assert.False(DeliriumModule.Eligible(25, Program.Items.Find("Metadata/Items/Currency/CurrencyAfflictionOrbHarbinger")!, noGems));
+        CheckMirrorKillProgress();
     }
 
-    [Fact]
-    public void Mirror_kill_location_affects_progress_and_only_progress_unlocks_start_with_a_reward()
+    static void CheckMirrorKillProgress()
     {
         DeliriumMirrorEncounter.MirrorState State(bool delirious = false) => new()
         {

@@ -92,8 +92,8 @@ essence upgrading remain separate features.
   Hinekora's Lock's server rules are in (Mods flag bit 8 + seed, C→S 0x29d / S→C 0x2a0 preview with status 0,
   exact committed result, clear-on-modification); the client's preview branch is the item popup's foresight element.
   See [the evidence](../docs/re/hinekora-lock.md).
-  Enkindling and Instilling are implemented with the official five/fifteen pools, coexistence and Harvest/bench
-  replacement; the Enkindling "Gains no Charges during Effect" drawback is enforced by the shared charge-gain path.
+  Enkindling and Instilling use the native five/fifteen pools. Either orb replaces the existing flask enchantment,
+  including Harvest/bench enchantments. The shared charge-gain path enforces Enkindling's charge lock.
   Unique flask definitions, the zero-weight Instilling row, a native legacy-Harvest check and the bench Instilling
   recipes remain. See [the Enkindling evidence](../docs/re/enkindling-coe.md) and
   [the Instilling evidence](../docs/re/instilling-coe.md).

@@ -24,6 +24,13 @@ public static partial class Game
     /// minion), so they bring nothing. A skill that raises a corpse needs one (MonsterSkills.OnCorpse).</para></summary>
     public static SkillCatalog.MonsterSummonInfo? MonsterSummonOf(SkillCatalog catalog, int effect, byte level)
     {
+        switch (catalog.EffectId(effect))
+        {
+            case "BrutusUniqueMapCloneStrike":
+                return BrutusCloneSummon(catalog, effect, level);
+            case "SummonSpawn":
+                return SeaWitchSpawnSummon(catalog, effect, level);
+        }
         if (catalog.MonsterSummon(effect, level) is { } specific) return specific;
         if (MonsterTotemOf(catalog, effect, level) is { } totem) return totem;
         if (SummonData.ForActiveSkill(effect) is not { Corpse: false } definition) return null;
@@ -38,6 +45,33 @@ public static partial class Game
             Lifetime = definition.Persistent || ms <= 0 ? double.PositiveInfinity : ms / 1000.0,
             AtTarget = true,
         };
+    }
+
+    static SkillCatalog.MonsterSummonInfo? BrutusCloneSummon(SkillCatalog catalog, int effect, byte level)
+    {
+        if (Monsters.Find("Metadata/Monsters/Brute/BossBruteUniqueMapClone") is not { } clone) return null;
+        var stats = catalog.EffectStats(effect, level);
+        int Get(uint key) => stats.FirstOrDefault(stat => stat.Item1 == key).Item2;
+        int duration = Get(Stat.BaseSkillEffectDuration);
+        if (duration <= 0) return null;
+        return new(clone.Row, Math.Max(1, Get(Stat.NumberOfMonstersToSummon)), 0,
+            NoRewards: true, catalog.CastTimeMs(effect) / 1000.0, catalog.CooldownMs(effect, level) / 1000.0)
+        {
+            Limit = Get(Stat.MaximumNumberOfSummonedDoubles),
+            Lifetime = duration / 1000.0,
+            DiesWithParent = true,
+            KeepsAttack = true,
+        };
+    }
+
+    static SkillCatalog.MonsterSummonInfo? SeaWitchSpawnSummon(SkillCatalog catalog, int effect, byte level)
+    {
+        if (Monsters.Find("Metadata/Monsters/Seawitch/SeaWitchSpawn") is not { } spawn) return null;
+        var stats = catalog.EffectStats(effect, level);
+        int Get(uint key) => stats.FirstOrDefault(stat => stat.Item1 == key).Item2;
+        return new(spawn.Row, Math.Max(1, Get(Stat.NumberOfMonstersToSummon)),
+            Get(Stat.SummonSpecificMonstersInFrontOffset), NoRewards: true,
+            catalog.CastTimeMs(effect) / 1000.0, catalog.CooldownMs(effect, level) / 1000.0);
     }
 
     /// <summary>Metadata/Monsters/Monster.ot: base_number_of_totems_allowed 1 (traps 3, remote mines 5), every monster's.</summary>

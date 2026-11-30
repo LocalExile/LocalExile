@@ -7,6 +7,17 @@ public static partial class Game
     /// is the closest one that flies and explodes in fire; the damage is the skill's own (SkillCatalog.MonsterStorm).</summary>
     public const string StormFallProjectile = "Metadata/Projectiles/MonsterGenericProjectileFire";
 
+    internal static SkillCatalog.StormInfo? MonsterStormOf(SkillCatalog catalog, int effect, int level)
+    {
+        int? cascadeBaseRadius = catalog.EffectId(effect) switch
+        {
+            "SwordStormCascade" or "FrostfireMageFireStormCascade" or "FrostfireMageFrostStormCascade"
+                or "TotemMapBossLightningStormCascade" => 12,
+            _ => null,
+        };
+        return catalog.MonsterStorm(effect, level, cascadeBaseRadius);
+    }
+
     /// <summary>One cast's falls: when each lands (<paramref name="startsAt"/> is the first, seconds of the connection
     /// clock) and the cell it lands on. Every fall is scattered uniformly inside the skill's drop area around the cell
     /// the cast was aimed at — Fire Fury's 30 falls, 5.1 cells wide, 0.1 s apart. The scatter is seeded from the

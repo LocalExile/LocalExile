@@ -1070,7 +1070,7 @@ public static class BossKits
             Ranged = ranged,
             Projectile = projectile,
             Summon = summon,
-            Storm = catalog.MonsterStorm(effect, actorLevel),
+            Storm = MonsterStormOf(catalog, effect, actorLevel),
             LaunchFrames = catalog.LaunchFrames(catalog.EffectId(effect)),
             ReleaseEffect = projectile is null ? null : effect,
             Release = projectile is null ? null : MonsterReleaseFor(player, variety, effect, actorLevel, projectile),

@@ -82,7 +82,7 @@ public static partial class Game
             || HardcoreProgressBlocked(player) || PlayerImmunities(player, stats).Contains(type)) return;
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         double resisted = DamageModel.Mitigate(raw, Resistance(player, type), MaxResistance(player, type));
-        int damage = IncomingResourceDefences.TakenOverTime(resisted, Get, ref progress.TakenCarry,
+        int damage = PlayerTakenOverTime(player, resisted, Get, ref progress.TakenCarry,
             IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         int life = DamagePlayerChaosOverTime(player, damage, now, stats);

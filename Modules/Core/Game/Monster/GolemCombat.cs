@@ -651,6 +651,7 @@ public static partial class Game
             at = frame.Start;
         }
         else at = AreaTime(player);
+        if (m.Hostile && (MonsterImmobile(m) || !MonsterSummonMayAct(player, m, at))) return null;
         var from = m.Walk.Position(at);
         if (player.Connection.LockstepClient && !LockstepTakesMove(from, to)) return null;
         var saved = m.Walk.Save();

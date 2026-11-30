@@ -116,6 +116,40 @@ public sealed class MapOverlayAndEncountersTests
         Assert.False(appraiserDisplay.ContainsKey(Stat.MapItemDropQuantityPlusPct));
         Assert.Equal(255, appraiserDisplay[Stat.MapItemDropRarityPlusPct]);
         Assert.Equal(5, appraiserDisplay[Stat.MapPackSizePlusPct]);
+        CheckNightmareMapAdditions();
+    }
+
+    static void CheckNightmareMapAdditions()
+    {
+        const int seed = 3421;
+        var pack = new AreaPopulation.Spawn(301, 100, 100, MonsterRarity.Magic, "ordinary-pack") { PackId = 2 };
+        var replaced = new AreaPopulation.Spawn(302, 130, 130, MonsterRarity.Rare, "Inhabitants/replaced-pack") { PackId = 4 };
+        var scarab = new AreaPopulation.Spawn(303, 160, 160, MonsterRarity.Normal, "Scarab/encounter") { PackId = 5 };
+        var boss = new AreaPopulation.Spawn(8780, 190, 190, MonsterRarity.Unique, "mapboss") { PackId = 6 };
+        var linked = new List<AreaPopulation.Spawn> { pack, replaced, scarab, boss };
+        var mods = new MapMods(new Dictionary<uint, int>
+        {
+            [Stat.MapPacksHaveUberTentacleFiends] = 1,
+            [Stat.MapUberMapAdditionalSynthesisBoss] = 1,
+        });
+
+        MapStatMonsters.AddUnstableTentacleFiends(linked, mods, seed, (_, _) => true);
+        var fiends = linked.Where(unit => unit.Pack == "MapStatMonster/UnstableTentacleFiend").OrderBy(unit => unit.PackId).ToArray();
+        Assert.Equal(new[] { pack.PackId, replaced.PackId }, fiends.Select(unit => unit.PackId));
+        Assert.All(fiends, unit =>
+        {
+            Assert.Equal(6258, unit.Variety);
+            Assert.Equal(MonsterRarity.Normal, unit.Rarity);
+        });
+
+        MapStatMonsters.AddSynthesisBoss(linked, [boss.Variety], mods, seed,
+            (x, y, _) => Math.Max(Math.Abs(x - boss.X), Math.Abs(y - boss.Y)) <= 9);
+        var guardian = Assert.Single(linked, unit => unit.Pack == "MapStatMonster/SynthesisBoss");
+        Assert.Contains(guardian.Variety, new[] { 7583, 7587, 7591, 7595 });
+        Assert.Equal(MonsterRarity.Unique, guardian.Rarity);
+        Assert.True(guardian.PackId > boss.PackId);
+        Assert.InRange(Math.Max(Math.Abs(guardian.X - boss.X), Math.Abs(guardian.Y - boss.Y)), 1, 9);
+        Assert.Contains(boss, linked);
     }
 
     [Fact]

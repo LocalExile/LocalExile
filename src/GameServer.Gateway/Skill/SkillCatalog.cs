@@ -1508,25 +1508,11 @@ public sealed class SkillCatalog
         var stats = EffectStats(effectRow, level);
         int Get(uint key) => stats.FirstOrDefault(s => s.Item1 == key).Item2;
         string? effectId = EffectId(effectRow);
-        if (effectId == "BrutusUniqueMapCloneStrike")
-        {
-            if (!_monsterVarietyRowsById.TryGetValue("Metadata/Monsters/Brute/BossBruteUniqueMapClone", out int clone)) return null;
-            int duration = Get(Stat.BaseSkillEffectDuration);
-            if (duration <= 0) return null;
-            return new(clone, Math.Max(1, Get(Stat.NumberOfMonstersToSummon)), 0,
-                NoRewards: true, CastMs(effectRow) / 1000.0, CooldownMs(effectRow, level) / 1000.0)
-            {
-                Limit = Get(Stat.MaximumNumberOfSummonedDoubles),
-                Lifetime = duration / 1000.0,
-                DiesWithParent = true,
-                KeepsAttack = true,
-            };
-        }
         // Monster Raging Spirit uses alternate_minion as an art variant (1 = ghostflame for Fairgraves), NOT a
         // SummonedSpecificMonsters Id (where 1 is Adolescent Rhoa). Merveil's statue/daughter/spawn skills likewise
         // omit alternate_minion and name their summons by skill type.
         if (effectId is "SummonRagingSpiritFairgraves" or "MonsterSummonRagingSpirit"
-            or "MerveilSummonStatue" or "MerveilSummonDaughters" or "MerveilSummonSpawn" or "SummonSpawn")
+            or "MerveilSummonStatue" or "MerveilSummonDaughters" or "MerveilSummonSpawn")
         {
             string targetId = effectId switch
             {
@@ -1534,13 +1520,12 @@ public sealed class SkillCatalog
                 "MonsterSummonRagingSpirit" => "Metadata/Monsters/MonsterSummonedSkull/MonsterSummonedSkull",
                 "MerveilSummonStatue" => "Metadata/Monsters/Statue/GoldStatueFemaleSwordMerveil",
                 "MerveilSummonDaughters" => "Metadata/Monsters/Seawitch/SeaWitchMerveilSummonFire",
-                "SummonSpawn" => "Metadata/Monsters/Seawitch/SeaWitchSpawn",
                 _ => "Metadata/Monsters/Seawitch/SeaWitchSpawnExploding",
             };
             if (!_monsterVarietyRowsById.TryGetValue(targetId, out int specialVariety)) return null;
             int rawCount = Get(Stat.NumberOfMonstersToSummon);
             int count = effectId == "MerveilSummonSpawn" ? Math.Clamp(rawCount > 0 ? rawCount : 3, 1, 4)
-                : Math.Max(1, rawCount > 0 ? rawCount : effectId == "SummonSpawn" ? 1 : 2);
+                : Math.Max(1, rawCount > 0 ? rawCount : 2);
             return new(specialVariety, count, Get(Stat.SummonSpecificMonstersInFrontOffset),
                 NoRewards: true, CastMs(effectRow) / 1000.0, CooldownMs(effectRow, level) / 1000.0);
         }
@@ -1586,12 +1571,13 @@ public sealed class SkillCatalog
     /// <summary>A downpour spell's falls for a monster at <paramref name="level"/>, or null for every other skill. The
     /// gate is ActionTypes <c>FireStorm</c> with <c>fire_storm_fireball_delay_ms</c>, a duration, a base radius and a
     /// native hit damage range. All damage types use the same fall timing.</summary>
-    public StormInfo? MonsterStorm(int effectRow, int level)
+    public StormInfo? MonsterStorm(int effectRow, int level) => MonsterStorm(effectRow, level, cascadeBaseRadius: null);
+
+    /// <summary>Reads a directed cascade when the caller provides its fallback radius.</summary>
+    public StormInfo? MonsterStorm(int effectRow, int level, int? cascadeBaseRadius)
     {
         var action = ActionTypeId(effectRow);
-        bool directedCascade = action == "FireStormCascade" && EffectId(effectRow) is
-            "SwordStormCascade" or "FrostfireMageFireStormCascade" or "FrostfireMageFrostStormCascade"
-            or "TotemMapBossLightningStormCascade";
+        bool directedCascade = action == "FireStormCascade" && cascadeBaseRadius.HasValue;
         if (action != "FireStorm" && !directedCascade) return null;
         int effectLevel = MonsterEffectLevel(effectRow, level);
         var stats = EffectStats(effectRow, effectLevel);
@@ -1599,7 +1585,7 @@ public sealed class SkillCatalog
         int delay = Get(Stat.FireStormFireballDelayMs), duration = Get(Stat.BaseSkillEffectDuration);
         if (delay <= 0 || duration <= 0) return null;
         int baseRadius = Get(Stat.ActiveSkillBaseAreaOfEffectRadius);
-        if (directedCascade && baseRadius <= 0) baseRadius = 12;
+        if (directedCascade && baseRadius <= 0) baseRadius = cascadeBaseRadius.GetValueOrDefault();
         if (baseRadius <= 0) return null;
         var damage = HitDamage(effectRow, effectLevel);
         if (damage.IsZero) return null;

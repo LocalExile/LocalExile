@@ -160,7 +160,7 @@ public static partial class Game
         if (raw <= 0 || InGracePeriod(player) || InTown(player) || player.Immune || HardcoreProgressBlocked(player)) return 0;
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (DamageImmunities.From(Get).Contains(DamageType.Physical)) return 0;
-        int damage = IncomingResourceDefences.TakenOverTime(raw, Get, ref state.TakenCarry,
+        int damage = PlayerTakenOverTime(player, raw, Get, ref state.TakenCarry,
             IncomingResourceDefences.LessTakenPct(player.Pools, Get),
             typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct), reductionPct: ChargeEffects.Reduction(Get).Physical,
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));

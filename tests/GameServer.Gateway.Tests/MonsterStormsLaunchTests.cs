@@ -64,7 +64,7 @@ public sealed class MonsterStormsLaunchTests
     [InlineData(6166, 270)]
     public void Native_directed_storms_use_their_cascade_count_and_delay(int effect, int delay)
     {
-        var storm = new SkillCatalog().MonsterStorm(effect, 70);
+        var storm = Game.MonsterStormOf(new SkillCatalog(), effect, 70);
         Assert.NotNull(storm);
         Assert.Equal(10, storm.CascadeCount);
         Assert.Equal(10, storm.Falls);

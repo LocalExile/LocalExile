@@ -453,6 +453,14 @@ public static partial class Game
             ownedEnergyShield, extraMods, scripted, ownedLooks, extraKit, ownedAdmission, ownedInitialDeath, placement,
             lifePercent, movement, attachTo, instanceOwned, bulk, nonBlocking, shape, ownedBaseData);
 
+    internal static Task<uint> ReviveMonster(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet extraMods)
+    {
+        var affixes = MonsterModRolls.Create(original.Mods, original.NameWords, rarity, level);
+        return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false,
+            mods: affixes, extraMods: extraMods, owned: (_, monster) => monster.Aggro = true, rebuildAffixes: true);
+    }
+
     static async Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
@@ -477,7 +485,7 @@ public static partial class Game
         // No body on the server (no living collision: SpawnedMonster.NonBlocking) until the caller sets NonBlocking false;
         // unlike nonBlocking the client keeps the type's blocking, for a monster whose client action holds its collision.
         bool noBodyUntilReleased = false,
-        IReadOnlyList<MonsterKitSkill>? ownedKit = null)
+        IReadOnlyList<MonsterKitSkill>? ownedKit = null, bool rebuildAffixes = false)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -509,8 +517,8 @@ public static partial class Game
         var emerge = Emerges.Kind(variety, rarity);
         bool waits = emerge != EmergeKind.None && (unrisen ?? true);
         // Its mods (MonsterMods.cs): the kept ones, else rolled for its rarity. They set its life, hit, speed and defences.
-        bool freshMods = mods is null;
-        if (!friendly || ownedSkills is null || mods is null)
+        bool freshMods = mods is null || rebuildAffixes;
+        if (mods is null || (!rebuildAffixes && (!friendly || ownedSkills is null)))
             mods = MonsterModsFor(player, variety, level, rarity, mods, alone);
         // Passive species mods (ModsKeys + Special_ModsKeys + area-tier Part1/Part2/Endgame_ModsKeys) compose into
         // Effects once per monster (tracked by SpeciesApplied so SavedMonster re-entry never stacks them again).
@@ -700,7 +708,7 @@ public static partial class Game
             Ranged = rangedAttack,
             Projectile = projectile,
             Summon = summon,
-            Storm = effect >= 0 ? catalog.MonsterStorm(effect, level) : null,
+            Storm = effect >= 0 ? MonsterStormOf(catalog, effect, level) : null,
             LaunchFrames = effect >= 0 ? catalog.LaunchFrames(catalog.EffectId(effect)) : null,
             ReleaseEffect = projectile is null || effect < 0 ? null : effect,
             Release = projectile is null || effect < 0 ? null : MonsterReleaseFor(player, variety, effect, level, projectile),
@@ -788,10 +796,9 @@ public static partial class Game
         // the life bars kept the base maximum and a unique showed full until its life fell below it (live 2026-10-21).
         foreach (var stat in MonsterModClientStats(mods.Effects, life, baseLife).Concat(extraStats ?? [])) (stats ??= []).Add(stat);
         if (DoedreSewers.IsBoss(variety) || Sirus.IsActor(variety)) (stats ??= []).Add((Stat.HideMiniLifeBar, 1));
-        uint hostileMaxEs = owned is null && !friendly ? ComputeMonsterMaxEnergyShield(variety, level, baseLife, life, mods.Effects) : 0;
-        uint maximumEnergyShieldValue = owned is null ? hostileMaxEs : NativeEnergyShield(ownedMaximumEnergyShield);
-        uint energyShieldValue = maximumEnergyShieldValue == 0 ? 0
-            : owned is null ? maximumEnergyShieldValue
+        uint maximumEnergyShieldValue = !friendly ? ComputeMonsterMaxEnergyShield(variety, level, baseLife, life, mods.Effects)
+            : owned is null ? 0 : NativeEnergyShield(ownedMaximumEnergyShield);
+        uint energyShieldValue = !friendly ? maximumEnergyShieldValue
             : Math.Min(maximumEnergyShieldValue, NativeEnergyShield(ownedEnergyShield));
         if (maximumEnergyShieldValue > 0 && Stat.MaximumEnergyShield is var maximumEnergyShield)
             (stats ??= []).Add((maximumEnergyShield, (int)maximumEnergyShieldValue));
@@ -937,7 +944,7 @@ public static partial class Game
             }, emerge, waits);
             if (player.Area.Monsters.TryGetValue(id, out var added))
             {
-                if (owned is null && !friendly)
+                if (!friendly)
                 {
                     if (maximumEnergyShieldValue > 0) InitMonsterEnergyShield(player.Area, added, maximumEnergyShieldValue);
                     RegisterMonsterAuraCarrier(player.Area, added);
@@ -1185,11 +1192,14 @@ public static partial class Game
             WatchBuried(player);
     }
 
+    static bool MonsterImmobile(SpawnedMonster monster) =>
+        monster.Variety is { MovementSpeed: 0 } or { Immobile: true };
+
     static bool CanLeashReturn(Player player, uint id, SpawnedMonster m) =>
         m.Hostile && !m.Fleeing && m.SpawnAnchor != default
         && m.Rarity != MonsterRarity.Unique && !BossKits.IsCampaignBoss(m.Variety)
         && m.Variety is not { BossHealthBar: true }
-        && m.Variety is not { MovementSpeed: 0 } and not { Immobile: true }
+        && !MonsterImmobile(m)
         && !m.Scripted && !m.Invulnerable && !m.StageRunning && m.LifePhases is null
         && m.OwnerId is null && m.SummonerId is null && !player.Minions.Owns(id) && !m.TemporarilyAllied;
 
@@ -1498,7 +1508,7 @@ public static partial class Game
                 // Totems, statues, vines and the like (MovementSpeed 0) never walk: the estimate's minimum speed must not
                 // move them, so they get no chase. Neither does a type the client never walks (Pathfinding immobile),
                 // whatever its speed column says: the client would only hop it to each order's from cell.
-                bool still = m.Variety is { MovementSpeed: 0 } or { Immobile: true } || m.Walk.MovementBlocked(now);
+                bool still = MonsterImmobile(m) || m.Walk.MovementBlocked(now);
                 // The player's fighting minions attack his enemies near them; with none they follow him.
                 if ((player.Minions.Fights(id) || m.FightsForPlayers) && m.Attack is { } ma
                     && MinionTargetLocked(player, id, m, (mx, my), (px, py), now) is { } target)

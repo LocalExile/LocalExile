@@ -1258,13 +1258,11 @@ frozen, chilled, shocked, ignited, bleeding, poisoned, block, savage hit, life f
 `FlaskEnchantmentInjectorOnGuardSkillExpired` (`Used when you lose a Guard Skill Buff`), has spawn weight 0 in
 3.29.3b and is excluded; the bench has fifteen matching recipes and excludes it too.
 
-Enkindling and Instilling are separate enchantments: each replaces only its own type and preserves the other. Both
-remove Harvest/bench flask enchantments (GenerationType 3, family `FlaskEnchantment`) and other enchant-list mods; a
-legacy Harvest item therefore loses that enchantment while keeping unrelated implicits. CoE's `flaskEnchant` removes
-both types, so its engine does not model the coexistence the client shows; the local replacement scope follows the
-game data, wiki, PoB and the native client. The pools, weights and target class come from CoE beta and the extracted
-tables. See [the Enkindling comparison](../re/enkindling-coe.md) and
-[the Instilling comparison](../re/instilling-coe.md).
+Either orb replaces all existing entries in the enchant section before adding one new enchantment. This follows
+the replacement instruction on both `CurrencyItems` rows (1164 and 1165). Legacy Harvest/bench flask enchantments
+are replaced as well. Unrelated implicits stay. The 3.29.3b client check recorded in the
+[Enkindling comparison](../re/enkindling-coe.md) and [Instilling comparison](../re/instilling-coe.md) describes the
+previous LocalExile implementation, in which both lines could appear on the same flask.
 
 ### Orb of Fusing (2026-10-21, verified live)
 

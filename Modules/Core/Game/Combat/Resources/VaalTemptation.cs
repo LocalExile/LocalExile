@@ -75,7 +75,7 @@ public static partial class Game
             int Get(uint key) => stats.GetValueOrDefault(key);
             if (!DamageImmunities.From(Get).Contains(DamageType.Physical) && Get(Stat.BaseCannotBeDamaged) == 0)
             {
-                int damage = IncomingResourceDefences.TakenOverTime(raw, Get, ref state.DamageCarry,
+                int damage = PlayerTakenOverTime(player, raw, Get, ref state.DamageCarry,
                     IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct),
                     reductionPct: ChargeEffects.Reduction(Get).Physical, finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
                 int life = DamagePlayerNonChaosOverTime(player, DamageType.Physical, damage, now, Get);
