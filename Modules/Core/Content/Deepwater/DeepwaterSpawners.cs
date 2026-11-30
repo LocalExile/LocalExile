@@ -132,7 +132,8 @@ internal static class DeepwaterSpawners
         var placed = new List<string>();
         foreach (var cell in run.Board.Cells)
         {
-            if (cell.BiomeArea is null || random.Next(100) >= chance) continue;
+            // Kishara's Rest places no packs, and its whole arena counts as lit.
+            if (cell.BiomeArea is null || cell.Room is DeepwaterVelka.BarrierRoom or DeepwaterVelka.ArenaRoom || random.Next(100) >= chance) continue;
             var (kind, type) = types[random.Next(types.Length)];
             for (int t = 0; t < Tries; t++)
             {
