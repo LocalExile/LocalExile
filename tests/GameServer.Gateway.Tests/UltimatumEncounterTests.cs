@@ -16,6 +16,12 @@ public sealed class UltimatumEncounterTests
         UltimatumTables.LoadData();
         Assert.NotEmpty(UltimatumTables.Monsters);
         Assert.True(UltimatumTables.MonsterChoices.Count >= 10);
+        var runes = UltimatumTables.Choices.Where(m => UltimatumTables.LightningRune(m.Hash) is not null)
+            .OrderBy(m => m.Row).ToArray();
+        var offers = UltimatumTables.Offers([runes[2].Hash], seed: 21, wave: 3);
+        Assert.DoesNotContain(runes[0].Hash, offers);
+        Assert.DoesNotContain(runes[1].Hash, offers);
+        Assert.Contains(runes[3].Hash, offers);
         var reward = CharacterSaves.ToSaved(ItemCatalog.Create(Program.Items.Find("Metadata/Items/Currency/CurrencyRerollRare")!));
         var party = new UltimatumParty();
         Assert.True(party.Join("Alice", reward)); Assert.True(party.Join("Bob", reward)); Assert.True(party.Join("Cara", reward));

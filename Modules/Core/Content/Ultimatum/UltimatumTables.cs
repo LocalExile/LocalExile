@@ -99,10 +99,16 @@ public static class UltimatumTables
 
     public static IReadOnlyList<ushort> Offers(IReadOnlyList<ushort> active, int seed, int wave)
     {
-        var used = active.ToHashSet();
+        var used = new HashSet<int>();
+        foreach (ushort hash in active)
+        {
+            var tier = Find(hash);
+            while (tier is not null && used.Add(tier.Row))
+                tier = tier.Previous is int previous ? Modifiers[previous] : null;
+        }
         var rng = new Random(unchecked(seed ^ wave * 0x554c5449));
-        return [.. Choices.Where(m => !used.Contains(m.Hash)
-                && (m.Previous is null || Modifiers.Any(previous => previous.Row == m.Previous && used.Contains(previous.Hash))))
+        return [.. Choices.Where(m => !used.Contains(m.Row)
+                && (m.Previous is null || used.Contains(m.Previous.Value)))
             .OrderBy(_ => rng.Next()).Take(3).Select(m => m.Hash)];
     }
 }
