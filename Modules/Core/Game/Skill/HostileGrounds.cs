@@ -60,6 +60,8 @@ public static partial class Game
         {
             if (player.Closed || player.LeavingArea) return null;
             double now = AreaTime(player);
+            if (player.Area.Monsters.TryGetValue(owner, out var source) && MonsterDamageSuppressed(source, now))
+                stats = stats.Where(s => !GroundDamageStat(s.Key)).ToDictionary();
             uint ground = player.TakeObjectId();
             bool drawn = kind.Art.Length > 0;
             player.MonsterPlaced.Grounds[ground] = new(ground, owner, kind.BuffRow, stats, at, radius, now + seconds, player.Layout, drawn);
@@ -148,5 +150,7 @@ public static partial class Game
 
     // A ground's strength: its damage a minute of every type (the grounds of one kind name one type).
     static long Strength(MonsterPlacedObjects.Ground ground) =>
-        ground.Stats.Where(s => Stats.Name(s.Key).EndsWith("_damage_taken_per_minute", StringComparison.Ordinal)).Sum(s => (long)s.Value);
+        ground.Stats.Where(s => GroundDamageStat(s.Key)).Sum(s => (long)s.Value);
+
+    static bool GroundDamageStat(uint stat) => Stats.Name(stat).EndsWith("_damage_taken_per_minute", StringComparison.Ordinal);
 }

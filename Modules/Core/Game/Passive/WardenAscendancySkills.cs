@@ -39,6 +39,7 @@ public static partial class Game
         public bool Active;
         public ushort SkillId;
         public int Stacks;
+        public int StacksBeforeHit;
         public int MaxStacks = DefaultMaxBarkskinStacks;
         public int PhysicalAttackTakenPerStack = -60;
         public int EvadeMorePerMissingStack = 4;
@@ -65,6 +66,8 @@ public static partial class Game
         public bool UnboundActive;
         public double UnboundUntil;
         public ushort SkillId;
+        internal int CooldownKey;
+        internal int CooldownVersion = -1;
         public readonly double[] AilmentReadyAt = new double[7];
 
         public int PassivesCount = -1;
@@ -141,6 +144,7 @@ public static partial class Game
         state.Active = true;
         state.SkillId = skillId;
         state.Stacks = 0;
+        state.StacksBeforeHit = 0;
         state.NextGainAt = now + BarkskinGainIntervalSeconds;
         PresentBarkskinBuffsLocked(player, state);
         MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -179,6 +183,7 @@ public static partial class Game
 
         int next = Math.Max(0, state.Stacks - lose);
         if (next == state.Stacks) return;
+        state.StacksBeforeHit = next > 0 ? state.Stacks : 0;
         state.Stacks = next;
         state.NextGainAt = now + BarkskinGainIntervalSeconds;
         PresentBarkskinBuffsLocked(player, state);
@@ -211,7 +216,7 @@ public static partial class Game
             ]));
         if (stacks > 0)
             buffs.Set(player.Id, new(BarkskinStacksBuffRow, player.Id, state.SkillId,
-                Stacks: (ushort)Math.Clamp(stacks, 0, ushort.MaxValue)));
+                Stacks: (ushort)Math.Clamp(stacks, 0, ushort.MaxValue), List: [(uint)state.StacksBeforeHit]));
         else
             buffs.Clear(player.Id, BarkskinStacksBuffRow, player.Id);
     }
@@ -278,6 +283,11 @@ public static partial class Game
         bool changed = false;
         if (state.Stacks < state.MaxStacks && now >= state.NextGainAt)
         {
+            if (player.RecentEvents.LastWindow(EnemyAttackHit) is { } attack)
+            {
+                state.NextGainAt = Math.Max(state.NextGainAt, attack.Until);
+                if (now < state.NextGainAt) return false;
+            }
             int gained = 1 + (int)Math.Floor((now - state.NextGainAt) / BarkskinGainIntervalSeconds);
             state.Stacks = Math.Min(state.MaxStacks, state.Stacks + gained);
             state.NextGainAt = state.Stacks < state.MaxStacks
@@ -401,11 +411,12 @@ public static partial class Game
     public static bool RecordUnboundFuryIgniteLocked(Player player, double now) =>
         RecordUnboundFuryLocked(player, UnboundFuryAilment.Ignite, now);
 
-    static bool? HandleCastAilmentBearer(Player player, string? effectId, ushort skillId, (int X, int Y) to, Func<bool> current)
+    static bool? HandleCastAilmentBearer(Player player, string? effectId, ushort skillId)
     {
         if (effectId != AilmentBearerEffect) return null;
-        double now = AreaTime(player);
-        bool activated = ActivateUnboundAvatarLocked(player, skillId, now);
+        bool activated;
+        using (ProjectileMutation(player, advance: false))
+            activated = ActivateUnboundAvatarLocked(player, skillId, AreaTime(player));
         if (activated && !player.Closed && !player.LeavingArea)
             _ = SendCharacterStats(player, PlayerStatChange.Sources);
         return activated;
@@ -417,7 +428,7 @@ public static partial class Game
     /// </summary>
     public static bool ActivateUnboundAvatarLocked(Player player, ushort skillId, double now)
     {
-        if (player.PlayerLife == 0) return false;
+        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return false;
         var state = UnboundAvatarStates.GetOrCreateValue(player);
         if (!HasAilmentBearerGrant(player, state)) return false;
         if (state.UnboundActive && now < state.UnboundUntil) return false;
@@ -427,6 +438,8 @@ public static partial class Game
         state.SkillId = skillId;
         state.UnboundActive = true;
         state.UnboundUntil = now + state.DurationSeconds;
+        HoldSkillCooldownLocked(player, skillId, SkillsFor(player).EffectRow(AilmentBearerEffect), now,
+            out state.CooldownKey, out state.CooldownVersion);
         PresentUnboundBuffsLocked(player, state, now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         RecomputePoolsAndSpeed(player);
@@ -437,6 +450,8 @@ public static partial class Game
     {
         state.UnboundActive = false;
         state.UnboundUntil = 0;
+        ResumeSkillCooldownLocked(player, state.CooldownKey, state.CooldownVersion, now);
+        state.CooldownVersion = -1;
         PresentUnboundBuffsLocked(player, state, now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         RecomputePoolsAndSpeed(player);
@@ -544,7 +559,7 @@ public static partial class Game
         }
         if (state.UnboundActive && now >= state.UnboundUntil)
         {
-            EndUnboundAvatarLocked(player, state, now);
+            EndUnboundAvatarLocked(player, state, state.UnboundUntil);
             return true;
         }
         PresentUnboundBuffsLocked(player, state, now);
@@ -564,6 +579,8 @@ public static partial class Game
         }
         if (UnboundAvatarStates.TryGetValue(player, out var unbound))
         {
+            using var mutation = ProjectileMutation(player, advance: false);
+            ResumeSkillCooldownLocked(player, unbound.CooldownKey, unbound.CooldownVersion, AreaTime(player));
             if (player.Area is not null)
             {
                 player.Area.Buffs.Clear(player.Id, UnboundBuffRow, player.Id);

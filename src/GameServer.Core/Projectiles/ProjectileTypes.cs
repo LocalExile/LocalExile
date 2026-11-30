@@ -101,6 +101,7 @@ public sealed record ProjectileSplitFormRecipe(double SpeedMultiplier, int Pierc
 {
     public string? Metadata { get; init; }
     public bool PreservePierce { get; init; }
+    public bool HidePredictedVisual { get; init; }
     public int? ContactCells { get; init; }
     public ProjectileAreaRecipe? EndArea { get; init; }
 }

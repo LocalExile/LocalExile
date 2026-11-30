@@ -89,6 +89,7 @@ public static partial class Game
         {
             if (monster.Impale.Stacks == 0 || Dist(position, center) > collection) continue;
             var (count, reflected) = monster.Impale.Consume(now);
+            if (count > 0) NotifyMonsterImpaleChanged(player, monster);
             removed += count;
             if (reflected > 0) blasts.Add((position, reflected * more));
         }

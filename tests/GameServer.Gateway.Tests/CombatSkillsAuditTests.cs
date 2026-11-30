@@ -8,6 +8,45 @@ namespace GameServer.Gateway.Tests;
 public sealed class CombatSkillsAuditTests
 {
     [Fact]
+    public async Task Dark_Effigy_takes_enemy_hazard_hits_and_transfers_beam_hits_back_to_the_player()
+    {
+        var clock = new StepClock();
+        using var f = new TriggeredSummonTests.Fixture(clock);
+        var player = f.Player;
+        player.Character.DescendancyRow = 2;
+        player.Character.DescendancyNodes = [45727];
+        player.MarkStatsDirty(StatInput.Passives);
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(f.Lifetime, clock);
+        try
+        {
+            var skill = Game.GemSkillEffects(player).Single(g => Game.SkillsFor(player).EffectId(g.Effect) == "SummonDarkEffigy");
+            Assert.True(Game.TryBeginSkillCooldownUse(player, skill.Id, skill.Effect, Game.CooldownForSkill(player, skill.Id),
+                instant: false, () => { }, out var ticket));
+            Assert.True(await Game.CastGemSkill(player, skill.Id, (100, 100), (120, 100), cooldownUse: ticket));
+            var effigy = Assert.Single(player.Area.Monsters.Values);
+            uint life = player.PlayerLife, effigyLife = effigy.Life;
+            // The caster is outside the beam's 120-cell reach. Only the effigy stands in its path.
+            var enemy = new SpawnedMonster("Piety", new(232, 100, 0), 0, 0, 1000) { ObjectId = 901, Hostile = true };
+            player.Area.Monsters[901] = enemy;
+            var beam = new MonsterAttack(0, 1, 120, DamagePacket.Of(DamageType.Physical, 10, 10)) { Secondary = true };
+            await Game.RunPietyBeam(player, 901, enemy, beam, enemy.ActionGeneration, 1, clock.At, .3,
+                (232, 100), (120, 100));
+            Assert.Equal(life - 20u, player.PlayerLife);
+            Assert.Equal(effigyLife, effigy.Life);
+
+            Assert.True(Game.TrySyntheticEnemyHit(player, DamageType.Physical, 100, block: false, spell: true, suppress: false, out var hit));
+            Assert.True(hit.Damage > 0);
+            Assert.Equal(life - 20u, player.PlayerLife);
+            Assert.Equal(effigyLife - (uint)hit.Damage, effigy.Life);
+            Assert.Equal(100, Game.DamagePlayerHitTyped(player, 100, 0, 0, clock.At, new Dictionary<uint, int>(),
+                DamagePacket.Of(DamageType.Physical, 100, 100)));
+            Assert.Equal(effigyLife - (uint)hit.Damage, effigy.Life);
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+    }
+
+    [Fact]
     public async Task Flicker_Strike_is_single_target_caps_on_hit_frenzy_per_use_gates_targeted_clicks_and_splashes_overlap()
     {
         var clock = new StepClock();

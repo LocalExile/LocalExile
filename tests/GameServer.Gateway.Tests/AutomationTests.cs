@@ -30,6 +30,39 @@ public sealed class AutomationTests
     }
 
     [Fact]
+    public async Task Tide_Caller_triggers_on_elemental_aura_activation_only()
+    {
+        var clock = new ManualClock(10);
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.ProjectileRuntimeState = fixture.Session;
+        player.Character.DescendancyNodes.Add(17080); // Tide Caller
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        try
+        {
+            fixture.Equip(("Anger", 1));
+            var skills = Game.GemSkillEffects(player);
+            var anger = skills.Single(g => Program.Skills.EffectId(g.Effect) == "Anger");
+            var torrent = skills.Single(g => Program.Skills.EffectId(g.Effect) == "BrineTorrent");
+            Assert.True(await ManualCastInstant(player, anger.Id, (100, 100)));
+            Assert.Equal(torrent.Id, player.CooldownSources[torrent.Effect]);
+            int key = Game.CooldownKey(player, torrent.Effect, torrent.Id);
+            var cooldown = player.SingleUseCooldowns[key];
+            int version = cooldown.UseVersion;
+            clock.At = player.SkillReadyAt[key] + 10;
+            Assert.True(await ManualCastInstant(player, anger.Id, (100, 100)));
+            Assert.False(player.Auras.ContainsKey(anger.Id));
+            Assert.Equal(version, cooldown.UseVersion);
+        }
+        finally
+        {
+            clock.Release();
+            Game.AreaUpdateContext.Value = previous;
+        }
+    }
+
+    [Fact]
     public async Task Standalone_instant_spells_work_manually_with_retail_mechanics()
     {
         var clock = new ManualClock(10);
@@ -87,7 +120,13 @@ public sealed class AutomationTests
             // Cannot cast Withering Step while already Elusive.
             Assert.False(await ManualCastInstant(player, step.Id, origin));
             // Casting another skill ends Withering Step and removes Elusive.
-            Assert.True(await ManualCastInstant(player, bloodRage.Id, origin));
+            // The fixture has no area frame. Publish queued stat snapshots after Blood Rage finishes applying its stats.
+            await Drain(fixture.Session);
+            var applied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            fixture.Session.Enqueue(() => applied.Task);
+            try { Assert.True(await ManualCastInstant(player, bloodRage.Id, origin)); }
+            finally { applied.SetResult(); }
+            await Drain(fixture.Session);
             Assert.Null(player.Area.Buffs.Get(player.Id, Game.WitheringStepBuffRow, player.Id));
             Assert.Null(player.Area.Buffs.Get(player.Id, Game.ElusiveBuffRow, player.Id));
             Assert.Equal(0, Game.ElusiveOf(player).Effect(clock.At));
@@ -161,6 +200,22 @@ public sealed class AutomationTests
             // 5. Plague Bearer: Off -> Incubating (-20% poison damage while storing), stores 40% of poison damage up to cap,
             // toggling switches to Infecting which drains stored plague to deal chaos DoT and returns to Incubating at 0.
             fixture.Equip(("Plague Bearer", 1));
+            player.Character.DescendancyNodes.Add(58281); // Blood Hunt
+            player.MarkStatsDirty(StatInput.Passives);
+            var zombie = Game.Monsters.Find("Metadata/Monsters/Zombies/Zombie")!;
+            player.Area.Monsters[804] = new("corpse", new(108, 100, 0), 0, 0, 1000)
+                { Variety = zombie, Dead = true, Life = 0 };
+            var ravenous = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "Ravenous");
+            var castClock = new GlacialHammerTests.Clock { At = clock.At };
+            Game.AreaUpdateContext.Value = new(fixture.Lifetime, castClock);
+            Assert.True(Game.TryBeginSkillCooldownUse(player, ravenous.Id, ravenous.Effect,
+                Game.CooldownForSkill(player, ravenous.Id), instant: false, () => { }, out var ticket));
+            Assert.True(await Game.CastGemSkill(player, ravenous.Id, origin, (108, 100), 804, cooldownUse: ticket));
+            clock.At = castClock.At;
+            Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+            Assert.False(player.Area.Monsters.ContainsKey(804));
+            Assert.True(player.Area.Buffs.HasRow(player.Id, 2346));
+            Assert.Equal(15, Game.WithPassiveGrantedSkillStats(player, []).GetValueOrDefault(Stat.DamagePlusPctFinalVsUndeadCorpseType));
             var plague = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "PlagueBearer");
             player.PlayerMana = 1000;
             Assert.True(await ManualCastInstant(player, plague.Id, origin));
@@ -178,6 +233,8 @@ public sealed class AutomationTests
             // Toggle to Infecting -> deals chaos DoT to nearby monster and drains back to Incubating.
             var pbTarget = new SpawnedMonster("plague dummy", new(108, 100, 0), 0, 0, 50_000);
             player.Area.Monsters[803] = pbTarget;
+            var undeadTarget = new SpawnedMonster("undead dummy", new(108, 100, 0), 0, 0, 50_000) { Variety = zombie };
+            player.Area.Monsters[805] = undeadTarget;
             Assert.True(await ManualCastInstant(player, plague.Id, origin));
             Assert.Equal(Game.PlagueBearerMode.Infecting, Game.PlagueBearerStatus(player).Mode);
             uint pbLifeBefore = pbTarget.Life;
@@ -187,8 +244,12 @@ public sealed class AutomationTests
                 await Game.TickInstantBuffSkills(player, clock.At);
             }
             Assert.True(pbTarget.Life < pbLifeBefore);
+            Assert.Equal(pbTarget.Life, undeadTarget.Life);
             Assert.Equal(Game.PlagueBearerMode.Incubating, Game.PlagueBearerStatus(player).Mode);
             Assert.Equal(0, Game.PlagueBearerStatus(player).Stored);
+            player.PlayerLife = 0;
+            await Game.PlayerDied(player, "test death");
+            Assert.Equal(0, Game.WithPassiveGrantedSkillStats(player, []).GetValueOrDefault(Stat.DamagePlusPctFinalVsUndeadCorpseType));
             await Drain(fixture.Session);
         }
         finally
