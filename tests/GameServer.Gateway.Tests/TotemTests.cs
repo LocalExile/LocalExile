@@ -261,6 +261,38 @@ public sealed class TotemTests
     }
 
     [Fact]
+    public void Decoy_totem_incoming_hits_respect_the_native_monster_skill_cannot_crit_stat()
+    {
+        using var f = new AnimatedAdmissionTests.Fixture();
+        var player = f.Player;
+        const int rhoaShieldCharge = 222;
+        var attacker = new SpawnedMonster("rhoa", new(110, 100, 8), 100, 2, 100)
+        {
+            Level = 10,
+            Hostile = true,
+        };
+        var attack = new MonsterAttack(0x3188, 1, 8, DamagePacket.Of(DamageType.Physical, 100, 100));
+
+        uint DamageFrom(MonsterAttack hit, bool forceCriticalRoll)
+        {
+            player.IncomingHitRandom = new CriticalRoll(forceCriticalRoll);
+            var totem = new TotemState.Totem(0x3000, 1, (100, 100), 100, double.PositiveInfinity, null);
+            Assert.True(Game.DecoyTakeHitLocked(player, totem, attacker, hit, Game.AreaTime(player), 1));
+            return totem.MaxLife - totem.Life;
+        }
+
+        uint ordinaryDamage = DamageFrom(attack, forceCriticalRoll: false);
+        Assert.True(ordinaryDamage > 0);
+        Assert.True(DamageFrom(attack, forceCriticalRoll: true) > ordinaryDamage);
+        Assert.Equal(ordinaryDamage, DamageFrom(attack with { Effect = rhoaShieldCharge }, forceCriticalRoll: true));
+    }
+
+    sealed class CriticalRoll(bool forceCriticalRoll) : Random
+    {
+        public override int Next(int maxValue) => forceCriticalRoll ? 0 : maxValue - 1;
+    }
+
+    [Fact]
     public async Task A_placed_totem_is_listed_in_the_owners_minion_roster_until_it_dies()
     {
         using var f = new AnimatedAdmissionTests.Fixture();
