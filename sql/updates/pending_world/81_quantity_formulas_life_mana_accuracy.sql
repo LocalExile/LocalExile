@@ -32,3 +32,13 @@ INSERT INTO fx_quantities (id, unit, formula, expression, takes, built, origin, 
 ('maximum_resistance', '%', 'table', 'min(90, 75 + bonus)', 'code; bonus (+#% to maximum resistance of that element)', 1, 'CharacterStats.cs', 'Each elemental and the chaos maximum resistance: 75 and its bonus, at most 90.'),
 ('maximum_block_chance', '%', 'table', 'min(90, 75 + bonus)', 'code; bonus (+#% to maximum chance to block attacks)', 1, 'CharacterStats.cs', 'Maximum chance to block attack damage, before Versatile Combatant.'),
 ('maximum_spell_block_chance', '%', 'table', 'min(90, 75 + bonus)', 'code; bonus (+#% to maximum chance to block spells)', 1, 'CharacterStats.cs', 'Maximum chance to block spell damage, before Versatile Combatant.');
+
+-- Three formulas worked out on every hit (the damage model's hooks: QuantityHooks.cs); measured equal to the code on a
+-- million random cases each.
+UPDATE fx_quantities SET unit = 'permyriad', formula = 'table', expression = 'round(clamp(base * (100 + increased) / 100, 0, 10000))',
+  takes = 'code; base (the skill''s or weapon''s chance, permyriad), increased (%)', origin = 'DamageModel.cs',
+  note = 'A hit''s critical strike chance, permyriad: at most 100%.'
+WHERE id = 'critical_strike_chance';
+INSERT INTO fx_quantities (id, unit, formula, expression, takes, built, origin, note) VALUES
+('hit_chance', '%', 'table', 'accuracy <= 0 ? 5 : clamp(floor(accuracy / (accuracy + pow(max(0, evasion) / 5, 0.9)) * 125 + 0.5), 5, 100)', 'code; evasion (the defender''s rating), accuracy (the attacker''s rating)', 1, 'DamageModel.cs', 'An attack''s chance to hit, at least 5%, at most 100% (Path of Building''s hitChance).'),
+('armour_damage_reduction', '%', 'table', 'armour <= 0 || damage <= 0 ? 0 : clamp(floor(armour / (armour + damage * 5) * 100 + 0.5), 0, 90)', 'code; armour (the defender''s rating), damage (the hit''s physical damage)', 1, 'DamageModel.cs', 'Physical damage reduction from armour against one hit, at most 90%.');

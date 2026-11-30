@@ -41,9 +41,21 @@ public static class DamageModel
 
     /// <summary>A hit's integer permyriad critical chance. Nonnegative midpoints round half up, shared by
     /// attack and spell rolls and panels. Keep the complete signed source sum until this final calculation.</summary>
-    public static int CriticalStrikeChancePerMyriad(int basePerMyriad, long increasedPct) =>
-        (int)decimal.Round(Math.Clamp(basePerMyriad * (100m + increasedPct) / 100m, 0m, 10_000m),
+    public static int CriticalStrikeChancePerMyriad(int basePerMyriad, long increasedPct)
+    {
+        int code = (int)decimal.Round(Math.Clamp(basePerMyriad * (100m + increasedPct) / 100m, 0m, 10_000m),
             0, MidpointRounding.AwayFromZero);
+        return CriticalChanceFormula is { } formula ? formula(basePerMyriad, increasedPct, code) : code;
+    }
+
+    // Hooks for formulas the game data holds (the Gateway's Quantities fills them while a formula is in force): each
+    // takes the inputs and the value the code worked out, and gives the quantity. Null: the code's own value.
+    /// <summary>(base permyriad, increased %, code) → critical chance permyriad.</summary>
+    public static Func<int, long, int, int>? CriticalChanceFormula;
+    /// <summary>(evasion, accuracy, code) → chance to hit %.</summary>
+    public static Func<int, int, int, int>? HitChanceFormula;
+    /// <summary>(armour, damage, code) → physical damage reduction %.</summary>
+    public static Func<int, int, int, int>? ArmourReductionFormula;
 
     /// <summary>The same critical chance expressed as a percentage for diagnostics and chance-based consumers.</summary>
     public static double CriticalStrikeChance(int basePerMyriad, long increasedPct) =>
@@ -164,9 +176,14 @@ public static class DamageModel
     /// </summary>
     public static int AccuracyHitChance(int evasion, int accuracy)
     {
-        if (accuracy <= 0) return 5;
-        double raw = accuracy / (accuracy + Math.Pow(Math.Max(0, evasion) / 5.0, 0.9)) * 125;
-        return Math.Clamp((int)Math.Floor(raw + 0.5), 5, 100);
+        int code;
+        if (accuracy <= 0) code = 5;
+        else
+        {
+            double raw = accuracy / (accuracy + Math.Pow(Math.Max(0, evasion) / 5.0, 0.9)) * 125;
+            code = Math.Clamp((int)Math.Floor(raw + 0.5), 5, 100);
+        }
+        return HitChanceFormula is { } formula ? formula(evasion, accuracy, code) : code;
     }
 
     /// <summary>Whether an attack hits; <paramref name="roll"/> is 0..99, and the chance is at least 5%.</summary>
@@ -183,9 +200,14 @@ public static class DamageModel
     /// </summary>
     public static int ArmourReduction(int armour, int damage)
     {
-        if (armour <= 0 || damage <= 0) return 0;
-        double reduction = armour / (armour + damage * 5.0) * 100;
-        return Math.Clamp((int)Math.Floor(reduction + 0.5), 0, DamageReductionCap);
+        int code;
+        if (armour <= 0 || damage <= 0) code = 0;
+        else
+        {
+            double reduction = armour / (armour + damage * 5.0) * 100;
+            code = Math.Clamp((int)Math.Floor(reduction + 0.5), 0, DamageReductionCap);
+        }
+        return ArmourReductionFormula is { } formula ? formula(armour, damage, code) : code;
     }
 
     /// <summary>The physical hit left after armour, rounded to the nearest point.</summary>

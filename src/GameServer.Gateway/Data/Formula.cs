@@ -10,30 +10,66 @@ using System.Globalization;
 /// </summary>
 public sealed class Formula
 {
-    readonly Func<decimal[], decimal> run;
+    readonly Func<decimal[], decimal>? run;
+    readonly Func<double[], double>? runDouble;
 
     public string Text { get; }
     /// <summary>The names the formula reads, in the order <see cref="Run"/> takes their values.</summary>
     public IReadOnlyList<string> Names { get; }
 
-    Formula(string text, IReadOnlyList<string> names, Func<decimal[], decimal> run) { Text = text; Names = names; this.run = run; }
+    Formula(string text, IReadOnlyList<string> names, Func<decimal[], decimal>? run, Func<double[], double>? runDouble)
+    { Text = text; Names = names; this.run = run; this.runDouble = runDouble; }
+
+    /// <summary>Whether it was compiled for doubles (<see cref="RunDouble"/>) rather than decimals.</summary>
+    public bool IsDouble => runDouble is not null;
 
     /// <summary>Works it out; <paramref name="values"/> in the order of the names the formula was compiled with.</summary>
-    public decimal Run(decimal[] values) => run(values);
+    public decimal Run(decimal[] values) => run is not null ? run(values) : (decimal)runDouble!([.. values.Select(v => (double)v)]);
 
-    /// <summary>Compiles <paramref name="text"/> for the inputs <paramref name="names"/>; throws a FormatException that
-    /// says what is wrong and where.</summary>
-    public static Formula Compile(string text, IReadOnlyList<string> names)
+    /// <summary>The same in doubles, for a formula compiled with <c>inDoubles</c> (a site whose code works in doubles
+    /// and runs on every hit).</summary>
+    public double RunDouble(double[] values) => runDouble is not null ? runDouble(values) : (double)run!([.. values.Select(v => (decimal)v)]);
+
+    /// <summary>Compiles <paramref name="text"/> for the inputs <paramref name="names"/> to a delegate (an expression
+    /// tree: fast enough for a formula worked out on every hit); throws a FormatException that says what is wrong and
+    /// where.</summary>
+    public static Formula Compile(string text, IReadOnlyList<string> names, bool inDoubles = false)
     {
-        var parser = new Parser(text, names);
+        var num = inDoubles ? typeof(double) : typeof(decimal);
+        var input = System.Linq.Expressions.Expression.Parameter(num.MakeArrayType(), "v");
+        var parser = new Parser(text, names, input, num);
         var body = parser.Expression();
         parser.End();
-        return new(text, names, body);
+        return inDoubles
+            ? new(text, names, null, System.Linq.Expressions.Expression.Lambda<Func<double[], double>>(body, input).Compile())
+            : new(text, names, System.Linq.Expressions.Expression.Lambda<Func<decimal[], decimal>>(body, input).Compile(), null);
     }
 
-    sealed class Parser(string text, IReadOnlyList<string> names)
+    // Helpers the compiled formulas call.
+    static decimal Pow(decimal x, decimal n) => (decimal)Math.Pow((double)x, (double)n);
+    static decimal Divide(decimal a, decimal b) => b == 0 ? 0 : a / b;
+    static decimal Remainder(decimal a, decimal b) => b == 0 ? 0 : a % b;
+    static decimal Clamp(decimal x, decimal low, decimal high) => Math.Clamp(x, low, Math.Max(low, high));
+    static decimal RoundAway(decimal x) => decimal.Round(x, MidpointRounding.AwayFromZero);
+    static double Pow(double x, double n) => Math.Pow(x, n);
+    static double Divide(double a, double b) => b == 0 ? 0 : a / b;
+    static double Remainder(double a, double b) => b == 0 ? 0 : a % b;
+    static double Clamp(double x, double low, double high) => Math.Clamp(x, low, Math.Max(low, high));
+    static double RoundAway(double x) => Math.Round(x, MidpointRounding.AwayFromZero);
+    static decimal Floor(decimal x) => decimal.Floor(x);
+    static double Floor(double x) => Math.Floor(x);
+    static decimal Ceiling(decimal x) => decimal.Ceiling(x);
+    static double Ceiling(double x) => Math.Ceiling(x);
+    static decimal Truncate(decimal x) => decimal.Truncate(x);
+    static double Truncate(double x) => Math.Truncate(x);
+
+    sealed class Parser(string text, IReadOnlyList<string> names, System.Linq.Expressions.ParameterExpression input, Type num)
     {
         int at;
+        System.Linq.Expressions.ConstantExpression Constant(decimal value) =>
+            System.Linq.Expressions.Expression.Constant(num == typeof(double) ? (object)(double)value : value, num);
+        System.Linq.Expressions.ConstantExpression Zero => Constant(0m);
+        System.Linq.Expressions.ConstantExpression One => Constant(1m);
 
         void Skip() { while (at < text.Length && char.IsWhiteSpace(text[at])) at++; }
 
@@ -41,8 +77,8 @@ public sealed class Formula
         {
             Skip();
             if (string.CompareOrdinal(text, at, token, 0, token.Length) != 0) return false;
-            // "<" must not take the first sign of "<=", nor "=" of "==" ...
-            if (token.Length == 1 && at + 1 < text.Length && "<>=!&|".Contains(token[0]) && text[at + 1] == '=' && token[0] != '=') return false;
+            // "<" must not take the first sign of "<=", nor "!" of "!=" ...
+            if (token.Length == 1 && at + 1 < text.Length && "<>!".Contains(token[0]) && text[at + 1] == '=') return false;
             at += token.Length;
             return true;
         }
@@ -51,79 +87,84 @@ public sealed class Formula
 
         public void End() { Skip(); if (at != text.Length) throw Wrong("unexpected text"); }
 
-        public Func<decimal[], decimal> Expression()
+        System.Linq.Expressions.Expression Truth(System.Linq.Expressions.Expression x) => System.Linq.Expressions.Expression.NotEqual(x, Zero);
+        System.Linq.Expressions.Expression Number(System.Linq.Expressions.Expression test) => System.Linq.Expressions.Expression.Condition(test, One, Zero);
+        System.Linq.Expressions.Expression Call(string method, params System.Linq.Expressions.Expression[] args) =>
+            System.Linq.Expressions.Expression.Call(typeof(Formula).GetMethod(method, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static,
+                [.. args.Select(_ => num)])!, args);
+        System.Linq.Expressions.Expression Library(Type type, string method, params System.Linq.Expressions.Expression[] args) =>
+            System.Linq.Expressions.Expression.Call(type.GetMethod(method, [.. args.Select(_ => num)])!, args);
+
+        public System.Linq.Expressions.Expression Expression()
         {
             var condition = Or();
             if (!Take("?")) return condition;
             var yes = Expression();
             if (!Take(":")) throw Wrong("\":\" expected");
             var no = Expression();
-            return v => condition(v) != 0 ? yes(v) : no(v);
+            return System.Linq.Expressions.Expression.Condition(Truth(condition), yes, no);
         }
 
-        Func<decimal[], decimal> Or()
+        System.Linq.Expressions.Expression Or()
         {
             var left = And();
-            while (Take("||")) { var l = left; var r = And(); left = v => l(v) != 0 || r(v) != 0 ? 1 : 0; }
+            while (Take("||")) left = Number(System.Linq.Expressions.Expression.OrElse(Truth(left), Truth(And())));
             return left;
         }
 
-        Func<decimal[], decimal> And()
+        System.Linq.Expressions.Expression And()
         {
             var left = Compare();
-            while (Take("&&")) { var l = left; var r = Compare(); left = v => l(v) != 0 && r(v) != 0 ? 1 : 0; }
+            while (Take("&&")) left = Number(System.Linq.Expressions.Expression.AndAlso(Truth(left), Truth(Compare())));
             return left;
         }
 
-        Func<decimal[], decimal> Compare()
+        System.Linq.Expressions.Expression Compare()
         {
             var left = Sum();
             while (true)
             {
-                var l = left;
-                if (Take("<=")) { var r = Sum(); left = v => l(v) <= r(v) ? 1 : 0; }
-                else if (Take(">=")) { var r = Sum(); left = v => l(v) >= r(v) ? 1 : 0; }
-                else if (Take("==")) { var r = Sum(); left = v => l(v) == r(v) ? 1 : 0; }
-                else if (Take("!=")) { var r = Sum(); left = v => l(v) != r(v) ? 1 : 0; }
-                else if (Take("<")) { var r = Sum(); left = v => l(v) < r(v) ? 1 : 0; }
-                else if (Take(">")) { var r = Sum(); left = v => l(v) > r(v) ? 1 : 0; }
+                if (Take("<=")) left = Number(System.Linq.Expressions.Expression.LessThanOrEqual(left, Sum()));
+                else if (Take(">=")) left = Number(System.Linq.Expressions.Expression.GreaterThanOrEqual(left, Sum()));
+                else if (Take("==")) left = Number(System.Linq.Expressions.Expression.Equal(left, Sum()));
+                else if (Take("!=")) left = Number(System.Linq.Expressions.Expression.NotEqual(left, Sum()));
+                else if (Take("<")) left = Number(System.Linq.Expressions.Expression.LessThan(left, Sum()));
+                else if (Take(">")) left = Number(System.Linq.Expressions.Expression.GreaterThan(left, Sum()));
                 else return left;
             }
         }
 
-        Func<decimal[], decimal> Sum()
+        System.Linq.Expressions.Expression Sum()
         {
             var left = Product();
             while (true)
             {
-                var l = left;
-                if (Take("+")) { var r = Product(); left = v => l(v) + r(v); }
-                else if (Take("-")) { var r = Product(); left = v => l(v) - r(v); }
+                if (Take("+")) left = System.Linq.Expressions.Expression.Add(left, Product());
+                else if (Take("-")) left = System.Linq.Expressions.Expression.Subtract(left, Product());
                 else return left;
             }
         }
 
-        Func<decimal[], decimal> Product()
+        System.Linq.Expressions.Expression Product()
         {
             var left = Unary();
             while (true)
             {
-                var l = left;
-                if (Take("*")) { var r = Unary(); left = v => l(v) * r(v); }
-                else if (Take("/")) { var r = Unary(); left = v => r(v) is var d && d == 0 ? 0 : l(v) / d; }
-                else if (Take("%")) { var r = Unary(); left = v => r(v) is var d && d == 0 ? 0 : l(v) % d; }
+                if (Take("*")) left = System.Linq.Expressions.Expression.Multiply(left, Unary());
+                else if (Take("/")) left = Call(nameof(Divide), left, Unary());
+                else if (Take("%")) left = Call(nameof(Remainder), left, Unary());
                 else return left;
             }
         }
 
-        Func<decimal[], decimal> Unary()
+        System.Linq.Expressions.Expression Unary()
         {
-            if (Take("-")) { var x = Unary(); return v => -x(v); }
-            if (Take("!")) { var x = Unary(); return v => x(v) == 0 ? 1 : 0; }
+            if (Take("-")) return System.Linq.Expressions.Expression.Negate(Unary());
+            if (Take("!")) return Number(System.Linq.Expressions.Expression.Equal(Unary(), Zero));
             return Atom();
         }
 
-        Func<decimal[], decimal> Atom()
+        System.Linq.Expressions.Expression Atom()
         {
             Skip();
             if (Take("("))
@@ -136,45 +177,50 @@ public sealed class Formula
             {
                 int start = at;
                 while (at < text.Length && (char.IsDigit(text[at]) || text[at] == '.')) at++;
-                decimal number = decimal.Parse(text[start..at], CultureInfo.InvariantCulture);
-                return _ => number;
+                return Constant(decimal.Parse(text[start..at], CultureInfo.InvariantCulture));
             }
             if (at < text.Length && (char.IsLetter(text[at]) || text[at] == '_'))
             {
                 int start = at;
                 while (at < text.Length && (char.IsLetterOrDigit(text[at]) || text[at] is '_' or '.')) at++;
                 string name = text[start..at];
-                if (Take("(")) return Call(name);
+                if (Take("(")) return Function(name);
                 int index = -1;
                 for (int i = 0; i < names.Count; i++) if (names[i] == name) { index = i; break; }
                 if (index < 0) throw Wrong($"unknown name \"{name}\" (this quantity has: {string.Join(", ", names)})");
-                return v => v[index];
+                return System.Linq.Expressions.Expression.ArrayIndex(input, System.Linq.Expressions.Expression.Constant(index));
             }
             throw Wrong("a number, a name or \"(\" expected");
         }
 
-        Func<decimal[], decimal> Call(string function)
+        System.Linq.Expressions.Expression Function(string function)
         {
-            var args = new List<Func<decimal[], decimal>>();
+            var a = new List<System.Linq.Expressions.Expression>();
             if (!Take(")"))
             {
-                do args.Add(Expression()); while (Take(","));
+                do a.Add(Expression()); while (Take(","));
                 if (!Take(")")) throw Wrong("\")\" expected");
             }
-            Func<decimal[], decimal> Need(int count, Func<decimal[], decimal> made) =>
-                args.Count == count ? made : throw Wrong($"{function} takes {count} argument(s)");
-            var a = args;
+            System.Linq.Expressions.Expression Need(int count, Func<System.Linq.Expressions.Expression> made) =>
+                a.Count == count ? made() : throw Wrong($"{function} takes {count} argument(s)");
+            System.Linq.Expressions.Expression Fold(string method)
+            {
+                if (a.Count == 0) throw Wrong($"{function} takes at least one argument");
+                var folded = a[0];
+                for (int i = 1; i < a.Count; i++) folded = Library(typeof(Math), method, folded, a[i]);
+                return folded;
+            }
             return function switch
             {
-                "floor" => Need(1, v => decimal.Floor(a[0](v))),
-                "ceil" => Need(1, v => decimal.Ceiling(a[0](v))),
-                "trunc" => Need(1, v => decimal.Truncate(a[0](v))),
-                "round" => Need(1, v => decimal.Round(a[0](v), MidpointRounding.AwayFromZero)),
-                "abs" => Need(1, v => Math.Abs(a[0](v))),
-                "min" when a.Count >= 1 => v => { decimal m = a[0](v); for (int i = 1; i < a.Count; i++) m = Math.Min(m, a[i](v)); return m; },
-                "max" when a.Count >= 1 => v => { decimal m = a[0](v); for (int i = 1; i < a.Count; i++) m = Math.Max(m, a[i](v)); return m; },
-                "clamp" => Need(3, v => Math.Clamp(a[0](v), a[1](v), Math.Max(a[1](v), a[2](v)))),
-                "pow" => Need(2, v => (decimal)Math.Pow((double)a[0](v), (double)a[1](v))),
+                "floor" => Need(1, () => Call(nameof(Floor), a[0])),
+                "ceil" => Need(1, () => Call(nameof(Ceiling), a[0])),
+                "trunc" => Need(1, () => Call(nameof(Truncate), a[0])),
+                "round" => Need(1, () => Call(nameof(RoundAway), a[0])),
+                "abs" => Need(1, () => Library(typeof(Math), "Abs", a[0])),
+                "min" => Fold("Min"),
+                "max" => Fold("Max"),
+                "clamp" => Need(3, () => Call(nameof(Clamp), a[0], a[1], a[2])),
+                "pow" => Need(2, () => Call(nameof(Pow), a[0], a[1])),
                 _ => throw Wrong($"unknown function \"{function}\""),
             };
         }
@@ -191,7 +237,12 @@ public sealed class Formula
 public static class Quantities
 {
     /// <summary>Off: every quantity is the code's own value again.</summary>
-    public static volatile bool UseTable = true;
+    public static bool UseTable
+    {
+        get => _useTable;
+        set { _useTable = value; Changed?.Invoke(); }
+    }
+    static volatile bool _useTable = true;
 
     static Dictionary<string, string> _rows = new(StringComparer.Ordinal);
     static readonly Dictionary<string, string> _set = new(StringComparer.Ordinal);
@@ -200,6 +251,11 @@ public static class Quantities
     // Each quantity's compiled formula for the inputs its site hands over (one site per quantity, by the array).
     static volatile Dictionary<string, (IReadOnlyList<string> Names, Formula? Formula)> _compiled = new(StringComparer.Ordinal);
     static readonly object Gate = new();
+    [ThreadStatic] static decimal[][]? _buffers;
+    [ThreadStatic] static double[][]? _doubleBuffers;
+
+    /// <summary>Raised after the formulas in force change (a load, a mod's own): for sites that cache a hook.</summary>
+    public static event Action? Changed;
 
     static void Publish()
     {
@@ -207,6 +263,7 @@ public static class Quantities
         foreach (var (id, text) in _set) effective[id] = text;
         _effective = effective;
         _compiled = new(StringComparer.Ordinal);
+        Changed?.Invoke();
     }
 
     /// <summary>The table's formulas. Called when the game data loads.</summary>
@@ -232,13 +289,13 @@ public static class Quantities
 
     /// <summary>The compiled formula for <paramref name="id"/> with the inputs <paramref name="names"/> ("code" is
     /// added first), or null when it has none or it does not compile (that is said once in the log).</summary>
-    public static Formula? For(string id, IReadOnlyList<string> names)
+    public static Formula? For(string id, IReadOnlyList<string> names, bool inDoubles = false)
     {
         if (!UseTable || !_effective.TryGetValue(id, out var text)) return null;
         var compiled = _compiled;
-        if (compiled.TryGetValue(id, out var known) && ReferenceEquals(known.Names, names)) return known.Formula;
+        if (compiled.TryGetValue(id, out var known) && ReferenceEquals(known.Names, names) && known.Formula?.IsDouble != !inDoubles) return known.Formula;
         Formula? formula;
-        try { formula = Formula.Compile(text, ["code", .. names]); }
+        try { formula = Formula.Compile(text, ["code", .. names], inDoubles); }
         catch (FormatException ex) { Console.WriteLine($"[quantities] {id}: {ex.Message}; the code's own value is used"); formula = null; }
         lock (Gate)
             if (ReferenceEquals(compiled, _compiled))
@@ -246,12 +303,38 @@ public static class Quantities
         return formula;
     }
 
+    /// <summary>The same for a formula compiled in doubles: no buffer of decimals.</summary>
+    public static double RunDouble(Formula formula, double code, ReadOnlySpan<double> values)
+    {
+        var buffers = _doubleBuffers ??= new double[16][];
+        int size = values.Length + 1;
+        var all = size < buffers.Length ? buffers[size] ??= new double[size] : new double[size];
+        all[0] = code;
+        values.CopyTo(all.AsSpan(1));
+        return formula.RunDouble(all);
+    }
+
+    /// <summary>Works out a formula already in hand (a hook that keeps the compiled formula): "code" first, then
+    /// <paramref name="values"/>.</summary>
+    public static decimal Run(Formula formula, decimal code, ReadOnlySpan<decimal> values)
+    {
+        var buffers = _buffers ??= new decimal[16][];
+        int size = values.Length + 1;
+        var all = size < buffers.Length ? buffers[size] ??= new decimal[size] : new decimal[size];
+        all[0] = code;
+        values.CopyTo(all.AsSpan(1));
+        return formula.Run(all);
+    }
+
     /// <summary>The quantity: the formula's answer for these inputs, or <paramref name="code"/> when it has none.
     /// <paramref name="values"/> are in the order of <paramref name="names"/>.</summary>
     public static decimal Of(string id, decimal code, IReadOnlyList<string> names, ReadOnlySpan<decimal> values)
     {
         if (For(id, names) is not { } formula) return code;
-        var all = new decimal[values.Length + 1];
+        // One buffer per thread and size: a formula is worked out on every hit for some quantities.
+        var buffers = _buffers ??= new decimal[16][];
+        int size = values.Length + 1;
+        var all = size < buffers.Length ? buffers[size] ??= new decimal[size] : new decimal[size];
         all[0] = code;
         values.CopyTo(all.AsSpan(1));
         return formula.Run(all);
