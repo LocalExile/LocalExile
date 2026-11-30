@@ -50,6 +50,9 @@ public sealed partial class DeepwaterModule
     /// <summary>Seconds from the Bathysphere's opening (ready 1) to open (ready 2): the opening plays and it is targetable
     /// after 1.3 s (G: 1.5 s).</summary>
     const double PortalOpening = 1.5;
+    /// <summary>Seconds between the Bathysphere's closing (ready 0) and the entry's area change, so its close is seen
+    /// before the loading screen (G: the real game's beat is not in the data).</summary>
+    const double PortalClosing = 0.8;
 
     DeepwaterPlan? PlanOf(MapDevice.Run? run) => run is not null && _plans.TryGetValue(run, out var plan) ? plan : null;
 
@@ -148,7 +151,16 @@ public sealed partial class DeepwaterModule
         await SetQuestFlags(player, [DeepwaterConstants.EnterTheChart]);
         await Arm(module, player, state, plan, active.Item.Rarity);
         await DeepwaterSpeech.ClimbInCallout(player);
+        await EmbarkingLine(player);
     }
+
+    /// <summary>Vesper's word on a run's start once he is awake, after Valerie's line (G: the moment and the delay).</summary>
+    static Task EmbarkingLine(Player player) =>
+        DeepwaterUpgrades.VesperAwake(player)
+            ? DeepwaterSpeech.VesperEmbarking(player, DeepwaterProgression.VesperObject(player), EmbarkingLineDelayMs)
+            : Task.CompletedTask;
+
+    const uint EmbarkingLineDelayMs = 2500;
 
     // ---- op 0: a Voyage ----
 
@@ -223,6 +235,8 @@ public sealed partial class DeepwaterModule
             + (upgrades > 0 ? $", {upgrades} ship upgrades" : "")
             + (velkaArena ? ", Kishara's Rest -> Boss Arena (#30)" : ""));
         await Arm(module, player, state, plan, ItemRarity.Normal);
+        await DeepwaterSpeech.VoyageActivate(player);
+        await EmbarkingLine(player);
     }
 
     // ---- the Bathysphere ----
@@ -265,6 +279,18 @@ public sealed partial class DeepwaterModule
         if (state.Armed is not { } run || state.ArmedPlan is not { } plan) return;
         (state.Armed, state.ArmedPlan, state.PortalOpenAt) = (null, null, 0);
         await SetPortalReady(player, 0);
+        // A short beat for the close: nothing is taken yet, so a player gone meanwhile loses nothing (a Chart's chart goes
+        // back from 109 at the next entry, ReturnActive).
+        if (state.Portal != 0)
+        {
+            var instance = player.Instance;
+            await AreaDelay(player, PortalClosing);
+            if (player.Closed || player.LeavingArea || player.Instance != instance)
+            {
+                module.Log($"{plan.Owner}: left during the Bathysphere's close; the run is not entered");
+                return;
+            }
+        }
         if (plan.Voyage && !await TakeCharts(module, player, plan)) return;
         // The Chart's chart is in its run from here: a run left by a crash or a relog loses it (ReturnActive).
         if (!plan.Voyage) CharacterSaves.ChangeModuleData(plan.Owner, EnteredChartKey, _ => plan.ChartItem.ToString());
@@ -505,11 +531,13 @@ public sealed partial class DeepwaterModule
         if (state.Armed is null)
         {
             module.Log($"{modPlayer.Character} <= 0x0024 the deck's Bathysphere 0x{state.Portal:x}: no chart run is armed");
+            await DeepwaterLoot.EndAction(player);
             return true;
         }
         if (state.PortalOpenAt > 0)
         {
             module.Log($"{modPlayer.Character} <= 0x0024 the deck's Bathysphere 0x{state.Portal:x}: still opening");
+            await DeepwaterLoot.EndAction(player);
             return true;
         }
         if (!await WorldOf(player).WalkUpTo(state.PortalAt.X, state.PortalAt.Y, state.PortalReach, at)) return true;

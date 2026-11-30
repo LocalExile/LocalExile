@@ -320,7 +320,9 @@ public sealed partial class AccountStash
 
     /// <summary>Saves the stash's header (tabs, last tab, next item id, gold: small) and the items of the tabs that
     /// changed, in one transaction: a click in one tab writes that tab, not the whole stash.</summary>
-    void Persist(params int[] changedTabs) => Saves.Atomically(() =>
+    void Persist(params int[] changedTabs) => Persist(false, changedTabs);
+
+    void Persist(bool onlyGold, params int[] changedTabs) => Saves.Atomically(() =>
     {
         if (_stale) throw new InvalidOperationException($"stash of {_account}: changed on a copy dropped after a failed save");
         // A failed save leaves this copy ahead of the database: drop it, the next use loads the stash as saved.
@@ -334,6 +336,8 @@ public sealed partial class AccountStash
         List<(int Tab, List<CharacterSaves.SavedPlacement> Items)> tabs;
         lock (_lock)
         {
+            if (onlyGold && !_itemsInHeader && !_publicTabsDirty && !_itemNotesDirty &&
+                Saves.TryPutPinnedStashGold(_account, this, _gold, _nextItemId)) return;
             if (_publicTabsDirty)
             {
                 var publicTabs = Enumerable.Range(0, _tabs.Count).Where(i => _tabs[i].Saved.Public).ToList();
@@ -358,7 +362,7 @@ public sealed partial class AccountStash
                 _tabs[i].Items.Select(it => new CharacterSaves.SavedPlacement(it.Id, it.X, it.Y, CharacterSaves.ToSaved(it.Item, _mods))).ToList()))];
             _itemsInHeader = false;   // a rollback drops this whole copy
         }
-        Saves.PutStash(_account, header);
+        Saves.PutStash(_account, header, this);
         foreach (var (tab, items) in tabs) Saves.PutStashTab(_account, tab, items);
     });
 
@@ -479,7 +483,7 @@ public sealed partial class AccountStash
     {
         uint gold;
         lock (_lock) gold = _gold = (uint)Math.Clamp(_gold + delta, 0, uint.MaxValue);
-        Persist();
+        Persist(onlyGold: true);
         return gold;
     }
 
@@ -493,7 +497,7 @@ public sealed partial class AccountStash
             if (cost < 0 || cost > _gold) return null;
             gold = _gold -= (uint)cost;
         }
-        if (cost > 0) Persist();
+        if (cost > 0) Persist(onlyGold: true);
         return gold;
     }
 
