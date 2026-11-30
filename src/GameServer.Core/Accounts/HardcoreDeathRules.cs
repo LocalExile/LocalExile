@@ -5,6 +5,7 @@ namespace GameServer.Core.Accounts;
 public static class HardcoreDeathRules
 {
     public const string VoidLeague = "Void";
+    public const string PendingDeathKey = "hardcore.dead";
 
     public static bool CanEnter(Character character) =>
         character.HardcoreDeath?.PermanentlyDead != true &&

@@ -83,7 +83,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   columns: `character_saves` and its tables, `stash_saves` with its tab headers, and `items`/`item_mods` for every item
   (`SaveRows`); the first Gateway start moves the JSON saves over after a copy, reading each one back before it commits.
   The move was checked on a copy of a real save (a character and a 211-tab stash), not yet played on.
-  Every item, stash, gold, passive, quest flag and waypoint change is saved at once in a transaction.
+  Solo saves stay buffered in an active area. Trades and Hardcore deaths also commit earlier personal stash changes.
   Stash moves, purchases, sales, currency used on items, gold respec, the map device and character deletion save all
   their parts in one transaction or none; a failed save rolls back, reloads what it changed and closes the connection.
   Experience and kill flask refills are saved every 5 s, at a level-up and at disconnect.
