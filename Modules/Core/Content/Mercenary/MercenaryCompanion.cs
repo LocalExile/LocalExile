@@ -2185,9 +2185,10 @@ public sealed partial class MercenaryModule
             EndAreaReasons = scaledProj.Lobbed
                 ? new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing, ProjectileEndReason.Terrain } : null,
         };
-        Func<uint, int> modGet = scaledProj.Lobbed
-            ? stat => stat == Stat.ProjectileDistanceOverride ? 0 : Get(stat)
-            : Get;
+        // baseProj.Count already holds the skill's own additional projectiles (BossKits.ArtShot).
+        int modGet(uint stat) => scaledProj.Lobbed && stat == Stat.ProjectileDistanceOverride ? 0
+            : stat == Stat.NumberOfAdditionalProjectiles ? Get(stat) - (skillStats?.GetValueOrDefault(stat) ?? 0)
+            : Get(stat);
         var profile = GatewayProjectileModifiers.Resolve(baseProfile, modGet, attack: !attack.Spell, arrows: isBow);
         int count = Math.Clamp(Math.Max(1, profile.Count), 1, 24);
         double spread = off.ProjectilesNova ? Math.Tau
