@@ -231,7 +231,7 @@ public static partial class Game
             {
                 chilledAny = true;
                 InflictedLocked(player, monster, monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
-                    .3, now, _ => 0, n => monster.Mods.Effects[n], stated: 10));
+                    .3, now, _ => 0, n => monster.Mods.Effects[n], stated: 10), countAsInflicted: false);
             }
             if (state.SetProfane(id, inProfane, aliveMonster, now, () => 1) is { } profane)
             {

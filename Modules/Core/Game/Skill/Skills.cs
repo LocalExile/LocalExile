@@ -528,9 +528,15 @@ public static partial class Game
             // (0x141b3860a) and without it died on their first tick, so none was drawn.
             if (Stat.BaseSkillEffectDuration is var baseDurationKey && own.GetValueOrDefault(baseDurationKey) > 0
                 && Stat.SkillEffectDuration is var durationKey)
-                stats[durationKey] = (int)Math.Round(1000 * SkillDurationModifiers.Seconds(own[baseDurationKey],
+            {
+                int baseDuration = effectId == IcestormEffect
+                    ? IcestormBaseDuration(own[baseDurationKey], playerStats.GetValueOrDefault(Stat.Intelligence),
+                        own.GetValueOrDefault(Stat.SkillEffectDurationPer100Int))
+                    : own[baseDurationKey];
+                stats[durationKey] = (int)Math.Round(1000 * SkillDurationModifiers.Seconds(baseDuration,
                     name => playerStats.GetValueOrDefault(name),
                     name => own.GetValueOrDefault(name), DurationKinds(player, effect)));
+            }
             if (TraumaBaseDurationMs(own) is int traumaBaseMs and > 0)
                 stats[Stat.TraumaDurationMs] = (int)Math.Round(1000 * SkillDurationModifiers.Seconds(traumaBaseMs,
                     name => playerStats.GetValueOrDefault(name),

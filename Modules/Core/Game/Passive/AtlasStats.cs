@@ -29,7 +29,10 @@ public static class AtlasStats
     /// display_notable_atlas_passives_grant_nothing, Small nodes nothing under display_small_…; a Small node's values are
     /// scaled by small_atlas_passive_effect_+% (plus map_atlas_extra_content_small_node_effect_+% for Extra Content),
     /// truncated; map_pack_size_+%_per_atlas_notable_passive_allocated adds pack size per allocated Notable.</summary>
-    public static Dictionary<uint, int> Compose(IReadOnlyCollection<AtlasPassives.Node> nodes)
+    public static Dictionary<uint, int> Compose(IReadOnlyCollection<AtlasPassives.Node> nodes) =>
+        Compose(nodes, nodes.Count(node => node.IsNotable));
+
+    internal static Dictionary<uint, int> Compose(IReadOnlyCollection<AtlasPassives.Node> nodes, int allocatedNotableCount)
     {
         bool notablesNothing = Sum(nodes, Stat.DisplayNotableAtlasPassivesGrantNothing) > 0;
         bool smallNothing = Sum(nodes, Stat.DisplaySmallAtlasPassivesGrantNothing) > 0;
@@ -46,7 +49,7 @@ public static class AtlasStats
         }
         if (Sum(nodes, Stat.MapPackSizePlusPctPerAtlasNotablePassiveAllocated) is int perNotable and not 0
             && Stat.MapPackSizePlusPct is var packSize)
-            stats[packSize] = stats.GetValueOrDefault(packSize) + perNotable * nodes.Count(n => n.IsNotable);
+            stats[packSize] = stats.GetValueOrDefault(packSize) + perNotable * allocatedNotableCount;
         return stats;
     }
 

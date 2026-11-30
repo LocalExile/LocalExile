@@ -221,8 +221,9 @@ public static partial class Game
     {
         var items = ItemsOf(player);
         var sourcesBefore = CaptureGemSourceRowsLocked(player);
-        var changed = items.ChangeSocketedGems((itemId, gem) =>
-            GemLevelUpReady(player, gem) ? NextGemLevel(player, gem, out _) : null);
+        var changed = items.ChangeSocketedGems((_, _, socket) =>
+            GemLevelUpReady(player, socket.Gem!) ? NextGemLevel(player, socket.Gem!, out _) : null,
+            (before, after) => ConsumeLeveledSupports(player, before, after));
         if (changed.Count != 0) ReconcileLeveledGemSourcesLocked(player, sourcesBefore);
         return changed;
     }
@@ -246,9 +247,9 @@ public static partial class Game
             next = PlayerInventories.PreserveGemIdentity(gem, upgraded);
             after = items.Change(row, s.ItemId, it =>
             {
-                var sockets = it.Sockets.ToList();
+                var sockets = it.Sockets.ToArray();
                 sockets[(int)s.Socket] = sockets[(int)s.Socket] with { Gem = next };
-                return it with { Sockets = sockets };
+                return ConsumeLeveledSupports(player, it, it with { Sockets = sockets });
             });
             if (after is not null) ReconcileLeveledGemSourcesLocked(player, sourcesBefore);
         }
@@ -271,6 +272,40 @@ public static partial class Game
         RecomputePoolsAndSpeed(player);
         ReconcileBeastCompanionsLocked(player);
         ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
+    }
+
+    static Item ConsumeLeveledSupports(Player player, Item before, Item after)
+    {
+        if (before.Rarity != ItemRarity.Unique) return after;
+        var catalog = ItemsFor(player);
+        // The ring grants capacity and each consumed-support modifier subtracts one from it.
+        int remaining = ItemModStats.LocalValue(before, catalog.Mods, Stat.LocalUniqueHungryLoopNumberOfGemsToConsume);
+        ItemSocket[]? sockets = null;
+        for (int i = 0; remaining > 0 && i < after.Sockets.Count; i++)
+        {
+            if (before.Sockets[i].Gem is not { Corrupted: false } original || after.Sockets[i].Gem is not { } upgraded
+                || ReferenceEquals(original, upgraded) || HungryLoopSupport(catalog, after, original, upgraded) is not { } consumed)
+                continue;
+            sockets ??= after.Sockets.ToArray();
+            sockets[i] = sockets[i] with { Gem = null };
+            after = after with { Mods = [.. after.Mods, new(ModSection.Explicit, consumed.Hash, consumed.MaxValues())] };
+            remaining--;
+        }
+        return sockets is null ? after : after with { Sockets = sockets };
+    }
+
+    static ModCatalog.Mod? HungryLoopSupport(ItemCatalog catalog, Item host, Item original, Item upgraded)
+    {
+        if (catalog.ByHash(upgraded.TypeHash) is not { } gem
+            || catalog.Gem(gem) is not { IsSupport: true } type
+            || upgraded.GemExperience != type.ExperienceFor(type.MaxLevel)
+            || original.GemExperience != upgraded.GemExperience - 1
+            || type.Variant(upgraded.GemVariant).ConsumedModRow is not int row
+            || catalog.Mods.Row(row) is not { } mod
+            || !mod.Stats.Any(stat => stat.Id == Stat.LocalUniqueHungryLoopHasConsumedGem)
+            || host.Mods.Any(existing => existing.Hash == mod.Hash))
+            return null;
+        return mod;
     }
 
     // C→S 0x32 (2 bytes, id only): the gem level-up panel's "Click to level up ALL". Only this message levels the batch
@@ -1959,6 +1994,7 @@ public static partial class Game
                 ? CurrencyEffects.Tainted(type.Id, target, taintedType, RollsFor(player), random)
                 : null,
             _ when isEssence => EssencesFor(player).Apply(type!.Hash, target, random),
+            _ when type is not null && GameEvents.ResolveItemCurrencyEffect(player, type) is { } effect => effect(target, random),
             // Rows the Id list above does not name, by their CurrencyItems.Action (CurrencyEffects.TryAction): the map
             // chisels (add_map_alt_quality, Cartographer's and the Maven's ones) and any future row with that action.
             _ => type is not null && CurrencyEffects.TryAction(ItemsFor(player), RollsFor(player), target, type, random,
@@ -2090,7 +2126,7 @@ public static partial class Game
                     $"sockets {target.Item.Sockets.Count}, roll cap {CurrencyEffects.MaximumSockets(target.Item, refusedType)}, " +
                     $"base cap {CurrencyEffects.SocketCapacity(target.Item, refusedType)}, gems {target.Item.Sockets.Count(s => s.Gem is not null)}");
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0071 use {type?.Name ?? $"0x{used.Item.TypeHash:x8}"} on item {use.TargetId}: " +
-                (type is not null && CurrencyEffects.Recognizes(ItemsFor(player), type, isEssence)
+                (type is not null && RecognizedItemCurrency(player, type, isEssence)
                     ? "target refused (corrupted / mirrored / identified / wrong rarity / no explicit mods / unsupported sockets / maximum sockets / socketed gems / protected links / fixed defence bases)" : $"not handled: {hex}"));
             return;
         }
@@ -2138,11 +2174,14 @@ public static partial class Game
     // The item error a handled currency gets from its target's state, or null: a mirrored item takes no currency (a
     // Reflective Oil is not modelled), a corrupted one only a Scroll of Wisdom and Tainted currency. An item the server
     // does not handle keeps its "not handled" log instead of a reason. Vestigial items have no known string and stay silent.
+    static bool RecognizedItemCurrency(Player player, ItemCatalog.BaseType type, bool essence) =>
+        CurrencyEffects.Recognizes(ItemsFor(player), type, essence) || GameEvents.ResolveItemCurrencyEffect(player, type) is not null;
+
     public static ushort? RefusedByState(Player player, Item currency, Item target)
     {
         if (!target.Mirrored && !target.Corrupted || ItemsFor(player).ByHash(currency.TypeHash) is not { } type
             || type.Id is not (CurrencyEffects.MirrorOfKalandra or CurrencyEffects.HinekorasLock)
-                && !CurrencyEffects.Recognizes(ItemsFor(player), type, EssencesFor(player).Contains(type.Hash)))
+                && !RecognizedItemCurrency(player, type, EssencesFor(player).Contains(type.Hash)))
             return null;
         if (target.Mirrored) return InstanceItems.ItemErrorItemMirrored;
         return type.Id == "Metadata/Items/Currency/CurrencyIdentification" || CurrencyEffects.TaintedIds.Contains(type.Id)

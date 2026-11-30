@@ -87,7 +87,8 @@ public sealed partial class DelveModule
             return;
         }
         int depth = attempt.Plan.Depth, cost = attempt.Plan.Cost;
-        byte level = DelveMine.MonsterLevel(depth);
+        var depthScale = DelveMine.Scaling(depth);
+        byte level = depthScale.Level;
         var trip = new DelveJourney(rail.Points, cost, depth);
         if (attempt.Cancelled || player.LeavingArea || player.Closed || player.PlayerLife == 0) return;
         state.Journey = trip;
@@ -107,11 +108,13 @@ public sealed partial class DelveModule
         await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.Orientation(state.Crawler, trip.CableHeading(0), locked: false), null);
         await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.Orientation(state.Crawler, trip.CableHeading(0), locked: true), null);
         Console.WriteLine($"[gateway] {player.Connection.Remote} Delve trip armed (smooth motion + trail): {rail.Points.Count} rail points, {trip.Length:0.0} cells, cost {cost}, monster level {level}");
-        _ = RunTrip(module, modPlayer, state, trip, level, rail.Encounters, attempt);
+        _ = RunTrip(module, modPlayer, state, trip, depthScale, rail.Encounters, attempt);
     }
 
-    async Task RunTrip(IModuleContext module, IPlayer modPlayer, State state, DelveJourney trip, byte level, IReadOnlyList<DelveRailRoute.Encounter> encounters, Attempt attempt)
+    async Task RunTrip(IModuleContext module, IPlayer modPlayer, State state, DelveJourney trip,
+        DelveMine.DepthScale depthScale, IReadOnlyList<DelveRailRoute.Encounter> encounters, Attempt attempt)
     {
+        byte level = depthScale.Level;
         var player = PlayerOf(modPlayer);
         var sulphite = SulphiteAccount(player, WorldOf(modPlayer));
         int epoch = player.ProjectileEpoch;
@@ -232,7 +235,8 @@ public sealed partial class DelveModule
                                 if (valid() && Monsters.Find(pack.PickVariety(AreaRng(player)).ToString()) is { Supported: true } variety)
                                 {
                                     var spawn = player.Layout.Near((encounter.X, encounter.Y));
-                                    uint monster = await SpawnMonster(player, variety, level, GameServer.Core.Protocol.Instance.MonsterRarity.Normal, spawn.X, spawn.Y);
+                                    uint monster = await SpawnMonster(player, variety, level, GameServer.Core.Protocol.Instance.MonsterRarity.Normal,
+                                        spawn.X, spawn.Y, extraMods: depthScale.EncounterMods);
                                     if (monster == 0) continue;
                                     created++;
                                     trip.EncounterMonsters.Add(monster);

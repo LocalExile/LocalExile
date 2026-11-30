@@ -18,6 +18,15 @@ static partial class QuestobjectsRules
 
         public bool HasPendingFor(InventoryItem? item) =>
             item is not null && PendingResults.Count > 0 && item.Id == PendingSourceItemId && item.Item == PendingSourceItem;
+
+        public void ConsumeUse()
+        {
+            RemainingUses--;
+            RolledResults.Clear();
+            PendingResults = [];
+            PendingSourceItemId = 0;
+            PendingSourceItem = null;
+        }
     }
 
     static readonly ConditionalWeakTable<InstanceState, Dictionary<string, DivineFontSession>> DivineFontSessions = new();
@@ -81,6 +90,8 @@ static partial class QuestobjectsRules
             var xpPool = all.Where(o => o.Script == "add_experience_to_gem" && o.MinDifficulty == tier).ToList();
             if (xpPool.Count == 0) xpPool = all.Where(o => o.Script == "add_experience_to_gem").ToList();
             if (xpPool.Count > 0) picked.Add(xpPool[rng.Next(xpPool.Count)]);
+            var sacrificePool = all.Where(o => o.Script == "sacrifice_gem_for_experience" && o.MinDifficulty == tier).ToList();
+            if (sacrificePool.Count > 0) picked.Add(sacrificePool[rng.Next(sacrificePool.Count)]);
             var session = new DivineFontSession
             {
                 RemainingUses = (byte)(tier >= 4 ? 2 : 1),
@@ -190,6 +201,14 @@ static partial class QuestobjectsRules
             if (nextQuality == slotItem.Item.Quality) return;
             var updated = slotItem.Item with { Quality = nextQuality };
             await CommitDivineFontGem(player, session, slotItem, updated, $"Divine Font +{addQuality}% quality");
+            return;
+        }
+
+        if (option.Script == "sacrifice_gem_for_experience")
+        {
+            if (!int.TryParse(option.Argument, out int percent) || percent is < 1 or > 100 || slotItem.Item.GemExperience <= 0) return;
+            uint gain = (uint)((long)slotItem.Item.GemExperience * percent / 100);
+            if (gain > 0) await SacrificeDivineFontGem(player, session, slotItem, gain);
             return;
         }
 
@@ -308,6 +327,27 @@ static partial class QuestobjectsRules
             await SendFont(player, InstanceLabyrinth.CraftResultOptionsList([]), "0x02a2 Divine Font clear results");
     }
 
+    static async Task SacrificeDivineFontGem(Player player, DivineFontSession session, InventoryItem gem, uint experience)
+    {
+        const byte row = PlayerInventories.CraftingBench;
+        var items = ItemsOf(player);
+        ExperienceChange? change;
+        lock (session.Gate)
+        {
+            if (session.RemainingUses == 0) return;
+            var current = items.Items(row).FirstOrDefault(item => item.Id == gem.Id);
+            if (current is null || current.Item != gem.Item || session.HasPendingFor(current)) return;
+            var exchange = ExchangeForExperience(player, experience, () => items.Remove(row, gem.Id) is not null);
+            if (!exchange.Spent) return;
+            change = exchange.Change;
+            session.ConsumeUse();
+        }
+        await SendFont(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [gem.Id], []),
+            "0x00bf CraftingBench: Divine Font sacrificed gem");
+        if (change is not null) await CompleteExperienceGain(player, change, "Divine Font gem sacrifice");
+        await SendDivineFontOptions(player, session);
+    }
+
     static async Task<bool> CommitDivineFontGem(Player player, DivineFontSession session, InventoryItem before, Item after, string label, bool pendingChoice = false)
     {
         var items = ItemsOf(player);
@@ -325,11 +365,7 @@ static partial class QuestobjectsRules
                 return items.Change(PlayerInventories.CraftingBench, before.Id, _ => next);
             });
             if (replaced is null) return false;
-            session.RemainingUses--;
-            session.RolledResults.Clear();
-            session.PendingResults = [];
-            session.PendingSourceItemId = 0;
-            session.PendingSourceItem = null;
+            session.ConsumeUse();
         }
         await SendFont(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.CraftingBench),
             items.NextRevision(PlayerInventories.CraftingBench), [before.Id], [replaced]),

@@ -185,11 +185,12 @@ public static partial class Game
 
     /// <summary>The player's "X% chance to Scorch Enemies when you Block their Damage" (and Brittle's, Sap's) on the
     /// monster whose hit was blocked, each on its own roll of Random.Shared. Under the Monsters lock.</summary>
-    static void AlternateAilmentsOnBlockLocked(SpawnedMonster m, Func<uint, int> player, double now)
+    static void AlternateAilmentsOnBlockLocked(Player player, SpawnedMonster m, Func<uint, int> stats, double now)
     {
         foreach (var a in AlternateAilments)
-            if (RandomRolls.Chance(player(a.OnBlock), 100, Random.Shared) && !m.EntranceGrace)
-                AlternateAilmentWithoutHit(m.RuleAilments, a.Kind, now, player, name => m.Effects[name]);
+            if (RandomRolls.Chance(stats(a.OnBlock), 100, Random.Shared) && !m.EntranceGrace
+                && AlternateAilmentWithoutHit(m.RuleAilments, a.Kind, now, stats, name => m.Effects[name]) is not null)
+                GainHeraldHivePressureLocked(player);
     }
 
     /// <summary>Scorch: the monster's fire, cold and lightning resistances lowered by its strongest scorch (a negative

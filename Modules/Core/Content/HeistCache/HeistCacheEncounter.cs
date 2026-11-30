@@ -305,7 +305,11 @@ public sealed class HeistCacheEncounter
         if (level >= 50)
         {
             int bpChance = contracts.Length > 0 ? 15 : 35;
-            if (rng.Next(100) < bpChance)
+            int increasedChance = isCampaign ? 0 : stats.GetValueOrDefault(Stat.MapHeistBlueprintDropChancePlusPct);
+            int chancePermyriad = (int)Math.Clamp(bpChance * (100L + increasedChance), 0, 10_000);
+            bool dropsBlueprint = increasedChance == 0 ? rng.Next(100) < bpChance
+                : RandomRolls.Chance(chancePermyriad, 10_000, rng);
+            if (dropsBlueprint)
             {
                 var blueprints = catalog.All
                     .Where(t => t.Class == "HeistBlueprint" && t.Supported && t.DropLevel <= level)
@@ -316,6 +320,9 @@ public sealed class HeistCacheEncounter
                     if (BuildBlueprint(bpType, level, hardMode, rng) is { } bpItem)
                     {
                         bpItem = RollHeistItemRarity(bpItem, rolls, rng);
+                        if (!isCampaign && RandomRolls.Chance(stats.GetValueOrDefault(
+                            Stat.MapBlueprintsDropWithAdditionalSpecialImplicitPctChance), 100, rng))
+                            bpItem = WithBlueprintRewardImplicit(bpItem, catalog.Mods, rng);
                         drops.Add(new(bpItem, bpType));
                     }
                 }
@@ -341,6 +348,19 @@ public sealed class HeistCacheEncounter
         if (roll < 10) return rolls.Roll(item, ItemRarity.Rare, rng) with { Identified = false };
         if (roll < 35) return rolls.Roll(item, ItemRarity.Magic, rng) with { Identified = false };
         return item;
+    }
+
+    static readonly string[] BlueprintRewardImplicits =
+    [
+        "HeistBlueprintRewardAlwaysUnique", "HeistBlueprintRewardAlwaysExperimented",
+        "HeistBlueprintRewardAlwaysEnchanted", "HeistBlueprintRewardAlwaysCurrencyScarab",
+        "HeistBlueprintRewardAlwaysTrinket",
+    ];
+
+    static Item WithBlueprintRewardImplicit(Item item, ModCatalog mods, Random rng)
+    {
+        var pool = BlueprintRewardImplicits.Select(mods.ById).OfType<ModCatalog.Mod>().ToArray();
+        return pool.Length == 0 ? item : item with { Mods = [.. item.Mods, pool[rng.Next(pool.Length)].Roll(ModSection.Implicit, rng)] };
     }
 
     static Item? BuildBlueprint(ItemCatalog.BaseType type, int areaLevel, bool hardMode, Random rng)

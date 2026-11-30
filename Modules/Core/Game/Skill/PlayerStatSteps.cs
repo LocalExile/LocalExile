@@ -257,6 +257,8 @@ public static partial class Game
             foreach (var (k, v) in AuraCatalog.RawStats(personalAuras, player.Pools.AuraEffectPct, SkillsFor(player), Stats,
                          heraldEffectPct, effectForAura).Concat(minionAuras.SelectMany(a => a.Stats)).ToList())
                 AddTo(stats, k, v);
+            if (GetIn(stats, Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou) != 0)
+                AddTo(stats, Stat.NumberOfActiveHeralds, heralds != 0 ? heralds : ActiveHeraldCount(auras));
             // Commander of Darkness ("You and nearby Allies deal 30% increased Damage"): applies to the caster even
             // with zero active auras, deduplicated against any Commander damage already counted by AuraCatalog.
             int ownCommanderDamage = Math.Max(0, GetIn(stats, Stat.DamagePlusPctForYouAndAlliesAffectedByYourAuras));

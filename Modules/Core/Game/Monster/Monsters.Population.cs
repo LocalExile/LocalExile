@@ -207,6 +207,14 @@ public static partial class Game
         }
         var mapMods = MapModsOf(player);
         var scale = mapMods?.Packs ?? default;
+        int synthesisSize = mapMods?.Get(Stat.MapSynthesisedMonsterPackSizePlusPct) ?? 0;
+        if (synthesisSize != 0)
+            scale = scale with
+            {
+                AdditionalSize = pack => pack.Entries.Count > 0
+                    && pack.Entries.All(member => MonsterModRolls.HasVarietyTag(member.Variety, "synthesised_monster"))
+                    ? synthesisSize / 100d : 0,
+            };
         Func<int, int, bool>? scatterable = trapClear.Count == 0 && featureAreas.Count == 0 ? null
             : (x, y) => !trapClear.Contains((x, y)) && !InFeatureArea(x, y);
         var localTransitions = layout.AreaTransitions

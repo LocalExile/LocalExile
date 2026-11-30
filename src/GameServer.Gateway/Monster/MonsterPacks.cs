@@ -539,7 +539,13 @@ public static class AreaPopulation
 
     /// <summary>A map's pack size and extra packs (MapMods): Size multiplies members per pack.</summary>
     public readonly record struct PackScale(double Size = 1, int ExtraNormal = 0, int ExtraMagic = 0, int ExtraRare = 0,
-        int RareIncrease = 0, int MagicIncrease = 0);
+        int RareIncrease = 0, int MagicIncrease = 0)
+    {
+        public Func<PackCatalog.Pack, double>? AdditionalSize { get; init; }
+
+        public double SizeOf(PackCatalog.Pack pack, double basis) =>
+            Math.Max(.01, (basis > 0 ? basis : 1) + (AdditionalSize?.Invoke(pack) ?? 0));
+    }
 
     /// <param name="roomPacks">Points of rooms whose "normal", "magic" and "rare" points place one of the area's scattered
     /// packs of that rarity (a Trial of Ascendancy's rooms: the Lower Prison trial's plaque platform).</param>
@@ -665,7 +671,8 @@ public static class AreaPopulation
             Func<int, int, bool> namedWalkable = bossNamed ? walkable
                 : (x, y) => walkable(x, y) && !InSafeZone((x, y), memberSpawnClearance, memberTransitionClearance);
             foreach (int b in AddPack(spawns, taken, namedWalkable, (p.X, p.Y), pack, MonsterRarity.Normal, true, rng, spawnable,
-                b => !IsBoss(b) ? pack.UniqueBossPack : Row(b) >= 0 ? true : (bool?)null, packId: nextPackId++))
+                b => !IsBoss(b) ? pack.UniqueBossPack : Row(b) >= 0 ? true : (bool?)null,
+                packSize: bossNamed ? 1 : scale.SizeOf(pack, 1), packId: nextPackId++))
                 if (Row(b) is int r and >= 0) placedRows.Add(r);
             placedNamedPacks.Add(name);
             centres.Add((p.X, p.Y));
@@ -777,7 +784,7 @@ public static class AreaPopulation
                 var pack = PickPack(groundMatching.Count > 0 ? groundMatching : packs, rng);
                 int before = spawns.Count;
                 AddPack(spawns, taken, (x, y) => walkable(x, y) && !InSafeZone((x, y), memberSpawnClearance, memberTransitionClearance),
-                    (p.X, p.Y), pack, rarity, true, rng, spawnable, packId: nextPackId++);
+                    (p.X, p.Y), pack, rarity, true, rng, spawnable, packSize: scale.SizeOf(pack, 1), packId: nextPackId++);
                 if (spawns.Count > before) roomPlaced++;
                 centres.Add((p.X, p.Y));
                 notes.Add($"room point {p.Name} at ({p.X}, {p.Y}): {pack.Id}");
@@ -929,8 +936,8 @@ public static class AreaPopulation
         int placedPacks = 0;
         for (int i = 0; i < plans.Count && spawns.Count - scatteredStart < memberBudget; i++)
         {
-            AddPack(spawns, taken, ReachableMember, plans[i].At, plans[i].Pack, rarities[i], true, rng, spawnable, packSize: size,
-                memberLimit: memberBudget - (spawns.Count - scatteredStart), packId: nextPackId++);
+            AddPack(spawns, taken, ReachableMember, plans[i].At, plans[i].Pack, rarities[i], true, rng, spawnable,
+                packSize: scale.SizeOf(plans[i].Pack, size), memberLimit: memberBudget - (spawns.Count - scatteredStart), packId: nextPackId++);
             placedPacks++;
         }
         notes.Add($"{placedPacks} scattered packs ({rarities.Take(placedPacks).Count(r => r == MonsterRarity.Magic)} magic, {rarities.Take(placedPacks).Count(r => r == MonsterRarity.Rare)} with a rare) " +

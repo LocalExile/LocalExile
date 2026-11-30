@@ -8,8 +8,8 @@ public static partial class Game
     /// <summary>Fills the item-granted skills at startup (the world loader, before the Gateway listens); the Ruthless
     /// set is built with the HardMode data (LoadHardModeData).</summary>
     public static void LoadWornGrantedSkillsData() =>
-        WornGrantedSkillCatalog = new(Skills, Items.Mods, ruthless: false, folder: "data",
-            legacyGrantMods: LegacyWornGrantMods, statGrantRows: WornGrantStatsFor(Skills));
+        WornGrantedSkillCatalog = new(Skills, Items.Mods, QueensHungerLinkedGrants,
+            ruthless: false, folder: "data", legacyGrantMods: LegacyWornGrantMods, statGrantRows: WornGrantStatsFor(Skills));
 
     // Older and generated items can carry only the display mod. The native grant owns the exact trigger level.
     static readonly Dictionary<string, string> LegacyWornGrantMods = new()
@@ -70,8 +70,9 @@ public static partial class Game
                 || IsMoonbenderWarp(g) || TriggeredItemMinion(g) is not null)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (ItemEffectRules.Enabled && ItemEffectRules.Current.Marks(SkillsFor(player), g).Length != 0
+                || IsQueensHungerOffering(g)
                 || IsMoonbenderGrant(g)
-                || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect || IsDashEffect(g.EffectId)
+                || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect || IsDashEffect(g.EffectId)
                 || SkillsFor(player).IsWarcry(g.Effect)
                 || IsSummonBeastialCompanionEffect(g.EffectId) || g.EffectId == TwisterEffect || g.EffectId == CatStealthCryEffect
                 || g.EffectId is SnipeEffect or SpiritBurstEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
@@ -317,6 +318,7 @@ public static partial class Game
             requirements.Inactive, sourceIsGem: false);
         var own = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         ApplySupportStats(player, own, supports);
+        if (grant.EffectId == IcestormEffect) own[Stat.FirestormUseServerEffects] = 1;
         AddIntensityBaseStats(player, own);
         if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row)))
             own[OwnAuraRestriction.BaseAura] = 1;
@@ -1029,6 +1031,7 @@ public static partial class Game
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
         public bool Armed { get; init; }
         public bool Claw { get; init; }
+        internal bool ApplyTriggeredSpellPoison { get; init; }
         public double ReleaseAilmentMore { get; init; } = 1;
         public double AddedDamageEffectiveness { get; init; } = 1;
     }
@@ -1110,6 +1113,11 @@ public static partial class Game
             : name is var k ? stats.GetValueOrDefault(k) : 0;
         bool attack = SkillsFor(player).IsAttack(gem.Effect);
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
+        // Trigger supports add Triggered to the spell and disallow direct casts. Placed skills use their own execution.
+        bool applyTriggeredSpellPoison = !attack && !totem && placed is (false, false)
+            && (Get(Stat.TriggeredSpellsPoisonOnHit) != 0 || Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0)
+            && skills.IsSpell(gem.Effect)
+            && (types.Contains(36) || gem.Supports.Any(support => support.Effect.Added.Contains(36)));
         // Rain attacks have separate projectile-speed/number support tags, but their landing hits are projectiles.
         if (attack && Get(Stat.BaseIsProjectile) != 0 && ArrowRain(skills.EffectId(gem.Effect)))
             types.Add(2);
@@ -1331,6 +1339,7 @@ public static partial class Game
             WieldingWand: attackWeapon?.WieldingWand == true, WieldingBow: attackWeapon?.Bow == true, Secondary: secondary, ActiveSkill: SkillPoisonStats.ActiveSkillId(gem.Effect))
         {
             FrozenStats = new Dictionary<uint, int>(stats),
+            ApplyTriggeredSpellPoison = applyTriggeredSpellPoison,
             AddedDamageEffectiveness = addedDamageEffectiveness,
             WeaponIncreased = attackWeapon is not null && !secondary ? SupportedAttackDamage.WeaponIncrease(attackWeapon, Get,
                 gem.Stats.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct))
@@ -1414,7 +1423,10 @@ public static partial class Game
 
     static AilmentPanelStats.Context AilmentContext(SupportedHitInputs inputs, string hand) =>
         new(inputs.Secondary ? "secondary" : hand, Spell: !inputs.Attack && !inputs.Secondary, inputs.Melee, inputs.ActiveSkill)
-        { WeaponStats = inputs.WeaponStats };
+        {
+            WeaponStats = inputs.WeaponStats,
+            AllDamageWithTriggeredSpell = inputs.ApplyTriggeredSpellPoison && inputs.Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
+        };
     public static AttackAccuracyProfile SupportedAccuracy(Player player, ushort skillId) =>
         SupportedAccuracy(player, skillId, extraIncreased: 0);
 

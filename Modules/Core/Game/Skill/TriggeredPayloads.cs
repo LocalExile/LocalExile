@@ -32,7 +32,7 @@ public static partial class Game
         if (TimedAreaSpellEffect(effect) && effect is not ("VaalDetonateDead" or VaalBladeVortexEffect) || PlacedArcPayload(effect)) return true;
         if (CurseCatalog.All.ContainsKey(effect ?? "")) return true;
         return (UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null
-                || TriggerAreaSpell(player, gem) || IsFirestorm(player, gem.Effect)
+                || TriggerAreaSpell(player, gem) || IsFallingStorm(player, gem.Effect)
                 || IsStormCall(SkillsFor(player).EffectId(gem.Effect)))
             && SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
     }
@@ -113,11 +113,11 @@ public static partial class Game
             var critical = CaptureSkillCriticalRoll(player, id);
             return () => session.Enqueue(() => TriggerStormCall(player, id, skill, aim, brandOrigin, critical, sacrifice, current));
         }
-        if (IsFirestorm(player, gem.Effect))
+        if (IsFallingStorm(player, gem.Effect))
         {
             var use = new SacrificeUse(player, id, skill.Effect, skill.Gem, triggered: true);
             var critical = CaptureSkillCriticalRoll(player, id);
-            return () => session.ScheduleFirestorm(skill, aim, 0, current, use, critical, brandedTarget: brandedTarget, triggered: true);
+            return () => session.ScheduleFallingStorm(skill, aim, 0, current, use, critical, brandedTarget: brandedTarget, triggered: true);
         }
         if (UsesProjectileRuntime(gem.Effect))
         {

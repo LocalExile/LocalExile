@@ -9,8 +9,8 @@ using GameServer.Core.Protocol.Instance;
 /// area = atlas (global::AtlasStats.Compose) + fragments (unscaled) + explicit map mods × (100 + e) / 100 truncated each
 /// + implicits (unscaled) + derived counts + the tier block + league blocks, e = global::AtlasStats.ModEffect. The rarity-gated
 /// pack counts and Meticulous Appraiser's quantity are resolved in the list, so its readers need no rules.
-/// Not composed: the account's constants (voidstone, Maven, astrolabe, uber map unlocks), the
-/// activated atlas node and the server's own rolls (Beyond, the influence type, a corrupted map's random notables).
+/// Not composed: the account's constants (atlas completion bonus, voidstone, Maven, astrolabe, uber map unlocks), the
+/// activated atlas node and the server's own rolls (Beyond and the influence type).
 /// </summary>
 public static partial class Game
 {
@@ -149,7 +149,7 @@ public static partial class Game
         Dictionary<uint, int> stats;
         if (request.Map is { Atlas: true } map)
         {
-            var (atlas, families, preset) = LoadMapAtlas(request.League, map.Owner);
+            var (atlas, families, preset) = LoadMapAtlas(request.League, map.Owner, map.Mods, request.Seed);
             int spawnEnvoy = ResolveMapEnvoyStat(request.League, map);
             stats = ComposeMapAreaStats(map.Mods, map.Area.Tier, atlas, families, preset, deepwater, map.BossOption, spawnEnvoy);
         }
@@ -166,11 +166,12 @@ public static partial class Game
     public static IReadOnlyDictionary<uint, int>? MapAreaDisplayStats(AreaStatsRequest request)
     {
         if (request.Map is not { } map) return new Dictionary<uint, int>();
-        var atlas = map.Atlas ? LoadMapAtlas(request.League, map.Owner).Atlas : new Dictionary<uint, int>();
+        var atlas = map.Atlas ? LoadMapAtlas(request.League, map.Owner, map.Mods, request.Seed).Atlas : new Dictionary<uint, int>();
         return ComposeMapDisplayStats(map.Mods, atlas);
     }
 
-    static (Dictionary<uint, int> Atlas, HashSet<string> Families, int Preset) LoadMapAtlas(string? league, string owner)
+    static (Dictionary<uint, int> Atlas, HashSet<string> Families, int Preset) LoadMapAtlas(string? league, string owner,
+        MapMods mods, uint instanceSeed)
     {
         // The atlas: the active preset's nodes (HardMode vectors in a HardMode league), composed by the tree's rules.
         IReadOnlyList<IReadOnlyList<ushort>> presets;
@@ -201,8 +202,26 @@ public static partial class Game
         var nodes = preset >= 0 && preset < presets.Count
             ? presets[preset].Distinct().Select(id => catalog.Find(id)).OfType<AtlasPassives.Node>().ToList()
             : [];
+        var atlas = global::AtlasStats.Compose(nodes);
+        const uint randomNotables = Stat.MapXAdditionalRandomUnallocatedNotables;
+        long count = (long)atlas.GetValueOrDefault(randomNotables) + ComposeMapDisplayStats(mods, atlas).GetValueOrDefault(randomNotables);
+        if (count > 0)
+        {
+            int allocatedNotableCount = nodes.Count(node => node.IsNotable);
+            var allocated = nodes.Select(node => node.GraphId).ToHashSet();
+            var candidates = catalog.Nodes.Where(node => node.IsNotable && !node.IsKeystone && !node.IsJustIcon && !node.IsWormhole
+                && !allocated.Contains(node.GraphId) && catalog.Links.ContainsKey(node.GraphId)).OrderBy(node => node.GraphId).ToArray();
+            var random = new Random(unchecked((int)(instanceSeed ^ 0x41544c53)));
+            for (int i = 0, take = (int)Math.Min(count, candidates.Length); i < take; i++)
+            {
+                int selected = random.Next(i, candidates.Length);
+                (candidates[i], candidates[selected]) = (candidates[selected], candidates[i]);
+                nodes.Add(candidates[i]);
+            }
+            atlas = global::AtlasStats.Compose(nodes, allocatedNotableCount);
+        }
         var families = nodes.Select(global::AtlasStats.Family).Where(f => f.Length > 0).ToHashSet(StringComparer.Ordinal);
-        return (global::AtlasStats.Compose(nodes), families, preset);
+        return (atlas, families, preset);
     }
 
     static void AddMapModStats(MapMods mods, int effect, Action<uint, int> add)

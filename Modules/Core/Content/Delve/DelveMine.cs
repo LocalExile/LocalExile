@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
@@ -42,7 +43,26 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
     public static bool Change(ISavedData account, Func<DelveMine, DelveMine?> change) => account.Change(Key, old =>
         change(Parse(old)) is { } next ? JsonSerializer.Serialize(next) : null);
 
-    public static byte MonsterLevel(int depth) => (byte)(34 + Math.Min(52L, Math.Max(0L, (long)depth - 1) * 52 / 149));
+    public sealed record DepthScale(byte Level, int SulphiteCost, MonsterModSet? EncounterMods);
+    static DepthScale[] Depths = [];
+
+    internal static void LoadDepthScaling()
+    {
+        Depths = [.. ClientTables.Table("DelveLevelScaling").OrderBy(row => row.Int("Depth")).Select(row =>
+        {
+            int life = row.Int("MoreMonsterLife"), damage = row.Int("MoreMonsterDamage");
+            MonsterModSet? mods = life == 0 && damage == 0 ? null : new([], [], new MonsterModEffects(
+                new Dictionary<uint, int>
+                {
+                    [MonsterModCatalog.MapHiddenLifeStat] = life,
+                    [MonsterModCatalog.MapHiddenDamageStat] = damage,
+                }));
+            return new DepthScale((byte)row.Int("MonsterLevel"), row.Int("SulphiteCost"), mods);
+        })];
+    }
+
+    public static DepthScale Scaling(int depth) => Depths[Math.Clamp(depth - 1, 0, Depths.Length - 1)];
+    public static byte MonsterLevel(int depth) => Scaling(depth).Level;
     public static double PackMultiplier(int depth) => 1 + Math.Max(0L, (long)depth - 1) / 100.0;
 
     public Plan? Select(IReadOnlyList<InstanceDelve.RoutePoint> selected, Func<int, int> price, out string why)

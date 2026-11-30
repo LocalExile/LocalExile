@@ -8,7 +8,7 @@ public static partial class Game
         ["ArcticArmour"] = "arctic_armour", ["TempestShield"] = "tempest_shield",
         ["HeraldOfAsh"] = "herald_of_ash", ["HeraldOfIce"] = "herald_of_ice",
         ["HeraldOfThunder"] = "herald_of_thunder", ["HeraldOfPurity"] = "herald_of_purity",
-        ["HeraldOfAgony"] = "herald_of_agony", ["SummonSkitterbots"] = "skitterbots",
+        ["HeraldOfAgony"] = "herald_of_agony", [HeraldHiveEffect] = "herald_of_the_breach", ["SummonSkitterbots"] = "skitterbots",
         ["PetrifiedBlood"] = "petrified_blood", ["TemporalChains"] = "temporal_chains",
         ["ElementalWeakness"] = "elemental_weakness", ["Enfeeble"] = "enfeeble",
         ["Flammability"] = "flammability", ["Frostbite"] = "frostbite", ["Conductivity"] = "conductivity",

@@ -68,7 +68,7 @@ public static partial class Game
             more *= More(Stat.SkitterbotsTrapMineDamagePlusPctFinal);
         }
         double dps = basis * Math.Max(0, 1 + increased / 100) * Math.Max(0, 1 + multiplier / 100) * more
-            * HitRollsFor(caster).DamageFactor * DamageStats.EssenceSkillDotMore(DamageType.Chaos, Get);
+            * HitRollsFor(caster).DamageFactor * DamageStats.SkillDotMore(DamageType.Chaos, Get);
         ApplyDecayToMonsterLocked(player, id, target, dps, now, contact.Source == 0 ? player.Id : contact.Source,
             KillLootSupport.Read(skill));
     }
