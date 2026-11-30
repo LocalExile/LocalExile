@@ -1509,8 +1509,12 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public IReadOnlyList<GrantedSkill>? PlayerSkillsCache;
     public double PlayerSkillsAt;
     // The character's level and the pools that follow from it and the class (CharacterStats).
-    public EnergyShield EnergyShield => energyShield ??= new() { ConditionsChanged = () => MarkStatsDirty(StatInput.EnergyShield),
-        Changed = () => Frames.Area?.Life.ChangedPool(this) };
+    public EnergyShield EnergyShield => energyShield ??= new()
+    {
+        ConditionsChanged = () => MarkStatsDirty(StatInput.EnergyShield),
+        Changed = () => Frames.Area?.Life.ChangedPool(this),
+        RechargeStarted = at => RecentEvents.Record(StatConditions.EnergyShieldRechargeStarted, at),
+    };
     EnergyShield? energyShield;
     CharacterStats.Pools pools = new(1, 50, 40, 2, 0);
     public CharacterStats.Pools Pools

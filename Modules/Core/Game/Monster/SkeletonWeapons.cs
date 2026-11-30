@@ -41,6 +41,26 @@ public static partial class Game
         if (second is not null) SkeletonWeaponHits.GetOrCreateValue(player).GetValue(second, static _ => new()).At = now;
     }
 
+    static void RecordWeaponHitEventsLocked(Player player, double now, AttackHand hand, string? weaponClass,
+        IReadOnlyDictionary<uint, int>? local, bool critical, string? secondWeaponClass = null,
+        IReadOnlyDictionary<uint, int>? secondLocal = null)
+    {
+        if (string.IsNullOrEmpty(weaponClass)) return;
+        if (hand == AttackHand.Off)
+            player.RecentEvents.Record(StatConditions.HitWithOffHandWeapon, now);
+        else
+        {
+            player.RecentEvents.Record(StatConditions.HitWithMainHandWeapon, now);
+            if (hand == AttackHand.Both && !string.IsNullOrEmpty(secondWeaponClass))
+                player.RecentEvents.Record(StatConditions.HitWithOffHandWeapon, now);
+        }
+        if (WeaponIdentity.CountsAs(weaponClass, local, "Claw")
+            || hand == AttackHand.Both && WeaponIdentity.CountsAs(secondWeaponClass, secondLocal, "Claw"))
+            player.RecentEvents.Record(StatConditions.HitWithClaw, now);
+        if (critical && (IsTwoHandMeleeClass(weaponClass) || IsTwoHandMeleeClass(secondWeaponClass)))
+            player.RecentEvents.Record(StatConditions.CritWithTwoHandedMeleeWeapon, now);
+    }
+
     static bool SkeletonWeaponTripleDamage(Player player, GolemState.Golem fighter, GolemState.Ability attack, double now) =>
         !attack.Attack.Spell && !attack.Attack.Secondary && fighter.SkeletonWeapon is { } weapon
         && SkeletonWeaponHits.TryGetValue(player, out var history) && history.TryGetValue(weapon, out var contact)

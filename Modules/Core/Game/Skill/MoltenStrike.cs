@@ -455,6 +455,18 @@ public static partial class Game
                     critical ? criticalImpale : impale, more).Damage;
                 var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats,
                     weaponClass: (swingWeapon ?? WeaponFor(player)).ItemClass ?? "");
+                if (IsTwoHandMeleeClass(weapon.ItemClass))
+                {
+                    var priorStun = stun.OnStunDuration;
+                    stun = stun with
+                    {
+                        OnStunDuration = seconds =>
+                        {
+                            priorStun?.Invoke(seconds);
+                            if (m.Hostile) player.RecentEvents.Record(StatConditions.StunnedWithTwoHandedMeleeWeapon, now);
+                        }
+                    };
+                }
                 if (ruthless.BaseStunSeconds > 0) stun = stun with { BaseSeconds = ruthless.BaseStunSeconds };
                 var mAt = m.Walk.Position(now);
                 var rampageSource = RampageOnMeleeHitLocked(player, m, melee: true, playerStats);
@@ -465,7 +477,12 @@ public static partial class Game
                     chaosDamage: chaosDamage);
                 if (applied is not { } hit) continue;
                 if (hit.Life < lifeBefore) RecordResonanceHitLocked(player, m, skillStats, rolled, now);
-                if (weapon.ItemClass is not null) RecordWeaponContactLocked(player, now, weaponContactSource);
+                if (weapon.ItemClass is not null)
+                {
+                    RecordWeaponContactLocked(player, now, weaponContactSource);
+                    if (m.Hostile)
+                        RecordWeaponHitEventsLocked(player, now, hand, weapon.ItemClass, weapon.LocalSources, critical);
+                }
                 if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, now);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, now);
                 if (hit.Life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));

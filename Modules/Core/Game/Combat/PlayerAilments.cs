@@ -68,9 +68,15 @@ public static partial class Game
         var previousAilments = player.ElementalAilments.Snapshot(now);
         double previousFreeze = player.ElementalAilments.FreezeStatusUntil(now);
         double previousAction = player.ElementalAilments.ActionFactor(now);
+        long previousIgnite = player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite);
+        long previousShock = player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock);
         apply(player.ElementalAilments);
         if (player.ElementalAilments.FreezeStatusUntil(now) > previousFreeze)
             player.RecentEvents.Record(StatConditions.BeenFrozen, now);
+        if (player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Ignite) > previousIgnite)
+            player.RecentEvents.Record(StatConditions.BeenIgnited, now);
+        if (player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) > previousShock)
+            player.RecentEvents.Record(StatConditions.BeenShocked, now);
         QueueFlaskAilmentChanges(player, previousAilments, player.ElementalAilments.Snapshot(now));
         PlayerAilmentsChangedLocked(player, previousAction, now);
     }

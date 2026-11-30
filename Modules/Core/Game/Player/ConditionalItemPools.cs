@@ -59,6 +59,7 @@ public static partial class Game
             ["_while_no_life_is_reserved"] = lifeReservation.Reserved == 0,
             ["_while_no_mana_reserved"] = manaReserved == 0,
             ["_while_on_low_mana"] = alive && player.Pools.Mana > 0 && (long)player.PlayerMana * 2 <= player.Pools.Mana,
+            ["_while_not_low_mana"] = alive && (player.Pools.Mana == 0 || (long)player.PlayerMana * 2 > player.Pools.Mana),
             ["_while_not_on_low_mana"] = alive && (player.Pools.Mana == 0 || (long)player.PlayerMana * 2 > player.Pools.Mana),
             ["_while_on_full_energy_shield"] = alive && player.EnergyShield.Full,
             ["_while_es_full"] = alive && player.EnergyShield.Full,
@@ -263,9 +264,15 @@ public static partial class Game
         // Hit outcomes (RecordHit/RecordCriticalOutcome), mine detonation; the curse casts come from the constructor.
         StatConditions.NonCrit, StatConditions.Crit8Seconds, StatConditions.DetonatedMine,
         StatConditions.OwnedMinionDied, StatConditions.UsedMinionSkill, StatConditions.SpentLife, StatConditions.CritWithHerald,
-        StatConditions.SummonedTotem, StatConditions.TakenDamage,
+        StatConditions.SummonedTotem, StatConditions.TakenDamage, StatConditions.TakenSpellDamage,
         StatConditions.CastSpell, StatConditions.Attacked, StatConditions.Impaled,
         StatConditions.InflictedExposure, StatConditions.StunnedEnemy, StatConditions.CastMarkSpell,
+        StatConditions.HitWithClaw, StatConditions.HitWithMainHandWeapon, StatConditions.HitWithOffHandWeapon,
+        StatConditions.CritWithTwoHandedMeleeWeapon, StatConditions.StunnedWithTwoHandedMeleeWeapon,
+        StatConditions.BeenIgnited, StatConditions.BeenShocked,
+        StatConditions.EnergyShieldRechargeStarted, StatConditions.Culled,
+        StatConditions.BledEnemy, StatConditions.PoisonedEnemy,
+        StatConditions.ScorchedEnemy, StatConditions.BrittleEnemy, StatConditions.SappedEnemy,
     };
 
     internal static bool PlayerIsCursed(Player player, IReadOnlyDictionary<uint, int> curseInputs, double now,

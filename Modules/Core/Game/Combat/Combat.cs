@@ -829,7 +829,16 @@ public static partial class Game
                     with { FortificationDamage = fortificationDamage, Fortified = fortifiedThisHit };
                 {
                     var priorStun = stun.OnStunDuration;
-                    stun = stun with { OnStunDuration = seconds => { priorStun?.Invoke(seconds); player.RecentEvents.Record("stunned_an_enemy", at); } };
+                    bool twoHandedMeleeStun = m.Hostile && IsTwoHandMeleeClass(weapon.ItemClass);
+                    stun = stun with
+                    {
+                        OnStunDuration = seconds =>
+                        {
+                            priorStun?.Invoke(seconds);
+                            player.RecentEvents.Record("stunned_an_enemy", at);
+                            if (twoHandedMeleeStun) player.RecentEvents.Record(StatConditions.StunnedWithTwoHandedMeleeWeapon, at);
+                        }
+                    };
                 }
                 uint lifeBefore = m.Life;
                 var rampageSource = RampageOnMeleeHitLocked(player, m, weapon.Melee, playerStats);
@@ -907,7 +916,12 @@ public static partial class Game
                     ExertedMeleeHitLocked(player, warcryTriggers, target, at);
                 }
                 if (!raged) raged = RageOnHitWithWeaponLocked(player, attack: true, melee: weapon.Melee, critical, weapon.ItemClass, target: m);
-                if (weapon.ItemClass is not null) RecordWeaponContactLocked(player, at, weaponContactSource);
+                if (weapon.ItemClass is not null)
+                {
+                    RecordWeaponContactLocked(player, at, weaponContactSource);
+                    if (m.Hostile)
+                        RecordWeaponHitEventsLocked(player, m.PlayerHitAt, hand, weapon.ItemClass, weapon.LocalSources, critical);
+                }
                 if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
@@ -966,7 +980,7 @@ public static partial class Game
         var get = SupportedAilmentStats(player, skillId, playerStats, inputs);
         NoteIgniteArt(player, skillId);
         var settings = IgniteWithTargetCondition(SupportedAilmentRowsFrom(inputs, hand, additionalIncreased),
-            inputs, hand, get, additionalIncreased);
+            inputs, hand, get, additionalIncreased, player);
         int per = get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinal);
         if (per > 0)
         {
@@ -987,7 +1001,7 @@ public static partial class Game
             return SupportedBleed(player, skillId, false, playerStats, weapon, melee, additionalIncreased, inputs);
         var get = SupportedAilmentStats(player, skillId, playerStats, inputs);
         var rows = SupportedAilmentRowsFrom(inputs, hand, additionalIncreased);
-        return WithOverheat(player, skillId, BleedSettings(rows, hand, get, weapon?.LocalSources, melee, inputs.WieldingBow));
+        return WithOverheat(player, skillId, BleedSettings(rows, hand, get, weapon?.LocalSources, melee, inputs.WieldingBow, player: player));
     }
 
     static MonsterPoisons.Settings SupportedHandPoison(Player player, ushort skillId, bool spell, string hand,
@@ -998,7 +1012,7 @@ public static partial class Game
             return SupportedPoison(player, skillId, spell, playerStats, weapon, additionalIncreased, inputs);
         var get = SupportedAilmentStats(player, skillId, playerStats, inputs);
         var rows = SupportedAilmentRowsFrom(inputs, hand, additionalIncreased);
-        return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get, weapon?.LocalSources));
+        return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get, weapon?.LocalSources, player: player));
     }
 
     static MonsterIgnites.Settings MergeSwingAilment(MonsterIgnites.Settings main, MonsterIgnites.Settings? off,
@@ -5333,7 +5347,18 @@ public static partial class Game
                         if (ownerContact)
                         {
                             var priorStun = stun.OnStunDuration;
-                            stun = stun with { OnStunDuration = seconds => { priorStun?.Invoke(seconds); player.RecentEvents.Record("stunned_an_enemy", at); } };
+                            bool twoHandedMeleeStun = weaponAttack
+                                && (IsTwoHandMeleeClass(sweepWeaponClass) || IsTwoHandMeleeClass(secondSweepWeaponClass));
+                            stun = stun with
+                            {
+                                OnStunDuration = seconds =>
+                                {
+                                    priorStun?.Invoke(seconds);
+                                    player.RecentEvents.Record("stunned_an_enemy", at);
+                                    if (twoHandedMeleeStun)
+                                        player.RecentEvents.Record(StatConditions.StunnedWithTwoHandedMeleeWeapon, at);
+                                }
+                            };
                         }
                     }
                     // Only the first victim has a freshly built player snapshot. After notification awaits, resolve the
@@ -5402,6 +5427,8 @@ public static partial class Game
                         {
                             RecordWeaponContactLocked(player, at, weaponContactSource, secondWeaponContactSource);
                             if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at);
+                            RecordWeaponHitEventsLocked(player, at, hand, sweepWeaponClass, weaponLocal, critical,
+                                secondSweepWeaponClass, offHandLocal);
                             if (critical)
                             {
                                 ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);

@@ -51,6 +51,7 @@ public static partial class Game
             if (damaged)
             {
                 player.RecentEvents.Record(DamagedByHitEvent, now);
+                if (spell) player.RecentEvents.Record(StatConditions.TakenSpellDamage, now);
                 if (projectile) player.RecentEvents.Record(TakenProjectileDamage, now);
             }
         }

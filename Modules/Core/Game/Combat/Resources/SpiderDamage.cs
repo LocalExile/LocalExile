@@ -100,13 +100,14 @@ public static partial class Game
         var context = new AilmentPanelStats.Context(hand, Spell: !source.Attack && !source.Secondary, source.Melee) { WeaponStats = source.Local };
         long ailmentIncreased = increased + target.AilmentIncrease;
         var rows = AilmentPanelStats.Compute(context, raw, source.Conversion, Get, ailmentIncreased);
+        var owner = Program.ActingPlayer.Value;
         var ignite = WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, source.Conversion, Get, Get,
-            ailmentIncreased), source.Stats, null, context.Spell, hand).ScaleDamage(source.IgniteFactor);
-        var poison = PoisonSettingsFrom(rows, hand, Get, source.Local, projectileAttack: source.Attack && source.Projectile);
+            ailmentIncreased, player: owner), source.Stats, null, context.Spell, hand).ScaleDamage(source.IgniteFactor);
+        var poison = PoisonSettingsFrom(rows, hand, Get, source.Local, projectileAttack: source.Attack && source.Projectile, player: owner);
         poison = poison with { Min = poison.Min * source.PoisonFactor, Max = poison.Max * source.PoisonFactor,
             CriticalMin = poison.CriticalMin * source.PoisonFactor, CriticalMax = poison.CriticalMax * source.PoisonFactor };
         var bleed = source.Attack ? BleedSettings(rows, hand, Get, source.Local, source.Melee, source.Bow,
-            projectileAttack: source.Projectile) : MonsterIgnites.Settings.None;
+            projectileAttack: source.Projectile, player: owner) : MonsterIgnites.Settings.None;
         double ailmentMore = target.AilmentMore * source.ReleaseAilmentMore;
         if (ailmentMore == 1) return new(hit, ignite, bleed, poison);
         return new(hit, RepeatAilment(ignite, ailmentMore), RepeatAilment(bleed, ailmentMore),
