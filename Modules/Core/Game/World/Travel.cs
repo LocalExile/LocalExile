@@ -908,6 +908,11 @@ public static partial class Game
     {
         if (!HasPersonalHideout(player) || HomeHideout(player) is not { } hideout)
         {
+            if (HasUnlockedAnyHideout(player) && !HardcoreProgressBlocked(player))
+            {
+                await CreateHideoutForPlayer(player, null, why);
+                return;
+            }
             Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: hideout not unlocked");
             if (player.Commands is not null)
                 await player.Commands.Reply("To earn a personal Hideout, complete the quest \"Safe and Sound\" in Act 2.");
