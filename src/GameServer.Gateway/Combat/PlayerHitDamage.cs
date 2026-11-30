@@ -148,6 +148,9 @@ public static class PlayerHitDamage
         if (essenceLowLife != 1) result = result.Scale(essenceLowLife);
         if (attack && additional.AttackMorePct is int attackMore and not 0)
             result = result.Scale(Math.Max(0, 1 + attackMore / 100d));
+        // Black Zenith is hit damage only. Ailments resolve independently from the unscaled raw skill damage.
+        if (get(Stat.UniqueEbbAndFlowSupportHitDamagePlusPctFinal) is int zenithMore and not 0)
+            result = result.Scale(Math.Max(0, 1 + zenithMore / 100d));
         return spell || charges == 1 ? result : result.Scale(charges);
     }
 

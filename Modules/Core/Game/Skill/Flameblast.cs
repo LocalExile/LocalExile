@@ -41,7 +41,7 @@ public static partial class Game
         {
             if (!FlameblastCurrent(player, channel)) return;
             stopped = !prepaid && !PayMana(player, channel.Skill, out mana, out life, 100,
-                useSpell: false, triggered: true, channelSeconds: now - channel.StartedAt);
+                useSpell: false, triggered: true, channelSeconds: now - channel.StartedAt, upfront: false);
             if (stopped)
             {
                 ReleaseFlameblastLocked(player, now, lycia);

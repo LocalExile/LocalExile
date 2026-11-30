@@ -130,13 +130,14 @@ public static partial class Game
         double acceptedAt = swingAt ?? AreaTime(player);
         // A Spectral Throw's own weapon leaves on the client's swing (SpectralThrowRelease), without the server-object lead.
         var effect = SkillsFor(player).EffectId(gem.Effect);
+        double attackSeconds = attack ? SupportedAttackSeconds(player, skillId, sequence) : 0;
         double? thrown = attack && (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect) || IsSpectralHelix(effect))
             ? SpectralThrowRelease.Delay(player, Environment.GetEnvironmentVariable("Game_PLAYER_AO")
                 ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject, AnimationWeaponProfileFor(player),
-                SupportedAttackSeconds(player, skillId, sequence))
+                attackSeconds)
             : null;
         double delay = thrown is { } swing ? swing
-            : attack ? AttackReleaseDelay(AttackContactDelay(player, SupportedAttackSeconds(player, skillId, sequence), false))
+            : attack ? AttackReleaseDelay(AttackContactDelay(player, attackSeconds, false))
             : cast.Value / 1000d * Animations.SpellRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
         int epoch = player.ProjectileEpoch;
         var sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem);
@@ -150,9 +151,10 @@ public static partial class Game
             && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null;
         if (IsBarrageGem(SkillsFor(player).EffectId(gem.Effect)))
         {
-            ScheduleBarrage(player, session, skillId, gem.Effect, acceptedAt, SupportedAttackSeconds(player, skillId, sequence),
+            var completedAttack = SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
+            ScheduleBarrage(player, session, skillId, gem.Effect, acceptedAt, attackSeconds,
                 sequence, Valid, firstRelease => CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll,
-                    sequence, releaseDelay: firstRelease, cryExerted: cryExerted, sacrifice: sacrifice));
+                    sequence, releaseDelay: firstRelease, cryExerted: cryExerted, sacrifice: sacrifice), completedAttack);
             return Task.CompletedTask;
         }
         // A spell's repeats (SpellRepeats) release again a cast time apart, with the use's critical roll; a new action
@@ -230,6 +232,8 @@ public static partial class Game
             completed?.Invoke();
             GainGluttonyOnCast(player, skillId);
         } : completed;
+        if (attack)
+            firstCompleted += SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
         for (int release = 0; release <= repeats + seals; release++)
         {
             int ordinal = Math.Max(0, release - seals);
@@ -618,6 +622,13 @@ public static partial class Game
                 required: trackTrajectoryDamage, extraIncreased: exertedIncreased, forMarkedTarget: true),
             MirageSource = totem is null && Own(Stat.SupportMirageArcherBaseDuration) > 0 ? SupportedSkill(player, skillId) : null,
             CriticalTrigger = spell ? null : CaptureCriticalTriggerSource(player, skillId),
+            WeaponHitTriggers = weaponAttack && hitInputs is { Attack: true, Secondary: false }
+                && attackSource is not null && totem is null && !fromMirage
+                ? CaptureWeaponHitTriggers(player, skillId, swingHand, attackSource,
+                    swingHand == AttackHand.Both ? OffhandWeaponFor(player) : null) : null,
+            BowKillTrigger = weaponAttack && hitInputs is { Attack: true, Secondary: false }
+                && totem is null && from is null && !fromMirage
+                ? CaptureBowKillTrigger(player, attackSource, playerStats) : null,
             KineticFluxDriver = !spell && totem is null && from is null && sacrifice?.Triggered != true
                 && (Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnCriticalStrikePct) > 0
                     || Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnKillPct) > 0) ? admittedGem : null,

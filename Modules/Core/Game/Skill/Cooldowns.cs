@@ -39,6 +39,28 @@ public static partial class Game
     public static SingleUseCooldownState? SingleUseState(Player player, int effect, ushort skillId) =>
         player.SingleUseCooldowns.GetValueOrDefault(CooldownKey(player, effect, skillId));
 
+    static void DeferPaidChannelCooldown(Player player, SupportedGem gem, CooldownUseTicket? ticket)
+    {
+        if (ticket is not { CooldownReset: false, State: { } state }
+            || gem.Stats.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs) <= 0
+            || player.PaidChannel is not { } payment
+            || !state.DeferUseRecovery(ticket.UseVersion, payment.StartedAt)) return;
+        int key = CooldownKey(player, payment.Effect, payment.Skill);
+        player.PaidChannel = payment with { DeferredCooldown = (key, ticket.UseVersion, state) };
+        if (player.ProjectileRuntime is { Active: true } session)
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
+    }
+
+    internal static void StartPaidChannelRecovery(Player player, ChannelPaymentReceipt? payment, double at)
+    {
+        if (payment?.DeferredCooldown is not { } deferred
+            || !deferred.State.StartDeferredUseRecovery(deferred.Version, at)) return;
+        if (player.SingleUseCooldowns.GetValueOrDefault(deferred.Key) != deferred.State) return;
+        player.SkillReadyAt[deferred.Key] = at + deferred.State.RemainingSeconds;
+        if (player.ProjectileRuntime is { Active: true } session)
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
+    }
+
     // Ikiaho's Leadership: travel skills recover cooldowns faster (the level 1 spirit's 100 is a 2x rate).
     public static int TravelSkillCooldownSpeed(SkillCatalog skills, int effect,
         IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own) =>
@@ -102,7 +124,8 @@ public static partial class Game
         }
         int addedMilliseconds = skills.EffectId(effect) == "SummonSkeletons"
             ? ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.SummonSkeletonsCooldownModifierMs)
-                + own.GetValueOrDefault(Stat.SummonSkeletonsCooldownModifierMs)) : 0;
+                + own.GetValueOrDefault(Stat.SummonSkeletonsCooldownModifierMs))
+            : own.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs);
         long dischargeCooldown = IsDischarge(skills.EffectId(effect))
             ? (long)playerStats.GetValueOrDefault(Stat.DischargeCooldownOverrideMs)
                 + own.GetValueOrDefault(Stat.DischargeCooldownOverrideMs) : 0;
@@ -114,7 +137,15 @@ public static partial class Game
             int nativeCooldown = skills.CooldownMs(effect, supported.Level);
             addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - nativeCooldown);
         }
-        if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds) is not { } plan)
+        int minimumUses = 0;
+        if ((BowKillSupport(supported) ?? KitavaCostSupport(supported) ?? SocketedKillSupport(supported)
+                ?? PoetsPenSupport(supported) ?? AsenathSupport(supported) ?? MaloneySupport(supported)) is { } wornTrigger)
+        {
+            int triggerCooldown = skills.CooldownMs(wornTrigger.Gem.Effect, wornTrigger.Gem.Level);
+            addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - skills.CooldownMs(effect, supported.Level));
+            minimumUses = skills.CooldownUses(wornTrigger.Gem.Effect, wornTrigger.Gem.Level);
+        }
+        if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds, minimumUses) is not { } plan)
             return null;
         if (dischargeCooldown > 0)
             plan = plan with { BaseMilliseconds = ActorScale.Saturate(dischargeCooldown) };
@@ -507,9 +538,9 @@ public static partial class Game
                 || key < 0 && key != GuardCooldownKey && state.NativeSkillId != id) continue;
             state.Refresh(now, state.Rate);
             if (!state.NativeRefreshDue(player.Connection.ServerFrame)) continue;
-            updates.Add(new(id, state.Held ? state.TotalBaseMilliseconds / 1000f
+            updates.Add(new(id, state.RecoveryFrozen ? state.TotalBaseMilliseconds / 1000f
                     : state.FullyRecovered ? 0 : (float)(state.RemainingBaseMilliseconds / 1000),
-                state.TotalBaseMilliseconds / 1000f, state.Held ? 0f : (float)state.Rate, state.SpentUses));
+                state.TotalBaseMilliseconds / 1000f, state.RecoveryFrozen ? 0f : (float)state.Rate, state.SpentUses));
             synchronized.Add(state);
         }
         if (updates.Count == 0) return null;

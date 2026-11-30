@@ -59,9 +59,10 @@ public static partial class Game
                 || g.EffectId is SpiritBurstEffect or GuardianWeaponEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
                     or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect or GoreShockwaveEffect
                     or HydrosphereTriggeredEffect or TornadoTriggeredEffect
-                || TriggeredItemMinion(g) is not null)
+                || IsMoonbenderWarp(g) || TriggeredItemMinion(g) is not null)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (ItemEffectRules.Enabled && ItemEffectRules.Current.Marks(SkillsFor(player), g).Length != 0
+                || IsMoonbenderGrant(g)
                 || g.EffectId == UnhingeEffect || g.EffectId == MadnessEffect || IsDashEffect(g.EffectId)
                 || SkillsFor(player).IsWarcry(g.Effect)
                 || IsSummonBeastialCompanionEffect(g.EffectId) || g.EffectId == TwisterEffect || g.EffectId == CatStealthCryEffect
@@ -294,6 +295,11 @@ public static partial class Game
                         Quality(place.Socket, place.Gem), place.Socket));
             }
         candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
+        // This local modifier supports only the skill granted by the axe, never a gem socketed in it.
+        int triggerLevel = local.GetValueOrDefault(Stat.LocalSkillsGrantedByItemAreSupportedByLevelXUniqueTriggerSupport);
+        if (IsMoonbenderWarp(grant) && triggerLevel > 0
+            && SkillsFor(player).EffectRow(UniqueWeaponTriggerSupport) is int trigger and >= 0)
+            candidates.Add(new(trigger, triggerLevel, 0, host.Sockets.Count));
         var supports = ResolveEquippedSupports(player, supportTarget ?? grant.Effect, grant.Level, candidates, equipment,
             requirements.Inactive, sourceIsGem: false);
         var own = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(kv => kv.Item1, kv => kv.Item2);
@@ -1288,8 +1294,6 @@ public static partial class Game
             raw = raw.Scale(Math.Max(0, 1 + magmaMore / 100d));
         if (gem.Stats.GetValueOrDefault(Stat.ActiveSkillDamagePlusPctFinal) is int skillDamage and not 0)
             raw = raw.Scale(Math.Max(0, 1 + skillDamage / 100d));
-        if (gem.Stats.GetValueOrDefault(Stat.UniqueReplicaTheStampedeTravelSocketedSkillDamagePlusPctFinal) is int travelDamage and not 0)
-            raw = raw.Scale(Math.Max(0, 1 + travelDamage / 100d));
         var modifiers = gem.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
         modifiers.AddRange(gem.Stats.Where(s => s.Key == Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinal).Select(s => (s.Key, s.Value)));
         // Elemental Overload's per-skill window (see WithElementalOverload): this skill's hits and ailments, including a
@@ -1521,15 +1525,17 @@ public static partial class Game
     public static SkillCatalog.ReservationCost? SupportedReservationCost(Player player, ushort skillId)
     {
         var gem = SupportedSkill(player, skillId);
-        if (SkillsFor(player).EffectId(gem.Effect) is not { } effectId) return null;
+        var skills = SkillsFor(player);
+        if (skills.EffectId(gem.Effect) is not { } effectId) return null;
         if (effectId == SpellslingerEffect) return SpellslingerReservation(player, skillId);
         if (IsBlessing(gem)) return null;
-        var sourceReservation = SkillsFor(player).Reservation(gem.Effect, gem.Level);
-        if (CurseCatalog.Hex(effectId) || effectId == "TemporalChains")
+        var convertedMineReservation = ConvertedMineBaseReservation(skills, gem);
+        var sourceReservation = skills.Reservation(gem.Effect, gem.Level) ?? convertedMineReservation;
+        if (convertedMineReservation is null && (CurseCatalog.Hex(effectId) || effectId == "TemporalChains"))
         {
             var blasphemy = gem.Supports.FirstOrDefault(s => IsBlasphemySupport(s.Effect.Id));
             if (blasphemy is null) return null;
-            sourceReservation = SkillsFor(player).Reservation(blasphemy.Effect.Row, blasphemy.Gem.Level);
+            sourceReservation = skills.Reservation(blasphemy.Effect.Row, blasphemy.Gem.Level);
             var curseSources = StatSourceValues(player);
             if (CurseNoReservationStat(effectId) is uint free && curseSources.GetValueOrDefault(free) != 0)
                 return new(0, 0, 0, 0);
@@ -1548,7 +1554,7 @@ public static partial class Game
         int manaFlat = reservation.ManaFlat, manaPercent = reservation.ManaPercent;
         int lifeFlat = reservation.LifeFlat, lifePercent = reservation.LifePercent;
         bool curse = gem.Supports.Any(s => IsBlasphemySupport(s.Effect.Id));
-        bool lifeInstead = ReservesLifeInstead(player, gem, curse, Get);
+        bool lifeInstead = ReservesLifeInstead(player, gem, curse, Get, convertedMineReservation);
         if (lifeInstead)
         {
             lifeFlat += manaFlat;
@@ -1567,7 +1573,7 @@ public static partial class Game
             return new(0, 4500, (int)Math.Floor(lifeFlat * factor), (int)Math.Floor(lifePercent * factor))
                 { FixedMana = true };
         decimal manaFactor = Get(Stat.KeystoneSupremeEgo) != 0
-            && SkillsFor(player).IsAura(gem.Effect, gem.Supports.Select(s => s.Effect.Row)) ? factor * 1.4m : factor;
+            && skills.IsAura(gem.Effect, gem.Supports.Select(s => s.Effect.Row)) ? factor * 1.4m : factor;
         return new((int)Math.Floor(manaFlat * manaFactor), (int)Math.Floor(manaPercent * manaFactor),
             (int)Math.Floor(lifeFlat * factor), (int)Math.Floor(lifePercent * factor));
     }
