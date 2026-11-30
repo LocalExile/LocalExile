@@ -508,8 +508,8 @@ public static partial class Game
         Stat.ManaCost is var k ? (uint)skills.EffectStats(effect, level, quality).Where(kv => kv.Item1 == k).Select(kv => kv.Item2).FirstOrDefault() : 0;
 
     // What a use of the skill costs now (PayMana's rules), and whether the player can pay it. Called in the area's frame.
-    // cost is the whole Mana cost; fromEs the part of it Eldritch Battery pays from Energy Shield ("Spend Energy Shield
-    // before Mana for Skill Mana Costs"), after the skill's own Energy Shield cost (es).
+    // cost is the whole Mana cost; fromEs is the part paid from Energy Shield by Eldritch Battery or a socketed-skill
+    // modifier, after the skill's own Energy Shield cost (es).
     static bool SkillCostLocked(Player player, ushort skillId, SupportedGem supported, out uint cost, out int life,
         out uint es, out uint fromEs, out int rage, out IReadOnlyDictionary<uint, int> playerStats, int costPercent = 100,
         double channelSeconds = 0)
@@ -629,7 +629,8 @@ public static partial class Game
             || rage > 0 && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Read)).Current < rage)
             return false;
         bool Has(uint name) => Read(name) != 0;
-        if (Has(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) || Has(Stat.KeystoneEldritchBattery))
+        if (Own(Stat.SpendEnergyShieldForCostsBeforeMana) != 0
+            || Has(Stat.VirtualSpendEnergyShieldForCostsBeforeMana) || Has(Stat.KeystoneEldritchBattery))
             fromEs = Math.Min(cost, player.EnergyShield.Current - es);
         return player.PlayerMana >= cost - fromEs && !(life > 0 && player.PlayerLife <= (uint)life);
     }

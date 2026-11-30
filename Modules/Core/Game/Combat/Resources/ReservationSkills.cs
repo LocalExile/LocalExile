@@ -410,7 +410,11 @@ public static partial class Game
                 var proc = state.Procs.Dequeue();
                 if (!player.Auras.TryGetValue(proc.Skill, out var aura) || player.PlayerLife == 0) continue;
                 if (aura.EffectId == "HeraldOfPurity") summons.Add(aura);
-                else if (aura.EffectId == "HeraldOfAsh") ReservationAshLocked(player, aura, proc.At, proc.Target, now);
+                else if (aura.EffectId == "HeraldOfAsh")
+                {
+                    ShowHeraldOfAshExplosionLocked(player, aura, proc.At);
+                    ReservationAshLocked(player, aura, proc.At, proc.Target, now);
+                }
                 else if (aura.EffectId == "HeraldOfIce")
                 {
                     ShowHeraldOfIceExplosionLocked(player, aura, proc.At);
@@ -509,6 +513,22 @@ public static partial class Game
         if (ServerTrace.Skills)
             Console.WriteLine($"[gateway] {player.Connection.Remote} herald of ice explosion at ({at.X}, {at.Y}), radius {radius:0.#} (base {ReservationStat(player, aura, Stat.ActiveSkillBaseAreaOfEffectRadius)}, "
                 + $"+{skill.Stats.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus)}, area {skill.Stats.GetValueOrDefault(Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal)}% radius), "
+                + $"skin variation {variation}: art {art ?? "none"}");
+        if (art is null) return;
+        ShowReservationArtLocked(player, at, art, AreaArtScale(radius, art), 2.0);
+    }
+
+    // Herald of Ash's on-kill explosion: the worn skin's herald_of_ash_impact (MiscAnimatedArtVariations by
+    // skill_art_variation; the base one is HeraldOfAshExplosion, flameherald_explode.ao), drawn where the overkilled monster
+    // died at the burning's radius. Without it the burn landed with nothing on screen (live 2026-11-29).
+    static void ShowHeraldOfAshExplosionLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at)
+    {
+        var skill = SupportedSkill(player, aura.SkillId);
+        double radius = ReservationRadius(player, aura, 10, skill, CharacterPlayerStats(player));
+        int variation = SkillArtVariation(player, GemSkillEffects(player).FirstOrDefault(g => g.Id == aura.SkillId).Gem);
+        string? art = Art.Animated("herald_of_ash_impact", variation) ?? Art.Animated("herald_of_ash_impact", 0);
+        if (ServerTrace.Skills)
+            Console.WriteLine($"[gateway] {player.Connection.Remote} herald of ash explosion at ({at.X}, {at.Y}), radius {radius:0.#}, "
                 + $"skin variation {variation}: art {art ?? "none"}");
         if (art is null) return;
         ShowReservationArtLocked(player, at, art, AreaArtScale(radius, art), 2.0);

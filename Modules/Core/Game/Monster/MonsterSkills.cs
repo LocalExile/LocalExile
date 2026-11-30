@@ -367,42 +367,44 @@ public static partial class MonsterSkills
         (int X, int Y) from = default, target = default;
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
-            if (MonsterSwingOrderLocked(player, m, a, action, false, seconds, AreaTime(player), seq) is not { } order) return null;
-            (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
-            from = order.From;
+            double now = AreaTime(player);
+            double preStart = LockstepOrderStart(player, now);
+            (int X, int Y) preFrom = m.Walk.Position(preStart), prePlayer = player.Walk.Position(preStart);
             bool isDash = use.Shape == MonsterSkillShape.Travel && a.Effect is int dashEffect && IsDash(dashEffect);
+            (int X, int Y) preTarget = default;
             if (use.Shape == MonsterSkillShape.Travel)
             {
                 if (isDash)
                 {
-                    target = Game.DashLanding(player.Layout, player.Barrier, from,
-                        order.Player, TravelPct(player, a.Effect!.Value, m.Level), false, m.Variety?.ObjectSize ?? 1,
+                    preTarget = Game.DashLanding(player.Layout, player.Barrier, preFrom,
+                        prePlayer, TravelPct(player, a.Effect!.Value, m.Level), false, m.Variety?.ObjectSize ?? 1,
                         player.SightBarrier);
                 }
                 else
                 {
-                    if (Landing(player, m, from, order.Player) is not { } land) return null;
-                    target = land;
+                    if (Landing(player, m, preFrom, prePlayer) is not { } land) return null;
+                    preTarget = land;
                 }
                 // Refuse travels whose straight line crosses a solid wall, closed door, or (for ground-sliding
-                // movement attacks like Whirling Blades) unwalkable floor.
+                // movement attacks like Whirling Blades) unwalkable floor before locking BusyUntil.
                 if (player.Layout.Sight is { } sight
-                    && GameServer.Core.World.ClientPathfinder.LineBelow(from, target, sight, 1))
+                    && GameServer.Core.World.ClientPathfinder.LineBelow(preFrom, preTarget, sight, 1))
                     return null;
                 bool groundSlide = a.Effect is int slideEffect
                     && SkillCatalog.ActionTypeId(slideEffect) is "BladeFlurry" or "WhirlingBlades"
                         or "ShieldCharge" or "NewShieldCharge" or "NewNewShieldCharge";
                 var travelBarrier = isDash ? player.SightBarrier : player.Barrier;
-                foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(from, target))
+                foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(preFrom, preTarget))
                 {
                     if (travelBarrier.Contains(cell)) return null;
-                    if (groundSlide && cell != from && !m.Walk.Floor(cell.X, cell.Y)) return null;
+                    if (groundSlide && cell != preFrom && !m.Walk.Floor(cell.X, cell.Y)) return null;
                 }
             }
-            else
-            {
-                target = use.Shape == MonsterSkillShape.Self ? from : order.Player;
-            }
+            if (MonsterSwingOrderLocked(player, m, a, action, false, seconds, now, seq) is not { } order) return null;
+            (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
+            from = order.From;
+            target = use.Shape == MonsterSkillShape.Travel ? preTarget
+                : use.Shape == MonsterSkillShape.Self ? from : order.Player;
             // The client's action carries its copy to the target once it starts, whatever the server does after: the
             // estimate goes there with the order, not at the contact a retarget or a death can skip.
             // A Dash's copy crosses its line over the action's time, not at once: Ainsley Varrich's 36 cells take the
