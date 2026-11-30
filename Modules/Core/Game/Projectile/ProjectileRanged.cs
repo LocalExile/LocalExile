@@ -40,10 +40,12 @@ public static partial class Game
         bool lockstep = player.Connection.LockstepClient;
         double acceptedAt = swingAt ?? (lockstep ? LockstepFrameStart(player) : AreaTime(player));
         var (delay, release) = OrdinaryRangedContact(player, attackSeconds, projectileId, sequence, clientClock: lockstep);
+        var pen = projectileId == OrdinaryRangedAttack.Wand
+            ? SchedulePoetsPen(player, session, SkillCatalog.FirstSkillId, sequence, action, acceptedAt + attackSeconds, aim) : null;
         session.Schedule(ProjectileRuntime.Time(lockstep ? LockstepShotAt(acceptedAt, delay) : acceptedAt + AttackReleaseDelay(delay)),
             () => OrdinaryRangedReleaseCurrent(player, action, epoch)
                 && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == projectileId,
-            () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release));
+            () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release), pen);
         return Task.CompletedTask;
     }
 

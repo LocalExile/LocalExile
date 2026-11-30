@@ -5,7 +5,7 @@ public static partial class Game
     static bool IsBarrageGem(string? effect) => effect is "Barrage" or "BarrageAltX";
 
     static void ScheduleBarrage(Player player, ProjectileSession session, ushort skill, int effect,
-        double startedAt, double attackSeconds, ushort sequence, Func<bool> valid, Func<double, ProjectileUse> capture)
+        double startedAt, double attackSeconds, ushort sequence, Func<bool> valid, Func<double, ProjectileUse> capture, Action? completed = null)
     {
         if (ResolveProjectileDefinition(effect) is not { } definition) return;
         var stats = MergeSkillStats(CharacterPlayerStats(player), SupportedSkill(player, skill).Stats);
@@ -36,7 +36,7 @@ public static partial class Game
                 var rng = new AnimationVariantSelector.NativeRandom([sequence, use.Emitter.Id, (uint)ordinal]);
                 float offset = rng.Range(-MathF.PI / 72, MathF.PI / 72);
                 return use with { Profile = profile, Aim = use.Origin + (use.Aim - use.Origin).Rotate(offset) };
-            });
+            }, i == count - 1 ? completed : null);
         }
     }
 
