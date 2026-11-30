@@ -134,10 +134,17 @@ public static partial class Game
         // was picked from the list: Nessa's Sell Items, Purchase Items and Identify Items, Faustus' Currency Exchange.
         // A talk the NPC still has for the player came first, above. An NPC without that shortcut, or an option nothing
         // answers (a league without its module), lists the options as a plain click does.
-        if (Npcs.ShortcutOf(npc.Npc, NpcCatalog.ShortcutFor(use.Ctrl, use.Alt), Quests.Names(PlayerQuestFlags(player))) is { } shortcut)
+        var keys = NpcCatalog.ShortcutFor(use.Ctrl, use.Alt);
+        if (keys != NpcCatalog.Shortcut.None)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} {(use.Ctrl ? "Ctrl + " : "")}{(use.Alt ? "Alt + " : "")}click: NPCTalk row {shortcut.Row} \"{shortcut.Option}\" ({shortcut.Category})");
-            if (await RunNpcOption(player, id, npc, shortcut, onClick: true)) return;
+            bool usesLeagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc);
+            var shortcut = Npcs.ShortcutOf(npc.Npc, keys, Quests.Names(PlayerQuestFlags(player)),
+                usesLeagueFlags ? new HashSet<int>(player.Character.LeagueQuestFlags) : null);
+            if (shortcut is not null)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} {(use.Ctrl ? "Ctrl + " : "")}{(use.Alt ? "Alt + " : "")}click: NPCTalk row {shortcut.Row} \"{shortcut.Option}\" ({shortcut.Category})");
+                if (await RunNpcOption(player, id, npc, shortcut, usesLeagueFlags, onClick: true)) return;
+            }
         }
         await Send(player, InstanceNpcs.Talk(id), $"0x0084 talk to npc 0x{id:x} {npc.Npc.Name}",
             still: () => PlayerActionCurrent(player, action));
@@ -224,21 +231,18 @@ public static partial class Game
 
     public static async Task ExecuteQuestConversation(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk)
     {
-        if (!await BanditChoices.ChooseDialogue(player, id, npc, talk))
-            await RunNpcOption(player, id, npc, talk);
-    }
-
-    // An NPCTalk row takes effect: picked from the list (0x82), next in a quest's talk, or the click's shortcut
-    // (onClick: no talk is open). False when the row is not for this character now, or nothing answers it.
-    static async Task<bool> RunNpcOption(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk, bool onClick = false)
-    {
+        if (await BanditChoices.ChooseDialogue(player, id, npc, talk)) return;
         var flags = Quests.Names(PlayerQuestFlags(player));
         bool usesLeagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc);
-        if (usesLeagueFlags)
-        {
-            if (!talk.Available(flags, new HashSet<int>(player.Character.LeagueQuestFlags))) return false;
-        }
-        else if (!talk.Available(flags)) return false;
+        if (usesLeagueFlags ? talk.Available(flags, new HashSet<int>(player.Character.LeagueQuestFlags)) : talk.Available(flags))
+            await RunNpcOption(player, id, npc, talk, usesLeagueFlags);
+    }
+
+    // An available NPCTalk row takes effect: picked from the list (0x82), next in a quest's talk, or the click's
+    // shortcut (onClick: no talk is open). False when the option is refused or nothing answers it.
+    static async Task<bool> RunNpcOption(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk,
+        bool usesLeagueFlags, bool onClick = false)
+    {
         if (!await GameEvents.AllowNpcOption(player, talk)) return false;
         // A row that sets a quest item's remove_flag takes the item (Nessa's Medicine Chest, Fairgraves' Allflame).
         if (!await HandInQuestItems(player, talk, npc.Npc.Id)) return false;
