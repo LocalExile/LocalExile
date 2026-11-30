@@ -160,6 +160,38 @@ public static partial class Game
         await OnQuestTalk(player, npcId, npc, talk);
     }
 
+    // A shortcut has no open talk to close. Let subscribers claim event-only rows before deciding
+    // whether the caller should show the options. A handled event may open its own screen.
+    static async Task<bool> RunShortcutEvents(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk,
+        IReadOnlyList<string> events, IReadOnlyList<string> dialogs)
+    {
+        bool handled = false;
+        foreach (string ev in events)
+            handled |= await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, ev);
+
+        List<string>? unhandledDialogs = null;
+        foreach (string dialog in dialogs)
+        {
+            if (await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialog))
+                handled = true;
+            else (unhandledDialogs ??= []).Add(dialog);
+        }
+        if (!handled) return false;
+        if (player.TalkingTo == npcId && !player.InNpcTalk) player.TalkingTo = 0;
+        if (!await GameEvents.RunNpcTalkScript(player, npcId, npc, talk) && unhandledDialogs is not null)
+            foreach (string dialog in unhandledDialogs)
+                await SendMavenDialogAudio(player, npcId, npc, talk, dialog);
+        return true;
+    }
+
+    static Task SendMavenDialogAudio(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk, string dialogId)
+    {
+        if (FindMavenDialogAudioRow(dialogId) is not int audioRow) return Task.CompletedTask;
+        int speakerRow = Npcs.Find("Metadata/NPC/Epilogue/Maven")?.Row ?? npc.Npc.Row;
+        return Send(player, InstanceNpcs.TextAudio(npcId, (ushort)speakerRow, (ushort)audioRow),
+            $"0x01c7 SendMavenDialog({dialogId}) -> NPCTextAudio {audioRow} (NPCTalk {talk.Row})");
+    }
+
     /// <summary>When a row's talk ends (C→S 0x85 after it, or at once for a row without text): its next page
     /// (DoNPCChat), or the end of the dialogue (FinishNPCChat) with the screen it opens or the area it moves to. True when
     /// the script decided what comes next (the option list does not come back).</summary>
@@ -220,13 +252,8 @@ public static partial class Game
         }
         foreach (string dialogId in talk.MavenDialogs)
         {
-            if (!await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialogId)
-                && FindMavenDialogAudioRow(dialogId) is int audioRow)
-            {
-                int speakerRow = Npcs.Find("Metadata/NPC/Epilogue/Maven")?.Row ?? npc.Npc.Row;
-                await Send(player, InstanceNpcs.TextAudio(npcId, (ushort)speakerRow, (ushort)audioRow),
-                    $"0x01c7 SendMavenDialog({dialogId}) -> NPCTextAudio {audioRow} (NPCTalk {talk.Row})");
-            }
+            if (!await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialogId))
+                await SendMavenDialogAudio(player, npcId, npc, talk, dialogId);
         }
         foreach (var (audioId, npcTypeId, _) in talk.ScriptTextAudios)
         {
