@@ -38,9 +38,13 @@ public static partial class Game
             && ReferenceEquals(source, fighter.Monster))
             ResolveZombieKillExplosionLocked(player, id, monster, fighter, now);
         if (hit.Life == 0 && source is not null) ResolveCursedMinionKillLocked(player, id, monster, source, skill, now);
-        if (hit.Life == 0 && !damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster)
-            && skill is not null)
-            MinionDevourKillingBlowLocked(player, fighter, id, monster, skill, now);
+        if (hit.Life == 0 && !damageOverTime && monster.Hostile && fighter is not null && ReferenceEquals(source, fighter.Monster))
+        {
+            if (fighter.Definition.Kind == "Spectre")
+                SpectreSoulEaterOnKillLocked(player, fighter, now);
+            if (skill is not null)
+                MinionDevourKillingBlowLocked(player, fighter, id, monster, skill, now);
+        }
     }
 
     static void MinionRecoversFromPoisonedKillLocked(Player player, GolemState.Golem fighter, SpawnedMonster victim, double now)
@@ -125,6 +129,7 @@ public static partial class Game
         var partyShares = PartyExperienceShares(player, at);
         ShareKill(player, victimId, monster, variety, at, partyShares);
         SoulEaterSoul(player, victimId, at);
+        MinionSoulEaterSoulLocked(player, monster, at, now);
         MonsterKits.GrantKinDeathChargesLocked(player.Area, victimId, monster, now);
         ProjectilesFor(player).EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, victimId, monster, at));
         var killer = PlayerOf(player); var modMonster = ModMonster(monster, at);

@@ -273,6 +273,14 @@ public static partial class Game
                 _ => null,
             };
         }
+        string? mvId = definition.Family switch
+        {
+            "Absolution" => "absolution_blast",
+            "Spider" => "triggered_summon_spider",
+            _ => null,
+        };
+        if (mvId is not null && Art.MonsterVariety(mvId, artVariation) is { } mvPath)
+            return mvPath;
         return null;
     }
 
@@ -286,13 +294,74 @@ public static partial class Game
         return candidate is not null && Monsters.Find(candidate) is { Supported: true } ? candidate : null;
     }
 
+    internal static string? ResolveGolemCosmeticVariety(Player player, ushort source, GolemCatalog.Definition definition)
+    {
+        uint gemHash = GemSkillEffects(player).FirstOrDefault(g => g.Id == source).Gem;
+        if (gemHash == 0) return null;
+        int variation = SkillArtVariation(player, gemHash);
+        if (variation == 0) return null;
+        string? artId = definition.Kind switch
+        {
+            "Flame" => "flame_golem",
+            "Ice" => "ice_golem",
+            "Lightning" => "lightning_golem",
+            "Stone" => "stone_golem",
+            "Chaos" => "chaos_golem",
+            "Carrion" => "bone_golem",
+            _ => null,
+        };
+        string? candidate = artId is not null ? Art.MonsterVariety(artId, variation) : null;
+        return candidate is not null && Monsters.Find(candidate) is { Supported: true } ? candidate : null;
+    }
+
+    internal static string? ResolveReservationMinionCosmeticVariety(Player player, ushort source, string kind)
+    {
+        uint gemHash = GemSkillEffects(player).FirstOrDefault(g => g.Id == source).Gem;
+        if (gemHash == 0) return null;
+        int variation = SkillArtVariation(player, gemHash);
+        if (variation == 0) return null;
+        string? artId = kind switch
+        {
+            "Agony" => "agony_crawler",
+            "Purity" => "purity_champion",
+            _ => null,
+        };
+        string? candidate = artId is not null ? Art.MonsterVariety(artId, variation) : null;
+        return candidate is not null && Monsters.Find(candidate) is { Supported: true } ? candidate : null;
+    }
+
+    internal static string? ResolveVaalSkeletonArmyCosmeticVariety(Player player, ushort source, string body, int variant)
+    {
+        uint gemHash = GemSkillEffects(player).FirstOrDefault(g => g.Id == source).Gem;
+        if (gemHash == 0) return null;
+        string? theme = SkillArtVariation(player, gemHash) switch
+        {
+            1 or 2 or 3 or 4 => "Statue",
+            5 => "Mannequin",
+            6 => "Celestial",
+            7 => "Oblivion",
+            8 => "OnyxOblivion",
+            9 => "Demonic",
+            _ => null,
+        };
+        if (theme is null) return null;
+        string basePath = $"Metadata/Monsters/RaisedSkeletons/RaisedSkeleton{theme}{body}{variant}Army";
+        foreach (string candidate in (string[])[basePath, basePath + "_", basePath + "________"])
+            if (Monsters.Find(candidate) is { Supported: true })
+                return candidate;
+        return null;
+    }
+
     public static async Task RefreshSummonCosmetics(Player player, uint gemHash)
     {
+        CurrentActiveSkills(player)?.ArtVariations.Remove(gemHash);
         RefreshSpectreCosmetics(player, gemHash);
         var matchingSources = GemSkillEffects(player).Where(g => g.Gem == gemHash).Select(g => g.Id).ToHashSet();
         if (matchingSources.Count == 0) return;
 
         var replacements = new List<(GolemState.Golem Old, SummonCatalog.Definition Definition, string Variety, (int X, int Y) Aim)>();
+        var golemReplacements = new List<(GolemState.Golem Old, GolemCatalog.Definition Definition, string Variety, (int X, int Y) Aim)>();
+        var reservationRefreshes = new Dictionary<(ushort SkillId, string Kind), (AuraCatalog.Aura Aura, int Count)>();
         using (ProjectileMutation(player, advance: false, phase: "summon cosmetic refresh"))
         {
             double now = AreaTime(player);
@@ -305,8 +374,27 @@ public static partial class Game
                 if (string.IsNullOrEmpty(desired) || live.Monster.Variety?.Id == desired) continue;
                 replacements.Add((live, definition, desired, live.Monster.Walk.Position(now)));
             }
+            foreach (var live in player.Golems.All.Values)
+            {
+                if (live.Monster.Dead || live.Monster.Life == 0 || !matchingSources.Contains(live.Source)) continue;
+                string desired = ResolveGolemCosmeticVariety(player, live.Source, live.Definition) ?? live.Definition.Variety;
+                if (string.IsNullOrEmpty(desired) || live.Monster.Variety?.Id == desired) continue;
+                golemReplacements.Add((live, live.Definition, desired, live.Monster.Walk.Position(now)));
+            }
+            foreach (var live in player.Reservations.Fighters.Values.ToArray())
+            {
+                if (live.Monster.Dead || live.Monster.Life == 0 || !matchingSources.Contains(live.Source)) continue;
+                if (live.Definition.Kind is not ("Agony" or "Purity")) continue;
+                string desired = ResolveReservationMinionCosmeticVariety(player, live.Source, live.Definition.Kind) ?? live.Definition.Variety;
+                if (string.IsNullOrEmpty(desired) || live.Monster.Variety?.Id == desired) continue;
+                if (!player.Auras.TryGetValue(live.Source, out var aura)) continue;
+                RemoveReservationFighterLocked(player, live, now);
+                var key = (aura.SkillId, live.Definition.Kind);
+                reservationRefreshes[key] = reservationRefreshes.TryGetValue(key, out var existing)
+                    ? (aura, existing.Count + 1)
+                    : (aura, 1);
+            }
         }
-        if (replacements.Count == 0) return;
         foreach (var (old, _, variety, _) in replacements)
             if (Monsters.Find(variety) is { Supported: true } preVariety)
                 await EnsureMonsterTypeSent(player, preVariety, old.Monster.Level);
@@ -315,6 +403,18 @@ public static partial class Game
             if (await SummonFighterCore(player, old.Source, definition, aim, restoredVariety: variety, replacingOld: old) != 0)
                 replaced = true;
         if (replaced) SaveSummons(player);
+        bool golemReplaced = false;
+        foreach (var (old, definition, _, aim) in golemReplacements)
+            if (await SpawnGolem(player, old.Source, definition, aim, replacingOld: old) != 0)
+                golemReplaced = true;
+        if (golemReplaced) SaveGolems(player);
+        if (reservationRefreshes.Count > 0)
+            await PublishMinionOutcomes(player);
+        foreach (var ((_, kind), (aura, count)) in reservationRefreshes)
+            if (ReservationAura(player, aura.EffectId)?.SkillId == aura.SkillId
+                && (kind != "Agony" || player.Reservations.Virulence > 0))
+                for (int i = 0; i < count; i++)
+                    await SummonReservationFighter(player, aura, kind);
     }
 
     public static void SaveSummons(Player player)
@@ -1035,6 +1135,7 @@ public static partial class Game
         {
             ClearTurtleBoonLocked(player, fighter);
             ClearSpectreTimedPayloadsLocked(player, fighter);
+            ClearMinionSoulEaterLocked(player, fighter);
             foreach (var child in player.Summons.Fighters.Values.Where(child => child.Monster.SummonerId == fighter.Id).ToArray())
                 RemoveSummonLocked(player, child, now, reconcileBlessing: false, dies);
         }
