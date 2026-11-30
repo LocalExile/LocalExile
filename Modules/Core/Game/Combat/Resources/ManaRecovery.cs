@@ -213,7 +213,8 @@ public sealed class ManaRecoupState
     public void Hit(double now, int damage, int percent, double seconds, double recoveryRate)
     {
         Integrate(now);
-        if (damage <= 0 || percent <= 0 || seconds <= 0 || recoveryRate <= 0) return;
+        if (damage <= 0 || percent <= 0 || !(seconds > 0) || !double.IsFinite(seconds)
+            || !(recoveryRate > 0) || !double.IsFinite(recoveryRate)) return;
         decimal total = damage * (decimal)percent / 100m * (decimal)recoveryRate;
         if (total > 0)
             recoup.Add(new(now + seconds, total / (decimal)seconds, total));
