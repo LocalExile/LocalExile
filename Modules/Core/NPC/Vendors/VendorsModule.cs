@@ -61,7 +61,10 @@ public sealed class VendorsModule : IModule
             lock (player.Npcs) npc = player.Npcs.GetValueOrDefault(player.TalkingTo);
             if (npc is null) return false;
             if (talk.Category == "BuyItems" && Gambling.Gambles(npc.Npc.Id)) await OpenGamble(player, player.TalkingTo, npc);
-            else if (talk.Category == "BuyItems") await OpenNpcShop(player, player.TalkingTo, npc);
+            // EndlessHeistContracts is Adiyah's "Buy Contracts", a buy window of its own in the client's
+            // categories: it opens through the same shop message as BuyItems. No contract assortment of it
+            // is measured yet, so the window is empty until one is.
+            else if (talk.Category is "BuyItems" or "EndlessHeistContracts") await OpenNpcShop(player, player.TalkingTo, npc);
             else if (talk.Category == "SellItems") await OpenNpcSale(player, npc);
             else return false;
             return true;
