@@ -107,7 +107,7 @@ public static class DeepwaterProgression
     ];
 
     // Pending ground quest-item pickups awaiting walk-up + bag insertion (0-alloc fast-exit on Tick when empty).
-    static readonly ConditionalWeakTable<Player, List<(uint GroundId, double Until)>> PendingQuestPickups = new();
+    static readonly ConditionalWeakTable<Player, List<(uint GroundId, double Until, bool VelkaAllflame)>> PendingQuestPickups = new();
     static int _pendingQuestPickupCount;
     const double QuestPickupWaitSeconds = 20;
 
@@ -927,7 +927,7 @@ public static class DeepwaterProgression
 
     /// <summary>Notes a clicked Deepwater quest item on the ground so <see cref="TickQuestPickups"/> syncs its quest
     /// flags once the pickup actually completes into inventory (never prematurely on cancelled walk or full bag).</summary>
-    public static void NoteQuestPickup(Player player, uint groundId)
+    public static void NoteQuestPickup(Player player, uint groundId, uint typeHash)
     {
         var list = PendingQuestPickups.GetValue(player, _ => []);
         double until = AreaTime(player) + QuestPickupWaitSeconds;
@@ -935,7 +935,7 @@ public static class DeepwaterProgression
         {
             for (int i = 0; i < list.Count; i++)
                 if (list[i].GroundId == groundId) return;
-            list.Add((groundId, until));
+            list.Add((groundId, until, typeHash == VelkaAllflameHash));
             Interlocked.Increment(ref _pendingQuestPickupCount);
         }
     }
@@ -949,22 +949,32 @@ public static class DeepwaterProgression
         if (player.Closed || player.LeavingArea || player.Instance is not { } instance)
             return Task.CompletedTask;
         double now = AreaTime(player);
-        bool sync = false;
+        bool sync = false, velkaAllflame = false;
         lock (list)
         {
             for (int i = list.Count - 1; i >= 0; i--)
             {
-                var (groundId, until) = list[i];
+                var (groundId, until, velka) = list[i];
                 bool gone = instance.Ground.Get(groundId) is null;
                 if (gone || now > until)
                 {
                     list.RemoveAt(i);
                     Interlocked.Decrement(ref _pendingQuestPickupCount);
                     if (gone) sync = true;
+                    if (gone && velka) velkaAllflame = true;
                 }
             }
         }
-        return sync ? SyncQuestItemFlags(player) : Task.CompletedTask;
+        if (!sync) return Task.CompletedTask;
+        return velkaAllflame ? SyncThenAllflameLine(player) : SyncQuestItemFlags(player);
+    }
+
+    // Velka's Allflame picked up from the ground: Valerie's Val_Wild_VelkaAllflameRetrieved (the Game module sets its QF 3607
+    // on the pickup itself, so the flag cannot tell the moment).
+    static async Task SyncThenAllflameLine(Player player)
+    {
+        await SyncQuestItemFlags(player);
+        await DeepwaterVelka.SayAllflameRetrieved(player);
     }
 
     /// <summary><c>GameEvents.PlayerLeaving</c>: clears pending ground quest-item pickups for <paramref name="player"/>.</summary>

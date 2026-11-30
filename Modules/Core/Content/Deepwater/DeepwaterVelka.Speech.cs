@@ -76,7 +76,7 @@ public static partial class DeepwaterVelka
     }
 
     /// <summary>Valerie's line when a player picks up Velka's Allflame (<c>Val_Wild_VelkaAllflameRetrieved</c>).</summary>
-    static Task SayAllflameRetrieved(Player player) =>
+    internal static Task SayAllflameRetrieved(Player player) =>
         LinesById.TryGetValue("Val_Wild_VelkaAllflameRetrieved", out var line) && !player.Closed && !player.LeavingArea
             ? PlayerOf(player).Send(GameServer.Core.Protocol.Instance.InstanceNpcs.TextAudio(0, DeepwaterProgression.ValerieTutorialRow, line.Row),
                 $"0x01c7 Valerie Val_Wild_VelkaAllflameRetrieved (NPCTextAudio {line.Row})")

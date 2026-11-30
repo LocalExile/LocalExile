@@ -298,7 +298,7 @@ public sealed partial class DeepwaterModule : IModule
                 || ground.Item.TypeHash == DeepwaterFairgraves.AllflameItemHash;
             if (!questPickup && RunOf(player) is { } run && (run.Phase != DeepwaterRun.RunPhase.Ended || run.Failed))
                 DeepwaterDredge.Noted(player, groundId, ground);
-            if (questPickup) DeepwaterProgression.NoteQuestPickup(player, groundId);
+            if (questPickup) DeepwaterProgression.NoteQuestPickup(player, groundId, ground.Item.TypeHash);
             if (!player.Character.HasQuestFlag(DeepwaterCharts.ChartFound) && DeepwaterCharts.IsChart(catalog, ground.Item))
             {
                 await SetQuestFlags(player, [DeepwaterCharts.ChartFound]);
