@@ -40,15 +40,35 @@ public sealed class MonsterStormsLaunchTests
         Assert.Equal(192, gravicius.Damage[DamageType.Fire].Max, 6);
         Assert.Equal(10 * Math.Sqrt(7), gravicius.Radius, 6);
         Assert.Equal(10, gravicius.ImpactRadius, 6);
-        // Non-FireStorm ActionTypes (EnchantmentMeteor / FireStormCascade) without a base radius return null.
+        // EnchantmentMeteor is not a monster storm.
         Assert.Null(skills.MonsterStorm(5442, 60));
-        Assert.Null(skills.MonsterStorm(6160, 70));
-        // The ice and chaos storms share Firestorm's ActiveSkills row and its fire_storm_fireball_delay_ms, but
-        // their damage is not fire, so they take no fall schedule.
+        // The ice and chaos storms use the same scheduling rule with their own typed damage and delays.
         Assert.Equal("CannibalIcestorm", skills.EffectId(1383));
-        Assert.Null(skills.MonsterStorm(1383, 1));
+        var ice = skills.MonsterStorm(1383, 1);
+        Assert.NotNull(ice);
+        Assert.Equal(25, ice.Falls);
+        Assert.True(ice.Damage[DamageType.Cold].Max > 0);
+        Assert.Equal(0, ice.Damage[DamageType.Fire].Max);
         Assert.Equal("DarkExileChaosstorm", skills.EffectId(1390));
-        Assert.Null(skills.MonsterStorm(1390, 1));
+        var chaos = skills.MonsterStorm(1390, 1);
+        Assert.NotNull(chaos);
+        Assert.Equal(40, chaos.Falls);
+        Assert.True(chaos.Damage[DamageType.Chaos].Max > 0);
+        Assert.Equal(0, chaos.Damage[DamageType.Fire].Max);
+    }
+
+    [Theory]
+    [InlineData(6160, 190)]
+    [InlineData(6162, 190)]
+    [InlineData(6164, 190)]
+    [InlineData(6166, 270)]
+    public void Native_directed_storms_use_their_cascade_count_and_delay(int effect, int delay)
+    {
+        var storm = new SkillCatalog().MonsterStorm(effect, 70);
+        Assert.NotNull(storm);
+        Assert.Equal(10, storm.CascadeCount);
+        Assert.Equal(10, storm.Falls);
+        Assert.Equal(delay, storm.DelayMs);
     }
 
     // A skill with a measured row releases at its row x 33 ms from the start of its action (scaled by runtime action

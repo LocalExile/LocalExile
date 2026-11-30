@@ -32,6 +32,7 @@ public sealed class MapMods
     public IReadOnlyDictionary<string, int> ScarabKinds { get; init; } = new Dictionary<string, int>();
     public ItemRarity MapRarity { get; init; }
     public bool Corrupted { get; init; }
+    public int AtlasCompletionQuantity { get; init; }
     /// <summary>The Atlas passive families the map counts as held beside the opener's tree ("blight", "harvest", the
     /// second part of a node's id): what a module's own sources of those families' stats name. A family's league block is
     /// carried once, whoever holds it.</summary>
@@ -46,6 +47,8 @@ public sealed class MapMods
 
     public MapMods WithContentFlags(IEnumerable<string> flags) => Copy(Stats, Fragments, ContentFlags.Concat(flags).ToHashSet(StringComparer.Ordinal));
 
+    public MapMods WithAtlasCompletionQuantity(int quantity) => Copy(Stats, Fragments, ContentFlags, quantity);
+
     public MapMods WithFragmentStats(IReadOnlyDictionary<uint, int> values)
     {
         var fragments = Fragments.ToDictionary();
@@ -58,15 +61,17 @@ public sealed class MapMods
         return Copy(stats, fragments, ContentFlags);
     }
 
-    MapMods Copy(IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> fragments, IReadOnlySet<string> flags) => new(stats, Quality)
+    MapMods Copy(IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int> fragments, IReadOnlySet<string> flags,
+        int? atlasCompletionQuantity = null) => new(stats, Quality)
     {
         ExplicitMods = ExplicitMods, Implicit = Implicit, Fragments = fragments,
         FragmentCount = FragmentCount, ScarabCount = ScarabCount, ScarabKinds = ScarabKinds,
         MapRarity = MapRarity, Corrupted = Corrupted, AtlasFamilies = AtlasFamilies, ContentFlags = flags,
+        AtlasCompletionQuantity = atlasCompletionQuantity ?? AtlasCompletionQuantity,
     };
 
     public int Quantity => Get(Stat.MapItemDropQuantityPlusPct) + Get(Stat.MapImplicitItemDropQuantityPlusPct)
-        + Get(Stat.MapUnscaledItemDropQuantityPlusPct);
+        + Get(Stat.MapUnscaledItemDropQuantityPlusPct) + AtlasCompletionQuantity;
 
     public int Rarity => Get(Stat.MapItemDropRarityPlusPct) + Get(Stat.MapImplicitItemDropRarityPlusPct)
         + Get(Stat.MapUnscaledItemDropRarityPlusPct)

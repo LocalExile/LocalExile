@@ -22,10 +22,14 @@ public static partial class Game
             if (!damageOverTime) CurseCharges(player, monster, death: false, now, fighter);
             if (hit.Life == 0)
             {
+                monster.KilledWithItemRarityPct = ActorScale.Saturate((long)monster.KilledWithItemRarityPct
+                    + fighter.Monster.Effects[Stat.BaseItemFoundRarityPlusPct]);
                 CurseCharges(player, monster, death: true, now, fighter);
                 MinionOnslaughtOnKillLocked(player, fighter, now);
                 MinionUnholyMightOnKillLocked(player, fighter, now);
                 MinionRecoversFromPoisonedKillLocked(player, fighter, monster, now);
+                RecoverMinionLifeLocked(player, fighter, fighter.Monster.Effects[Stat.BaseLifeGainedOnEnemyDeath]);
+                MinionGrantsNearbyChargesOnKillLocked(player, fighter, now);
                 QueueGuardianWeaponOnKillLocked(player, fighter, monster.Walk.Position(now), now);
             }
         }
@@ -142,6 +146,7 @@ public static partial class Game
             else CommitAcceptedChargeBatchLocked(player, [charge], CharacterPlayerStats(player));
             if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
                 ProjectilesFor(player).EnqueueLater(() => SendKillOnslaught(player));
+            GainChaoticMightOnKill(player, now);
             if (RecoverOnKill(player, monster, tincture: null) is int deathEpoch)
                 ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
             var explosionEquipment = CaptureKillEquipment(player, monster, at, now);
@@ -201,6 +206,7 @@ public static partial class Game
             state.FlaskRewards.Add(new(monster.Rarity)
             {
                 KillChargesPct = BleedingKillFlaskChargesPct(player, monster.BleedSourcesAtDeath?.Contains(player.Id) == true),
+                KillGainIncrease = MarkedKillFlaskGain(player, monster),
             });
         var rng = AreaRng(player);
         var stacked = RollKillLoot(player, monster, at, rng, firstBossKill, award: true);
@@ -392,7 +398,7 @@ public static partial class Game
                 state.FlaskRewards.RemoveAt(0);
                 var playerStats = CharacterPlayerStats(player);
                 int Get(uint key) => playerStats.GetValueOrDefault(key);
-                int areaIncrease = MapFlaskChargeGain(player);
+                int areaIncrease = ActorScale.Saturate((long)MapFlaskChargeGain(player) + reward.KillGainIncrease);
                 var changed = new List<InventoryItem>();
                 foreach (var flask in items.Items(PlayerInventories.Flask))
                 {

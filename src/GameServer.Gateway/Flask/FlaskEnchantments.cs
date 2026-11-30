@@ -35,15 +35,12 @@ public static class FlaskEnchantments
         int roll = random.Next(pool.Sum(m => m.Weight));
         var chosen = pool[^1].Mod;
         foreach (var entry in pool) { roll -= entry.Weight; if (roll < 0) { chosen = entry.Mod; break; } }
-        // Enkindling and Instilling are separate enchantments: each replaces only its own type and keeps the other.
-        // Both replace the old Harvest/bench flask enchantment family.
-        int other = generation == 21 ? 22 : 21;
+        // Either orb replaces the flask's previous enchantments, including old Harvest and bench versions.
         var kept = item.Mods.Where(m =>
         {
             var mod = mods.ByHash(m.Hash);
-            if (m.Section == ModSection.Enchant) return mod?.GenerationType == other;
-            if (mod is not null && mod.ModType.Contains("FlaskEnchantment", StringComparison.Ordinal)
-                && mod.GenerationType != other) return false;
+            if (m.Section == ModSection.Enchant) return false;
+            if (mod is not null && mod.ModType.Contains("FlaskEnchantment", StringComparison.Ordinal)) return false;
             return mod is null || !mod.Families.Intersect(chosen.Families).Any();
         });
         var result = item with { Mods = [.. kept, chosen.Roll(ModSection.Enchant, random)] };

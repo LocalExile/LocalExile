@@ -669,6 +669,7 @@ public static class DeepwaterCursedDucats
         if (ById(id) is not { UnlockLeagueFlag: > 0 } info) return;
 
         var player = roll.Player;
+        if (global::Game.MapModsOf(player)?.Get(EnabledStat) is not > 0) return;
         if (HasUnlocked(player, info.UnlockLeagueFlag)) return;
 
         // G: minibosses (Filthscrabble / Captainsbane) default to 100%, rare pack monsters (Infested Horror / Hungry Maw) default to 25%.
@@ -709,6 +710,7 @@ public static class DeepwaterCursedDucats
     /// back to a random crafting Ducat.</summary>
     public static async Task<ItemDrops.Drop?> DropFromOffering(IModuleContext module, Player player, int level)
     {
+        if (global::Game.MapModsOf(player)?.Get(EnabledStat) is not > 0) return null;
         if (ById(3) is not { UnlockLeagueFlag: > 0 } info) return null;
         if (HasUnlocked(player, info.UnlockLeagueFlag)) return null;
         if (HardcoreProgressBlocked(player)) return null;

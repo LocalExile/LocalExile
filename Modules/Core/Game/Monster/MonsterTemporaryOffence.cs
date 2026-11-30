@@ -4,9 +4,10 @@ public static partial class Game
 {
     /// <summary>Temporary offensive sources are added together, then converted once. The attack already includes
     /// its permanent monster modifiers; temporary type increases also apply to newly gained damage.</summary>
-    public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random)
+    public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack = true)
     {
-        if (monster.EncounterStats is null && monster.TemporaryStats.Count == 0) return hit;
+        int buffExtraFire = monster.BuffStats?.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsFire) ?? 0;
+        if (monster.EncounterStats is null && monster.TemporaryStats.Count == 0 && buffExtraFire == 0) return hit;
         var extra = new Dictionary<uint, int>();
         void Add(IReadOnlyDictionary<uint, int> source)
         {
@@ -15,12 +16,25 @@ public static partial class Game
         }
         if (monster.EncounterStats is { } encounter) Add(encounter);
         foreach (var source in monster.TemporaryStats.Values) Add(source);
-        return TemporaryMonsterDamage(hit, extra, random);
+        if (buffExtraFire != 0)
+        {
+            uint stat = Stat.PhysicalDamagePctToAddAsFire;
+            extra[stat] = ActorScale.Saturate((long)extra.GetValueOrDefault(stat) + buffExtraFire);
+        }
+        return TemporaryMonsterDamage(hit, extra, random, attack);
     }
 
-    public static DamagePacket TemporaryMonsterDamage(DamagePacket hit, IReadOnlyDictionary<uint, int> extra, Random random)
+    public static DamagePacket TemporaryMonsterDamage(DamagePacket hit, IReadOnlyDictionary<uint, int> extra, Random random,
+        bool attack = true)
     {
         int Get(uint key) => extra.GetValueOrDefault(key);
+        if (attack)
+        {
+            int fire = Get(Stat.AttackMaximumAddedFireDamage);
+            int lightning = Get(Stat.AttackMaximumAddedLightningDamage);
+            if (fire > 0) hit = hit.Add(DamageType.Fire, new(Get(Stat.AttackMinimumAddedFireDamage), fire));
+            if (lightning > 0) hit = hit.Add(DamageType.Lightning, new(Get(Stat.AttackMinimumAddedLightningDamage), lightning));
+        }
         var conversion = new DamageConversion()
             .AddGain(DamageType.Physical, DamageType.Fire, Get(Stat.PhysicalDamagePctToAddAsFire))
             .AddGain(DamageType.Physical, DamageType.Cold, Get(Stat.PhysicalDamagePctToAddAsCold))

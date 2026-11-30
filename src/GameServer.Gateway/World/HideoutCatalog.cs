@@ -50,6 +50,7 @@ public static class HideoutCatalog
     /// <summary>A doodad of a hideout's decoration, in area grid cells; Rotation in radians (the file's r / 65536 turns).</summary>
     public sealed record Doodad(string Name, uint Hash, string? Type, string? Model, int X, int Y, float Rotation, int Variation)
     {
+        public bool Mirrored { get; init; }
         public double CollisionRadius { get; init; }
     }
 

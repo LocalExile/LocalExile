@@ -9,7 +9,7 @@ using GameServer.Core.Protocol.Instance;
 /// area = atlas (global::AtlasStats.Compose) + fragments (unscaled) + explicit map mods × (100 + e) / 100 truncated each
 /// + implicits (unscaled) + derived counts + the tier block + league blocks, e = global::AtlasStats.ModEffect. The rarity-gated
 /// pack counts and Meticulous Appraiser's quantity are resolved in the list, so its readers need no rules.
-/// Not composed: the account's constants (atlas completion bonus, voidstone, Maven, astrolabe, uber map unlocks), the
+/// Not composed: the account's constants (voidstone, Maven, astrolabe, uber map unlocks), the
 /// activated atlas node and the server's own rolls (Beyond, the influence type, a corrupted map's random notables).
 /// </summary>
 public static partial class Game
@@ -31,9 +31,28 @@ public static partial class Game
     public static IReadOnlyCollection<string> MapLeagueBlockFamilies => MapLeagueBlocks.Keys;
     static Dictionary<byte, int> BossOptionMinTiers = new() { [1] = 1, [2] = 9, [3] = 9 };
     static Dictionary<byte, int> BossOptionUnlockFlags = new() { [1] = 225, [2] = 351, [3] = 352 };
+    static readonly uint[] SupportedAreaRules = [Stat.MapNoExiles, Stat.MapNoExperienceGain, Stat.MapPlayerLoseNoExperienceOnDeath];
+    static IReadOnlyDictionary<ushort, IReadOnlyDictionary<uint, int>> NativeAreaRules =
+        new Dictionary<ushort, IReadOnlyDictionary<uint, int>>();
+
+    public static int NativeAreaRule(ushort area, uint stat) =>
+        NativeAreaRules.TryGetValue(area, out var rules) ? rules.GetValueOrDefault(stat) : 0;
 
     internal static void LoadMapAreaStats()
     {
+        var areaRules = new Dictionary<ushort, IReadOnlyDictionary<uint, int>>();
+        foreach (var area in ClientTables.TableOrEmpty("WorldAreas"))
+        {
+            var rules = new Dictionary<uint, int>();
+            foreach (int row in area.Ints("ModsKeys"))
+                if (Items.Mods.Row(row) is { } mod)
+                    foreach (var stat in mod.Stats)
+                        if (stat.Min != 0 && SupportedAreaRules.Contains(stat.Id))
+                            rules[stat.Id] = rules.GetValueOrDefault(stat.Id) + stat.Min;
+            if (rules.Count > 0) areaRules[(ushort)area.Int("HASH16")] = rules;
+        }
+        NativeAreaRules = areaRules;
+
         var minTiers = new Dictionary<byte, int> { [1] = 1 };
         foreach (var row in ClientTables.TableOrEmpty("AtlasPrimordialBossInfluence"))
         {
@@ -127,12 +146,19 @@ public static partial class Game
     public static IReadOnlyDictionary<uint, int>? MapAreaStats(AreaStatsRequest request)
     {
         bool deepwater = request.League?.Contains("Deepwater", StringComparison.OrdinalIgnoreCase) == true;
-        if (request.Map is not { } map) return ComposeMapAreaStats(null, 0, new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater);
-        // Not an Atlas map: the mods' own stats, without the atlas, the tier block, its hidden life or the preset.
-        if (!map.Atlas) return ComposeMapAreaStats(map.Mods, 0, new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater);
-        var (atlas, families, preset) = LoadMapAtlas(request.League, map.Owner);
-        int spawnEnvoy = ResolveMapEnvoyStat(request.League, map);
-        return ComposeMapAreaStats(map.Mods, map.Area.Tier, atlas, families, preset, deepwater, map.BossOption, spawnEnvoy);
+        Dictionary<uint, int> stats;
+        if (request.Map is { Atlas: true } map)
+        {
+            var (atlas, families, preset) = LoadMapAtlas(request.League, map.Owner);
+            int spawnEnvoy = ResolveMapEnvoyStat(request.League, map);
+            stats = ComposeMapAreaStats(map.Mods, map.Area.Tier, atlas, families, preset, deepwater, map.BossOption, spawnEnvoy);
+        }
+        else
+            stats = ComposeMapAreaStats(request.Map?.Mods, 0, new Dictionary<uint, int>(), new HashSet<string>(), -1, deepwater);
+        if (NativeAreaRules.TryGetValue(request.Area, out var rules))
+            foreach (var (key, value) in rules)
+                stats[key] = Math.Max(value, stats.GetValueOrDefault(key));
+        return stats;
     }
 
     /// <summary>InstanceEvents.AreaDisplayStats: only the map's own modifiers (explicit mods scaled by Atlas modifier
@@ -239,6 +265,8 @@ public static partial class Game
             if (atlas.TryGetValue(key, out int value) && value != 0) Add(key, value);
         foreach (var (source, _) in FoldedMapDropStats)
             if (atlas.TryGetValue(source, out int value) && value != 0) Add(source, value);
+        if (mods.AtlasCompletionQuantity > 0)
+            Add(Stat.MapUnscaledItemDropQuantityPlusPct, mods.AtlasCompletionQuantity);
         FoldEffectiveMapStats(stats, mods, atlas);
         foreach (uint key in EffectiveDisplayStats)
             if (stats.TryGetValue(key, out int value) && value == 0) stats.Remove(key);

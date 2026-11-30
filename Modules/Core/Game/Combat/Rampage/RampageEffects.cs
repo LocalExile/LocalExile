@@ -235,7 +235,7 @@ public static partial class Game
     {
         int evasion = target.Mods.Effects.Evasion(Monsters.BaseEvasion(target.Level) ?? 0);
         evasion = MonsterBlindRating(player, id, target, evasion, now, playerStats);
-        return DamageModel.AccuracyHitChance(evasion, accuracy);
+        return MonsterAdditionalEvasion(target, DamageModel.AccuracyHitChance(evasion, accuracy));
     }
 
     public static bool RampageAttackHits(Player player, uint id, SpawnedMonster target, int accuracy, double now, Random random,

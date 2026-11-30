@@ -220,7 +220,7 @@ public sealed class HarvestCrafting
         {
             Operation.ExchangeEssence when _data.EssenceTiers.TryGetValue(item.TypeHash, out var tier) && tier.Count >= 2 =>
                 MinMaxStack(tier),
-            Operation.ExchangeSet => ExchangeSetFor(recipe, item.TypeHash) is { } set ? MinMaxStack(set) : null,
+            Operation.ExchangeSet => ExchangeSetFor(recipe, item.TypeHash) is { } set ? ExchangeStackLimit(recipe, set, item.TypeHash) : null,
             _ => null,
         };
         return maxAllowed is int limit && item.StackSize > limit
@@ -234,7 +234,8 @@ public sealed class HarvestCrafting
     Item? ApplyItemCraft(Recipe recipe, Item item, Random rng)
     {
         if (item.Corrupted || item.Mirrored || !item.Identified || item.Rarity == ItemRarity.Unique ||
-            HasSocketedGems(item) || !_items.Modifiable(item) || _items.HasExplicitStat(item, Metamods))
+            HasSocketedGems(item) || !_items.Modifiable(item)
+            || recipe.Operation != Operation.ReforgeTag && _items.HasExplicitStat(item, Metamods))
             return null;
         if (_catalog.ByHash(item.TypeHash) is not { } type || !IsHarvestItemCraftBase(type))
             return null;
@@ -298,20 +299,21 @@ public sealed class HarvestCrafting
     }
 
     // 3.29.3c 0x141d5ca00: exchange an item for a different item in the same set.
-    // Stacks larger than the smallest MaxStack in the set (e.g. >10 for delvefossils, where rare fossils cap at 10)
-    // are refused before lifeforce is charged so items are never silently truncated or overcharged.
     Item? ApplySetExchange(Recipe recipe, Item item, Random rng)
     {
         if (item.Corrupted || item.Mirrored || item.StackSize < 1) return null;
         var set = ExchangeSetFor(recipe, item.TypeHash);
-        if (set is null || item.StackSize > MinMaxStack(set)) return null;
+        if (set is null || item.StackSize > ExchangeStackLimit(recipe, set, item.TypeHash)) return null;
         var target = PickOther(set, item.TypeHash, rng);
         if (target is null) return null;
         return ItemCatalog.Create(target, random: rng) with
         {
-            StackSize = item.StackSize,
+            StackSize = (ushort)Math.Min(item.StackSize, target.MaxStack),
         };
     }
+
+    static int ExchangeStackLimit(Recipe recipe, IReadOnlyList<ItemCatalog.BaseType> set, uint input) =>
+        recipe.Id == "RerollFossils" ? set.First(t => t.Hash == input).MaxStack : MinMaxStack(set);
 
     static IReadOnlyList<ItemCatalog.BaseType>? ExchangeSetFor(Recipe recipe, uint typeHash)
     {
@@ -634,7 +636,7 @@ public sealed class HarvestCrafting
                 {
                     string replaced = Regex.Replace(source, c.From, c.To, RegexOptions.IgnoreCase);
                     string? target = targetIds.FirstOrDefault(t => t.Equals(replaced, StringComparison.OrdinalIgnoreCase))
-                        ?? targetIds.FirstOrDefault(t => StripToken(t, c.To).Equals(StripToken(source, c.From), StringComparison.OrdinalIgnoreCase));
+                        ?? targetIds.FirstOrDefault(t => ConversionModType(t, c.To).Equals(ConversionModType(source, c.From), StringComparison.OrdinalIgnoreCase));
                     if (target is not null && modTypes.Contains(source) && modTypes.Contains(target))
                         map[source] = target;
                 }
@@ -1040,4 +1042,10 @@ public sealed class HarvestCrafting
     }
 
     static string StripToken(string id, string token) => Regex.Replace(id, token, "", RegexOptions.IgnoreCase);
+
+    static string ConversionModType(string id, string element)
+    {
+        string stripped = StripToken(id, element);
+        return stripped.Equals("MaximumResist", StringComparison.OrdinalIgnoreCase) ? "MaximumResistance" : stripped;
+    }
 }

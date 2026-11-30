@@ -115,6 +115,14 @@ public static partial class Game
         return player.PlayerLife > before;
     }
 
+    static double PlayerFinalOverTimeTakenFactor(Player player, Func<uint, int> stat, bool lifeFlaskActive)
+    {
+        double factor = IncomingResourceDefences.FinalOverTimeTakenFactor(player.Pools, stat);
+        return lifeFlaskActive
+            ? factor * Math.Max(0, 1 + stat(Stat.DamageTakenOverTimePlusPctFinalDuringLifeFlaskEffect) / 100d)
+            : factor;
+    }
+
     internal static int DamagePlayerNonChaosOverTime(Player player, DamageType type, int damage, double now, Func<uint, int> stat) =>
         DamagePlayerNonChaosOverTime(player, type, damage, now, stat, ref player.NonChaosDotBypassCarry);
 

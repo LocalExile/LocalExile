@@ -1283,12 +1283,13 @@ public static partial class Game
             else if (!shot.FromTrapOrMine)
                 LeechOnHitTargetLocked(Player, target,
                     MonsterTakenComponents(target, mitigated, shot.Spell, at, takenRules), damage,
-                    shot.Leech, contact.Target.Id);
+                    shot.Leech, contact.Target.Id, critical);
             if (!immune)
             {
                 var rules = shot.ImpaleFor(critical);
                 long impaleMultiplier = shot.NoExtraCriticalDamage ? sourceMultiplier
-                    : sourceMultiplier + (target.MaxLife > 0 && target.Life >= target.MaxLife ? shot.TargetCritical.FullLife : 0);
+                    : sourceMultiplier + shot.TargetCritical.LifeBonus(target)
+                        + (target.MaxLife > 0 && target.Life >= target.MaxLife ? shot.TargetCritical.FullLife : 0);
                 double physical = rolled[DamageType.Physical].Min * (critical ? Math.Max(0, impaleMultiplier) / 100d : 1);
                 var impaleResult = ApplyPlayerImpaleContact(Player, target, damage, physical, at, at, rules, random);
                 damage = impaleResult.Damage;
@@ -1396,9 +1397,10 @@ public static partial class Game
                     playerIgnite: shot.ActualCaster is null,
                     attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
                     ownIgnite: ownHit);
-            if (!immune && hit.Value.Life > 0 && rolled[DamageType.Physical].Max > 0)
+            bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
+            if (!immune && hit.Value.Life > 0 && (physicalBleedHit || !shot.Spell && CanAggravateBleed(shot.Bleed)))
                 BleedOnHitLocked(this, contact.Target.Id, target, shot.Bleed, critical, at,
-                    BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned);
+                    BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned, physicalBleedHit);
             if (shot.ActualCaster is null)
                 RageOnHitWithWeaponLocked(Player, attack: !shot.Spell, melee: false, critical,
                     shot.FromTrapOrMine || shot.FromTotem ? null : shot.WeaponClass, shot.SkillStats,

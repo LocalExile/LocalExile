@@ -67,6 +67,7 @@ public static class CharacterStats
         public bool EvasionBasedOnWard { get; init; }
         public bool ImpalesNearbyEnemies { get; init; }
         public bool HalveColdAndLightningResistance { get; init; }
+        public bool ZeroElementalResistance { get; init; }
         public int? AttackSpeedIncreasedPct { get; init; }
         public int AttackSpeedMorePct { get; init; }
 
@@ -142,7 +143,7 @@ public static class CharacterStats
         int SpellSuppressionWhileFullEnergyShield = 0,
         bool ArmourAppliesToChaosDamage = false, AttributeModifiers Attributes = default,
         int StrengthPct = 0, int DexterityPct = 0, int IntelligencePct = 0, int AllAttributesPct = 0,
-        int LifePerLevel = 0, int ManaPerLevel = 0,
+        int LifePerLevel = 0, int ManaPerLevel = 0, int ManaPerTwoIntelligence = 0,
         int LifePerTenDexterity = 0, int LifePerTenIntelligence = 0,
         int LifePerFourDexterity = 0, int LifePerTwoIntelligence = 0,
         int EnergyShieldPctPerTenStrength = 0, int EvasionPctPerTenIntelligence = 0,
@@ -255,7 +256,7 @@ public static class CharacterStats
         decimal flatLife = c.BaseMaxLife + 12m * level + strengthLife + b.Life
             + LifeManaPoolSources.AdditionalLife(level, dex, intel, b);
         long flatMana = c.BaseMaxMana + 6L * level + intelligenceMana + b.Mana
-            + LifeManaPoolSources.AdditionalMana(level, b);
+            + LifeManaPoolSources.AdditionalMana(level, intel, b);
         int lifeConversion = Math.Clamp(b.LifeToEnergyShieldPct, 0, 100);
         decimal lifeMore = Math.Max(0m, 100m + b.LifeMorePct) / 100m;
         uint life = b.ChaosInoculation ? 1 : (uint)Math.Clamp(decimal.Floor(flatLife
@@ -342,7 +343,7 @@ public static class CharacterStats
         if (b.MentalConditioning && !b.NoMana)
         {
             long rawFlatManaTwice = (long)Math.Clamp(2m * (c.BaseMaxMana + 6L * level + b.Mana
-                + LifeManaPoolSources.AdditionalMana(level, b) + StrengthMana.Flat(str, b.ManaPerFourStrength))
+                + LifeManaPoolSources.AdditionalMana(level, intel, b) + StrengthMana.Flat(str, b.ManaPerFourStrength))
                 + (b.NoManaFromIntelligence || b.NoIntelligenceBonuses ? 0 : intel), long.MinValue, long.MaxValue);
             (mana, armour) = PowerOfPurpose.Pools(rawFlatManaTwice, b with { ManaPct = manaPct }, intel);
         }

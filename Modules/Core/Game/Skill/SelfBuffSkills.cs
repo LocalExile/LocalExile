@@ -317,6 +317,9 @@ public static partial class Game
         player.Degens.Set(buff, DamageType.Physical, rate);
     }
 
+    static double BloodRageDegen(Player player) =>
+        SelfBuffs.TryGetValue(player, out var buffs) && buffs.BloodRage is { } rage ? player.Degens[rage] : 0;
+
     // A hostile monster the player killed (ChargesOnKill): a running Blood Rage starts its duration again.
     public static void SelfBuffsOnKill(Player player)
     {

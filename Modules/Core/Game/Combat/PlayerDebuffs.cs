@@ -384,6 +384,14 @@ public static partial class Game
             ? active.Stats : null;
     }
 
+    static bool HasActivePlayerCurse(Player player, double now)
+    {
+        if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) return false;
+        foreach (var curse in set.ActiveCurses.Values)
+            if (curse.Until > now) return true;
+        return false;
+    }
+
     /// <summary>The debuffs' degeneration, points a second: each type's <c>base_{type}_damage_taken_per_minute</c> over
     /// a minute, less the player's resistance to it (none for physical; nothing of a type the player is immune to).</summary>
     static void RefreshDebuffDegenerationLocked(Player player, PlayerDebuffSet set)

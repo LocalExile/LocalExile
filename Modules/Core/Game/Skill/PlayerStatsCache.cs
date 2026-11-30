@@ -422,7 +422,9 @@ public static partial class Game
                 MarkPlayerStats(player, PlayerStatStep.TailCritical);
             if (player.StatSourcesCache?.Key.Amounts?.WasRead(key) == true
                 || key == StatConditions.ConsumedCorpse
-                    && graph.Values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently) > 0)
+                    && graph.Values.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPctPerCorpseConsumedRecently) > 0
+                || key == ShockedUnshockedEnemy
+                    && graph.Values.GetValueOrDefault(Stat.BurningDamagePlusPctPerNonShockedEnemyShockedRecentlyUpTo120Pct) > 0)
                 MarkPlayerStats(player, PlayerStatStep.Sources);
         };
         On([PlayerStatStep.Rage], a => player.Rage.Changed = a);

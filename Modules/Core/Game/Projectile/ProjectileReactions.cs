@@ -195,6 +195,7 @@ public static partial class Game
                 session.EnqueueLater(() => GameEvents.RunMonsterKilled(new(PlayerOf(killer), modMonster)));
             if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
                 session.EnqueueLater(() => SendKillOnslaught(player));
+            GainChaoticMightOnKill(player, now);
             var killSkill = skillStats ?? TakeAcceptedKillSkill(player);
             ChargesOnKill(player, monster, killSkill);
             if (RecoverOnKill(player, monster, tinctureKill) is int deathEpoch)
@@ -250,7 +251,8 @@ public static partial class Game
             int flaskChargesPct = ActorScale.Saturate((long)(tinctureKill?.FlaskChargesPct ?? 0)
                 + BleedingKillFlaskChargesPct(player, monster.BleedSourcesAtDeath?.Contains(player.Id) == true));
             CommitProjectileFlaskGain(session, (_, _) => FlaskCharges.FullShortcut ? int.MaxValue
-                : FlaskCharges.KillCharges(monster.Rarity, ItemsFor(player).Mods, flaskChargesPct));
+                : FlaskCharges.KillCharges(monster.Rarity, ItemsFor(player).Mods, flaskChargesPct),
+                MarkedKillFlaskGain(player, monster));
         }
         // The map overlay's "X monsters remain" (S→C 0x1a0): coalesced once per batch instead of once per kill.
         session.QueueRemainingMonsters();
@@ -309,7 +311,10 @@ public static partial class Game
     }
 
     public static void CommitProjectileFlaskGain(ProjectileSession session,
-        Func<InventoryItem, IReadOnlyDictionary<uint, int>, double> gain)
+        Func<InventoryItem, IReadOnlyDictionary<uint, int>, double> gain) => CommitProjectileFlaskGain(session, gain, 0);
+
+    static void CommitProjectileFlaskGain(ProjectileSession session,
+        Func<InventoryItem, IReadOnlyDictionary<uint, int>, double> gain, int killIncrease)
     {
         var player = session.Player;
         if (HardcoreProgressBlocked(player)) return;
@@ -326,7 +331,7 @@ public static partial class Game
             if (amount > 0) (gaining ??= []).Add((flask, local, charges, amount));
         }
         if (gaining is null) return;
-        int areaIncrease = MapFlaskChargeGain(player);
+        int areaIncrease = ActorScale.Saturate((long)MapFlaskChargeGain(player) + killIncrease);
         var stats = PlayerStatValues(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         var changed = new List<InventoryItem>(gaining.Count);

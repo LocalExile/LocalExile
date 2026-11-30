@@ -34,6 +34,8 @@ public static partial class Game
         bool? rampageSource = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false)
     {
         var result = TakeDamageLocked(m, damage);
+        if (result.Life > 0 && result.Life < m.Life && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
+            HarvestVaalSoulsAtLifeThresholdLocked(player, m, m.Life, result.Life);
         if (m.Life > 0 && result.Life == 0)
         {
             CaptureMadnessExplosionLocked(player, m);
@@ -119,12 +121,13 @@ public static partial class Game
     {
         int[] crossed = player.Rampage.TakeThresholds();
         if (crossed.Length == 0) return;
+        double now = AreaTime(player);
+        player.RecentEvents.Record(RampagedRecently, now);
         int Get(uint key) => PlayerStat(player, key);
         int heal = Get(Stat.RecoverPctMaximumLifeOnRampageThreshold);
         if (heal > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(Get))
             player.PlayerLife = (uint)Math.Min(player.PlayerMaxLife,
                 (long)player.PlayerLife + (long)player.PlayerMaxLife * heal / 100);
-        double now = AreaTime(player);
         if (Get(Stat.GainPhysicalDamageImmunityOnRampageThresholdMs) is int immuneMs and > 0)
             player.PhysicalImmunityUntil = Math.Max(player.PhysicalImmunityUntil, now + immuneMs / 1000.0);
         if (Get(Stat.PhasingOnRampageThresholdMs) is int phasingMs and > 0) GainPhasing(player, phasingMs / 1000.0);

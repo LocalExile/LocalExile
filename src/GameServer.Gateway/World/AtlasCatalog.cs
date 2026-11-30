@@ -24,6 +24,7 @@ public sealed class AtlasCatalog
         public bool RequiresSpecificItem { get; init; }
         public uint? RequiredKeyHash { get; init; }
         public int AreaLevel { get; init; }
+        public int Region { get; init; } = -1;
     }
 
     readonly IReadOnlyList<Layout> _layouts;
@@ -43,6 +44,9 @@ public sealed class AtlasCatalog
     public Layout? Default => Layouts.FirstOrDefault(l => l.Starting) ?? Layouts.FirstOrDefault();
 
     public Layout? ByHash16(ushort hash16) => Layouts.FirstOrDefault(l => l.Hash16 == hash16);
+
+    /// <summary>AtlasVoidstoneSlots order differs from AtlasNode.Region.</summary>
+    public static int VoidstoneRegion(int slot) => slot switch { 0 => 2, 1 => 1, 2 => 3, 3 => 0, _ => slot };
 
     public Layout? Find(string idOrName) => Layouts.FirstOrDefault(l =>
         l.Id.Equals(idOrName, StringComparison.OrdinalIgnoreCase) || l.Name.Equals(idOrName, StringComparison.OrdinalIgnoreCase));
@@ -95,6 +99,7 @@ public sealed class AtlasCatalog
                 RequiresSpecificItem = row.Bool("RequiresSpecificItem"),
                 RequiredKeyHash = requiredKey,
                 AreaLevel = wa.IntOrNull("AreaLevel") ?? 0,
+                Region = row.IntOrNull("Region") ?? -1,
             });
         }
         return result;

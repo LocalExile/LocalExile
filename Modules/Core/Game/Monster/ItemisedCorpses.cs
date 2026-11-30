@@ -18,7 +18,8 @@ public static partial class Game
     internal static bool IsSpectreCorpse(SpawnedMonster monster) => monster.Mods.Effects[Stat.IsSpectreCorpse] != 0;
 
     internal static bool CorpseTypeAllowsUse(SpawnedMonster monster, bool minionSkill = false, bool cannotUseSpectreCorpses = false) =>
-        monster.Variety?.LifeData.IsUsableAsCorpse(monster.Life, isSpectreCorpse: IsSpectreCorpse(monster),
+        monster.Effects[Stat.CorpseCannotBeDestroyed] == 0
+        && monster.Variety?.LifeData.IsUsableAsCorpse(monster.Life, isSpectreCorpse: IsSpectreCorpse(monster),
             skillIsMinionSkill: minionSkill, cannotUseSpectreCorpses: cannotUseSpectreCorpses) == true;
 
     static async Task<bool> TryUseItemisedCorpse(Player player, PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type)

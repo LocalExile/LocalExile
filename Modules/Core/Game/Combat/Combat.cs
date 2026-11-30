@@ -73,11 +73,15 @@ public static partial class Game
     public static int AttackHitChanceAt(Player player, uint id, SpawnedMonster target, double at,
         AttackAccuracyProfile profile, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
+        if (profile.CannotBeEvaded || profile.AlwaysHitsBurningEnemies && BurningTarget(player, target, at)) return 100;
         int evasion = target.Effects.Evasion(Monsters.BaseEvasion(target.Variety, target.Level) ?? 0);
         evasion = MonsterBlindRating(player, id, target, evasion, at, playerStats);
         bool close = TargetAccuracy.InCloseRange(Dist(player.Walk.Position(at), target.Walk.Position(at)));
-        return profile.Chance(evasion, target.Rarity == MonsterRarity.Unique, close);
+        return MonsterAdditionalEvasion(target, profile.Chance(evasion, target.Rarity == MonsterRarity.Unique, close));
     }
+
+    public static int MonsterAdditionalEvasion(SpawnedMonster target, int hitChance) =>
+        (int)Math.Clamp((long)hitChance - target.Effects[Stat.ChanceToEvadeAttacksPct], 5, 100);
 
     // A ground ranged shot reserves pacing, its action token and stationary walk together with the input-time gate.
     public static bool TryBeginRangedAttack(Player player, double requestedAt, double duration,
@@ -771,7 +775,7 @@ public static partial class Game
                 }
                 if (!isSplash) splashOrigins?.Add((targetId, m.Walk.Position(contactAt)));
                 var pen = Penetration.Of(playerStats, Stats, attack: true, ownPenetration, weapon.LocalSources);
-                var resistanceMods = HitResistMods(playerStats, ownPenetration);
+                var resistanceMods = HitResistMods(playerStats, ownPenetration, weapon.LocalSources);
                 var hit = prehit.Hit;
                 if (weapon.Melee)
                     hit = WithMeleeProximityLocked(player, playerStats, ownPenetration, m, hit, contactAt);
@@ -803,14 +807,15 @@ public static partial class Game
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, at, playerStats);
                 (damage, resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, ownRolled, critical, attack: true, at, resistanceMods, pen,
                     hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental);
+                if ((damage > 0 || m.Impale.Stacks > 0) && AvoidsMonsterHit(m)) return true;
                 hitCode = HitCode(mitigated);
                 if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                 if (splashDamageMore != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashDamageMore));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, at, damage, takenRules);
                 LeechOnHitTargetLocked(player, m, MonsterTakenComponents(m, mitigated, spell: false, at, takenRules), damage,
-                    HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee), targetId);
+                    HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee), targetId, critical);
                 (damage, stored, impaled) = WithImpaleHitLocked(player, m, damage, ownRolled, critical,
-                    sourceCriticalMultiplier + FullLifeCriticalMultiplier(m, playerStats, ownPenetration),
+                    sourceCriticalMultiplier + LifeCriticalMultiplier(m, playerStats, ownPenetration),
                     WeaponImpaleRules(playerStats, Stats, attack: true, ownPenetration, weapon, critical, melee: weapon.Melee), splashDamageMore);
                 if (impaled) player.RecentEvents.Record("impaled", at);
                 impaleStacks = m.Impale.Stacks;
@@ -881,19 +886,18 @@ public static partial class Game
                     at, AreaRng(player), poison: prehit.Poison,
                     blind: BlindHitInput.Capture(playerStats), attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
                     projectileDamage: false, projectileFreezeChance: 0, meleeAttack: weapon.Melee,
-                    weaponWitherChance: weapon.LocalSources?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
+                    weaponWitherChance: weapon.LocalSources?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                    meleeStrike: weapon.Melee);
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
                 nativeKnockback = TakeNativeKnockbackLocked(m);
                 if (life > 0 && prehit.Ignite.CanIgnite(ownRolled)
                     && IgniteOnHitLocked(player, targetId, m, prehit.Ignite,
                         critical, at, attackGains: AttackAilmentGains.Capture(playerStats, attack: true)) is { } packets)
                     (ignited, igniteLog) = (packets, IgnitedLog(targetId, m, critical, at));
-                if (life > 0 && (ownRolled[DamageType.Physical].Max > 0 || m.Bleeds.Burning)
-                    && BleedOnHitLocked(player, targetId, m,
-                        ownRolled[DamageType.Physical].Max > 0
-                            ? prehit.Bleed
-                            : prehit.Bleed with { Min = 0, Max = 0, CriticalMin = 0, CriticalMax = 0 },
-                        critical, at, BleedReflected(playerStats)) is { } cut)
+                bool physicalBleedHit = ownRolled[DamageType.Physical].Max > 0;
+                if (life > 0 && (physicalBleedHit || CanAggravateBleed(prehit.Bleed))
+                    && BleedOnHitLocked(player, targetId, m, prehit.Bleed, critical, at,
+                        BleedReflected(playerStats), physicalHit: physicalBleedHit) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(targetId, m, critical, at));
                 TriggerElementalRelicLocked(player, m, hit: damage > 0, killed: life == 0);
                 if (!isSplash)
@@ -1063,7 +1067,8 @@ public static partial class Game
             || !player.Area.Monsters.TryGetValue(targetId, out var registered) || !ReferenceEquals(registered, target))
             return null;
         long additionalIncreased = 0;
-        if (Blinded(player, targetId, at) && PlayerHitDamage.VsBlindedDamageStat is var key)
+        bool blinded = Blinded(player, targetId, at);
+        if (blinded && PlayerHitDamage.VsBlindedDamageStat is var key)
             additionalIncreased = (long)playerStats.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0);
         int webs = target.SpiderWebs.Count(at);
         additionalIncreased += SpiderDamageIncrease(n => GolemStat(playerStats, n), webs);
@@ -1074,14 +1079,17 @@ public static partial class Game
         var modifiers = TargetModifiers(Get, lowLife, target.MaimedUntil > at,
             weapon.Melee && Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0 && InCloseRange(player, target, at),
             claw: lowLife && WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw"), contact: contact);
-        playerStats = TypedTargetDamageStats(playerStats, target.Ignites.IgnitedAt(at), target.Bleeds.IgnitedAt(at), lowLife);
+        playerStats = TypedTargetDamageStats(playerStats, target.Ignites.IgnitedAt(at), target.Bleeds.IgnitedAt(at), lowLife, blinded: blinded);
         playerStats = WithElementalOverload(player, SkillCatalog.FirstSkillId, playerStats);
         int rating = accuracy ?? PlayerAccuracy(player, playerStats);
         // The swinging hand's rating: an off-hand swing uses its own local accuracy (accuracy-scaled added damage).
-        var hit = AttackHitConverted(weapon, TargetHitStats(playerStats, contact), weapon.Melee, conversion, new(rating),
+        var hitStats = StormfireAttackHitStats(TargetHitStats(playerStats, contact), target.Ignites.IgnitedAt(at));
+        var hit = AttackHitConverted(weapon, hitStats, weapon.Melee, conversion, new(rating),
             additionalIncreased + modifiers.HitIncrease,
             PoachersAddedPhysical(target, at).Add(MasterOfMetalAddedPhysical(playerStats, target)));
         if (modifiers.HitMore != 1) hit = hit.Scale(modifiers.HitMore);
+        if (weapon.Melee && BurningWeaponMeleeBonus(player, weapon, at) is int burningWeapon and not 0)
+            hit = hit.Scale(Math.Max(0, 1 + burningWeapon / 100d));
         long ailmentIncrease = additionalIncreased + modifiers.AilmentIncrease;
         var ignite = DefaultAttackIgnite(player, playerStats, weapon, ailmentIncrease, conversion, rating);
         var bleed = DefaultAttackBleed(player, playerStats, weapon, ailmentIncrease, conversion, rating);
@@ -4907,7 +4915,7 @@ public static partial class Game
                         }
                         if (additionalIncreased != 0) blindedProfile = Profile(exertedIncreased + additionalIncreased);
                         pen = Penetration.Of(playerStats, Stats, attack: !spell, skillStats, local);
-                        mods = HitResistMods(playerStats, skillStats);
+                        mods = HitResistMods(playerStats, skillStats, local);
                         sweepMultiplier = (retainedAttack?.CriticalMultiplier ?? SupportedCriticalMultiplier(player, skillId, sourceWeapon))
                             + flurryBonus.CriticalMultiplier;
                         if (!spell)
@@ -5114,6 +5122,9 @@ public static partial class Game
                             intelligence: player.Pools.Intelligence, elementalSkill: IsElementalSkill(player, gem.Effect)),
                         cryExerted == true, hitExertWarcries, playerStats, skillStats)
                         .ForWeapon(weaponLocal).Against(m, ProjectileWorldTime(player));
+                    if (SkillsFor(player).EffectId(gem.Effect) == "HeavyStrike")
+                        damageRoll = damageRoll with { DoubleDamageChance = ActorScale.Saturate((long)damageRoll.DoubleDamageChance
+                            + playerStats.GetValueOrDefault(global::Stat.HeavyStrikeChanceToDealDoubleDamagePct)) };
                     long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                     var rolled = WithConditionalSupportDamageLocked(player, skillStats, !spell, m,
                         GameEvents.WithOutgoingDamage(player, playerStats, m,
@@ -5203,9 +5214,9 @@ public static partial class Game
                     if (isSplashVictim) more *= splashScale;
                     if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
                     int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, at, damage, takenRules);
-                    if (ownerContact) LeechOnHitTargetLocked(player, m, taken, damage, leech!, id);
+                    if (ownerContact) LeechOnHitTargetLocked(player, m, taken, damage, leech!, id, critical);
                     var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                        sourceMultiplier + FullLifeCriticalMultiplier(m, playerStats, skillStats),
+                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats),
                         critical ? criticalImpale : impale, more);
                     damage = impaleResult.Damage;
                     if (impaleResult.Applied && ownerContact) player.RecentEvents.Record("impaled", at);
@@ -5336,7 +5347,8 @@ public static partial class Game
                             playerHit: ownerContact, attackerSize: ownerContact ? LivingCollision.PlayerSize : 1, ownHit: ownerContact,
                             projectileDamage: false, projectileFreezeChance: 0, glacialFreezeMore: glacialFreezeMore,
                             weaponWitherChance: weaponWitherChance, extraShockChance: extraShockChance, cascadeBurst: cascadeBurst,
-                            decay: decayMore == 1 ? default : new(DecayActor.Player, More: decayMore));
+                            decay: decayMore == 1 ? default : new(DecayActor.Player, More: decayMore),
+                            meleeStrike: !spell && SkillsFor(player).IsStrike(gem.Effect));
                         if (ownerContact && critical && hitPlan.Kind == SkillHitKind.Attack)
                             TryDeathmarkedLocked(player, m, at, playerStats);
                         if (GolemStat(skillStats, global::Stat.RemoveChillOnEnemyWhenYouHit) != 0)
@@ -5359,12 +5371,10 @@ public static partial class Game
                                 ProjectilesFor(player).PlaceFlameSurgeGround(m, gem.Effect, combusting: true, at,
                                     igniteDps * flameSurgeNewIgnite / 100d, skillStats, playerStats);
                         }
-                        if (m.Life > 0 && !spell && (rolled[DamageType.Physical].Max > 0 || m.Bleeds.Burning)
-                            && BleedOnHitLocked(player, id, m,
-                                rolled[DamageType.Physical].Max > 0
-                                    ? profile.Bleed
-                                    : profile.Bleed with { Min = 0, Max = 0, CriticalMin = 0, CriticalMax = 0 },
-                                critical, at, BleedReflected(playerStats)) is { } cut)
+                        bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
+                        if (m.Life > 0 && !spell && (physicalBleedHit || CanAggravateBleed(profile.Bleed))
+                            && BleedOnHitLocked(player, id, m, profile.Bleed, critical, at,
+                                BleedReflected(playerStats), physicalHit: physicalBleedHit) is { } cut)
                             (bled, bleedLog) = (cut, BleedingLog(id, m, critical, at));
                         if (hex is not null)
                         {
@@ -5742,6 +5752,8 @@ public static partial class Game
         var mitigated = rolled.Select((type, range) =>
         {
             if (range.IsZero) return range;
+            if (type == DamageType.Physical && m.Effects[Stat.PhysicalImmunity] != 0) return default;
+            if (AvoidsMonsterDamageType(m, random)) return default;
             var (resistanceType, value) = ElementalHitResistance(m, type, pen, now, strike, mods, elemental);
             if (type == DamageType.Chaos
                 && mods.ChaosSelection != HitResistances.ResistanceSelection.Default)
@@ -5775,7 +5787,10 @@ public static partial class Game
     }
 
     public static HitResistances.Mods HitResistMods(IReadOnlyDictionary<uint, int> player,
-        IReadOnlyDictionary<uint, int>? skill = null)
+        IReadOnlyDictionary<uint, int>? skill = null) => HitResistMods(player, skill, null);
+
+    public static HitResistances.Mods HitResistMods(IReadOnlyDictionary<uint, int> player,
+        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? weapon)
     {
         var a = HitResistances.Mods.From(player, Stats.Key);
         var b = skill is null ? default : HitResistances.Mods.From(skill, Stats.Key);
@@ -5784,7 +5799,8 @@ public static partial class Game
             a.NonCriticalPenetration + b.NonCriticalPenetration, a.CannotPenetrateOrIgnore | b.CannotPenetrateOrIgnore,
             IgnoreFire: Has(Stat.VirtualHitsIgnoreEnemyFireResistance),
             IgnoreChaos: Has(Stat.VirtualHitsIgnoreEnemyChaosResistance),
-            IgnorePhysicalReductionChance: Value(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance))
+            IgnorePhysicalReductionChance: ActorScale.Saturate((long)Value(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance)
+                + (weapon?.GetValueOrDefault(Stat.LocalHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance) ?? 0)))
         {
             ElementalUsesLowestResistance = Has(Stat.ElementalDamageResistedByLowestElementalResistance),
             ChaosSelection = Has(Stat.ChaosDamageResistedByHighestResistance) ? HitResistances.ResistanceSelection.Highest
@@ -5828,6 +5844,14 @@ public static partial class Game
         Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage) =>
         ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, playerStats, allyAt, cull, cullPlayer, chaosDamage);
 
+    static bool AvoidsMonsterDamageType(SpawnedMonster monster, Random? random) =>
+        monster.PerTypeHitAvoidancePct > 0
+        && RandomRolls.Chance(monster.PerTypeHitAvoidancePct, 100, random ?? Random.Shared);
+
+    static bool AvoidsMonsterHit(SpawnedMonster monster) =>
+        monster.Effects[Stat.AvoidDamagePct] - (long)monster.PerTypeHitAvoidancePct is > 0 and var chance
+        && RandomRolls.Chance((int)Math.Min(chance, 100), 100, Random.Shared);
+
     const string OwnedEnemyHitRecently = "owned_enemy_hit";
 
     static MonsterHit? ApplyMonsterHitCoreLocked(Player player, SpawnedMonster m, int damage,
@@ -5841,10 +5865,10 @@ public static partial class Game
         // EncounterStats, whether it was there when the shrine spawned or walked in later) takes no hit at all, so every
         // path through this funnel leaves its life alone.
         if (m.Effects[Stat.BaseCannotBeDamaged] > 0) return null;
-        // A Misery essence's or Temporal rare's proximity shield blocks a hit from outside its ring; Scorn's avoid_damage_% can avoid the hit.
+        // A proximity shield rejects hits outside the ring. Whole-hit avoidance is separate from type avoidance.
         if (!ignoresProximityShield && (MapEssences.ProximityShieldBlocksLocked(player, m, allyAt)
             || MonsterProximityShieldBlocksLocked(player, m, allyAt))) return null;
-        if (damage > 0 && m.Effects[Stat.AvoidDamagePct] is > 0 and var avoid && Random.Shared.Next(100) < avoid) return null;
+        if (damage > 0 && AvoidsMonsterHit(m)) return null;
         double hitNow = ProjectileWorldTime(player);
         if (impale is { } contact)
         {
@@ -6040,7 +6064,9 @@ public static partial class Game
     public static PlayerRecoveryIntent? CommitPlayerHitRecoveryLocked(Player player, int damage, double now) =>
         CommitPlayerHitRecoveryLocked(player, damage, now, attacker: 0);
 
-    static PlayerRecoveryIntent? CommitPlayerHitRecoveryLocked(Player player, int damage, double now, uint attacker)
+    static PlayerRecoveryIntent? CommitPlayerHitRecoveryLocked(Player player, int damage, double now, uint attacker,
+        bool melee = true, bool attack = true, bool spell = false, bool physicalOnly = true,
+        bool? hadShield = null)
     {
         if (damage <= 0 || KiaraImmunityAt(player, now)) return null;
         var stats = CharacterPlayerStats(player);
@@ -6064,12 +6090,19 @@ public static partial class Game
         if (Get(Stat.CannotBeStunnedIfHaveBeenStunnedOrBlockedStunningHitInPast2Seconds) != 0
             && now - player.LastStunnedOrBlockedStunAt < 2.0)
         { Trace("brine king stun immunity"); return null; }
-        double chance = PlayerHitRecovery.Chance(damage, player.PlayerMaxLife, Get);
-        if (chance > 0 && player.EnergyShield.Current > 0) chance *= 0.5;
+        if (Get(Stat.CannotBeStunnedWith25Rage) != 0
+            && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Get)).Effective >= 25) return null;
+        var hit = new PlayerHitRecovery.HitContext(Melee: melee, PhysicalShare: physicalOnly ? 1 : 0,
+            Attack: attack, Spell: spell, OnlyPhysical: physicalOnly,
+            HasCurrentEnergyShield: hadShield ?? player.EnergyShield.Current > 0)
+        {
+            MaximumEnergyShield = player.EnergyShield.Maximum,
+        };
+        double chance = PlayerHitRecovery.Chance(damage, player.PlayerMaxLife, Get, hit);
         int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
             chance *= (100 - Math.Min(ignoreWhileCasting, 100)) / 100d;
-        float seconds = PlayerHitRecovery.Duration(Get, PlayerActionFactor(player));
+        float seconds = PlayerHitRecovery.Duration(Get, PlayerActionFactor(player), melee);
         if (seconds <= 0 || AreaRng(player).NextDouble() * 100 >= chance
             || player.Closed || player.PlayerLife == 0 || !player.HitRecovery.Begin(now, seconds))
         { Trace($"not accepted (chance {chance:0.###}%, duration {seconds:0.###} s)"); return null; }
@@ -6144,6 +6177,8 @@ public static partial class Game
         // phase 2 trigger), while the treant's emergence grace refuses all damage. A Mystic Fetish is immune until the
         // King's ritual reaches it.
         if (m.Invulnerable) return (m.Life, false);
+        if (m.Life > 0 && m.TemporaryStats.GetValueOrDefault(AlliedAuraStatsKey)?.GetValueOrDefault(Stat.CannotDie) > 0)
+            damage = (int)Math.Min(damage, (long)m.Life - 1);
         if (m.LifePhases is { } phases) return (phases.Damage(m.Life, m.MaxLife, damage), false);
         if (m.StageRunning || m.KingPhaseLocked)
             return ((uint)Math.Max(m.KingPhaseLocked ? (long)m.MaxLife * 50 / 100 : 1,
@@ -6476,6 +6511,7 @@ public static partial class Game
                 await ApplyMapDeathMarkOnKill(player, markMs);
             await GameEvents.RunMonsterKilled(new(player, monster));
             if (OnslaughtOnKill(player, AreaTime(player), m.TauntedAtDeath)) await SendKillOnslaught(player);
+            GainChaoticMightOnKill(player, AreaTime(player));
             ChargesOnKill(player, m, skillStats);
             if (RecoverOnKill(player, m, tinctureKill) is int deathEpoch)
                 await PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch);
@@ -6535,7 +6571,8 @@ public static partial class Game
             if (have < needed) await GainExperience(player, needed - have, $"quest: {m.Label} killed, level {level}");
         }
         if (MonsterGrantsKillFlaskCharges(m))
-            await GainKillCharges(player, m.Rarity, $"{m.Rarity} {m.Label} 0x{id:x} killed", flaskChargesPct);
+            await GainKillCharges(player, m.Rarity, $"{m.Rarity} {m.Label} 0x{id:x} killed",
+                flaskChargesPct, MarkedKillFlaskGain(player, m));
         await DropLoot(player, m, at, firstBossKill);
     }
 

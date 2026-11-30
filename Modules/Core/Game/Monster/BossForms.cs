@@ -7,6 +7,10 @@ using static Game;
 /// </summary>
 public static class BossForms
 {
+    internal const string MaelstromArea = "MapWorldsAtollUnique";
+    internal const string MaelstromFirst = "Metadata/Monsters/seawitchillusion/MapBossMerveilMaelstrom";
+    internal const string MaelstromSecond = "Metadata/Monsters/Seawitch/MapBossMerveilMaelstrom";
+
     /// <summary>How long the change takes (seconds, ours: the forms' own clips are not timed here).</summary>
     public static double TransformSeconds = 2;
 

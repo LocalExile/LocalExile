@@ -99,7 +99,7 @@ public static partial class Game
 
     // A hand's weapon attack (WeaponOf); null when the hand holds no weapon (empty, a shield, a quiver).
     public static SkillCatalog.Unarmed? WeaponIn(Player player, (Item Item, ItemCatalog.BaseType? Type)? hand) =>
-        WeaponIn(SkillsFor(player), ItemsFor(player), player.Character.ClassRow, hand) is { } weapon && hand is { } active
+        WeaponIn(SkillsFor(player), ItemsFor(player), player.Character.ClassRow, hand, player.Pools.Level) is { } weapon && hand is { } active
             ? weapon with { LocalSources = QualifiedHandLocalStats(player, active.Item, weapon.LocalSources!).ToFrozenDictionary() } : null;
 
     static Dictionary<uint, int> QualifiedHandLocalStats(Player player, Item item,
@@ -119,11 +119,14 @@ public static partial class Game
     }
 
     public static SkillCatalog.Unarmed? WeaponIn(SkillCatalog skills, ItemCatalog catalog, int classRow,
-        (Item Item, ItemCatalog.BaseType? Type)? hand)
+        (Item Item, ItemCatalog.BaseType? Type)? hand) => WeaponIn(skills, catalog, classRow, hand, 0);
+
+    static SkillCatalog.Unarmed? WeaponIn(SkillCatalog skills, ItemCatalog catalog, int classRow,
+        (Item Item, ItemCatalog.BaseType? Type)? hand, int level)
     {
         var unarmed = skills.UnarmedFor(classRow);
         if (hand is not var (item, type) || type is null || skills.WeaponBase(type.Row) is not var (ms, min, max, range)) return null;
-        var local = ItemWeaponStats.Calculate(item, (ms, min, max, range), catalog.Mods);
+        var local = ItemWeaponStats.Calculate(item, (ms, min, max, range), catalog.Mods, level);
         var physical = local.Damage[GameServer.Core.World.DamageType.Physical];
         var sources = SupportedAttackDamage.WeaponSources(item, catalog.Mods);
         // "+# to Weapon Range" is in the same tenths of a metre as WeaponTypes' range.
@@ -235,7 +238,8 @@ public static partial class Game
             // The main hand's local critical chance and accuracy feed its character calculations. Local attack speed
             // is item metadata here; ItemWeaponStats already includes it in that hand's duration.
             Critical: (main1 ?? main2) is { } main ? AddedBaseCriticalStrike.LocalWeaponChance(catalog.WeaponCritical(main),
-                local.GetValueOrDefault(Stat.LocalCriticalStrikeChance), local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct)) : 0,
+                local.GetValueOrDefault(Stat.LocalCriticalStrikeChance), local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct),
+                local.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) != 0) : 0,
             LocalAttackSpeedPct: local.GetValueOrDefault(Stat.LocalAttackSpeedPlusPct),
             LocalAccuracy: local.GetValueOrDefault(Stat.LocalAccuracyRating));
     }

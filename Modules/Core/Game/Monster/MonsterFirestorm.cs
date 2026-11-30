@@ -59,8 +59,25 @@ public static partial class Game
         if (profile.EndArea is not { } area) return;
         var offense = new HostileProjectileOffense(id, m, falling, action, $"{m.Label} {fall.Metadata}")
             { Sequence = sequence };
-        foreach (var (at, cell) in StormFalls(scaledStorm, startsAt, aim, id, sequence))
+        var falls = scaledStorm.CascadeCount > 0
+            ? DirectedCascadeFalls(scaledStorm, startsAt, m.Walk.Position(startsAt), aim)
+            : StormFalls(scaledStorm, startsAt, aim, id, sequence);
+        foreach (var (at, cell) in falls)
             ScheduleMonsterFirestormFall(session, player, id, m, profile, area, offense, at, cell);
+    }
+
+    static (double At, (int X, int Y) Cell)[] DirectedCascadeFalls(SkillCatalog.StormInfo storm, double startsAt,
+        (int X, int Y) origin, (int X, int Y) aim)
+    {
+        var falls = new (double At, (int X, int Y) Cell)[storm.Falls];
+        for (int i = 0; i < falls.Length; i++)
+        {
+            double progress = (i + 1d) / falls.Length;
+            falls[i] = (startsAt + i * storm.IntervalSeconds,
+                (origin.X + (int)Math.Round((aim.X - origin.X) * progress),
+                    origin.Y + (int)Math.Round((aim.Y - origin.Y) * progress)));
+        }
+        return falls;
     }
 
     /// <summary>One fall of a storm: no projectile object. At the fall's time, resolve the bolt's own EndArea where

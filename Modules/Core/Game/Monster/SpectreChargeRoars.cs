@@ -67,6 +67,15 @@ public static partial class Game
                 includeOwner: true, exceptFighter: fighter.Id);
     }
 
+    static void MinionGrantsNearbyChargesOnKillLocked(Player player, GolemState.Golem fighter, double now)
+    {
+        var body = fighter.Monster;
+        if (GameServer.Core.World.RandomRolls.Chance(body.Effects[Stat.ChanceToGrantPowerChargeToNearbyAlliesOnKillPct],
+            100, AreaRng(player)))
+            GrantNearbyChargesLocked(player, body.Walk.Position(now), now, NearbyChargeRadius,
+                new(ChargeType.Power, 1, "minion kill"), includeOwner: true, exceptFighter: fighter.Id);
+    }
+
     static void GrantMinionChargeLocked(Player owner, GolemState.Golem fighter, ChargeType type, int amount, double now)
     {
         if (PlayerStat(owner, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;

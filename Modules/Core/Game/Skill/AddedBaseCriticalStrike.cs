@@ -19,7 +19,8 @@ public static class AddedBaseCriticalStrike
 
     /// <summary>PoB Item.lua2325: native weapon base plus local BASE, then local INC, rounded to permyriad.
     /// Actor/skill additions and global INC are applied later. This step has no global critical-chance cap.</summary>
-    public static int LocalWeaponChance(int intrinsic, int localBase, int localIncrease) =>
-        (int)Math.Clamp(decimal.Round(((long)intrinsic + localBase) * (100m + localIncrease) / 100m,
+    public static int LocalWeaponChance(int intrinsic, int localBase, int localIncrease, bool fixedAtHundred = false) =>
+        fixedAtHundred ? 10000
+        : (int)Math.Clamp(decimal.Round(((long)intrinsic + localBase) * (100m + localIncrease) / 100m,
             0, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
 }

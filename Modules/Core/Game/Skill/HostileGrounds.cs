@@ -16,7 +16,8 @@ public static partial class Game
 {
     /// <summary>A ground kind as drawn: the buff it keeps on whoever stands in it, its GroundEffects row and art, and the
     /// radius (world units) the art is drawn for (GroundEffects __col4, as FlaskGrounds reads it).</summary>
-    public sealed record GroundKind(string Type, ushort BuffRow, ushort ArtRow, string Art, double ArtRadius)
+    public sealed record GroundKind(string Type, ushort BuffRow, ushort ArtRow, string Art, double ArtRadius,
+        bool UseEffectObject = false)
     {
         /// <summary>The radius the art is drawn for, in cells.</summary>
         public double ArtCells => ArtRadius / WorldPerCell;
@@ -42,10 +43,16 @@ public static partial class Game
     /// variation has none. Null for a kind the tables do not have.</summary>
     public static GroundKind? GroundKindOf(string type, int variation = 0)
     {
+        if (type == "ChaosSandstorm")
+            return new(type, BuffRows.Find("sandstorm_chaos"), 0,
+                "Metadata/Effects/Spells/monsters_effects/sandstorm/sandstorm_purple.ao", 0, UseEffectObject: true);
         if (!GroundTypes.TryGetValue(type, out var kind) || kind.Buff == 0) return null;
         var art = kind.Art.Where(a => a.Variation == variation).OrderByDescending(a => a.Version).FirstOrDefault();
         if (art.Art is null) art = kind.Art.Where(a => a.Variation == 0).OrderByDescending(a => a.Version).FirstOrDefault();
-        return art.Art is null ? null : new(type, kind.Buff, art.Row, art.Art, art.ArtRadius);
+        if (art.Art is null) return null;
+        // The gilded tar skin uses Liquid Gold rather than the generic tar debuff.
+        ushort buff = type == "Tar" && art.Variation == 1 ? (ushort)805 : kind.Buff;
+        return new(type, buff, art.Row, art.Art, art.ArtRadius);
     }
 
     /// <summary>Lays a ground of the kind at a cell for a time (seconds), reaching <paramref name="radius"/> cells,
@@ -64,13 +71,18 @@ public static partial class Game
                 stats = stats.Where(s => !GroundDamageStat(s.Key)).ToDictionary();
             uint ground = player.TakeObjectId();
             bool drawn = kind.Art.Length > 0;
-            player.MonsterPlaced.Grounds[ground] = new(ground, owner, kind.BuffRow, stats, at, radius, now + seconds, player.Layout, drawn);
+            player.MonsterPlaced.Grounds[ground] = new(ground, owner, kind.BuffRow, stats, at, radius, now + seconds, player.Layout,
+                drawn, kind.UseEffectObject);
             placed = ground;
             if (!drawn) return null;
             float scale = kind.ArtRadius > 0 ? (float)(radius * WorldPerCell / kind.ArtRadius) : 1;
             var bytes = new WorldRecordBuilder(player, admission);
-            bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
-                new GroundEffectObject(at.X, at.Y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 1 }.Blob()));
+            if (kind.UseEffectObject)
+                bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                    new EffectObject(at.X, at.Y, kind.Art) { Flags0 = EffectObject.FixedRotation }.Blob()));
+            else
+                bytes.Create(ground, InstanceEntities.CreateObject(ground, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath),
+                    new GroundEffectObject(at.X, at.Y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 1 }.Blob()));
             bytes.Presentation(ground, InstanceProtocol.EnterWakeZone(ground));
             return bytes.Build();
         });
@@ -105,7 +117,7 @@ public static partial class Game
                 placed.Grounds.Remove(ground.Id);
                 if (here && ground.Drawn)
                 {
-                    bytes.World(ground.Id, InstanceEntities.GroundEffectUpdate(ground.Id, 0, 0f));
+                    if (!ground.UsesEffectObject) bytes.World(ground.Id, InstanceEntities.GroundEffectUpdate(ground.Id, 0, 0f));
                     bytes.Remove(ground.Id);
                 }
             }
@@ -116,7 +128,8 @@ public static partial class Game
             ushort causticRow = GroundTypes.GetValueOrDefault("CausticCloud").Buff;
             ushort fireBuff = unaffected.Burning ? fireRow : (ushort)0;
             ushort iceBuff = unaffected.Chilled ? GroundTypes.GetValueOrDefault("Ice").Buff : (ushort)0;
-            ushort lightningBuff = unaffected.Shocked ? GroundTypes.GetValueOrDefault("Lightning").Buff : (ushort)0;
+            ushort lightningRow = GroundTypes.GetValueOrDefault("Lightning").Buff;
+            ushort lightningBuff = unaffected.Shocked ? lightningRow : (ushort)0;
             bool onBurning = false, inCaustic = false;
             foreach (ushort row in holders.Keys) standing[row] = null;
             foreach (var ground in placed.Grounds.Values)
@@ -133,6 +146,9 @@ public static partial class Game
             bool burningChanged = player.OnBurningGround != onBurning;
             player.OnBurningGround = onBurning;
             player.InCausticCloud = inCaustic;
+            player.ElementalAilments.GroundShockPct = standing.GetValueOrDefault(lightningRow) is { } shock
+                ? (int)Math.Truncate(shock.Stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPctFromShock)
+                    * DamageFactor(PlayerStat(player, Stat.ShockedGroundEffectOnSelfPlusPct))) : 0;
             if (burningChanged && PlayerStat(player, Stat.MovementSpeedPlusPctWhileOnBurningGround) != 0)
             {
                 MarkPlayerStats(player, PlayerStatStep.Sources);

@@ -155,10 +155,8 @@ public static class VaalCorruption
 
     static Item CorruptEquipmentImplicit(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random random)
     {
-        var pool = rolls.CorruptedImplicitPool(type, item.ItemLevel);
-        if (pool.Count == 0) return item with { Corrupted = true };
-
-        var chosen = PickWeighted(pool, random).Roll(ModSection.Implicit, random);
+        if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random) is not { } chosen)
+            return item with { Corrupted = true };
         if (rolls.HasEldritchImplicit(item))
         {
             // Retail: corrupting an Eldritch-implicit item replaces only one randomly chosen existing implicit.
@@ -398,9 +396,8 @@ public static class VaalCorruption
             case 1:
             {
                 int domain = type.Class == "AbyssJewel" ? AbyssJewelDomain : JewelDomain;
-                var pool = rolls.CorruptedImplicitPool(type, item.ItemLevel, domainOverride: domain);
-                if (pool.Count == 0) return item with { Corrupted = true };
-                var chosen = PickWeighted(pool, random).Roll(ModSection.Implicit, random);
+                if (rolls.RollCorruptedImplicit(type, item.ItemLevel, random, domain) is not { } chosen)
+                    return item with { Corrupted = true };
                 return ReplaceImplicits(item, chosen) with { Corrupted = true };
             }
 
@@ -487,14 +484,4 @@ public static class VaalCorruption
         return item with { Mods = kept };
     }
 
-    static ModCatalog.Mod PickWeighted(IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool, Random random)
-    {
-        long pick = random.NextInt64(pool.Sum(p => (long)p.Weight));
-        foreach (var (mod, weight) in pool)
-        {
-            if (pick < weight) return mod;
-            pick -= weight;
-        }
-        return pool[^1].Mod;
-    }
 }

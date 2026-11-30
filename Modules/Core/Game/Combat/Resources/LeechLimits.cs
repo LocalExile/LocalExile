@@ -27,16 +27,17 @@ public static class LeechLimits
     /// <paramref name="get"/> reads resolved sources without Character.ot's defaults.
     /// Increased maximum rate is distinct from leech recovery speed. Integer wire endpoints truncate nonnegative
     /// fractions; PoB retains fractional values, so this projection is not a measured official-server rounding rule.
-    /// Conditional modifiers requiring other systems (reservation, recent savage hits, Defiance and party links),
+    /// Conditional modifiers requiring other systems (recent savage hits, Defiance and party links),
     /// including the derived Wicked Ward virtual, are outside this calculation. Explicit raw Life maximum-rate
     /// doubling is supported independently of the keystone or item that might supply it.
     /// <paramref name="onLowLife"/> supplies the condition that prevents Life and Mana leech; pinned PoB's ModParser
     /// leaves ES leech available.
     /// </summary>
     public static List<(uint Stat, int Value)> Compute(Func<uint, int> get, uint maximumLife, uint maximumMana,
-        uint maximumEnergyShield, bool onLowLife = false)
+        uint maximumEnergyShield, bool onLowLife = false, int reservedLife = 0)
     {
-        var limits = Resolve(get, maximumLife, maximumMana, maximumEnergyShield, onLowLife: onLowLife);
+        var limits = Resolve(get, maximumLife, maximumMana, maximumEnergyShield,
+            onLowLife: onLowLife, reservedLife: reservedLife);
         var rows = new List<(uint Stat, int Value)> { (Stat.CannotLeech, limits.CannotLeech ? 1 : 0) };
         foreach (var resource in limits.Resources)
         {
@@ -52,7 +53,7 @@ public static class LeechLimits
     // Combat retains fractions; only Compute projects whole wire values. A small pool must not lose its recovery
     // merely because its per-instance amount displays below one whole resource point.
     public static Snapshot Resolve(Func<uint, int> get, uint maximumLife, uint maximumMana,
-        uint maximumEnergyShield, Func<uint, int?>? replacement = null, bool onLowLife = false)
+        uint maximumEnergyShield, Func<uint, int?>? replacement = null, bool onLowLife = false, int reservedLife = 0)
     {
         decimal Input(uint name, int baseline = 0) => replacement?.Invoke(name) is int set ? set : (decimal)baseline + get(name);
         bool Flag(uint name) => Input(name) != 0;
@@ -68,8 +69,12 @@ public static class LeechLimits
             string maximumName = pool == "energy_shield" ? "energy_shield" : pool;
             uint instanceVirtual = Stat.Of($"virtual_maximum_{pool}_leech_amount_per_leech_permyriad_max_{maximumName}");
             uint rateVirtual = Stat.Of($"virtual_maximum_{pool}_leech_rate_permyriad_per_minute");
+            decimal instanceIncrease = Input(Stat.Of($"maximum_{pool}_leech_amount_per_leech_+%"));
+            if (pool == "life" && reservedLife > 0 && maximumLife > 0)
+                instanceIncrease += (20L * reservedLife / maximumLife)
+                    * Input(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved);
             decimal instance = Math.Max(0, Input(Stat.Of($"maximum_{pool}_leech_amount_per_leech_%_max_{maximumName}"), BaseInstancePercent))
-                * Math.Max(0, 100 + Input(Stat.Of($"maximum_{pool}_leech_amount_per_leech_+%")));
+                * Math.Max(0, 100 + instanceIncrease);
             decimal rate = Math.Max(0, Input(Stat.Of($"maximum_{pool}_leech_rate_%_per_minute"),
                     pool == "energy_shield" ? BaseEnergyShieldRatePercentPerMinute : BaseLifeManaRatePercentPerMinute))
                 * Math.Max(0, 100 + Input(Stat.Of($"maximum_{pool}_leech_rate_+%")) + Input(Stat.MaximumLeechRatePlusPct)

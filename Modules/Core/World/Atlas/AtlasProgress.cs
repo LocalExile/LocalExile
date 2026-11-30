@@ -87,6 +87,15 @@ public static class AtlasProgress
     public static IReadOnlySet<string> BonusCompleted(ISavedData data) =>
         ReadIds(data.Get(BonusKey) ?? data.Get(CompletedKey));
 
+    internal static void ApplyCompletionQuantity(MapOpening request)
+    {
+        if (request.Campaign || request.Opening is not { Area.UsesAtlas: true } opening
+            || OfArea(opening.Area.Id) is not { IsNormalMap: true, RequiresSpecificItem: false }) return;
+        var bonus = BonusCompleted(Program.WorldOf(Program.PlayerOf(request.Player)).CharacterData);
+        int count = Maps.Count(node => node.IsNormalMap && !node.RequiresSpecificItem && bonus.Contains(node.Id));
+        if (count >= 4) request.Opening = opening with { Mods = opening.Mods.WithAtlasCompletionQuantity(count / 4) };
+    }
+
     static void PreserveExistingCredit(ISavedData data)
     {
         if (data.Get(BonusKey) is not null) return;
@@ -94,11 +103,13 @@ public static class AtlasProgress
         data.Change(BonusKey, old => old is null ? completed : null);
     }
 
-    public static bool MeetsBonusObjective(MapDevice.Run map)
+    public static bool MeetsBonusObjective(MapDevice.Run map) => MeetsBonusObjectiveAtTier(map, map.Area.Tier);
+
+    static bool MeetsBonusObjectiveAtTier(MapDevice.Run map, int tier)
     {
         var mods = map.Mods;
         if (mods.MapRarity == ItemRarity.Unique) return true;
-        return map.Area.Tier switch
+        return tier switch
         {
             >= 1 and <= 5 => mods.MapRarity >= ItemRarity.Magic,
             >= 6 and <= 10 => mods.MapRarity >= ItemRarity.Rare,
@@ -110,7 +121,10 @@ public static class AtlasProgress
     /// <summary>Node-aware bonus objective check: Tier 17 Nightmare maps grant their Atlas point on completion without
     /// requiring corruption (they are always uncorrupted rare Nightmare maps).</summary>
     public static bool MeetsBonusObjective(MapDevice.Run map, Node? node) =>
-        node?.IsNightmareMap == true || MeetsBonusObjective(map);
+        node?.IsNightmareMap == true || MeetsBonusObjectiveAtTier(map,
+            node is { IsNormalMap: true, RequiresSpecificItem: false }
+                && global::Game.MapDevices?.Atlas?.ByHash16(map.Area.Hash16) is { Tier: > 0 } layout
+                ? layout.Tier : map.Area.Tier);
 
     /// <summary>Saves the nodes as completed; false when they all were.</summary>
     public static bool Complete(ISavedData data, IEnumerable<Node> nodes)
@@ -216,7 +230,7 @@ public static class AtlasProgress
     /// <summary>S→C 0x1a3 +0x70 bit for a Voidstone slot: the client tests AtlasNode.Region, not AtlasVoidstoneSlots
     /// order. Maven (slot 0) sits in region 2, Elder (1) in 1, Tangled (2) in 3, Cleansing Fire (3) in 0. Sending
     /// slot-as-bit only raised the Elder / top-right quadrant.</summary>
-    public static int RegionBit(int slot) => slot switch { 0 => 2, 1 => 1, 2 => 3, 3 => 0, _ => slot };
+    public static int RegionBit(int slot) => AtlasCatalog.VoidstoneRegion(slot);
 
     /// <summary>True when <paramref name="region"/> (AtlasNode.Region 0..3) is elevated to Tier 16 by a socketed Voidstone
     /// (or all four Voidstones are socketed).</summary>

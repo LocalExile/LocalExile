@@ -50,7 +50,8 @@ public static class PlayerHitDamage
             + (shieldLeech ? get(Stat.DamagePlusPctWhileEsLeeching) : 0)
             + (fullShield ? get(Stat.DamagePlusPctOnFullEnergyShield) : 0);
         bool bowAttack = wieldingBow && !spell && !secondary;
-        if (bowAttack) common += (double)get(Stat.BowDamagePlusPct) + get(Stat.BowHitAndAilmentDamagePlusPct);
+        if (bowAttack) common += (double)get(Stat.BowDamagePlusPct) + get(Stat.BowHitAndAilmentDamagePlusPct)
+            + get(Stat.DamagePlusPctWithBowSkills);
         bool attack = !spell && !secondary;
         // Precise Technique: "40% more Attack Damage if Accuracy Rating is higher than Maximum Life".
         bool preciseTechnique = attack && get(Stat.KeystonePreciseTechnique) != 0
@@ -146,7 +147,8 @@ public static class PlayerHitDamage
             result = result.Scale(Math.Max(0, 1 + triggerbotMore / 100.0));
         if (attack && additional.AttackMorePct is int attackMore and not 0)
             result = result.Scale(Math.Max(0, 1 + attackMore / 100d));
-        return spell || charges == 1 ? result : result.Scale(charges);
+        double final = (spell ? 1 : charges) * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal));
+        return final == 1 ? result : result.Scale(final);
     }
 
     /// <summary>The caster's spell damage multipliers, including those inherited through conversion.</summary>

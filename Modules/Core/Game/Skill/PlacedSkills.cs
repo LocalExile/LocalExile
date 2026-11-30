@@ -690,11 +690,12 @@ public static partial class Game
 
     static void DetonateMinesLocked(Player player, double now, (int X, int Y) aim)
     {
-        bool running = player.Placed.All.Values.Any(p => p.Mine && !double.IsPositiveInfinity(p.DetonateAt));
+        var scheduled = player.Placed.All.Values.Where(p => p.Mine && !double.IsPositiveInfinity(p.DetonateAt));
+        bool running = scheduled.Any(p => GolemStat(p.Own, Stat.DisableMineDetonationCascade) == 0);
         double next = running ? player.Placed.NextChain : now;
         int prior = running ? player.Placed.Chain : 0;
         var limited = MineSequenceLimits.GetValue(player.Placed, _ => new());
-        if (!running) limited.Clear();
+        if (!running && !scheduled.Any()) limited.Clear();
         if (!running) player.Placed.TriggeredInChain = 0;
         var playerAt = player.Walk.Position(now);
         IReadOnlyDictionary<uint, int>? stats = null;
@@ -705,8 +706,12 @@ public static partial class Game
             .GroupBy(p => p.Effect).ToDictionary(g => g.Key, g => g.First().Id);
         foreach (var mine in eligible)
         {
-            if (chosen.TryGetValue(mine.Effect, out uint selected) && (mine.Id != selected || !limited.Add(mine.Effect)))
+            if (GolemStat(mine.Own, Stat.DisableMineDetonationCascade) != 0)
+            {
+                if (mine.Id == chosen[mine.Effect] && limited.Add(mine.Effect))
+                    mine.DetonateAt = Math.Max(now, mine.Armed);
                 continue;
+            }
             if (GolemStat(mine.Own, Stat.MineDetonatesInstantly) != 0)
             {
                 mine.DetonateAt = Math.Max(now, mine.Armed);
@@ -1621,9 +1626,10 @@ public static partial class Game
                     if (!player.Placed.All.ContainsKey(placed.Id)) continue;
                     if (player.Connection.LockstepClient && !player.Connection.WorldOutput.PublishedObject(placed.Id).IsReady) continue;
                     // A trap goes off when its duration ends (seen on the official client 2026-11-19); a mine is removed.
-                    // A Conversion Trap that was never set off converts nobody at its end: it only leaves.
+                    // Conversion Trap and the original Bear Trap expire without triggering.
                     bool expired = now >= placed.Until;
-                    if (player.PlayerLife == 0 || expired && (placed.Mine || SkillsFor(player).EffectId(placed.Effect) == "ConversionTrap"))
+                    if (player.PlayerLife == 0 || expired && (placed.Mine
+                        || SkillsFor(player).EffectId(placed.Effect) is "ConversionTrap" or "BearTrap"))
                     { RemovePlacedLocked(player, placed, bytes); continue; }
                     LandPlacedRecordsLocked(player, placed, now, bytes);
                     if (now < placed.Armed || now < placed.TrapRearmAt) continue;
@@ -1668,7 +1674,8 @@ public static partial class Game
                     // player detonation. Record only this accepted player-chain trigger, even without a hit target.
                     if (placed.Mine && !skitter)
                     {
-                        placed.Chain = player.Placed.TriggeredInChain++;
+                        placed.Chain = GolemStat(placed.Own, Stat.DisableMineDetonationCascade) != 0
+                            ? 0 : player.Placed.TriggeredInChain++;
                         player.RecentEvents.RecordAmount(StatConditions.DetonatedMine, now);
                     }
                     else if (placed.Mine) placed.Chain = 0;

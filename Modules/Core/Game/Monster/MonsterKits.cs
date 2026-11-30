@@ -58,7 +58,8 @@ public static class MonsterKits
         if (effect < 0 || string.IsNullOrEmpty(id)) return true;
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id))
             return true;
-        if (catalog.CastsOnDeath(effect) || BossKits.IsDamageTakenTrigger(catalog, effect) || catalog.IsAura(effect)
+        if (effect == BossKits.GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || BossKits.IsDamageTakenTrigger(catalog, effect)
+            || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
             || BossKits.IsUnsafeGenericTarget(effect) || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
             return true;
         if (catalog.HasType(effect, "Triggered") || catalog.HasType(effect, "RemoteMined"))
@@ -66,6 +67,8 @@ public static class MonsterKits
         // Skip skills flagged skill_unusable (they are script/death-only), combo parents included.
         if (catalog.EffectStats(effect, 1).Any(s => s.Item1 == Stat.SkillUnusable && s.Item2 != 0))
             return true;
+        if (id == "DelayedBlastSpectre" || MonsterDirectedAttacks.Handles(effect))
+            return false;
         // A bound EmptyAction* combo parent is a castable combo opener; one without a combo plays as it did before.
         // Its children leave the kit in BuildTemplate, and only once the parent has built.
         if (comboParent)
@@ -202,9 +205,9 @@ public static class MonsterKits
         if (!damage.IsZero)
         {
             if (mapBossDamage != 1.0) damage = damage.Scale(mapBossDamage);
-            damage = mods.Hit(damage, level);
+            damage = mods.Hit(damage, level, atk.SkillPhysicalToCold);
         }
-        double seconds = atk.Summon is not null ? atk.Seconds : mods.AttackSeconds(atk.Seconds, atk.Spell);
+        double seconds = atk.Summon is { KeepsAttack: false } ? atk.Seconds : mods.AttackSeconds(atk.Seconds, atk.Spell);
         var proj = atk.Projectile;
         if (proj is not null && (extraProj > 0 || aoeScale != 1.0))
         {
@@ -221,6 +224,7 @@ public static class MonsterKits
         {
             Damage = damage,
             Seconds = Math.Max(0.25, seconds),
+            Range = atk.Spell && atk.Ranged && atk.Summon is null ? atk.Range * MonsterSpellReachFactor(mods) : atk.Range,
             Projectile = proj,
         };
     }
@@ -287,7 +291,7 @@ public static class MonsterKits
                 // Ensure signature travel attacks (Shield Charge, Leap Slam, Flicker Strike, Whirling Blades) have
                 // proper range gating and cooldowns so packs engage dynamically without spamming movement every swing.
                 double reach = use.Shape == MonsterSkillShape.Travel ? MonsterSkills.TravelReach
-                    : use.Shape is MonsterSkillShape.Curse or MonsterSkillShape.Corpse
+                    : use.Shape is MonsterSkillShape.Curse or MonsterSkillShape.Corpse or MonsterSkillShape.TargetDebuff
                         ? Math.Max(built.Range, Math.Min(variety.AggroRange, 45))
                         : Math.Max(variety.AggroRange, built.Range);
                 double minRange = use.Shape == MonsterSkillShape.Travel ? MonsterSkills.TravelMinRange : use.MinRange;
@@ -599,6 +603,18 @@ public static class MonsterKits
             return;
         // Skip CastsOnDeath on monsters flagged NoRewards when they are retired/boss-phase escapes without a real death.
         if (BossMods.NoRewards(variety)) return;
+
+        if (m.Effects[Stat.MonsterGroundFireOnDeathPctMaxDamageToDealPerMinute] is > 0 and var rate
+            && m.Effects[Stat.MonsterGroundFireOnDeathBaseAreaOfEffectRadius] is > 0 and var fireRadius
+            && m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is > 0 and var fireMs
+            && GroundKindOf("Fire") is { } fireGround && m.Attack is { } baseAttack)
+        {
+            int damagePerMinute = (int)Math.Clamp(baseAttack.Damage.MaxTotal * rate / 100, 0, int.MaxValue);
+            if (damagePerMinute > 0)
+                await PlaceHostileGround(player, id, fireGround,
+                    new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = damagePerMinute },
+                    at, fireRadius, fireMs / 1000d);
+        }
 
         var template = TemplateFor(player, variety, m.Level);
         if (template.DeathSkills.Count == 0) return;

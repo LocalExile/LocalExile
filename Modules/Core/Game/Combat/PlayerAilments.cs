@@ -362,6 +362,8 @@ public static partial class Game
     {
         var buffs = player.Area.Buffs;
         uint id = player.Id;
+        if (!before.Bleeding && after.Bleeding) QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Bleed);
+        if (before.Poisons == 0 && after.Poisons > 0) QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Poison);
         if ((before.Bleeding != after.Bleeding || before.BleedRevision != after.BleedRevision || before.BleedUntil != after.BleedUntil)
             && LabyrinthTrials.BleedingBuffRow is ushort row)
         {
@@ -429,7 +431,8 @@ public static partial class Game
                 && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Haste")
             || get(Stat.UnaffectedByCursesWhileAffectedByZealotry) != 0
                 && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Zealotry");
-        double factor = player.ElementalAilments.TotalActionFactor(now, get(Stat.ActionSpeedMinusPct) - extra)
+        double factor = player.ElementalAilments.TotalActionFactor(now, get(Stat.ActionSpeedMinusPct) - extra,
+            get(Stat.ActionSpeedMinusPctFromChill))
             * (unaffectedByTc ? 1 : TemporalChainsActionFactor(get(Stat.TemporalChainsActionSpeedPlusPctFinal)));
         if (get(Stat.ActionSpeedCannotBeReducedBelowBase) != 0) factor = Math.Max(1, factor);
         else if (get(Stat.ActionSpeedIsAtLeast90Pct) != 0) factor = Math.Max(0.9, factor);

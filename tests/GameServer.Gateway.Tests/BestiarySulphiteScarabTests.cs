@@ -211,14 +211,14 @@ public sealed class BestiarySulphiteScarabTests
             int balance = mined["amount"]!.GetValue<int>();
             int capacity = mined["capacity"]!.GetValue<int>();
             Assert.Equal(Math.Min(capacity, MapSulphite.Yield(70, effects, true, 2)), balance);
-            Assert.Equal(MapSulphite.Yield(70, effects, false, 2).ToString(), Program.WorldOf(peer.Player).CharacterData.Get(DelveModule.SulphiteKey));
+            Assert.Equal(MapSulphite.Yield(70, effects, false, 2).ToString(), Program.WorldOf(peer.Player).AccountData.Get(DelveModule.SulphiteKey));
             Assert.True(mined["deposits"]![0]!["mined"]!.GetValue<bool>());
             Assert.Equal(6200, guard.Value.EncounterStats[MapSulphite.EnragedQuantity]);
             // A full character still consumes the shared deposit; an absent peer receives no further share.
             peer.Player.LeavingArea = true;
             var second = deposits[1]!;
             owner.Player.Walk.Teleport(second["x"]!.GetValue<int>() + 6, second["y"]!.GetValue<int>(), 0);
-            Program.WorldOf(owner.Player).CharacterData.Change(DelveModule.SulphiteKey, _ => (capacity - 1).ToString());
+            Program.WorldOf(owner.Player).AccountData.Change(DelveModule.SulphiteKey, _ => (capacity - 1).ToString());
             await GameEvents.AnyObjectUse(owner.Player, new(second["id"]!.GetValue<uint>(), 0, 0, 0), 0);
             Assert.Equal(capacity, Read()["amount"]!.GetValue<int>());
             var third = deposits[2]!;

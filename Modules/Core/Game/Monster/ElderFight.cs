@@ -25,7 +25,9 @@ sealed class ElderFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
     // takes the Elder heals (the original's drain; see Ticks).
     double siphonUntil, siphonNext;
     (int X, int Y) siphonAt;
-    MonsterAttack? siphonTick;
+    DamagePacket siphonDamage = DamagePacket.Empty;
+    IReadOnlyDictionary<uint, int> siphonSlow = new Dictionary<uint, int>();
+    readonly Dictionary<Player, ArenaHazards.Exposure> siphonExposure = [];
     // The tentacles' portals: each one slams where it opened, after its telegraph.
     readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack)> pending = [];
     // A threshold's intermission: the shield, the nova, one wave of tentacles.
@@ -107,22 +109,24 @@ sealed class ElderFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
             foreach (var peer in Watchers())
                 if (Distance(peer.Walk.Position(now), slam.Where) <= slam.Radius) await Hit(peer, slam.Attack, slam.Where);
         }
-        if (siphonTick is null || now >= siphonUntil || now < siphonNext) return;
+        if (siphonDamage.IsZero || now >= siphonUntil || now < siphonNext) return;
         siphonNext = now + 0.5;
-        if (now >= siphonUntil) { siphonTick = null; return; }
         uint healed = 0;
-        foreach (var peer2 in Watchers())
+        foreach (var peer in Watchers())
         {
-            if (Distance(peer2.Walk.Position(now), siphonAt) > 8) continue;
-            uint before = peer2.PlayerLife;
-            // Hit the player the ground is under, or the tally below reads one connection's life while another takes
-            // the damage and healed stays 0.
-            await Hit(peer2, siphonTick, siphonAt);
-            healed += before > peer2.PlayerLife ? before - peer2.PlayerLife : 0;
+            if (!InsideSiphon(peer.Walk.Position(now))) continue;
+            if (!siphonExposure.TryGetValue(peer, out var exposure)) siphonExposure[peer] = exposure = new();
+            uint before = peer.PlayerLife;
+            await DamageOverTime(peer, exposure, siphonDamage, now, InsideSiphon);
+            healed += before > peer.PlayerLife ? before - peer.PlayerLife : 0;
+            if (peer.PlayerLife > 0 && siphonSlow.Count > 0 && !InGracePeriod(peer))
+                await AddPlayerDebuff(peer, 987, id, siphonSlow, Math.Min(0.5, siphonUntil - now));
         }
         // The drain feeds him: a quarter of the life it took, never past his maximum.
         if (healed > 0) boss.Life = Math.Min(boss.MaxLife, boss.Life + healed / 4);
     }
+
+    bool InsideSiphon((int X, int Y) at) => Distance(at, siphonAt) <= 8;
 
     protected override async Task Act(Player player, double now)
     {
@@ -138,7 +142,7 @@ sealed class ElderFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
         if (now >= nextSiphon && distance < 60)
         {
             nextSiphon = now + 18;
-            await Siphon(player, playerAt, now);
+            await Siphon(target, playerAt, now);
             return;
         }
         if (now >= nextNova && distance <= 26)
@@ -186,14 +190,15 @@ sealed class ElderFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
     /// takes the skill's physical degen on a 0.5 s tick and heals him for a quarter of it.</summary>
     async Task Siphon(Player player, (int X, int Y) at, double now)
     {
-        var dot = AtlasBosses.DamageOverTime(player, AtlasBosses.SiphonEffect, boss.Level);
-        if (dot.MaxTotal <= 0) return;
+        siphonDamage = AtlasBosses.DamageOverTime(player, AtlasBosses.SiphonEffect, boss.Level);
+        if (siphonDamage.IsZero) return;
         siphonAt = player.Layout.Near((at.X, at.Y));
+        siphonExposure.Clear();
         siphonUntil = now + 3;
         siphonNext = now + 0.8;
-        siphonTick = new MonsterAttack(AtlasBosses.Skill(Variety, AtlasBosses.SiphonEffect), 0.5, 0, dot.Scale(0.5))
-        { Spell = true, Scripted = true };
-        Swing(player, AtlasBosses.SiphonEffect);
+        int slow = ArenaHazards.Stat(player, AtlasBosses.SiphonEffect, boss.Level, Stat.ActionSpeedMinusPct);
+        siphonSlow = slow > 0 ? new Dictionary<uint, int> { [Stat.ActionSpeedMinusPct] = slow } : new Dictionary<uint, int>();
+        SwingWith(player, Attack(player, AtlasBosses.SiphonEffect) with { NoContact = true }, AtlasBosses.SiphonEffect);
         await Effect(player, siphonAt, AtlasBosses.ElderSiphonArt, 3.6, 1.6f);
     }
 

@@ -224,6 +224,40 @@ public class DeliriumHeistTests
     }
 
     [Fact]
+    public void Mirror_kill_location_affects_progress_and_only_progress_unlocks_start_with_a_reward()
+    {
+        DeliriumMirrorEncounter.MirrorState State(bool delirious = false) => new()
+        {
+            Stage = DeliriumMirrorEncounter.MirrorStage.Active,
+            DepthPercent = 40,
+            InitialRewards = 1,
+            IsDeliriousMap = delirious,
+            Rewards = [0],
+            RewardPoints = [0],
+            RewardCounts = [0],
+        };
+        var near = State();
+        var far = State();
+        var delirious = State(delirious: true);
+        near.RecordKill(MonsterRarity.Unique, 0, 0, (16, 0));
+        far.RecordKill(MonsterRarity.Unique, 0, 0, (320, 0));
+        delirious.RecordKill(MonsterRarity.Unique, 0, 0, (320, 0));
+        Assert.Equal(14, near.KillPoints);
+        Assert.Equal(21, far.KillPoints);
+        Assert.Equal(16, delirious.KillPoints);
+
+        var progress = State();
+        progress.RewardCounts[0] = 2;
+        progress.RewardPoints[0] = progress.GoalForTile(0) - 1;
+        progress.RecordKill(MonsterRarity.Normal, 0, 0, (16, 0));
+        Assert.Equal([3, 1], progress.RewardCounts);
+        Assert.Equal(0, progress.RewardPoints[1]);
+        var completion = State();
+        completion.UnlockRewardTiles(2);
+        Assert.Equal([0, 0], completion.RewardCounts);
+    }
+
+    [Fact]
     public async Task Heist_module_registers_planning_packets_and_cleans_up_on_unload()
     {
         string moduleDir = Path.GetFullPath("Modules/Core/Content/Heist");

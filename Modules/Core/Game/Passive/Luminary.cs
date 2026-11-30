@@ -333,6 +333,7 @@ public static partial class Game
             || !CompanionAliveInArea(player, hit.Target))
             return null;
         double now = LockstepOrderStart(player, AreaTime(player));
+        if (!MonsterSummonMayAct(player, hit.Monster, now)) return null;
         var from = hit.Monster.Walk.Position(now);
         var to = hit.Target.Monster.Walk.Position(now);
         hit.Started = true;
@@ -349,7 +350,8 @@ public static partial class Game
         foreach (var hit in list.ToArray())
         {
             if (player.Area.Monsters.GetValueOrDefault(hit.Enemy) != hit.Monster || hit.Monster.Dead
-                || hit.Monster.ActionGeneration != hit.Generation || !CompanionAliveInArea(player, hit.Target))
+                || hit.Monster.ActionGeneration != hit.Generation || !CompanionAliveInArea(player, hit.Target)
+                || !MonsterSummonMayAct(player, hit.Monster, now))
             {
                 list.Remove(hit);
                 if (hit.Monster.ActionGeneration == hit.Generation && double.IsPositiveInfinity(hit.Monster.BusyUntil))
@@ -410,9 +412,9 @@ public static partial class Game
             }
             return false;
         }
-        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random).Roll(random),
+        var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random, !attack.Spell && !attack.Secondary).Roll(random),
             m.Life, m.MaxLife, random, out bool critical, now: now,
-            cannotCrit: VaalOversoul.CannotCrit(source, attack), additionalCritical: BrittleCriticalChance(m, now))
+            cannotCrit: MonsterAttackCannotCrit(player, source, attack), additionalCritical: BrittleCriticalChance(m, now))
             .Scale(SappedDamageFactor(source, now) * SigilEnemyDamageFactor(player, source, now));
         double total = 0;
         var mitigated = DamagePacket.Empty;

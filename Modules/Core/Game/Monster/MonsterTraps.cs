@@ -39,18 +39,32 @@ public static partial class Game
         var stats = GolemData.Skill(SkillsFor(player), effect, m.Level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
         int count = Math.Clamp(1 + Get(Stat.NumberOfAdditionalTrapsToThrow), 1, 20);
+        int circle = Get(Stat.ThrowTrapsInCircleRadius);
         int limit = Math.Max(1, MonsterTrapsAllowed + Get(Stat.NumberOfAdditionalTrapsAllowed));
         double flight = PlacedFlightSeconds(false, Get);
         string path = PlacedObjectPath(false, Get);
         if (MonsterTrapSkill(player, id, a, effect, m.Level, stats) is not { } skill) return;
+        var selected = circle > 0 && count > 1 ? new HashSet<(int X, int Y)>() : null;
         for (int i = 0; i < count; i++)
         {
             uint born = 0;
             (int X, int Y) from = default;
+            (int X, int Y) spot = aim;
             double landsAt = 0;
             await SendWorldBatch(player, [], admission =>
             {
-                if (!MonsterPresent(player, id, m) || !player.Layout.WalkableFor(aim.X, aim.Y, 0)) return null;
+                if (!MonsterPresent(player, id, m)) return null;
+                if (selected is not null)
+                {
+                    bool found = false;
+                    for (int attempt = 0; attempt < 12 && !found; attempt++)
+                    {
+                        spot = PlacedThrowPoint(aim, count, circle, AreaRng(player));
+                        found = player.Layout.WalkableFor(spot.X, spot.Y, 0) && selected.Add(spot);
+                    }
+                    if (!found) return null;
+                }
+                else if (!player.Layout.WalkableFor(spot.X, spot.Y, 0)) return null;
                 double now = AreaTime(player);
                 from = m.Walk.Position(now);
                 var bytes = new WorldRecordBuilder(player, admission);
@@ -62,24 +76,28 @@ public static partial class Game
                 }
                 uint trap = player.TakeObjectId();
                 landsAt = now + flight;
-                player.MonsterPlaced.Traps[trap] = new(trap, id, m, payload, aim, landsAt, landsAt,
+                player.MonsterPlaced.Traps[trap] = new(trap, id, m, payload, spot, landsAt, landsAt,
                     landsAt + PlacedDurationSeconds(false, Get), TrapTriggerRadius(Get)) { Landed = false };
                 bytes.Create(trap, InstanceEntities.CreateObject(trap, InstanceEntities.ObjectTypeHash(path),
                     new TrapMineObject(from.X, from.Y, false, [skill], PlacedObjectStats(false, flight), Team: 1).Blob()));
                 bytes.Presentation(trap, InstanceProtocol.EnterWakeZone(trap));
                 if (!player.Connection.LockstepClient)
-                    foreach (var record in PlacedThrowRecords(player, trap, from, aim, flight)) bytes.Presentation(trap, record);
+                    foreach (var record in PlacedThrowRecords(player, trap, from, spot, flight)) bytes.Presentation(trap, record);
                 born = trap;
                 return bytes.Build();
             });
-            if (born == 0) return;
+            if (born == 0)
+            {
+                if (selected is null) return;
+                continue;
+            }
             if (player.Connection.LockstepClient)
                 await SendWorldRecords(player, born, () =>
                 {
                     return player.MonsterPlaced.Traps.ContainsKey(born) && !player.Closed && !player.LeavingArea
-                        ? [.. PlacedThrowRecords(player, born, from, aim, Math.Max(0, landsAt - AreaTime(player)))] : null;
+                        ? [.. PlacedThrowRecords(player, born, from, spot, Math.Max(0, landsAt - AreaTime(player)))] : null;
                 }, "throw a monster's trap after birth");
-            Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) throws trap 0x{born:x} {path} to ({aim.X}, {aim.Y})");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) throws trap 0x{born:x} {path} to ({spot.X}, {spot.Y})");
         }
     }
 

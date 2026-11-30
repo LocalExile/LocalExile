@@ -118,8 +118,23 @@ public sealed partial class ShrineTests
             {
                 Assert.Contains(plain[i].Effect, variety.GrantedEffects!);
                 Assert.Equal(plain[i].Effect, scaled[i].Effect);
+                var ordinary = plain[i].Attack;
+                var representative = ordinary.ComboSteps?.FirstOrDefault(step => !step.ChildAttack.Damage.IsZero);
+                var sourceAttack = representative?.ChildAttack ?? ordinary;
+                int effect = representative?.ChildEffect ?? plain[i].Effect;
+                int conversion = sourceAttack.SkillPhysicalToCold;
+                // Scale the original hit before conversion divides its physical damage into integer components.
+                var nativeDamage = conversion == 0 ? ordinary.Damage
+                    : BossKits.AttackFor(player, variety, 70, effect, sourceAttack.SkillId).Damage;
+                if (conversion != 0)
+                    Assert.Equal(nativeDamage.Convert(new DamageConversion()
+                        .AddSkill(DamageType.Physical, DamageType.Cold, conversion)).Round()[DamageType.Cold], ordinary.Damage[DamageType.Cold]);
                 foreach (var type in DamageTypes.ConversionOrder)
-                    Assert.Equal(modifiers.Hit(plain[i].Attack.Damage.Scale(1.15), 70)[type], scaled[i].Attack.Damage[type]);
+                {
+                    var expected = modifiers.Hit(nativeDamage.Scale(1.15), 70, conversion)[type];
+                    var actual = scaled[i].Attack.Damage[type];
+                    Assert.True(expected == actual, $"{variety.Id}, effect {effect}, {type}: expected {expected}, got {actual}");
+                }
                 Assert.Equal(plain[i].Attack.Seconds / 1.2, scaled[i].Attack.Seconds, 8);
                 Assert.Equal(plain[i].Attack.AreaRadius * (plain[i].Attack.Strike is not null ? 1.2 : 1), scaled[i].Attack.AreaRadius, 8);
                 if (plain[i].Attack.Trap is { } trap)

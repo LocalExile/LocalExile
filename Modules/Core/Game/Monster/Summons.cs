@@ -559,9 +559,10 @@ public static partial class Game
         definition.Corpse && (definition.Family != "Zombie" || GolemStat(playerStats, Stat.RaiseZombieDoesNotUseCorpses) == 0);
 
     static SpawnedMonster? SummonCorpse(Player player, (int X, int Y) aim, uint target, double radius = 15,
-        bool cannotUseSpectreCorpses = false, SpawnedMonster? preferred = null)
+        bool cannotUseSpectreCorpses = false, SpawnedMonster? preferred = null, bool raisingSpectre = false)
     {
         bool Allowed(SpawnedMonster m) => m.Hostile && m.Dead && !m.CorpseConsumed && !m.Ailments.Shattered
+            && (!raisingSpectre || m.Effects[Stat.CannotBeUsedAsMinion] == 0)
             && CorpseTypeAllowsUse(m, minionSkill: true, cannotUseSpectreCorpses) && m.Rarity != MonsterRarity.Unique;
         // The corpse the cast was planned on, while it is still present and usable; otherwise the lookup runs as it always did.
         if (preferred is not null && Allowed(preferred)
@@ -586,7 +587,8 @@ public static partial class Game
         using var scope = new PlayerStatScope(player, fresh: true);
         var gem = SupportedSkill(player, skillId);
         if (!SummonNeedsCorpse(definition, new Dictionary<uint, int>(CharacterPlayerStats(player)))) return true;
-        corpse = SummonCorpse(player, aim, target, cannotUseSpectreCorpses: GolemStat(gem.Stats, Stat.CannotUseSpectreCorpses) != 0);
+        corpse = SummonCorpse(player, aim, target, cannotUseSpectreCorpses: GolemStat(gem.Stats, Stat.CannotUseSpectreCorpses) != 0,
+            raisingSpectre: definition.Family == "Spectre");
         return corpse is not null;
     }
 
@@ -769,7 +771,7 @@ public static partial class Game
         if (restoredVariety is null && SummonNeedsCorpse(definition, playerStats))
         {
             corpse = SummonCorpse(player, aim, target, cannotUseSpectreCorpses: GolemStat(gem.Stats, Stat.CannotUseSpectreCorpses) != 0,
-                preferred: plannedCorpse);
+                preferred: plannedCorpse, raisingSpectre: definition.Family == "Spectre");
             if (corpse is null) return 0;
             if (definition.Family == "Spectre") corpseVariety = corpse.Variety;
             aim = corpse.Walk.Position(AreaTime(player));
@@ -827,6 +829,26 @@ public static partial class Game
             fighter.Equipment = animated.Equipment;
             var items = definition.Family == "Clone" ? fighter.Equipment.Where(p => p.Key is 2 or 3).Select(p => p.Value) : fighter.Equipment.Values;
             fighter.Gear = ItemModStats.Sum(items, ItemsFor(player).Mods);
+            if (definition.Family == "AnimatedGuardian")
+            {
+                var catalog = ItemsFor(player);
+                foreach (var (slot, defenceItem) in fighter.Equipment)
+                {
+                    if (slot is not (PlayerInventories.BodyArmour or PlayerInventories.Helmet or PlayerInventories.Gloves
+                        or PlayerInventories.Boots or PlayerInventories.Offhand1)
+                        || catalog.ByHash(defenceItem.TypeHash) is not { } type
+                        || catalog.Defences(type) is not { } defences) continue;
+                    var (armour, evasion, shield) = ItemDefences.Calculate(defenceItem, defences, catalog.Mods);
+                    AddDefence(Stat.BasePhysicalDamageReductionRating, armour);
+                    AddDefence(Stat.BaseEvasionRating, evasion);
+                    AddDefence(Stat.BaseMaximumEnergyShield, shield);
+                }
+                void AddDefence(uint stat, int value)
+                {
+                    if (value > 0)
+                        fighter.Gear[stat] = ActorScale.Saturate((long)fighter.Gear.GetValueOrDefault(stat) + value);
+                }
+            }
             if (fighter.Equipment.GetValueOrDefault((byte)2) is { } item) fighter.Weapon = WeaponIn(player, (item, ItemsFor(player).ByHash(item.TypeHash)));
         }
         CopySkeletonWeapon(player, fighter, variety);
@@ -849,6 +871,8 @@ public static partial class Game
             : legacyArrival ? 0 : maximumEnergyShield;
         if (!pools.Fatal)
         {
+            fighter.ShieldPool.SetMaximum(maximumEnergyShield);
+            fighter.ShieldPool.Recover(energyShield);
             fighter.Abilities = GolemAbilities(player, variety, level, fighter, playerStats);
             fighter.Skills = GolemNativeSkills(player, level, fighter.Abilities);
         }

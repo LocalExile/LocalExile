@@ -62,7 +62,10 @@ public static partial class Game
     /// Exiles' 5: ZigguratTotem, SnipeZigguratTotem). It stands base_totem_duration (with totem_duration_+%), as many
     /// come at once as number_of_totems_summoned_in_formation, and the summoner keeps Monster.ot's one plus the skill's
     /// number_of_additional_totems_allowed. It rises where the summoner stands.</para></summary>
-    public static SkillCatalog.MonsterSummonInfo? MonsterTotemOf(SkillCatalog catalog, int effect, byte level)
+    public static SkillCatalog.MonsterSummonInfo? MonsterTotemOf(SkillCatalog catalog, int effect, byte level) =>
+        MonsterTotemOf(catalog, effect, level, inheritedSkin: 0);
+
+    static SkillCatalog.MonsterSummonInfo? MonsterTotemOf(SkillCatalog catalog, int effect, byte level, int inheritedSkin)
     {
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
@@ -73,7 +76,7 @@ public static partial class Game
         if (!isTotemSkill) return null;
         int? skillKey = ClientTables.TableOrNull("GrantedEffects")?.Row(effect)?.IntOrNull("ActiveSkill") is int active
             ? ClientTables.TableOrNull("ActiveSkills")?.Row(active)?.IntOrNull("SkillTotemId") : null;
-        int skin = Get(Stat.TotemArtVariation);
+        int skin = Get(Stat.TotemArtVariation) is int ownSkin and not 0 ? ownSkin : inheritedSkin;
         // As the player's (Totems.Rules: TotemVariety): a spell totem is the intelligence one (3), a ranged attack
         // totem (is_ranged_attack_totem: Ensnaring Arrow's ballista) the dexterity one (2).
         int key = skillKey is int k && TotemSkins.ContainsKey((k, skin)) ? k
@@ -86,6 +89,8 @@ public static partial class Game
             Limit = MonsterTotemsAllowed + Get(Stat.NumberOfAdditionalTotemsAllowed),
             Lifetime = seconds > 0 ? seconds : double.PositiveInfinity,
             Effect = effect,
+            FillTotemFormation = Get(Stat.SummonYourMaximumNumberOfTotemsInFormation) != 0,
+            ParentActivationRange = Math.Max(0, Get(Stat.AncestorTotemParentActiviationRange)),
         };
     }
 

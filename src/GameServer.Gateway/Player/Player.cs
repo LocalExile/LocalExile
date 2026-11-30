@@ -121,7 +121,7 @@ public sealed class MonsterPlacedObjects
     /// keeps on the player standing in it with that buff's stats, where it lies, how far it reaches (cells), when it ends
     /// (area time), the area it lies in, and whether it has an object of its own (not when the skill's action draws it).</summary>
     public sealed record Ground(uint Id, uint Owner, ushort BuffRow, IReadOnlyDictionary<uint, int> Stats, (int X, int Y) At,
-        double Radius, double Until, object Area, bool Drawn);
+        double Radius, double Until, object Area, bool Drawn, bool UsesEffectObject = false);
     public readonly Dictionary<uint, Ground> Grounds = [];
 }
 
@@ -137,6 +137,8 @@ public enum MonsterSkillShape
     Curse,
     /// <summary>A spell on a corpse (Volatile Dead, Cremation, Detonate Dead): it consumes corpses and hits from them.</summary>
     Corpse,
+    /// <summary>A non-curse debuff delivered to the action's player target at contact.</summary>
+    TargetDebuff,
 }
 
 /// <summary>A kit skill's use: its shape, the BuffDefinitions row that draws it (0: none), how long it lasts, the stats
@@ -187,6 +189,17 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public bool Proxy { get; init; }
     /// <summary>Native source ailment chances and modifiers, consumed once by the ordinary incoming-hit path.</summary>
     public PlayerElementalAilments.HitSettings Ailments { get; init; }
+    public int SkillPhysicalToCold { get; init; }
+    public int DamageMoreVsBurning { get; init; }
+    public int DamageMoreAtAreaCentre { get; init; }
+    public int ProjectileFormCriticalIncreasePct { get; init; }
+    public int FortifyOnMeleeHitPct { get; init; }
+    public bool GrantsFrenzyOnHit { get; init; }
+    public int FrenzyPhysicalDamagePerCharge { get; init; }
+    public int FrenzyAttackSpeedPerCharge { get; init; }
+    public bool AlwaysStuns { get; init; }
+    public bool CannotBeStunnedDuringAction { get; init; }
+    public bool CannotBeBlockedDodgedOrSuppressed { get; init; }
     /// <summary>The skill's own poison chance (%) and duration (seconds), applied on an unblocked hit beside the monster's
     /// mods (an essence boulder whose skill carries 100% poison). Zero: the skill adds none.</summary>
     public bool AlwaysBleedsOnHit { get; init; }
@@ -294,7 +307,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public IReadOnlyList<MonsterComboControl>? ComboControls { get; init; }
 
     /// <summary>Plays where the actor stands. A plain melee attack instead walks the monster up (07 §5).</summary>
-    public bool InPlace => Ranged || Spell || Scripted || Use is not null || ComboSteps is { Count: > 0 };
+    public bool Stationary { get; init; }
+    public bool InPlace => Stationary || Ranged || Spell || Scripted || Use is not null || ComboSteps is { Count: > 0 };
 
     /// <summary>The skill's stats. A melee attack keeps the client's pathing step: the action walks the monster up to its
     /// target and waits there until S→C 0x1ac starts the swing (07 §5). Anything else plays where it stands.</summary>
@@ -486,6 +500,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public IReadOnlyList<HitAnimation> HitAnimations { get; init; } = [];
     public byte Level { get; init; } = 1;
     public MonsterRarity Rarity { get; init; }
+    /// <summary>The share of the avoidance stat resolved separately for each damage type.</summary>
+    public int PerTypeHitAvoidancePct { get; set; }
     // Its mods (MonsterMods.cs): the rarity's own and the rolled affixes, with what they change. Kept with the instance.
     public MonsterModSet Mods { get => mods; set { mods = value; MarkStats(ModsLayer); } }
     MonsterModSet mods = MonsterModSet.None;
@@ -635,6 +651,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int ActionGeneration;
     public int? SwingGeneration;
     public double SwingOrderedAt;
+    public int? StunImmuneSwing;
     // A known ordinary melee clip's contact and recovery, measured before action speed. The generation prevents
     // a later ailment update from retiming a canceled swing or a different action's busy period.
     public (int Generation, ActionTimeClock Clock, double Contact, double Duration, double Tail)? MeleeClock;
@@ -807,6 +824,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool CursedAtDeath;
     public bool? ShockedAtDeath, FrozenAtDeath;
     public IReadOnlyList<uint>? BleedSourcesAtDeath;
+    public IReadOnlySet<uint>? MarkCastersAtDeath;
     public bool TauntedAtDeath;
     public int WitherStacksAtDeath;
     public double NonAuraHexUntilAtDeath;
@@ -825,6 +843,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool DevourCorpse;
     // Soul credit alone is idempotent; this does not alter existing XP, loot, quest or charge policy.
     public bool SoulKillProcessed;
+    public double NextLifeThresholdSoulAt = double.NegativeInfinity;
     public (int X, int Y)? LastTarget;
     // Lockstep (07 §5): the action generation of the chase order (the attack aimed at the player) whose walk-up the client
     // runs. The walk-up is open while that is still the current generation (Game.WalkUpOpen): a planned order, a give-up

@@ -41,8 +41,10 @@ public static partial class BossSummons
         [3386] = ("Metadata/Monsters/Skeletons/SkeletonMeleeKnightElementalSwordAtziri", 3), // AtziriSummonDemons
         [3401] = ("Metadata/Monsters/Atziri/AtziriMirror", 2),                               // AtziriMirrorImage
         [3402] = ("Metadata/Monsters/Atziri/AtziriMirror2", 2),                              // AtziriMirrorImageUber
+        [4962] = ("Metadata/Monsters/Parasite/ChieftainParasiteBoss", 8),                    // ChieftainParasiteSummonParasites
         [5243] = ("Metadata/Monsters/EyeSpawner/EyeSpawnerEmergePiety", 1),                  // PietyActivateEyeSpawner
         [5244] = ("Metadata/Monsters/Eyes/EyePiety", 1),                                     // PietyActivateEyeSpawner2
+        [6246] = ("Metadata/Monsters/AnimatedItem/AnimatedArmourTreasureGolem", 1),           // SummonGoldAnimatedArmour
         [6674] = ("Metadata/Monsters/Totems/ShavronneTowerLightningBook", 2),                 // ShavronneSummonLightningBooks
         [6675] = ("Metadata/Monsters/Totems/ShavronneTowerLightningBook", 2),                 // ShavronneSummonLightningBooksOnTarget
     };

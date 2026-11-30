@@ -125,7 +125,14 @@ public static class Flasks
 
         bool AnyManaLocked() => _running.Any(r => r.Remaining > Done && r.Effect.RestoresMana);
 
-        /// <summary><see cref="Any"/> or <see cref="AnyMana"/> changed. Called outside the lock.</summary>
+        public bool AnyLife
+        {
+            get { lock (_lock) return AnyLifeLocked(); }
+        }
+
+        bool AnyLifeLocked() => _running.Any(r => r.Remaining > Done && r.Effect.LifePerSecond > 0 && r.Effect.BuffRow != 0);
+
+        /// <summary>A running recovery flask category changed. Called outside the lock.</summary>
         public Action? AnyChanged;
 
         T Changing<T>(Func<T> change)
@@ -134,9 +141,9 @@ public static class Flasks
             T result;
             lock (_lock)
             {
-                bool before = _running.Count > 0, hadMana = AnyManaLocked();
+                bool before = _running.Count > 0, hadMana = AnyManaLocked(), hadLife = AnyLifeLocked();
                 result = change();
-                changed = before != (_running.Count > 0) || hadMana != AnyManaLocked();
+                changed = before != (_running.Count > 0) || hadMana != AnyManaLocked() || hadLife != AnyLifeLocked();
             }
             if (changed) AnyChanged?.Invoke();
             return result;

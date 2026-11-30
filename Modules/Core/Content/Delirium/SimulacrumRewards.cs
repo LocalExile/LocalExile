@@ -38,7 +38,7 @@ public sealed partial class DeliriumModule
         UniqueCatalog.Definition[] GetUniquePool()
         {
             if (_uniquePool is null)
-                _uniquePool = [.. Uniques.All.Where(u => !EncounterUniques.Contains(u.Name) && Catalog.Find(u.BaseTypeId) is { } t
+                _uniquePool = [.. Uniques.All.Where(u => !u.EncounterOnly && !EncounterUniques.Contains(u.Name) && Catalog.Find(u.BaseTypeId) is { } t
                     && t.DropLevel <= Level && ItemDrops.Droppable(t))];
             return _uniquePool;
         }
@@ -154,10 +154,9 @@ public sealed partial class DeliriumModule
     public static bool Eligible(int kind, ItemCatalog.BaseType t, IReadOnlySet<int> gems, IReadOnlySet<int>? fragmentRows = null) => kind switch
     {
         2 => gems.Contains(t.Row),
-        4 => ItemDrops.Droppable(t) && t.Class is "Ring" or "Amulet" or "Belt",
+        4 => ItemDrops.Droppable(t) && t.Id != AbyssJewels.StygianVise && t.Class is "Ring" or "Amulet" or "Belt",
         5 => ItemDrops.Droppable(t) && t.Class is "Body Armour" or "Helmet" or "Gloves" or "Boots" or "Shield",
         6 => ItemDrops.Droppable(t) && ItemDrops.EquipmentClasses.Contains(t.Class) && t.Components.Contains("Weapon"),
-        7 => t.Class == "AbyssJewel" || t.Id.Contains("/JewelAbyss", StringComparison.Ordinal),
         8 => t.Class is "ExpeditionCurrency" or "ExpeditionLogbook" || t.Id.Contains("/CurrencyRefresh", StringComparison.Ordinal),
         10 => t.Id.Contains("/CurrencyBreach", StringComparison.Ordinal) || t.Id.Contains("/Breach", StringComparison.Ordinal) && t.Class == "MapFragment",
         11 => t.Class == "StackableCurrency" && t.Id.Contains("Essence", StringComparison.Ordinal) && !t.Id.Contains("Corrupt", StringComparison.Ordinal),
@@ -165,10 +164,8 @@ public sealed partial class DeliriumModule
             && !t.Id.Contains("/Scarabs/", StringComparison.Ordinal)
             && !t.Name.StartsWith("[", StringComparison.Ordinal)
             && (fragmentRows is not { Count: > 0 } || fragmentRows.Contains(t.Row)),
-        15 => t.Id.Contains("/CurrencyDelveCrafting", StringComparison.Ordinal),
         19 => t.Class == "Amulet" && t.Id.Contains("Talisman", StringComparison.Ordinal),
         20 => t.Id.Contains("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
-        22 => t.Class == "IncubatorStackable" || t.Id.Contains("CurrencyLegion", StringComparison.Ordinal),
         23 => t.Class == "StackableCurrency" && t.Id.Contains("Oil", StringComparison.Ordinal),
         24 => t.Class == "StackableCurrency" && t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal),
         25 => t.Cluster is not null || (t.Id.Contains("/CurrencyAfflictionOrb", StringComparison.Ordinal)

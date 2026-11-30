@@ -244,12 +244,14 @@ public static partial class Game
         };
 
     static GolemState.Ability? BeastSupportedAttack(Player player, uint id, SpawnedMonster monster,
-        MonsterAttack attack, double now)
+        MonsterAttack attack, double now, out GolemState.Golem? combat)
     {
+        combat = null;
         if (player.Beasts.Active is not { } active || active.Id != id || !ReferenceEquals(active.Monster, monster)
             || monster.Variety is not { } variety) return null;
-        var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
+        combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
             active.Variety, active.SkillStats, active.Intrinsic, id, monster);
+        combat.Auras = MinionAuraStats(player, combat);
         var abilities = GolemAbilities(player, variety, monster.Level, combat, CharacterPlayerStats(player), now);
         return abilities.FirstOrDefault(a => a.Skill == attack.SkillId)
             ?? abilities.FirstOrDefault(a => a.Attack.Spell == attack.Spell);

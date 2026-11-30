@@ -75,6 +75,7 @@ static class HideoutEditingFeature
         var doodad = new HideoutCatalog.Doodad(saved.Key, saved.Hash, type, model, saved.X, saved.Y, saved.Rotation, saved.Variation)
         {
             CollisionRadius = HideoutCatalog.CollisionRadius(model),
+            Mirrored = saved.Mirrored,
         };
         AddAreaDecoration(player, id, doodad);
         await RegisterStationaryCollision(player, id, type, saved.X, saved.Y, saved.Rotation, saved.Key, model);
@@ -549,6 +550,30 @@ static class HideoutEditingFeature
             return;
         }
         var p = entry!.Position;
+        var areaDecorations = DecorationsOf(player);
+        HideoutCatalog.Doodad? previous;
+        lock (areaDecorations) previous = areaDecorations.GetValueOrDefault(move.ObjectId);
+        if (previous is not null && HideoutCatalog.DoodadByHash(previous.Hash) is not null
+            && (previous.Variation != move.Variation || previous.Mirrored != move.Mirrored))
+        {
+            var replacement = new global::Game.SavedHideoutDecoration(entry.Key, previous.Hash,
+                p.X, p.Y, p.Rotation, move.Variation, move.Mirrored);
+            if (await SpawnDecorationObject(player, replacement, "hideout decoration appearance") is not null)
+            {
+                lock (areaDecorations) areaDecorations.Remove(move.ObjectId);
+                foreach (var member in AreaPlayers(player))
+                {
+                    member.HideoutEditor.Unregister(move.ObjectId);
+                    member.RemoveBlocker(move.ObjectId);
+                    lock (member.HideoutDoodads) member.HideoutDoodads.Remove(move.ObjectId);
+                }
+                await global::Game.SendWorldRemoval(player, move.ObjectId, "replace previous hideout decoration appearance");
+                player.Furniture = null;
+                await BroadcastRebuildCollision(player, "rebuild collision after hideout decoration appearance");
+                await PushOutOfCollision(player);
+                return;
+            }
+        }
         if (entry.BlockerSize >= 0) player.SetBlocker(move.ObjectId, p.X, p.Y, entry.BlockerSize, entry.CollisionRadius);
         if (move.ObjectId == player.StashObject) player.StashAt = (p.X, p.Y);
         if (move.ObjectId == player.GuildStashObject) player.GuildStashAt = (p.X, p.Y);
@@ -556,7 +581,6 @@ static class HideoutEditingFeature
         lock (player.Npcs)
             if (player.Npcs.TryGetValue(move.ObjectId, out var npc))
                 player.Npcs[move.ObjectId] = npc with { X = p.X, Y = p.Y };
-        var areaDecorations = DecorationsOf(player);
         lock (areaDecorations)
             if (areaDecorations.TryGetValue(move.ObjectId, out var areaDoodad))
                 areaDecorations[move.ObjectId] = areaDoodad with { X = p.X, Y = p.Y, Rotation = p.Rotation };

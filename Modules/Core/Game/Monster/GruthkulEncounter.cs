@@ -50,6 +50,8 @@ public static class GruthkulEncounter
 
     static readonly RuleTable<InstanceState, Fight> Fights = new();
     static readonly RuleTable<Player, ArenaHazards.Exposure> FissureExposures = new();
+    static readonly RuleTable<Player, object> FissureSlows = new();
+    const ushort FissureBuffRow = 883;
 
     public static async Task Tick(Player player)
     {
@@ -75,7 +77,7 @@ public static class GruthkulEncounter
         if (player.Layout.Id != Area) return Task.CompletedTask;
         if (FissureExposures.TryGetValue(player, out var exp)) exp.Last = double.NaN;
         if (!player.Closed) player.Area.Buffs.Clear(player.Id, SlowDebuffRow, player.Id);
-        return Task.CompletedTask;
+        return FissureSlows.TryGetValue(player, out var holder) ? ReleasePlayerDebuff(player, holder) : Task.CompletedTask;
     }
 
     public static IDisposable CleanupOnUnload() => new Cleanup();
@@ -88,7 +90,9 @@ public static class GruthkulEncounter
         }
     }
 
-    sealed record DarkFissure((int X, int Y) At, double Ends, double Radius);
+    sealed record DarkFissure((int X, int Y) At, double Ends, double Radius,
+        double Starts = double.NegativeInfinity, int MovementPct = 0);
+    sealed record PendingOrb(double At, (int X, int Y) From, (int X, int Y) To, double TravelSeconds);
     sealed class ShadowOrb(uint effectId, (int X, int Y) from, (int X, int Y) to, double started, double ends)
     {
         public readonly uint EffectId = effectId;
@@ -112,6 +116,7 @@ public static class GruthkulEncounter
         readonly List<ScheduledHit> hits = [];
         readonly List<DarkFissure> fissures = [];
         readonly List<ShadowOrb> orbs = [];
+        readonly List<PendingOrb> pendingOrbs = [];
 
         uint bossId;
         bool initialized, enraged, cleaned, stopped;
@@ -172,7 +177,7 @@ public static class GruthkulEncounter
             var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
             if (target is null)
             {
-                ResetExposures(runner);
+                await ResetExposures(runner);
                 return;
             }
 
@@ -223,7 +228,7 @@ public static class GruthkulEncounter
                 if (await CastAction(runner, bossId, boss, effect, aim, 1.35, now, $"[Gruthkul] Despair Wave {pattern + 1}") is not null)
                 {
                     await SpawnTimedEffect(runner, effects, pos, RoomPulseArt, now + 1.4, scale: 1.3f);
-                    await LaunchShadowOrbCurtain(runner, boss, pos, aim, pattern, now);
+                    await LaunchShadowOrbCurtain(runner, boss, aim, pattern, effect, now);
                     return;
                 }
             }
@@ -253,14 +258,18 @@ public static class GruthkulEncounter
                 {
                     double angle = Math.Atan2(aim.Y - pos.Y, aim.X - pos.X);
                     var atk = HybridAttack(boss, DamageType.Chaos, 0.85, 0.65, 11);
+                    var native = GolemData.Skill(SkillsFor(runner), 6763, boss.Level).Stats;
+                    int movePct = native.GetValueOrDefault(Stat.DepairBearUpheavalMovementSpeedPlusPct);
+                    double duration = native.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
                     for (int s = 1; s <= 4; s++)
                     {
                         var spot = WalkableNear(runner, (
                             (int)Math.Round(pos.X + Math.Cos(angle) * (s * 12)),
                             (int)Math.Round(pos.Y + Math.Sin(angle) * (s * 12))));
                         await SpawnTimedEffect(runner, effects, spot, UpheavalArt, now + 0.6 + s * 0.2, scale: 1.05f);
-                        hits.Add(new(now + 0.55 + s * 0.2, bossId, boss, spot, 10, atk, gen, CrackArt, 1.0f));
-                        fissures.Add(new(spot, now + 6.5, 8.0));
+                        double contact = now + 0.55 + s * 0.2;
+                        hits.Add(new(contact, bossId, boss, spot, 10, atk, gen, CrackArt, 1.0f));
+                        fissures.Add(new(spot, contact + (duration > 0 ? duration : 7), 8.0, contact, movePct));
                     }
                     return;
                 }
@@ -277,12 +286,16 @@ public static class GruthkulEncounter
             runner.Area.Buffs.Set(bossId, new(EnrageBuffRow, bossId));
         }
 
-        async Task LaunchShadowOrbCurtain(Player runner, SpawnedMonster boss, (int X, int Y) center, (int X, int Y) aim, int pattern, double now)
+        async Task LaunchShadowOrbCurtain(Player runner, SpawnedMonster boss, (int X, int Y) aim, int pattern, int effect, double now)
         {
             // 4 cardinal/diagonal curtain directions matching TriggerSpawnersDespairBearProjectiles1..4
             double dirAngle = pattern * (Math.PI / 2.0) + (enraged ? Math.PI / 4.0 : 0.0);
             double perpAngle = dirAngle + Math.PI / 2.0;
-            int count = enraged ? 6 : 5;
+            var native = GolemData.Skill(SkillsFor(runner), effect, boss.Level).Stats;
+            int count = Math.Clamp(native.GetValueOrDefault(Stat.TriggerSpawnersMaxCount), 1, 32);
+            int minDelay = Math.Max(1, native.GetValueOrDefault(Stat.TriggerSpawnersTimeBetweenMinMs));
+            int maxDelay = Math.Max(minDelay, native.GetValueOrDefault(Stat.TriggerSpawnersTimeBetweenMaxMs));
+            double launch = now;
             double travelDist = 68;
             double speed = enraged ? 22.0 : 18.0;
             double duration = travelDist / speed;
@@ -296,9 +309,9 @@ public static class GruthkulEncounter
                 (int X, int Y) to = (
                     (int)Math.Round(from.X + Math.Cos(dirAngle) * travelDist),
                     (int)Math.Round(from.Y + Math.Sin(dirAngle) * travelDist));
-                uint fx = await SpawnTimedEffect(runner, effects, from, OrbProjArt, now + duration, scale: 1.05f);
-                await SendWorldRecord(runner, fx, InstanceProtocol.MoveTo(fx, to.X, to.Y, (float)duration, InstanceProtocol.FollowTerrain), null);
-                orbs.Add(new(fx, from, to, now, now + duration));
+                pendingOrbs.Add(new(launch, from, to, duration));
+                launch += (maxDelay == minDelay ? minDelay
+                    : AreaRng(runner).Next(minDelay, maxDelay + 1)) / 1000d;
             }
 
             // Also ignite a cached BearCrack spot if present
@@ -312,6 +325,18 @@ public static class GruthkulEncounter
 
         async Task StepShadowOrbs(Player runner, SpawnedMonster boss, double now)
         {
+            if (pendingOrbs.Count > 0)
+            {
+                var due = pendingOrbs.Where(orb => orb.At <= now).OrderBy(orb => orb.At).ToArray();
+                pendingOrbs.RemoveAll(orb => orb.At <= now);
+                foreach (var release in due)
+                {
+                    uint fx = await SpawnTimedEffect(runner, effects, release.From, OrbProjArt, now + release.TravelSeconds, scale: 1.05f);
+                    await SendWorldRecord(runner, fx, InstanceProtocol.MoveTo(fx, release.To.X, release.To.Y,
+                        (float)release.TravelSeconds, InstanceProtocol.FollowTerrain), null);
+                    orbs.Add(new(fx, release.From, release.To, now, now + release.TravelSeconds));
+                }
+            }
             if (orbs.Count == 0) return;
             var players = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
             var orbAtk = HybridAttack(boss, DamageType.Chaos, 0.45, 0.85, 8, spell: true);
@@ -343,26 +368,39 @@ public static class GruthkulEncounter
         {
             if (fissures.Count == 0)
             {
-                ResetExposures(runner);
+                await ResetExposures(runner);
                 return;
             }
             var (min, max) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 35);
             double dps = (min + max) * 0.42;
-            foreach (var p in ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)))
+            foreach (var p in ActivePlayers(runner))
             {
+                if (p.PlayerLife == 0 || p.Paused || InGracePeriod(p))
+                {
+                    await Leaving(p);
+                    continue;
+                }
+                var position = p.Walk.Position(now);
+                int slow = fissures.Where(f => now >= f.Starts && Distance(position, f.At) <= f.Radius)
+                    .Select(f => f.MovementPct).DefaultIfEmpty(0).Min();
+                if (slow < 0)
+                    await HoldPlayerDebuff(p, FissureSlows.GetValue(p, _ => new()), FissureBuffRow, bossId,
+                        new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = slow });
+                else if (FissureSlows.TryGetValue(p, out var holder))
+                    await ReleasePlayerDebuff(p, holder);
                 var exp = FissureExposures.GetValue(p, _ => new());
                 await ArenaHazards.Ground(p, exp, now, (at, _) =>
-                    fissures.Any(f => Distance(at, f.At) <= f.Radius)
+                    fissures.Any(f => now >= f.Starts && Distance(at, f.At) <= f.Radius)
                         ? DamagePacket.Of(DamageType.Chaos, dps * 0.6, dps * 0.6).Add(DamageType.Physical, new(dps * 0.4, dps * 0.4))
                         : DamagePacket.Empty,
                     () => !stopped && Alive(boss));
             }
         }
 
-        static void ResetExposures(Player runner)
+        static async Task ResetExposures(Player runner)
         {
             foreach (var p in ActivePlayers(runner))
-                if (FissureExposures.TryGetValue(p, out var exp)) exp.Last = double.NaN;
+                await Leaving(p);
         }
 
         async Task Cleanup(Player runner, SpawnedMonster boss)
@@ -373,8 +411,9 @@ public static class GruthkulEncounter
             runner.Area.Buffs.Clear(bossId, EnrageBuffRow, bossId);
             hits.Clear();
             orbs.Clear();
+            pendingOrbs.Clear();
             fissures.Clear();
-            ResetExposures(runner);
+            await ResetExposures(runner);
             await ClearAllEffects(runner, effects);
             Console.WriteLine("[gateway] Gruthkul defeated; shadow orbs and fissures cleared");
         }

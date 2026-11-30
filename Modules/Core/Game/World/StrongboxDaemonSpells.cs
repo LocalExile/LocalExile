@@ -298,7 +298,12 @@ public static partial class MapStrongboxes
         foreach (var player in PlayersNear(source, at, radius).ToArray())
         {
             if (player.Immune || InGracePeriod(player)) continue;
-            var stats = skillStats.Where(p => CurseOnPlayerStats.Contains(Stats.Name(p.Key) ?? "")).ToDictionary(p => p.Key, p => p.Value);
+            var defence = PlayerStatValues(player);
+            double effect = Math.Max(0, 1 + defence.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct) / 100d)
+                * Math.Max(0, 1 + defence.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal) / 100d)
+                * Math.Max(0, 1 + skillStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
+            var stats = skillStats.Where(p => CurseOnPlayerStats.Contains(Stats.Name(p.Key) ?? ""))
+                .ToDictionary(p => p.Key, p => (int)(p.Value * effect));
             if (Stats.Key("you_are_cursed_with_" + curse.Name) is uint flag) stats[flag] = 1;
             await AddPlayerDebuff(player, curse.Buff, 0, stats, seconds);
         }
@@ -333,14 +338,15 @@ public static partial class MapStrongboxes
     /// as the box's guards: its loot waits for them too.</summary>
     static async Task Revive(Player player, Area area, Box box, int radius)
     {
-        var dead = new List<(uint Id, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity, (int X, int Y) At, bool Remove)>();
+        var dead = new List<(uint Id, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity,
+            MonsterModSet Mods, (int X, int Y) At, bool Remove)>();
         double now = AreaTime(player);
         foreach (var (id, m) in player.Area.Monsters)
             if (m.Hostile && m.Dead && !m.CorpseConsumed && !m.Ailments.Shattered && !Game.IsSpectreCorpse(m) && m.Variety is { } variety
                 && Distance(m.Walk.Position(now), (box.X, box.Y)) <= radius * 2)
             {
                 m.CorpseConsumed = true;
-                dead.Add((id, variety, (byte)m.Level, m.Rarity, m.Walk.Position(now), !m.CreatedAsCorpse));
+                dead.Add((id, variety, (byte)m.Level, m.Rarity, m.Mods, m.Walk.Position(now), !m.CreatedAsCorpse));
             }
         if (dead.Count == 0) return;
         var onslaught = new MonsterModSet([], [], new MonsterModEffects(new Dictionary<uint, int>
@@ -348,11 +354,15 @@ public static partial class MapStrongboxes
             [Stat.AttackSpeedPlusPct] = 20, [Stat.CastSpeedPlusPct] = 20, [Stat.BaseMovementVelocityPlusPct] = 20,
         }));
         var risen = new List<uint>();
-        foreach (var (id, variety, level, rarity, at, remove) in dead)
+        foreach (var (id, variety, level, rarity, mods, at, remove) in dead)
         {
             if (remove) await SendWorldRemoval(player, id, null);
+            // Build from the original affix rolls. The spawn applies area scaling and the box's Onslaught once.
+            var original = MonsterModRolls.Create(mods.Mods, mods.NameWords, rarity, level);
+            if (rarity == MonsterRarity.Unique && MonsterSkills.Auras(SkillsFor(player), variety, level).Stats is { Count: > 0 } aura)
+                original = original with { Effects = original.Effects.Combine(aura) };
             uint again = await SpawnMonster(player, variety, level, rarity, at.X, at.Y, alone: false, log: false,
-                extraMods: onslaught, owned: (_, m) => m.Aggro = true);
+                mods: original, extraMods: onslaught, owned: (_, m) => m.Aggro = true);
             if (again != 0) risen.Add(again);
         }
         await area.Gate.WaitAsync();

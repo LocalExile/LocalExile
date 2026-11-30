@@ -96,6 +96,7 @@ public static class GameDataCatalog
                     IntOrNull(g, "high_level"), IntOrNull(g, "high_level_count"),
                     [.. options[Key(g, "name", "base_type", "grp")].Select(o => o.ContainsKey("weight") ? (int)Int(o, "weight") : 1)]))] : null,
                 (int)Int(row, "jewel_limit")) { EncounterItemLevelBonus = IntOrNull(row, "encounter_item_level_bonus"),
+                    RollCorruptedImplicit = row.ContainsKey("roll_corrupted_implicit") && Bool(row, "roll_corrupted_implicit"),
                     VisualIdentityId = identities.GetValueOrDefault(key),
                     Variants = variants[key].Any() ? [.. variants[key].Select(v => new UniqueCatalog.Variant(
                         Text(v, "variant"), v["variant_base_type"] as string,

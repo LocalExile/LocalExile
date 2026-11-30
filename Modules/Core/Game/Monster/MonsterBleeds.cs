@@ -125,12 +125,14 @@ public static partial class Game
     // cannot_gain_bleeding stop it. First the hit aggravates the bleeds already on the target, whether or not it bleeds
     // or deals physical damage (wiki Bleeding, Aggravate): they deal damage as though it moved for the rest of their
     // durations.
+    static bool CanAggravateBleed(MonsterIgnites.Settings settings) => settings.Aggravate > 0 || settings.CriticalAggravate > 0;
+
     public static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
-        MonsterIgnites.Settings settings, bool critical, double now, bool reflect = false) =>
-        BleedOnHitLocked(player, id, target, settings, critical, now, reflect, playerOwned: true);
+        MonsterIgnites.Settings settings, bool critical, double now, bool reflect = false, bool physicalHit = true) =>
+        BleedOnHitLocked(player, id, target, settings, critical, now, reflect, playerOwned: true, physicalHit);
 
     static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
-        MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned)
+        MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned, bool physicalHit = true)
     {
         if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
@@ -139,7 +141,7 @@ public static partial class Game
         if (target.Bleeds.Burning
             && RandomRolls.Chance(critical ? settings.CriticalAggravate : settings.Aggravate, 100, player.IgniteRandom))
             target.Bleeds.Aggravate();
-        if (settings.Seconds <= 0 || settings.OnlyFromCrit && !critical
+        if (!physicalHit || settings.Seconds <= 0 || settings.OnlyFromCrit && !critical
             || (critical ? settings.CriticalMax : settings.Max) <= 0) return null;
         int chance = ActorScale.Saturate((long)(critical ? settings.CriticalChance : settings.Chance)
             + target.Effects[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
@@ -193,8 +195,8 @@ public static partial class Game
         BleedOnHitLocked(session, id, target, settings, critical, now, reflect, playerOwned: true);
 
     static void BleedOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
-        MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned) =>
-        QueueDotBuff(session, BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned),
+        MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned, bool physicalHit = true) =>
+        QueueDotBuff(session, BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned, physicalHit),
             BleedingLog(id, target, critical, now));
 
     /// <summary>A bleeding monster's mitigation: its physical damage over time taken (resistance, damage taken, Pride;

@@ -17,7 +17,8 @@ public static partial class Game
     {
         int Get(uint key) => sources.GetValueOrDefault(key);
         bool source = CurrentGameWork && !player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0
-            && SourceOnslaughtPredicates.Any(row => Get(row.Stat) != 0 && captured.GetValueOrDefault(row.Condition));
+            && (Get(Stat.BaseShouldHaveOnslaughtFromStat) != 0
+                || SourceOnslaughtPredicates.Any(row => Get(row.Stat) != 0 && captured.GetValueOrDefault(row.Condition)));
         bool onslaught = source || captured.GetValueOrDefault("independent_onslaught");
         return WithFlags(captured, ("source_onslaught", source), ("_while_have_onslaught", onslaught), ("_while_onslaught_is_active", onslaught));
     }

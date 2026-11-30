@@ -20,6 +20,7 @@ public static partial class Game
         long extraIncreased = 0, bool forMarkedTarget = false)
     {
         bool hasTargetConditions = required || HasSpiderDamage(inputs.Get) || HasTypedTargetDamage(inputs.Get)
+            || !inputs.Secondary && HasStormfireFlatDamage(inputs.Get)
             || HasConditionalHitDamage(inputs) || HasLocalTargetDamage(local);
         if (!hasTargetConditions && !forMarkedTarget) return null;
         int per = inputs.Get(Stat.SupportRecentIgnitesIgniteDamagePerRecentIgnitePlusPctFinal);
@@ -38,6 +39,7 @@ public static partial class Game
             WeaponTypedIncreases: inputs.WeaponTypedIncreases)
         {
             Armed = inputs.Armed, Claw = inputs.Claw, OffHand = offHand, HitIntensityMore = SupportedHitIntensityMore(inputs),
+            BurningWeaponMeleeBonus = inputs.BurningWeaponMeleeBonus,
             ReleaseAilmentMore = inputs.ReleaseAilmentMore,
             ProjectileAttackHitIncrease = inputs.Attack && inputs.Projectile
                 ? (long)inputs.Get(Stat.ProjectileDamagePlusPct) - inputs.FrozenStats.GetValueOrDefault(Stat.ProjectileDamagePlusPct) : 0,
@@ -57,7 +59,7 @@ public static partial class Game
     {
         int RawStat(uint key) => source.Stats.GetValueOrDefault(key);
         bool attack = source.Attack && !source.Secondary;
-        int Get(uint name) => TypedTargetDamageStat(RawStat, name, ignited, bleeding, lowLife, attack);
+        int Get(uint name) => TypedTargetDamageStat(RawStat, name, ignited, bleeding, lowLife, attack, blinded);
         var target = TargetModifiers(RawStat, lowLife, maimed && attack, close && source.Melee && !source.Secondary,
             claw: attack && source.Claw, contact: contact);
         long increased = SpiderDamageIncrease(Get, webs) + (blinded ? Get(PlayerHitDamage.VsBlindedDamageStat) : 0) + source.ExtraIncreased;
@@ -66,6 +68,8 @@ public static partial class Game
             raw = raw.Add(DamageType.Fire, contact.AddedFire.Scale(source.AddedDamageEffectiveness));
         var hitRaw = contact.AddedPhysical.IsZero ? raw
             : raw.Add(DamageType.Physical, contact.AddedPhysical.Scale(source.AddedDamageEffectiveness));
+        if (ignited && !source.Secondary && HasStormfireFlatDamage(Get))
+            hitRaw = hitRaw.Add(DamageType.Lightning, StormfireFlatDamage(Get).Scale(source.Effectiveness));
         int HitStat(uint name)
         {
             int value = TargetHitStat(name, Get(name), contact);
@@ -91,6 +95,8 @@ public static partial class Game
             hit = WithVaalWarchiefBuff(hit, Get);
         if (source.HitIntensityMore != 1) hit = hit.Scale(source.HitIntensityMore);
         if (!contact.AddedPhysical.IsZero || !contact.AddedFire.IsZero) hit = ApplyRoilingTempest(hit, Get);
+        if (source.BurningWeaponMeleeBonus != 0)
+            hit = hit.Scale(DamageFactor(source.BurningWeaponMeleeBonus));
         if (source.Context)
             hit = new SkillDamageContext(source.Secondary ? SkillHitKind.Secondary
                 : source.Attack ? SkillHitKind.Attack : SkillHitKind.Spell, source.Caster).Hit(hit);

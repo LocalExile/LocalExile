@@ -112,7 +112,8 @@ public static partial class Game
         Gain(Stat.MapMonsterProjectileChainFromTerrainChancePct, Stat.ProjectileChainFromTerrainChancePct);
         if (mods.Get(Stat.DelveBiomeMonsterProjectilesAlwaysPierce) != 0)
             extra[Stat.AlwaysPierce] = 1;
-        if (mods.Get(Stat.MapMonstersMovementSpeedCannotBeReducedBelowBase) != 0)
+        if (mods.Get(Stat.MapMonstersMovementSpeedCannotBeReducedBelowBase) != 0
+            || mods.Get(Stat.MapMonsterMovementSpeedCannotBeReducedBelowBase) != 0)
             extra[Stat.MovementSpeedCannotBeReducedBelowBase] = 1;
         if (mods.Get(Stat.MapMonsterActionSpeedCannotBeReducedBelowBase) != 0)
             extra[Stat.ActionSpeedCannotBeReducedBelowBase] = 1;
@@ -196,20 +197,23 @@ public static partial class Game
                 Stat.MapUnscaledMapItemDropChancePlusPctFinalFromUberMod);
         }
         chanceFactor *= ItemQuantityFactor(player);
-        int voidstones = 0;
-        if (tier > 0 && MapBossFights.Current is { } fights)
-        {
-            int mask = 0;
-            var catalog = ItemsFor(player);
-            foreach (var entry in ItemsOf(player).Items(PlayerInventories.AtlasUpgrades))
-                if (catalog.ByHash(entry.Item.TypeHash) is { } type && fights.StoneByItem(type.Id) is { } stone)
-                    mask |= 1 << stone.Slot;
-            voidstones = System.Numerics.BitOperations.PopCount((uint)mask);
-        }
+        int voidstones = tier > 0 ? System.Numerics.BitOperations.PopCount((uint)SocketedVoidstoneMask(player)) : 0;
         int upgrade = mods?.Get(Stat.MapTierBonusPermillage) ?? 0;
         bool corruptEightMods = (mods?.Get(Stat.MapDroppedMapsAreCorruptedWith8Mods) ?? 0) > 0;
         return DropsFor(player).Map(level, rarity, tier, rng, voidstones, chanceFactor, upgrade,
-            IncreasedItemRarity(player), corruptEightMods);
+            IncreasedItemRarity(player), corruptEightMods, nightmareChancePermyriad: 0,
+            elevatedRegion: mods?.ContentFlags.Contains(MapInfluence.ElevatedVoidstoneQuadrant) == true);
+    }
+
+    internal static int SocketedVoidstoneMask(Player player)
+    {
+        if (MapBossFights.Current is not { } fights) return 0;
+        int mask = 0;
+        var catalog = ItemsFor(player);
+        foreach (var entry in ItemsOf(player).Items(PlayerInventories.AtlasUpgrades))
+            if (catalog.ByHash(entry.Item.TypeHash) is { } type && fights.StoneByItem(type.Id) is { } stone)
+                mask |= 1 << stone.Slot;
+        return mask;
     }
 
     /// <summary>A map's extra drops: a card from each monster of the card-dropping magic packs, and the map's card and

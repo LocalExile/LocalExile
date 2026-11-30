@@ -24,7 +24,7 @@ public static partial class Game
                 HardModePassives = new("data", hardMode: true);
                 HardModeAtlasPassives = new("data", hardMode: true);
                 HardModeRolls = new(HardModeItems);
-                HardModeUniques = new(HardModeItems);
+                HardModeUniques = new(HardModeItems, implicitRolls: HardModeRolls);
                 HardModeEssences = new(HardModeItems, HardModeRolls);
                 HardModeAtlas = new(HardModeItems);
                 HardModeCrafting = new(HardModeItems, HardModeRolls);

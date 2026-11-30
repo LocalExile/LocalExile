@@ -15,6 +15,8 @@ public static class GatewayProjectileModifiers
         {
             extra = skillExtraProjectiles + get(Stat.NumberOfAdditionalProjectiles)
                 + get(attack ? Stat.AttacksNumberOfAdditionalProjectiles : Stat.SpellsNumberOfAdditionalProjectiles)
+                + (attack && get(Stat.SkillCanFireWandProjectiles) != 0 && WeaponTypeDamage.FamilyOf(get(Stat.MainHandWeaponType)) == "wand"
+                    ? get(Stat.WandAttacksFireAnAdditionalProjectile) : 0)
                 + (attack && WeaponIdentity.WieldingClawOrDagger(get)
                     ? get(Stat.AttackSkillAdditionalNumProjectilesWhileWieldingClawsDaggers) : 0)
                 + (get(Stat.IsTotem) != 0 ? get(Stat.TotemNumberOfAdditionalProjectiles) : 0)
