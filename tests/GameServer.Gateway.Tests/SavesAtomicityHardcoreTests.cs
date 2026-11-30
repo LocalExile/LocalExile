@@ -206,6 +206,7 @@ public sealed class SavesAtomicityHardcoreTests : IDisposable
         }));
         Saves.PutStash(soloAcc, new([new("1", 0, 0, 0, 0, [])], 0, 300, 0));
         Saves.PutStashTab(soloAcc, 0, []);
+        Saves.PinSession("Bystander", "OtherAccount", "Standard");
         Saves.PinSession(solo, soloAcc, "Standard");
         try
         {
@@ -220,10 +221,20 @@ public sealed class SavesAtomicityHardcoreTests : IDisposable
             // Still buffered in RAM until FlushSession/UnpinAndFlushSession.
             Assert.Single(SaveRows.LoadCharacter(Saves.Db, solo)!.Inventories[PlayerInventories.MainInventory]);
             Assert.Empty(SaveRows.LoadStashTab(Saves.Db, soloAcc, 0)!);
+
+            Saves.PutCharacter("Bystander", new([], Experience: 50));
+            Saves.Atomically(() =>
+            {
+                Saves.PutCharacterExperience(solo, 60);
+                Saves.Db.SetMeta("solo_checkpoint", "1");
+            });
+            Assert.Single(SaveRows.LoadStashTab(Saves.Db, soloAcc, 0)!);
+            Assert.Null(SaveRows.LoadCharacter(Saves.Db, "Bystander"));
         }
         finally
         {
             Saves.UnpinAndFlushSession(solo, soloAcc, "Standard");
+            Saves.UnpinAndFlushSession("Bystander", "OtherAccount", "Standard");
         }
         Assert.Empty(SaveRows.LoadCharacter(Saves.Db, solo)!.Inventories.GetValueOrDefault(PlayerInventories.MainInventory) ?? []);
         Assert.Single(SaveRows.LoadStashTab(Saves.Db, soloAcc, 0)!);
@@ -291,6 +302,7 @@ public sealed class SavesAtomicityHardcoreTests : IDisposable
         CharacterSaves.Write(retry, new([], Experience: 100));
         Saves.PinSession(retry, retryAcc, "Standard");
         Saves.PutCharacterExperience(retry, 500);
+        Saves.PutStash(retryAcc, new([], 0, 100, 25));
 
         using (var block = Saves.Db.Command("CREATE TEMP TRIGGER block_retry_xp BEFORE UPDATE ON character_saves WHEN NEW.name = 'RetryHero' BEGIN SELECT RAISE(ABORT, 'disk full'); END"))
             block.ExecuteNonQuery();
@@ -310,6 +322,7 @@ public sealed class SavesAtomicityHardcoreTests : IDisposable
         // Subsequent unpinned write succeeds to SQLite and clears/replaces the dirty cache entry so FlushAll cannot clobber it.
         Assert.True(Saves.PutCharacterExperience(retry, 650));
         Assert.Equal(650u, SaveRows.LoadCharacter(Saves.Db, retry)!.Experience);
+        Assert.Equal(25u, SaveRows.LoadStash(Saves.Db, retryAcc)!.Gold);
         Saves.FlushAll();
         Assert.Equal(650u, SaveRows.LoadCharacter(Saves.Db, retry)!.Experience);
         Assert.Equal(650u, Saves.LoadCharacter(retry)!.Experience);
