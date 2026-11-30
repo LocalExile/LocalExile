@@ -61,7 +61,7 @@ static partial class Game
 
         double perSecond = Get(Stat.BaseChaosDamageToDealPerMinute) / 60.0;
         if (!(perSecond > 0) || DamageStats.Prohibited(DamageType.Chaos, Get)) return null;
-        double increased = (double)Get(Stat.DamagePlusPct) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct);
         var placed = PlacedKind(gem);
         if (placed.Trap || placed.Mine)

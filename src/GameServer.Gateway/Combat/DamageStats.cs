@@ -30,6 +30,10 @@ public static class DamageStats
             ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1)
         * EssenceLowLifeMore(get);
 
+    /// <summary>Additive global increased damage, including weapon-slot global damage (<c>on_weapon_global_damage_+%</c>).</summary>
+    public static double GlobalDamageIncrease(Func<uint, int> get) =>
+        (double)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct);
+
     /// <summary>Additive increased spell damage, including Iron Will's Strength bonus when active.</summary>
     public static double SpellIncrease(Func<uint, int> get) =>
         (double)get(Stat.SpellDamagePlusPct) + (get(Stat.StrongCasting) != 0 ? StrengthDamageBonus(get) : 0);
@@ -73,7 +77,7 @@ public static class DamageStats
     /// (<paramref name="wieldingWand"/> and <paramref name="retaliation"/> select Arcane Might's conditional grants).</summary>
     public static double AttackIncrease(Func<uint, int> get, DamageType type, bool melee,
         bool area = false, bool projectile = false, bool wieldingWand = false, bool retaliation = false) =>
-        (double)get(Stat.DamagePlusPct) + get(Stat.AttackDamagePlusPct) + get(Stat.Of($"{type.ToString().ToLowerInvariant()}_damage_+%"))
+        GlobalDamageIncrease(get) + get(Stat.AttackDamagePlusPct) + get(Stat.Of($"{type.ToString().ToLowerInvariant()}_damage_+%"))
         + (DamageTypes.IsElemental(type)
             ? (double)get(Stat.ElementalDamagePlusPct) + get(Stat.ElementalDamageWithAttackSkillsPlusPct)
                 + get(type switch

@@ -18,7 +18,7 @@ public static partial class Game
 
     // The increases the wiki's Ignite lists (Damage, Damage over Time, Elemental, Fire, Burning, Ignite Damage) and
     // ailment damage; hit-only ones (spell, area, attack, melee damage) never reach an ailment.
-    static readonly uint[] IgniteIncreases = [Stat.DamagePlusPct, Stat.DamageOverTimePlusPct, Stat.ElementalDamagePlusPct, Stat.FireDamagePlusPct,
+    static readonly uint[] IgniteIncreases = [Stat.DamagePlusPct, Stat.OnWeaponGlobalDamagePlusPct, Stat.DamageOverTimePlusPct, Stat.ElementalDamagePlusPct, Stat.FireDamagePlusPct,
         Stat.FireDamageOverTimePlusPct, Stat.BurnDamagePlusPct, Stat.IgniteDamagePlusPct, Stat.BaseAilmentDamagePlusPct];
 
     /// <summary>

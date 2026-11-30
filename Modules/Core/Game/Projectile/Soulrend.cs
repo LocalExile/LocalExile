@@ -27,7 +27,7 @@ public static partial class Game
         var placed = PlacedKind(SupportedSkill(player, context.SkillId));
         var owner = CharacterPlayerStats(player);
         var caster = shot.ActualCaster ?? (placed is (true, _) or (_, true) ? TotemCasterStats(owner) : owner);
-        double increased = (double)get(Stat.DamagePlusPct) + get(Stat.ChaosDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct)
             + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + get(Stat.DamageOverTimePlusPctWithSpells) + get(Stat.SoulrendDamagePlusPct);
         if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(get);

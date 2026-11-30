@@ -16,6 +16,15 @@ public static class SkillGemLevel
         (Stat.MinionSkillGemLevelPlus, "minion"),
     ];
 
+    public static readonly (uint Stat, string Tag, string RequiredTag)[] DualTaggedActiveLevelStats =
+    [
+        (Stat.PhysicalSpellSkillGemLevelPlus, "physical", "spell"),
+        (Stat.FireSpellSkillGemLevelPlus, "fire", "spell"),
+        (Stat.ColdSpellSkillGemLevelPlus, "cold", "spell"),
+        (Stat.LightningSpellSkillGemLevelPlus, "lightning", "spell"),
+        (Stat.ChaosSpellSkillGemLevelPlus, "chaos", "spell"),
+    ];
+
     // "All Skill Gems" means active skill gems (PoB keyword grants_active_skill); supports have their own stat.
     public const uint AllSkillGems = Stat.AllSkillGemLevelPlus;
     public const uint NonExceptionalSupports = Stat.NonExceptionalSupportGemLevelPlus;

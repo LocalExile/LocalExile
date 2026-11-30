@@ -152,7 +152,7 @@ public static partial class Game
             + (stats.GetValueOrDefault(Stat.NumberOfActiveLinks) > 0
                 ? stats.GetValueOrDefault(Stat.NonCurseAuraEffectPlusPctWhileLinked) : 0)
             + ChaosDamageAuraEffectPct(stats);
-        double increased = Get(Stat.DamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
+        double increased = Get(Stat.DamagePlusPct) + Get(Stat.OnWeaponGlobalDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.AreaDamagePlusPct);
         double dps = basis * Math.Max(0, 100 + auraEffect) / 100 * Math.Max(0, 100 + increased) / 100;
         foreach (uint stat in DeathAuraSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);

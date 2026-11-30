@@ -43,7 +43,7 @@ public static partial class Game
     static double ColdGroundDps(Func<uint, int> get, Func<uint, int> own, bool spell, bool mine, bool trap)
     {
         if (DamageStats.Prohibited(DamageType.Cold, get)) return 0;
-        double increased = (double)get(Stat.DamagePlusPct) + get(Stat.ColdDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ColdDamagePlusPct)
             + get(Stat.ElementalDamagePlusPct) + get(Stat.AreaDamagePlusPct)
             + get(Stat.DamageOverTimePlusPct) + get(Stat.ColdDamageOverTimePlusPct);
         if (spell && own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(get);

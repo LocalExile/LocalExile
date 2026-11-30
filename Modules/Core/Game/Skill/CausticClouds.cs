@@ -8,7 +8,7 @@ public static partial class Game
     public static double CausticGroundDps(Func<uint, int> get, Func<uint, int> own)
     {
         if (DamageStats.Prohibited(DamageType.Chaos, get)) return 0;
-        double increased = (double)get(Stat.DamagePlusPct) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
             + get(Stat.ProjectileDamagePlusPct) + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + get(Stat.CausticArrowDamagePlusPct) + get(Stat.CausticArrowDamageOverTimePlusPct);
         double more = 1;
@@ -44,7 +44,7 @@ public static partial class Game
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (basePerMin <= 0 || DamageStats.Prohibited(DamageType.Fire, Get)) return 0;
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.FireDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct)
             + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
             + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct) + Get(Stat.AreaDamagePlusPct);
         if (own.GetValueOrDefault(Stat.SpellDamageModifiersApplyToSkillDot) != 0)

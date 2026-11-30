@@ -57,7 +57,7 @@ public static partial class Game
     {
         double basis = skill.GetValueOrDefault(Stat.BaseColdDamageToDealPerMinute) / 60d;
         if (basis <= 0 || DamageStats.Prohibited(DamageType.Cold, get)) return 0;
-        double increased = (double)get(Stat.DamagePlusPct) + get(Stat.ColdDamagePlusPct) + get(Stat.ElementalDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ColdDamagePlusPct) + get(Stat.ElementalDamagePlusPct)
             + get(Stat.DamageOverTimePlusPct) + get(Stat.ColdDamageOverTimePlusPct) + get(Stat.AreaDamagePlusPct)
             + (get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(get) : 0);
         double more = WintertideDotSupportMore.Aggregate(1.0, (factor, name) =>

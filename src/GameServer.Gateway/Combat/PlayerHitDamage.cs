@@ -31,7 +31,7 @@ public static class PlayerHitDamage
         supportTypes.Remove(19);
         if (!secondary) supportTypes.Add(spell ? 1 : 0);
         if (melee) supportTypes.Add(19);
-        double common = (double)get(Stat.DamagePlusPct)
+        double common = DamageStats.GlobalDamageIncrease(get)
             + (secondary ? 0 : spell ? DamageStats.SpellIncrease(get)
                 : get(Stat.AttackDamagePlusPct) + DamageStats.SpellAttackIncrease(get, wieldingWand, retaliation, includeIronWill: false))
             + (melee ? get(Stat.MeleeDamagePlusPct) : 0) + (area ? get(Stat.AreaDamagePlusPct) : 0)
