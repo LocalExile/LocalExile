@@ -3,7 +3,8 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     const int AstralProjectileCast = 12736, AstralProjectileImpact = 12737,
-        AstralMineImpact = 12738, AstralMineCast = 12739, PustuleCast = 12743, PustuleImpact = 12744;
+        AstralMineImpact = 12738, AstralMineCast = 12739, PustuleCast = 12743, PustuleImpact = 12744,
+        DruidicFlaskCast = 3872, DruidicFlaskImpact = 7498;
     const int AstralMineMax = 3;
     const double AstralMineArm = .35, AstralMineChainDelay = .18, PustuleGrowth = .8, MarkerLifetime = 4;
     const string MineMarker = "Metadata/Effects/Spells/barrage_mine/targetzone.ao";
@@ -23,9 +24,10 @@ public static partial class Game
     static bool ReleaseSpectreTimedPayloadLocked(Player player, GolemState.Golem spectre, GolemState.Action action, double now)
     {
         int effect = action.Ability.Effect;
-        if (effect == AstralProjectileCast)
+        if (effect is AstralProjectileCast or DruidicFlaskCast)
         {
-            if (spectre.Abilities.FirstOrDefault(a => a.Effect == AstralProjectileImpact) is { } impact
+            int impactEffect = effect == AstralProjectileCast ? AstralProjectileImpact : DruidicFlaskImpact;
+            if (spectre.Abilities.FirstOrDefault(a => a.Effect == impactEffect) is { } impact
                 && action.Ability.Projectile is { } flight)
                 GolemLaunch(player, spectre, impact with { Projectile = flight }, action.Aim, now);
             return true;
