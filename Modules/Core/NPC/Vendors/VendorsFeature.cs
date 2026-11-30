@@ -228,6 +228,9 @@ static class VendorsFeature
         Console.WriteLine($"[gateway] {player.Connection.Remote} vendor purchased and socketed {buy.OfferItemId} into item {buy.TargetItemId} socket {buy.Socket} from {shop.Npc.Npc.Name}; finite={finite}");
     }
 
+    internal static bool IsQuestItem(Player player, Item item) =>
+        item.Components.Contains("Quest") || ItemsFor(player).Stash.IsQuestItem(item.TypeHash);
+
     // An item goes into the sell offer (C→S 0xb2, or 0x2a on the offer inventory) from the inventory it is in (the cursor, or
     // the main inventory on a Ctrl-click); the NPC answers with one Scroll Fragment per offered item in its own offer. As in
     // the saved item and its inventory cell remain reserved until the sale ends (PlayerInventories.Offer).
@@ -236,7 +239,18 @@ static class VendorsFeature
         uint fromInventory, uint itemId, byte x, byte y, bool sendReward = true)
     {
         var items = ItemsOf(player);
-        if (PlayerInventories.Row(fromInventory) is not byte row || items.Offer(row, itemId, x, y, ShapeOf) is not var (waits, offered))
+        if (PlayerInventories.Row(fromInventory) is not byte row)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer: item {itemId} is not in inventory {fromInventory} (or no cell to wait in)");
+            return;
+        }
+        var candidate = items.Items(row).FirstOrDefault(i => i.Id == itemId);
+        if (candidate is not null && IsQuestItem(player, candidate.Item))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: item {itemId} is a quest item");
+            return;
+        }
+        if (items.Offer(row, itemId, x, y, ShapeOf) is not var (waits, offered))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer: item {itemId} is not in inventory {fromInventory} (or no cell to wait in)");
             return;
@@ -325,6 +339,7 @@ static class VendorsFeature
         byte? row = PlayerInventories.Row(inventory);
         var it = row is byte r ? items.Items(r).FirstOrDefault(i => i.Id == itemId) : null;
         if (it is null || ShapeOf(it.Item) is not { } shape) { Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer: item {itemId} not in inventory {inventory}"); return; }
+        if (IsQuestItem(player, it.Item)) { Console.WriteLine($"[gateway] {player.Connection.Remote} sell offer refused: item {itemId} is a quest item"); return; }
         List<(InventoryItem Item, PlayerInventories.Shape? Shape)> offered = [.. items.Offered().Select(o => (o, ShapeOf(o.Item)))];
         (byte X, byte Y)? cell = null;
         for (int x = 0; x + shape.Width <= NpcShops.Offer.Width && cell is null; x++)
@@ -351,7 +366,9 @@ static class VendorsFeature
             if (offered.Count == 0) { await CloseSale(player, accepted: false); return; }
             bool sameQuote = sale!.QuotedItems.Select(i => (i.Id, i.Item)).SequenceEqual(offered.Select(i => (i.Id, i.Item)));
             PlayerInventories.Stacking? added = null;
-            string? refused = sale.QuoteError ?? (!sameQuote ? "The offer has changed. Review the vendor's new offer before accepting." : null);
+            string? refused = sale.QuoteError
+                ?? (offered.Any(o => IsQuestItem(player, o.Item)) ? "Quest items cannot be sold to vendors." : null)
+                ?? (!sameQuote ? "The offer has changed. Review the vendor's new offer before accepting." : null);
             if (refused is null && (added = items.Sell(sale.QuotedRewards, ShapeOf)) is null)
                 refused = "Not enough room in your inventory for the complete vendor reward.";
             if (refused is not null)
