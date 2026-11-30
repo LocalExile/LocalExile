@@ -132,6 +132,6 @@ public static partial class Game
                 + (player.Walk.Moving(now) ? Get(Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving) : 0),
             reductionPct: ChargeEffects.Reduction(Get).Physical, finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         if (state.Stacks.Count == 0 && now >= state.ProtectedUntil) Blood.Remove(player);
-        return IncomingResourceDefences.DamageOverTime(player.EnergyShield, whole, Get(IncomingResourceDefences.BypassStat), now, ref player.NonChaosDotBypassCarry);
+        return DamagePlayerNonChaosOverTime(player, DamageType.Physical, whole, now, Get);
     }
 }

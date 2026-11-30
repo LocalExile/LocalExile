@@ -1382,6 +1382,11 @@ public static partial class Game
     public static GameServer.Core.World.DamagePacket SupportedHitFrom(SupportedHitInputs inputs, bool suppress,
         long additionalIncreased = 0) => SupportedHitFrom(inputs, suppress, default(DamageRange), additionalIncreased);
 
+    internal static SupportedHitInputs ResolveRandomElementInputs(SupportedHitInputs inputs, Random random) =>
+        inputs.Conversion.HasRandomElementGain
+            ? inputs with { Conversion = inputs.Conversion.ResolveRandomElement(random) }
+            : inputs;
+
     static DamagePacket SupportedHitFrom(SupportedHitInputs inputs, bool suppress,
         DamageRange addedPhysical, long additionalIncreased = 0)
     {

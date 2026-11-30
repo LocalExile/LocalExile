@@ -1170,7 +1170,7 @@ public static partial class Game
                         Raw = primarySpider.Raw.Add(DamageType.Fire, immolateFire.Scale(primarySpider.AddedDamageEffectiveness)),
                     };
                     var profile = SpiderDamageProfile(immolateSpider, targetWebs, targetBlinded, targetIgnited,
-                        targetBleeding, targetLowLife, targetMaimed, contact: conditional, targetEffects: targetEffects);
+                        targetBleeding, targetLowLife, targetMaimed, contact: conditional, targetEffects: targetEffects, random: random);
                     if (cone is not null)
                         shot = shot with
                         {
@@ -1192,7 +1192,7 @@ public static partial class Game
                                 {
                                     Raw = areaSpider.Raw.Add(DamageType.Fire, immolateFire.Scale(areaSpider.AddedDamageEffectiveness)),
                                 }, targetWebs, targetBlinded, targetIgnited, targetBleeding, targetLowLife, targetMaimed,
-                                contact: conditional, hitOnly: true, targetEffects: targetEffects).Hit.Scale(shot.HitProfileMore)
+                                contact: conditional, hitOnly: true, targetEffects: targetEffects, random: random).Hit.Scale(shot.HitProfileMore)
                             : shot.AreaHit;
                         shot = shot with
                         {
@@ -1214,7 +1214,7 @@ public static partial class Game
             else
             {
                 shot = shot.Against(targetBlinded, targetWebs, targetIgnited, targetBleeding, targetLowLife, targetMaimed,
-                    conditional, areaContact: contact.IsArea, targetEffects: targetEffects);
+                    conditional, areaContact: contact.IsArea, targetEffects: targetEffects, random: random);
             }
             if (contact.IsArea && !addedPhysical.IsZero && shot.ExplosiveBlast is { } blast)
                 shot = shot with { AreaHit = blast.ExplosionHit(addedPhysical) };
@@ -1318,7 +1318,7 @@ public static partial class Game
             bool cannotSuppress = TargetStateModifiers.CannotBeBlockedOrSuppressed(target, at, Player.Id, player, shot.SkillStats);
             var (damage, _, mitigated, takenRules) = ResolveMonsterHit(target, rolled, critical, !shot.Spell, at, resonance.Mods,
                 PenetrationAgainst(Player, contact.Target.Id, at, resonance.Penetration),
-                hitRolls.InvertsResistance(random, shot.SkillResistanceInversionChance),
+                damageRoll.InvertsResistance(random, shot.SkillResistanceInversionChance),
                 random, trapOrMine: shot.FromTrapOrMine,
                 additionalTakenPct: additionalTaken, additionalElementalTakenPct: witheredElemental,
                 overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);

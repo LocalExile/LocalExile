@@ -107,7 +107,7 @@ public static partial class Game
         {
             bool ninetyPart = ninety && DamageTypes.IsElemental(part);
             labels.Add(avoided.Contains(part) ? "avoidance" : immune.Contains(part) ? "immunity"
-                : MitigationLabel(player, part, (int)Math.Round(range.Min), ninetyPart ? 90 : Resistance(player, part),
+                : MitigationLabel(player, part, (int)Math.Round(range.Min), ninetyPart ? 90 : DamageTakenResistance(player, part),
                     ninetyPart ? 90 : MaxResistance(player, part), effectiveArmour, stats));
         }
         return labels.Count == 1 ? labels[0]

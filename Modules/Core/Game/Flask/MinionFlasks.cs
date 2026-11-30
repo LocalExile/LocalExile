@@ -69,7 +69,7 @@ public static partial class Game
             double now = AreaTime(player);
             foreach (var flask in inventory.Items(PlayerInventories.Flask))
             {
-                if (MagebloodBlocksFlaskUse(player, flask.Item) || catalog.ByHash(flask.Item.TypeHash) is not { } type
+                if (MagebloodBlocksFlaskUse(player, flask.Item, stats.GetValueOrDefault) || catalog.ByHash(flask.Item.TypeHash) is not { } type
                     || catalog.FlaskChargesOf(type) is not { } native) continue;
                 var utility = catalog.UtilityFlaskOf(type);
                 var recovery = catalog.FlaskOf(type);

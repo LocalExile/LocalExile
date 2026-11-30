@@ -67,6 +67,8 @@ public static class CharacterStats
         public bool EvasionBasedOnWard { get; init; }
         public bool ImpalesNearbyEnemies { get; init; }
         public bool HalveColdAndLightningResistance { get; init; }
+        public bool ZeroChaosResistance { get; init; }
+        public bool IgnoreLightningResistance { get; init; }
         public int ChaosResistancePerLightningResistance { get; init; }
         public bool ImmuneToAllyBuffAuras { get; init; }
         public bool BuffAurasDoNotReachAllies { get; init; }

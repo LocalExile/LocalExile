@@ -368,7 +368,7 @@ public static partial class Game
         }
         // Lightning degeneration routed through Player.Degens so recovery, ES, Petrified Blood and PlayerDied all apply.
         double baseDps = (Monsters.BaseDamage(source.Level) ?? 10) * 1.5;
-        double mitigated = baseDps * DamageModel.Mitigate(1.0, Resistance(player, DamageType.Lightning), MaxResistance(player, DamageType.Lightning))
+        double mitigated = baseDps * DamageModel.Mitigate(1.0, DamageTakenResistance(player, DamageType.Lightning), MaxResistance(player, DamageType.Lightning))
             * PlayerAilmentDamageTakenFactor(player, now, 0);
         if (mitigated != exp.SiphonDps)
         {

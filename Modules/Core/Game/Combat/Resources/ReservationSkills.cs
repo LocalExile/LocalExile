@@ -223,7 +223,7 @@ public static partial class Game
                 if (spider is null || !spider.HasTargetConditions && contact.AddedPhysical.IsZero)
                     return increase == 0 ? normalProfile : blindedProfile;
                 var woven = SpiderDamageProfile(spider, webs, increase != 0, ignited, bleeding, lowLife,
-                    maimed: false, contact: contact);
+                    maimed: false, contact: contact, random: AreaRng(player));
                 return new(woven.Hit, woven.Ignite, woven.Bleed, woven.Poison);
             };
         }

@@ -1141,10 +1141,11 @@ public static partial class Game
             }
             if (MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, attacker: caster)) return;
             var addedPhysical = PoachersAddedPhysical(m, now);
+            var hitInputs = ResolveRandomElementInputs(inputs, AreaRng(player));
             var contactHit = hit;
-            if (!addedPhysical.IsZero)
+            if (!addedPhysical.IsZero || !ReferenceEquals(hitInputs, inputs))
             {
-                contactHit = damageContext.Hit(SupportedHitFrom(inputs, suppress: false, addedPhysical: addedPhysical));
+                contactHit = damageContext.Hit(SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical));
                 if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
             }
             var rolled = WithConditionalSupportDamageLocked(player, skill.Stats, attack, m,
@@ -1195,8 +1196,11 @@ public static partial class Game
                     poison: specificAilments ? RepeatAilment(poison, ailmentMore) : default,
                     extraShockChance: extraShockChance, cascadeBurst: cascade?.Burst ?? CascadeBurst.None,
                     decay: new(DecayActor.Totem, totem.Id));
-                if (specificAilments && (crit ? ignite.CriticalMax : ignite.Max) > 0)
-                    foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(ignite, ailmentMore),
+                var hitIgnite = specificAilments && !ReferenceEquals(hitInputs, inputs)
+                    ? SupportedIgnite(player, totem.SkillId, spell: !attack, caster, capturedInputs: hitInputs)
+                    : ignite;
+                if (specificAilments && (crit ? hitIgnite.CriticalMax : hitIgnite.Max) > 0)
+                    foreach (var packet in IgniteOnHitLocked(player, id, m, RepeatAilment(hitIgnite, ailmentMore),
                         crit, now, playerIgnite: false) ?? [])
                         session.World(id, packet);
             }

@@ -25,8 +25,12 @@ public static partial class Game
         double hitMore = InfusedChannellingHitFactor(player, now);
         var taken = shifted.Select((type, range) =>
         {
-            int resisted = type == DamageType.Physical ? (int)range.Min
-                : DamageModel.Mitigate((int)range.Min, Resistance(player, type), MaxResistance(player, type));
+            int resisted = type == DamageType.Physical
+                || type == DamageType.Lightning && Get(Stat.LightningResistanceDoesNotApplyToLightingDamage) != 0
+                ? (int)range.Min
+                : DamageModel.Mitigate((int)range.Min,
+                    type == DamageType.Chaos && Get(Stat.ZeroChaosResistance) != 0 ? 0 : Resistance(player, type),
+                    MaxResistance(player, type));
             int damage = immune.Contains(type) ? 0 : FortificationDamageTaken(player,
                 TakenAfterResistance(player, type, resisted, armour.EffectiveArmour, stats,
                     attack: false, ranged: false, spell: false, additionalIncreased: reflectedTaken, hitMore: hitMore));
@@ -123,8 +127,11 @@ public static partial class Game
         ref double bypassCarry)
     {
         if (!ConvertsElementalDamageToHealing(type, stat))
-            return IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage,
-                stat(IncomingResourceDefences.BypassStat), now, ref bypassCarry);
+        {
+            int bypass = ActorScale.Saturate((long)stat(IncomingResourceDefences.BypassStat)
+                + (type == DamageType.Physical ? stat(Stat.PctPhysicalDamageBypassesEnergyShield) : 0));
+            return IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage, bypass, now, ref bypassCarry);
+        }
         RecoverElementalDamageAsLife(player, damage, stat);
         return 0;
     }
@@ -239,8 +246,9 @@ public static partial class Game
         bool protectsMana = !divineFlesh
             && (Get(Stat.VirtualEnergyShieldProtectsMana) != 0 || Get(Stat.KeystoneEldritchBattery) != 0);
         int bypass = divineFlesh ? 100 : Get(IncomingResourceDefences.BypassStat);
+        int physicalBypass = divineFlesh ? 100 : ActorScale.Saturate((long)bypass + Get(Stat.PctPhysicalDamageBypassesEnergyShield));
         int physicalLife = protectsMana ? player.EnergyShield.Damage(physical, true, at)
-            : IncomingResourceDefences.Damage(player.EnergyShield, physical, bypass, at);
+            : IncomingResourceDefences.Damage(player.EnergyShield, physical, physicalBypass, at);
         int otherLife = protectsMana ? player.EnergyShield.Damage(other, true, at)
             : IncomingResourceDefences.Damage(player.EnergyShield, other, bypass, at);
         int nonChaosLife = (int)Math.Min(int.MaxValue, (long)physicalLife + otherLife);

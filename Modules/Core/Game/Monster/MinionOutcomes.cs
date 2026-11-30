@@ -147,6 +147,8 @@ public static partial class Game
             else CommitAcceptedChargeBatchLocked(player, [charge], CharacterPlayerStats(player));
             if (OnslaughtOnKill(player, now, monster.TauntedAtDeath))
                 ProjectilesFor(player).EnqueueLater(() => SendKillOnslaught(player));
+            if (AdrenalineOnKillLocked(player, now))
+                ProjectilesFor(player).EnqueueLater(() => SendWardBreak(player));
             if (RecoverOnKill(player, monster, tincture: null) is int deathEpoch)
                 ProjectilesFor(player).EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
             SelfBuffsOnKill(player);
