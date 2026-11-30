@@ -1493,7 +1493,18 @@ public static partial class Game
         if (gem.WornGrant is not null && !gem.RequirementsMet) return "the granting item is inactive";
         if (!triggered && gem.WornGrant is { } grant && TriggeredItemMinion(grant) is not null)
             return "this minion is triggered by its item";
-        if (GolemStat(gem.Stats, Stat.CannotCastCurses) != 0) return "this curse is triggered by Hextouch";
+        if (GolemStat(gem.Stats, Stat.CannotCastCurses) != 0)
+        {
+            if (GloveCurseTrigger(gem) is not null)
+            {
+                if (!triggered) return "this curse is triggered by casting another curse";
+            }
+            else if (GolemStat(gem.Stats, Stat.UniqueCurseEnemiesWithSocketedCurseOnHitPctChance) > 0)
+                return "this curse is applied on hit by the item it is socketed in";
+            else if (GolemStat(gem.Stats, Stat.HexAppliedWhenTrapTriggers) > 0)
+                return "this curse is applied to the enemy that triggers your trap";
+            else return "this curse is triggered by Hextouch";
+        }
         if (!triggered && CurseCatalog.Hex(SkillsFor(player).EffectId(effect)) && IsBaneLinkedHex(player, gem))
             return "this curse is triggered by Bane";
         if ((TravelSkillsExceptDashDisabled(player, effect, skillId) ?? TravelSkillsDisabledByMap(player, effect)) is { } travel) return travel;
@@ -1502,7 +1513,8 @@ public static partial class Game
             && !CooldownTriggerExecutable(player, gem)
             && !SnipeTriggeredAttackExecutable(player, skillId, gem)
             && !ManaforgedAttackExecutable(player, skillId, gem)
-            && !MaloneyAttackExecutable(player, gem)) return "this trigger payload has no server executor";
+            && !MaloneyAttackExecutable(player, gem)
+            && !EnduranceLossWarcryExecutable(gem)) return "this trigger payload has no server executor";
         if (SkillsFor(player).EffectId(effect) == EnergyBladeEffect)
         {
             if (triggered) return "Energy Blade must be used directly";

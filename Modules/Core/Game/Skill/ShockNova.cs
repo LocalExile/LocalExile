@@ -45,7 +45,7 @@ public static partial class Game
         internal void ReleaseTotemShockNova(TotemState.Totem totem, (int X, int Y) aim, ushort sequence, Func<bool> current)
         {
             var skill = SupportedSkill(Player, totem.SkillId);
-            ScheduleShockNova(skill.Effect, skill.Level, skill.Quality, totem.At, aim, skill.Stats,
+            ScheduleShockNova(skill.Effect, skill.Level, skill.Quality, SpellCentre(Player, skill.Effect, totem.At, aim), aim, skill.Stats,
                 TotemCasterStats(CharacterPlayerStats(Player)), current,
                 pulse => TotemNovaLocked(Player, this, totem, pulse.Centre, pulse.Radius, sequence,
                     covers: pulse.OutsideInnerRadius, damageMore: pulse.DamageMore, extraShockChance: pulse.ExtraShockChance));
@@ -54,7 +54,7 @@ public static partial class Game
         internal void ReleasePlacedShockNova(PlacedSkills.Placed placed, (int X, int Y) aim, double damageMore, Func<bool> current)
         {
             var skill = SupportedSkill(Player, placed.Skill);
-            ScheduleShockNova(placed.Effect, skill.Level, skill.Quality, placed.At, aim, placed.Own,
+            ScheduleShockNova(placed.Effect, skill.Level, skill.Quality, SpellCentre(Player, placed.Effect, placed.At, aim), aim, placed.Own,
                 placed.Offense?.Caster ?? CharacterPlayerStats(Player), current, pulse =>
                     PlacedAreaDamageLocked(Player, placed, pulse.Centre, pulse.Radius, ProjectileWorldTime(Player),
                         damageMore * pulse.DamageMore, currentSkill: true, spellDamage: true, shockNova: new(this, pulse)));

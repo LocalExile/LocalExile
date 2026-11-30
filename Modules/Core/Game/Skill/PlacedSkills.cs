@@ -201,6 +201,30 @@ public static partial class Game
         return (int)Math.Clamp(count, 1, 200);
     }
 
+    static bool CanReserveMineThrow(Player player, ushort skill, SupportedGem gem) =>
+        ReservableMineCount(player, skill, gem, PlacedSkillCount(player, gem, mine: true),
+            PlacedSkillLimit(player, gem, mine: true)) > 0;
+
+    static int ReservableMineCount(Player player, ushort skill, SupportedGem gem, int count, int limit)
+    {
+        count = Math.Min(count, limit);
+        if (count <= 0) return 0;
+        if (SupportedReservation(player, skill) is not { } reserve) return count;
+        var context = ReservationContext(player, skill);
+        var newMine = new PlacedSkills.Placed(0, skill, gem.Effect, default, true, 0, 0,
+            DamagePacket.Empty, gem.Stats, reserve.Flat, reserve.Percent, context.Life, context.Efficiency);
+        var existing = player.Placed.All.Values.Where(p => p.Mine).OrderBy(p => (p.Armed, p.Id)).ToArray();
+        // Trial replacements in the same order as the throw. Sum their reservations together so percentage
+        // reservations use the normal cumulative rounding.
+        for (; count > 0; count--)
+        {
+            int replaced = Math.Max(0, existing.Length + count - limit);
+            if (ReservationBudgetFits(player, existing.Skip(replaced).Concat(Enumerable.Repeat(newMine, count))))
+                return count;
+        }
+        return 0;
+    }
+
     static int PlacedWeaponThrowSpeed(Player player, Func<uint, int> get, bool mine)
     {
         int bonus = mine ? 0 : get(Stat.TrapThrowingSpeedPlusPctWhileWielding2hand);
@@ -382,6 +406,7 @@ public static partial class Game
     {
         double seconds;
         int randomExtra;
+        int admittedMines = 0;
         {
             if (!PlacedCastStructuralOwnerCurrentLocked(player, admission, recovery)) return false;
             using var scope = new PlayerStatScope(player, fresh: true);
@@ -407,6 +432,8 @@ public static partial class Game
             var bytes = new WorldRecordBuilder(player, worldAdmission);
             int count = PlacedSkillCount(player, gem, admission.Mine) + randomExtra;
             int limit = PlacedSkillLimit(player, gem, admission.Mine);
+            if (admission.Mine && (count = admittedMines = ReservableMineCount(player, admission.Skill, gem, count, limit)) == 0)
+                return null;
             while (limit > 0 && player.Placed.All.Values.Count(p => p.Mine == admission.Mine) + count > limit
                 && player.Placed.All.Values.Where(p => p.Mine == admission.Mine).MinBy(p => (p.Armed, p.Id)) is { } oldest)
                 RemovePlacedLocked(player, oldest, bytes);
@@ -415,6 +442,7 @@ public static partial class Game
             PlacedResourcesLocked(player, bytes);
             return bytes.Build();
         });
+        if (admission.Mine && admittedMines == 0) return false;
         double started = AreaTime(player);
         double contact = seconds * PlacedThrowContactFraction(player);
         double release = started + contact;
@@ -454,6 +482,7 @@ public static partial class Game
                 var playerStats = CharacterPlayerStats(player);
                 int Get(uint n) => GolemStat(gem.Stats, n) + GolemStat(playerStats, n);
                 int count = PlacedSkillCount(player, gem, admission.Mine) + randomExtra;
+                if (admission.Mine) count = Math.Min(count, admittedMines);
                 int circle = Get(Stat.ThrowTrapsInCircleRadius);
                 int limit = PlacedSkillLimit(player, gem, admission.Mine);
                 if (count <= 0 || limit <= 0) return null;
@@ -489,11 +518,9 @@ public static partial class Game
                     payload[Stat.SkillEffectDuration] = (int)Math.Round(1000 * SkillDurationModifiers.Seconds(baseDuration,
                         n => GolemStat(playerStats, n), n => GolemStat(gem.Stats, n), DurationKinds(player, gem.Effect)));
                 if (IsWaveOfConviction(SkillsFor(player).EffectId(gem.Effect)))
-                {
                     payload[Stat.SkillBehaviourVariation] = SkillsFor(player).BehaviourVariation(gem.Effect);
-                    if (SkillsFor(player).IsNova(gem.Effect) && playerStats.GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0)
-                        payload[Stat.VirtualSelfTargetedSkillsTargetLocationInstead] = 1;
-                }
+                if (SkillsFor(player).IsNova(gem.Effect) && playerStats.GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0)
+                    payload[Stat.VirtualSelfTargetedSkillsTargetLocationInstead] = 1;
                 bool spellArea = !SkillsFor(player).IsAttack(gem.Effect);
                 var areaStats = SkillAreaStats(player, gem.Stats, gem.Effect, playerStats);
                 int AreaGet(uint key) => areaStats.GetValueOrDefault(key);
@@ -1052,7 +1079,8 @@ public static partial class Game
         bool ruin = effect == TrarthanBargain;
         bool voltaxicBurst = IsVoltaxicBurst(effect);
         if (forceWall || frostWall || flameWall || bladefall || purifyingFlame || conviction || bladeBlast || lance || manabond || conduit || tornado
-            || cascade || effect == "ShockNovaAltX")
+            || cascade || effect == "ShockNovaAltX"
+            || (SkillsFor(player).IsNova(placed.Effect) && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0))
         {
             var enemy = triggeringEnemy.Value is not null ? triggeringEnemy
                 : PlacedSpellTarget(player, placed.At, 60, now);
@@ -1321,13 +1349,14 @@ public static partial class Game
             });
             if (!pyroclast) return;
         }
+        var areaCentre = SkillsFor(player).IsNova(placed.Effect) ? SpellCentre(player, placed.Effect, placed.At, aim) : placed.At;
         if (IsVortex(effect))
-            ProjectilesFor(player).PlaceVortexGround(placed.At, placed.Effect, placed.Own, releaseMore, placed,
+            ProjectilesFor(player).PlaceVortexGround(areaCentre, placed.Effect, placed.Own, releaseMore, placed,
                 placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player)));
         else if (IsColdSnap(effect))
             ProjectilesFor(player).PlaceColdSnapPlacedGround(placed, payload.Gem,
                 placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player)), releaseMore);
-        PlacedAreaDamageLocked(player, placed, placed.At, radius, now, releaseMore, currentSkill, spellDamage,
+        PlacedAreaDamageLocked(player, placed, areaCentre, radius, now, releaseMore, currentSkill, spellDamage,
             bear ? target.Key : null);
     }
 
@@ -1367,7 +1396,7 @@ public static partial class Game
         double ailmentMore = skitterMore * (ailmentDamageMore ?? damageMore);
         bool spell = offenseSnapshot?.Spell ?? spellDamage;
         var hitRolls = HitRollsFor(owner).ForSkill(placed.Own.GetValueOrDefault, spell,
-            elementalSkill: IsElementalSkill(player, placed.Effect));
+            elementalSkill: IsElementalSkill(player, placed.Effect)).ForWeapon(offenseSnapshot?.WeaponLocal);
         bool attack = SkillsFor(player).IsAttack(placed.Effect);
         int burningMorePct = GolemStat(placed.Own, Stat.FlamethrowerTrapDamagePlusPctFinalVsBurningEnemies);
         int killingBlowImpale = placed.Own.GetValueOrDefault(Stat.ApplyEnemyImpaleDamageToNearbyEnemiesOnKillingBlowPctChance);
@@ -1495,7 +1524,7 @@ public static partial class Game
             AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, hitMultiplier, playerStats, placed.Own, now,
                 AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                 sourceEffect: placed.Effect, poison: poison, sourceSkill: placed.Skill,
-                blind: BlindHitInput.Capture(playerStats, placed.Own),
+                blind: BlindHitInput.Capture(playerStats, placed.Own, offenseSnapshot?.WeaponLocal),
                 playerHit: false, weaponWitherChance: weaponWither,
                 hitOrigin: cascade?.Pulse.HitOrigin(m.Walk.Position(now), placed.At),
                 attackerSize: cascade is null ? LivingCollision.PlayerSize : 0, attackerHasReversedStat: cascade is null,
@@ -1535,7 +1564,7 @@ public static partial class Game
             double increased = new[] { Stat.DamagePlusPct, Stat.FireDamagePlusPct, Stat.ElementalDamagePlusPct, Stat.DamageOverTimePlusPct,
                 Stat.FireDamageOverTimePlusPct, Stat.BurnDamagePlusPct, Stat.AreaDamagePlusPct }.Sum(Get);
             increased += (double)Get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
-            if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += Get(Stat.SpellDamagePlusPct);
+            if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
             double groundMore = new[] { "damage_+%_final", "fire_damage_+%_final", "elemental_damage_+%_final",
                 "damage_over_time_+%_final", "trap_damage_+%_final", "area_damage_+%_final" }
                 .Aggregate(DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
@@ -1701,6 +1730,10 @@ public static partial class Game
                                 (chained ??= new()).Enqueue(other);
                             }
                     }
+                    if (nearby && !skitter && !chainTriggered && !expired
+                        && PlayerStat(player, Stat.ApplyHexOnEnemyThatTriggersTraps) > 0
+                        && (trigger.Value ?? PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now).Value) is { } enemy)
+                        ApplyTrapTriggerHexesLocked(player, enemy, now, PlayerStatValues(player));
                     if (placed.Mine && effect == SmokeMineEffect)
                         TriggerSmokeMine(player, PrepareInventionRelease(placed, now, bytes, out _, out _), now, bytes);
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);

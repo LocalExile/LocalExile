@@ -41,6 +41,8 @@ public static partial class Game
             return CanStartBerserkReadOnly(player, skillId, effect) ? null : "not enough Rage or Berserk already active";
         if (id == PlagueBearerEffect)
             return CanUsePlagueBearerReadOnly(player, automated: triggered) ? null : "Plague Bearer cannot toggle in this state";
+        if (id == FocusEffect && (triggered || FocusBuffs.TryGetValue(player, out _)))
+            return "Focus must be used directly while its buff is inactive";
         return null;
     }
 
@@ -66,9 +68,10 @@ public static partial class Game
     internal static async Task TickInstantBuffSkills(Player player, double now)
     {
         bool wsActive = WitheringSteps.TryGetValue(player, out var ws) && ws.Active;
+        bool focusExpired = FocusBuffs.TryGetValue(player, out var focus) && now >= focus.Until;
         if (wsActive
             || Berserks.TryGetValue(player, out var bk) && bk.Active
-            || CorruptingFevers.TryGetValue(player, out var cf) && cf.Active)
+            || CorruptingFevers.TryGetValue(player, out var cf) && cf.Active || focusExpired)
         {
             using (ProjectileMutation(player, advance: wsActive))
             {
@@ -76,6 +79,11 @@ public static partial class Game
                 TickWitheringStepLocked(player, now);
                 TickBerserkLocked(player, now);
                 TickCorruptingFeverLocked(player, now);
+                if (focusExpired && FocusBuffs.TryGetValue(player, out var active) && ReferenceEquals(focus, active))
+                {
+                    EndFocusLocked(player, active, now);
+                    ProjectilesFor(player).Enqueue(() => SendNativeCooldownRefresh(player));
+                }
             }
         }
         await TickPlagueBearer(player, now);
@@ -99,6 +107,8 @@ public static partial class Game
         ClearBerserkLocked(player, onlyIds);
         ClearCorruptingFeverLocked(player, onlyIds);
         ClearPlagueBearerLocked(player, onlyIds);
+        if (onlyIds is null && FocusBuffs.TryGetValue(player, out var focus))
+            EndFocusLocked(player, focus, AreaTime(player));
     }
 
     sealed class SelfBuff
