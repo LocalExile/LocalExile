@@ -13,12 +13,12 @@ public static class DynamicScalingStats
     /// <summary>Cap for <c>life_regeneration_rate_per_minute_%_per_nearby_corpse_up_to_3%</c> (3%/s = 180%/min).</summary>
     public const int NearbyCorpseLifeRegenPctCap = 180;
 
-    enum AttributeOrPoolSource : byte { Strength, Ward, EnduranceCharges }
+    enum AttributeSource : byte { Strength }
 
-    readonly record struct AttributeOrPoolRule(
+    readonly record struct AttributeRule(
         uint SourceStat,
         uint TargetStat,
-        AttributeOrPoolSource Source,
+        AttributeSource Source,
         int Divisor = 1);
 
     readonly record struct CorpseRule(
@@ -26,11 +26,9 @@ public static class DynamicScalingStats
         uint TargetStat,
         int Cap = int.MaxValue);
 
-    static readonly AttributeOrPoolRule[] AttributeAndPoolRules =
+    static readonly AttributeRule[] AttributeRules =
     [
-        new(Stat.SkillEffectDurationPlusPctPer10Strength, Stat.SkillEffectDurationPlusPct, AttributeOrPoolSource.Strength, Divisor: 10),
-        new(Stat.CooldownRecoveryRatePlusPctPer100Ward, Stat.BaseCooldownSpeedPlusPct, AttributeOrPoolSource.Ward, Divisor: 100),
-        new(Stat.BleedingDotMultiplierPlusPerEnduranceCharge, Stat.BleedingDotMultiplierPlus, AttributeOrPoolSource.EnduranceCharges),
+        new(Stat.SkillEffectDurationPlusPctPer10Strength, Stat.SkillEffectDurationPlusPct, AttributeSource.Strength, Divisor: 10),
     ];
 
     static readonly CorpseRule[] CorpseRules =
@@ -42,17 +40,19 @@ public static class DynamicScalingStats
     public static int CountNearbyCorpses(Player player, double now)
     {
         if (player.Area is not { } area) return 0;
-        var dead = area.SyncDeadMonsters();
-        if (dead.Count == 0) return 0;
         var position = player.Walk.Position(now);
         int count = 0;
-        for (int i = 0; i < dead.Count; i++)
+        lock (area.Monsters)
         {
-            var monster = dead[i].Monster;
-            if (monster.Dead && monster.Life == 0 && !monster.CorpseConsumed
-                && !monster.Ailments.Shattered && Game.CorpseTypeAllowsUse(monster)
-                && Game.Dist(monster.Walk.Position(now), position) <= NearbyCorpseRadius)
-                count++;
+            var dead = area.SyncDeadMonsters();
+            for (int i = 0; i < dead.Count; i++)
+            {
+                var monster = dead[i].Monster;
+                if (monster.Dead && monster.Life == 0 && !monster.CorpseConsumed
+                    && !monster.Ailments.Shattered && Game.CorpseTypeAllowsUse(monster)
+                    && Game.Dist(monster.Walk.Position(now), position) <= NearbyCorpseRadius)
+                    count++;
+            }
         }
         return count;
     }
@@ -68,7 +68,7 @@ public static class DynamicScalingStats
                 anyRule = true;
                 break;
             }
-        if (!anyRule || player.Closed || player.LeavingArea || player.PlayerLife == 0) return false;
+        if (!anyRule || player.Closed || player.LeavingArea || player.PlayerLife == 0 || Game.InTown(player)) return false;
         int corpses = CountNearbyCorpses(player, now);
         if (corpses <= 0) return true;
         for (int i = 0; i < CorpseRules.Length; i++)
@@ -83,19 +83,17 @@ public static class DynamicScalingStats
         return true;
     }
 
-    /// <summary>Applies strength, ward, and endurance-charge scaling after <c>ClassAttributes</c> populates final attributes.</summary>
-    public static void ApplyAttributeAndPoolStats(StatMap stats, uint ward)
+    /// <summary>Applies attribute scaling after <c>ClassAttributes</c> populates final attributes.</summary>
+    public static void ApplyAttributeAndPoolStats(StatMap stats)
     {
-        for (int i = 0; i < AttributeAndPoolRules.Length; i++)
+        for (int i = 0; i < AttributeRules.Length; i++)
         {
-            var rule = AttributeAndPoolRules[i];
+            var rule = AttributeRules[i];
             int coefficient = stats.GetValueOrDefault(rule.SourceStat);
             if (coefficient == 0) continue;
             long count = rule.Source switch
             {
-                AttributeOrPoolSource.Strength => Math.Max(0, stats.GetValueOrDefault(Stat.Strength)) / rule.Divisor,
-                AttributeOrPoolSource.Ward => ward / (uint)rule.Divisor,
-                AttributeOrPoolSource.EnduranceCharges => Math.Max(0, stats.GetValueOrDefault(Stat.CurrentEnduranceCharges)),
+                AttributeSource.Strength => Math.Max(0, stats.GetValueOrDefault(Stat.Strength)) / rule.Divisor,
                 _ => 0,
             };
             if (count > 0) AddTo(stats, rule.TargetStat, (long)coefficient * count);

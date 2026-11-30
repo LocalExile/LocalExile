@@ -1173,6 +1173,7 @@ public static partial class Game
         // Per-empty-socket modifiers (The Untouched Soul: Red -> Life, Green -> Accuracy, Blue -> Mana,
         // White -> All Elemental Resistances) multiply by empty sockets on genuine active equipped items.
         EmptySocketPools.Apply(equippedActive, sources);
+        EmptySocketPools.ApplyItemSocketScaling(equippedActive, catalog.Mods, sources);
         ApplySocketedGhastlyEyeBonuses(active, catalog, sources);
         ItemStatAliases.Apply(sources);
         // The Cloak of Tawm'r Isley's identification flag is local in the item data.

@@ -183,7 +183,8 @@ public static partial class Game
             var playerStats = CharacterPlayerStats(player);
             double rate = Math.Max(0, 1 + (GolemStat(playerStats, Stat.VirtualCooldownSpeedPlusPct)
                 + GolemStat(playerStats, Stat.BaseSpellCooldownSpeedPlusPct) + GolemStat(gem.Stats, Stat.BaseSpellCooldownSpeedPlusPct)
-                + GolemStat(gem.Stats, Stat.BaseCooldownSpeedPlusPct) + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)) / 100d);
+                + GolemStat(gem.Stats, Stat.BaseCooldownSpeedPlusPct) + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)
+                + WardCooldownRecoveryPct(player, playerStats, gem.Stats)) / 100d);
             state.ReadyAt[gem.Effect] = milliseconds == 0 ? now
                 : rate > 0 ? now + milliseconds / 1000d / rate : double.PositiveInfinity;
             state.Rotation[key] = (source.Spells, (index + 1) % source.Spells.Length);

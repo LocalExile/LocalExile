@@ -54,8 +54,11 @@ public static partial class Game
 
     static bool HasWeaponSoulEaterOnKill(Player player)
     {
-        return WeaponIn(player, ActiveMainHand(player))?.LocalSources?.GetValueOrDefault(Stat.LocalGainXSoulEaterStacksOnKillVsRareOrUniqueWithThisWeapon) > 0
-            || WeaponIn(player, ActiveOffHand(player))?.LocalSources?.GetValueOrDefault(Stat.LocalGainXSoulEaterStacksOnKillVsRareOrUniqueWithThisWeapon) > 0;
+        var mods = ItemsFor(player).Mods;
+        return (ActiveMainHand(player) is { } main
+                && ItemModStats.LocalValue(main.Item, mods, Stat.LocalGainXSoulEaterStacksOnKillVsRareOrUniqueWithThisWeapon) > 0)
+            || (ActiveOffHand(player) is { } off
+                && ItemModStats.LocalValue(off.Item, mods, Stat.LocalGainXSoulEaterStacksOnKillVsRareOrUniqueWithThisWeapon) > 0);
     }
 
     /// <summary>The buff's attack speed part, added to the final main-hand value without rebuilding the pools.</summary>

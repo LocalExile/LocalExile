@@ -1416,8 +1416,9 @@ public static partial class Game
         double hitMore = (placed.Offense is null ? skitterMore : 1) * damageMore;
         double ailmentMore = skitterMore * (ailmentDamageMore ?? damageMore);
         bool spell = offenseSnapshot?.Spell ?? spellDamage;
+        string? effect = SkillsFor(player).EffectId(placed.Effect);
         var hitRolls = HitRollsFor(owner).ForSkill(placed.Own.GetValueOrDefault, spell,
-            elementalSkill: IsElementalSkill(player, placed.Effect)).ForWeapon(offenseSnapshot?.WeaponLocal);
+            elementalSkill: IsElementalSkill(player, placed.Effect), effectId: effect).ForWeapon(offenseSnapshot?.WeaponLocal);
         bool attack = SkillsFor(player).IsAttack(placed.Effect);
         int burningMorePct = GolemStat(placed.Own, Stat.FlamethrowerTrapDamagePlusPctFinalVsBurningEnemies);
         int morePerCurse = GolemStat(placed.Own, Stat.ActiveSkillHitDamagePlusPctFinalPerCurseOnTarget);
@@ -1442,11 +1443,13 @@ public static partial class Game
         {
             if (!currentSkill) return false;
             var chances = shockedIncrease != 0 && AilmentOn(monster, AilmentType.Shock, now) ? shockedCritical : normalCritical;
-            return RollCriticalStrike(player, CriticalChanceOn(player, id, chances.Chance, chances.VsBlinded, chances.VsGround),
-                placed.Own, attack, criticalRoll, owner);
+            int chance = TargetStateCriticalChance(player, monster,
+                CriticalChanceOn(player, id, chances.Chance, chances.VsBlinded, chances.VsGround),
+                owner, placed.Own, spell, includeFullLifeIncrease: true, at: now, targetId: id,
+                melee: !spell && SkillsFor(player).IsMelee(placed.Effect));
+            return RollCriticalStrike(player, chance, placed.Own, attack, criticalRoll, owner);
         }
         bool hexblast = hexblastTarget.HasValue;
-        string? effect = SkillsFor(player).EffectId(placed.Effect);
         bool shockConduit = ConsumesConduitShock(effect);
         bool reap = IsReap(effect);
         var bloodDebuff = spell && IsBloodSpell(effect)
@@ -1499,7 +1502,8 @@ public static partial class Game
                     Melee: spider.Melee,
                     Projectile: spider.Projectile,
                     Bow: spider.Bow,
-                    HasWeapon: spider.Local is not null);
+                    HasWeapon: spider.Local is not null,
+                    EffectId: effect);
                 var tsEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, spider.Stats, null, spider.Local);
                 profile = SpiderDamageProfile(spider, m.SpiderWebs.Count(now), blinded,
                     m.Ignites.IgnitedAt(now), m.Bleeds.IgnitedAt(now), EnemyOnLowLife(m), EnemyMaimed(m, now),
@@ -1548,7 +1552,8 @@ public static partial class Game
                     ignorePhysicalReduction: false, AreaRng(player), overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
                 takenRules = new(BearTrapDamageTaken(m, now), 0, false, overwhelmPhys);
             }
-            int hitMultiplier = critical ? CriticalMultiplierOn(m, multiplier, now, owner, placed.Own) : 100;
+            int sourceMultiplier = TargetStateCriticalMultiplier(m, multiplier, owner, placed.Own, now);
+            int hitMultiplier = critical ? CriticalMultiplierOn(m, sourceMultiplier, now, owner, placed.Own) : 100;
             if (critical) damage = DamageModel.CriticalDamage(damage, hitMultiplier);
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
             if (placed.Mine && placed.Own.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)

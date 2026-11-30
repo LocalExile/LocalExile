@@ -10,7 +10,8 @@ public readonly record struct TargetStateContext(
     bool Bow = false,
     bool HasWeapon = false,
     bool PiercingTarget = false,
-    bool ChainedFromTarget = false)
+    bool ChainedFromTarget = false,
+    string? EffectId = null)
 {
     public bool Attack => !Spell && !Secondary;
 }
@@ -193,7 +194,11 @@ public readonly record struct TargetStateEffects(
     int DoubleDamageChance,
     int OverwhelmPhysicalPct,
     bool CannotBeBlockedOrSuppressed,
-    int EnergyShieldLeechFromSpellPermyriad = 0)
+    int EnergyShieldLeechFromSpellPermyriad = 0,
+    int BleedIncreased = 0,
+    int BleedMorePct = 0,
+    int BleedDotMultiplierPlus = 0,
+    int IgniteIncreased = 0)
 {
     public bool HasAddedBase => !AddedBasePhysical.IsZero || !AddedBaseFire.IsZero
         || !AddedBaseCold.IsZero || !AddedBaseLightning.IsZero || !AddedBaseChaos.IsZero;
@@ -207,6 +212,7 @@ public readonly record struct TargetStateEffects(
     public bool HasDamageModifiers => HitIncreased != 0 || AilmentIncreased != 0
         || PhysicalIncreased != 0 || ElementalIncreased != 0
         || ChaosMorePct != 0 || GeneralMorePct != 0
+        || BleedIncreased != 0 || BleedMorePct != 0 || BleedDotMultiplierPlus != 0 || IgniteIncreased != 0
         || HasConversionGain || HasAddedBase || HasAddedHitOnly;
 
     public DamagePacket AddBaseTo(DamagePacket raw, double effectiveness)
@@ -259,6 +265,16 @@ public static class TargetStateModifiers
     /// <summary>Eye to Eye ("Projectiles deal X% increased Damage with Hits against nearby Enemies"): 25 cells (2.5 m).</summary>
     public const double NearbyProjectileCells = 25.0;
 
+    public static bool IsFlameSurgeEffect(string? effectId) =>
+        effectId is "FlameSurge" or "FlameSurgeAltX" or "FlameSurgeAltY";
+
+    public static bool IsLacerateEffect(string? effectId) =>
+        Game.LacerateEffect(effectId)
+        || (effectId is not null && effectId.StartsWith("DoubleSlash", StringComparison.Ordinal));
+
+    public static bool IsDoubleStrikeEffect(string? effectId) =>
+        effectId is "DoubleStrike" or "DoubleStrikeAltX" or "DoubleStrikeAltY" or "VaalDoubleStrike";
+
     public static bool HasAnyHitModifier(Func<uint, int> get, IReadOnlyDictionary<uint, int>? weaponLocal = null) =>
         get(Stat.ElementalDamagePlusPctPerDifferentEnemyElementalAilment) != 0
         || get(Stat.AttackDamageVsBleedingEnemiesPlusPct) != 0
@@ -283,12 +299,35 @@ public static class TargetStateModifiers
         || get(Stat.MaximumAddedPhysicalDamageVsBleedingEnemies) != 0
         || get(Stat.DoubleSlashMinimumAddedPhysicalDamageVsBleedingEnemies) != 0
         || get(Stat.DoubleSlashMaximumAddedPhysicalDamageVsBleedingEnemies) != 0
+        || get(Stat.BleedingDamagePlusPctVsMaimedEnemies) != 0
+        || get(Stat.BleedingDamagePlusPctVsPoisonedEnemies) != 0
+        || get(Stat.BleedDamagePlusPctVsMaimedEnemiesFinal) != 0
+        || get(Stat.BleedingDotMultiplierPlusVsPoisonedEnemies) != 0
+        || get(Stat.IgniteDamageAgainstCursedEnemiesPlusPct) != 0
         || (weaponLocal is not null && (
             weaponLocal.GetValueOrDefault(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons) != 0
             || weaponLocal.GetValueOrDefault(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons) != 0
             || weaponLocal.GetValueOrDefault(Stat.MinimumAddedFireDamageToHitsVsBlindedEnemies) != 0
             || weaponLocal.GetValueOrDefault(Stat.MaximumAddedFireDamageToHitsVsBlindedEnemies) != 0));
 
+    public static bool HasAnyCriticalModifier(IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? skillStats, bool spell, bool melee, bool includeFullLifeIncrease)
+    {
+        bool Has(uint key) => playerStats.GetValueOrDefault(key) != 0
+            || (skillStats is not null && skillStats.GetValueOrDefault(key) != 0);
+        return Has(Stat.GlobalCriticalStrikeChancePlusPctVsChilledEnemies)
+            || Has(Stat.CriticalStrikeChancePlusPctVsEnemiesWithLightningExposure)
+            || Has(Stat.CriticalStrikeChancePlusPctVsTauntedEnemies)
+            || Has(Stat.CriticalStrikeChanceAgainstCursedEnemiesPlusPct)
+            || Has(Stat.CriticalStrikeChancePlusPctAgainstEnemiesOnConsecratedGroundWhileAffectedByZealotry)
+            || (spell && Has(Stat.EnemiesYouUnnerveHaveEnemySpellCriticalStrikeChancePlusPctAgainstSelf))
+            || (includeFullLifeIncrease && Has(Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct))
+            || (!spell && melee && Has(Stat.MeleeAttackCriticalStrikeChanceAgainstEnemiesThatAreExcommunicatedPct))
+            || Has(Stat.AmbushPassiveCriticalStrikeChanceVsEnemiesOnFullLifePlusPctFinal)
+            || Has(Stat.AbyssalGazeMaimYouApplyCausesEnemyCriticalStrikeChancePlusPctFinalAgainstSelfIfEnoughRangedAbyssJewels)
+            || Has(Stat.AssassinatePassiveCriticalStrikeChanceVsEnemiesOnLowLifePlusPctFinal)
+            || Has(Stat.AssassinCriticalStrikeChancePlusPctFinalVsEnemiesNotOnLowLife);
+    }
     public static TargetStateEffects Evaluate(in TargetStateSnapshot state, TargetStateContext context,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats = null,
         IReadOnlyDictionary<uint, int>? weaponLocal = null, bool includeFullLifeCritIncrease = true)
@@ -334,7 +373,7 @@ public static class TargetStateModifiers
             ailmentIncreased += unique;
         }
 
-        if (state.Burning)
+        if (state.Burning && IsFlameSurgeEffect(context.EffectId))
         {
             int flameSurge = Sum(Stat.FlameSurgeDamagePlusPctVsBurningEnemies);
             hitIncreased += flameSurge;
@@ -386,8 +425,10 @@ public static class TargetStateModifiers
         if (state.Bleeding)
         {
             addedBasePhys = addedBasePhys
-                .Add(RangeOf(Sum(Stat.MinimumAddedPhysicalDamageVsBleedingEnemies), Sum(Stat.MaximumAddedPhysicalDamageVsBleedingEnemies)))
-                .Add(RangeOf(Sum(Stat.DoubleSlashMinimumAddedPhysicalDamageVsBleedingEnemies), Sum(Stat.DoubleSlashMaximumAddedPhysicalDamageVsBleedingEnemies)));
+                .Add(RangeOf(Sum(Stat.MinimumAddedPhysicalDamageVsBleedingEnemies), Sum(Stat.MaximumAddedPhysicalDamageVsBleedingEnemies)));
+            if (IsLacerateEffect(context.EffectId))
+                addedBasePhys = addedBasePhys
+                    .Add(RangeOf(Sum(Stat.DoubleSlashMinimumAddedPhysicalDamageVsBleedingEnemies), Sum(Stat.DoubleSlashMaximumAddedPhysicalDamageVsBleedingEnemies)));
         }
         if (context.Attack && state.PoisonStacks >= 5)
             addedBaseChaos = addedBaseChaos.Add(RangeOf(Local(Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons), Local(Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons)));
@@ -410,12 +451,13 @@ public static class TargetStateModifiers
         if (includeFullLifeCritIncrease && state.FullLife) critIncreased += Sum(Stat.CriticalStrikeChanceAgainstEnemiesOnFullLifePlusPct);
 
         if (context.Melee && state.Excommunicated)
-            baseCritPermyriad += (long)Sum(Stat.MeleeAttackCriticalStrikeChanceAgainstEnemiesThatAreExcommunicatedPct) * 100;
+            baseCritPermyriad += Sum(Stat.MeleeAttackCriticalStrikeChanceAgainstEnemiesThatAreExcommunicatedPct);
 
         static double ScaleMore(double factor, int pct) => pct == 0 ? factor : factor * Math.Max(0, 1 + pct / 100.0);
         if (state.FullLife)
             critMoreFactor = ScaleMore(critMoreFactor, Sum(Stat.AmbushPassiveCriticalStrikeChanceVsEnemiesOnFullLifePlusPctFinal));
-        if (state.Maimed && Sum(Stat.NumberOfRangedAbyssJewels) >= Sum(Stat.AbyssalGazeRangedAbyssJewelsNeeded))
+        if (state.Maimed && Sum(Stat.AbyssalGazeRangedAbyssJewelsNeeded) is > 0 and var needed
+            && Sum(Stat.NumberOfRangedAbyssJewels) >= needed)
             critMoreFactor = ScaleMore(critMoreFactor, Sum(Stat.AbyssalGazeMaimYouApplyCausesEnemyCriticalStrikeChancePlusPctFinalAgainstSelfIfEnoughRangedAbyssJewels));
         critMoreFactor = ScaleMore(critMoreFactor, state.LowLife
             ? Sum(Stat.AssassinatePassiveCriticalStrikeChanceVsEnemiesOnLowLifePlusPctFinal)
@@ -436,14 +478,29 @@ public static class TargetStateModifiers
                 + Sum(Stat.AccuracyRatingAgainstMarkedEnemiesPlusPctFinalFromCrucibleTree))
             : 0;
         int doubleDamage = state.Bleeding
-            ? ActorScale.Saturate((long)Sum(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies)
-                + Sum(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies))
+            ? ActorScale.Saturate((long)Sum(Stat.ChanceToDealDoubleDamagePctVsBleedingEnemies)
+                + (IsDoubleStrikeEffect(context.EffectId) ? Sum(Stat.DoubleStrikeChanceToDealDoubleDamagePctVsBleedingEnemies) : 0))
             : 0;
         int overwhelmPhys = Math.Clamp(Sum(Stat.EnemyPhysReductionPctPenaltyVsHit) + Local(Stat.EnemyPhysReductionPctPenaltyVsHit), 0, 100);
         bool cannotBlockSuppress = state.Marked && Sum(Stat.HitsAgainstMarkedEnemyCannotBeBlockedOrSuppressed) != 0;
         int esLeechSpell = context.Spell && curses > 0
             ? ActorScale.Saturate((long)Sum(Stat.EnergyShieldLeechFromSpellDamagePermyriadPerCurseOnEnemy) * curses) : 0;
 
+        // 6. Ailment-specific target-state damage modifiers (pre-hit snapshot, full player + skill stats)
+        int bleedIncreased = 0;
+        int bleedMorePct = 0;
+        int bleedDotMulti = 0;
+        if (state.Maimed)
+        {
+            bleedIncreased = ActorScale.Saturate((long)bleedIncreased + Sum(Stat.BleedingDamagePlusPctVsMaimedEnemies));
+            bleedMorePct = ActorScale.Saturate((long)bleedMorePct + Sum(Stat.BleedDamagePlusPctVsMaimedEnemiesFinal));
+        }
+        if (state.Poisoned)
+        {
+            bleedIncreased = ActorScale.Saturate((long)bleedIncreased + Sum(Stat.BleedingDamagePlusPctVsPoisonedEnemies));
+            bleedDotMulti = ActorScale.Saturate((long)bleedDotMulti + Sum(Stat.BleedingDotMultiplierPlusVsPoisonedEnemies));
+        }
+        int igniteIncreased = state.Cursed ? Sum(Stat.IgniteDamageAgainstCursedEnemiesPlusPct) : 0;
         return new(
             HitIncreased: hitIncreased,
             AilmentIncreased: ailmentIncreased,
@@ -470,7 +527,11 @@ public static class TargetStateModifiers
             DoubleDamageChance: doubleDamage,
             OverwhelmPhysicalPct: overwhelmPhys,
             CannotBeBlockedOrSuppressed: cannotBlockSuppress,
-            EnergyShieldLeechFromSpellPermyriad: esLeechSpell);
+            EnergyShieldLeechFromSpellPermyriad: esLeechSpell,
+            BleedIncreased: bleedIncreased,
+            BleedMorePct: bleedMorePct,
+            BleedDotMultiplierPlus: bleedDotMulti,
+            IgniteIncreased: igniteIncreased);
     }
 
     /// <summary>Zero-allocation scaling of a base critical strike chance (in permyriad 0..10000) by target-state modifiers.</summary>

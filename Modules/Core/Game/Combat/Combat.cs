@@ -301,6 +301,8 @@ public static partial class Game
         bool spell, bool includeFullLifeIncrease, double? at = null, uint? targetId = null, bool melee = false)
     {
         if (target.MaxLife == 0) return chance;
+        if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, melee, includeFullLifeIncrease))
+            return chance;
         double now = at ?? ProjectileWorldTime(player);
         uint id = targetId ?? target.ObjectId;
         var state = TargetStateSnapshot.From(target, now, player.Id,
@@ -309,6 +311,8 @@ public static partial class Game
         var context = new TargetStateContext(Spell: spell, Melee: !spell && melee);
         var effects = TargetStateModifiers.Evaluate(in state, context, playerStats, skillStats,
             includeFullLifeCritIncrease: includeFullLifeIncrease);
+        if (effects.CritChanceIncreased == 0 && effects.BaseCritPermyriad == 0 && effects.CritChanceMoreFactor == 1.0)
+            return chance;
         if (chance <= 0 && effects.BaseCritPermyriad <= 0) return chance;
         long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0);
         var weapons = WeaponProfileFor(player, activeSet: true);
@@ -772,7 +776,6 @@ public static partial class Game
                     || MapEssences.ProximityShieldBlocksLocked(player, m, null)
                     || MonsterProximityShieldBlocksLocked(player, m, null))
                     return true;
-                bool blindedAtContact = Blinded(player, targetId, contactAt);
                 var effectiveAccuracy = AccuracyAgainst(player, targetId, contactAt, accuracy);
                 int hitChance = AttackHitChanceAt(player, targetId, m, contactAt, effectiveAccuracy, playerStats);
                 if (!effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, contactAt, player.AttackAccuracyRandom))
@@ -913,6 +916,7 @@ public static partial class Game
                         if (!wasAggro) AlertPackLocked(player, m, pos, contactAt);
                     }
                 }
+                bool preCursed = m.HasCurses && m.Curses.HasActive(at);
                 AilmentsOnHitLocked(player, targetId, m, mitigated, spell: false, critical, criticalMultiplier, playerStats,
                     WithWeaponAilmentStats(ownPenetration, weapon.LocalSources, offHand: hand == AttackHand.Off),
                     at, AreaRng(player), poison: prehit.Poison,
@@ -923,14 +927,17 @@ public static partial class Game
                 nativeKnockback = TakeNativeKnockbackLocked(m);
                 if (life > 0 && prehit.Ignite.CanIgnite(ownRolled)
                     && IgniteOnHitLocked(player, targetId, m, prehit.Ignite,
-                        critical, at, attackGains: AttackAilmentGains.Capture(playerStats, attack: true)) is { } packets)
+                        critical, at, AttackAilmentGains.Capture(playerStats, attack: true), out _,
+                        playerIgnite: true, ownIgnite: true, playerStats: playerStats, skillStats: ownPenetration,
+                        cursedBeforeHit: preCursed) is { } packets)
                     (ignited, igniteLog) = (packets, IgnitedLog(targetId, m, critical, at));
                 if (life > 0 && (ownRolled[DamageType.Physical].Max > 0 || m.Bleeds.Burning)
                     && BleedOnHitLocked(player, targetId, m,
                         ownRolled[DamageType.Physical].Max > 0
                             ? prehit.Bleed
                             : prehit.Bleed with { Min = 0, Max = 0, CriticalMin = 0, CriticalMax = 0 },
-                        critical, at, BleedReflected(playerStats)) is { } cut)
+                        critical, at, BleedReflected(playerStats), playerOwned: true,
+                        playerStats: playerStats, skillStats: ownPenetration, cursedBeforeHit: preCursed) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(targetId, m, critical, at));
                 TriggerElementalRelicLocked(player, m, hit: damage > 0, killed: life == 0);
                 if (!isSplash)
@@ -1120,7 +1127,7 @@ public static partial class Game
             weapon.Melee && Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0 && InCloseRange(player, target, at),
             claw: lowLife && WeaponIdentity.CountsAs(weapon.ItemClass, weapon.LocalSources, "Claw"), contact: contact);
         var tsSnapshot = TargetStateSnapshotLocked(player, targetId, target, at, blinded: blinded);
-        var tsContext = new TargetStateContext(Spell: false, Melee: weapon.Melee, Bow: weapon.Bow, HasWeapon: true);
+        var tsContext = new TargetStateContext(Spell: false, Melee: weapon.Melee, Bow: weapon.Bow, HasWeapon: weapon.LocalSources is not null);
         var tsEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, playerStats, own, weapon.LocalSources);
         playerStats = TypedTargetDamageStats(playerStats, target.Ignites.IgnitedAt(at), target.Bleeds.IgnitedAt(at), lowLife);
         playerStats = WithAilmentTargetAddedStats(playerStats, contact);
@@ -5209,7 +5216,8 @@ public static partial class Game
                                 : SupportedAccuracy(player, skillId, hand, exertedAcc);
                         }
                         bool meleeStrike = !spell && SkillsFor(player).IsMelee(gem.Effect);
-                        leech = HitLeechSources(playerStats, !spell, skillStats, local, meleeStrike);
+                        leech = HitLeechSources(playerStats, !spell, skillStats, local, meleeStrike,
+                            secondary: hitPlan.Kind == SkillHitKind.Secondary);
                         impale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, melee: meleeStrike);
                         criticalImpale = WeaponImpaleRules(playerStats, Stats, !spell, skillStats, spell || shield is not null ? null : sourceWeapon, critical: true, melee: meleeStrike);
                         if (removeStunAndKnockback)
@@ -5262,7 +5270,8 @@ public static partial class Game
                         bool finalSpellRepeat = repeat == SpellRepeats(player, skillId, gem.Effect);
                         sweepDamageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling()
                             .ForSkill(Stat, spell, finalRepeat: finalSpellRepeat,
-                                intelligence: player.Pools.Intelligence, elementalSkill: IsElementalSkill(player, gem.Effect)),
+                                intelligence: player.Pools.Intelligence, elementalSkill: IsElementalSkill(player, gem.Effect),
+                                effectId: effectId),
                             cryExerted == true, hitExertWarcries, playerStats, skillStats)
                             .ForWeapon(weaponLocal).WithSkillLuck(extraArcRolls);
                         criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
@@ -5311,7 +5320,8 @@ public static partial class Game
                             Melee: spider.Melee,
                             Projectile: spider.Projectile,
                             Bow: spider.Bow,
-                            HasWeapon: spider.Local is not null);
+                            HasWeapon: spider.Local is not null,
+                            EffectId: effectId);
                         var tsEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, spider.Stats, null, spider.Local);
                         var conditionalDamage = ContactDamage(player, m, hitAt, spider.Stats, spider.Local, viperStrike)
                             with { AddedPhysical = addedPhysical };
@@ -5707,7 +5717,7 @@ public static partial class Game
                             if (weaponAttack)
                             {
                                 SoulEaterWeaponKill(player, m, weaponLocal, at);
-                                if (offHandLocal is not null && !ReferenceEquals(weaponLocal, offHandLocal))
+                                if (hand == AttackHand.Both && offHandLocal is not null && !ReferenceEquals(weaponLocal, offHandLocal))
                                     SoulEaterWeaponKill(player, m, offHandLocal, at);
                             }
                             ReflectKillingBlowImpalesLocked(player, m,
@@ -5723,6 +5733,7 @@ public static partial class Game
                                 CaptureAttackKillExplosionLocked(m, playerStats,
                                     wand: sweepWeaponClass == "Wand" || secondSweepWeaponClass == "Wand");
                         }
+                        bool preCursed = m.HasCurses && m.Curses.HasActive(at);
                         AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, multiplier, playerStats, ailmentSkillStats!, at,
                             AreaRng(player), sourceEffect: gem.Effect, reflected: ownerContact ? reflected : null,
                             poison: profile.Poison, sourceSkill: skillId,
@@ -5749,7 +5760,8 @@ public static partial class Game
                         if (m.Life > 0 && (critical ? profile.Ignite.CriticalMax : profile.Ignite.Max) > 0
                             && IgniteOnHitLocked(player, id, m, profile.Ignite, critical, at,
                                 sweepAttackGains,
-                                out double igniteDps, playerIgnite: ownerContact) is { } packets)
+                                out double igniteDps, playerIgnite: ownerContact, ownIgnite: ownerContact,
+                                playerStats: playerStats, skillStats: skillStats, cursedBeforeHit: preCursed) is { } packets)
                         {
                             (ignited, igniteLog) = (packets, IgnitedLog(id, m, critical, at));
                             if (flameSurgeNewIgnite > 0)
@@ -5761,7 +5773,8 @@ public static partial class Game
                                 rolled[DamageType.Physical].Max > 0
                                     ? profile.Bleed
                                     : profile.Bleed with { Min = 0, Max = 0, CriticalMin = 0, CriticalMax = 0 },
-                                critical, at, BleedReflected(playerStats)) is { } cut)
+                                critical, at, BleedReflected(playerStats), playerOwned: ownerContact,
+                                playerStats: playerStats, skillStats: skillStats, cursedBeforeHit: preCursed) is { } cut)
                             (bled, bleedLog) = (cut, BleedingLog(id, m, critical, at));
                         if (hex is not null)
                         {

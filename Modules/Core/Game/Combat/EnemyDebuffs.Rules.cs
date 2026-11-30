@@ -880,9 +880,8 @@ public static partial class Game
         // Bottled Faith: consecrated ground created during its effect makes the enemies on it take more damage.
         int consecrated = living ? ConsecratedEnemyDamageTaken(player, id) : 0;
         m.TakenFromPlayer = (tauntedTaken + consecrated, elemental, m.TakenFromPlayer.Physical);
-        if (scope.TrackPresence || !living)
-            m.StepPresence(player.Id, now, scope.TrackPresence && living
-                && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique) && In(PresenceZone));
+        m.StepPresence(player.Id, now, scope.TrackPresence && living
+            && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique) && In(PresenceZone));
         KeepPerAilmentTypeTakenLocked(player, m, living ? scope.PerAilmentType : 0);
         int nearbyTotems = 0;
         if (living)

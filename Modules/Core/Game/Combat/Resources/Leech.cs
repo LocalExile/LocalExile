@@ -98,10 +98,11 @@ public static partial class Game
     }
 
     public static LeechSources HitLeechSources(IReadOnlyDictionary<uint, int> player, bool attack,
-        IReadOnlyDictionary<uint, int>? own = null, IReadOnlyDictionary<uint, int>? local = null, bool melee = false)
+        IReadOnlyDictionary<uint, int>? own = null, IReadOnlyDictionary<uint, int>? local = null, bool melee = false,
+        bool secondary = false)
     {
         int Get(uint key) => (int)Math.Clamp((long)player.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0), int.MinValue, int.MaxValue);
-        return LeechSources.From(Get, attack, name => local?.GetValueOrDefault(name) ?? 0) with { Melee = melee };
+        return LeechSources.From(Get, attack, name => local?.GetValueOrDefault(name) ?? 0, secondary: secondary) with { Melee = melee };
     }
 
     // Invoke only inside an accepted direct-hit transaction, after evasion/block and before impale reflection.
@@ -134,7 +135,7 @@ public static partial class Game
         if (sources.ManaLeechVsPoisoned > 0 && target.Poisons.Stacks(now) > 0) extraMana += sources.ManaLeechVsPoisoned;
         if (sources.EnergyShieldLeechVsFrozen > 0 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0)
             extraEs += sources.EnergyShieldLeechVsFrozen;
-        if (!sources.Attack && sources.EnergyShieldLeechFromSpellPerCurse > 0 && target.HasCurses)
+        if (sources.Spell && sources.EnergyShieldLeechFromSpellPerCurse > 0 && target.HasCurses)
             extraEs += (long)sources.EnergyShieldLeechFromSpellPerCurse * TargetStateSnapshot.CountActiveCurses(target, now);
         var amounts = sources.Amounts(taken, directDamage, extraLife, extraMana, extraEs);
         // Called before the hit's damage is applied, so the target's Life is what the hit has to overkill.

@@ -10,6 +10,18 @@ public static partial class Game
 
     static readonly RuleTable<Player, AlchemistMarkCooldowns> AlchemistMarkTimers = new();
 
+    sealed class NonUniqueFlaskChargeCooldown
+    {
+        public GameArea? Area;
+        public double ReadyAt = double.NegativeInfinity;
+    }
+
+    static readonly RuleTable<Player, NonUniqueFlaskChargeCooldown> NonUniqueFlaskChargeTimers = new();
+
+    internal static double NonUniqueFlaskChargeReadyAtFor(Player player) =>
+        NonUniqueFlaskChargeTimers.TryGetValue(player, out var state) && ReferenceEquals(state.Area, player.Area)
+            ? state.ReadyAt : double.NegativeInfinity;
+
     static (int Radius, double Seconds, int FireArt, int CausticArt) AlchemistGroundFor(Player player,
         IReadOnlyDictionary<uint, int> skill, IReadOnlyDictionary<uint, int> caster)
     {
@@ -53,10 +65,17 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats, double now)
     {
         if (player.PlayerLife == 0 || target is not { Hostile: true, Invulnerable: false }
-            || target.Rarity == GameServer.Core.Protocol.Instance.MonsterRarity.Unique || now < player.NonUniqueFlaskChargeReadyAt) return;
+            || target.Rarity == GameServer.Core.Protocol.Instance.MonsterRarity.Unique) return;
         int charges = (playerStats ?? StatSourceValues(player)).GetValueOrDefault(Stat.FlasksGainXChargesOnHitOncePerSecondVsNonUnique);
         if (charges <= 0) return;
-        player.NonUniqueFlaskChargeReadyAt = now + 1;
+        var state = NonUniqueFlaskChargeTimers.GetOrCreateValue(player);
+        if (!ReferenceEquals(state.Area, player.Area))
+        {
+            state.Area = player.Area;
+            state.ReadyAt = double.NegativeInfinity;
+        }
+        if (now < state.ReadyAt) return;
+        state.ReadyAt = now + 1;
         ProjectilesFor(player).EnqueueLater(() => player.Closed || player.LeavingArea ? Task.CompletedTask
             : GainFlaskCharges(player, (_, _) => charges, "non-unique hit"));
     }

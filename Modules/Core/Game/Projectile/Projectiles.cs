@@ -1135,6 +1135,7 @@ public static partial class Game
             bool targetMaimed = EnemyMaimed(target, at);
             bool immolateResolved = shot.Spider is not null || shot.SpiderArea is not null;
             TargetStateEffects targetEffects = default;
+            string? shotEffectId = SkillsFor(Player).EffectId(shot.Effect);
             if (shot.Spider is not null || shot.SpiderArea is not null)
             {
                 var tsSource = shot.Spider ?? shot.SpiderArea!;
@@ -1142,7 +1143,8 @@ public static partial class Game
                 bool piercing = !pEntity.Profile.CannotPierce && !pEntity.Profile.StopOnEnemy
                     && (pEntity.PiercesRemaining != 0 || pEntity.Phase > 0 && pEntity.Profile.PierceAllOnReturn
                         || pEntity.Use.TargetPierce?.Invoke(contact.Target) == true);
-                bool chainedFrom = pEntity.CompletedChains > 0;
+                bool chainedFrom = !pEntity.Profile.CannotChain && !pEntity.Profile.StopOnEnemy
+                    && pEntity.ChainsRemaining > 0 && !piercing;
                 bool nearbyTarget = pEntity.Distance <= TargetStateModifiers.NearbyProjectileCells;
                 var tsSnapshot = TargetStateSnapshotLocked(Player, contact.Target.Id, target, at, blinded: targetBlinded, nearby: nearbyTarget);
                 var tsContext = new TargetStateContext(
@@ -1153,7 +1155,8 @@ public static partial class Game
                     Bow: tsSource.Bow,
                     HasWeapon: tsSource.Local is not null,
                     PiercingTarget: piercing,
-                    ChainedFromTarget: chainedFrom);
+                    ChainedFromTarget: chainedFrom,
+                    EffectId: shotEffectId);
                 targetEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, tsSource.Stats, null, tsSource.Local);
             }
             if (!immolateFire.IsZero && immolateResolved)
@@ -1268,7 +1271,8 @@ public static partial class Game
             var damageRoll = WithExertedAttackRollModifiers((hitRolls.WithoutDamageScaling())
                 .ForSkill(name => name is var k ? shot.SkillStats.GetValueOrDefault(k) : 0, shot.Spell,
                     finalRepeat: contact.Projectile.Use.RepeatsLeft == 0,
-                    elementalSkill: IsElementalSkill(Player, shot.Effect)), shot.IntimidatingCryExerted,
+                    elementalSkill: IsElementalSkill(Player, shot.Effect),
+                    effectId: shotEffectId), shot.IntimidatingCryExerted,
                 shotExertWarcries, player, shot.SkillStats).ForWeapon(shot.WeaponLocal).Against(target, at);
             long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(player, shot.SkillStats);
             var rolled = WithConditionalSupportDamageLocked(Player, shot.SkillStats, !shot.Spell, target,
@@ -1387,7 +1391,7 @@ public static partial class Game
                     if (ownHit && !immune && shot.BowKillTrigger is { } bow)
                         ReleaseBowKillTrigger(Player, this, bow, target, at);
                     RecordTinctureKill(target, shot.TinctureKill);
-                    SoulEaterWeaponKill(Player, target, shot.WeaponLocal, at);
+                    if (ownHit && !immune) SoulEaterWeaponKill(Player, target, shot.WeaponLocal, at);
                 }
             }
             if (shot.ActualCaster is null && !shot.Spell && Player.TinctureEffects.AnyEffective)
@@ -1409,6 +1413,7 @@ public static partial class Game
                 && (shot.WeaponAttack || SkillsFor(Player).IsAttack(shot.Effect)))
                 ReflectAttackSelfHitLocked(Player, player, at);
             bool froze = false;
+            bool preCursed = target.HasCurses && target.Curses.HasActive(at);
             if (!immune)
             {
                 var emitterTotem = shot.FromTotem
@@ -1451,10 +1456,11 @@ public static partial class Game
                 IgniteOnHitLocked(this, contact.Target.Id, target, shot.Ignite, critical, at,
                     playerIgnite: shot.ActualCaster is null,
                     attackGains: AttackAilmentGains.Capture(player, shot.ActualCaster is null && !shot.Spell),
-                    ownIgnite: ownHit);
+                    ownIgnite: ownHit, playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);
             if (!immune && hit.Value.Life > 0 && rolled[DamageType.Physical].Max > 0)
                 BleedOnHitLocked(this, contact.Target.Id, target, shot.Bleed, critical, at,
-                    BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned);
+                    BleedReflected(shot.ActualCaster is null ? player : CharacterPlayerStats(Player)), playerAilmentOwned,
+                    playerStats: player, skillStats: shot.SkillStats, cursedBeforeHit: preCursed);
             if (shot.ActualCaster is null)
                 RageOnHitWithWeaponLocked(Player, attack: !shot.Spell, melee: false, critical,
                     shot.FromTrapOrMine || shot.FromTotem ? null : shot.WeaponClass, shot.SkillStats,

@@ -121,6 +121,9 @@ public static partial class Game
             {
                 WeaponStats = sourceWeapon.LocalSources,
                 TargetIncreases = targetEffects.AilmentIncreases,
+                BleedIncreased = targetEffects.BleedIncreased,
+                BleedMorePct = targetEffects.BleedMorePct,
+                BleedDotMultiplierPlus = targetEffects.BleedDotMultiplierPlus,
             },
             raw, damageConversion, Get, additionalIncreased),
             "main_hand", Get, sourceWeapon.LocalSources, melee: true, bow: false, player: player);
@@ -139,7 +142,9 @@ public static partial class Game
         BleedOnHitLocked(player, id, target, settings, critical, now, reflect, playerOwned: true);
 
     static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
-        MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned)
+        MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
+        IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool? cursedBeforeHit = null)
     {
         if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
@@ -151,55 +156,15 @@ public static partial class Game
         if (settings.Seconds <= 0 || settings.OnlyFromCrit && !critical
             || (critical ? settings.CriticalMax : settings.Max) <= 0) return null;
         long extraChance = 0;
-        if (playerOwned)
+        if (playerOwned && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now))))
         {
-            var stats = StatSourceValues(player);
-            bool cursed = target.HasCurses && target.Curses.HasActive(now);
-            bool maimed = target.MaimedUntil > now;
-            int poisonStacks = target.Poisons.Stacks(now);
-            if (cursed)
-            {
-                if (stats.GetValueOrDefault(Stat.AttacksCauseBleedingVsCursedEnemies) != 0)
-                    extraChance = 100;
-                else
-                    extraChance = 25L * stats.GetValueOrDefault(Stat.AttacksChanceToBleed25PctVsCursedEnemies);
-            }
-            if (maimed || poisonStacks > 0)
-            {
-                long vsInc = (maimed ? (long)stats.GetValueOrDefault(Stat.BleedingDamagePlusPctVsMaimedEnemies) : 0)
-                    + (poisonStacks > 0 ? stats.GetValueOrDefault(Stat.BleedingDamagePlusPctVsPoisonedEnemies) : 0);
-                double scale = 1;
-                if (vsInc != 0)
-                {
-                    long baseInc = 100L + stats.GetValueOrDefault(Stat.DamagePlusPct)
-                        + stats.GetValueOrDefault(Stat.OnWeaponGlobalDamagePlusPct)
-                        + stats.GetValueOrDefault(Stat.DamageOverTimePlusPct)
-                        + stats.GetValueOrDefault(Stat.PhysicalDamagePlusPct)
-                        + stats.GetValueOrDefault(Stat.PhysicalDamageOverTimePlusPct)
-                        + stats.GetValueOrDefault(Stat.BleedingDamagePlusPct)
-                        + stats.GetValueOrDefault(Stat.BaseAilmentDamagePlusPct)
-                        + stats.GetValueOrDefault(Stat.AttackAilmentDamagePlusPct);
-                    if (baseInc > 0)
-                        scale *= Math.Max(0, (baseInc + vsInc) / (double)baseInc);
-                }
-                if (maimed && stats.GetValueOrDefault(Stat.BleedDamagePlusPctVsMaimedEnemiesFinal) is int maimedMore and not 0)
-                    scale *= Math.Max(0, 1 + maimedMore / 100.0);
-                if (poisonStacks > 0 && stats.GetValueOrDefault(Stat.KeystoneAilmentCrit) == 0
-                    && stats.GetValueOrDefault(Stat.BleedingDotMultiplierPlusVsPoisonedEnemies) is int dotVsPoisoned and not 0)
-                {
-                    long baseMulti = 100L + stats.GetValueOrDefault(Stat.DotMultiplierPlus)
-                        + stats.GetValueOrDefault(Stat.PhysicalDotMultiplierPlus)
-                        + stats.GetValueOrDefault(Stat.AilmentDotMultiplierPlus)
-                        + stats.GetValueOrDefault(Stat.BleedingDotMultiplierPlus)
-                        + (critical && !settings.NeverFromCrit
-                            ? (long)stats.GetValueOrDefault(Stat.CriticalAilmentDotMultiplierPlus)
-                                + stats.GetValueOrDefault(Stat.CriticalBleedingDotMultiplierPlus)
-                            : 0);
-                    if (baseMulti > 0)
-                        scale *= Math.Max(0, (baseMulti + dotVsPoisoned) / (double)baseMulti);
-                }
-                if (scale != 1) settings = settings.ScaleDamage(scale);
-            }
+            var stats = playerStats ?? StatSourceValues(player);
+            if (stats.GetValueOrDefault(Stat.AttacksCauseBleedingVsCursedEnemies) != 0
+                || (skillStats?.GetValueOrDefault(Stat.AttacksCauseBleedingVsCursedEnemies) ?? 0) != 0)
+                extraChance = 100;
+            else
+                extraChance = 25L * ((long)stats.GetValueOrDefault(Stat.AttacksChanceToBleed25PctVsCursedEnemies)
+                    + (skillStats?.GetValueOrDefault(Stat.AttacksChanceToBleed25PctVsCursedEnemies) ?? 0));
         }
         int chance = ActorScale.Saturate((long)(critical ? settings.CriticalChance : settings.Chance)
             + extraChance + target.Effects[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
@@ -232,9 +197,9 @@ public static partial class Game
         }
         if (reflect)
         {
-            var playerStats = CharacterPlayerStats(player);
+            var victimStats = playerStats ?? CharacterPlayerStats(player);
             player.IncomingAilments.ApplyBleed(now, perSecond, settings.Seconds, reflected: true,
-                victim: name => name is var key ? playerStats.GetValueOrDefault(key) : 0);
+                victim: name => name is var key ? victimStats.GetValueOrDefault(key) : 0);
         }
         ShowDotBuffLocked(player, id, target.Bleeds, row, now);
         return PresentRupturesLocked(player, id, target, now);
@@ -266,8 +231,11 @@ public static partial class Game
         BleedOnHitLocked(session, id, target, settings, critical, now, reflect, playerOwned: true);
 
     static void BleedOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
-        MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned) =>
-        QueueDotBuff(session, BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned),
+        MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
+        IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool? cursedBeforeHit = null) =>
+        QueueDotBuff(session, BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned,
+            playerStats, skillStats, cursedBeforeHit),
             BleedingLog(id, target, critical, now));
 
     /// <summary>A bleeding monster's mitigation: its physical damage over time taken (resistance, damage taken, Pride;

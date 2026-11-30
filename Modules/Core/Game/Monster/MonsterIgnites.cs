@@ -268,6 +268,7 @@ public static partial class Game
         {
             WeaponStats = sourceWeapon.LocalSources,
             TargetIncreases = targetEffects.AilmentIncreases,
+            IgniteIncreased = targetEffects.IgniteIncreased,
         };
         var raw = targetEffects.AddBaseTo(
             SupportedAttackDamage.Raw(sourceWeapon, Get, new(accuracy ?? PlayerAccuracy(player, playerStats)), melee: true),
@@ -293,27 +294,21 @@ public static partial class Game
 
     static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
-        out double igniteDps, bool playerIgnite = true, bool ownIgnite = true)
+        out double igniteDps, bool playerIgnite = true, bool ownIgnite = true,
+        IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool? cursedBeforeHit = null)
     {
         igniteDps = 0;
         if (target.Invulnerable) return null;
         if (settings.ChilledTarget is { } chilled && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
             settings = settings.WithRanges(chilled);
-        if (playerIgnite && target.HasCurses && target.Curses.HasActive(now))
+        if (playerIgnite && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now))))
         {
-            var stats = StatSourceValues(player);
-            int extraChance = stats.GetValueOrDefault(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies);
-            int igniteVsCursed = stats.GetValueOrDefault(Stat.IgniteDamageAgainstCursedEnemiesPlusPct);
+            var stats = playerStats ?? StatSourceValues(player);
+            long extraChance = (long)stats.GetValueOrDefault(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies)
+                + (skillStats?.GetValueOrDefault(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies) ?? 0);
             if (extraChance != 0)
                 settings = settings with { Chance = ActorScale.Saturate((long)settings.Chance + extraChance) };
-            if (igniteVsCursed != 0)
-            {
-                long baseIncreased = 100L;
-                foreach (uint key in IgniteIncreases)
-                    baseIncreased += stats.GetValueOrDefault(key);
-                if (baseIncreased > 0)
-                    settings = settings.ScaleDamage(Math.Max(0, (baseIncreased + igniteVsCursed) / (double)baseIncreased));
-            }
         }
         var e = target.Mods.Effects;
         settings = settings with
@@ -394,11 +389,13 @@ public static partial class Game
 
     static void IgniteOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
-        bool playerIgnite, bool ownIgnite)
+        bool playerIgnite, bool ownIgnite,
+        IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool? cursedBeforeHit = null)
     {
         // The log is built only for a hit that ignited: formatting it for every hit of an explosion was its own cost.
         if (IgniteOnHitLocked(session.Player, id, target, settings, critical, now, attackGains, out _,
-            playerIgnite, ownIgnite) is { Count: > 0 } packets)
+            playerIgnite, ownIgnite, playerStats, skillStats, cursedBeforeHit) is { Count: > 0 } packets)
             QueueDotBuff(session, packets, IgnitedLog(id, target, critical, now));
     }
 

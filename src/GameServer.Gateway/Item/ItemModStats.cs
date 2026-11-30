@@ -140,47 +140,23 @@ public static class ItemModStats
                 // and takes no subject.
                 if (!local && RequiresCelestialPresence(row, mod) && !CelestialBossInPresence(subject)) continue;
                 for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
-                {
-                    uint id = row.Stats[s].Id;
-                    bool isSocketRule = !local && statExists is not null && SocketScalingRules.ContainsKey(id);
-                    if (row.Stats[s].Local == local || isSocketRule
+                    if (row.Stats[s].Local == local
                         || !local && sourceBound && StatConditions.SourceLocalCondition(row.Stats[s].Name))
                     {
+                        uint id = row.Stats[s].Id;
                         string name = row.Stats[s].Name;
                         var state = StatConditions.Of(name, subject);
                         // Unknown source relationships retain the local view instead of leaking into a global one.
-                        if (!isSocketRule && row.Stats[s].Local && !local && state is StatConditions.State.NotModelled) continue;
+                        if (row.Stats[s].Local && !local && state is StatConditions.State.NotModelled) continue;
                         if (!StatConditions.Counts(state)) continue;
                         // The condition holds: a conditional stat with no consumer of its own moves onto its plain
                         // name, which is what the pools read (issue #504).
-                        int value = IsEffectStat(id) ? mod.Values[s]
+                        int value = IsEffectStat(row.Stats[s].Id) ? mod.Values[s]
                             : rule?.Invoke(mod, row, s, percent) ?? Scale(mod.Values[s], percent);
-                        if (isSocketRule && SocketScalingRules.TryGetValue(id, out var socketRule))
-                        {
-                            int sockets = CountSockets(item, socketRule.Colour, socketRule.EmptyGemSocket);
-                            if (sockets > 0 && statExists!(socketRule.TargetName))
-                                yield return (socketRule.TargetStat, (int)Math.Clamp((long)value * sockets, int.MinValue, int.MaxValue));
-                            continue;
-                        }
                         value = StatConditions.Counted(name, value, state, subject, statExists, out var targets);
-                        if (!local && statExists is not null && state == StatConditions.State.Holds)
-                        {
-                            if (id == Stat.GainElementalConfluxIf6UniqueInfluenceAmoungEquippedNonAmuletItems && value != 0)
-                            {
-                                foreach (var (confluxStat, confluxName) in ElementalConfluxTargets)
-                                    if (statExists(confluxName)) yield return (confluxStat, 1);
-                                continue;
-                            }
-                            if (id == Stat.MaximumLifePerEquippedElderItem && statExists("base_maximum_life"))
-                            {
-                                yield return (Stat.BaseMaximumLife, value);
-                                continue;
-                            }
-                        }
                         if (targets is null) yield return (id, value);
                         else foreach (string target in targets) yield return (Stat.Of(target), value);
                     }
-                }
             }
     }
 
@@ -226,65 +202,6 @@ public static class ItemModStats
             || id.EndsWith("_debuff", StringComparison.OrdinalIgnoreCase));
 
     static bool IsEffectStat(uint id) => id is ExplicitEffect or PrefixEffect or SuffixEffect or UnveiledEffect;
-
-    readonly record struct SocketScalingRule(SocketColour? Colour, bool EmptyGemSocket, uint TargetStat, string TargetName);
-
-    static readonly (uint Stat, string Name)[] ElementalConfluxTargets =
-    [
-        (Stat.VirtualHasElementalConflux, "virtual_has_elemental_conflux"),
-        (Stat.AllDamageCanChillIgniteShock, "all_damage_can_chill_ignite_shock"),
-        (Stat.AllDamageCanChill, "all_damage_can_chill"),
-        (Stat.AllDamageCanIgnite, "all_damage_can_ignite"),
-        (Stat.AllDamageCanShock, "all_damage_can_shock"),
-    ];
-
-    static readonly Dictionary<uint, SocketScalingRule> SocketScalingRules = new()
-    {
-        // The Pariah / generic socket-colour scaling
-        [Stat.BaseMaximumLifePerRedSocketOnItem] = new(SocketColour.Red, false, Stat.BaseMaximumLife, "base_maximum_life"),
-        [Stat.BaseMaximumEnergyShieldPerBlueSocketOnItem] = new(SocketColour.Blue, false, Stat.BaseMaximumEnergyShield, "base_maximum_energy_shield"),
-        [Stat.BaseMaximumManaPerGreenSocketOnItem] = new(SocketColour.Green, false, Stat.BaseMaximumMana, "base_maximum_mana"),
-        [Stat.ItemFoundQuantityPlusPctPerWhiteSocketOnItem] = new(SocketColour.White, false, Stat.BaseItemFoundQuantityPlusPct, "base_item_found_quantity_+%"),
-        [Stat.ItemFoundRarityPlusPctPerWhiteSocketOnItem] = new(SocketColour.White, false, Stat.BaseItemFoundRarityPlusPct, "base_item_found_rarity_+%"),
-        // Scaeva
-        [Stat.BaseSkillAreaOfEffectPlusPctPerRedSocketOnItem] = new(SocketColour.Red, false, Stat.BaseSkillAreaOfEffectPlusPct, "base_skill_area_of_effect_+%"),
-        [Stat.GlobalCriticalStrikeChancePlusPctPerBlueSocketOnItem] = new(SocketColour.Blue, false, Stat.CriticalStrikeChancePlusPct, "critical_strike_chance_+%"),
-        [Stat.GlobalCriticalStrikeMulitplierPlusPerGreenSocketOnItem] = new(SocketColour.Green, false, Stat.BaseCriticalStrikeMultiplierPlus, "base_critical_strike_multiplier_+"),
-        [Stat.GlobalDefencesPlusPctPerWhiteSocketOnItem] = new(SocketColour.White, false, Stat.GlobalDefencesPlusPct, "global_defences_+%"),
-        [Stat.GlobalDefencesPlusPctPerEmptyGemSocketOnItem] = new(null, true, Stat.GlobalDefencesPlusPct, "global_defences_+%"),
-        // Prismatic Eclipse / leech
-        [Stat.GlobalAttackSpeedPlusPctPerGreenSocketOnItem] = new(SocketColour.Green, false, Stat.AttackSpeedPlusPct, "attack_speed_+%"),
-        [Stat.GlobalWeaponPhysicalDamagePlusPctPerRedSocketOnItem] = new(SocketColour.Red, false, Stat.PhysicalDamagePlusPct, "physical_damage_+%"),
-        [Stat.GlobalManaLeechFromPhysicalAttackDamagePermyriadPerBlueSocketOnItem] = new(SocketColour.Blue, false, Stat.ManaLeechFromPhysicalAttackDamagePermyriad, "mana_leech_from_physical_attack_damage_permyriad"),
-        [Stat.GlobalLifeLeechFromPhysicalAttackDamagePerRedSocketOnItemPermyriad] = new(SocketColour.Red, false, Stat.LifeLeechFromPhysicalAttackDamagePermyriad, "life_leech_from_physical_attack_damage_permyriad"),
-        [Stat.GlobalMeleeRangePlusPerWhiteSocketOnItem] = new(SocketColour.White, false, Stat.MeleeRangePlus, "melee_range_+"),
-        // Crown of the Tyrant ("You and Nearby Allies have ...")
-        [Stat.LocalGrantsAuraMinimumAddedFireDamagePerRedSocket] = new(SocketColour.Red, false, Stat.GlobalMinimumAddedFireDamage, "global_minimum_added_fire_damage"),
-        [Stat.LocalGrantsAuraMaximumAddedFireDamagePerRedSocket] = new(SocketColour.Red, false, Stat.GlobalMaximumAddedFireDamage, "global_maximum_added_fire_damage"),
-        [Stat.LocalGrantsAuraMinimumAddedColdDamagePerGreenSocket] = new(SocketColour.Green, false, Stat.GlobalMinimumAddedColdDamage, "global_minimum_added_cold_damage"),
-        [Stat.LocalGrantsAuraMaximumAddedColdDamagePerGreenSocket] = new(SocketColour.Green, false, Stat.GlobalMaximumAddedColdDamage, "global_maximum_added_cold_damage"),
-        [Stat.LocalGrantsAuraMinimumAddedLightningDamagePerBlueSocket] = new(SocketColour.Blue, false, Stat.GlobalMinimumAddedLightningDamage, "global_minimum_added_lightning_damage"),
-        [Stat.LocalGrantsAuraMaximumAddedLightningDamagePerBlueSocket] = new(SocketColour.Blue, false, Stat.GlobalMaximumAddedLightningDamage, "global_maximum_added_lightning_damage"),
-        [Stat.LocalGrantsAuraMinimumAddedChaosDamagePerWhiteSocket] = new(SocketColour.White, false, Stat.GlobalMinimumAddedChaosDamage, "global_minimum_added_chaos_damage"),
-        [Stat.LocalGrantsAuraMaximumAddedChaosDamagePerWhiteSocket] = new(SocketColour.White, false, Stat.GlobalMaximumAddedChaosDamage, "global_maximum_added_chaos_damage"),
-    };
-
-    static int CountSockets(Item item, SocketColour? colour, bool emptyGemSocket)
-    {
-        int count = 0;
-        var sockets = item.Sockets;
-        for (int i = 0; i < sockets.Count; i++)
-        {
-            var socket = sockets[i];
-            if (emptyGemSocket)
-            {
-                if (socket.Colour is not (SocketColour.Abyss or SocketColour.Delve) && socket.Gem is null) count++;
-            }
-            else if (socket.Colour == colour)
-                count++;
-        }
-        return count;
-    }
 
     /// <summary>The Eldritch condition stat (Stats 15802, IsLocal): a mod carrying it with a nonzero value only
     /// applies while a Pinnacle Boss is in the wearer's presence (1,362 Mods rows, value 1).</summary>

@@ -85,6 +85,7 @@ public static partial class Game
         (int ManaSupport, uint MaximumMana, uint MaximumLife) resourceCostPools = (-1, 0, 0);
         IReadOnlyDictionary<uint, int> costStats;
         object? mapMods;
+        uint cooldownWard = uint.MaxValue;
         IReadOnlyDictionary<uint, int> player = new Dictionary<uint, int>(), areaPlayer = new Dictionary<uint, int>();
         Dictionary<uint, int> areaWritten = [];
         SkillStatValues? stats, areaStats;
@@ -151,6 +152,13 @@ public static partial class Game
             // The map's cooldown mod (WithMapCooldown) is the area's, not a stat.
             var mods = MapModsOf(owner);
             if (!ReferenceEquals(mods, mapMods)) { mapMods = mods; graph.MarkRule(cooldown); }
+            if ((Supported.Stats.GetValueOrDefault(Stat.CooldownRecoveryRatePlusPctPer100Ward) != 0
+                    || playerStats.GetValueOrDefault(Stat.CooldownRecoveryRatePlusPctPer100Ward) != 0)
+                && owner.Pools.Ward != cooldownWard)
+            {
+                cooldownWard = owner.Pools.Ward;
+                graph.MarkRule(cooldown);
+            }
             if (graph.Step() || stats is null || !ReferenceEquals(stats.Player, playerStats)) stats = new(graph.Values, playerStats);
             if (areaStats is null || !ReferenceEquals(areaStats.Player, areaPlayerStats) || !ReferenceEquals(areaStats.Own, areaWritten))
                 areaStats = new(areaWritten, areaPlayerStats);

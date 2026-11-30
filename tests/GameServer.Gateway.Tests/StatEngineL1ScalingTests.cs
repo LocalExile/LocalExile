@@ -195,6 +195,7 @@ public sealed class StatEngineL1ScalingTests
         {
             var item = SocketedItem(row.BaseQuery, row.Sockets, row.Mod);
             var sum = ItemModStats.Global([item], Program.Items.Mods, Program.Stats);
+            EmptySocketPools.ApplyItemSocketScaling([item], Program.Items.Mods, sum);
             foreach (var (stat, expected) in row.Expected)
                 Assert.True(sum.GetValueOrDefault(stat) == expected, $"{row.Label} stat {stat}: expected {expected}, got {sum.GetValueOrDefault(stat)}");
         }
@@ -312,20 +313,32 @@ public sealed class StatEngineL1ScalingTests
             Assert.Equal(180, withCorpses.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct) - baseline.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePct));
             Assert.True(withCorpses.GetValueOrDefault(Stat.SkillEffectDurationPlusPct) >= player.Pools.Strength / 10);
 
-            // Direct table checks for Ward CDR & Endurance Bleed DoT Multi on StatMap, plus single-counted Fortification self-ailment duration.
+            // Direct checks: Strength duration scaling in DynamicScalingStats, SupportCastOnWardBreak per-skill Ward CDR,
+            // and Endurance Bleed DoT Multi in ChargeEffects (Ralakesh + Arn's Anguish).
             var dynamicMap = new PlainStatMap(new Dictionary<uint, int>
             {
                 [Stat.Strength] = 250,
-                [Stat.CurrentEnduranceCharges] = 3,
                 [Stat.SkillEffectDurationPlusPctPer10Strength] = 2,
-                [Stat.CooldownRecoveryRatePlusPctPer100Ward] = 4,
-                [Stat.BleedingDotMultiplierPlusPerEnduranceCharge] = 7,
             });
-            DynamicScalingStats.ApplyAttributeAndPoolStats(dynamicMap, ward: 350);
+            DynamicScalingStats.ApplyAttributeAndPoolStats(dynamicMap);
             Assert.Equal(50, dynamicMap.GetValueOrDefault(Stat.SkillEffectDurationPlusPct));
-            Assert.Equal(12, dynamicMap.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct));
-            Assert.Equal(21, dynamicMap.GetValueOrDefault(Stat.BleedingDotMultiplierPlus));
 
+            // SupportCastOnWardBreak: CooldownRecoveryRatePlusPctPer100Ward evaluated per supported skill using player.Pools.Ward
+            player.Pools = player.Pools with { Ward = 350 };
+            var wardSupportedOwn = new Dictionary<uint, int> { [Stat.CooldownRecoveryRatePlusPctPer100Ward] = 5 };
+            var emptyOwn = new Dictionary<uint, int>();
+            Assert.Equal(15, Game.WardCooldownRecoveryPct(player, stats6, wardSupportedOwn)); // 350/100 * 5 = 15%
+            Assert.Equal(0, Game.WardCooldownRecoveryPct(player, stats6, emptyOwn)); // Does not leak to unsupported skills
+
+            // BleedingDotMultiplierPlusPerEnduranceCharge in ChargeEffects (Ralakesh max charges + Arn's Anguish conversion)
+            Assert.True(ChargeEffects.Expands(Stat.BleedingDotMultiplierPlusPerEnduranceCharge));
+            var bleedChargeSource = new Dictionary<uint, int> { [Stat.BleedingDotMultiplierPlusPerEnduranceCharge] = 7 };
+            var ralakesh = ChargeEffects.Expand(k => bleedChargeSource.GetValueOrDefault(k),
+                t => t == ChargeType.Endurance ? 4 : 0);
+            Assert.Equal(28, ralakesh.GetValueOrDefault(Stat.BleedingDotMultiplierPlus));
+            var arnsAnguish = ChargeEffects.Expand(k => bleedChargeSource.GetValueOrDefault(k),
+                t => t == ChargeType.Endurance ? 4 : 0, converted: t => t == ChargeType.Endurance);
+            Assert.Equal(0, arnsAnguish.GetValueOrDefault(Stat.BleedingDotMultiplierPlus));
             // 4. Per-curse-on-enemy scaling (Doedre's Scorn via TargetDamage + Vixen's Entrapment via TargetStateModifiers).
             var curseTarget = new SpawnedMonster("cursed", new(pos.X + 10, pos.Y, 0), 0, 0, 2000)
             {
@@ -411,10 +424,7 @@ public sealed class StatEngineL1ScalingTests
         var statsDict = new Dictionary<uint, int>
         {
             [Stat.Strength] = 200,
-            [Stat.CurrentEnduranceCharges] = 3,
             [Stat.SkillEffectDurationPlusPctPer10Strength] = 1,
-            [Stat.CooldownRecoveryRatePlusPctPer100Ward] = 2,
-            [Stat.BleedingDotMultiplierPlusPerEnduranceCharge] = 5,
             [Stat.DurationOfAilmentsOnSelfPlusPctPerFortification] = 2,
             [Stat.MovementSpeedPlusPctPerNearbyCorpse] = 5,
             [Stat.LifeRegenerationPerMinutePerNearbyCorpse] = 480,
@@ -428,7 +438,7 @@ public sealed class StatEngineL1ScalingTests
 
         // Warmup JIT & pre-populate StatMap keys so dictionary bucket inserts don't occur during measurement.
         DynamicScalingStats.ApplyCorpseStats(player, map, clock.At);
-        DynamicScalingStats.ApplyAttributeAndPoolStats(map, 200);
+        DynamicScalingStats.ApplyAttributeAndPoolStats(map);
         var warmSnap = TargetStateSnapshot.From(target, clock.At, player.Id);
         var warmFx = TargetStateModifiers.Evaluate(in warmSnap, ctx, statsDict);
         int sink = warmFx.EnergyShieldLeechFromSpellPermyriad + DynamicScalingStats.CountNearbyCorpses(player, clock.At);
@@ -438,7 +448,7 @@ public sealed class StatEngineL1ScalingTests
         {
             sink += DynamicScalingStats.CountNearbyCorpses(player, clock.At);
             DynamicScalingStats.ApplyCorpseStats(player, map, clock.At);
-            DynamicScalingStats.ApplyAttributeAndPoolStats(map, 200);
+            DynamicScalingStats.ApplyAttributeAndPoolStats(map);
             var snap = TargetStateSnapshot.From(target, clock.At, player.Id);
             var fx = TargetStateModifiers.Evaluate(in snap, ctx, statsDict);
             sink += (int)fx.AddedBaseChaos.Min + fx.EnergyShieldLeechFromSpellPermyriad;

@@ -766,6 +766,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         foreach (var key in sourceValues.Keys.Where(k => k.Source == source).ToList()) sourceValues.Remove(key);
         foreach (var key in sourceMarks.Keys.Where(k => k.Source == source).ToList()) sourceMarks.Remove(key);
+        presenceTimers?.Remove(source);
     }
     // Pride's more Physical Damage taken, ramped by the time this monster has stayed in the aura (EnemyDebuffsTick).
     public double PrideSince = double.NaN;
@@ -1721,7 +1722,6 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public double StationarySince = double.NegativeInfinity;
     public bool OnBurningGround;
     public bool InCausticCloud;
-    public double NonUniqueFlaskChargeReadyAt = double.NegativeInfinity;
     /// <summary>The degeneration on the player from what is around them (a trial's trap, an encounter's pool, a ground or a
     /// debuff), points a second, energy shield first: StartResourceRecovery deals the total, and while any runs the client is
     /// sent no recovery rates to predict a rise with. In the area's frame.</summary>

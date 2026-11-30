@@ -466,7 +466,8 @@ public static partial class Game
         {
             var stats = CharacterPlayerStats(player);
             double recovery = Math.Max(0.01, 1 + ((long)stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
-                + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)) / 100.0);
+                + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
+                + WardCooldownRecoveryPct(player, stats, gem.Stats)) / 100.0);
             state.NextTriggerAt[id] = now + (supportCooldownMs / 1000.0) / recovery;
         }
         ticket.CommitNativeUse(player, skillId);

@@ -63,12 +63,18 @@ public static partial class Game
         var target = TargetModifiers(RawStat, lowLife, maimed && attack, close && source.Melee && !source.Secondary,
             claw: attack && source.Claw, contact: contact);
         long increased = SpiderDamageIncrease(Get, webs) + (blinded ? Get(PlayerHitDamage.VsBlindedDamageStat) : 0) + source.ExtraIncreased;
-        var raw = targetEffects.AddBaseTo(SpiderRawDamage(source.Raw, Get, webs, source.Effectiveness), source.AddedDamageEffectiveness);
-        if (!source.Secondary && contact.AilmentTargetFlatDamage is { } flat)
-            raw = raw.Add(flat.Scale(source.Effectiveness));
-        var hitRaw = targetEffects.AddHitOnlyTo(raw, source.AddedDamageEffectiveness);
+        var raw = SpiderRawDamage(source.Raw, Get, webs, source.Effectiveness);
+        if (!source.Secondary)
+        {
+            raw = targetEffects.AddBaseTo(raw, source.AddedDamageEffectiveness);
+            if (contact.AilmentTargetFlatDamage is { } flat)
+                raw = raw.Add(flat.Scale(source.Effectiveness));
+        }
         if (!contact.AddedFire.IsZero)
-            hitRaw = hitRaw.Add(DamageType.Fire, contact.AddedFire.Scale(source.AddedDamageEffectiveness));
+            raw = raw.Add(DamageType.Fire, contact.AddedFire.Scale(source.AddedDamageEffectiveness));
+        var hitRaw = !source.Secondary
+            ? targetEffects.AddHitOnlyTo(raw, source.AddedDamageEffectiveness)
+            : raw;
         hitRaw = contact.AddedPhysical.IsZero ? hitRaw
             : hitRaw.Add(DamageType.Physical, contact.AddedPhysical.Scale(source.AddedDamageEffectiveness));
         int HitStat(uint name)
@@ -110,6 +116,10 @@ public static partial class Game
             WeaponStats = source.Local,
             PoisonOnlyIncrease = contact.PoisonOnlyIncrease,
             TargetIncreases = targetEffects.AilmentIncreases,
+            BleedIncreased = targetEffects.BleedIncreased,
+            BleedMorePct = targetEffects.BleedMorePct,
+            BleedDotMultiplierPlus = targetEffects.BleedDotMultiplierPlus,
+            IgniteIncreased = targetEffects.IgniteIncreased,
         };
         long ailmentIncreased = increased + target.AilmentIncrease + targetEffects.AilmentIncreased;
         var rows = AilmentPanelStats.Compute(context, raw, conversion, Get, ailmentIncreased);
