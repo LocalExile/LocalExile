@@ -1632,7 +1632,13 @@ public sealed partial class MercenaryModule
             var others = attackPool.Where(s => s.Effect != primary?.Effect)
                 .OrderBy(s => comp.LastUsedAt.GetValueOrDefault(s.Effect, double.NegativeInfinity)).ToList();
             bool primaryInReach = primary is not null && attackPool.Any(s => s.Effect == primary.Effect);
-            bestPlain = primaryInReach && (comp.AttackPoolActions % 3 != 2 || others.Count == 0)
+            // Out of reach of its main attack it closes in (or uses a special or travel skill), except on a secondary turn and
+            // once its walk has ended without reaching.
+            bool closeIn = primary is not null && !primaryInReach && IsReady(primary) && distance > primary.Attack.Range + targetSize
+                && comp.AttackPoolActions % 3 != 2
+                && !(comp.Monster.LastTarget is not null && now >= comp.Monster.Walk.ArrivesAt);
+            if (closeIn) fallbackMelee = null;
+            bestPlain = closeIn ? null : primaryInReach && (comp.AttackPoolActions % 3 != 2 || others.Count == 0)
                 ? attackPool.First(s => s.Effect == primary!.Effect)
                 : others.FirstOrDefault() ?? attackPool[0];
         }
