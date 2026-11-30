@@ -264,10 +264,35 @@ public class SavedPartReadTests : IDisposable
                 Assert.Equal(225u, pinned.Experience);
                 Assert.Single(pinned.Inventories[0]);
                 Assert.Equal(11u, pinned.Inventories[0][0].Id);
+
+                // A checkpoint may roll back after it wrote the character. Retry the same inventory and XP together.
+                Assert.Throws<InvalidOperationException>(() => Saves.Atomically(() =>
+                {
+                    // Even the first attempt must leave unrelated character tables alone.
+                    using var guard = Saves.Db.Command("CREATE TEMP TRIGGER keep_skill_bar BEFORE DELETE ON character_skill_bar BEGIN SELECT RAISE(ABORT, 'unexpected full save'); END");
+                    guard.ExecuteNonQuery();
+                    Saves.FlushSession(name, account, null);
+                    Assert.Equal(225u, SaveRows.LoadCharacter(Saves.Db, name)!.Experience);
+                    throw new InvalidOperationException("undo checkpoint");
+                }));
+                Assert.Equal(150u, SaveRows.LoadCharacter(Saves.Db, name)!.Experience);
+                CharacterSaves.SetInventories(name, pinned.Inventories, startWeapon);
+                Saves.FlushSession(name, account, null);
+                var retried = SaveRows.LoadCharacter(Saves.Db, name)!;
+                Assert.Equal(225u, retried.Experience);
+                Assert.Equal(startWeapon.Type, retried.StartWeapon!.Type);
+                Assert.Equal(11u, retried.Inventories[0][0].Id);
+
+                // Inventory and XP writes after a pending full change must keep the full change.
+                CharacterSaves.SetSkillBar(name, 1, "Action/Move");
+                CharacterSaves.SetInventories(name, pinned.Inventories, startWeapon: null);
+                CharacterSaves.SetExperience(name, 250);
             }
             finally { Saves.UnpinAndFlushSession(name, account, null); }
             var flushed = CharacterSaves.Load(name)!;
-            Assert.Equal(225u, flushed.Experience);
+            Assert.Equal(250u, flushed.Experience);
+            Assert.Equal("Action/Move", flushed.SkillBar![1]);
+            Assert.Null(flushed.StartWeapon);
             Assert.Single(flushed.Inventories[0]);
             Assert.Equal(11u, flushed.Inventories[0][0].Id);
         }

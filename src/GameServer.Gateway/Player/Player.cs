@@ -706,6 +706,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int WitherShownStacks;
     public double WitherShownUntil;
     public ushort WitherBuff;
+    // Live impale debuff presentation state (BuffDefinitions row 1217); stacks stay in Impale for Call of Steel.
+    public int ImpaleShownStacks;
+    public double ImpaleShownUntil = double.NegativeInfinity;
+    public ushort ImpaleBuff;
     // By (the player's PeerId, the aura's BuffDefinitions row): each client's buff instance of each player's enemy aura.
     public readonly Dictionary<(uint Peer, ushort Definition), ushort> PlayerAuras = [];
     public (int All, int Elemental, int Physical) TakenFromPlayer;

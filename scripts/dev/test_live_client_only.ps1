@@ -5,7 +5,7 @@ $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile(
     (Join-Path $PSScriptRoot 'live.ps1'), [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ($parseErrors | Out-String) }
-foreach ($name in @('Need', 'Read-Conf', 'Get-Stack', 'Get-SessionName', 'Test-Here', 'Get-OwnClients', 'Get-OwnServers', 'Select-LocalGateway',
+foreach ($name in @('Need', 'Read-Conf', 'Get-Stack', 'Get-SessionName', 'Test-Here', 'Test-ServerHere', 'Get-OwnClients', 'Get-OwnServers', 'Select-LocalGateway',
         'Get-OwnLaunchers', 'Get-RenamedClientIds', 'Get-GlobalSlotHolders', 'Assert-GlobalSlot', 'Start-SessionLauncher',
         'Read-PortBase', 'Find-FreePortBase', 'Get-AgentStack')) {
     $definition = $ast.Find({ param($node)
@@ -53,6 +53,7 @@ function Get-NetTCPConnection {
     $script:checkedPorts += $LocalPort
     if ($LocalPort -ne $script:missingPort) { [pscustomobject]@{ LocalPort = $LocalPort } }
 }
+function Test-LocalPort([int]$port) { $false }
 function dotnet {
     $script:gatewayArgs = @($args)
     if ($args -contains '--login') { $script:events.Add('gateway-write'); $global:LASTEXITCODE = $script:gatewayExit; return }
@@ -218,11 +219,61 @@ try {
         # a worktree nested in this checkout is another checkout
         (P 60 1 'cmd.exe' "cmd.exe /c dotnet src\GameServer.Auth\bin\Debug\net10.0\GameServer.Auth.dll serve 1>`"$repo\.claude\worktrees\x\logs\live-auth.log`"")
         (P 61 60 'dotnet.exe' 'dotnet  src\GameServer.Auth\bin\Debug\net10.0\GameServer.Auth.dll serve')
+        # another checkout's older server whose exited launcher PID was reused by a newer process here (e.g. live.ps1 -Stop)
+        (P 65 1 'powershell.exe' "powershell -File $repo\scripts\dev\live.ps1 -Stop")
+        (P 6 65 'dotnet.exe' "dotnet src\GameServer.Gateway\bin\Release\net10.0\GameServer.Gateway.dll --log `"$repo-b\logs\live-gateway.log`"")
+        (P 7 6 'GameServer.Gateway.exe' "`"$repo-b\src\GameServer.Gateway\bin\Release\net10.0\GameServer.Gateway.exe`"" "$repo-b\src\GameServer.Gateway\bin\Release\net10.0\GameServer.Gateway.exe")
     )
     $own = @(Get-OwnServers 'Auth', 'Gateway' | ForEach-Object { $_.ProcessId } | Sort-Object)
     Assert (($own -join ',') -eq '10,11,20,21,22,23,24') "own servers: $($own -join ',')"
     $own = @(Get-OwnServers 'Auth' | ForEach-Object { $_.ProcessId } | Sort-Object)
     Assert (($own -join ',') -eq '10,11') "own Auth only: $($own -join ',')"
+
+    # Parent age and absolute server paths each decide ownership independently.
+    $launcher = P 65 1 'powershell.exe' "powershell -File `"$repo\scripts\dev\live.ps1`""
+    foreach ($line in 'C:\dotnet\dotnet.exe src\GameServer.Gateway\GameServer.Gateway.dll',
+        'cmd.exe /c dotnet src\GameServer.Gateway\GameServer.Gateway.dll', 'dotnet ./src/GameServer.Gateway/GameServer.Gateway.dll') {
+        $name = if ($line.StartsWith('cmd.exe')) { 'cmd.exe' } else { 'dotnet.exe' }
+        $script:processes = @($launcher, (P 70 65 $name $line), (P 6 65 $name $line))
+        Assert ((@(Get-OwnServers 'Gateway').ProcessId -join ',') -eq '70') "only the newer relative-path server belongs here: $line"
+    }
+    foreach ($line in 'dotnet "C:\Other Checkout\src\GameServer.Gateway\GameServer.Gateway.dll"',
+        'dotnet "\\store\Other Checkout\src\GameServer.Gateway\GameServer.Gateway.dll"') {
+        $script:processes = @($launcher, (P 70 65 'dotnet.exe' $line))
+        Assert (@(Get-OwnServers 'Gateway').Count -eq 0) "an explicit foreign server cannot inherit ownership: $line"
+    }
+    $localDll = $repo.Replace('\', '/') + '/src/GameServer.Gateway/GameServer.Gateway.dll'
+    $script:processes = @((P 70 1 'dotnet.exe' "dotnet `"$localDll`""))
+    Assert ((@(Get-OwnServers 'Gateway').ProcessId -join ',') -eq '70') 'a local absolute path can use forward slashes'
+    $linuxChild = P 70 65 'dotnet.exe' '/usr/bin/dotnet /Other Checkout/src/GameServer.Gateway/GameServer.Gateway.dll'
+    $linuxChild | Add-Member ArgumentList @('/usr/bin/dotnet', '/Other Checkout/src/GameServer.Gateway/GameServer.Gateway.dll')
+    $script:processes = @($launcher, $linuxChild)
+    Assert (@(Get-OwnServers 'Gateway').Count -eq 0) 'Linux preserves spaces within an absolute server argument'
+
+    # A restart also checks listeners left on the requested ports after server discovery.
+    & {
+        $loop = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst] -and
+            $n.Variable.VariablePath.UserPath -eq 'port' -and $n.Extent.Text -like '*OwningProcess*Stop-Process*' }, $false)
+        Assert ($null -ne $loop) 'missing restart listener loop'
+        $restart = [scriptblock]::Create($loop.Extent.Text)
+        $ports = @{ Gateway = @(6112) }
+        $servers = @('Gateway')
+        function Get-NetTCPConnection { [pscustomobject]@{ OwningProcess = $listener.ProcessId } }
+        function Get-CimInstance($className, $Filter) {
+            if ($Filter -eq "ProcessId = $($listener.ProcessId)") { $listener } else { $launcher }
+        }
+        $stops = [System.Collections.Generic.List[int]]::new()
+        function Stop-Process([int]$Id, [switch]$Force) { $stops.Add($Id) }
+        $relative = 'dotnet src\GameServer.Gateway\GameServer.Gateway.dll'
+        foreach ($listener in (P 6 65 'dotnet.exe' $relative), (P 70 65 'dotnet.exe' "dotnet $repo-b\src\GameServer.Gateway\GameServer.Gateway.dll")) {
+            $message = $null
+            try { & $restart } catch { $message = $_.Exception.Message }
+            Assert ($message -like '*not this checkout*' -and $stops.Count -eq 0) 'restart must report a foreign listener and leave it running'
+        }
+        $listener = P 70 65 'dotnet.exe' $relative
+        & $restart
+        Assert (($stops -join ',') -eq '70') 'restart can still stop a local relative-path listener'
+    }
 
     # Session clients start through nullifier.py; its record names the launcher by PID, start time and command line.
     Remove-Item (Join-Path $clients '*.json') -ErrorAction SilentlyContinue

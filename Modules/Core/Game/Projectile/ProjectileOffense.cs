@@ -71,8 +71,36 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal Game.ElectrocutionSpec? Electrocution { get; init; }
     internal Game.VenomGyreCapture? VenomGyre { get; init; }
     internal Game.FusilladeCast? Fusillade { get; init; }
-    public ImpaleStats.Settings? ImpaleSettings { get; init; }
-    public ImpaleStats.Settings? CriticalImpaleSettings { get; init; }
+    // Only the base settings can differ on a critical hit. Keep the two optional values and their
+    // shared mastery percentages inline so copying a shot never allocates a separate Impale profile.
+    readonly ImpaleStats.Settings impaleSettings, criticalImpaleSettings;
+    readonly bool hasImpaleSettings, hasCriticalImpaleSettings;
+    public ImpaleStats.Settings? ImpaleSettings
+    {
+        get => hasImpaleSettings ? impaleSettings : null;
+        init { impaleSettings = value.GetValueOrDefault(); hasImpaleSettings = value.HasValue; }
+    }
+    public ImpaleStats.Settings? CriticalImpaleSettings
+    {
+        get => hasCriticalImpaleSettings ? criticalImpaleSettings : null;
+        init { criticalImpaleSettings = value.GetValueOrDefault(); hasCriticalImpaleSettings = value.HasValue; }
+    }
+    internal readonly struct ImpaleModifiers(Game.ImpaleRules rules)
+    {
+        readonly int nonImpaledEffect = rules.NonImpaledEffectPercent;
+        // WeaponImpaleRules caps all five percentages at 100.
+        readonly byte consumeAll = (byte)rules.ConsumeAllChance;
+        readonly byte doNotConsume = (byte)rules.DoNotConsumeHitChance;
+        readonly byte additional = (byte)rules.AdditionalImpaleChance;
+        readonly byte ignore = (byte)rules.IgnorePhysReductionChance;
+        readonly byte overwhelm = (byte)rules.OverwhelmPhysReductionPct;
+        internal Game.ImpaleRules WithBase(ImpaleStats.Settings settings) =>
+            new(settings, nonImpaledEffect, consumeAll, doNotConsume, additional, ignore, overwhelm);
+    }
+    internal ImpaleModifiers ImpaleMasteries { get; init; }
+    internal Game.ImpaleRules ImpaleFor(bool critical) =>
+        ImpaleMasteries.WithBase(critical && hasCriticalImpaleSettings ? criticalImpaleSettings
+            : hasImpaleSettings ? impaleSettings : new(ImpaleChance));
     public AttackAccuracyProfile? AccuracyProfile { get; init; }
     public SkillCriticalRoll? CriticalRoll { get; init; }
     /// <summary>Released by the player's own totem: its kills are the player's own device's (OwnedKills).</summary>

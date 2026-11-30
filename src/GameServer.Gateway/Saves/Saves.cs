@@ -19,9 +19,13 @@ public static class Saves
     // Active area sessions keep their character save and stash in memory (ref-counted per key, guarded by Db's lock)
     // and flush dirty entries atomically to SQLite only when leaving the area, exiting, disconnecting, or shutting down.
     static readonly Dictionary<string, int> _pinnedCharacters = new(StringComparer.Ordinal);
-    static readonly Dictionary<string, (CharacterSaves.Save? Save, bool Dirty)> _characters = new(StringComparer.Ordinal);
+    enum CharacterWrite { None, Experience, Inventories, Full }
+    readonly record struct CachedCharacter(CharacterSaves.Save? Save, CharacterWrite Write = CharacterWrite.None, uint? UnsavedExperience = null);
+    static readonly Dictionary<string, CachedCharacter> _characters = new(StringComparer.Ordinal);
     static readonly Dictionary<string, int> _pinnedStashes = new(StringComparer.Ordinal);
-    static readonly Dictionary<string, (AccountStash.Save? Header, bool Dirty)> _stashes = new(StringComparer.Ordinal);
+    enum StashWrite { None, Gold, Full }
+    readonly record struct CachedStash(AccountStash.Save? Header, StashWrite Write = StashWrite.None, AccountStash? Source = null);
+    static readonly Dictionary<string, CachedStash> _stashes = new(StringComparer.Ordinal);
     static readonly Dictionary<(string Account, int Tab), (List<CharacterSaves.SavedPlacement>? Items, bool Dirty)> _stashTabs = [];
 
     public static bool IsOpen => _db is not null;
@@ -97,7 +101,7 @@ public static class Saves
                     if (c <= 1)
                     {
                         _pinnedCharacters.Remove(character);
-                        if (_characters.TryGetValue(character, out var entry) && !entry.Dirty) _characters.Remove(character);
+                        if (_characters.TryGetValue(character, out var entry) && entry.Write == CharacterWrite.None) _characters.Remove(character);
                     }
                     else _pinnedCharacters[character] = c - 1;
                 }
@@ -107,7 +111,7 @@ public static class Saves
                     if (s <= 1)
                     {
                         _pinnedStashes.Remove(key);
-                        if (_stashes.TryGetValue(key, out var st) && !st.Dirty) _stashes.Remove(key);
+                        if (_stashes.TryGetValue(key, out var st) && st.Write == StashWrite.None) _stashes.Remove(key);
                         foreach (var tabKey in _stashTabs.Keys.Where(k => k.Account == key).ToList())
                             if (!_stashTabs[tabKey].Dirty) _stashTabs.Remove(tabKey);
                     }
@@ -133,19 +137,28 @@ public static class Saves
 
     static void FlushCharacterLocked(SaveDatabase db, string character)
     {
-        if (!_characters.TryGetValue(character, out var entry) || !entry.Dirty || entry.Save is null) return;
-        SaveRows.WriteCharacter(db, character, entry.Save);
+        if (!_characters.TryGetValue(character, out var entry) || entry.Write == CharacterWrite.None || entry.Save is null) return;
+        bool updated = entry.Write switch
+        {
+            CharacterWrite.Inventories when entry.Save.Inventories is { } inventories =>
+                SaveRows.WriteCharacterInventories(db, character, inventories, entry.Save.StartWeapon, entry.UnsavedExperience),
+            CharacterWrite.Experience when entry.UnsavedExperience is { } xp => SaveRows.WriteCharacterExperience(db, character, xp),
+            _ => false,
+        };
+        // A full change or a missing save row needs the complete cached character.
+        if (!updated) SaveRows.WriteCharacter(db, character, entry.Save);
         db.OnRollback(() => _characters[character] = entry);
-        _characters[character] = (entry.Save, false);
+        _characters[character] = new(entry.Save);
     }
 
     static void FlushStashLocked(SaveDatabase db, string account)
     {
-        if (_stashes.TryGetValue(account, out var header) && header.Dirty && header.Header is not null)
+        if (_stashes.TryGetValue(account, out var header) && header.Write != StashWrite.None && header.Header is not null)
         {
-            SaveRows.WriteStash(db, account, header.Header);
+            if (header.Write != StashWrite.Gold || !SaveRows.WriteStashGold(db, account, header.Header.Gold))
+                SaveRows.WriteStash(db, account, header.Header);
             db.OnRollback(() => _stashes[account] = header);
-            _stashes[account] = (header.Header, false);
+            _stashes[account] = header with { Write = StashWrite.None };
         }
         foreach (var tabKey in _stashTabs.Keys.Where(k => k.Account == account).OrderBy(k => k.Tab).ToList())
         {
@@ -198,7 +211,7 @@ public static class Saves
                 if (_characters.TryGetValue(character, out var cached)) return cached.Save;
                 _characterReads++;
                 var loaded = SaveRows.LoadCharacter(db, character);
-                _characters[character] = (loaded, false);
+                _characters[character] = new(loaded);
                 return loaded;
             }
             _characterReads++;
@@ -243,7 +256,7 @@ public static class Saves
             bool had = _characters.TryGetValue(character, out var prev);
             if (db.InAtomic)
                 db.OnRollback(() => { if (had) _characters[character] = prev; else _characters.Remove(character); });
-            _characters[character] = (save, true);
+            _characters[character] = new(save, CharacterWrite.Full);
             return true;
         });
         if (!cached) SaveRows.WriteCharacter(db, character, save);
@@ -261,17 +274,18 @@ public static class Saves
             var current = had ? prev.Save : LoadPinnedCharacterLocked(db, character);
             if (current is null)
             {
-                if (!had) _characters[character] = (null, false);
+                if (!had) _characters[character] = default;
                 return false;
             }
             if (db.InAtomic)
                 db.OnRollback(() => { if (had) _characters[character] = prev; else _characters.Remove(character); });
-            _characters[character] = (current with
+            var write = prev.Write == CharacterWrite.Full ? CharacterWrite.Full : CharacterWrite.Inventories;
+            _characters[character] = new(current with
             {
                 Inventories = inventories,
                 StartWeapon = startWeapon,
                 Experience = unsavedExperience ?? current.Experience,
-            }, true);
+            }, write, unsavedExperience ?? prev.UnsavedExperience);
             return true;
         });
         return cached ?? SaveRows.WriteCharacterInventories(db, character, inventories, startWeapon, unsavedExperience);
@@ -286,12 +300,13 @@ public static class Saves
             var current = had ? prev.Save : LoadPinnedCharacterLocked(db, character);
             if (current is null)
             {
-                if (!had) _characters[character] = (null, false);
+                if (!had) _characters[character] = default;
                 return false;
             }
             if (db.InAtomic)
                 db.OnRollback(() => { if (had) _characters[character] = prev; else _characters.Remove(character); });
-            _characters[character] = (current with { Experience = experience }, true);
+            var write = prev.Write == CharacterWrite.None ? CharacterWrite.Experience : prev.Write;
+            _characters[character] = new(current with { Experience = experience }, write, experience);
             return true;
         }
         if (!SaveRows.CharacterExperience(db, character).Saved) return false;
@@ -315,14 +330,16 @@ public static class Saves
             {
                 if (_stashes.TryGetValue(account, out var cached)) return cached.Header;
                 var loaded = SaveRows.LoadStash(db, account);
-                _stashes[account] = (loaded, false);
+                _stashes[account] = new(loaded);
                 return loaded;
             }
             return SaveRows.LoadStash(db, account);
         });
     });
 
-    public static void PutStash(string account, AccountStash.Save header)
+    public static void PutStash(string account, AccountStash.Save header) => PutStash(account, header, null);
+
+    internal static void PutStash(string account, AccountStash.Save header, AccountStash? source)
     {
         if (FailWrite?.Invoke(account) == true) throw new IOException($"save of {account}'s stash failed (test)");
         var db = Db;
@@ -332,10 +349,23 @@ public static class Saves
             bool had = _stashes.TryGetValue(account, out var prev);
             if (db.InAtomic)
                 db.OnRollback(() => { if (had) _stashes[account] = prev; else _stashes.Remove(account); });
-            _stashes[account] = (header, true);
+            _stashes[account] = new(header, StashWrite.Full, source);
             return true;
         });
         if (!cached) SaveRows.WriteStash(db, account, header);
+    }
+
+    // AccountStash holds the transaction and its own lock. The first write from a new or reloaded
+    // stash supplies its complete header, including any repairs it made while loading an older save.
+    internal static bool TryPutPinnedStashGold(string account, AccountStash source, uint gold, uint nextItemId)
+    {
+        if (FailWrite is not null || !_pinnedStashes.ContainsKey(account) ||
+            !_stashes.TryGetValue(account, out var prev) || prev.Source != source ||
+            prev.Header is null || prev.Header.NextItemId != nextItemId) return false;
+        Db.OnRollback(() => _stashes[account] = prev);
+        var write = prev.Write == StashWrite.Full ? StashWrite.Full : StashWrite.Gold;
+        _stashes[account] = new(prev.Header with { Gold = gold }, write, source);
+        return true;
     }
 
     /// <summary>One stash tab's items, or null when the stash has none saved.</summary>
