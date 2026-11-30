@@ -34,7 +34,7 @@ public static partial class Game
         }
 
         Grant(player, player.Walk.Position(now), now);
-        foreach (var recipient in player.Instance.PlayersExcept(player.Id))
+        foreach (var recipient in player.Instance?.PlayersExcept(player.Id) ?? [])
             if (!recipient.Closed && !recipient.LeavingArea
                 && !ReferenceEquals(player, recipient) && ReferenceEquals(player.Instance, recipient.Instance))
                 Grant(recipient, recipient.Walk.Position(AreaTime(recipient)), AreaTime(recipient));
@@ -52,7 +52,7 @@ public static partial class Game
 
     static bool HasNearbyChargeRecipients(Player player) =>
         HasLivingFighter(player.Golems.All) || HasLivingFighter(player.Summons.Fighters)
-        || HasLivingFighter(player.Reservations.Fighters) || player.Instance.PlayersExcept(player.Id).Length > 0;
+        || HasLivingFighter(player.Reservations.Fighters) || player.Instance?.PlayersExcept(player.Id) is { Length: > 0 };
 
     static void PlayerGrantsNearbyChargesLocked(Player player, bool kill, double now)
     {
