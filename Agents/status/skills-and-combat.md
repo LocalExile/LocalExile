@@ -151,6 +151,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   paid by other triggers. The helmet's own spells cannot start another batch.
 - Squirming Terror rolls for its socketed spell on a credited kill. The spell pays its cost and uses a 500 ms trigger cooldown.
 - The Poet's Pen rotates through that hand's socketed spells at the end of its attack, with a 250 ms trigger cooldown.
+- Asenath's Mark and Chant rotate through the helmet's socketed spells on the owner's bow attack, with a 300 ms trigger cooldown.
 - Mark Mastery blinds around the live marked enemy in offline tests, using the server's 35-cell nearby blind reach.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.

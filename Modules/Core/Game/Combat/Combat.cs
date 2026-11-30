@@ -2059,7 +2059,7 @@ public static partial class Game
             if (spell && cooldownUse?.Instant != true && !SkillsFor(player).IsInstant(gem.Effect)
                 && !IsTotemSkill(player, skillId))
                 RecordNonInstantSpellUseLocked(player, gem.Effect, AreaTime(player));
-            NoteGemAttackUse(player, skillId, gem.Effect);
+            NoteGemAttackUse(player, skillId, gem.Effect, to);
             if (!vaalCast && !IsTotemSkill(player, skillId) && IsTawhoaEligibleSkill(player, gem.Effect))
                 using (ProjectileMutation(player, advance: false))
                     TryTriggerTawhoasChosenLocked(player, skillId, from, to, targetId, ProjectileWorldTime(player));

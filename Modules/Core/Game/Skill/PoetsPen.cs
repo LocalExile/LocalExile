@@ -45,7 +45,7 @@ public static partial class Game
         {
             if (!session.Active || !CurrentGameWork || player.Paused || player.PendingTransfer is not null
                 || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
-            ReleasePoetsPen(player, session, host.Id, spells, aim);
+            ReleaseRotatingStoredItemSpell(player, session, host.Id, spells, PoetsPenFamily, aim);
         });
         PoetsPenAttacks.AddOrUpdate(player, source);
         return () =>
@@ -59,23 +59,5 @@ public static partial class Game
                     source.Complete();
             });
         };
-    }
-
-    static void ReleasePoetsPen(Player player, ProjectileSession session, uint host,
-        SocketedItemTriggerSpell[] spells, (int X, int Y) aim)
-    {
-        var linkSpells = spells.Select(source => source.Spell).ToArray();
-        var rotation = LinkedTriggersOf(player).Rotation;
-        var key = (host, -1, PoetsPenFamily);
-        int next = rotation.TryGetValue(key, out var previous) && previous.Spells is { } before
-            && SameLinkedSpells(before, linkSpells) ? previous.Next : 0;
-        for (int i = 0; i < spells.Length; i++)
-        {
-            int index = (next + i) % spells.Length;
-            if (!TryReleaseStoredItemSpell(player, session, spells[index], aim, PoetsPenFamily + " cost")) continue;
-            rotation[key] = (linkSpells, (index + 1) % spells.Length);
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
-            return;
-        }
     }
 }

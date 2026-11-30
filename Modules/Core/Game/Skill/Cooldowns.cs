@@ -139,7 +139,7 @@ public static partial class Game
         }
         int minimumUses = 0;
         if ((BowKillSupport(supported) ?? KitavaCostSupport(supported) ?? SocketedKillSupport(supported)
-                ?? PoetsPenSupport(supported)) is { } wornTrigger)
+                ?? PoetsPenSupport(supported) ?? AsenathSupport(supported)) is { } wornTrigger)
         {
             int triggerCooldown = skills.CooldownMs(wornTrigger.Gem.Effect, wornTrigger.Gem.Level);
             addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - skills.CooldownMs(effect, supported.Level));

@@ -180,6 +180,26 @@ public static partial class Game
         return true;
     }
 
+    static void ReleaseRotatingStoredItemSpell(Player player, ProjectileSession session, uint host,
+        SocketedItemTriggerSpell[] spells, string family, (int X, int Y) aim)
+    {
+        if (!session.Active) return;
+        var linked = spells.Select(source => source.Spell).ToArray();
+        var rotation = LinkedTriggersOf(player).Rotation;
+        var key = (host, -1, family);
+        int next = rotation.TryGetValue(key, out var previous) && previous.Spells is { } before
+            && SameLinkedSpells(before, linked) ? previous.Next : 0;
+        string label = family + " cost";
+        for (int i = 0; i < spells.Length; i++)
+        {
+            int index = (next + i) % spells.Length;
+            if (!TryReleaseStoredItemSpell(player, session, spells[index], aim, label)) continue;
+            rotation[key] = (linked, (index + 1) % spells.Length);
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
+            return;
+        }
+    }
+
     // Called only after attack accuracy, block and critical confirmation, as ReleaseCriticalTrigger is.
     public static bool ReleaseItemCriticalTrigger(Player player, ProjectileSession session, LinkedTriggerSource[]? sources,
         bool critical, bool hostile, (int X, int Y) aim, double at)
