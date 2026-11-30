@@ -36,7 +36,9 @@ public static class DeliriumScarabs
     public static bool Eligible(ushort area, IReadOnlyDictionary<uint, int> stats)
     {
         int S(uint stat) => stats.GetValueOrDefault(stat);
-        return MapDevices.IsMapArea(area) && S(Stat.MapNukeEverything) == 0 && S(Stat.IsBlightedMap) == 0
+        return MapDevices.IsMapArea(area) && !MapDevices.IsUniqueMapArea(area)
+            && S(Stat.MapRarity) != (int)ItemRarity.Unique
+            && S(Stat.MapNukeEverything) == 0 && S(Stat.IsBlightedMap) == 0
             && S(Stat.GoAwayOtherLeagues) == 0 && S(Stat.AtlasKeystoneNoExtraContent) == 0
             && (S(Stat.MapDisableLeagues) & (1 << LeagueChances.Delirium)) == 0;
     }

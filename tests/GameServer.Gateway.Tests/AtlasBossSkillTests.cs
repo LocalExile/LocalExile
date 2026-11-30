@@ -138,5 +138,31 @@ public class AtlasBossSkillTests
         Assert.NotNull(Game.MavenNucleus.Shot(skills, 6039)); // HydraBarrage
         Assert.NotNull(Game.MavenNucleus.Shot(skills, 9344)); // AtlasExilesEyrieIceShardProjectile
         Assert.NotNull(Game.MavenNucleus.Shot(skills, 1822)); // AtlasBasiliskDualProjectile
+
+        // Infinite Hunger's LifePhaseGate ([66, 33]) clamps a lethal first hit at 66%, then 33%, then allows 0%.
+        var gate = new LifePhaseGate([66, 33]);
+        Assert.Equal(660u, gate.Damage(1000, 1000, 999_999));
+        Assert.True(gate.Begin(660, 1000));
+        gate.Finish();
+        Assert.Equal(330u, gate.Damage(660, 1000, 999_999));
+        Assert.True(gate.Begin(330, 1000));
+        gate.Finish();
+        Assert.Equal(0u, gate.Damage(330, 1000, 999_999));
+
+        // Eldritch boss phase/drown/portal arts avoid fullscreen FmtParent shaders.
+        string[] elderArts =
+        [
+            InfiniteHungerFight.EscapePortalArt,
+            InfiniteHungerFight.ShieldPhaseArt,
+            InfiniteHungerFight.ShieldPhaseOffArt,
+            EaterOfWorldsFight.DrownArt,
+        ];
+        Assert.All(elderArts, art =>
+        {
+            Assert.DoesNotContain("doom_fadeout.ao", art, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("doom_fadein.ao", art, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("doom_transition.ao", art, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("drown.ao", art, StringComparison.OrdinalIgnoreCase);
+        });
     }
 }

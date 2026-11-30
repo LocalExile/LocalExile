@@ -283,4 +283,94 @@ public sealed class BatchEndgameAtlasDelveHudTests
             Game.ResetAchievementCache();
         }
     }
+
+    [Fact]
+    public async Task Atlas_voidstones_and_unlocks_are_shared_across_account_and_league()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"atlas-shared-{Guid.NewGuid():N}.db");
+        Saves.Open(dbPath);
+        string account = "void-acct-" + Guid.NewGuid().ToString("N")[..8];
+        string charA = "AtlasA" + Guid.NewGuid().ToString("N")[..6];
+        string charB = "AtlasB" + Guid.NewGuid().ToString("N")[..6];
+        string charC = "AtlasC" + Guid.NewGuid().ToString("N")[..6];
+        try
+        {
+            using var host = new ModHost("Modules", _ => { }, modules: true) { Wanted = () => new HashSet<string>(["Game", "Atlas"]) };
+            host.Start(watch: false);
+            using var fixture = new TriggeredSummonTests.Fixture();
+            var std = new LeagueRuntime(new League("Standard", "Standard", false, false), new HashSet<string>(["Game", "Atlas"]));
+            var other = new LeagueRuntime(new League("Other", "Other", false, false), new HashSet<string>(["Game", "Atlas"]));
+
+            Player MakePlayer(string name, string leagueName, LeagueRuntime league, List<byte[]> outbox)
+            {
+                var p = new Player(fixture.Player.Layout, 1, 1)
+                {
+                    Character = { Account = account, Name = name, League = leagueName },
+                    Instance = new(),
+                    PlayerLife = 1000,
+                    Connection =
+                    {
+                        PlayerSent = true,
+                        Session = new(name, fixture.Stream, new ConnectionCiphers(new byte[64], false)),
+                        Outbox = (bytes, _) => { outbox.Add([.. bytes]); return Task.CompletedTask; },
+                    },
+                    LeagueModule = league,
+                };
+                p.Clock.Start();
+                return p;
+            }
+
+            List<byte[]> outA = [], outB = [], outC = [];
+            var playerA = MakePlayer(charA, "Standard", std, outA);
+            var playerB = MakePlayer(charB, "Standard", std, outB);
+            var playerC = MakePlayer(charC, "Other", other, outC);
+
+            var mavenStone = MapBossFights.Current.Stones[0];
+            var elderStone = MapBossFights.Current.Stones[1];
+            var bagStone = Game.ItemsOf(playerA).Add(PlayerInventories.MainInventory, 0, 0,
+                ItemCatalog.Create(Program.Items.ById(mavenStone.ItemId)!));
+            // Simulate legacy per-character row-39 Voidstone on Char A as well.
+            Game.ItemsOf(playerA).Add(PlayerInventories.AtlasUpgrades, (byte)elderStone.Slot, 0,
+                ItemCatalog.Create(Program.Items.ById(elderStone.ItemId)!));
+
+            Assert.True(await AtlasFeature.SocketVoidstone(playerA, bagStone.Id));
+            Assert.Empty(Game.ItemsOf(playerA).Items(PlayerInventories.AtlasUpgrades));
+
+            // Char B sees both shared stones on enter, gets transient slot unlock flags, and can unsocket into own bag.
+            var slotsB = AtlasFeature.SlotsOf(Program.PlayerOf(playerB));
+            Assert.Equal([mavenStone.Slot, elderStone.Slot], slotsB.OrderBy(s => s).ToArray());
+            Assert.Single(AtlasFeature.VoidstoneEnterMessages(playerB));
+            Assert.Contains(mavenStone.Flag, AtlasFeature.VoidstoneAreaQuestFlags(playerB));
+            Assert.Equal(AtlasProgress.VoidstoneMask(slotsB), AtlasFeature.MaskOf(Program.PlayerOf(playerB)));
+
+            var sharedMaven = MapBossFights.VoidstoneItems(Game.ItemsOf(playerB), Game.PersonalStashOf(playerB), Program.Items)
+                .Single(i => i.X == mavenStone.Slot);
+            Assert.True(await AtlasFeature.SocketVoidstone(playerB, sharedMaven.Id));
+            Assert.Contains(Game.ItemsOf(playerB).Items(PlayerInventories.MainInventory), i => i.Id == sharedMaven.Id);
+            Assert.Single(AtlasFeature.SlotsOf(Program.PlayerOf(playerA)));
+
+            // Shared multi-boss unlock tracking across characters in the same account+league.
+            Assert.Null(MapBossFights.Current.Unlock(Game.PersonalStashOf(playerA), "Metadata/Monsters/AtlasBosses/TheShaperBoss", charA));
+            Assert.NotNull(MapBossFights.Current.Unlock(Game.PersonalStashOf(playerB), "Metadata/Monsters/AtlasBosses/TheElder/TheElder", charB));
+
+            // Legacy per-character unlock flags migrate once and do not resurrect after being cleared.
+            string legacySolo = "AtlasSolo" + Guid.NewGuid().ToString("N")[..6];
+            CharacterSaves.ChangeModuleData(legacySolo, "voidstones", _ => "0");
+            Assert.Contains(0, MapBossFights.Socketed(Game.PersonalStashOf(playerA), legacySolo));
+            Assert.True(MapBossFights.Current.SetSocketed(Game.PersonalStashOf(playerA), 0, false, legacySolo));
+            Assert.DoesNotContain(0, MapBossFights.Socketed(Game.PersonalStashOf(playerA), legacySolo));
+
+            // Separate league stays isolated.
+            Assert.Empty(AtlasFeature.SlotsOf(Program.PlayerOf(playerC)));
+        }
+        finally
+        {
+            PlayerInventories.Forget(charA);
+            PlayerInventories.Forget(charB);
+            PlayerInventories.Forget(charC);
+            AccountStash.Forget(AccountStash.Key(account, "Standard"));
+            AccountStash.Forget(AccountStash.Key(account, "Other"));
+            TestEnvironment.ReleaseSaves(dbPath);
+        }
+    }
 }

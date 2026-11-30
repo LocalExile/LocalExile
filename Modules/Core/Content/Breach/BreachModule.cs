@@ -88,7 +88,17 @@ public sealed class BreachModule : IModule
                 await BreachHub.SyncBodyPartQuestFlagsAsync(player);
         });
 
-        // Wombgift Locker (BrequelStorage1, row 101) validation & C→S 0x010d Ctrl+click quick-move.
+        // Wombgift Locker (BrequelStorage1, row 101): account+league shared migration, enter sync, drag/drop & 0x010d Ctrl+click.
+        GameEvents.InventorySlot.Add(id, (player, slot) =>
+        {
+            if (slot.Row == BreachLocker.LockerRow)
+                BreachLocker.EnsureMigrated(player);
+            return null;
+        });
+        GameEvents.EnterMessages.Add(id, BreachLocker.BuildEnterSyncMessages);
+        GameEvents.InventoryPick.Add(id, BreachLocker.HandlePickUpAsync);
+        GameEvents.InventoryPlace.Add(id, BreachLocker.HandlePlaceAsync);
+        GameEvents.InventoryItemAction.Add(id, BreachLocker.HandleItemActionAsync);
         GameEvents.InventoryRefusal.Add(id, BreachLocker.Refusal);
         GameEvents.Packet(InstanceBrequel.LockerMoveId).Add(id, async (player, bytes) =>
         {

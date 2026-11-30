@@ -1,5 +1,6 @@
 using System.Text.Json;
 using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// Device-recipe fights the area does not play by itself (21-hideouts.md §5). Maven invitations spawn
@@ -21,6 +22,9 @@ public sealed class MapBossFights
     public const string WalkingSirus = "Metadata/Monsters/AtlasExiles/AtlasExile5";
 
     const string StonesKey = "voidstones", PartsKey = "voidstone_parts";
+
+    /// <summary>Account+league shared backing store for <c>AtlasUpgrades1</c> (row 39, disjoint IDs from <c>0x72000000</c>).</summary>
+    public static readonly AccountSharedRow SharedVoidstones = new("atlas.voidstones.v1", 0x72000000u);
 
     public sealed record Invitation(int Slot, string Id, int ItemRow, int Count, IReadOnlyList<string> Bosses)
     {
@@ -133,8 +137,18 @@ public sealed class MapBossFights
     public static IReadOnlySet<int> Socketed(string? character) =>
         ParseSlots(character is null ? null : CharacterSaves.ModuleData(character, StonesKey));
 
+    /// <summary>Account+league shared socketed Voidstone slot set (auto-migrating any legacy per-character unlock flags).</summary>
+    public static IReadOnlySet<int> Socketed(AccountStash stash, string? legacyCharacter = null)
+    {
+        EnsureUnlockStateMigrated(stash, legacyCharacter);
+        return ParseSlots(stash.ModuleData(StonesKey));
+    }
+
     public Stone? StoneByItem(string itemId) =>
         _stones.FirstOrDefault(s => s.ItemId.Equals(itemId, StringComparison.Ordinal));
+
+    /// <summary>All loaded Voidstone definitions (for transient quest flag sync across alts).</summary>
+    public IReadOnlyList<Stone> Stones => _stones;
 
     /// <summary>Sockets or unsockets a Voidstone slot from the Atlas click (C→S 0xf6). False when the slot already
     /// matches <paramref name="on"/>.</summary>
@@ -144,6 +158,20 @@ public sealed class MapBossFights
         if (!(on ? have.Add(slot) : have.Remove(slot))) return false;
         CharacterSaves.ChangeModuleData(character, StonesKey, _ => string.Join(',', have.Order()));
         return true;
+    }
+
+    /// <summary>Account+league shared <see cref="SetSocketed(string, int, bool)"/>.</summary>
+    public bool SetSocketed(AccountStash stash, int slot, bool on, string? legacyCharacter = null)
+    {
+        EnsureUnlockStateMigrated(stash, legacyCharacter);
+        bool changed = false;
+        stash.ChangeModuleData(StonesKey, current =>
+        {
+            var have = ParseSlots(current);
+            changed = on ? have.Add(slot) : have.Remove(slot);
+            return changed ? string.Join(',', have.Order()) : null;
+        });
+        return changed;
     }
 
     /// <summary>Remembers a Voidstone part or sockets the slot. Returns the stone when it is newly unlocked.</summary>
@@ -160,6 +188,98 @@ public sealed class MapBossFights
         CharacterSaves.ChangeModuleData(character, StonesKey, _ =>
             string.Join(',', have.Append(ready.Slot).Order()));
         return ready;
+    }
+
+    /// <summary>Account+league shared <see cref="Unlock(string, string)"/>.</summary>
+    public Stone? Unlock(AccountStash stash, string varietyId, string? legacyCharacter = null)
+    {
+        if (!_stones.Any(s => s.Defeat.Contains(varietyId) || s.AllOf?.Contains(varietyId) == true)) return null;
+        EnsureUnlockStateMigrated(stash, legacyCharacter);
+        Stone? unlocked = null;
+        Saves.Atomically(() =>
+        {
+            var have = ParseSlots(stash.ModuleData(StonesKey));
+            var parts = ParseParts(stash.ModuleData(PartsKey));
+            var (ready, part) = Resolve(varietyId, have, parts);
+            if (part is not null)
+            {
+                stash.ChangeModuleData(PartsKey, current =>
+                {
+                    var latest = ParseParts(current);
+                    return latest.Add(part) ? string.Join(',', latest.Order(StringComparer.Ordinal)) : null;
+                });
+            }
+            if (ready is not null)
+            {
+                stash.ChangeModuleData(StonesKey, current =>
+                {
+                    var latest = ParseSlots(current);
+                    if (!latest.Add(ready.Slot)) return null;
+                    unlocked = ready;
+                    return string.Join(',', latest.Order());
+                });
+            }
+        });
+        return unlocked;
+    }
+
+    static void EnsureUnlockStateMigrated(AccountStash stash, string? legacyCharacter)
+    {
+        if (string.IsNullOrEmpty(legacyCharacter)) return;
+        string? legacyStones = CharacterSaves.ModuleData(legacyCharacter, StonesKey);
+        string? legacyParts = CharacterSaves.ModuleData(legacyCharacter, PartsKey);
+        if (string.IsNullOrWhiteSpace(legacyStones) && string.IsNullOrWhiteSpace(legacyParts)) return;
+        Saves.Atomically(() =>
+        {
+            if (!string.IsNullOrWhiteSpace(legacyStones))
+            {
+                var fromChar = ParseSlots(legacyStones);
+                if (fromChar.Count > 0)
+                {
+                    stash.ChangeModuleData(StonesKey, current =>
+                    {
+                        var merged = ParseSlots(current);
+                        int before = merged.Count;
+                        merged.UnionWith(fromChar);
+                        return merged.Count == before && !string.IsNullOrEmpty(current) ? null : string.Join(',', merged.Order());
+                    });
+                }
+                CharacterSaves.ChangeModuleData(legacyCharacter, StonesKey, _ => "");
+            }
+            if (!string.IsNullOrWhiteSpace(legacyParts))
+            {
+                var fromChar = ParseParts(legacyParts);
+                if (fromChar.Count > 0)
+                {
+                    stash.ChangeModuleData(PartsKey, current =>
+                    {
+                        var merged = ParseParts(current);
+                        int before = merged.Count;
+                        merged.UnionWith(fromChar);
+                        return merged.Count == before && !string.IsNullOrEmpty(current) ? null : string.Join(',', merged.Order(StringComparer.Ordinal));
+                    });
+                }
+                CharacterSaves.ChangeModuleData(legacyCharacter, PartsKey, _ => "");
+            }
+        });
+    }
+
+    /// <summary>Migrates any legacy per-character Voidstones in <see cref="PlayerInventories.AtlasUpgrades"/> into
+    /// <see cref="SharedVoidstones"/> if the target slot is empty.</summary>
+    public static bool EnsureVoidstonesMigrated(PlayerInventories legacy, AccountStash stash, ItemCatalog catalog) =>
+        SharedVoidstones.MigrateLegacy(legacy, PlayerInventories.AtlasUpgrades, stash, catalog, (shared, old) =>
+        {
+            var stone = catalog.ByHash(old.Item.TypeHash) is { } type ? Loaded?.StoneByItem(type.Id) : null;
+            byte slotX = (byte)(stone?.Slot ?? old.X);
+            if (slotX > 3 || shared.Any(i => i.X == slotX)) return null;
+            return (slotX, (byte)0);
+        });
+
+    /// <summary>Returns the current account+league shared Voidstone items in <c>AtlasUpgrades1</c> (row 39).</summary>
+    public static IReadOnlyList<InventoryItem> VoidstoneItems(PlayerInventories legacy, AccountStash stash, ItemCatalog catalog)
+    {
+        EnsureVoidstonesMigrated(legacy, stash, catalog);
+        return SharedVoidstones.Items(stash, catalog);
     }
 
     public static MapBossFights Load(string folder)
