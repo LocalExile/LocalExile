@@ -287,8 +287,7 @@ public static partial class Game
 
     // The walk-up's own goal, as the client's action tests it before the swing: in reach, the monster's size (StopRange - 2,
     // its ObjectSize - 1) widening it, with the line to the monster's body on the projectile grid at the order's precision.
-    // Target-life-dependent critical strike chance (Criticals6 full-life +% and Assassin low-life / not-low-life %_final)
-    // and multiplier (Assassin low-life / not-low-life +multi).
+    // Target-life-dependent critical strike chance (Criticals6 full-life +% and Assassin low-life / not-low-life %_final).
     internal static int TargetStateCriticalChance(Player player, SpawnedMonster target, int chance,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
         bool spell, bool includeFullLifeIncrease)
@@ -308,23 +307,12 @@ public static partial class Game
                 : AttackBaseCriticalStrike.IncreasedSum(weapons, Sum));
             if (baseInc > 0) scaled *= Math.Max(0, (baseInc + fullLifeInc) / (double)baseInc);
         }
-        bool lowLife = target.Life * 2 <= target.MaxLife;
+        bool lowLife = EnemyOnLowLife(target);
         long finalPct = lowLife
             ? Sum(Stat.AssassinatePassiveCriticalStrikeChanceVsEnemiesOnLowLifePlusPctFinal)
             : Sum(Stat.AssassinCriticalStrikeChancePlusPctFinalVsEnemiesNotOnLowLife);
         if (finalPct != 0) scaled *= Math.Max(0, 1 + finalPct / 100.0);
         return (int)Math.Clamp(Math.Round(scaled), 0, 10_000);
-    }
-
-    internal static int TargetStateCriticalMultiplier(SpawnedMonster target, int multiplier,
-        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats)
-    {
-        if (target.MaxLife == 0) return multiplier;
-        long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0);
-        long bonus = target.Life * 2 <= target.MaxLife
-            ? Sum(Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesOnLowLife)
-            : Sum(Stat.AssassinCriticalStrikeMultiplierPlusVsEnemiesNotOnLowLife);
-        return bonus == 0 ? multiplier : ActorScale.Saturate((long)multiplier + bonus);
     }
 
     static bool SwingInReach(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) target, double reach) =>
@@ -790,7 +778,8 @@ public static partial class Game
                 int defaultCritChance = TargetStateCriticalChance(player, m, CriticalChanceOn(player, targetId,
                     HandAttackCriticalChance(player, hand, playerStats, defaultExertedBaseCrit),
                     AttackCriticalChanceVsBlinded(player, playerStats, release: false, hand, defaultExertedBaseCrit),
-                    AttackCriticalChanceVsGround(player, playerStats, release: false, hand, defaultExertedBaseCrit)),
+                    AttackCriticalChanceVsGround(player, playerStats, release: false, hand, defaultExertedBaseCrit),
+                    applyTargetLifeFactor: false),
                     playerStats, ownPenetration, spell: false, includeFullLifeIncrease: true);
                 critical = RollCriticalStrike(player, defaultCritChance,
                         ownPenetration, skillRoll: criticalRoll)
@@ -799,9 +788,8 @@ public static partial class Game
                 if (exertedMore != 1) ownRolled = ownRolled.Scale(exertedMore);
                 long weaponMultiplier = (long)AttackCriticalMultiplier(player, playerStats)
                     + ClawDaggerCriticalBonus(weapon, playerStats, ownPenetration) + criticalRoll.AmbushCritMultiplier;
-                int sourceCriticalMultiplier = TargetStateCriticalMultiplier(m, CriticalMultiplierWithWeapon(
-                    CriticalHitMultiplier(weaponMultiplier, playerStats, ownPenetration), m, weapon.LocalSources),
-                    playerStats, ownPenetration);
+                int sourceCriticalMultiplier = CriticalMultiplierWithWeapon(
+                    CriticalHitMultiplier(weaponMultiplier, playerStats, ownPenetration), m, weapon.LocalSources);
                 double at = ProjectileWorldTime(player);
                 int criticalMultiplier = CriticalMultiplierOn(m, sourceCriticalMultiplier, at, playerStats, ownPenetration);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, at, playerStats);
@@ -815,7 +803,7 @@ public static partial class Game
                 LeechOnHitTargetLocked(player, m, MonsterTakenComponents(m, mitigated, spell: false, at, takenRules), damage,
                     HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee), targetId, critical);
                 (damage, stored, impaled) = WithImpaleHitLocked(player, m, damage, ownRolled, critical,
-                    sourceCriticalMultiplier + LifeCriticalMultiplier(m, playerStats, ownPenetration),
+                    ActorScale.Saturate((long)sourceCriticalMultiplier + LifeCriticalMultiplier(m, playerStats, ownPenetration)),
                     WeaponImpaleRules(playerStats, Stats, attack: true, ownPenetration, weapon, critical, melee: weapon.Melee), splashDamageMore);
                 if (impaled) player.RecentEvents.Record("impaled", at);
                 impaleStacks = m.Impale.Stacks;
@@ -5150,7 +5138,8 @@ public static partial class Game
                     if (!linkedSource && retainedAttack is { } source)
                     {
                         int capturedChance = TargetStateCriticalChance(player, m,
-                            CriticalChanceOn(player, id, source.CriticalChance, source.CriticalVsBlind, source.CriticalVsGround),
+                            CriticalChanceOn(player, id, source.CriticalChance, source.CriticalVsBlind, source.CriticalVsGround,
+                                applyTargetLifeFactor: false),
                             playerStats, skillStats, spell: false, includeFullLifeIncrease: true);
                         critical = RollCriticalStrike(player, capturedChance, skillStats, attack: true, skillRoll: criticalRoll, playerStats: playerStats)
                             && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
@@ -5171,7 +5160,8 @@ public static partial class Game
                                 : SupportedCriticalChanceFor(player, skillId, release: false, extraIncrease: totalCritIncrease, weaponCritical: null, extraBaseCrit: exertedCritBonus);
                         int criticalChance = CriticalChanceOn(player, id, useCriticalChance,
                             SupportedCriticalChanceVsBlinded(player, skillId, release: false, swingCritical, extraIncrease: targetExtraCrit, extraBaseCrit: exertedCritBonus),
-                            SupportedCriticalChanceVsGround(player, skillId, release: false, swingCritical, extraIncrease: targetExtraCrit, extraBaseCrit: exertedCritBonus));
+                            SupportedCriticalChanceVsGround(player, skillId, release: false, swingCritical, extraIncrease: targetExtraCrit,
+                                extraBaseCrit: exertedCritBonus, stats: playerStats), applyTargetLifeFactor: false);
                         if (flurryBonus.CriticalMore != 0)
                             criticalChance = Math.Min(10_000, (int)(criticalChance * flurryBonus.CriticalMore));
                         criticalChance = TargetStateCriticalChance(player, m, criticalChance, playerStats, skillStats, spell, includeFullLifeIncrease: false);
@@ -5181,9 +5171,9 @@ public static partial class Game
                             && (spell || GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
                     }
                     rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
-                    int sourceMultiplier = TargetStateCriticalMultiplier(m, CriticalMultiplierWithWeapon(
-                        ActorScale.Saturate((long)sweepMultiplier + (attack && retainedAttack is null ? criticalRoll.AmbushCritMultiplier : 0)), m, weaponLocal),
-                        playerStats, skillStats);
+                    int sourceMultiplier = CriticalMultiplierWithWeapon(
+                        ActorScale.Saturate((long)sweepMultiplier + (attack && retainedAttack is null ? criticalRoll.AmbushCritMultiplier : 0)),
+                        m, weaponLocal);
                     double at = ProjectileWorldTime(player);
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, at, playerStats, skillStats);
                     // Deferred manual hits use the same lifetime guard as automatic payloads. The native link
@@ -5216,7 +5206,7 @@ public static partial class Game
                     int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, at, damage, takenRules);
                     if (ownerContact) LeechOnHitTargetLocked(player, m, taken, damage, leech!, id, critical);
                     var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
-                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats),
+                        ActorScale.Saturate((long)sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats)),
                         critical ? criticalImpale : impale, more);
                     damage = impaleResult.Damage;
                     if (impaleResult.Applied && ownerContact) player.RecentEvents.Record("impaled", at);

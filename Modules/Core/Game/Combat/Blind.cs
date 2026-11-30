@@ -295,7 +295,8 @@ public static partial class Game
     // critical_strike_chance_+%_vs_blinded_enemies (PoB "against Blinded Enemies": ActorCondition enemy Blinded) is an
     // increase: a hit's chance against a Blinded target is recomputed from its base with it in the increased sum, never
     // the final chance scaled. Each site computes that second chance once (null without the stat) and picks it here.
-    public static int CriticalChanceOn(Player player, uint target, int chance, int? vsBlinded, GroundCritical? vsGround = null)
+    public static int CriticalChanceOn(Player player, uint target, int chance, int? vsBlinded,
+        GroundCritical? vsGround = null, bool applyTargetLifeFactor = true)
     {
         var m = player.Area.Monsters.GetValueOrDefault(target);
         double at = ProjectileWorldTime(player);
@@ -311,7 +312,7 @@ public static partial class Game
         if (m is not null)
         {
             chosen += (long)m.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(m, at);
-            if (vsGround is { } state && (state.MoreVsLowLife != 0 || state.MoreVsOtherLife != 0))
+            if (applyTargetLifeFactor && vsGround is { } state && (state.MoreVsLowLife != 0 || state.MoreVsOtherLife != 0))
             {
                 long more = EnemyOnLowLife(m) ? state.MoreVsLowLife : state.MoreVsOtherLife;
                 chosen = (long)(chosen * Math.Max(0d, 1 + more / 100d));
@@ -425,9 +426,9 @@ public static partial class Game
         SupportedCriticalChanceVsGround(player, skillId, release, weaponCritical, 0, extraBaseCrit: 0);
 
     static GroundCritical SupportedCriticalChanceVsGround(Player player, ushort skillId, bool release,
-        int? weaponCritical, long extraIncrease, int extraBaseCrit = 0) =>
+        int? weaponCritical, long extraIncrease, int extraBaseCrit = 0, IReadOnlyDictionary<uint, int>? stats = null) =>
         GroundCriticalWith(player, extra => SupportedCriticalChanceFor(player, skillId, release, extra + extraIncrease, weaponCritical, extraBaseCrit),
-            player.Pools.VsBlindedCriticalPct);
+            player.Pools.VsBlindedCriticalPct, stats);
 
     // damage_taken_+%_from_blinded_enemies (PoB DamageTaken INC, "from Blinded Enemies") for a Blinded monster's hits, where
     // it joins the other increased damage taken (shock), and the ticks of the ignite its hit inflicted (Advance's takenFrom).
