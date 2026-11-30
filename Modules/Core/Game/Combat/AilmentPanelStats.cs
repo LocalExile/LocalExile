@@ -47,7 +47,7 @@ public static class AilmentPanelStats
     static readonly More[] SupportMore =
     [
         new(Stat.UniqueReplicaTheStampedeTravelSocketedSkillDamagePlusPctFinal),
-        new(Stat.ActiveSkillAilmentDamagePlusPctFinal),
+        new(Stat.ActiveSkillAilmentDamagePlusPctFinal), new(Stat.UniqueRingSupportEffectDamagePlusPctFinal),
         new(Stat.DoedreAuraDamagePlusPctFinal), new(Stat.CastOnDamageTakenDamagePlusPctFinal),
         new(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal),
         new(Stat.SupportDivineCryDamagePlusPctFinal),

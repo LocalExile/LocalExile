@@ -941,6 +941,10 @@ public static partial class Game
                 && Get(Stat.SkillLifeCostPlusPctFinalWhileOnLowLife) is var lowLifeCost and not 0
                 && CriticalOnLowLife(player, stats))
                 Publish(Stat.LifeCost, LowLifeSkillCost(lifeCost, lowLifeCost));
+            // Transformer, Reciprocation and Battery Staves grant spend_energy_shield_for_costs_before_mana locally to
+            // socketed skills; network skill stats run no calculator, so publish its public virtual flag for the client.
+            if (own.GetValueOrDefault(Stat.SpendEnergyShieldForCostsBeforeMana) != 0)
+                Publish(Stat.VirtualSpendEnergyShieldForCostsBeforeMana, 1);
             // Bladefall of Trarthus' volley interval: 0 hung the client on its first use (#584).
             if (Get(Stat.BladefallBaseVolleyFrequencyMs) is int volleyMs and > 0)
                 Publish(Stat.BladefallVolleyFrequencyMs, BladefallVolleys.FrequencyMs(volleyMs,
