@@ -944,7 +944,7 @@ public static partial class DeepwaterVelka
                     cressie.LifePhases?.Finish();
                     DeepwaterBossActions.Release(player, cressie);
                 }
-                if (a.VelkaId != 0 && player.Area.Monsters.TryGetValue(a.VelkaId, out var velka) && !velka.Dead && velka.ScriptHeld)
+                if (a.VelkaId != 0 && player.Area.Monsters.TryGetValue(a.VelkaId, out var velka) && !velka.Dead && velka.EntranceGrace)
                 {
                     DeepwaterBossActions.Release(player, velka);
                     await BossStates(player, a.VelkaId, ("boss_life_bar", 1));
