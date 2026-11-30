@@ -403,12 +403,22 @@ public static partial class Game
 
     // A granted skill resolved like a gem: its own stats at the granted level and the aura markers SupportedSkillAt
     // adds. No EffectiveGemLevel or GemQualityBonus: those raise gems.
-    static SupportedGem GrantedSupportedSkill(Player player, PassiveGrantedSkills.Grant grant)
+    static SupportedGem GrantedSupportedSkill(Player player, PassiveGrantedSkills.Grant grant, ushort skillId,
+        IReadOnlyList<(byte Row, InventoryItem Item)> equipment, IReadOnlySet<uint>? inactive)
     {
         var own = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(kv => kv.Item1, kv => kv.Item2);
-        if (SkillsFor(player).IsAura(grant.Effect)) own[OwnAuraRestriction.BaseAura] = 1;
+        // Pearl of Tsoatha's "Skills granted by your Passive Tree are Supported by ..." rolls.
+        IReadOnlyList<GemSupports.Applied> supports = [];
+        var candidates = PearlSupports(player, skillId, PearlPassiveTree, equipment, inactive);
+        if (candidates.Count > 0)
+        {
+            supports = ResolveEquippedSupports(player, grant.Effect, grant.Level, [.. candidates], equipment, inactive, sourceIsGem: false);
+            ApplySupportStats(player, own, supports);
+            AddIntensityBaseStats(player, own);
+        }
+        if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row))) own[OwnAuraRestriction.BaseAura] = 1;
         own[OwnAuraRestriction.Aura] = OwnAuraRestriction.IsAura(own) ? 1 : 0;
-        return new(grant.Effect, grant.Level, 0, [], own, Granted: true);
+        return new(grant.Effect, grant.Level, 0, supports, own, Granted: true);
     }
 
     sealed class FootstepTimer { public bool Has, Running; public double Last = double.NaN; }
