@@ -98,6 +98,8 @@ public static class DawnDuskEncounters
         {
             foreach (var p in DawnFights) p.Value.Stop();
             foreach (var p in DuskFights) p.Value.Stop();
+            foreach (var (player, holder) in ColdGroundHolders)
+                _ = ReleasePlayerDebuff(player, holder);
         }
     }
 
@@ -362,14 +364,12 @@ public static class DawnDuskEncounters
             coldGround.RemoveAll(c => now >= c.Ends);
 
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == Dusk);
-            if (entry.Value is not { } boss) return;
-            bossId = entry.Key;
-
-            if (!Alive(boss))
+            if (entry.Value is not { } boss || !Alive(boss))
             {
                 if (!cleaned) await Cleanup(runner);
                 return;
             }
+            bossId = entry.Key;
 
             var pos = boss.Walk.Position(now);
             var target = NearestLivingTarget(runner, pos, now, maxRange: 135, awakeId: bossId);
@@ -584,7 +584,7 @@ public static class DawnDuskEncounters
             hits.Clear();
             await ClearColdGround(runner);
             await ClearAllEffects(runner, effects);
-            Console.WriteLine("[gateway] Dusk defeated; glaives and hazards cleared");
+            Console.WriteLine("[gateway] Dusk is no longer active; glaives and hazards cleared");
         }
     }
 }
