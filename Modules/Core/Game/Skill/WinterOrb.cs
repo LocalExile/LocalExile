@@ -66,7 +66,37 @@ static partial class Game
         public ushort PresentedBuff;
         /// <summary>The count the last 0x1c1 carried: an unchanged count sends no packet.</summary>
         public int PresentedStages = -1;
+        /// <summary>Seconds held in previous channels, used for Focused Channelling's projectile damage.</summary>
+        public double FocusHeldSeconds;
+        /// <summary>When the current channel began counting; NaN while the button is up.</summary>
+        public double FocusChannelStartedAt = double.NaN;
     }
+
+    /// <summary>
+    /// Focused Channelling's projectile damage uses the total time spent channelling this orb. The bonus
+    /// persists while the orb fires after release and resumes growing when the same orb is channelled again.
+    /// </summary>
+    internal static double WinterOrbChannelledSeconds(WinterOrbRuntime runtime, double now) =>
+        runtime.FocusHeldSeconds + (runtime.Channelling && double.IsFinite(runtime.FocusChannelStartedAt)
+            ? Math.Max(0, now - runtime.FocusChannelStartedAt) : 0);
+
+    // A release, replacement or interruption ends the hold at the action time. The old payment
+    // worker can still be asleep when the player starts another channel.
+    static void SetChannelSkill(Player player, ushort skill, double at)
+    {
+        if (player.OrbRuntime is { Channelling: true } orb && orb.SkillId != skill && double.IsFinite(orb.FocusChannelStartedAt))
+        {
+            orb.FocusHeldSeconds = WinterOrbChannelledSeconds(orb, at);
+            orb.FocusChannelStartedAt = double.NaN;
+        }
+        player.ChannelSkill = skill;
+    }
+
+    /// <summary>Focused Channelling's more damage on a volley of this orb, from the seconds channelled into it (held
+    /// after the release); <paramref name="own"/> is the supported skill's stats.</summary>
+    internal static double WinterOrbFocusedMore(WinterOrbRuntime runtime, IReadOnlyDictionary<uint, int> own, double now) =>
+        FocusedChannelMore(WinterOrbChannelledSeconds(runtime, now),
+            own.GetValueOrDefault(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
 
     static long WinterOrbOrbs;
 
@@ -146,6 +176,9 @@ static partial class Game
     {
         WinterOrbRuntime runtime;
         bool created = false;
+        double now = AreaTime(player);
+        if (player.OrbRuntime is { Channelling: false, ExpiresAt: > 0 } previous && now >= previous.ExpiresAt)
+            WinterOrbRetire(player);
         runtime = player.OrbRuntime ?? new WinterOrbRuntime();
         if (runtime.ObjectId == 0)
         {
@@ -154,13 +187,15 @@ static partial class Game
             player.OrbRuntime = runtime;
             created = true;
         }
-        double now = AreaTime(player);
         runtime.SkillId = skillId;
         runtime.Sequence = player.ChannelSkillSequence;
         runtime.Gem = gem;
         runtime.Action = action;
         runtime.ChannelGeneration = player.ChannelGeneration;
         runtime.PactDamageMore = LyciaDamageMore(player, skillId, runtime.ChannelGeneration);
+        // A repeat use while the button is still held folds the running channel in; an idle orb keeps what it holds.
+        runtime.FocusHeldSeconds = WinterOrbChannelledSeconds(runtime, now);
+        runtime.FocusChannelStartedAt = now;
         runtime.Channelling = true;
         runtime.ExpiresAt = 0;
         runtime.NextDecayAt = 0;
@@ -211,6 +246,8 @@ static partial class Game
         double now = AreaTime(player);
         double duration = WinterOrbDuration(CharacterPlayerStats(player), SupportedSkill(player, runtime.SkillId).Stats,
             runtime.Stages);
+        runtime.FocusHeldSeconds = WinterOrbChannelledSeconds(runtime, now);
+        runtime.FocusChannelStartedAt = double.NaN;
         runtime.Channelling = false;
         runtime.ExpiresAt = now + duration;
         runtime.DecaySeconds = duration / Math.Max(1, runtime.Stages);
@@ -428,7 +465,7 @@ static partial class Game
         var landings = WinterOrbVolleyLandings(from, anchor, playerStats, source.Stats);
         // One stat sheet for the whole volley: its shots leave together, so its speed cannot change between them.
         float cellsPerSecond = WinterOrbProjectileSpeed(gem.Effect, playerStats, source.Stats);
-        double damageMore = runtime.PactDamageMore;
+        double damageMore = runtime.PactDamageMore * WinterOrbFocusedMore(runtime, source.Stats, AreaTime(player));
         foreach (var landing in landings)
         {
             double seconds = WinterOrbFlightSeconds(cellsPerSecond, from, landing);

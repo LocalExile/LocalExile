@@ -78,7 +78,7 @@ public static partial class Game
                 player.HeldMove = null;
                 Interlocked.Increment(ref player.ActionCount);
                 var from = player.Walk.Order(use.X, use.Y, Math.Max(player.HitRecovery.Until, now - MonsterAiCadence.StepSeconds));
-                player.ChannelSkill = 0;
+                SetChannelSkill(player, 0, now);
                 return InstanceProtocol.ActionStarted(player.Id, from.X, from.Y, use.X, use.Y, use.SkillId, use.Slot, use.Flags);
             }
         });

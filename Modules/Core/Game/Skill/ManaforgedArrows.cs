@@ -40,7 +40,7 @@ public static partial class Game
             state.Manaforged ??= [];
             if (!state.Manaforged.TryGetValue(skill.Id, out var counter) || !SameTriggerSource(counter.Gem, gem))
                 state.Manaforged[skill.Id] = counter = new(gem);
-            bool payable = SkillCostLocked(player, skill.Id, gem.Stats, out uint manaCost, out _, out _, out _, out _);
+            bool payable = SkillCostLocked(player, skill.Id, gem, out uint manaCost, out _, out _, out _, out _, out _);
             long required = (long)manaCost * gem.Stats.GetValueOrDefault(Stat.SupportManaforgedArrowsManaCostPctThreshold) / 100 + 1;
             counter.ManaSpent = Math.Min(required, counter.ManaSpent + mana);
             if (!payable || counter.ManaSpent < required || now < state.ReadyAt.GetValueOrDefault(gem.Effect)

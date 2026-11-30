@@ -135,8 +135,15 @@ public sealed class PlayerElementalAilments
     }
     public double Magnitude(Kind kind, double now)
     {
-        lock (effects) return effects.Where(e => e.Kind == kind && e.From <= now && now < e.Until)
-            .Select(e => e.Magnitude).DefaultIfEmpty().Max();
+        lock (effects)
+        {
+            double? highest = null;
+            foreach (var effect in effects)
+                if (effect.Kind == kind && effect.From <= now && now < effect.Until
+                    && (highest is null || effect.Magnitude.CompareTo(highest.Value) > 0))
+                    highest = effect.Magnitude;
+            return highest ?? 0;
+        }
     }
     /// <summary>When the freeze on the player ends; <paramref name="now"/> without one.</summary>
     public double FreezeUntil(double now)
