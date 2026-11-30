@@ -340,7 +340,7 @@ public static partial class Game
                     EndShieldChargeIfInterrupted(player);
                     CancelMeleeRepeats(player, at);
                     action = Interlocked.Increment(ref player.ActionCount);
-                    player.ChannelSkill = 0;
+                    SetChannelSkill(player, 0, at);
                     // Late Move-cancel after a spell's contact sets Actor +0x2a0 to the remaining cast duration
                     // (0x141e947d0 -> 0x141942f00), gating subsequent non-Move actions while allowing Move.
                     if (player.LockstepCastWindow is { } cast && frameStart >= cast.Start + cast.LateFrom)
@@ -607,14 +607,14 @@ public static partial class Game
                 now = ProjectileWorldTime(player);
                 CancelMeleeRepeats(player, now);
                 action = Interlocked.Increment(ref player.ActionCount);
-                player.ChannelSkill = 0;
+                SetChannelSkill(player, 0, now);
             }, out approachTicket, reserve: false, requestedAt: now)) return;
         }
         else
         {
             CancelMeleeRepeats(player, now);
             action = Interlocked.Increment(ref player.ActionCount);
-            player.ChannelSkill = 0;
+            SetChannelSkill(player, 0, now);
         }
         var weapon = HandWeapon(player, AttackHandFor(player, skill, sequence));
         string? ordinaryProjectile = gem.Name is null ? OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) : null;
@@ -666,7 +666,7 @@ public static partial class Game
                 if (ordinaryProjectile is not null && OrdinaryRangedReleaseCurrent(player, action, epoch)
                     && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == ordinaryProjectile)
                 {
-                    player.ChannelSkill = skill;
+                    SetChannelSkill(player, skill, decided.Start);
                     player.ChannelSkillSequence = sequence;
                     NotePlayerAttack(player);
                     await LaunchOrdinaryRanged(player, aim, LockstepAttackSeconds(player, skill, sequence), action,

@@ -355,11 +355,12 @@ public static partial class Game
     // apply it once to its totals as a monster's hit does.
     public static int TakenAfterResistance(Player player, DamageType type, int resisted, int effectiveArmour,
         IReadOnlyDictionary<uint, int> stats, bool attack, bool ranged, bool spell) =>
-        TakenAfterResistance(player, type, resisted, effectiveArmour, stats, attack, ranged, spell, additionalIncreased: 0);
+        TakenAfterResistance(player, type, resisted, effectiveArmour, stats, attack, ranged, spell, additionalIncreased: 0,
+            hitMore: InfusedChannellingHitFactor(player, AreaTime(player)));
 
     static int TakenAfterResistance(Player player, DamageType type, int resisted, int effectiveArmour,
         IReadOnlyDictionary<uint, int> stats, bool attack, bool ranged, bool spell, int additionalIncreased,
-        double hitMore = 1)
+        double hitMore)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         int increased = ActorScale.Saturate((long)PlayerDamageTaken.IncreasedPct(type, melee: attack && !ranged, Get, spell: spell)

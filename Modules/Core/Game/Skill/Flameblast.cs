@@ -40,9 +40,8 @@ public static partial class Game
         lock (LevelUpdatesFor(player).Gate)
         {
             if (!FlameblastCurrent(player, channel)) return;
-            stopped = !prepaid && !PayMana(player, channel.Skill, out mana, out life, FocusedChannelCostPercent(now - channel.StartedAt,
-                channel.Source.Stats.GetValueOrDefault(Stat.SupportFocusChannelCostPlusPctFinalPerSecondChannellingUpTo100Pct)),
-                useSpell: false, triggered: true);
+            stopped = !prepaid && !PayMana(player, channel.Skill, out mana, out life, 100,
+                useSpell: false, triggered: true, channelSeconds: now - channel.StartedAt);
             if (stopped)
             {
                 ReleaseFlameblastLocked(player, now, lycia);

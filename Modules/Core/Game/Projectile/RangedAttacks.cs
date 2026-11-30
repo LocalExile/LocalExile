@@ -27,7 +27,7 @@ public static partial class Game
                         if (!player.ProjectileActive(epoch) || player.Paused || player.RageRetired || player.PlayerLife == 0
                             || PlayerActionBlocked(player, at, now) || !AttackTiming.Ready(now, player.NextAttackAt, duration)) return;
                         walkAction = Interlocked.Increment(ref player.ActionCount);
-                        player.ChannelSkill = 0;
+                        SetChannelSkill(player, 0, at);
                         arrive = player.Walk.Approach(use.X, use.Y, range, at, precision: RangedPrecision).At;
                     }
                     else arrive = at;

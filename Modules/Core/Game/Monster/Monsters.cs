@@ -3601,7 +3601,7 @@ public static partial class Game
         {
             CancelMeleeRepeats(player, now);
             EndShieldChargeIfInterrupted(player);
-            player.ChannelSkill = 0; player.NextAttackAt = now;
+            SetChannelSkill(player, 0, now); player.NextAttackAt = now;
             player.LockstepActionBackswingUntil = 0;
             player.LockstepActionScheduledAt = 0;
             if (!player.Connection.LockstepClient)

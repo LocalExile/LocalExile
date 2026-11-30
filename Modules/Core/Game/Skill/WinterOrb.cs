@@ -66,24 +66,31 @@ static partial class Game
         public ushort PresentedBuff;
         /// <summary>The count the last 0x1c1 carried: an unchanged count sends no packet.</summary>
         public int PresentedStages = -1;
-        /// <summary>Seconds channelled into this orb before the current channel: Focused Channelling's count, which
-        /// belongs to the orb (see <see cref="WinterOrbChannelledSeconds"/>).</summary>
+        /// <summary>Seconds held in previous channels, used for Focused Channelling's projectile damage.</summary>
         public double FocusHeldSeconds;
         /// <summary>When the current channel began counting; NaN while the button is up.</summary>
         public double FocusChannelStartedAt = double.NaN;
     }
 
     /// <summary>
-    /// Focused Channelling's "per second Channelled" for Winter Orb counts the orb's channelling, not one channel's: it
-    /// is held while the orb fires after the release, so its projectiles keep the bonus, and a re-channel of the same orb
-    /// continues from it; only a new orb starts at zero. Confirmed in play on the official servers; PoB (one
-    /// ChannellingTime input for both its Channelling and Idle parts) and poewiki say nothing either way. The channel's
-    /// cost ramp reads the same count (<see cref="FocusedChannelCostPercent"/>), so a re-channel keeps its cost too;
-    /// that half was not observed and follows the damage for consistency. Other channelled skills count per channel.
+    /// Focused Channelling's projectile damage uses the total time spent channelling this orb. The bonus
+    /// persists while the orb fires after release and resumes growing when the same orb is channelled again.
     /// </summary>
     internal static double WinterOrbChannelledSeconds(WinterOrbRuntime runtime, double now) =>
         runtime.FocusHeldSeconds + (runtime.Channelling && double.IsFinite(runtime.FocusChannelStartedAt)
             ? Math.Max(0, now - runtime.FocusChannelStartedAt) : 0);
+
+    // A release, replacement or interruption ends the hold at the action time. The old payment
+    // worker can still be asleep when the player starts another channel.
+    static void SetChannelSkill(Player player, ushort skill, double at)
+    {
+        if (player.OrbRuntime is { Channelling: true } orb && orb.SkillId != skill && double.IsFinite(orb.FocusChannelStartedAt))
+        {
+            orb.FocusHeldSeconds = WinterOrbChannelledSeconds(orb, at);
+            orb.FocusChannelStartedAt = double.NaN;
+        }
+        player.ChannelSkill = skill;
+    }
 
     /// <summary>Focused Channelling's more damage on a volley of this orb, from the seconds channelled into it (held
     /// after the release); <paramref name="own"/> is the supported skill's stats.</summary>
@@ -166,6 +173,9 @@ static partial class Game
     {
         WinterOrbRuntime runtime;
         bool created = false;
+        double now = AreaTime(player);
+        if (player.OrbRuntime is { Channelling: false, ExpiresAt: > 0 } previous && now >= previous.ExpiresAt)
+            WinterOrbRetire(player);
         runtime = player.OrbRuntime ?? new WinterOrbRuntime();
         if (runtime.ObjectId == 0)
         {
@@ -174,7 +184,6 @@ static partial class Game
             player.OrbRuntime = runtime;
             created = true;
         }
-        double now = AreaTime(player);
         runtime.SkillId = skillId;
         runtime.Sequence = player.ChannelSkillSequence;
         runtime.Gem = gem;

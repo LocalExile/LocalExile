@@ -150,10 +150,10 @@ Nothing yet.
   Unleash stores seals per linked spell and spends them on extra projectile, area and summon releases.
   Greater Spell Echo scales repeated area and projectile hits. Focused Channelling scales channelled area hits and Winter Orb's projectiles by elapsed whole seconds,
   and each paid channel tick costs 20% more per whole second channelled, up to double (`FocusedChannelCostPercent`).
-  Winter Orb's count belongs to the orb: held after the release, continued by a re-channel of the same orb, zero for a
-  new orb (`WinterOrbChannelledSeconds`; confirmed in play on the official servers), for the damage and the cost.
-  Infused Channelling lowers enemy hit damage by its 12% (14% at 20% quality) while its supported skill is channelled
-  (`InfusedChannellingHitFactor`, monster and synthetic hits).
+  Winter Orb keeps its damage bonus after release and resumes building it when the same orb is channelled again.
+  Its mana cost starts fresh on each hold, including when the orb is still active.
+  Infused Channelling reduces damage from hits by 12% (14% at 20% quality) while its supported skill is channelled,
+  including self-hits and Labyrinth traps.
   Meat Shield reduces damage taken by supported minions and lets targetable minions taunt on hit.
   Elemental Army scales supported minions' elemental damage and applies Exposure on hit.
   Spell Cascade places its extra areas one effective radius apart in a line, and across the aim with Greater and

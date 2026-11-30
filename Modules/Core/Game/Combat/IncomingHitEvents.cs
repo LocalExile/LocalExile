@@ -7,19 +7,35 @@ public static partial class Game
         => !attack || stats.GetValueOrDefault(Stat.KeystoneWindDancer) == 0 ? 1
             : player.RecentEvents.Happened(EnemyAttackHit, now) ? 1.2 : .8;
 
-    // Infused Channelling Support (3.26+): "While Channelling a Supported Skill, take 12% less Damage from Hits", quality
-    // adding 0.1% per 1% (poewiki). The client's constant support_storm_barrier_damage_taken_when_hit_+%_final_while_channelling
-    // is -12 at every level, and GrantedEffectQualityStats' -100 thousandths per 1% fold into it (SkillCatalog.EffectStats),
-    // so the channelled skill's supported stats hold the whole value. "Channelling" is the paid channel the conditional flag
-    // _while_channelling reads (ConditionalItemPools): from the first paid tick until the channel ends. Enemy hits only
-    // (a monster's hit and the synthetic one that mirrors it). 3.25 removed the Infusion buff and the per-gem-tag damage
-    // types, so there is no type or duration to track.
-    static double InfusedChannellingHitFactor(Player player, double now)
+    sealed record ChannelHitSupport(int Generation, PlayerInventories Items, long ItemChanges, CharacterStats.Pools Pools,
+        object? PublishedSkills, long ExtraModsRevision, long RequirementsRevision, double Factor)
     {
-        if (player.PaidChannel is not { } paid || !ChannelPaymentActionCurrent(player, paid, now)) return 1;
-        int pct = SupportedSkill(player, paid.Skill).Stats
-            .GetValueOrDefault(Stat.SupportStormBarrierDamageTakenWhenHitPlusPctFinalWhileChannelling);
-        return pct == 0 ? 1 : Math.Max(0, 1 + pct / 100d);
+        public bool Current(Player player, ChannelPaymentReceipt paid, PlayerInventories? items) =>
+            Generation == paid.Generation && ReferenceEquals(items, Items) && Items.Changes == ItemChanges
+            && ReferenceEquals(player.Pools, Pools) && ReferenceEquals(player.PlayerSkillsCache, PublishedSkills)
+            && ExtraModsRevision == GameEvents.ItemExtraMods.Revision && RequirementsRevision == GameEvents.RequirementExemptions.Revision;
+    }
+    static readonly RuleTable<Player, ChannelHitSupport> ChannelHitSupports = new();
+
+    static double CaptureChannelHitSupport(Player player, ChannelPaymentReceipt paid, SupportedGem skill, PlayerInventories items)
+    {
+        int pct = skill.Effect == paid.Effect && skill.RequirementsMet
+            ? skill.Stats.GetValueOrDefault(Stat.SupportStormBarrierDamageTakenWhenHitPlusPctFinalWhileChannelling) : 0;
+        double factor = Math.Max(0, 1 + pct / 100d);
+        ChannelHitSupports.AddOrUpdate(player, new(paid.Generation, items, items.Changes, player.Pools, player.PlayerSkillsCache,
+            GameEvents.ItemExtraMods.Revision, GameEvents.RequirementExemptions.Revision, factor));
+        return factor;
+    }
+
+    // Keep the paid skill's factor until its source changes. A hit can arrive after a socket change and before
+    // the next skill publication, or outside area frames where a SupportedSkill lookup builds the entire skill.
+    public static double InfusedChannellingHitFactor(Player player, double now)
+    {
+        if (player.PaidChannel is not { } paid) return 1;
+        var items = PlayerInventories.Current(CharacterName(player));
+        double factor = ChannelHitSupports.TryGetValue(player, out var kept) && kept.Current(player, paid, items)
+            ? kept.Factor : CaptureChannelHitSupport(player, paid, BaseSupportedSkill(player, paid.Skill), items ?? ItemsOf(player));
+        return factor != 1 && ChannelPaymentActionCurrent(player, paid, now) ? factor : 1;
     }
 
     // Every accepted enemy hit records the same events, whether it came from a monster action or a testing tool.
