@@ -6543,6 +6543,9 @@ public static partial class Game
         }
         // Soul Eater eats the souls of anything killed nearby, the player's kill or not.
         SoulEaterSoul(player, id, at);
+        if (HasAreaSummons(player))
+            using (ProjectileMutation(player, advance: false))
+                MinionSoulEaterSoulLocked(player, m, at, now);
         // Kin-death charge grants (Dread Primates / Undying Grapplers) & generic CastsOnDeath skills.
         MonsterKits.GrantKinDeathChargesLocked(player.Area, id, m, now);
         _ = AreaFrames.Start(() => MonsterKits.ExecuteDeathSkills(player, id, m, at));

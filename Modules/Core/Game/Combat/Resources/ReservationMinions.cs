@@ -35,7 +35,7 @@ public static partial class Game
     static async Task SummonReservationFighter(Player player,
         AuraCatalog.Aura aura, string kind)
     {
-        string path = kind switch
+        string defaultPath = kind switch
         {
             "Purity" => "Metadata/Monsters/Axis/AxisEliteSoldierHeraldOfLight",
             "Agony" => "Metadata/Monsters/SpiderPlated/HeraldOfAgonySpiderPlated",
@@ -43,6 +43,7 @@ public static partial class Game
             "SkitterLightning" => "Metadata/Monsters/Skitterbot/SkitterbotLightning",
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
+        string path = ResolveReservationMinionCosmeticVariety(player, aura.SkillId, kind) ?? defaultPath;
         if (Monsters.Find(path) is not { Supported: true } variety) return;
         var supported = SupportedSkill(player, aura.SkillId);
         if (!supported.RequirementsMet) return;
@@ -65,7 +66,7 @@ public static partial class Game
         }
         byte level = (byte)Math.Clamp(GolemStat(supported.Stats, Stat.BaseDisplayMinionActorLevel) is > 0 and var actorLevel
             ? actorLevel : SkillsFor(player).PlayerLevelReq(aura.Effect, aura.Level), 1, 100);
-        var definition = new GolemCatalog.Definition(aura.Effect, aura.EffectId, kind, path, 0, [], false, false, IsGolem: false);
+        var definition = new GolemCatalog.Definition(aura.Effect, aura.EffectId, kind, defaultPath, 0, [], false, false, IsGolem: false);
         if (!CanHaveMinion(playerStats, OwnedMinionFamily.Other)) return;
         bool skitter = kind.StartsWith("Skitter", StringComparison.Ordinal);
         double summonDuration = kind == "Purity"
