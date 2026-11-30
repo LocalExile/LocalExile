@@ -214,7 +214,8 @@ public sealed class AutomationTests
             clock.At = castClock.At;
             Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
             Assert.False(player.Area.Monsters.ContainsKey(804));
-            Assert.Equal(15, Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.DamagePlusPctFinalVsUndeadCorpseType));
+            Assert.True(player.Area.Buffs.HasRow(player.Id, 2346));
+            Assert.Equal(15, Game.WithPassiveGrantedSkillStats(player, []).GetValueOrDefault(Stat.DamagePlusPctFinalVsUndeadCorpseType));
             var plague = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "PlagueBearer");
             player.PlayerMana = 1000;
             Assert.True(await ManualCastInstant(player, plague.Id, origin));
