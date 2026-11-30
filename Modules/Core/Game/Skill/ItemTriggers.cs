@@ -327,7 +327,7 @@ public static partial class Game
     }
 
     static bool TryReleaseStoredItemSpell(Player player, ProjectileSession session, SocketedItemTriggerSpell source,
-        (int X, int Y) aim, string label, uint targetId = 0)
+        (int X, int Y) aim, string label, uint targetId = 0, bool announce = false)
     {
         using (ProjectileMutation(player, advance: false))
         {
@@ -343,7 +343,17 @@ public static partial class Game
                     out var ticket, null, true, null, spell.Skill, Current,
                     reserveAttack: false, triggered: true, advanceProjectiles: false)
                 || ticket?.TryExecute(player, spell.Gem.Effect) != true) return false;
-            ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: true);
+            bool lockstep = player.Connection.LockstepClient;
+            ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: !announce || !lockstep);
+            if (announce)
+            {
+                ushort sequence = NextLockstepSequence(player);
+                if (!lockstep) sequence &= 0x7fff;
+                session.World(player.Id, InstanceProtocol.InstantAction(player.Id, spell.Skill, aim.X, aim.Y,
+                    sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
+                    $"0x01ce {label} triggers skill 0x{spell.Skill:x4} at {aim}");
+                if (!lockstep || ticket.CooldownReset) session.Enqueue(() => SendNativeCooldownRefresh(player));
+            }
             release();
             if (ticket.Paid is { } cost && (cost.Mana > 0 || cost.Life > 0))
             {

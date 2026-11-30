@@ -70,8 +70,7 @@ public static partial class Game
                 || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || TriggeredItemMinion(g) is not null)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (ItemEffectRules.Enabled && ItemEffectRules.Current.Marks(SkillsFor(player), g).Length != 0
-                || IsQueensHungerOffering(g)
-                || IsMoonbenderGrant(g)
+                || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g)
                 || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect || IsDashEffect(g.EffectId)
                 || SkillsFor(player).IsWarcry(g.Effect)
                 || IsSummonBeastialCompanionEffect(g.EffectId) || g.EffectId == TwisterEffect || g.EffectId == CatStealthCryEffect
