@@ -67,6 +67,8 @@ public static partial class Game
             return "this skill can only trigger while a linked skill is channelled";
         if (GolemStat(gem.Stats, Stat.UniqueCosprisMaliceColdSpellsTriggered) != 0)
             return "this skill can only trigger on a melee critical strike with the item it is socketed in";
+        if (gem.WornGrant is { } weaponGrant && IsMoonbenderWarp(weaponGrant))
+            return "Lightning Warp can only trigger on a hit with the granting weapon";
         if (GolemStat(gem.Stats, Stat.UniqueMjolnerLightningSpellsTriggered) != 0)
             return "this skill can only trigger on a hit with the item it is socketed in";
         if (GolemStat(gem.Stats, Stat.SkillTriggeredBySnipe) != 0)
@@ -121,7 +123,7 @@ public static partial class Game
         return null;
     }
     static bool SameTriggerSource(SupportedGem a, SupportedGem b) => a.Effect == b.Effect && a.Level == b.Level
-        && a.Quality == b.Quality && a.Host == b.Host && a.Group == b.Group && (a.SourceGem is null ? b.SourceGem is null
+        && a.WornGrant == b.WornGrant && a.Quality == b.Quality && a.Host == b.Host && a.Group == b.Group && (a.SourceGem is null ? b.SourceGem is null
             : b.SourceGem is not null && ReferenceEquals(PlayerInventories.GemIdentity(a.SourceGem), PlayerInventories.GemIdentity(b.SourceGem)))
         && a.Supports.Select(s => s.Gem).SequenceEqual(b.Supports.Select(s => s.Gem));
 

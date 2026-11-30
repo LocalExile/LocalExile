@@ -10,7 +10,7 @@ public static partial class Game
     {
         internal (uint Id, (int X, int Y) At)? ProxyActor { get; init; }
         internal bool AmbushExerted { get; init; }
-        internal MjolnerTrigger[]? MjolnerTriggers { get; init; }
+        internal WeaponHitTrigger[]? WeaponHitTriggers { get; init; }
     }
 
     static RetainedAreaAttack CaptureAreaAttack(Player player, ushort skillId, SupportedGem gem, AttackHand hand,
@@ -25,7 +25,7 @@ public static partial class Game
             SupportedCriticalChanceVsGround(player, skillId, release: false, swingCritical, extraIncrease: 0, extraBaseCrit: extraBaseCrit),
             hitMore, ailmentMore, phase)
         {
-            MjolnerTriggers = CaptureMjolnerTriggers(player, skillId, hand, weapon,
+            WeaponHitTriggers = CaptureWeaponHitTriggers(player, skillId, hand, weapon,
                 hand == AttackHand.Both ? OffhandWeaponFor(player) : null),
         };
     }

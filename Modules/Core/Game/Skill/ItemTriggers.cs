@@ -50,9 +50,18 @@ public static partial class Game
             .Where(s => s.Gem.Host == host && TriggeredSpellExecutable(player, s.Skill, s.Gem)
                 && s.Gem.Supports.Any(trigger => SupportHas(trigger, spellFlag)))];
 
-    internal sealed record MjolnerTrigger(LinkedTriggerSource Source, int Chance);
+    const string UniqueWeaponTriggerSupport = "UniqueWeaponTrigger";
 
-    static MjolnerTrigger[]? CaptureMjolnerTriggers(Player player, ushort skill, AttackHand hand,
+    static bool IsMoonbenderWarp(WornGrantedSkills.Grant grant) =>
+        grant.ModId is "TriggeredLightningWarpUnique__1__" or "TriggeredLightningWarpUnique__1Royale";
+
+    static bool IsMoonbenderGrant(WornGrantedSkills.Grant grant) =>
+        IsMoonbenderWarp(grant) || grant.ModId == "LightningWarpSkillUniqueOneHandAxe8";
+
+    internal sealed record WeaponHitTrigger(LinkedTriggerSource Source, int Chance, uint Host, string Family,
+        uint SupportFlag, GemSourceLifetimes.SourceLifetime? WornLifetime = null);
+
+    static WeaponHitTrigger[]? CaptureWeaponHitTriggers(Player player, ushort skill, AttackHand hand,
         SkillCatalog.Unarmed weapon, SkillCatalog.Unarmed? secondWeapon = null)
     {
         var first = Capture(hand == AttackHand.Off ? PlayerInventories.Offhand1 : PlayerInventories.Weapon1, weapon);
@@ -60,18 +69,35 @@ public static partial class Game
         if (first is not null && second is not null) return [first, second];
         return (first ?? second) is { } only ? [only] : null;
 
-        MjolnerTrigger? Capture(byte row, SkillCatalog.Unarmed swinging)
+        WeaponHitTrigger? Capture(byte row, SkillCatalog.Unarmed swinging)
         {
-            int chance = swinging.LocalSources?.GetValueOrDefault(Stat.LocalUniqueAttacksCastSocketedLightningSpellsPct) ?? 0;
-            if (chance <= 0 || ItemsOf(player).Items(row).FirstOrDefault() is not { } host || IsInactive(player, host.Id))
+            var local = swinging.LocalSources;
+            int mjolner = local?.GetValueOrDefault(Stat.LocalUniqueAttacksCastSocketedLightningSpellsPct) ?? 0;
+            int moonbender = local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXLightningWarpOnHitWithThisWeapon) ?? 0;
+            if (mjolner <= 0 && moonbender <= 0
+                || ItemsOf(player).Items(row).FirstOrDefault() is not { } host || IsInactive(player, host.Id))
                 return null;
-            var spells = CaptureItemTriggeredSpells(player, host.Id, Stat.UniqueMjolnerLightningSpellsTriggered);
-            return spells.Length == 0 ? null
-                : new(new(skill, SupportedSkill(player, skill), spells, player.ProjectileEpoch, CombatLifetime), chance);
+
+            LinkedTriggerSource Source(LinkedSpell[] spells) =>
+                new(skill, SupportedSkill(player, skill), spells, player.ProjectileEpoch, CombatLifetime);
+            if (moonbender > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
+                    && source.WornGrant is { } grant && grant.Host == host.Id && IsMoonbenderWarp(grant)) is { } warp)
+            {
+                var gem = SupportedSkill(player, warp.Id);
+                if (TriggeredSpellExecutable(player, warp.Id, gem) && gem.Supports.Any(
+                        support => support.Effect.Id == UniqueWeaponTriggerSupport
+                            && SupportHas(support, Stat.SkillHasTriggerFromUniqueItem)))
+                    return new(Source([new(warp.Id, gem)]), 100, host.Id, "Moonbender's Wing",
+                        Stat.SkillHasTriggerFromUniqueItem, CaptureGemSourceLifetimeLocked(player, warp));
+            }
+            if (mjolner <= 0) return null;
+            const uint flag = Stat.UniqueMjolnerLightningSpellsTriggered;
+            var socketed = CaptureItemTriggeredSpells(player, host.Id, flag);
+            return socketed.Length == 0 ? null : new(Source(socketed), mjolner, host.Id, "Mjolner", flag);
         }
     }
 
-    static void ReleaseMjolnerTriggers(Player player, MjolnerTrigger[] triggers, SpawnedMonster target, double at)
+    static void ReleaseWeaponHitTriggers(Player player, WeaponHitTrigger[] triggers, SpawnedMonster target, double at)
     {
         if (!target.Hostile || target.Invulnerable) return;
         var session = ProjectilesFor(player);
@@ -79,9 +105,10 @@ public static partial class Game
         {
             var source = trigger.Source;
             if (!session.Active || !LinkedSourceCurrent(player, source)
+                || trigger.WornLifetime is { } lifetime && !player.GemSourceLifetimes.IsCurrent(lifetime)
                 || !RandomRolls.Chance(trigger.Chance, 100, AreaRng(player))) continue;
-            ReleaseLinkedSpell(player, session, source, "Mjolner", target.Walk.Position(at), at,
-                Stat.UniqueMjolnerLightningSpellsTriggered, rotation: (source.Spells[0].Gem.Host, -1));
+            ReleaseLinkedSpell(player, session, source, trigger.Family, target.Walk.Position(at), at,
+                trigger.SupportFlag, rotation: (trigger.Host, -1));
         }
     }
 
