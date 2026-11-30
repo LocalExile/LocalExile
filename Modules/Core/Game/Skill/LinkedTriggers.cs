@@ -13,6 +13,7 @@ public static partial class Game
         public readonly Dictionary<int, double> ReadyAt = [];
         public Dictionary<ushort, ManaforgedProgress>? Manaforged;
         public readonly Dictionary<(uint Host, int Group, string Family), (LinkedSpell[]? Spells, int Next)> Rotation = [];
+        public double EnduranceLossWarcryReadyAt;
     }
     static readonly Store<Player, LinkedTriggerState> LinkedTriggers = new();
     static LinkedTriggerState LinkedTriggersOf(Player player)

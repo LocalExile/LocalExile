@@ -201,6 +201,30 @@ public static partial class Game
         return (int)Math.Clamp(count, 1, 200);
     }
 
+    static bool CanReserveMineThrow(Player player, ushort skill, SupportedGem gem) =>
+        ReservableMineCount(player, skill, gem, PlacedSkillCount(player, gem, mine: true),
+            PlacedSkillLimit(player, gem, mine: true)) > 0;
+
+    static int ReservableMineCount(Player player, ushort skill, SupportedGem gem, int count, int limit)
+    {
+        count = Math.Min(count, limit);
+        if (count <= 0) return 0;
+        if (SupportedReservation(player, skill) is not { } reserve) return count;
+        var context = ReservationContext(player, skill);
+        var newMine = new PlacedSkills.Placed(0, skill, gem.Effect, default, true, 0, 0,
+            DamagePacket.Empty, gem.Stats, reserve.Flat, reserve.Percent, context.Life, context.Efficiency);
+        var existing = player.Placed.All.Values.Where(p => p.Mine).OrderBy(p => (p.Armed, p.Id)).ToArray();
+        // Trial replacements in the same order as the throw. Sum their reservations together so percentage
+        // reservations use the normal cumulative rounding.
+        for (; count > 0; count--)
+        {
+            int replaced = Math.Max(0, existing.Length + count - limit);
+            if (ReservationBudgetFits(player, existing.Skip(replaced).Concat(Enumerable.Repeat(newMine, count))))
+                return count;
+        }
+        return 0;
+    }
+
     static int PlacedWeaponThrowSpeed(Player player, Func<uint, int> get, bool mine)
     {
         int bonus = mine ? 0 : get(Stat.TrapThrowingSpeedPlusPctWhileWielding2hand);
@@ -382,6 +406,7 @@ public static partial class Game
     {
         double seconds;
         int randomExtra;
+        int admittedMines = 0;
         {
             if (!PlacedCastStructuralOwnerCurrentLocked(player, admission, recovery)) return false;
             using var scope = new PlayerStatScope(player, fresh: true);
@@ -407,6 +432,8 @@ public static partial class Game
             var bytes = new WorldRecordBuilder(player, worldAdmission);
             int count = PlacedSkillCount(player, gem, admission.Mine) + randomExtra;
             int limit = PlacedSkillLimit(player, gem, admission.Mine);
+            if (admission.Mine && (count = admittedMines = ReservableMineCount(player, admission.Skill, gem, count, limit)) == 0)
+                return null;
             while (limit > 0 && player.Placed.All.Values.Count(p => p.Mine == admission.Mine) + count > limit
                 && player.Placed.All.Values.Where(p => p.Mine == admission.Mine).MinBy(p => (p.Armed, p.Id)) is { } oldest)
                 RemovePlacedLocked(player, oldest, bytes);
@@ -415,6 +442,7 @@ public static partial class Game
             PlacedResourcesLocked(player, bytes);
             return bytes.Build();
         });
+        if (admission.Mine && admittedMines == 0) return false;
         double started = AreaTime(player);
         double contact = seconds * PlacedThrowContactFraction(player);
         double release = started + contact;
@@ -454,6 +482,7 @@ public static partial class Game
                 var playerStats = CharacterPlayerStats(player);
                 int Get(uint n) => GolemStat(gem.Stats, n) + GolemStat(playerStats, n);
                 int count = PlacedSkillCount(player, gem, admission.Mine) + randomExtra;
+                if (admission.Mine) count = Math.Min(count, admittedMines);
                 int circle = Get(Stat.ThrowTrapsInCircleRadius);
                 int limit = PlacedSkillLimit(player, gem, admission.Mine);
                 if (count <= 0 || limit <= 0) return null;
@@ -1701,6 +1730,10 @@ public static partial class Game
                                 (chained ??= new()).Enqueue(other);
                             }
                     }
+                    if (nearby && !skitter && !chainTriggered && !expired
+                        && PlayerStat(player, Stat.ApplyHexOnEnemyThatTriggersTraps) > 0
+                        && (trigger.Value ?? PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now).Value) is { } enemy)
+                        ApplyTrapTriggerHexesLocked(player, enemy, now, PlayerStatValues(player));
                     if (placed.Mine && effect == SmokeMineEffect)
                         TriggerSmokeMine(player, PrepareInventionRelease(placed, now, bytes, out _, out _), now, bytes);
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);
