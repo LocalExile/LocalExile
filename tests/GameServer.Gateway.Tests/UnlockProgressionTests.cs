@@ -192,14 +192,19 @@ public sealed class UnlockProgressionTests : IDisposable
         Assert.Contains(Quests.League.UnlockedMapDevice, legacy.Character.LeagueQuestFlags);
 
         // Legacy progressed save that used default Lush Hideout without ever persisting SelectedHideout (null):
-        // endgame + atlas points still backfills default HideoutForest and HaveHideout/UnlockedHideouts.
-        var defaultLegacy = MakePlayer("LegacyDefaultAcc", "LegacyDefaultChar", "Standard", "2_11_endgame_town");
+        // endgame + atlas points still backfills default HideoutForest and HaveHideout/UnlockedHideouts,
+        // and preserves any legacy character-scoped HideoutPlacements and MonsterStatues.
+        var defaultLegacy = MakePlayer("LegacyDefaultAcc", "LegacyDefaultChar", "Standard", "HideoutForest");
         defaultLegacy.Character.QuestFlags.Add(Quests.EndGameAvailable);
+        var savedPlacement = new HideoutPlacement(240, 260, 1.5f);
+        var savedStatue = new CharacterSaves.SavedMonsterStatue(250, 270, 0.5f, 1234);
         var defaultLegacySave = new CharacterSaves.Save([])
         {
             SelectedHideout = null,
             AtlasPassivePoints = 5,
             QuestFlags = [Quests.EndGameAvailable],
+            HideoutPlacements = new() { ["HideoutForest"] = new() { ["waypoint"] = savedPlacement } },
+            MonsterStatues = new() { ["HideoutForest"] = [savedStatue] },
         };
         CharacterSaves.Write("LegacyDefaultChar", defaultLegacySave);
         Game.SyncAccountUnlocksAndBackfill(defaultLegacy, defaultLegacySave);
@@ -209,5 +214,7 @@ public sealed class UnlockProgressionTests : IDisposable
         Assert.Contains(Quests.League.HaveHideout, defaultLegacy.Character.LeagueQuestFlags);
         Assert.Contains(Quests.League.UnlockedHideouts, Game.PersonalStashOf(defaultLegacy).LeagueQuestFlags);
         Assert.Contains(Quests.League.HaveHideout, Game.PersonalStashOf(defaultLegacy).LeagueQuestFlags);
+        Assert.Equal(savedPlacement, Game.SavedHideoutPlacements(defaultLegacy)?.GetValueOrDefault("waypoint"));
+        Assert.Equal([savedStatue], Game.AccountMonsterStatues(defaultLegacy));
     }
 }

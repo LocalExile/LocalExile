@@ -24,6 +24,13 @@ static partial class QuestobjectsRules
         {
             var rec = records[i];
             if (rec.FeatureWorldArea >= 0) continue;
+            if (string.Equals(rec.SubAreaTag, "hideout", StringComparison.OrdinalIgnoreCase))
+                return rec;
+        }
+        for (int i = 1; i < records.Count; i++)
+        {
+            var rec = records[i];
+            if (rec.FeatureWorldArea >= 0) continue;
             if (rec.Rooms.Any(r => r.Room.Path.Contains("/Hideouts/", StringComparison.OrdinalIgnoreCase)
                 || r.Room.Path.Contains("hideout", StringComparison.OrdinalIgnoreCase)))
                 return rec;
@@ -51,17 +58,31 @@ static partial class QuestobjectsRules
     {
         if (layout.Walkable is not { } walkable) return layout.Near(anchor);
         bool Valid(int cx, int cy) => cx >= bounds.X0 && cx <= bounds.X1 && cy >= bounds.Y0 && cy <= bounds.Y1 && walkable(cx, cy);
-        if (walkable(anchor.X, anchor.Y)) return anchor;
+        if (Valid(anchor.X, anchor.Y)) return anchor;
         int maxR = Math.Max(64, Math.Max(bounds.X1 - bounds.X0, bounds.Y1 - bounds.Y0));
         for (int r = 1; r <= maxR; r++)
         {
+            bool found = false;
+            int bestX = 0, bestY = 0;
+            long bestDistSq = long.MaxValue;
+            void Consider(int cx, int cy)
+            {
+                if (!Valid(cx, cy)) return;
+                long dx = cx - anchor.X, dy = cy - anchor.Y;
+                long d2 = dx * dx + dy * dy;
+                if (d2 < bestDistSq) { bestDistSq = d2; bestX = cx; bestY = cy; found = true; }
+            }
             for (int d = -r; d <= r; d++)
             {
-                if (Valid(anchor.X + d, anchor.Y - r)) return (anchor.X + d, anchor.Y - r);
-                if (Valid(anchor.X + d, anchor.Y + r)) return (anchor.X + d, anchor.Y + r);
-                if (Valid(anchor.X - r, anchor.Y + d)) return (anchor.X - r, anchor.Y + d);
-                if (Valid(anchor.X + r, anchor.Y + d)) return (anchor.X + r, anchor.Y + d);
+                Consider(anchor.X + d, anchor.Y - r);
+                Consider(anchor.X + d, anchor.Y + r);
             }
+            for (int d = -r + 1; d <= r - 1; d++)
+            {
+                Consider(anchor.X - r, anchor.Y + d);
+                Consider(anchor.X + r, anchor.Y + d);
+            }
+            if (found) return (bestX, bestY);
         }
         return layout.Near(anchor);
     }
@@ -163,7 +184,11 @@ static partial class QuestobjectsRules
     {
         if (state.Cleared) return;
         if (LivingHostilesInBounds(player, state.Bounds) > 0) return;
-        state.Cleared = true;
+        lock (state)
+        {
+            if (state.Cleared) return;
+            state.Cleared = true;
+        }
         var peers = player.Instance is { } inst
             ? inst.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray()
             : [player];

@@ -54,12 +54,15 @@ public class AreaExitsLinkTests
         var hideoutMap = Room("boss", 0, ["link", "subarea=hideout"], (30, 27));
         var otherMap = Room("vault", 20, ["link", "subarea=OtherSub"], (30, 27));
         var hideoutSub = Room("hideout_claim", 10, ["link"], (50, 50));
+        var labelledMap = Room("oriath_entry", 30, ["link", "subarea=2_11_1_courts"], (30, 27));
+        var labelledSub = Room("courts_exit", 40, ["link-OriathStreetsAreaName", "default"], (50, 50));
         var records = new[]
         {
-            Record(hideoutMap, otherMap),
+            Record(hideoutMap, otherMap, labelledMap),
             Record(hideoutSub) with { SubAreaTag = "hideout", SubAreaWorldArea = 1565 },
+            Record(labelledSub) with { SubAreaTag = "2_11_1_courts", SubAreaWorldArea = 164 },
         };
-        var objects = new[] { At(34, 37), At(230 + 52, 52), At(460 + 34, 37) };
+        var objects = new[] { At(34, 37), At(230 + 52, 52), At(460 + 34, 37), At(690 + 34, 37), At(920 + 52, 52) };
 
         var (exits, _) = AreaExits.Resolve(Files(), records, objects);
 
@@ -71,6 +74,10 @@ public class AreaExitsLinkTests
         Assert.True(exits[0].Target is { X: >= 230 and < 322, Y: >= 0 and < 92 }, $"hideout gate lands at {exits[0].Target}");
         Assert.True(exits[1].Target is { X: >= 0 and < 92, Y: >= 0 and < 92 }, $"return gate lands at {exits[1].Target}");
         Assert.Equal(ExitKind.Unused, exits[2].Kind);
+        Assert.Equal(ExitKind.Teleport, exits[3].Kind);
+        Assert.Equal(ExitKind.Teleport, exits[4].Kind);
+        Assert.Equal(164, exits[3].FeatureWorldArea);
+        Assert.Equal("OriathStreetsAreaName", exits[4].Label);
 
         // Real production path on Act 2 The Dread Thicket (1_2_13) with seed 1353479086.
         var areaHash = AreaTransitionCatalog.HashOf("1_2_13")!.Value;

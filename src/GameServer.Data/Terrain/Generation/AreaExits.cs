@@ -100,7 +100,16 @@ public static class AreaExits
         var extra = new Dictionary<PlacedRoom, (string[] Descriptions, string? Row, int Into)>(ReferenceEqualityComparer.Instance);
         var unpaired = new HashSet<PlacedRoom>(ReferenceEqualityComparer.Instance);
         var seen = new HashSet<PlacedRoom>(ReferenceEqualityComparer.Instance);
-        static bool Link(IReadOnlyList<string> d) => d.Any(s => s.Equals("link", StringComparison.OrdinalIgnoreCase));
+        static string? LinkLabel(IReadOnlyList<string> d)
+        {
+            foreach (string s in d)
+            {
+                if (s.Equals("link", StringComparison.OrdinalIgnoreCase)) return "";
+                if (s.Length > 5 && s.StartsWith("link-", StringComparison.OrdinalIgnoreCase)) return s[5..];
+            }
+            return null;
+        }
+        static string TeleportDesc(int number, string label) => label.Length > 0 ? $"teleport{number}-{label}" : $"teleport{number}";
         static string? SubAreaTagOf(IReadOnlyList<string> d)
         {
             foreach (string s in d)
@@ -110,21 +119,21 @@ public static class AreaExits
         }
         int k = 0;
         void PairByKey(StringComparer comparer, Action<
-            Action<Dictionary<string, List<PlacedRoom>>, string, PlacedRoom>,
-            Dictionary<string, List<PlacedRoom>>,
-            Dictionary<string, List<PlacedRoom>>,
+            Action<Dictionary<string, List<(PlacedRoom Room, string Label)>>, string, PlacedRoom, string>,
+            Dictionary<string, List<(PlacedRoom Room, string Label)>>,
+            Dictionary<string, List<(PlacedRoom Room, string Label)>>,
             Dictionary<string, int>> collect, bool exposeFeature)
         {
             var order = new List<string>();
-            var pool = new Dictionary<string, List<PlacedRoom>>(comparer);
-            var sub = new Dictionary<string, List<PlacedRoom>>(comparer);
+            var pool = new Dictionary<string, List<(PlacedRoom Room, string Label)>>(comparer);
+            var sub = new Dictionary<string, List<(PlacedRoom Room, string Label)>>(comparer);
             var areas = new Dictionary<string, int>(comparer);
-            void Add(Dictionary<string, List<PlacedRoom>> to, string key, PlacedRoom room)
+            void Add(Dictionary<string, List<(PlacedRoom Room, string Label)>> to, string key, PlacedRoom room, string label)
             {
                 if (!seen.Add(room)) return;
                 if (!pool.ContainsKey(key) && !sub.ContainsKey(key)) order.Add(key);
                 if (!to.TryGetValue(key, out var list)) to[key] = list = [];
-                list.Add(room);
+                list.Add((room, label));
             }
             collect(Add, pool, sub, areas);
             foreach (var key in order)
@@ -135,39 +144,39 @@ public static class AreaExits
                 for (int i = 0; i < n; i++, k++)
                 {
                     int to = LinkNumbers + 2 * k, back = to + 1;
-                    extra[a[i]] = ([$"teleport{to}", $"telepad{back}"], exposeFeature ? key : null, areas.GetValueOrDefault(key, -1));
-                    extra[b[i]] = ([$"teleport{back}", $"telepad{to}"], exposeFeature ? key : null, -1);
+                    extra[a[i].Room] = ([TeleportDesc(to, a[i].Label), $"telepad{back}"], exposeFeature ? key : null, areas.GetValueOrDefault(key, -1));
+                    extra[b[i].Room] = ([TeleportDesc(back, b[i].Label), $"telepad{to}"], exposeFeature ? key : null, -1);
                 }
-                foreach (var room in a.Skip(n).Concat(b.Skip(n))) unpaired.Add(room);
+                foreach (var item in a.Skip(n).Concat(b.Skip(n))) unpaired.Add(item.Room);
             }
         }
         PairByKey(StringComparer.Ordinal, (add, pool, sub, areas) =>
         {
             foreach (var record in records)
                 foreach (var room in record.Rooms)
-                    if (room.Feature is { } row && Link(room.FeatureDescriptions)) add(pool, row, room);
+                    if (room.Feature is { } row && LinkLabel(room.FeatureDescriptions) is { } label) add(pool, row, room, label);
             foreach (var record in records)
                 if (record.FeatureRow is { } row)
                 {
                     if (record.FeatureWorldArea >= 0) areas.TryAdd(row, record.FeatureWorldArea);
                     foreach (var room in record.Rooms)
-                        if (room.Feature is null && Link(room.Descriptions) && SubAreaTagOf(room.Descriptions) is null)
-                            add(sub, row, room);
+                        if (room.Feature is null && LinkLabel(room.Descriptions) is { } label && SubAreaTagOf(room.Descriptions) is null)
+                            add(sub, row, room, label);
                 }
         }, exposeFeature: true);
         PairByKey(StringComparer.OrdinalIgnoreCase, (add, subPool, subTarget, subAreas) =>
         {
             foreach (var record in records)
                 foreach (var room in record.Rooms)
-                    if (room.Feature is null && Link(room.Descriptions) && SubAreaTagOf(room.Descriptions) is { Length: > 0 } tag)
-                        add(subPool, tag, room);
+                    if (room.Feature is null && LinkLabel(room.Descriptions) is { } label && SubAreaTagOf(room.Descriptions) is { Length: > 0 } tag)
+                        add(subPool, tag, room, label);
             foreach (var record in records)
                 if (record.SubAreaTag is { Length: > 0 } tag)
                 {
                     if (record.SubAreaWorldArea >= 0) subAreas.TryAdd(tag, record.SubAreaWorldArea);
                     foreach (var room in record.Rooms)
-                        if (room.Feature is null && Link(room.Descriptions) && SubAreaTagOf(room.Descriptions) is null)
-                            add(subTarget, tag, room);
+                        if (room.Feature is null && LinkLabel(room.Descriptions) is { } label && SubAreaTagOf(room.Descriptions) is null)
+                            add(subTarget, tag, room, label);
                 }
         }, exposeFeature: false);
         return new(extra, unpaired);

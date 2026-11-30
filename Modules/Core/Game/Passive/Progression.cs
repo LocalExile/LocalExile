@@ -175,7 +175,7 @@ public static partial class Game
         {
             bool hadUnlockedHideouts = player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts);
             bool hadHaveHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
-            if (CreateAccountHideout(player, HideoutCatalog.DefaultArea) is not null)
+            if (BackfillLegacyAccountHideout(player, save, HideoutCatalog.DefaultArea) is not null)
             {
                 unlockedHideouts = AccountUnlockedHideouts(player);
                 home = HomeHideout(player);
