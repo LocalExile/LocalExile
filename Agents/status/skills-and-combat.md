@@ -7,6 +7,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Black Zenith's socketed projectile spells gain hit damage, shorter skill duration, and an added cooldown.
   Triggered spells respect it, and a direct channel starts recovery when it ends.
+- Soul Splitting grants level 20 Summon Dark Effigy. Casting costs 50% of maximum Life. The effigy scales with the
+  caster's level and diverts enemy hits between both Life pools while tethered.
+- Black Mass and The Selfish Shepherd grant Affliction. Eligible owned minions take increasing physical damage
+  over time, feed the owner's Life regeneration, and burst at one fifth Life. Foul Pact grants them Onslaught.
 - Bloodthirst uses the shared Low Life condition for added physical weapon damage and its quality bonus.
 - Replica Stampede's socketed travel damage modifier applies to hits, ailments and Flame Dash burning ground.
 - Item Rarity and Item Quantity on degeneration deaths follow the oldest active effect among ignite, bleed, poison,
@@ -21,6 +25,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   The mirage repeats the attack under the shared trigger cooldown.
 - Olroth's Volatile Runes triggers Ward Shatter from Ward available before the hit. Enervation slows hit monsters
   and stops their Life and Energy Shield recovery until it expires.
+- Velka's Tide Caller triggers Surging Torrent from elemental spell casts, with a delayed cold hit and Brine Ground.
+  Walking also leaves Brine Ground. Overlapping patches apply one buff or debuff per recipient.
+- The Vertex's item-granted support halves the Mana cost of its socketed gems. Mana reservation uses its own calculation.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
 - Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
   and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.
@@ -46,6 +53,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md), conditional critical policy.
 - Generic Rage (#281), including effective-Rage scaling (`rage_effect_+%`) for per-Rage attack speed (Crave the Slaughter), armour, movement speed and stun threshold. Docs: [26](../docs/protocol/26-rage.md).
 - Berserk requires and drains Rage, scales its effects, and holds its cooldown until the buff ends.
+- Unbound Avatar consumes 100 Unbound Fury. Its 500 ms base cooldown starts when the ten-second buff ends.
 - Withering Step grants Elusive and Phasing, Withers each enemy once per use, and holds Blink recovery while active.
 - Plague Bearer displays its stored value in the native buff. Infection damage and drain use the value at the start
   of infection. It returns to incubation when depleted.

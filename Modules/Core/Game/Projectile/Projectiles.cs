@@ -456,6 +456,7 @@ public static partial class Game
             ClearFlameWalls();
             RetireVaalReapCapacity(Player);
             ClearCursedGround();
+            ClearBrineTorrent();
             ClearEarthshatterSpikes();
             ClearBonespires();
             ClearVoidstorms();

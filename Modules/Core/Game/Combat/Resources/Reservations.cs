@@ -24,8 +24,9 @@ public static partial class Game
     static SkillCatalog.ReservationCost? ConvertedMineBaseReservation(SkillCatalog skills, SupportedGem gem)
     {
         if (gem.Stats.GetValueOrDefault(Stat.RemoteMinedBySupport) == 0) return null;
-        var (mana, manaPercent, life) = skills.BaseResourceCosts(gem.Effect, gem.Level);
-        return mana == 0 && manaPercent == 0 && life == 0 ? null : new(mana, manaPercent * 100, life, 0);
+        var (mana, manaPercent, life, lifePercent) = skills.BaseResourceCosts(gem.Effect, gem.Level);
+        return mana == 0 && manaPercent == 0 && life == 0 && lifePercent == 0
+            ? null : new(mana, manaPercent * 100, life, lifePercent * 100);
     }
 
     // Whether the skill's reservation is taken from Life: its own gem, a support or player stat, or Blood Magic.

@@ -231,6 +231,28 @@ public sealed class SkillAdmissionCostTests
         Assert.Equal((uint)heavyBase, paidMana);
         Assert.Equal(0u, paidLife);
         Assert.Equal(900u, player.PlayerLife);
+
+        // The Vertex's local support halves the cost only in its sockets. Anger reserves 50% in either item.
+        f.SetStats();
+        var items = Game.ItemsOf(player);
+        var wand = Assert.Single(items.Items(PlayerInventories.Weapon1));
+        var helmet = Assert.Single(items.Items(PlayerInventories.Helmet));
+        var vertex = Assert.IsType<Item>(Game.Uniques.Create("The Vertex", new Random(1)));
+        ItemSocket[] sockets = [wand.Item.Sockets![0], new(SocketColour.White,
+            ItemCatalog.Create(Program.Items.Find("Metadata/Items/Gems/SkillGemAnger")!))];
+        items.Change(PlayerInventories.Weapon1, wand.Id, item => item with { Sockets = sockets, Links = [1, 1] });
+        items.Change(PlayerInventories.Helmet, helmet.Id, _ => vertex with { Sockets = sockets, Links = [1, 1] });
+        player.PlayerSkillsCache = null;
+        ushort SocketSkill(uint host, string name) => Game.GemSkillEffects(player).Single(g =>
+            g.Name == name && Game.SupportedSkill(player, g.Id).Host == host).Id;
+        foreach (var (host, cost) in new[] { (wand.Id, 5), (helmet.Id, 3) })
+        {
+            ushort spell = SocketSkill(host, "Fireball");
+            Assert.Equal(cost, f.WireStat(spell, Stat.ManaCost));
+            Assert.True(Game.PayMana(player, spell, out paidMana, out _));
+            Assert.Equal((uint)cost, paidMana);
+            Assert.Equal(5000, Game.SupportedReservationCost(player, SocketSkill(host, "Anger"))!.Value.ManaPercent);
+        }
     }
 
     [Fact]
