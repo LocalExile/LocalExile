@@ -323,6 +323,7 @@ public sealed partial class DeepwaterModule : IModule
             DeepwaterUpgrades.ForgetAdrenaline(player);
             DeepwaterProgression.ForgetQuestPickups(player);
             DeepwaterLanterns.ForgetAuto(player);
+            if (RunOf(player) is { } leavingRun) await DeepwaterLoot.RemovePointer(player, leavingRun);
             var state = _states.GetOrCreateValue(PlayerOf(player));
             // The owner left with a run armed: the others' Bathysphere closes (the chart comes back at the next entry).
             if (state.Armed is not null)

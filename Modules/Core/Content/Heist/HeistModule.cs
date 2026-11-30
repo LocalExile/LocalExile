@@ -123,7 +123,7 @@ public sealed partial class HeistModule : IModule
         {
             if (talk.Category == "EndlessHeistContracts")
             {
-                WorldOf(talk.Player).NpcEndTalk();
+                await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for Heist screen");
                 await talk.ModPlayer.Tell("Adiyah's contract shop requires HeistContract item support and the unported HeistPlugin terrain generator.");
                 return true;
             }
@@ -133,7 +133,7 @@ public sealed partial class HeistModule : IModule
                 SpawnedNpc? npc;
                 lock (talk.Player.Npcs) npc = talk.Player.Npcs.GetValueOrDefault(talk.Player.TalkingTo);
                 byte revealerRow = npc is not null && HeistTables.RevealerByNpcRow.TryGetValue(npc.Npc.Row, out byte rev) ? rev : (byte)0;
-                WorldOf(talk.Player).NpcEndTalk();
+                await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for Heist screen");
                 await HeistProgress.SendState(talk.Player, reason: "open reveal blueprint screen");
                 await talk.ModPlayer.Send(
                     InstanceWaypoints.OpenUi(HeistPlanning.BlueprintUi, revealerRow, unchecked((uint)-1)),
@@ -151,7 +151,7 @@ public sealed partial class HeistModule : IModule
                 _ => 0,
             };
             if (ui == 0) return false;
-            WorldOf(talk.Player).NpcEndTalk();
+            await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for Heist screen");
             await HeistProgress.SendState(talk.Player, reason: $"open {screen}");
             await talk.ModPlayer.Send(InstanceWaypoints.OpenUi(ui, Argument(call.Groups[2]), Argument(call.Groups[3])),
                 $"0x007b open {screen} ({talk.Npc}: \"{talk.Option}\", NPCTalk {talk.Row})");

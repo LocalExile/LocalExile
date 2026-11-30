@@ -74,6 +74,7 @@ public sealed class HarvestModule : IModule, IDisposable
             }
             finally { Program.ViewOf.Value = previousView; }
         });
+        GameEvents.LocalGateUsed.Add(module.Manifest.Id, SacredGrove.OnLocalGateUsed);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(async (player, _) =>
         {
             await SacredGrove.Tick(player);

@@ -1,6 +1,12 @@
 using GameServer.Core.World;
 
 
+public static partial class Game
+{
+    internal static readonly uint RingBurningDamageFactorDelta = Stat.Of("server_ring_burning_damage_factor_delta_per_million");
+    internal static double RingBurningDamageFactor(int delta) => Math.Max(0, 1 + delta / 1_000_000d);
+}
+
 /// <summary>Outgoing skill damage from the actual caster's stats, never an implicit owner's stats.</summary>
 public readonly record struct SkillDamageContext(SkillHitKind Kind, IReadOnlyDictionary<uint, int> ActualCaster)
 {
@@ -17,7 +23,8 @@ public readonly record struct SkillDamageContext(SkillHitKind Kind, IReadOnlyDic
     public DamageOverTime OverTime(DamageOverTime damage) =>
         damage with
         {
-            DamagePerSecond = Suppressed || Prohibits(damage.Type) ? 0 : damage.DamagePerSecond * DamageFactor,
+            DamagePerSecond = Suppressed || Prohibits(damage.Type) ? 0 : damage.DamagePerSecond * DamageFactor
+                * (damage.Type == DamageType.Fire ? Game.RingBurningDamageFactor(Get(Game.RingBurningDamageFactorDelta)) : 1),
         };
 
     bool Prohibits(DamageType type)

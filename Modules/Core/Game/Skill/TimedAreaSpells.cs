@@ -150,13 +150,10 @@ public static partial class Game
                 int limit = vaal ? 22 : chaining ? DetonateDeadChainLimit : effect == "DetonateDead"
                     ? DetonateDeadCorpseCount(source.Stats, CharacterPlayerStats(Player)) : 1;
                 int radius = SkillRadius(Player, source.Stats, spell: true, gem.Effect);
-                bool Usable(SpawnedMonster m) => IsCorpse(m) && m.Hostile && !m.Ailments.Shattered
-                    && (!scavenging || !m.CreatedAsCorpse);
-
                 // An explicit target is tied to that corpse. A removed corpse cannot redirect a paid cast.
                 if (target != 0)
                 {
-                    if (Player.Area.Monsters.TryGetValue(target, out var direct) && Usable(direct))
+                    if (Player.Area.Monsters.TryGetValue(target, out var direct) && DetonateDeadUsable(direct, effect))
                         Detonate(new(target, direct), now, 0);
                 }
                 else
@@ -164,7 +161,7 @@ public static partial class Game
 
                 void DetonateNearest(double at, int index)
                 {
-                    var next = PlacedSpellCorpses(aim, PlacedCorpseSearchRadius, at).FirstOrDefault(entry => Usable(entry.Value));
+                    var next = PlacedSpellCorpses(aim, PlacedCorpseSearchRadius, at).FirstOrDefault(entry => DetonateDeadUsable(entry.Value, effect));
                     if (next.Value is not null) Detonate(next, at, index);
                 }
 

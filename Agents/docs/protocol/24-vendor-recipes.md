@@ -48,6 +48,9 @@ all original items. Socketed equipment cannot enter the sale until its gems have
   +1 elemental/physical/chaos spell gem weapons from 40 tagged gem quality, chaos-resistance jewellery upgrades.
   Crafting excludes corrupted, mirrored and fractured bases; ordinary socket/link layouts are retained.
 - Three flask bases -> next flask base and life + mana + Fusing -> hybrid flask.
+- Loreweave from 60 unique rings, Kingmaker from Soul Taker, Heartbreaker and one Orb of Fusing, and The Taming from
+  Berek's Grip, Berek's Pass and Berek's Respite. Kingmaker and The Taming carry uniform Shaper or Elder influence.
+- Three ordinary scarabs yield one eligible scarab of a different type.
 - Ordinary single-item fallback prices: unidentified magic/rare Transmutation shards, identified affix prices,
   six-explicit rare Augmentation and two-explicit rare Scouring, then Scroll Fragment.
 
@@ -56,13 +59,11 @@ all original items. Socketed equipment cannot enter the sale until its gems have
 The ModType.ModSellPriceTypesKeys join associates modifiers with native sale-price classes. Common published
 family prices, maximum-roll bonuses, fractured quadrupling and sell-price doubling are modeled. This is not a
 claim of audited parity for every possible affix: exact pricing of all legacy/unique/league modifiers still needs
-reference verification. Native special price classes (Kingmaker, fossil extra sale rewards, Crucible and similar)
+reference verification. Native special price classes for fossil extra sale rewards, Crucible and similar mechanics
 are rejected explicitly until implemented; never silently downgraded to a fragment price.
 
-Items carry influences ([13](13-items.md) §2f), but no recipe reads them yet. Influenced sets,
-named unique combinations (Loreweave, Kingmaker, The Taming, etc.), catalyst quality recipes, Breach blessing
-conversions, random catalyst/scarab exchanges, bandit reform books and other special league recipes are **not
-implemented**. The map upgrade uses Maps.dat's target, not the full official atlas-combination selection algorithm.
+Further recipes include influenced equipment sets ([13](13-items.md) §2f), other named unique combinations,
+catalyst exchanges and quality recipes, Breach blessing conversions, and bandit reform books. The map upgrade uses Maps.dat's target, not the full official atlas-combination selection algorithm.
 A 40-quality subset uses least-excess matching; global optimal partitioning for arbitrary large mixed offers is not
 claimed. The tattoo recipe's weights are a wiki sample rather than a client table column, and its output pool is the
 five tradeable tattoos of each tribe. Further implementation must keep these limitations explicit instead of calling

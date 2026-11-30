@@ -68,7 +68,7 @@ public static partial class Game
         var facts = ChargeHitFacts(player, m, now);
         ChargesOf(player).Enqueue(new ChargeEvent.Hit(critical, spell, melee, m.Rarity, effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
             skill, Killed: m.Dead || m.Life == 0, Primary: primary, Frozen: facts.Frozen, Bleeding: facts.Bleeding, Marked: facts.Marked,
-            SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned) { NoArmour = facts.NoArmour });
+            SelfBleeding: facts.SelfBleeding, SelfPoisoned: facts.SelfPoisoned) { NoArmour = facts.NoArmour, NoEvasion = facts.NoEvasion });
         CurseCharges(player, m, death: false, now);
         PlayerGrantsNearbyChargesLocked(player, kill: false, now);
     }
@@ -114,7 +114,7 @@ public static partial class Game
     }
 
     // The target's and the player's state at a hit, as the "on hit" charge rules read it.
-    internal static (bool Frozen, bool Bleeding, bool Marked, bool SelfBleeding, bool SelfPoisoned, bool NoArmour) ChargeHitFacts(
+    internal static (bool Frozen, bool Bleeding, bool Marked, bool SelfBleeding, bool SelfPoisoned, bool NoArmour, bool NoEvasion) ChargeHitFacts(
         Player player, SpawnedMonster m, double now)
     {
         bool marked = false;
@@ -123,7 +123,8 @@ public static partial class Game
             if (curse.Mark && curse.Caster == player.Id) { marked = true; break; }
         return (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0, m.Bleeds.Burning, marked,
             player.IncomingAilments.Bleeding(now), player.IncomingAilments.PoisonStacks(now) > 0,
-            m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0) == 0);
+            m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0) == 0,
+            m.Effects.Evasion(Monsters?.BaseEvasion(m.Variety, m.Level) ?? 0) <= 0);
     }
 
     // A hostile monster the player killed (MonsterKilled): its "on kill" gains, "on Killing a Frozen Enemy" too when the
@@ -156,6 +157,7 @@ public static partial class Game
         player.RecentEvents.RecordAmount(StatConditions.KilledEnemy, now);
         if (monster.CursedAtDeath)
             player.RecentEvents.Record(StatConditions.KilledCursedEnemy, now);
+        GrantEnemiesKillBuffsLocked(player, monster, now);
     }
 
     // A monster's hit on the player that landed or was blocked (when hit), and on block when blocked: "if you've been hit
@@ -257,6 +259,11 @@ public static partial class Game
         Dictionary<uint, int> Expand() => ChargeEffects.Expand(Coefficient, t => counted[t], t => converted[t],
             ChargeScaling.Rules, t => limits[t].Maximum);
         var finalAdded = new Dictionary<uint, int>(added);
+        int maxFrenzy = limits[ChargeType.Frenzy].Maximum;
+        if (maxFrenzy > 0 && counted[ChargeType.Frenzy] == maxFrenzy && !converted[ChargeType.Frenzy]
+            && Get(Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges) is int attackPoison && attackPoison != 0)
+            finalAdded[Stat.ChanceToPoisonOnHitWithAttacksPct] = ActorScale.Saturate(
+                (long)finalAdded.GetValueOrDefault(Stat.ChanceToPoisonOnHitWithAttacksPct) + attackPoison);
         foreach (var (stat, value) in ItemChargeDefences.Expand(Coefficient, t => counted[t], t => converted[t]))
             finalAdded[stat] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(stat) + value);
         foreach (var (stat, value) in ItemChargeDamage.Expand(Coefficient, t => counted[t], t => converted[t]))
@@ -577,8 +584,7 @@ public static partial class Game
         catch (Exception) { }   // the connection has gone
     }
 
-    // Under the Monsters lock, after a step: the Life the loss triggers granted (Kingsguard), recovered as instant leech
-    // is and sent with the next vitals update.
+    // Resolve real charge-loss effects after the session has settled its counts, under the Monsters lock.
     internal static void ChargeSideEffectsLocked(Player player, ChargeSession session, double now)
     {
         int life = session.TakeLifeGained();
@@ -593,6 +599,7 @@ public static partial class Game
         if (selfCold > 0 && player.PlayerLife > 0)
             ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Cold, selfCold, selfCold), now,
                 "death from Replica Tulfall self-damage");
+        if (session.TakeEnduranceChargeLoss()) TriggerEnduranceLossWarcryLocked(player, now);
     }
 
     // The stats after a charge count changed: 0x1b3 and the skills' stats (the client swings and casts with the speed in

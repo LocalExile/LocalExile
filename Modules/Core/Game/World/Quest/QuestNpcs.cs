@@ -17,7 +17,7 @@ public static partial class Game
         if (Npcs.Error is not null) return found;
         if (TownNpcs.Of(player.Layout.Hash) is not null)
         {
-            foreach (var p in NpcCatalog.In(player.Layout.Hash, player.Seed))
+            foreach (var p in NpcCatalog.In(player.Layout.Hash, player.Seed, rooms: player.Layout.Level?.Rooms))
                 if ((QuestsOf(player).ManagesNpc(area, p.Id) || p.ShownBy is not null || p.GoneWith is not null) && Npcs.Place(p) is { Supported: true } npc)
                     found.Add(new(npc, p.X, p.Y, p.Rotation, area, p.Id, null, roomState: false, p.ShownBy, p.GoneWith));
             return found;

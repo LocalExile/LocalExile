@@ -107,6 +107,7 @@ public sealed partial class DeliriumModule : IModule
     {
         AfflictionRuleset.LoadGameData();
         DeliriumScarabs.Load();
+        LoadRewardData();
     }
 
     public void Load(IModuleContext module)
@@ -118,6 +119,13 @@ public sealed partial class DeliriumModule : IModule
         GameEvents.MapOpening.Add(module.Manifest.Id, request => SimulacrumRules.Resolve(request, global::Game.AreaRng(request.Player)));
         GameEvents.MapOpening.Add(module.Manifest.Id, DeliriumScarabs.Opening);
         GameEvents.GroundItemPreparing.Add(module.Manifest.Id, DeliriumScarabs.Prepare);
+        GameEvents.ItemCurrencyEffect.Add(module.Manifest.Id, (player, type) =>
+        {
+            var catalog = global::Game.ItemsFor(player);
+            return DeliriumScarabs.IsDeliriumOrb(catalog, type)
+                ? (target, _) => DeliriumScarabs.ApplyOrb(target, catalog, type)
+                : null;
+        });
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, mirror.QuestFlags);
         InstanceEvents.TerrainPluginStates.Add(module.Manifest.Id, DeliriumMirrorEncounter.PlanTerrain);
         GameEvents.AreaRuleset.Add(module.Manifest.Id, player =>
@@ -287,10 +295,16 @@ public sealed partial class DeliriumModule : IModule
             var stashAt = player.Layout.Near(StashSpot(player.Layout.Id) is { } spot ? (spot.X, spot.Y)
                 : (player.Layout.SpawnX - 15, player.Layout.SpawnY + 8));
             uint stash = player.TakeObjectId(); view.Stash = stash;
-            await SendWorldCreate(player, stash, () => InstanceEntities.CreateObject(stash,
-                InstanceEntities.ObjectTypeHash(StashObject.MetadataPath),
-                new StashObject(stashAt.X, stashAt.Y, StashSpot(player.Layout.Id)?.Turn ?? 0).Blob()),
-                    "Simulacrum: stash between waves", wake: true, awaitBirth: false);
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = player;
+            try
+            {
+                await SendWorldCreate(player, stash, () => InstanceEntities.CreateObject(stash,
+                    InstanceEntities.ObjectTypeHash(StashObject.MetadataPath),
+                    new StashObject(stashAt.X, stashAt.Y, StashSpot(player.Layout.Id)?.Turn ?? 0).Blob()),
+                        "Simulacrum: stash between waves", wake: true, awaitBirth: false);
+            }
+            finally { Program.ViewOf.Value = previousView; }
             player.StashObject = stash; player.StashAt = stashAt; global::Game.SetAreaStash(player, stash, stashAt);
         }
         SaveView(player, view);

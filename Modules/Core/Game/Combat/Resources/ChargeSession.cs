@@ -37,6 +37,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
     readonly double[] lastLost = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
     int pendingLife;
     int pendingSelfColdDamage;
+    bool enduranceChargeLost;
 
     static readonly Charges.Limits Default = new(ChargePanelStats.BaseMaximumCharges, 0, Charges.BaseDurationMs);
 
@@ -133,11 +134,19 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         bool any = State.Clear();
         Array.Clear(expected);
         pendingSelfColdDamage = 0;
+        enduranceChargeLost = false;
         return any;
     }
 
     /// <summary>When a charge of the type was last lost (game clock seconds; −∞: never). Death is not a loss.</summary>
     public double LastLost(ChargeType type) => lastLost[(int)type];
+
+    internal bool TakeEnduranceChargeLoss()
+    {
+        bool lost = enduranceChargeLost;
+        enduranceChargeLost = false;
+        return lost;
+    }
 
     /// <summary>The Life the loss triggers granted since the last call ("Gain X Life when you lose an Endurance
     /// Charge"), for the Gateway to recover.</summary>
@@ -311,6 +320,7 @@ public sealed class ChargeSession(Charges.State? state = null, Action<ChargeType
         expected[(int)type] = State.Held(type);
         lastLost[(int)type] = now;
         if (Converted(type)) return;   // a Brutal, Affliction or Absorption Charge is not one of the type's
+        if (type == ChargeType.Endurance) enduranceChargeLost = true;
         foreach (var trigger in ChargeTriggers.OnLoss(type, count, Observed))
         {
             if (trigger.Life > 0)

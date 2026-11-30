@@ -206,7 +206,7 @@ public static partial class Game
         int Get(uint key) => ActorScale.Saturate((long)Player(key) + Own(key));
         if (damagePerMinute <= 0 || DamageStats.Prohibited(DamageType.Physical, Get)) return 0;
 
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.PhysicalDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct) + specificIncreased;
         double more = ChargeDamageMore(playerStats)
             * Math.Max(0, 1 + Player(Stat.DeliriumAuraDamageOverTimePlusPctFinal) / 100d)
@@ -217,7 +217,7 @@ public static partial class Game
             more *= Math.Max(0, 1 + lifetap / 100d);
         double dotMult = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100d);
         return damagePerMinute / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMult
-            * DamageStats.EssenceSkillDotMore(DamageType.Physical, Get);
+            * DamageStats.SkillDotMore(DamageType.Physical, Get);
     }
 
     static bool CanInflictAreaCorruptedBlood(SpawnedMonster target) =>

@@ -78,6 +78,8 @@ internal sealed class DeepwaterRun
     /// <summary>Lanterns placed whose drop clip has not reached its <c>light</c> event: created without their light task,
     /// which they get when it does (DeepwaterModule.LanternLit).</summary>
     public readonly HashSet<uint> Unlit = [];
+    /// <summary>Per-player <c>Deepwater/Objects/Pointer</c> entity IDs (keyed by <c>player.Id</c>, guarded by <see cref="Gate"/>).</summary>
+    public readonly Dictionary<uint, uint> Pointers = [];
     /// <summary>The run's first lantern has not lit yet (it drops after the owner's arrival): until it does nobody drowns,
     /// as the arrival point is dark.</summary>
     public bool AwaitingFirstLight { get; set; }

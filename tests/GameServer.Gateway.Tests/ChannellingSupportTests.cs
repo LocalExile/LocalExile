@@ -165,7 +165,7 @@ public sealed class ChannellingSupportTests
             // loop runs here; the volley's damage factor is read directly.
             int orbCost = Game.SupportedStats(player, winterOrb.Id).GetValueOrDefault(Stat.ManaCost);
             var orb = new Game.WinterOrbRuntime { ObjectId = player.TakeObjectId(), Generation = -1 };
-            player.OrbRuntime = orb;
+            player.WinterOrbState = orb;
             Assert.Equal(1, Game.WinterOrbFocusedMore(orb, orbStats, clock.At));
             foreach (var (at, spent) in await Channel(winterOrb, 2.5))
                 Assert.True(spent == Paid(orbCost, at), $"orb at {at:0.000}s paid {spent}");
@@ -203,7 +203,7 @@ public sealed class ChannellingSupportTests
             // When the orb ends, the next one starts from zero.
             Game.WinterOrbRetire(player);
             var fresh = new Game.WinterOrbRuntime { ObjectId = player.TakeObjectId(), Generation = -2 };
-            player.OrbRuntime = fresh;
+            player.WinterOrbState = fresh;
             Assert.Equal(0, Game.WinterOrbChannelledSeconds(fresh, clock.At));
             Assert.Equal((uint)orbCost, (await Channel(winterOrb, .99, releaseByInput: true))[0].Spent);
             double freshCount = Game.WinterOrbChannelledSeconds(fresh, clock.At);
@@ -215,8 +215,9 @@ public sealed class ChannellingSupportTests
             player.PlayerMana = (uint)orbCost;
             Assert.True(Game.CanPaySkillCost(player, winterOrb.Id));
             await Game.WinterOrbStart(player, winterOrb.Id, winterOrb, ++player.ActionCount);
-            Assert.NotSame(fresh, player.OrbRuntime);
-            Assert.Equal(0, Game.WinterOrbChannelledSeconds(player.OrbRuntime!, clock.At));
+            var resumed = Assert.IsType<Game.WinterOrbRuntime>(player.WinterOrbState);
+            Assert.NotSame(fresh, resumed);
+            Assert.Equal(0, Game.WinterOrbChannelledSeconds(resumed, clock.At));
             Game.WinterOrbRetire(player);
         }
         finally

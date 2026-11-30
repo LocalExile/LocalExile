@@ -18,6 +18,7 @@ public static partial class Game
         public readonly long ItemChanges = itemChanges;
         public readonly (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[] Gems = gems;
         public readonly Dictionary<ushort, SupportedGem> Supported = supported;
+        public SocketedHitHex[]? HitHexes;
         // Where the skills come from (PlayerSkillSourcesLocked): made on the first use, kept while the gems are.
         public IReadOnlyList<PlayerSkillSource>? Sources;
         // The final stats (FinalPlayerStats) and those a skill's area and hits start from (AreaPlayerStats), made on the
@@ -51,7 +52,11 @@ public static partial class Game
         // The same gems with the stats of a later step (a build that found its skills unchanged).
         public ActiveSkillSet WithValues(IReadOnlyDictionary<uint, int> next)
         {
-            var later = new ActiveSkillSet(next, Items, ItemChanges, Gems, Supported, null) { Sources = Sources };
+            var later = new ActiveSkillSet(next, Items, ItemChanges, Gems, Supported, null)
+            {
+                Sources = Sources,
+                HitHexes = HitHexes,
+            };
             foreach (var (gem, variation) in ArtVariations) later.ArtVariations[gem] = variation;
             // The skills' graphs go on: each one runs again only for the player stats it read that changed (Changed).
             foreach (var (skill, graph) in Graphs) later.Graphs[skill] = graph;
@@ -80,6 +85,7 @@ public static partial class Game
         (int ManaSupport, uint MaximumMana, uint MaximumLife) resourceCostPools = (-1, 0, 0);
         IReadOnlyDictionary<uint, int> costStats;
         object? mapMods;
+        uint cooldownWard = uint.MaxValue;
         IReadOnlyDictionary<uint, int> player = new Dictionary<uint, int>(), areaPlayer = new Dictionary<uint, int>();
         Dictionary<uint, int> areaWritten = [];
         SkillStatValues? stats, areaStats;
@@ -146,6 +152,13 @@ public static partial class Game
             // The map's cooldown mod (WithMapCooldown) is the area's, not a stat.
             var mods = MapModsOf(owner);
             if (!ReferenceEquals(mods, mapMods)) { mapMods = mods; graph.MarkRule(cooldown); }
+            if ((Supported.Stats.GetValueOrDefault(Stat.CooldownRecoveryRatePlusPctPer100Ward) != 0
+                    || playerStats.GetValueOrDefault(Stat.CooldownRecoveryRatePlusPctPer100Ward) != 0)
+                && owner.Pools.Ward != cooldownWard)
+            {
+                cooldownWard = owner.Pools.Ward;
+                graph.MarkRule(cooldown);
+            }
             if (graph.Step() || stats is null || !ReferenceEquals(stats.Player, playerStats)) stats = new(graph.Values, playerStats);
             if (areaStats is null || !ReferenceEquals(areaStats.Player, areaPlayerStats) || !ReferenceEquals(areaStats.Own, areaWritten))
                 areaStats = new(areaWritten, areaPlayerStats);

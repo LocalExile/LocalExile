@@ -145,6 +145,7 @@ public sealed partial class DeepwaterModule
         await DeepwaterLoot.Show(player, run);
         await DeepwaterExtraction.Show(player, run);
         await DeepwaterVelka.Show(player, run);
+        await DeepwaterLoot.SpawnPointer(player, run);
         await DeepwaterExtraction.SyncFlags(player, run);
         await DeepwaterCursedDucats.SyncFlags(player);
         await DeepwaterProgression.SyncQuestItemFlags(player);
@@ -214,8 +215,7 @@ public sealed partial class DeepwaterModule
             return;
         }
         module.Log($"{PlayerOf(player).Character}: the run's first lantern drops at ({at.X}, {at.Y})");
-        foreach (var member in DeepwaterLoot.Members(player))
-            await DeepwaterLanterns.Show(module, member, run, lantern, dropping: true);
+        await DeepwaterLanterns.BroadcastShow(module, DeepwaterLoot.Members(player).ToList(), run, lantern, dropping: true);
         run.After(lantern.LitAt, t => LanternLit(module, t, run, lantern.Id, last: false));
     }
 
@@ -236,7 +236,7 @@ public sealed partial class DeepwaterModule
         if (lantern is null) return;
         double now = AreaTime(player);
         if (lit)
-            foreach (var member in DeepwaterLoot.Members(player)) await DeepwaterLanterns.Light(member, lantern, now);
+            await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => DeepwaterLanterns.Light(member, lantern, now));
         await DeepwaterMonsters.Release(module, player, run, lantern);
         await DeepwaterLoot.Collect(module, player, run, lantern);
         // A Chart's last lantern: the lanterns collapse and its Bathysphere can be used (QuestFlags 3562).
@@ -287,11 +287,10 @@ public sealed partial class DeepwaterModule
             return;
         }
         module.Log($"{PlayerOf(player).Character} {source}: lantern {placed}/{total}{note}");
-        foreach (var member in DeepwaterLoot.Members(player))
-        {
-            await DeepwaterLanterns.Show(module, member, run, lantern, dropping: true);
+        var members = DeepwaterLoot.Members(player).ToList();
+        await DeepwaterLanterns.BroadcastShow(module, members, run, lantern, dropping: true);
+        foreach (var member in members)
             await DeepwaterLanterns.SendCount(member, run);
-        }
         // Its light, packs and Sulphur (and a Chart's collapse after the last) wait for the drop clip's light event.
         run.After(lantern.LitAt, t => LanternLit(module, t, run, lantern.Id, last: placed == total));
         if (placed >= 1 && placed <= DeepwaterConstants.LanternPlacedFlags.Length)

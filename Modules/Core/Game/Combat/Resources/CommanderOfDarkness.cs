@@ -4,6 +4,24 @@
 /// them. Stats.dat rows 3773, 4817, 4482 (PassiveSkills 1514, values 3/30/30); a stat key is its row + 1.</summary>
 static partial class Game
 {
+    static readonly (string Tag, uint Ratio, uint Damage)[] DamageAuraModifiers =
+    [
+        ("Physical", Stat.AdditivePhysicalDamageModifiersApplyToPhysicalAuraEffectAtPctValue, Stat.PhysicalDamagePlusPct),
+        ("Fire", Stat.AdditiveFireDamageModifiersApplyToFireAuraEffectAtPctValue, Stat.FireDamagePlusPct),
+        ("Cold", Stat.AdditiveColdDamageModifiersApplyToColdAuraEffectAtPctValue, Stat.ColdDamagePlusPct),
+        ("Lightning", Stat.AdditiveLightningDamageModifiersApplyToLightningAuraEffectAtPctValue, Stat.LightningDamagePlusPct),
+    ];
+
+    static int TypedAuraDamageEffect(SkillCatalog skills, int effect, IReadOnlyDictionary<uint, int> sources)
+    {
+        if (!skills.IsAura(effect)) return 0;
+        int total = 0;
+        foreach (var (tag, ratioKey, damageKey) in DamageAuraModifiers)
+            if (sources.GetValueOrDefault(ratioKey) is > 0 and var ratio && skills.HasType(effect, tag))
+                total = ActorScale.Saturate((long)total + Math.Clamp((long)sources.GetValueOrDefault(damageKey) * ratio / 100, -150, 150));
+        return total;
+    }
+
     /// <summary>The caster's Commander of Darkness values from its raw sources: the speed each of its auras grants,
     /// the elemental resistance and the damage for anyone its auras affect. 0 for a value the caster does not have
     /// (the node is not allocated, or the stat key is absent).</summary>
@@ -35,8 +53,10 @@ static partial class Game
         var commander = CommanderOfDarkness(sources);
         bool supreme = sources.GetValueOrDefault(Stat.KeystoneSupremeEgo) != 0 && SkillsFor(player).IsAura(aura.Effect);
         int more = supreme && player.Pools.Mana > 0
-            ? (int)Math.Min(50, (long)AuraCatalog.RequiredMana(player.Pools, [aura]) * 50 / player.Pools.Mana) : 0;
-        int perAura = AuraCatalog.PerAuraEffectPctFor(aura, sources) + ChaosDamageAuraEffectPct(player, aura, sources);
+            ? (int)Math.Min(50, (long)AuraCatalog.RequiredMana(player.Pools, [aura]) * 50 / player.Pools.Mana)
+            : aura.IsHerald && sources.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0 ? 50 : 0;
+        int perAura = AuraCatalog.PerAuraEffectPctFor(aura, sources) + ChaosDamageAuraEffectPct(player, aura, sources)
+            + TypedAuraDamageEffect(SkillsFor(player), aura.Effect, sources);
         if (aura.SelfOnly == supreme && aura.MoreEffectPct == more && aura.PerAuraEffectPct == perAura
             && aura.CommanderAttackCastSpeedPct == commander.Speed
             && aura.CommanderElementalResistancePct == commander.Resistance && aura.CommanderDamagePct == commander.Damage)

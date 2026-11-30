@@ -16,6 +16,7 @@ public abstract record ChargeEvent
         bool Bleeding = false, bool Marked = false, bool SelfBleeding = false, bool SelfPoisoned = false) : ChargeEvent
     {
         public bool NoArmour { get; init; }
+        public bool NoEvasion { get; init; }
     }
 
     /// <summary>The player killed a hostile monster; <paramref name="Frozen"/>: it was frozen when it died, shattered
@@ -29,7 +30,10 @@ public abstract record ChargeEvent
 
     /// <summary>The player's hit stunned a monster (<see cref="HitReaction"/>): <paramref name="Melee"/> a melee hit,
     /// <paramref name="Skill"/> the stunning skill's own stats (its supports' included).</summary>
-    public sealed record Stun(bool Melee = false, Func<uint, int>? Skill = null) : ChargeEvent;
+    public sealed record Stun(bool Melee = false, Func<uint, int>? Skill = null) : ChargeEvent
+    {
+        public string? SkillEffect { get; init; }
+    }
 
     /// <summary>The player used a skill (after its cost): a Vaal skill, a curse spell or a trap throw.</summary>
     public sealed record SkillUse(bool Vaal, bool Curse, bool Trap) : ChargeEvent;
@@ -145,6 +149,7 @@ public static class ChargeGains
         new(Stat.GainPowerChargeOnHitPctChanceAgainstFrozenEnemy, ChargeType.Power, (e, _) => e is ChargeEvent.Hit { Frozen: true }),
         new(Stat.ChanceToGainEnduranceChargeOnHitPctVsBleedingEnemy, ChargeType.Endurance, (e, _) => e is ChargeEvent.Hit { Bleeding: true }),
         new(Stat.EnduranceChargeOnHitPctVsNoArmour, ChargeType.Endurance, (e, _) => e is ChargeEvent.Hit { NoArmour: true }),
+        new(Stat.FrenzyChargeOnHitPctVsNoEvasionRating, ChargeType.Frenzy, (e, _) => e is ChargeEvent.Hit { NoEvasion: true }),
         new(Stat.GainFrenzyChargeOnHittingMarkedEnemyPct, ChargeType.Frenzy, (e, _) => e is ChargeEvent.Hit { Marked: true }),
         new(Stat.GainPowerChargeOnHitWhileBleeding, ChargeType.Power, (e, _) => e is ChargeEvent.Hit { SelfBleeding: true }, Flag: true),
         new(Stat.AddPowerChargeOnHitWhilePoisonedPct, ChargeType.Power, (e, _) => e is ChargeEvent.Hit { SelfPoisoned: true }),
@@ -164,6 +169,8 @@ public static class ChargeGains
         new(Stat.ChanceToGainPowerChargeOnStunPct, ChargeType.Power, (e, _) => e is ChargeEvent.Stun),
         new(Stat.ChanceToGainFrenzyChargeOnStunPct, ChargeType.Frenzy, (e, _) => e is ChargeEvent.Stun),
         new(Stat.ChanceToGainPowerChargeOnMeleeStunPct, ChargeType.Power, (e, _) => e is ChargeEvent.Stun { Melee: true }),
+        new(Stat.GroundSlamChanceToGainEnduranceChargePctOnStun, ChargeType.Endurance,
+            (e, _) => e is ChargeEvent.Stun { SkillEffect: "GroundSlam" or "VaalGroundSlam" }),
         new(Stat.GainEnduranceChargeOnMeleeStunPct, ChargeType.Endurance, (e, _) => e is ChargeEvent.Stun { Melee: true }),
         new(Stat.GainEnduranceChargeOnMeleeStun, ChargeType.Endurance, (e, _) => e is ChargeEvent.Stun { Melee: true }, Flag: true),
         // When hit: Ambu's Charge on a critical strike taken, Daresso's Defiance and the power one's losses

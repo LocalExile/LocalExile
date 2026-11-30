@@ -21,6 +21,11 @@ public static partial class Game
     {
         if (SkillsFor(player).IsRetaliation(gem.Effect)) return false;
         string? payload = SkillsFor(player).EffectId(gem.Effect);
+        if (FocusTriggerSupport(gem) is not null && (CooldownTriggerSelfBuff(payload) || IsRighteousFireEffect(payload)))
+            return true;
+        if (gem.WornGrant is { EffectId: JunBloodRageEffect })
+            return !gem.Supports.Any(s => s.Effect.Added.Any(t => t is 25 or 32 or 35 or 36));
+        if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate)) return true;
         if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or AmbushEffect
             || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
         if (SpatialSpellEffect(payload)) return SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
@@ -30,7 +35,7 @@ public static partial class Game
         if (TimedAreaSpellEffect(effect) && effect is not ("VaalDetonateDead" or VaalBladeVortexEffect) || PlacedArcPayload(effect)) return true;
         if (CurseCatalog.All.ContainsKey(effect ?? "")) return true;
         return (UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null
-                || TriggerAreaSpell(player, gem) || IsFirestorm(player, gem.Effect)
+                || TriggerAreaSpell(player, gem) || IsFallingStorm(player, gem.Effect)
                 || IsStormCall(SkillsFor(player).EffectId(gem.Effect)))
             && SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
     }
@@ -43,6 +48,28 @@ public static partial class Game
         var gem = SupportedSkill(player, id);
         var skill = GemSkillEffects(player).FirstOrDefault(g => g.Id == id);
         if (skill.Name is null || !TriggerPayloadAvailable(player, gem)) return null;
+        if (FocusTriggerSupport(gem) is not null)
+        {
+            string? effect = SkillsFor(player).EffectId(gem.Effect);
+            if (effect == PlagueBearerEffect)
+                return () => TogglePlagueBearerLocked(player, id, AreaTime(player), automated: true);
+            if (CooldownTriggerSelfBuff(effect))
+                return () => session.Enqueue(async () =>
+                {
+                    if (current()) await CastSelfBuff(player, id, gem.Effect);
+                });
+            if (IsRighteousFireEffect(effect))
+                return player.RighteousFire is not null ? null : () => session.Enqueue(async () =>
+                {
+                    if (current())
+                        await ActivateRighteousFire(player, id, gem.Effect, gem.Level, gem.Quality, gem.SourceGem?.TypeHash ?? 0);
+                });
+        }
+        if (gem.WornGrant is { EffectId: JunBloodRageEffect })
+            return () => session.Enqueue(async () =>
+            {
+                if (current()) await StartBloodRage(player, id);
+            });
         if (TriggeredArrowRain(SkillsFor(player).EffectId(gem.Effect)))
         {
             var critical = CaptureSkillCriticalRoll(player, id);
@@ -53,6 +80,11 @@ public static partial class Game
         }
         if (brandOrigin is null && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease))
             return botRelease;
+        if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate))
+            return () =>
+            {
+                if (current()) ReleaseConsecrateLocked(player, session, gem, brandOrigin ?? aim);
+            };
         uint preferredTarget = triggerTarget != 0 ? triggerTarget : brandedTarget?.ObjectId ?? 0;
         if (IsRegularLightningWarp(SkillsFor(player).EffectId(gem.Effect)))
             return () => ScheduleLightningWarp(player, skill, aim, current,
@@ -94,11 +126,11 @@ public static partial class Game
             var critical = CaptureSkillCriticalRoll(player, id);
             return () => session.Enqueue(() => TriggerStormCall(player, id, skill, aim, brandOrigin, critical, sacrifice, current));
         }
-        if (IsFirestorm(player, gem.Effect))
+        if (IsFallingStorm(player, gem.Effect))
         {
             var use = new SacrificeUse(player, id, skill.Effect, skill.Gem, triggered: true);
             var critical = CaptureSkillCriticalRoll(player, id);
-            return () => session.ScheduleFirestorm(skill, aim, 0, current, use, critical, brandedTarget: brandedTarget, triggered: true);
+            return () => session.ScheduleFallingStorm(skill, aim, 0, current, use, critical, brandedTarget: brandedTarget, triggered: true);
         }
         if (UsesProjectileRuntime(gem.Effect))
         {

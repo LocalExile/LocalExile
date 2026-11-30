@@ -1522,10 +1522,10 @@ public static partial class Game
         double baseDps = Get(Stat.BaseColdDamageToDealPerMinute) / 60.0;
         if (!(baseDps > 0) || DamageStats.Prohibited(DamageType.Cold, Get)) return 0;
 
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.ColdDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ColdDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ColdDamageOverTimePlusPct) + Get(Stat.AreaDamagePlusPct)
             + Get(Stat.SigilDamagePlusPct) + Get(Stat.WinterBrandDamagePlusPct)
-            + (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? Get(Stat.SpellDamagePlusPct) : 0);
+            + (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(Get) : 0);
         double more = WintertideDotSupportMore.Aggregate(
             DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
             (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
@@ -1549,7 +1549,7 @@ public static partial class Game
         more *= 1.0 + Math.Max(0, stages) * perStage / 100.0;
         double dotMult = Math.Max(0, 1.0 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ColdDotMultiplierPlus)) / 100.0);
         return baseDps * Math.Max(0, 1 + increased / 100.0) * more * dotMult
-            * DamageStats.EssenceSkillDotMore(DamageType.Cold, Get);
+            * DamageStats.SkillDotMore(DamageType.Cold, Get);
     }
 
     static void ActivateWintertideBrandLocked(Player player, BrandState state, ActiveBrand brand,
@@ -1897,7 +1897,8 @@ public static partial class Game
         var resistMods = HitResistMods(playerStats, gem.Stats);
 
         int witheredElemental = placement is null ? WitheredElementalHitTaken(m, player.Id, now, playerStats) : 0;
-        var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, now, resistMods, pen,
+        var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: false, now, resistMods,
+            PenetrationAgainst(player, monsterId, now, pen),
             hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: placement is not null,
             additionalElementalTakenPct: witheredElemental);
         if (critical) damage = DamageModel.CriticalDamage(damage, critMult);
@@ -1914,9 +1915,9 @@ public static partial class Game
 
         var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, gem.Stats);
         int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
-        if (ApplyMonsterHitLocked(player, m, damage, null, null, allyAt: placement?.Device.At,
+        if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, allyAt: placement?.Device.At,
                 cull: placement is null ? Cull.Of(playerStats, gem.Stats, critical, spell: true) : default, cullPlayer: playerStats,
-                chaosDamage: chaosDamage)
+                chaosDamage: chaosDamage, critical: critical)
             is not { } applied) return;
         if (applied.StageStarts) { CommitBossStage(player, monsterId, m, now); applied = applied with { StageStarts = false }; }
 

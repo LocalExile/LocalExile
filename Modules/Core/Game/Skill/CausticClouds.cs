@@ -8,7 +8,7 @@ public static partial class Game
     public static double CausticGroundDps(Func<uint, int> get, Func<uint, int> own)
     {
         if (DamageStats.Prohibited(DamageType.Chaos, get)) return 0;
-        double increased = (double)get(Stat.DamagePlusPct) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct) + get(Stat.AreaDamagePlusPct)
             + get(Stat.ProjectileDamagePlusPct) + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + get(Stat.CausticArrowDamagePlusPct) + get(Stat.CausticArrowDamageOverTimePlusPct);
         double more = 1;
@@ -25,7 +25,7 @@ public static partial class Game
         return Math.Max(0, get(Stat.BaseChaosDamageToDealPerMinute) / 60d) * more * Math.Max(0, 1 + increased / 100)
             * Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ChaosDotMultiplierPlus)
                 + get(Stat.DotMultiplierPlusWithBowSkills)) / 100)
-            * DamageStats.EssenceSkillDotMore(DamageType.Chaos, get);
+            * DamageStats.SkillDotMore(DamageType.Chaos, get);
     }
 
     static readonly uint[] FireGroundMore =
@@ -44,16 +44,16 @@ public static partial class Game
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         if (basePerMin <= 0 || DamageStats.Prohibited(DamageType.Fire, Get)) return 0;
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.FireDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct)
             + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
             + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct) + Get(Stat.AreaDamagePlusPct);
         if (own.GetValueOrDefault(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
-            increased += Get(Stat.SpellDamagePlusPct);
+            increased += DamageStats.SpellIncrease(Get);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)) * ChargeDamageMore(caster);
         foreach (uint stat in FireGroundMore) more *= Math.Max(0, 1 + own.GetValueOrDefault(stat) / 100d);
         double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d);
         double dps = basePerMin / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMultiplier
-            * DamageStats.EssenceSkillDotMore(DamageType.Fire, Get);
+            * DamageStats.SkillDotMore(DamageType.Fire, Get);
         return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, dps, seconds)).DamagePerSecond;
     }
 
@@ -183,6 +183,28 @@ public static partial class Game
                 if (ground.Residue is { } residue && residue.TryGetValue(target, out var mark)
                     && mark.Since <= at && at < mark.Until)
                     return true;
+            }
+            return false;
+        }
+
+        internal static bool OnOwnedChillingDamageGround(Player owner, (int X, int Y) position, double now)
+        {
+            if (!DamageGroundsByArea.TryGetValue(owner.Area, out var state)) return false;
+            long at = ProjectileRuntime.Time(now);
+            var point = Vector(position);
+            return state.Grounds.Any(ground => ground.ChillStats is not null && ground.Start <= at && at < ground.End
+                && ground.Source.Active && ReferenceEquals(ground.Source.Player, owner) && GroundCoversPoint(ground, point));
+        }
+
+        internal static bool OnChillingDamageGround(GameArea area, SpawnedMonster target, double now)
+        {
+            if (!DamageGroundsByArea.TryGetValue(area, out var state) || state.Grounds.Count == 0) return false;
+            long at = ProjectileRuntime.Time(now);
+            var atCell = Vector(target.Walk.Position(now));
+            foreach (var ground in state.Grounds)
+            {
+                if (ground.ChillStats is null || !ActiveDamageGround(ground) || ground.Start > at || at >= ground.End) continue;
+                if (GroundCoversPoint(ground, atCell)) return true;
             }
             return false;
         }

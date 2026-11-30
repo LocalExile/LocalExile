@@ -159,7 +159,7 @@ public static partial class Game
                 continue;
             var added = PoachersAddedPhysical(enemy, now);
             var contact = added.IsZero ? packet : resolveHit(basis.Add(DamageType.Physical, added)).Roll(rng);
-            var resisted = MitigateMonsterHit(enemy, contact, now, penetration, cannotPenetrate);
+            var resisted = MitigateMonsterHit(enemy, contact, now, PenetrationAgainst(player, id, now, penetration), cannotPenetrate);
             int damage = MonsterTakesMitigated(enemy, resisted, false, now);
             if (ApplyTypedMonsterHitLocked(player, enemy, damage,
                 MonsterHitChaosDamage(enemy, resisted, spell: false, now, damage), allyAt: at) is not { } hit)
@@ -361,7 +361,8 @@ public static partial class Game
                     conversion, spell: false, area: true, secondary: true);
                 contact = contact.Add(addedPacket.Roll(rng));
             }
-            var mitigated = MitigateMonsterHit(m, contact, now, penetration, cannotPenetrate, lowestResist);
+            var mitigated = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, id, now, penetration),
+                cannotPenetrate, lowestResist);
             int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
             int damage = MonsterTakesMitigated(m, mitigated, false, now, additionalElementalTakenPct: witheredElemental);
             int bypass = MonsterHitChaosDamage(m, mitigated, false, now, damage,

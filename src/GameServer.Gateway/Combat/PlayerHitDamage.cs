@@ -31,16 +31,14 @@ public static class PlayerHitDamage
         supportTypes.Remove(19);
         if (!secondary) supportTypes.Add(spell ? 1 : 0);
         if (melee) supportTypes.Add(19);
-        double common = (double)get(Stat.DamagePlusPct) + (secondary ? 0 : get(spell ? Stat.SpellDamagePlusPct : Stat.AttackDamagePlusPct))
+        double common = DamageStats.GlobalDamageIncrease(get)
+            + (secondary ? 0 : spell ? DamageStats.SpellIncrease(get)
+                : get(Stat.AttackDamagePlusPct) + DamageStats.SpellAttackIncrease(get, wieldingWand, retaliation, includeIronWill: false))
             + (melee ? get(Stat.MeleeDamagePlusPct) : 0) + (area ? get(Stat.AreaDamagePlusPct) : 0)
             + (projectile ? get(Stat.ProjectileDamagePlusPct) : 0)
             + (supportTypes.Contains(64) || get(Stat.SkillGetsBrandDamageCritModifiers) != 0 ? get(Stat.SigilDamagePlusPct) : 0)
             + (spell && get(Stat.IsTotem) != 0 ? get(Stat.TotemSpellsDamagePlusPct) : 0)
-            + (spell || secondary ? 0 : DamageStats.SpellAttackIncrease(get, wieldingWand, retaliation))
             + additionalIncreased;
-        // Iron Will: Strength's damage bonus applies to spell damage.
-        double strength = DamageStats.StrengthDamageBonus(get);
-        if (spell && get(Stat.StrongCasting) != 0) common += strength;
         bool lifeLeech = get(Stat.IsLifeLeeching) != 0, manaLeech = get(Stat.IsManaLeeching) != 0,
             shieldLeech = get(Stat.IsEsLeeching) != 0, fullShield = get(Stat.OnFullEnergyShield) != 0;
         bool anyLeech = lifeLeech || manaLeech || shieldLeech;
@@ -80,10 +78,16 @@ public static class PlayerHitDamage
             if (attackCold != 0 && (path.History & DamageTypeHistory.Cold) != 0) increased += attackCold;
             if (attackLightning != 0 && (path.History & DamageTypeHistory.Lightning) != 0) increased += attackLightning;
             if ((path.History & DamageTypeHistory.Elemental) != 0) increased += elemental + additional.Elemental;
-            if ((path.History & DamageTypeHistory.Physical) != 0)
+            bool physicalHistory = (path.History & DamageTypeHistory.Physical) != 0;
+            if (physicalHistory)
                 increased += (double)physicalAttack + meleePhysical + additional.Physical
-                    + (!melee && !spell && projectile && get(Stat.KeystoneStrongBowman) != 0 ? strength : 0)
                     + (lifeLeech ? (double)get(Stat.PhysicalDamagePlusPctWhileLifeLeeching) : 0);
+            if (additional.Fire != 0 && (path.History & DamageTypeHistory.Fire) != 0) increased += additional.Fire;
+            if (additional.Cold != 0 && (path.History & DamageTypeHistory.Cold) != 0) increased += additional.Cold;
+            if (additional.Lightning != 0 && (path.History & DamageTypeHistory.Lightning) != 0) increased += additional.Lightning;
+            if (additional.Chaos != 0 && (path.History & DamageTypeHistory.Chaos) != 0) increased += additional.Chaos;
+            if (!spell && !secondary)
+                increased += DamageStats.AttackStrengthBonus(get, melee, projectile, physicalHistory, wieldingWand, retaliation);
             if (additional.Typed is { } extra)
                 foreach (var source in extra)
                     if ((path.History & source.History) != 0) increased += source.Increased;
@@ -120,6 +124,8 @@ public static class PlayerHitDamage
             if ((path.History & DamageTypeHistory.Chaos) != 0
                 && get(Stat.OccultistChaosDamagePlusPctFinal) is var occultistChaos and not 0)
                 range = range.Scale(Math.Max(0, 1 + occultistChaos / 100.0));
+            if ((path.History & DamageTypeHistory.Chaos) != 0 && additional.ChaosMorePct != 0)
+                range = range.Scale(Math.Max(0, 1 + additional.ChaosMorePct / 100.0));
             if ((path.History & additional.MaximumMore.History) != 0 && additional.MaximumMore.Percent != 0)
                 range = range with { Max = Math.Max(range.Min,
                     range.Max * Math.Max(0, 100d + additional.MaximumMore.Percent) / 100d) };
@@ -135,6 +141,7 @@ public static class PlayerHitDamage
         if (get(Stat.HierophantPassiveDamagePlusPctFinalPerTotem) is var perTotem and not 0)
             result = result.Scale(Math.Max(0, 1 + (double)perTotem * get(Stat.NumberOfActiveTotems) / 100));
         // Aspect of Carnage (Berserker 40% / Ascendant 15%): "X% more Damage".
+        if (DamageStats.HeraldOfTheHiveMore(get) is var hiveMore and not 1) result = result.Scale(hiveMore);
         if (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
             result = result.Scale(Math.Max(0, 1 + berserkerMore / 100.0));
         // Trickster Polymath: "3% more Damage for each different type of Mastery you have Allocated" (1% Ascendant).
@@ -186,4 +193,9 @@ public readonly record struct HitIncreases(int Physical = 0, int Elemental = 0,
     public int AdditionalMeleePhysicalMorePct { get; init; }
     public (DamageTypeHistory History, int Percent) MaximumMore { get; init; }
     public int AttackMorePct { get; init; }
+    public int Fire { get; init; }
+    public int Cold { get; init; }
+    public int Lightning { get; init; }
+    public int Chaos { get; init; }
+    public int ChaosMorePct { get; init; }
 }

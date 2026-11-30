@@ -66,6 +66,7 @@ public sealed class SummonCatalog
             new("SummonDoedresEffigy", "DoedresEffigy", "Metadata/Monsters/Effigy/DoedresEffigySummoned", Stat.BaseNumberOfEffigiesAllowed, 0, Follows: false, Targetable: false),
             new("VaalAnimateWeapon", "VaalAnimatedWeapon", "Metadata/Monsters/AnimatedItem/AnimatedWeapon", Stat.BaseNumberOfAnimatedWeaponsAllowed, Stat.NumberOfActiveVaalAnimatedWeapons),
             new("AnimateWeapon", "AnimatedWeapon", "Metadata/Monsters/AnimatedItem/AnimatedWeapon", Stat.BaseNumberOfAnimatedWeaponsAllowed, Stat.Of("active_animated_weapon_count")),
+            new("TriggeredAnimateWeapon", "AnimatedWeapon", "Metadata/Monsters/AnimatedItem/AnimatedWeapon", Stat.BaseNumberOfAnimatedWeaponsAllowed, Stat.Of("active_animated_weapon_count")),
             new("AnimateGuardiansWeapon", "AnimatedWeapon", "Metadata/Monsters/AnimatedItem/AnimatedWeapon", Stat.BaseNumberOfAnimatedWeaponsAllowed, Stat.NumberOfActiveAnimatedWeapons),
             new("AnimateGuardian", "AnimatedGuardian", "Metadata/Monsters/AnimatedItem/AnimatedArmour", 0, Stat.Of("active_animated_guardian_count"), true),
             // base_number_of_mirror_arrow_clones_allowed is not a Stats row; the real cap stat is
@@ -113,7 +114,10 @@ public sealed class SummonedMinions
     public readonly Dictionary<uint, SummonCatalog.Definition> Definitions = [];
     public readonly Dictionary<uint, GameServer.Core.Protocol.Instance.Item> Weapons = [];
     public sealed record Offering(string Effect, double Until, ushort Buff, ushort Source,
-        Dictionary<uint, int> Stats, Dictionary<uint, int> BaseStats, int EffectIncrease);
+        Dictionary<uint, int> Stats, Dictionary<uint, int> BaseStats, int EffectIncrease)
+    {
+        public bool AlsoAffectsOwner { get; init; }
+    }
     public readonly List<Offering> Offerings = [];
     public Dictionary<uint, int> PlayerOfferingStats = [];
     public readonly Dictionary<ushort, (Offering Offering, ushort Instance)> PlayerOfferingBuffs = [];

@@ -12,7 +12,7 @@ public sealed partial class BestiaryEncounter
             state["bestiary"] = new JsonObject
             {
                 ["mission"] = live.Run.MissionId, ["key"] = live.Run.Key,
-                ["received"] = live.Run.Received, ["complete"] = live.Run.Complete, ["einhar"] = live.Einhar,
+                ["received"] = live.Run.Received, ["complete"] = live.Run.Complete, ["failed"] = live.Run.Failed, ["einhar"] = live.Einhar,
                 ["stored"] = BestiaryCaptures.Load(WorldOf(PlayerOf(player)).AccountData).Count,
                 ["beasts"] = new JsonArray(live.Run.Beasts.Select(b => (JsonNode)new JsonObject
                 {
@@ -30,7 +30,7 @@ public sealed partial class BestiaryEncounter
     sealed record KeptWave(uint Beast, ushort Kind, int X, int Y, int Seed, int Attempts, bool Started, int Total, int Done, double Clock);
     sealed record KeptMission(string Key, string Mission, byte Level, KeptBeast[] Beasts, KeptWave[] Waves,
         bool Received, bool Complete, uint Einhar, int Npc, bool DialogueSent, bool Left, bool Done,
-        double Clock, double? CompletedAt, (uint Id, double RemoveAt)[] Effects);
+        double Clock, double? CompletedAt, (uint Id, double RemoveAt)[] Effects, bool Failed = false);
     static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
 
     static void Keep(InstanceState instance, Live live, bool stopping = false)
@@ -44,7 +44,7 @@ public sealed partial class BestiaryEncounter
                 [.. live.Waves.Select(w => new KeptWave(w.BeastId, w.Kind.Row, w.Cell.X, w.Cell.Y, w.Seed, w.Attempts,
                     w.Started, w.Total, w.Done, w.Clock))],
                 live.Run.Received, live.Run.Complete, live.Einhar, live.EinharNpc, live.EinharDialogueSent,
-                live.Left, live.Done, live.Clock, live.CompletedAt, [.. live.Effects]);
+                live.Left, live.Done, live.Clock, live.CompletedAt, [.. live.Effects], live.Run.Failed);
             live.KeptAt = live.Clock;
             instance.ContentState[StateKey] = JsonSerializer.Serialize(kept, Json);
         }
@@ -63,7 +63,7 @@ public sealed partial class BestiaryEncounter
             beast.Variety = saved.Variety;
             beast.Captured = saved.Captured;
         }
-        run.RestoreProgress(kept.Received, kept.Complete);
+        run.RestoreProgress(kept.Received, kept.Complete, kept.Failed);
         var live = new Live(run, new Random(unchecked((int)(player.Seed ^ 0x42657374u))))
         {
             Einhar = kept.Einhar, EinharNpc = kept.Npc, EinharDialogueSent = kept.DialogueSent,

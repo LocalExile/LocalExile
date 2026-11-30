@@ -38,7 +38,8 @@ public sealed class BestiaryModule : IModule
         LoadData();
         string id = module.Manifest.Id;
         module.Lifetime.Own(new Cleanup(encounter.Clear));
-        GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => npc.Id.StartsWith(NpcPrefix, StringComparison.Ordinal));
+        module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
+            npc.Id.StartsWith(NpcPrefix, StringComparison.Ordinal) || npc.Id == BestiaryEncounter.EinharType));
         GameEvents.Packet(InstanceWaypoints.VisitMenagerieId).Add(id, async (player, bytes) =>
         {
             var visit = InstanceWaypoints.ReadVisitHideout(bytes);

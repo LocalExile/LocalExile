@@ -38,6 +38,12 @@ public static partial class Game
 
     public static string? TriggerOnlyReason(SupportedGem gem)
     {
+        if (gem.WornGrant is { EffectId: JunBloodRageEffect })
+            return "the granting item triggers Blood Rage when you kill an enemy";
+        if (gem.WornGrant is { EffectId: JorrhastAnimateWeaponEffect })
+            return "the granting item triggers Animate Weapon when you kill an enemy";
+        if (gem.WornGrant is { } judgement && IsJudgementPayload(judgement.EffectId))
+            return "this spell is triggered by Queen's Demand";
         if (gem.Granted && gem.Stats.GetValueOrDefault(Stat.TriggerOnWardBreakPctChance) > 0)
             return "this spell can only trigger when Ward breaks";
         if (gem.Granted && gem.Stats.GetValueOrDefault(Stat.CastOnElementalSpellUsePct) > 0)
@@ -67,8 +73,16 @@ public static partial class Game
             return "this skill can only trigger on an Intuitive Link target's hit";
         if (GolemStat(gem.Stats, Stat.CastSpellWhileLinkedSkillChannelling) != 0)
             return "this skill can only trigger while a linked skill is channelled";
+        if (gem.Stats.GetValueOrDefault(CrucibleChannelSpell) != 0)
+            return "this spell triggers when you channel Blade Flurry or Charged Dash";
         if (GolemStat(gem.Stats, Stat.UniqueCosprisMaliceColdSpellsTriggered) != 0)
             return "this skill can only trigger on a melee critical strike with the item it is socketed in";
+        if (GolemStat(gem.Stats, Stat.UniqueSocketedWarcryTriggered) != 0)
+            return "this warcry can only trigger when you lose an Endurance Charge";
+        if (FocusTriggerSupport(gem) is not null)
+            return "this spell can only trigger when you Focus";
+        if (IsSocketedFlameDashPayload(gem))
+            return "this Flame Dash triggers on use of a skill socketed in its weapon";
         if (gem.WornGrant is { } weaponGrant && IsMoonbenderWarp(weaponGrant))
             return "Lightning Warp can only trigger on a hit with the granting weapon";
         if (BowKillSupport(gem) is not null)
@@ -85,6 +99,13 @@ public static partial class Game
             return "this bow skill can only be triggered by the quiver";
         if (GolemStat(gem.Stats, Stat.UniqueMjolnerLightningSpellsTriggered) != 0)
             return "this skill can only trigger on a hit with the item it is socketed in";
+        if (gem.Stats.GetValueOrDefault(Stat.SpellIsTriggeredOnHit) != 0)
+        {
+            if (gem.Supports.Any(s => s.Effect.Id == SocketedFireOnHitSupport))
+                return "this spell can only trigger on a hit with the weapon it is socketed in";
+            if (gem.Supports.Any(s => s.Effect.Id == UnarmedMeleeCriticalSupport))
+                return "this spell can only trigger on an unarmed melee critical strike";
+        }
         if (GolemStat(gem.Stats, Stat.SkillTriggeredBySnipe) != 0)
             return "this skill can only be triggered by Snipe";
         if (GolemStat(gem.Stats, Stat.TriggeredByFissureSupport) != 0)
@@ -113,6 +134,12 @@ public static partial class Game
             return "Windburst triggers on a supported attack hit after moving";
         if (GolemStat(gem.Stats, Stat.TriggeredByHivebornSupport) != 0)
             return "Summon Hiveborn triggers when you use a supported offering";
+        if (gem.WornGrant is { } cascade && IsStormCascadeGrant(cascade))
+            return "Storm Cascade triggers when you attack";
+        if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate))
+            return "Consecrate triggers on a critical hit against an enemy";
+        if (gem.WornGrant is { } offering && IsQueensHungerOffering(offering))
+            return "this offering is triggered by The Queen's Hunger";
         if (gem.WornGrant is { EffectId: GoreShockwaveEffect })
             return "Gore Shockwave triggers on melee hits with at least 150 Strength";
         if (GolemStat(gem.Stats, Stat.TriggeredByDivineCry) != 0)
@@ -145,12 +172,14 @@ public static partial class Game
     static bool TriggeredSpellExecutable(Player player, ushort id, SupportedGem gem) => SkillsFor(player).IsSpell(gem.Effect)
         && !SkillsFor(player).IsAttack(gem.Effect) && (!SkillsFor(player).IsTravel(gem.Effect)
             || IsRegularLightningWarp(SkillsFor(player).EffectId(gem.Effect))
-            || SkillsFor(player).EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect)
+            || SkillsFor(player).EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect
+            || IsSocketedFlameDashPayload(gem)
+            || FocusTriggerSupport(gem) is not null && CooldownTriggerSelfBuff(SkillsFor(player).EffectId(gem.Effect)))
         && !SkillsFor(player).IsRetaliation(gem.Effect)
         && Supports.Of(gem.Effect)?.Types.Contains(47) != true && PlacedKind(gem) is (false, false)
         && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1
         && SupportedReservation(player, id) is null && SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null
-        && TriggerPayloadAvailable(player, gem);
+        && (IsSocketedFlameDashPayload(gem) || TriggerPayloadAvailable(player, gem));
 
     // Called only by accepted hit damage, before Ward/ES/Mana absorb it. DoT and costs never enter this hook.
     public static void RecordDamageTakenTriggers(Player player, int damage, double at) =>
@@ -280,7 +309,8 @@ public static partial class Game
             support is { } trigger ? SkillsFor(player).CooldownMs(trigger.Gem.Effect, trigger.Gem.Level) : 0);
         long speedPct = (long)playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
             + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
-            + gem.Stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct);
+            + gem.Stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
+            + WardCooldownRecoveryPct(player, playerStats, gem.Stats);
         if (SkillsFor(player).IsSpell(gem.Effect))
             speedPct += (long)playerStats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct)
                 + gem.Stats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct);
@@ -303,12 +333,13 @@ public static partial class Game
         return ActorScale.Saturate(milliseconds);
     }
 
-    static double TriggerCooldownRate(IReadOnlyDictionary<uint, int> playerStats, SupportedGem gem) => Math.Max(0.01,
+    static double TriggerCooldownRate(Player player, IReadOnlyDictionary<uint, int> playerStats, SupportedGem gem) => Math.Max(0.01,
         1 + (GolemStat(playerStats, Stat.VirtualCooldownSpeedPlusPct)
             + GolemStat(playerStats, Stat.BaseSpellCooldownSpeedPlusPct)
             + GolemStat(gem.Stats, Stat.BaseSpellCooldownSpeedPlusPct)
             + GolemStat(gem.Stats, Stat.BaseCooldownSpeedPlusPct)
-            + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)) / 100.0);
+            + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)
+            + WardCooldownRecoveryPct(player, playerStats, gem.Stats)) / 100.0);
 
     public static void TriggerCraftedWeaponSpells(Player player, (int X, int Y) aim, double at)
     {
@@ -366,7 +397,7 @@ public static partial class Game
                 if (supportCdMs <= 0) supportCdMs = 4000;
                 int cdMs = TriggeredSpellCooldownMilliseconds(player, gem, supportCdMs);
 
-                double rate = TriggerCooldownRate(playerStats, gem);
+                double rate = TriggerCooldownRate(player, playerStats, gem);
                 bool Current() => state.Epoch == player.ProjectileEpoch && CurrentGameRules
                     && ReferenceEquals(state.Rules, CombatLifetime) && session.Active && !player.Paused
                     && player.PlayerLife > 0 && !player.LeavingArea && player.PendingTransfer is null

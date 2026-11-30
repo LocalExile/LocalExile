@@ -7,7 +7,15 @@ public static class HotReload
     static readonly ConcurrentDictionary<Player, byte> Players = new();
 
     /// <summary>A connection in game that hears about reloads (Program.Connection, after its chat commands).</summary>
-    public static void Register(Player player) => Players[player] = 0;
+    public static void Register(Player player)
+    {
+        if (!player.Closed) Players[player] = 0;
+    }
+
+    /// <summary>Drops a departing connection so closed players and their areas are not retained between reloads.</summary>
+    public static void Unregister(Player player) => Players.TryRemove(player, out _);
+
+    internal static bool IsRegistered(Player player) => Players.ContainsKey(player);
 
     public static void Tell(string text)
     {
@@ -18,7 +26,10 @@ public static class HotReload
             _ = Task.Run(async () =>
             {
                 try { await commands.Reply(text); }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { Players.TryRemove(player, out _); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException)
+                {
+                    Players.TryRemove(player, out _);
+                }
             });
         }
     }

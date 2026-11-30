@@ -518,6 +518,13 @@ public sealed class HarvestCropRotationTests
                     p += 1;
                     list.Add(new(id, 0, []));
                     break;
+                case InstanceNpcs.TextAudioId:
+                {
+                    uint entity = BinaryPrimitives.ReadUInt32BigEndian(raw.AsSpan(p));
+                    p += 20;
+                    list.Add(new(id, entity, []));
+                    break;
+                }
                 case InstanceProtocol.EnterWakeZoneId:
                 case InstanceProtocol.RemoveObjectId:
                 {

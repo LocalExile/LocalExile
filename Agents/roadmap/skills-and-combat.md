@@ -134,7 +134,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   - Player stun: substituted thresholds, remaining conditional defences and monster-specific modifiers.
   - Verify the missing-Energy-Shield Armour Mastery against incoming physical hits in the supported client.
   - Criticals: other conditional more chance, guaranteed-critical effects, off-hand chance/multiplier publication and
-    execution, Focus/curse lifecycles. The off-hand range/timing publication has no critical fields: do not infer
+    execution, critical modifiers active while Focused, and curse lifecycles. The off-hand range/timing publication has no critical fields: do not infer
     completion from its other weapon fields.
   - Confirm Righteous Providence's attack and spell critical chance with the supported client.
   - Whisperer, Arcane Might, Steel Willed, Rampager and Behemoth's remaining scope is in their docs
@@ -157,6 +157,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   Open: the shatter visual (the packet that removes the corpse is not known), unique/boss thresholds, the monster
   variety's own immunities and a native check of the proliferation radius's area scaling
   ([20](../docs/protocol/20-damage.md#outgoing-chill-freeze-and-shock-on-monsters)).
+- Compare Warden shock stacking, freeze buildup and ignite replacement with native buff timing and immunity.
 - Dedicated native buff icons and source/threshold/conditional-immunity parity before a general ailment engine;
   hostile spell adapters and alternative-ailment sources ([Gambler](../docs/game/gambler.md)).
 

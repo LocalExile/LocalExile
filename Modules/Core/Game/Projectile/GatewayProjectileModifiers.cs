@@ -44,6 +44,7 @@ public static class GatewayProjectileModifiers
         bool forksApplyToZigZags = get(Stat.KineticBoltForksApplyToZigZags) != 0;
         int theoreticalForks = Math.Max(get(Stat.TheoreticalNumberOfForks), forkCount);
         int zigZags = Math.Max(0, get(Stat.KineticWandBaseNumberOfZigZags) + (forksApplyToZigZags ? theoreticalForks : 0));
+        bool barbedTips = get(Stat.KeystoneBarbedTips) != 0;
         var modifiers = new ProjectileModifiers
         {
             ExtraProjectiles = extra, Pierce = pierce,
@@ -53,11 +54,11 @@ public static class GatewayProjectileModifiers
             Split = Math.Max(splitTargets, get(Stat.IntermediaryProjectileNumberOfTargetsToSplitTo)),
             Returns = get(Stat.ProjectilesReturn) != 0 || attack && get(Stat.AttackProjectilesReturn) != 0
                 || get(Stat.ProjectileReturnPctChance) >= 100,
-            CannotPierce = get(Stat.CannotPierce) != 0 || get(Stat.VirtualProjectilesCannotPierce) != 0
+            CannotPierce = barbedTips || get(Stat.CannotPierce) != 0 || get(Stat.VirtualProjectilesCannotPierce) != 0
                 || !attack && get(Stat.ProjectilesFromSpellsCannotPierce) != 0,
-            CannotFork = forksApplyToZigZags || get(Stat.VirtualProjectilesCannotFork) != 0
+            CannotFork = barbedTips || forksApplyToZigZags || get(Stat.VirtualProjectilesCannotFork) != 0
                 || !attack && get(Stat.ProjectilesFromSpellsCannotFork) != 0,
-            CannotChain = get(Stat.VirtualProjectilesCannotChain) != 0 || !attack && get(Stat.ProjectilesFromSpellsCannotChain) != 0,
+            CannotChain = barbedTips || get(Stat.VirtualProjectilesCannotChain) != 0 || !attack && get(Stat.ProjectilesFromSpellsCannotChain) != 0,
             CannotSplit = get(Stat.ProjectilesCannotSplit) != 0,
             CannotReturn = get(Stat.SkillProjectilesCannotReturn) != 0
         };
@@ -132,6 +133,16 @@ public static class GatewayProjectileModifiers
         }
         if (get(Stat.MaximumNumberOfProjectilesToFireIs1) != 0)
             p = p with { Count = Math.Min(1, p.Count) };
+        if (get(Stat.MinimumNumberOfProjectilesToFireIs1) != 0)
+            p = p.CountConsumer switch
+            {
+                ProjectileCountConsumer.Primary => p with { Count = Math.Max(1, p.Count) },
+                ProjectileCountConsumer.Children when p.EndEmission is { } e =>
+                    p with { EndEmission = e with { Child = e.Child with { Count = Math.Max(1, e.Child.Count) } } },
+                ProjectileCountConsumer.ContactAreas when p.ContactArea is { } a =>
+                    p with { ContactArea = a with { Count = Math.Max(1, a.Count) } },
+                _ => p with { Count = Math.Max(1, p.Count) },
+            };
         if (get(Stat.ProjectilesCanShotgun) != 0)
             p = p with { HitRule = new(ProjectileHitScope.Projectile) };
         return p;

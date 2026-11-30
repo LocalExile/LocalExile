@@ -8,7 +8,7 @@ public static partial class Game
         ["ArcticArmour"] = "arctic_armour", ["TempestShield"] = "tempest_shield",
         ["HeraldOfAsh"] = "herald_of_ash", ["HeraldOfIce"] = "herald_of_ice",
         ["HeraldOfThunder"] = "herald_of_thunder", ["HeraldOfPurity"] = "herald_of_purity",
-        ["HeraldOfAgony"] = "herald_of_agony", ["SummonSkitterbots"] = "skitterbots",
+        ["HeraldOfAgony"] = "herald_of_agony", [HeraldHiveEffect] = "herald_of_the_breach", ["SummonSkitterbots"] = "skitterbots",
         ["PetrifiedBlood"] = "petrified_blood", ["TemporalChains"] = "temporal_chains",
         ["ElementalWeakness"] = "elemental_weakness", ["Enfeeble"] = "enfeeble",
         ["Flammability"] = "flammability", ["Frostbite"] = "frostbite", ["Conductivity"] = "conductivity",
@@ -83,11 +83,17 @@ public static partial class Game
         return (life, efficiency);
     }
 
-    public static bool ReservationBudgetFits(Player player) => ReservationBudgetFits(player,
-        player.PetrifiedBlood.Active ? player.PetrifiedBlood.ManaPercent : 0,
-        player.PetrifiedBlood.ReservesLife, player.PetrifiedBlood.ReservationEfficiencyPct);
+    public static bool ReservationBudgetFits(Player player) => ReservationBudgetFits(player, player.Placed.All.Values);
 
-    public static bool ReservationBudgetFits(Player player, int percent, bool reservesLife, int efficiency)
+    static bool ReservationBudgetFits(Player player, IEnumerable<PlacedSkills.Placed> placements) => ReservationBudgetFits(
+        player, player.PetrifiedBlood.Active ? player.PetrifiedBlood.ManaPercent : 0,
+        player.PetrifiedBlood.ReservesLife, player.PetrifiedBlood.ReservationEfficiencyPct, placements);
+
+    public static bool ReservationBudgetFits(Player player, int percent, bool reservesLife, int efficiency) =>
+        ReservationBudgetFits(player, percent, reservesLife, efficiency, player.Placed.All.Values);
+
+    static bool ReservationBudgetFits(Player player, int percent, bool reservesLife, int efficiency,
+        IEnumerable<PlacedSkills.Placed> placements)
     {
         int mana = reservesLife ? 0 : PetrifiedBlood.Required(player.Pools.Mana, player.Pools.ManaReservationEfficiencyPct, percent, efficiency);
         int proposedLife = reservesLife
@@ -96,15 +102,15 @@ public static partial class Game
         var lifeReservation = LifeReservation.Of(player.Pools, player.QualifiedItemLifeReservationPercent,
             player.Auras.Values, proposedLife);
         return (long)AuraCatalog.RequiredMana(player.Pools, player.Auras.Values) + mana
-                + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, false) + CooldownTriggerReservation(player, life: false) <= player.Pools.Mana
-            && (long)lifeReservation.Required + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, true)
-                + CooldownTriggerReservation(player, life: true) < player.Pools.Life;
+                + PlacedSkills.Reserved(player.Pools, placements, false) + CooldownTriggerReservation(player, life: false) <= player.Pools.Mana
+            && (long)lifeReservation.Required + PlacedSkills.Reserved(player.Pools, placements, true)
+                + CooldownTriggerReservation(player, life: true) + player.TemporarySkillLifeReserved < player.Pools.Life;
     }
 
     public static int AdditionalLifeReservation(Player player) => (int)Math.Clamp(
         (long)PetrifiedBlood.RequiredLife(player.Pools, player.PetrifiedBlood)
         + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, true)
-        + CooldownTriggerReservation(player, life: true),
+        + CooldownTriggerReservation(player, life: true) + player.TemporarySkillLifeReserved,
         0, int.MaxValue);
 
     static int ReservedManaArmourIncrease(int reserved, int per50) =>

@@ -185,52 +185,73 @@ public static partial class Game
     internal static void StepAreaWake(Player view)
     {
         double now = AreaTime(view);
-        var players = view.Frames.Players().Where(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent)
-            .Select(p => p.Walk.Position(now)).ToArray();
-        if (players.Length == 0) return;
-        StepAreaWake(view, players, now);
+        var framePlayers = view.Frames.Players();
+        if (framePlayers.Length == 0) return;
+        Span<(int X, int Y)> positions = framePlayers.Length <= 16
+            ? stackalloc (int X, int Y)[framePlayers.Length]
+            : new (int X, int Y)[framePlayers.Length];
+        int count = 0;
+        for (int i = 0; i < framePlayers.Length; i++)
+        {
+            var p = framePlayers[i];
+            if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent)
+                positions[count++] = p.Walk.Position(now);
+        }
+        if (count == 0) return;
+        StepAreaWake(view, positions[..count], now);
     }
 
-    internal static void StepAreaWake(Player view, (int X, int Y)[] players, double now)
+    internal static void StepAreaWake(Player view, (int X, int Y)[] players, double now) =>
+        StepAreaWake(view, players.AsSpan(), now);
+
+    static void StepAreaWake(Player view, ReadOnlySpan<(int X, int Y)> players, double now)
     {
-        if (players.Length == 0) return;
+        if (players.IsEmpty) return;
         var area = view.Area;
-        foreach (var (id, m) in area.Monsters.Concat(area.DormantMonsters))
+        foreach (var (id, m) in area.Monsters) StepMonsterWake(view, area, id, m, players, now);
+        if (area.DormantMonsters.Count > 0)
+            foreach (var (id, m) in area.DormantMonsters) StepMonsterWake(view, area, id, m, players, now);
+    }
+
+    static void StepMonsterWake(Player view, GameArea area, uint id, SpawnedMonster m, ReadOnlySpan<(int X, int Y)> players, double now)
+    {
+        if (m.OwnerId is not null || m.WorldHidden || m.CorpseConsumed || m.Ailments.Shattered) return;
+        // Corpses join the wake zone too: the official wakes and sleeps them like live monsters, but they get
+        // only the enter / leave messages -- no walk to stop, no AI to clear, no teleport back (a corpse stands
+        // where it died). Consumed or shattered corpses were already removed from the client (0x2bd / shatter)
+        // and stay skipped.
+        bool corpse = m.Dead || m.Life <= 0;
+        var at = m.Walk.Position(now);
+        long nearest = long.MaxValue;
+        for (int i = 0; i < players.Length; i++)
         {
-            if (m.OwnerId is not null || m.WorldHidden || m.CorpseConsumed || m.Ailments.Shattered) continue;
-            // Corpses join the wake zone too: the official wakes and sleeps them like live monsters, but they get
-            // only the enter / leave messages -- no walk to stop, no AI to clear, no teleport back (a corpse stands
-            // where it died). Consumed or shattered corpses were already removed from the client (0x2bd / shatter)
-            // and stay skipped.
-            bool corpse = m.Dead || m.Life <= 0;
-            var at = m.Walk.Position(now);
-            long nearest = long.MaxValue;
-            foreach (var p in players)
-                nearest = Math.Min(nearest, Math.Max(Math.Abs((long)at.X - p.X), Math.Abs((long)at.Y - p.Y)));
-            if (!m.Asleep && nearest > WakeZoneHalfSide)
+            var p = players[i];
+            long dist = Math.Max(Math.Abs((long)at.X - p.X), Math.Abs((long)at.Y - p.Y));
+            if (dist < nearest) nearest = dist;
+        }
+        if (!m.Asleep && nearest > WakeZoneHalfSide)
+        {
+            m.Asleep = true;
+            if (!corpse)
             {
-                m.Asleep = true;
-                if (!corpse)
-                {
-                    m.Walk.StopAt(now);
-                    m.Leg = null;
-                    m.ClientChase = null;
-                    m.LastTarget = null;
-                    m.SwingGeneration = null;
-                    m.ActionGeneration++;
-                }
-                area.Delta.Add(id, InstanceProtocol.LeaveWakeZone(id), $"0x01aa monster 0x{id:x} leaves the area's wake zone");
+                m.Walk.StopAt(now);
+                m.Leg = null;
+                m.ClientChase = null;
+                m.LastTarget = null;
+                m.SwingGeneration = null;
+                m.ActionGeneration++;
             }
-            else if (m.Asleep && nearest <= WakeZoneHalfSide)
+            area.Delta.Add(id, InstanceProtocol.LeaveWakeZone(id), $"0x01aa monster 0x{id:x} leaves the area's wake zone");
+        }
+        else if (m.Asleep && nearest <= WakeZoneHalfSide)
+        {
+            m.Asleep = false;
+            area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 monster 0x{id:x} enters the area's wake zone");
+            if (!corpse)
             {
-                m.Asleep = false;
-                area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 monster 0x{id:x} enters the area's wake zone");
-                if (!corpse)
-                {
-                    // Back where the server has it (its walk stood while it slept).
-                    area.Delta.Add(id, InstanceProtocol.Teleport(id, at.X, at.Y));
-                    if (Arakaali.StanceUpdateLocked(view, id, now) is { } stance) area.Delta.Add(id, stance);
-                }
+                // Back where the server has it (its walk stood while it slept).
+                area.Delta.Add(id, InstanceProtocol.Teleport(id, at.X, at.Y));
+                if (Arakaali.StanceUpdateLocked(view, id, now) is { } stance) area.Delta.Add(id, stance);
             }
         }
     }

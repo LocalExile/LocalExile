@@ -42,7 +42,8 @@ public static partial class Game
     static void DeferPaidChannelCooldown(Player player, SupportedGem gem, CooldownUseTicket? ticket)
     {
         if (ticket is not { CooldownReset: false, State: { } state }
-            || gem.Stats.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs) <= 0
+            || (SkillsFor(player).EffectId(gem.Effect) != BloodSacramentEffect
+                && gem.Stats.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs) <= 0)
             || player.PaidChannel is not { } payment
             || !state.DeferUseRecovery(ticket.UseVersion, payment.StartedAt)) return;
         int key = CooldownKey(player, payment.Effect, payment.Skill);
@@ -68,11 +69,22 @@ public static partial class Game
             ? GolemStat(player, Stat.TravelSkillCooldownSpeedPlusPct) + GolemStat(own, Stat.TravelSkillCooldownSpeedPlusPct)
             : 0;
 
+    internal static long WardCooldownRecoveryPct(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int> own)
+    {
+        long per100 = (long)playerStats.GetValueOrDefault(Stat.CooldownRecoveryRatePlusPctPer100Ward)
+            + own.GetValueOrDefault(Stat.CooldownRecoveryRatePlusPctPer100Ward);
+        if (per100 == 0) return 0;
+        uint ward = player.Pools.Ward;
+        return ward < 100 ? 0 : per100 * (ward / 100u);
+    }
+
     static SingleUseCooldown? CooldownPlan(Player player, SupportedGem supported, IReadOnlyDictionary<uint, int> playerStats)
     {
         var skills = SkillsFor(player);
         int effect = supported.Effect;
         if (effect < 0) return null;
+        bool focus = skills.EffectId(effect) == FocusEffect;
         var own = supported.Stats;
         if (skills.EffectId(effect) is "Convocation" or "ConvocationOld" && Stat.BaseCooldownSpeedPlusPct is var recovery)
             own = new Dictionary<uint, int>(own) { [recovery] = own.GetValueOrDefault(recovery) + GolemStat(playerStats, Stat.ConvocationCooldownSpeedPlusPct) };
@@ -111,8 +123,10 @@ public static partial class Game
             scoped += Bonus(Stat.FrostWallCooldownSpeedPlusPct);
         if (skills.EffectId(effect) == AmbushEffect)
             scoped += Bonus(Stat.AmbushCooldownSpeedPlusPct);
+        if (focus) scoped += Bonus(Stat.FocusCooldownSpeedPlusPct);
         if (Bonus(Stat.PactCooldownSpeedPlusPct) is long pact and not 0 && skills.HasType(effect, "Pact"))
             scoped += pact;
+        scoped += WardCooldownRecoveryPct(player, playerStats, own);
         uint scopedRecovery = skills.IsGuard(effect) ? Stat.GuardSkillCooldownRecoveryPlusPct
             : retaliation ? Stat.CounterattacksCooldownRecoveryPlusPct : 0;
         if (scopedRecovery != 0 || scoped != 0)
@@ -125,15 +139,16 @@ public static partial class Game
         int addedMilliseconds = skills.EffectId(effect) == "SummonSkeletons"
             ? ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.SummonSkeletonsCooldownModifierMs)
                 + own.GetValueOrDefault(Stat.SummonSkeletonsCooldownModifierMs))
+            : focus ? ActorScale.Saturate(Bonus(Stat.FocusCooldownModifierMs))
             : own.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs);
         long dischargeCooldown = IsDischarge(skills.EffectId(effect))
             ? (long)playerStats.GetValueOrDefault(Stat.DischargeCooldownOverrideMs)
                 + own.GetValueOrDefault(Stat.DischargeCooldownOverrideMs) : 0;
         if (dischargeCooldown > 0 && skills.CooldownMs(effect, supported.Level) <= 0)
             addedMilliseconds = ActorScale.Saturate(dischargeCooldown);
-        if (FindSpellslingerSupport(supported) is { } slinger)
+        if ((GloveCurseTrigger(supported) ?? FindSpellslingerSupport(supported) ?? FocusTriggerSupport(supported)) is { } trigger)
         {
-            int triggerCooldown = skills.CooldownMs(slinger.Gem.Effect, slinger.Gem.Level);
+            int triggerCooldown = skills.CooldownMs(trigger.Gem.Effect, trigger.Gem.Level);
             int nativeCooldown = skills.CooldownMs(effect, supported.Level);
             addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - nativeCooldown);
         }
@@ -145,7 +160,8 @@ public static partial class Game
             addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - skills.CooldownMs(effect, supported.Level));
             minimumUses = skills.CooldownUses(wornTrigger.Gem.Effect, wornTrigger.Gem.Level);
         }
-        if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds, minimumUses) is not { } plan)
+        if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds,
+                minimumUses, managesActivePause: focus) is not { } plan)
             return null;
         if (dischargeCooldown > 0)
             plan = plan with { BaseMilliseconds = ActorScale.Saturate(dischargeCooldown) };
@@ -362,6 +378,8 @@ public static partial class Game
             if (opportunity is { } retaliation && (triggered || skillId is not ushort retaliationSkill
                 || !RetaliationReady(player, retaliationSkill, retaliation.Event, AreaTime(player))))
                 return false;
+            if (effectId == BloodSacramentEffect && (triggered || skillId is not ushort blood
+                || !CanStartBloodSacrament(player, blood))) return false;
             if (admit is not null && !admit()) return false;
             int? totemPlacements = null;
             int frozenLegionUses = 0;

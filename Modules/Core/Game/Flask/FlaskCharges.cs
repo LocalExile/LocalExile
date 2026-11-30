@@ -58,7 +58,6 @@ public static partial class Game
                     && before.TryGetValue(c.Id, out var prev)
                     && c.X == prev.X && c.Y == prev.Y
                     && c.Item.Components.Contains("Charges")
-                    && c.Item.Charges != prev.Item.Charges
                     && (c.Item with { Charges = prev.Item.Charges }) == prev.Item);
             if (chargesOnly)
             {
@@ -90,19 +89,27 @@ public static partial class Game
 
     // A use's charges taken from the flask (still in its cell, with enough charges: checked again under the gate, as a
     // gain or another use may have run meanwhile) and sent (S→C 0xbf): the spent flask, or null when there were too few.
-    public static async Task<InventoryItem?> SpendFlask(Player player,
-        InventoryItem flask, Flasks.Flask charges, uint slot, Func<bool>? still = null, Action<InventoryItem>? accepted = null)
+    public static Task<InventoryItem?> SpendFlask(Player player,
+        InventoryItem flask, Flasks.Flask charges, uint slot, Func<bool>? still = null, Action<InventoryItem>? accepted = null) =>
+        CommitFlaskUse(player, flask, charges, slot, still, accepted is null ? null : (item, _) => accepted(item));
+
+    static async Task<InventoryItem?> CommitFlaskUse(Player player, InventoryItem flask, Flasks.Flask charges,
+        uint slot, Func<bool>? still, Action<InventoryItem, int>? accepted)
     {
         InventoryItem? spent = null;
         await ChangeFlaskBar(player, items =>
         {
             if (still is not null && !still()) return null;
             bool enough = false;
+            int spentCharges = 0;
             var done = items.Change(PlayerInventories.Flask, flask.Id, i =>
             {
-                var after = Flasks.Spend(i, charges);
-                enough = after is not null;
-                return after ?? i;
+                if (i.Charges < charges.ChargesPerUse) return i;
+                enough = true;
+                bool consume = accepted is null || FlaskCharges.ShouldConsumeCharges(key => PlayerStat(player, key), AreaRng(player));
+                var after = Flasks.Spend(i, charges, consume) ?? i;
+                spentCharges = i.Charges - after.Charges;
+                return after;
             });
             if (!enough || done is null) return null;
             spent = done;
@@ -111,7 +118,7 @@ public static partial class Game
                 double now = AreaTime(player);
                 if (player.EntryProtection.End(now, player.Walk.Position(now), action: true) is ushort)
                     player.Area.Buffs.Clear(player.Id, GracePeriod.BuffRow, player.Id);
-                accepted(done);
+                accepted(done, spentCharges);
                 ApplyEquipmentFlaskUseEffectsLocked(player, now);
                 if (player.PlayerLife > 0 && player.PlayerLife < player.PlayerMaxLife)
                 {
@@ -315,10 +322,21 @@ public static partial class Game
             ? character.GetValueOrDefault(Stat.LifeFlasksGainXChargesEvery3SecondsIfYouHaveNotUsedALifeFlaskRecently) : 0;
         int Get(uint key) => character.GetValueOrDefault(key) + (key == Stat.LifeFlaskChargesRecoveredPer3Seconds ? alchemist + ryslatha : 0);
         bool lowLife = FlaskRecovery.LowLife(player.PlayerLife, player.PlayerMaxLife);
-        return GainFlaskCharges(player, (f, _) => ItemsFor(player).ByHash(f.Item.TypeHash) is not { } t ? 0
-            : FlaskCharges.PerThreeSeconds(Get, life: ItemsFor(player).FlaskOf(t)?.LifePerUse > 0, mana: ItemsFor(player).FlaskOf(t)?.ManaPerUse > 0,
-                utility: ItemsFor(player).UtilityFlaskOf(t) is not null, lowLife),
-            "every 3 seconds");
+        int inactiveGain = Math.Max(0, Get(Stat.FlasksGainXChargesWhileInactiveEvery3Seconds));
+        var catalog = ItemsFor(player);
+        IReadOnlyList<InventoryItem> permanent = inactiveGain > 0 && MagebloodBelt(player) is { } belt
+            ? MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), MagebloodFlaskCount(belt, catalog), catalog) : [];
+        double now = AreaTime(player);
+        return GainFlaskCharges(player, (f, _) =>
+        {
+            if (catalog.ByHash(f.Item.TypeHash) is not { } type) return 0;
+            double gain = FlaskCharges.PerThreeSeconds(Get, life: catalog.FlaskOf(type)?.LifePerUse > 0,
+                mana: catalog.FlaskOf(type)?.ManaPerUse > 0, utility: catalog.UtilityFlaskOf(type) is not null, lowLife);
+            if (inactiveGain > 0 && (player.UtilityFlaskEffects.Of(f.Id) is not { } active || active.Ends <= now)
+                && !player.FlaskEffects.IsActive(f.Id, now) && !permanent.Any(flask => flask.Id == f.Id))
+                gain += inactiveGain;
+            return gain;
+        }, "every 3 seconds");
     }
 
     // Cinderswallow Urn: the ignited corpses consumed since the last time (NoteCorpseConsumedLocked marks it), as a stat

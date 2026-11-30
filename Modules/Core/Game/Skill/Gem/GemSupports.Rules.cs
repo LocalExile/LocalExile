@@ -8,7 +8,8 @@ public static partial class Game
     /// <summary>Fills the item-granted skills at startup (the world loader, before the Gateway listens); the Ruthless
     /// set is built with the HardMode data (LoadHardModeData).</summary>
     public static void LoadWornGrantedSkillsData() =>
-        WornGrantedSkillCatalog = new(Skills, Items.Mods, legacyGrantMods: LegacyWornGrantMods);
+        WornGrantedSkillCatalog = new(Skills, Items.Mods, QueensHungerLinkedGrants,
+            ruthless: false, folder: "data", legacyGrantMods: LegacyWornGrantMods, statGrantRows: WornGrantStatsFor(Skills));
 
     // Older and generated items can carry only the display mod. The native grant owns the exact trigger level.
     static readonly Dictionary<string, string> LegacyWornGrantMods = new()
@@ -19,6 +20,11 @@ public static partial class Game
 
     static WornGrantedSkills WornGrantedSkillCatalog = default!;
     static WornGrantedSkills RuthlessWornGrantedSkillCatalog = default!;
+    // The grant stat points to the active skill; the helmet mod's explicit GEPL is its trigger support.
+    static Dictionary<uint, int> WornGrantStatsFor(SkillCatalog skills) =>
+        skills.Find(0, FocusEffect, 1) is { } focus
+            ? new() { [Stat.GrantFocusSkill] = (int)focus.EffectsPerLevelRow }
+            : [];
     public sealed record SupportedGem(int Effect, int Level, int Quality, IReadOnlyList<GemSupports.Applied> Supports,
         IReadOnlyDictionary<uint, int> Stats, Item? SourceGem = null, bool RequirementsMet = true, bool Granted = false,
         WornGrantedSkills.Grant? WornGrant = null, uint Host = 0, int Group = -1)
@@ -55,24 +61,30 @@ public static partial class Game
         IReadOnlyList<(byte Row, InventoryItem Item)>? equipment = null)
     {
         equipment ??= ItemsOf(player).EquipmentSnapshot();
-        return [.. AllWornGrantedSkillsOf(player, equipment).Where(g => !g.Support && (g.ManuallyCast
+        var worn = AllWornGrantedSkillsOf(player, equipment);
+        var focus = worn.FirstOrDefault(g => g.EffectId == FocusEffect && !IsInactive(player, g.Host));
+        return [.. worn.Where(g => (g.EffectId != FocusEffect || g == focus) && !g.Support && (g.ManuallyCast
                 || g.EffectId is SpiritBurstEffect or GuardianWeaponEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
                     or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect or GoreShockwaveEffect
-                    or HydrosphereTriggeredEffect or TornadoTriggeredEffect
-                || IsMoonbenderWarp(g) || TriggeredItemMinion(g) is not null)
+                    or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
+                || IsJudgementPayload(g.EffectId) || IsMoonbenderWarp(g) || IsConsecrateGrant(g) || TriggeredItemMinion(g) is not null)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (ItemEffectRules.Enabled && ItemEffectRules.Current.Marks(SkillsFor(player), g).Length != 0
-                || IsMoonbenderGrant(g)
-                || g.EffectId == UnhingeEffect || g.EffectId == MadnessEffect || IsDashEffect(g.EffectId)
+                || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g) || IsConsecrateGrant(g)
+                || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect || IsDashEffect(g.EffectId)
                 || SkillsFor(player).IsWarcry(g.Effect)
                 || IsSummonBeastialCompanionEffect(g.EffectId) || g.EffectId == TwisterEffect || g.EffectId == CatStealthCryEffect
                 || g.EffectId is SnipeEffect or SpiritBurstEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
+                    or BreachHandTrapEffect
                     or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect
-                    or GoreShockwaveEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect or "DoryanisTouch" or ApproachingFlamesEffect
+                    or GoreShockwaveEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
+                    or "DoryanisTouch" or ApproachingFlamesEffect or BloodSacramentEffect
                     or "BearTrap" or "WintertideBrand" or "DecoyTotem" or "Smite" or "Frostblink" or CallOfSteelEffect or PenanceMarkEffect or PacifyEffect
                     or "SummonStoneGolem" or "Convocation" or BloodOfferingEffect or "EnduringCry" or "IntimidatingCry" or GuardianWeaponEffect
                 || TriggeredItemMinion(g) is not null
                 || g.EffectId is ShaperMemoryEffect or GluttonyOfElementsEffect or AfflictionEffect or RavenousEffect
+                || IsSocketedFlameDashGrant(g)
+                || g.EffectId == QueensDemandEffect || IsJudgementPayload(g.EffectId)
                 || SummonData.Find(g.EffectId) is { Family: "DoedresEffigy" or ItemHarbingerFamily }
                 || AuraCatalog.Supported(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))))];
@@ -153,6 +165,7 @@ public static partial class Game
                         Quality(p.Socket, p.Gem), p.Socket));
             }
         candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
+        AddBodyArmourAscendancySupports(player, host, candidates);
         candidates.AddRange(OffhandSupportsForMainHand(player, skillId, selected.Place.ItemId, equipment, places, requirements));
         if (PearlSlotOf(selected.Place.Row) is int pearlSlot)
             candidates.AddRange(PearlSupports(player, skillId, pearlSlot, equipment, requirements?.Inactive ?? inactive));
@@ -198,7 +211,7 @@ public static partial class Game
         var own = SkillsFor(player).EffectStats(selected.Effect, level, quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
         ApplySupportStats(player, own, supports);
         ApplySocketedGolemEquipment(player, selected.Effect, host, local, own);
-        AddIntensityBaseStats(player, own);
+        AddIntensityBaseStats(player, selected.Effect, own);
         if (CrueltySupportedStat is var crueltyFlag && own.GetValueOrDefault(crueltyFlag) != 0
             && CrueltyActivePct(player, skillId) is int crueltyPct and > 0
             && CrueltyDotStat is var crueltyKey)
@@ -284,6 +297,7 @@ public static partial class Game
                 + (colour is >= 1 and <= 3 && (int)host.Sockets[socket].Colour == colour ? 10 : 0);
         }
         var candidates = new List<GemSupports.Candidate>();
+        AddBodyArmourAscendancySupports(player, host, candidates);
         // Supports socketed in the granting host apply without link groups; an item-granted active is not a gem link.
         foreach (var place in GemRequirementSnapshot.PlacesIn(equipment).Where(p => p.ItemId == grant.Host
             && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
@@ -294,17 +308,31 @@ public static partial class Game
                     candidates.Add(new(effect, EffectiveGemLevel(player, place.Gem, LocalBonus(place.Socket, place.Gem).Level),
                         Quality(place.Socket, place.Gem), place.Socket));
             }
-        candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
-        // This local modifier supports only the skill granted by the axe, never a gem socketed in it.
+        var itemSupports = Supports.ItemCandidates(host, ItemsFor(player).Mods);
+        var skills = SkillsFor(player);
+        if (IsSocketedFlameDashGrant(grant))
+            candidates.AddRange(itemSupports.Where(candidate => skills.EffectId(candidate.Effect) != "ModSocketedSkillsTriggerGrantedSkill"));
+        else candidates.AddRange(itemSupports);
+        // This local modifier supports only the skill granted by the weapon, never a gem socketed in it.
         int triggerLevel = local.GetValueOrDefault(Stat.LocalSkillsGrantedByItemAreSupportedByLevelXUniqueTriggerSupport);
-        if (IsMoonbenderWarp(grant) && triggerLevel > 0
-            && SkillsFor(player).EffectRow(UniqueWeaponTriggerSupport) is int trigger and >= 0)
+        if ((IsSocketedFlameDashGrant(grant) || IsMoonbenderWarp(grant)) && triggerLevel > 0
+            && skills.EffectRow(UniqueWeaponTriggerSupport) is int trigger and >= 0)
             candidates.Add(new(trigger, triggerLevel, 0, host.Sockets.Count));
+        // Queen's Demand can repeat, but cannot be converted to a proxy or triggered by another skill.
+        if (grant.EffectId == QueensDemandEffect)
+            candidates.RemoveAll(c => Supports.Of(c.Effect)?.Added.Any(type => type is 25 or 32 or 35 or 36) == true);
+        if (grant.EffectId == BloodSacramentEffect)
+            candidates.RemoveAll(candidate => Supports.Of(candidate.Effect)?.Added.Contains(25) == true);
         var supports = ResolveEquippedSupports(player, supportTarget ?? grant.Effect, grant.Level, candidates, equipment,
             requirements.Inactive, sourceIsGem: false);
         var own = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+        // The triggered row omits the actor level explicitly listed on the regular Animate Weapon row.
+        if (grant.EffectId == JorrhastAnimateWeaponEffect)
+            own.TryAdd(Stat.BaseDisplayMinionActorLevel, SkillsFor(player).PlayerLevelReq(grant.Effect, grant.Level));
         ApplySupportStats(player, own, supports);
-        AddIntensityBaseStats(player, own);
+        if (grant.EffectId == IcestormEffect) own[Stat.FirestormUseServerEffects] = 1;
+        if (grant.EffectId == BreachHandTrapEffect) ApplyBreachHandSocketDamage(host, own);
+        AddIntensityBaseStats(player, grant.Effect, own);
         if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row)))
             own[OwnAuraRestriction.BaseAura] = 1;
         own[OwnAuraRestriction.Aura] = OwnAuraRestriction.IsAura(own) ? 1 : 0;
@@ -313,6 +341,20 @@ public static partial class Game
         {
             LivingLightningSupports = ResolveLivingLightningSupports(player, supports, candidates, equipment, requirements.Inactive),
         };
+    }
+
+    static void AddBodyArmourAscendancySupports(Player player, Item host, List<GemSupports.Candidate> candidates)
+    {
+        if (ItemsFor(player).ByHash(host.TypeHash)?.Class != "Body Armour") return;
+        Add(Stat.ChieftainBodyArmourSupportedByLevelXAncestralCall, "SupportAncestralCall");
+        Add(Stat.ChieftainBodyArmourSupportedByLevelXFistOfWar, "SupportFistofWar");
+
+        void Add(uint stat, string id)
+        {
+            int level = RawGemStat(player, stat);
+            if (level > 0 && SkillsFor(player).EffectRow(id) is >= 0 and var effect)
+                candidates.Add(new(effect, level, Quality: 0, Socket: host.Sockets.Count));
+        }
     }
 
     static IReadOnlyList<GemSupports.Applied> ResolveEquippedSupports(Player player, int effect, int level,
@@ -689,12 +731,8 @@ public static partial class Game
             if (gain > 0 && Stat.ManaCost is var manaKey && own.TryGetValue(manaKey, out int baseMana))
                 baseEs += (long)Math.Floor(Math.Max(0, baseMana) * gain / 100.0);
             if (baseEs > 0)
-            {
-                decimal scaledEs = Math.Clamp(decimal.Floor(baseEs * Math.Max(0m, 100m + read(Stat.BaseCostPlusPct)) / 100m), 0m, int.MaxValue);
-                if (read(Stat.BaseSkillCostEfficiencyPlusPct) is int esEfficiency and not 0)
-                    scaledEs = ManaRecoveryRules.ApplyCostEfficiency(scaledEs, esEfficiency);
-                write(esKey, (int)Math.Clamp(scaledEs, 0m, int.MaxValue));
-            }
+                write(esKey, ManaRecoveryRules.ResourceCost(decimal.Floor(baseEs * Math.Max(0m, 100m + read(Stat.BaseCostPlusPct)) / 100m),
+                    read(Stat.BaseSkillCostEfficiencyPlusPct)));
         }
     }
 
@@ -731,14 +769,20 @@ public static partial class Game
 
     // Hallow Support: a melee hit inflicts Hallowing Flame, and the next attack against that enemy gains its share of
     // the attack's physical damage as extra fire (the sweep applies and removes it per target).
-    public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now)
+    public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now) =>
+        HallowOnMeleeHit(player, m, skill, now, null);
+
+    public static void HallowOnMeleeHit(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
+        IReadOnlyDictionary<uint, int>? playerStats)
     {
-        int Get(uint name) => skill is not null && name is var key ? skill.GetValueOrDefault(key) : 0;
-        if (Get(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) == 0) return;
-        double seconds = Math.Max(0, Get(Stat.HallowingFlameDurationMs)) / 1000.0;
+        if (skill is null || skill.GetValueOrDefault(Stat.SupportHallowInflictHallowingFlameOnMeleeHit) == 0) return;
+        double seconds = Math.Max(0, skill.GetValueOrDefault(Stat.HallowingFlameDurationMs)) / 1000.0;
         if (seconds <= 0) return;
+        playerStats ??= CharacterPlayerStats(player);
+        long magnitude = (long)skill.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct)
+            + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0);
         m.HallowingFlameUntil = Math.Max(m.HallowingFlameUntil, now + seconds);
-        m.HallowingFlamePct = 25 * Math.Max(0, 1 + Get(Stat.HallowingFlameMagnitudePlusPct) / 100.0);
+        m.HallowingFlamePct = 25 * Math.Max(0, 1 + magnitude / 100.0);
     }
 
     // Excommunicate Support: melee hits excommunicate the enemy for its listed duration; an excommunicated monster's
@@ -1008,6 +1052,7 @@ public static partial class Game
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
         public bool Armed { get; init; }
         public bool Claw { get; init; }
+        internal bool ApplyTriggeredSpellPoison { get; init; }
         public double ReleaseAilmentMore { get; init; } = 1;
         public double AddedDamageEffectiveness { get; init; } = 1;
     }
@@ -1089,6 +1134,11 @@ public static partial class Game
             : name is var k ? stats.GetValueOrDefault(k) : 0;
         bool attack = SkillsFor(player).IsAttack(gem.Effect);
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
+        // Trigger supports add Triggered to the spell and disallow direct casts. Placed skills use their own execution.
+        bool applyTriggeredSpellPoison = !attack && !totem && placed is (false, false)
+            && (Get(Stat.TriggeredSpellsPoisonOnHit) != 0 || Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0)
+            && skills.IsSpell(gem.Effect)
+            && (types.Contains(36) || gem.Supports.Any(support => support.Effect.Added.Contains(36)));
         // Rain attacks have separate projectile-speed/number support tags, but their landing hits are projectiles.
         if (attack && Get(Stat.BaseIsProjectile) != 0 && ArrowRain(skills.EffectId(gem.Effect)))
             types.Add(2);
@@ -1307,6 +1357,7 @@ public static partial class Game
             WieldingWand: attackWeapon?.WieldingWand == true, WieldingBow: attackWeapon?.Bow == true, Secondary: secondary, ActiveSkill: SkillPoisonStats.ActiveSkillId(gem.Effect))
         {
             FrozenStats = new Dictionary<uint, int>(stats),
+            ApplyTriggeredSpellPoison = applyTriggeredSpellPoison,
             AddedDamageEffectiveness = addedDamageEffectiveness,
             WeaponIncreased = attackWeapon is not null && !secondary ? SupportedAttackDamage.WeaponIncrease(attackWeapon, Get,
                 gem.Stats.GetValueOrDefault(Stat.BaseProjectileSpeedPlusPct))
@@ -1382,7 +1433,10 @@ public static partial class Game
 
     static AilmentPanelStats.Context AilmentContext(SupportedHitInputs inputs, string hand) =>
         new(inputs.Secondary ? "secondary" : hand, Spell: !inputs.Attack && !inputs.Secondary, inputs.Melee, inputs.ActiveSkill)
-        { WeaponStats = inputs.WeaponStats };
+        {
+            WeaponStats = inputs.WeaponStats,
+            AllDamageWithTriggeredSpell = inputs.ApplyTriggeredSpellPoison && inputs.Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
+        };
     public static AttackAccuracyProfile SupportedAccuracy(Player player, ushort skillId) =>
         SupportedAccuracy(player, skillId, extraIncreased: 0);
 
@@ -1627,8 +1681,12 @@ public static partial class Game
             extra += trapPerPower * GolemStat(playerStats, Stat.CurrentPowerCharges);
         if (SkillsFor(player).IsBrand(gem.Effect) || GolemStat(gem.Stats, Stat.SkillGetsBrandDamageCritModifiers) != 0)
             extra += GolemStat(playerStats, Stat.SigilCriticalStrikeMultiplierPlus) + GolemStat(gem.Stats, Stat.SigilCriticalStrikeMultiplierPlus);
-        bool attack = SkillsFor(player).IsAttack(gem.Effect);
+        bool attack = skills.IsAttack(gem.Effect);
         if (attack && skills.IsProjectile(gem.Effect)) extra += Sum(Stat.ProjectileAttackSkillCriticalStrikeMultiplierPlus);
+        if (attack && skills.RequiresShield(gem.Effect)
+            && Sum(Stat.OffHandCriticalStrikeMultiplierPlusPer10EsOnShield) is long per10Shield and not 0
+            && ActiveShieldDefences(player) is { EnergyShield: > 0 } shield)
+            extra += shield.EnergyShield / 10 * per10Shield;
         if (attack && Sum(Stat.CriticalStrikeMultiplierPlusPctWithClawsDaggers) != 0)
             extra += ClawDaggerCriticalBonus(hitWeapon ?? WeaponFor(player), playerStats, gem.Stats);
         return CriticalHitMultiplier((long)(attack ? AttackCriticalMultiplier(player, playerStats, gem.Effect, gem.Stats)

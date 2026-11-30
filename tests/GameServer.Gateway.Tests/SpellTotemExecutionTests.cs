@@ -409,7 +409,7 @@ public sealed class SpellTotemExecutionTests
                 long releaseAt = ProjectileRuntime.Time(totem.NextCast);
                 clock.At = totem.NextCast;
                 session.AdvanceTo(releaseAt + 1);
-                double afterHit = Game.AreaTime(player);
+                double afterHit = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                 long lifeAfterHit = target.Life;
                 double decayDps = target.Decay.StrongestDamagePerSecond(afterHit);
                 clock.At = afterHit + 0.5;

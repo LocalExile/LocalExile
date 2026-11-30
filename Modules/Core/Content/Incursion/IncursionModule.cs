@@ -21,6 +21,8 @@ public sealed class IncursionModule : IModule
     {
         LoadData();
         string id = module.Manifest.Id;
+        module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
+            npc.Id.StartsWith("Metadata/NPC/League/Incursion/", StringComparison.Ordinal)));
         GameEvents.MapOpening.Add(id, Opening);
         GameEvents.GroundItemPreparing.Add(id, Prepare);
         module.Lifetime.Own(new Cleanup(encounter.Clear));

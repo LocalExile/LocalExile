@@ -7,7 +7,7 @@ public static partial class Game
     sealed record AnimatedGuardianGear(Dictionary<byte, Item> Reference, Dictionary<byte, Item> Equipment);
 
     sealed record AnimatedSource(uint Id, WorldItemObject? Ground, Dictionary<byte, Item> Equipment,
-        AnimatedGuardianGear? GuardianGear = null, BladefallTrarthusState? BladeSource = null);
+        AnimatedGuardianGear? GuardianGear = null, BladefallTrarthusState? BladeSource = null, (int X, int Y)? BladeAt = null);
 
     static string AnimatedGuardianDeathKey(Player player) =>
         "Game.AnimatedGuardianDeath:" + CharacterName(player).ToUpperInvariant();
@@ -67,6 +67,9 @@ public static partial class Game
             var found = player.Instance.Ground.Within(aim.X, aim.Y, radius, p => Slot(p.Item) != 0)
                 .Where(p => Visible(p.Id)).OrderBy(p => Dist((p.Item.GridX, p.Item.GridY), aim)).FirstOrDefault();
             id = found.Id; ground = found.Item;
+            if (definition.Id == JorrhastAnimateWeaponEffect
+                && JorrhastBlade(player, aim, ground is null ? radius : Dist((ground.GridX, ground.GridY), aim)) is { } blade)
+                return blade;
         }
         var gear = guardian is null ? [] : new Dictionary<byte, Item>(guardian.Equipment);
         if (ground is null) return gear.Count > 0 ? new(0, null, gear, guardian) : null;
@@ -86,12 +89,19 @@ public static partial class Game
         {
             if (definition.Family == "AnimatedGuardian") return weapon.Melee ? (byte)2 : (byte)0;
             if (definition.Family is not ("AnimatedWeapon" or "VaalAnimatedWeapon") || item.Sockets.Count >= 6) return 0;
-            bool allowed = definition.Id == "AnimateWeaponAltY" ? !weapon.Melee : weapon.Melee;
+            bool allowed = definition.Id == "AnimateWeaponAltY" ? !weapon.Melee : weapon.Melee
+                || definition.Id == "AnimateWeapon" && RangedAnimatedWeaponLimit(PlayerStatValues(player)) > 0;
             return allowed ? (byte)2 : (byte)0;
         }
         if (definition.Family != "AnimatedGuardian") return 0;
         return type.Class switch { "Body Armour" => 1, "Shield" => 3, "Helmet" => 4, "Gloves" => 8, "Boots" => 9, _ => (byte)0 };
     }
+
+    static int RangedAnimatedWeaponLimit(IReadOnlyDictionary<uint, int> playerStats) =>
+        Math.Clamp(GolemStat(playerStats, Stat.AnimateWeaponCanAnimateUpToXAdditionalRangedWeapons), 0, 200);
+
+    static bool SpiritGuardsAnimatedWeapon(GolemState.Golem fighter) =>
+        fighter.Definition.Id == "AnimateWeapon" && fighter.Weapon is { Melee: false };
 
     static IReadOnlyList<VisibleItem> SummonLooks(GolemState.Golem fighter) => fighter.Equipment
         .Where(p => SummonVisibleSlots.ContainsKey(p.Key)).Select(p => (Slot: SummonVisibleSlots[p.Key], Look: LookOf(p.Value)))
