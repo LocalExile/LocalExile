@@ -730,12 +730,11 @@ public static partial class Game
                 await UseItemOn(player, InstanceItems.ReadUseItemOn(bytes), Convert.ToHexString(bytes));
             else if (id == InstanceItems.UseItemTypeOnId)
             {
-                // Shift held: the currency stays on the cursor and is named by type; use a stack of it from the inventories,
-                // the main inventory first.
+                // Shift held: empty the most recently added matching stack in the inventory before moving to another.
                 var again = InstanceItems.ReadUseItemTypeOn(bytes);
                 var items = ItemsOf(player);
                 byte[] rows = [PlayerInventories.MainInventory, .. Enumerable.Range(0, InstanceInventories.PlayerDefaults.Length).Select(r => (byte)r)];
-                var stack = rows.Select(r => (Row: r, Item: items.Items(r).FirstOrDefault(i => i.Item.TypeHash == again.TypeHash))).FirstOrDefault(s => s.Item is not null);
+                var stack = rows.Select(r => (Row: r, Item: items.Items(r).LastOrDefault(i => i.Item.TypeHash == again.TypeHash))).FirstOrDefault(s => s.Item is not null);
                 // None in the inventories: the currency was taken from the open stash, so use a stack of it from a stash tab.
                 var stash = StashOf(player);
                 (int Tab, InventoryItem Item)? inStash = null;
@@ -1279,14 +1278,14 @@ public static partial class Game
             }
             else if (PlayerInventories.Row(preferredInventoryId) is byte prefRow
                 && (prefRow == PlayerInventories.MainInventory || (expandedAllowed && prefRow == PlayerInventories.ExpandedInventory))
-                && items.Items(prefRow).FirstOrDefault(i => i.Item.TypeHash == typeHash) is { } prefInvHit)
+                && items.Items(prefRow).LastOrDefault(i => i.Item.TypeHash == typeHash) is { } prefInvHit)
                 return (preferredInventoryId, prefInvHit.Id);
         }
         byte[] rows = expandedAllowed
             ? [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory]
             : [PlayerInventories.MainInventory];
         foreach (byte row in rows)
-            if (items.Items(row).FirstOrDefault(i => i.Item.TypeHash == typeHash) is { } hit)
+            if (items.Items(row).LastOrDefault(i => i.Item.TypeHash == typeHash) is { } hit)
                 return (PlayerInventories.InventoryId(row), hit.Id);
         if (stashAllowed)
             for (int t = 0; t < stash.Count; t++)

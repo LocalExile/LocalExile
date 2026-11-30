@@ -7,7 +7,7 @@ static partial class VendorsRules
     /// <summary>Fills this type's game data at startup (the world loader, before the Gateway listens).</summary>
     public static void LoadRulesNpcsData()
     {
-        VendorSales = new(Items);
+        VendorSales = new(Items, "data", Game.Uniques, Game.Drops);
     }
 
     internal static VendorRecipes VendorSales = default!;

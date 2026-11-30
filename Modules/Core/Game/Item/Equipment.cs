@@ -259,7 +259,18 @@ public static partial class Game
         ? new PlayerInventories.Shape(t.Width, t.Height, t.Class, t.MaxStack,
             t.BecomesWhenFull && Items.Row(t.FullStackRow) is { Supported: true } full ? () => ItemCatalog.Create(full) : null,
             t.IsFossil)
+        {
+            UsesBothHands = UsesBothHandSlots(i, Items.Mods),
+        }
         : null;
+
+    static bool UsesBothHandSlots(Item item, ModCatalog mods)
+    {
+        // Energy Blade retains the original weapon's equipment requirements.
+        var original = item.OriginalItem ?? item;
+        return original.Rarity == ItemRarity.Unique && original.Components.Contains("Weapon")
+            && ItemModStats.LocalValue(original, mods, Stat.LocalWeaponUsesBothHands) != 0;
+    }
 
     // The weapon type of an equipment row's item (its BaseItemTypes row), or null: the active (not inactive) item.
     public static ItemCatalog.BaseType? HandType(Player player, byte row) =>

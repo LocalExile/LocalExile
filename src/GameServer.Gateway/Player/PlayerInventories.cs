@@ -249,7 +249,10 @@ public sealed partial class PlayerInventories
     /// <summary>What an item needs for placement: its grid size, ItemClasses Id, how many share a cell (1: no stack),
     /// what a full stack becomes (null: it stays; 5 Scroll Fragments → a Scroll of Wisdom) and whether it is a Delve Fossil.</summary>
     public readonly record struct Shape(byte Width, byte Height, string Class, ushort MaxStack = 1, Func<Item>? FullStack = null,
-        bool IsFossil = false);
+        bool IsFossil = false)
+    {
+        public bool UsesBothHands { get; init; }
+    }
 
     /// <summary>A stack that reached its max becomes its full-stack item (one of it, same id and cell).</summary>
     public static InventoryItem Completed(InventoryItem it, Shape shape) =>
@@ -355,7 +358,7 @@ public sealed partial class PlayerInventories
             {
                 slot = InstanceInventories.PlayerDefaults[row];
                 if (!Accepts(row, shape.Class)) { why = $"{shape.Class} does not go in row {row}"; return null; }
-                if (HandConflict(row, shape.Class, shapeOf) is { } conflict) { why = conflict; return null; }
+                if (HandConflict(row, shape, shapeOf) is { } conflict) { why = conflict; return null; }
                 (x, y) = (0, 0);
                 inTheWay = [.. ItemsIn(row)];
             }
@@ -365,7 +368,7 @@ public sealed partial class PlayerInventories
                 if (MercenarySlotAtX(x) is not { } spec || y < 0 || y >= spec.Height) { why = "invalid mercenary slot"; return null; }
                 if (!Accepts(spec.EquipmentRow, shape.Class)) { why = $"{shape.Class} does not go in mercenary slot {spec.EquipmentRow}"; return null; }
                 if (shape.Width > spec.Width || shape.Height > spec.Height) { why = "item does not fit in mercenary slot"; return null; }
-                if (MercenaryHandConflict(row, spec.EquipmentRow, shape.Class, shapeOf) is { } conflict) { why = conflict; return null; }
+                if (MercenaryHandConflict(row, spec.EquipmentRow, shape, shapeOf) is { } conflict) { why = conflict; return null; }
                 (x, y) = (spec.CellX, 0);
                 inTheWay = [.. ItemsIn(row).Where(i => i.X >= spec.CellX && i.X < spec.CellX + spec.Width)];
             }
@@ -820,12 +823,17 @@ public sealed partial class PlayerInventories
     /// not with a two-handed weapon (a bow included); a wand only dual-wields with another wand, not a melee weapon. Call
     /// under the lock.
     /// </summary>
-    string? HandConflict(byte row, string itemClass, Func<Item, Shape?> shapeOf)
+    string? HandConflict(byte row, Shape shape, Func<Item, Shape?> shapeOf)
     {
         if (row is not (Weapon1 or Offhand1 or Weapon2 or Offhand2)) return null;
         bool main = row is Weapon1 or Weapon2;
         byte other = main ? (byte)(row + 1) : (byte)(row - 1);
-        string? otherClass = _items.TryGetValue(other, out var l) && l.Count > 0 ? shapeOf(l[0].Item)?.Class : null;
+        var otherShape = _items.TryGetValue(other, out var l) && l.Count > 0 ? shapeOf(l[0].Item) : null;
+        string itemClass = shape.Class;
+        string? otherClass = otherShape?.Class;
+        if (shape.UsesBothHands)
+            return main && otherClass is null ? null : "this weapon uses both hand slots";
+        if (!main && otherShape?.UsesBothHands == true) return "the main hand weapon uses both hand slots";
         if (main)
         {
             if (itemClass == "Bow") return otherClass is null or "Quiver" ? null : "a bow goes only with an empty off hand or a quiver";
@@ -842,14 +850,19 @@ public sealed partial class PlayerInventories
         return null;
     }
 
-    string? MercenaryHandConflict(byte row, byte equipmentRow, string itemClass, Func<Item, Shape?> shapeOf)
+    string? MercenaryHandConflict(byte row, byte equipmentRow, Shape shape, Func<Item, Shape?> shapeOf)
     {
         if (equipmentRow is not (Weapon1 or Offhand1)) return null;
         bool main = equipmentRow == Weapon1;
         var otherSpec = MercenarySlotForEquipmentRow(main ? Offhand1 : Weapon1)!.Value;
-        string? otherClass = _items.TryGetValue(row, out var list)
+        var otherShape = _items.TryGetValue(row, out var list)
             && list.FirstOrDefault(i => i.X >= otherSpec.CellX && i.X < otherSpec.CellX + otherSpec.Width) is { } other
-            ? shapeOf(other.Item)?.Class : null;
+            ? shapeOf(other.Item) : null;
+        string itemClass = shape.Class;
+        string? otherClass = otherShape?.Class;
+        if (shape.UsesBothHands)
+            return main && otherClass is null ? null : "this weapon uses both hand slots";
+        if (!main && otherShape?.UsesBothHands == true) return "the main hand weapon uses both hand slots";
         if (main)
         {
             if (itemClass == "Bow") return otherClass is null or "Quiver" ? null : "a bow goes only with an empty off hand or a quiver";
@@ -932,7 +945,7 @@ public sealed partial class PlayerInventories
             {
                 if (!Accepts(spec.EquipmentRow, shape.Class)) continue;
                 if (shape.Width > spec.Width || shape.Height > spec.Height) continue;
-                if (MercenaryHandConflict(targetRow, spec.EquipmentRow, shape.Class, shapeOf) is not null) continue;
+                if (MercenaryHandConflict(targetRow, spec.EquipmentRow, shape, shapeOf) is not null) continue;
                 if (canEquip is not null && !canEquip(spec.EquipmentRow, item.Item)) continue;
                 bool empty = !targetList.Any(i => i.X >= spec.CellX && i.X < spec.CellX + spec.Width);
                 if (empty) { chosen = spec; chosenEmpty = true; break; }
@@ -1053,7 +1066,7 @@ public sealed partial class PlayerInventories
                 if (InstanceInventories.PlayerDefaults[row].SingleItem)
                 {
                     if (ItemsIn(row).Count != 0) continue;
-                    if (HandConflict(row, shape.Class, shapeOf) is not null) continue;
+                    if (HandConflict(row, shape, shapeOf) is not null) continue;
                     return (row, (0, 0));
                 }
                 if (FreeCellCore(row, shape.Width, shape.Height, shapeOf) is { } cell)
@@ -1072,7 +1085,7 @@ public sealed partial class PlayerInventories
         lock (_lock)
         {
             foreach (byte row in AutoEquipRows)
-                if (Accepts(row, shape.Class) && ItemsIn(row).Count == 0 && HandConflict(row, shape.Class, shapeOf) is null)
+                if (Accepts(row, shape.Class) && ItemsIn(row).Count == 0 && HandConflict(row, shape, shapeOf) is null)
                     return (row, 0, 0);
             if (Accepts(Flask, shape.Class) && FreeCell(Flask, shape.Width, shape.Height, shapeOf) is { } flaskCell)
                 return (Flask, flaskCell.X, flaskCell.Y);
