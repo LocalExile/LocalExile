@@ -20,7 +20,7 @@ public static class FxRules
     {
         ["hit"] = "hit", ["kill"] = "kill", ["when_hit"] = "when_hit", ["block"] = "block", ["stun"] = "stun",
         ["skill_use"] = "skill_use", ["active"] = "worn", ["skill_hit"] = "skill_hit", ["flask_use"] = "flask_use",
-        ["inflict"] = "inflict",
+        ["inflict"] = "inflict", ["item_use"] = "item_use",
     };
 
     /// <summary>Every enabled fx rule the engine can carry out, one entry per stat that turns it on.
@@ -169,14 +169,18 @@ public static class FxRules
         return result;
     }
 
-    /// <summary>One thing an area gives because of a stat of its own (a map modifier): a bundle for its monsters or for
-    /// its players. The bundle's roll and effect are a fixed number plus so much for each point of the area's stat.</summary>
-    public sealed record AreaGrant(string Rule, uint Stat, Game.StatBundle Bundle, bool Players,
-        double Roll, double RollPerPoint, double Effect, double EffectPerPoint);
+    /// <summary>One thing an area gives because of a stat of its own (a map modifier): a bundle for its monsters
+    /// (<c>enemies_area</c>), its players (<c>players_area</c>), or the area itself (<c>area</c>). The bundle's roll
+    /// and effect are a fixed number plus so much for each point of the area's stat.</summary>
+    public sealed record AreaGrant(string Rule, uint Stat, Game.StatBundle Bundle, string Target,
+        double Roll, double RollPerPoint, double Effect, double EffectPerPoint)
+    {
+        public bool Players => Target == "players_area";
+    }
 
     /// <summary>
     /// The rules whose source is the area (kind "area", key: a stat the area has, a map modifier's): active, with one
-    /// "grant" to enemies_area (the area's monsters) or players_area (its players). Read when the game data loads.
+    /// "grant" to enemies_area (the area's monsters), players_area (its players), or area (the area itself).
     /// </summary>
     public static List<AreaGrant> AreaGrants(IReadOnlyList<GameDataStore.FxRuleRow> rows, Action<string, string>? refused = null)
     {
@@ -191,7 +195,8 @@ public static class FxRules
                 if (row.If.Count > 0) throw new FormatException("an area's rule has no conditions yet");
                 if (row.Do.Count != 1 || row.Do[0].Action != "grant") throw new FormatException("an area's rule does one \"grant\" so far");
                 var (_, text, target, _, _, _) = row.Do[0];
-                if (target is not ("enemies_area" or "players_area")) throw new FormatException($"an area gives to \"enemies_area\" or \"players_area\", not to \"{target}\"");
+                if (target is not ("enemies_area" or "players_area" or "area"))
+                    throw new FormatException($"an area gives to \"enemies_area\", \"players_area\" or \"area\", not to \"{target}\"");
                 var with = Object(text);
                 var bundle = Game.BundleOf(JsonDocument.Parse((with["bundle"] ?? throw new FormatException("the action \"grant\" needs \"bundle\"")).ToJsonString()).RootElement);
                 if (bundle.OfLine) throw new FormatException("an area has no line: name the template");
@@ -208,7 +213,7 @@ public static class FxRules
                 var (effect, effectPer) = Number("effect", 100);
                 foreach (var (_, key) in row.Sources)
                     result.Add(new(row.Id, Program.Stats.Key(key) ?? throw new FormatException($"unknown stat \"{key}\""), bundle,
-                        target == "players_area", roll, rollPer, effect, effectPer));
+                        target, roll, rollPer, effect, effectPer));
             }
             catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
             {
@@ -330,6 +335,7 @@ public static class FxRules
         foreach (var (action, text, target, targetArgs, value, timers) in row.Do)
         {
             var with = Object(text);
+            var targs = Object(targetArgs);
             var effect = new JsonObject();
             JsonNode? Duration()
             {
@@ -337,29 +343,104 @@ public static class FxRules
                     if (timer?["timer"]?.GetValue<string>() == "duration") return Value(timer["seconds"]);
                 return null;
             }
+            void ApplyEnemyTarget(bool radiusOptional = false)
+            {
+                if (target is not ("enemy" or "enemies_near" or "enemies_area"))
+                    throw new FormatException($"the action \"{action}\" targets enemy, enemies_near or enemies_area, not \"{target}\"");
+                effect["to"] = target;
+                if (target == "enemies_near")
+                {
+                    foreach (var (k, _) in targs)
+                        if (k is not ("radius" or "of" or "count")) throw new FormatException($"target \"enemies_near\" takes no \"{k}\"");
+                    if (Value(targs["radius"]) is { } reach) effect["radius"] = reach;
+                    else if (!radiusOptional) throw new FormatException("target \"enemies_near\" needs \"radius\" in its target_args");
+                    if (targs["of"] is { } ofNode) effect["of"] = ofNode.DeepClone();
+                    if (Value(targs["count"]) is { } cap) effect["count"] = cap;
+                }
+                else if (targs.Count > 0) throw new FormatException($"target \"{target}\" takes no target_args");
+            }
+            void ApplyAllyTarget(bool allowMinions, bool radiusOptional = false)
+            {
+                bool ok = target is "self" or "players_area" or "allies_near" || (allowMinions && target == "minions");
+                if (!ok) throw new FormatException($"the action \"{action}\" cannot target \"{target}\"");
+                effect["to"] = target;
+                if (target == "allies_near")
+                {
+                    foreach (var (k, _) in targs)
+                        if (k is not ("radius" or "players_only" or "exclude_self")) throw new FormatException($"target \"allies_near\" takes no \"{k}\"");
+                    if (Value(targs["radius"]) is { } reach) effect["radius"] = reach;
+                    else if (!radiusOptional) throw new FormatException("target \"allies_near\" needs \"radius\" in its target_args");
+                    var flags = new List<string>();
+                    if (targs["players_only"]?.GetValue<bool>() == true) flags.Add("players_only");
+                    if (targs["exclude_self"]?.GetValue<bool>() == true) flags.Add("exclude_self");
+                    if (flags.Count > 0) effect["flags"] = string.Join(",", flags);
+                }
+                else if (target == "minions")
+                {
+                    foreach (var (k, _) in targs)
+                        if (k is not ("kinds" or "radius")) throw new FormatException($"target \"minions\" takes no \"{k}\"");
+                    if (targs["kinds"] is JsonArray arr)
+                        effect["kinds"] = string.Join(",", arr.Select(x => x?.GetValue<string>() ?? ""));
+                    else if (targs["kinds"] is JsonValue oneKind)
+                        effect["kinds"] = oneKind.GetValue<string>();
+                    if (Value(targs["radius"]) is { } reach) effect["radius"] = reach;
+                }
+                else if (targs.Count > 0) throw new FormatException($"target \"{target}\" takes no target_args");
+            }
+            void ApplyGroundArgs(string atKey, string ofKey, string radiusKey)
+            {
+                foreach (var (k, _) in targs)
+                    if (k is not ("at" or "of" or "count" or "radius")) throw new FormatException($"target \"ground\" takes no \"{k}\"");
+                effect[atKey] = targs["at"]?.DeepClone() ?? "self";
+                if (targs["of"] is { } ofNode) effect[ofKey] = ofNode.DeepClone();
+                if (Value(targs["count"]) is { } cnt) effect["count"] = cnt;
+                if (Value(targs["radius"]) is { } spread) effect[radiusKey] = spread;
+            }
             switch (action)
             {
                 case "skill":
                     if (with.Count != 1 || with["skill"]?.GetValue<string>() != "granted") throw new FormatException("the action \"skill\" releases the granted skill only so far: {\"skill\":\"granted\"}");
                     effect["kind"] = "skill";
-                    effect["at"] = target switch { "enemy" => "monster", "self" => "self", _ => throw new FormatException($"the action \"skill\" cannot target \"{target}\" yet") };
+                    if (target == "ground")
+                    {
+                        effect["at"] = "ground";
+                        ApplyGroundArgs("ground_at", "ground_of", "radius");
+                    }
+                    else
+                    {
+                        effect["at"] = target switch { "enemy" => "monster", "self" => "self", _ => throw new FormatException($"the action \"skill\" cannot target \"{target}\" yet") };
+                        if (targs.Count > 0) throw new FormatException($"target \"{target}\" takes no target_args");
+                    }
+                    break;
+                case "ground":
+                    effect["kind"] = "ground";
+                    effect["ground"] = (with["kind"] ?? with["ground"])?.DeepClone() ?? throw new FormatException("the action \"ground\" needs \"kind\"");
+                    if (Value(with["radius"]) is { } patchRadius) effect["radius"] = patchRadius;
+                    effect["seconds"] = Duration() ?? throw new FormatException("the action \"ground\" needs a \"duration\" timer");
+                    if (target == "ground") ApplyGroundArgs("at", "of", "spread");
+                    else if (target is "self" or "enemy")
+                    {
+                        effect["at"] = target;
+                        if (targs.Count > 0) throw new FormatException($"target \"{target}\" takes no target_args");
+                    }
+                    else throw new FormatException($"the action \"ground\" targets ground, self or enemy, not \"{target}\"");
                     break;
                 case "buff" when with["buff"]?.GetValue<string>() == "onslaught":
-                    if (target != "self") throw new FormatException("Onslaught is given to the actor itself");
+                    ApplyAllyTarget(allowMinions: true);
                     effect["kind"] = "onslaught";
                     effect["seconds"] = Duration() ?? throw new FormatException("Onslaught needs a \"duration\" timer");
                     break;
                 case "buff" when with["buff"]?.GetValue<string>() == "phasing":
-                    if (target != "self") throw new FormatException("Phasing is given to the actor itself");
+                    ApplyAllyTarget(allowMinions: false);
                     effect["kind"] = "phasing";
                     effect["seconds"] = Duration() ?? throw new FormatException("Phasing needs a \"duration\" timer");
                     break;
                 case "buff" when with["buff"]?.GetValue<string>() == "arcane_surge":
-                    if (target != "self") throw new FormatException("Arcane Surge is given to the actor itself");
+                    ApplyAllyTarget(allowMinions: false);
                     effect["kind"] = "arcane_surge";
                     break;
                 case "recover":
-                    if (target != "self") throw new FormatException("the actor itself recovers or loses so far");
+                    ApplyAllyTarget(allowMinions: true);
                     effect["kind"] = "recover";
                     effect["pool"] = (with["pool"]?.GetValue<string>() ?? throw new FormatException("the action \"recover\" needs \"pool\"")).Replace(' ', '_');
                     if (with.ContainsKey("does")) effect["does"] = with["does"]!.DeepClone();
@@ -367,9 +448,7 @@ public static class FxRules
                     if (Value(JsonNode.Parse(value)) is { } recovered) effect[with["of"]?.GetValue<string>() == "maximum" ? "percent" : "amount"] = recovered;
                     break;
                 case "damage":
-                    // Damage to the monster whose hit reached the actor. The value is the amount (the least of a range
-                    // with "maximum"), or with "of": "physical_taken" a percent of the physical damage the hit dealt.
-                    if (target != "enemy") throw new FormatException("damage is dealt to the trigger's enemy so far");
+                    ApplyEnemyTarget();
                     effect["kind"] = "damage";
                     effect["type"] = with["type"]?.DeepClone() ?? throw new FormatException("the action \"damage\" needs \"type\"");
                     if (Value(JsonNode.Parse(value)) is { } dealt)
@@ -377,7 +456,7 @@ public static class FxRules
                     if (with.ContainsKey("maximum") && Value(with["maximum"]) is { } most) effect["maximum"] = most;
                     break;
                 case "remove":
-                    if (target != "self") throw new FormatException("an ailment is taken off the actor itself so far");
+                    ApplyAllyTarget(allowMinions: false);
                     effect["kind"] = "remove";
                     effect["what"] = (with["what"]?.GetValue<string>() ?? throw new FormatException("the action \"remove\" needs \"what\"")).Replace(' ', '_');
                     if (Value(JsonNode.Parse(value)) is { } protects) effect["seconds"] = protects;
@@ -389,14 +468,14 @@ public static class FxRules
                     if (Duration() is { } remembered) effect["seconds"] = remembered;
                     break;
                 case "ailment":
-                    if (target != "enemy") throw new FormatException("an ailment is put on the trigger's enemy");
+                    ApplyEnemyTarget();
                     effect["kind"] = "ailment";
                     effect["ailment"] = with["ailment"]?.DeepClone() ?? throw new FormatException("the action \"ailment\" needs \"ailment\"");
                     if (Duration() is { } lasts) effect["seconds"] = lasts;
                     if (Value(JsonNode.Parse(value)) is { } stated) effect["amount"] = stated;
                     break;
                 case "curse":
-                    if (target != "enemy") throw new FormatException("a curse is put on the trigger's enemy");
+                    ApplyEnemyTarget();
                     effect["kind"] = "curse";
                     effect["curse"] = with["curse"]?.DeepClone() ?? throw new FormatException("the action \"curse\" needs \"curse\"");
                     if (with.ContainsKey("refresh_after")) effect["refresh_after"] = with["refresh_after"]!.DeepClone();
@@ -405,11 +484,11 @@ public static class FxRules
                     if (Value(JsonNode.Parse(value)) is { } level) effect["level"] = level;
                     break;
                 case "charge" when with["type"]?.GetValue<string>() == "spirit":
-                    if (target != "self") throw new FormatException("charges are given to the actor itself");
+                    if (target != "self") throw new FormatException("Spirit charges are given to the actor itself");
                     effect["kind"] = "spirit_charge";
                     break;
                 case "buff":
-                    if (target != "self") throw new FormatException("a buff is given to the actor itself so far");
+                    ApplyAllyTarget(allowMinions: false);
                     effect["kind"] = "buff";
                     foreach (var (name, node) in with)
                         if (name == "values" && node is JsonArray list && list.Any(v => v is JsonObject))
@@ -422,43 +501,51 @@ public static class FxRules
                     effect["seconds"] = Duration() ?? throw new FormatException("a buff needs a \"duration\" timer");
                     break;
                 case "quantity":
-                    if (target != "self" || !with.ContainsKey("stats")) throw new FormatException("the action \"quantity\" gives the actor \"stats\" while the rule is active so far");
+                    if (target is not ("self" or "item_self" or "area") || !with.ContainsKey("stats"))
+                        throw new FormatException("the action \"quantity\" gives self, item_self or area \"stats\" while the rule is active so far");
                     effect["kind"] = "stats";
+                    effect["to"] = target;
                     effect["stats"] = with["stats"]!.DeepClone();
                     // The value, when there is one, is a percent of the listed numbers (the line's roll can be it).
                     if (Value(JsonNode.Parse(value)) is { } percent) effect["percent"] = percent;
                     break;
                 case "grant":
-                    // A bundle of stats for other actors. Standing ("active") for the enemies of the area or within a
-                    // radius; for the "duration" timer on the enemy of an event.
                     effect["kind"] = "grant";
                     effect["bundle"] = with["bundle"]?.DeepClone() ?? throw new FormatException("the action \"grant\" needs \"bundle\"");
                     foreach (string number in (string[])["roll", "effect"])
                         if (with.ContainsKey(number)) effect[number] = Value(with[number]) ?? throw new FormatException($"the action \"grant\" has an empty \"{number}\"");
                     foreach (var (name, _) in with)
                         if (name is not ("bundle" or "roll" or "effect")) throw new FormatException($"the action \"grant\" has no \"{name}\"");
-                    effect["to"] = target;
                     // The line's own rolled value, for a bundle stat that takes it.
                     effect["own"] = new JsonObject { ["from"] = "stat" };
+                    bool hasTemplate = with["bundle"]?["template"] is not null;
                     switch (target)
                     {
-                        case "enemies_area" or "enemies_near" or "players_area" when when != "worn":
-                            throw new FormatException($"a grant to \"{target}\" stands while its rule does: its trigger is \"active\"");
-                        case "enemies_area" or "players_area": break;
-                        case "enemies_near":
-                            // The reach: the row's own, or the bundle's (a template says how far its aura goes).
-                            if (Value(Object(targetArgs)["radius"]) is { } reach) effect["radius"] = reach;
-                            else if (with["bundle"]?["template"] is null) throw new FormatException("a grant to \"enemies_near\" needs a \"radius\" in its target_args, or a template that has one");
+                        case "enemy" or "enemies_near" or "enemies_area":
+                            if (target == "enemy" && when == "worn") throw new FormatException("a grant to \"enemy\" is for an event: an active rule has no enemy");
+                            ApplyEnemyTarget(radiusOptional: hasTemplate);
+                            if (when != "worn") effect["seconds"] = Duration() ?? throw new FormatException($"a grant to \"{target}\" from an event needs a \"duration\" timer");
                             break;
-                        case "enemy" when when == "worn": throw new FormatException("a grant to \"enemy\" is for an event: an active rule has no enemy");
-                        case "enemy": effect["seconds"] = Duration() ?? throw new FormatException("a grant to the event's enemy needs a \"duration\" timer"); break;
-                        case "self" when when == "worn": break;
-                        case "self": effect["seconds"] = Duration() ?? throw new FormatException("a grant to the actor from an event needs a \"duration\" timer"); break;
+                        case "self" or "players_area" or "allies_near" or "minions":
+                            ApplyAllyTarget(allowMinions: true, radiusOptional: hasTemplate);
+                            if (when != "worn") effect["seconds"] = Duration() ?? throw new FormatException($"a grant to \"{target}\" from an event needs a \"duration\" timer");
+                            break;
+                        case "item_self" or "item_target":
+                            if (target == "item_target" && when == "worn") throw new FormatException("a grant to \"item_target\" is for an event: an active rule has no target item");
+                            if (targs.Count > 0) throw new FormatException($"target \"{target}\" takes no target_args");
+                            effect["to"] = target;
+                            if (when != "worn" && Duration() is { } itemDur) effect["seconds"] = itemDur;
+                            break;
+                        case "area":
+                            if (targs.Count > 0) throw new FormatException("target \"area\" takes no target_args");
+                            effect["to"] = "area";
+                            if (when != "worn") effect["seconds"] = Duration() ?? throw new FormatException("a grant to \"area\" from an event needs a \"duration\" timer");
+                            break;
                         default: throw new FormatException($"the action \"grant\" cannot target \"{target}\" yet");
                     }
                     break;
                 case "debuff":
-                    if (target != "enemy") throw new FormatException("a debuff is put on the trigger's enemy");
+                    ApplyEnemyTarget();
                     effect["kind"] = "debuff";
                     effect["debuff"] = with["debuff"]?.DeepClone() ?? throw new FormatException("the action \"debuff\" needs \"debuff\"");
                     effect["seconds"] = Duration() ?? throw new FormatException("a debuff needs a \"duration\" timer");
@@ -466,7 +553,7 @@ public static class FxRules
                     if (Value(JsonNode.Parse(value)) is { } amount) effect["amount"] = amount;
                     break;
                 case "charge":
-                    if (target != "self") throw new FormatException("charges are given to the actor itself");
+                    ApplyAllyTarget(allowMinions: true);
                     effect["kind"] = "charge";
                     effect["type"] = with["type"]?.DeepClone() ?? throw new FormatException("the action \"charge\" needs \"type\"");
                     if (with.ContainsKey("does")) effect["does"] = with["does"]!.DeepClone();

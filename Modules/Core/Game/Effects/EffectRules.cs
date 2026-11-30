@@ -27,8 +27,8 @@ public static partial class EffectRules
     /// traps and mines included.
     /// Inflict: the character's hit put an ailment or effect on a monster (ChargeEvent.Inflict: you ignite, you knock
     /// back), raised after the hit, where it lands.
-    public enum What { Hit, Kill, WhenHit, Block, Stun, SkillUse, Worn, SkillHit, FlaskUse, Inflict }
-    static readonly string[] WhatNames = ["hit", "kill", "when_hit", "block", "stun", "skill_use", "worn", "skill_hit", "flask_use", "inflict"];
+    public enum What { Hit, Kill, WhenHit, Block, Stun, SkillUse, Worn, SkillHit, FlaskUse, Inflict, ItemUse }
+    static readonly string[] WhatNames = ["hit", "kill", "when_hit", "block", "stun", "skill_use", "worn", "skill_hit", "flask_use", "inflict", "item_use"];
 
     /// <summary>Turns every rule off (the code a rule replaced runs again from the next stat build). A testing switch.</summary>
     public static bool Enabled
@@ -294,6 +294,7 @@ public static partial class EffectRules
         [What.Worn] = [],
         [What.FlaskUse] = ["utility", "life", "mana", "hybrid"],
         [What.SkillUse] = ["vaal", "curse", "trap", "attack", "spell", "melee", "bow", "travel", "movement", "warcry", "strike", "slam", "channelled", "brand", "aura", "guard"],
+        [What.ItemUse] = [],
     };
 
     /// <summary>Adds an effect kind. The game module registers its own when it loads; a mod can add more.</summary>
@@ -703,7 +704,8 @@ public static partial class EffectRules
         int what = e switch
         {
             HitLanded => 0, ChargeEvent.Kill => 1, ChargeEvent.WhenHit => 2, ChargeEvent.Block => 3,
-            ChargeEvent.Stun => 4, ChargeEvent.SkillUse => 5, ChargeEvent.Hit => 7, ChargeEvent.FlaskUse => 8, ChargeEvent.Inflict => 9, _ => -1,
+            ChargeEvent.Stun => 4, ChargeEvent.SkillUse => 5, ChargeEvent.Hit => 7, ChargeEvent.FlaskUse => 8,
+            ChargeEvent.Inflict => 9, ItemUseEvent => 10, _ => -1,
         };
         if (what < 0) return;
         var rules = Volatile.Read(ref live.ByWhat)[what];

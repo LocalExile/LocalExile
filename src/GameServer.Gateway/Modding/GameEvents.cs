@@ -186,6 +186,11 @@ public abstract record CombatEvent
     /// <summary>How many triggered effects stand between the actor's own action and this event: 0 for a hit of a skill
     /// the player used, 1 for a hit of a skill that hit triggered. What a loop guard reads.</summary>
     public int Depth { get; init; }
+    /// <summary>The item the event acted on (for example, the target item of a currency or item-use rule), when the
+    /// site has one.</summary>
+    public Item? TargetItem { get; init; }
+    /// <summary>The inventory id of <see cref="TargetItem"/>, when known; 0 otherwise.</summary>
+    public uint TargetItemId { get; init; }
 }
 
 /// <summary>The kinds of actor on a player's side that a combat event can come from. A module or mod may use further

@@ -167,7 +167,7 @@ public static partial class Game
         // The bundles the area gives its monsters (a rule whose source is the area). Flat maximum life is not counted
         // here: a monster's life is worked out from its percent modifiers when it is made.
         foreach (var grant in EffectRules.AreaGrants)
-            if (!grant.Players && mods.Get(grant.Stat) is int has and not 0)
+            if (grant.Target == "enemies_area" && mods.Get(grant.Stat) is int has and not 0)
                 foreach (var (stat, value) in ForMonsters(BundleAt(grant.Bundle, grant.Roll + grant.RollPerPoint * has, grant.Effect + grant.EffectPerPoint * has, has)))
                     extra[stat] = ActorScale.Saturate((long)extra.GetValueOrDefault(stat) + value);
         return extra;
@@ -194,7 +194,7 @@ public static partial class Game
             if (mods.Get(map) is int value and not 0)
                 sources[own] = ActorScale.Saturate((long)sources.GetValueOrDefault(own) + (long)Math.Round(value * scale));
         foreach (var grant in grants)
-            if (grant.Players && mods.Get(grant.Stat) is int has and not 0)
+            if (grant.Target == "players_area" && mods.Get(grant.Stat) is int has and not 0)
                 foreach (var (stat, value) in BundleAt(grant.Bundle, grant.Roll + grant.RollPerPoint * has, grant.Effect + grant.EffectPerPoint * has, has))
                     sources[stat] = ActorScale.Saturate((long)sources.GetValueOrDefault(stat) + value);
     }

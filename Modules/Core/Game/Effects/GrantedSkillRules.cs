@@ -178,16 +178,24 @@ public static partial class Game
         EffectRules.RegisterCarrier(SkillCarrier);
         EffectRules.RegisterCarrier(ItemCarrier);
 
-        // Releases the granted skill whose stat turned the rule on, "at" the event's monster (the hit or killed one)
-        // or at the character itself ("self": a skill that targets its user). What it releases can hit and kill, so the
-        // loop guard applies (Chains): by default a triggered skill's own hits and kills trigger no further skill.
-        EffectRules.Register(skillKind = new("skill", [], ["at"], fire =>
+        // Releases the granted skill whose stat turned the rule on, "at" the event's monster (the hit or killed one),
+        // the character itself ("self"), or resolved ground point(s) ("ground"). What it releases can hit and kill, so
+        // the loop guard applies (Chains): by default a triggered skill's own hits and kills trigger no further skill.
+        EffectRules.Register(skillKind = new("skill", ["count", "radius"], ["at", "ground_at", "ground_of"], fire =>
         {
             if (fire.Source?.Thing is not WornGrantedSkills.Grant grant || TriggeredSkillExecutorFor(fire.Conn, grant) is not { } executor) return;
             executor.Run(fire, grant);
-        }, (_, word) => word is "monster" or "self")
+        }, (parameter, word) => parameter switch
         {
-            Chains = true, NameDefaults = new Dictionary<string, string> { ["at"] = "monster" },
+            "at" => word is "monster" or "self" or "ground",
+            "ground_at" => word is "self" or "enemy" or "random",
+            "ground_of" => word is "self" or "enemy",
+            _ => true,
+        })
+        {
+            Chains = true,
+            Defaults = new Dictionary<string, double> { ["count"] = 1, ["radius"] = 0 },
+            NameDefaults = new Dictionary<string, string> { ["at"] = "monster", ["ground_at"] = "self", ["ground_of"] = "self" },
             // A "worn" rule: the skill is on while its item is worn, as its executor has it (an aura, a pulse).
             Stand = standing =>
             {
@@ -309,7 +317,9 @@ public static partial class Game
                         || ActorSkillOf(player, grant) is not var (actor, gem) || !gem.RequirementsMet
                         || GemSkillInstanceDisabled(player, gem.Effect, actor, triggered: true) is not null) return;
                     double now = AreaTime(player);
-                    aim = fire.Word("at") == "self" ? player.Walk.Position(now)
+                    aim = fire.Word("at") == "ground"
+                        ? GroundPointsLocked(player, fire.Event, fire.Word("ground_at") ?? "self", fire.Word("ground_of") ?? "self", 1, fire.Number("radius"), now)[0]
+                        : fire.Word("at") == "self" ? player.Walk.Position(now)
                         : fire.Event.Monster is { } monster ? monster.Walk.Position(now)
                         : fire.Event is ChargeEvent.SkillUse { At: { } spot } ? spot : player.Walk.Position(now);
                     if (!PayMana(player, actor, out mana, out life)) return;
@@ -342,9 +352,17 @@ public static partial class Game
                     || ActorSkillOf(player, grant) is not var (actor, gem) || !gem.RequirementsMet
                     || GemSkillInstanceDisabled(player, gem.Effect, actor, triggered: true) is not null) return;
                 double now = AreaTime(player);
-                var at = player.Walk.Position(now);
-                if (fire.Word("at") != "self" && fire.Event.Monster is { } monster && kind != FlaskGrounds.Kind.ShockedGround)
-                    at = monster.Walk.Position(now);
+                (int X, int Y)[] points;
+                if (fire.Word("at") == "ground")
+                    points = GroundPointsLocked(player, fire.Event, fire.Word("ground_at") ?? "self", fire.Word("ground_of") ?? "self",
+                        fire.Number("count"), fire.Number("radius"), now);
+                else
+                {
+                    var single = player.Walk.Position(now);
+                    if (fire.Word("at") != "self" && fire.Event.Monster is { } monster && kind != FlaskGrounds.Kind.ShockedGround)
+                        single = monster.Walk.Position(now);
+                    points = [single];
+                }
                 if (!PayMana(player, actor, out _, out _)) return;
                 var own = SupportedSkill(player, actor).Stats;
                 var playerStats = CharacterPlayerStats(player);
@@ -352,11 +370,12 @@ public static partial class Game
                 if (seconds <= 0) seconds = row.Seconds;
                 int radius = SkillRadius(player, row.Radius ?? 12, gem.Stats, spell: true, gem.Effect);
                 // Consecrated Ground made by the character: main's own creation (its Zealotry and flask modifiers).
-                player.FlaskGrounds.Add(kind == FlaskGrounds.Kind.ConsecratedGround
-                    ? CreateOwnConsecratedGroundLocked(player, at, radius, now + seconds, playerStats)
-                    : new(kind, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, kind, at, radius), 0));
+                foreach (var at in points)
+                    player.FlaskGrounds.Add(kind == FlaskGrounds.Kind.ConsecratedGround
+                        ? CreateOwnConsecratedGroundLocked(player, at, radius, now + seconds, playerStats)
+                        : new(kind, at.X, at.Y, radius, now + seconds, QueueGroundArtLocked(player, kind, at, radius), 0));
                 PresentNearby(player);
-                Console.WriteLine($"[gateway] {grant.EffectId}: {kind} at ({at.X}, {at.Y}) radius {radius} for {seconds:0.##} s");
+                Console.WriteLine($"[gateway] {grant.EffectId}: {kind} at ({points[0].X}, {points[0].Y}){(points.Length > 1 ? $" x{points.Length}" : "")} radius {radius} for {seconds:0.##} s");
             }));
         // A skill that gives its user a buff (effect_buffs): the skill's own routine (Blood Rage's, with its degeneration
         // and its refresh on kill), or a timed buff with the row's values for the skill's duration.
@@ -421,7 +440,9 @@ public static partial class Game
                     double now = AreaTime(player);
                     from = player.Walk.Position(now);
                     aim = from;
-                    if (fire.Word("at") != "self" && fire.Event.Monster is { } monster)
+                    if (fire.Word("at") == "ground")
+                        aim = GroundPointsLocked(player, fire.Event, fire.Word("ground_at") ?? "self", fire.Word("ground_of") ?? "self", 1, fire.Number("radius"), now)[0];
+                    else if (fire.Word("at") != "self" && fire.Event.Monster is { } monster)
                     {
                         aim = monster.Walk.Position(now);
                         foreach (var (objectId, known) in player.Area.Monsters)
