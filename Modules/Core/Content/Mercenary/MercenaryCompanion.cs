@@ -1450,7 +1450,10 @@ public sealed partial class MercenaryModule
         if (comp.TargetId is uint held && player.Area.Monsters.TryGetValue(held, out var current) && MinionMayTarget(current))
         {
             var at = current.Walk.Position(now);
-            if (Dist(here, at) <= leash && Dist(ownerAt, at) <= CompanionTeleportDistance) return (held, current, at);
+            // An enemy behind a wall is not kept, so one beside it takes over.
+            if (Dist(here, at) <= leash && Dist(ownerAt, at) <= CompanionTeleportDistance
+                && (player.Layout.Sight is not { } sight || !ClientPathfinder.LineBelow(here, at, sight, 1)))
+                return (held, current, at);
         }
         var best = NearestCompanionTargetLocked(player, here, ownerAt, now, notice, CompanionTeleportDistance);
         comp.TargetId = best?.Id;
