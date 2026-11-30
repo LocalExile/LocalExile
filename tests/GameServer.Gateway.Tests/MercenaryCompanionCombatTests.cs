@@ -395,19 +395,21 @@ public sealed class MercenaryCompanionCombatTests
             bool sawCurse = false;
             for (double t = 0.1; t <= 6.0; t += 0.1)
             {
-                player.Minions.OutputQueue.Clear();
+                using (Game.ProjectileMutation(player)) player.Minions.OutputQueue.Clear();
                 foreach (var tick in GameEvents.CompanionTick.For(player))
                     await tick(player, t);
                 using (Game.ProjectileMutation(player))
+                {
                     session.Runtime.AdvanceTo(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(t)));
 
-                // Inspect ActionStarted packets emitted by the companion to verify multi-skill rotation.
-                foreach (var msg in player.Minions.OutputQueue)
-                {
-                    if (msg.Packet.Length >= 18 && msg.Packet[0] == 0x01 && msg.Packet[1] == 0xab)
+                    // Async projectile contacts append output under this same gate.
+                    foreach (var msg in player.Minions.OutputQueue)
                     {
-                        ushort sid = (ushort)((msg.Packet[^4] << 8) | msg.Packet[^3]);
-                        if (sid >= 0x4000) usedSkillIds.Add(sid);
+                        if (msg.Packet.Length >= 18 && msg.Packet[0] == 0x01 && msg.Packet[1] == 0xab)
+                        {
+                            ushort sid = (ushort)((msg.Packet[^4] << 8) | msg.Packet[^3]);
+                            if (sid >= 0x4000) usedSkillIds.Add(sid);
+                        }
                     }
                 }
                 if (compMonster.BuffStats is { Count: > 0 }) sawSelfBuff = true;
