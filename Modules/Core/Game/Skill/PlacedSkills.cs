@@ -1405,10 +1405,13 @@ public static partial class Game
             : null;
         int conduitHitPct = shockConduit ? placed.Own.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget) : 0;
         bool targetedSpell = spatialSpell || hexblast || arcSplit is not null || shockNova is not null || cascade is not null || ruinSession is not null;
-        var mods = targetedSpell ? HitResistMods(playerStats, placed.Own) : default;
+        bool resolveHit = targetedSpell || placed.Own.GetValueOrDefault(Stat.HitsIgnoreAllEnemyMonsterResistances) != 0
+            || placed.Own.GetValueOrDefault(Stat.HitsIgnoreEnemyMonsterPhysicalDamageReduction) != 0;
+        var mods = resolveHit ? HitResistMods(playerStats, placed.Own) : default;
         var penetration = targetedSpell ? Penetration.Of(playerStats, Stats, attack, placed.Own) : default;
         if (placed.Mine) penetration = WithMinePenetration(penetration, playerStats, placed.Own);
         int arcRolls = arcSplit is null ? 0 : ArcExtraRolls(player, ArcSurgingEffect, playerStats);
+        int extraRolls = hitRolls.WithSkillLuck(arcRolls).DamageExtraRolls;
         bool hexblastSplash = false;
         var nearby = selected ?? player.Area.MonstersNear(centre, radius).ToArray();
         var victims = hexblastTarget is { } primary ? nearby.Where(p => p.Key != primary.Key).Prepend(primary) : nearby;
@@ -1441,7 +1444,7 @@ public static partial class Game
             double targetMore = burningMorePct != 0 && BurningTarget(player, m, now)
                 ? Math.Max(0, 1 + burningMorePct / 100d) : 1;
             var rolled = WithConditionalSupportDamageLocked(player, placed.Own, !spell, m,
-                profile.Hit.Scale(hitMore).Roll(AreaRng(player), arcRolls), now);
+                profile.Hit.Scale(hitMore).Roll(AreaRng(player), extraRolls), now);
             if (targetMore != 1) rolled = rolled.Scale(targetMore);
             if (shockConduit) rolled = rolled.Scale(ConduitHitMore(conduitShock, conduitHitPct));
             var hex = hexblast ? HexblastHex(m, now) : null;
@@ -1452,7 +1455,7 @@ public static partial class Game
             bool critical = Critical(id, m);
             rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, owner, placed.Own).ApplyDamageMultiplier(rolled, AreaRng(player));
             HitTakenRules takenRules;
-            if (targetedSpell)
+            if (resolveHit)
             {
                 (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack, now, mods, penetration,
                     HitRollsFor(playerStats).InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: true);
@@ -1537,6 +1540,7 @@ public static partial class Game
                 "damage_over_time_+%_final", "trap_damage_+%_final", "area_damage_+%_final" }
                 .Aggregate(DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
                     (factor, n) => factor * Math.Max(0, 1 + Get(Stat.Of(n)) / 100d));
+            groundMore *= Math.Max(0, 1 + GolemStat(placed.Own, Stat.UniqueRingSupportEffectDamagePlusPctFinal) / 100d);
             double dps = Get(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
                 * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d) * groundMore * skitterMore * damageMore
                 * DamageStats.EssenceSkillDotMore(DamageType.Fire, Get);

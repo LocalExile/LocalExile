@@ -38,7 +38,7 @@ public static class GemSupportDamage
         Stat.SupportGemMineDamagePlusPctFinal, Stat.SupportRemoteMine2DamagePlusPctFinal,
         Stat.SupportLocusMineDamagePlusPctFinal, Stat.SupportAdditionalTotemDamagePlusPctFinal,
         Stat.SupportFocusedBallistaTotemDamagePlusPctFinal, Stat.SupportCrabTotemDamagePlusPctFinal,
-        Stat.SupportBrandDamagePlusPctFinal
+        Stat.SupportBrandDamagePlusPctFinal, Stat.UniqueRingSupportEffectDamagePlusPctFinal
     ];
 
     /// <summary>Each matching support modifier applies once to the portion's complete visited-type set.
