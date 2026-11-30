@@ -424,30 +424,41 @@ public static partial class Game
         _ => null,
     };
 
-    static List<GemSupports.Candidate> PearlSupports(Player player, ushort skillId, int slot,
+    static IReadOnlyList<GemSupports.Candidate> PearlSupports(Player player, ushort skillId, int slot,
         IReadOnlyList<(byte Row, InventoryItem Item)> equipment, IReadOnlySet<uint>? inactive)
     {
-        var result = new List<GemSupports.Candidate>();
+        List<GemSupports.Candidate>? result = null;
+        var mods = ItemsFor(player).Mods;
         foreach (var (row, worn) in equipment)
         {
             if (row is not (PlayerInventories.Ring1 or PlayerInventories.Ring2) || inactive?.Contains(worn.Id) == true)
                 continue;
-            Dictionary<uint, int>? local = null;
             for (int n = 0; n < PearlRolls.Length; n++)
             {
                 var (slotKey, indexKey, levelKey) = PearlRolls[n];
-                if (!HasModStat(player, worn.Item, slotKey)) continue;
-                local ??= ItemModStats.Local(worn.Item, ItemsFor(player).Mods);
-                if (local.GetValueOrDefault(slotKey) == slot && local.GetValueOrDefault(levelKey) is int level and > 0
-                    && Supports.NonActiveSupportEffect(local.GetValueOrDefault(indexKey)) is int effect)
-                    result.Add(new(effect, level, 0, PearlSocketBase + (row == PlayerInventories.Ring2 ? 2 : 0) + n + 1));
+                if (ItemModStats.LocalValue(worn.Item, mods, slotKey) != slot) continue;
+                int level = ItemModStats.LocalValue(worn.Item, mods, levelKey);
+                if (level <= 0) continue;
+                var effects = Supports.NonActiveSupportEffects(ItemModStats.LocalValue(worn.Item, mods, indexKey));
+                if (effects.Count == 0) continue;
+                int socket = PearlSocketBase + (row == PlayerInventories.Ring2 ? 2 : 0) + n + 1;
+                result ??= [];
+                for (int i = 0; i < effects.Count; i++)
+                    result.Add(new(effects[i], level, 0, socket));
             }
         }
-        string summary = string.Join(", ", result.Select(c => $"{Supports.Of(c.Effect)?.Id} L{c.Level}"));
-        if (PearlSupportLog.TryGetValue((CharacterName(player), skillId), out var last) is false || last != summary)
+        var key = (CharacterName(player), skillId);
+        if (result is null)
         {
-            PearlSupportLog[(CharacterName(player), skillId)] = summary;
-            Console.WriteLine($"[gateway] {CharacterName(player)}: Pearl of Tsoatha slot {slot} supports skill {skillId}: {(summary.Length > 0 ? summary : "none")}");
+            if (PearlSupportLog.TryRemove(key, out _))
+                Console.WriteLine($"[gateway] {key.Item1}: Pearl of Tsoatha slot {slot} supports skill {skillId}: none");
+            return [];
+        }
+        string summary = string.Join(", ", result.Select(c => $"{Supports.Of(c.Effect)?.Id} L{c.Level}"));
+        if (PearlSupportLog.TryGetValue(key, out var last) is false || last != summary)
+        {
+            PearlSupportLog[key] = summary;
+            Console.WriteLine($"[gateway] {key.Item1}: Pearl of Tsoatha slot {slot} supports skill {skillId}: {summary}");
         }
         return result;
     }

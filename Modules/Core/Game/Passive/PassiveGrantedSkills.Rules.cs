@@ -412,8 +412,9 @@ public static partial class Game
         var candidates = PearlSupports(player, skillId, PearlPassiveTree, equipment, inactive);
         if (candidates.Count > 0)
         {
-            supports = ResolveEquippedSupports(player, grant.Effect, grant.Level, candidates, equipment, inactive, sourceIsGem: false);
+            supports = ResolveEquippedSupports(player, grant.Effect, grant.Level, [.. candidates], equipment, inactive, sourceIsGem: false);
             ApplySupportStats(player, own, supports);
+            AddIntensityBaseStats(player, own);
         }
         if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row))) own[OwnAuraRestriction.BaseAura] = 1;
         own[OwnAuraRestriction.Aura] = OwnAuraRestriction.IsAura(own) ? 1 : 0;

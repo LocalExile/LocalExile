@@ -599,7 +599,7 @@ public static partial class Game
                         applyManaEfficiency: false, focusedPercent);
                 }
             }
-            petrifiedLife = PetrifiedBlood.LifeCost(player, lifeBasis);
+            petrifiedLife = Read(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0 ? 0 : PetrifiedBlood.LifeCost(player, lifeBasis);
         }
         if (nativeLife > 0 && BloodCharges.Uses(Own))
             nativeLife = (int)Math.Min(int.MaxValue, Math.Round(nativeLife
@@ -612,19 +612,19 @@ public static partial class Game
             life = LowLifeSkillCost(life, lowLifeCost);
         if (cost > 0 && NoManaCostFor(player, Read(Stat.NoManaCost))) cost = 0;
         es = (uint)Math.Max(0, Read(Stat.EsCost));
-        // Whispers of Infinity (base_skills_cost_es_instead_of_mana_life): the final Mana and Life costs, after every
-        // other conversion (Blood Magic, Lifetap, Petrified Blood), are paid as Energy Shield instead.
-        if (Read(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0 && (cost > 0 || life > 0))
-        {
-            es = (uint)Math.Min(uint.MaxValue, (long)es + cost + life);
-            cost = 0;
-            life = 0;
-        }
         rage = ChainbreakerRageCost(Read);
         if (focusedPercent != 100)
         {
             es = (uint)((long)es * focusedPercent / 100);
             rage = (int)((long)rage * focusedPercent / 100);
+        }
+        // Whispers of Infinity (base_skills_cost_es_instead_of_mana_life): the final Mana and Life costs, after every
+        // other conversion and Focused Channelling scaling, are paid as Energy Shield instead.
+        if (Read(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0 && (cost > 0 || life > 0))
+        {
+            es = (uint)Math.Min(uint.MaxValue, (long)es + cost + life);
+            cost = 0;
+            life = 0;
         }
         if (costPercent != 100)
         {
@@ -663,7 +663,7 @@ public static partial class Game
         bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false) =>
         PayMana(player, skillId, out cost, out lifeCost, costPercent, 0, useSpell, cooldownBypass, triggered);
 
-    static bool PayMana(Player player, ushort skillId, out uint cost, out uint lifeCost, int costPercent,
+    internal static bool PayMana(Player player, ushort skillId, out uint cost, out uint lifeCost, int costPercent,
         double channelSeconds, bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false)
     {
         var supported = SupportedSkill(player, skillId);
