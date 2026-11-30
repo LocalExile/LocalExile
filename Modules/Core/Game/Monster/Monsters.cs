@@ -2885,6 +2885,15 @@ public static partial class Game
                         }
                     }
                 }
+                if (!protectedByGrace && DarkEffigies.TryGetValue(player, out var effigy)
+                    && (nextMinionHit is null || now >= nextMinionHit.GetValueOrDefault(effigy.Id, double.NegativeInfinity))
+                    && InSweptBeam(origin, effigy.Body.Walk.Position(now), prevAngle, angle, Length, HalfWidth)
+                    && DarkEffigyEnemyHitLocked(effigy, id, m, a, now))
+                {
+                    nextMinionHit ??= [];
+                    nextMinionHit[effigy.Id] = now + HitCooldown;
+                    minionHit = true;
+                }
                 if (!protectedByGrace && now >= nextPlayerHit && InSweptBeam(origin, player.Walk.Position(now), prevAngle, angle, Length, HalfWidth))
                     shouldHitPlayer = true;
             }

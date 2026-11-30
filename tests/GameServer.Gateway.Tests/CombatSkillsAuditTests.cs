@@ -8,7 +8,7 @@ namespace GameServer.Gateway.Tests;
 public sealed class CombatSkillsAuditTests
 {
     [Fact]
-    public async Task Dark_Effigy_takes_enemy_hazard_hits_and_leaves_self_damage_with_the_player()
+    public async Task Dark_Effigy_takes_enemy_hazard_hits_and_transfers_beam_hits_back_to_the_player()
     {
         var clock = new StepClock();
         using var f = new TriggeredSummonTests.Fixture(clock);
@@ -26,9 +26,18 @@ public sealed class CombatSkillsAuditTests
             Assert.True(await Game.CastGemSkill(player, skill.Id, (100, 100), (120, 100), cooldownUse: ticket));
             var effigy = Assert.Single(player.Area.Monsters.Values);
             uint life = player.PlayerLife, effigyLife = effigy.Life;
+            // The caster is outside the beam's 120-cell reach. Only the effigy stands in its path.
+            var enemy = new SpawnedMonster("Piety", new(232, 100, 0), 0, 0, 1000) { ObjectId = 901, Hostile = true };
+            player.Area.Monsters[901] = enemy;
+            var beam = new MonsterAttack(0, 1, 120, DamagePacket.Of(DamageType.Physical, 10, 10)) { Secondary = true };
+            await Game.RunPietyBeam(player, 901, enemy, beam, enemy.ActionGeneration, 1, clock.At, .3,
+                (232, 100), (120, 100));
+            Assert.Equal(life - 20u, player.PlayerLife);
+            Assert.Equal(effigyLife, effigy.Life);
+
             Assert.True(Game.TrySyntheticEnemyHit(player, DamageType.Physical, 100, block: false, spell: true, suppress: false, out var hit));
             Assert.True(hit.Damage > 0);
-            Assert.Equal(life, player.PlayerLife);
+            Assert.Equal(life - 20u, player.PlayerLife);
             Assert.Equal(effigyLife - (uint)hit.Damage, effigy.Life);
             Assert.Equal(100, Game.DamagePlayerHitTyped(player, 100, 0, 0, clock.At, new Dictionary<uint, int>(),
                 DamagePacket.Of(DamageType.Physical, 100, 100)));
