@@ -1063,7 +1063,6 @@ public static partial class Game
         if (baseChaos > 0) inputs = inputs with { Raw = inputs.Raw.Add(GameServer.Core.World.DamageType.Chaos, new(baseChaos, baseChaos)) };
         var ownerStats = CharacterPlayerStats(player);
         var caster = TotemCasterStats(ownerStats);
-        var blind = BlindHitInput.Capture(caster, skill.Stats);
         bool attack = SkillsFor(player).IsAttack(skill.Effect);
         var damageContext = new SkillDamageContext(attack ? SkillHitKind.Attack : SkillHitKind.Spell, caster);
         var hit = damageContext.Hit(SupportedHitFrom(inputs, suppress: false));
@@ -1075,6 +1074,7 @@ public static partial class Game
         var weaponLocal = attack && !SkillsFor(player).RequiresShield(skill.Effect)
             ? HandWeapon(player, AttackHand.Main).LocalSources : null;
         var resistance = HitResistMods(caster, skill.Stats, weaponLocal);
+        var blind = BlindHitInput.Capture(caster, skill.Stats, weaponLocal);
         var ailmentSkillStats = attack ? WithWeaponAilmentStats(skill.Stats, weaponLocal) : skill.Stats;
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
             elementalSkill: IsElementalSkill(player, skill.Effect))

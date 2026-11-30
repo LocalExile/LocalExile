@@ -8,11 +8,27 @@ public readonly record struct BlindHitInput(long GlobalChance, long AttackChance
 {
     static int Saturate(long value) => (int)Math.Clamp(value, (long)int.MinValue, int.MaxValue);
     public static BlindHitInput Capture(IReadOnlyDictionary<uint, int> player,
-        IReadOnlyDictionary<uint, int>? own = null)
+        IReadOnlyDictionary<uint, int>? own = null, IReadOnlyDictionary<uint, int>? weaponLocal = null)
     {
-        long Get(uint key) => (long)player.GetValueOrDefault(key)
-            + (own?.GetValueOrDefault(key) ?? 0);
-        return Capture(Get);
+        static long Sum(IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? own, uint key) =>
+            (long)player.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0);
+        int durationPct = Saturate(Sum(player, own, Stat.BlindDurationPlusPct));
+        return new BlindHitInput(
+            Sum(player, own, Stat.GlobalChanceToBlindOnHitPct),
+            Sum(player, own, Stat.AttacksChanceToBlindOnHitPct),
+            Sum(player, own, Stat.PctChanceToBlindOnCriticalStrike),
+            Saturate(Sum(player, own, Stat.BlindEffectPlusPct)),
+            Game.HitDebuffSeconds * Math.Max(0, 1 + durationPct / 100.0))
+        {
+            GlobalVsBleedingChance = Sum(player, own, Stat.GlobalChanceToBlindOnHitPctVsBleedingEnemies),
+            AttackVsBleedingChance = Sum(player, own, Stat.AttackChanceToBlindOnHitPctVsBleedingEnemies),
+        }.WithWeapon(weaponLocal);
+    }
+
+    public BlindHitInput WithWeapon(IReadOnlyDictionary<uint, int>? weaponLocal)
+    {
+        int local = weaponLocal?.GetValueOrDefault(Stat.LocalChanceToBlindOnHitPct) ?? 0;
+        return local == 0 ? this : this with { AttackChance = AttackChance + local };
     }
     public static BlindHitInput Capture(Func<uint, int> get) => new(
         get(Stat.GlobalChanceToBlindOnHitPct), get(Stat.AttacksChanceToBlindOnHitPct),

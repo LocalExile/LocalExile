@@ -73,6 +73,7 @@ public static partial class Game
         var skills = SkillsFor(player);
         int effect = supported.Effect;
         if (effect < 0) return null;
+        bool focus = skills.EffectId(effect) == FocusEffect;
         var own = supported.Stats;
         if (skills.EffectId(effect) is "Convocation" or "ConvocationOld" && Stat.BaseCooldownSpeedPlusPct is var recovery)
             own = new Dictionary<uint, int>(own) { [recovery] = own.GetValueOrDefault(recovery) + GolemStat(playerStats, Stat.ConvocationCooldownSpeedPlusPct) };
@@ -111,6 +112,7 @@ public static partial class Game
             scoped += Bonus(Stat.FrostWallCooldownSpeedPlusPct);
         if (skills.EffectId(effect) == AmbushEffect)
             scoped += Bonus(Stat.AmbushCooldownSpeedPlusPct);
+        if (focus) scoped += Bonus(Stat.FocusCooldownSpeedPlusPct);
         if (Bonus(Stat.PactCooldownSpeedPlusPct) is long pact and not 0 && skills.HasType(effect, "Pact"))
             scoped += pact;
         uint scopedRecovery = skills.IsGuard(effect) ? Stat.GuardSkillCooldownRecoveryPlusPct
@@ -125,15 +127,16 @@ public static partial class Game
         int addedMilliseconds = skills.EffectId(effect) == "SummonSkeletons"
             ? ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.SummonSkeletonsCooldownModifierMs)
                 + own.GetValueOrDefault(Stat.SummonSkeletonsCooldownModifierMs))
+            : focus ? ActorScale.Saturate(Bonus(Stat.FocusCooldownModifierMs))
             : own.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs);
         long dischargeCooldown = IsDischarge(skills.EffectId(effect))
             ? (long)playerStats.GetValueOrDefault(Stat.DischargeCooldownOverrideMs)
                 + own.GetValueOrDefault(Stat.DischargeCooldownOverrideMs) : 0;
         if (dischargeCooldown > 0 && skills.CooldownMs(effect, supported.Level) <= 0)
             addedMilliseconds = ActorScale.Saturate(dischargeCooldown);
-        if (FindSpellslingerSupport(supported) is { } slinger)
+        if ((GloveCurseTrigger(supported) ?? FindSpellslingerSupport(supported) ?? FocusTriggerSupport(supported)) is { } trigger)
         {
-            int triggerCooldown = skills.CooldownMs(slinger.Gem.Effect, slinger.Gem.Level);
+            int triggerCooldown = skills.CooldownMs(trigger.Gem.Effect, trigger.Gem.Level);
             int nativeCooldown = skills.CooldownMs(effect, supported.Level);
             addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - nativeCooldown);
         }
@@ -145,7 +148,8 @@ public static partial class Game
             addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - skills.CooldownMs(effect, supported.Level));
             minimumUses = skills.CooldownUses(wornTrigger.Gem.Effect, wornTrigger.Gem.Level);
         }
-        if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds, minimumUses) is not { } plan)
+        if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds,
+                minimumUses, managesActivePause: focus) is not { } plan)
             return null;
         if (dischargeCooldown > 0)
             plan = plan with { BaseMilliseconds = ActorScale.Saturate(dischargeCooldown) };

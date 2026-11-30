@@ -67,7 +67,7 @@ public static partial class Game
 
     static void ReservationHitLocked(Player player, SpawnedMonster target)
     {
-        if (target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique && AffectingAuras(player).Any(a => a.EffectId == "Zealotry"))
+        if (target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
         {
             var playerStats = CharacterPlayerStats(player);
             if (RandomRolls.Chance(GolemStat(playerStats, Stat.CreateConsecratedGroundOnHitPctVsRareOrUniqueEnemy), 100, AreaRng(player)))

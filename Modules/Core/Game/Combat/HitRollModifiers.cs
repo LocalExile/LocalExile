@@ -10,6 +10,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     public int EnemyPhysicalExtraRolls { get; init; }
     public int NecromancerAuraMorePct { get; init; }
     bool AlwaysDoubleDamage { get; init; }
+    public bool DoubleDamageToChilled { get; init; }
 
     public static HitRollModifiers From(Func<uint, int> get) => new(
         get(Stat.BaseExtraDamageRolls), get(Stat.BaseEnemyExtraDamageRolls),
@@ -48,11 +49,21 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         DamageExtraRolls = DamageExtraRolls < 0 ? 0 : Math.Max(DamageExtraRolls, extraRolls),
     };
 
-    /// <summary>"Attacks with this Weapon deal Double Damage" (Paradoxica's weapon-local local_double_damage_with_attacks):
-    /// every hit of an attack made with that weapon doubles. <paramref name="weaponLocal"/> holds the local stats of the
-    /// hand that made the hit (null for a spell or a shield's swing), so the other hand's weapon never doubles it.</summary>
-    public HitRollModifiers ForWeapon(IReadOnlyDictionary<uint, int>? weaponLocal) =>
-        weaponLocal?.GetValueOrDefault(Stat.LocalDoubleDamageWithAttacks) is > 0 ? this with { DoubleDamageChance = 100 } : this;
+    /// <summary>Weapon-local double-damage modifiers ("Attacks with this Weapon deal Double Damage" / "...to Chilled Enemies"):
+    /// <paramref name="weaponLocal"/> holds the local stats of the hand that made the hit (null for a spell or a shield's
+    /// swing), so the other hand's weapon never doubles it.</summary>
+    public HitRollModifiers ForWeapon(IReadOnlyDictionary<uint, int>? weaponLocal)
+    {
+        if (weaponLocal is null) return this;
+        bool always = weaponLocal.GetValueOrDefault(Stat.LocalDoubleDamageWithAttacks) > 0;
+        bool chilled = weaponLocal.GetValueOrDefault(Stat.LocalDoubleDamageToChilledEnemies) > 0;
+        if (!always && !chilled) return this;
+        return this with
+        {
+            DoubleDamageChance = always ? 100 : DoubleDamageChance,
+            DoubleDamageToChilled = DoubleDamageToChilled || chilled,
+        };
+    }
 
     /// <summary>Growing Accumulator's less damage applies to hits and damage over time; triple damage only to hits.</summary>
     public bool InvertsResistance(Random random) => RandomRolls.Chance(InvertElementalResistanceChance, 100, random);
@@ -70,9 +81,13 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         DamageMorePct = 0, DebilitateDamagePct = 0, SappedDamagePct = 0, NecromancerAuraMorePct = 0,
     };
 
-    internal HitRollModifiers Against(SpawnedMonster target, double now) =>
-        Game.HighImpactDoubleDamage(target, now) is > 0 and var chance
-            ? WithExtraDoubleDamage(chance) : this;
+    internal HitRollModifiers Against(SpawnedMonster target, double now)
+    {
+        long extra = Game.HighImpactDoubleDamage(target, now);
+        if (DoubleDamageToChilled && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
+            extra += 100;
+        return extra > 0 ? WithExtraDoubleDamage(extra) : this;
+    }
 
     internal HitRollModifiers ForCriticalStrike(bool critical, IReadOnlyDictionary<uint, int> caster,
         IReadOnlyDictionary<uint, int>? skill) => critical ? WithExtraDoubleDamage(CriticalDoubleDamageOf(caster, skill)) : this;

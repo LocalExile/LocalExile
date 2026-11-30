@@ -655,7 +655,8 @@ public static partial class Game
     public static bool CanPaySkillCost(Player player, ushort skillId)
     {
         var supported = SupportedSkill(player, skillId);
-        return SkillCostLocked(player, skillId, supported, out _, out _, out _, out _, out _, out _);
+        return SkillCostLocked(player, skillId, supported, out _, out _, out _, out _, out _, out _)
+            && (!PlacedKind(supported).Mine || CanReserveMineThrow(player, skillId, supported));
     }
 
     // A gem skill's mana cost at the gem's level (its mana_cost stat), paid when the cast starts, plus Petrified

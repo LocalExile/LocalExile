@@ -892,7 +892,7 @@ public static partial class Game
                 AilmentsOnHitLocked(player, targetId, m, mitigated, spell: false, critical, criticalMultiplier, playerStats,
                     WithWeaponAilmentStats(ownPenetration, weapon.LocalSources, offHand: hand == AttackHand.Off),
                     at, AreaRng(player), poison: prehit.Poison,
-                    blind: BlindHitInput.Capture(playerStats), attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
+                    blind: BlindHitInput.Capture(playerStats, weaponLocal: weapon.LocalSources), attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
                     projectileDamage: false, projectileFreezeChance: 0, meleeAttack: weapon.Melee,
                     weaponWitherChance: weapon.LocalSources?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
@@ -1607,7 +1607,7 @@ public static partial class Game
     static async Task<bool> CastGemSkillWithAdmission(Player player, Action<Action>? onShieldChargeReady,
         ushort skillId, (int X, int Y) from, (int X, int Y) to, uint targetId = 0, ushort sequence = 0,
         int? actionToken = null, CooldownUseTicket? cooldownUse = null, bool locationInstant = false,
-        DashUseReceipt? dashReceipt = null, double? swingAt = null, LeapSlam.Use? leap = null, Action? guardStart = null,
+        DashUseReceipt? dashReceipt = null, double? swingAt = null, LeapSlam.Use? leap = null, Action? instantBuffStart = null,
         bool movedByCast = false)
     {
         int action = actionToken ?? player.ActionCount;
@@ -1765,7 +1765,9 @@ public static partial class Game
             return false;
         }
         bool vaalCast = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is not null;
-        if (placedAdmission is { } placedPreflight && !PlacedCastAdmissionCurrent(player, placedPreflight))
+        if (placedAdmission is { } placedPreflight && (!PlacedCastAdmissionCurrent(player, placedPreflight)
+            || placedPreflight.Mine && cooldownUse?.Paid is null
+                && !CanReserveMineThrow(player, skillId, SupportedSkill(player, skillId))))
             return false;
         if (vaalCast && (vaalUse = ExecuteVaalUse(player, skillId, gem.Effect)) is null)
         {
@@ -1961,7 +1963,12 @@ public static partial class Game
                 }
                 // A cooldown use paid when it was accepted (TryBeginCooldownUseCore) is not paid again.
                 if (cooldownUse?.Paid is { } prepaid) (paid, cost, lifeCost) = (true, prepaid.Mana, prepaid.Life);
-                else paid = PayMana(player, skillId, out cost, out lifeCost);
+                else
+                {
+                    if (placedAdmission is { Mine: true } && !CanReserveMineThrow(player, skillId, paymentGem))
+                        return false;
+                    paid = PayMana(player, skillId, out cost, out lifeCost);
+                }
                 if (paid && dash) player.Walk.Teleport(dashTo.X, dashTo.Y, ProjectileWorldTime(player));
                 if (paid)
                 {
@@ -2016,6 +2023,8 @@ public static partial class Game
                 // single cast. Starting an owner channel would tie the placement to the input that movement clears.
                 if (paid && Supports.Of(gem.Effect)?.Types.Contains(47) == true && !IsTotemSkill(player, skillId))
                 {
+                    bool bladeFlurry = IsBladeFlurry(player, gem.Effect);
+                    bool chargedDash = IsChargedDash(player, gem.Effect);
                     lock (LevelUpdatesFor(player).Gate)
                     {
                         channelGeneration = BeginPaidChannel(player, skillId, gem.Effect, action, sequence);
@@ -2038,9 +2047,9 @@ public static partial class Game
                             });
                         if (IsFlameblast(aimedEffect))
                             BeginFlameblast(player, paymentGem, skillId, action, channelGeneration.Value, sequence, to);
-                        if (IsBladeFlurry(player, gem.Effect))
+                        if (bladeFlurry)
                             BeginBladeFlurry(player, paymentGem, skillId, action, channelGeneration.Value, sequence, to);
-                        if (IsChargedDash(player, gem.Effect))
+                        if (chargedDash)
                             BeginChargedDash(player, paymentGem, skillId, sequence, action, channelGeneration.Value,
                                 player.Walk.Position(AreaTime(player)), to, AreaTime(player));
                         if (paidMomentum is { } channelMomentum)
@@ -2055,7 +2064,8 @@ public static partial class Game
                     }
                     player.LastLockstepChannelAim = null;
                     player.LockstepChannelAimPending = HeldLockstepAimedChannel(player);
-                    if (GolemStat(SupportedSkill(player, skillId).Stats, Stat.CastWhileChannellingTimeMs) > 0)
+                    if (bladeFlurry || chargedDash
+                        || GolemStat(SupportedSkill(player, skillId).Stats, Stat.CastWhileChannellingTimeMs) > 0)
                         BeginChannelTriggers(player, ProjectilesFor(player), skillId,
                             action, player.ChannelGeneration, to, AreaTime(player));
                 }
@@ -2097,7 +2107,8 @@ public static partial class Game
         }
         if (!locationInstant && gem.Name is not null && placedAdmission is null)
         {
-            RecordAcceptedGemUse(player, gem.Effect, to, manualSkill: skillId);
+            if (RecordAcceptedGemUse(player, gem.Effect, to, manualSkill: skillId) is { } origin)
+                from = origin;
             if (player.PlayerLife == 0)
             {
                 AbortStartedChannel(player, channelGeneration);
@@ -2173,7 +2184,8 @@ public static partial class Game
         if (gem.Name is not null && IsMineDetonation(SkillsFor(player).EffectId(gem.Effect)))
         { DetonateMinesLocked(player, AreaTime(player), to); return true; }
         if (placedAdmission is { } placed)
-            return await PlaceSkill(player, from, to, placed, recoveryGeneration, Current);
+            return await PlaceSkill(player, TryTriggerSocketedFlameDash(player, skillId, gem.Effect, to) ?? from,
+                to, placed, recoveryGeneration, Current);
         if (gem.Name is not null)
         {
             if (SkillsFor(player).IsTravel(gem.Effect)) { QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel); LoyaltyTravelSkillTriggered(player); }
@@ -2275,11 +2287,12 @@ public static partial class Game
             return await ActivateTimedVaalAura(player, skillId, auraEffect, auraRow, Current);
         if (gem.Name is not null && IsBlessing(SupportedSkill(player, skillId)))
             return ScheduleBlessing(player, skillId, recoveryGeneration, Current);
-        // A guard skill cast from the skill bar starts its buff in CastSelfBuff. An instant cast passes guardStart, and
-        // the caller starts it after the instant action, so the buff, its stats and its session records cannot take
-        // the send gate first. Its readiness was admitted before any cost or cooldown use was spent (Cooldowns.cs).
-        if (gem.Name is not null && guardStart is not null && GuardSpellEffect(SkillsFor(player).EffectId(gem.Effect)))
+        // The instant action publishes its buff after the skill acknowledgement and before secondary casts.
+        bool focus = SkillsFor(player).EffectId(gem.Effect) == FocusEffect;
+        if (instantBuffStart is not null && (focus || GuardSpellEffect(SkillsFor(player).EffectId(gem.Effect))))
             return true;
+        if (focus)
+            return StartFocus(player, skillId, to);
         if (spellCastMs is int pactCast && IsPactSkill(player, gem.Effect))
             return CompleteSupportedUse(SchedulePact(player, skillId, to == from ? null : to, pactCast,
                 recoveryGeneration, swingAt, Current));
@@ -2306,7 +2319,7 @@ public static partial class Game
 
     // Record only after payment/cooldown/effect admission. The instant-location path calls this after its own
     // final 0x1ce at-gate commit, so a stale or cancelled Frostblink cannot activate a recent event.
-    static void RecordAcceptedGemUse(Player player, int effect, (int X, int Y) aim, bool activated = true,
+    static (int X, int Y)? RecordAcceptedGemUse(Player player, int effect, (int X, int Y) aim, bool activated = true,
         ushort? manualSkill = null) => RecordAcceptedGemUseAt(player, effect, aim, AreaTime(player), activated, manualSkill);
 
     const string UsedTravelSkillRecently = "used_travel_skill";
@@ -2323,7 +2336,7 @@ public static partial class Game
             MarkPlayerStats(player, PlayerStatStep.Sources);
     }
 
-    internal static void RecordAcceptedGemUseAt(Player player, int effect, (int X, int Y) aim, double acceptedAt,
+    internal static (int X, int Y)? RecordAcceptedGemUseAt(Player player, int effect, (int X, int Y) aim, double acceptedAt,
         bool activated = true, ushort? manualSkill = null)
     {
         RecordUsedSkillLocked(player, acceptedAt, effect, activated);
@@ -2337,14 +2350,14 @@ public static partial class Game
             if (movementStats?.GetValueOrDefault(Stat.SelfPhysicalDamageOnMovementSkillUse) is > 0 and int physical)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
-                if (player.PlayerLife == 0) return;
+                if (player.PlayerLife == 0) return null;
                 ApplySelfHitLocked(player, DamagePacket.Of(DamageType.Physical, physical, physical), acceptedAt);
                 var session = ProjectilesFor(player);
                 if (player.PlayerLife == 0)
                 {
                     int deathEpoch = player.IncomingHitEpoch;
                     session.Enqueue(() => PlayerDiedAtEpoch(player, "death from movement skill self-damage", deathEpoch));
-                    return;
+                    return null;
                 }
                 player.Frames.Area?.Life.Changed(player);
                 if (player.Frames.Area is null)
@@ -2376,7 +2389,9 @@ public static partial class Game
         SpiritBurstOnSkillUse(player, aim, acceptedAt);
         TriggerCraftedWeaponSpells(player, aim, acceptedAt);
         TriggerWeaponTornado(player, effect, aim, acceptedAt);
-        if (activated && manualSkill is ushort skill) TryTriggerBrineTorrent(player, skill, effect, aim, acceptedAt);
+        if (!activated || manualSkill is not ushort skill) return null;
+        TryTriggerBrineTorrent(player, skill, effect, aim, acceptedAt);
+        return TryTriggerSocketedFlameDash(player, skill, effect, aim);
     }
 
     // Lockstep instant replies join the ordinary action sequence. At 0x14219c1f0, flag 0x100 reaches
@@ -2399,6 +2414,7 @@ public static partial class Game
     {
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
         bool guard = gem.Name is not null && GuardSpellEffect(SkillsFor(player).EffectId(gem.Effect));
+        bool focus = gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == FocusEffect;
         if (gem.Name is not null && GemSkillInstanceDisabled(player, gem.Effect, skillId) is not null) return;
         if (gem.Name is not null && targetId is uint target && InstantLocationSkill.Supported(SkillsFor(player), gem.Effect))
         {
@@ -2424,15 +2440,15 @@ public static partial class Game
         }
         // The guard starts after the instant action, so the action's record carries no guard work before it and the
         // guard's one lock entry goes out right behind it (StartGuard publishes it).
-        Action? guardStart = guard
+        Action? instantBuffStart = guard
             ? () =>
             {
                 var session = ProjectilesFor(player);
                 StartTriggeredGuard(player, session, skillId, AreaTime(player));
             }
-            : null;
+            : focus ? () => StartFocus(player, skillId, aim ?? at) : null;
         if (await CastGemSkill(player, skillId, at, aim ?? at, targetId ?? 0, cooldownUse: cooldownUse,
-                guardStart: guardStart))
+                guardStart: instantBuffStart))
         {
             // A guard's cooldown is server-owned and held at full while its buff runs. Publish that held rate-0 entry
             // before the instant action: the client skips its press prediction (startCooldown) when a zero-rate entry
@@ -2452,7 +2468,7 @@ public static partial class Game
                     committed = true;
                     return PlayerInstantAction(player, skillId, aim ?? at, targetId);
                 });
-            if (committed) guardStart?.Invoke();
+            if (committed) instantBuffStart?.Invoke();
             await SendNativeCooldownRefresh(player);
             // The client's own use refresh may run after the guard's held entry: S→C 0x1ce waits for the area frame
             // while the held send goes out at once, so the action consumes that entry and starts its sweeping
@@ -2489,7 +2505,8 @@ public static partial class Game
         if (!InstantLocationSkill.Supported(SkillsFor(player), gem.Effect))
         {
             // A self buff aimed at empty ground uses 0x190 too; it still applies at its caster.
-            if (IsMineDetonation(SkillsFor(player).EffectId(gem.Effect)))
+            string? effect = SkillsFor(player).EffectId(gem.Effect);
+            if (IsMineDetonation(effect) || effect == FocusEffect)
             {
                 if (aim.X < player.Layout.GridW && aim.Y < player.Layout.GridH)
                     await UseInstantSkill(player, skillId, null, player.Walk.Position(AreaTime(player)), ((int)aim.X, (int)aim.Y));
@@ -4796,7 +4813,7 @@ public static partial class Game
         BowKillTrigger? bowKillTrigger = null;
         PlayerSkillSource? goreShockwave = null;
         TinctureKillBonus? tinctureKill = null;
-        IReadOnlyDictionary<uint, int>? weaponLocal = null;
+        IReadOnlyDictionary<uint, int>? weaponLocal = null, offHandLocal = null;
         int weaponWitherChance = 0;
         string? sweepWeaponClass = null, secondSweepWeaponClass = null;
         ImpaleRules impale = default, criticalImpale = default;
@@ -4954,10 +4971,11 @@ public static partial class Game
                             bowKillTrigger = CaptureBowKillTrigger(player, sourceWeapon, playerStats);
                         if (weaponAttack && offInputs is not null)
                         {
-                            secondWeaponContactSource = SkeletonWeaponContactSource(player, AttackHand.Off, bothOff?.LocalSources);
+                            offHandLocal = bothOff?.LocalSources;
+                            secondWeaponContactSource = SkeletonWeaponContactSource(player, AttackHand.Off, offHandLocal);
                             secondSweepWeaponClass = bothOff?.ItemClass;
                             weaponWitherChance = Math.Max(weaponWitherChance,
-                                bothOff?.LocalSources?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
+                                offHandLocal?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
                         }
                         // Sacrifice's prepaid chaos is flat added damage. Apply the admitted skill's effectiveness
                         // before the shared hit and ailment ancestry, so increases, more multipliers and prohibition
@@ -5454,7 +5472,7 @@ public static partial class Game
                         AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, multiplier, playerStats, ailmentSkillStats!, at,
                             AreaRng(player), sourceEffect: gem.Effect, reflected: ownerContact ? reflected : null,
                             poison: profile.Poison, sourceSkill: skillId,
-                            blind: BlindHitInput.Capture(playerStats, skillStats),
+                            blind: BlindHitInput.Capture(playerStats, skillStats, weaponLocal).WithWeapon(offHandLocal),
                             hitOrigin: cascadePush == default ? retainedAttack?.ProxyActor?.At ?? (IsLeapSlam(player, gem.Effect) ? centre : null)
                                 : CascadeKnockbackOrigin(m.Walk.Position(at), cascadePush),
                             attackGains: AttackAilmentGains.Capture(playerStats, ownerContact && SkillsFor(player).IsAttack(gem.Effect)),
@@ -5535,7 +5553,7 @@ public static partial class Game
                                 TriggerGoreShockwaveLocked(player, gore, m.Walk.Position(at), at);
                             GainValourFromMeleeLocked(player, m, applied.Value.Life == 0, at, playerStats);
                             CombatRushOnHit(player, skillStats, at);
-                            HallowOnMeleeHit(player, m, skillStats, at);
+                            HallowOnMeleeHit(player, m, skillStats, at, playerStats);
                             ExcommunicateOnMeleeHit(player, m, skillStats, at);
                         }
                         if (!spell && SkillsFor(player).IsAttack(gem.Effect) && m.Hostile && !m.Invulnerable)

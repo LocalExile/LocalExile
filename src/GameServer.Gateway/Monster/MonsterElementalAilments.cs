@@ -71,9 +71,15 @@ public sealed class MonsterElementalAilments
 
     public void ReleaseExpiry(object owner) => expiryHolds?.RemoveAll(hold => ReferenceEquals(hold.Owner, owner));
 
-    bool Expired(Effect effect, double now) => effect.Until <= now
-        && (effect.FixedGroundExpiry || expiryHolds is null || !expiryHolds.Any(hold => hold.Kind == effect.Kind
-            && hold.From < effect.Until && hold.Current(now)));
+    bool Expired(Effect effect, double now)
+    {
+        if (effect.Until > now) return false;
+        if (effect.FixedGroundExpiry || expiryHolds is null) return true;
+        foreach (var hold in expiryHolds)
+            if (hold.Kind == effect.Kind && hold.From < effect.Until && hold.Current(now))
+                return false;
+        return true;
+    }
 
     public void SetExpiryRate(double now, double rate)
     {
@@ -125,40 +131,61 @@ public sealed class MonsterElementalAilments
     IEnumerable<Effect> Active(Kind kind, double now) => (spread.Count == 0 ? effects : effects.Concat(spread.Values))
         .Where(e => e.Kind == kind && e.From <= now && !Expired(e, now));
 
-    // The AI asks every living monster each tick, and most have no ailment: that case allocates nothing.
+    // The AI asks every living monster each tick; keep zero-allocation even when ailments are active.
     public double Magnitude(Kind kind, double now)
     {
         if (effects.Count == 0 && spread.Count == 0) return 0;
-        if (kind != Kind.Shock) return Active(kind, now).Select(e => e.Magnitude).DefaultIfEmpty().Max();
+        if (kind == Kind.Shock) return ShockMagnitude(now);
 
+        double max = 0;
+        foreach (var effect in effects)
+            if (effect.Kind == kind && effect.From <= now && !Expired(effect, now) && effect.Magnitude > max)
+                max = effect.Magnitude;
+        if (spread.TryGetValue(kind, out var shared) && shared.From <= now && !Expired(shared, now))
+            max = Math.Max(max, shared.Magnitude);
+        return max;
+    }
+
+    double ShockMagnitude(double now)
+    {
         double strongest = 0, stacked = 0, weakestStack = double.PositiveInfinity;
         int stacks = 0, limit = 0;
-        foreach (var effect in Active(Kind.Shock, now))
+        foreach (var effect in effects)
+            Accumulate(effect);
+        if (spread.TryGetValue(Kind.Shock, out var shared)) Accumulate(shared);
+        if (strongest > 0 && limit > 0 && stacks >= limit) stacked -= weakestStack;
+        return strongest + stacked;
+
+        void Accumulate(Effect effect)
         {
+            if (effect.Kind != Kind.Shock || effect.From > now || Expired(effect, now)) return;
             if (effect.ShockStackLimit == 0)
             {
                 strongest = Math.Max(strongest, effect.Magnitude);
-                continue;
+                return;
             }
             stacked += effect.Magnitude;
             weakestStack = Math.Min(weakestStack, effect.Magnitude);
             limit = Math.Max(limit, effect.ShockStackLimit);
             stacks++;
         }
-        if (strongest > 0 && limit > 0 && stacks >= limit) stacked -= weakestStack;
-        return strongest + stacked;
     }
 
     public (int Cast, int Movement) ShockSpeedModifiers(double now)
     {
         if (effects.Count == 0 && spread.Count == 0) return default;
         int cast = 0, move = 0;
-        foreach (var effect in Active(Kind.Shock, now))
+        foreach (var effect in effects)
+            Accumulate(effect);
+        if (spread.TryGetValue(Kind.Shock, out var shared)) Accumulate(shared);
+        return (cast, move);
+
+        void Accumulate(Effect effect)
         {
+            if (effect.Kind != Kind.Shock || effect.From > now || Expired(effect, now)) return;
             cast = Math.Min(cast, effect.CastSpeedPct);
             move = Math.Min(move, effect.MovementSpeedPct);
         }
-        return (cast, move);
     }
 
     /// <summary>Removes the selected active ailment, including weaker sources under the strongest one.</summary>

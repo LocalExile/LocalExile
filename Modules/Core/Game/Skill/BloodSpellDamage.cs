@@ -136,7 +136,7 @@ public static partial class Game
         bool spellDamage = Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0;
         if (spellDamage)
         {
-            increased += Get(Stat.SpellDamagePlusPct);
+            increased += DamageStats.SpellIncrease(Get);
             more *= Factor(Get(Stat.SpellDamageAuraSpellDamagePlusPctFinal))
                 * Factor(Get(Stat.RighteousFireSpellDamagePlusPctFinal))
                 * Factor(Get(Stat.SpellDamagePlusPctFinalFromArcaneSurge));

@@ -1031,11 +1031,14 @@ public static partial class Game
                         contactTime);
                     if (!DamageModel.Hits(ownedHitChance, random.Next(100))) return ProjectileHitResult.Miss;
                 }
-                double hitAt = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
-                if (MonsterBlocks(target, random, shot.Spell, hitAt, skill: null, attacker: null,
-                    projectile: !contact.IsArea)) return ProjectileHitResult.Blocked;
-                var added = PoachersAddedPhysical(target, hitAt)
-                    .Add(MasterOfMetalAddedPhysical(StatSourceValues(Player), target))
+                bool directProjectile = !contact.IsArea;
+                var blockAttacker = !shot.Spell && (target.Effects.BlockChance > 0
+                    || directProjectile && target.Effects[Stat.TriggerChargeAdditionalBlockChanceAgainstProjectilesPct] > 0)
+                    ? StatSourceValues(Player) : null;
+                if (MonsterBlocks(target, random, shot.Spell, contactTime, shot.SkillStats, blockAttacker,
+                    projectile: directProjectile)) return ProjectileHitResult.Blocked;
+                var added = PoachersAddedPhysical(target, contactTime)
+                    .Add(MasterOfMetalAddedPhysical(blockAttacker ?? StatSourceValues(Player), target))
                     .Scale(shot.RampageAddedEffectiveness);
                 var rampagePacket = shot.Hit.Add(DamageType.Physical, added);
                 var wallFire = FlameWallAddedFire(contact.Projectile);
