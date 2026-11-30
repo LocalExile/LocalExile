@@ -31,7 +31,8 @@ public static class InstanceUltimatum
 
     /// <summary>S→C 0x16f (0x1421b5c70, reader 0x1421b5d90). The five flag bytes retain native field order:
     /// +0x4c, +0x4d, +0x4e, +0x50, +0x4f. The two modifier vectors have big-endian u16 counts and raw little-endian
-    /// HASH16 entries (0x1421bf950), unlike ordinary network u16 vectors.</summary>
+    /// UltimatumModifiers row indices (0x1421bfb90), unlike ordinary network u16 vectors. The receiver's
+    /// 0x14232db30 bounds-checks each index and multiplies it by the 0xee-byte row size; HASH16 is not a wire key here.</summary>
     public static byte[] Choices(uint stage, float remainingSeconds, byte round, byte firstFlag, byte secondFlag,
         bool stopTime, byte selectedIndex, IReadOnlyList<ushort> active, IReadOnlyList<ushort> offered)
     {

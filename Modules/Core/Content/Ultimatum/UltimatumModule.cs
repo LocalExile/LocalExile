@@ -448,7 +448,7 @@ public sealed partial class UltimatumModule : IModule
             UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting => 2, _ => 0,
         };
         await channel.Send(InstanceUltimatum.Choices(stage, Remaining(live), (byte)live.Run.Completed, 0, 0,
-            false, 255, live.Run.Active, live.Run.Offered));
+            false, 255, UltimatumTables.WireRows(live.Run.Active), UltimatumTables.WireRows(live.Run.Offered)));
         await Progress(p, live);
     }
 

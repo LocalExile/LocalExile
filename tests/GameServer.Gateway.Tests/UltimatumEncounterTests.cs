@@ -134,7 +134,7 @@ public sealed class UltimatumEncounterTests
     }
 
     [Fact]
-    public void The_native_codec_keeps_choice_confirmation_and_mixed_modifier_endianness()
+    public void The_native_codec_keeps_choice_confirmation_and_mixed_row_endianness()
     {
         Assert.True(InstanceUltimatum.TryReadChoice([1, 0x6b, 2, 0], out var hover));
         Assert.Equal(new InstanceUltimatum.Choice(2, false), hover);
@@ -149,6 +149,12 @@ public sealed class UltimatumEncounterTests
         Assert.Equal("016E00", Convert.ToHexString(InstanceUltimatum.Encounter(0)));
         Assert.Equal("01700178563412FF000000", Convert.ToHexString(InstanceUltimatum.Votes([(0x12345678, 255)])));
         using var fixture = new TriggeredSummonTests.Fixture();
+        UltimatumTables.LoadData();
+        var precise = UltimatumTables.Modifiers.Single(m => m.Id == "MonsterHitsCantBeEvaded");
+        Assert.Equal(75, precise.Row);
+        Assert.Equal(new ushort[] { 75 }, UltimatumTables.WireRows([precise.Hash]));
+        Assert.Equal("016F000000020000000000000000FF00014B000000",
+            Convert.ToHexString(InstanceUltimatum.Choices(2, 0, 0, 0, 0, false, 255, UltimatumTables.WireRows([precise.Hash]), [])));
         var states = ObjectTypes.SharedStates();
         foreach (string type in new[] { "UltimatumChallengeInteractable", "CaptureRune" })
         {

@@ -52,6 +52,10 @@ public static class UltimatumTables
 
     public static Modifier? Find(ushort hash) => Modifiers.FirstOrDefault(m => m.Hash == hash);
 
+    /// <summary>Retained state uses stable hashes; the native message addresses zero-based table rows.</summary>
+    public static IReadOnlyList<ushort> WireRows(IReadOnlyList<ushort> hashes) =>
+        [.. hashes.Select(hash => checked((ushort)(Find(hash)?.Row ?? throw new InvalidOperationException("Unknown Ultimatum modifier"))))];
+
     public static IReadOnlyList<int> WaveMods(int wave) =>
         Modifiers.FirstOrDefault(m => m.Id == $"UltimatumWave{wave}MonsterDamageLife")?.Mods ?? [];
 
