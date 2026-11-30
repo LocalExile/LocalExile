@@ -523,6 +523,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `Frostblink of Wintry Blast` (`FrostblinkAltX`) teleports at cast contact with 32/42-cell IceDash clamping, hits both
   ends at 20 base radius without chilled ground, scales hit damage per 5% target chill and removes chill on hit
   (verified live).
+  Legacy Star of Wraeclast grants Illusory Warp, which leaves chilled ground at both ends of a cast and checks
+  layer-1 sight before spending mana or cooldown. Newly generated amulets grant Frostblink.
   Royale Frostblink uses its own cooldown and recovery values, and Royale Dash respects attack-in-place reversal.
   Quickstep crosses terrain with clear sight, stops short of enemies and applies its Presence-based recovery on use.
   A guard's bar entry is held at the

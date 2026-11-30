@@ -331,6 +331,7 @@ public static partial class Game
                 var moveEffect = cast && gem.Name is not null && chargeBonus == 0 ? SkillsFor(player).EffectId(gem.Effect) : null;
                 bool ambush = moveEffect == AmbushEffect;
                 bool ravenous = moveEffect == RavenousEffect;
+                bool illusoryWarp = moveEffect == IllusoryWarpEffect;
                 AmbushTarget? ambushTarget = null;
                 bool flameDash = IsFlameDashEffect(moveEffect);
                 bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
@@ -411,11 +412,15 @@ public static partial class Game
                         CooldownForSkill(player, use.SkillId),
                         false, StartAction, out cooldownUse, reserve: !ambush, requestedAt: at,
                         admit: flicker ? FlickerAdmit : ambush ? AmbushAdmit
-                            : ravenous ? () => FindRavenousCorpseLocked(player, (use.X, use.Y), 0) is not null : null))
+                            : ravenous ? () => FindRavenousCorpseLocked(player, (use.X, use.Y), 0) is not null
+                            : illusoryWarp ? () => IllusoryWarpLanding(player, player.Walk.Position(ProjectileWorldTime(player)),
+                                (use.X, use.Y)) is not null
+                            : null))
                     {
                         if (noFlickerTarget) await FlickerRefused(player, gem.Name);
                         else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
                         else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
+                        else if (illusoryWarp) await SendPlayerMana(player, "Illusory Warp: skill refused, cost back");
                         continue;
                     }
                 }
