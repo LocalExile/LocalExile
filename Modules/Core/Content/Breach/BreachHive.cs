@@ -135,25 +135,35 @@ public sealed class BreachHive
 
     static BreachAtlas AtlasOf(Player player, HiveState hive) => hive.Atlas ??= BreachAtlas.From(player);
 
+    /// <summary>Whether this instance holds a Hive, or whether Populate places it. The 0x1d header is built
+    /// before PopulateArea, so the header reader reads this answer without waiting for Populate. A placed state wins.
+    /// The manual fallback when the record is absent does not place if EncounterSpot is not found (header and placement can drift).</summary>
+    public bool HasHive(Player player)
+    {
+        if (player.Instance is not { } instance) return false;
+        if (Of(instance) is not null) return true;
+        var layout = player.Layout;
+        if (layout.Id is FortressAreaId or BossAreaId or MonasteryAreaId) return false;
+        if (!MapDevices.IsMapArea(layout.Hash)) return false;
+        var level = layout.Level;
+        if (level?.Records.Any(r => r.FeatureRow == HiveFeatureRow) == true) return true;
+        // Manual fallback when the record is absent: only when the map explicitly forces a ground Hive (not an empty Fortress).
+        // Dimensional Foothold (OnlyBreachHives) only turns a rolled Breach into a Hive; it adds none.
+        if (level?.Records.Any(r => r.FeatureRow == SkyHiveFeatureRow) == true) return false;
+        var atlas = BreachAtlas.From(player);
+        return !atlas.HiveIsAlwaysSkyFortress && atlas.ContainsBreachHive;
+    }
+
     public async Task Populate(AreaPopulated area)
     {
         var player = area.Player;
         if (player.Instance is not { } instance || Of(instance) is not null) return;
         var layout = player.Layout;
-        if (layout.Id is FortressAreaId or BossAreaId or MonasteryAreaId) return;
-        if (!MapDevices.IsMapArea(layout.Hash) || layout.Walkable is null) return;
+        if (layout.Walkable is null || !HasHive(player)) return;
 
         var atlas = BreachAtlas.From(player);
         var level = layout.Level;
         DoodadRecord? hiveRecord = level?.Records.FirstOrDefault(r => r.FeatureRow == HiveFeatureRow);
-        bool skyHive = level?.Records.Any(r => r.FeatureRow == SkyHiveFeatureRow) == true;
-        if (hiveRecord is null)
-        {
-            // Only fall back to manual placement if map explicitly forced a ground Hive (not a Sky Fortress). Dimensional
-            // Foothold (OnlyBreachHives) only turns a Breach that rolled into a Hive (UnstableBreaches); it adds none.
-            if (skyHive || atlas.HiveIsAlwaysSkyFortress || !atlas.ContainsBreachHive)
-                return;
-        }
 
         var rng = new Random(unchecked(area.Seed ^ (int)RollSalt));
         (int X, int Y) centre;
@@ -253,25 +263,12 @@ public sealed class BreachHive
         Console.WriteLine($"[breach] Hive placed in {layout.Id} at ({centre.X}, {centre.Y}): {totalWaves} waves, {spawnerCount} spawners, {skillCount} Ailith skills");
     }
 
-    public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player)
-    {
-        if (player.Instance is not { } instance || Of(instance) is not { } hive) yield break;
-        if (EstablishedRulesetRow is { } est)
-            yield return ($"0x001f ruleset EstablishedBrequelEncounterRules (row {est})", InstanceProtocol.AddRuleset(est));
-        if (BarrierRulesetRow is { } bar)
-            yield return ($"0x001f ruleset BrequelBarrierRules (row {bar})", InstanceProtocol.AddRuleset(bar));
-    }
-
     public async Task Enter(Player player)
     {
         if (player.Instance is not { } instance || Of(instance) is not { } hive) return;
         await hive.Gate.WaitAsync();
         try
         {
-            if (EstablishedRulesetRow is { } est)
-                await Send(player, InstanceProtocol.AddRuleset(est), $"0x001f ruleset EstablishedBrequelEncounterRules (row {est})");
-            if (BarrierRulesetRow is { } bar)
-                await Send(player, InstanceProtocol.AddRuleset(bar), $"0x001f ruleset BrequelBarrierRules (row {bar})");
             if (!hive.ObjectsCreated) await PresentHiveObjects(player, hive);
             if (hive.EnvironmentOn && EnvRow is { } env)
                 await Send(player, InstanceEnvironments.Data((env, EnvSeconds)), "0x00df Hive environment override");
@@ -285,10 +282,6 @@ public sealed class BreachHive
         hive.ObjectsCreated = true;
         var members = Members(player);
         if (!members.Contains(player)) members.Insert(0, player);
-        if (EstablishedRulesetRow is { } est)
-            await Broadcast(members, InstanceProtocol.AddRuleset(est), $"0x001f ruleset EstablishedBrequelEncounterRules (row {est})");
-        if (BarrierRulesetRow is { } bar)
-            await Broadcast(members, InstanceProtocol.AddRuleset(bar), $"0x001f ruleset BrequelBarrierRules (row {bar})");
 
         await CreateWorldObject(player, hive.StabiliserId, StabiliserType, hive.CentreX, hive.CentreY,
             blocked: hive.Phase < PhaseSucceeded,

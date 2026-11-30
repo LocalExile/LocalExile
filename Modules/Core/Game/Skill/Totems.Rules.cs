@@ -503,6 +503,8 @@ public static partial class Game
             return CollisionEscape.Find(around, width, height, Floor, blockers,
                 maxRadius: TotemPlacementSearchRadius, moverSize: bodySize) ?? around;
         }
+        bool walkingCrab = spellTotem && variety.Id == "Metadata/Monsters/Totems/CrabTotem";
+        int movementPct = walkingCrab ? GolemStat(stats, Stat.TotemMovementSpeedPlusPct) : 0;
         bool onslaughtChanged = false;
         void Activate(uint objectId, WorldRecordBuilder bytes)
         {
@@ -515,7 +517,10 @@ public static partial class Game
                 PhysicalDamageReductionPct = Get(Stat.TotemAdditionalPhysicalDamageReductionPct),
                 SourceHost = SupportedSkill(player, skillId).Host, SourceItem = SupportedSkill(player, skillId).SourceGem,
                 DecoyRadius = decoy && grantedId != 0 ? TotemTargetRange(player, skillId) : 0, BodySize = Math.Max(0, bodySize),
-                PlacementGroup = placementGroup };
+                PlacementGroup = placementGroup,
+                Movement = walkingCrab ? new(player.NewMonsterWalk(objectId, place.X, place.Y,
+                    variety.MovementSpeed * Math.Max(0, 1 + movementPct / 100d), bodySize, unique: false),
+                    () => AreaTime(player), variety.AggroRange) : null };
             int ordinaryLimit = OrdinaryTotemLimit(playerStats);
             bool singleTotem = SingleTotem();
             if (searingBond) SearingBondSources.AddOrUpdate(placed, new(own));
@@ -550,7 +555,8 @@ public static partial class Game
                 TotemsDiedLocked(player, now, playerStats);
             }
             // A player totem blocks enemy monsters while players pass through it (Positioned +0x1e0 bit 15).
-            if (bodySize >= 0) player.SetObjectBlocker(objectId, place.X, place.Y, bodySize, true, null, blocksPlayer: false);
+            if (bodySize >= 0 && !walkingCrab)
+                player.SetObjectBlocker(objectId, place.X, place.Y, bodySize, true, null, blocksPlayer: false);
             if (NativeProjectileTotem(player, effect) && seconds > 0)
             {
                 var groundStats = SkillAreaStats(player, own, effect, playerStats);
@@ -587,6 +593,7 @@ public static partial class Game
             var objectStats = new List<(uint, int)>();
             if (life != baseLife) objectStats.Add((Stat.MaximumLife, (int)life));
             if (spellTotem && Stat.UsesNoMana is var noMana) objectStats.Add((noMana, 1));
+            if (movementPct != 0) objectStats.Add((Stat.BaseMovementVelocityPlusPct, movementPct));
             if (TotemElementalResistanceBonus(stats) is int eleRes and not 0)
                 objectStats.Add((Stat.BaseResistAllElementsPct, eleRes));
             if (GolemStat(stats, Stat.TotemsActionSpeedCannotBeModifiedBelowBase) != 0)
