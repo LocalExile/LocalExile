@@ -8,6 +8,34 @@ namespace GameServer.Gateway.Tests;
 public sealed class CombatSkillsAuditTests
 {
     [Fact]
+    public async Task Dark_Effigy_takes_enemy_hazard_hits_and_leaves_self_damage_with_the_player()
+    {
+        var clock = new StepClock();
+        using var f = new TriggeredSummonTests.Fixture(clock);
+        var player = f.Player;
+        player.Character.DescendancyRow = 2;
+        player.Character.DescendancyNodes = [45727];
+        player.MarkStatsDirty(StatInput.Passives);
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(f.Lifetime, clock);
+        try
+        {
+            var skill = Game.GemSkillEffects(player).Single(g => Game.SkillsFor(player).EffectId(g.Effect) == "SummonDarkEffigy");
+            Assert.True(await Game.CastGemSkill(player, skill.Id, (100, 100), (104, 100)));
+            var effigy = Assert.Single(player.Area.Monsters.Values);
+            uint life = player.PlayerLife, effigyLife = effigy.Life;
+            Assert.True(Game.TrySyntheticEnemyHit(player, DamageType.Physical, 100, block: false, spell: true, suppress: false, out var hit));
+            Assert.True(hit.Damage > 0);
+            Assert.Equal(life, player.PlayerLife);
+            Assert.Equal(effigyLife - (uint)hit.Damage, effigy.Life);
+            Assert.Equal(100, Game.DamagePlayerHitTyped(player, 100, 0, 0, clock.At, new Dictionary<uint, int>(),
+                DamagePacket.Of(DamageType.Physical, 100, 100)));
+            Assert.Equal(effigyLife - (uint)hit.Damage, effigy.Life);
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+    }
+
+    [Fact]
     public async Task Flicker_Strike_is_single_target_caps_on_hit_frenzy_per_use_gates_targeted_clicks_and_splashes_overlap()
     {
         var clock = new StepClock();
