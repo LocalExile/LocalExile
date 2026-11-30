@@ -3193,6 +3193,7 @@ public static partial class Game
         rolled = MonsterModHitAgainstTarget(m, rolled, player.PlayerLife, player.PlayerMaxLife, player.IncomingHitRandom, out bool monsterCritical,
             () => SelfCriticalReduction(player),
             now: now, cannotCrit: VaalOversoul.CannotCrit(m, a)
+                || m.Effects[Stat.GlobalCannotCrit] != 0
                 || (StatOf(Stat.EnemiesPoisonedByYouCannotDealCriticalStrikes) != 0 && m.Poisons.Stacks(now) > 0),
             additionalCritical: PlayerBrittleCriticalChance(player, now),
             // Overwhelm's aura lowers the multiplier of a monster in it: -30 base_critical_strike_multiplier_+.

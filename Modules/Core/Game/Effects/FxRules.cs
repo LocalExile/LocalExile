@@ -596,9 +596,15 @@ public static class FxRules
                 }
                 // What the hit inflicted (the "inflict" trigger): {"is":"ignite"}, "knockback" ...
                 case "inflicted": Add(facts, group, Fact(Word("is") ?? throw new FormatException("\"inflicted\" needs \"is\""))); break;
-                case "enemy_rarity" or "enemy_state" or "skill_type" or "flask_kind":
+                case "enemy_rarity" or "skill_type" or "flask_kind":
                     Add(facts, group, Fact(Word("is") ?? throw new FormatException($"\"{condition}\" needs \"is\"")));
                     break;
+                case "enemy_state":
+                {
+                    string st = Word("is") ?? throw new FormatException("\"enemy_state\" needs \"is\"");
+                    Add(facts, group, Fact(st == "full_life" ? "enemy_full_life" : st));
+                    break;
+                }
                 case "damage_type":
                     Add(facts, group, Fact("deals_" + (Word("is") ?? throw new FormatException("\"damage_type\" needs \"is\""))));
                     break;
@@ -913,10 +919,12 @@ public static class FxRules
                             if (target == "enemy" && when == "worn") throw new FormatException("a grant to \"enemy\" is for an event: an active rule has no enemy");
                             ApplyEnemyTarget(radiusOptional: hasTemplate);
                             if (when != "worn") effect["seconds"] = Duration() ?? throw new FormatException($"a grant to \"{target}\" from an event needs a \"duration\" timer");
+                            else if (Duration() is { } wornEnemyDur) effect["seconds"] = wornEnemyDur;
                             break;
                         case "self" or "players_area" or "allies_near" or "minions":
                             ApplyAllyTarget(allowMinions: true, radiusOptional: hasTemplate);
                             if (when != "worn") effect["seconds"] = Duration() ?? throw new FormatException($"a grant to \"{target}\" from an event needs a \"duration\" timer");
+                            else if (Duration() is { } wornAllyDur) effect["seconds"] = wornAllyDur;
                             break;
                         case "item_self" or "item_target":
                             if (target == "item_target" && when == "worn") throw new FormatException("a grant to \"item_target\" is for an event: an active rule has no target item");

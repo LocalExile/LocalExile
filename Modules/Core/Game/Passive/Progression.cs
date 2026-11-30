@@ -2318,7 +2318,9 @@ public static partial class Game
                 + pairRes + fireColdRes + coldChaosRes,
             LightningResistance: allRes + shieldElementalRes + Get(Stat.BaseLightningDamageResistancePct) + Get(Stat.LightningDamageResistancePlusPct)
                 + elementalRes + pairRes + fireLightningRes + lightningChaosRes,
-            ChaosResistance: Get(Stat.BaseChaosDamageResistancePct) + fireChaosRes + coldChaosRes + lightningChaosRes,
+            ChaosResistance: Get(Stat.ZeroChaosResistance) != 0 ? 0
+                : (Get(Stat.BaseChaosDamageResistancePct) + fireChaosRes + coldChaosRes + lightningChaosRes)
+                    * (Get(Stat.ChaosDamageResistanceIsDoubled) != 0 ? 2 : 1),
             FireMaxResistance: allMax + allElemMax + Get(Stat.BaseMaximumFireDamageResistancePct),
             ColdMaxResistance: allMax + allElemMax + Get(Stat.BaseMaximumColdDamageResistancePct),
             LightningMaxResistance: allMax + allElemMax + Get(Stat.BaseMaximumLightningDamageResistancePct),

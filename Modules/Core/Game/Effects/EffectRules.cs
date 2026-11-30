@@ -305,9 +305,9 @@ public static partial class EffectRules
     static readonly Dictionary<What, string[]> Facts = new()
     {
         [What.Hit] = ["critical", "spell", "attack", "melee", "bow", "killed", "frozen", "ignited", "bleeding", "marked", "has_mark",
-            "poisoned", "chilled", "shocked", "blinded", "cursed", "was_not_chilled_before",
+            "poisoned", "chilled", "shocked", "blinded", "cursed", "was_not_chilled_before", "enemy_full_life",
             "deals_fire", "deals_cold", "deals_lightning", "normal", "magic", "rare", "unique", "rare_or_unique"],
-        [What.Kill] = ["frozen", "ignited", "bleeding", "poisoned", "chilled", "shocked", "five_poisons", "shield", "dual_wield", "normal", "magic", "rare", "unique", "rare_or_unique"],
+        [What.Kill] = ["frozen", "ignited", "bleeding", "poisoned", "chilled", "shocked", "cursed", "five_poisons", "shield", "dual_wield", "normal", "magic", "rare", "unique", "rare_or_unique"],
         [What.SkillHit] = ["critical", "spell", "attack", "melee", "killed", "primary", "frozen", "bleeding", "marked", "self_bleeding", "self_poisoned",
             "shield", "dual_wield", "wand", "claw_or_dagger", "normal", "magic", "rare", "unique", "rare_or_unique"],
         [What.WhenHit] = ["critical", "melee", "spell", "attack", "suppressed", "normal", "magic", "rare", "unique", "rare_or_unique"],
@@ -997,6 +997,7 @@ public static partial class EffectRules
             ("five_poisons", ChargeEvent.Kill k) => k.Poisons >= 5,
             ("chilled", ChargeEvent.Kill k) => k.Chilled || (k.Monster is { } cm && cm.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, Game.ProjectileWorldTime(player)) > 0),
             ("shocked", ChargeEvent.Kill k) => k.Shocked || (k.Monster is { } sm && sm.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, Game.ProjectileWorldTime(player)) > 0),
+            ("cursed", ChargeEvent.Kill k) => k.Cursed || (k.Monster is { } kcm && Game.CursedNow(kcm, Game.ProjectileWorldTime(player))),
             ("critical", HitLanded h) => h.Critical,
             ("critical", ChargeEvent.WhenHit w) => w.Critical,
             ("spell", ChargeEvent.WhenHit w) => w.Spell,
@@ -1035,6 +1036,7 @@ public static partial class EffectRules
             ("shocked", HitLanded { Monster: { } m } h) => m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, h.At ?? Game.ProjectileWorldTime(player)) > 0,
             ("blinded", HitLanded h) => h.MonsterId != 0 && Game.Blinded(player, h.MonsterId, h.At ?? Game.ProjectileWorldTime(player)),
             ("cursed", HitLanded { Monster: { } m } h) => Game.CursedNow(m, h.At ?? Game.ProjectileWorldTime(player)),
+            ("enemy_full_life", HitLanded { Monster: { } m }) => m.MaxLife > 0 && m.Life >= m.MaxLife,
             ("has_mark", HitLanded) => Game.HasMarkedEnemy(player),
             ("poisoned", ChargeEvent.Kill k) => k.Poisons > 0,
             ("melee", ChargeEvent.Stun s) => s.Melee,

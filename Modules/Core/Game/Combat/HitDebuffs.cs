@@ -127,9 +127,15 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> IntimidateStunDurations = new();
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> MaimDotTaken = new();
     static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> HinderRegeneration = new();
+    static readonly RuleTable<SpawnedMonster, TimedEnemyModifier> HinderChaosTaken = new();
 
     internal static int IntimidateStunDuration(SpawnedMonster monster, double now) =>
         IntimidateStunDurations.TryGetValue(monster, out var modifiers) ? modifiers.Strongest(now) : 0;
+
+    /// <summary>Touch of Cruelty / Debilitating Energy: hindered enemies take increased chaos damage.</summary>
+    public static int HinderChaosDamageTaken(SpawnedMonster monster, double now) =>
+        (monster.HinderedUntil > now || monster.TotemHinderedUntil > now)
+            && HinderChaosTaken.TryGetValue(monster, out var modifiers) ? modifiers.Strongest(now) : 0;
 
     /// <summary>Whether a hit intimidates and unnerves: chance_to_intimidate_on_hit_% (and attacks_intimidate_on_hit_%
     /// for an attack), chance_to_unnerve_on_hit_% (and chance_to_unnerve_on_hit_with_spells_% for a spell), and Grattus
@@ -217,7 +223,11 @@ public static partial class Game
             case "crushed": m.CrushedUntil = Math.Max(m.CrushedUntil, now + seconds); break;
             case "hindered":
                 if (m.Effects[Stat.YouCannotBeHindered] == 0 && m.Effects[Stat.ImmuneToHinder] == 0)
+                {
                     m.HinderedUntil = Math.Max(m.HinderedUntil, now + seconds);
+                    if (get(Stat.HinderEnemyChaosDamageTakenPlusPct) is > 0 and int hinderChaos)
+                        HinderChaosTaken.GetOrCreateValue(m).Add(now, now + seconds, hinderChaos);
+                }
                 break;
             // Covered in Ash: slower, and more fire damage taken, while it lasts.
             case "covered_in_ash": m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + seconds); break;
@@ -273,7 +283,8 @@ public static partial class Game
         TryApplyMaimLocked(m, maim, Math.Max(0, get(Stat.SupportMaimedEnemiesPhysicalDamageTakenPlusPct)),
             now, random, get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct));
         if (spell && !Ruled(Stat.SpellsChanceToHinderOnHitPct) && RandomRolls.Chance(get(Stat.SpellsChanceToHinderOnHitPct), 100, random))
-            ApplyHinderLocked(m, now, regeneration: get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct));
+            ApplyHinderLocked(m, now, regeneration: get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct),
+                chaosTaken: get(Stat.HinderEnemyChaosDamageTakenPlusPct));
     }
 
     static void ApplyIntimidateLocked(SpawnedMonster monster, double now, double until, int stunDurationPct)
@@ -288,13 +299,15 @@ public static partial class Game
         monster.PresentationChanged?.Invoke();
     }
 
-    static void ApplyHinderLocked(SpawnedMonster monster, double now, bool fromTotem = false, int regeneration = 0)
+    static void ApplyHinderLocked(SpawnedMonster monster, double now, bool fromTotem = false, int regeneration = 0, int chaosTaken = 0)
     {
         if (monster.Effects[Stat.YouCannotBeHindered] != 0 || monster.Effects[Stat.ImmuneToHinder] != 0) return;
         if (fromTotem) monster.TotemHinderedUntil = Math.Max(monster.TotemHinderedUntil, now + HinderSeconds);
         else monster.HinderedUntil = Math.Max(monster.HinderedUntil, now + HinderSeconds);
         if (regeneration < 0)
             HinderRegeneration.GetOrCreateValue(monster).Add(now, now + HinderSeconds, 0 - Math.Max(-100, regeneration));
+        if (chaosTaken > 0)
+            HinderChaosTaken.GetOrCreateValue(monster).Add(now, now + HinderSeconds, chaosTaken);
         monster.PresentationChanged?.Invoke();
     }
 
@@ -645,6 +658,8 @@ public static partial class Game
     /// <summary>The increased damage a hit takes from them at <paramref name="now"/>: Intimidate's on an attack, Unnerve's
     /// on a spell.</summary>
     public static int HitDebuffTaken(SpawnedMonster m, bool spell, double now) =>
-        (spell ? m.UnnervedUntil > now : m.IntimidatedUntil > now
-            || m.PlayerAuras.Keys.Any(key => key.Definition == IntimidatedBuffRow)) ? HitDebuffTakenPct : 0;
+        (spell ? m.UnnervedUntil > now
+                || (m.HasCurses && m.Curses.All.Values.Any(c => c.Until > now && c.Stats.GetValueOrDefault(Stat.EnemiesYouCurseAreUnnerved) > 0))
+            : m.IntimidatedUntil > now
+                || m.PlayerAuras.Keys.Any(key => key.Definition == IntimidatedBuffRow)) ? HitDebuffTakenPct : 0;
 }

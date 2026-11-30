@@ -40,6 +40,7 @@ public abstract record ChargeEvent : CombatEvent
     {
         public bool Chilled { get; init; }
         public bool Shocked { get; init; }
+        public bool Cursed { get; init; }
     }
 
     /// <summary>A monster's hit reached the player: it landed or was blocked, not evaded (blocking keeps the defender's

@@ -49,6 +49,10 @@ public static partial class Game
         {
             player.RecentEvents.Record(StatConditions.UsedLifeFlask, now);
         }
+        if (use.ManaPerUse > 0)
+        {
+            player.RecentEvents.Record("used_mana_flask", now);
+        }
         RaiseCombatEvent(player, new ChargeEvent.FlaskUse(flask.Id,
             use.LifePerUse > 0 && use.ManaPerUse > 0 ? "hybrid" : use.LifePerUse > 0 ? "life" : "mana"));
         ApplyMinionRecoveryFlasksLocked(player, flask.Item, (byte)slot, use, recovery, local, character, now);

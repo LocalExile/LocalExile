@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Diagnostics;
+using GameServer.Core.World;
 
 public static partial class Game
 {
@@ -88,6 +89,16 @@ public static partial class Game
         }
     }
 
+    /// <summary>Spends one use of a flask, respecting flasks_%_chance_to_not_consume_charges (Pathfinder).</summary>
+    public static Item? TrySpendFlaskCharges(Item item, Flasks.Flask charges, int noConsumeChancePct, Random random, out bool enough)
+    {
+        var after = Flasks.Spend(item, charges);
+        enough = after is not null;
+        if (!enough) return null;
+        if (noConsumeChancePct > 0 && RandomRolls.Chance(noConsumeChancePct, 100, random)) return item;
+        return after;
+    }
+
     // A use's charges taken from the flask (still in its cell, with enough charges: checked again under the gate, as a
     // gain or another use may have run meanwhile) and sent (S→C 0xbf): the spent flask, or null when there were too few.
     public static async Task<InventoryItem?> SpendFlask(Player player,
@@ -98,12 +109,9 @@ public static partial class Game
         {
             if (still is not null && !still()) return null;
             bool enough = false;
+            int noConsume = CharacterPlayerStats(player).GetValueOrDefault(Stat.FlasksPctChanceToNotConsumeCharges);
             var done = items.Change(PlayerInventories.Flask, flask.Id, i =>
-            {
-                var after = Flasks.Spend(i, charges);
-                enough = after is not null;
-                return after ?? i;
-            });
+                TrySpendFlaskCharges(i, charges, noConsume, AreaRng(player), out enough) ?? i);
             if (!enough || done is null) return null;
             spent = done;
             if (accepted is not null)
