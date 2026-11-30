@@ -20,6 +20,8 @@ namespace GameServer.Modules.Settlers.Operations;
 /// </summary>
 public sealed class RecombinatorService(IOperationsHost host)
 {
+    sealed class CostUnavailable(ushort code) : Exception { public ushort Code => code; }
+
     const int LeftSlotX = 0;
     const int RightSlotX = 4;
 
@@ -40,6 +42,8 @@ public sealed class RecombinatorService(IOperationsHost host)
     public void ClearPlayerState(Player player) => _playerGates.TryRemove(player, out _);
 
     Lock GateFor(Player player) => _playerGates.GetOrAdd(player, static _ => new Lock());
+
+    static bool CanAct(Player player) => player.PlayerLife > 0 && !player.Closed && !player.LeavingArea;
 
     public string? ValidateInputPlacement(Player player, Item item)
     {
@@ -198,14 +202,16 @@ public sealed class RecombinatorService(IOperationsHost host)
         try { move = InstanceVillage.ReadRecombinatorQuickMove(message); }
         catch (InvalidDataException) { return false; }
 
+        if (!CanAct(player)) return true;
+
         var inv = ItemsOf(player);
         var catalog = ItemsFor(player);
 
         if (move.IntoRecombinator)
         {
             byte srcRow;
-            InventoryItem? removed;
-            InventoryItem placed;
+            InventoryItem? removed = null;
+            InventoryItem? placed = null;
 
             lock (GateFor(player))
             {
@@ -217,6 +223,7 @@ public sealed class RecombinatorService(IOperationsHost host)
                 if (srcItem is null) return true;
                 if (srcRow != PlayerInventories.MainInventory && inv.Items(srcRow).All(i => i.Id != srcItem.Id))
                     srcRow = PlayerInventories.MainInventory;
+                if (inv.IsOffered(srcItem.Id)) return true;
 
                 if (ValidateInputPlacement(player, srcItem.Item) is { } err)
                 {
@@ -235,9 +242,14 @@ public sealed class RecombinatorService(IOperationsHost host)
                 var bt = catalog.ByHash(srcItem.Item.TypeHash);
                 if (bt is null || bt.Width > 4 || bt.Height > 4) return true;
 
-                removed = inv.Remove(srcRow, srcItem.Id);
-                if (removed is null) return true;
-                placed = inv.Put(PlayerInventories.RecombinatorInput, removed with { X = dstX, Y = 0 });
+                Saves.Atomically(() =>
+                {
+                    removed = inv.Remove(srcRow, srcItem.Id);
+                    if (removed is null) return false;
+                    placed = inv.Put(PlayerInventories.RecombinatorInput, removed with { X = dstX, Y = 0 });
+                    return true;
+                });
+                if (removed is null || placed is null) return true;
             }
 
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(srcRow),
@@ -251,13 +263,13 @@ public sealed class RecombinatorService(IOperationsHost host)
         else
         {
             byte srcRow = move.IsOutputInventory ? PlayerInventories.RecombinatorOutput : PlayerInventories.RecombinatorInput;
-            InventoryItem? removed;
-            IReadOnlyDictionary<byte, PlayerInventories.Stacking> stacked;
+            InventoryItem? removed = null;
+            IReadOnlyDictionary<byte, PlayerInventories.Stacking>? stacked = null;
 
             lock (GateFor(player))
             {
                 var srcItem = inv.Items(srcRow).FirstOrDefault(i => i.Id == move.ItemId);
-                if (srcItem is null) return true;
+                if (srcItem is null || inv.IsOffered(srcItem.Id)) return true;
 
                 var targetRows = ExpandedInventoryGranted(player)
                     ? new[] { PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory }
@@ -266,9 +278,14 @@ public sealed class RecombinatorService(IOperationsHost host)
                 var preview = inv.StackAcross(targetRows, srcItem.Item, ShapeOf, preview: true);
                 if (preview.Values.Min(s => s.Left) > 0) return true;
 
-                removed = inv.Remove(srcRow, srcItem.Id);
-                if (removed is null) return true;
-                stacked = inv.StackAcross(targetRows, removed.Item, ShapeOf, preview: false);
+                Saves.Atomically(() =>
+                {
+                    removed = inv.Remove(srcRow, srcItem.Id);
+                    if (removed is null) return false;
+                    stacked = inv.StackAcross(targetRows, removed.Item, ShapeOf, preview: false);
+                    return true;
+                });
+                if (removed is null || stacked is null) return true;
             }
 
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(srcRow),
@@ -315,14 +332,23 @@ public sealed class RecombinatorService(IOperationsHost host)
             return true;
         }
 
-        // Execute path: serialize per-player and atomically claim/remove BOTH inputs BEFORE spending Dust/Gold so
-        // concurrent moves cannot burn currency for nothing or duplicate inputs.
+        if (player.Closed || player.LeavingArea) return true;
+        if (player.PlayerLife == 0)
+        {
+            await Send(player, InstanceVillage.RecombinationResult(false, errorOrStatusCode: 1),
+                "0x0291 recombinator refused while dead");
+            return true;
+        }
+
+        // Execute path: serialize per-player and commit input consumption, currency spend, AND output placement
+        // atomically BEFORE any network Send so a disconnect mid-Send can never lose the crafted result item.
         var inv = ItemsOf(player);
         var (account, league) = VillageStore.ScopeOf(player);
-        InventoryItem? removed0 = null, removed1 = null;
+        InventoryItem? removed0 = null, removed1 = null, placedOutput = null;
         List<(ItemMod Mod, ModCatalog.Mod Def)> selected;
         uint chanceBps, goldCost, dustCost;
         uint? goldLeftAfter = null;
+        bool succeeded = false;
         ushort errorCode = 0;
 
         lock (GateFor(player))
@@ -330,6 +356,7 @@ public sealed class RecombinatorService(IOperationsHost host)
             var pair = GetInputPair(player);
             if (pair is not var (slot0, slot1)) { errorCode = 1; selected = []; chanceBps = 0; goldCost = 0; dustCost = 0; }
             else if (inv.Items(PlayerInventories.RecombinatorOutput).Count > 0) { errorCode = 2; selected = []; chanceBps = 0; goldCost = 0; dustCost = 0; }
+            else if (inv.IsOffered(slot0.Id) || inv.IsOffered(slot1.Id)) { errorCode = 3; selected = []; chanceBps = 0; goldCost = 0; dustCost = 0; }
             else
             {
                 var bt0 = catalog.ByHash(slot0.Item.TypeHash);
@@ -364,45 +391,37 @@ public sealed class RecombinatorService(IOperationsHost host)
                 }
                 else
                 {
-                    // Claim both input items FIRST; if either disappeared concurrently, restore the other and abort cleanly.
-                    removed0 = inv.Remove(PlayerInventories.RecombinatorInput, slot0.Id);
-                    removed1 = inv.Remove(PlayerInventories.RecombinatorInput, slot1.Id);
-                    if (removed0 is null || removed1 is null)
+                    try
                     {
-                        if (removed0 is not null) inv.Put(PlayerInventories.RecombinatorInput, removed0);
-                        if (removed1 is not null) inv.Put(PlayerInventories.RecombinatorInput, removed1);
-                        removed0 = null;
-                        removed1 = null;
-                        errorCode = 1;
-                    }
-                    else
-                    {
-                        // Spend Dust, then Gold; rollback inputs + dust if either fails.
-                        if (dustCost > 0 && !host.TrySpendResources(account, league, [(OperationsData.MagicDustResourceRow, dustCost)]))
+                        host.WithTownTransaction(account, league, () =>
                         {
-                            inv.Put(PlayerInventories.RecombinatorInput, removed0);
-                            inv.Put(PlayerInventories.RecombinatorInput, removed1);
-                            removed0 = null;
-                            removed1 = null;
-                            errorCode = 6;
-                        }
-                        else if (goldCost > 0)
-                        {
-                            if (PersonalStashOf(player).TrySpendGold(goldCost) is not uint left)
+                            var rng = Random.Shared;
+                            succeeded = !req.PredictableMode || rng.Next(10_000) < chanceBps;
+                            Item? result = null;
+                            if (succeeded)
+                                result = req.PredictableMode
+                                    ? BuildPredictableResult(slot0.Item, slot1.Item, selected, catalog, RollsFor(player), rng)
+                                    : BuildUnpredictableResult(slot0.Item, slot1.Item, catalog, RollsFor(player), rng);
+                            if (!inv.TryExchangePair(PlayerInventories.RecombinatorInput, slot0, slot1,
+                                    PlayerInventories.RecombinatorOutput, result, out placedOutput))
                             {
-                                if (dustCost > 0) host.AddResource(account, league, OperationsData.MagicDustResourceRow, dustCost);
-                                inv.Put(PlayerInventories.RecombinatorInput, removed0);
-                                inv.Put(PlayerInventories.RecombinatorInput, removed1);
-                                removed0 = null;
-                                removed1 = null;
-                                errorCode = 5;
+                                errorCode = 1;
+                                return;
                             }
-                            else
-                            {
-                                goldLeftAfter = left;
-                            }
-                        }
+
+                            // A balance can change after the preview checks. Roll the exchange back with the failed charge.
+                            if (dustCost > 0 && !host.TrySpendResources(account, league, [(OperationsData.MagicDustResourceRow, dustCost)]))
+                                throw new CostUnavailable(6);
+                            if (goldCost > 0)
+                                goldLeftAfter = PersonalStashOf(player).TrySpendGold(goldCost) ?? throw new CostUnavailable(5);
+
+                            removed0 = slot0;
+                            removed1 = slot1;
+                            // Active players defer their inventory and gold saves. Commit them with the town's dust.
+                            Saves.FlushSession(CharacterName(player), account, league);
+                        });
                     }
+                    catch (CostUnavailable e) { errorCode = e.Code; }
                 }
             }
         }
@@ -423,30 +442,13 @@ public sealed class RecombinatorService(IOperationsHost host)
             [removed0.Id, removed1.Id], []),
             $"0x00bf recombinator consumed inputs {removed0.Id}, {removed1.Id}");
 
-        var rng = Random.Shared;
-        bool succeeded;
-        Item? resultItem = null;
-
-        if (req.PredictableMode)
+        if (placedOutput is not null)
         {
-            succeeded = rng.Next(10_000) < chanceBps;
-            if (succeeded)
-                resultItem = BuildPredictableResult(removed0.Item, removed1.Item, selected, catalog, RollsFor(player), rng);
-        }
-        else
-        {
-            succeeded = true;
-            resultItem = BuildUnpredictableResult(removed0.Item, removed1.Item, catalog, RollsFor(player), rng);
-        }
-
-        if (succeeded && resultItem is not null)
-        {
-            var placed = inv.Add(PlayerInventories.RecombinatorOutput, 0, 0, resultItem);
             await Send(player, InstanceItems.InventoryChange(
                 PlayerInventories.InventoryId(PlayerInventories.RecombinatorOutput),
                 inv.NextRevision(PlayerInventories.RecombinatorOutput),
-                [], [placed]),
-                $"0x00bf recombinator output item {placed.Id}");
+                [], [placedOutput]),
+                $"0x00bf recombinator output item {placedOutput.Id}");
         }
 
         await Send(player, InstanceVillage.RecombinationResult(succeeded, errorOrStatusCode: 0),

@@ -36,9 +36,42 @@ public class StashAddTabsTests : IDisposable
         Assert.Equal(3, names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.All(names, n => Assert.StartsWith("Quad ", n));
 
+        // The stash was loaded before the session pinned it. A gold change must preserve queued tab metadata.
+        Saves.PinSession(account, account, null);
+        try
+        {
+            stash.SetLastTab(first[0]);
+            stash.AddGold(10);
+            Saves.FlushSession(account, account, null);
+            var saved = SaveRows.LoadStash(Saves.Db, account)!;
+            Assert.Equal((first[0], 10u), (saved.LastTab, saved.Gold));
+
+            // A later gold-only checkpoint leaves the header alone and can be retried after a rollback.
+            Assert.Equal(6u, stash.TrySpendGold(4));
+            Assert.Throws<InvalidOperationException>(() => Saves.Atomically(() =>
+            {
+                using var guard = Saves.Db.Command("CREATE TEMP TRIGGER keep_tab_metadata BEFORE UPDATE OF last_tab ON stash_saves BEGIN SELECT RAISE(ABORT, 'unexpected full header'); END");
+                guard.ExecuteNonQuery();
+                Saves.FlushSession(account, account, null);
+                Assert.Equal(6u, SaveRows.LoadStash(Saves.Db, account)!.Gold);
+                throw new InvalidOperationException("undo checkpoint");
+            }));
+            Assert.Equal(10u, SaveRows.LoadStash(Saves.Db, account)!.Gold);
+            Saves.FlushSession(account, account, null);
+            Assert.Equal(6u, SaveRows.LoadStash(Saves.Db, account)!.Gold);
+
+            // Reserving a stash item ID waits for the next save, including a gold change.
+            uint reserved = stash.NewItemId();
+            stash.AddGold(1);
+            Saves.FlushSession(account, account, null);
+            Assert.Equal(reserved + 1, SaveRows.LoadStash(Saves.Db, account)!.NextItemId);
+        }
+        finally { Saves.UnpinAndFlushSession(account, account, null); }
+
         // Persist wrote the header: a reload of the same account shows the same tabs and names.
         AccountStash.Forget(account);
         var reloaded = AccountStash.For(account, catalog);
+        Assert.Equal((first[0], 7u), (reloaded.LastTab, reloaded.Gold));
         Assert.Equal(roots + 3, reloaded.VisibleCount);
         Assert.Equal(names, Enumerable.Range(roots + hidden, 3).Select(reloaded.NameOf).ToArray());
 

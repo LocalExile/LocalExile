@@ -173,7 +173,7 @@ public class LoginMessageStreamTests
     [Fact]
     public void Decodes_messages_fed_one_byte_at_a_time()
     {
-        byte[] wire = [.. Sequence().SelectMany(LoginMessage.Encode)];
+        byte[] wire = [.. Sequence().SelectMany(LoginMessage.Encode), .. LoginMessage.Encode(new U8U32(0, 0))];
         var s = new LoginMessageStream(LoginDirection.ClientToServer);
         var got = new List<ILoginMessage>();
         foreach (byte b in wire) got.AddRange(s.Push([b]));
@@ -182,17 +182,34 @@ public class LoginMessageStreamTests
         Assert.False(s.Desynced);
     }
 
-    [Fact]
-    public void Unknown_id_desyncs_and_keeps_the_rest()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Desynced_stream_retains_a_bounded_diagnostic_sample(bool oversizedMessage)
     {
         var s = new LoginMessageStream(LoginDirection.ClientToServer);
-        var got = s.Push([.. LoginMessage.Encode(new EmptyMessage(0x18)), 0x00, 0x04, 0xaa]);
-        Assert.Single(got);
+        if (oversizedMessage)
+        {
+            byte[] wire = LoginMessage.Encode(new TwoWStringsBool(new string('\u0100', 65535), new string('\u0100', 65535), false));
+            Assert.True(wire.Length > LoginMessageStream.MaxPendingBytes);
+            for (int offset = 0; offset < wire.Length; offset += 32 * 1024)
+                s.Push(wire.AsSpan(offset, Math.Min(32 * 1024, wire.Length - offset)));
+            Assert.Contains(LoginMessageStream.MaxPendingBytes.ToString(), s.Error);
+            Assert.True(s.Undecoded.Count <= LoginMessageStream.MaxDesyncedBytes);
+        }
+        else
+        {
+            var got = s.Push([.. LoginMessage.Encode(new EmptyMessage(0x18)), 0x00, 0x04, 0xaa]);
+            Assert.Single(got);
+            Assert.Contains("0x0004", s.Error);
+            Assert.Equal([0x00, 0x04, 0xaa], s.Undecoded);
+            Assert.Empty(s.Push([0x00, 0x18]));
+            Assert.Equal(5, s.Undecoded.Count);
+        }
         Assert.True(s.Desynced);
-        Assert.Contains("0x0004", s.Error);
-        Assert.Equal([0x00, 0x04, 0xaa], s.Undecoded);
-        Assert.Empty(s.Push([0x00, 0x18]));
-        Assert.Equal(5, s.Undecoded.Count);
+        byte[] more = new byte[16 * 1024];
+        for (int i = 0; i < 16; i++) Assert.Empty(s.Push(more));
+        Assert.Equal(LoginMessageStream.MaxDesyncedBytes, s.Undecoded.Count);
     }
 
     [Fact]
