@@ -3372,7 +3372,7 @@ public static partial class Game
             : PlayerHitMitigation.ArmourPercent(player.Pools, type, StatOf);
         bool armourRelevant = mitigated.Components.Any(c => !immune.Contains(c.Type)
             && Math.Round(c.Range.Min) > 0 && ArmourPercent(c.Type) > 0);
-        var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats);
+        var armour = IncomingArmourLocked(player, !blocked && armourRelevant, priorContacts, stats, projectile);
         int rawDamage = (int)Math.Round(taken[DamageType.Physical].Min);
         int damage = 0, chaosDamage = 0, physicalDamage = 0;
         int unblockedDamage = 0, unblockedPhysical = 0;
@@ -3394,7 +3394,7 @@ public static partial class Game
         bool halfAreaDamage = isAreaHit && StatOf(Stat.TakeHalfAreaDamageFromHitPctChance) is int halfAreaChance and > 0
             && GameServer.Core.World.RandomRolls.Chance(halfAreaChance, 100, player.IncomingHitRandom);
         double reservationFactor = ReservationHitTakenFactor(player, m, now) * RavenousTakenFactor(player, m);
-        double windDancer = WindDancerHitFactor(player, attackHit, now, stats);
+        double windDancer = WindDancerHitFactor(player, attackHit, now, stats) * InfusedChannellingHitFactor(player, now);
         foreach (var (type, range) in mitigated.Components)
         {
             int value = immune.Contains(type) ? 0 : (int)Math.Round(range.Min);
@@ -3687,7 +3687,8 @@ public static partial class Game
         if (stats.FirstOrDefault(s => s.Value != 0 && s.Key != Stat.StunThresholdPlusPctPerRage
                 && PlayerHitRecovery.UnsupportedStat(s.Key)) is { Key: > 0 } unsupported)
         { Trace("unsupported stat " + Stats.Name(unsupported.Key)); return null; }
-        if (ActiveSkillCannotBeStunned(player, now))
+        int skillAvoidance = ActiveSkillStunAvoidance(player, now);
+        if (skillAvoidance == 100)
         { Trace("active skill stun immunity"); return null; }
         // A freeze already holds the player, and its action factor would stretch the recovery a hundredfold.
         if (player.ElementalAilments.ActionFactor(now) == 0) { Trace("frozen"); return null; }
@@ -3698,6 +3699,7 @@ public static partial class Game
         if (Get(Stat.CannotBeStunnedWith25Rage) != 0
             && player.Rage.Read(ProjectileWorldTime(player), RageStats.Inputs(player, Get)).Effective >= 25) return null;
         double chance = PlayerHitRecovery.Chance(stunDamage, player.PlayerMaxLife, Get, hit);
+        if (skillAvoidance > 0) chance *= (100 - skillAvoidance) / 100d;
         int ignoreWhileCasting = Get(Stat.AvoidInterruptionWhileCastingPct);
         if (chance > 0 && ignoreWhileCasting > 0 && InSpellCast(player, now))
             chance *= (100 - Math.Min(ignoreWhileCasting, 100)) / 100d;
@@ -3736,7 +3738,7 @@ public static partial class Game
         {
             CancelMeleeRepeats(player, now);
             EndShieldChargeIfInterrupted(player);
-            player.ChannelSkill = 0; player.NextAttackAt = now;
+            SetChannelSkill(player, 0, now); player.NextAttackAt = now;
             player.LockstepActionBackswingUntil = 0;
             player.LockstepActionScheduledAt = 0;
             if (!player.Connection.LockstepClient)
@@ -3867,21 +3869,20 @@ public static partial class Game
         var effects = m.Effects;
         int extra = MonsterOnLowLife(m) ? effects[a.Spell ? Stat.CastSpeedPlusPctWhenOnLowLife : Stat.AttackSpeedPlusPctWhenOnLowLife] : 0;
         if (!a.Spell && now - m.HitPlayerAt <= RecentlySeconds) extra += player.Pools.AttackerSlowPct;
-        double seconds = MonsterBuffedSkillSeconds(m, a, a.Seconds);
-        if (extra == 0) return seconds;
-        int increased = effects[a.Spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct];
-        return seconds * Math.Max(.1, 1 + increased / 100d) / Math.Max(.1, 1 + (increased + extra) / 100d);
+        return MonsterBuffedSkillSeconds(m, a, a.Seconds, extra);
     }
 
-    static double MonsterBuffedSkillSeconds(SpawnedMonster m, MonsterAttack attack, double seconds)
+    static double MonsterBuffedSkillSeconds(SpawnedMonster m, MonsterAttack attack, double seconds, int extra = 0)
     {
         uint stat = attack.Spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct;
+        var effects = m.Effects;
+        var mods = m.Mods.Effects;
+        int baseline = mods[stat] + mods[Stat.AttackAndCastSpeedPlusPct];
         int frenzy = MonsterChargesOf(m).Frenzy;
-        int bonus = (m.BuffStats?.GetValueOrDefault(stat) ?? 0) + frenzy * (15 + attack.FrenzyAttackSpeedPerCharge)
-            + (m.TemporaryStats.GetValueOrDefault(AlliedAuraStatsKey)?.GetValueOrDefault(stat) ?? 0);
-        if (bonus == 0) return seconds;
-        int baseline = m.Mods.Effects[stat] + m.Mods.Effects[Stat.AttackAndCastSpeedPlusPct];
-        return seconds * Math.Max(.1, 1 + baseline / 100d) / Math.Max(.1, 1 + (baseline + bonus) / 100d);
+        int bonus = effects[stat] + effects[Stat.AttackAndCastSpeedPlusPct] - baseline
+            + frenzy * (15 + attack.FrenzyAttackSpeedPerCharge) + extra;
+        return bonus == 0 ? seconds
+            : seconds * Math.Max(.1, 1 + baseline / 100d) / Math.Max(.1, 1 + (baseline + bonus) / 100d);
     }
 
     static MonsterAttack MonsterFrenzyAttackDamage(SpawnedMonster monster, MonsterAttack attack)
@@ -3913,7 +3914,11 @@ public static partial class Game
                 if (m.SwingSecondsSent is not null) { m.SwingSecondsSent = null; (retired ??= []).Add(mid); }
                 return;
             }
+            uint speedStat = a.Spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct;
             if (m.SwingSecondsSent is null && (a.Spell || !slows || now - m.HitPlayerAt > RecentlySeconds)
+                && m.Effects[speedStat] == m.Mods.Effects[speedStat]
+                && m.Effects[Stat.AttackAndCastSpeedPlusPct] == m.Mods.Effects[Stat.AttackAndCastSpeedPlusPct]
+                && MonsterChargesOf(m).Frenzy == 0
                 && (!MonsterOnLowLife(m) || m.Effects[a.Spell ? Stat.CastSpeedPlusPctWhenOnLowLife : Stat.AttackSpeedPlusPctWhenOnLowLife] == 0)) return;
             double seconds = MonsterSwingSeconds(player, m, now);
             if (seconds == (m.SwingSecondsSent ?? a.Seconds)) return;

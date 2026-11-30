@@ -626,6 +626,7 @@ public static class StatConditions
         UsedVaalSkill = "used_vaal_skill", UsedDash = "used_dash", UsedRubyFlask = "used_ruby_flask",
         UsedSapphireFlask = "used_sapphire_flask", UsedTopazFlask = "used_topaz_flask", UsedAmethystFlask = "used_amethyst_flask",
         UsedLifeFlask = "used_life_flask",
+        UsedAttack = "used_attack", LinkedTarget = "linked_target",
         NonCrit = "non_crit", Crit8Seconds = "crit_8_seconds",
         DetonatedMine = "detonated_mine", UsedSkill = "used_skill", SpentMana = "spent_mana",
         ChangedStance = "changed_stance",

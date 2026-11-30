@@ -72,8 +72,8 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   - Defences: official fractional/group arithmetic, the remaining prohibitions and conversions, all-source immediate
     Life publication, other Shaper's Touch effects, Ward and the conditional/more pool operators.
   - Attributes: signed equipment cycles, attribute conversions, conditional/more operators and mercenary gates.
-  - On kill and flasks: full on-kill recovery/percentage/prohibition rules, block-animation timing, conditional flask
-    sources and queued timer/predictor presentation.
+  - On kill and flasks: per-level, percentage and conditional on-kill recovery still need world rules. Remaining parity
+    checks include recovery prohibitions, block-animation timing, conditional flask sources and queued timer/predictor presentation.
   - Leech ([20](../docs/protocol/20-damage.md) §5b): other conversions, conditional and weapon-family sources,
     skill-specific recovery speeds and the speed/defence/ailment/DoT leech-state consumers; other Life-retention
     sources. Do not add overlapping displayed scopes, substitute regeneration for leech, broaden the attack-only item
@@ -134,7 +134,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   - Player stun: substituted thresholds, remaining conditional defences and monster-specific modifiers.
   - Verify the missing-Energy-Shield Armour Mastery against incoming physical hits in the supported client.
   - Criticals: other conditional more chance, guaranteed-critical effects, off-hand chance/multiplier publication and
-    execution, Focus/curse lifecycles. The off-hand range/timing publication has no critical fields: do not infer
+    execution, critical modifiers active while Focused, and curse lifecycles. The off-hand range/timing publication has no critical fields: do not infer
     completion from its other weapon fields.
   - Confirm Righteous Providence's attack and spell critical chance with the supported client.
   - Whisperer, Arcane Might, Steel Willed, Rampager and Behemoth's remaining scope is in their docs

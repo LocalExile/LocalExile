@@ -339,7 +339,7 @@ public sealed class TriggeredSummonTests
         Game.RecordAcceptedGemUseAt(f.Player, arc.Effect, (120, 100), 100.2);
         await Drain(f.Session);
         Assert.Contains(f.Player.Summons.Offerings, o => o.Effect == "FleshOffering");
-        Assert.Contains(f.Player.Area.Monsters.Values, m => m.CorpseConsumed);
+        Assert.Empty(f.Player.Area.Monsters);
 
         uint manaBeforeConvocation = f.Player.PlayerMana;
         Game.RecordAcceptedGemUseAt(f.Player, arc.Effect, (120, 100), 100.4);

@@ -109,7 +109,7 @@ public static partial class Game
             {
                 (m.LastTarget, m.SwingGeneration) = (null, null);
                 m.ActionGeneration++;
-                if (double.IsPositiveInfinity(m.BusyUntil)) (m.BusyUntil, m.ScriptHeld) = (now, false);
+                if (double.IsPositiveInfinity(m.BusyUntil) && !(m.ScriptHeld && m.EntranceGrace)) (m.BusyUntil, m.ScriptHeld) = (now, false);
                 m.Target = player;
             }
             return true;
@@ -137,7 +137,7 @@ public static partial class Game
         {
             (m.LastTarget, m.SwingGeneration) = (null, null);
             m.ActionGeneration++;
-            if (double.IsPositiveInfinity(m.BusyUntil)) (m.BusyUntil, m.ScriptHeld) = (now, false);
+            if (double.IsPositiveInfinity(m.BusyUntil) && !(m.ScriptHeld && m.EntranceGrace)) (m.BusyUntil, m.ScriptHeld) = (now, false);
         }
         m.Target = player;
         return true;

@@ -143,6 +143,103 @@ public sealed partial class ReservationCurseSummonTests
         Assert.Equal(0, Game.StatSourceValues(player).GetValueOrDefault(Stat.Of("determination_mana_reservation_efficiency_+%")));
     }
 
+    [Fact]
+    public async Task Socketed_curse_reflection_and_self_curse_auras_follow_proxy_and_limit_rules()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        var player = f.Player;
+        player.Connection.LockstepClient = false;
+        await player.Frames.Join("test", f.Stream, f.Ciphers, player);
+        try
+        {
+            await player.Frames.Run(async () =>
+            {
+                player.EntryProtection.End(Game.AreaTime(player), player.Walk.Position(Game.AreaTime(player)), action: true);
+                var session = Game.ProjectilesFor(player);
+                var shacklesMod = new ItemMod(ModSection.Explicit,
+                    Program.Items.Mods.ById("SocketedCursesAreReflectedUniqueGlovesStrInt1")!.Hash, []);
+                var glovesBase = Program.Items.Find("Metadata/Items/Armours/Gloves/GlovesStrInt1")!;
+                static Item GemItem(string name) => ItemCatalog.Create(Program.Items.Find("Metadata/Items/Gems/" + name)
+                    ?? Program.Items.FindGem(name)!.Value.Type);
+
+                // Spell Totem + Temporal Chains in Shackles of the Wretched curses the enemy without reflecting onto the player.
+                var gloves = ItemCatalog.Create(glovesBase) with
+                {
+                    Sockets = [new(SocketColour.White, GemItem("SkillGemTemporalChains")), new(SocketColour.White, GemItem("SupportGemSpellTotem"))],
+                    Links = [2],
+                    Mods = [shacklesMod],
+                };
+                Game.ItemsOf(player).Put(PlayerInventories.Gloves, new(410, 0, 0, gloves));
+                var tcGem = Game.GemSkillEffects(player).Single(g => Game.SkillsFor(player).EffectId(g.Effect) == "TemporalChains");
+                var tcSource = Game.SupportedSkill(player, tcGem.Id);
+                Assert.NotEqual(0, tcSource.Stats.GetValueOrDefault(Stat.CursesReflectedToSelf));
+
+                var enemy = new SpawnedMonster("curse-target", new(110, 100, 0), 0, 0, 100_000) { Hostile = true };
+                player.Area.Monsters[950] = enemy;
+                double now = Game.AreaTime(player);
+                var totem = new TotemState.Totem(790u, tcGem.Id, (100, 100), 100, now + 60, null)
+                { Effect = tcSource.Effect, SourceGem = tcGem.Gem, SourceHost = tcSource.Host, SourceItem = tcSource.SourceGem, NextCast = now };
+                player.Totems.Place(totem, 1, now);
+                Game.TickSpellTotemsLocked(player, new List<byte>());
+                Assert.True(totem.NextCast > now);
+                session.AdvanceTo(GameServer.Core.Projectiles.ProjectileRuntime.Time(totem.NextCast) + 1);
+                await Task.Yield();
+                Assert.Contains((player.Id, "TemporalChains"), enemy.Curses.All.Keys);
+                Assert.False(Game.HasPlayerDebuff(player, CurseCatalog.All["TemporalChains"].Buff));
+
+                // A Blasphemy hex in Shackles does not reflect, while a direct socketed hex does reflect onto the player.
+                Game.ItemsOf(player).Remove(PlayerInventories.Gloves, 410);
+                Game.ItemsOf(player).Put(PlayerInventories.Gloves, new(411, 0, 0, ItemCatalog.Create(glovesBase) with
+                {
+                    Sockets = [new(SocketColour.White, GemItem("SkillGemFlammability")), new(SocketColour.White, GemItem("SkillGemTemporalChains"))],
+                    Links = [2],
+                    Mods = [shacklesMod],
+                }));
+                var flamGem = Game.GemSkillEffects(player).Single(g => Game.SkillsFor(player).EffectId(g.Effect) == "Flammability");
+                var tcDirect = Game.GemSkillEffects(player).Single(g => Game.SkillsFor(player).EffectId(g.Effect) == "TemporalChains");
+                Assert.True(Game.ApplyCurseLocked(player, enemy, flamGem.Id, now + 1, aura: true));
+                await Task.Yield();
+                Assert.False(Game.HasPlayerDebuff(player, CurseCatalog.All["Flammability"].Buff));
+                enemy.Curses.Clear();
+                Assert.True(Game.ApplyCurseLocked(player, enemy, tcDirect.Id, now + 2, aura: false));
+                await Task.Yield();
+                Assert.True(Game.HasPlayerDebuff(player, CurseCatalog.All["TemporalChains"].Buff));
+
+                // Rotblood Promise keeps its self-curse aura active with no enemies nearby even when a second
+                // Blasphemy curse aura exceeds the enemy curse limit of 1, and clears when deactivated.
+                player.Area.Monsters.Clear();
+                var rotbloodMod = new ItemMod(ModSection.Explicit, Program.Items.Mods.ById("CurseAurasAffectYouUnique__1")!.Hash, []);
+                var ringBase = Program.Items.Find("Metadata/Items/Rings/Ring1")!;
+                var helmetBase = Program.Items.Find("Metadata/Items/Armours/Helmets/HelmetInt1")!;
+                Game.ItemsOf(player).Put(PlayerInventories.Ring1, new(412, 0, 0, ItemCatalog.Create(ringBase) with
+                {
+                    Sockets = [new(SocketColour.White, GemItem("SkillGemEnfeeble")), new(SocketColour.White, GemItem("SupportGemBlasphemy"))],
+                    Links = [2],
+                    Mods = [rotbloodMod],
+                }));
+                Game.ItemsOf(player).Put(PlayerInventories.Helmet, new(413, 0, 0, ItemCatalog.Create(helmetBase) with
+                {
+                    Sockets = [new(SocketColour.White, GemItem("SkillGemVulnerability")), new(SocketColour.White, GemItem("SupportGemBlasphemy"))],
+                    Links = [2],
+                }));
+                var enfeebleGem = Game.GemSkillEffects(player).Single(g => Game.SkillsFor(player).EffectId(g.Effect) == "Enfeeble");
+                var despairGem = Game.GemSkillEffects(player).Single(g => Game.SkillsFor(player).EffectId(g.Effect) == "Despair");
+                player.Auras[enfeebleGem.Id] = new(enfeebleGem.Id, 0, "Enfeeble", "Enfeeble", 1, CurseCatalog.All["Enfeeble"].Buff, 0, 0);
+                player.Auras[despairGem.Id] = new(despairGem.Id, 0, "Despair", "Despair", 1, CurseCatalog.All["Despair"].Buff, 0, 0);
+                await Game.PlayerDebuffsTick(player);
+                Assert.True(Game.HasPlayerDebuff(player, CurseCatalog.All["Enfeeble"].Buff));
+                Assert.False(Game.HasPlayerDebuff(player, CurseCatalog.All["Despair"].Buff));
+                player.Auras.Remove(enfeebleGem.Id);
+                await Game.PlayerDebuffsTick(player);
+                Assert.False(Game.HasPlayerDebuff(player, CurseCatalog.All["Enfeeble"].Buff));
+            });
+        }
+        finally
+        {
+            player.Frames.Detach(player);
+        }
+    }
+
     sealed class FixedSchedule : IPlayerUpdateSchedule
     {
         public double Now(Player player) => 1;

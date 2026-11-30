@@ -385,7 +385,7 @@ public sealed class ChargeWorldRuleTests
         return monster;
     }
 
-    static void InTestWorld(Action<Action<string>> test)
+    internal static void InTestWorld(Action<Action<string>> test)
     {
         string path = Path.ChangeExtension(TestEnvironment.ScratchWorld, Guid.NewGuid() + ".db");
         try
@@ -400,7 +400,7 @@ public sealed class ChargeWorldRuleTests
                 command.CommandText = sql;
                 command.ExecuteNonQuery();
                 transaction.Commit();
-                GameData.Reload("charge rule test");
+                GameData.Reload("effect rule test");
             }
             test(Edit);
         }

@@ -166,6 +166,25 @@ public static partial class Game
         // Account-wide hideout unlock propagation across leagues.
         var unlockedHideouts = AccountUnlockedHideouts(player);
         var home = HomeHideout(player);
+        if (home is null && unlockedHideouts.Count == 0 && save is not null && !HardcoreProgressBlocked(player)
+            && (save.HideoutPlacements is { Count: > 0 }
+                || save.MonsterStatues is { Count: > 0 }
+                || (player.Character.HasQuestFlag(Quests.EndGameAvailable) && (save.AtlasPassivePoints > 0 || player.Character.AtlasPassivePoints > 0))
+                || player.Character.HasQuestFlag(Quests.HideoutCleared)
+                || player.Character.HasQuestFlag("HideoutCongratulated")))
+        {
+            bool hadUnlockedHideouts = player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts);
+            bool hadHaveHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+            if (BackfillLegacyAccountHideout(player, save, HideoutCatalog.DefaultArea) is not null)
+            {
+                unlockedHideouts = AccountUnlockedHideouts(player);
+                home = HomeHideout(player);
+                if (!hadUnlockedHideouts && player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts))
+                    added.Add(Quests.League.UnlockedHideouts);
+                if (!hadHaveHideout && player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout))
+                    added.Add(Quests.League.HaveHideout);
+            }
+        }
         if (unlockedHideouts.Count > 0) EnsureLqf(Quests.League.UnlockedHideouts);
         if (home is not null)
         {
@@ -1441,6 +1460,8 @@ public static partial class Game
         double conditionalNow = AreaTime(player);
         conditional.AppliedPoisonStacks = player.IncomingAilments.PoisonStacks(conditionalNow);
         conditional.AppliedTotemPlacementCritical = player.RecentEvents.Happened(TotemPlacementCriticalEvent, conditionalNow);
+        conditional.AppliedBastionAttackedRecently = player.RecentEvents.Happened(StatConditions.UsedAttack, conditionalNow);
+        conditional.AppliedBastionCastSpellRecently = player.RecentEvents.Happened(StatConditions.CastSpell, conditionalNow);
         // The stat sources first: they decide which worn items are inactive, which the weapon profile reads.
         var snapshot = CharacterStatSources(player, level: level);
         conditional.AppliedAugyreWindow = AugyreWindowActive(player);
@@ -1865,14 +1886,19 @@ public static partial class Game
             ? EquipmentInput(Stat.BlockChanceFromEquippedShieldIsPct) is > 0 and var replacement
                 ? replacement : ItemModStats.ShieldBlock(ItemsFor(player), shield.Item, shield.Type) : 0;
         // The Shield Mastery's "+1% Chance to Block Attack Damage per 5% Chance to Block on Equipped Shield".
-        int rawAttack = pools.BlockChanceUncapped + shieldBlock
+        int bastionAttackStat = EquipmentInput(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently);
+        int bastionSpellStat = EquipmentInput(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently);
+        conditional.HasBastionBlock = bastionAttackStat != 0 || bastionSpellStat != 0;
+        int bastionAttackBlock = conditional.AppliedBastionAttackedRecently ? bastionAttackStat : 0;
+        int bastionSpellBlock = conditional.AppliedBastionCastSpellRecently ? bastionSpellStat : 0;
+        int rawAttack = pools.BlockChanceUncapped + shieldBlock + bastionAttackBlock
             + Math.Max(0, shieldBlock) / 5 * EquipmentStat(Stat.ChanceToBlockAttackDamagePer5PctChanceToBlockOnEquippedShieldPlusPct);
         double blockIncrease = bonus.BlockChanceInc + (double)(map?.Get(Stat.MapPlayersBlockChancePlusPct) ?? 0);
         double blockFactor = Math.Max(0, 1 + blockIncrease / 100) * (1 + bonus.BlockChanceMore / 100.0);
         if (activeWeapon.Staff && ManaStaffAura(player) is { } staff)
             blockFactor *= Math.Max(0, 1 + ManaStaffGrants(staff).Block / 100.0);
         int totalAttack = (int)Math.Round(Math.Max(0, rawAttack) * blockFactor);
-        int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance) * blockFactor);
+        int totalSpell = (int)Math.Round(Math.Max(0, pools.SpellBlockChance + bastionSpellBlock) * blockFactor);
         pools = pools with
         {
             BlockChanceBase = shieldBlock,

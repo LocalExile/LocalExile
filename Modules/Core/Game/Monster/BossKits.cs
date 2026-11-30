@@ -161,7 +161,10 @@ public static class BossKits
     /// <summary>Whether one granted effect is something the ordinary AI can play as an action (the test <see cref="Effects"/>
     /// applies to each of a variety's effects), for a caller whose effects do not come from the variety's own list: a
     /// mercenary's build skills.</summary>
-    public static bool IsUsable(SkillCatalog catalog, MonsterCatalog.Variety variety, int effect, bool forSummon = false)
+    /// <param name="auraAttacks">Keeps an attack that is also an aura (Smite, whose hits grant one): a Mercenary's kit,
+    /// where it is the build's main attack.</param>
+    public static bool IsUsable(SkillCatalog catalog, MonsterCatalog.Variety variety, int effect, bool forSummon = false,
+        bool auraAttacks = false)
     {
         if (SolarisLunaris.IsBody(variety) && effect is 6739 or 6740) return false;
         if (effect < 0 || effect == GlaceIceNovaEffect || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
@@ -170,7 +173,7 @@ public static class BossKits
             // keeps only its non-movement skills.
             || (catalog.IsMovement(effect) && !(forSummon && catalog.IsAttack(effect)))
             // An aura is no move: it stands on the monster from its spawn (MonsterSkills.Auras).
-            || catalog.IsAura(effect)) return false;
+            || catalog.IsAura(effect) && !(auraAttacks && catalog.IsAttack(effect))) return false;
         string? id = catalog.EffectId(effect);
         if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, id)) return false;
         if (id == MercenaryPortalOut) return false;
@@ -187,9 +190,10 @@ public static class BossKits
             || id.Contains("EmptyAction", StringComparison.Ordinal)
             || id.Contains("Emerge", StringComparison.Ordinal)
             || id.Contains("Retreat", StringComparison.Ordinal)
-            // GA* GeometryAttack rows (e.g. GANavaliGoatmanLeapDamage, GAGoatmanLeapSlamDamage) are secondary
-            // payloads paired with another action (such as a leap), not standalone swings.
-            || IsLeapDamagePayload(id, effect))) return false;
+            // GA* GeometryAttack rows (e.g. GANavaliGoatmanLeapDamage, GAGoatmanLeapSlamDamage) and unbound
+            // triggered/beam/explosion geometry payloads are secondary pieces paired with another action, not standalone swings.
+            || IsLeapDamagePayload(id, effect)
+            || IsUnboundTriggeredPayload(catalog, id, effect))) return false;
         // A summon row the tables give no attack, spell or projectile type (Piety's eye spawners: their
         // ActiveSkills rows carry no type at all) is still an action when the server can name what it raises;
         // anything else without a type is no action.
@@ -201,6 +205,18 @@ public static class BossKits
     internal static bool IsLeapDamagePayload(string id, int effect) =>
         id.StartsWith("GA", StringComparison.Ordinal) && id.Contains("Leap", StringComparison.Ordinal)
         && id.EndsWith("Damage", StringComparison.Ordinal) && SkillCatalog.ActionTypeId(effect) == "GeometryAttack";
+
+    internal static bool IsUnboundTriggeredPayload(SkillCatalog catalog, string id, int effect)
+    {
+        if (catalog.HasType(effect, "Triggered")) return true;
+        string? actionType = SkillCatalog.ActionTypeId(effect);
+        if (actionType is "TriggerBeam" or "MultiTriggerBeam" or "ExecuteGEAL") return true;
+        if (actionType is not ("GeometryAttack" or "GeometrySpell" or "GeometryTrigger")) return false;
+        if (SkillCatalog.EffectAnimationName(effect) is not null) return false;
+        return id.Contains("Triggered", StringComparison.Ordinal)
+            || id.Contains("GeometryAttack", StringComparison.Ordinal)
+            || (actionType == "GeometrySpell" && (id.Contains("Explosion", StringComparison.Ordinal) || id.Contains("Explode", StringComparison.Ordinal)));
+    }
 
     /// <summary>A summoned monster's kit: its whole usable effect list, not only its cooldown spells. A totem casts its
     /// Arc (no cooldown) as well as its shocked ground, a spider its Viper Strike, a summoned daemon its nova / ball
@@ -287,7 +303,7 @@ public static class BossKits
         foreach (int effect in candidates)
         {
             if (MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect))) continue;
-            if ((IsUsable(catalog, variety, effect)
+            if ((IsUsable(catalog, variety, effect, auraAttacks: includeCompanionExtras)
                     || (allowCombos && MonsterCombos.HasCombo(catalog, variety, effect)))
                 && !effects.Contains(effect))
                 effects.Add(effect);
@@ -1004,14 +1020,19 @@ public static class BossKits
             / Math.Max(.01, 1 + Raw(spell ? Stat.ActiveSkillCastSpeedPlusPctFinal : Stat.ActiveSkillAttackSpeedPlusPctFinal) / 100d);
         if (spell && damage.IsZero)
         {
-            // Damage-over-time beam/aura spells (e.g. Tukohama's Vanguard Scorching Ray totem, Wicker Man RF) carry
-            // base_fire_damage_to_deal_per_minute rather than hit spell damage: approximate one cast-tick of burning damage.
-            int firePerMin = Raw(Stat.BaseFireDamageToDealPerMinute);
-            if (firePerMin > 0)
+            // Damage-over-time beam/aura spells (e.g. Tukohama's Vanguard Scorching Ray totem, Wicker Man RF,
+            // Kosis's beam and death zone) carry *_damage_to_deal_per_minute rather than hit spell damage: approximate one tick.
+            void AddDotPerMin(uint stat, DamageType type)
             {
-                double tick = Math.Max(1.0, firePerMin / 60.0 * Math.Clamp(seconds, 0.25, 1.5));
-                damage = damage.Add(DamageType.Fire, new(tick * 0.9, tick * 1.1));
+                int perMin = Raw(stat);
+                if (perMin <= 0) return;
+                double tick = Math.Max(1.0, perMin / 60.0 * Math.Clamp(seconds, 0.25, 1.5));
+                damage = damage.Add(type, new(tick * 0.9, tick * 1.1));
             }
+            AddDotPerMin(Stat.BaseFireDamageToDealPerMinute, DamageType.Fire);
+            AddDotPerMin(Stat.BaseColdDamageToDealPerMinute, DamageType.Cold);
+            AddDotPerMin(Stat.BaseLightningDamageToDealPerMinute, DamageType.Lightning);
+            AddDotPerMin(Stat.BasePhysicalDamageToDealPerMinute, DamageType.Physical);
         }
         // Movement attacks marked Spell+Movement (GoatmanLeapSlam: dash_to_target) carry their damage on a paired
         // geometry row; use the monster's base melee damage so the landing slam deals physical damage.

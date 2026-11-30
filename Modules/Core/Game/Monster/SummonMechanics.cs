@@ -144,7 +144,7 @@ public static partial class Game
         reaper.Gear = new() { [Stat.AttackSpeedPlusPct] = 20, [Stat.BaseMovementVelocityPlusPct] = 20, [Stat.BaseSkillAreaOfEffectPlusPct] = 40, [Stat.BaseActorScalePlusPct] = 10 };
         reaper.InputHash = 0; player.Summons.RefreshAt = 0;
         player.Minions.OutputQueue.Add(new([], "Reaper consumed allied minion", reaper.Id, reaper.Monster, PlayerMinions.OutputKind.Life));
-        player.Area.Buffs.Set(reaper.Id, new(1870, reaper.Id, U68: Buff.Seconds(6)));
+        player.Area.Buffs.Set(reaper.Id, new(1870, reaper.Id, U68: Buff.Seconds(Math.Max(0.1, reaper.WrathUntil - now))));
     }
 
     static bool ReaperMealEligible(GolemState.Golem meal, GolemState.Golem reaper, double now, (int X, int Y) from) =>

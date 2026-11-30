@@ -11,6 +11,10 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     /// <summary>How long an unentered pre-generated layout stays cached on an empty instance before its grid is released.</summary>
     public static readonly TimeSpan PreparedLayoutLifetime = TimeSpan.FromSeconds(30);
 
+    /// <summary>Default cadence for <see cref="StartIdlePruning"/> so abandoned instances fire
+    /// <see cref="InstanceEvents.InstanceClosing"/> without waiting for another connection to enter.</summary>
+    public static readonly TimeSpan DefaultPruneInterval = TimeSpan.FromSeconds(15);
+
     readonly Dictionary<(ulong Id, long Created, string? SoloOwner), InstanceState> _instances = [];
 
     /// <summary>Current UTC timestamp from this store's clock.</summary>
@@ -83,6 +87,21 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
         return evicted?.Count ?? 0;
     }
 
+    /// <summary>
+    /// Starts a periodic idle prune timer on this store's <see cref="TimeProvider"/> that calls <see cref="Prune"/>
+    /// every <paramref name="interval"/> (default <see cref="DefaultPruneInterval"/>) until <paramref name="cancellationToken"/>
+    /// is cancelled or the returned handle is disposed.
+    /// </summary>
+    public IDisposable StartIdlePruning(TimeSpan? interval = null, CancellationToken cancellationToken = default)
+    {
+        var period = interval ?? DefaultPruneInterval;
+        if (period <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(interval), period, "Idle prune interval must be positive.");
+        if (cancellationToken.IsCancellationRequested)
+            return EmptyDisposable.Instance;
+        return new IdlePruner(this, clock, period, cancellationToken);
+    }
+
     /// <summary>A connection enters the instance: its state, a fresh one for a new or expired instance.</summary>
     public InstanceState Enter(ulong id, long created, string? soloOwner = null)
     {
@@ -111,18 +130,24 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
 
     List<InstanceState>? PruneLocked(DateTimeOffset now)
     {
+        if (_instances.Count == 0) return null;
+        List<(ulong Id, long Created, string? SoloOwner)>? expiredKeys = null;
         List<InstanceState>? evicted = null;
-        foreach (var (key, state) in _instances.ToList())
+        foreach (var (key, state) in _instances)
         {
             if (state.EmptySince is { } t && now - t >= lifetime)
             {
-                if (_instances.Remove(key)) (evicted ??= []).Add(state);
+                (expiredKeys ??= []).Add(key);
+                (evicted ??= []).Add(state);
             }
             else if (state.Connections == 0)
             {
                 state.ExpirePreparedLayout(now, PreparedLayoutLifetime);
             }
         }
+        if (expiredKeys is not null)
+            foreach (var key in expiredKeys)
+                _instances.Remove(key);
         return evicted;
     }
 
@@ -142,6 +167,55 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
                 // Release the ~11 MB layout pin while empty; ServerLevels.Generated provides the bounded 8-level LRU cache.
                 state.ReleasePreparedLayout();
             }
+    }
+
+    sealed class EmptyDisposable : IDisposable
+    {
+        public static readonly EmptyDisposable Instance = new();
+        public void Dispose() { }
+    }
+
+    sealed class IdlePruner : IDisposable
+    {
+        readonly InstanceStore _store;
+        readonly ITimer _timer;
+        readonly CancellationTokenRegistration _registration;
+        int _running;
+        int _disposed;
+
+        public IdlePruner(InstanceStore store, TimeProvider clock, TimeSpan period, CancellationToken cancellationToken)
+        {
+            _store = store;
+            _timer = clock.CreateTimer(static state => ((IdlePruner)state!).Tick(), this, period, period);
+            if (cancellationToken.CanBeCanceled)
+                _registration = cancellationToken.Register(static state => ((IdlePruner)state!).Dispose(), this);
+        }
+
+        void Tick()
+        {
+            if (Volatile.Read(ref _disposed) != 0) return;
+            if (Interlocked.Exchange(ref _running, 1) != 0) return;
+            try
+            {
+                if (Volatile.Read(ref _disposed) == 0)
+                    _store.Prune();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[instances] idle prune failed: {ex}");
+            }
+            finally
+            {
+                Volatile.Write(ref _running, 0);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            _registration.Dispose();
+            _timer.Dispose();
+        }
     }
 }
 
@@ -579,14 +653,18 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
 
     public sealed class StateMachineSnapshotConverter : System.Text.Json.Serialization.JsonConverter<StateMachineData>
     {
-        sealed record Machine(IReadOnlyList<int> SharedStates, int SharedTimers, IReadOnlyList<string>? Names, int[]? Overridden);
+        // Timer values are not kept: a running timer is a countdown the client started when it was sent.
+        sealed record Machine(IReadOnlyList<int> SharedStates, int SharedTimers, IReadOnlyList<string>? Names, int[]? Overridden,
+            IReadOnlyList<string>? TimerNames = null);
         public override StateMachineData? Read(ref System.Text.Json.Utf8JsonReader reader, Type type, System.Text.Json.JsonSerializerOptions options)
         {
             var machine = System.Text.Json.JsonSerializer.Deserialize<Machine>(ref reader, options);
-            return machine is null ? null : new(machine.SharedStates, machine.SharedTimers, machine.Names) { Overridden = machine.Overridden?.ToHashSet() ?? [] };
+            return machine is null ? null : new(machine.SharedStates, machine.SharedTimers, machine.Names)
+                { Overridden = machine.Overridden?.ToHashSet() ?? [], TimerNames = machine.TimerNames };
         }
         public override void Write(System.Text.Json.Utf8JsonWriter writer, StateMachineData value, System.Text.Json.JsonSerializerOptions options) =>
-            System.Text.Json.JsonSerializer.Serialize(writer, new Machine(value.SharedStates, value.SharedTimers, value.Names, value.Overridden?.ToArray()), options);
+            System.Text.Json.JsonSerializer.Serialize(writer, new Machine(value.SharedStates, value.SharedTimers, value.Names,
+                value.Overridden?.ToArray(), value.TimerNames), options);
     }
 
     /// <summary>The living monsters: <paramref name="monsters"/> (the connection's) and the ones waiting to rise

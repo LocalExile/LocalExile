@@ -86,7 +86,7 @@ public static partial class Game
             player.FreezeHeldUntil = frozenUntil;
             CancelMeleeRepeats(player, now);
             Interlocked.Increment(ref player.ActionCount);
-            player.ChannelSkill = 0;
+            SetChannelSkill(player, 0, now);
             // A lockstep client's walk ends with the freeze's 0x1d1 instead (ShowFreeze), as with a hit's recovery.
             if (!player.Connection.LockstepClient) player.Walk.Pause(now, frozenUntil - now);
         }
@@ -354,6 +354,19 @@ public static partial class Game
             if (now > 0) SetAilmentBuff(player, id, kind, now, id);
             else player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
         }
+    }
+
+    internal static void CleanseTimeOfNeedElementalAilmentsLocked(Player player, double now)
+    {
+        double previousAction = player.ElementalAilments.ActionFactor(now);
+        var before = player.ElementalAilments.Snapshot(now);
+        player.ElementalAilments.Clear();
+        player.FreezeHeldUntil = double.NegativeInfinity;
+        if (before != default)
+            PlayerAilmentBuffs(player, before, default);
+        RemovePlayerAlternateElementalAilments(player, now);
+        if (previousAction != player.ElementalAilments.ActionFactor(now))
+            player.ApplyMovementSpeed();
     }
 
     // The bleeding and poisoned buffs on the player (one each, whoever caused them), set when they change.

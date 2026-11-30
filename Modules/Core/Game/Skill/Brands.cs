@@ -665,7 +665,7 @@ public static partial class Game
                     if (spendPct > 0)
                     {
                         if (SupportedSkill(player, brand.SkillId).Effect != brand.Effect ||
-                            !PayMana(player, brand.SkillId, out var mana, out var life, spendPct, useSpell: false)) continue;
+                            !PayMana(player, brand.SkillId, out var mana, out var life, spendPct, useSpell: false, upfront: false)) continue;
                         paid |= mana > 0 || life > 0;
                         extraLifeSpent += life;
                     }
@@ -1525,7 +1525,7 @@ public static partial class Game
         double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.ColdDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ColdDamageOverTimePlusPct) + Get(Stat.AreaDamagePlusPct)
             + Get(Stat.SigilDamagePlusPct) + Get(Stat.WinterBrandDamagePlusPct)
-            + (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? Get(Stat.SpellDamagePlusPct) : 0);
+            + (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(Get) : 0);
         double more = WintertideDotSupportMore.Aggregate(
             DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal)),
             (m, name) => m * Math.Max(0, 1 + Own(name) / 100.0));
@@ -1548,7 +1548,8 @@ public static partial class Game
         int perStage = Math.Max(0, GolemStat(gem.Stats, Stat.ImmolationBrandBurnDamagePlusPctFinalPerStage));
         more *= 1.0 + Math.Max(0, stages) * perStage / 100.0;
         double dotMult = Math.Max(0, 1.0 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ColdDotMultiplierPlus)) / 100.0);
-        return baseDps * Math.Max(0, 1 + increased / 100.0) * more * dotMult;
+        return baseDps * Math.Max(0, 1 + increased / 100.0) * more * dotMult
+            * DamageStats.EssenceSkillDotMore(DamageType.Cold, Get);
     }
 
     static void ActivateWintertideBrandLocked(Player player, BrandState state, ActiveBrand brand,

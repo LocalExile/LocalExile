@@ -30,7 +30,7 @@ public static partial class Game
         double increased = (double)get(Stat.DamagePlusPct) + get(Stat.ChaosDamagePlusPct)
             + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + get(Stat.DamageOverTimePlusPctWithSpells) + get(Stat.SoulrendDamagePlusPct);
-        if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += get(Stat.SpellDamagePlusPct);
+        if (own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(get);
         if (shot.FromTotem) increased += get(Stat.TotemDamagePlusPct);
         if (placed.Trap || placed.Mine)
             increased += (double)get(placed.Mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + get(Stat.TrapOrMineDamagePlusPct);
@@ -42,7 +42,8 @@ public static partial class Game
         double multiplier = 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ChaosDotMultiplierPlus)
             + get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
         double dps = own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
-            * more * Math.Max(0, multiplier) * shot.GhorrDotMore;
+            * more * Math.Max(0, multiplier) * shot.GhorrDotMore
+            * DamageStats.EssenceSkillDotMore(DamageType.Chaos, get);
         double seconds = SkillDurationModifiers.Seconds(own(Stat.BaseSkillEffectDuration), context.PlayerStat, own);
         if (DamageStats.Prohibited(DamageType.Chaos, get)) return use;
         var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds));

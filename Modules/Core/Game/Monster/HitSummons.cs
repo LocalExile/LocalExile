@@ -78,6 +78,8 @@ public static partial class Game
             playerStats.GetValueOrDefault, n => GolemStat(skill, n));
         player.Summons.HitMarks[(pair.Key, source)] = new(monster, source, gem.Effect, gem.SourceGem, now + duration)
             { PlayerConsumesCorpse = playerConsumesCorpse };
+        player.Area.Buffs.Set(pair.Key, new(absolution ? (ushort)1868 : (ushort)107, player.Id, source,
+            U68: Buff.Seconds(duration)));
         HitMarkedMonsters.AddOrUpdate(monster, HitMarkPresent);
         if (monster.Dead || monster.Life == 0) HitSummonsOnDeathLocked(player, pair.Key, monster, now);
     }
@@ -103,16 +105,26 @@ public static partial class Game
         }
     }
 
-    internal static async Task HitSummonsTick(Player player, double now)
+    internal static Task HitSummonsTick(Player player, double now)
     {
-        SummonedMinions.HitSummon[] pending;
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return Task.CompletedTask;
         IndexExistingHitMarksLocked(player);
-        if (player.Summons.HitMarks.Count == 0 && player.Summons.HitSummons.Count == 0) return;
-        foreach (var (key, mark) in player.Summons.HitMarks.ToArray())
-            if (now >= mark.Until || player.Area.Monsters.GetValueOrDefault(key.Id) != mark.Monster || player.PlayerLife == 0)
-                player.Summons.HitMarks.Remove(key);
-        pending = [.. player.Summons.HitSummons]; player.Summons.HitSummons.Clear();
+        if (player.Summons.HitMarks.Count != 0)
+            foreach (var (key, mark) in player.Summons.HitMarks.ToArray())
+                if (now >= mark.Until || player.Area.Monsters.GetValueOrDefault(key.Id) != mark.Monster || player.PlayerLife == 0)
+                {
+                    player.Summons.HitMarks.Remove(key);
+                    if (player.PlayerLife == 0 && player.Area.Monsters.GetValueOrDefault(key.Id) == mark.Monster && !mark.Monster.Dead)
+                        player.Area.Buffs.Clear(key.Id, IsAbsolutionHitSpell(player, mark.Effect) ? (ushort)1868 : (ushort)107, player.Id);
+                }
+        if (player.Summons.HitSummons.Count == 0) return Task.CompletedTask;
+        SummonedMinions.HitSummon[] pending = [.. player.Summons.HitSummons];
+        player.Summons.HitSummons.Clear();
+        return ApplyHitSummons(player, now, pending);
+    }
+
+    static async Task ApplyHitSummons(Player player, double now, SummonedMinions.HitSummon[] pending)
+    {
         foreach (var request in pending)
         {
             var gem = SupportedSkill(player, request.Source);

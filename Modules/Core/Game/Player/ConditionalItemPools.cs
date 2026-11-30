@@ -255,7 +255,8 @@ public static partial class Game
         StatConditions.PlacedTrapOrMine,
         StatConditions.ShatteredEnemy, StatConditions.UsedWarcry, StatConditions.ConsumedCorpse,
         // Accepted-use, mana, flask, stance and charge recorders.
-        StatConditions.SpentMana, StatConditions.UsedSkill, StatConditions.UsedMovementSkill, StatConditions.UsedDash,
+        StatConditions.SpentMana, StatConditions.UsedSkill, StatConditions.UsedAttack, StatConditions.CastSpell, StatConditions.LinkedTarget,
+        StatConditions.UsedMovementSkill, StatConditions.UsedDash,
         StatConditions.UsedFireSkill, StatConditions.UsedColdSkill, StatConditions.UsedVaalSkill, StatConditions.UsedRetaliation,
         StatConditions.UsedRubyFlask, StatConditions.UsedSapphireFlask, StatConditions.UsedTopazFlask,
         StatConditions.UsedAmethystFlask, StatConditions.ChangedStance,
@@ -295,6 +296,9 @@ public static partial class Game
         public int AppliedOnslaughtEffect;
         public bool AppliedTotemPlacementCritical;
         public bool AppliedAugyreWindow;
+        public bool HasBastionBlock;
+        public bool AppliedBastionAttackedRecently;
+        public bool AppliedBastionCastSpellRecently;
         // The poison count the pools were last built with (-1 before any build through PoolsFor).
         // The sources sum never reads the count, so the cached key keeps the count from the last sum
         // build; only this record can tell whether the pools still match the poison count now.
@@ -397,6 +401,12 @@ public static partial class Game
         bool augyreActive = (cached?.Sources.GetValueOrDefault(Stat.ElementalOverloadRotationActive) ?? 0) != 0
             && AugyreWindowActive(player);
         bool sameAugyreWindow = state.AppliedAugyreWindow == augyreActive;
+        bool hasBastion = state.HasBastionBlock
+            || cached is not null && (cached.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalBlockPctIfHaveAttackedRecently) != 0
+                || cached.Sources.GetValueOrDefault(Stat.YouAndAlliesAdditionalSpellBlockPctIfCastSpellRecently) != 0);
+        bool sameBastion = !hasBastion
+            || state.AppliedBastionAttackedRecently == player.RecentEvents.Happened(StatConditions.UsedAttack, now)
+                && state.AppliedBastionCastSpellRecently == player.RecentEvents.Happened(StatConditions.CastSpell, now);
         var elusive = ElusivePanelState(player);
         long itemStatRevision = GameEvents.ItemStatSources.Revision;
         bool providersChanged = state.ItemStatRevision != itemStatRevision;
@@ -420,7 +430,7 @@ public static partial class Game
             && !HasAnyBeastCompanionState(player)
             && state.AppliedElusive == elusive
             && GameEvents.ExemptItems(player).Count == 0
-            && samePoison && sameTotemCritical && sameAugyreWindow)
+            && samePoison && sameTotemCritical && sameBastion && sameAugyreWindow)
             return false;
         state.ItemStatRevision = itemStatRevision;
         EquipmentStatSources(player, EquipmentForStats(player));
@@ -480,7 +490,7 @@ public static partial class Game
         // ReferenceEquals(before, current) alone cannot tell a poison change apart: a cache hit returns
         // the same result object, so the poison count has to be checked against the pools' own record.
         if (current is null || !providersChanged && ReferenceEquals(before, current) && sameElusive && sameOnslaughtEffect
-            && samePoison && sameTotemCritical && sameAugyreWindow) return false;
+            && samePoison && sameTotemCritical && sameBastion && sameAugyreWindow) return false;
         state.Applied = current;
         state.AppliedElusive = elusive;
         state.AppliedOnslaughtEffect = onslaughtEffect;
@@ -492,7 +502,7 @@ public static partial class Game
         bool sameSourcePhasing = (before?.Key.Flags?.GetValueOrDefault("source_phasing") == true)
             == (current.Key.Flags?.GetValueOrDefault("source_phasing") == true);
         if (!providersChanged && sameElusive && sameHerEmbrace && sameSourcePhasing && sameOnslaughtEffect
-            && samePoison && sameTotemCritical && sameAugyreWindow
+            && samePoison && sameTotemCritical && sameBastion && sameAugyreWindow
             && (before is null && !conditionalEquipment
             || before is not null && before.Attributes == current.Attributes
             && before.Inactive.SetEquals(current.Inactive)

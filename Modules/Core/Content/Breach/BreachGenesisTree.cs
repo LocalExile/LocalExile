@@ -141,14 +141,19 @@ public static partial class BreachGenesisTree
     static Dictionary<uint, FruitDefinition> FruitByHash = [];
     static Dictionary<ushort, HashSet<ushort>> Adjacency = [];
     static Dictionary<ushort, int> PassiveUnlockThresholds = [];
-    // Retail 3.29 Genesis Tree sub-tree point caps (BrequelPassiveSubTrees has no MaxPoints column in client.db):
+    // Retail 3.29.1+ Genesis Tree sub-tree point caps (BrequelPassiveSubTrees has no MaxPoints column in client.db):
     // Equipment 16 (39 point-costing PSG nodes), Currency 7 (11), Uniques 13 (40), Misc 3 (8) — 39 points total.
+    // Verified against PoE Wiki ("The Genesis Tree", 3.29.0/3.29.1 patch history: 3.29.0 reduced Equipment 20->16 and
+    // briefly bugged Strange Limb/Foul Hand to -1 Unique each; 3.29.1 restored Uniques to 13) and client.db
+    // BrequelFruitQuests (300..30,000 Hiveblood) + BaseItemTypes rows 1629..1638 (BodyPart1..10).
     static readonly int[] DefaultSubTreeMaxPoints = [16, 7, 13, 3];
     static int[] SubTreeMaxPoints = [.. DefaultSubTreeMaxPoints];
 
-    // Per-source retail 3.29 point awards by sub-tree (Equipment, Currency, Uniques, Misc), summing to [16, 7, 13, 3]:
-    // BodyPart1..10 turn-ins subtotal [8, 5, 8, 2]; tutorial + 7 BrequelFruitQuests milestones subtotal [8, 2, 5, 1].
-    static readonly (int Eq, int Cur, int Uni, int Misc) TutorialPoints = (1, 0, 0, 0);
+    // Per-source retail 3.29.1+ point awards by sub-tree (Equipment, Currency, Uniques, Misc), summing to [16, 7, 13, 3]:
+    // - Into the Breach tutorial (ChayulaNPCTutorialCompleted, LQF 1586): 0 standalone points (Horned Skull turned in
+    //   during the tutorial grants (1, 1, 0, 0), and Fertilising #1 grants (2, 0, 0, 0)).
+    // - BodyPart1..10 turn-ins (Gifts for the Genesis Tree, LQF 1601..1610): subtotal [8, 5, 8, 2] = 23 points.
+    // - BrequelFruitQuests#1..7 (Fertilising the Genesis Tree, LQF 1587..1593): subtotal [8, 2, 5, 1] = 16 points.
     static readonly (int Eq, int Cur, int Uni, int Misc)[] BodyPartPoints =
     [
         (1, 1, 0, 0), // BodyPart1  - Horned Skull
@@ -164,13 +169,13 @@ public static partial class BreachGenesisTree
     ];
     static readonly (int Eq, int Cur, int Uni, int Misc)[] FruitQuestPoints =
     [
-        (1, 1, 0, 0), // BrequelFruitQuests#1 (300)
-        (1, 0, 1, 0), // BrequelFruitQuests#2 (1000)
-        (1, 0, 1, 0), // BrequelFruitQuests#3 (3000)
-        (1, 1, 1, 0), // BrequelFruitQuests#4 (6000)
-        (1, 0, 1, 0), // BrequelFruitQuests#5 (12000)
-        (1, 0, 1, 0), // BrequelFruitQuests#6 (18000)
-        (1, 0, 0, 1), // BrequelFruitQuests#7 (30000)
+        (2, 0, 0, 0), // BrequelFruitQuests#1 (300 Hiveblood)
+        (1, 0, 2, 0), // BrequelFruitQuests#2 (1,000 Hiveblood)
+        (1, 1, 0, 0), // BrequelFruitQuests#3 (3,000 Hiveblood)
+        (1, 0, 2, 0), // BrequelFruitQuests#4 (6,000 Hiveblood)
+        (1, 1, 0, 0), // BrequelFruitQuests#5 (12,000 Hiveblood)
+        (1, 0, 0, 1), // BrequelFruitQuests#6 (18,000 Hiveblood)
+        (1, 0, 1, 0), // BrequelFruitQuests#7 (30,000 Hiveblood)
     ];
 
     /// <summary>Maximum allocatable point cap per sub-tree (<c>[16, 7, 13, 3]</c>).</summary>
@@ -511,8 +516,8 @@ public static partial class BreachGenesisTree
     // ---- Point budget & unlock rules ----
 
     /// <summary>Computes earned Genesis Tree skill points per sub-tree (0..3) from quest progression:
-    /// tutorial completion (<c>ChayulaNPCTutorialCompleted</c>), <c>BrequelFruitQuests</c> Hiveblood milestones (1..7),
-    /// and <c>BodyPart1..10</c> turn-ins, summing cleanly to the retail 3.29 caps <c>[16, 7, 13, 3]</c>.</summary>
+    /// <c>BodyPart1..10</c> turn-ins (<c>[8, 5, 8, 2]</c>) and <c>BrequelFruitQuests</c> Hiveblood milestones 1..7
+    /// (<c>[8, 2, 5, 1]</c>), summing cleanly to the retail 3.29.1+ caps <c>[16, 7, 13, 3]</c>.</summary>
     public static int[] EarnedPointsBySubTree(Player player) =>
         EarnedPointsForFlags(player.Character.LeagueQuestFlags);
 
@@ -528,8 +533,6 @@ public static partial class BreachGenesisTree
             dst[SubTreeMisc] += delta.Misc;
         }
 
-        if (leagueQuestFlags.Contains(BreachHub.LqfTutorialCompleted))
-            Add(points, TutorialPoints);
         for (int i = 0; i < BodyPartPoints.Length; i++)
             if (leagueQuestFlags.Contains(BreachHub.LqfTurnInBodyPartFirst + i))
                 Add(points, BodyPartPoints[i]);

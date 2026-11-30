@@ -780,9 +780,8 @@ public class DeliriumHeistTests
         Player? reenter = null;
         try
         {
-            var entryMsg = Assert.Single(encounter.BeforeEnterMessages(player));
-            Assert.Equal(1, entryMsg.Message[5]); // started
-            Assert.Equal(0, entryMsg.Message[6]); // not ended
+            Assert.Empty(encounter.BeforeEnterMessages(player));
+            Assert.Empty(encounter.QuestFlags(player));
             var state = encounter.For(player);
             Assert.True(state.IsDeliriousMap);
             Assert.Equal(DeliriumMirrorEncounter.MirrorStage.Active, state.Stage);
@@ -810,7 +809,8 @@ public class DeliriumHeistTests
             await encounter.OnTick(player, 0.25);
             Assert.Equal(0, state.LastTimerSeconds);
             Assert.Equal(DeliriumMirrorEncounter.MirrorStage.Active, state.Stage);
-            Assert.False(await encounter.OnEndRequested(player));
+            Assert.True(await encounter.OnEndRequested(player));
+            Assert.Equal(DeliriumMirrorEncounter.MirrorStage.Active, state.Stage);
 
             var dummy = new SpawnedMonster("Test", player.NewMonsterWalk(1, 20, 24, 10, 2, false), 60, 2, 100)
             {
@@ -849,11 +849,7 @@ public class DeliriumHeistTests
             instance.AddPlayer(reenter);
             Program.InGame[reenter] = 0;
 
-            var reentrySnap = Assert.Single(encounter.BeforeEnterMessages(reenter)).Message;
-            Assert.NotNull(state.Regions);
-            Assert.NotEmpty(state.Regions);
-            Assert.Equal(1, reentrySnap[5]);
-            Assert.Equal(0, reentrySnap[6]);
+            Assert.Empty(encounter.BeforeEnterMessages(reenter));
 
             await encounter.OnPlayerEntered(reenter);
             reenter.Closed = true;
@@ -861,7 +857,7 @@ public class DeliriumHeistTests
             await drain2;
             byte[] wire2 = capture2.ToArray();
             new ConnectionCiphers(key2, true).Receive.Process(wire2);
-            byte[] expectedTiles = AfflictionRuleset.EncounterRewardTiles(
+            byte[] expectedTiles = AfflictionRuleset.RewardTiles(
             [
                 new(0, (uint)state.RewardPoints[0], (uint)state.GoalForTile(0), (uint)state.RewardCounts[0]),
                 new(checked((byte)state.Rewards[1]), (uint)state.RewardPoints[1], (uint)state.GoalForTile(1), (uint)state.RewardCounts[1]),
@@ -869,9 +865,16 @@ public class DeliriumHeistTests
             Assert.True(wire2.AsSpan().IndexOf(AfflictionRuleset.FogEnvironment(true)!) >= 0);
             Assert.True(wire2.AsSpan().IndexOf(expectedTiles) >= 0);
 
+            encounter.OnPauseChanged(player, paused: true);
+            encounter.OnPauseChanged(player, paused: false);
+
             player.Closed = true;
             writer.Dispose();
             await drain;
+            byte[] wire1 = capture.ToArray();
+            new ConnectionCiphers(key, true).Receive.Process(wire1);
+            Assert.True(wire1.AsSpan().IndexOf(AfflictionRuleset.EncounterPause(0f, true)!) < 0);
+            Assert.True(wire1.AsSpan().IndexOf(AfflictionRuleset.EncounterPause(0f, false)!) < 0);
         }
         finally
         {

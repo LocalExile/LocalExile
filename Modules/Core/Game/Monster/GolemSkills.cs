@@ -174,10 +174,11 @@ public static partial class Game
             AddStat(Stat.BaseMovementVelocityPlusPct, ActorScale.Saturate((long)heralds
                 * GolemStat(playerStats, Stat.MinionMovementVelocityPlusPctForEachHeraldAffectingYou)));
         }
-        if (golem.DevouredSouls?.Stacks(now) is > 0 and int souls)
+        if (MinionSoulEaterStacksLocked(golem, now) is > 0 and int souls)
         {
             AddStat(Stat.AttackSpeedPlusPct, 5 * souls);
             AddStat(Stat.CastSpeedPlusPct, 5 * souls);
+            AddStat(Stat.CappedActorScalePlusPct, Math.Min(souls, 50));
         }
         if (link.MainHandCrit is int linkedCrit)
         {
@@ -880,6 +881,7 @@ public static partial class Game
         hash.Add(MinionPhysicalFromHelmet(player, playerStats));
         hash.Add(MinionHeraldCount(player, playerStats));
         hash.Add(PresentMinionDevouredSoulsLocked(player, golem, now));
+        hash.Add(MinionSoulEaterAuraActiveLocked(golem, now));
         hash.Add(FreshMeatActive(golem, now));
         hash.Add(ExemplarAttackCriticals(player, golem, now));
         hash.Add(MinionHasOnslaught(golem, playerStats, now));

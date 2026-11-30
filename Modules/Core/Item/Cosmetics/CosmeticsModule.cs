@@ -326,6 +326,7 @@ public static class CosmeticsFeature
         if (key == 0) return;
         await Send(player, InstanceMicrotransactions.ExtraSlotUpdate(new(key, record.Id, record.MtxTypeHash, record.Qword, equip.Option)),
             $"0x0202 extra cosmetic slot key {key} = record {record.Id} (option {equip.Option})");
+        await GameEvents.RunCosmeticChanged(new(player, 0, record.Id, record.MtxTypeHash, equip.Option));
     }
 
     internal static async Task UnequipExtraCosmetic(Player player, uint key)
@@ -335,6 +336,7 @@ public static class CosmeticsFeature
         if (!removed) return;
         await Send(player, InstanceMicrotransactions.ExtraSlotRemove(key),
             $"0x0203 remove extra cosmetic slot key {key}");
+        await GameEvents.RunCosmeticChanged(new(player, 0, 0, 0));
     }
 
     internal static async Task SetSlotTier(Player player, (byte Slot, byte Tier) change)
@@ -351,6 +353,7 @@ public static class CosmeticsFeature
         await Send(player, InstanceMicrotransactions.WornSlotUpdate(new(change.Slot, record.Id, record.MtxTypeHash, record.Qword, tier)),
             $"0x01ff cosmetic slot {change.Slot} tier set to {tier}");
         await SendEquipment(player, ItemsOf(player), refreshCosmetics: false);
+        await GameEvents.RunCosmeticChanged(new(player, change.Slot, record.Id, record.MtxTypeHash, tier));
     }
 
     internal static async Task SetExtraTier(Player player, (uint Key, byte Tier) change)
@@ -372,6 +375,7 @@ public static class CosmeticsFeature
         if (updated is null) return;
         await Send(player, InstanceMicrotransactions.ExtraSlotUpdate(updated),
             $"0x0202 extra cosmetic slot key {change.Key} tier set to {updated.Option}");
+        await GameEvents.RunCosmeticChanged(new(player, 0, updated.Id, updated.MtxTypeHash, updated.Option));
     }
 
     internal static async Task QueryReclaim(Player player, uint recordId)
@@ -567,17 +571,24 @@ public static class CosmeticsFeature
         var morph = WornMorph(player);
         global::Game.SavedMannequin updated = new();
         HashSet<byte> changedSlots = [];
+        List<(byte Slot, CharacterSaves.SavedCosmetic? After)> slotChanges = [];
         ushort newPortalVariation = player.Character.CosmeticPortalVariation;
         Saves.Atomically(() =>
         {
+            changedSlots.Clear();
+            slotChanges.Clear();
             var charWorn = new Dictionary<byte, CharacterSaves.SavedCosmetic>(CharacterSaves.Cosmetics(character));
             var mannequin = global::Game.LoadMannequin(player, targetId);
             var manWorn = mannequin.Worn is null ? new Dictionary<byte, CharacterSaves.SavedCosmetic>() : new Dictionary<byte, CharacterSaves.SavedCosmetic>(mannequin.Worn);
             updated = global::Game.UpdateMannequin(player, targetId, m => m with { Worn = charWorn });
-            foreach (byte slot in charWorn.Keys.Union(manWorn.Keys))
+            foreach (byte slot in charWorn.Keys.Union(manWorn.Keys).Order())
             {
-                CharacterSaves.SetCosmetic(character, slot, manWorn.GetValueOrDefault(slot));
+                var before = charWorn.GetValueOrDefault(slot);
+                var after = manWorn.GetValueOrDefault(slot);
+                CharacterSaves.SetCosmetic(character, slot, after);
                 changedSlots.Add(slot);
+                if (!Equals(before, after))
+                    slotChanges.Add((slot, after));
             }
             if (changedSlots.Contains(InstanceMicrotransactions.PortalSlot))
             {
@@ -611,6 +622,20 @@ public static class CosmeticsFeature
             ushort frame = WornFrame(player);
             var told = await InstanceControl.CallAsync(new ControlRequest { Op = "set_portrait_frame", Ticket = player.Ticket, PortraitFrame = frame });
             if (!told.Ok) Console.WriteLine($"[gateway] {player.Connection.Remote} set_portrait_frame {frame}: {told.Error}");
+        }
+        foreach (var (slot, after) in slotChanges)
+        {
+            if (after is null)
+            {
+                await GameEvents.RunCosmeticChanged(new(player, slot, 0, 0, 0));
+            }
+            else
+            {
+                var resolved = LocalShopFeature.ResolveSaved(player, after);
+                uint recordId = resolved?.Id ?? after.Record;
+                uint hash = resolved?.MtxTypeHash ?? after.Hash ?? 0;
+                await GameEvents.RunCosmeticChanged(new(player, slot, recordId, hash, after.Option));
+            }
         }
     }
 

@@ -10,6 +10,7 @@ public static partial class Game
     {
         internal (uint Id, (int X, int Y) At)? ProxyActor { get; init; }
         internal bool AmbushExerted { get; init; }
+        internal WeaponHitTrigger[]? WeaponHitTriggers { get; init; }
     }
 
     static RetainedAreaAttack CaptureAreaAttack(Player player, ushort skillId, SupportedGem gem, AttackHand hand,
@@ -22,7 +23,11 @@ public static partial class Game
             SupportedCriticalMultiplier(player, skillId, weapon),
             SupportedCriticalChanceVsBlinded(player, skillId, release: false, swingCritical, extraIncrease: 0, extraBaseCrit: extraBaseCrit),
             SupportedCriticalChanceVsGround(player, skillId, release: false, swingCritical, extraIncrease: 0, extraBaseCrit: extraBaseCrit),
-            hitMore, ailmentMore, phase);
+            hitMore, ailmentMore, phase)
+        {
+            WeaponHitTriggers = CaptureWeaponHitTriggers(player, skillId, hand, weapon,
+                hand == AttackHand.Both ? OffhandWeaponFor(player) : null),
+        };
     }
 
     static RetainedAreaAttack CaptureExertedAreaAttack(Player player, ushort skillId, SupportedGem gem, AttackHand hand,

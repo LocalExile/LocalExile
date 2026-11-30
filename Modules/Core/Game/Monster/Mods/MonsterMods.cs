@@ -497,23 +497,23 @@ public static partial class Game
     /// <summary>Whether the monster blocks a hit of the player (Stalwart's / species monster_base_block_% for attacks,
     /// and species base_spell_block_% for spells). Rolled before anything of the hit happens: a blocked hit has no
     /// damage, impale, flinch or hit message. The skill's "reduced Enemy Block Chance" (Block Chance Reduction) applies
-    /// to both attack and spell block, and a blocked supported hit applies Overpowered.</summary>
+    /// to both attack and spell block, <see cref="Stat.GlobalReduceEnemyBlockPct"/> reduces attack block without
+    /// double-counting shared dictionaries, and a blocked supported hit applies Overpowered.</summary>
     public static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now = 0,
-        IReadOnlyDictionary<uint, int>? skill = null) => MonsterBlocks(m, random, spell, now, skill, attacker: null);
-
-    static bool MonsterBlocks(SpawnedMonster m, Random random, bool spell, double now,
-        IReadOnlyDictionary<uint, int>? skill, IReadOnlyDictionary<uint, int>? attacker)
+        IReadOnlyDictionary<uint, int>? skill = null, IReadOnlyDictionary<uint, int>? attacker = null)
     {
         int baseChance = spell ? m.Effects.SpellBlockChance : m.Effects.BlockChance;
         if (baseChance <= 0) return false;
-        int Skill(uint name) => skill is not null && name is var k ? skill.GetValueOrDefault(k) : 0;
+        static int Skill(IReadOnlyDictionary<uint, int>? skill, uint name) => skill?.GetValueOrDefault(name) ?? 0;
         if (!spell && ((attacker?.GetValueOrDefault(Stat.YourAttacksCannotBeBlocked) ?? 0) != 0
-            || Skill(Stat.YourAttacksCannotBeBlocked) != 0)) return false;
-        int chance = baseChance - Math.Max(0, Skill(Stat.SupportReduceEnemyBlockAndSpellBlockPct));
+            || Skill(skill, Stat.YourAttacksCannotBeBlocked) != 0)) return false;
+        long globalReduce = spell ? 0 : Math.Max(0L, (long)Skill(skill, Stat.GlobalReduceEnemyBlockPct)
+            + (!ReferenceEquals(skill, attacker) ? (attacker?.GetValueOrDefault(Stat.GlobalReduceEnemyBlockPct) ?? 0) : 0));
+        long chance = baseChance - Math.Max(0L, Skill(skill, Stat.SupportReduceEnemyBlockAndSpellBlockPct)) - globalReduce;
         if (m.OverpoweredUntil > now) chance -= m.OverpoweredPercent;
         if (chance <= 0 || random.Next(100) >= chance) return false;
-        if (Skill(Stat.ApplyOverpoweredOnEnemyBlockReducedBlockAndSpellBlockPct) is var overpowered and > 0
-            && Skill(Stat.SupportOverpoweredBaseDurationMs) is var duration and > 0)
+        if (Skill(skill, Stat.ApplyOverpoweredOnEnemyBlockReducedBlockAndSpellBlockPct) is var overpowered and > 0
+            && Skill(skill, Stat.SupportOverpoweredBaseDurationMs) is var duration and > 0)
         {
             m.OverpoweredPercent = overpowered;
             m.OverpoweredUntil = Math.Max(m.OverpoweredUntil, now + duration / 1000.0);

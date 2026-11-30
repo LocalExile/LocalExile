@@ -13,14 +13,46 @@ public static class DamageStats
 
     public static double ElementalMore(int percent) => Math.Max(0, 1 + percent / 100d);
 
+    public static double EssenceLowLifeMore(Func<uint, int> get) =>
+        get(Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife) is int bonus and not 0
+            && get(Stat.OnLowLife) != 0 ? Math.Max(0, 1 + bonus / 100d) : 1;
+
+    public static double EssenceSkillDotMore(DamageType type, Func<uint, int> get) =>
+        Math.Max(0, 1 + get(Stat.EssenceSupportDamageOverTimePlusPctFinal) / 100d)
+        * ((DamageTypes.HistoryOf(type) & DamageTypeHistory.Elemental) != 0
+            ? ElementalMore(get(Stat.EssenceSupportElementalDamagePlusPctFinal)) : 1)
+        * EssenceLowLifeMore(get);
+
+    /// <summary>Additive increased spell damage, including Iron Will's Strength bonus when active.</summary>
+    public static double SpellIncrease(Func<uint, int> get) =>
+        (double)get(Stat.SpellDamagePlusPct) + (get(Stat.StrongCasting) != 0 ? StrengthDamageBonus(get) : 0);
+
     // Arcane Might: transfer increased/reduced spell damage into the attack's increased bucket at the strongest grant's
     // ratio (ArcaneMight: the flag, the 150% keystone, the actor/skill ratios, the wand-only and retaliation-only ones),
     // retaining half-percent values; spell-only more multipliers and speed never enter this contribution.
     public static double SpellAttackIncrease(Func<uint, int> get, bool wieldingWand = false, bool retaliation = false) =>
         ArcaneMight.Increase(get, wieldingWand, retaliation);
 
+    public static double SpellAttackIncrease(Func<uint, int> get, bool wieldingWand, bool retaliation, bool includeIronWill) =>
+        ArcaneMight.Increase(get, wieldingWand, retaliation, includeIronWill);
+
     public static double SpellAttackIncrease(IReadOnlyDictionary<uint, int>? stats, bool wieldingWand = false,
         bool retaliation = false) => ArcaneMight.Increase(stats, wieldingWand, retaliation);
+
+    /// <summary>Strength's attack-damage contribution from Iron Grip and/or Iron Will (via Arcane Might),
+    /// excluding melee physical portions where Strength's inherent bonus already applies directly.</summary>
+    public static double AttackStrengthBonus(Func<uint, int> get, bool melee, bool projectile, bool physicalHistory,
+        bool wieldingWand = false, bool retaliation = false)
+    {
+        if (melee && physicalHistory) return 0;
+        double strength = StrengthDamageBonus(get);
+        if (strength == 0) return 0;
+        double ironWill = get(Stat.StrongCasting) != 0
+            ? strength * (ArcaneMight.RatioPercent(get, wieldingWand, retaliation) / 100.0) : 0;
+        double ironGrip = !melee && projectile && physicalHistory && get(Stat.KeystoneStrongBowman) != 0
+            ? strength : 0;
+        return Math.Max(ironWill, ironGrip);
+    }
 
     public static DamageRange IncreaseAttackRange(DamageRange range, double increased)
     {
@@ -47,16 +79,14 @@ public static class DamageStats
         + (melee ? get(Stat.MeleeDamagePlusPct) : 0)
         + (type == DamageType.Physical ? (double)get(Stat.PhysicalAttackDamagePlusPct)
             + (melee ? get(Stat.MeleePhysicalDamagePlusPct) : 0) : 0)
-        // Iron Grip: Strength's physical damage bonus also applies to projectile attacks.
-        + (!melee && projectile && type == DamageType.Physical && get(Stat.KeystoneStrongBowman) != 0
-            ? StrengthDamageBonus(get) : 0)
         + (area ? get(Stat.AreaDamagePlusPct) : 0) + (projectile ? get(Stat.ProjectileDamagePlusPct) : 0)
-        + SpellAttackIncrease(get, wieldingWand, retaliation);
+        + SpellAttackIncrease(get, wieldingWand, retaliation, includeIronWill: false)
+        + AttackStrengthBonus(get, melee, projectile, type == DamageType.Physical, wieldingWand, retaliation);
 
     /// <summary>Strength's damage bonus as PoB's actor.strDmgBonus does it: floor(Strength / 5), 0 with
     /// gain_no_inherent_bonus_from_strength.</summary>
     public static double StrengthDamageBonus(Func<uint, int> get) =>
-        get(Stat.GainNoInherentBonusFromStrength) != 0 ? 0 : get(Stat.Strength) / 5;
+        get(Stat.GainNoInherentBonusFromStrength) != 0 ? 0 : Math.Max(0, get(Stat.Strength)) / 5;
 
     /// <summary>"Attack skills have added lightning damage equal to % of maximum mana" (Stats.dat row 11881, client key
     /// 11882): PassiveSkills.dat graph id 22720, Whisperer "we know all", grants row 11881 with the value 6.</summary>

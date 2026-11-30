@@ -160,4 +160,84 @@ public sealed class ClientChannelTests
         Assert.Equal(1, rulesetHits);
         Assert.Equal(1, commandHits);
     }
+
+    [Fact]
+    public async Task Client_SendPacket_enforces_payload_cap_and_per_channel_handlers_release_on_mod_unload()
+    {
+        const string ownerA = "test-channel-owner-a";
+        const string ownerB = "test-channel-owner-b";
+        var layout = new AreaLayout(1, "1_1_1", 100, 100, 50, 50, (_, _) => true, []);
+        var player = new Player(layout, 1, 1)
+        {
+            Instance = new(),
+            Character = { Name = "CapOwn" + Guid.NewGuid().ToString("N") },
+        };
+        player.Connection.Session = new("127.0.0.1:41236", null!, new ConnectionCiphers(new byte[64], false));
+
+        List<byte[]> outbox = [];
+        player.Connection.Outbox = (bytes, _) => { outbox.Add(bytes); return Task.CompletedTask; };
+
+        var channel = Client.For(player);
+        int hitsA = 0, cmdA = 0, hitsB = 0, cmdB = 0;
+        var subRulesetA = channel.OnRuleset(ownerA, Client.DefaultRulesetId, _ => { hitsA++; return Task.FromResult(true); });
+        var subCmdA = channel.OnCommand(ownerA, _ => { cmdA++; return Task.FromResult(true); });
+        var subRulesetB = channel.OnRuleset(ownerB, 0xA2, _ => { hitsB++; return Task.FromResult(true); });
+        var subCmdB = channel.OnCommand(ownerB, line => { if (line == "/nm b") { cmdB++; return Task.FromResult(true); } return Task.FromResult(false); });
+
+        try
+        {
+            // Payload at exact cap succeeds; 1 byte over throws ArgumentOutOfRangeException without writing.
+            byte[] atCap = new byte[Client.MaxPacketPayloadLength];
+            await channel.SendPacket(0x02F0, atCap);
+            Assert.Single(outbox);
+            Assert.Equal(2 + Client.MaxPacketPayloadLength, outbox[0].Length);
+
+            byte[] overCap = new byte[Client.MaxPacketPayloadLength + 1];
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => channel.SendPacket(0x02F0, overCap));
+            Assert.Single(outbox);
+
+            // Owner-tracked per-channel subscriptions are counted by GameEventOwners.
+            Assert.Equal(2, GameEventOwners.Count(ownerA));
+            Assert.Equal(2, GameEventOwners.Count(ownerB));
+
+            Assert.True(await Client.DispatchRulesetAsync(player, RulesetAction(Client.DefaultRulesetId, [0x01])));
+            Assert.True(await Client.DispatchCommandAsync(player, "/nm a"));
+            Assert.Equal(1, hitsA);
+            Assert.Equal(1, cmdA);
+
+            // Unloading ownerA removes ownerA's per-channel handlers while player stays connected, leaving ownerB intact.
+            GameEventOwners.Release(ownerA, GameEventOwners.ModuleRank);
+            Assert.Equal(0, GameEventOwners.Count(ownerA));
+            Assert.Equal(2, GameEventOwners.Count(ownerB));
+            Assert.True(channel.Connected);
+
+            Assert.False(await Client.DispatchRulesetAsync(player, RulesetAction(Client.DefaultRulesetId, [0x02])));
+            Assert.False(await Client.DispatchCommandAsync(player, "/nm a"));
+            Assert.Equal(1, hitsA);
+            Assert.Equal(1, cmdA);
+
+            // ownerB still receives its handlers; double-disposing ownerA handles is a safe no-op.
+            subRulesetA.Dispose();
+            subRulesetA.Dispose();
+            subCmdA.Dispose();
+            Assert.True(await Client.DispatchRulesetAsync(player, RulesetAction(0xA2, [0x03])));
+            Assert.True(await Client.DispatchCommandAsync(player, "/nm b"));
+            Assert.Equal(1, hitsB);
+            Assert.Equal(1, cmdB);
+
+            // Disconnect releases ownerB cleanly and drops its GameEventOwners count to 0.
+            player.Closed = true;
+            Client.Release(player);
+            Assert.Equal(0, GameEventOwners.Count(ownerB));
+            subRulesetB.Dispose();
+            subCmdB.Dispose();
+        }
+        finally
+        {
+            player.Closed = true;
+            Client.Release(player);
+            GameEventOwners.Release(ownerA, GameEventOwners.ModuleRank);
+            GameEventOwners.Release(ownerB, GameEventOwners.ModuleRank);
+        }
+    }
 }
