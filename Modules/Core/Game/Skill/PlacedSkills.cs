@@ -1399,6 +1399,7 @@ public static partial class Game
             elementalSkill: IsElementalSkill(player, placed.Effect)).ForWeapon(offenseSnapshot?.WeaponLocal);
         bool attack = SkillsFor(player).IsAttack(placed.Effect);
         int burningMorePct = GolemStat(placed.Own, Stat.FlamethrowerTrapDamagePlusPctFinalVsBurningEnemies);
+        int morePerCurse = GolemStat(placed.Own, Stat.ActiveSkillHitDamagePlusPctFinalPerCurseOnTarget);
         int killingBlowImpale = placed.Own.GetValueOrDefault(Stat.ApplyEnemyImpaleDamageToNearbyEnemiesOnKillingBlowPctChance);
         var secondaryImpale = killingBlowImpale > 0
             ? WithRingImpaleDuration(ImpaleStats.FromSecondaryHit(playerStats, placed.Own), playerStats) : default;
@@ -1472,6 +1473,13 @@ public static partial class Game
                     ContactDamage(player, m, now, spider.Stats) with { AddedPhysical = addedPhysical });
             double targetMore = burningMorePct != 0 && BurningTarget(player, m, now)
                 ? Math.Max(0, 1 + burningMorePct / 100d) : 1;
+            if (morePerCurse != 0 && m.HasCurses)
+            {
+                int curses = 0;
+                foreach (var activeCurse in m.Curses.All.Values)
+                    if (now < activeCurse.Until) curses++;
+                targetMore *= Math.Max(0, 1 + morePerCurse * (long)curses / 100d);
+            }
             var rolled = WithConditionalSupportDamageLocked(player, placed.Own, !spell, m,
                 profile.Hit.Scale(hitMore).Roll(AreaRng(player), extraRolls), now);
             if (targetMore != 1) rolled = rolled.Scale(targetMore);
@@ -1730,18 +1738,18 @@ public static partial class Game
                                 (chained ??= new()).Enqueue(other);
                             }
                     }
-                    if (nearby && !skitter && !chainTriggered && !expired
-                        && PlayerStat(player, Stat.ApplyHexOnEnemyThatTriggersTraps) > 0
+                    var ownerStats = placed.Mine ? null : PlayerStatValues(player);
+                    if (nearby && !skitter && !chainTriggered && !expired && ownerStats is not null
+                        && ownerStats.GetValueOrDefault(Stat.ApplyHexOnEnemyThatTriggersTraps) > 0
                         && (trigger.Value ?? PlacedSpellTarget(player, placed.At, placed.TriggerRadius, now).Value) is { } enemy)
-                        ApplyTrapTriggerHexesLocked(player, enemy, now, PlayerStatValues(player));
+                        ApplyTrapTriggerHexesLocked(player, enemy, now, ownerStats);
                     if (placed.Mine && effect == SmokeMineEffect)
                         TriggerSmokeMine(player, PrepareInventionRelease(placed, now, bytes, out _, out _), now, bytes);
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);
                     else PlacedDamageLocked(player, placed, now, trigger, bytes);
                     PlacedChargesLocked(player, placed, nearby, now);
-                    if (!placed.Mine)
+                    if (ownerStats is not null)
                     {
-                        var ownerStats = PlayerStatValues(player);
                         if (nearby && ownerStats.GetValueOrDefault(Stat.GainXEsOnTrapTriggeredByAnEnemy) is > 0 and var shield
                             && ownerStats.GetValueOrDefault(Stat.CannotRecoverEnergyShield) == 0
                             && ownerStats.GetValueOrDefault(Stat.NoEnergyShieldRecovery) == 0)

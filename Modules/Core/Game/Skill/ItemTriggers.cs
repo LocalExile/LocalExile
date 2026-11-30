@@ -16,8 +16,9 @@ public static partial class Game
             if (skill.Gem == 0 || !CurseCatalog.Hex(skills.EffectId(skill.Effect))) continue;
             var gem = SupportedSkill(player, skill.Id);
             if (gem.RequirementsMet && gem.Stats.GetValueOrDefault(Stat.HexAppliedWhenTrapTriggers) > 0
-                && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1)
-                ApplyCurseLocked(player, enemy, skill.Id, now, aura: false, gem, playerStats);
+                && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1
+                && ActorSkillInstanceDisabled(player, skill.Effect, skill.Id) is null)
+                ApplyCurseLocked(player, enemy, skill.Id, now, aura: false, gem, playerStats, 0, 1, fromPlacement: true);
         }
     }
 
