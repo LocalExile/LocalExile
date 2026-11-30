@@ -454,6 +454,7 @@ public sealed class MercenaryCompanionCombatTests
         }
         finally
         {
+            Program.Outgoing = previousOutgoing;
             player.Closed = true;
             PlayerInventories.Forget(player.Character.Name!);
             module.Stop(ex => throw ex);
@@ -574,7 +575,6 @@ public sealed class MercenaryCompanionCombatTests
         }
         finally
         {
-            Program.Outgoing = previousOutgoing;
             player.Closed = true;
             PlayerInventories.Forget(player.Character.Name!);
             module.Stop(ex => throw ex);
