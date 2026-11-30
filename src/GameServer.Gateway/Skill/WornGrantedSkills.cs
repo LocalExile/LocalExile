@@ -25,6 +25,24 @@ public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool
 
     readonly Dictionary<ushort, Template[]> _byHash = Load(skills, mods, ruthless, folder, legacyGrantMods);
 
+    /// <summary>Adds linked native grants for items whose persisted modifier only names the first effect.
+    /// Each linked grant still uses its native level and source modifier. An explicitly present modifier wins.</summary>
+    public WornGrantedSkills(SkillCatalog skills, ModCatalog mods, IReadOnlyDictionary<string, string[]> linkedGrantMods,
+        bool ruthless = false, string folder = "data", IReadOnlyDictionary<string, string>? legacyGrantMods = null)
+        : this(skills, mods, ruthless, folder, legacyGrantMods)
+    {
+        foreach (var (id, linkedIds) in linkedGrantMods)
+        {
+            if (mods.ById(id) is not { } parent || !_byHash.TryGetValue(parent.Hash, out var originals)) continue;
+            var grants = new List<Template>(originals);
+            foreach (string linkedId in linkedIds)
+                if (mods.ById(linkedId) is { } linked && _byHash.TryGetValue(linked.Hash, out var templates))
+                    foreach (var template in templates)
+                        grants.Add(template with { PreferredMod = linked.Hash });
+            _byHash[parent.Hash] = [.. grants];
+        }
+    }
+
     /// <summary>
     /// Every active and support grant on these equipped hosts, in equipment then mod order. The caller decides which
     /// sources are active and executable; keeping all of them here preserves their identities while an item is inactive.

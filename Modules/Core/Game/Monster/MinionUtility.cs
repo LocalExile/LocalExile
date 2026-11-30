@@ -215,7 +215,10 @@ static partial class Game
         all.RemoveAll(o => o.Effect == effect || now >= o.Until);
         int limit = GolemStat(playerStats, Stat.AllowMultipleOfferings) != 0 ? 3 : GolemStat(playerStats, Stat.Allow2Offerings) != 0 ? 2 : 1;
         while (all.Count >= limit) all.RemoveAt(0);
-        all.Add(new(effect, now + duration, buff, source, stats, baseStats, increase));
+        all.Add(new(effect, now + duration, buff, source, stats, baseStats, increase)
+        {
+            AlsoAffectsOwner = GolemStat(gem.Stats, Stat.OfferingsAlsoBuffYou) != 0,
+        });
         MinionUtilityTick(player, now);
         if (selfCast && GolemStat(gem.Stats, Stat.SupportTriggerGreatAvalancheOnOfferingChancePct) > 0)
             TriggerHivebornLocked(player, gem, centre, now);
@@ -277,22 +280,24 @@ static partial class Game
         var state = player.Summons;
         if (state.Offerings.Count == 0 && state.PlayerOfferingBuffs.Count == 0 && state.PlayerOfferingStats.Count == 0) return;
         var playerStats = stats();
-        var active = GolemStat(playerStats, Stat.OfferingsAlsoBuffYou) != 0 ? state.Offerings.ToArray() : [];
+        bool allAffectOwner = GolemStat(playerStats, Stat.OfferingsAlsoBuffYou) != 0;
+        bool AffectsOwner(SummonedMinions.Offering offering) => allAffectOwner || offering.AlsoAffectsOwner;
         foreach (var (row, sent) in state.PlayerOfferingBuffs.ToArray())
-            if (!active.Any(o => ReferenceEquals(o, sent.Offering)))
+            if (!AffectsOwner(sent.Offering) || !state.Offerings.Contains(sent.Offering))
             {
                 player.Area.Buffs.Clear(player.Id, row, player.Id);
                 state.PlayerOfferingBuffs.Remove(row);
             }
-        foreach (var offering in active)
-            if (!state.PlayerOfferingBuffs.ContainsKey(offering.Buff))
+        foreach (var offering in state.Offerings)
+            if (AffectsOwner(offering) && !state.PlayerOfferingBuffs.ContainsKey(offering.Buff))
             {
                 state.PlayerOfferingBuffs[offering.Buff] = (offering, 1);
                 player.Area.Buffs.Set(player.Id, new(offering.Buff, player.Id, offering.Source, U68: Buff.Seconds(offering.Until - now)));
             }
         Dictionary<uint, int> next = [];
-        foreach (var offering in active)
+        foreach (var offering in state.Offerings)
         {
+            if (!AffectsOwner(offering)) continue;
             double scale = Math.Max(0, 1 + (offering.EffectIncrease + GolemStat(playerStats, Stat.SelfOfferingEffectPlusPct)) / 100d);
             foreach (var (name, value) in offering.BaseStats)
             {

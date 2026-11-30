@@ -29,6 +29,7 @@ public static partial class Game
     {
         // Loads the relic trigger's tables now, so that no step or hit loads them in the area's frame.
         _ = RelicTriggerOf(player);
+        ReconcileQueensHungerLocked(player);
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, updates), async player =>
         {
             try
