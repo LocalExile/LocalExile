@@ -327,6 +327,7 @@ public static partial class Game
                 hitStats.GetValueOrDefault(Stat.CurseOnHitPctTemporalChains), random);
             ItemCursesOnHitLocked(player, target, hitStats, now, ownHit);
         }
+        if (ownHit) ApplySocketedHitHexesLocked(player, target, now, hitStats, random);
         bool markOnHit = ownHit && !spell && target.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
         bool mayHextouch = sourceSkill != 0
             && (sourceStats is null || GolemStat(sourceStats, Stat.ApplyLinkedCursesOnHitPct) > 0);

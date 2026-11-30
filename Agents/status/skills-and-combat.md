@@ -22,6 +22,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The mirage repeats the attack under the shared trigger cooldown.
 - The Eternal Apple triggers one warcry from its own sockets when Endurance Charges are lost, with a shared trigger
   delay and each warcry's own cooldown.
+- Mark of Submission applies its socketed Hex to the enemy hit by the wearer.
 - Olroth's Volatile Runes triggers Ward Shatter from Ward available before the hit. Enervation slows hit monsters
   and stops their Life and Energy Shield recovery until it expires.
 - Velka's Tide Caller triggers Surging Torrent from elemental spell casts, with a delayed cold hit and Brine Ground.
