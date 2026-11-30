@@ -48,11 +48,13 @@ public static partial class Game
             // Each part through armour and the rest, kept as the damage taken the ailments and recoup read.
             var ailmentTaken = DamagePacket.Empty;
             int physicalDealt = 0, chaosDealt = 0, dealt = 0;
+            double hitMore = InfusedChannellingHitFactor(player, now);
             foreach (var (part, range) in mitigated.Components)
             {
                 if (immune.Contains(part)) continue;
                 int value = TakenAfterResistance(player, part, (int)Math.Round(range.Min), armour.EffectiveArmour, stats,
-                    attack: !spell, ranged: ranged && !spell, spell: spell);
+                    attack: !spell, ranged: ranged && !spell, spell: spell, additionalIncreased: 0,
+                    hitMore: hitMore);
                 // A blocked hit deals only its share ("You take X% of Damage from Blocked Hits", 0 by default).
                 if (blocked) value = (int)Math.Round(value * PlayerDamageTaken.BlockedPct(part, stats.GetValueOrDefault) / 100.0);
                 if (suppressed) value = DamageModel.Suppress(value, suppression.Effect);
@@ -79,8 +81,8 @@ public static partial class Game
             if (shifted[DamageType.Physical].Min > 0 || type == DamageType.Physical)
                 PreventedDamageOf(player).Add(now, shifted[DamageType.Physical].Min - physicalDealt);
             uint lifeBefore = player.PlayerLife;
-            int lifeDamage = DamagePlayerHitTyped(player, physicalDealt, Math.Max(0, dealt - physicalDealt - chaosDealt), chaosDealt,
-                now, stats, recouped);
+            int lifeDamage = DamagePlayerHitFrom(player, physicalDealt, Math.Max(0, dealt - physicalDealt - chaosDealt), chaosDealt,
+                now, stats, recouped, attacker: 0, enemyHit: true);
             player.PlayerLife = (uint)Math.Max(0, (long)lifeBefore - lifeDamage);
             TrimLeechLocked(player);
             RecordIncomingHitLocked(player, now, spell, blocked, suppressed, lifeDamage, dealt > 0, attack: !spell);

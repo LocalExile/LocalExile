@@ -231,6 +231,7 @@ public static partial class Game
         double duration = seconds / Math.Max(0.01, monster.RecipientDebuffRate);
         var cb = MonsterCorruptedBloods.GetValue(monster, static _ => new());
         cb.Settle(now);
+        dps *= RavenousDealtFactor(player, monster);
         var stack = new CorruptedBloodStack(dps, new(now, loot));
         for (int i = 0; i < count; i++)
         {

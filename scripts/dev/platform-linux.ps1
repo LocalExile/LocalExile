@@ -55,7 +55,8 @@ function Get-LinuxProcesses {
         }
         [pscustomobject]@{
             ProcessId = [int]$id; ParentProcessId = [int]$fields[1]; Name = $name; ExecutablePath = $path
-            CommandLine = $arguments -join ' '; CreationDate = $boot.AddSeconds([long]$fields[19] / 100).LocalDateTime
+            CommandLine = $arguments -join ' '; ArgumentList = $arguments
+            CreationDate = $boot.AddSeconds([long]$fields[19] / 100).LocalDateTime
         }
     }
 }

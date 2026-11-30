@@ -79,6 +79,7 @@ public static class PanelStats
         new(Stat.VirtualTotalSpellChanceToPoisonOnHitPct, [Stat.BaseChanceToPoisonOnHitPct, Stat.SpellsChanceToPoisonOnHitPct]),
         new(Stat.VirtualTotalSecondaryChanceToPoisonOnHitPct, [Stat.BaseChanceToPoisonOnHitPct]),
         new(Stat.VirtualTotalSpellImpaleOnHitPctChance, [Stat.SpellsImpaleOnHitPctChance, Stat.ImpaleOnHitPctChance]),
+        new(Stat.VirtualImpaleDebuffEffectPlusPct, [Stat.ImpaleDebuffEffectPlusPct]),
         new(Stat.ReduceEnemyFireResistancePct, [Stat.BaseReduceEnemyFireResistancePct, ElementalPenetration, PenetrateElemental]),
         new(Stat.ReduceEnemyColdResistancePct, [Stat.BaseReduceEnemyColdResistancePct, ElementalPenetration, PenetrateElemental]),
         new(Stat.ReduceEnemyLightningResistancePct, [Stat.BaseReduceEnemyLightningResistancePct, ElementalPenetration, PenetrateElemental]),
@@ -374,9 +375,17 @@ public static class PanelStats
         Total(GlobalFlaskDurationSources, get, Math.Clamp(playerLevel, 1, Progression.MaxLevel));
 
     // Sum one raw snapshot. The level is the player level supplied by the caller, never a native stat/gem level.
-    static long Total(IEnumerable<Src>? sources, Func<uint, int>? get, int playerLevel) =>
-        get is null || sources is null ? 0 : sources.Sum(s =>
-            (long)get(s.Name) * s.Mul * (s.PerPlayerLevel ? playerLevel : 1) / s.Div);
+    static long Total(Src[]? sources, Func<uint, int>? get, int playerLevel)
+    {
+        if (get is null || sources is null) return 0;
+        long total = 0;
+        for (int i = 0; i < sources.Length; i++)
+        {
+            var s = sources[i];
+            total += (long)get(s.Name) * s.Mul * (s.PerPlayerLevel ? playerLevel : 1) / s.Div;
+        }
+        return total;
+    }
 
     /// <summary>
     /// The Offence tab's per-hand damage rows (issue #75): the hit the server actually swings with, per damage type and

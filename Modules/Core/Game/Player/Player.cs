@@ -293,6 +293,7 @@ public static partial class Game
         ClearRageOnDeath(player);
         ClearGhorrHunger(player);
         ClearPactConditionsOnDeath(player);
+        using (ProjectileMutation(player, advance: false)) ClearRavenousLocked(player);
         player.Area.Buffs.Clear(player.Id, LuckyArcBuffRow, player.Id);
         if (player.ProjectileRuntime is ProjectileSession projectiles)
         {
@@ -506,15 +507,12 @@ public static partial class Game
     public static uint ManaCost(StatCatalog stats, SkillCatalog skills, int effect, int level, int quality) =>
         Stat.ManaCost is var k ? (uint)skills.EffectStats(effect, level, quality).Where(kv => kv.Item1 == k).Select(kv => kv.Item2).FirstOrDefault() : 0;
 
-    static bool SkillCostLocked(Player player, ushort skillId, IReadOnlyDictionary<uint, int> own, out uint cost, out int life,
-        out uint es, out uint fromEs, out IReadOnlyDictionary<uint, int> playerStats, int costPercent = 100) =>
-        SkillCostLocked(player, skillId, own, out cost, out life, out es, out fromEs, out _, out playerStats, costPercent);
-
     // What a use of the skill costs now (PayMana's rules), and whether the player can pay it. Called in the area's frame.
     // cost is the whole Mana cost; fromEs the part of it Eldritch Battery pays from Energy Shield ("Spend Energy Shield
     // before Mana for Skill Mana Costs"), after the skill's own Energy Shield cost (es).
-    static bool SkillCostLocked(Player player, ushort skillId, IReadOnlyDictionary<uint, int> own, out uint cost, out int life,
-        out uint es, out uint fromEs, out int rage, out IReadOnlyDictionary<uint, int> playerStats, int costPercent = 100)
+    static bool SkillCostLocked(Player player, ushort skillId, SupportedGem supported, out uint cost, out int life,
+        out uint es, out uint fromEs, out int rage, out IReadOnlyDictionary<uint, int> playerStats, int costPercent = 100,
+        double channelSeconds = 0)
     {
         if (!MayPaySkillCost(player))
         {
@@ -524,8 +522,10 @@ public static partial class Game
             return false;
         }
         playerStats = SupportedStats(player, skillId);
-        return SkillCostLocked(player, SupportedSkill(player, skillId).Effect, own, playerStats, out cost, out life,
-            out es, out fromEs, out rage, costPercent);
+        int focusedPercent = channelSeconds < 1 ? 100 : FocusedChannelCostPercent(channelSeconds,
+            supported.Stats.GetValueOrDefault(Stat.SupportFocusChannelCostPlusPctFinalPerSecondChannellingUpTo100Pct));
+        return SkillCostLocked(player, supported.Effect, supported.Stats, playerStats, out cost, out life,
+            out es, out fromEs, out rage, costPercent, focusedPercent);
     }
 
     static bool MayPaySkillCost(Player player) => (CombatLifetime is null || CurrentGameRules)
@@ -533,7 +533,7 @@ public static partial class Game
 
     static bool SkillCostLocked(Player player, int effect, IReadOnlyDictionary<uint, int> own,
         IReadOnlyDictionary<uint, int> playerStats, out uint cost, out int life, out uint es, out uint fromEs,
-        out int rage, int costPercent = 100)
+        out int rage, int costPercent = 100, int focusedPercent = 100)
     {
         cost = 0;
         life = 0;
@@ -547,6 +547,13 @@ public static partial class Game
         bool channelled = skills.IsChannelled(effect);
         cost = (uint)Math.Max(0, Read(Stat.ManaCost));
         int Own(uint key) => own.GetValueOrDefault(key);
+        // The merged base includes percentage-of-pool costs and gem support multipliers. Focused scales this
+        // payment before flat total-cost reductions; use the normal cached cost for every unmodified payment.
+        if (focusedPercent != 100 && Own(Stat.NoManaCost) == 0
+            && (playerStats.TryGetValue(Stat.BaseManaCost, out int focusBase) || own.TryGetValue(Stat.ManaCost, out focusBase)))
+            cost = (uint)ManaRecoveryRules.Cost(focusBase, Read, channelled,
+                ScopedManaCostMore(player, SkillCostMore(player, own), skills.HasType(effect, "Lightning"), Read),
+                applyManaEfficiency: true, focusedPercent);
         int nativeLife = Math.Max(0, Read(Stat.LifeCost));
         int convertedLife = 0;
         int petrifiedLife = 0;
@@ -572,9 +579,10 @@ public static partial class Game
                 && (own.TryGetValue(Stat.ManaCost, out int baseMana)
                     || (Own(Stat.BaseManaCostPct) > 0 && (baseMana = Read(Stat.BaseManaCost)) > 0)))
             {
+                if (focusedPercent != 100) baseMana = playerStats.GetValueOrDefault(Stat.BaseManaCost, baseMana);
                 (int remainingMana, lifeBasis, convertedLife) = ManaRecoveryRules.SplitCostToLife(
                     baseMana, Read, channelled,
-                    ScopedManaCostMore(player, SkillCostMore(player, own), skills.HasType(effect, "Lightning"), Read), split);
+                    ScopedManaCostMore(player, SkillCostMore(player, own), skills.HasType(effect, "Lightning"), Read), split, focusedPercent);
                 cost = (uint)remainingMana;
             }
             else
@@ -588,7 +596,7 @@ public static partial class Game
                         unsplitBase = Read(Stat.BaseManaCost);
                     lifeBasis = ManaRecoveryRules.Cost(unsplitBase, Read, channelled,
                         ScopedManaCostMore(player, SkillCostMore(player, own), skills.HasType(effect, "Lightning"), Read),
-                        applyManaEfficiency: false);
+                        applyManaEfficiency: false, focusedPercent);
                 }
             }
             petrifiedLife = PetrifiedBlood.LifeCost(player, lifeBasis);
@@ -596,6 +604,8 @@ public static partial class Game
         if (nativeLife > 0 && BloodCharges.Uses(Own))
             nativeLife = (int)Math.Min(int.MaxValue, Math.Round(nativeLife
                 * BloodCharges.More(Own(BloodCharges.CostPerCharge), player.BloodCharges)));
+        if (focusedPercent != 100)
+            nativeLife = ActorScale.Saturate((long)nativeLife * focusedPercent / 100);
         life = (int)Math.Min(int.MaxValue, (long)nativeLife + convertedLife + petrifiedLife);
         if (life > 0 && Read(Stat.SkillLifeCostPlusPctFinalWhileOnLowLife) is var lowLifeCost and not 0
             && CriticalOnLowLife(player, playerStats))
@@ -603,6 +613,11 @@ public static partial class Game
         if (cost > 0 && NoManaCostFor(player, Read(Stat.NoManaCost))) cost = 0;
         es = (uint)Math.Max(0, Read(Stat.EsCost));
         rage = ChainbreakerRageCost(Read);
+        if (focusedPercent != 100)
+        {
+            es = (uint)((long)es * focusedPercent / 100);
+            rage = (int)((long)rage * focusedPercent / 100);
+        }
         if (costPercent != 100)
         {
             cost = (uint)((long)cost * costPercent / 100);
@@ -623,8 +638,8 @@ public static partial class Game
     // bypass charge, or moves the player (TryBeginCooldownUseCore), so a refused payment leaves them as they were.
     public static bool CanPaySkillCost(Player player, ushort skillId)
     {
-        var own = SupportedSkill(player, skillId).Stats;
-        return SkillCostLocked(player, skillId, own, out _, out _, out _, out _, out _, out _);
+        var supported = SupportedSkill(player, skillId);
+        return SkillCostLocked(player, skillId, supported, out _, out _, out _, out _, out _, out _);
     }
 
     // A gem skill's mana cost at the gem's level (its mana_cost stat), paid when the cast starts, plus Petrified
@@ -637,13 +652,17 @@ public static partial class Game
         PayMana(player, skillId, out cost, out lifeCost, 100);
 
     internal static bool PayMana(Player player, ushort skillId, out uint cost, out uint lifeCost, int costPercent,
-        bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false)
+        bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false) =>
+        PayMana(player, skillId, out cost, out lifeCost, costPercent, 0, useSpell, cooldownBypass, triggered);
+
+    static bool PayMana(Player player, ushort skillId, out uint cost, out uint lifeCost, int costPercent,
+        double channelSeconds, bool useSpell = true, ChargeType? cooldownBypass = null, bool triggered = false)
     {
         var supported = SupportedSkill(player, skillId);
         var own = supported.Stats;
         lifeCost = 0;
-        if (!SkillCostLocked(player, skillId, own, out uint manaCost, out int life, out uint es, out uint fromEs,
-                out int rage, out var playerStats, costPercent))
+        if (!SkillCostLocked(player, skillId, supported, out uint manaCost, out int life, out uint es, out uint fromEs,
+                out int rage, out var playerStats, costPercent, channelSeconds))
         {
             cost = 0;
             return false;

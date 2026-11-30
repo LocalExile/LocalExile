@@ -44,12 +44,12 @@ public static partial class Game
         if (m.Dead || m.Life == 0) return;
         if (g.Definition.Kind == VolatileAnomalyFamily)
         {
-            VolatileAnomalyStepLocked(player, g, now);
+            if (AfflictedSpecialMinionSurvives(player, g, now)) VolatileAnomalyStepLocked(player, g, now);
             return;
         }
         if (g.Definition.Kind == "DoedresEffigy")
         {
-            EffigyHexesTickLocked(player, g, now);
+            if (AfflictedSpecialMinionSurvives(player, g, now)) EffigyHexesTickLocked(player, g, now);
             return;
         }
         if (SpectreGroundHex(g.Definition.Kind) is { } hex)
@@ -901,7 +901,7 @@ public static partial class Game
                 ? player.Pools.Accuracy
                 : g.Monster.Mods.Effects.Accuracy((Monsters.BaseAccuracy(g.Monster.Level) ?? 0)
                     + g.Monster.Mods.Effects[Stat.AccuracyRating]);
-            int evasion = UnderBlind(player, id, target.Mods.Effects.Evasion(Monsters.BaseEvasion(target.Level) ?? 0));
+            int evasion = UnderBlind(player, id, target.Effects.Evasion(Monsters.BaseEvasion(target.Level) ?? 0));
             if (!DamageModel.Hits(DamageModel.AccuracyHitChance(evasion, accuracy), AreaRng(player).Next(100))) return false;
         }
         var effects = g.Monster.Mods.Effects;
@@ -1003,8 +1003,8 @@ public static partial class Game
         };
         int chaosDamage = MonsterHitChaosDamage(target, mitigated, a.Attack.Spell, now, damage, projectileTaken, ignorePhysical);
         bool physicalAttack = !a.Attack.Spell && !a.Attack.Secondary && rolled[DamageType.Physical].Min > 0;
-        var settings = physicalAttack ? WeaponImpaleSettings(effects.Stats, Stats, attack: true, a.Stats, g.Weapon) : default;
-        ImpaleContact? impale = settings.Chance > 0 || target.Impale.Stacks > 0
+        var settings = physicalAttack ? WeaponImpaleRules(effects.Stats, Stats, attack: true, a.Stats, g.Weapon) : default;
+        ImpaleContact? impale = settings.Base.Chance > 0 || target.Impale.Stacks > 0
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, settings, random) : null;
         if (ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: null, playerStats: null,
             allyAt: from, cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale) is not { } hit) return false;

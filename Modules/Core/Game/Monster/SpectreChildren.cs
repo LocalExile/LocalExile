@@ -47,16 +47,21 @@ public static partial class Game
             PendingSpectreChildren.GetOrCreateValue(player).Enqueue(new(parent, plan, action.Aim));
     }
 
-    static async Task SpectreChildrenTick(Player player)
+    static Task SpectreChildrenTick(Player player)
     {
-        if (!PendingSpectreChildren.TryGetValue(player, out var queue)) return;
+        if (!PendingSpectreChildren.TryGetValue(player, out var queue)) return Task.CompletedTask;
         SpectreChildSummon[] pending;
         using (ProjectileMutation(player, advance: false))
         {
-            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || queue.Count == 0) return;
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || queue.Count == 0) return Task.CompletedTask;
             pending = [.. queue];
             queue.Clear();
         }
+        return SummonSpectreChildren(player, pending);
+    }
+
+    static async Task SummonSpectreChildren(Player player, SpectreChildSummon[] pending)
+    {
         foreach (var request in pending)
         {
             var (parent, plan, aim) = request;
