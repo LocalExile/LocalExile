@@ -259,16 +259,9 @@ public static partial class Game
         if (count == 2)
         {
             if (await WaitUntil(placedAt))
-            {
-                // One totem per spot, never past the skill's limit: a use that may only keep one totem places one.
-                int placed = Math.Min(2, TotemLimit(player, skillId));
-                if (placed == 2)
-                    // One call for both spots, so the send gate runs once for the whole use.
-                    await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null,
-                        count: 2, spots: TotemSpots(from, at, 2, variety.ObjectSize));
-                else if (placed == 1)
-                    await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null, count: 1);
-            }
+                // One call for both spots, so the send gate runs once and re-checks the limit for the whole use.
+                await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null,
+                    count: 2, spots: TotemSpots(from, at, 2, variety.ObjectSize));
             return;
         }
         bool twoStage = seconds > 0
@@ -613,11 +606,12 @@ public static partial class Game
                 objectStats.Add((Stat.ActionSpeedCannotBeReducedBelowBase, 1));
             if (TotemCannotBeStunned(stats))
                 objectStats.Add((Stat.BaseCannotBeStunned, 1));
-            for (int i = 0; i < Math.Min(count, limit); i++)
+            int toPlace = Math.Min(count, limit);
+            for (int i = 0; i < toPlace; i++)
             {
                 uint objectId = player.TakeObjectId();
-                // A caller-supplied spot per totem; otherwise every totem starts at the aimed point.
-                place = spots is { Count: var n } && i < n
+                // A caller-supplied spot per totem when placing multiple; a single totem starts at the aimed point.
+                place = toPlace > 1 && spots is { Count: var n } && i < n
                     ? (Math.Clamp(spots[i].X, 0, Math.Max(0, player.Layout.GridW - 1)),
                         Math.Clamp(spots[i].Y, 0, Math.Max(0, player.Layout.GridH - 1)))
                     : requested;

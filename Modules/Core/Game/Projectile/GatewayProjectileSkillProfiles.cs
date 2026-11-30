@@ -44,9 +44,9 @@ public static class GatewayProjectileSkillProfiles
     internal static bool IsSpectralThrowTrap(string? effect) => effect == "SpectralThrowAltY";
     // Only the versions that have the extra-targets area: the base skill, its AltY variant, the
     // Royale effect and the Vaal skill all carry the Area type and grant the extra-targets stat.
-    // isVariantOf is intentionally not consulted: it would also match the AltX variant, which
+    // SkillCatalog.IsVariantOf is intentionally not consulted: it would also match AltX, which
     // has neither the Area type nor the stat.
-    public static bool IsLightningArrow(string effect, Func<string, bool>? isVariantOf = null) =>
+    public static bool IsLightningArrow(string effect) =>
         effect is "LightningArrow" or "LightningArrowAltY" or "LightningArrowRoyale" or "VaalLightningArrow";
     internal static bool IsIceShot(string? effect) => effect is "IceShot" or "IceShotAltX" or "IceShotAltY" or "IceShotRoyale" or "VaalIceShot";
     internal static bool IsShatteringSteel(string? effect) => effect is "ShatteringSteel" or "ShatteringSteelAltX" or "ShatteringSteelRoyale";
@@ -145,7 +145,7 @@ public static class GatewayProjectileSkillProfiles
                 Lobbed = true, DirectDamage = false, GroundBounceDistance = RollingMagmaBounceCells,
                 EndArea = new("rolling-magma", 0), EndAreaReasons = new HashSet<ProjectileEndReason> { ProjectileEndReason.Landing }
             };
-        else if (IsLightningArrow(effect, isVariantOf) && get(Stat.LightningArrowMaximumNumberOfExtraTargets) is > 0 and var extra)
+        else if (IsLightningArrow(effect) && get(Stat.LightningArrowMaximumNumberOfExtraTargets) is > 0 and var extra)
             p = p with
             {
                 ContactTargets = new("lightning-arrow-targets", extra, 18)
@@ -303,10 +303,8 @@ public static class GatewayProjectileSkillProfiles
         if (Game.IsCreepingFrost(effect) && get(Stat.ModifiersToProjectileCountDoNotApply) != 0)
             p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
         // Its chains bounce on the ground instead of seeking another monster.
-        if (effect is "RollingMagma" or "RollingMagmaAltX" or "RollingMagmaAltY" or "RollingMagmaRoyale")
+        if (IsRollingMagma(effect, isVariantOf))
             p = p with { GroundChains = p.Chain, Chain = 0 };
-        // Projectile speed already includes this stat: ProjectileSpeed.CellsPerSecond applies it
-        // before Resolve, so applying it here squared it.
         if (effect == "HolyFlameTotemAltX" && get(Stat.ModifiersToProjectileCountDoNotApply) != 0)
             p = p with { Count = Math.Max(1, get(Stat.BaseNumberOfProjectiles)) };
         // Spectral Throw pierces every enemy and flies back to the thrower, hitting again on the way back.
@@ -511,7 +509,7 @@ public static class GatewayProjectileSkillProfiles
             var area = contact with { Radius = blast, Offset = placement, MinimumOffset = placement };
             return p with { ContactArea = area, EndArea = area };
         }
-        if (IsLightningArrow(effect, isVariantOf) && p.ContactTargets is { } targets)
+        if (IsLightningArrow(effect) && p.ContactTargets is { } targets)
             return p with { ContactTargets = targets with
                 { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 18), get, spell) } };
         if (effect == Game.SpectrumHitEffect && p.ContactArea is { } spectrum)
