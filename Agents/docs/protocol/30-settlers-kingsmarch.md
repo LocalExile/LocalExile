@@ -5,7 +5,7 @@ Code: `src/GameServer.Core/Protocol/Instance/InstanceVillage.cs`, `src/GameServe
 
 ## 1. Ruleset Channel & OpenScreen (`0x001f`, `0x001e`, `0x007b`)
 
-- **S→C `0x001f` (AttachRuleset):** `u16be 0x001f, u8 0x9b, u32be 0`. Sent before `0x0021` in Kingsmarch, Karui Shores (`2_11_endgame_town`), and hideouts so town panels attach natively.
+- **S→C `0x001f` (AttachRuleset):** `u16be 0x001f, u8 0x9b, u32be 0`. Not sent: the `0x1d` header lists row `0x9b` in Kingsmarch, Karui Shores (`2_11_endgame_town`), and hideouts so town panels attach natively.
 - **S→C `0x001e` (RulesetEvent, reader `0x1421a44a0`):** `u16be 0x001e, u32be entityId, u16be byteLen, utf8[byteLen]`. `ClientVillage::OnRulesetEvent` (`0x14176a8e0`) handles `village_imgui`, `reroll_recruits`, `super_reroll_recruits`, `check_reward_icon_visibility`, and `npc_notification_triggered`.
 - **S→C `0x007b` (OpenScreen, screen table `0x142fcd700` / `0x14216bb74`):**
 

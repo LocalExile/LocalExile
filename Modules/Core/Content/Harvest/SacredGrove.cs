@@ -129,7 +129,7 @@ public static class SacredGrove
     public static bool IsActivePause(Player player) =>
         player.Instance is { } instance && Areas.TryGetValue(instance, out var area) && area.Running;
     static readonly RuleTable<Player, HashSet<uint>> Presented = new();
-    // Rulesets "HarvestRules" (row 105): the client's Harvest ruleset, created by S→C 0x1f.
+    // Rulesets "HarvestRules" (row 105): the client's Harvest ruleset, listed in the area header (0x1d).
     static byte? HarvestRules;
     static string Refusal = "You cannot perform that action while a Harvest encounter is in progress.";
 
@@ -321,21 +321,12 @@ public static class SacredGrove
 
     static void Keep(Player player, Grove grove) => player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(grove);
 
-    /// <summary>The instance's grove plan, decided before the header (0x1d) and remembered on the instance.</summary>
-    const string PlanKey = "Harvest.HasGrove";
-
     /// <summary>Whether this instance has a grove: the prepared layout carries a HarvestEncounter (or memory-line)
     /// record, or the whole area is the Overgrown Grove, and the area runs on a map run. The same guard <see cref="Load"/>
-    /// uses, decided once so the header (0x1d) and Enter read the same answer. Call under no gate.</summary>
-    public static bool HasGrove(Player player)
-    {
-        if (player.Instance is not { } instance) return false;
-        if (instance.ContentState.TryGetValue(PlanKey, out var text) && bool.TryParse(text, out bool planned)) return planned;
-        bool has = player.Layout.Level is { } level && (GroveRecords(level).Any() || WholeArea(player, level))
-            && MapRunOf(player) is not null;
-        instance.ContentState[PlanKey] = has.ToString();
-        return has;
-    }
+    /// uses, so the header (0x1d) and Enter read the same answer.</summary>
+    static bool HasGrove(Player player) =>
+        player.Instance is not null && player.Layout.Level is { } level && (GroveRecords(level).Any() || WholeArea(player, level))
+        && MapRunOf(player) is not null;
 
     /// <summary>The header's (0x1d) answer for this player: row 105 when the instance has a grove, else no opinion.</summary>
     public static (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player) =>

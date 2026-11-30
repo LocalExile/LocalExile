@@ -7,7 +7,7 @@ namespace GameServer.Modules.Settlers.Town;
 
 /// <summary>
 /// Karui Shores intro, Act 11 Settlers quests (<c>Quest</c> 196 <c>settlers_tutorial</c> and 197 <c>settlers_mining</c>),
-/// Johan &amp; Faustus Hideout invitations, and <c>0x001f</c> (<c>0x9b</c>) ruleset attachment + village sync
+/// Johan &amp; Faustus Hideout invitations, and the <c>0x1d</c> header's <c>VillageRules</c> (<c>0x9b</c>) + village sync
 /// across Kingsmarch, Karui Shores, and Hideouts.
 /// </summary>
 public static class KaruiShoresIntro

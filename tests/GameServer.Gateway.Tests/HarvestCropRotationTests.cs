@@ -384,9 +384,10 @@ public sealed class HarvestCropRotationTests
         var instance = new InstanceState();
         instance.OpenedWith(new("CropOwner", new(layout.Hash, layout.Id, "Strand", 16) { Level = 83 }, new MapMods(new Dictionary<uint, int>())));
 
-        // Entering an idle grove sends AddRuleset followed by mode 0 snapshot with inProgress=0.
+        // Entering an idle grove sends the mode 0 snapshot with inProgress=0; the area header lists the ruleset.
         await using var enterWire = new CaptureWire();
         var player = NewConn(layout, instance, seed: 7, enterWire);
+        Assert.Equal(InstanceHarvest.HarvestRulesetRow, SacredGrove.HeaderRuleset(player)?.Row);
         await SacredGrove.Enter(player);
         enterWire.CloseWriter();
         var enterPackets = ParsePackets(await enterWire.ReadAllAsync());

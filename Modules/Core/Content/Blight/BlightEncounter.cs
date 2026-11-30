@@ -172,10 +172,9 @@ public sealed class BlightEncounter
     static byte? BlightRulesRow => ClientTables.TableOrEmpty("Rulesets").FirstOrDefault(r => r.TextOrNull("Id") == "BlightRules")
         is { Table: not null } ruleset && ruleset.Index <= byte.MaxValue ? (byte)ruleset.Index : null;
 
-    /// <summary>The area header's Blight entry (0x1d), or null when this area has no Blight encounter. The layout's pumps decide it:
-    /// the client rolls the encounter before it lays out the terrain and the server generates the same level, so a defence exists
-    /// exactly where the level holds a pump. Read from the layout, not from the instance's saved defences, which the first entry
-    /// writes after the header is built.</summary>
+    /// <summary>The area header's Blight entry (0x1d), or null when this map's layout holds no pump. The client rolls the encounter
+    /// before it lays out the terrain and the server generates the same level. Read from the layout, not from the instance's saved
+    /// defences, which the first entry writes after the header is built.</summary>
     public static (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player)
     {
         if (!MapDevices.IsMapArea(player.Layout.Hash) || BlightRulesRow is not { } row) return null;

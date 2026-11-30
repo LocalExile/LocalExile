@@ -61,9 +61,7 @@ public sealed class HarvestModule : IModule, IDisposable
         });
         GameEvents.FeatureFilled.Add(module.Manifest.Id, (_, row) => SacredGrove.FeatureRows.Contains(row));
         GameEvents.MapOpening.Add(module.Manifest.Id, SacredGrove.Opening);
-        // 公式は頭 (0x1d) に行 105 を載せており、入場時に 0x001f を送らない。
-        // 頭は PopulateArea より前に作られる (Program.Connection.cs:260) ので、林の有無は
-        // 頭より前に決めて instance に覚えさせ、頭と Enter が同じ答えを読む。
+        // Retail lists row 105 in the area header (0x1d), which is built before PopulateArea.
         GameEvents.AreaRuleset.Add(module.Manifest.Id, SacredGrove.HeaderRuleset);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, async player =>
         {
