@@ -399,6 +399,12 @@ public sealed partial class UniqueCatalog
                 Sockets = Enumerable.Range(0, 6).Select(_ => new ItemSocket(SocketColour.White)).ToArray(),
                 Links = [6],
             };
+        return WithUniqueSockets(item, type, items, random);
+    }
+
+    public static Item WithUniqueSockets(Item item, ItemCatalog.BaseType type, ItemCatalog items, Random random,
+        bool fixedOnly = false)
+    {
         // The seed omits layout metadata, so the layout comes from the modifiers the client itself reads.
         var local = ItemModStats.Local(item, items.Mods);
         bool noWhite = local.ContainsKey(Stat.LocalSocketsCannotBeWhite);
@@ -452,6 +458,7 @@ public sealed partial class UniqueCatalog
         }
         if (local.Keys.Any(id => id is Stat.LocalHasXSockets or Stat.LocalAllSocketsAreWhite
             or Stat.LocalHasXAbyssSockets or Stat.LocalCannotHaveNonAbyssalSockets)) return item;
+        if (fixedOnly) return item;
         var (sockets, links) = items.DefaultSockets(type, item.ItemLevel, item.Quality, random, noWhite);
         return item with { Sockets = sockets, Links = links };
     }

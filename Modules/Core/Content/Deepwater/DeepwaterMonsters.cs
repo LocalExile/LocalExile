@@ -25,11 +25,14 @@ internal static class DeepwaterMonsters
     static Dictionary<int, int> PacksPerRoom = [];
     static Dictionary<int, int> MinLevels = [];
     static Dictionary<int, int> MoreLife = [];
+    static HashSet<int> BrineKingRooms = [];
 
     public static void LoadGameData()
     {
-        PacksPerRoom = ClientTables.TableOrEmpty("DeepwaterRooms")
-            .ToDictionary(r => r.Index, r => r.IntOrNull("__col8") ?? 0);
+        var rooms = ClientTables.TableOrEmpty("DeepwaterRooms");
+        PacksPerRoom = rooms.ToDictionary(r => r.Index, r => r.IntOrNull("__col8") ?? 0);
+        BrineKingRooms = rooms.Where(r => r.Ints("Stats").Zip(r.Ints("StatValues")).Any(pair =>
+            pair.First + 1 == Stat.MapRareMonstersAreBrineKingTouched && pair.Second > 0)).Select(r => r.Index).ToHashSet();
         MinLevels = ClientTables.TableOrEmpty("MonsterPacks")
             .ToDictionary(r => r.Index, r => r.IntOrNull("MinLevel") ?? 0);
         MoreLife = ClientTables.TableOrEmpty("DeepwaterLifeScalingPerLevel")
@@ -369,6 +372,8 @@ internal static class DeepwaterMonsters
         {
             rolledMods = MonsterModsFor(player, variety, level, m.Rarity, null, alone: false, extraMagicMods: extraMagic);
         }
+        if (m.Rarity == MonsterRarity.Rare && PantheonTouchFor(player, run, cell) is { } touch)
+            rolledMods = MonsterModRolls.Roll(variety, level, m.Rarity, AreaRng(player), forced: [touch]);
         var entrance = DeepwaterEntrances.Of(variety);
         if (wave && entrance != DeepwaterEntrances.Entrance.Framework) entrance = DeepwaterEntrances.Entrance.None;
         var shape = wave ? (Large(variety) ? WaveLargeShape : WaveShape) : DeepwaterEntrances.Shape(entrance);
@@ -387,6 +392,18 @@ internal static class DeepwaterMonsters
         }
         else await DeepwaterEntrances.Play(player, id, entrance);
         return id;
+    }
+
+    static ModCatalog.Mod? PantheonTouchFor(Player player, DeepwaterRun run, int cell)
+    {
+        if ((uint)cell < (uint)run.Board.Cells.Count && BrineKingRooms.Contains(run.Board.Cells[cell].Room))
+            return MonsterModRolls.Mods.ById("MonsterModBrineKingTouched");
+        int pantheon = run.Plan is { } plan && (uint)cell < (uint)run.Board.Cells.Count
+            ? plan.Effective(cell).GetValueOrDefault(Stat.ChartRareMonstersPantheonMods)
+            : MapModsOf(player)?.Get(Stat.ChartRareMonstersPantheonMods) ?? 0;
+        if (pantheon <= 0) return null;
+        var pool = PantheonTouchPool();
+        return pool.Length == 0 ? null : pool[AreaRng(player).Next(pool.Length)];
     }
 
     // G: the swarm's ring around the player.

@@ -231,7 +231,7 @@ public static partial class Game
     public static Task<uint> RestoreMonster(Player player, MonsterCatalog.Variety variety, SavedMonster saved, bool bulk = false) =>
         saved.Planned
             ? SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
-                log: false, alone: false, bulk: bulk)
+                log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk)
             : WasItemisedCorpse(saved) ? PlaceItemisedCorpse(player, variety, (saved.X, saved.Y), saved.Level, saved.Mods)
             : SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 friendly: !saved.Hostile, log: false, damagedLife: saved.Life, mods: saved.Mods,
@@ -1007,14 +1007,18 @@ public static partial class Game
         // Only the ones near the player are created now; the rest are the instance's held-back monsters and are created
         // when a player comes near (HeldBackAt).
         var here = player.Walk.Position(AreaTime(player));
+        var admitted = new List<AreaPopulation.Spawn>(spawns.Count);
+        foreach (var spawn in spawns)
+            if (!await MapEssences.Imprison(player, spawn)) admitted.Add(spawn);
+        var pantheon = MapPantheonMods(player, admitted, level);
         var now = new List<AreaPopulation.Spawn>();
-        foreach (var s in spawns)
+        foreach (var s in admitted)
         {
-            if (await MapEssences.Imprison(player, s)) continue;
             if (HeldBackAt(Monsters.Find(s.Variety.ToString())!, s.Rarity, hostile: true, (s.X, s.Y), here))
             {
                 player.Instance.World.HeldBackMonsters.Add(new(s.Variety, level, s.Rarity, Hostile: true, s.X, s.Y,
-                    Life: uint.MaxValue, Unrisen: true) { Planned = true, PackId = s.PackId });
+                    Life: uint.MaxValue, Unrisen: true)
+                    { Planned = true, PackId = s.PackId, Mods = pantheon?.GetValueOrDefault(s) ?? MonsterModSet.None });
                 continue;
             }
             now.Add(s);
@@ -1023,7 +1027,8 @@ public static partial class Game
         // packs took a frame each (292 monsters in 9.6 s in The Coast), so they go out together and share frames. Each
         // starts in order, so the ids and rolls are taken in order before its first wait.
         Task<uint> Spawn(AreaPopulation.Spawn s) => SpawnPackMonster(s.PackId, player, Monsters.Find(s.Variety.ToString())!, level,
-            s.Rarity, s.X, s.Y, log: s.Rarity is MonsterRarity.Unique or MonsterRarity.Rare, alone: false, bulk: true);
+            s.Rarity, s.X, s.Y, log: s.Rarity is MonsterRarity.Unique or MonsterRarity.Rare,
+            mods: pantheon?.GetValueOrDefault(s), alone: false, bulk: true);
         if (player.Connection.LockstepClient) await Task.WhenAll(now.Select(Spawn).ToList());
         else foreach (var s in now) await Spawn(s);
         if (ServerTrace.Latency)
