@@ -591,7 +591,10 @@ public sealed class BlightEncounter
     {
         var run = Of(player) ?? Place(player);
         if (run is null) return;
-        await BlightCassia.EnsurePumpLeagueFlag(player);
+        await BlightCassia.SyncAnointingMigration(player);
+        bool autoPumpFlag = ClientHasQuestFlag(player, BlightTables.QuestFlagIds.Received)
+            || ClientHasQuestFlag(player, BlightTables.QuestFlagIds.Complete)
+            || ClientHasQuestFlag(player, BlightTables.QuestFlagIds.AnointingUnlocked);
         List<Defence> defences;
         lock (run.Gate) defences = [.. run.Defences];
         bool changed = false;
@@ -619,12 +622,18 @@ public sealed class BlightEncounter
                 // Register existing wild Cassia in late-joining or returning player's Npcs dictionary.
                 await BlightCassia.SpawnNearPump(player, d, Members);
             }
+            if (autoPumpFlag || d.Blighted || d.UberBlighted || d.CassiaId == 0)
+                await BlightCassia.EnsurePumpLeagueFlag(player);
             foreach (var chest in chests)
                 await BlightChests.ShowChest(player, chest, Shared, Members);
             bool running;
             uint resource;
             lock (d) { running = d.Phase != Phase.Ready; resource = d.Resource; }
-            if (running) await Send(player, InstanceBlight.Resource(resource), $"0x026a Blight resource {resource}");
+            if (running)
+            {
+                await Send(player, InstanceBlight.Resource(resource), $"0x026a Blight resource {resource}");
+                await SendHudSnapshotTo(player, d, AreaTime(player));
+            }
         }
         if (changed) Save(player, run);
     }
@@ -764,6 +773,67 @@ public sealed class BlightEncounter
         return Tell(player, () => InstanceBlight.Resource(total), $"0x026a Blight resource {total}");
     }
 
+    static byte[]? BuildHudSnapshot(Defence d, double now)
+    {
+        BlightLayout.Plan? plan;
+        Phase phase;
+        uint hp, maxHp, resource;
+        float ffSeconds;
+        var lanes = new List<InstanceBlight.BlightLaneHud>();
+        int minX, minY, maxX, maxY;
+        lock (d)
+        {
+            plan = d.Plan;
+            if (plan is null) return null;
+            phase = d.Phase;
+            hp = (uint)Math.Max(0, d.Durability);
+            maxHp = (uint)Math.Max(1, d.MaxDurability);
+            resource = d.Resource;
+            ffSeconds = phase == Phase.Building ? (float)Math.Max(0, (d.StartedAt + Frames(BuildFrames)) - now) : 0f;
+            minX = maxX = d.Cell.X;
+            minY = maxY = d.Cell.Y;
+            for (int i = 0; i < plan.Lanes.Count; i++)
+            {
+                foreach (var (lx, ly) in plan.Lanes[i].Path)
+                {
+                    if (lx < minX) minX = lx; if (lx > maxX) maxX = lx;
+                    if (ly < minY) minY = ly; if (ly > maxY) maxY = ly;
+                }
+                bool isBoss = d.BossLanes.Contains(i);
+                int encRow = Math.Max(0, d.LaneEncounterTypes.GetValueOrDefault(i, 0));
+                string rewardId = d.LaneRewards.GetValueOrDefault(i, "");
+                int rewardRow = BlightTables.RewardTypes.FirstOrDefault(r => string.Equals(r.Id, rewardId, StringComparison.OrdinalIgnoreCase))?.Row ?? 0;
+                byte laneState = phase switch
+                {
+                    Phase.Won => InstanceBlight.LaneChestClosed,
+                    Phase.Lost => InstanceBlight.LaneHidden,
+                    Phase.Building => isBoss ? InstanceBlight.LanePortalBossInactive : InstanceBlight.LanePortalInactive,
+                    _ => isBoss ? InstanceBlight.LanePortalBossActive : InstanceBlight.LanePortalActive,
+                };
+                lanes.Add(new((uint)i, laneState, 1, isBoss, (ushort)encRow, (ushort)Math.Max(0, rewardRow)));
+            }
+        }
+        uint hudState = phase switch
+        {
+            Phase.Ready => InstanceBlight.StateIdle,
+            Phase.Won => InstanceBlight.StateVictory,
+            Phase.Lost => InstanceBlight.StateDefeat,
+            _ => InstanceBlight.StateActive,
+        };
+        return InstanceBlight.HudSnapshot(visible: phase != Phase.Ready, hudState, lanes, hp, maxHp, ffSeconds,
+            minX - 24, minY - 24, maxX + 24, maxY + 24, resource);
+    }
+
+    static Task SendHudSnapshotTo(Player player, Defence d, double now) =>
+        BuildHudSnapshot(d, now) is { } snap
+            ? Send(player, snap, $"0x0269 Blight HUD snapshot (phase={d.Phase}, hp={d.Durability}/{d.MaxDurability})")
+            : Task.CompletedTask;
+
+    static Task BroadcastHudSnapshot(Player player, Defence d, double now) =>
+        BuildHudSnapshot(d, now) is { } snap
+            ? Tell(player, () => snap, $"0x0269 Blight HUD snapshot (phase={d.Phase}, hp={d.Durability}/{d.MaxDurability})")
+            : Task.CompletedTask;
+
     // ---- Starting & Fast-Forward -------------------------------------------------------------------------------------------------
 
     public async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
@@ -803,11 +873,11 @@ public sealed class BlightEncounter
     }
 
     /// <summary>C→S 0x0264: Fast-Forward button — skips remaining build-phase timer on any Building defence in the instance.</summary>
-    public Task<bool> FastForward(Player player, byte[] bytes)
+    public async Task<bool> FastForward(Player player, byte[] bytes)
     {
-        if (Of(player) is not { } run) return Task.FromResult(false);
+        if (Of(player) is not { } run) return false;
         double now = AreaTime(player);
-        bool skipped = false;
+        List<Defence> skipped = [];
         lock (run.Gate)
             foreach (var d in run.Defences)
                 lock (d)
@@ -818,10 +888,14 @@ public sealed class BlightEncounter
                     d.StartedAt -= remaining;
                     for (int lane = 0; lane < plan.Lanes.Count; lane++)
                         d.LaneNext[lane] = Math.Max(now, d.LaneNext.GetValueOrDefault(lane) - remaining);
-                    skipped = true;
+                    skipped.Add(d);
                 }
-        if (skipped) Save(player, run);
-        return Task.FromResult(skipped);
+        if (skipped.Count > 0)
+        {
+            Save(player, run);
+            foreach (var d in skipped) await BroadcastHudSnapshot(player, d, now);
+        }
+        return skipped.Count > 0;
     }
 
     BlightLayout.Plan? MakePlan(Player player, Defence d)
@@ -911,6 +985,7 @@ public sealed class BlightEncounter
         await Update(player, d.Pump, () => InstanceEntities.ComponentUpdate(d.Pump, PumpInteraction, [0]), $"Blight pump 0x{d.Pump:x} InteractionAction 0");
         foreach (var spot in spots) await ShowSpot(player, d, spot);
         await SendResource(player, d);
+        await BroadcastHudSnapshot(player, d, now);
         await BlightCassia.Say(player, BlightCassia.StartVoice, Members);
         foreach (var member in Members(player))
             await BlightCassia.GrantFlags(member, [BlightTables.QuestFlagIds.Received, BlightTables.QuestFlagIds.Started]);
@@ -1006,6 +1081,7 @@ public sealed class BlightEncounter
             }
             await RemoveMonster(player, id, m);
             await SendPumpStates(player, d, $"health {d.Durability}");
+            await BroadcastHudSnapshot(player, d, now);
             if (d.Durability == 0) { await Finish(player, d, now, won: false); return; }
         }
     }
@@ -1152,6 +1228,9 @@ public sealed class BlightEncounter
         }
         await SendPumpStates(player, d, won ? "success" : "fail");
         await SendPumpTransition(player, d, 4);
+        await BroadcastHudSnapshot(player, d, now);
+        await Tell(player, () => InstanceBlight.EncounterState(won ? InstanceBlight.StateVictory : InstanceBlight.StateDefeat),
+            $"0x0267 Blight encounter {(won ? "victory" : "defeat")}");
 
         var stats = AreaStats(player);
         var members = Members(player);

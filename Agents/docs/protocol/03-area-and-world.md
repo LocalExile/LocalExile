@@ -234,8 +234,12 @@ is no op 3. Adding a chart to the Voyage board sends nothing (`0x14041c610`): th
 | 1 | u32 cost, u8 k, k × (u16 Mods HASH16, a compact int per stat) | the next reroll's Dead Man's Sulphur cost (ClientStrings 8470, `<unmet>` when short; **0xFFFFFFFF disables the button**) and the 12 border mods, used only when k = 12, in segment order: cell x + 3y, y = 0 → mod[x], x = 2 → mod[3 + y], y = 2 → mod[8 − x], x = 0 → mod[11 − y] (`0x141fbe2d0`) |
 | 2 | – | the HUD's ClientStrings 8445 popup ("will remove all items from the capsule collection inventory"); Yes sends op 8 |
 
-The Voyage window's board side is 2 + a league quest flag test, `0x764` (`0x1404179e0`): 1893
-Deepwater3x3VoyagesEnabled if the test is 0-based on the row, else 1892 (open). Its area level text and the validator
+The Voyage window's board side is 2 + a league quest flag test, `0x764` (`0x140417e89` → `0x14012ae40`): 1893
+`Deepwater3x3VoyagesEnabled` (0-based bit `1892`, matching `NPCTalk` `dec rdx` at `0x141e7bd78`). The `Pointer` component
+(`0x1435aa878`, slot 17 `0x1415daf60` → slot 20 `0x141e2fa00`) reads `u32 LE ownerObjectId` and, when `client_driven = false`,
+`u8 active`, `u32 LE count`, and `count × (i32 LE x, i32 LE y)`. `DeepwaterActiveVoyageWindow` (`0x7b` kind `0x72`,
+`0x140d8a8a0` → `0x141685030`) requires a loaded multi-cell `DeepwaterPlugin` (`cell_count > 1`) and crashes at `0x140d8a900`
+if opened on `DeepwaterHub`. Its area level text and the validator
 use (sum of chart levels / count) + 10, capped at the highest chart, 1..100; a boss room needs level ≥ 83, at most one.
 
 S→C 0x1e is a ruleset event by name: `u16 0x001e, u32 entity BE, u16 length BE, ASCII` (reader `0x1421a44a0`); the

@@ -161,6 +161,15 @@ public sealed partial class DelveModule
                 foreach (uint id in state.Trail) await RemoveSceneObject(modPlayer, id);
             state.Trail.Clear();
         }
+        var leavingPlayer = PlayerOf(modPlayer);
+        if (!leavingPlayer.Closed && !leavingPlayer.LeavingArea && leavingPlayer.Connection.PlayerSent)
+        {
+            List<string>? clearSession = null;
+            if (ClientHasQuestFlag(leavingPlayer, DelveInProgressFlag)) (clearSession ??= []).Add(DelveInProgressFlag);
+            if (ClientHasQuestFlag(leavingPlayer, DelvePathCompleteFlag)) (clearSession ??= []).Add(DelvePathCompleteFlag);
+            if (ClientHasQuestFlag(leavingPlayer, DelveEncounterStartedFlag)) (clearSession ??= []).Add(DelveEncounterStartedFlag);
+            if (clearSession is not null) await SetQuestFlags(leavingPlayer, clearSession, on: false);
+        }
         module.Log($"Delve attempt {attempt.Plan.Id} reset to saved checkpoint: {reason}");
     }
 

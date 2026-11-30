@@ -35,6 +35,7 @@ public sealed partial class DelveModule
     {
         public bool Joined;
         public double GaugeAt = double.NegativeInfinity;
+        public bool DiscoveredAudioSent;
     }
     readonly RuleTable<InstanceState, SulphiteState> _sulphite = new();
     readonly RuleTable<Player, PlayerSulphite> _playerSulphite = new();
@@ -50,6 +51,16 @@ public sealed partial class DelveModule
         GameEvents.AreaGenerated.Add(module.Manifest.Id, player => EnsureSulphite(module, PlayerOf(player)));
         GameEvents.PlayerEntered.Add(module.Manifest.Id, player => EnsureSulphite(module, PlayerOf(player)));
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { _playerSulphite.Remove(player); return Task.CompletedTask; });
+        GameEvents.PlayerDied.Add(module.Manifest.Id, async (player, _) =>
+        {
+            if (player.Instance is null || !_sulphite.TryGetValue(player.Instance, out var state)
+                || state.Encounter is not { } encounter) return;
+            if (encounter.Deposits.Any(d => !player.Instance.HasState(MinedKey(d.Index)))
+                && ClientHasQuestFlag(player, NikoMissionReceivedFlag)
+                && !ClientHasQuestFlag(player, NikoMissionCompleteFlag)
+                && !ClientHasQuestFlag(player, NikoMissionFailedFlag))
+                await SetQuestFlags(player, [NikoMissionFailedFlag]);
+        });
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always(async (player, _) =>
         {
             if (player.Instance is null) return;
@@ -71,6 +82,33 @@ public sealed partial class DelveModule
                 ushort amount = Sulphite(WorldOf(p).CharacterData);
                 await p.Send(InstanceDelve.SulphiteChanged(amount < ushort.MaxValue ? (ushort)(amount + 1) : amount, amount));
                 ps.GaugeAt = now + 3;
+            }
+            if (!ps.DiscoveredAudioSent && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+            {
+                var pos = player.Walk.Position(now);
+                bool nearUnmined = false;
+                for (int i = 0; i < encounter.Deposits.Length; i++)
+                {
+                    var dep = encounter.Deposits[i];
+                    if (!player.Instance.HasState(MinedKey(dep.Index))
+                        && MapSulphite.Distance(pos, (dep.X, dep.Y)) <= Quests.SightRange)
+                    {
+                        nearUnmined = true;
+                        break;
+                    }
+                }
+                if (nearUnmined)
+                {
+                    ps.DiscoveredAudioSent = true;
+                    if (!player.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite)
+                        && NikoFindFirstOreAudio is var (npcRow, audioRow))
+                        await p.Send(InstanceNpcs.TextAudio(0, npcRow, audioRow),
+                            $"0x01c7 Niko NikoFindFirstOre (NPCs {npcRow}, NPCTextAudio {audioRow})");
+                    else if (!player.Character.HasQuestFlag(NikoEnoughSulphiteFlag)
+                        && NikoFirstOreFoundAudio is var (npcRow2, audioRow2))
+                        await p.Send(InstanceNpcs.TextAudio(0, npcRow2, audioRow2),
+                            $"0x01c7 Niko NikoFirstOreFound (NPCs {npcRow2}, NPCTextAudio {audioRow2})");
+                }
             }
             foreach (var deposit in encounter.Deposits)
                 if (player.Instance.HasState(MinedKey(deposit.Index)) && encounter.Depleted.TryAdd(deposit.Id, 0))
@@ -159,6 +197,7 @@ public sealed partial class DelveModule
                 if (encounter.Deposits.Length > 0) await MoveNiko(module, modPlayer, encounter, encounter.Deposits[0]);
                 state.Checked = true;
                 await modPlayer.Send(DelveData(WorldOf(modPlayer)), "Map sulphite and equipment");
+                await SyncNikoMissionFlags(player, encounter);
                 ps.Joined = true;
                 module.Log($"Sulphite: {encounter.Deposits.Length} deposits in {player.Layout.Id}/{player.Seed}, owner {encounter.Owner}, level {encounter.AreaLevel}, quantity {encounter.Mods.Quantity}%, owner bonus {encounter.Mods.Get(Stat.MapOwnerSulphiteGainedPlusPct)}%");
                 return;
@@ -184,10 +223,24 @@ public sealed partial class DelveModule
                     }
                 }
                 await modPlayer.Send(DelveData(world), "Map sulphite and equipment");
+                await SyncNikoMissionFlags(player, existing);
                 ps.Joined = true;
             }
         }
         finally { state.Gate.Release(); }
+    }
+
+    static async Task SyncNikoMissionFlags(Player player, SulphiteEncounter encounter)
+    {
+        if (encounter.Deposits.Length == 0 || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        bool allMined = encounter.Deposits.All(d => player.Instance.HasState(MinedKey(d.Index)));
+        if (allMined)
+        {
+            if (!ClientHasQuestFlag(player, NikoMissionCompleteFlag))
+                await SetQuestFlags(player, [NikoMissionCompleteFlag]);
+        }
+        else if (!ClientHasQuestFlag(player, NikoMissionReceivedFlag))
+            await SetQuestFlags(player, [NikoMissionReceivedFlag]);
     }
 
     static async Task ShowDeposit(IModuleContext module, IPlayer modPlayer, SulphiteEncounter encounter, Deposit deposit, bool replace)
@@ -322,17 +375,38 @@ public sealed partial class DelveModule
                         MapSulphite.Enrage(player.Instance, id, monster);
         }
         finally { state.Gate.Release(); }
+        bool allMined = encounter.Deposits.All(d => player.Instance.HasState(MinedKey(d.Index)));
         foreach (var (recipient, before, after) in awards)
         {
             var p = PlayerOf(recipient);
             await p.Send(InstanceDelve.SulphiteChanged(before, after), $"Sulphite mined: {before} -> {after} (deposit {deposit.Index + 1})");
+            bool firstMine = !recipient.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite);
             var unlockFlags = new List<int>();
-            if (!recipient.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite))
+            if (firstMine)
                 unlockFlags.Add(Quests.League.NikoHaveMinedSulphite);
             if (!recipient.Character.LeagueQuestFlags.Contains(Quests.League.DelveSulphiteUnlocked))
                 unlockFlags.Add(Quests.League.DelveSulphiteUnlocked);
             if (unlockFlags.Count > 0)
                 await SetLeagueQuestFlags(recipient, unlockFlags);
+            if (after >= DelveMine.FirstDepthCost && !recipient.Character.HasQuestFlag(NikoEnoughSulphiteFlag))
+                await SetQuestFlags(recipient, [NikoEnoughSulphiteFlag]);
+            var voice = firstMine ? NikoFirstOreFoundAudio
+                : after >= Capacity(WorldOf(p)) ? NikoFullGeneratorAudio
+                : NikoClaimOreAudio;
+            if (voice is var (npcRow, audioRow))
+                await p.Send(InstanceNpcs.TextAudio(0, npcRow, audioRow),
+                    $"0x01c7 Niko sulphite callout (NPCs {npcRow}, NPCTextAudio {audioRow})");
+        }
+        if (allMined)
+        {
+            foreach (var peer in InGame.Keys.Where(c => ReferenceEquals(c.Instance, player.Instance)
+                && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed).Distinct())
+            {
+                if (ClientHasQuestFlag(peer, NikoMissionFailedFlag))
+                    await SetQuestFlags(peer, [NikoMissionFailedFlag], on: false);
+                if (!ClientHasQuestFlag(peer, NikoMissionCompleteFlag))
+                    await SetQuestFlags(peer, [NikoMissionCompleteFlag]);
+            }
         }
         await global::Game.SendWorldRecord(PlayerOf(player), deposit.Id, InstanceEntities.StateMachineUpdate(deposit.Id, 5, MapSulphite.States(true, MapSulphite.Fumes(encounter.Mods))), "Mine sulphite deposit");
         await MoveNiko(module, PlayerOf(player), encounter, deposit);

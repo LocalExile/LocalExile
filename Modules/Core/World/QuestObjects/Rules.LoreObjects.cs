@@ -189,6 +189,14 @@ static partial class QuestobjectsRules
             && !ClientHasQuestFlag(player, audioFlag) && !toSet.Contains(audioFlag))
             toSet.Add(audioFlag);
         if (toSet.Count > 0) await SetQuestFlags(player, toSet);
+        if (talk.LeagueFlagsSet.Count > 0)
+        {
+            var leagueToSet = talk.LeagueFlagsSet
+                .Where(f => f is > 1 and <= Quests.League.Count && !player.Character.LeagueQuestFlags.Contains(f))
+                .Distinct()
+                .ToList();
+            if (leagueToSet.Count > 0) await SetLeagueQuestFlags(player, leagueToSet);
+        }
         // Leave player.InNpcTalk = false: on C→S 0x85 (Continue / Esc / walk away), CloseNpcDialogue ends dialogue with 0x84 0.
         player.InNpcTalk = false;
         await Send(player, InstanceNpcs.Talk(id, (byte)talk.Index),
