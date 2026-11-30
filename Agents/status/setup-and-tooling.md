@@ -146,6 +146,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Live (2026-11-12, #822): a rebuild of the Game module with a player in The Twilight Strand reloaded the 24 modules
   seven times in a row: at rest, in a fight, and after a death and a new entry into the same
   instance; movement went on and a buried monster rose for the new rules afterwards.
+  An occupied area picks up reloaded Game rules on its next frame, and an empty instance picks them up on re-entry.
   Assemblies load from a private temporary disk copy; original build outputs remain free, and a later start removes
   the copies.
   Unit-tested: the copies' cleanup (`ModCopyTests`), user settings over the declared defaults (`ModSettingsTests`), a

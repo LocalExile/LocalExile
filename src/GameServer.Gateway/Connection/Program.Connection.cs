@@ -438,6 +438,7 @@ public partial class Program
             }
             finally
             {
+                HotReload.Unregister(left);
                 if (timerAcquired) { timerAcquired = false; WindowsTimerResolution.Release(); }
                 if (pinnedSession is { } pin)
                 {
