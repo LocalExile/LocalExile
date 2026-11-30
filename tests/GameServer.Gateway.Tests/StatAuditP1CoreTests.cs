@@ -107,10 +107,16 @@ public sealed class StatAuditP1CoreTests
                 poisonStats, null, clock.At, new Random(1), poison: poisonSettings);
             Assert.Equal(3, poisonTarget.Poisons.Stacks(clock.At));
 
+            // >100% chance is capped at 100% (one additional poison per hit, no overflow).
+            poisonStats[Stat.AdditionalPoisonChancePctWhenInflictingPoison] = 200;
+            Game.AilmentsOnHitLocked(player, 901, poisonTarget, hitPacket, false, false, 100,
+                poisonStats, null, clock.At, new Random(1), poison: poisonSettings);
+            Assert.Equal(5, poisonTarget.Poisons.Stacks(clock.At));
+
             poisonStats[Stat.CannotInflictAdditionalPoisons] = 1;
             Game.AilmentsOnHitLocked(player, 901, poisonTarget, hitPacket, false, false, 100,
                 poisonStats, null, clock.At, new Random(1), poison: poisonSettings);
-            Assert.Equal(4, poisonTarget.Poisons.Stacks(clock.At));
+            Assert.Equal(6, poisonTarget.Poisons.Stacks(clock.At));
 
             // 4. gain_maximum_endurance_charges_on_endurance_charge_gained_%_chance respecting ChargeMaxima.LimitsOf.
             var chargeStats = new Dictionary<uint, int>
@@ -216,15 +222,32 @@ public sealed class StatAuditP1CoreTests
             Assert.Equal(basePurityPhys * 2, StatOf(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
             Assert.Equal(baseAgonyPoison * 2, StatOf(Stat.HeraldOfAgonyPoisonDamagePlusPctFinal));
 
+            var baseIceHit = Game.ReservationHitPacket(player, player.Auras.Values.Single(a => a.EffectId == "HeraldOfIce"));
+
             heraldOfDoom = 1;
             Game.MarkPlayerStats(player, PlayerStatStep.Subscribers);
             Game.ReconcileOwnAuras(player, validateSkills: true);
             Assert.DoesNotContain(player.Auras.Values, a => a.EffectId == "Grace");
             Assert.True(Game.OwnAuraSkillRestricted(player, gems["Grace"].Effect, graceId));
+            // Lone Messenger: "You can only have one Herald" — trims excess Heralds and refuses adding a second.
+            var remainingHerald = Assert.Single(player.Auras.Values, a => a.IsHerald);
+            Assert.Equal("HeraldOfAsh", remainingHerald.EffectId);
+            var iceGem = gems["Herald of Ice"];
+            var iceRes = Game.SupportedReservationCost(player, iceGem.Id)!.Value;
+            Assert.False(await Game.ToggleAura(player, iceGem.Id, iceGem.Effect, iceGem.Name, iceRes, iceGem.Level, iceGem.Quality));
             Assert.Equal((int)Math.Round(baseAshFire * 2 * 1.5, MidpointRounding.AwayFromZero), StatOf(Stat.PhysicalDamagePctToAddAsFire));
+            Assert.Equal(0, StatOf(Stat.AttackMinimumAddedColdDamage));
+            Assert.Equal(0, StatOf(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
+            Assert.Equal(0, StatOf(Stat.HeraldOfAgonyPoisonDamagePlusPctFinal));
+
+            // Turn off Ash, turn on Ice: verify 50% more buff effect + 100% more Herald hit damage on Ice.
+            var ashGem = gems["Herald of Ash"];
+            var ashRes = Game.SupportedReservationCost(player, ashGem.Id)!.Value;
+            Assert.True(await Game.ToggleAura(player, ashGem.Id, ashGem.Effect, ashGem.Name, ashRes, ashGem.Level, ashGem.Quality));
+            Assert.True(await Game.ToggleAura(player, iceGem.Id, iceGem.Effect, iceGem.Name, iceRes, iceGem.Level, iceGem.Quality));
             Assert.Equal((int)Math.Round(baseIceCold * 2 * 1.5, MidpointRounding.AwayFromZero), StatOf(Stat.AttackMinimumAddedColdDamage));
-            Assert.Equal((int)Math.Round(basePurityPhys * 2 * 1.5, MidpointRounding.AwayFromZero), StatOf(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
-            Assert.Equal((int)Math.Round(baseAgonyPoison * 2 * 1.5, MidpointRounding.AwayFromZero), StatOf(Stat.HeraldOfAgonyPoisonDamagePlusPctFinal));
+            var loneIceHit = Game.ReservationHitPacket(player, player.Auras.Values.Single(a => a.EffectId == "HeraldOfIce"));
+            Assert.Equal(baseIceHit.MinTotal * 2, loneIceHit.MinTotal, 4);
             heraldAshPct = heraldIcePct = heraldLightPct = heraldAgonyPct = heraldOfDoom = 0;
 
             // 7. maximum_life_+%_per_abyssal_jewel_affecting_you & maximum_mana_+%_per_abyssal_jewel_affecting_you.
@@ -316,6 +339,11 @@ public sealed class StatAuditP1CoreTests
             Assert.Equal(0, barbedPanel[Stat.ProjectileNumberOfTargetsToPierce]);
             Assert.Equal(0, barbedPanel[Stat.VirtualNumberOfForksForProjectilesFinal]);
             Assert.Equal(0, barbedPanel[Stat.VirtualNumberOfChainsForProjectiles]);
+            var barbedSelected = PanelStats.Selected(
+                k => k == Stat.KeystoneBarbedTips ? 1 : 0, _ => 0, mainProjectileAttack: true)
+                .ToDictionary(x => x.Stat, x => x.Value);
+            Assert.Equal(100, barbedSelected[Stat.VirtualTotalMainHandChanceToBleedOnHitPct]);
+            Assert.Equal(100, barbedSelected[Stat.MainHandMaimOnHitPct]);
 
             var target = new SpawnedMonster("barbed dummy", new(115, 100, 0), 0, 0, 1_000_000)
             { Hostile = true, Rarity = MonsterRarity.Normal };
@@ -369,7 +397,9 @@ public sealed class StatAuditP1CoreTests
             player.Rage.Clear();
 
             // 3. disable_skill_if_melee_attack & disable_skill_if_weapon_not_bow.
+            //    Use weapon/skill pairs that pass WeaponRestricted so the support disable rules are tested directly.
             var sword = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSword1")!);
+            var wand = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Weapons/OneHandWeapons/Wands/Wand1")!);
             void EquipWeapon(Item weapon)
             {
                 var current = items.Items(PlayerInventories.Weapon1).Single();
@@ -379,21 +409,25 @@ public sealed class StatAuditP1CoreTests
             }
 
             EquipWeapon(sword);
-            ushort frenzyMine = Assert.Single(fixture.Equip(("Frenzy", 1), ("High-Impact Mine Support", 1)));
-            var frenzyMineGem = Game.GemSkillEffects(player).Single(g => g.Id == frenzyMine);
-            Assert.NotNull(Game.GemSkillInstanceDisabled(player, frenzyMineGem.Effect, frenzyMine));
+            ushort bladeTrap = Assert.Single(fixture.Equip(("Blade Trap", 1)));
+            var bladeTrapGem = Game.GemSkillEffects(player).Single(g => g.Id == bladeTrap);
+            Assert.Null(Game.WeaponRestricted(player, bladeTrapGem.Effect));
+            Assert.Null(Game.GemSkillInstanceDisabled(player, bladeTrapGem.Effect, bladeTrap));
 
-            EquipWeapon(bow);
-            Assert.Null(Game.GemSkillInstanceDisabled(player, frenzyMineGem.Effect, frenzyMine));
+            ushort bladeTrapMine = Assert.Single(fixture.Equip(("Blade Trap", 1), ("High-Impact Mine Support", 1)));
+            var bladeTrapMineGem = Game.GemSkillEffects(player).Single(g => g.Id == bladeTrapMine);
+            Assert.Null(Game.WeaponRestricted(player, bladeTrapMineGem.Effect));
+            Assert.Contains("melee weapons", Game.GemSkillInstanceDisabled(player, bladeTrapMineGem.Effect, bladeTrapMine));
 
-            EquipWeapon(sword);
             ushort fireballMine = Assert.Single(fixture.Equip(("Fireball", 1), ("High-Impact Mine Support", 1)));
             var fireballMineGem = Game.GemSkillEffects(player).Single(g => g.Id == fireballMine);
             Assert.Null(Game.GemSkillInstanceDisabled(player, fireballMineGem.Effect, fireballMine));
 
+            EquipWeapon(wand);
             ushort frenzyMirage = Assert.Single(fixture.Equip(("Frenzy", 1), ("Mirage Archer Support", 1)));
             var frenzyMirageGem = Game.GemSkillEffects(player).Single(g => g.Id == frenzyMirage);
-            Assert.NotNull(Game.GemSkillInstanceDisabled(player, frenzyMirageGem.Effect, frenzyMirage));
+            Assert.Null(Game.WeaponRestricted(player, frenzyMirageGem.Effect));
+            Assert.Contains("requires a bow", Game.GemSkillInstanceDisabled(player, frenzyMirageGem.Effect, frenzyMirage));
 
             EquipWeapon(bow);
             Assert.Null(Game.GemSkillInstanceDisabled(player, frenzyMirageGem.Effect, frenzyMirage));

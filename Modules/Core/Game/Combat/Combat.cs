@@ -2715,6 +2715,9 @@ public static partial class Game
         }
         else if (AuraCatalog.IsAspect(effectId) && player.Auras.Values.Any(a => AuraCatalog.IsAspect(a.EffectId)))
             return false;
+        else if (IsHeraldAura(effectId) && CharacterStatSources(player).Stats.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0
+            && player.Auras.Values.Any(a => a.IsHerald))
+            return false;
         else
         {
             if (!GuardianBlessingAvailableLocked(player, supported)) return false;

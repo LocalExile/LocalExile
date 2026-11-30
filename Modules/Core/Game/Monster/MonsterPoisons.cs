@@ -110,9 +110,8 @@ public static partial class Game
         bool additionalAllowed = Get(Stat.CannotInflictAdditionalPoisons) == 0;
         int extraOnFreshTarget = additionalAllowed ? Get(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies) : 0;
         int extraWithWeapon = additionalAllowed && !spell && !settings.Secondary ? settings.AdditionalWithWeapon : 0;
-        int extraChance = additionalAllowed ? Get(Stat.AdditionalPoisonChancePctWhenInflictingPoison) : 0;
-        int extraFromChance = extraChance <= 0 ? 0
-            : extraChance / 100 + (RandomRolls.Chance(extraChance % 100, 100, random) ? 1 : 0);
+        int extraFromChance = additionalAllowed
+            && RandomRolls.Chance(Get(Stat.AdditionalPoisonChancePctWhenInflictingPoison), 100, random) ? 1 : 0;
         if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, doubleChance, random,
             ActorScale.Saturate((long)extraWithWeapon + extraFromChance), poisonSkill, KillLootSupport.Read(skill))) return false;
         if (playerOwned)
