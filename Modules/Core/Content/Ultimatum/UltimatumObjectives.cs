@@ -182,7 +182,8 @@ public sealed partial class UltimatumModule
     public static uint AltarHit(SpawnedMonster source, MonsterAttack attack, UltimatumObjective objective, double now, Random rng)
     {
         if (source.Dead || source.Life == 0 || source.Effects[Stat.CannotDamageUltimatumAltar] != 0
-            || MonsterActionFactor(source, now) <= 0 || objective.State.Kind != UltimatumObjective.Kind.Defense) return 0;
+            || source.FlinchUntil > now || MonsterActionFactor(source, now) <= 0
+            || objective.State.Kind != UltimatumObjective.Kind.Defense) return 0;
         var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, rng).Roll(rng),
             objective.State.AltarLife, objective.State.AltarMaximum, rng, out _, now: now);
         uint damage = (uint)Math.Clamp(rolled.MinTotal, 0, int.MaxValue);
@@ -205,16 +206,18 @@ public sealed partial class UltimatumModule
                 AltarHit(m, hit.Attack, objective, now, p.IncomingHitRandom);
         }
         if (objective.Destroyed) return;
+        var players = Clients(p).Where(peer => peer.PlayerLife > 0 && !InGracePeriod(peer)).ToArray();
         foreach (uint id in live.Run.Living)
         {
             if (!p.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0 || m.EntranceGrace
-                || m.Attack is not { } attack || now < m.BusyUntil || MonsterActionFactor(m, now) <= 0
+                || m.Attack is not { } attack || now < m.BusyUntil || now < m.FlinchUntil || MonsterActionFactor(m, now) <= 0
                 || live.Contacts.ContainsKey(id)) continue;
             var here = m.Walk.Position(now);
-            var target = Clients(p).Where(peer => peer.PlayerLife > 0 && !InGracePeriod(peer))
-                .OrderBy(peer => Distance(here, peer.Walk.Position(now))).FirstOrDefault();
+            var target = m.TauntedUntil > now ? players.FirstOrDefault(peer => peer.Id == m.TauntingPlayerId) : null;
+            target ??= players.MinBy(peer => Distance(here, peer.Walk.Position(now)));
             bool taunted = target is not null && m.TauntedUntil > now && m.TauntingPlayerId == target.Id;
-            bool playerTarget = target is not null && (taunted || Distance(here, target.Walk.Position(now)) < Distance(here, altar));
+            bool playerTarget = target is not null && (taunted || m.Effects[Stat.CannotDamageUltimatumAltar] != 0
+                || Distance(here, target.Walk.Position(now)) < Distance(here, altar));
             var aim = playerTarget ? target!.Walk.Position(now) : altar;
             if (Distance(here, aim) > attack.Range + (playerTarget ? 0 : 3))
             {

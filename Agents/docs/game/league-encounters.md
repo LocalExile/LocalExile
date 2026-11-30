@@ -63,19 +63,36 @@ of 10 to twice the skill's radius from the geyser; it does not aim at anyone. It
 
 ## Ultimatum
 
-The module places one instance-owned kill trial for `map_area_contains_ultimatum` in a map.
+The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, selecting the Vaal kill,
+survival, altar defence or stone-circle row using the four objective chance stats.
 The Trialmaster is each connection's NPC view; trial progress, spawned actors and banked rewards belong to the instance.
 Confirmed `0x016b` choices start a wave; `0x016a` takes rewards from completed rounds once.
 Leaving or dying during a started trial forfeits those rewards and removes its living actors.
 
 The native preview is a manager-1 inventory, created before its ruleset binding and altar-wake event.
 Removing an inventory before its first create throws in the client's `0x141d65a40` path.
-The numeric choices use client modifier rows, including the wave life/damage rows; Lethal Rare Monsters adds two affixes.
+Modifier vectors carry raw little-endian zero-based `UltimatumModifiers` rows after big-endian counts.
+The client's `0x14232db30` bounds-checks the index and multiplies by the `0xee` row size; HASH16 entries resolve to null
+and crash the displayed modifier list at `0x1416e8d1f`. Counts alone do not verify the native list's contents.
+Retained saves use hashes and project them to rows only at the wire boundary.
+The numeric choices include wave life/damage rows; Lethal Rare Monsters adds two affixes.
 The resistance choice projects the legacy `resist_all_%` into the monster combat model's elemental resistance stat.
 
-This remains partial: survival, altar defence, circles, daemon/player choices, time stop and party voting are absent.
+Survival advances on the instance clock; clearing a wave does not complete it. Survival and circles refill below
+half capacity and retire living trial monsters at completion. Circles keep separate progress while unoccupied and
+through module reload. The native CaptureRune uses the pinned rig's charge/charged/end animations and rune arrows.
+Altar defence uses native actor life and damaged states. Vaal spear/dagger guards walk to the altar and apply their
+rolled attack damage at contact, with death, interruption, freeze, range, taunt and the altar-damage veto checked.
+Nearby players can intercept their attacks. The kill quota and an intact altar are both required to complete a round.
+Forfeiture is committed before disconnect cleanup sends; scene views and preview inventories rebuild independently
+of the retained objective, preventing duplicate objects and stale inventory removals after reload or reentry.
+
+This remains partial: daemon/player choices, time stop and party voting are absent.
 Inscription conversion, full reward selection and the Trialmaster's authored encounter remain unimplemented.
-The kill population (up to 24 actors), radius (70 cells) and currency/catalyst reward weights are server calibration.
+The kill population (up to 24 actors), radius (70 cells), survival duration (15 seconds), circles (1–4, five seconds
+each, eight-cell radius), altar life (50 times a normal guard's base life) and currency/catalyst reward weights are
+server calibration. Defence currently uses basic melee contacts from the two guard varieties; special attack kits,
+projectile/area contacts against the altar and retail targeting/population curves remain outside this implementation.
 Ten-round completion, a generated Trialmaster actor and payouts do not establish normal combat or reward parity.
 The thirteen-round Atlas variant needs further modifier executors.
 Unsupported named content remains in map-opening diagnostics; this does not close #505.

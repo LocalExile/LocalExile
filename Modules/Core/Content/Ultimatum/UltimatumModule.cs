@@ -8,7 +8,7 @@ using GameServer.Modding;
 
 namespace GameServer.Modules.Ultimatum;
 
-/// <summary>An instance-owned kill trial. The native choice packet is the only way to accept the next round.</summary>
+/// <summary>An instance-owned trial. The native choice packet is the only way to accept the next round.</summary>
 public sealed partial class UltimatumModule : IModule
 {
     const string StateKey = "Ultimatum/Trial";
@@ -145,12 +145,12 @@ public sealed partial class UltimatumModule : IModule
         lock (p.Npcs)
             view.Npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
         if (view.Npc == 0) view.Npc = await SpawnNpc(p, npc, live.X, live.Y, 0);
-        await ShowObjectives(p, live);
-        // Object construction supplies globals.ultimatum_npc before ClientUltimatum resolves its anchor.
-        await PlayerOf(p).Send(InstanceRulesets.Attach(InstanceUltimatum.RulesetRow));
         await live.Gate.WaitAsync();
         try
         {
+            await ShowObjectives(p, live);
+            // Object construction supplies the NPC and altar globals before ClientUltimatum resolves its anchor.
+            await PlayerOf(p).Send(InstanceRulesets.Attach(InstanceUltimatum.RulesetRow));
             if (live.Run.Current == UltimatumRun.Stage.Failed) await EndFight(p, live);
             if (live.Run.Current is UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building
                 or UltimatumRun.Stage.Fighting or UltimatumRun.Stage.Complete) await Present(p, live);
@@ -394,8 +394,9 @@ public sealed partial class UltimatumModule : IModule
 
     async Task EndFight(Player p, Live live)
     {
-        await RemoveFighters(p, live);
+        // Disconnect can reject output; the forfeiture is authoritative before any cleanup packet is awaited.
         live.Run.Fail(); Keep(p, live);
+        await RemoveFighters(p, live);
         await ShowAllObjectives(p, live);
     }
 
