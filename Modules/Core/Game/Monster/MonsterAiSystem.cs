@@ -22,13 +22,61 @@ public static partial class Game
     }
     static readonly ConditionalWeakTable<Player, AreaAi> AreaAis = new();
 
+    sealed class MonsterAreaStatBuffSync
+    {
+        public bool SpeedPending;
+        public int BeforeMovementPct;
+    }
+    static readonly ConditionalWeakTable<SpawnedMonster, MonsterAreaStatBuffSync> AreaStatBuffSyncs = new();
+    const string AreaStatBuffsKey = "area_stat_buffs";
+
     public static void StartMonsterAi(GameArea area, Player player, object source)
     {
         var frames = player.Frames;
+        var monsters = player.Area.Monsters;
+        area.Events.On<StatBuffsChanged>(e => SyncMonsterAreaStatBuffs(area, monsters, frames, e.Entity), source);
         area.Systems.Add("monster ai", AreaPhase.Ai, a =>
         {
             foreach (var peer in frames.Players()) AreaMonsterAi(a, peer);
         }, source: source);
+    }
+
+    /// <summary>Projects <see cref="AreaStatBuffs"/> changes onto a monster's temporary stat layer and movement speed.
+    /// Monsters without active <see cref="AreaStatBuffs"/> never receive <see cref="StatBuffsChanged"/> (zero-alloc hot path).</summary>
+    public static void SyncMonsterAreaStatBuffs(GameArea area, MonsterTable monsters, AreaFrames? frames, EntityId entity)
+    {
+        if (!monsters.TryGetValue(entity.Value, out var monster)) return;
+        var combined = area.CombinedStatBuffs(entity);
+        int currentMovementPct = monster.Effects.MovementPct;
+        if (combined is { Count: > 0 })
+            monster.SetTemporaryStats(AreaStatBuffsKey, combined);
+        else if (!monster.RemoveTemporaryStats(AreaStatBuffsKey))
+            return;
+        var sync = AreaStatBuffSyncs.GetValue(monster, static _ => new());
+        if (!sync.SpeedPending)
+        {
+            sync.SpeedPending = true;
+            sync.BeforeMovementPct = currentMovementPct;
+            monster.AfterStatsRebuild((_, after) =>
+            {
+                sync.SpeedPending = false;
+                int beforePct = sync.BeforeMovementPct;
+                if (after.MovementPct != beforePct)
+                {
+                    double nextSpeed = beforePct > -100 && after.MovementPct > -100
+                        ? monster.Walk.Speed * (100.0 + after.MovementPct) / (100.0 + beforePct)
+                        : monster.Variety is { } v
+                            ? after.MovementSpeed(v.MovementSpeed) * MonsterSpeedRoll.Factor(monster.SpeedRoll) * Math.Max(0.01, monster.Ailments.WalkFactor)
+                            : Math.Max(1, monster.Walk.Speed * Math.Max(1, 100.0 + after.MovementPct) / Math.Max(1, 100.0 + beforePct));
+                    monster.Walk.SetSpeed(Math.Max(1, nextSpeed), area.Time);
+                    if (frames?.View is { } moveView)
+                        SetStats(moveView, entity.Value, [(Stat.MovementVelocityPlusPct, MonsterClientMovementPct(after, after.MovementPct))]);
+                }
+                if (frames?.View is { } swingView && monster.Attack is not null)
+                    SendAttackerSlows(swingView, entity.Value);
+            });
+        }
+        monster.PresentationChanged?.Invoke();
     }
 
 

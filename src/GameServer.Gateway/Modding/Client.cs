@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using GameServer.Core.Protocol.Instance;
 
 /// <summary>
@@ -19,7 +20,9 @@ public interface IClientChannel
     Task SendChat(string text, CancellationToken cancellationToken = default);
 
     IDisposable OnRuleset(byte rulesetId, Func<ReadOnlyMemory<byte>, Task<bool>> handler);
+    IDisposable OnRuleset(string owner, byte rulesetId, Func<ReadOnlyMemory<byte>, Task<bool>> handler);
     IDisposable OnCommand(Func<string, Task<bool>> handler);
+    IDisposable OnCommand(string owner, Func<string, Task<bool>> handler);
 }
 
 /// <summary>Mod-agnostic host channel facade (<see cref="For(Player)"/>) and owner-tracked inbound dispatchers.</summary>
@@ -27,10 +30,14 @@ public static class Client
 {
     public const byte DefaultRulesetId = 0xA0;
     public const string CommandPrefix = "/nm";
+    /// <summary>Maximum payload length accepted by <see cref="IClientChannel.SendPacket"/> (matches <see cref="InstanceProtocol.ModEnvelopeMaxPayload"/>).</summary>
+    public const int MaxPacketPayloadLength = InstanceProtocol.ModEnvelopeMaxPayload;
 
     static readonly ConditionalWeakTable<Player, ClientChannel> Channels = new();
     static readonly ConcurrentDictionary<byte, GameEvent<Func<IClientChannel, ReadOnlyMemory<byte>, Task<bool>>>> RulesetEvents = new();
     static readonly GameEvent<Func<IClientChannel, string, Task<bool>>> CommandEvent = new();
+
+    static Client() => GameEventOwners.Register(new ChannelOwners());
 
     /// <summary>Returns the host channel for <paramref name="player"/>.</summary>
     public static IClientChannel For(Player player)
@@ -137,10 +144,42 @@ public static class Client
     static ClientChannel GetExistingOrNew(Player player) =>
         Channels.GetValue(player, static p => new ClientChannel(p));
 
+    static string? InferOwner(Delegate handler)
+    {
+        if (handler.Method.DeclaringType?.Assembly is { } asm
+            && AssemblyLoadContext.GetLoadContext(asm) is ModLoadContext { Name: { } name }
+            && name.StartsWith("mod ", StringComparison.Ordinal))
+        {
+            string inferred = name[4..];
+            if (!string.IsNullOrEmpty(inferred)) return inferred;
+        }
+        return null;
+    }
+
+    sealed class ChannelOwners : GameEventOwners.IOwned
+    {
+        public void Release(string owner, int rank)
+        {
+            foreach (var (_, channel) in Channels)
+                channel.ReleaseOwner(owner, rank);
+        }
+
+        public int Count(string owner)
+        {
+            int total = 0;
+            foreach (var (_, channel) in Channels)
+                total += channel.CountOwner(owner);
+            return total;
+        }
+    }
+
     sealed class ClientChannel(Player player) : IClientChannel
     {
-        readonly ConcurrentDictionary<byte, ImmutableArray<(long Id, Func<ReadOnlyMemory<byte>, Task<bool>> Run)>> _rulesetHandlers = new();
-        ImmutableArray<(long Id, Func<string, Task<bool>> Run)> _commandHandlers = [];
+        readonly record struct RulesetEntry(long Id, string? Owner, int Rank, Func<ReadOnlyMemory<byte>, Task<bool>> Run);
+        readonly record struct CommandEntry(long Id, string? Owner, int Rank, Func<string, Task<bool>> Run);
+
+        readonly ConcurrentDictionary<byte, ImmutableArray<RulesetEntry>> _rulesetHandlers = new();
+        ImmutableArray<CommandEntry> _commandHandlers = [];
         long _nextHandlerId;
         bool _released;
 
@@ -160,6 +199,8 @@ public static class Client
 
         public Task SendPacket(ushort opcode, ReadOnlyMemory<byte> payload, string? log = null, CancellationToken cancellationToken = default)
         {
+            if (payload.Length > Client.MaxPacketPayloadLength)
+                throw new ArgumentOutOfRangeException(nameof(payload), payload.Length, $"Packet payload exceeds {Client.MaxPacketPayloadLength} bytes.");
             if (cancellationToken.IsCancellationRequested) return Task.FromCanceled(cancellationToken);
             if (!Connected) return Task.CompletedTask;
             byte[] bytes = new byte[2 + payload.Length];
@@ -181,49 +222,73 @@ public static class Client
         public IDisposable OnRuleset(byte rulesetId, Func<ReadOnlyMemory<byte>, Task<bool>> handler)
         {
             ArgumentNullException.ThrowIfNull(handler);
-            if (!Connected) return Subscription.Empty;
-            long id = Interlocked.Increment(ref _nextHandlerId);
-            _rulesetHandlers.AddOrUpdate(
-                rulesetId,
-                static (_, entry) => [entry],
-                static (_, list, entry) => list.Add(entry),
-                (id, handler));
-            if (Volatile.Read(ref _released))
-            {
-                _rulesetHandlers.TryRemove(rulesetId, out _);
-                return Subscription.Empty;
-            }
-            return new Subscription(() => RemoveRulesetHandler(rulesetId, id));
+            return AddRulesetHandler(InferOwner(handler), rulesetId, handler);
+        }
+
+        public IDisposable OnRuleset(string owner, byte rulesetId, Func<ReadOnlyMemory<byte>, Task<bool>> handler)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(owner);
+            ArgumentNullException.ThrowIfNull(handler);
+            return AddRulesetHandler(owner, rulesetId, handler);
         }
 
         public IDisposable OnCommand(Func<string, Task<bool>> handler)
         {
             ArgumentNullException.ThrowIfNull(handler);
+            return AddCommandHandler(InferOwner(handler), handler);
+        }
+
+        public IDisposable OnCommand(string owner, Func<string, Task<bool>> handler)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(owner);
+            ArgumentNullException.ThrowIfNull(handler);
+            return AddCommandHandler(owner, handler);
+        }
+
+        IDisposable AddRulesetHandler(string? owner, byte rulesetId, Func<ReadOnlyMemory<byte>, Task<bool>> handler)
+        {
             if (!Connected) return Subscription.Empty;
             long id = Interlocked.Increment(ref _nextHandlerId);
-            ImmutableInterlocked.Update(ref _commandHandlers, list => list.Add((id, handler)));
+            int rank = owner is null ? -1 : GameEventOwners.RankOf(owner);
+            var entry = new RulesetEntry(id, owner, rank, handler);
+            _rulesetHandlers.AddOrUpdate(
+                rulesetId,
+                static (_, e) => [e],
+                static (_, list, e) => list.Add(e),
+                entry);
             if (Volatile.Read(ref _released))
             {
-                ImmutableInterlocked.Update(ref _commandHandlers, static _ => []);
+                RemoveRulesetHandler(rulesetId, id);
                 return Subscription.Empty;
             }
-            return new Subscription(() => ImmutableInterlocked.Update(ref _commandHandlers, list => list.RemoveAll(e => e.Id == id)));
+            return new Subscription(() => RemoveRulesetHandler(rulesetId, id));
+        }
+
+        IDisposable AddCommandHandler(string? owner, Func<string, Task<bool>> handler)
+        {
+            if (!Connected) return Subscription.Empty;
+            long id = Interlocked.Increment(ref _nextHandlerId);
+            int rank = owner is null ? -1 : GameEventOwners.RankOf(owner);
+            var entry = new CommandEntry(id, owner, rank, handler);
+            ImmutableInterlocked.Update(ref _commandHandlers, (list, e) => list.Add(e), entry);
+            if (Volatile.Read(ref _released))
+            {
+                RemoveCommandHandler(id);
+                return Subscription.Empty;
+            }
+            return new Subscription(() => RemoveCommandHandler(id));
         }
 
         internal async Task<bool> DispatchRulesetLocalAsync(byte rulesetId, ReadOnlyMemory<byte> payload)
         {
             if (!_rulesetHandlers.TryGetValue(rulesetId, out var handlers) || handlers.IsEmpty)
                 return false;
-            foreach (var (_, run) in handlers)
+            foreach (var entry in handlers)
             {
-                try
-                {
-                    if (await run(payload)) return true;
-                }
-                catch (Exception ex)
-                {
-                    GameEventOwners.Failed(ConnectionId, $"ClientChannel.OnRuleset(0x{rulesetId:x2})", ex);
-                }
+                bool handled = false;
+                if (await GameEventOwners.Guard(entry.Owner ?? ConnectionId, $"ClientChannel.OnRuleset(0x{rulesetId:x2})",
+                    async () => handled = await entry.Run(payload)) && handled)
+                    return true;
             }
             return false;
         }
@@ -232,18 +297,49 @@ public static class Client
         {
             var handlers = _commandHandlers;
             if (handlers.IsEmpty) return false;
-            foreach (var (_, run) in handlers)
+            foreach (var entry in handlers)
             {
-                try
-                {
-                    if (await run(commandLine)) return true;
-                }
-                catch (Exception ex)
-                {
-                    GameEventOwners.Failed(ConnectionId, "ClientChannel.OnCommand", ex);
-                }
+                bool handled = false;
+                if (await GameEventOwners.Guard(entry.Owner ?? ConnectionId, "ClientChannel.OnCommand",
+                    async () => handled = await entry.Run(commandLine)) && handled)
+                    return true;
             }
             return false;
+        }
+
+        internal void ReleaseOwner(string owner, int rank)
+        {
+            foreach (byte rulesetId in _rulesetHandlers.Keys)
+            {
+                while (_rulesetHandlers.TryGetValue(rulesetId, out var current))
+                {
+                    var updated = current.RemoveAll(e => e.Owner == owner && e.Rank == rank);
+                    if (updated.Length == current.Length) break;
+                    if (updated.IsEmpty)
+                    {
+                        if (_rulesetHandlers.TryRemove(new KeyValuePair<byte, ImmutableArray<RulesetEntry>>(rulesetId, current)))
+                            break;
+                    }
+                    else if (_rulesetHandlers.TryUpdate(rulesetId, updated, current))
+                    {
+                        break;
+                    }
+                }
+            }
+            ImmutableInterlocked.Update(ref _commandHandlers,
+                static (list, key) => list.RemoveAll(e => e.Owner == key.Owner && e.Rank == key.Rank),
+                (Owner: owner, Rank: rank));
+        }
+
+        internal int CountOwner(string owner)
+        {
+            int count = 0;
+            foreach (var (_, list) in _rulesetHandlers)
+                foreach (var entry in list)
+                    if (entry.Owner == owner) count++;
+            foreach (var entry in _commandHandlers)
+                if (entry.Owner == owner) count++;
+            return count;
         }
 
         internal void Release()
@@ -258,9 +354,10 @@ public static class Client
             while (_rulesetHandlers.TryGetValue(rulesetId, out var current))
             {
                 var updated = current.RemoveAll(e => e.Id == id);
+                if (updated.Length == current.Length) return;
                 if (updated.IsEmpty)
                 {
-                    if (_rulesetHandlers.TryRemove(new KeyValuePair<byte, ImmutableArray<(long, Func<ReadOnlyMemory<byte>, Task<bool>>)>>(rulesetId, current)))
+                    if (_rulesetHandlers.TryRemove(new KeyValuePair<byte, ImmutableArray<RulesetEntry>>(rulesetId, current)))
                         return;
                 }
                 else if (_rulesetHandlers.TryUpdate(rulesetId, updated, current))
@@ -269,6 +366,9 @@ public static class Client
                 }
             }
         }
+
+        void RemoveCommandHandler(long id) =>
+            ImmutableInterlocked.Update(ref _commandHandlers, static (list, targetId) => list.RemoveAll(e => e.Id == targetId), id);
 
         Task SendBytesAsync(byte[] bytes, string? log)
         {

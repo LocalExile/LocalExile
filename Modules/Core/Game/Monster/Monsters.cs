@@ -3704,11 +3704,13 @@ public static partial class Game
     {
         if (m.Attack is not { } a) return 0;
         var effects = m.Effects;
-        int extra = MonsterOnLowLife(m) ? effects[a.Spell ? Stat.CastSpeedPlusPctWhenOnLowLife : Stat.AttackSpeedPlusPctWhenOnLowLife] : 0;
+        uint speedStat = a.Spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct;
+        int baseIncreased = m.Mods.Effects[speedStat];
+        int extra = effects[speedStat] - baseIncreased;
+        if (MonsterOnLowLife(m)) extra += effects[a.Spell ? Stat.CastSpeedPlusPctWhenOnLowLife : Stat.AttackSpeedPlusPctWhenOnLowLife];
         if (!a.Spell && now - m.HitPlayerAt <= RecentlySeconds) extra += player.Pools.AttackerSlowPct;
         if (extra == 0) return a.Seconds;
-        int increased = effects[a.Spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct];
-        return a.Seconds * Math.Max(.1, 1 + increased / 100d) / Math.Max(.1, 1 + (increased + extra) / 100d);
+        return a.Seconds * Math.Max(.1, 1 + baseIncreased / 100d) / Math.Max(.1, 1 + (baseIncreased + extra) / 100d);
     }
 
     // The attack stats on a monster's Stats component (it carries them from its creation, 11-skills.md §6) again when
@@ -3731,7 +3733,9 @@ public static partial class Game
                 if (m.SwingSecondsSent is not null) { m.SwingSecondsSent = null; (retired ??= []).Add(mid); }
                 return;
             }
+            uint speedStat = a.Spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct;
             if (m.SwingSecondsSent is null && (a.Spell || !slows || now - m.HitPlayerAt > RecentlySeconds)
+                && m.Effects[speedStat] == m.Mods.Effects[speedStat]
                 && (!MonsterOnLowLife(m) || m.Effects[a.Spell ? Stat.CastSpeedPlusPctWhenOnLowLife : Stat.AttackSpeedPlusPctWhenOnLowLife] == 0)) return;
             double seconds = MonsterSwingSeconds(player, m, now);
             if (seconds == (m.SwingSecondsSent ?? a.Seconds)) return;

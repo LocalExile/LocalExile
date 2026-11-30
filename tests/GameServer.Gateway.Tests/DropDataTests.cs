@@ -12,7 +12,7 @@ public sealed class DropDataTests
         var counts = store.DropCounts();
         Assert.Equal(36, counts.CurrencyWeights);
         Assert.Equal(635, counts.Bosses);
-        Assert.Equal(281, counts.BossItems);
+        Assert.Equal(268, counts.BossItems);
         Assert.Equal(788, counts.CardAreas);
         Assert.Equal(531, counts.ItemWeights);
 
@@ -115,6 +115,10 @@ public sealed class DropDataTests
         Assert.Contains("Metadata/Items/MapFragments/CurrencyUberElderFragment4", shaperSeen);
         Assert.Contains("Metadata/Items/MapFragments/CurrencyUberElderFragment1", elderSeen);
         Assert.Contains("Metadata/Items/MapFragments/CurrencyUberElderFragment2", elderSeen);
+
+        // MavenBrainBoss is the sole drop carrier for The Maven encounter (TheMaven rows were deduplicated).
+        Assert.Empty(drops.BossDrops("Metadata/Monsters/MavenBoss/TheMaven", 84, rng, provider.Current));
+        Assert.DoesNotContain(provider.Current.BossItems.Keys, k => k.BossId == "Metadata/Monsters/MavenBoss/TheMaven");
 
         // MavenBrainBoss's pool resolves Doppelgänger Guise with its exact umlaut spelling.
         Assert.True(provider.Current.BossItems.ContainsKey(("Metadata/Monsters/MavenBoss/MavenBrainBoss", "Doppelgänger Guise")));
