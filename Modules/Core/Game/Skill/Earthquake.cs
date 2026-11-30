@@ -85,17 +85,34 @@ public static partial class Game
 
         long at = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now + seconds));
         bool Current() => session.Active && player.PlayerLife != 0;
-        session.ScheduleEarthquake(at, () =>
+        // Aftershocks repeat on the base duration beat while the secondary
+        // duration lasts, capped by the gem's own maximum. Without either
+        // value this stays a single aftershock after the base duration, as before.
+        int total = 1;
+        double secondarySeconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration),
+            PlayerStat, Own, SkillDurationModifiers.Kinds.Vaal | SkillDurationModifiers.Kinds.Secondary);
+        int maximum = Own(Stat.VaalEarthquakeMaximumAftershocks);
+        if (maximum > 0 && secondarySeconds > 0 && seconds > 0)
+            total = Math.Min(maximum, (int)Math.Floor(secondarySeconds / seconds + 1e-9));
+        void ScheduleNext(int index, long when)
         {
-            var hit = AreaSkillHitStrike(player, skillId, gem, centre, centre, immediate: true, sequence,
-                actionToken: null, cooldownUse: null, melee: true, damageMore: 1, excludeMonster: 0, critical,
-                channelGeneration: null, targetId: 0, repeat: 0, radiusOverride: radius, once: null, repeatDelay: 0,
-                radiusMore, sacrifice: null, swingAt: null, triggeredCurrent: Current, discharge: null, strikeIndex: 0,
-                firstContactAt: null, ruthlessUse, priorTargets: null, scaledBlastChaos: 0,
-                singleStrikeTarget: null, onHit: null, scheduledSession: session, cryExerted, prepaidRawExtra: 0,
-                baseChaos: 0, hammer: null, retainedAttack: source, seismicExerted: seismicExerted, rallyingDamage: rallyingDamage);
-            if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Earthquake aftershock must not yield.");
-            hit.GetAwaiter().GetResult();
-        });
+            session.ScheduleEarthquake(when, () =>
+            {
+                var hit = AreaSkillHitStrike(player, skillId, gem, centre, centre, immediate: true, sequence,
+                    actionToken: null, cooldownUse: null, melee: true, damageMore: 1, excludeMonster: 0, critical,
+                    channelGeneration: null, targetId: 0, repeat: 0, radiusOverride: radius, once: null, repeatDelay: 0,
+                    radiusMore, sacrifice: null, swingAt: null, triggeredCurrent: Current, discharge: null, strikeIndex: 0,
+                    firstContactAt: null, ruthlessUse, priorTargets: null, scaledBlastChaos: 0,
+                    singleStrikeTarget: null, onHit: null, scheduledSession: session, cryExerted, prepaidRawExtra: 0,
+                    baseChaos: 0, hammer: null, retainedAttack: source, seismicExerted: seismicExerted, rallyingDamage: rallyingDamage);
+                if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Earthquake aftershock must not yield.");
+                hit.GetAwaiter().GetResult();
+                if (index + 1 < total && Current())
+                    ScheduleNext(index + 1, Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now + (index + 2) * seconds)));
+            });
+        }
+        // Aftershocks fire on the base duration beat: first at `at`, then every beat
+        // from there on, at most `total` of them.
+        ScheduleNext(0, at);
     }
 }
