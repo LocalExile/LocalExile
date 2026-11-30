@@ -595,7 +595,7 @@ public static partial class Game
             immune ??= PlayerImmunities(player);
             if (immune.Contains(type)) continue;
             int extraRes = type == DamageType.Chaos ? PlayerStat(player, Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0;
-            double resisted = type == DamageType.Physical ? 0 : Math.Min(MaxResistance(player, type), Resistance(player, type) + extraRes);
+            double resisted = type == DamageType.Physical ? 0 : Math.Min(MaxResistance(player, type), DamageTakenResistance(player, type) + extraRes);
             double rate = perMinute / 60 * (1 - resisted / 100.0);
             if (type == DamageType.Chaos && player.InCausticCloud)
                 rate *= Math.Max(0, 1 + PlayerStat(player, Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) / 100.0);

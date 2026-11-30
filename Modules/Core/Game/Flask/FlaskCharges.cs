@@ -102,6 +102,10 @@ public static partial class Game
             if (still is not null && !still()) return null;
             bool enough = false;
             int spentCharges = 0;
+            if (MagebloodBlocksFlaskUse(player, flask.Item)
+                || Flasks.IsMagicUtilityFlask(flask.Item, ItemsFor(player))
+                    && Flasks.MagicUtilityFlaskUseBlocked(flask.Item, ItemsFor(player), CharacterPlayerStats(player).GetValueOrDefault))
+                return null;
             var done = items.Change(PlayerInventories.Flask, flask.Id, i =>
             {
                 if (i.Charges < charges.ChargesPerUse) return i;

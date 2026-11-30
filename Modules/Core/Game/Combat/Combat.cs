@@ -815,7 +815,7 @@ public static partial class Game
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, at, playerStats);
                 (damage, resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, ownRolled, critical, attack: true, at, resistanceMods,
                     PenetrationAgainst(player, targetId, at, pen),
-                    hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental);
+                    damageRoll.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental);
                 hitCode = HitCode(mitigated);
                 if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                 if (splashDamageMore != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashDamageMore));
@@ -5521,7 +5521,7 @@ public static partial class Game
                     int witheredElemental = WitheredElementalHitTaken(m, player.Id, at, playerStats);
                     (damage, resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, rolled, critical, attack: !spell, at,
                         resonance.Mods, PenetrationAgainst(player, id, at, resonance.Penetration),
-                        hitRolls.InvertsResistance(AreaRng(player), inversionChance), AreaRng(player),
+                        damageRoll.InvertsResistance(AreaRng(player), inversionChance), AreaRng(player),
                         additionalElementalTakenPct: witheredElemental);
                     hitCode = HitCode(mitigated);
                     var taken = MonsterTakenComponents(m, mitigated, spell, at, takenRules);
@@ -6865,6 +6865,7 @@ public static partial class Game
                 await ApplyMapDeathMarkOnKill(player, markMs);
             await GameEvents.RunMonsterKilled(new(player, monster));
             if (OnslaughtOnKill(player, AreaTime(player), m.TauntedAtDeath)) await SendKillOnslaught(player);
+            if (AdrenalineOnKillLocked(player, AreaTime(player))) await SendWardBreak(player);
             ChargesOnKill(player, m, skillStats);
             if (RecoverOnKill(player, m, tinctureKill) is int deathEpoch)
                 await PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch);

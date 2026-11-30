@@ -336,6 +336,15 @@ public static class DamageStats
         if (elementalChaos > 0)
             foreach (var type in Types)
                 if (DamageTypes.IsElemental(type)) conversion.AddGain(type, DamageType.Chaos, elementalChaos);
+        int randEleGain = Get(Stat.PhysicalDamagePctToAddAsRandomElement)
+            + (attack == true ? Get(Stat.WeaponPhysicalDamagePctToAddAsRandomElement) : 0);
+        if (randEleGain > 0)
+        {
+            int randPerEle = (int)Math.Round(randEleGain / 3.0);
+            conversion.AddGain(DamageType.Physical, DamageType.Fire, randPerEle);
+            conversion.AddGain(DamageType.Physical, DamageType.Cold, randPerEle);
+            conversion.AddGain(DamageType.Physical, DamageType.Lightning, randPerEle);
+        }
 
         return conversion;
     }

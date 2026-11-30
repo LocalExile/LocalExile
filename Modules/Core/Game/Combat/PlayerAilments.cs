@@ -521,7 +521,7 @@ public static partial class Game
             double part = range.Min;
             if (type != DamageType.Physical)
             {
-                int res = Resistance(player, type) + (type == DamageType.Chaos
+                int res = DamageTakenResistance(player, type) + (type == DamageType.Chaos
                     ? get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0);
                 part = DamageModel.Mitigate(part, res, MaxResistance(player, type));
             }
@@ -551,7 +551,7 @@ public static partial class Game
             double part = range.Min * guardRatio;
             if (type != DamageType.Physical)
             {
-                int res = Resistance(player, type) + (type == DamageType.Chaos
+                int res = DamageTakenResistance(player, type) + (type == DamageType.Chaos
                     ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0);
                 part = DamageModel.Mitigate(part, res, MaxResistance(player, type));
             }

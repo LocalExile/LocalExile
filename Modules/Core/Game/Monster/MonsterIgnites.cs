@@ -73,7 +73,11 @@ public static partial class Game
                 aggravated: false, spread: 0, damageTakenPct: UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectTakenStat))) return null;
         RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: false);
         InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds);
-        if (m.Hostile) player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
+        if (m.Hostile)
+        {
+            player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
+            ApplyPolaricAshOnIgniteLocked(player, m, now);
+        }
         ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
         return [];
     }
@@ -312,6 +316,7 @@ public static partial class Game
             if (settings.PreventsWitherExpiry) ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds);
             AlchemistGroundOnAilmentLocked(player, target, DamageType.Fire, now);
             player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
+            ApplyPolaricAshOnIgniteLocked(player, target, now);
             RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: true);
             HerEmbraceOnIgniteLocked(player, now);
             if (ownIgnite) RecordUnboundFuryIgniteLocked(player, now);

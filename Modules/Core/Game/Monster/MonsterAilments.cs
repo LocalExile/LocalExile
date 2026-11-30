@@ -759,8 +759,12 @@ public static partial class Game
             if (playerHit && effect.Kind == Kind.Freeze)
             {
                 player.RecentEvents.Record(StatConditions.FrozeEnemy, now);
-                if (m.Hostile) GainFromAttackAilmentLocked(player, attackGains.FreezeEndurance,
-                    ChargeType.Endurance, EnduranceOnAttackFreeze);
+                if (m.Hostile)
+                {
+                    ApplyPolaricFrostOnFreezeLocked(player, m, now);
+                    GainFromAttackAilmentLocked(player, attackGains.FreezeEndurance,
+                        ChargeType.Endurance, EnduranceOnAttackFreeze);
+                }
             }
             else if (effect.Kind == Kind.Shock)
             {

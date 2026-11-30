@@ -231,6 +231,8 @@ public static class AilmentPanelStats
             * DamageStats.HeraldOfTheHiveMore(get)
             * (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0
                 ? Math.Max(0, 1 + berserkerMore / 100.0) : 1)
+            * (get(Stat.UniqueQuillRainDamagePlusPctFinal) is var quillRainMore and not 0
+                ? Math.Max(0, 1 + quillRainMore / 100.0) : 1)
             // Trickster Polymath: "X% more Damage for each different type of Mastery you have Allocated".
             * (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0
                 ? Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100) : 1);

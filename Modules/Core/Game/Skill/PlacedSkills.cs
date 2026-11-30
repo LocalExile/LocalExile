@@ -1519,7 +1519,7 @@ public static partial class Game
             {
                 (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack, now, mods,
                     PenetrationAgainst(player, id, now, penetration),
-                    HitRollsFor(playerStats).InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: true);
+                    hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), trapOrMine: true);
             }
             else
             {
