@@ -24,6 +24,28 @@ public static class UltimatumTables
     public static RuneConfig? LightningRune(ushort hash) => lightningRunes.GetValueOrDefault(hash);
     public static IReadOnlyList<MonsterCatalog.Variety> Monsters { get; private set; } = [];
     public static IReadOnlyList<MonsterCatalog.Variety> Defenders { get; private set; } = [];
+    public sealed record TrialmasterAudioLine(string Id, int Variant, int StreakMin, int StreakMax,
+        ushort NpcRow, ushort TextAudioRow, int RoundsMin, int RoundsMax);
+    public static IReadOnlyList<TrialmasterAudioLine> TrialmasterAudio { get; private set; } = [];
+    static readonly Dictionary<UltimatumObjective.Kind, (ushort NpcRow, ushort AudioRow)> roundStartAudio = [];
+    public static (ushort NpcRow, ushort AudioRow)? RoundStartAudio(UltimatumObjective.Kind kind) =>
+        roundStartAudio.TryGetValue(kind, out var line) ? line : null;
+
+    public static (ushort NpcRow, ushort AudioRow)? PickTrialmasterAudio(string id, int streak = 0, int lastRounds = 0)
+    {
+        var matches = TrialmasterAudio.Where(a => a.Id == id).ToArray();
+        if (matches.Length == 0) return null;
+        if (id == "ApproachShout" && lastRounds > 0)
+        {
+            var byRounds = matches.FirstOrDefault(a => a.RoundsMin <= lastRounds && lastRounds <= a.RoundsMax);
+            if (byRounds is not null) return (byRounds.NpcRow, byRounds.TextAudioRow);
+        }
+        var pool = id == "ApproachShout" ? matches.Where(a => a.RoundsMin == 0 && a.RoundsMax == 0).ToArray() : matches;
+        var chosen = pool.FirstOrDefault(a => a.StreakMin <= streak && streak <= a.StreakMax)
+            ?? pool.FirstOrDefault(a => a.StreakMin <= 0 && 0 <= a.StreakMax)
+            ?? matches[0];
+        return (chosen.NpcRow, chosen.TextAudioRow);
+    }
 
     /// <summary>Matching Vaal encounter rows use the implemented Vaal Guard population.</summary>
     public static Encounter? PickEncounter(Random rng, Func<string, int> stat)
@@ -97,6 +119,49 @@ public static class UltimatumTables
                 lightningRunes[choice.Hash] = new(variety, Math.Clamp(data.Int("__col2"), 1, 5));
         }
         Choices = [.. Modifiers.Where(m => MonsterChoices.Contains(m) || playerBuffs.ContainsKey(m.Hash) || lightningRunes.ContainsKey(m.Hash))];
+        LoadTrialmasterAudio();
+    }
+
+    static void LoadTrialmasterAudio()
+    {
+        var textAudio = ClientTables.TableOrEmpty("NPCTextAudio");
+        var lines = new List<TrialmasterAudioLine>();
+        foreach (var r in ClientTables.TableOrEmpty("UltimatumTrialMasterAudio"))
+        {
+            if (r.TextOrNull("Id") is not { Length: > 0 } id
+                || r.IntOrNull("TextAudio") is not int audioRow || audioRow is < 0 or > ushort.MaxValue
+                || textAudio.Row(audioRow) is not { } audio)
+                continue;
+            int[] npcs = audio.Has("NPCs") && !audio.IsNull("NPCs") ? audio.Ints("NPCs") : [];
+            if (npcs.Length == 0 || npcs[0] is < 0 or > ushort.MaxValue) continue;
+            lines.Add(new TrialmasterAudioLine(
+                id,
+                r.IntOrNull("Variant") ?? 0,
+                r.IntOrNull("__col2") ?? -256,
+                r.IntOrNull("__col3") ?? 256,
+                (ushort)npcs[0],
+                (ushort)audioRow,
+                r.IntOrNull("RoundsMin") ?? 0,
+                r.IntOrNull("RoundsMax") ?? 0));
+        }
+        TrialmasterAudio = lines;
+
+        roundStartAudio.Clear();
+        foreach (var r in textAudio)
+        {
+            UltimatumObjective.Kind? kind = r.TextOrNull("Id") switch
+            {
+                "TrialmasterChoiceMadeKillChallengeRandom" => UltimatumObjective.Kind.Exterminate,
+                "TrialmasterChoiceMadeProtectChallengeRandom" => UltimatumObjective.Kind.Defense,
+                "TrialmasterChoiceMadeSurviveChallengeRandom" => UltimatumObjective.Kind.Survival,
+                "TrialmasterChoiceMadeConquerChallengeRandom" => UltimatumObjective.Kind.Conquer,
+                _ => null,
+            };
+            if (kind is null || r.Index is < 0 or > ushort.MaxValue) continue;
+            int[] npcs = r.Has("NPCs") && !r.IsNull("NPCs") ? r.Ints("NPCs") : [];
+            if (npcs.Length == 0 || npcs[0] is < 0 or > ushort.MaxValue) continue;
+            roundStartAudio[kind.Value] = ((ushort)npcs[0], (ushort)r.Index);
+        }
     }
 
     public static Modifier? Find(ushort hash) => Modifiers.FirstOrDefault(m => m.Hash == hash);

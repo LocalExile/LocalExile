@@ -145,6 +145,27 @@ public sealed class BetrayalEncounter
                 $"0x01c7 Jun {label} (NPCs {npcRow}, NPCTextAudio {audioRow})");
     }
 
+    static async Task SayMember(Player player, Live live, int cue, string label, int? partnerRow = null)
+    {
+        var run = live.Run;
+        if (PickDialogue(run.Plan.Member.Row, cue, run.Plan.Job, partnerRow) is not var (npcRow, audioRow)) return;
+        foreach (var member in Clients(player))
+            await Send(member, InstanceNpcs.TextAudio(run.Member, npcRow, audioRow),
+                $"0x01c7 {run.Plan.Member.Id} {label} (NPCs {npcRow}, NPCTextAudio {audioRow})");
+    }
+
+    static async Task CloseTalk(Player player, uint entityId, string who)
+    {
+        if (entityId == 0) return;
+        foreach (var member in Clients(player))
+        {
+            if (member.TalkingTo != entityId) continue;
+            member.TalkingTo = 0;
+            member.InNpcTalk = false;
+            await Send(member, InstanceNpcs.Talk(0), $"0x0084 close dialogue for departing {who} 0x{entityId:x}");
+        }
+    }
+
     static double Distance((int X, int Y) a, (int X, int Y) b) => double.Hypot(a.X - b.X, a.Y - b.Y);
 
     // ---- the area ------------------------------------------------------------------------------------------------
@@ -284,6 +305,7 @@ public sealed class BetrayalEncounter
         var instance = player.Instance;
         if (run.Jun != 0)
         {
+            await CloseTalk(player, run.Jun, "Jun");
             await SendWorldRecord(player, run.Jun, InstanceEntities.HideMinimapIcon(run.Jun, 5), $"0x02bc hide Jun 0x{run.Jun:x} minimap icon");
             await SendWorldRemoval(player, run.Jun, $"0x02bd Jun 0x{run.Jun:x} leaves");
         }
@@ -312,6 +334,15 @@ public sealed class BetrayalEncounter
             {
                 run.Member = id;
                 run.MemberBody = body;
+                if (live.Reinforcement)
+                {
+                    int? primaryRow = AllOf(player).FirstOrDefault(l => !l.Reinforcement)?.Run.Plan.Member.Row;
+                    await SayMember(player, live, CueReinforcementArrive, "reinforcement arrives", primaryRow);
+                }
+                else
+                {
+                    await SayMember(player, live, CueStartFight, $"starts fight ({plan.Job})");
+                }
             }
         }
         if (!live.Reinforcement && run.Member != 0 && lives.TryGetValue(instance, out var mission))
@@ -446,6 +477,7 @@ public sealed class BetrayalEncounter
         foreach (var member in Clients(player))
             if (!ClientHasQuestFlag(member, ChoicesReadyFlag))
                 await SetQuestFlags(member, [ChoicesReadyFlag]);
+        await SayMember(player, live, CueDefeated, "defeated");
         if (AllOf(player).All(l => l.Run.Current >= BetrayalRun.Stage.Defeated))
         {
             var readyLine = plan.Job == Job.Transportation ? JunChoicesCartAudio : JunChoicesInterventionAudio;
@@ -553,6 +585,7 @@ public sealed class BetrayalEncounter
         }
         await SendWorldRemoval(player, run.Choice, $"0x02bd MakeChoice 0x{run.Choice:x}");
         run.Choice = 0;
+        await SayMember(player, live, CueInterrogated, "interrogated");
         if (!live.Reinforcement)
         {
             run.Jun = player.Instance.World.TakeObjectId();
@@ -580,12 +613,14 @@ public sealed class BetrayalEncounter
         if (!run.Advance(BetrayalRun.Stage.Chosen)) return;
         if (run.Member != 0)
         {
+            await CloseTalk(player, run.Member, run.Plan.Member.Id);
             if (player.Area.Monsters.Remove(run.Member, out var member)) { member.Dead = true; member.Life = 0; member.ActionGeneration++; }
             player.Instance.World.MonsterOrigins.TryRemove(run.Member, out _);
             await SendWorldRemoval(player, run.Member, $"0x02bd member 0x{run.Member:x} leaves");
         }
         if (run.Jun != 0)
         {
+            await CloseTalk(player, run.Jun, "Jun");
             await SendWorldRecord(player, run.Jun, InstanceEntities.HideMinimapIcon(run.Jun, 5), $"0x02bc hide Jun 0x{run.Jun:x} minimap icon");
             await SendWorldRemoval(player, run.Jun, $"0x02bd Jun 0x{run.Jun:x} leaves");
             // Reset at once: without this a second Leave (or a Start that already removed him) would issue a

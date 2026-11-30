@@ -47,6 +47,7 @@ public sealed partial class UltimatumModule : IModule
 
         public double LastTick = -1, NextProgress, NextRefill;
         public int Batches;
+        public bool ApproachShouted;
         public uint Altar = saved.Altar;
         public uint[] Runes = saved.Runes ?? [];
         public readonly Dictionary<uint, AltarContact> Contacts = [];
@@ -149,6 +150,24 @@ public sealed partial class UltimatumModule : IModule
         catch (Exception e) when (e is IOException or ObjectDisposedException) { }
     }
 
+    async Task SayTrialmaster(Player p, Live live, (ushort NpcRow, ushort AudioRow)? line, string label)
+    {
+        if (line is not var (npcRow, audioRow)) return;
+        foreach (var peer in Clients(p))
+        {
+            if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
+            uint npcId = views.TryGetValue(peer, out var view) ? view.Npc : 0;
+            if (npcId == 0)
+                lock (peer.Npcs) npcId = peer.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
+            try
+            {
+                await PlayerOf(peer).Send(InstanceNpcs.TextAudio(npcId, npcRow, audioRow),
+                    $"0x01c7 Trialmaster {label} (NPCs {npcRow}, NPCTextAudio {audioRow})");
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+        }
+    }
+
     static bool CanPlace(Player p) => MapDevices.IsMapArea(p.Layout.Hash)
         && S(p, "map_area_contains_ultimatum") > 0 && S(p, "map_nuke_everything") == 0
         && S(p, "atlas_keystone_no_extra_content") == 0 && (S(p, "map_disable_leagues") & (1 << 24)) == 0;
@@ -225,6 +244,11 @@ public sealed partial class UltimatumModule : IModule
                         live.Party.Join(CharacterName(peer), CharacterSaves.ToSaved(preview));
                 }
                 if (!live.Party.Any) return true;
+                if (!live.ApproachShouted)
+                {
+                    live.ApproachShouted = true;
+                    await SayTrialmaster(p, live, UltimatumTables.PickTrialmasterAudio("ApproachShout"), "approach shout");
+                }
                 live.Run.Open(live.Encounter, FaridunModifiers(p)); Keep(p, live);
                 await Pause(p, live); await Publish(p, live);
             }
@@ -268,6 +292,8 @@ public sealed partial class UltimatumModule : IModule
                 await Pause(p, live);
                 foreach (var (id, ground) in created)
                     await SendGroundItem(p, id, ground, "Ultimatum earned reward", justDropped: true);
+                if (live.Run.Completed > 0 && !live.Party.Any)
+                    await SayTrialmaster(p, live, UltimatumTables.PickTrialmasterAudio("PlayerWon", lastRounds: live.Run.Completed), "withdraw victory");
                 await StartVotedRound(p, live);
                 await Publish(p, live);
                 return true;
@@ -297,6 +323,7 @@ public sealed partial class UltimatumModule : IModule
         await BuildWave(p, live);
         if (live.Run.Current == UltimatumRun.Stage.Fighting)
         {
+            await SayTrialmaster(p, live, UltimatumTables.RoundStartAudio(ObjectiveKind(live)), $"round {live.Run.Completed + 1} start");
             try { await BuildHazards(p, live); }
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException)
             {
@@ -394,8 +421,28 @@ public sealed partial class UltimatumModule : IModule
 
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
 
-    Task Tick(Player p) => Of(p) is { Run.Current: UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Fighting } live
-        ? TickActive(p, live) : Task.CompletedTask;
+    Task Tick(Player p) => Of(p) is { } live
+        ? live.Run.Current switch
+        {
+            UltimatumRun.Stage.Waiting when !live.ApproachShouted => TickApproach(p, live),
+            UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Fighting => TickActive(p, live),
+            _ => Task.CompletedTask,
+        }
+        : Task.CompletedTask;
+
+    async Task TickApproach(Player p, Live live)
+    {
+        if (live.ApproachShouted || !p.HasClient || p.Closed || p.LeavingArea || p.PlayerLife == 0) return;
+        if (Distance(p.Walk.Position(AreaTime(p)), (live.X, live.Y)) > Radius(p, live) + 20) return;
+        if (!await live.Gate.WaitAsync(0)) return;
+        try
+        {
+            if (live.ApproachShouted || live.Run.Current != UltimatumRun.Stage.Waiting) return;
+            live.ApproachShouted = true;
+            await SayTrialmaster(p, live, UltimatumTables.PickTrialmasterAudio("ApproachShout"), "approach shout");
+        }
+        finally { live.Gate.Release(); }
+    }
 
     async Task TickActive(Player p, Live live)
     {
@@ -482,6 +529,8 @@ public sealed partial class UltimatumModule : IModule
         Keep(p, live);
         await Pause(p, live);
         await ShowAllObjectives(p, live);
+        if (live.Run.Current == UltimatumRun.Stage.Complete)
+            await SayTrialmaster(p, live, UltimatumTables.PickTrialmasterAudio("PlayerWon", lastRounds: live.Run.Completed), "trial complete");
     }
 
     static async Task RemoveFighters(Player p, Live live)
@@ -511,6 +560,7 @@ public sealed partial class UltimatumModule : IModule
         await Pause(p, live);
         await RemoveFighters(p, live);
         await ShowAllObjectives(p, live);
+        await SayTrialmaster(p, live, UltimatumTables.PickTrialmasterAudio("PlayerLost", lastRounds: live.Run.Completed), "trial failed");
     }
 
     async Task Fail(Player p)
