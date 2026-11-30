@@ -819,7 +819,11 @@ public sealed class MonsterCatalog
                     if (machine is not null && addon != type && !chain.Contains(addon) && stateMachines.GetValueOrDefault(addon) is { } extra)
                     {
                         machine = new StateMachineData([.. machine.SharedStates, .. extra.SharedStates], machine.SharedTimers + extra.SharedTimers,
-                            [.. machine.Names ?? machine.SharedStates.Select(_ => ""), .. extra.Names ?? extra.SharedStates.Select(_ => "")]);
+                            [.. machine.Names ?? machine.SharedStates.Select(_ => ""), .. extra.Names ?? extra.SharedStates.Select(_ => "")])
+                        {
+                            TimerNames = [.. machine.TimerNames ?? Enumerable.Repeat("", machine.SharedTimers),
+                                .. extra.TimerNames ?? Enumerable.Repeat("", extra.SharedTimers)],
+                        };
                         if (stateMetas.GetValueOrDefault(addon) is { } extraMeta)
                         {
                             if (mergedMeta is null)
