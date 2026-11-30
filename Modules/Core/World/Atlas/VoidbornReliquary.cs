@@ -136,6 +136,8 @@ public static class VoidbornReliquary
         }
         await SendWorldRecord(player, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1),
             $"0x02bc Voidborn Relic Vault 0x{oldId:x} opens");
+        await AreaDelay(player, 0.8);
+        if (player.Closed || player.LeavingArea) return true;
         await SendWorldRemoval(player, oldId, null);
         if (QuestObjectTypes.Find(ChestPath) is { } info)
             await SendChest(player, info, chest, "opened");
