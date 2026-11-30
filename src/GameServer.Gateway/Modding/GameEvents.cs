@@ -781,6 +781,7 @@ public static class GameEvents
     /// of a row, so this is where a row's kind is chosen. The first answer wins; null for no opinion. The size the
     /// server places items by stays the row's own.</summary>
     public static readonly GameEvent<Func<Player, InstanceInventories.Slot, InstanceInventories.Slot?>> InventorySlot = new();
+    public static readonly GameEvent<Func<Player, byte, IReadOnlyList<InventoryItem>?>> InventoryItems = new();
     /// <summary>Why the held item may not go into this inventory row (C→S 0x2a, 0x4a), for the log; null for no
     /// objection. The first objection wins.</summary>
     public static readonly GameEvent<Func<Player, byte, Item, string?>> InventoryRefusal = new();
@@ -1046,6 +1047,17 @@ public static class GameEvents
             if (answer is { } changed) return changed;
         }
         return slot;
+    }
+
+    public static IReadOnlyList<InventoryItem>? ResolveInventoryItems(Player player, byte row)
+    {
+        foreach (var (owner, run) in InventoryItems.Subscribers(player))
+        {
+            IReadOnlyList<InventoryItem>? answer = null;
+            GameEventOwners.Guard(owner, nameof(InventoryItems), () => answer = run(player, row));
+            if (answer is not null) return answer;
+        }
+        return null;
     }
 
     public static string? FirstInventoryRefusal(Player player, byte row, Item item) =>

@@ -107,6 +107,9 @@ public sealed class MapDevice
 
         /// <summary>Whether the WorldAreas row has <c>IsMapArea</c> set.</summary>
         public bool IsMapArea { get; init; }
+
+        /// <summary>Whether the map area is a Unique Map (or has <c>WorldAreas.IsUniqueMapArea</c>).</summary>
+        public bool IsUniqueMapArea { get; init; }
     }
 
     private readonly Dictionary<uint, MapArea> _byItemType;
@@ -116,6 +119,7 @@ public sealed class MapDevice
     private readonly List<MapArea?> _worldAreas;
     private readonly HashSet<ushort> _recipeAreas;
     private readonly HashSet<ushort> _recipeMapAreas;
+    private readonly HashSet<ushort> _uniqueMapAreas;
 
     /// <param name="uniqueByWord">The legendary maps (UniqueMaps) by their name's Words HASH32: the area a unique map
     /// opens. 3.29 builds most of them on the generic tier-1 base, so the base alone names no area of its own.</param>
@@ -141,6 +145,11 @@ public sealed class MapDevice
                 && _worldAreas[r.WorldArea] is { IsMapArea: true } area
                 && !nonRecipeMapAreas.Contains(area.Hash16))
             .Select(r => _worldAreas[r.WorldArea]!.Hash16)];
+        _uniqueMapAreas = [.. _uniqueByWord.Values.Select(a => a.Hash16)];
+        foreach (var area in _byItemType.Values)
+            if (area.IsUniqueMapArea) _uniqueMapAreas.Add(area.Hash16);
+        foreach (var area in _worldAreas)
+            if (area is { IsUniqueMapArea: true }) _uniqueMapAreas.Add(area.Hash16);
     }
 
     /// <summary>The portal variation (0x8f Index) of the recipe that opens the WorldAreas row; 0 when it has none.</summary>
@@ -166,6 +175,8 @@ public sealed class MapDevice
                     wa.Text("Name") ?? "", row.Int("Tier"))
                 {
                     Level = wa.Int("AreaLevel"),
+                    IsMapArea = wa.BoolOrNull("IsMapArea") == true,
+                    IsUniqueMapArea = wa.BoolOrNull("IsUniqueMapArea") == true,
                 });
             }
         }
@@ -200,6 +211,8 @@ public sealed class MapDevice
                 unique.Text("Name") ?? wa.Text("Name") ?? "", tier)
             {
                 Level = level,
+                IsMapArea = wa.BoolOrNull("IsMapArea") == true,
+                IsUniqueMapArea = true,
             });
         }
         return byWord;
@@ -230,6 +243,7 @@ public sealed class MapDevice
             {
                 Level = (wa.IntOrNull("AreaLevel") ?? 0),
                 IsMapArea = wa.BoolOrNull("IsMapArea") == true,
+                IsUniqueMapArea = wa.BoolOrNull("IsUniqueMapArea") == true,
             });
         }
         return list;
@@ -252,6 +266,9 @@ public sealed class MapDevice
 
     /// <summary>Whether this area (WorldAreas HASH16) is a map-area recipe destination rather than a regular, unique, or Atlas map.</summary>
     public bool IsRecipeArea(ushort hash16) => _recipeMapAreas.Contains(hash16);
+
+    /// <summary>Whether this area (WorldAreas HASH16) is a Unique Map area.</summary>
+    public bool IsUniqueMapArea(ushort hash16) => _uniqueMapAreas.Contains(hash16);
 
     /// <summary>One item in the slots: its type, class, BaseItemTypes row, rolled mods and quality.</summary>
     public readonly record struct Slot(uint TypeHash, string Class, string Name, int BaseRow, IReadOnlyList<ItemMod> Mods, byte Quality)

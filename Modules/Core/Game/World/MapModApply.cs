@@ -201,7 +201,7 @@ public static partial class Game
         {
             int mask = 0;
             var catalog = ItemsFor(player);
-            foreach (var entry in ItemsOf(player).Items(PlayerInventories.AtlasUpgrades))
+            foreach (var entry in MapBossFights.VoidstoneItems(ItemsOf(player), PersonalStashOf(player), catalog))
                 if (catalog.ByHash(entry.Item.TypeHash) is { } type && fights.StoneByItem(type.Id) is { } stone)
                     mask |= 1 << stone.Slot;
             voidstones = System.Numerics.BitOperations.PopCount((uint)mask);

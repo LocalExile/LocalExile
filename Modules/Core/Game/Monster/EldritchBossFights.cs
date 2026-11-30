@@ -7,7 +7,7 @@ using static Game;
 /// drill charge, slam, and the Drowning Mire submerge phase where players navigate mire pools to reach the escape
 /// vortex before corrosive drowning stacks overwhelm them.
 /// </summary>
-sealed class InfiniteHungerFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
+internal sealed class InfiniteHungerFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
 {
     const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/doompersonified/ao/";
     const string SlamArt = Art + "doom_slam.ao";
@@ -17,12 +17,14 @@ sealed class InfiniteHungerFight(uint id, SpawnedMonster boss, Player player) : 
     const string EmergeArt = Art + "submerge_emerge.ao";
     const string TarArt = Art + "tar_grd.ao";
     const string BubblesArt = Art + "bubbles_bursting.ao";
-    const string EscapePortalArt = Art + "doom_transition.ao";
+    internal const string EscapePortalArt = "Metadata/Effects/Spells/portal/portal2.ao";
+    internal const string ShieldPhaseArt = Art + "submerge_ground_travel.ao";
+    internal const string ShieldPhaseOffArt = EmergeArt;
 
     protected override string Name => "[InfiniteHunger]";
     protected override ushort ImmunityRow => AtlasBosses.ElderImmunityRow;
-    protected override string ShieldArt => Art + "doom_fadeout.ao";
-    protected override string ShieldOffArt => Art + "doom_fadein.ao";
+    protected override string ShieldArt => ShieldPhaseArt;
+    protected override string ShieldOffArt => ShieldPhaseOffArt;
 
     (int X, int Y)? stage;
     protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
@@ -452,7 +454,7 @@ sealed class BlackStarFight(uint id, SpawnedMonster boss, Player player) : Atlas
 /// The Eater of Worlds (<c>ConsumeBoss</c> in <c>MapWorldsPrimordialBoss4</c>): Hunger beam, tentacle slams, chasing
 /// drown orbs, and the Inescapable Doom energized sphere phase (walk onto all spheres to disarm before detonation).
 /// </summary>
-sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
+internal sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player player) : AtlasBossFight(id, boss, player)
 {
     const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/thetangle/ao/";
     const string BeamBlastArt = Art + "beam_blast.ao";
@@ -461,7 +463,7 @@ sealed class EaterOfWorldsFight(uint id, SpawnedMonster boss, Player player) : A
     const string FusionExplodeArt = Art + "fusion_beam_explode.ao";
     const string EnergizedOrbArt = Art + "mega_beam_orb.ao";
     const string ChasingOrbArt = Art + "chasing_orb.ao";
-    const string DrownArt = Art + "drown.ao";
+    internal const string DrownArt = ChasingOrbArt;
     const string SlamArt = Art + "slam.ao";
     const string TentacleHoleArt = Art + "tentacle_hole.ao";
     const string TeleportInArt = Art + "teleport_in.ao";
