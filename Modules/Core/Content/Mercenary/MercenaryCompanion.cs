@@ -2198,6 +2198,7 @@ public sealed partial class MercenaryModule
             : volleyAngles is not null ? new() { Angles = volleyAngles(count, profile.Range) } : null;
         profile = profile with { Count = count, SpreadRadians = spread, NativeVolley = nativeVolley };
         double returnMultiplier = ProjectileReturn.DamageMore(Get);
+        var strikeElement = comp.StrikeElement; // this use's: the next Wild Strike rolls another while this one flies
         bool canReturn = (profile.Returns || profile.ReturnChancePercent > 0) && !profile.CannotReturn;
 
         var owner = session.ActorKey(comp.EntityId, m);
@@ -2218,7 +2219,7 @@ public sealed partial class MercenaryModule
                 || player.Area.Monsters.GetValueOrDefault(contact.Target.Id) is not { } victim || !MinionMayTarget(victim))
                 return ProjectileHitResult.Miss;
             double hitAt = Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond);
-            var hitOff = EvaluateForEffectLocked(player, comp, effect, attack, victim, hitAt, useOffHand, useOverrideBase);
+            var hitOff = EvaluateForEffectLocked(player, comp, effect, attack, victim, hitAt, useOffHand, useOverrideBase, strikeElement);
             double scale = contact.Multiplier * (contact.Phase > 0 ? returnMultiplier : 1.0);
             if (Math.Abs(scale - 1.0) > 1e-6)
                 hitOff = hitOff with { Attack = hitOff.Attack with { Damage = hitOff.Attack.Damage.Scale(scale) } };
@@ -2263,7 +2264,8 @@ public sealed partial class MercenaryModule
     }
 
     static CompanionOffence EvaluateForEffectLocked(Player player, CompanionRuntime comp, int effect,
-        MonsterAttack fallbackAttack, SpawnedMonster? target, double now, bool useOffHand, bool useOverrideBase = false)
+        MonsterAttack fallbackAttack, SpawnedMonster? target, double now, bool useOffHand, bool useOverrideBase = false,
+        DamageType? strikeElement = null)
     {
         var baseEntry = useOverrideBase
             ? new MonsterKitSkill(effect, fallbackAttack, 0)
@@ -2273,7 +2275,7 @@ public sealed partial class MercenaryModule
             ? CompanionLinkOffenceAt(player, ac, PlayerStatValues(player), now)
             : default;
         return EvaluateCompanionOffence(player, comp.Monster.Variety!, comp.Mercenary, comp.Computed,
-            baseEntry, supp, comp.Monster.BuffStats, linkOff, target, now, useOffHand, comp.StrikeElement);
+            baseEntry, supp, comp.Monster.BuffStats, linkOff, target, now, useOffHand, strikeElement ?? comp.StrikeElement);
     }
 
     static bool CommitCompanionSingleHitLocked(Player player, CompanionRuntime comp, uint targetId, SpawnedMonster target,
