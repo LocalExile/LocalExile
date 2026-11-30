@@ -395,6 +395,9 @@ public sealed class StatEngineL1ConditionsTests
         Assert.True(fireHand[DamageType.Fire].Min > 0 && chaosHand[DamageType.Chaos].Min > 0);
         Assert.Equal(0, fireHand[DamageType.Chaos].Max);
         Assert.Equal(0, chaosHand[DamageType.Fire].Max);
+        var displayed = Game.CharacterPlayerStats(player);
+        Assert.True(displayed.GetValueOrDefault(Stat.OffHandMinimumChaosDamage) > 0);
+        Assert.Equal(0, displayed.GetValueOrDefault(Stat.MainHandMaximumChaosDamage));
 
         // 3. Nearby Rare/Unique monster, Channelling, Mana flask, and Hit-Regen when hit + zero-alloc check.
         var zombie = Game.Monsters!.Find("Metadata/Monsters/Zombies/Zombie");

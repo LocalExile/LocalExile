@@ -238,9 +238,7 @@ public static partial class Game
             foreach (var (conditional, plain, higher, lower) in AttributeAilmentConditions)
                 if (Get(conditional) != 0 && Get(higher) > Get(lower) && plain is var plainKey)
                     stats[plainKey] = 1;
-            // The Offence tab's per-hand damage rows (issue #75): the hit the default attack actually swings with, so the panel
-            // agrees with the damage the server applies. Only the main hand: the server attacks with it. Those rows are gated by
-            // skill_uses_main_hand, which nothing sent before, so the numbers alone would leave them blank.
+            // Publish the default attack's hit for each hand that can swing.
             if (Stat.SkillUsesMainHand is var usesMainHand) stats[usesMainHand] = 1;
             var mainWeapon = WeaponFor();
             var attackConversion = SupportedAttackDamage.WithWeaponGains(
@@ -261,6 +259,9 @@ public static partial class Game
                     Get(PlayerAccuracyModifiers.BootsMore), localDifference, inputs.BlindLess);
                 var offConversion = SupportedAttackDamage.WithWeaponGains(
                     DamageStats.Conversion(stats, Stats, attack: true), offWeapon, Get);
+                var offHit = AttackHitConverted(offWeapon, stats, ailmentContext.Melee, offConversion, new(offAccuracy));
+                foreach (var (stat, value) in PanelStats.HandDamage(offHit, "off_hand"))
+                    stats[stat] = value;
                 ailmentRows.AddRange(AilmentPanelStats.Compute(ailmentContext with { Hand = "off_hand", WeaponStats = offWeapon.LocalSources },
                     SupportedAttackDamage.Raw(offWeapon, Get, new(offAccuracy)), offConversion, Get));
             }
