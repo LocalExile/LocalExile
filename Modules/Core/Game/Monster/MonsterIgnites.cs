@@ -333,7 +333,7 @@ public static partial class Game
             if (settings.PreventsWitherExpiry) ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds);
             AlchemistGroundOnAilmentLocked(player, target, DamageType.Fire, now);
             player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
-            ApplyPolaricAshOnIgniteLocked(player, target, now);
+            if (ownIgnite) ApplyPolaricAshOnIgniteLocked(player, target, now);
             RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: true);
             HerEmbraceOnIgniteLocked(player, now);
             if (ownIgnite) RecordUnboundFuryIgniteLocked(player, now);

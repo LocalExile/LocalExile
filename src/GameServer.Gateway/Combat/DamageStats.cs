@@ -21,9 +21,12 @@ public static class DamageStats
         get(Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou) is var perHerald and not 0
             ? Math.Max(0, 1 + perHerald * (double)get(Stat.NumberOfActiveHeralds) / 100) : 1;
 
-    public static double SkillDotMore(DamageType type, Func<uint, int> get) =>
-        EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get);
+    public static double QuillRainMore(Func<uint, int> get) =>
+        get(Stat.UniqueQuillRainDamagePlusPctFinal) is var quillRainMore and not 0
+            ? Math.Max(0, 1 + quillRainMore / 100d) : 1;
 
+    public static double SkillDotMore(DamageType type, Func<uint, int> get) =>
+        EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get) * QuillRainMore(get);
     public static double EssenceSkillDotMore(DamageType type, Func<uint, int> get) =>
         Math.Max(0, 1 + get(Stat.EssenceSupportDamageOverTimePlusPctFinal) / 100d)
         * ((DamageTypes.HistoryOf(type) & DamageTypeHistory.Elemental) != 0
@@ -336,15 +339,8 @@ public static class DamageStats
         if (elementalChaos > 0)
             foreach (var type in Types)
                 if (DamageTypes.IsElemental(type)) conversion.AddGain(type, DamageType.Chaos, elementalChaos);
-        int randEleGain = Get(Stat.PhysicalDamagePctToAddAsRandomElement)
-            + (attack == true ? Get(Stat.WeaponPhysicalDamagePctToAddAsRandomElement) : 0);
-        if (randEleGain > 0)
-        {
-            int randPerEle = (int)Math.Round(randEleGain / 3.0);
-            conversion.AddGain(DamageType.Physical, DamageType.Fire, randPerEle);
-            conversion.AddGain(DamageType.Physical, DamageType.Cold, randPerEle);
-            conversion.AddGain(DamageType.Physical, DamageType.Lightning, randPerEle);
-        }
+        int randEleGain = Get(Stat.PhysicalDamagePctToAddAsRandomElement);
+        if (randEleGain > 0) conversion.AddPhysicalRandomElementGain(randEleGain);
 
         return conversion;
     }

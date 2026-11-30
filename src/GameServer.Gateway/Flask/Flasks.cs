@@ -11,18 +11,6 @@ public static class Flasks
     /// most it holds.</summary>
     public sealed record Flask(int LifePerUse, int ManaPerUse, double Seconds, int ChargesPerUse, int MaxCharges);
 
-    /// <summary>Whether the item is a magic utility flask (eligible for Mageblood and magic-utility restrictions).</summary>
-    public static bool IsMagicUtilityFlask(Item item, ItemCatalog catalog) =>
-        item.Rarity == ItemRarity.Magic && catalog.ByHash(item.TypeHash) is { } type && catalog.UtilityFlaskOf(type) is not null;
-
-    /// <summary>Whether <c>magic_utility_flasks_cannot_be_used</c> forbids manually activating or spending charges on <paramref name="flask"/>.</summary>
-    public static bool MagicUtilityFlaskUseBlocked(Item flask, ItemCatalog catalog, Func<uint, int> get) =>
-        get(Stat.MagicUtilityFlasksCannotBeUsed) != 0 && IsMagicUtilityFlask(flask, catalog);
-
-    /// <summary>Whether <c>magic_utility_flasks_cannot_be_removed</c> prevents removing an active effect of <paramref name="flask"/> early.</summary>
-    public static bool MagicUtilityFlaskEffectProtected(Item flask, ItemCatalog catalog, Func<uint, int> get) =>
-        get(Stat.MagicUtilityFlasksCannotBeRemoved) != 0 && IsMagicUtilityFlask(flask, catalog);
-
     /// <summary>The flask after a use, or null when it has fewer charges than a use needs.</summary>
     public static Item? Spend(Item flask, Flask f) => Spend(flask, f, consumeCharges: true);
 

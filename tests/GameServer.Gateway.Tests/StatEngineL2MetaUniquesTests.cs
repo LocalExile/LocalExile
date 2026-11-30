@@ -19,7 +19,7 @@ public sealed class StatEngineL2MetaUniquesTests
     [Fact]
     public void Offence_and_hit_policy_meta_uniques_resolve_conversion_bounds_and_resistances()
     {
-        // 1. Original Sin: convert_all_elemental_damage_to_chaos + zero_chaos_resistance (panel + incoming hit).
+        // 1. Original Sin (convert_all_elemental_damage_to_chaos) & Glimpse of Chaos (zero_chaos_resistance).
         var originalSinStats = new Dictionary<uint, int>
         {
             [Stat.ConvertAllElementalDamageToChaos] = 1,
@@ -65,6 +65,17 @@ public sealed class StatEngineL2MetaUniquesTests
                 new Random(1));
             Assert.Equal(c.ExpectedIncomingHit, incoming[DamageType.Chaos].Min, 6);
         }
+
+        // ResistanceOvercap: Glimpse of Chaos ZeroChaosResistance zeroes Chaos->ES scaling and is registered as input.
+        Assert.True(ResistanceOvercap.IsInput(Stat.ZeroChaosResistance));
+        var esByChaosBonus = new CharacterStats.Bonus(ChaosResistance: 75);
+        var esByChaosSources = new Dictionary<uint, int>
+        {
+            [Stat.EnergyShieldIncreasedByChaosResistance] = 1,
+        };
+        Assert.Equal(75, ResistanceOvercap.Applied(esByChaosBonus, esByChaosSources, 0, Program.Stats).EnergyShieldPct);
+        esByChaosSources[Stat.ZeroChaosResistance] = 1;
+        Assert.Equal(0, ResistanceOvercap.Applied(esByChaosBonus, esByChaosSources, 0, Program.Stats).EnergyShieldPct);
 
         // 2. Doryani's Prototype: lightning_resistance_does_not_apply_to_lighting_damage (including 90% roll override).
         var doryaniCases = new (int LightRes, int NinetyChance, bool IgnoreLightRes, double ExpectedDamage)[]
@@ -115,8 +126,12 @@ public sealed class StatEngineL2MetaUniquesTests
             invertElemental: weaponedRoll.InvertsResistance(new Random(1)), random: new Random(1));
         Assert.Equal(175, rakiataHitDmg);
 
-        // Quill Rain -30% less damage applies to ailments as well as hits.
+        // Quill Rain -30% less damage applies to hits, ailments, and non-ailment DoT skills (SkillDotMore).
         var quillRainStats = new Dictionary<uint, int> { [Stat.UniqueQuillRainDamagePlusPctFinal] = -30 };
+        Assert.Equal(0.7, DamageStats.QuillRainMore(quillRainStats.GetValueOrDefault), 6);
+        Assert.Equal(0.7, DamageStats.SkillDotMore(DamageType.Chaos, quillRainStats.GetValueOrDefault), 6);
+        Assert.Equal(0.7, DamageStats.SkillDotMore(DamageType.Fire, quillRainStats.GetValueOrDefault), 6);
+        Assert.Equal(1.0, DamageStats.SkillDotMore(DamageType.Chaos, _ => 0), 6);
         var baselineAilment = AilmentPanelStats.Compute(new("main_hand", Spell: false, Melee: false),
             DamagePacket.Of(DamageType.Physical, 100, 100), new(), _ => 0).ToDictionary(r => r.Stat, r => r.Value);
         var quillAilment = AilmentPanelStats.Compute(new("main_hand", Spell: false, Melee: false),
@@ -124,7 +139,30 @@ public sealed class StatEngineL2MetaUniquesTests
         Assert.Equal((int)Math.Round(baselineAilment[Stat.MinimumPoisonDamageToDealPerMinuteFromNonCriticalMainHandDamage] * 0.7),
             quillAilment[Stat.MinimumPoisonDamageToDealPerMinuteFromNonCriticalMainHandDamage]);
 
-        // 4. Ryslatha's Coil, Voidforge, and Quill Rain through DamageStats.Conversion + PlayerHitDamage.Resolve.
+        // Ryslatha's Coil scales physical attack bleed/ailment min & max in AilmentPanelStats (and ignores spells).
+        var ryslathaStats = new Dictionary<uint, int>
+        {
+            [Stat.UniqueRyuslathasClutchesMinimumPhysicalAttackDamagePlusPctFinal] = -40,
+            [Stat.UniqueRyuslathasClutchesMaximumPhysicalAttackDamagePlusPctFinal] = 40,
+        };
+        var baseBleed = AilmentPanelStats.Compute(new("main_hand", Spell: false, Melee: true),
+            DamagePacket.Of(DamageType.Physical, 100, 200), new(), _ => 0).ToDictionary(r => r.Stat, r => r.Value);
+        var ryslathaBleed = AilmentPanelStats.Compute(new("main_hand", Spell: false, Melee: true),
+            DamagePacket.Of(DamageType.Physical, 100, 200), new(), ryslathaStats.GetValueOrDefault).ToDictionary(r => r.Stat, r => r.Value);
+        Assert.Equal((int)Math.Round(baseBleed[Stat.MinimumBleedingDamageToDealPerMinuteFromNonCriticalMainHandDamage] * 0.6),
+            ryslathaBleed[Stat.MinimumBleedingDamageToDealPerMinuteFromNonCriticalMainHandDamage]);
+        Assert.Equal((int)Math.Round(baseBleed[Stat.MaximumBleedingDamageToDealPerMinuteFromNonCriticalMainHandDamage] * 1.4),
+            ryslathaBleed[Stat.MaximumBleedingDamageToDealPerMinuteFromNonCriticalMainHandDamage]);
+        var baseSpellPoison = AilmentPanelStats.Compute(new("spell", Spell: true, Melee: false),
+            DamagePacket.Of(DamageType.Physical, 100, 200), new(), _ => 0).ToDictionary(r => r.Stat, r => r.Value);
+        var ryslathaSpellPoison = AilmentPanelStats.Compute(new("spell", Spell: true, Melee: false),
+            DamagePacket.Of(DamageType.Physical, 100, 200), new(), ryslathaStats.GetValueOrDefault).ToDictionary(r => r.Stat, r => r.Value);
+        Assert.Equal(baseSpellPoison[Stat.MinimumPoisonDamageToDealPerMinuteFromNonCriticalSpellDamage],
+            ryslathaSpellPoison[Stat.MinimumPoisonDamageToDealPerMinuteFromNonCriticalSpellDamage]);
+        Assert.Equal(baseSpellPoison[Stat.MaximumPoisonDamageToDealPerMinuteFromNonCriticalSpellDamage],
+            ryslathaSpellPoison[Stat.MaximumPoisonDamageToDealPerMinuteFromNonCriticalSpellDamage]);
+
+        // 4. Ryslatha's Coil and Quill Rain through DamageStats.Conversion + PlayerHitDamage.Resolve.
         var damageCases = new (string Name, Dictionary<uint, int> Stats, DamagePacket Raw, bool Spell, DamageType CheckType,
             double ExpectedMin, double ExpectedMax)[]
         {
@@ -144,15 +182,6 @@ public sealed class StatEngineL2MetaUniquesTests
                 [Stat.UniqueRyuslathasClutchesMinimumPhysicalAttackDamagePlusPctFinal] = -40,
                 [Stat.UniqueRyuslathasClutchesMaximumPhysicalAttackDamagePlusPctFinal] = 40,
             }, DamagePacket.Of(DamageType.Physical, 100, 200), true, DamageType.Physical, 100, 200),
-            ("Voidforge attack random element", new Dictionary<uint, int>
-            {
-                [Stat.WeaponPhysicalDamagePctToAddAsRandomElement] = 700,
-                [Stat.DealNoNonElementalDamage] = 1,
-            }, DamagePacket.Of(DamageType.Physical, 100, 100), false, DamageType.Fire, 233, 233),
-            ("Voidforge spell unaffected", new Dictionary<uint, int>
-            {
-                [Stat.WeaponPhysicalDamagePctToAddAsRandomElement] = 700,
-            }, DamagePacket.Of(DamageType.Physical, 100, 100), true, DamageType.Fire, 0, 0),
             ("Quill Rain -30% final damage", new Dictionary<uint, int>
             {
                 [Stat.UniqueQuillRainDamagePlusPctFinal] = -30,
@@ -164,13 +193,60 @@ public sealed class StatEngineL2MetaUniquesTests
             var resolved = PlayerHitDamage.Resolve(dc.Raw, dc.Stats.GetValueOrDefault, conv, spell: dc.Spell);
             Assert.Equal(dc.ExpectedMin, resolved[dc.CheckType].Min, 6);
             Assert.Equal(dc.ExpectedMax, resolved[dc.CheckType].Max, 6);
-            if (dc.Name.StartsWith("Voidforge attack", StringComparison.Ordinal))
-            {
-                Assert.Equal(0, resolved[DamageType.Physical].Min, 6);
-                Assert.Equal(233, resolved[DamageType.Cold].Min, 6);
-                Assert.Equal(233, resolved[DamageType.Lightning].Min, 6);
-            }
         }
+
+        // 5. Voidforge: single random element at full 700% per hit (gated on armed weapon attacks, preserving conversion order).
+        var voidforgeStats = new Dictionary<uint, int>
+        {
+            [Stat.WeaponPhysicalDamagePctToAddAsRandomElement] = 700,
+            [Stat.DealNoNonElementalDamage] = 1,
+        };
+        var voidforgeWeapon = new SkillCatalog.Unarmed(1000, 100, 100, 13)
+        {
+            ItemClass = "Two Hand Sword",
+            LocalSources = new Dictionary<uint, int> { [Stat.WeaponPhysicalDamagePctToAddAsRandomElement] = 700 },
+        };
+        var unarmedWeapon = new SkillCatalog.Unarmed(1000, 100, 100, 6);
+        var vfConv = SupportedAttackDamage.WithWeaponGains(
+            DamageStats.Conversion(voidforgeStats, Program.Stats, attack: true), voidforgeWeapon, voidforgeStats.GetValueOrDefault);
+        Assert.True(vfConv.HasRandomElementGain);
+        Assert.Equal(700, vfConv.PhysicalRandomElementGain);
+        // Unarmed attacks and spells do not receive Voidforge's weapon-scoped gain.
+        var unarmedConv = SupportedAttackDamage.WithWeaponGains(
+            DamageStats.Conversion(voidforgeStats, Program.Stats, attack: true), unarmedWeapon, voidforgeStats.GetValueOrDefault);
+        Assert.False(unarmedConv.HasRandomElementGain);
+        var vfSpellConv = DamageStats.Conversion(voidforgeStats, Program.Stats, attack: false);
+        Assert.False(vfSpellConv.HasRandomElementGain);
+        // Unresolved panel/tooltip average preserves exact 700% total (no integer 233x3=699 rounding loss).
+        var vfPanel = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Physical, 100, 100),
+            voidforgeStats.GetValueOrDefault, vfConv, spell: false);
+        Assert.Equal(0, vfPanel[DamageType.Physical].Min, 6);
+        Assert.Equal(700, vfPanel[DamageType.Fire].Min + vfPanel[DamageType.Cold].Min + vfPanel[DamageType.Lightning].Min, 6);
+        // Real hits roll ONE element at full 700% with the other two elements at 0.
+        var seenElements = new HashSet<DamageType>();
+        var rng = new Random(42);
+        for (int i = 0; i < 30; i++)
+        {
+            var hitConv = vfConv.ResolveRandomElement(rng);
+            Assert.False(hitConv.HasRandomElementGain);
+            var hit = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Physical, 100, 100),
+                voidforgeStats.GetValueOrDefault, hitConv, spell: false);
+            Assert.Equal(0, hit[DamageType.Physical].Min, 6);
+            var nonZero = new[] { DamageType.Fire, DamageType.Cold, DamageType.Lightning }
+                .Where(t => hit[t].Min > 0).ToArray();
+            Assert.Single(nonZero);
+            Assert.Equal(700, hit[nonZero[0]].Min, 6);
+            seenElements.Add(nonZero[0]);
+        }
+        Assert.Equal(3, seenElements.Count);
+        // Conversion order preserved: Original Sin converts the rolled element to Chaos, which DealNoNonElementalDamage prohibits.
+        var vfSinStats = new Dictionary<uint, int>(voidforgeStats) { [Stat.ConvertAllElementalDamageToChaos] = 1 };
+        var vfSinConv = SupportedAttackDamage.WithWeaponGains(
+            DamageStats.Conversion(vfSinStats, Program.Stats, attack: true), voidforgeWeapon, vfSinStats.GetValueOrDefault)
+            .WithRandomElement(DamageType.Fire);
+        var vfSinHit = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Physical, 100, 100),
+            vfSinStats.GetValueOrDefault, vfSinConv, spell: false);
+        Assert.Equal(0, vfSinHit.MaxTotal, 6);
     }
 
     [Fact]
@@ -178,7 +254,7 @@ public sealed class StatEngineL2MetaUniquesTests
     {
         using var f = new MinionUtilityTests.Fixture();
         var player = f.Player;
-        double now = Game.AreaTime(player);
+        double now = Math.Ceiling(Game.AreaTime(player)) + 1.0;
 
         // 1. The Fourth Vow: %_physical_damage_bypasses_energy_shield (hit + DoT).
         var fourthVowCases = new (int BypassPct, int PhysHit, uint ExpectedEsAfterHit, int ExpectedLifeHit,
@@ -206,6 +282,48 @@ public sealed class StatEngineL2MetaUniquesTests
             Assert.Equal(c.ExpectedLifeDot, dotLife);
             Assert.Equal(c.ExpectedEsAfterDot, player.EnergyShield.Current);
         }
+        // The Fourth Vow real Physical DoT paths: Bleed, Corrupted Blood, and Physical Degen.
+        player.EnergyShield.SetMaximum(500, refill: true);
+        player.NonChaosDotBypassCarry = player.ChaosDotBypassCarry = 0;
+        player.IncomingAilments.Clear();
+        var fourthVow50 = new Dictionary<uint, int> { [Stat.PctPhysicalDamageBypassesEnergyShield] = 50 };
+        player.IncomingAilments.ApplyBleed(now, 100, 5, source: 1);
+        int bleedLife = player.IncomingAilments.Advance(now, now + 1.0, player.Pools, player.EnergyShield,
+            fourthVow50.GetValueOrDefault, bleedResistance: 0, bleedMaxResistance: 75,
+            poisonResistance: 0, poisonMaxResistance: 75, immune: false, physicalImmune: false, chaosImmune: false,
+            movingSeconds: (_, _) => 0, ref player.NonChaosDotBypassCarry, ref player.ChaosDotBypassCarry);
+        Assert.Equal(50, bleedLife);
+        Assert.Equal(450u, player.EnergyShield.Current);
+        player.IncomingAilments.Clear();
+
+        // Corrupted Blood routed through DamagePlayerNonChaosOverTime(Physical).
+        var piety = Assert.IsType<MonsterCatalog.Variety>(Game.Monsters.Find("Metadata/Monsters/Axis/PietyBeastBoss"));
+        var cbBeam = Assert.Single(BossKits.Kit(player, piety, 39), entry => entry.Effect == BossKits.PietyBeamEffect).Attack;
+        player.PlayerLife = 5000;
+        player.EnergyShield.SetMaximum(500, refill: true);
+        player.NonChaosDotBypassCarry = 0;
+        Game.ClearCorruptedBlood(player);
+        Game.ApplyCorruptedBloodOnHit(player, cbBeam, cbBeam.Damage, blocked: false, now, fourthVow50);
+        Game.AdvancePlayerAilmentsLocked(player, now, now + 1.0, fourthVow50);
+        // 3 stacks * 2800/60 = 140 physical damage over 1s -> 50% bypasses ES: 70 to Life, 70 to ES.
+        Assert.Equal(4930u, player.PlayerLife);
+        Assert.Equal(430u, player.EnergyShield.Current);
+        Game.ClearCorruptedBlood(player);
+
+        // Physical Degen split out of groundDamage: Physical bypasses ES (50%), Other stays on ES (0% bypass).
+        player.EnergyShield.SetMaximum(500, refill: true);
+        player.NonChaosDotBypassCarry = 0;
+        var physDegenSource = new object();
+        var otherDegenSource = new object();
+        player.Degens.Set(physDegenSource, 100, 0, 0);
+        player.Degens.Set(otherDegenSource, 0, 0, 100);
+        double trapCarry = 0, physTrapCarry = 0;
+        int degenLife = Game.ApplyGroundDegenOverTime(player, now, now + 1.0, 1.0, 1.0, default, false,
+            fourthVow50.GetValueOrDefault, ref trapCarry, ref physTrapCarry, out _);
+        Assert.Equal(50, degenLife);
+        Assert.Equal(350u, player.EnergyShield.Current);
+        player.Degens.Set(physDegenSource, 0, 0, 0);
+        player.Degens.Set(otherDegenSource, 0, 0, 0);
 
         // 2. Death Rush: gain_adrenaline_for_X_seconds_on_kill.
         var deathRushStats = new Dictionary<uint, int>
@@ -265,7 +383,29 @@ public sealed class StatEngineL2MetaUniquesTests
         Assert.True(double.IsNegativeInfinity(monsterRight.CoveredInAshUntil));
         inv.Remove(PlayerInventories.Ring2, 902);
 
-        // 4. Mageblood: magic_utility_flasks_cannot_be_used & magic_utility_flasks_cannot_be_removed.
+        // Polaric Devastation + Kalandra's Touch reflection: Polaric in Ring1 reflected into Ring2 grants both Ash and Frost.
+        var reflectMod = FindModWithStat(Stat.LocalRingDuplicateOtherRing)!;
+        var kalandraRing = ItemCatalog.Create(ringBase) with
+        {
+            Rarity = ItemRarity.Unique,
+            Mods = [MakeMod(reflectMod, Stat.LocalRingDuplicateOtherRing, 1)],
+        };
+        inv.Put(PlayerInventories.Ring1, new(905, 0, 0, polaricRing));
+        inv.Put(PlayerInventories.Ring2, new(906, 0, 0, kalandraRing));
+        var monsterReflected = new SpawnedMonster("polaric-kalandra", new(105, 100, 0), 0, 0, 1000) { Hostile = true };
+        Assert.True(Game.ApplyPolaricAshOnIgniteLocked(player, monsterReflected, now));
+        Assert.True(Game.ApplyPolaricFrostOnFreezeLocked(player, monsterReflected, now));
+        Assert.Equal(now + 5.0, monsterReflected.CoveredInAshUntil, 6);
+        Assert.Equal(now + 5.0, monsterReflected.CoveredInFrostUntil, 6);
+        // Trap/mine ignite (playerIgnite: false) does not trigger Polaric Ash.
+        var monsterTrap = new SpawnedMonster("polaric-trap", new(105, 100, 0), 0, 0, 1000) { Hostile = true };
+        var trapIgnite = new MonsterIgnites.Settings(100, 100, 100, 100, 4, 100);
+        Game.IgniteOnHitLocked(player, 999, monsterTrap, trapIgnite, critical: false, now, playerIgnite: false);
+        Assert.True(double.IsNegativeInfinity(monsterTrap.CoveredInAshUntil));
+        inv.Remove(PlayerInventories.Ring1, 905);
+        inv.Remove(PlayerInventories.Ring2, 906);
+
+        // 4. Mageblood: unified Game.MagebloodBlocksFlaskUse & EndFlaskEffectsOnMonsterHitLocked / EndOnWardBreakLocked.
         var graniteType = Program.Items.Find("Granite Flask")!;
         var graniteUtility = Program.Items.UtilityFlaskOf(graniteType)!;
         var magicGranite = ItemCatalog.Create(graniteType) with { Rarity = ItemRarity.Magic, Charges = 60 };
@@ -275,25 +415,73 @@ public sealed class StatEngineL2MetaUniquesTests
             [Stat.MagicUtilityFlasksCannotBeUsed] = 1,
             [Stat.MagicUtilityFlasksCannotBeRemoved] = 1,
         };
-        Assert.True(Flasks.MagicUtilityFlaskUseBlocked(magicGranite, Program.Items, magebloodStats.GetValueOrDefault));
-        Assert.False(Flasks.MagicUtilityFlaskUseBlocked(normalGranite, Program.Items, magebloodStats.GetValueOrDefault));
-        Assert.True(Flasks.MagicUtilityFlaskEffectProtected(magicGranite, Program.Items, magebloodStats.GetValueOrDefault));
-        Assert.False(Flasks.MagicUtilityFlaskEffectProtected(normalGranite, Program.Items, magebloodStats.GetValueOrDefault));
+        Assert.True(Game.MagebloodBlocksFlaskUse(player, magicGranite, magebloodStats.GetValueOrDefault));
+        Assert.False(Game.MagebloodBlocksFlaskUse(player, normalGranite, magebloodStats.GetValueOrDefault));
 
         var mageblood = new UniqueCatalog(Program.Items).Create("Mageblood", new Random(5))!;
         inv.Put(PlayerInventories.Belt, new(903, 0, 0, mageblood));
         inv.Put(PlayerInventories.Flask, new(904, 0, 0, magicGranite));
+        inv.Put(PlayerInventories.Flask, new(907, 1, 0, normalGranite));
         var storedMagic = inv.Items(PlayerInventories.Flask).Single(i => i.Id == 904);
         Assert.False(await Game.UseUtilityFlaskCore(player, 0, storedMagic, graniteType, graniteUtility));
         Assert.Null(await Game.SpendFlask(player, storedMagic,
             FlaskCharges.Of(Program.Items.FlaskChargesOf(graniteType)!, new Dictionary<uint, int>()), 0));
 
-        // 5. Original Sin ZeroChaosResistance & Doryani DamageTakenResistance on live player Pools.
-        player.Pools = player.Pools with
+        // Magic utility flask effect is protected from monster-hit removal and ward-break removal; normal flask is removed.
+        var ironRingBase = Program.Items.Find("Iron Ring")!;
+        var noRemoveMod = FindModWithStat(Stat.MagicUtilityFlasksCannotBeRemoved)!;
+        var noRemoveRing = ItemCatalog.Create(ironRingBase) with
         {
-            ZeroChaosResistance = true,
+            Rarity = ItemRarity.Unique,
+            Mods = [MakeMod(noRemoveMod, Stat.MagicUtilityFlasksCannotBeRemoved, 1)],
+        };
+        inv.Put(PlayerInventories.Ring1, new(908, 0, 0, noRemoveRing));
+        var wardBreakLocal = new Dictionary<uint, int> { [Stat.LocalFlaskRemoveEffectWhenWardBreaks] = 1 };
+        player.UtilityFlaskEffects.Start(new(904, 0, "Granite Flask", graniteUtility, player.NextBuff++, null, [], now, now + 10)
+        {
+            LocalStats = wardBreakLocal,
+        });
+        player.UtilityFlaskEffects.Start(new(907, 1, "Granite Flask", graniteUtility, player.NextBuff++, null, [], now, now + 10)
+        {
+            LocalStats = wardBreakLocal,
+        });
+        Game.EndFlaskEffectsOnMonsterHitLocked(player, now + 1);
+        Assert.NotNull(player.UtilityFlaskEffects.Of(904));
+        Assert.Null(player.UtilityFlaskEffects.Of(907));
+
+        player.UtilityFlaskEffects.Start(new(907, 1, "Granite Flask", graniteUtility, player.NextBuff++, null, [], now, now + 10)
+        {
+            LocalStats = wardBreakLocal,
+        });
+        Game.EndOnWardBreakLocked(player, now + 2);
+        Assert.NotNull(player.UtilityFlaskEffects.Of(904));
+        Assert.Null(player.UtilityFlaskEffects.Of(907));
+        player.UtilityFlaskEffects.End(now + 100, all: true, out _);
+        inv.Remove(PlayerInventories.Ring1, 908);
+        inv.Remove(PlayerInventories.Belt, 903);
+        inv.Remove(PlayerInventories.Flask, 904);
+        inv.Remove(PlayerInventories.Flask, 907);
+
+        // 5. Glimpse of Chaos ZeroChaosResistance & Doryani's Prototype IgnoreLightningResistance via BuildPoolsFor.
+        var zeroChaosMod = FindModWithStat(Stat.ZeroChaosResistance)!;
+        var ignoreLightMod = FindModWithStat(Stat.LightningResistanceDoesNotApplyToLightingDamage)!;
+        var resRing = ItemCatalog.Create(ironRingBase) with
+        {
+            Rarity = ItemRarity.Unique,
+            Mods =
+            [
+                MakeMod(zeroChaosMod, Stat.ZeroChaosResistance, 1),
+                MakeMod(ignoreLightMod, Stat.LightningResistanceDoesNotApplyToLightingDamage, 1),
+            ],
+        };
+        inv.Put(PlayerInventories.Ring1, new(909, 0, 0, resRing));
+        var builtPools = Game.BuildPoolsFor(player, player.Pools.Level);
+        Assert.True(builtPools.ZeroChaosResistance);
+        Assert.True(builtPools.IgnoreLightningResistance);
+        inv.Remove(PlayerInventories.Ring1, 909);
+        player.Pools = builtPools with
+        {
             ChaosResistance = 75,
-            IgnoreLightningResistance = true,
             LightningResistance = -200,
         };
         Assert.Equal(0, Game.Resistance(player, DamageType.Chaos));

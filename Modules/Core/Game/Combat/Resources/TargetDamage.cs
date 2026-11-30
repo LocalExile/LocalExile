@@ -33,7 +33,7 @@ public static partial class Game
     internal static bool ProjectileTargetChangesDamage(SpiderDamageSource source, bool blinded, int webs, bool ignited,
         bool bleeding, bool lowLife, bool maimed, TargetContact contact, TargetStateEffects targetEffects = default)
     {
-        if (contact != default || targetEffects.HasDamageModifiers) return true;
+        if (contact != default || targetEffects.HasDamageModifiers || source.Conversion.HasRandomElementGain) return true;
         if (!source.HasTargetConditions) return false;
         int Get(uint key) => source.Stats.GetValueOrDefault(key);
         bool attack = source.Attack && !source.Secondary;

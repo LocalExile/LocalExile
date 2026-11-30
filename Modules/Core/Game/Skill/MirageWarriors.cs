@@ -605,8 +605,9 @@ public static partial class Game
                     var fullLifeStrike = dualStrikeBonuses.Against(m);
                     double damageMore = fullLifeStrike.DamageMore;
                     var addedPhysical = PoachersAddedPhysical(m, now);
-                    var contactHit = addedPhysical.IsZero ? hitPacket : SupportedHitFrom(capturedInputs, suppress: false,
-                        addedPhysical: addedPhysical).Scale(factor);
+                    var hitInputs = ResolveRandomElementInputs(capturedInputs, AreaRng(player));
+                    var contactHit = addedPhysical.IsZero && ReferenceEquals(hitInputs, capturedInputs)
+                        ? hitPacket : SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical).Scale(factor);
                     if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
                     var targetRoll = damageRoll.Against(m, now);
                     var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
@@ -647,8 +648,10 @@ public static partial class Game
                             sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
                             ownHit: false, playerAilmentOwned: false,
                             weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
-                        if (applied.Life > 0 && ignite.CanIgnite(rolled)
-                            && IgniteOnHitLocked(player, id, m, damageMore == 1 ? ignite : RepeatAilment(ignite, damageMore),
+                        var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite
+                            : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
+                        if (applied.Life > 0 && hitIgnite.CanIgnite(rolled)
+                            && IgniteOnHitLocked(player, id, m, damageMore == 1 ? hitIgnite : RepeatAilment(hitIgnite, damageMore),
                                 critical, now, playerIgnite: false) is { } ign)
                             dotPackets.AddRange(ign);
                         if (applied.Life > 0 && rolled[DamageType.Physical].Max > 0

@@ -239,8 +239,7 @@ public static class AilmentPanelStats
             * DamageStats.HeraldOfTheHiveMore(get)
             * (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0
                 ? Math.Max(0, 1 + berserkerMore / 100.0) : 1)
-            * (get(Stat.UniqueQuillRainDamagePlusPctFinal) is var quillRainMore and not 0
-                ? Math.Max(0, 1 + quillRainMore / 100.0) : 1)
+            * DamageStats.QuillRainMore(get)
             // Trickster Polymath: "X% more Damage for each different type of Mastery you have Allocated".
             * (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0
                 ? Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100) : 1);
@@ -250,6 +249,8 @@ public static class AilmentPanelStats
         int attackFire = attack ? get(Stat.FireDamageWithAttackSkillsPlusPct) : 0,
             attackCold = attack ? get(Stat.ColdDamageWithAttackSkillsPlusPct) : 0,
             attackLightning = attack ? get(Stat.LightningDamageWithAttackSkillsPlusPct) : 0;
+        int ryslathaMin = context.Attack ? get(Stat.UniqueRyuslathasClutchesMinimumPhysicalAttackDamagePlusPctFinal) : 0;
+        int ryslathaMax = context.Attack ? get(Stat.UniqueRyuslathasClutchesMaximumPhysicalAttackDamagePlusPctFinal) : 0;
         double min = 0, max = 0;
         foreach (var path in paths)
         {
@@ -287,8 +288,15 @@ public static class AilmentPanelStats
                     * Math.Max(0, 1 + get(Stat.KeystoneElementalOverloadDamagePlusPctFinal) / 100.0);
             if ((types & DamageTypeHistory.Chaos) != 0 && context.TargetIncreases.ChaosMorePct != 0)
                 factor *= Math.Max(0, 1 + context.TargetIncreases.ChaosMorePct / 100.0);
-            min += path.Range.Min * factor;
-            max += path.Range.Max * factor;
+            double pathMin = path.Range.Min, pathMax = path.Range.Max;
+            if ((ryslathaMin != 0 || ryslathaMax != 0) && (path.History & DamageTypeHistory.Physical) != 0)
+            {
+                pathMin *= Math.Max(0, 100d + ryslathaMin) / 100d;
+                pathMax *= Math.Max(0, 100d + ryslathaMax) / 100d;
+                pathMax = Math.Max(pathMin, pathMax);
+            }
+            min += pathMin * factor;
+            max += pathMax * factor;
         }
         return (min, max);
     }

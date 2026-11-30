@@ -35,6 +35,7 @@ public static class SupportedAttackDamage
     static readonly uint[] WeaponScopedStats =
     [
         ColdPerDexterityMin, ColdPerDexterityMax, Stat.WeaponPhysicalDamagePctToAddAsEachElement,
+        Stat.WeaponPhysicalDamagePctToAddAsRandomElement,
         Stat.HitsHaveCriticalStrikeMultiplerPlusPerMonsterPower, Stat.HitsHaveLeechPctIsInstantPerMonsterPower,
         Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct, Stat.LocalHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance,
         Stat.MinimumAddedChaosDamageVsEnemiesWith5PlusPoisons, Stat.MaximumAddedChaosDamageVsEnemiesWith5PlusPoisons,
@@ -172,6 +173,10 @@ public static class SupportedAttackDamage
             conversion.AddGain(DamageType.Physical, DamageType.Lightning, gain)
                 .AddGain(DamageType.Physical, DamageType.Cold, gain)
                 .AddGain(DamageType.Physical, DamageType.Fire, gain);
+        int randomGain = weapon.LocalSources is not null
+            ? weapon.LocalSources.GetValueOrDefault(Stat.WeaponPhysicalDamagePctToAddAsRandomElement)
+            : get?.Invoke(Stat.WeaponPhysicalDamagePctToAddAsRandomElement) ?? 0;
+        if (randomGain > 0) conversion.AddPhysicalRandomElementGain(randomGain);
         if (weapon.WieldingWand && get is not null)
         {
             conversion.AddGlobal(DamageType.Physical, DamageType.Lightning, get(Stat.WandPhysicalDamagePctToConvertToLightning));

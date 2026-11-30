@@ -63,7 +63,17 @@ public static partial class Game
     public static int PolaricRingDebuffSeconds(Player player, byte ringSlot, uint stat)
     {
         if (ItemsOf(player).Items(ringSlot) is not [var ring, ..] || IsInactive(player, ring.Id)) return 0;
-        return ItemModStats.LocalValue(ring.Item, ItemsFor(player).Mods, stat);
+        var mods = ItemsFor(player).Mods;
+        var source = ring.Item;
+        if (ReflectsOtherRing(source, mods))
+        {
+            byte otherSlot = ringSlot == PlayerInventories.Ring1 ? PlayerInventories.Ring2 : PlayerInventories.Ring1;
+            if (ItemsOf(player).Items(otherSlot) is not [var other, ..] || IsInactive(player, other.Id)
+                || ReflectsOtherRing(other.Item, mods))
+                return 0;
+            source = other.Item;
+        }
+        return ItemModStats.LocalValue(source, mods, stat);
     }
 
     public static bool ApplyPolaricAshOnIgniteLocked(Player player, SpawnedMonster m, double now)

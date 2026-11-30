@@ -361,14 +361,24 @@ public static partial class Game
             int totalExertWarcries = (cryExerted ? 1 : 0) + otherWarcries + (rallyingDamage.HasValue ? 1 : 0);
             long exertedIncreased = ExertedAttackIncreasedDamage(playerStats, skillStats, totalExertWarcries,
                 ancestralExerted: ancestralTargets > 0);
-            DamagePacket MeleeHit(DamageRange addedPhysical)
+            var mainInputs = SupportedHitInputsFor(player, skillId, weapon: swingWeapon);
+            var offInputs = hand == AttackHand.Both ? SupportedHitInputsFor(player, skillId, weapon: OffhandWeaponFor(player)) : null;
+            bool hasRandomElement = (mainInputs?.Conversion.HasRandomElementGain ?? false)
+                || (offInputs?.Conversion.HasRandomElementGain ?? false);
+            DamagePacket MeleeHit(DamageRange addedPhysical, SupportedHitInputs? resolvedMain = null, SupportedHitInputs? resolvedOff = null)
             {
-                var hit = SupportedSwingHit(player, skillId, hand, w => SupportedHitInputsFor(player, skillId, weapon: w) is { } inputs
-                    ? SupportedHitFrom(inputs, suppress: true, addedPhysical, additionalIncreased: exertedIncreased)
-                    : SupportedHitFor(player, skillId, suppress: true, weapon: w));
+                var hit = SupportedSwingHit(player, skillId, hand, w =>
+                {
+                    var inputs = w is not null && offInputs is not null
+                        ? (resolvedOff ?? offInputs)
+                        : (resolvedMain ?? mainInputs) ?? SupportedHitInputsFor(player, skillId, weapon: w);
+                    return inputs is not null
+                        ? SupportedHitFrom(inputs, suppress: true, addedPhysical, additionalIncreased: exertedIncreased)
+                        : SupportedHitFor(player, skillId, suppress: true, weapon: w);
+                });
                 return ruthless.HitMore == 1 ? hit : hit.Scale(ruthless.HitMore);
             }
-            var meleeHit = MeleeHit(default);
+            var meleeHit = hasRandomElement ? DamagePacket.Empty : MeleeHit(default);
             int criticalMultiplierBase = SupportedCriticalMultiplier(player, skillId, swingWeapon);
             var accuracy = SupportedAccuracy(player, skillId, hand, ExertedAttackAccuracyIncrease(totalExertWarcries, playerStats, skillStats));
             var leech = HitLeechSources(playerStats, true, skillStats, local, melee: true);
@@ -405,8 +415,12 @@ public static partial class Game
                     continue;
                 }
                 var addedPhysical = PoachersAddedPhysical(m, now);
+                var resolvedMain = hasRandomElement && mainInputs is not null
+                    ? ResolveRandomElementInputs(mainInputs, AreaRng(player)) : null;
+                var resolvedOff = hasRandomElement && offInputs is not null
+                    ? ResolveRandomElementInputs(offInputs, AreaRng(player)) : null;
                 var contactHit = WithMeleeProximityLocked(player, playerStats, skillStats, m,
-                    addedPhysical.IsZero ? meleeHit : MeleeHit(addedPhysical), now);
+                    !hasRandomElement && addedPhysical.IsZero ? meleeHit : MeleeHit(addedPhysical, resolvedMain, resolvedOff), now);
                 var hitRolls = HitRollsFor(playerStats);
                 var damageRoll = WithExertedAttackRollModifiers(
                     hitRolls.WithoutDamageScaling().ForSkill(Stat, spell: false, finalRepeat: repeat == totalRepeats,
@@ -515,7 +529,11 @@ public static partial class Game
                 if (critical) TryDeathmarkedLocked(player, m, now, playerStats);
                 List<byte[]>? ignited = null, bled = null;
                 string igniteLog = "", bleedLog = "";
-                if (m.Life > 0 && ignite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, ignite, critical, now) is { } ignitePackets)
+                var hitIgnite = hasRandomElement && resolvedMain is not null
+                    ? RepeatAilment(SupportedIgnite(player, skillId, spell: false, playerStats, swingWeapon, exertedIncreased,
+                        capturedInputs: resolvedMain), ailmentMore)
+                    : ignite;
+                if (m.Life > 0 && hitIgnite.CanIgnite(rolled) && IgniteOnHitLocked(player, id, m, hitIgnite, critical, now) is { } ignitePackets)
                     (ignited, igniteLog) = (ignitePackets, IgnitedLog(id, m, critical, now));
                 if (m.Life > 0 && rolled[DamageType.Physical].Max > 0 && BleedOnHitLocked(player, id, m, bleed, critical, now) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, now));

@@ -63,7 +63,8 @@ public static class ResistanceOvercap
         int manaDivisor = StatOf(Stat.ManaIncreasedPerXOvercappedLightningResistanceChoirOfTheStorm);
         int manaIncrease = manaDivisor > 0
             ? GameServer.Core.World.DamageModel.Overcap(lightningForOvercap, lightningMax) / manaDivisor : 0;
-        int chaosIncrease = StatOf(Stat.EnergyShieldIncreasedByChaosResistance) == 0 ? 0
+        int chaosIncrease = StatOf(Stat.EnergyShieldIncreasedByChaosResistance) == 0
+            || StatOf(Stat.ZeroChaosResistance) != 0 ? 0
             : GameServer.Core.World.DamageModel.Capped(bonus.ChaosResistance + penalty,
                 GameServer.Core.World.DamageModel.DefaultMaxResistance + bonus.ChaosMaxResistance);
         return bonus with
@@ -87,7 +88,7 @@ public static class ResistanceOvercap
         or Stat.BaseMaximumColdDamageResistancePct or Stat.BaseMaximumLightningDamageResistancePct
         or Stat.AdditionalMaximumAllResistancesPct or Stat.AdditionalMaximumAllElementalResistancesPct
         or Stat.KeystoneTemperedByWar or Stat.ManaIncreasedPerXOvercappedLightningResistanceChoirOfTheStorm
-        or Stat.EnergyShieldIncreasedByChaosResistance;
+        or Stat.EnergyShieldIncreasedByChaosResistance or Stat.ZeroChaosResistance;
 
     /// <summary>Whether a flag stat is set in the passive and item sources.</summary>
     public static bool Enabled(StatCatalog stats, IReadOnlyDictionary<uint, int> sources, uint flag) =>
