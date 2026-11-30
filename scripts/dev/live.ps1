@@ -134,7 +134,8 @@ function Get-SessionName([string]$name) {
 # worktree nested in it (.claude\worktrees\<name>) is another checkout.
 function Test-Here($process) {
     $s = [regex]::Escape([IO.Path]::DirectorySeparatorChar)
-    $null -ne $process -and [regex]::IsMatch("$($process.CommandLine)|$($process.ExecutablePath)",
+    $paths = "$($process.CommandLine)|$($process.ExecutablePath)".Replace([IO.Path]::AltDirectorySeparatorChar, [IO.Path]::DirectorySeparatorChar)
+    $null -ne $process -and [regex]::IsMatch($paths,
         [regex]::Escape($repo) + $s + "(?!\.claude${s}worktrees$s)", [Text.RegularExpressions.RegexOptions]::IgnoreCase)
 }
 
@@ -161,6 +162,25 @@ function Get-OwnClients([string]$session) {
         -not @($pending | Where-Object { $p.CreationDate.ToFileTimeUtc() -ge $_ }).Count })
 }
 
+# Servers started with relative paths can only inherit ownership from their original launcher.
+function Test-ServerHere($process, $parent) {
+    if (Test-Here $process) { return $true }
+    if ($null -eq $parent.CreationDate -or $null -eq $process.CreationDate -or
+        $parent.CreationDate -gt $process.CreationDate -or -not (Test-Here $parent)) { return $false }
+
+    $root = '(?:[a-z]:[\\/]|\\\\|/)'
+    $serverPath = '(?:src[\\/]GameServer\.|logs[\\/]live-)'
+    $absolute = "^$root(?:.*[\\/])?$serverPath"
+    if ($process.ExecutablePath -match $absolute) { return $false }
+    if ($null -ne $process.ArgumentList) { return -not ($process.ArgumentList -match $absolute) }
+
+    # Windows supplies one command line. A quoted path can contain spaces. An unquoted path ends
+    # at the next argument, so an absolute dotnet.exe followed by a relative DLL still inherits.
+    $quoted = '"' + $root + '(?:[^"]*[\\/])?'
+    $unquoted = '(?:^|[\s=>])' + $root + '(?:[^\s"]*[\\/])?'
+    return $process.CommandLine -notmatch "(?:$quoted|$unquoted)$serverPath"
+}
+
 # This checkout's processes of the given servers: `dotnet <server>.dll`, an older run's `dotnet watch`, and their cmd
 # wrappers, found by their command line (one still loading its game data holds no port yet, and its cmd wrapper keeps the
 # log open), with everything they started (`dotnet watch` runs `dotnet run`, which runs GameServer.Gateway.exe). They
@@ -176,7 +196,7 @@ function Get-OwnServers([string[]]$names) {
         foreach ($s in $names) {
             $server = $p.Name -eq "GameServer.$s.exe" -or ($p.Name -in 'dotnet.exe', 'cmd.exe' -and $line -like "*GameServer.$s*" -and
                 $line -notmatch "GameServer\.$s\.Tests|\s(build|test)\s" -and ($line -like "*GameServer.$s.dll*" -or $line -match '\bwatch\b|DOTNET_WATCH'))
-            if ($server -and ((Test-Here $p) -or (Test-Here $byId[[int]$p.ParentProcessId]))) { $queue.Enqueue($p); break }
+            if ($server -and (Test-ServerHere $p $byId[[int]$p.ParentProcessId])) { $queue.Enqueue($p); break }
         }
     }
     $found = @{}
@@ -652,7 +672,7 @@ foreach ($port in ($servers | ForEach-Object { $ports[$_] })) {
         $proc = Get-CimInstance Win32_Process -Filter "ProcessId = $($c.OwningProcess)" -ErrorAction SilentlyContinue
         if (-not $proc -or [int]$c.OwningProcess -eq 0) { continue }
         $parent = Get-CimInstance Win32_Process -Filter "ProcessId = $($proc.ParentProcessId)" -ErrorAction SilentlyContinue
-        if ($proc.Name -in 'dotnet.exe', 'GameServer.Gateway.exe' -and ((Test-Here $proc) -or (Test-Here $parent))) {
+        if ($proc.Name -in 'dotnet.exe', 'GameServer.Gateway.exe' -and (Test-ServerHere $proc $parent)) {
             Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
         }
         else {
