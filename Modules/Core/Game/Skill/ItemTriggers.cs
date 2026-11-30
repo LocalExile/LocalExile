@@ -166,47 +166,52 @@ public static partial class Game
     static bool TryReleaseStoredItemSpell(Player player, ProjectileSession session, SocketedItemTriggerSpell source,
         (int X, int Y) aim, string label, uint targetId = 0)
     {
-        var (spell, lifetime) = source;
-        bool Current() => session.Active && CurrentGameWork && !player.Paused && player.PendingTransfer is null
-            && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
-            && GemSourceLifetimeCurrentLocked(player, spell.Skill, spell.Gem.Effect, lifetime)
-            && SameTriggerSource(spell.Gem, SupportedSkill(player, spell.Skill));
-        if (!Current() || GemSkillInstanceDisabled(player, spell.Gem.Effect, spell.Skill, triggered: true) is not null
-            || CooldownForSkill(player, spell.Skill) is not { } cooldown) return false;
-        var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, triggerTarget: targetId);
-        if (release is null || !TryBeginCooldownUseCore(player, spell.Gem.Effect, cooldown, instant: true, () => { },
-                out var ticket, null, true, null, spell.Skill, Current,
-                reserveAttack: false, triggered: true, advanceProjectiles: false)
-            || ticket?.TryExecute(player, spell.Gem.Effect) != true) return false;
-        ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: true);
-        release();
-        if (ticket.Paid is { } cost && (cost.Mana > 0 || cost.Life > 0))
+        using (ProjectileMutation(player, advance: false))
         {
-            session.Enqueue(() => SendSkillCost(player, cost.Life, label));
-            if (cost.Mana > 0 && SkillsFor(player).IsAttack(spell.Gem.Effect))
-                using (ProjectileMutation(player, advance: false))
+            var (spell, lifetime) = source;
+            bool Current() => session.Active && CurrentGameWork && !player.Paused && player.PendingTransfer is null
+                && player.PlayerLife > 0 && !player.Closed && !player.LeavingArea
+                && GemSourceLifetimeCurrentLocked(player, spell.Skill, spell.Gem.Effect, lifetime)
+                && SameTriggerSource(spell.Gem, SupportedSkill(player, spell.Skill));
+            if (!Current() || GemSkillInstanceDisabled(player, spell.Gem.Effect, spell.Skill, triggered: true) is not null
+                || CooldownForSkill(player, spell.Skill) is not { } cooldown) return false;
+            var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, triggerTarget: targetId);
+            if (release is null || !TryBeginCooldownUseCore(player, spell.Gem.Effect, cooldown, instant: true, () => { },
+                    out var ticket, null, true, null, spell.Skill, Current,
+                    reserveAttack: false, triggered: true, advanceProjectiles: false)
+                || ticket?.TryExecute(player, spell.Gem.Effect) != true) return false;
+            ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: true);
+            release();
+            if (ticket.Paid is { } cost && (cost.Mana > 0 || cost.Life > 0))
+            {
+                session.Enqueue(() => SendSkillCost(player, cost.Life, label));
+                if (cost.Mana > 0 && SkillsFor(player).IsAttack(spell.Gem.Effect))
                     RecordPaidBowAttackLocked(player, spell.Skill, spell.Gem, cost.Mana, aim);
+            }
+            return true;
         }
-        return true;
     }
 
     static void ReleaseRotatingStoredItemSpell(Player player, ProjectileSession session, uint host,
         SocketedItemTriggerSpell[] spells, string family, (int X, int Y) aim)
     {
-        if (!session.Active) return;
-        var linked = spells.Select(source => source.Spell).ToArray();
-        var rotation = LinkedTriggersOf(player).Rotation;
-        var key = (host, -1, family);
-        int next = rotation.TryGetValue(key, out var previous) && previous.Spells is { } before
-            && SameLinkedSpells(before, linked) ? previous.Next : 0;
-        string label = family + " cost";
-        for (int i = 0; i < spells.Length; i++)
+        using (ProjectileMutation(player, advance: false))
         {
-            int index = (next + i) % spells.Length;
-            if (!TryReleaseStoredItemSpell(player, session, spells[index], aim, label)) continue;
-            rotation[key] = (linked, (index + 1) % spells.Length);
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
-            return;
+            if (!session.Active) return;
+            var linked = spells.Select(source => source.Spell).ToArray();
+            var rotation = LinkedTriggersOf(player).Rotation;
+            var key = (host, -1, family);
+            int next = rotation.TryGetValue(key, out var previous) && previous.Spells is { } before
+                && SameLinkedSpells(before, linked) ? previous.Next : 0;
+            string label = family + " cost";
+            for (int i = 0; i < spells.Length; i++)
+            {
+                int index = (next + i) % spells.Length;
+                if (!TryReleaseStoredItemSpell(player, session, spells[index], aim, label)) continue;
+                rotation[key] = (linked, (index + 1) % spells.Length);
+                session.Enqueue(() => SendNativeCooldownRefresh(player));
+                return;
+            }
         }
     }
 

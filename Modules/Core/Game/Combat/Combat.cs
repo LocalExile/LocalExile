@@ -2848,12 +2848,18 @@ public static partial class Game
             session.Advance();
             var source = SupportedSkill(player, skillId);
             double start = swingAt ?? AreaTime(player);
-            double release = start + AttackReleaseDelay(AttackContactDelay(player, SupportedAttackSeconds(player, skillId), false));
+            double attackSeconds = SupportedAttackSeconds(player, skillId, sequence);
+            double release = start + AttackReleaseDelay(AttackContactDelay(player, attackSeconds, false));
+            var pen = actionToken is int rainAction
+                ? SchedulePoetsPen(player, session, skillId, sequence, rainAction, start + attackSeconds, to) : null;
             session.Runtime.Schedule(Math.Max(session.Runtime.Now, GameServer.Core.Projectiles.ProjectileRuntime.Time(release)), () =>
             {
                 if (session.Active && player.PlayerLife > 0 && player.ActionInterruptionGeneration == recoveryGeneration
                     && SameTriggerSource(source, SupportedSkill(player, skillId)) && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null)
+                {
                     ReleaseArrowRain(session, skillId, gem, to, rainCritical, sequence, actionStart: start);
+                    pen?.Invoke();
+                }
             });
             return Task.CompletedTask;
         }

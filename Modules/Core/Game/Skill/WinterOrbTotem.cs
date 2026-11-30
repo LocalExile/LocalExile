@@ -109,6 +109,7 @@ static partial class Game
         internal void ReleaseWinterOrbTotemVolley(TotemState.Totem totem, SupportedGem spell,
             (int X, int Y) anchor, ushort sequence)
         {
+            if (!Active) return;
             var caster = TotemCasterStats(CharacterPlayerStats(Player));
             var from = totem.At;
             var own = spell.Stats;
