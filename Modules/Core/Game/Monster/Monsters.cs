@@ -2370,7 +2370,8 @@ public static partial class Game
             bool checkedAtGate = false;
             await SendWorldRecord(player, id, [], null, atGate: () =>
             {
-                if (!MonsterPresent(player, id, m) || player.Paused) return null;
+                // A hit already landed. Publish its recovery on the frozen clock so its input handler can finish.
+                if (!MonsterPresent(player, id, m)) return null;
                 checkedAtGate = true;
                 double now = AreaTime(player);
                 if (!HitReaction.TryFlinch(m, stun, now, AreaRng(player))) return null;
