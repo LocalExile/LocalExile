@@ -964,6 +964,7 @@ public class DeliriumHeistTests
             await DeliriumVolatiles.Tick(player, state, tv + DeliriumVolatiles.PodRemoveDelaySeconds + 0.1, 0.1f, activeLifetime: true);
             Assert.DoesNotContain(state.Volatiles.Vanishes, v => v.Id == vanishId);
             Assert.False(player.Area.Monsters.ContainsKey(vanishId));
+            VerifyUniqueMapsNeverSpawnDeliriumMirrors();
         }
         finally
         {
@@ -986,5 +987,32 @@ public class DeliriumHeistTests
         public void SaveSettings<T>(T settings) => throw new NotSupportedException();
         public void ProvideLeagueRules(Func<LeagueRules> rules) { }
         public void Dispose() => lifetime.Stop(e => throw e);
+    }
+
+    static void VerifyUniqueMapsNeverSpawnDeliriumMirrors()
+    {
+        DeliriumModule.LoadData();
+        ushort vaultsHash = AreaTransitionCatalog.HashOf("MapWorldsVaalPyramidUnique")!.Value;
+        ushort pitUniqueHash = AreaTransitionCatalog.HashOf("MapWorldsPitUnique")!.Value;
+        ushort strandHash = AreaTransitionCatalog.HashOf("MapWorldsStrand")!.Value;
+
+        Assert.True(Game.MapDevices.IsMapArea(vaultsHash));
+        Assert.True(Game.MapDevices.IsUniqueMapArea(vaultsHash));
+        Assert.True(Game.MapDevices.IsUniqueMapArea(pitUniqueHash));
+        Assert.False(Game.MapDevices.IsUniqueMapArea(strandHash));
+
+        var forcedStats = new Dictionary<uint, int>
+        {
+            [Stat.MapSpawnAfflictionMirror] = 1,
+            [Stat.MapAfflictionEncounterAdditionalChancePct] = 100,
+        };
+        Assert.False(DeliriumScarabs.Eligible(vaultsHash, forcedStats));
+        Assert.False(DeliriumScarabs.Eligible(pitUniqueHash, forcedStats));
+        Assert.True(DeliriumScarabs.Eligible(strandHash, forcedStats));
+        Assert.False(DeliriumScarabs.Eligible(strandHash, new Dictionary<uint, int> { [Stat.MapRarity] = (int)ItemRarity.Unique }));
+
+        Assert.Null(DeliriumMirrorEncounter.PlanTerrain(new AreaStatsRequest("Test", "Standard", vaultsHash, null) { Seed = 123u, AreaStats = forcedStats }));
+        Assert.Null(DeliriumMirrorEncounter.PlanTerrain(new AreaStatsRequest("Test", "Standard", pitUniqueHash, null) { Seed = 123u, AreaStats = forcedStats }));
+        Assert.NotNull(DeliriumMirrorEncounter.PlanTerrain(new AreaStatsRequest("Test", "Standard", strandHash, null) { Seed = 123u, AreaStats = forcedStats }));
     }
 }

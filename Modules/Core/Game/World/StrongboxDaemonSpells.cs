@@ -481,7 +481,7 @@ public static partial class MapStrongboxes
         {
             if (zone.Dps <= 0 || immune.Contains(zone.Type)) continue;
             if (zone.Type == DamageType.Physical) { physical += zone.Dps; continue; }
-            double resisted = zone.Dps * (1 - Math.Min(MaxResistance(player, zone.Type), Resistance(player, zone.Type)) / 100.0);
+            double resisted = zone.Dps * (1 - Math.Min(MaxResistance(player, zone.Type), DamageTakenResistance(player, zone.Type)) / 100.0);
             if (zone.Type == DamageType.Chaos) chaos += resisted;
             else elemental += resisted;
         }

@@ -164,8 +164,7 @@ public static partial class Game
             IncomingResourceDefences.LessTakenPct(player.Pools, Get),
             typedIncreasedPct: Get(Stat.PhysicalDamageTakenPlusPct), reductionPct: ChargeEffects.Reduction(Get).Physical,
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
-        int life = IncomingResourceDefences.DamageOverTime(player.EnergyShield, damage,
-            Get(IncomingResourceDefences.BypassStat), now, ref state.BypassCarry);
+        int life = DamagePlayerNonChaosOverTime(player, DamageType.Physical, damage, now, Get, ref state.BypassCarry);
         player.PlayerLife = VaalImmortalCallLife(player, (uint)Math.Max(0, (long)player.PlayerLife - life), now);
         if (player.PlayerLife == 0) { player.InvalidateIncomingHits(); RecordHardcoreDeath(player); }
         return life;

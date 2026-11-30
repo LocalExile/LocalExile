@@ -60,6 +60,8 @@ public sealed class BreachModule : IModule
             BreachGenesisTree.EnterMessage(player),
         ]);
         GameEvents.PlayerEntered.Add(id, player => BreachHub.OnPlayerEnteredAsync(module, player));
+        // "Fertilising the Genesis Tree"'s counter (0x02d4) from the start of every area, not only after a Wombgift.
+        GameEvents.PlayerEntered.Add(id, player => BreachHiveblood.SyncTreeFedAsync(player));
         GameEvents.AreaTick.Add(id, _ => (player, _) => BreachHub.TickAsync(player));
 
         // Monastery of the Keepers World panel pin (0x0182) and /monastery (command 69).
@@ -88,7 +90,12 @@ public sealed class BreachModule : IModule
                 await BreachHub.SyncBodyPartQuestFlagsAsync(player);
         });
 
-        // Wombgift Locker (BrequelStorage1, row 101) validation & C→S 0x010d Ctrl+click quick-move.
+        // Wombgift Locker (BrequelStorage1, row 101): account+league shared migration, 0x00c0 items, drag/drop & 0x010d Ctrl+click.
+        GameEvents.InventoryItems.Add(id, (player, row) =>
+            row == BreachLocker.LockerRow ? BreachLocker.Items(player) : null);
+        GameEvents.InventoryPick.Add(id, BreachLocker.HandlePickUpAsync);
+        GameEvents.InventoryPlace.Add(id, BreachLocker.HandlePlaceAsync);
+        GameEvents.InventoryItemAction.Add(id, BreachLocker.HandleItemActionAsync);
         GameEvents.InventoryRefusal.Add(id, BreachLocker.Refusal);
         GameEvents.Packet(InstanceBrequel.LockerMoveId).Add(id, async (player, bytes) =>
         {

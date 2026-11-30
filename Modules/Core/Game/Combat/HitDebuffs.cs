@@ -57,6 +57,47 @@ public static partial class Game
     const int CoveredInFrostColdTakenPct = 20, CoveredInFrostCriticalPct = -50;
     static readonly uint[] CoveredInFrostBuffValues = [unchecked((uint)CoveredInFrostCriticalPct), CoveredInFrostColdTakenPct];
 
+    /// <summary>Polaric Devastation: seconds to cover an enemy in Ash when igniting from an active ring in the left slot
+    /// (<see cref="PlayerInventories.Ring1"/>), or Frost when freezing from an active ring in the right slot
+    /// (<see cref="PlayerInventories.Ring2"/>).</summary>
+    public static int PolaricRingDebuffSeconds(Player player, byte ringSlot, uint stat)
+    {
+        if (ItemsOf(player).Items(ringSlot) is not [var ring, ..] || IsInactive(player, ring.Id)) return 0;
+        var mods = ItemsFor(player).Mods;
+        var source = ring.Item;
+        if (ReflectsOtherRing(source, mods))
+        {
+            byte otherSlot = ringSlot == PlayerInventories.Ring1 ? PlayerInventories.Ring2 : PlayerInventories.Ring1;
+            if (ItemsOf(player).Items(otherSlot) is not [var other, ..] || IsInactive(player, other.Id)
+                || ReflectsOtherRing(other.Item, mods))
+                return 0;
+            source = other.Item;
+        }
+        return ItemModStats.LocalValue(source, mods, stat);
+    }
+
+    public static bool ApplyPolaricAshOnIgniteLocked(Player player, SpawnedMonster m, double now)
+    {
+        if (m.Dead || m.Life == 0 || !m.Hostile) return false;
+        int seconds = PolaricRingDebuffSeconds(player, PlayerInventories.Ring1,
+            Stat.LocalLeftRingSlotCoverInAshForXSecondsWhenIgnitingEnemy);
+        if (seconds <= 0) return false;
+        m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + seconds / m.RecipientDebuffRate);
+        m.PresentationChanged?.Invoke();
+        return true;
+    }
+
+    public static bool ApplyPolaricFrostOnFreezeLocked(Player player, SpawnedMonster m, double now)
+    {
+        if (m.Dead || m.Life == 0 || !m.Hostile) return false;
+        int seconds = PolaricRingDebuffSeconds(player, PlayerInventories.Ring2,
+            Stat.LocalRightRingSlotCoverInFrostForXSecondsWhenFreezingEnemy);
+        if (seconds <= 0) return false;
+        m.CoveredInFrostUntil = Math.Max(m.CoveredInFrostUntil, now + seconds / m.RecipientDebuffRate);
+        m.PresentationChanged?.Invoke();
+        return true;
+    }
+
     sealed class TimedEnemyModifier
     {
         readonly List<(double From, double Until, int Percent)> effects = [];

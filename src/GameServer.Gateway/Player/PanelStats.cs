@@ -453,10 +453,17 @@ public static class PanelStats
                 : Math.Clamp(pools.SpellBlockChance + spellProjectileBlock, 0, pools.SpellBlockChanceMax)));
             result.Add((Stat.SpellBlockDiffersAgainstProjectiles, 1));
         }
+        bool zeroChaos = get(Stat.ZeroChaosResistance) != 0;
+        if (zeroChaos)
+        {
+            result.Add((Stat.BaseChaosDamageResistancePct, 0));
+            result.Add((Stat.ChaosDamageResistancePct, 0));
+            result.Add((Stat.UncappedChaosDamageResistancePct, 0));
+        }
         int chaosDot = get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct);
         if (chaosDot != 0)
         {
-            int uncapped = pools.ChaosResistance + chaosDot;
+            int uncapped = (zeroChaos ? 0 : pools.ChaosResistance) + chaosDot;
             result.Add((Stat.UncappedChaosDamageOverTimeResistancePct, uncapped));
             result.Add((Stat.ChaosDamageOverTimeResistancePct, DamageModel.Capped(uncapped, pools.ChaosMaxResistance)));
         }

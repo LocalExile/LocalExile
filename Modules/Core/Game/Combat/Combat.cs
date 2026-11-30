@@ -754,6 +754,8 @@ public static partial class Game
                 var conversion = SupportedAttackDamage.WithWeaponGains(
                     DamageStats.Conversion(defaultDamageStats, conversionStats, Stats, attack: true), weapon,
                     key => defaultDamageStats.GetValueOrDefault(key));
+                if (conversion.HasRandomElementGain)
+                    conversion = conversion.ResolveRandomElement(AreaRng(player));
                 var prehit = DefaultMeleePrehitProfileLocked(player, targetId, m, defaultDamageStats, weapon, conversion,
                     ownPenetration, ProjectileWorldTime(player), accuracy.Rating);
                 if (prehit is null)
@@ -824,7 +826,7 @@ public static partial class Game
                 bool cannotSuppress = TargetStateModifiers.CannotBeBlockedOrSuppressed(m, at, player.Id, playerStats, ownPenetration);
                 (damage, resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, ownRolled, critical, attack: true, at, resistanceMods,
                     PenetrationAgainst(player, targetId, at, pen),
-                    hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental,
+                    damageRoll.InvertsResistance(AreaRng(player)), AreaRng(player), additionalElementalTakenPct: witheredElemental,
                     overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
                 hitCode = HitCode(mitigated);
                 if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
@@ -5184,7 +5186,8 @@ public static partial class Game
                         sweepProfile = Profile(exertedIncreased);
                         double targetEffectiveness = AddedEffectiveness(player, admittedGem.Effect, admittedGem.Level);
                         sweepSpider = CaptureSpiderDamage(player, capturedInputs, targetEffectiveness, context: true, local: local,
-                            bow: false, offHand: hand == AttackHand.Off, required: HasLocalTargetDamage(bothOff?.LocalSources),
+                            bow: false, offHand: hand == AttackHand.Off,
+                            required: HasLocalTargetDamage(bothOff?.LocalSources) || (offInputs?.Conversion.HasRandomElementGain ?? false),
                             extraIncreased: exertedIncreased, forMarkedTarget: true);
                         if (sweepSpider is not null && !spell && shield is null)
                         {
@@ -5326,7 +5329,7 @@ public static partial class Game
                         var conditionalDamage = ContactDamage(player, m, hitAt, spider.Stats, spider.Local, viperStrike)
                             with { AddedPhysical = addedPhysical };
                         var woven = SpiderDamageProfile(effectiveSpider, webs, blindedAtContact, targetIgnited, bleeding,
-                            lowLife, maimed, close, conditionalDamage, targetEffects: tsEffects);
+                            lowLife, maimed, close, conditionalDamage, targetEffects: tsEffects, random: AreaRng(player));
                         var conditionalHit = mainHandMore == 1 ? woven.Hit : woven.Hit.Scale(mainHandMore);
                         PlacedSkills.DamageProfile? offWoven = null;
                         if (sweepOffSpider is { } off)
@@ -5337,7 +5340,7 @@ public static partial class Game
                             var offEffects = TargetStateModifiers.Evaluate(in tsSnapshot, offContext, off.Stats, null, off.Local);
                             offWoven = SpiderDamageProfile(effectiveOff, webs, blindedAtContact, targetIgnited, bleeding,
                                 lowLife, maimed, close, ContactDamage(player, m, hitAt, off.Stats, off.Local, viperStrike)
-                                    with { AddedPhysical = addedPhysical }, targetEffects: offEffects);
+                                    with { AddedPhysical = addedPhysical }, targetEffects: offEffects, random: AreaRng(player));
                             conditionalHit = conditionalHit.Add(offWoven.Hit);
                         }
                         double contactMore = ruthless.HitMore * dualWieldMore;
@@ -5564,7 +5567,7 @@ public static partial class Game
                     bool cannotSuppress = TargetStateModifiers.CannotBeBlockedOrSuppressed(m, at, player.Id, playerStats, skillStats);
                     (damage, resistance, var mitigated, var takenRules) = ResolveMonsterHit(m, rolled, critical, attack: !spell, at,
                         resonance.Mods, PenetrationAgainst(player, id, at, resonance.Penetration),
-                        hitRolls.InvertsResistance(AreaRng(player), inversionChance), AreaRng(player),
+                        damageRoll.InvertsResistance(AreaRng(player), inversionChance), AreaRng(player),
                         additionalElementalTakenPct: witheredElemental,
                         overwhelmPhysicalReduction: overwhelmPhys, cannotSuppress: cannotSuppress);
                     hitCode = HitCode(mitigated);
@@ -6920,6 +6923,7 @@ public static partial class Game
                 await ApplyMapDeathMarkOnKill(player, markMs);
             await GameEvents.RunMonsterKilled(new(player, monster));
             if (OnslaughtOnKill(player, AreaTime(player), m.TauntedAtDeath)) await SendKillOnslaught(player);
+            if (AdrenalineOnKillLocked(player, AreaTime(player))) await SendWardBreak(player);
             ChargesOnKill(player, m, skillStats);
             if (RecoverOnKill(player, m, tinctureKill) is int deathEpoch)
                 await PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch);

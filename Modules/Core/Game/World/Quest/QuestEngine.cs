@@ -303,7 +303,7 @@ public static partial class Game
                             where.X + (i + 1) * 6, where.Y, log: true, alone: false);
             }
         }
-        if (MapBossFights.Current.Unlock(CharacterName(player), variety.Id) is { } stone)
+        if (MapBossFights.Current.Unlock(PersonalStashOf(player), variety.Id, CharacterName(player)) is { } stone)
         {
             if (stone.Flag.Length > 0) await SetQuestFlags(player, [stone.Flag]);
             var stoneType = ItemsFor(player).Find(stone.ItemId);

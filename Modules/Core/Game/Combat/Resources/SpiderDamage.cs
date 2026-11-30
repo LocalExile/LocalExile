@@ -19,7 +19,8 @@ public static partial class Game
         bool context, IReadOnlyDictionary<uint, int>? local, bool bow, bool offHand, bool required = false,
         long extraIncreased = 0, bool forMarkedTarget = false)
     {
-        bool hasTargetConditions = required || HasSpiderDamage(inputs.Get) || HasTypedTargetDamage(inputs.Get)
+        bool hasTargetConditions = required || inputs.Conversion.HasRandomElementGain
+            || HasSpiderDamage(inputs.Get) || HasTypedTargetDamage(inputs.Get)
             || HasConditionalHitDamage(inputs) || HasLocalTargetDamage(local)
             || TargetStateModifiers.HasAnyHitModifier(inputs.Get, local);
         if (!hasTargetConditions && !forMarkedTarget) return null;
@@ -55,7 +56,7 @@ public static partial class Game
 
     internal static PlacedSkills.DamageProfile SpiderDamageProfile(SpiderDamageSource source, int webs, bool blinded,
         bool ignited, bool bleeding, bool lowLife, bool maimed, bool close = false, TargetContact contact = default,
-        bool hitOnly = false, TargetStateEffects targetEffects = default)
+        bool hitOnly = false, TargetStateEffects targetEffects = default, Random? random = null)
     {
         int RawStat(uint key) => source.Stats.GetValueOrDefault(key);
         bool attack = source.Attack && !source.Secondary;
@@ -83,6 +84,7 @@ public static partial class Game
             return name == Stat.ProjectileDamagePlusPct ? ActorScale.Saturate(value + source.ProjectileAttackHitIncrease) : value;
         }
         var conversion = targetEffects.ApplyConversionGain(source.Conversion.WithAdditionalGain(DamageType.Cold, DamageType.Fire, contact.ColdAsFire));
+        if (conversion.HasRandomElementGain) conversion = conversion.ResolveRandomElement(random ?? Random.Shared);
         var hitGet = WeaponAttributeDamage.Read(source.Armed ?? (attack && WeaponAttributeDamage.Armed(
             Get(source.OffHand ? Stat.OffHandWeaponType : Stat.MainHandWeaponType))), HitStat);
         var hit = PlayerHitDamage.Resolve(hitRaw, hitGet, conversion, spell: !source.Attack && !source.Secondary,

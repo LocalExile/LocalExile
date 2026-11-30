@@ -225,6 +225,7 @@ public sealed class DeliriumMirrorEncounter
     {
         if (AfflictionRuleset.EncounterRow is null || AfflictionRuleset.TerrainPlugin is not { } plugin
             || request.AreaStats is not { } stats || !MapDevices.IsMapArea(request.Area)
+            || MapDevices.IsUniqueMapArea(request.Area) || request.Map?.Mods.MapRarity == ItemRarity.Unique
             || AreaTransitionCatalog.IdOf(request.Area) is not { } id || SimulacrumRules.IsArena(id)
             || WaypointCatalog.Areas.Find(request.Area) is { IsTown: true } || HideoutCatalog.ByArea(request.Area) is not null
             || LabyrinthTrials.InLabyrinth(id)) return null;

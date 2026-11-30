@@ -15,6 +15,22 @@ public static partial class Game
         (!MonsterGivesNoRewards(monster) || monster.Variety?.Id == PenancePhantasmVariety)
             && monster.Effects[Stat.MonsterGrantsNoFlaskCharges] == 0;
 
+    /// <summary>Death Rush (<c>gain_adrenaline_for_X_seconds_on_kill</c>): grants timed Adrenaline on kill when not
+    /// already active, applies Champion on-gain-Adrenaline effects if present, and returns true when Adrenaline started
+    /// so the caller can publish <see cref="SendWardBreak"/>.</summary>
+    public static bool AdrenalineOnKillLocked(Player player, double now, IReadOnlyDictionary<uint, int>? stats = null)
+    {
+        if (player.PlayerLife == 0 || player.RageRetired) return false;
+        var resolved = stats ?? PlayerStatValues(player);
+        int seconds = resolved.GetValueOrDefault(Stat.GainAdrenalineForXSecondsOnKill);
+        if (seconds <= 0 || player.WardBreak.Adrenaline(now)) return false;
+        if (!player.WardBreak.GrantAdrenaline(now, seconds * 1000, Stat.GainAdrenalineForXSecondsOnKill)) return false;
+        ApplyOnGainAdrenalineEffectsLocked(player, now, resolved);
+        EnsureWardBreakPools(player);
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        return true;
+    }
+
     /// <summary>Whether a monster drops no items or gold (includes <see cref="BossMods.NoDrops"/> and the tutorial zombie).</summary>
     public static bool MonsterGivesNoItems(SpawnedMonster m) =>
         m.NoRewards || BossMods.GivesNoItems(m.Variety) || m.Variety?.Id == TutorialObjects.Zombie;

@@ -102,7 +102,18 @@ public static class PlayerHitDamage
             if ((path.History & DamageTypeHistory.Physical) != 0)
             {
                 range = range.Scale(Math.Max(0, 1 + get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100.0));
-                if (attack) range = range.Scale(Math.Max(0, 1 + get(Stat.CombinedAttackPhysicalDamagePlusPctFinal) / 100.0));
+                if (attack)
+                {
+                    range = range.Scale(Math.Max(0, 1 + get(Stat.CombinedAttackPhysicalDamagePlusPctFinal) / 100.0));
+                    int ryslathaMin = get(Stat.UniqueRyuslathasClutchesMinimumPhysicalAttackDamagePlusPctFinal);
+                    int ryslathaMax = get(Stat.UniqueRyuslathasClutchesMaximumPhysicalAttackDamagePlusPctFinal);
+                    if (ryslathaMin != 0 || ryslathaMax != 0)
+                    {
+                        double min = range.Min * Math.Max(0, 100d + ryslathaMin) / 100d;
+                        double max = range.Max * Math.Max(0, 100d + ryslathaMax) / 100d;
+                        range = new(min, Math.Max(min, max));
+                    }
+                }
                 if (melee && additional.AdditionalMeleePhysicalMorePct != 0)
                     range = range.Scale(Math.Max(0, 1 + additional.AdditionalMeleePhysicalMorePct / 100d));
                 if (melee && additional.MeleePhysicalMorePct != 0)
@@ -144,6 +155,8 @@ public static class PlayerHitDamage
         if (DamageStats.HeraldOfTheHiveMore(get) is var hiveMore and not 1) result = result.Scale(hiveMore);
         if (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
             result = result.Scale(Math.Max(0, 1 + berserkerMore / 100.0));
+        // Quill Rain: "30% less Damage" (unique_quill_rain_damage_+%_final).
+        if (DamageStats.QuillRainMore(get) is var quillRainMore and not 1) result = result.Scale(quillRainMore);
         // Trickster Polymath: "3% more Damage for each different type of Mastery you have Allocated" (1% Ascendant).
         if (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0)
             result = result.Scale(Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100));

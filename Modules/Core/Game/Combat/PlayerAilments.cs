@@ -188,13 +188,16 @@ public static partial class Game
                         DamageModel.ResistFloor, DamageModel.MaxResistCap);
                     bleedMaxRes = DamageModel.MaxResistCap;
                 }
-                if (physProfile.ChaosShare > 0)
+                if (physProfile.ChaosShare > 0 || Get(Stat.PctPhysicalDamageBypassesEnergyShield) != 0)
                 {
                     int chaosBypass = Get(Stat.KeystoneDivineFlesh) != 0 ? 100 : ChaosEnergyShieldBypassPct(player, stats);
-                    int nonChaosBypass = Get(IncomingResourceDefences.BypassStat);
+                    int nonChaosBypass = Math.Clamp(Get(IncomingResourceDefences.BypassStat), 0, 100);
+                    int physBypass = (int)Math.Clamp((long)nonChaosBypass + Get(Stat.PctPhysicalDamageBypassesEnergyShield), 0, 100);
+                    double otherShare = Math.Max(0, 1.0 - physProfile.ChaosShare - physProfile.PhysicalShare);
                     int effectiveBypass = (int)Math.Clamp(Math.Round(
-                        (1.0 - physProfile.ChaosShare) * nonChaosBypass + physProfile.ChaosShare * chaosBypass), 0, 100);
-                    ailmentGet = key => key == IncomingResourceDefences.BypassStat ? effectiveBypass : Get(key);
+                        otherShare * nonChaosBypass + physProfile.PhysicalShare * physBypass + physProfile.ChaosShare * chaosBypass), 0, 100);
+                    ailmentGet = key => key == IncomingResourceDefences.BypassStat ? effectiveBypass
+                        : key == Stat.PctPhysicalDamageBypassesEnergyShield ? 0 : Get(key);
                 }
             }
             int chaosDotRes = Resistance(player, chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct);
@@ -510,10 +513,10 @@ public static partial class Game
         return factor;
     }
 
-    static (double Factor, double ChaosShare, DamageType PrimaryNonChaos) OverTimeShiftProfile(
+    static (double Factor, double ChaosShare, double PhysicalShare, DamageType PrimaryNonChaos) OverTimeShiftProfile(
         Player player, DamagePacket unitShift, Func<uint, int> get, HashSet<DamageType> immunities)
     {
-        double total = 0, chaos = 0, bestNonChaos = 0;
+        double total = 0, chaos = 0, physical = 0, bestNonChaos = 0;
         DamageType primaryNonChaos = DamageType.Physical;
         foreach (var (type, range) in unitShift.Components)
         {
@@ -521,7 +524,7 @@ public static partial class Game
             double part = range.Min;
             if (type != DamageType.Physical)
             {
-                int res = Resistance(player, type) + (type == DamageType.Chaos
+                int res = DamageTakenResistance(player, type) + (type == DamageType.Chaos
                     ? get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0);
                 part = DamageModel.Mitigate(part, res, MaxResistance(player, type));
             }
@@ -529,9 +532,13 @@ public static partial class Game
             if (part <= 0) continue;
             total += part;
             if (type == DamageType.Chaos) chaos += part;
-            else if (part > bestNonChaos) { bestNonChaos = part; primaryNonChaos = type; }
+            else
+            {
+                if (type == DamageType.Physical) physical += part;
+                if (part > bestNonChaos) { bestNonChaos = part; primaryNonChaos = type; }
+            }
         }
-        return (total, total > 0 ? chaos / total : 0, primaryNonChaos);
+        return (total, total > 0 ? chaos / total : 0, total > 0 ? physical / total : 0, primaryNonChaos);
     }
 
     static int ApplyShiftedOverTimeDamageLocked(Player player, DamageType source, double rawDamage,
@@ -551,7 +558,7 @@ public static partial class Game
             double part = range.Min * guardRatio;
             if (type != DamageType.Physical)
             {
-                int res = Resistance(player, type) + (type == DamageType.Chaos
+                int res = DamageTakenResistance(player, type) + (type == DamageType.Chaos
                     ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0);
                 part = DamageModel.Mitigate(part, res, MaxResistance(player, type));
             }

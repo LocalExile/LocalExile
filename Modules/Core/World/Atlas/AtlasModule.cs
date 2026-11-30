@@ -177,6 +177,11 @@ public sealed class AtlasModule : IModule
         GameEvents.AreaPopulated.Add(module.Manifest.Id, EldritchInfluence.OnAreaPopulated);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, EldritchInfluence.OnPlayerEntered);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, EldritchInfluence.AreaQuestFlags);
+        GameEvents.AreaQuestFlags.Add(module.Manifest.Id, AtlasFeature.VoidstoneAreaQuestFlags);
+        GameEvents.InventoryItems.Add(module.Manifest.Id, (player, row) =>
+            row == PlayerInventories.AtlasUpgrades
+                ? MapBossFights.VoidstoneItems(ItemsOf(player), PersonalStashOf(player), ItemsFor(player), CharacterName(player))
+                : null);
         GameEvents.EnterMessages.Add(module.Manifest.Id, player => AtlasFeature.PrimordialEnterMessages(player));
         GameEvents.AreaRuleset.Add(module.Manifest.Id, MavenWitnessing.AreaRulesetFor);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, MavenWitnessing.TransientAreaFlags);
@@ -359,11 +364,17 @@ public sealed class AtlasModule : IModule
         {
             if (place.InventoryId != PlayerInventories.InventoryId(PlayerInventories.AtlasUpgrades)) return false;
             var held = ItemsOf(player).Items(PlayerInventories.Cursor).FirstOrDefault();
-            if (held is null || ItemsFor(player).ByHash(held.Item.TypeHash) is not { } type
-                || MapBossFights.Current.StoneByItem(type.Id) is null)
-                return false;
-            await AtlasFeature.SocketVoidstone(player, held.Id);
+            if (held is not null && ItemsFor(player).ByHash(held.Item.TypeHash) is { } type
+                && MapBossFights.Current.StoneByItem(type.Id) is not null)
+            {
+                await AtlasFeature.SocketVoidstone(player, held.Id);
+            }
             return true;
+        });
+        GameEvents.InventoryItemAction.Add(module.Manifest.Id, async (player, action) =>
+        {
+            if (action.InventoryId != PlayerInventories.InventoryId(PlayerInventories.AtlasUpgrades)) return false;
+            return await AtlasFeature.HandleVoidstoneItemAction(player, action);
         });
         GameEvents.NpcQuestConversation.Add(module.Manifest.Id, AtlasFeature.KiracStarterConversation);
         // Kirac's heard league flags (NPCTalk col 15) and Nameless Seer scrying option.
@@ -667,6 +678,7 @@ public static class AtlasFeature
         global::Game.EnsureAccountAtlasMigrated(player);
         ApplyTreeFlags(player);
         var modPlayer = PlayerOf(player);
+        MapBossFights.EnsureVoidstonesMigrated(ItemsOf(player), PersonalStashOf(player), ItemsFor(player), CharacterName(player));
         var data = WorldOf(modPlayer).AccountData;
         EldritchInfluence.SyncKiracProgress(player, data);
         var completed = AtlasProgress.Completed(data);
@@ -1402,64 +1414,166 @@ public static class AtlasFeature
         await SendAtlasSlots(player, "Atlas changed");
     }
 
-    static ItemMoves.BenchMove? PlaceVoidstone(PlayerInventories items, uint itemId, byte slot) =>
-        Saves.Atomically<ItemMoves.BenchMove?>(() =>
-        {
-            byte main = PlayerInventories.MainInventory, atlas = PlayerInventories.AtlasUpgrades,
-                cursor = PlayerInventories.Cursor;
-            byte from;
-            InventoryItem item;
-            if (items.Items(main).FirstOrDefault(i => i.Id == itemId) is { } inMain) { from = main; item = inMain; }
-            else if (items.Items(atlas).FirstOrDefault(i => i.Id == itemId) is { } inAtlas) { from = atlas; item = inAtlas; }
-            else if (items.Items(cursor).FirstOrDefault(i => i.Id == itemId) is { } held) { from = cursor; item = held; }
-            else return null;
-            byte to = from == atlas ? main : atlas;
-            if (ShapeOf(item.Item) is not { } shape) return null;
-            (byte X, byte Y)? cell = to == atlas
-                ? (slot > 3 || items.Items(to).Any(i => i.X == slot) ? null : ((byte)slot, (byte)0))
-                : items.FreeCell(to, shape.Width, shape.Height, ShapeOf);
-            if (cell is null || items.Remove(from, itemId) is not { } taken) return null;
-            return new(from, to, items.Put(to, taken with { X = cell.Value.X, Y = cell.Value.Y }));
-        });
+    static string VoidstoneScopeKey(Player player) =>
+        AccountStash.Key(player.Character.Account ?? CharacterName(player), player.Character.League);
 
-    // C→S 0xf6 / a bag click / a drop onto inventory 40: a Voidstone into AtlasUpgrades1. GrantAtlasUpgrade is set
-    // the first time a stone goes in. A filled 0x1a3 then refreshes the quadrant T16 bits while the Atlas is open.
-    internal static async Task<bool> SocketVoidstone(Player player,
-        uint itemId)
+    internal static IReadOnlyList<string> VoidstoneAreaQuestFlags(Player player)
+    {
+        if (MapBossFights.Current is not { } fights) return [];
+        return fights.AreaQuestFlagsForMask(MapBossFights.CachedVoidstoneMask(PersonalStashOf(player), ItemsFor(player)));
+    }
+
+    static async Task BroadcastVoidstoneChangeAsync(
+        Player actor,
+        IReadOnlyList<uint> removedIds,
+        IReadOnlyList<InventoryItem> addedItems,
+        int slot,
+        bool socketed,
+        string label,
+        IReadOnlyList<int>? grantedLeagueFlags = null)
+    {
+        uint invId = PlayerInventories.InventoryId(PlayerInventories.AtlasUpgrades);
+        string scope = VoidstoneScopeKey(actor);
+        var sent = new HashSet<Player>();
+
+        async Task SendToPeer(Player target, bool isPeer)
+        {
+            if (removedIds.Count > 0 || addedItems.Count > 0)
+            {
+                await Send(target, InstanceItems.InventoryChange(invId,
+                    ItemsOf(target).NextRevision(PlayerInventories.AtlasUpgrades), removedIds, addedItems), label);
+            }
+            await Send(target, AtlasProgress.VoidstoneDeltaMessage(slot, socketed),
+                $"0x01a5 Atlas voidstone delta: slot {slot} (region bit {AtlasProgress.RegionBit(slot)}) = {(socketed ? 1 : 0)}");
+            await Refresh(target);
+            if (isPeer)
+            {
+                await SendPlayerQuestFlags(target);
+                if (grantedLeagueFlags is { Count: > 0 })
+                    await SetLeagueQuestFlags(target, grantedLeagueFlags);
+            }
+        }
+
+        if (!actor.Closed && !actor.LeavingArea)
+        {
+            sent.Add(actor);
+            await SendToPeer(actor, isPeer: false);
+        }
+
+        foreach (var peer in InGame.Keys)
+        {
+            if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent || !sent.Add(peer)) continue;
+            if (!string.Equals(VoidstoneScopeKey(peer), scope, StringComparison.OrdinalIgnoreCase)) continue;
+            try { await SendToPeer(peer, isPeer: true); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+        }
+    }
+
+    // C→S 0xf6 / a bag click / a drop onto inventory 40: a Voidstone into account+league shared AtlasUpgrades1.
+    internal static async Task<bool> SocketVoidstone(Player player, uint itemId)
     {
         var items = ItemsOf(player);
-        InventoryItem? held = items.Items(PlayerInventories.MainInventory).FirstOrDefault(i => i.Id == itemId)
-            ?? items.Items(PlayerInventories.AtlasUpgrades).FirstOrDefault(i => i.Id == itemId)
-            ?? items.Items(PlayerInventories.Cursor).FirstOrDefault(i => i.Id == itemId);
-        var type = held is { } item ? ItemsFor(player).ByHash(item.Item.TypeHash) : null;
+        var stash = PersonalStashOf(player);
+        var catalog = ItemsFor(player);
+        string charName = CharacterName(player);
+        MapBossFights.EnsureVoidstonesMigrated(items, stash, catalog, charName);
+
+        byte main = PlayerInventories.MainInventory, cursor = PlayerInventories.Cursor;
+        byte? localFrom = null;
+        InventoryItem? held = items.Items(main).FirstOrDefault(i => i.Id == itemId);
+        if (held is not null) localFrom = main;
+        else if ((held = items.Items(cursor).FirstOrDefault(i => i.Id == itemId)) is not null) localFrom = cursor;
+        else held = MapBossFights.SharedVoidstones.Items(stash, catalog).FirstOrDefault(i => i.Id == itemId);
+
+        var type = held is { } item ? catalog.ByHash(item.Item.TypeHash) : null;
         var stone = type is { } t ? MapBossFights.Current.StoneByItem(t.Id) : null;
-        if (held is null || stone is null
-            || PlaceVoidstone(items, itemId, (byte)stone.Slot) is not { } move)
+        if (held is null || stone is null)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Voidstone item {itemId}: refused (not there, not a stone or no room)");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Voidstone item {itemId}: refused (not there or not a stone)");
             return false;
         }
-        bool into = move.To == PlayerInventories.AtlasUpgrades;
-        if (CharacterName(player) is { } name) MapBossFights.Current.SetSocketed(name, stone.Slot, into);
-        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(move.From),
-            items.NextRevision(move.From), [itemId], []),
-            $"0x00f6 Voidstone: item {itemId} leaves row {move.From}");
-        await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(move.To),
-            items.NextRevision(move.To), [], [move.Placed]),
-            $"0x00f6 Voidstone: item {itemId} into row {move.To} slot {move.Placed.X}");
-        if (into && stone.Flag.Length > 0 && !ClientHasQuestFlag(player, stone.Flag))
-            await SetQuestFlags(player, [stone.Flag]);
+
+        bool into = localFrom is not null;
+        bool hadFlag = stone.Flag.Length > 0 && player.Character.HasQuestFlag(stone.Flag);
+        InventoryItem? placedLocal = null;
+        InventoryItem? placedShared = null;
+        uint removedSharedId = 0;
+        uint removedLocalId = 0;
+
+        Saves.Atomically(() =>
+        {
+            if (into)
+            {
+                byte from = localFrom!.Value;
+                var live = items.Items(from).FirstOrDefault(i => i.Id == itemId);
+                if (live is null) return;
+                bool mutated = MapBossFights.SharedVoidstones.Mutate(stash, catalog, (shared, nextId) =>
+                {
+                    if (stone.Slot is < 0 or > 3 || shared.Any(i => i.X == stone.Slot)) return (false, false);
+                    if (items.Remove(from, live.Id) is not { } taken) return (false, false);
+                    removedLocalId = taken.Id;
+                    placedShared = new InventoryItem(nextId(), (byte)stone.Slot, 0, taken.Item);
+                    shared.Add(placedShared);
+                    MapBossFights.UpdateCachedVoidstoneMask(stash, shared, catalog);
+                    return (true, true);
+                });
+                if (mutated) MapBossFights.Current.SetSocketed(stash, stone.Slot, true, charName);
+            }
+            else
+            {
+                if (ShapeOf(held.Item) is not { } shape) return;
+                var cell = items.FreeCell(main, shape.Width, shape.Height, ShapeOf);
+                if (cell is not { } dest) return;
+                bool mutated = MapBossFights.SharedVoidstones.Mutate(stash, catalog, (shared, _) =>
+                {
+                    int idx = shared.FindIndex(i => i.Id == itemId);
+                    if (idx < 0) return (false, false);
+                    var taken = shared[idx];
+                    shared.RemoveAt(idx);
+                    removedSharedId = taken.Id;
+                    placedLocal = items.Put(main, taken with { X = dest.X, Y = dest.Y });
+                    MapBossFights.UpdateCachedVoidstoneMask(stash, shared, catalog);
+                    return (true, true);
+                });
+                if (mutated) MapBossFights.Current.SetSocketed(stash, stone.Slot, false, charName);
+            }
+        });
+
+        if ((into && placedShared is null) || (!into && placedLocal is null))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Voidstone item {itemId}: refused (slot taken or no room)");
+            return false;
+        }
+
+        List<int>? newLeagueFlags = null;
         if (into)
         {
             const int voidstoneSocketedFlag = 290, pickedUpVoidstoneFlag = 607;
-            var newLeagueFlags = new[] { voidstoneSocketedFlag, pickedUpVoidstoneFlag }
-                .Where(f => !player.Character.LeagueQuestFlags.Contains(f)).ToList();
-            if (newLeagueFlags.Count > 0)
-                await SetLeagueQuestFlags(player, newLeagueFlags);
+            var missing = new List<int>(2);
+            if (!player.Character.LeagueQuestFlags.Contains(voidstoneSocketedFlag)) missing.Add(voidstoneSocketedFlag);
+            if (!player.Character.LeagueQuestFlags.Contains(pickedUpVoidstoneFlag)) missing.Add(pickedUpVoidstoneFlag);
+            if (missing.Count > 0) newLeagueFlags = missing;
+
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(localFrom!.Value),
+                items.NextRevision(localFrom.Value), [removedLocalId], []),
+                $"0x00f6 Voidstone: item {removedLocalId} leaves row {localFrom.Value}");
+            await BroadcastVoidstoneChangeAsync(player, [], [placedShared!], stone.Slot, true,
+                $"0x00f6 Voidstone: item {placedShared!.Id} into shared row {PlayerInventories.AtlasUpgrades} slot {placedShared.X}",
+                newLeagueFlags);
         }
-        await Send(player, AtlasProgress.VoidstoneDeltaMessage(stone.Slot, into),
-            $"0x01a5 Atlas voidstone delta: slot {stone.Slot} (region bit {AtlasProgress.RegionBit(stone.Slot)}) = {(into ? 1 : 0)}");
-        await Refresh(player);
+        else
+        {
+            await BroadcastVoidstoneChangeAsync(player, [removedSharedId], [], stone.Slot, false,
+                $"0x00f6 Voidstone: item {removedSharedId} leaves shared row {PlayerInventories.AtlasUpgrades}");
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(main),
+                items.NextRevision(main), [], [placedLocal!]),
+                $"0x00f6 Voidstone: item {placedLocal!.Id} into row {main} slot ({placedLocal.X}, {placedLocal.Y})");
+        }
+
+        if (into && stone.Flag.Length > 0 && !hadFlag)
+            await SetQuestFlags(player, [stone.Flag]);
+        if (newLeagueFlags is { Count: > 0 })
+            await SetLeagueQuestFlags(player, newLeagueFlags);
         return true;
     }
 
@@ -1473,29 +1587,54 @@ public static class AtlasFeature
         if (pick.InventoryId == atlas)
         {
             var items = ItemsOf(player);
-            if (items.PickUp(PlayerInventories.AtlasUpgrades, pick.ItemId) is not { } held)
+            var stash = PersonalStashOf(player);
+            var catalog = ItemsFor(player);
+            string charName = CharacterName(player);
+            MapBossFights.EnsureVoidstonesMigrated(items, stash, catalog, charName);
+
+            InventoryItem? held = null;
+            int? unsocketedSlot = null;
+            Saves.Atomically(() =>
             {
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0028 Voidstone pick {pick.ItemId}: refused (not in Atlas upgrades)");
+                if (items.Items(PlayerInventories.Cursor).Count > 0) return;
+                MapBossFights.SharedVoidstones.Mutate(stash, catalog, (shared, _) =>
+                {
+                    int idx = shared.FindIndex(i => i.Id == pick.ItemId);
+                    if (idx < 0) return (false, false);
+                    var target = shared[idx];
+                    shared.RemoveAt(idx);
+                    held = items.Put(PlayerInventories.Cursor, target with { X = 0, Y = 0 });
+                    MapBossFights.UpdateCachedVoidstoneMask(stash, shared, catalog);
+                    return (true, true);
+                });
+                if (held is { } taken && catalog.ByHash(taken.Item.TypeHash) is { } type
+                    && MapBossFights.Current.StoneByItem(type.Id) is { } stone)
+                {
+                    unsocketedSlot = stone.Slot;
+                    MapBossFights.Current.SetSocketed(stash, stone.Slot, false, charName);
+                }
+            });
+
+            if (held is not { } picked)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0028 Voidstone pick {pick.ItemId}: refused (not in shared Atlas upgrades or cursor busy)");
                 return true;
             }
-            int? unsocketedSlot = null;
-            if (ItemsFor(player).ByHash(held.Item.TypeHash) is { } type
-                && MapBossFights.Current.StoneByItem(type.Id) is { } stone)
-            {
-                unsocketedSlot = stone.Slot;
-                if (CharacterName(player) is { } name)
-                    MapBossFights.Current.SetSocketed(name, stone.Slot, false);
-            }
-            await Send(player, InstanceItems.InventoryChange(pick.InventoryId,
-                items.NextRevision(PlayerInventories.AtlasUpgrades), [held.Id], []),
-                $"0x0028 Voidstone: item {held.Id} leaves Atlas upgrades");
-            await Send(player, InstanceItems.InventoryChange(cursor,
-                items.NextRevision(PlayerInventories.Cursor), [], [held]),
-                $"0x00bf cursor: add item {held.Id} (unsocketed Voidstone)");
             if (unsocketedSlot is int slot)
-                await Send(player, AtlasProgress.VoidstoneDeltaMessage(slot, false),
-                    $"0x01a5 Atlas voidstone delta: slot {slot} (region bit {AtlasProgress.RegionBit(slot)}) = 0");
-            await Refresh(player);
+            {
+                await BroadcastVoidstoneChangeAsync(player, [picked.Id], [], slot, false,
+                    $"0x0028 Voidstone: item {picked.Id} leaves shared Atlas upgrades");
+            }
+            else
+            {
+                await Send(player, InstanceItems.InventoryChange(pick.InventoryId,
+                    items.NextRevision(PlayerInventories.AtlasUpgrades), [picked.Id], []),
+                    $"0x0028 Voidstone: item {picked.Id} leaves Atlas upgrades");
+                await Refresh(player);
+            }
+            await Send(player, InstanceItems.InventoryChange(cursor,
+                items.NextRevision(PlayerInventories.Cursor), [], [picked]),
+                $"0x00bf cursor: add item {picked.Id} (unsocketed Voidstone)");
             return true;
         }
         if (pick.InventoryId != main) return false;
@@ -1504,6 +1643,17 @@ public static class AtlasFeature
             || MapBossFights.Current.StoneByItem(bagType.Id) is null)
             return false;
         return await SocketVoidstone(player, pick.ItemId);
+    }
+
+    internal static async Task<bool> HandleVoidstoneItemAction(Player player, InstanceItems.ItemAction action)
+    {
+        var held = ItemsOf(player).Items(PlayerInventories.Cursor).FirstOrDefault();
+        if (held is not null && ItemsFor(player).ByHash(held.Item.TypeHash) is { } type
+            && MapBossFights.Current.StoneByItem(type.Id) is not null)
+        {
+            await SocketVoidstone(player, held.Id);
+        }
+        return true;
     }
 
     internal static async Task Refresh(Player player)
@@ -1525,13 +1675,13 @@ public static class AtlasFeature
             $"0x01a3 Atlas voidstones 0x{stones:X2} ({slots.Count} socketed), tangle {tangle}, cleansing {cleansing}, {completed.Count} completed, {bonusCompleted.Count} bonus, {witnessed.Count} witnessed, lines {memoryLines.Count}, shaped {shapedRegions.Count}");
     }
 
-    /// <summary>Stones actually in AtlasUpgrades1, not the save (a missing item still left the old 4-slot mask and
+    /// <summary>Stones actually in shared AtlasUpgrades1, not the save (a missing item still left the old 4-slot mask and
     /// the client then refused 0xf6 on the empty socket).</summary>
     internal static HashSet<int> SlotsOf(IPlayer modPlayer)
     {
         var player = PlayerOf(modPlayer);
         var slots = new HashSet<int>();
-        foreach (var item in ItemsOf(player).Items(PlayerInventories.AtlasUpgrades))
+        foreach (var item in MapBossFights.VoidstoneItems(ItemsOf(player), PersonalStashOf(player), ItemsFor(player), CharacterName(player)))
             if (ItemsFor(player).ByHash(item.Item.TypeHash) is { } type
                 && MapBossFights.Current.StoneByItem(type.Id) is { } stone)
                 slots.Add(stone.Slot);

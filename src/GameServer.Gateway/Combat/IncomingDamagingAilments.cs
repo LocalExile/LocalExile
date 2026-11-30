@@ -297,8 +297,12 @@ public sealed class IncomingDamagingAilments
             bleedRaw = 0;
         }
         if (bleedRaw > 0)
+        {
+            int bleedBypass = ActorScale.Saturate((long)get(IncomingResourceDefences.BypassStat)
+                + get(Stat.PctPhysicalDamageBypassesEnergyShield));
             life += IncomingResourceDefences.DamageOverTime(shield, bleedRaw,
-                get(IncomingResourceDefences.BypassStat), until, ref nonChaosBypassCarry);
+                bleedBypass, until, ref nonChaosBypassCarry);
+        }
         if (poisonRaw > 0)
             life += damageChaos is not null
                 ? damageChaos(poisonRaw, until)

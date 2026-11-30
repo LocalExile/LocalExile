@@ -170,6 +170,29 @@ public sealed class BreachBosses
         }
     }
 
+    /// <summary>Dismisses a wild boss without awarding kill rewards (e.g. when a Hive Fortress fails).</summary>
+    public static async Task DismissWildBoss(Player runner, uint bossId)
+    {
+        if (bossId == 0 || runner.Instance is not { } instance || WildOf(instance) is not { } state) return;
+        await state.Gate.WaitAsync();
+        try
+        {
+            var rec = state.Bosses.FirstOrDefault(b => b.BossId == bossId && !b.Dead);
+            if (rec is null) return;
+            rec.Dead = true;
+            var members = Members(runner);
+            foreach (uint addId in rec.Adds)
+            {
+                if (runner.Area.Monsters.Remove(addId, out var add)) { add.Dead = true; add.Life = 0; add.ActionGeneration++; }
+                runner.Instance.World.MonsterOrigins.TryRemove(addId, out _);
+                await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, addId, null));
+            }
+            rec.Adds.Clear();
+            SaveWild(instance, state);
+        }
+        finally { state.Gate.Release(); }
+    }
+
     // ---- Pinnacle Boss: Hive Colony (ChayulaLeagueTowerBoss — It That Was Tul & It That Was Esh) ---------------------
 
     public sealed class PinnacleState
