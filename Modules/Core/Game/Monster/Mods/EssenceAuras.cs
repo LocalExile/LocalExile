@@ -45,7 +45,7 @@ public static partial class Game
         foreach (var source in state.Sources)
         {
             var m = source.Monster;
-            if (m.Dead || m.Life == 0 || m.WorldHidden || !m.Hostile
+            if (m.Dead || m.Life == 0 || m.WorldHidden || !m.Hostile || MonsterDamageSuppressed(m, now)
                 || !player.Area.Monsters.TryGetValue(source.Id, out var held) || !ReferenceEquals(m, held)) continue;
             var from = m.Walk.Position(now);
             double dx = (double)from.X - at.X, dy = (double)from.Y - at.Y;

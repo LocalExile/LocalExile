@@ -5,6 +5,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Soul Splitting grants level 20 Summon Dark Effigy. Casting costs 50% of maximum Life. The effigy scales with the
+  caster's level and diverts enemy hits between both Life pools while tethered.
+- Black Mass and The Selfish Shepherd grant Affliction. Eligible owned minions take increasing physical damage
+  over time, feed the owner's Life regeneration, and burst at one fifth Life. Foul Pact grants them Onslaught.
 - Bloodthirst uses the shared Low Life condition for added physical weapon damage and its quality bonus.
 - Item Rarity and Item Quantity on degeneration deaths follow the oldest active effect among ignite, bleed, poison,
   Decay, Contagion, Essence Drain, damage auras and the ground from Caustic Arrow, Cold Snap, Creeping Frost, Vortex,
@@ -18,6 +22,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   The mirage repeats the attack under the shared trigger cooldown.
 - Olroth's Volatile Runes triggers Ward Shatter from Ward available before the hit. Enervation slows hit monsters
   and stops their Life and Energy Shield recovery until it expires.
+- Velka's Tide Caller triggers Surging Torrent from elemental spell casts, with a delayed cold hit and Brine Ground.
+  Walking also leaves Brine Ground. Overlapping patches apply one buff or debuff per recipient.
+- The Vertex's item-granted support halves the Mana cost of its socketed gems. Mana reservation uses its own calculation.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
 - Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
   and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.
@@ -43,6 +50,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md), conditional critical policy.
 - Generic Rage (#281), including effective-Rage scaling (`rage_effect_+%`) for per-Rage attack speed (Crave the Slaughter), armour, movement speed and stun threshold. Docs: [26](../docs/protocol/26-rage.md).
 - Berserk requires and drains Rage, scales its effects, and holds its cooldown until the buff ends.
+- Unbound Avatar consumes 100 Unbound Fury. Its 500 ms base cooldown starts when the ten-second buff ends.
 - Withering Step grants Elusive and Phasing, Withers each enemy once per use, and holds Blink recovery while active.
 - Plague Bearer displays its stored value in the native buff. Infection damage and drain use the value at the start
   of infection. It returns to incubation when depleted.
@@ -367,6 +375,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) §13, [Paladin](../docs/game/paladin.md).
 - Critical hits summon wolves from Pack Mentality or the Cleave/Reave weapon passive, and tigers from Huntleader.
 - Item and passive Raise Spiders share nearby corpse selection, including corpses removed from the live monster index.
+- Radiant Crusade's Sentinel of Radiance arrives when the summon cast releases in Standard and Ruthless.
+- Spirit Chieftain Leadership scales with allocated tattoos of its own tribe.
+- Honoured Alliance rolls one of ten Spirit Chieftain grants. Their on-kill effects share the Spirit cooldown.
+- Barkskin supplies the stack visual's previous count and resumes Bark gain after four seconds without an enemy attack hit.
 - The Shattered Divinity ascendancy passive summons the Greater Harbinger of Directions with its projectile buffs.
 - Equipment-granted Bear Trap, Wintertide Brand, Decoy Totem, Smite, Frostblink, Summon Stone Golem, Convocation,
   Enduring Cry and Intimidating Cry use their existing skill actions. A restored golem retains its equipment source.
@@ -621,6 +633,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Hexes and marks: Punishment Debilitate, Alchemist's/Sniper's/Poacher's Marks, Mark on Hit, Impending Doom,
   Cursed Ground, Hex Bloom's on-death transfer, Hextoad Bursting Toad and Royale hexes/marks.
   Docs: [11](../docs/protocol/11-skills.md) §12.
+- Penance Mark spawns hostile, level-matched Shackled Phantasms on hit, with a shared one-second interval per target.
+- Pacify uses a fixed expiry rate and prevents the cursed enemy's outgoing damage during the last 40% of its duration.
 - Totems: Rejuvenation, Arc, projectile spells, supported summons, ballistas, Shockwave, Devouring and Decoy Totem
   (ordinary monster AI), with totem limit, range, duration and Lockstep placement timing. Eligible placements can summon
   two totems. Skill bars without a saved attack-in-place mask use each bound skill's default.
@@ -652,6 +666,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `virtual_*_for_requirements`), dual-wield snapshot sync, and light radius virtual stats (`virtual_light_radius_+%`,
   `virtual_blind_does_not_affect_light_radius`; new virtuals not checked live).
   Docs: [11](../docs/protocol/11-skills.md) Â§4, Â§8, Â§14.
+- Ground and monster targeting use Spectral Throw’s projectile reach in both network modes. Bow and wand attacks,
+  steel skills, Cobra Lash and Venom Gyre use their action’s reach. Attack in place suppresses the approach.
 - Attack speed passives and attack timing.
   Lockstep: an action during a strike's walk-up or swing starts from the client's cell; cost pays before the 0x1ab.
   Docs: [11](../docs/protocol/11-skills.md) Â§4.

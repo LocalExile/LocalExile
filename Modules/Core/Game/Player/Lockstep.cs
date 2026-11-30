@@ -97,7 +97,8 @@ public static partial class Game
                 var aim = m?.Walk.Position(AreaTime(player)) ?? here;
                 bool keepCorpse = target != player.Id && m is (null or { Dead: true })
                     && GemSkillEffects(player).FirstOrDefault(g => g.Id == skill) is { Name: not null } gem
-                    && DetonateDeadEffect(SkillsFor(player).EffectId(gem.Effect));
+                    && (SkillsFor(player).EffectId(gem.Effect) is RavenousEffect
+                        || DetonateDeadEffect(SkillsFor(player).EffectId(gem.Effect)));
                 player.LockstepSkill.Press(aim, target, skill, flags,
                     (target != player.Id || SelfCastRepeats(player, skill)) && LockstepRepeats(player, skill),
                     keepObjectTarget: keepCorpse);
@@ -288,7 +289,7 @@ public static partial class Game
                     && !(player.Area.Monsters.TryGetValue(aimedAt, out var m) && !m.Dead && m.Life > 0)
                     && LivePlayerLinkTarget(player, aimedAt, request.Skill) is null)
                 {
-                    // Detonate Dead's explicit corpse stays selected. A consumed corpse ends the held use.
+                    // A skill aimed at an explicit corpse keeps that target until the corpse is gone.
                     if (!request.KeepObjectTarget) request.LoseTarget();
                     else if (m is null) request.Clear(finishChannel: true);
                 }
@@ -574,23 +575,21 @@ public static partial class Game
         return (here, aim);
     }
 
-    public static bool LockstepGroundMelee(Player player, ushort skill, ushort flags)
+    public static bool LockstepGroundAttack(Player player, ushort skill, ushort flags)
     {
-        if ((flags & 1) != 0 || !WeaponProfileFor(player, activeSet: true).Melee) return false;
+        if ((flags & 1) != 0) return false;
         if (skill == SkillCatalog.FirstSkillId) return true;
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skill);
         return gem.Name is not null && !IsTotemSkill(player, skill) && !SkillsFor(player).IsChannelled(gem.Effect)
-            && SkillsFor(player).IsAttack(gem.Effect) && AttackUsesWalkUp(player, gem.Effect)
-            && PlacedKind(SupportedSkill(player, skill)) is { Trap: false, Mine: false }
-            && (!SkillsFor(player).IsProjectile(gem.Effect)
-                || GatewayProjectileSkillProfiles.IsMoltenStrike(SkillsFor(player).EffectId(gem.Effect)));
+            && SkillsFor(player).IsAttack(gem.Effect) && GroundAttackUsesWalkUp(player, gem.Effect)
+            && PlacedKind(SupportedSkill(player, skill)) is { Trap: false, Mine: false };
     }
 
-    // Actor starts a ground melee use (default attack or melee attack gem) with MoveTo too (0x141e95400 -> 0x141e81c20):
-    // weapon range minus one, tolerance -1, precision 1. Only flag 1 forces a swing in place. Its fixed aim shares the
+    // Actor starts a ground attack with MoveTo (0x141e95400 -> 0x141e81c20), using the action's range and precision
+    // and tolerance -1 for a point. Only flag 1 forces a swing in place. Its fixed aim shares the
     // monster walk-up's frame stepping and cancellation; the swing hold, cost, and attack timer start when the walk-up
     // reaches its goal (immediately if already in reach), with no second 0x1ab.
-    public static async Task StartLockstepGroundMelee(Player player, (int X, int Y) aim, ushort skill, ushort sequence, ushort flags)
+    public static async Task StartLockstepGroundAttack(Player player, (int X, int Y) aim, ushort skill, ushort sequence, ushort flags)
     {
         if (InTown(player)) return;
         double now = ProjectileWorldTime(player);
@@ -617,12 +616,18 @@ public static partial class Game
             action = Interlocked.Increment(ref player.ActionCount);
             player.ChannelSkill = 0;
         }
-        var weapon = gem.Name is not null ? HandWeapon(player, AttackHandFor(player, skill, sequence)) : WeaponFor(player);
-        if (gem.Name is not null)
-            weapon = weapon with { Range = MeleeSkillReach(player, weapon, gem.Effect, SupportedSkill(player, skill).Stats) };
+        var weapon = HandWeapon(player, AttackHandFor(player, skill, sequence));
+        string? ordinaryProjectile = gem.Name is null ? OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) : null;
+        int epoch = player.ProjectileEpoch;
+        var projectile = gem.Name is null ? null : ProjectileApproach(player, skill, gem.Effect, weapon, sequence);
+        int range = ordinaryProjectile is not null ? OrdinaryRangedApproachRange(player, weapon)
+            : projectile?.Range ?? MeleeSkillReach(player, weapon, gem.Name is null ? -1 : gem.Effect,
+                gem.Name is null ? null : SupportedSkill(player, skill).Stats);
+        int precision = projectile?.Precision ?? (ordinaryProjectile is null ? 1 : RangedPrecision);
+        int tolerance = projectile.HasValue ? ProjectileGroundTolerance(player, gem.Effect, aim) : -1;
         LockstepAttack attack;
         player.LockstepAttack?.Fails();
-        player.LockstepAttack = attack = new(action, 0, null, WalkUpRange(weapon), -1, 1,
+        player.LockstepAttack = attack = new(action, 0, null, Math.Max(range, 1) - 1, tolerance, precision,
             () => LockstepAttackCutIn(player, skill, sequence))
         {
             GroundTarget = aim,
@@ -653,9 +658,22 @@ public static partial class Game
             });
             if (!attack.Open) attack.Fails();
             var swung = await attack.Decided;
-            if (swung is not { } decided || gem.Name is null) return;
+            if (swung is not { } decided) return;
             if (player.Closed || player.LeavingArea || !PlayerActionCurrent(player, action)
                 || approachTicket?.Current(player) == false) return;
+            if (gem.Name is null)
+            {
+                if (ordinaryProjectile is not null && OrdinaryRangedReleaseCurrent(player, action, epoch)
+                    && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == ordinaryProjectile)
+                {
+                    player.ChannelSkill = skill;
+                    player.ChannelSkillSequence = sequence;
+                    NotePlayerAttack(player);
+                    await LaunchOrdinaryRanged(player, aim, LockstepAttackSeconds(player, skill, sequence), action,
+                        epoch, ordinaryProjectile, sequence, CaptureSkillCriticalRoll(player, skill), decided.Start);
+                }
+                return;
+            }
             if (!TryBeginSkillCooldownUse(player, skill, gem.Effect, CooldownForSkill(player, skill), false,
                 () => { }, out var cooldownUse, actionToken: action))
             {
@@ -700,7 +718,7 @@ public static partial class Game
         double actualStart = prevEnd > frameStart && prevEnd <= frameEnd ? prevEnd : frameStart;
         player.LockstepActionStartedAt = actualStart;
         player.LockstepActionScheduledAt = actualStart;
-        // Only skills that go through LockstepAttackStart or StartLockstepGroundMelee defer their hold until the
+        // Only skills that go through LockstepAttackStart or StartLockstepGroundAttack defer their hold until the
         // walk-up reaches its swing; immediate casts on a monster (spells, totems, traps/mines, movement skills, and
         // attack gems with "always attack without moving", Flags bit 0) hold from here.
         bool defersHold = monster
@@ -708,7 +726,7 @@ public static partial class Game
                 || gem.Name is not null && !thrown && !IsTotemSkill(player, requested)
                     && SkillsFor(player).IsAttack(gem.Effect) && AttackUsesWalkUp(player, gem.Effect)
                     && (player.LockstepSkill.Flags & 0x1) == 0
-            : LockstepGroundMelee(player, requested, player.LockstepSkill.Flags);
+            : LockstepGroundAttack(player, requested, player.LockstepSkill.Flags);
         if (defersHold)
         {
             player.LockstepTotemHoldUntil = 0;

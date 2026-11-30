@@ -534,8 +534,9 @@ public static partial class Game
                 var ailmentStats = WithWeaponAilmentStats(skillStats, local);
                 var resMods = HitResistMods(playerStats, skillStats);
                 int critMult = SupportedCriticalMultiplier(player, skillId);
-                var impale = WeaponImpaleSettings(playerStats, Stats, attack: true, skillStats, weapon);
-                var critImpale = WeaponImpaleSettings(playerStats, Stats, attack: true, skillStats, weapon, critical: true);
+                bool meleeStrike = SkillsFor(player).IsMelee(gem.Effect);
+                var impale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon, melee: meleeStrike);
+                var critImpale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon, critical: true, melee: meleeStrike);
                 bool isArea = Supports.Of(gem.Effect)?.Types.Contains(7) == true
                     || SkillsFor(player).IsChannelled(gem.Effect);
                 int radius = isArea

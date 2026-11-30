@@ -22,7 +22,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Done when: every drawn spark hit deals damage once, and no damage lands without one.
 - **Spectral Throw hit timing:** hits can land before or after the drawn weapon reaches a monster, most on the return
   toward monsters walking at the thrower ([11](../docs/protocol/11-skills.md) §10).
-  Start: trace the client's weapon (`scripts/re/frida/trace-projectile-path.js`) next to the server's hit lines on one
+  Compare the release from a standing throw and a throw after walking into range. Trace the client's weapon (`scripts/re/frida/trace-projectile-path.js`) next to the server's hit lines on one
   clock, with pauses and default attacks between throws; then read every class and stance's Melee views from the ACT
   and .ao in `scripts/re/anim_contacts.py` instead of `SpectralThrowRelease`'s table.
   Done when: each hit lands as the drawn weapon reaches the monster, out and back, for every class and weapon.

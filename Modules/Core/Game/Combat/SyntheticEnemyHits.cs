@@ -80,8 +80,8 @@ public static partial class Game
             if (shifted[DamageType.Physical].Min > 0 || type == DamageType.Physical)
                 PreventedDamageOf(player).Add(now, shifted[DamageType.Physical].Min - physicalDealt);
             uint lifeBefore = player.PlayerLife;
-            int lifeDamage = DamagePlayerHitTyped(player, physicalDealt, Math.Max(0, dealt - physicalDealt - chaosDealt), chaosDealt,
-                now, stats, recouped);
+            int lifeDamage = DamagePlayerHitFrom(player, physicalDealt, Math.Max(0, dealt - physicalDealt - chaosDealt), chaosDealt,
+                now, stats, recouped, attacker: 0, enemyHit: true);
             player.PlayerLife = (uint)Math.Max(0, (long)lifeBefore - lifeDamage);
             TrimLeechLocked(player);
             RecordIncomingHitLocked(player, now, spell, blocked, suppressed, lifeDamage, dealt > 0, attack: !spell);

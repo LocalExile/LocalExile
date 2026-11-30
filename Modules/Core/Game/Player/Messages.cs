@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Diagnostics;
 
@@ -199,21 +200,12 @@ public static partial class Game
                     continue;
                 }
                 Mark("disabled");
-                // The ordinary ranged attack fires at the ground point; it is neither a melee hit nor a Move action.
+                // The ordinary bow or wand shot owns its release after any approach to the ground aim.
                 // Both bows and wands create their native Projectiles.dat object at the weapon's attack contact.
                 if (use.SkillId == SkillCatalog.FirstSkillId
                     && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) is { } ordinaryProjectile)
                 {
-                    double duration = DefaultAttackSeconds(player, use.Slot, CharacterPlayerStats(player));
-                    if (!TryBeginRangedAttack(player, at, duration, use.SkillId, use.Slot, out var shot)) continue;
-                    NotePlayerAttack(player);
-                    int projectileEpoch;
-                    projectileEpoch = player.ProjectileEpoch;
-                    // Release work must not block serial input dispatch: resume/move can invalidate a queued echo.
-                    _ = ConfirmAndLaunchOrdinaryRanged(player,
-                        [InstanceProtocol.ActionStarted(player.Id, shot.X, shot.Y, use.X, use.Y, use.SkillId, use.Slot, use.Flags), InstanceProtocol.ActionEnded(player.Id)],
-                        $"0x01ab ranged attack ({ordinaryProjectile}) at ({use.X}, {use.Y}) from ({shot.X}, {shot.Y}) (t={at:0.000})",
-                        (use.X, use.Y), duration, shot.Action, projectileEpoch, ordinaryProjectile, use.Slot, shot.CriticalRoll);
+                    _ = UseOrdinaryRangedAtGround(player, use, at, ordinaryProjectile);
                     continue;
                 }
                 Mark("ordinary");
@@ -224,20 +216,27 @@ public static partial class Game
                 // 2026-10-26: standing and swinging with Holy Strike spent no mana, because every empty point was walked).
                 // Before 2026-10-25 every use swung, which paid the cost at the click and echoed the server's stale
                 // position, and the client snapped the player back onto it (live trace: up to 98 cells).
-                // A ranged weapon (a bow) fires at the point instead: arrows flew nowhere while this branch walked the
-                // player, since the projectile is launched by the cast below (live 2026-10-25).
+                // Projectile attacks take their own action range and clearance. A strike that makes projectiles on
+                // contact still uses its melee reach. On an attack-move the projectile is released at the swing.
                 // An attack thrown as a trap or mine is a throw, not a swing: it takes the throwing time and is paced by
                 // the placement itself. Gated on the bow's attack time, every third held throw was ignored (live 2026-11-19:
                 // Toxic Rain with Trap Support, throws 0.385 s apart against a 0.45 s attack).
                 bool attack = cast && gem.Name is not null && SkillsFor(player).IsAttack(gem.Effect)
                     && PlacedKind(SupportedSkill(player, use.SkillId)) is { Trap: false, Mine: false };
-                if (attack && (use.Flags & 0x1) == 0 && AttackUsesWalkUp(player, gem.Effect)
-                    && (!SkillsFor(player).IsProjectile(gem.Effect) || GatewayProjectileSkillProfiles.IsMoltenStrike(SkillsFor(player).EffectId(gem.Effect)))
-                    && WeaponProfileFor(player).Melee)
+                if (attack && (use.Flags & 1) == 0 && !skills.IsChannelled(gem.Effect)
+                    && !IsTotemSkill(player, use.SkillId) && GroundAttackUsesWalkUp(player, gem.Effect))
                 {
                     var here = player.Walk.Position(at);
-                    int swingReach = MeleeSkillReach(player, WeaponFor(player), gem.Effect, SupportedSkill(player, use.SkillId).Stats);
-                    if (GroundAttackWalks(here, (use.X, use.Y), swingReach))
+                    var weapon = HandWeapon(player, AttackHandFor(player, use.SkillId, use.Slot));
+                    var projectile = ProjectileApproach(player, use.SkillId, gem.Effect, weapon, use.Slot);
+                    int range = projectile?.Range ?? MeleeSkillReach(player, weapon, gem.Effect, SupportedSkill(player, use.SkillId).Stats);
+                    int walkRange = Math.Max(range, 1) - 1;
+                    var aim = (use.X, use.Y);
+                    int tolerance = projectile.HasValue ? ProjectileGroundTolerance(player, gem.Effect, aim) : -1;
+                    bool needsWalk = projectile is { } shot
+                        ? !ClientPathfinder.InReach(here, aim, 0, walkRange, tolerance, player.Layout.Sight, shot.Precision)
+                        : GroundAttackWalks(here, aim, skills.IsProjectile(gem.Effect) ? walkRange : range);
+                    if (needsWalk)
                     {
                         int walkAction = 0;
                         double arrive = at;
@@ -251,7 +250,7 @@ public static partial class Game
                                 CancelMeleeRepeats(player, at);
                                 walkAction = Interlocked.Increment(ref player.ActionCount);
                                 if (player.Connection.LockstepClient) player.Walk.Order(use.X, use.Y, at);
-                                else arrive = player.Walk.Approach(use.X, use.Y, Math.Max(swingReach, 1) - 1, at).At;
+                                else arrive = player.Walk.Approach(use.X, use.Y, walkRange, at, tolerance, projectile?.Precision ?? 1).At;
                                 player.ChannelSkill = 0;
                             },
                             out var approachTicket, reserve: false, requestedAt: at)) continue;
@@ -269,7 +268,7 @@ public static partial class Game
                                 $"0x01b1 player mana {player.PlayerMana} (attack-move, cost back)");
                         }
                         if (!player.Connection.LockstepClient)
-                            _ = SwingAtGroundOnArrival(player, use, gem, walkAction, arrive);
+                            _ = SwingAtGroundOnArrival(player, use, gem, walkAction, arrive, projectile.HasValue ? (walkRange, tolerance) : null);
                         continue;
                     }
                 }
@@ -323,7 +322,7 @@ public static partial class Game
                 CooldownUseTicket? cooldownUse = null;
                 int chargeBonus = cast && gem.Name is not null ? ShieldChargeBonusPct(player, use.SkillId, gem.Effect) : 0;
                 // A lockstep client's forced stationary default attack swings where the player stands. Ordinary ground
-                // melee uses take StartLockstepGroundMelee's frame-stepped walk-up before reaching this handler.
+                // attack walk-ups run through StartLockstepGroundAttack before reaching this handler.
                 bool inPlace = cast || player.Connection.LockstepClient && use.SkillId == SkillCatalog.FirstSkillId;
                 // Flicker Strike on the ground goes to the monster in range nearest to the point (FlickerStrike), and is
                 // refused when none is; the server teleports the player, which the client does not.
@@ -331,6 +330,7 @@ public static partial class Game
                 (uint Id, (int X, int Y) At, (int X, int Y) Landing)? flickerTo = null;
                 var moveEffect = cast && gem.Name is not null && chargeBonus == 0 ? SkillsFor(player).EffectId(gem.Effect) : null;
                 bool ambush = moveEffect == AmbushEffect;
+                bool ravenous = moveEffect == RavenousEffect;
                 AmbushTarget? ambushTarget = null;
                 bool flameDash = IsFlameDashEffect(moveEffect);
                 bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
@@ -410,10 +410,12 @@ public static partial class Game
                     if (!TryBeginSkillCooldownUse(player, use.SkillId, gem.Effect,
                         CooldownForSkill(player, use.SkillId),
                         false, StartAction, out cooldownUse, reserve: !ambush, requestedAt: at,
-                        admit: flicker ? FlickerAdmit : ambush ? AmbushAdmit : null))
+                        admit: flicker ? FlickerAdmit : ambush ? AmbushAdmit
+                            : ravenous ? () => FindRavenousCorpseLocked(player, (use.X, use.Y), 0) is not null : null))
                     {
                         if (noFlickerTarget) await FlickerRefused(player, gem.Name);
                         else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
+                        else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
                         continue;
                     }
                 }

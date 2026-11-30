@@ -72,21 +72,7 @@ public static partial class Game
         return TakeMinionLifeLocked(player, sentinel, share, now);
     }
 
-    /// <summary>
-    /// Cast handler for <c>SummonSentinelOfRadiance</c> / <c>SummonSentinelOfRadianceHardMode</c> via
-    /// <see cref="GameEvents.SkillCastAt"/>: waits out the cast time if needed and summons a new Sentinel of
-    /// Radiance (replacing any existing one; max 1).
-    /// </summary>
-    static bool? HandleCastSentinelOfRadiance(Player player, string? effectId, ushort skillId, (int X, int Y) to,
-        Func<bool> current)
-    {
-        if (!IsSentinelOfRadianceSkill(effectId)) return null;
-        if (InTown(player)) return false;
-        _ = SummonSentinelOfRadianceAsync(player, skillId, effectId!, to, current);
-        return true;
-    }
-
-    /// <summary>Spawns the Sentinel of Radiance minion (level = min(player level, 85), infinite duration, max 1).</summary>
+    /// <summary>Spawns the Sentinel of Radiance after its cast releases, with the skill's level cap and one indefinite summon.</summary>
     public static async Task<uint> SummonSentinelOfRadianceAsync(Player player, ushort skillId, string effectId,
         (int X, int Y) aim, Func<bool>? current = null)
     {

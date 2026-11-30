@@ -157,7 +157,7 @@ public static partial class Game
         DamagePlayerHitFrom(player, physical, other, chaos, at, playerStats, types, attacker: 0);
 
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
-        IReadOnlyDictionary<uint, int> playerStats, GameServer.Core.World.DamagePacket types, uint attacker)
+        IReadOnlyDictionary<uint, int> playerStats, GameServer.Core.World.DamagePacket types, uint attacker, bool enemyHit = false)
     {
         if (player.Immune) return 0;
         // "You cannot be Damaged or Killed": base_cannot_be_damaged (BuffDefinitions 261 shrine_godmode, the Divine
@@ -196,7 +196,8 @@ public static partial class Game
         other = PrimalAegisDamage(player, other, at);
         (physical, other, chaos) = AbsorbTriggeredGuardHit(player, physical, other, chaos, at);
         int total = (int)Math.Min(int.MaxValue, (long)physical + other + chaos);
-        int diverted = MinionsTakeOwnerHitLocked(player, total, at, playerStats);
+        int diverted = enemyHit ? DarkEffigyTakeOwnerHitLocked(player, total, at) : 0;
+        diverted += MinionsTakeOwnerHitLocked(player, total - diverted, at, playerStats);
         diverted += RadiantSentinelTakeOwnerHitLocked(player, total - diverted, at, playerStats);
         if (diverted > 0)
         {
@@ -315,6 +316,10 @@ public static partial class Game
         int nonChaos = (int)Math.Min(int.MaxValue, (long)physical + other);
         int total = (int)Math.Min(int.MaxValue, (long)nonChaos + chaos);
         AdvanceWardLocked(player, now);
+        int bypassBelowPct = Math.Clamp(Get(Stat.DamageTakenBypassesWardIfHitsDealLessThanPctOfWard), 0, 100);
+        if (!player.Ward.Broken && player.Ward.Maximum > 0 && bypassBelowPct > 0
+            && (long)total * 100 < (long)player.Ward.Maximum * bypassBelowPct)
+            return (physical, other, chaos);
         bool wasBroken = player.Ward.Broken;
         uint wardBefore = player.Ward.Current;
         int WardStat(uint key)

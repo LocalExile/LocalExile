@@ -65,14 +65,14 @@ public static partial class Game
             });
             return;
         }
-        if (LockstepGroundMelee(player, request.Skill, request.Flags))
+        if (LockstepGroundAttack(player, request.Skill, request.Flags))
         {
-            _ = RunGroundMelee();
+            _ = RunGroundAttack();
             return;
-            async Task RunGroundMelee()
+            async Task RunGroundAttack()
             {
                 using var skillStats = new PlayerStatScope(player);
-                try { await StartLockstepGroundMelee(player, request.Aim, request.Skill, sequence, request.Flags); }
+                try { await StartLockstepGroundAttack(player, request.Aim, request.Skill, sequence, request.Flags); }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
                 finally { ReleaseIfRejected(); }
             }
