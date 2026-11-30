@@ -77,6 +77,7 @@ public static partial class Game
                     or "SummonStoneGolem" or "Convocation" or BloodOfferingEffect or "EnduringCry" or "IntimidatingCry" or GuardianWeaponEffect
                 || TriggeredItemMinion(g) is not null
                 || g.EffectId is ShaperMemoryEffect or GluttonyOfElementsEffect or AfflictionEffect or RavenousEffect
+                || IsSocketedFlameDashGrant(g)
                 || SummonData.Find(g.EffectId) is { Family: "DoedresEffigy" or ItemHarbingerFamily }
                 || AuraCatalog.Supported(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))))];
@@ -296,7 +297,16 @@ public static partial class Game
                     candidates.Add(new(effect, EffectiveGemLevel(player, place.Gem, LocalBonus(place.Socket, place.Gem).Level),
                         Quality(place.Socket, place.Gem), place.Socket));
             }
-        candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
+        var itemSupports = Supports.ItemCandidates(host, ItemsFor(player).Mods);
+        if (IsSocketedFlameDashGrant(grant))
+        {
+            var skills = SkillsFor(player);
+            candidates.AddRange(itemSupports.Where(candidate => skills.EffectId(candidate.Effect) != "ModSocketedSkillsTriggerGrantedSkill"));
+            int level = local.GetValueOrDefault(Stat.LocalSkillsGrantedByItemAreSupportedByLevelXUniqueTriggerSupport);
+            if (level > 0 && skills.EffectRow("UniqueWeaponTrigger") is >= 0 and var support)
+                candidates.Add(new(support, level, 0, host.Sockets.Count));
+        }
+        else candidates.AddRange(itemSupports);
         var supports = ResolveEquippedSupports(player, supportTarget ?? grant.Effect, grant.Level, candidates, equipment,
             requirements.Inactive, sourceIsGem: false);
         var own = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(kv => kv.Item1, kv => kv.Item2);

@@ -73,6 +73,8 @@ public static partial class Game
             return "this warcry can only trigger when you lose an Endurance Charge";
         if (FocusTriggerSupport(gem) is not null)
             return "this spell can only trigger when you Focus";
+        if (IsSocketedFlameDashPayload(gem))
+            return "this Flame Dash triggers on use of a skill socketed in its weapon";
         if (GolemStat(gem.Stats, Stat.SkillTriggeredBySnipe) != 0)
             return "this skill can only be triggered by Snipe";
         if (GolemStat(gem.Stats, Stat.TriggeredByFissureSupport) != 0)
@@ -133,12 +135,13 @@ public static partial class Game
     static bool TriggeredSpellExecutable(Player player, ushort id, SupportedGem gem) => SkillsFor(player).IsSpell(gem.Effect)
         && !SkillsFor(player).IsAttack(gem.Effect) && (!SkillsFor(player).IsTravel(gem.Effect)
             || SkillsFor(player).EffectId(gem.Effect) is CorpseBodyswapEffect or BodyswapSacrificeEffect
+            || IsSocketedFlameDashPayload(gem)
             || FocusTriggerSupport(gem) is not null && CooldownTriggerSelfBuff(SkillsFor(player).EffectId(gem.Effect)))
         && !SkillsFor(player).IsRetaliation(gem.Effect)
         && Supports.Of(gem.Effect)?.Types.Contains(47) != true && PlacedKind(gem) is (false, false)
         && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1
         && SupportedReservation(player, id) is null && SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null
-        && TriggerPayloadAvailable(player, gem);
+        && (IsSocketedFlameDashPayload(gem) || TriggerPayloadAvailable(player, gem));
 
     // Called only by accepted hit damage, before Ward/ES/Mana absorb it. DoT and costs never enter this hook.
     public static void RecordDamageTakenTriggers(Player player, int damage, double at) =>

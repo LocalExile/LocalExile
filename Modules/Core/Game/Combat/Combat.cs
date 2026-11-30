@@ -2064,7 +2064,8 @@ public static partial class Game
         }
         if (!locationInstant && gem.Name is not null && placedAdmission is null)
         {
-            RecordAcceptedGemUse(player, gem.Effect, to, manualSkill: skillId);
+            if (RecordAcceptedGemUse(player, gem.Effect, to, manualSkill: skillId) is { } origin)
+                from = origin;
             if (player.PlayerLife == 0)
             {
                 AbortStartedChannel(player, channelGeneration);
@@ -2140,7 +2141,8 @@ public static partial class Game
         if (gem.Name is not null && IsMineDetonation(SkillsFor(player).EffectId(gem.Effect)))
         { DetonateMinesLocked(player, AreaTime(player), to); return true; }
         if (placedAdmission is { } placed)
-            return await PlaceSkill(player, from, to, placed, recoveryGeneration, Current);
+            return await PlaceSkill(player, TryTriggerSocketedFlameDash(player, skillId, gem.Effect, to) ?? from,
+                to, placed, recoveryGeneration, Current);
         if (gem.Name is not null)
         {
             if (SkillsFor(player).IsTravel(gem.Effect)) { QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Travel); LoyaltyTravelSkillTriggered(player); }
@@ -2274,7 +2276,7 @@ public static partial class Game
 
     // Record only after payment/cooldown/effect admission. The instant-location path calls this after its own
     // final 0x1ce at-gate commit, so a stale or cancelled Frostblink cannot activate a recent event.
-    static void RecordAcceptedGemUse(Player player, int effect, (int X, int Y) aim, bool activated = true,
+    static (int X, int Y)? RecordAcceptedGemUse(Player player, int effect, (int X, int Y) aim, bool activated = true,
         ushort? manualSkill = null) => RecordAcceptedGemUseAt(player, effect, aim, AreaTime(player), activated, manualSkill);
 
     const string UsedTravelSkillRecently = "used_travel_skill";
@@ -2291,7 +2293,7 @@ public static partial class Game
             MarkPlayerStats(player, PlayerStatStep.Sources);
     }
 
-    internal static void RecordAcceptedGemUseAt(Player player, int effect, (int X, int Y) aim, double acceptedAt,
+    internal static (int X, int Y)? RecordAcceptedGemUseAt(Player player, int effect, (int X, int Y) aim, double acceptedAt,
         bool activated = true, ushort? manualSkill = null)
     {
         RecordUsedSkillLocked(player, acceptedAt, effect, activated);
@@ -2302,14 +2304,14 @@ public static partial class Game
             if (activated && StatSourceValues(player).GetValueOrDefault(Stat.SelfPhysicalDamageOnMovementSkillUse) is > 0 and var physical)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
-                if (player.PlayerLife == 0) return;
+                if (player.PlayerLife == 0) return null;
                 ApplySelfHitLocked(player, DamagePacket.Of(DamageType.Physical, physical, physical), acceptedAt);
                 var session = ProjectilesFor(player);
                 if (player.PlayerLife == 0)
                 {
                     int deathEpoch = player.IncomingHitEpoch;
                     session.Enqueue(() => PlayerDiedAtEpoch(player, "death from movement skill self-damage", deathEpoch));
-                    return;
+                    return null;
                 }
                 player.Frames.Area?.Life.Changed(player);
                 if (player.Frames.Area is null)
@@ -2337,7 +2339,9 @@ public static partial class Game
         SpiritBurstOnSkillUse(player, aim, acceptedAt);
         TriggerCraftedWeaponSpells(player, aim, acceptedAt);
         TriggerWeaponTornado(player, effect, aim, acceptedAt);
-        if (activated && manualSkill is ushort skill) TryTriggerBrineTorrent(player, skill, effect, aim, acceptedAt);
+        if (!activated || manualSkill is not ushort skill) return null;
+        TryTriggerBrineTorrent(player, skill, effect, aim, acceptedAt);
+        return TryTriggerSocketedFlameDash(player, skill, effect, aim);
     }
 
     // Lockstep instant replies join the ordinary action sequence. At 0x14219c1f0, flag 0x100 reaches
