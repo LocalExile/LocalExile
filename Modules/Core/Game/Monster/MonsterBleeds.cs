@@ -36,7 +36,7 @@ public static partial class Game
     /// </summary>
     public static MonsterIgnites.Settings BleedSettings(IEnumerable<(uint Stat, int Value)> rows, string hand,
         Func<uint, int> get, IReadOnlyDictionary<uint, int>? local, bool melee, bool bow,
-        bool projectileAttack = false)
+        bool projectileAttack = false, Player? player = null)
     {
         bool dance = get(Stat.KeystoneCrimsonDance) != 0;
         int rawAggravate = dance ? 0 : get(Stat.BaseAggravateBleedingOnAttackHitChancePct);
@@ -75,6 +75,7 @@ public static partial class Game
             : Ailments.BleedDurationSeconds;
         double seconds = baseSeconds * Math.Max(0, 1 + ((double)get(Stat.BleedDurationPlusPct)
             + get(Stat.BaseBleedDurationPlusPct) + get(Stat.BaseAllAilmentDurationPlusPct)
+            + UnappliedAilmentDurationPct(player, StatConditions.BledEnemy, get)
             + (bow ? get(Stat.StatusAilmentsYouInflictDurationPlusPctWithBows) : 0)) / 100) / faster
             * MonsterIgnites.DurationMultiplier(get);
         // Rupture Support: a critical strike of the supported skill that inflicts bleeding also ruptures the target.
@@ -101,7 +102,7 @@ public static partial class Game
             : SupportedAilmentRowsFrom(capturedInputs, "main_hand", additionalIncreased);
         bool bow = capturedInputs?.WieldingBow ?? (weapon ?? WeaponFor(player)).Bow;
         return WithOverheat(player, skillId, BleedSettings(rows, "main_hand", get,
-            weapon is null ? MainHandLocalSources(player) : weapon.LocalSources, melee, bow));
+            weapon is null ? MainHandLocalSources(player) : weapon.LocalSources, melee, bow, player: player));
     }
 
     /// <summary>The default melee attack's bleed, from the rows <see cref="DefaultAttackIgnite"/> reads.</summary>
@@ -115,7 +116,7 @@ public static partial class Game
             SupportedAttackDamage.Raw(sourceWeapon, Get, new(accuracy ?? PlayerAccuracy(player, playerStats)), melee: true),
             conversion ?? SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get),
             Get, additionalIncreased),
-            "main_hand", Get, sourceWeapon.LocalSources, melee: true, bow: false);
+            "main_hand", Get, sourceWeapon.LocalSources, melee: true, bow: false, player: player);
     }
 
     // Called under the combat lock at an accepted attack hit that left the monster alive (either dealing physical
@@ -154,6 +155,7 @@ public static partial class Game
         if (playerOwned)
         {
             InflictedLocked(player, target, AilmentType.Bleed, now + settings.Seconds / target.Bleeds.ExpiryRate);
+            if (target.Hostile) player.RecentEvents.Record(StatConditions.BledEnemy, now);
             if (player.Pools.ChillsUnchilledEnemiesOnBleed
                 && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) == 0)
             {

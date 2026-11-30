@@ -6,6 +6,13 @@ using Kind = MonsterElementalAilments.Kind;
 // inflicted by every outgoing hit, shock as increased damage taken, chill and freeze in the monster AI, and their buffs.
 public static partial class Game
 {
+    static int UnappliedAilmentDurationPct(Player? player, string recentEvent, Func<uint, int> get)
+    {
+        int bonus = get(Stat.BaseAllAilmentDurationPlusPctIfYouHaveNotAppliedThatAilmentRecently);
+        return bonus != 0 && player is not null && !player.RecentEvents.Happened(recentEvent, AreaTime(player))
+            ? bonus : 0;
+    }
+
     static void ApplyRetaliationAilmentDuration(Dictionary<uint, int> stats)
     {
         uint duration = Stat.BaseAllAilmentDurationPlusPct;
@@ -683,6 +690,27 @@ public static partial class Game
                 value = ActorScale.Saturate((long)value + frozenShock + extraShockChance + galvanic.Chance);
             if (name == Stat.VirtualShockDurationPlusPct)
                 value = ActorScale.Saturate((long)value + galvanic.Duration);
+            if (playerAilmentOwned && name is Stat.VirtualChillDurationPlusPct or Stat.VirtualFreezeDurationPlusPct
+                or Stat.VirtualShockDurationPlusPct or Stat.VirtualScorchDurationPlusPct
+                or Stat.VirtualFrostburnDurationPlusPct or Stat.VirtualSapDurationPlusPct)
+            {
+                int unapplied = Player(Stat.BaseAllAilmentDurationPlusPctIfYouHaveNotAppliedThatAilmentRecently)
+                    + Skill(Stat.BaseAllAilmentDurationPlusPctIfYouHaveNotAppliedThatAilmentRecently);
+                if (unapplied != 0)
+                {
+                    string eventKey = name switch
+                    {
+                        Stat.VirtualChillDurationPlusPct => StatConditions.ChilledEnemy,
+                        Stat.VirtualFreezeDurationPlusPct => StatConditions.FrozeEnemy,
+                        Stat.VirtualShockDurationPlusPct => StatConditions.ShockedEnemy,
+                        Stat.VirtualScorchDurationPlusPct => StatConditions.ScorchedEnemy,
+                        Stat.VirtualFrostburnDurationPlusPct => StatConditions.BrittleEnemy,
+                        _ => StatConditions.SappedEnemy,
+                    };
+                    if (!player.RecentEvents.Happened(eventKey, now))
+                        value = ActorScale.Saturate((long)value + unapplied);
+                }
+            }
             if (name == Stat.ChanceToFreezePct) value = ActorScale.Saturate((long)value + projectileFreezeChance);
             if (!tinctureWeapon) return value;
             return name switch
@@ -711,7 +739,18 @@ public static partial class Game
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
         var alternate = AlternateAilmentsOnHitLocked(m, taken, critical, now, Attacker, random, attack: !spell);
         if (playerAilmentOwned && alternate.Count != 0) GainHeraldHivePressureLocked(player, alternate.Count);
-        if (playerHit) RecordUnboundFuryAilmentsLocked(player, added, alternate, now);
+        if (playerHit)
+        {
+            RecordUnboundFuryAilmentsLocked(player, added, alternate, now);
+            if (m.Hostile)
+                for (int i = 0; i < alternate.Count; i++)
+                    player.RecentEvents.Record(alternate[i].A.Kind switch
+                    {
+                        AlternateKind.Scorch => StatConditions.ScorchedEnemy,
+                        AlternateKind.Brittle => StatConditions.BrittleEnemy,
+                        _ => StatConditions.SappedEnemy,
+                    }, now);
+        }
         bool froze = false;
         foreach (var effect in added)
         {

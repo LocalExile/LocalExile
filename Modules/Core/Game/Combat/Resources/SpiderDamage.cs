@@ -44,6 +44,7 @@ public static partial class Game
             ExtraIncreased = extraIncreased,
             HasTargetConditions = hasTargetConditions,
             AddedDamageEffectiveness = inputs.AddedDamageEffectiveness,
+            Owner = player,
         };
     }
 
@@ -105,13 +106,14 @@ public static partial class Game
         { WeaponStats = source.Local, PoisonOnlyIncrease = contact.PoisonOnlyIncrease };
         long ailmentIncreased = increased + target.AilmentIncrease;
         var rows = AilmentPanelStats.Compute(context, raw, conversion, Get, ailmentIncreased);
+        var owner = source.Owner ?? Program.ActingPlayer.Value;
         var ignite = WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, conversion, Get, Get,
-            ailmentIncreased), source.Stats, null, context.Spell, hand).ScaleDamage(source.IgniteFactor);
-        var poison = PoisonSettingsFrom(rows, hand, Get, source.Local, projectileAttack: source.Attack && source.Projectile);
+            ailmentIncreased, player: owner), source.Stats, null, context.Spell, hand).ScaleDamage(source.IgniteFactor);
+        var poison = PoisonSettingsFrom(rows, hand, Get, source.Local, projectileAttack: source.Attack && source.Projectile, player: owner);
         poison = poison with { Min = poison.Min * source.PoisonFactor, Max = poison.Max * source.PoisonFactor,
             CriticalMin = poison.CriticalMin * source.PoisonFactor, CriticalMax = poison.CriticalMax * source.PoisonFactor };
         var bleed = source.Attack ? BleedSettings(rows, hand, Get, source.Local, source.Melee, source.Bow,
-            projectileAttack: source.Projectile) : MonsterIgnites.Settings.None;
+            projectileAttack: source.Projectile, player: owner) : MonsterIgnites.Settings.None;
         double ailmentMore = target.AilmentMore * source.ReleaseAilmentMore;
         if (ailmentMore != 1)
         {

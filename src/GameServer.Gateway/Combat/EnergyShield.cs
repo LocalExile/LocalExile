@@ -17,6 +17,8 @@ public sealed class EnergyShield
     bool recharging;
     /// <summary>Full or Recharging changed (what stat conditions read).</summary>
     public Action? ConditionsChanged;
+    /// <summary>Energy Shield recharge transitioned from inactive to active at the supplied game time.</summary>
+    public Action<double>? RechargeStarted;
     /// <summary>Current changed (the Life component writes it: AreaLife).</summary>
     public Action? Changed;
     double interruptedAt = double.NegativeInfinity, fraction;
@@ -55,6 +57,7 @@ public sealed class EnergyShield
         interruptedAt = double.NegativeInfinity;
         rechargeStartedAt = now;
         Recharging = true;
+        RechargeStarted?.Invoke(now);
     }
 
     public int Damage(int amount, bool bypass, double now)
@@ -183,8 +186,10 @@ public sealed class EnergyShield
         double recharge = RechargePerMinute(Maximum, get);
         if (to >= start && recharge > 0)
         {
-            if (!Recharging) rechargeStartedAt = Math.Max(from, start);
+            bool started = !Recharging;
+            if (started) rechargeStartedAt = Math.Max(from, start);
             Recharging = true;
+            if (started) RechargeStarted?.Invoke(rechargeStartedAt);
         }
         else StopRecharge();
         double rechargeSeconds = Math.Max(0, to - Math.Max(from, start));

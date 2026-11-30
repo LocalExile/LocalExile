@@ -116,6 +116,8 @@ public static class StatConditions
         "you_count_as_low_life_while_affected_by_vulnerability",
         "you_count_as_full_life_while_affected_by_vulnerability",
         "lose_power_charge_each_second_if_not_detonated_mines_recently",
+        // Evaluated per ailment type at infliction time against that ailment's own recent-application timestamp.
+        "base_all_ailment_duration_+%_if_you_have_not_applied_that_ailment_recently",
         // These permanent Onslaught sources share the source-owned charge/state buff before final pool expansion.
         "gain_onslaught_while_on_low_life", "gain_onslaught_while_not_on_low_mana",
         "gain_onslaught_while_you_have_fortify",
@@ -140,7 +142,7 @@ public static class StatConditions
         "_while_on_full_energy_shield", "_while_es_full", "_on_full_energy_shield", "_while_no_energy_shield",
         "_while_on_full_life", "_while_on_low_life",
         "_while_not_low_life", "_while_not_on_low_life",
-        "_while_on_full_mana", "_while_on_low_mana", "_while_not_on_low_mana",
+        "_while_on_full_mana", "_while_on_low_mana", "_while_not_low_mana", "_while_not_on_low_mana",
         "_while_no_life_is_reserved", "_while_no_mana_reserved",
         "_while_moving", "_while_stationary", "_while_not_moving", "_while_phasing", "_while_you_have_phasing", "_while_affected_by_elusive", "_while_elusive", "_while_you_have_elusive",
         "_while_not_ignited_frozen_shocked", "_while_ignited", "_while_chilled", "_while_frozen", "_while_shocked", "_while_fortified", "_while_you_have_fortify",
@@ -348,8 +350,6 @@ public static class StatConditions
         if (DedicatedConsumers.Contains(statId) || Program.Stats.Key(statId) is uint id
             && (ChargeEffects.Expands(id) || IncomingAilmentEffects.Expands(id))) return null;
         if (candidate is not { } plain) return null;
-        if (statId == "additional_physical_damage_reduction_%_while_affected_by_determination")
-            plain = "base_additional_physical_damage_reduction_%";
         // Table spellings shared by several conditional rolls, mapped to the existing unconditional consumer.
         plain = plain switch
         {
@@ -440,7 +440,7 @@ public static class StatConditions
             "unaffected_by_bleeding" or "unaffected_by_bleed" => "base_unaffected_by_bleeding",
             "unaffected_by_poison" => "base_unaffected_by_poison",
             "damage_removed_from_mana_before_life_%" => "base_damage_removed_from_mana_before_life_%",
-            "physical_damage_reduction_%" => "base_additional_physical_damage_reduction_%",
+            "physical_damage_reduction_%" or "additional_physical_damage_reduction_%" => "base_additional_physical_damage_reduction_%",
             "minimum_added_cold_damage" => "global_minimum_added_cold_damage",
             "maximum_added_cold_damage" => "global_maximum_added_cold_damage",
             "minimum_added_fire_damage" => "global_minimum_added_fire_damage",
@@ -567,18 +567,28 @@ public static class StatConditions
     static readonly (string Phrase, string Key, bool Negated)[] RecentEvents =
     [
         ("enemy_not_killed", KilledEnemy, true), ("enemy_shattered", ShatteredEnemy, false),
+        ("cursed_enemy_killed", KilledCursedEnemy, false),
         ("enemy_killed", KilledEnemy, false), ("killed_cursed_enemy", KilledCursedEnemy, false),
         ("havent_killed", KilledEnemy, true), ("killed", KilledEnemy, false),
+        ("enemy_stunned_with_two_handed_melee_weapon", StunnedWithTwoHandedMeleeWeapon, false),
+        ("crit_with_two_handed_melee_weapon", CritWithTwoHandedMeleeWeapon, false),
+        ("enemy_hit_with_main_hand_weapon", HitWithMainHandWeapon, false),
+        ("enemy_hit_with_off_hand_weapon", HitWithOffHandWeapon, false),
+        ("hit_with_claw", HitWithClaw, false),
         ("have_crit", Crit, false), ("dealt_critical_strike", Crit, false), ("not_blocked", Blocked, true),
         ("blocked_an_attack", BlockedAttack, false), ("blocked_attack", BlockedAttack, false),
         ("blocked_a_spell", BlockedSpell, false), ("blocked_spell", BlockedSpell, false),
         ("blocked_a_stun", BlockedStun, false), ("have_blocked", Blocked, false),
         ("blocked", Blocked, false), ("suppressed_spell", SuppressedSpell, false),
         ("suppressed_spell_damage", SuppressedSpell, false), ("consumed_corpse", ConsumedCorpse, false),
-        ("consumed_a_corpse", ConsumedCorpse, false),
-        ("taken_a_savage_hit", TakenSavageHit, false), ("not_hit", BeenHit, true), ("have_not_been_hit", BeenHit, true),
+        ("consumed_a_corpse", ConsumedCorpse, false), ("corpse_consumed", ConsumedCorpse, false),
+        ("taken_a_savage_hit", TakenSavageHit, false), ("damaged_by_a_hit", TakenDamage, false),
+        ("taken_spell_damage", TakenSpellDamage, false),
+        ("not_hit", BeenHit, true), ("have_not_been_hit", BeenHit, true),
         ("have_been_hit", BeenHit, false), ("been_hit", BeenHit, false), ("hit_an_enemy", HitEnemy, false),
         ("enemy_hit", HitEnemy, false), ("been_stunned", BeenStunned, false), ("been_frozen", BeenFrozen, false),
+        ("been_ignited", BeenIgnited, false), ("been_shocked", BeenShocked, false),
+        ("energy_shield_recharge_started", EnergyShieldRechargeStarted, false), ("culled", Culled, false),
         ("used_a_fire_skill", UsedFireSkill, false), ("used_a_cold_skill", UsedColdSkill, false),
         ("used_a_warcry", UsedWarcry, false), ("warcried", UsedWarcry, false),
         ("used_movement_skill", UsedMovementSkill, false), ("used_retaliation", UsedRetaliation, false),
@@ -610,10 +620,15 @@ public static class StatConditions
     /// <summary>The recent-event keys <see cref="Subject.Recent"/> carries, as this class uses them.</summary>
     public const string TakenFireHitDamage = "fire_hit_damage_taken";
     public const string HitEnemyWithWeapon = "hit_enemy_with_weapon";
+    public const string HitWithClaw = "hit_with_claw";
+    public const string HitWithMainHandWeapon = "hit_with_main_hand_weapon";
+    public const string HitWithOffHandWeapon = "hit_with_off_hand_weapon";
+    public const string CritWithTwoHandedMeleeWeapon = "crit_with_two_handed_melee_weapon";
+    public const string StunnedWithTwoHandedMeleeWeapon = "stunned_with_two_handed_melee_weapon";
     public const string HitUniqueEnemy = "hit_unique_enemy";
     public const string SummonedTotem = "summoned_totem";
     public const string CastSpell = "cast_spell", Attacked = "attacked", Impaled = "impaled",
-        TakenDamage = "Item.DamagedByHit", InflictedExposure = "inflicted_exposure",
+        TakenDamage = "Item.DamagedByHit", TakenSpellDamage = "taken_spell_damage", InflictedExposure = "inflicted_exposure",
         StunnedEnemy = "stunned_an_enemy", CastMarkSpell = "cast_a_mark_spell";
     public const string OwnedMinionDied = "player_minion_died";
     public const string UsedMinionSkill = "used_minion_skill";
@@ -622,7 +637,11 @@ public static class StatConditions
     public const string HitEnemy = "hit_enemy", KilledEnemy = "killed_enemy", KilledCursedEnemy = "killed_cursed_enemy",
         ShatteredEnemy = "shattered_enemy", FrozeEnemy = "froze_enemy", Crit = "crit", Blocked = "blocked",
         BlockedStun = "blocked_stun", TakenSavageHit = "taken_savage_hit", BeenHit = "been_hit", BeenStunned = "been_stunned",
-        BeenFrozen = "been_frozen", SuppressedSpell = "suppressed_spell", ConsumedCorpse = "consumed_corpse",
+        BeenFrozen = "been_frozen", BeenIgnited = "been_ignited", BeenShocked = "been_shocked",
+        SuppressedSpell = "suppressed_spell", ConsumedCorpse = "consumed_corpse",
+        EnergyShieldRechargeStarted = "energy_shield_recharge_started", Culled = "culled",
+        BledEnemy = "bled_enemy", PoisonedEnemy = "poisoned_enemy",
+        ScorchedEnemy = "scorched_enemy", BrittleEnemy = "brittle_enemy", SappedEnemy = "sapped_enemy",
         UsedFireSkill = "used_fire_skill", UsedColdSkill = "used_cold_skill", UsedWarcry = "used_warcry",
         UsedMovementSkill = "used_movement_skill", UsedRetaliation = "used_retaliation", TauntedEnemy = "taunted_enemy",
         UsedVaalSkill = "used_vaal_skill", UsedDash = "used_dash", UsedRubyFlask = "used_ruby_flask",

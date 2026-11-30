@@ -6,9 +6,11 @@ using GameServer.Core.World;
 public static partial class Game
 {
     static MonsterPoisons.Settings PoisonSettingsFrom(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
-        IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false, bool applyTriggeredSpellPoison = false)
+        IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false,
+        bool applyTriggeredSpellPoison = false, Player? player = null)
     {
-        var settings = MonsterPoisons.Settings.From(rows, hand, get, local, projectileAttack);
+        var settings = MonsterPoisons.Settings.From(rows, hand, get, local, projectileAttack,
+            UnappliedAilmentDurationPct(player, StatConditions.PoisonedEnemy, get));
         double factor = Math.Max(0, 1 + get(Stat.UniqueVolkuursClutchPoisonDurationPlusPctFinal) / 100d);
         bool alwaysPoisons = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsPoisonOnHit) != 0;
         return settings with
@@ -34,7 +36,7 @@ public static partial class Game
         var rows = inputs is null ? [] : SupportedAilmentRowsFrom(inputs, hand, additionalIncreased);
         return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get,
             spell ? null : weapon is null ? MainHandLocalSources(player) : weapon.LocalSources,
-            applyTriggeredSpellPoison: inputs?.ApplyTriggeredSpellPoison == true));
+            applyTriggeredSpellPoison: inputs?.ApplyTriggeredSpellPoison == true, player: player));
     }
 
     /// <summary>The default melee attack's poison, from the rows <see cref="DefaultAttackIgnite"/> reads.</summary>
@@ -48,7 +50,7 @@ public static partial class Game
             SupportedAttackDamage.Raw(sourceWeapon, Get, new(accuracy ?? PlayerAccuracy(player, playerStats)), melee: true),
             conversion ?? SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get),
             Get, additionalIncreased),
-            "main_hand", Get, sourceWeapon.LocalSources);
+            "main_hand", Get, sourceWeapon.LocalSources, player: player);
     }
 
     // A landed hit's poison: the chance the panel shows (virtual_total_{hand}_chance_to_poison_on_hit_%: the caster's and
@@ -119,6 +121,7 @@ public static partial class Game
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);
             InflictedLocked(player, target, AilmentType.Poison, now + seconds / target.RecipientDebuffRate);
+            if (target.Hostile) player.RecentEvents.Record(StatConditions.PoisonedEnemy, now);
         }
         ReservationPoisonLocked(player, now);
         return true;

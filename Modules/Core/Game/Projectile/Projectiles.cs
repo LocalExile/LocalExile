@@ -1347,6 +1347,9 @@ public static partial class Game
                 RecordWeaponContactLocked(Player, at, shot.SkeletonWeaponContactSource);
                 if (ownHit && !immune && shot.WeaponHitTriggers is { } weaponTriggers)
                     ReleaseWeaponHitTriggers(Player, weaponTriggers, target, at);
+                if (ownHit && !immune && !string.IsNullOrEmpty(shot.WeaponClass))
+                    RecordWeaponHitEventsLocked(Player, at, shot.OffHandWeapon ? AttackHand.Off : AttackHand.Main,
+                        shot.WeaponClass, shot.WeaponLocal, critical);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(Player, shot.SkeletonWeaponContactSource, target, at);
                 if (hit.Value.Life == 0)
                 {
@@ -1435,7 +1438,16 @@ public static partial class Game
             if (ownHit)
             {
                 var priorStun = projStun.OnStunDuration;
-                projStun = projStun with { OnStunDuration = seconds => { priorStun?.Invoke(seconds); Player.RecentEvents.Record("stunned_an_enemy", at); } };
+                bool twoHandedMeleeStun = !immune && shot.WeaponAttack && target.Hostile && IsTwoHandMeleeClass(shot.WeaponClass);
+                projStun = projStun with
+                {
+                    OnStunDuration = seconds =>
+                    {
+                        priorStun?.Invoke(seconds);
+                        Player.RecentEvents.Record("stunned_an_enemy", at);
+                        if (twoHandedMeleeStun) Player.RecentEvents.Record(StatConditions.StunnedWithTwoHandedMeleeWeapon, at);
+                    }
+                };
             }
             CommitProjectileHit(this, contact, target, hit.Value, damage, shot, critical, projStun);
             if (froze && ownHit && target.Hostile && shot.FreezingBowTrigger is { } freezingBow)

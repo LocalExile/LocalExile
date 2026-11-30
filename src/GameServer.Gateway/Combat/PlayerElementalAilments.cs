@@ -28,12 +28,14 @@ public sealed class PlayerElementalAilments
     }
     readonly List<Effect> effects = [];
     readonly double[] protectedUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
+    readonly long[] addedCounts = new long[4];
     double carry;
     double expiryRate = 1;
     // Lethe Shade: when an ignite was last applied, the onset of the player's damaging-ailment DoT (with the bleed and
     // poison starts in IncomingDamagingAilments). NegativeInfinity while none has landed.
     double latestIgniteStart = double.NegativeInfinity;
     public double LatestIgniteStart { get { lock (effects) return latestIgniteStart; } }
+    public long AddedCount(Kind kind) { lock (effects) return addedCounts[(int)kind]; }
     public void SetExpiryRate(double now, double rate)
     {
         bool retimed;
@@ -278,6 +280,7 @@ public sealed class PlayerElementalAilments
         if (magnitude <= 0 || seconds <= 0 || kind == Kind.Freeze && seconds < .3 || Immune(kind, get)
             || RandomRolls.Chance(get(avoid) + extraAvoidPct, 100, random)) return;
         effects.Add(new(kind, now, now + seconds / expiryRate, magnitude, source));
+        addedCounts[(int)kind]++;
         if (kind == Kind.Ignite) latestIgniteStart = now;
         Changed?.Invoke();
     }

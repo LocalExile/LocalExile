@@ -151,8 +151,8 @@ public static partial class Game
                 supportModifiers: modifiers, skillTypes: types, additionalIncreased: increased + target.HitIncrease);
             var rows = AilmentPanelStats.Compute(new("secondary", Spell: false), woven, conversion, TargetStat,
                 increased + target.AilmentIncrease);
-            var ignite = IgniteSettingsFrom(rows, "secondary", TargetStat);
-            var poison = PoisonSettingsFrom(rows, "secondary", TargetStat);
+            var ignite = IgniteSettingsFrom(rows, "secondary", TargetStat, player);
+            var poison = PoisonSettingsFrom(rows, "secondary", TargetStat, player: player);
             double hitMore = target.HitMore * (loneMessenger ? 2 : 1);
             double ailmentMore = target.AilmentMore * (loneMessenger ? 1.5 : 1);
             if (hitMore != 1) hit = hit.Scale(hitMore);
