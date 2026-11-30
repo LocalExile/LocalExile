@@ -61,6 +61,22 @@ public static partial class Game
         session.Player.Area.Buffs.Clear(session.Player.Id, EmpoweredSpellsRow, session.Player.Id, tag: BeidatEmpowermentTag);
     }
 
+    static int BeidatExtraAreasLocked(Player player, ushort skill, SupportedGem source, double now)
+    {
+        if (player.ProjectileRuntime is not ProjectileSession { Active: true, BeidatSpells: { ExtraAreas: > 0 } pact })
+            return 0;
+        var skills = SkillsFor(player);
+        int effect = source.Effect;
+        if (!skills.IsSpell(effect) || skills.IsInstant(effect) || skills.IsChannelled(effect)
+            || skills.IsVaal(effect) || skills.IsBrand(effect)
+            || skills.HasType(effect, "Triggered") || IsTotemSkill(player, skill) || TriggerOnlyReason(source) is not null
+            || PlacedKind(source) != (false, false)
+            || !skills.HasType(effect, "Cascadable") || skills.HasType(effect, "Minion")) return 0;
+        if (ProjectileRuntime.Time(now) >= pact.Ends || !SameTriggerSource(pact.Source, SupportedSkill(player, pact.Skill)))
+            return 0;
+        return pact.ExtraAreas;
+    }
+
     static BeidatCast? TakeBeidatSpell(Player player, ushort skill, SupportedGem source)
     {
         if (player.ProjectileRuntime is not ProjectileSession { BeidatSpells: not null } session) return null;

@@ -336,6 +336,8 @@ public static partial class Game
                 var moveEffect = cast && gem.Name is not null && chargeBonus == 0 ? SkillsFor(player).EffectId(gem.Effect) : null;
                 bool ambush = moveEffect == AmbushEffect;
                 bool ravenous = moveEffect == RavenousEffect;
+                bool detonateDead = cast && gem.Name is not null && chargeBonus == 0
+                    && NeedsDetonateDeadCorpseAdmission(player, use.SkillId, gem.Effect);
                 bool illusoryWarp = moveEffect == IllusoryWarpEffect;
                 AmbushTarget? ambushTarget = null;
                 bool flameDash = IsFlameDashEffect(moveEffect);
@@ -418,6 +420,12 @@ public static partial class Game
                         false, StartAction, out cooldownUse, reserve: !ambush, requestedAt: at,
                         admit: flicker ? FlickerAdmit : ambush ? AmbushAdmit
                             : ravenous ? () => FindRavenousCorpseLocked(player, (use.X, use.Y), 0) is not null
+                            : detonateDead ? () =>
+                            {
+                                double t = ProjectileWorldTime(player);
+                                return DetonateDeadCorpseInReachLocked(player, use.SkillId, gem.Effect,
+                                    player.Walk.Position(t), (use.X, use.Y), 0, t);
+                            }
                             : illusoryWarp ? () => IllusoryWarpLanding(player, player.Walk.Position(ProjectileWorldTime(player)),
                                 (use.X, use.Y)) is not null
                             : null))
@@ -425,6 +433,7 @@ public static partial class Game
                         if (noFlickerTarget) await FlickerRefused(player, gem.Name);
                         else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
                         else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
+                        else if (detonateDead) await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (no corpse, nothing paid)");
                         else if (illusoryWarp) await SendPlayerMana(player, "Illusory Warp: skill refused, cost back");
                         continue;
                     }
