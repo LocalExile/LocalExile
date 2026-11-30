@@ -2975,7 +2975,9 @@ public static partial class Game
         // Discharge: one use, one count of its charges, for every repeat and cascade area (DischargeUse).
         var discharge = DischargeUseFor(player, gem.Effect, gem.Level, gem.Quality);
         bool darkBargain = IsDarkBargain(player, gem.Effect);
-        bool arc = PlacedArcPayload(SkillsFor(player).EffectId(gem.Effect));
+        // Arc of Surging (ArcAltX) splits instead of chaining, but it still releases through
+        // ScheduleArcContact (ArcTotems.cs), so it belongs in the arc gate alongside Arc / ArcAltY.
+        bool arc = ArcProxyEffect(SkillsFor(player).EffectId(gem.Effect));
         bool wintryBlast = SkillsFor(player).EffectId(gem.Effect) == "FrostblinkAltX";
         // Storm Call sets a marker at every landing (each repeat and cascade area) that strikes later (StormCall.cs).
         bool stormCall = IsStormCall(SkillsFor(player).EffectId(gem.Effect));

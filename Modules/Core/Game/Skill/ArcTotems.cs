@@ -117,11 +117,22 @@ public static partial class Game
             int range = Get(Stat.ArcChainDistance);
             int chains = Math.Max(0, Get(Stat.NumberOfChains)) + beamChains;
             if (effect == VaalArcEffect) VaalArcChainTargets(player, first, origin, now, range, chains, Land);
+            else if (effect == ArcSurgingEffect)
+            {
+                // Arc of Surging splits instead of chaining: the first hit plus one hit per split
+                // target, all at remaining 0 (no chain damage ramp), same shape as the totem
+                // split in ReleaseArcProxy.
+                var at = player.Area.Monsters[first].Walk.Position(now);
+                Land(first, 0, origin);
+                foreach (uint target in ArcSplitTargets(player, first, at, now, range, ArcSplitCount(source.Stats, caster)))
+                    Land(target, 0, at);
+            }
             else ArcChainTargets(player, first, origin, now, range, chains, effect == "ArcAltY", Land);
 
             void Land(uint victim, int remaining, (int X, int Y) from)
             {
-                var at = player.Area.Monsters[victim].Walk.Position(now);
+                if (!player.Area.Monsters.TryGetValue(victim, out var target) || target.Dead || target.Life == 0) return;
+                var at = target.Walk.Position(now);
                 double chainMore = Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
                 var task = AreaSkillHitForUse(null, player, gem.Id, gem, from, at, immediate: true, sequence: sequence,
                     repeat: repeat, radiusOverride: 1, damageMore: damageMore, criticalRoll: critical, sacrifice: sacrifice,
