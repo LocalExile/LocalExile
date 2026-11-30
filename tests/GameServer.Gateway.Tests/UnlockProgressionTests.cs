@@ -217,4 +217,27 @@ public sealed class UnlockProgressionTests : IDisposable
         Assert.Equal(savedPlacement, Game.SavedHideoutPlacements(defaultLegacy)?.GetValueOrDefault("waypoint"));
         Assert.Equal([savedStatue], Game.AccountMonsterStatues(defaultLegacy));
     }
+
+    [GameFilesFact]
+    public void Karui_Shores_recipe_plaque_uses_authored_CraftRecipeUnlockMarker_instead_of_waypoint_fallback()
+    {
+        var layout = AreaLayouts.For(AreaTransitionCatalog.HashOf("2_11_endgame_town")!.Value, 1);
+        var entry = Assert.Single(Program.Bench.UnlockObjectsForArea("2_11_endgame_town"));
+        var marker = Assert.Single(layout.Level!.RoomObjects,
+            o => o.Type == "Metadata/MiscellaneousObjects/CraftRecipeUnlockMarker");
+        string benchDll = Path.GetFullPath(Path.Combine("Modules", "Core", "Item", "Bench", "bin", "bench.dll"));
+        var benchAsm = Assembly.LoadFrom(benchDll);
+        var resolve = benchAsm.GetType("GameServer.Modules.CraftingBench.BenchFeature")!
+            .GetMethod("ResolvePlaquePlacement", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var authored = layout.Level.RoomObjects
+            .Where(o => o.Type.StartsWith("Metadata/Terrain/Missions/CraftingUnlocks/", StringComparison.OrdinalIgnoreCase)
+                || o.Type == "Metadata/MiscellaneousObjects/CraftRecipeUnlockMarker")
+            .ToList();
+        var used = new HashSet<int>();
+        var result = ((int X, int Y, float Rotation))resolve.Invoke(null,
+            [layout, null, true, 0, entry.ObjectType, 3, authored, used])!;
+
+        Assert.Equal((marker.X, marker.Y), (result.X, result.Y));
+        Assert.NotEqual((layout.SpawnX + 8, layout.SpawnY), (result.X, result.Y));
+    }
 }

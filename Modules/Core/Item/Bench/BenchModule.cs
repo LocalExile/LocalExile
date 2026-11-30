@@ -211,6 +211,48 @@ static class BenchFeature
 
     internal static void ClearPlaques(Player player) => PlayerPlaques.Remove(player);
 
+    const string CraftingUnlockPrefix = "Metadata/Terrain/Missions/CraftingUnlocks/";
+    const string CraftRecipeUnlockMarker = "Metadata/MiscellaneousObjects/CraftRecipeUnlockMarker";
+
+    internal static (int X, int Y, float Rotation) ResolvePlaquePlacement(
+        AreaLayout layout, bool[]? reachable, bool isTown, int index, string objectType, int reach,
+        IReadOnlyList<GameServer.Data.Terrain.Generation.PlacedTileObject> authored, HashSet<int> usedAuthored)
+    {
+        bool CanReachMarker(GameServer.Data.Terrain.Generation.PlacedTileObject m)
+        {
+            if (m.X < 0 || m.Y < 0 || m.X >= layout.GridW || m.Y >= layout.GridH) return false;
+            if (layout.Level?.FeatureAreas is { Count: > 0 } features)
+                foreach (var (x0, y0, x1, y1) in features)
+                    if (m.X >= x0 && m.Y >= y0 && m.X < x1 && m.Y < y1) return false;
+            if (layout.Walkable is not { } walk) return true;
+            var approach = walk(m.X, m.Y) ? (m.X, m.Y) : layout.Near((m.X, m.Y));
+            return PlayerWalk.InWalkUpRange(approach, (m.X, m.Y), reach);
+        }
+
+        int FindUnused(Func<GameServer.Data.Terrain.Generation.PlacedTileObject, bool> predicate)
+        {
+            for (int j = 0; j < authored.Count; j++)
+                if (!usedAuthored.Contains(j) && predicate(authored[j]) && CanReachMarker(authored[j]))
+                    return j;
+            return -1;
+        }
+
+        int authoredIdx = FindUnused(m => string.Equals(m.Type, objectType, StringComparison.OrdinalIgnoreCase));
+        if (authoredIdx < 0)
+            authoredIdx = FindUnused(m => m.Type.StartsWith(CraftingUnlockPrefix, StringComparison.OrdinalIgnoreCase));
+        if (authoredIdx < 0)
+            authoredIdx = FindUnused(m => string.Equals(m.Type, CraftRecipeUnlockMarker, StringComparison.OrdinalIgnoreCase));
+
+        if (authoredIdx >= 0)
+        {
+            usedAuthored.Add(authoredIdx);
+            var placed = authored[authoredIdx];
+            return (placed.X, placed.Y, placed.Rotation);
+        }
+        var fallback = PickPlaqueCell(layout, reachable, isTown, index);
+        return (fallback.X, fallback.Y, 0f);
+    }
+
     /// <summary>Spawns this area's clickable <c>RecipeUnlockObjects</c> plaque(s) for <paramref name="player"/> (view-scoped
     /// so each player sees their own unlocked vs glowing state). Clicking a locked plaque transitions it to state 2 and
     /// grants the recipe's <c>RecipeId</c> LQF plus <c>S→C 0x01d6</c> toast.</summary>
@@ -225,7 +267,8 @@ static class BenchFeature
         map.Clear();
 
         var authored = (layout.Level?.RoomObjects ?? [])
-            .Where(o => o.Type.StartsWith("Metadata/Terrain/Missions/CraftingUnlocks/", StringComparison.OrdinalIgnoreCase))
+            .Where(o => o.Type.StartsWith(CraftingUnlockPrefix, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(o.Type, CraftRecipeUnlockMarker, StringComparison.OrdinalIgnoreCase))
             .ToList();
         var usedAuthored = new HashSet<int>();
         bool[]? reachable = layout.Walkable is { } walk
@@ -245,25 +288,8 @@ static class BenchFeature
                     continue;
                 int trIndex = QuestObject.TransitionableIndex(info.Components);
                 bool unlocked = player.Character.LeagueQuestFlags.Contains(entry.RecipeId);
-
-                int x, y;
-                float rotation = 0f;
-                int authoredIdx = authored.FindIndex(idx => !usedAuthored.Contains(authored.IndexOf(idx))
-                    && string.Equals(idx.Type, entry.ObjectType, StringComparison.OrdinalIgnoreCase));
-                if (authoredIdx < 0)
-                    authoredIdx = Enumerable.Range(0, authored.Count).FirstOrDefault(idx => !usedAuthored.Contains(idx), -1);
-
-                if (authoredIdx >= 0)
-                {
-                    usedAuthored.Add(authoredIdx);
-                    var placed = authored[authoredIdx];
-                    (x, y) = (placed.X, placed.Y);
-                    rotation = placed.Rotation;
-                }
-                else
-                {
-                    (x, y) = PickPlaqueCell(layout, reachable, isTown, i);
-                }
+                int reach = Math.Max(3, info.Size);
+                var (x, y, rotation) = ResolvePlaquePlacement(layout, reachable, isTown, i, entry.ObjectType, reach, authored, usedAuthored);
 
                 uint id = player.TakeObjectId();
                 var qobj = new QuestObject(x, y, info.Components, rotation,
@@ -286,7 +312,7 @@ static class BenchFeature
                     Description = entry.Description,
                     X = x,
                     Y = y,
-                    Reach = Math.Max(3, info.Size),
+                    Reach = reach,
                     TransitionableIndex = trIndex,
                     Unlocked = unlocked,
                 };
