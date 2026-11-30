@@ -263,8 +263,9 @@ public static partial class Game
                 // One totem per spot, never past the skill's limit: a use that may only keep one totem places one.
                 int placed = Math.Min(2, TotemLimit(player, skillId));
                 if (placed == 2)
-                    await Task.WhenAll(TotemSpots(from, at, 2, variety.ObjectSize).Select(spot =>
-                        CreateTotems(player, skillId, effect, level, variety, spot, Valid, finishPlacement: null, count: 1)));
+                    // One call for both spots, so the send gate runs once for the whole use.
+                    await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null,
+                        count: 2, spots: TotemSpots(from, at, 2, variety.ObjectSize));
                 else if (placed == 1)
                     await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null, count: 1);
             }
@@ -393,7 +394,8 @@ public static partial class Game
 
     static async Task<uint?> CreateTotems(Player player,
         ushort skillId, int effect, int gemLevel, MonsterCatalog.Variety variety, (int X, int Y) at, Func<bool>? current,
-        Func<Task<bool>>? finishPlacement, int count, int? formationRadius = null)
+        Func<Task<bool>>? finishPlacement, int count, int? formationRadius = null,
+        IReadOnlyList<(int X, int Y)>? spots = null)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return null;
         var stats = SupportedStats(player, skillId);
@@ -607,7 +609,11 @@ public static partial class Game
             for (int i = 0; i < Math.Min(count, limit); i++)
             {
                 uint objectId = player.TakeObjectId();
-                place = requested;
+                // A caller-supplied spot per totem; otherwise every totem starts at the aimed point.
+                place = spots is { Count: var n } && i < n
+                    ? (Math.Clamp(spots[i].X, 0, Math.Max(0, player.Layout.GridW - 1)),
+                        Math.Clamp(spots[i].Y, 0, Math.Max(0, player.Layout.GridH - 1)))
+                    : requested;
                 if (ClearPosition(objectId) is not { } point) continue;
                 place = point;
                 var blob = new MonsterObject(place.X, place.Y, life, variety.ComponentsOrBase, StateMachine: variety.StateMachine,
