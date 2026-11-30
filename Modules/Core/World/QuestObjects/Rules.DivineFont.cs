@@ -14,7 +14,7 @@ static partial class QuestobjectsRules
         public List<Item> PendingResults = [];
         public uint PendingSourceItemId;
         public Item? PendingSourceItem;
-        public readonly Dictionary<uint, (Item Source, List<Item> Results)> RolledResults = [];
+        public readonly Dictionary<(uint ItemId, string Script), (Item Source, List<Item> Results)> RolledResults = [];
 
         public bool HasPendingFor(InventoryItem? item) =>
             item is not null && PendingResults.Count > 0 && item.Id == PendingSourceItemId && item.Item == PendingSourceItem;
@@ -207,12 +207,13 @@ static partial class QuestobjectsRules
             lock (session.Gate)
             {
                 if (session.RemainingUses == 0) return;
-                if (!session.RolledResults.TryGetValue(slotItem.Id, out var roll) || roll.Source != slotItem.Item)
+                var rollKey = (slotItem.Id, option.Script);
+                if (!session.RolledResults.TryGetValue(rollKey, out var roll) || roll.Source != slotItem.Item)
                 {
                     var candidates = BuildTransfiguredCandidates(catalog, slotItem.Item, baseType, gemType,
                         sameGemOnly: option.Script == "change_gem_to_alternate_gem", AreaRng(player));
                     if (candidates.Count == 0) return;
-                    session.RolledResults[slotItem.Id] = roll = (slotItem.Item, candidates);
+                    session.RolledResults[rollKey] = roll = (slotItem.Item, candidates);
                 }
                 toSend = [.. roll.Results];
                 session.PendingResults = roll.Results;
