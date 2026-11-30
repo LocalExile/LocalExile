@@ -401,12 +401,43 @@ static class PortalsFeature
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e8 Ctrl + click item {request.ItemId} on the map device: refused (not there, wrong class or no room) ({request})");
             return;
         }
+        await SendDeviceMove(player, items, request.ItemId, move, "0x00e8 Ctrl + click");
+        if (move.To == PlayerInventories.MapDevice) await EjectScarabsBesideMaplessSet(player);
+    }
+
+    static async Task SendDeviceMove(Player player, PlayerInventories items, uint itemId, ItemMoves.BenchMove move, string why)
+    {
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(move.From),
-            items.NextRevision(move.From), [request.ItemId], []),
-            $"0x00e8 Ctrl + click: item {request.ItemId} leaves row {move.From}");
+            items.NextRevision(move.From), [itemId], []),
+            $"{why}: item {itemId} leaves row {move.From}");
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(move.To),
             items.NextRevision(move.To), [], [move.Placed]),
-            $"0x00e8 Ctrl + click: item {request.ItemId} into row {move.To} at ({move.Placed.X}, {move.Placed.Y})");
+            $"{why}: item {itemId} into row {move.To} at ({move.Placed.X}, {move.Placed.Y})");
+    }
+
+    // As in 3.29, a set that opens its area without a map (a boss fragment set, an invitation) hides the scarab slots:
+    // scarabs already in the device go back to the inventory instead of blocking Activate.
+    internal static async Task EjectScarabsBesideMaplessSet(Player player)
+    {
+        var items = ItemsOf(player);
+        var inside = items.Items(PlayerInventories.MapDevice).ToList();
+        var scarabs = inside.Where(i => MapDevice.IsScarab(i.Item.TypeHash)).ToList();
+        var rest = inside.Where(i => !MapDevice.IsScarab(i.Item.TypeHash)).ToList();
+        if (scarabs.Count == 0 || rest.Count == 0) return;
+        var types = rest.Select(i => Items.ByHash(i.Item.TypeHash)).ToList();
+        if (types.Any(t => t is null || t.Class is MapDevice.MapClass or MapDevice.MapKeyClass)) return;
+        if (!MapDevices.OpensWithoutMap([.. types.Select(t => t!.Row)])) return;
+        int stuck = 0;
+        foreach (var scarab in scarabs)
+        {
+            if (ItemMoves.MoveToMapDevice(items, scarab.Id, ShapeOf, player) is { } move)
+                await SendDeviceMove(player, items, scarab.Id, move, "map device: scarab beside a mapless set");
+            else stuck++;
+        }
+        string text = stuck == 0
+            ? "Scarabs need a map: they were moved to your inventory."
+            : "Scarabs need a map: there is no room in your inventory to take them out.";
+        await Send(player, InstanceChat.ChatLine(text), $"0x0017 chat line \"{text}\"");
     }
 
     // Drops the character's town portal whose source instance Auth no longer has: the area it leads to then gets no
