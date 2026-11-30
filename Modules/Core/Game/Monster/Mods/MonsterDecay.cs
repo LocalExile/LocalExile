@@ -25,7 +25,7 @@ public static partial class Game
         Stat.ActiveSkillDamagePlusPctFinal, Stat.SupportVoidManipulationChaosDamagePlusPctFinal,
         Stat.SupportEfficacyDamageOverTimePlusPctFinal, Stat.SupportRapidDecayDamageOverTimePlusPctFinal,
         Stat.CrueltyDamageOverTimePlusPctFinal, Stat.SupportReducedDurationDamagePlusPctFinal,
-        Stat.CastOnDamageTakenDamagePlusPctFinal, Stat.SupportCastOnCritSpellDamagePlusPctFinal,
+        Stat.CastOnDamageTakenDamagePlusPctFinal, Stat.CastOnWardBreakDamagePlusPctFinal, Stat.SupportCastOnCritSpellDamagePlusPctFinal,
         Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal, Stat.SupportSpellslingerDamagePlusPctFinal,
         Stat.SupportDivineCryDamagePlusPctFinal, Stat.SupportBrandDamagePlusPctFinal,
         Stat.UniqueRingSupportEffectDamagePlusPctFinal,
@@ -54,6 +54,7 @@ public static partial class Game
         double More(uint key) => Math.Max(0, 1 + Get(key) / 100.0);
         double more = contact.More ?? 1;
         foreach (uint key in DecayMoreStats) more *= More(key);
+        if (player.PlayerLife == 0) more *= More(Stat.CastOnDeathDamagePlusPctFinalWhileDead);
         if (contact.Actor == DecayActor.Totem)
         {
             increased += Get(Stat.TotemDamagePlusPct);

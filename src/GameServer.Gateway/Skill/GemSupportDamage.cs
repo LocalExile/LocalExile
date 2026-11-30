@@ -29,7 +29,7 @@ public static class GemSupportDamage
         Stat.SupportPulveriseMeleeAreaDamagePlusPctFinal, Stat.SupportFortifyMeleeDamagePlusPctFinal,
         Stat.SupportBarrageDamagePlusPctFinal, Stat.SupportCrueltyHitDamagePlusPctFinal,
         Stat.SupportViciousProjectilesPhysicalDamagePlusPctFinal, Stat.SupportViciousProjectilesChaosDamagePlusPctFinal,
-        Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal, Stat.SupportCastOnCritSpellDamagePlusPctFinal, Stat.CastOnDamageTakenDamagePlusPctFinal, Stat.IncAoePlusMoreAreaDamagePlusPctFinal, Stat.DoedreAuraDamagePlusPctFinal, Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinal,
+        Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal, Stat.SupportCastOnCritSpellDamagePlusPctFinal, Stat.CastOnDamageTakenDamagePlusPctFinal, Stat.CastOnWardBreakDamagePlusPctFinal, Stat.CastOnDeathDamagePlusPctFinalWhileDead, Stat.IncAoePlusMoreAreaDamagePlusPctFinal, Stat.DoedreAuraDamagePlusPctFinal, Stat.BloodSandStanceMeleeSkillsAreaDamagePlusPctFinal,
         Stat.SupportCastOnMeleeKillSpellDamagePlusPctFinal, Stat.SupportManaforgedArrowsDamagePlusPctFinal,
         Stat.SupportTriggerLinkDamagePlusPctFinal, Stat.SupportDivineCryDamagePlusPctFinal, Stat.SupportSpellslingerDamagePlusPctFinal,
         // The trap, mine and totem supports' own more/less damage: Trap, Trap and Mine Damage, Cluster Traps,

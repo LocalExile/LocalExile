@@ -3727,6 +3727,7 @@ public static partial class Game
             {
                 player.LastStunnedOrBlockedStunAt = now;
                 player.RecentEvents.Record(StatConditions.BlockedStun, now);
+                RecordIncomingHitTriggers(player, 0, now, stunned: true, attacker: attacker);
             }
             Trace("not accepted (already recovering)");
             return null;
@@ -3856,6 +3857,8 @@ public static partial class Game
         if (!CurrentGameWork) return;
         if (hit.Life > 0)
         {
+            if (player.PlayerLife > 0 && IncomingHitTriggersPending(player))
+                ReleaseDamageTakenTriggers(player, ProjectilesFor(player));
             if (!hit.Blocked) await SendAttackerSlows(player, id);
             await GainFlaskChargesWhenHit(player);
             if (hit.Debuffs is { } debuffs)

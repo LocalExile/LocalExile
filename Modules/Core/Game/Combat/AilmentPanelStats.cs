@@ -33,6 +33,7 @@ public static class AilmentPanelStats
         public long PoisonOnlyIncrease { get; init; }
         public bool Attack => Hand is "main_hand" or "off_hand";
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
+        public bool Dead { get; init; }
         internal bool AllDamageWithTriggeredSpell { get; init; }
         public HitIncreases TargetIncreases { get; init; }
         public int BleedIncreased { get; init; }
@@ -56,6 +57,7 @@ public static class AilmentPanelStats
         new(Stat.UniqueReplicaTheStampedeTravelSocketedSkillDamagePlusPctFinal),
         new(Stat.ActiveSkillAilmentDamagePlusPctFinal), new(Stat.UniqueRingSupportEffectDamagePlusPctFinal),
         new(Stat.DoedreAuraDamagePlusPctFinal), new(Stat.CastOnDamageTakenDamagePlusPctFinal),
+        new(Stat.CastOnWardBreakDamagePlusPctFinal),
         new(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal),
         new(Stat.SupportDivineCryDamagePlusPctFinal),
         new(Stat.SupportManaforgedArrowsDamagePlusPctFinal),
@@ -185,6 +187,7 @@ public static class AilmentPanelStats
         common += weaponAny;
         var more = SupportMore.Where(m => (m.Only is null || m.Only.Contains(ailment)) && (!m.MeleeHit || context.Melee)
             && (!m.Attack || context.Attack) && get(m.Stat) != 0).ToList();
+        if (context.Dead) more.Add(new(Stat.CastOnDeathDamagePlusPctFinalWhileDead));
         more.Add(new(Stat.DeliriumAuraDamageOverTimePlusPctFinal));
         if (ailment == "poison")
         {

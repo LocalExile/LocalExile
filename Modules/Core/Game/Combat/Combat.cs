@@ -5093,7 +5093,7 @@ public static partial class Game
                 {
                     // Catch up earlier projectile contacts before reading any live offensive input. The first accepted
                     // target opens one fresh character scope, which every victim reuses until this sweep's loop exits.
-                    if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || player.Paused
+                    if (player.Closed || player.LeavingArea || player.RageRetired || (triggeredCurrent is null && player.PlayerLife == 0) || player.Paused
                         || (sunder is not null || iceCrash is not null || tectonic is not null) && !player.ProjectileActive(epoch)
                         || !(travellingSweep || hammer is not null || sunder is not null || iceCrash is not null || tectonic is not null)
                             && (!Current() || !holdsItsSwing && !preservesSwing && cooldownUse is null
