@@ -225,6 +225,9 @@ public static partial class Game
         ushort skillId, int effect, int level, MonsterCatalog.Variety variety, (int X, int Y) at, Func<bool> current, int count)
     {
         double seconds = TotemPlacementSeconds(player, skillId, effect);
+        // The cast-time origin, taken before the placement wait: the two-totem formation is laid across the line
+        // from here to the aim point, so it must not follow where the player walks during the wait.
+        (int X, int Y) from = player.Walk.Position(AreaTime(player));
         var lifetime = CombatLifetime;
         var source = SupportedSkill(player, skillId);
         bool SourceCurrent() => SupportedSkill(player, skillId) is var live && live.Host == source.Host
@@ -256,7 +259,15 @@ public static partial class Game
         if (count == 2)
         {
             if (await WaitUntil(placedAt))
-                await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null, count: 2);
+            {
+                // One totem per spot, never past the skill's limit: a use that may only keep one totem places one.
+                int placed = Math.Min(2, TotemLimit(player, skillId));
+                if (placed == 2)
+                    await Task.WhenAll(TotemSpots(from, at, 2, variety.ObjectSize).Select(spot =>
+                        CreateTotems(player, skillId, effect, level, variety, spot, Valid, finishPlacement: null, count: 1)));
+                else if (placed == 1)
+                    await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null, count: 1);
+            }
             return;
         }
         bool twoStage = seconds > 0
@@ -675,6 +686,19 @@ public static partial class Game
         return GolemStat(own.Stats, Stat.Summon2Totems) != 0
             || own.Supports.Any(s => s.Effect.Id is "SupportMultipleTotems" or "SupportMultipleTotemsRoyale")
             || Random.Shared.Next(100) < GolemStat(SupportedStats(player, skillId), Stat.ChanceToSummonTwoTotemsPct);
+    }
+
+    /// <summary>Where one use's totems stand: side by side across the line from the caster to the aimed point, centred
+    /// on that point, a body and a gap apart. The spacing is the server's own; the client is not told a formation.</summary>
+    public static (int X, int Y)[] TotemSpots((int X, int Y) from, (int X, int Y) at, int count, int objectSize)
+    {
+        if (count <= 1) return [at];
+        double dx = at.X - from.X, dy = at.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        // Across the cast line; a totem placed on the caster's own cell has none, so the row lies along X.
+        var (acrossX, acrossY) = length < 1 ? (1d, 0d) : (-dy / length, dx / length);
+        double step = Math.Max(6, objectSize * 2 + 2);
+        return [.. Enumerable.Range(0, count).Select(i => (i - (count - 1) / 2d) * step)
+            .Select(offset => ((int)Math.Round(at.X + acrossX * offset), (int)Math.Round(at.Y + acrossY * offset)))];
     }
 
     static bool TotemSummonedLocked(Player player, (int X, int Y) at, double now,
