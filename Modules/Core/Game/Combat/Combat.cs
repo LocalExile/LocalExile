@@ -6601,7 +6601,7 @@ public static partial class Game
                 await PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch);
             else if (player.PlayerLife > 0)
                 GainPhasingOnKill(player);
-            QueueSocketedKillSpellsLocked(player, m, at);
+            QueueEquipmentKillTriggersLocked(player, m, at);
             // ChargesOnKill recorded this accepted kill before the explosion samples its conditions.
             bool corpseDestroyed = destroyCorpse && DestroyHitKillCorpseLocked(player, id, m);
             bool corpseConsumed, devoured;

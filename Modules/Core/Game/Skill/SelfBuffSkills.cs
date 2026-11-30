@@ -6,6 +6,8 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    const string JunBloodRageEffect = "JunTriggeredBloodRage";
+
     // Self buffs a player casts by hand (CastGemSkill): the guard skills start the triggered-guard buff (TriggeredGuards),
     // Phase Run and Blood Rage their own buffs below. Their stats join the character's sources while they last
     // (WithSelfBuffs), as the guard's do. Phase Run is a Movement skill that stays in place, so its instant use is
@@ -115,6 +117,7 @@ public static partial class Game
     {
         public ushort Buff, Skill;
         public int Token;
+        public int Level;
         public double Until, Seconds;
         public int LifeDegenPctPerMinute, ShieldDegenPctPerMinute;
         public readonly Dictionary<uint, int> Stats = [];
@@ -292,11 +295,13 @@ public static partial class Game
     // shortcut: increased buff effect and the degeneration's damage-over-time modifiers are not applied.
     static async Task StartBloodRage(Player player, ushort skillId)
     {
-        var own = SupportedSkill(player, skillId).Stats;
+        var gem = SupportedSkill(player, skillId);
+        var own = gem.Stats;
         var playerStats = CharacterPlayerStats(player);
         int Own(uint key) => GolemStat(own, key);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => GolemStat(playerStats, key), Own);
         var buff = SelfBuffs.GetValue(player, _ => new()).BloodRage ??= new();
+        buff.Level = gem.Level;
         buff.Skill = skillId;
         buff.Seconds = seconds;
         buff.Until = AreaTime(player) + seconds;
@@ -325,6 +330,37 @@ public static partial class Game
             ? (pools.Life * (double)buff.LifeDegenPctPerMinute + pools.EnergyShield * (double)buff.ShieldDegenPctPerMinute) / 6000
             : 0;
         player.Degens.Set(buff, DamageType.Physical, rate);
+    }
+
+    static void QueueBloodRageOnKillLocked(Player player, SpawnedMonster victim, EquipmentKillSource[] sources)
+    {
+        if (sources.Length == 0 || KingInMists.IsFetish(victim.Variety)) return;
+        int epoch = player.ProjectileEpoch;
+        var lifetime = CombatLifetime;
+        foreach (var source in sources)
+        {
+            if (!RandomRolls.Chance(source.Chance, 100, AreaRng(player))) continue;
+            player.Area.Defer(_area =>
+            {
+                bool CanTrigger() => CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime) && player.ProjectileActive(epoch)
+                    && player.PlayerLife > 0 && !player.Paused && !player.LeavingArea && player.PendingTransfer is null;
+                if (!CanTrigger() || InTown(player)) return;
+                var skill = PlayerSkillSourcesLocked(player).FirstOrDefault(s => s.Active
+                    && s.WornGrant is { EffectId: JunBloodRageEffect } grant && grant.Host == source.Host);
+                if (skill?.WornGrant is not { } item) return;
+                double now = AreaTime(player);
+                if (now < LinkedTriggersOf(player).ReadyAt.GetValueOrDefault(skill.Effect)) return;
+                var gem = SupportedSkill(player, skill.Id);
+                if (!gem.RequirementsMet || gem.WornGrant != item || gem.Supports.Any(s => s.Effect.Added.Contains(36))
+                    || GemSkillInstanceDisabled(player, gem.Effect, skill.Id, triggered: true) is not null
+                    || SelfBuffs.TryGetValue(player, out var set) && set.BloodRage is { } buff
+                        && now < buff.Until && buff.Level > gem.Level) return;
+                var session = ProjectilesFor(player);
+                bool Current() => CanTrigger() && session.Active && SameTriggerSource(gem, SupportedSkill(player, skill.Id));
+                TryReleaseAutomaticPayload(player, session, skill.Id, gem, null, player.Walk.Position(now), Current, now,
+                    "Blood Rage on kill", out _);
+            });
+        }
     }
 
     // A hostile monster the player killed (ChargesOnKill): a running Blood Rage starts its duration again.

@@ -70,6 +70,7 @@ public static partial class Game
                 {
                     RecordPlayerMonsterKill(other, m, AreaTime(other));
                     ChargesOnKill(other, m, skillStats: null);
+                    QueueBloodRageOnKillLocked(other, m, ReadEquippedLocalKillFlags(other).BloodRage);
                     await GameEvents.RunMonsterKilled(new(other, monster));
                     await ExplodeOnKill(other, id, m, at);
                 }

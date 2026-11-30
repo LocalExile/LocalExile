@@ -47,6 +47,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Vertex's item-granted support halves the Mana cost of its socketed gems. Mana reservation uses its own calculation.
 - The Hungry Loop consumes up to four distinct uncorrupted supports when they reach their natural maximum through
   either gem level-up action. The learned supports persist and apply to the ring's socketed skill at native level and zero quality.
+- Veiled and crafted weapon modifiers trigger level 1 Blood Rage on credited kills, with its Life cost and cooldown.
+  A stronger active Blood Rage keeps its effect and refreshes on a kill.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
 - Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
   and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.

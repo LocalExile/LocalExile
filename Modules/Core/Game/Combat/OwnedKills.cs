@@ -33,9 +33,9 @@ public static partial class Game
     public const int GravebindRadius = 60;
     static readonly RuleTable<SpawnedMonster, object> GravebindPartyClaims = new();
 
-    readonly record struct SocketedKillSource(uint Host, int Chance);
+    readonly record struct EquipmentKillSource(uint Host, int Chance);
     sealed record EquippedLocalKillFlags(PlayerInventories Items, long Mutations, HashSet<uint>? Inactive, long ModsRevision,
-        bool HasGravebind, bool HasCreateFungalGroundOnKill, SocketedKillSource[] SocketedSpells);
+        bool HasGravebind, bool HasCreateFungalGroundOnKill, EquipmentKillSource[] SocketedSpells, EquipmentKillSource[] BloodRage);
     static readonly RuleTable<Player, EquippedLocalKillFlags> EquippedLocalKillFlagsByPlayer = new();
 
     static EquippedLocalKillFlags ReadEquippedLocalKillFlags(Player player)
@@ -54,7 +54,7 @@ public static partial class Game
 
         bool gravebind = false;
         bool fungalOnKill = false;
-        List<SocketedKillSource>? socketedSpells = null;
+        List<EquipmentKillSource>? socketedSpells = null, bloodRage = null;
         foreach (var (row, equipped) in items.EquipmentSnapshot())
         {
             if (inactive?.Contains(equipped.Id) == true) continue;
@@ -67,9 +67,13 @@ public static partial class Game
                 && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayChanceToTriggerSocketedSpellOnKillPct)
                     is > 0 and var chance)
                 (socketedSpells ??= []).Add(new(equipped.Id, chance));
+            if (row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1
+                && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayTriggerLevel1BloodRageOnKillChancePct)
+                    is > 0 and var bloodRageChance)
+                (bloodRage ??= []).Add(new(equipped.Id, bloodRageChance));
         }
         var computed = new EquippedLocalKillFlags(items, mutations, inactive, revision, gravebind, fungalOnKill,
-            socketedSpells?.ToArray() ?? []);
+            socketedSpells?.ToArray() ?? [], bloodRage?.ToArray() ?? []);
         if (items.Mutations == mutations)
             EquippedLocalKillFlagsByPlayer.AddOrUpdate(player, computed);
         return computed;

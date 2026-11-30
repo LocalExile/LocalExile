@@ -23,6 +23,7 @@ public static partial class Game
         string? payload = SkillsFor(player).EffectId(gem.Effect);
         if (FocusTriggerSupport(gem) is not null && (CooldownTriggerSelfBuff(payload) || IsRighteousFireEffect(payload)))
             return true;
+        if (gem.WornGrant is { EffectId: JunBloodRageEffect }) return true;
         if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or AmbushEffect
             || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
         if (SpatialSpellEffect(payload)) return SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
@@ -62,6 +63,11 @@ public static partial class Game
                         await ActivateRighteousFire(player, id, gem.Effect, gem.Level, gem.Quality, gem.SourceGem?.TypeHash ?? 0);
                 });
         }
+        if (gem.WornGrant is { EffectId: JunBloodRageEffect })
+            return () => session.Enqueue(async () =>
+            {
+                if (current()) await StartBloodRage(player, id);
+            });
         if (TriggeredArrowRain(SkillsFor(player).EffectId(gem.Effect)))
         {
             var critical = CaptureSkillCriticalRoll(player, id);
