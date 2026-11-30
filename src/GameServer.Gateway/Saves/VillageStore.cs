@@ -253,7 +253,8 @@ public static class VillageStore
 
         WriteResources(db, a, l, snapshot.Resources, stored?.Resources);
 
-        foreach (var row in RowsToReplace(db, "village_farm_plots", a, l, snapshot.FarmPlots, stored?.FarmPlots))
+        foreach (var row in RowsToReplace(db, "village_farm_plots", a, l, snapshot.FarmPlots, stored?.FarmPlots,
+            "plot_index = $id", row => row.PlotIndex))
         {
             using var c = db.Command(
                 "INSERT INTO village_farm_plots (account, league, plot_index, crop_resource_id, growth_progress) VALUES ($a, $l, $p, $crop, $gp)",
@@ -261,7 +262,8 @@ public static class VillageStore
             c.ExecuteNonQuery();
         }
 
-        foreach (var row in RowsToReplace(db, "village_workers", a, l, snapshot.Workers, stored?.Workers))
+        foreach (var row in RowsToReplace(db, "village_workers", a, l, snapshot.Workers, stored?.Workers,
+            "worker_id = $id", row => row.WorkerId))
         {
             using var c = db.Command(
                 "INSERT INTO village_workers (account, league, worker_id, name, portrait_id, wage_per_hour, assigned_job, assigned_slot, status, skills_json) " +
@@ -271,7 +273,8 @@ public static class VillageStore
             c.ExecuteNonQuery();
         }
 
-        foreach (var row in RowsToReplace(db, "village_recruits", a, l, snapshot.Recruits, stored?.Recruits))
+        foreach (var row in RowsToReplace(db, "village_recruits", a, l, snapshot.Recruits, stored?.Recruits,
+            "slot_index = $id", row => row.SlotIndex))
         {
             using var c = db.Command(
                 "INSERT INTO village_recruits (account, league, slot_index, name, portrait_id, hire_cost_gold, wage_per_hour, skills_json) " +
@@ -281,7 +284,8 @@ public static class VillageStore
             c.ExecuteNonQuery();
         }
 
-        foreach (var row in RowsToReplace(db, "village_ships", a, l, snapshot.Ships, stored?.Ships))
+        foreach (var row in RowsToReplace(db, "village_ships", a, l, snapshot.Ships, stored?.Ships,
+            "ship_index = $id", row => row.ShipIndex))
         {
             using var c = db.Command(
                 "INSERT INTO village_ships (account, league, ship_index, state, port_id, departed_utc, arrival_utc, " +
@@ -293,7 +297,8 @@ public static class VillageStore
             c.ExecuteNonQuery();
         }
 
-        foreach (var row in RowsToReplace(db, "village_port_quotas", a, l, snapshot.PortQuotas, stored?.PortQuotas))
+        foreach (var row in RowsToReplace(db, "village_port_quotas", a, l, snapshot.PortQuotas, stored?.PortQuotas,
+            "port_id = $id AND quota_index = $slot", row => row.PortId, row => row.QuotaIndex))
         {
             using var c = db.Command(
                 "INSERT INTO village_port_quotas (account, league, port_id, quota_index, resource_id, required_amount, fulfilled_amount, bonus_percent) " +
@@ -303,7 +308,8 @@ public static class VillageStore
             c.ExecuteNonQuery();
         }
 
-        foreach (var row in RowsToReplace(db, "village_map_devices", a, l, snapshot.MapDevices, stored?.MapDevices))
+        foreach (var row in RowsToReplace(db, "village_map_devices", a, l, snapshot.MapDevices, stored?.MapDevices,
+            "device_index = $id", row => row.DeviceIndex))
         {
             using var c = db.Command(
                 "INSERT INTO village_map_devices (account, league, device_index, state, active_map_slot, map_started_utc, " +
@@ -319,7 +325,8 @@ public static class VillageStore
         if (stored is null || !SameRewards(snapshot.RewardItems, stored.RewardItems))
             SaveRewardItems(db, a, l, snapshot.RewardItems);
 
-        foreach (var row in RowsToReplace(db, "village_disenchant_queue", a, l, snapshot.DisenchantQueue, stored?.DisenchantQueue))
+        foreach (var row in RowsToReplace(db, "village_disenchant_queue", a, l, snapshot.DisenchantQueue, stored?.DisenchantQueue,
+            "slot_index = $id", row => row.SlotIndex))
         {
             using var c = db.Command(
                 "INSERT INTO village_disenchant_queue (account, league, slot_index, item_id, dust_total, dust_granted, duration_seconds, elapsed_seconds) " +
@@ -331,9 +338,33 @@ public static class VillageStore
     }
 
     static IReadOnlyList<T> RowsToReplace<T>(SaveDatabase db, string table, string account, string league,
-        IReadOnlyList<T> rows, IReadOnlyList<T>? stored)
+        IReadOnlyList<T> rows, IReadOnlyList<T>? stored, string keyPredicate, Func<T, long> key, Func<T, long>? slot = null)
     {
-        if (stored is not null && rows.SequenceEqual(stored)) return [];
+        if (stored is not null && rows.Count == stored.Count)
+        {
+            List<int>? changed = null;
+            for (int i = 0; i < rows.Count; i++)
+                if (!EqualityComparer<T>.Default.Equals(rows[i], stored[i]))
+                    (changed ??= []).Add(i);
+            if (changed is null) return [];
+            if (changed.Count < rows.Count)
+            {
+                // Delete the old keys before inserting any new rows, including when two slots exchanged keys.
+                using var delete = db.Command($"DELETE FROM {table} WHERE account = $a AND league = $l AND {keyPredicate}",
+                    ("$a", account), ("$l", league));
+                var idParameter = delete.Parameters.AddWithValue("$id", 0L);
+                var slotParameter = slot is null ? null : delete.Parameters.AddWithValue("$slot", 0L);
+                var replacements = new List<T>(changed.Count);
+                foreach (int i in changed)
+                {
+                    idParameter.Value = key(stored[i]);
+                    if (slot is not null) slotParameter!.Value = slot(stored[i]);
+                    delete.ExecuteNonQuery();
+                    replacements.Add(rows[i]);
+                }
+                return replacements;
+            }
+        }
         DeleteScoped(db, table, account, league);
         return rows;
     }
