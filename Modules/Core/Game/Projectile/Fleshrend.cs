@@ -99,7 +99,7 @@ public static partial class Game
 
         double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.PhysicalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
-        if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += Get(Stat.SpellDamagePlusPct);
+        if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         double more = Math.Max(0, 1 + Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + Own(Stat.SupportPhysChaosProjectilePhysicalDamageOverTimePlusPctFinal) / 100d);
         foreach (uint stat in EssenceDrainSupportMore)

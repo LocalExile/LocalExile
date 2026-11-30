@@ -11,7 +11,6 @@ static partial class QuestobjectsRules
     {
         public required HideoutCatalog.ClaimInfo Claim { get; init; }
         public required (int X0, int Y0, int X1, int Y1) Bounds { get; init; }
-        public bool HelenaSpawned;
         public bool Entered;
         public bool Cleared;
     }
@@ -21,6 +20,13 @@ static partial class QuestobjectsRules
     static DoodadRecord? FindHideoutClaimRecord(ServerLevels.Level? level)
     {
         if (level?.Records is not { Count: > 1 } records) return null;
+        for (int i = 1; i < records.Count; i++)
+        {
+            var rec = records[i];
+            if (rec.FeatureWorldArea >= 0) continue;
+            if (string.Equals(rec.SubAreaTag, "hideout", StringComparison.OrdinalIgnoreCase))
+                return rec;
+        }
         for (int i = 1; i < records.Count; i++)
         {
             var rec = records[i];
@@ -48,6 +54,39 @@ static partial class QuestobjectsRules
         return count;
     }
 
+    static (int X, int Y) NearestWalkable(AreaLayout layout, (int X, int Y) anchor, (int X0, int Y0, int X1, int Y1) bounds)
+    {
+        if (layout.Walkable is not { } walkable) return layout.Near(anchor);
+        bool Valid(int cx, int cy) => cx >= bounds.X0 && cx <= bounds.X1 && cy >= bounds.Y0 && cy <= bounds.Y1 && walkable(cx, cy);
+        if (Valid(anchor.X, anchor.Y)) return anchor;
+        int maxR = Math.Max(64, Math.Max(bounds.X1 - bounds.X0, bounds.Y1 - bounds.Y0));
+        for (int r = 1; r <= maxR; r++)
+        {
+            bool found = false;
+            int bestX = 0, bestY = 0;
+            long bestDistSq = long.MaxValue;
+            void Consider(int cx, int cy)
+            {
+                if (!Valid(cx, cy)) return;
+                long dx = cx - anchor.X, dy = cy - anchor.Y;
+                long d2 = dx * dx + dy * dy;
+                if (d2 < bestDistSq) { bestDistSq = d2; bestX = cx; bestY = cy; found = true; }
+            }
+            for (int d = -r; d <= r; d++)
+            {
+                Consider(anchor.X + d, anchor.Y - r);
+                Consider(anchor.X + d, anchor.Y + r);
+            }
+            for (int d = -r + 1; d <= r - 1; d++)
+            {
+                Consider(anchor.X - r, anchor.Y + d);
+                Consider(anchor.X + r, anchor.Y + d);
+            }
+            if (found) return (bestX, bestY);
+        }
+        return layout.Near(anchor);
+    }
+
     internal static async Task SpawnHideoutClaim(Player player)
     {
         string areaId = player.Layout.Id;
@@ -65,30 +104,50 @@ static partial class QuestobjectsRules
         bool isStandaloneClaimArea = string.Equals(claim.ClaimAreaId, areaId, StringComparison.OrdinalIgnoreCase);
         (int X0, int Y0, int X1, int Y1) bounds;
         (int X, int Y) helenaAt;
+        float helenaRot = 4.0f;
         if (isStandaloneClaimArea)
         {
             bounds = (0, 0, player.Layout.GridW - 1, player.Layout.GridH - 1);
-            helenaAt = player.Layout.Near((player.Layout.SpawnX, player.Layout.SpawnY));
+            var placedHelena = player.Layout.Level?.RoomObjects.FirstOrDefault(o => string.Equals(o.Type, HelenaClaimNpc, StringComparison.OrdinalIgnoreCase));
+            if (placedHelena is not null)
+            {
+                helenaAt = NearestWalkable(player.Layout, (placedHelena.X, placedHelena.Y), bounds);
+                helenaRot = placedHelena.Rotation;
+            }
+            else
+            {
+                helenaAt = NearestWalkable(player.Layout, (player.Layout.SpawnX, player.Layout.SpawnY), bounds);
+            }
         }
         else
         {
             var rec = FindHideoutClaimRecord(player.Layout.Level);
             if (rec is null) return;
             bounds = (rec.X * 23, rec.Y * 23, (rec.X + rec.W) * 23, (rec.Y + rec.H) * 23);
-            var anchor = rec.Rooms.SelectMany(r => r.Room.Points.Where(p => p.Name == "default")
-                    .Select(p => AreaObjects.Place(r, p.X, p.Y, p.Angle)))
-                .Select(p => (p.X, p.Y))
-                .FirstOrDefault();
-            if (anchor == default) anchor = ((bounds.X0 + bounds.X1) / 2, (bounds.Y0 + bounds.Y1) / 2);
-            helenaAt = player.Layout.Near(anchor);
+            var placedHelena = player.Layout.Level?.RoomObjects.FirstOrDefault(o =>
+                string.Equals(o.Type, HelenaClaimNpc, StringComparison.OrdinalIgnoreCase) && InsideBounds((o.X, o.Y), bounds));
+            if (placedHelena is not null)
+            {
+                helenaAt = NearestWalkable(player.Layout, (placedHelena.X, placedHelena.Y), bounds);
+                helenaRot = placedHelena.Rotation;
+            }
+            else
+            {
+                var anchor = rec.Rooms.SelectMany(r => r.Room.Points.Where(p => p.Name is "default" or "telepad")
+                        .Select(p => AreaObjects.Place(r, p.X, p.Y, p.Angle)))
+                    .Select(p => (p.X, p.Y))
+                    .FirstOrDefault();
+                if (anchor == default) anchor = ((bounds.X0 + bounds.X1) / 2, (bounds.Y0 + bounds.Y1) / 2);
+                helenaAt = NearestWalkable(player.Layout, anchor, bounds);
+            }
         }
 
         var state = ClaimStates.GetValue(player.Area, _ => new HideoutClaimState { Claim = claim, Bounds = bounds });
-        if (!state.HelenaSpawned && Npcs.Place(new NpcCatalog.Placement(HelenaClaimNpc, helenaAt.X, helenaAt.Y, 4.0f)) is { Supported: true } helena)
-        {
-            state.HelenaSpawned = true;
-            await SpawnNpc(player, helena, helenaAt.X, helenaAt.Y, 4.0f);
-        }
+        bool helenaForPlayer;
+        lock (player.Npcs)
+            helenaForPlayer = player.Npcs.Values.Any(n => string.Equals(n.Npc.Id, HelenaClaimNpc, StringComparison.OrdinalIgnoreCase));
+        if (!helenaForPlayer && Npcs.Place(new NpcCatalog.Placement(HelenaClaimNpc, helenaAt.X, helenaAt.Y, helenaRot)) is { Supported: true } helena)
+            await SpawnNpc(player, helena, helenaAt.X, helenaAt.Y, helenaRot);
 
         if (isStandaloneClaimArea)
         {
@@ -96,6 +155,13 @@ static partial class QuestobjectsRules
             if (!ClientHasQuestFlag(player, Quests.HideoutFound))
                 await SetQuestFlags(player, [Quests.HideoutFound]);
             await CheckHideoutClaimCleared(player, state);
+        }
+        if (state.Cleared)
+        {
+            if (!ClientHasQuestFlag(player, Quests.HideoutCleared))
+                await SetQuestFlags(player, [Quests.HideoutCleared]);
+            if (!AccountUnlockedHideouts(player).Contains(state.Claim.AreaId))
+                await UnlockHideoutForPlayer(player, state.Claim.AreaId, $"cleared {state.Claim.Name}");
         }
     }
 
@@ -118,7 +184,11 @@ static partial class QuestobjectsRules
     {
         if (state.Cleared) return;
         if (LivingHostilesInBounds(player, state.Bounds) > 0) return;
-        state.Cleared = true;
+        lock (state)
+        {
+            if (state.Cleared) return;
+            state.Cleared = true;
+        }
         var peers = player.Instance is { } inst
             ? inst.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray()
             : [player];

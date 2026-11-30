@@ -18,6 +18,7 @@ public static partial class Game
         public readonly long ItemChanges = itemChanges;
         public readonly (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[] Gems = gems;
         public readonly Dictionary<ushort, SupportedGem> Supported = supported;
+        public SocketedHitHex[]? HitHexes;
         // Where the skills come from (PlayerSkillSourcesLocked): made on the first use, kept while the gems are.
         public IReadOnlyList<PlayerSkillSource>? Sources;
         // The final stats (FinalPlayerStats) and those a skill's area and hits start from (AreaPlayerStats), made on the
@@ -51,7 +52,11 @@ public static partial class Game
         // The same gems with the stats of a later step (a build that found its skills unchanged).
         public ActiveSkillSet WithValues(IReadOnlyDictionary<uint, int> next)
         {
-            var later = new ActiveSkillSet(next, Items, ItemChanges, Gems, Supported, null) { Sources = Sources };
+            var later = new ActiveSkillSet(next, Items, ItemChanges, Gems, Supported, null)
+            {
+                Sources = Sources,
+                HitHexes = HitHexes,
+            };
             foreach (var (gem, variation) in ArtVariations) later.ArtVariations[gem] = variation;
             // The skills' graphs go on: each one runs again only for the player stats it read that changed (Changed).
             foreach (var (skill, graph) in Graphs) later.Graphs[skill] = graph;

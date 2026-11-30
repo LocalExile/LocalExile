@@ -46,7 +46,7 @@ public static partial class Game
         double increased = (double)get(Stat.DamagePlusPct) + get(Stat.ColdDamagePlusPct)
             + get(Stat.ElementalDamagePlusPct) + get(Stat.AreaDamagePlusPct)
             + get(Stat.DamageOverTimePlusPct) + get(Stat.ColdDamageOverTimePlusPct);
-        if (spell && own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += get(Stat.SpellDamagePlusPct);
+        if (spell && own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(get);
         if (mine || trap)
             increased += (double)get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + get(Stat.TrapOrMineDamagePlusPct);
         double more = ColdGroundMore.Aggregate(1d, (value, stat) => value * Math.Max(0, 1 + own(stat) / 100d));

@@ -27,6 +27,11 @@ public static partial class Game
         double Until, object? Holder)
     {
         public bool EndsOnDeath { get; init; }
+        internal IReadOnlyDictionary<uint, int>? RawCurseStats { get; set; }
+        internal int CurseCasterIncreased { get; init; }
+        internal double CurseCasterMore { get; init; } = 1;
+        internal int AppliedSelfEffect { get; set; }
+        internal int AppliedSelfFinalEffect { get; set; }
     }
 
     sealed class PlayerDebuffSet
@@ -44,7 +49,8 @@ public static partial class Game
         double seconds) => ApplyPlayerDebuff(player, row, caster, stats, seconds, null);
 
     internal static Task AddPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
-        double seconds, bool endsOnDeath) => ApplyPlayerDebuff(player, row, caster, stats, seconds, null, endsOnDeath);
+        double seconds, bool endsOnDeath, int casterIncreased = 0, double casterMore = 1) =>
+        ApplyPlayerDebuff(player, row, caster, stats, seconds, null, endsOnDeath, casterIncreased, casterMore);
 
     /// <summary>A debuff kept until <see cref="ReleasePlayerDebuff"/> with the same holder (a ground's, while the player
     /// stands in it). Holding the same row with the same stats again changes nothing.</summary>
@@ -102,8 +108,84 @@ public static partial class Game
         PlayerCurseImmunityAt(player, now, stats.GetValueOrDefault) || player.FlaskGrounds.CurseImmune
         || WitchbaneImmunityActive(player, now);
 
+    static IReadOnlyDictionary<uint, int> ScalePlayerCurseStats(IReadOnlyDictionary<uint, int> raw,
+        int selfEffect, int selfFinalEffect, int casterIncreased = 0, double casterMore = 1)
+    {
+        long totalIncreased = (long)casterIncreased + selfEffect;
+        if (totalIncreased == 0 && selfFinalEffect == 0 && casterMore == 1) return raw;
+        long incPct = Math.Max(0L, 100L + totalIncreased);
+        long finalPct = Math.Max(0L, 100L + selfFinalEffect);
+        bool simpleInt = selfFinalEffect == 0 && casterMore == 1 && incPct <= int.MaxValue;
+        bool exactDecimal = casterMore == 1;
+        double factor = exactDecimal ? 0 : casterMore * (incPct / 100d) * (finalPct / 100d);
+        var scaled = new Dictionary<uint, int>(raw.Count);
+        foreach (var (key, value) in raw)
+        {
+            if (IsCurseFlagStat(key))
+            {
+                scaled[key] = value;
+                continue;
+            }
+            int next;
+            if (incPct == 0 || finalPct == 0 || casterMore <= 0)
+                next = 0;
+            else if (simpleInt)
+                next = ActorScale.Saturate((long)value * incPct / 100);
+            else if (exactDecimal)
+            {
+                decimal product = Math.Truncate((decimal)value * incPct * finalPct / 10000m);
+                next = ActorScale.Saturate(product >= long.MaxValue ? long.MaxValue
+                    : product <= long.MinValue ? long.MinValue : (long)product);
+            }
+            else
+            {
+                double product = Math.Truncate(value * factor);
+                next = ActorScale.Saturate(double.IsNaN(product) ? 0
+                    : product >= int.MaxValue ? int.MaxValue
+                    : product <= int.MinValue ? int.MinValue : (long)product);
+            }
+            scaled[key] = next;
+        }
+        return scaled;
+    }
+
+    static bool StepScaledPlayerCurses(Player player, PlayerDebuffSet set)
+    {
+        IReadOnlyDictionary<uint, int>? stats = null;
+        int selfEffect = 0, selfFinalEffect = 0;
+        bool changed = false;
+        for (int i = 0; i < set.Active.Count; i++)
+        {
+            var debuff = set.Active[i];
+            if (debuff.RawCurseStats is not { } raw) continue;
+            if (stats is null)
+            {
+                stats = PlayerStatValues(player);
+                selfEffect = stats.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct);
+                selfFinalEffect = stats.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal);
+            }
+            if (debuff.AppliedSelfEffect == selfEffect && debuff.AppliedSelfFinalEffect == selfFinalEffect) continue;
+            var rescaled = ScalePlayerCurseStats(raw, selfEffect, selfFinalEffect, debuff.CurseCasterIncreased, debuff.CurseCasterMore);
+            if (SameStats(debuff.Stats, rescaled))
+            {
+                debuff.AppliedSelfEffect = selfEffect;
+                debuff.AppliedSelfFinalEffect = selfFinalEffect;
+                continue;
+            }
+            set.Active[i] = debuff with
+            {
+                Instance = player.NextBuff++,
+                Stats = rescaled,
+                AppliedSelfEffect = selfEffect,
+                AppliedSelfFinalEffect = selfFinalEffect,
+            };
+            changed = true;
+        }
+        return changed;
+    }
+
     static async Task ApplyPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
-        double seconds, object? holder, bool endsOnDeath = false)
+        double seconds, object? holder, bool endsOnDeath = false, int casterIncreased = 0, double casterMore = 1)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player) || seconds <= 0) return;
         double now = AreaTime(player);
@@ -141,6 +223,18 @@ public static partial class Game
             stats = stats.ToDictionary(pair => pair.Key,
                 pair => ActorScale.Saturate((long)pair.Value * scale / 100));
         }
+        // Curses on the player (both hexes and marks) take the player's own CurseEffectOnSelfPlusPct (+Final), additive
+        // with any caster curse effect (e.g. Shackles of the Wretched reflection). Boolean curse flag stats stay intact so
+        // reduced or zero curse effect still preserves the cursed state.
+        IReadOnlyDictionary<uint, int>? rawCurseStats = null;
+        int appliedSelfEffect = 0, appliedSelfFinalEffect = 0;
+        if (curse && defence is not null)
+        {
+            rawCurseStats = stats;
+            appliedSelfEffect = defence.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct);
+            appliedSelfFinalEffect = defence.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal);
+            stats = ScalePlayerCurseStats(stats, appliedSelfEffect, appliedSelfFinalEffect, casterIncreased, casterMore);
+        }
         var set = DebuffsOf.GetValue(player, _ => new());
         var info = BuffRows.Of(row);
         List<PlayerDebuff> replaced = [];
@@ -154,7 +248,16 @@ public static partial class Game
         }
         if (holder is not null && set.Active.FirstOrDefault(d => ReferenceEquals(d.Holder, holder) && d.Row == row) is { } held)
         {
-            if (SameStats(held.Stats, stats)) return;
+            if (SameStats(held.Stats, stats))
+            {
+                if (rawCurseStats is not null)
+                {
+                    held.RawCurseStats = rawCurseStats;
+                    held.AppliedSelfEffect = appliedSelfEffect;
+                    held.AppliedSelfFinalEffect = appliedSelfFinalEffect;
+                }
+                return;
+            }
             replaced.Add(held);
             set.Active.Remove(held);
         }
@@ -178,7 +281,14 @@ public static partial class Game
             }
         instance = player.NextBuff++;
         set.Active.Add(new(instance, row, caster, stats, holder is null ? now + seconds : double.PositiveInfinity, holder)
-            { EndsOnDeath = endsOnDeath });
+        {
+            EndsOnDeath = endsOnDeath,
+            RawCurseStats = rawCurseStats,
+            CurseCasterIncreased = casterIncreased,
+            CurseCasterMore = casterMore,
+            AppliedSelfEffect = appliedSelfEffect,
+            AppliedSelfFinalEffect = appliedSelfFinalEffect,
+        });
         foreach (var old in replaced) ClearPlayerDebuff(player, old);
         // Each debuff is a buff of its own (its instance number is its tag: a row that stacks has several from one caster).
         // Curses never stack across casters or held/timed sources: RefreshDebuffedPlayer presents only the strongest active
@@ -268,9 +378,10 @@ public static partial class Game
             }
         }
         bool selfCursesChanged = StepSelfCurseAuras(player, set, now, selfCurseAura && !gluttonyImmune);
+        bool scaledCursesChanged = StepScaledPlayerCurses(player, set);
         // The resistances the degeneration is less of can change with anything else the player has.
         RefreshDebuffDegenerationLocked(player, set);
-        if (gone is null && !areaChanged && !selfCursesChanged) return;
+        if (gone is null && !areaChanged && !selfCursesChanged && !scaledCursesChanged) return;
         await EndPlayerDebuffs(player, set, gone ?? (IReadOnlyList<PlayerDebuff>)[]);
     }
 

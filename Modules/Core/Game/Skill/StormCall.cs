@@ -293,7 +293,8 @@ public static partial class Game
                 SkillDurationModifiers.Kinds.Secondary);
             double increased = Get(Stat.DamagePlusPct) + Get(Stat.PhysicalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
                 + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct);
-            if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += Get(Stat.SpellDamagePlusPct);
+            if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
+                increased += DamageStats.SpellIncrease(s => ActorScale.Saturate(Get(s)));
             if (mine is { } isMine)
                 increased += Get(isMine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
             double more = StormCallGroundMore.Aggregate(damageMore, (m, key) => m * Math.Max(0, 1 + Own(key) / 100d));

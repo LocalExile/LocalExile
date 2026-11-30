@@ -32,6 +32,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Multistrike reselects targets for the player's repeat swings using the first aim and targets picked earlier.
 - Tawhoa's Felling triggers Tawhoa's Chosen from the active weapon on non-Vaal Slams and Strikes near an enemy.
   The mirage repeats the attack under the shared trigger cooldown.
+- The Eternal Apple triggers one warcry from its own sockets when Endurance Charges are lost, with a shared trigger
+  delay and each warcry's own cooldown.
+- Mark of Submission applies its socketed Hex to the enemy hit by the wearer.
+- Vixen's Entrapment triggers the socketed curses in order during a manual curse cast, with separate costs and cooldowns.
+- Hand of the Lords applies its socketed Hexes to the enemy that triggers the wearer's trap before the payload resolves.
+- Focus granted by equipment triggers the crafted helmet's eligible socketed spells separately. Its cooldown begins when the Focus buff ends.
+- Experimental rune daggers trigger their granted Flame Dash when the player uses a skill in that dagger. The dash uses the Blink cooldown and leaves damaging burning ground.
+- The Crucible modifier triggers one eligible spell socketed in its item each second while the player channels Blade Flurry or Charged Dash. Socket links are optional.
 - Olroth's Volatile Runes triggers Ward Shatter from Ward available before the hit. Enervation slows hit monsters
   and stops their Life and Energy Shield recovery until it expires.
 - Velka's Tide Caller triggers Surging Torrent from elemental spell casts, with a delayed cold hit and Brine Ground.
@@ -602,6 +610,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   blinding clouds and a timed movement-speed buff. A blocked sight line still allows the clouds and buff.
   Invention scales trap and mine area and damage for each whole second before triggering, including placed Contagion.
   High-Impact Mine applies stacking double-damage chance against enemies in range of armed mines.
+  Mine throws check reservation before paying or spending a cooldown. Multi-mine throws use the available room and replace the oldest mines only as needed.
   Mine detonation orders eligible mines by distance to the targeted point.
   Blastchain scales damage by the number of mines already detonated in the same sequence.
   Blastchain, High-Impact and Locus Mine Supports derive reservation from the linked skill's base mana or life cost.

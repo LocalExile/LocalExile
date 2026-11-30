@@ -488,7 +488,7 @@ public static partial class Game
                 }
                 AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
                     AreaRng(player), sourceEffect: gem.Effect, reflected: reflected, poison: poison, sourceSkill: skillId,
-                    blind: BlindHitInput.Capture(playerStats, skillStats),
+                    blind: BlindHitInput.Capture(playerStats, skillStats, local),
                     attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
                     projectileDamage: false, projectileFreezeChance: 0,
                     weaponWitherChance: local?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
@@ -516,7 +516,7 @@ public static partial class Game
                     rageGranted = RageOnHitWithWeaponLocked(player, attack: true, melee: true, critical,
                         weapon.ItemClass, skillStats, playerStats: playerStats, target: m);
                 CombatRushOnHit(player, skillStats, now);
-                HallowOnMeleeHit(player, m, skillStats, now);
+                HallowOnMeleeHit(player, m, skillStats, now, playerStats);
                 ExcommunicateOnMeleeHit(player, m, skillStats, now);
                 if (isStrikeTarget)
                 {
