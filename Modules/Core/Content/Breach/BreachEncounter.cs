@@ -41,6 +41,10 @@ public sealed class BreachWorldHost
         await Hives.OnActivateEncounterSkill(player, targetOrIndex)
         || await Fortresses.OnActivateEncounterSkill(player, targetOrIndex);
 
+    bool Established(Player player) =>
+        player.Instance is { } instance && (Hives.HasHive(player) || Fortresses.Of(instance) is not null
+            || BreachFortress.HasFortress(player, out _, out _));
+
     public void Register(IModuleContext module)
     {
         string id = module.Manifest.Id;
@@ -59,33 +63,10 @@ public sealed class BreachWorldHost
             await Fortresses.AreaGenerated(player);
             await Bosses.AreaGenerated(player);
         });
-        // 公式は頭 (0x1d) に行 164 を載せており、入場時に 0x001f を送らない。
-        // 頭は PopulateArea より前に作られる (Program.Connection.cs:260) ので、行 164 の有無は
-        // Populate を待たずに決める: 計画 (Unstable.PlanCount) を instance に覚えさせ、頭と Populate が同じ答えを読む。
-        GameEvents.AreaRuleset.Add(id, player =>
-        {
-            if (player.Instance is not { } instance || RulesetRow is not { } row) return null;
-            return Unstable.PlanCount(player) > 0 ? (row, null) : null;
-        });
-        // Official: a Breach Hive / Fortress terrain area header (0x1d) carries rows 165 and 166, and no 0x001f on entry.
-        // The header is built before PopulateArea (Program.Connection.cs:260), so its existence is decided without
-        // waiting for Populate / AreaGenerated: if the placement state exists it wins, else read the terrain records, layout.Id and the Atlas flags.
-        GameEvents.AreaRuleset.Add(id, player =>
-        {
-            if (player.Instance is not { } instance) return null;
-            bool established = Hives.HasHive(player) || Fortresses.Of(instance) is not null
-                || BreachFortress.HasFortress(player, out _, out _);
-            if (!established || BreachTables.EstablishedRulesetRow is not { } est) return null;
-            return (est, null);
-        });
-        GameEvents.AreaRuleset.Add(id, player =>
-        {
-            if (player.Instance is not { } instance) return null;
-            bool established = Hives.HasHive(player) || Fortresses.Of(instance) is not null
-                || BreachFortress.HasFortress(player, out _, out _);
-            if (!established || BreachTables.BarrierRulesetRow is not { } bar) return null;
-            return (bar, null);
-        });
+        // The 0x1d header is built before PopulateArea: it lists the rows for what the area places, as retail does.
+        GameEvents.AreaRuleset.Add(id, Unstable.HeaderRuleset);
+        GameEvents.AreaRuleset.Add(id, player => EstablishedRulesetRow is { } row && Established(player) ? (row, null) : null);
+        GameEvents.AreaRuleset.Add(id, player => BarrierRulesetRow is { } row && Established(player) ? (row, null) : null);
         GameEvents.PlayerEntered.Add(id, async player =>
         {
             await Unstable.Enter(player);
@@ -271,13 +252,10 @@ public sealed class BreachEncounter
         if (RulesetRow is not { } row || Initiator is not { } initiator) return "the client data has no Breach ruleset or Initiator";
         var (components, states, _) = initiator;
         var layout = player.Layout;
-        if (layout.Id is FortressAreaId or BossAreaId or MonasteryAreaId) return "Breach sub-area";
-        bool isMap = MapDevices.IsMapArea(layout.Hash);
-        bool campaignPart2 = !isMap && layout.Id.StartsWith("2_", StringComparison.Ordinal) && !IsNonCombatHub(player);
-        if (!isMap && !campaignPart2) return "not a map or Part 2 combat area";
+        if (!Eligible(player)) return "not a map or Part 2 combat area";
         if (layout.Walkable is null) return "no walk map";
-        var (count, roll) = PlannedCount(area);
-        if (count <= 0 && CoastIntro(player))
+        var (count, roll) = Count(player, unchecked((uint)area.Seed));
+        if (count <= 0 && layout.Id == CoastAreaId && !player.Character.LeagueQuestFlags.Contains(BreachHub.LqfLeagueAreaUnlocked))
             (count, roll) = (1, "Act 6 Coast Breach introduction");
         if (count <= 0) return $"the roll gave none ({roll})";
         var rng = new Random(unchecked(area.Seed ^ (int)RollSalt));
@@ -357,54 +335,37 @@ public sealed class BreachEncounter
         }
     }
 
-    /// <summary>この instance の Unstable Breach の計画数。頭 (0x1d) を作る前に決め、instance に覚えさせる。
-    /// AreaRuleset (頭) と Populate (配置) の両方が同じ答えを読む。同じ種・同じ地形・同じ stat なら同じ数になる。</summary>
-    const string PlanKey = "Breach.Plan";
+    /// <summary>The Act 6 Coast, whose introduction places one Breach for a host who has not unlocked the league area.</summary>
+    const string CoastAreaId = "2_6_2";
 
-    /// <summary>The Act 6 Coast Breach introduction: one Breach for a player who has not unlocked the league area yet. The head's
-    /// plan and the population both read it, so the area header lists row 164 where the introduction places its Breach.</summary>
-    static bool CoastIntro(Player player) =>
-        !MapDevices.IsMapArea(player.Layout.Hash) && player.Layout.Id == "2_6_2" && !IsNonCombatHub(player)
-        && !player.Character.LeagueQuestFlags.Contains(BreachHub.LqfLeagueAreaUnlocked);
+    /// <summary>The areas that can hold Unstable Breaches: maps and Part 2 combat areas, not the Breach sub-areas.</summary>
+    static bool Eligible(Player player) =>
+        player.Layout.Id is not (FortressAreaId or BossAreaId or MonasteryAreaId)
+        && (MapDevices.IsMapArea(player.Layout.Hash)
+            || player.Layout.Id.StartsWith("2_", StringComparison.Ordinal) && !IsNonCombatHub(player));
 
-    public int PlanCount(Player player)
+    /// <summary>The area header's (0x1d) row: the area holds Breaches, or its population will place some. Every member's header
+    /// must agree with whoever hosts the population, so the Coast, where the introduction depends on the host, always has it.</summary>
+    public (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player)
     {
-        if (player.Instance is not { } instance) return 0;
-        if (instance.ContentState.TryGetValue(PlanKey, out var text)
-            && int.TryParse(text, out int planned)) return planned;
-        var (count, _) = Count(unchecked((uint)AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed)), player.Layout.Id, AreaLevel(player), instance.KeptAreaStats);
-        if (count <= 0 && CoastIntro(player)) count = 1;
-        instance.ContentState[PlanKey] = count.ToString();
-        return count;
+        if (player.Instance is not { } instance || RulesetRow is not { } row || !Eligible(player)) return null;
+        return Of(instance) is { Breaches.Count: > 0 } || player.Layout.Id == CoastAreaId
+            || Count(player, unchecked((uint)AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed))).Count > 0 ? (row, null) : null;
     }
 
-    (int Count, string Roll) PlannedCount(AreaPopulated area)
+    (int Count, string Roll) Count(Player player, uint seed)
     {
-        var player = area.Player;
-        if (player.Instance is { } instance && instance.ContentState.TryGetValue(PlanKey, out var text)
-            && int.TryParse(text, out int planned))
-            return (planned, "the head's plan");
-        return Count(area);
-    }
-
-    (int Count, string Roll) Count(AreaPopulated area)
-    {
-        var player = area.Player;
-        return Count(unchecked((uint)area.Seed), player.Layout.Id, AreaLevel(player), player.Instance?.KeptAreaStats);
-    }
-
-    (int Count, string Roll) Count(uint seed, string layoutId, byte level, IReadOnlyDictionary<uint, int>? keptStats)
-    {
+        string layoutId = player.Layout.Id;
         if (LeagueChances.Current.LeagueOf(LeagueChances.Breach) is { } league && LeagueChances.Forced(league.Id) is int forced)
             return (LeagueChances.Current.Count(layoutId, LeagueChances.Breach, new Random(unchecked((int)(seed ^ RollSalt)))),
                 $"Game_LEAGUE_CHANCES {forced}%");
-        var info = areaInfos.GetOrAdd((layoutId, level), static k =>
+        var info = areaInfos.GetOrAdd((layoutId, AreaLevel(player)), static k =>
         {
             try { return AreaInfo.Load(GamePack.Default.TryRead, k.Area, k.Level); }
             catch (Exception e) when (e is ArgumentException or IOException or KeyNotFoundException) { return null; }
         });
         if (info is null) return (0, "area row not read");
-        var stats = keptStats?.ToDictionary(s => (int)s.Key, s => s.Value) ?? [];
+        var stats = player.Instance.KeptAreaStats?.ToDictionary(s => (int)s.Key, s => s.Value) ?? [];
         return (UnstableBreaches(info with { Stats = stats }, new LevelRandom(unchecked(seed ^ RollSalt), false)), "the area's roll");
     }
 

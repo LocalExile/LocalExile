@@ -144,7 +144,7 @@ public sealed class BreachHive
         if (Of(instance) is not null) return true;
         var layout = player.Layout;
         if (layout.Id is FortressAreaId or BossAreaId or MonasteryAreaId) return false;
-        if (!MapDevices.IsMapArea(layout.Hash) || layout.Walkable is null) return false;
+        if (!MapDevices.IsMapArea(layout.Hash)) return false;
         var level = layout.Level;
         if (level?.Records.Any(r => r.FeatureRow == HiveFeatureRow) == true) return true;
         // Manual fallback when the record is absent: only when the map explicitly forces a ground Hive (not an empty Fortress).
@@ -158,8 +158,8 @@ public sealed class BreachHive
     {
         var player = area.Player;
         if (player.Instance is not { } instance || Of(instance) is not null) return;
-        if (!HasHive(player)) return;
         var layout = player.Layout;
+        if (layout.Walkable is null || !HasHive(player)) return;
 
         var atlas = BreachAtlas.From(player);
         var level = layout.Level;
