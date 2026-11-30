@@ -941,6 +941,22 @@ public static partial class Game
                 && Get(Stat.SkillLifeCostPlusPctFinalWhileOnLowLife) is var lowLifeCost and not 0
                 && CriticalOnLowLife(player, stats))
                 Publish(Stat.LifeCost, LowLifeSkillCost(lifeCost, lowLifeCost));
+            // Whispers of Infinity: the final Mana and Life costs go on the wire as one es_cost, matching admission
+            // (SkillCostLocked), so the client checks and spends Energy Shield instead of Mana or Life.
+            if (Get(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0)
+            {
+                long upfront = (long)Math.Max(0, Get(Stat.ManaCost)) + Math.Max(0, Get(Stat.LifeCost));
+                if (upfront > 0)
+                {
+                    Publish(Stat.EsCost, (int)Math.Min(int.MaxValue, Math.Max(0, Get(Stat.EsCost)) + upfront));
+                    Publish(Stat.ManaCost, 0);
+                    Publish(Stat.LifeCost, 0);
+                }
+            }
+            // Transformer, Reciprocation and Battery Staves grant spend_energy_shield_for_costs_before_mana locally to
+            // socketed skills; network skill stats run no calculator, so publish its public virtual flag for the client.
+            if (own.GetValueOrDefault(Stat.SpendEnergyShieldForCostsBeforeMana) != 0)
+                Publish(Stat.VirtualSpendEnergyShieldForCostsBeforeMana, 1);
             // Bladefall of Trarthus' volley interval: 0 hung the client on its first use (#584).
             if (Get(Stat.BladefallBaseVolleyFrequencyMs) is int volleyMs and > 0)
                 Publish(Stat.BladefallVolleyFrequencyMs, BladefallVolleys.FrequencyMs(volleyMs,
@@ -1497,6 +1513,7 @@ public static partial class Game
             && !CooldownTriggerExecutable(player, gem)
             && !SnipeTriggeredAttackExecutable(player, skillId, gem)
             && !ManaforgedAttackExecutable(player, skillId, gem)
+            && !MaloneyAttackExecutable(player, gem)
             && !EnduranceLossWarcryExecutable(gem)) return "this trigger payload has no server executor";
         if (SkillsFor(player).EffectId(effect) == EnergyBladeEffect)
         {

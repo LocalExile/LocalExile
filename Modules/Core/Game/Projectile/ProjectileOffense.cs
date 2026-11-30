@@ -121,6 +121,8 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public int Effect { get; init; } = -1;
     public ushort SourceSkill { get; init; }
     public Game.LinkedTriggerSource? CriticalTrigger { get; init; }
+    internal Game.WeaponHitTrigger[]? WeaponHitTriggers { get; init; }
+    internal Game.BowKillTrigger? BowKillTrigger { get; init; }
     internal Game.SupportedGem? KineticFluxDriver { get; init; }
     internal Game.SupportedGem? VoidstormDriver { get; init; }
     public long? RampageEpoch { get; init; }

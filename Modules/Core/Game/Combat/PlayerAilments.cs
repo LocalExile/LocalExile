@@ -356,6 +356,19 @@ public static partial class Game
         }
     }
 
+    internal static void CleanseTimeOfNeedElementalAilmentsLocked(Player player, double now)
+    {
+        double previousAction = player.ElementalAilments.ActionFactor(now);
+        var before = player.ElementalAilments.Snapshot(now);
+        player.ElementalAilments.Clear();
+        player.FreezeHeldUntil = double.NegativeInfinity;
+        if (before != default)
+            PlayerAilmentBuffs(player, before, default);
+        RemovePlayerAlternateElementalAilments(player, now);
+        if (previousAction != player.ElementalAilments.ActionFactor(now))
+            player.ApplyMovementSpeed();
+    }
+
     // The bleeding and poisoned buffs on the player (one each, whoever caused them), set when they change.
     public static void IncomingAilmentBuffs(Player player, IncomingDamagingAilments.State before,
         IncomingDamagingAilments.State after, double now)

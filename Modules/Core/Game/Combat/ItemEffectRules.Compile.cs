@@ -18,7 +18,7 @@ sealed partial class ItemEffectRules
             if (row.Do.Count > 1 && !row.Do.All(d => (d.Action, d.Target) == ("charge", "self")))
                 throw new FormatException("only charge rules may have several actions");
             foreach (var d in row.Do)
-                if (!Matches(d.TargetArgs, "{}") || !Matches(d.Value, "{}"))
+                if (!Matches(d.TargetArgs, "{}") || !Matches(d.Value, d.Action == "recover" ? """{"from":"roll"}""" : "{}"))
                     throw new FormatException("unsupported target or value arguments");
             var actors = new List<Actor>();
             foreach (var (eventName, eventArgs) in row.When)
@@ -46,6 +46,22 @@ sealed partial class ItemEffectRules
 
             switch (trigger, action, target)
             {
+                case ("kill", "recover", "self") when Matches(timers, "[]"):
+                    if (JsonNode.Parse(args) is not JsonObject { Count: 1 } recover)
+                        throw new FormatException("expected a recovery pool");
+                    var pool = (string?)recover["pool"] switch
+                    {
+                        "life" => flatLifeOnKill,
+                        "mana" => flatManaOnKill,
+                        "energy shield" => flatEnergyShieldOnKill,
+                        _ => throw new FormatException("unknown recovery pool"),
+                    };
+                    foreach (uint stat in Sources("stat"))
+                    {
+                        if (pool.Contains(stat)) throw new FormatException($"{Stats.Name(stat)} already supplies this recovery pool on kill");
+                        pool.Add(stat);
+                    }
+                    break;
                 case ("kill", "buff", "self") when Matches(args, """{"buff":"onslaught"}"""):
                     var stats = Sources("stat");
                     bool roll = Take("chance", """{"percent":{"from":"roll"}}""");

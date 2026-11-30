@@ -20,13 +20,23 @@ public static partial class Game
     public static bool IsBlasphemySupport(string effect) => effect is "SupportBlasphemy"
         or "SupportAwakenedBlasphemy" or "SupportEldritchBlasphemy" or "SupportBlasphemyPlus";
 
+    // The conversion supports carry remote_mined_by_support. Base reservation is independent of cost modifiers.
+    static SkillCatalog.ReservationCost? ConvertedMineBaseReservation(SkillCatalog skills, SupportedGem gem)
+    {
+        if (gem.Stats.GetValueOrDefault(Stat.RemoteMinedBySupport) == 0) return null;
+        var (mana, manaPercent, life, lifePercent) = skills.BaseResourceCosts(gem.Effect, gem.Level);
+        return mana == 0 && manaPercent == 0 && life == 0 && lifePercent == 0
+            ? null : new(mana, manaPercent * 100, life, lifePercent * 100);
+    }
+
     // Whether the skill's reservation is taken from Life: its own gem, a support or player stat, or Blood Magic.
-    static bool ReservesLifeInstead(Player player, SupportedGem gem, bool curse, Func<uint, int> get) =>
-        SkillsFor(player).LifeReservation(gem.Effect, gem.Level)
+    static bool ReservesLifeInstead(Player player, SupportedGem gem, bool curse, Func<uint, int> get,
+        SkillCatalog.ReservationCost? convertedMineReservation = null) =>
+        SkillsFor(player).LifeReservation(gem.Effect, gem.Level) || convertedMineReservation is { IsLife: true }
         || get(Stat.KeystoneBloodMagic) != 0
         || get(Stat.BaseSkillReserveLifeInsteadOfMana) != 0 || get(Stat.SkillReserveLifeInsteadOfMana) != 0
         || curse && get(Stat.CurseAuraSkillsReserveLife) != 0
-        || Supports.Of(gem.Effect)?.Types.Contains(35) == true && get(Stat.SkillsThatThrowMinesReserveLife) != 0;
+        || get(Stat.SkillsThatThrowMinesReserveLife) != 0 && PlacedKind(gem).Mine;
 
     static bool HasFixedManaReservation(string effect, Func<uint, int> get) =>
         IsHeraldAura(effect) && get(Stat.HeraldManaReservationOverride45Pct) != 0;
@@ -38,18 +48,19 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats)
     {
         var gem = SupportedSkill(player, skill);
-        if (SkillsFor(player).EffectId(gem.Effect) is ManaInfusedStaffEffect or SpellslingerEffect) return (false, 0);
+        var skills = SkillsFor(player);
+        if (skills.EffectId(gem.Effect) is ManaInfusedStaffEffect or SpellslingerEffect) return (false, 0);
         playerStats ??= StatSourceValues(player);
         int Own(uint n) => GolemStat(gem.Stats, n);
         int Get(uint n) => Own(n) + (n is var key
             ? playerStats.GetValueOrDefault(key) : 0);
         bool curse = gem.Supports.Any(s => IsBlasphemySupport(s.Effect.Id));
-        bool life = ReservesLifeInstead(player, gem, curse, Get);
+        bool life = ReservesLifeInstead(player, gem, curse, Get, ConvertedMineBaseReservation(skills, gem));
         string resource = life ? "life" : "mana";
         // Global efficiency is already in Pools. Add skill-local/support and family modifiers only.
         int efficiency = Own(Stat.BaseReservationEfficiencyPlusPct) + Own(Stat.ReservationEfficiencyPlusPct)
             + Own(Stat.Of($"base_{resource}_reservation_efficiency_+%")) + Own(Stat.Of($"{resource}_reservation_efficiency_+%"));
-        string effect = AuraCatalog.Family(SkillsFor(player).EffectId(gem.Effect) ?? "");
+        string effect = AuraCatalog.Family(skills.EffectId(gem.Effect) ?? "");
         string name = ReservationStatName(effect);
         if (!life)
         {

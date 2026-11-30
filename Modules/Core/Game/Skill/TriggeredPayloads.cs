@@ -15,13 +15,16 @@ public static partial class Game
     static bool TriggerBrandSpell(Player player, int effect) => IsBrandSkill(player, effect)
         && BrandFamilyOf(SkillsFor(player).EffectId(effect)) is not BrandFamily.Trigger;
 
+    static bool TriggeredArrowRain(string? effect) => effect != ThunderstormEffect && ArrowRain(effect);
+
     public static bool TriggerPayloadAvailable(Player player, SupportedGem gem)
     {
         if (SkillsFor(player).IsRetaliation(gem.Effect)) return false;
         string? payload = SkillsFor(player).EffectId(gem.Effect);
         if (FocusTriggerSupport(gem) is not null && (CooldownTriggerSelfBuff(payload) || IsRighteousFireEffect(payload)))
             return true;
-        if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or AmbushEffect || TriggerChaosDebuff(payload)) return true;
+        if (payload is CorpseBodyswapEffect or BodyswapSacrificeEffect or AmbushEffect
+            || IsRegularLightningWarp(payload) || TriggerChaosDebuff(payload) || TriggeredArrowRain(payload)) return true;
         if (SpatialSpellEffect(payload)) return SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality).CanHit;
         if (TriggerGuardSpell(player, gem) || TriggerSummonSpell(player, gem)
             || TriggerBrandSpell(player, gem.Effect) || MinionUtility(SkillsFor(player).EffectId(gem.Effect))) return true;
@@ -35,7 +38,7 @@ public static partial class Game
     }
 
     // Prepare without payment or a player action. The caller commits the primary cast's cost before release.
-    static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
+    internal static Action? PrepareTriggeredPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, (int X, int Y)? brandOrigin = null, SpawnedMonster? brandedTarget = null,
         uint triggerTarget = 0)
     {
@@ -59,9 +62,20 @@ public static partial class Game
                         await ActivateRighteousFire(player, id, gem.Effect, gem.Level, gem.Quality, gem.SourceGem?.TypeHash ?? 0);
                 });
         }
+        if (TriggeredArrowRain(SkillsFor(player).EffectId(gem.Effect)))
+        {
+            var critical = CaptureSkillCriticalRoll(player, id);
+            return () =>
+            {
+                if (current()) ReleaseArrowRain(session, id, skill, aim, critical, 0);
+            };
+        }
         if (brandOrigin is null && TryWrapTriggerbotsPayload(player, session, id, aim, current, brandedTarget, triggerTarget, out var botRelease))
             return botRelease;
         uint preferredTarget = triggerTarget != 0 ? triggerTarget : brandedTarget?.ObjectId ?? 0;
+        if (IsRegularLightningWarp(SkillsFor(player).EffectId(gem.Effect)))
+            return () => ScheduleLightningWarp(player, skill, aim, current,
+                CaptureSkillCriticalRoll(player, id), triggered: true);
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
             return PrepareTriggeredAmbush(player, session, gem, id, preferredTarget, aim, current);
         if (SkillsFor(player).EffectId(gem.Effect) == CorpseBodyswapEffect)
@@ -74,6 +88,9 @@ public static partial class Game
         if (TriggerGuardSpell(player, gem))
             return GuardAvailableForTrigger(player, AreaTime(player))
                 ? () => StartTriggeredGuard(player, session, id, AreaTime(player)) : null;
+        if (IsOfferingEffect(SkillsFor(player).EffectId(gem.Effect))
+            && !CanTriggerOfferingLocked(player, gem, aim, preferredTarget, AreaTime(player)))
+            return null;
         if (TriggerSummonSpell(player, gem))
             return () => session.Enqueue(() => ReleaseTriggeredSummon(player, session, id, aim, current));
         if (TimedAreaSpellEffect(SkillsFor(player).EffectId(gem.Effect)))
@@ -143,7 +160,7 @@ public static partial class Game
             using (ProjectileMutation(player, advance: false))
             {
                 if (!current() || !CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
-                CommitTriggeredUtilityLocked(player, id, gem, skill.Gem, effect, aim, AreaTime(player), fromPlacement: false);
+                CommitTriggeredUtilityLocked(player, id, gem, skill.Gem, effect, aim, AreaTime(player), fromPlacement: false, preferredTarget: preferredTarget);
             }
             if (MinionUtility(effect)) await PublishMinionOutcomes(player);
             else await EnemyDebuffsTick(player, AreaTime(player));
@@ -157,13 +174,13 @@ public static partial class Game
     }
 
     static void CommitTriggeredUtilityLocked(Player player, ushort id, SupportedGem gem, uint gemObject,
-        string effect, (int X, int Y) aim, double now, bool fromPlacement, double damageMore = 1)
+        string effect, (int X, int Y) aim, double now, bool fromPlacement, double damageMore = 1, uint preferredTarget = 0)
     {
         if (MinionUtility(effect))
         {
             if (effect is "ConvocationOld" or "Convocation") RecallMinionsLocked(player, gem, now);
-            else if (effect == "SignalPrey") SignalPreyLocked(player, id, gem, aim, 0, now);
-            else StartOfferingLocked(player, id, gem, effect, aim, 0, now, fromPlacement: fromPlacement);
+            else if (effect == "SignalPrey") SignalPreyLocked(player, id, gem, aim, preferredTarget, now);
+            else StartOfferingLocked(player, id, gem, effect, aim, preferredTarget, now, fromPlacement: fromPlacement);
         }
         else if (CurseCatalog.All.TryGetValue(effect, out var curse))
         {

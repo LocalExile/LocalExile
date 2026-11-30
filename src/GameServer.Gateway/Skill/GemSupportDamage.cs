@@ -6,6 +6,7 @@ public static class GemSupportDamage
 {
     static readonly HashSet<uint> Unconditional =
     [
+        Stat.UniqueReplicaTheStampedeTravelSocketedSkillDamagePlusPctFinal,
         Stat.SupportMeleePhysicalDamagePlusPctFinal, Stat.SupportWeaponElementalDamagePlusPctFinal,
         Stat.DelveModAttackDamagePlusPctFinal, Stat.DelveModSpellDamagePlusPctFinal,
         Stat.SupportAreaConcentrateAreaDamagePlusPctFinal, Stat.SupportMultipleProjectileDamagePlusPctFinal,
@@ -38,7 +39,7 @@ public static class GemSupportDamage
         Stat.SupportGemMineDamagePlusPctFinal, Stat.SupportRemoteMine2DamagePlusPctFinal,
         Stat.SupportLocusMineDamagePlusPctFinal, Stat.SupportAdditionalTotemDamagePlusPctFinal,
         Stat.SupportFocusedBallistaTotemDamagePlusPctFinal, Stat.SupportCrabTotemDamagePlusPctFinal,
-        Stat.SupportBrandDamagePlusPctFinal
+        Stat.SupportBrandDamagePlusPctFinal, Stat.UniqueRingSupportEffectDamagePlusPctFinal
     ];
 
     /// <summary>Each matching support modifier applies once to the portion's complete visited-type set.

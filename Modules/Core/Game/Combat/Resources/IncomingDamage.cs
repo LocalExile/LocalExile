@@ -236,7 +236,7 @@ public static partial class Game
         if (ResourceEffectsCurrent(player, state))
             state.Mana.Hit(at, recoupable,
                 Get(Stat.DamageTakenGoesToManaPct) + Get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct),
-                ManaRecoupSeconds(Get));
+                ManaRecoupSeconds(Get), ManaRecoupRate(Get));
         // Petrified Blood sees the life loss after Ward, Energy Shield and Mana: it protects Life, not the other pools.
         // Vaal Immortal Call's "you cannot die" holds that Life at 1 (wiki); the hit and its effects still land.
         int lifeDamage = VaalImmortalCallHitLife(player,
