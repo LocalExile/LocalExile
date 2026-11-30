@@ -497,7 +497,7 @@ public static partial class Game
                         double releasedAt = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
                         var linked = SupportedSkill(player, totem.SkillId);
                         var caster = TotemCasterStats(CharacterPlayerStats(player));
-                        ApplyCurseTargetsLocked(player, totem.SkillId, linked, curse, aim, target.Id, releasedAt, caster);
+                        ApplyCurseTargetsLocked(player, totem.SkillId, linked, curse, aim, target.Id, releasedAt, caster, fromPlacement: true);
                         session.Enqueue(() => EnemyDebuffsTick(player, releasedAt));
                     }
                     else if (effect == TrarthanBargain)

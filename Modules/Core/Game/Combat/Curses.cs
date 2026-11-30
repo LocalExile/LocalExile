@@ -258,22 +258,22 @@ public static partial class Game
         return stats;
     }
 
-    static readonly RuleTable<Player, Dictionary<ushort, double>> ReflectedHexTimes = new();
+    static readonly RuleTable<Player, Dictionary<ushort, (GameArea Area, double At)>> ReflectedHexTimes = new();
 
     static void ReflectSocketedHexLocked(Player player, string effect, ushort row,
         IReadOnlyDictionary<uint, int> curseStats, double now, double seconds, int casterIncreased, double casterMore)
     {
         // One area cast or simultaneous set of hits can apply the same hex to several enemies at this instant.
+        var area = player.Area;
         var times = ReflectedHexTimes.GetValue(player, static _ => new());
-        if (times.TryGetValue(row, out double appliedAt) && appliedAt == now) return;
-        times[row] = now;
+        if (times.TryGetValue(row, out var applied) && ReferenceEquals(applied.Area, area) && applied.At == now) return;
+        times[row] = (area, now);
 
         var recipient = PlayerStatValues(player);
         var stats = PlayerHexStats(effect, curseStats, PlayerHexMultiplier(curseStats, recipient, casterIncreased, casterMore));
         double duration = Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.SelfCurseDurationPlusPct) / 100d);
         if (duration == 0) return;
 
-        var area = player.Area;
         var lifetime = CombatLifetime;
         _ = player.Frames.Run(() => CurrentGameWork && ReferenceEquals(lifetime, CombatLifetime) && ReferenceEquals(area, player.Area)
             ? AddPlayerDebuff(player, row, player.Id, stats, seconds * duration, endsOnDeath: true)
@@ -397,7 +397,7 @@ public static partial class Game
             if (!gem.RequirementsMet) continue;
             if (!curse.Mark && hextouch && source!.Host != 0 && gem.Host == source.Host && gem.Group == source.Group
                 && GolemStat(gem.Stats, Stat.CurseTriggeredByHextouch) != 0)
-                ApplyCurseLocked(player, target, skill.Id, now, false, gem, playerStats);
+                ApplyCurseLocked(player, target, skill.Id, now, false, gem, playerStats, 0, 1, fromPlacement: !ownHit);
             if (curse.Mark && markOnHit
                 && GolemStat(gem.Stats, Stat.TriggerOnAttackHitAgainstRareOrUnique) != 0
                 && now >= player.SkillReadyAt.GetValueOrDefault(gem.Effect))
@@ -457,12 +457,12 @@ public static partial class Game
 
     static void ApplyCurseTargetsLocked(Player player, ushort skill, SupportedGem gem, CurseCatalog.Definition curse,
         (int X, int Y) aim, uint target, double now, IReadOnlyDictionary<uint, int> playerStats,
-        (int X, int Y)? cascadeFrom = null, int extraAreas = 0)
+        (int X, int Y)? cascadeFrom = null, int extraAreas = 0, bool fromPlacement = false)
     {
         if (curse.Mark)
         {
             if (player.Area.Monsters.GetValueOrDefault(target) is { } marked)
-                ApplyCurseLocked(player, marked, skill, now, false, gem, playerStats);
+                ApplyCurseLocked(player, marked, skill, now, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement);
             return;
         }
         if (TryPlaceCursedGroundLocked(player, skill, gem, aim, now, playerStats)) return;
@@ -477,7 +477,7 @@ public static partial class Game
             foreach (var centre in centres)
                 foreach (var (id, monster) in player.Area.MonstersNear(centre, radius))
                     if (Dist(monster.Walk.Position(now), centre) <= radius && applied.Add(id))
-                        ApplyCurseLocked(player, monster, skill, now, false, gem, playerStats, 0, 1, endTrigger: doomBlast);
+                        ApplyCurseLocked(player, monster, skill, now, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement, endTrigger: doomBlast);
             return;
         }
 
@@ -489,7 +489,7 @@ public static partial class Game
             foreach (var centre in centres)
                 if (Dist(position, centre) <= radius)
                 {
-                    ApplyCurseLocked(player, monster, skill, now, false, gem, playerStats, 0, 1, endTrigger: doomBlast);
+                    ApplyCurseLocked(player, monster, skill, now, false, gem, playerStats, 0, 1, fromPlacement: fromPlacement, endTrigger: doomBlast);
                     break;
                 }
         }
