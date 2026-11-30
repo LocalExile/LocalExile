@@ -866,8 +866,7 @@ public static partial class MapHarbinger
             {
                 if (!state.Holders.TryGetValue(eid, out var holder))
                     state.Holders[eid] = holder = new object();
-                await HoldPlayerDebuff(member, holder, buffRow, srcId,
-                    eid == "AvatarEnfeebleAura" ? ScaleEnfeeble(member, es) : es);
+                await HoldPlayerDebuff(member, holder, buffRow, srcId, es);
             }
         }
     }
@@ -878,22 +877,6 @@ public static partial class MapHarbinger
         var stats = CharacterPlayerStats(player);
         return PlayerCurseImmunityAt(player, AreaTime(player), stats.GetValueOrDefault)
             || stats.GetValueOrDefault(Stat.Hexproof) != 0;
-    }
-
-    static IReadOnlyDictionary<uint, int> ScaleEnfeeble(Player player, IReadOnlyDictionary<uint, int> stats)
-    {
-        var recipient = CharacterPlayerStats(player);
-        double factor = Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct) / 100d)
-            * Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal) / 100d);
-        if (factor == 1) return stats;
-        var scaled = new Dictionary<uint, int>(stats)
-        {
-            [Stat.AccuracyRatingPlusPct] = (int)Math.Clamp(stats.GetValueOrDefault(Stat.AccuracyRatingPlusPct) * factor,
-                int.MinValue, int.MaxValue),
-            [Stat.EnfeebleDamagePlusPctFinal] = (int)Math.Clamp(stats.GetValueOrDefault(Stat.EnfeebleDamagePlusPctFinal) * factor,
-                int.MinValue, int.MaxValue),
-        };
-        return scaled;
     }
 
     static void CollectCurseEmitters(Player player, byte level, double now, uint actorId,
