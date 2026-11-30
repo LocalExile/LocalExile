@@ -108,14 +108,24 @@ public static partial class Game
     /// <summary>The default melee attack's bleed, from the rows <see cref="DefaultAttackIgnite"/> reads.</summary>
     public static MonsterIgnites.Settings DefaultAttackBleed(Player player, IReadOnlyDictionary<uint, int> playerStats,
         SkillCatalog.Unarmed? weapon = null, long additionalIncreased = 0, DamageConversion? conversion = null,
-        int? accuracy = null)
+        int? accuracy = null, TargetStateEffects targetEffects = default)
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         var sourceWeapon = weapon ?? WeaponFor(player);
-        return BleedSettings(AilmentPanelStats.Compute(new("main_hand", Spell: false, Melee: true) { WeaponStats = sourceWeapon.LocalSources },
+        var raw = targetEffects.AddBaseTo(
             SupportedAttackDamage.Raw(sourceWeapon, Get, new(accuracy ?? PlayerAccuracy(player, playerStats)), melee: true),
-            conversion ?? SupportedAttackDamage.WithWeaponGains(DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get),
-            Get, additionalIncreased),
+            1.0);
+        var damageConversion = targetEffects.ApplyConversionGain(conversion ?? SupportedAttackDamage.WithWeaponGains(
+            DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get));
+        return BleedSettings(AilmentPanelStats.Compute(new("main_hand", Spell: false, Melee: true)
+            {
+                WeaponStats = sourceWeapon.LocalSources,
+                TargetIncreases = targetEffects.AilmentIncreases,
+                BleedIncreased = targetEffects.BleedIncreased,
+                BleedMorePct = targetEffects.BleedMorePct,
+                BleedDotMultiplierPlus = targetEffects.BleedDotMultiplierPlus,
+            },
+            raw, damageConversion, Get, additionalIncreased),
             "main_hand", Get, sourceWeapon.LocalSources, melee: true, bow: false, player: player);
     }
 
@@ -132,7 +142,9 @@ public static partial class Game
         BleedOnHitLocked(player, id, target, settings, critical, now, reflect, playerOwned: true);
 
     static List<byte[]>? BleedOnHitLocked(Player player, uint id, SpawnedMonster target,
-        MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned)
+        MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
+        IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool? cursedBeforeHit = null)
     {
         if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
@@ -143,8 +155,19 @@ public static partial class Game
             target.Bleeds.Aggravate();
         if (settings.Seconds <= 0 || settings.OnlyFromCrit && !critical
             || (critical ? settings.CriticalMax : settings.Max) <= 0) return null;
+        long extraChance = 0;
+        if (playerOwned && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now))))
+        {
+            var stats = playerStats ?? StatSourceValues(player);
+            if (stats.GetValueOrDefault(Stat.AttacksCauseBleedingVsCursedEnemies) != 0
+                || (skillStats?.GetValueOrDefault(Stat.AttacksCauseBleedingVsCursedEnemies) ?? 0) != 0)
+                extraChance = 100;
+            else
+                extraChance = 25L * ((long)stats.GetValueOrDefault(Stat.AttacksChanceToBleed25PctVsCursedEnemies)
+                    + (skillStats?.GetValueOrDefault(Stat.AttacksChanceToBleed25PctVsCursedEnemies) ?? 0));
+        }
         int chance = ActorScale.Saturate((long)(critical ? settings.CriticalChance : settings.Chance)
-            + target.Effects[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
+            + extraChance + target.Effects[Stat.ReceiveBleedingChancePctWhenHitByAttack]);
         if (!RandomRolls.Chance(chance, 100, player.IgniteRandom)) return null;
         var e = target.Mods.Effects;
         if (!target.Bleeds.TryApply(settings with { Chance = 100 }, critical, now, e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct],
@@ -174,9 +197,9 @@ public static partial class Game
         }
         if (reflect)
         {
-            var playerStats = CharacterPlayerStats(player);
+            var victimStats = playerStats ?? CharacterPlayerStats(player);
             player.IncomingAilments.ApplyBleed(now, perSecond, settings.Seconds, reflected: true,
-                victim: name => name is var key ? playerStats.GetValueOrDefault(key) : 0);
+                victim: name => name is var key ? victimStats.GetValueOrDefault(key) : 0);
         }
         ShowDotBuffLocked(player, id, target.Bleeds, row, now);
         return PresentRupturesLocked(player, id, target, now);
@@ -208,8 +231,11 @@ public static partial class Game
         BleedOnHitLocked(session, id, target, settings, critical, now, reflect, playerOwned: true);
 
     static void BleedOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
-        MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned) =>
-        QueueDotBuff(session, BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned),
+        MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
+        IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool? cursedBeforeHit = null) =>
+        QueueDotBuff(session, BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned,
+            playerStats, skillStats, cursedBeforeHit),
             BleedingLog(id, target, critical, now));
 
     /// <summary>A bleeding monster's mitigation: its physical damage over time taken (resistance, damage taken, Pride;

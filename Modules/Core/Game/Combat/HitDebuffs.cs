@@ -176,12 +176,15 @@ public static partial class Game
         int critGuaranteed = (weapon?.GetValueOrDefault(Stat.CauseMaimOnCriticalStrikeAttack) ?? 0)
             | (otherWeapon?.GetValueOrDefault(Stat.CauseMaimOnCriticalStrikeAttack) ?? 0);
         int chillMs = (offHand ? weapon : otherWeapon)?.GetValueOrDefault(Stat.LocalChillOnHitMsIfInOffHand) ?? 0;
-        if (guaranteed == 0 && chance == 0 && critGuaranteed == 0 && chillMs <= 0) return skill;
+        int witherPoisonMin = Math.Max(weapon?.GetValueOrDefault(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) ?? 0,
+            otherWeapon?.GetValueOrDefault(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) ?? 0);
+        if (guaranteed == 0 && chance == 0 && critGuaranteed == 0 && chillMs <= 0 && witherPoisonMin <= 0) return skill;
         Dictionary<uint, int> hit = skill is null ? new() : new(skill);
         if (guaranteed != 0) hit[Stat.LocalMaimOnHit] = guaranteed;
         if (chance != 0) hit[Stat.LocalMaimOnHitPct] = chance;
         if (critGuaranteed != 0) hit[Stat.CauseMaimOnCriticalStrikeAttack] = critGuaranteed;
         if (chillMs > 0) hit[Stat.LocalChillOnHitMsIfInOffHand] = chillMs;
+        if (witherPoisonMin > 0) hit[Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons] = witherPoisonMin;
         return hit;
     }
 
@@ -203,6 +206,17 @@ public static partial class Game
         bool fullLife = targetWasFullLife || ConsumeFullLifeHitMark(m, now);
         if (fullLife && get(Stat.PermanentlyIntimidateEnemiesYouHitOnFullLife) != 0)
             ApplyIntimidateLocked(m, now, double.PositiveInfinity, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
+        if (fullLife && get(Stat.CrushOnHitMsVsFullLifeEnemies) is > 0 and var crushMs)
+        {
+            m.CrushedUntil = Math.Max(m.CrushedUntil, now + crushMs / 1000.0);
+            m.PresentationChanged?.Invoke();
+        }
+        if (m.Rarity is (GameServer.Core.Protocol.Instance.MonsterRarity.Rare or GameServer.Core.Protocol.Instance.MonsterRarity.Unique)
+            && RandomRolls.Chance(get(Stat.ApplyCoveredInAshToAttackerOnHitPctVsRareOrUniqueEnemy), 100, random))
+        {
+            m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + 10.0);
+            m.PresentationChanged?.Invoke();
+        }
         var (intimidate, unnerve) = HitDebuffRolls(get, spell, critical, random);
         if (intimidate)
             ApplyIntimidateLocked(m, now, now + HitDebuffSeconds, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct));
@@ -211,7 +225,8 @@ public static partial class Game
             { m.CrushedUntil = Math.Max(m.CrushedUntil, now + CrushSeconds); m.PresentationChanged?.Invoke(); }
         int maim = !spell && (get(Stat.LocalMaimOnHit) != 0 || critical && get(Stat.CauseMaimOnCriticalStrikeAttack) != 0) ? 100
             : ActorScale.Saturate((long)get(Stat.MaimOnHitPct)
-                + (spell ? 0 : (long)get(Stat.LocalMaimOnHitPct) + (critical ? get(Stat.MaimOnCritPctWithAttacks) : 0)));
+                + (spell ? 0 : (long)get(Stat.LocalMaimOnHitPct) + (critical ? get(Stat.MaimOnCritPctWithAttacks) : 0)
+                    + (m.Poisons.Stacks(now) > 0 ? get(Stat.MaimOnHitPctVsPoisonedEnemies) : 0)));
         TryApplyMaimLocked(m, maim, Math.Max(0, get(Stat.SupportMaimedEnemiesPhysicalDamageTakenPlusPct)),
             now, random, get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct));
         if (spell && RandomRolls.Chance(get(Stat.SpellsChanceToHinderOnHitPct), 100, random))
@@ -502,9 +517,13 @@ public static partial class Game
     public static void WitherOnHitLocked(SpawnedMonster m, Func<uint, int> get, double now, Random random, uint? source)
     {
         if (m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
+        if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
         double seconds = WitherRoll(get, random);
         if (get(Stat.WitheredOnHitFor2SecondsIfEnemyHas5OrLessWitheredChancePct) is > 0 and var chance
             && ReadWithered(m, now).Count <= 5 && RandomRolls.Chance(chance, 100, random))
+            seconds = Math.Max(seconds, WitherDurationSeconds(2, get));
+        if (get(Stat.LocalWitherOnHitVsEnemiesWithXOrHigherPoisons) is > 0 and var poisonMin
+            && m.Poisons.Stacks(now) >= poisonMin)
             seconds = Math.Max(seconds, WitherDurationSeconds(2, get));
         if (seconds > 0) ApplyWitherStacksLocked(m, 1, seconds, get, now, source, random);
     }
@@ -541,6 +560,7 @@ public static partial class Game
         uint? source, Random? random)
     {
         if (stacks <= 0 || seconds <= 0 || m.Mods.Effects[Stat.ImmuneToWither] > 0) return;
+        if (get(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) != 0 && m.MaxLife > 0 && m.Life < m.MaxLife) return;
         seconds *= Math.Max(0, 1 + m.Effects[Stat.SelfWitherDurationPlusPct] / 100d);
         if (seconds <= 0) return;
         double pct = WitheredPct * Math.Max(0, 1 + get(Stat.WitheredEffectPlusPct) / 100.0);

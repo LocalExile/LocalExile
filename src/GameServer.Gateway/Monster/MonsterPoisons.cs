@@ -118,7 +118,13 @@ public sealed class MonsterPoisons
 
     public double Until => active.Count == 0 ? 0 : active.Max(p => p.Until);
 
-    public int Stacks(double now) => active.Count(p => p.From <= now && now < p.Until);
+    public int Stacks(double now)
+    {
+        int count = 0;
+        foreach (var p in active)
+            if (p.From <= now && now < p.Until) count++;
+        return count;
+    }
 
     public double TotalDps(double now) =>
         active.Where(p => p.From <= now && now < p.Until).Sum(p => p.DamagePerSecond);

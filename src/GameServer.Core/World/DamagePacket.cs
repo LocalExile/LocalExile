@@ -117,10 +117,45 @@ public sealed class DamagePacket
 
     public DamageRange this[DamageType type] => _ranges[Index(type)];
 
-    public double MinTotal => _ranges.Sum(r => r.Min);
-    public double MaxTotal => _ranges.Sum(r => r.Max);
-    public double AverageTotal => _ranges.Sum(r => r.Average);
-    public bool IsZero => _ranges.All(r => r.IsZero);
+    public double MinTotal
+    {
+        get
+        {
+            double sum = 0;
+            for (int i = 0; i < _ranges.Length; i++) sum += _ranges[i].Min;
+            return sum;
+        }
+    }
+
+    public double MaxTotal
+    {
+        get
+        {
+            double sum = 0;
+            for (int i = 0; i < _ranges.Length; i++) sum += _ranges[i].Max;
+            return sum;
+        }
+    }
+
+    public double AverageTotal
+    {
+        get
+        {
+            double sum = 0;
+            for (int i = 0; i < _ranges.Length; i++) sum += _ranges[i].Average;
+            return sum;
+        }
+    }
+
+    public bool IsZero
+    {
+        get
+        {
+            for (int i = 0; i < _ranges.Length; i++)
+                if (!_ranges[i].IsZero) return false;
+            return true;
+        }
+    }
 
     /// <summary>The non-zero components, in the game's conversion order.</summary>
     public IEnumerable<(DamageType Type, DamageRange Range)> Components
@@ -324,6 +359,15 @@ public sealed class DamageConversion
         _skill[(int)from, (int)to] + _global[(int)from, (int)to];
 
     public int GainPercent(DamageType from, DamageType to) => _gain[(int)from, (int)to];
+
+    public DamageConversion Clone()
+    {
+        var copy = new DamageConversion();
+        Array.Copy(_global, copy._global, _global.Length);
+        Array.Copy(_skill, copy._skill, _skill.Length);
+        Array.Copy(_gain, copy._gain, _gain.Length);
+        return copy;
+    }
 
     // Shared coefficient calculation only. Apply retains its original quantity accumulation and floating order.
     double[] NormalizedConversions(int from, out double kept)

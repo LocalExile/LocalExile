@@ -260,14 +260,21 @@ public static partial class Game
     /// main-hand rows from the weapon's raw packet and the character's conversion.</summary>
     public static MonsterIgnites.Settings DefaultAttackIgnite(Player player, IReadOnlyDictionary<uint, int> playerStats,
         SkillCatalog.Unarmed? weapon = null, long additionalIncreased = 0, DamageConversion? conversion = null,
-        int? accuracy = null)
+        int? accuracy = null, TargetStateEffects targetEffects = default)
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         var sourceWeapon = weapon ?? WeaponFor(player);
-        var context = new AilmentPanelStats.Context("main_hand", Spell: false, Melee: true) { WeaponStats = sourceWeapon.LocalSources };
-        var raw = SupportedAttackDamage.Raw(sourceWeapon, Get, new(accuracy ?? PlayerAccuracy(player, playerStats)), melee: true);
-        var damageConversion = conversion ?? SupportedAttackDamage.WithWeaponGains(
-            DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get);
+        var context = new AilmentPanelStats.Context("main_hand", Spell: false, Melee: true)
+        {
+            WeaponStats = sourceWeapon.LocalSources,
+            TargetIncreases = targetEffects.AilmentIncreases,
+            IgniteIncreased = targetEffects.IgniteIncreased,
+        };
+        var raw = targetEffects.AddBaseTo(
+            SupportedAttackDamage.Raw(sourceWeapon, Get, new(accuracy ?? PlayerAccuracy(player, playerStats)), melee: true),
+            1.0);
+        var damageConversion = targetEffects.ApplyConversionGain(conversion ?? SupportedAttackDamage.WithWeaponGains(
+            DamageStats.Conversion(playerStats, Stats, attack: true), sourceWeapon, Get));
         var rows = AilmentPanelStats.Compute(context, raw, damageConversion, Get, additionalIncreased);
         return WithIgniteSpread(IgniteWithTargetCondition(rows, context, raw, damageConversion, Get, Get, additionalIncreased, player: player),
             playerStats, null, spell: false, "main_hand");
@@ -287,12 +294,22 @@ public static partial class Game
 
     static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
-        out double igniteDps, bool playerIgnite = true, bool ownIgnite = true)
+        out double igniteDps, bool playerIgnite = true, bool ownIgnite = true,
+        IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool? cursedBeforeHit = null)
     {
         igniteDps = 0;
         if (target.Invulnerable) return null;
         if (settings.ChilledTarget is { } chilled && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
             settings = settings.WithRanges(chilled);
+        if (playerIgnite && (cursedBeforeHit ?? (target.HasCurses && target.Curses.HasActive(now))))
+        {
+            var stats = playerStats ?? StatSourceValues(player);
+            long extraChance = (long)stats.GetValueOrDefault(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies)
+                + (skillStats?.GetValueOrDefault(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies) ?? 0);
+            if (extraChance != 0)
+                settings = settings with { Chance = ActorScale.Saturate((long)settings.Chance + extraChance) };
+        }
         var e = target.Mods.Effects;
         settings = settings with
         {
@@ -372,11 +389,13 @@ public static partial class Game
 
     static void IgniteOnHitLocked(ProjectileSession session, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
-        bool playerIgnite, bool ownIgnite)
+        bool playerIgnite, bool ownIgnite,
+        IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
+        bool? cursedBeforeHit = null)
     {
         // The log is built only for a hit that ignited: formatting it for every hit of an explosion was its own cost.
         if (IgniteOnHitLocked(session.Player, id, target, settings, critical, now, attackGains, out _,
-            playerIgnite, ownIgnite) is { Count: > 0 } packets)
+            playerIgnite, ownIgnite, playerStats, skillStats, cursedBeforeHit) is { Count: > 0 } packets)
             QueueDotBuff(session, packets, IgnitedLog(id, target, critical, now));
     }
 
