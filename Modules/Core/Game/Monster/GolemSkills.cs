@@ -266,7 +266,7 @@ public static partial class Game
             values[Stat.AttackSpeedPlusPct] = values.GetValueOrDefault(Stat.AttackSpeedPlusPct) + 4 * frenzy;
             values[Stat.CastSpeedPlusPct] = values.GetValueOrDefault(Stat.CastSpeedPlusPct) + 4 * frenzy;
             values[Stat.CriticalStrikeChancePlusPct] = values.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct)
-                + 50 * charges.Held(ChargeType.Power);
+                + MinionPowerChargeCritIncrease * charges.Held(ChargeType.Power);
             int endurance = charges.Held(ChargeType.Endurance);
             values[Stat.BaseAdditionalPhysicalDamageReductionPct] = values.GetValueOrDefault(Stat.BaseAdditionalPhysicalDamageReductionPct)
                 + 4 * endurance;

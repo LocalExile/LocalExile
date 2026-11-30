@@ -127,11 +127,13 @@ public static partial class Game
         if (supported is not null && beast is not null)
         {
             ailmentFactor = MeatShieldDamage(player, beast.Own, t, now);
+            int powerCharges = BeastPowerChargeCount(player, id, m, now);
             double conditional = ConditionalSupportMore(beast.Own, attack: !a.Spell,
                 chilled: t.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
                 lowLife: FlaskRecovery.LowLife(t.Life, t.MaxLife), fullLife: m.Life >= m.MaxLife, lifetap: false,
-                poisonStacks: t.Poisons.Stacks(now), powerCharges: 0, enduranceCharges: 0);
+                poisonStacks: t.Poisons.Stacks(now), powerCharges: powerCharges, enduranceCharges: 0);
             critical = GolemCriticalStrike(supported, m.Mods, random.Next(10_000),
+                additionalIncrease: MinionPowerChargeCritIncrease * powerCharges,
                 additionalChance: t.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(t, now));
             double crit = critical && !t.Effects.NoExtraCriticalDamage ? 1.3
                 + (effects[Stat.BaseCriticalStrikeMultiplierPlus] + effects[Stat.Of("critical_strike_multiplier_+")]
