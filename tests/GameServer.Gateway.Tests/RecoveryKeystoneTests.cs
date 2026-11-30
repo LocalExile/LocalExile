@@ -34,6 +34,16 @@ public sealed class RecoveryKeystoneTests
         Assert.Equal(100, leech.Resources[0].MaximumPerSecond, 6);
         Assert.Equal(120, leech.Resources[1].MaximumPerSecond, 6);
 
+        // Reservation only raises the per-instance limit when another complete five percent is paid.
+        int WithBloodseeker(uint key) => key == Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved ? 5 : Get(key);
+        var belowThreshold = LeechLimits.Resolve(WithBloodseeker, 1000, 600, 300, reservedLife: 49).Resources[0];
+        var atThreshold = LeechLimits.Resolve(WithBloodseeker, 1000, 600, 300, reservedLife: 50).Resources[0];
+        Assert.Equal(100, belowThreshold.MaximumPerInstance, 6);
+        Assert.Equal(105, atThreshold.MaximumPerInstance, 6);
+        Assert.Equal(belowThreshold.MaximumPerSecond, atThreshold.MaximumPerSecond, 6);
+        var panel = LeechLimits.Compute(WithBloodseeker, 1000, 600, 300, reservedLife: 50);
+        Assert.Contains((Stat.VirtualMaximumLifeLeechAmountPerLeechPermyriadMaxLife, 1050), panel);
+
         // Zealot's Oath converts Life Regeneration to Energy Shield without Eternal Youth halving it.
         zealotsOath = true;
         var oathValues = Game.CachedPlayerStats(player, out double oathRegen);

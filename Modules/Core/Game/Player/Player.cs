@@ -424,7 +424,11 @@ public static partial class Game
         int itemPercent = player.QualifiedItemLifeReservationPercent;
         var value = LifeReservation.Of(player.Pools, itemPercent,
             player.Auras.Values, AdditionalLifeReservation(player));
-        player.PlayerLifeCap = value.Unreserved;
+        if (player.PlayerLifeCap != value.Unreserved)
+        {
+            player.PlayerLifeCap = value.Unreserved;
+            ReservedLifeLimitsChanged(player);
+        }
         // Authoritative resource paths reconcile the usable cap under the combat lock.
         player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, value);
         return value;

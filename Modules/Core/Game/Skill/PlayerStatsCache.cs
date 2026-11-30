@@ -474,6 +474,15 @@ public static partial class Game
         if (FrameStatsOf.TryGetValue(player, out var frame) && frame.Graph is { } graph) graph.MarkRule((int)step);
     }
 
+    static void ReservedLifeLimitsChanged(Player player)
+    {
+        if (!FrameStatsOf.TryGetValue(player, out var frame) || frame.Graph is not { } graph
+            || graph.Values.GetValueOrDefault(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved) == 0) return;
+        graph.MarkRule((int)PlayerStatStep.TailPanels);
+        // Combat keeps fractions even when the rounded panel result is unchanged.
+        frame.Updated = true;
+    }
+
     internal static int PlayerStatStepRuns(Player player, PlayerStatStep step) =>
         FrameStatsOf.TryGetValue(player, out var frame) ? frame.StepRuns[(int)step] : 0;
 
