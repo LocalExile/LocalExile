@@ -716,15 +716,15 @@ public static class SacredGrove
             }
         }
         // MonsterSeed.ot: hatched 1 is the infusion (the crop started), 2 the hatch itself, which ends the infusion effect
-        // and plays the colour's hatch effect; then remove hatched seed objects and collision blockers.
+        // and plays the colour's hatch effect; then remove hatched seed objects after a brief delay so the hatch animation plays.
         await SetStates(player, grove, crop.SeedObjects.Select(id => (id, "hatched", 2)));
-        await RemoveSeedObjects(player, grove, crop.SeedObjects);
+        RemoveSeedObjects(player, grove, crop.SeedObjects);
         Keep(player, grove);
         Console.WriteLine($"[harvest] site {crop.Site}.{crop.Slot}: {spawned} monsters hatched"
             + (unsupported > 0 ? $", {unsupported} seeds of unsupported varieties" : ""));
     }
 
-    static async Task RemoveSeedObjects(Player player, Grove grove, IEnumerable<uint> ids)
+    static void RemoveSeedObjects(Player player, Grove grove, IEnumerable<uint> ids)
     {
         var list = ids.ToList();
         if (list.Count == 0) return;
@@ -738,13 +738,15 @@ public static class SacredGrove
                 member.RemoveBlocker(id);
                 if (shown.Remove(id)) toRemove.Add(id);
             }
-            // Together: a lockstep client's removal is written at the frame end, so one after another they would hold
-            // area.Gate for a frame per seed object.
             if (toRemove.Count > 0)
             {
                 var previousView = Program.ViewOf.Value;
                 Program.ViewOf.Value = member;
-                try { await Task.WhenAll(toRemove.Select(id => SendWorldRemoval(member, id, null))); }
+                try
+                {
+                    foreach (uint id in toRemove)
+                        RemoveAfterDelay(member, id, 0.6, $"0x02bd remove hatched Harvest seed 0x{id:x}");
+                }
                 finally { Program.ViewOf.Value = previousView; }
             }
         }

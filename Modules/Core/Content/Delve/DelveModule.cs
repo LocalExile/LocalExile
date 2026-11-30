@@ -108,6 +108,8 @@ public sealed partial class DelveModule : IModule
         return global::Game.ResolveReturnWorldArea(player, recent, saved);
     }
 
+    const string GeneratorWindowOwner = "delve-generator";
+
     async Task VisitMineEncampment(Player player, string why)
     {
         if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
@@ -118,7 +120,8 @@ public sealed partial class DelveModule : IModule
         }
         if (player.Layout.Hash == Hub) return;
         RememberReturnArea(player, player.Layout.Hash, player.InstanceNumber);
-        await ChangeArea(player, new PendingTransfer(Hub, 0, false, AtWaypoint: true), why);
+        await ChangeArea(player, new PendingTransfer(Hub, 0, false, AtWaypoint: true)
+            { TransitionType = InstanceTransfer.TransitionWaypoint }, why);
     }
 
     /// <summary>The account's equipment, in the league.</summary>
@@ -182,6 +185,7 @@ public sealed partial class DelveModule : IModule
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, why) =>
         {
             if (why == "disconnected") _lastWorldArea.TryRemove(CharacterName(player), out _);
+            if (_states.TryGetValue(PlayerOf(player), out var st)) st.GeneratorOpen = false;
             return Task.CompletedTask;
         });
         GameEvents.AreaHeader.Add(module.Manifest.Id, player =>
@@ -265,6 +269,9 @@ public sealed partial class DelveModule : IModule
                 if (await world.WalkUpTo(GeneratorAt.X, GeneratorAt.Y, ObjectReach, at))
                 {
                     state.GeneratorOpen = true;
+                    player.BenchOpen = false;
+                    player.ModuleWindow = GeneratorWindowOwner;
+                    player.ModuleWindowAnchor = (GeneratorWindowOwner, GeneratorAt.X, GeneratorAt.Y);
                     await PlayerOf(player).Send(DelveData(world), "Voltaxic Generator resources");
                     await PlayerOf(player).Send(InstanceWaypoints.OpenUi(InstanceDelve.UpgradesUi, 1), "Open Delve equipment upgrades");
                 }
@@ -312,7 +319,8 @@ public sealed partial class DelveModule : IModule
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0186 Delve return to world 0x{dest:x4}" +
                 (instance != 0 ? $" instance {instance}" : ""));
             await ChangeArea(player,
-                new PendingTransfer(dest, instance, false, AtWaypoint: atWaypoint, AtSpawn: !atWaypoint), "Delve return to world");
+                new PendingTransfer(dest, instance, false, AtWaypoint: atWaypoint, AtSpawn: !atWaypoint)
+                    { TransitionType = InstanceTransfer.TransitionWaypoint }, "Delve return to world");
             return true;
         });
         GameEvents.Packet(InstanceDelve.RouteId).Add(module.Manifest.Id, async (player, bytes) =>
@@ -414,16 +422,17 @@ public sealed partial class DelveModule : IModule
     {
         var world = WorldOf(player);
         if (!_states.TryGetValue(player, out var state) || !world.PlayerReady || world.AreaHash != Hub || !state.GeneratorOpen || state.Generator == 0) return;
-        if (!PlayerWalk.InWalkUpRange(player.Position, GeneratorAt, ObjectReach))
+        if (world.OpenWindowOwner != GeneratorWindowOwner || !PlayerWalk.InWalkUpRange(player.Position, GeneratorAt, ObjectReach))
         {
             state.GeneratorOpen = false;
             return;
         }
         bool changed = false;
+        int upgradeType = -1;
         if (id == InstanceDelve.UpgradeId)
         {
-            int type = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(2));
-            changed = ChangeEquipment(world.AccountData, p => DelveEquipment.UpgradeEquipment(p, type));
+            upgradeType = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(2));
+            changed = ChangeEquipment(world.AccountData, p => DelveEquipment.UpgradeEquipment(p, upgradeType));
         }
         else if (id == InstanceDelve.PurchaseId && bytes[2] <= 1)
             changed = ChangeEquipment(world.AccountData, p => DelveEquipment.Purchase(p, bytes[2] != 0, bytes[3]));
@@ -433,6 +442,8 @@ public sealed partial class DelveModule : IModule
             var equipment = Equipment(world.AccountData);
             await player.Send(InstanceDelve.AzuriteChanged(equipment.Azurite), $"0x0227 Delve azurite: {equipment.Azurite}");
             await world.RefreshStats();
+            if (id == InstanceDelve.UpgradeId && upgradeType == 0)
+                await RefreshGauge(player, world);
             if (id == InstanceDelve.PurchaseId)
             {
                 var p = PlayerOf(player);
@@ -492,6 +503,7 @@ public sealed partial class DelveModule : IModule
 
     async Task OpenChart(IModuleContext module, IPlayer player)
     {
+        if (_states.TryGetValue(player, out var st)) st.GeneratorOpen = false;
         await PublishChart(module, player);
         await player.Send(InstanceWaypoints.OpenUi(InstanceNpcs.DelveMapUi, 1), "Open Delve chart at saved checkpoint");
     }

@@ -328,7 +328,8 @@ public static class BlightChests
     public static async Task<bool> UseChest(Player player, Run run, InstanceTransfer.UseSkillOnObject use, double requestedAt,
         Func<Player, Func<Player, Task>, Task> shared,
         Func<Player, IReadOnlyList<Player>> membersOf,
-        Action<Player, Run> save)
+        Action<Player, Run> save,
+        Func<Player, Defence, Task>? onChestOpened = null)
     {
         Defence? owner = null;
         BlightChestState? chest = null;
@@ -383,9 +384,17 @@ public static class BlightChests
                 owner.Chests[nextState.Id] = nextState;
             }
             foreach (var member in membersOf(player)) member.RemoveBlocker(oldId);
+            if (info?.Components.Contains("Animated") == true)
+            {
+                await shared(player, member => SendWorldRecord(member, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1f),
+                    $"0x01b2 Blight chest 0x{oldId:x} open clip"));
+                await AreaDelay(player, 0.25);
+            }
             await shared(player, member => SendWorldRemoval(member, oldId, $"Blight chest 0x{oldId:x} opened{(reopened ? " (re-closed by Bounty/Epidemiology)" : "")}"));
             await ShowChest(player, nextState, shared, membersOf);
             await DropChestLoot(player, owner, nextState);
+            if (!reopened && onChestOpened is not null)
+                await onChestOpened(player, owner);
             save(player, run);
         }
         finally
