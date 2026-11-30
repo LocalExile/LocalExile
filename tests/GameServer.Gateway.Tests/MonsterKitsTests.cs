@@ -126,6 +126,37 @@ public sealed class MonsterKitsTests
             Assert.DoesNotContain(MonsterKits.TemplateFor(player, caster, 60).BaseKit, k => k.Effect == fireball);
         Assert.False(MonsterKitHooks.HasEffectFilters);
         Assert.Contains(MonsterKits.TemplateFor(player, caster, 60).BaseKit, k => k.Effect == fireball);
+
+        // 8. Delirium bosses (Kosis & Omniphobia) exclude unbound Animation=None triggered/beam/explosion payloads.
+        var kosis = Variety("Metadata/Monsters/LeagueAffliction/AfflictionDemonBossFinal");
+        var kosisKit = BossKits.Kit(player, kosis, 80, Game.MavenNucleus.CombatEffect(catalog, kosis), unique: true);
+        foreach (string leaked in new[]
+        {
+            "AfflictionDemonSlashLeftTriggered", "AfflictionDemonSlashRightTriggered",
+            "AfflictionDemonTeleportAttackTriggeredCone", "AfflictionDemonTeleportAttackTriggeredCone2",
+            "AfflictionDemonLeftLightningBeam", "AfflictionDemonRightLightningBeam",
+            "AfflictionDemonLightningVolatileExplosion",
+        })
+            Assert.DoesNotContain(kosisKit, k => catalog.EffectId(k.Effect) == leaked);
+
+        var omni = Variety("Metadata/Monsters/LeagueAffliction/AfflictionDemonBossPhysical");
+        var omniKit = BossKits.Kit(player, omni, 80, Game.MavenNucleus.CombatEffect(catalog, omni), unique: true);
+        Assert.DoesNotContain(omniKit, k => catalog.EffectId(k.Effect) == "AfflictionPhysBossGeometryAttackLeapSlam1");
+
+        // 9. Obstructed boss travel does not lock BusyUntil.
+        using var travelFixture = new MinionUtilityTests.Fixture();
+        var tp = travelFixture.Player;
+        tp.Walk.Teleport(50, 20, 10.0);
+        tp.Barrier = new HashSet<(int X, int Y)> { (35, 20) };
+        var tm = new SpawnedMonster("Omniphobia", new PlayerWalk(20, 20, 20, (_, _) => true), aggroRange: 80, stopRange: 6, maxLife: 1000)
+        {
+            BusyUntil = 0,
+        };
+        tp.Area.Monsters.Add(0x5010, tm);
+        var travelUse = new MonsterSkillUse(MonsterSkillShape.Travel, 0, 2.27, new Dictionary<uint, int>());
+        var travelAttack = new MonsterAttack(0x4005, 2.27, 80, DamagePacket.Empty) { Use = travelUse };
+        await MonsterSkills.Play(tp, 0x5010, tm, 1, travelAttack, travelUse);
+        Assert.Equal(0, tm.BusyUntil);
     }
 
     /// <summary>The skill ids of the triggered S→C 0x1ce actions (flag 0x80) for <paramref name="objectId"/> in a decrypted stream.</summary>

@@ -25,7 +25,7 @@ sealed class ChatSession(ChatService chat, string name, Player player) : IDispos
 
     public void Open()
     {
-        Ready = UseLocalAsync();
+        Ready = UseLocalAsync(initial: true);
         if (chat.Remote is not null) _ = Ready.ContinueWith(_ => TryRemoteAsync(), TaskScheduler.Default);
     }
 
@@ -34,7 +34,7 @@ sealed class ChatSession(ChatService chat, string name, Player player) : IDispos
     {
         Player = entered;
         bool retry;
-        lock (_gate) retry = chat.Remote is not null && !_onRemote && !_disposed && Environment.TickCount64 >= _nextRemoteTry;
+        lock (_gate) retry = chat.Remote is not null && !_onRemote && !_disposed && Ready.IsCompleted && Environment.TickCount64 >= _nextRemoteTry;
         if (retry) _ = TryRemoteAsync();
     }
 
@@ -49,7 +49,7 @@ sealed class ChatSession(ChatService chat, string name, Player player) : IDispos
             toLocal = chat.Remote is null && _onRemote;
         }
         _told = null;
-        if (chat.Remote is not null) _ = TryRemoteAsync();
+        if (chat.Remote is not null) _ = TryRemoteAsync(allowSwitch: true);
         else if (toLocal) _ = BackToLocalAsync();
     }
 
@@ -66,17 +66,19 @@ sealed class ChatSession(ChatService chat, string name, Player player) : IDispos
         link?.Send(frame);
     }
 
-    async Task UseLocalAsync()
+    async Task UseLocalAsync(bool initial = false)
     {
-        try { Attach(await Connect("127.0.0.1", chat.LocalPort), remote: false); }
+        try { Attach(await Connect("127.0.0.1", chat.LocalPort), remote: false, onlyIfEmpty: initial); }
         catch (IOException e) { chat.Log($"{name}: the local chat server refused: {e.Message}"); }
     }
 
-    async Task TryRemoteAsync()
+    async Task TryRemoteAsync(bool allowSwitch = false)
     {
         if (chat.Remote is not var (host, port) || Interlocked.Exchange(ref _trying, 1) != 0) return;
         try
         {
+            lock (_gate)
+                if (_disposed || (!allowSwitch && _onRemote)) return;
             var link = await Connect(host, port);
             // The mod changed its mind while this connected.
             if (chat.Remote != (host, port))
@@ -108,12 +110,12 @@ sealed class ChatSession(ChatService chat, string name, Player player) : IDispos
 
     Task<ChatLink> Connect(string host, int port) => ChatLink.ConnectAsync(host, port, name, Received, Closed, _stop.Token);
 
-    void Attach(ChatLink link, bool remote)
+    void Attach(ChatLink link, bool remote, bool onlyIfEmpty = false)
     {
         ChatLink? old;
         lock (_gate)
         {
-            if (_disposed)
+            if (_disposed || (onlyIfEmpty && _link is not null))
             {
                 link.Dispose();
                 return;
@@ -186,7 +188,7 @@ sealed class ChatSession(ChatService chat, string name, Player player) : IDispos
     async Task Deliver(byte[] line, string log)
     {
         // Between two areas nobody is there to see it.
-        if (Player is not { Closed: false, Connection.Outbox: { } outbox }) return;
+        if (Player is not { Closed: false, LeavingArea: false, Connection.Outbox: { } outbox }) return;
         try { await outbox(line, log); }
         catch (Exception e) when (e is IOException or ObjectDisposedException) { }
     }
