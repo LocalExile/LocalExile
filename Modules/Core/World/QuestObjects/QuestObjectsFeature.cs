@@ -185,20 +185,12 @@ static class QuestObjectsFeature
         if(!LeagueFor(player).Rules.TutorialGifts || CharacterSaves.Load(CharacterName(player))?.Tutorial is not { ChestOpened:false }) return false;
         // The walk-up and a warcry can both get here at once: only the first opens it.
         if(Interlocked.Exchange(ref player.TutorialChestOpening,1)==1) return false;
-        var targetArea = player.Area;
-        await global::Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 0, 1),
-            $"0x01b2 tutorial support gem chest 0x{id:x} opens");
-        await AreaDelay(player, 0.4);
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, targetArea))
-        {
-            Volatile.Write(ref player.TutorialChestOpening, 0);
-            return true;
-        }
         CharacterSaves.ChangeTutorial(CharacterName(player),t=>t with { ChestOpened=true });
         await global::Game.SendWorldRemoval(player, id,null);
         await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,InstanceEntities.ObjectTypeHash(chest.Type),TutorialObjects.ChestBlob(chest,true)),"0x02bb opened support gem chest");
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id),null);
         await DropTutorialGem(player,true,chest.X,chest.Y);
+        await ChestAnimations.PlayOpen(player, id, 0);
         return true;
     }
 
@@ -236,14 +228,11 @@ static class QuestObjectsFeature
         int miIdx = QuestObjectTypes.Find(nest.Type)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
         if (miIdx >= 0)
             await global::Game.SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);
-        await global::Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 0, 1),
-            $"0x01b2 Rhoa Nest 0x{id:x} opens");
-        await AreaDelay(player, 0.4);
-        if (player.Closed || player.LeavingArea) return true;
         await global::Game.SendWorldRemoval(player, id, null);
         await global::Game.SendWorldCreate(player, opened, () => InstanceEntities.CreateObject(opened, InstanceEntities.ObjectTypeHash(nest.Type), GlyphQuest.NestBlob(at, true)),
             $"0x02bb opened Rhoa Nest 0x{opened:x} (was 0x{id:x})", wake: true, awaitBirth: false);
         await DropGlyph(player, nest);
+        await ChestAnimations.PlayOpen(player, opened, 0);
         return true;
     }
 

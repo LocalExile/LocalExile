@@ -239,25 +239,12 @@ public sealed class HeistCacheEncounter
     public async Task<bool> Open(Player player, Box box, State? state = null)
     {
         state ??= For(player);
-        var targetInstance = player.Instance;
-        var targetArea = player.Area;
         await state.Gate.WaitAsync();
         try
         {
             if (box.Stage != "closed") return false;
             box.Stage = "open";
             Save(player, state);
-            await SendWorldRecord(player, box.Id, InstanceProtocol.AnimationUpdate(box.Id, 0, 0, 1f),
-                $"0x01b2 Smuggler's Cache 0x{box.Id:x} open clip");
-        }
-        finally { state.Gate.Release(); }
-        await AreaDelay(player, 0.25);
-        if (!CurrentGameWork || player.Closed || player.LeavingArea
-            || !ReferenceEquals(player.Instance, targetInstance) || !ReferenceEquals(player.Area, targetArea))
-            return true;
-        await state.Gate.WaitAsync();
-        try
-        {
             await SendWorldRemoval(player, box.Id);
             await Present(player, box);
         }
@@ -265,6 +252,7 @@ public sealed class HeistCacheEncounter
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
             await SetLeagueQuestFlags(player, [Quests.League.HeistFoundCoin]);
         await DropLoot(player, box);
+        await ChestAnimations.PlayOpen(player, box.Id, 0);
         return true;
     }
 

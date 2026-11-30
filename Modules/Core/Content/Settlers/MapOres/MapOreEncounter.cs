@@ -967,44 +967,32 @@ public sealed class MapOreEncounter
 
     async Task OpenLostShipment(Player player, InstanceOres state, OreNodeState node)
     {
-        uint oldId;
-        int variant;
         await state.Gate.WaitAsync();
         try
         {
             if (node.Stage != NodeStage.Ready) return;
             node.Stage = NodeStage.Claimed;
-            oldId = node.PrimaryId;
-            variant = node.Variant;
-        }
-        finally { state.Gate.Release(); }
 
-        var targetInstance = player.Instance;
-        var targetArea = player.Area;
-        uint openClip = variant == 0 ? 2u : 1u;
-        await Shared(player, member => SendWorldRecord(member, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, openClip, 1f),
-            $"0x01b2 Lost Shipment chest 0x{oldId:x} open clip"));
-        await AreaDelay(player, 0.25);
-        if (!CurrentGameWork || player.Closed || player.LeavingArea
-            || !ReferenceEquals(player.Instance, targetInstance) || !ReferenceEquals(player.Area, targetArea))
-            return;
-
-        await state.Gate.WaitAsync();
-        try
-        {
             // Chest has no 0x2bc update reader: remove the closed chest and recreate under a fresh object id with Opened = true
             // (matching CampaignChests.Open so Chest.Opened and nameplate removal sync cleanly for all party members).
+            uint oldId = node.PrimaryId;
             uint openedId = player.Instance.World.TakeObjectId();
             node.PrimaryId = openedId;
             await RemoveSharedObject(player, oldId, null);
 
-            string model = variant == 0 ? MapOreTables.KalguuranShipmentModel : MapOreTables.KaruiShipmentModel;
+            string model = node.Variant == 0 ? MapOreTables.KalguuranShipmentModel : MapOreTables.KaruiShipmentModel;
             var opened = new QuestObject(node.X, node.Y, MapOreTables.LostShipmentComponents, node.Rotation,
                 player.Layout.GroundHeight(node.X, node.Y), Model: model, Opened: true);
             await CreateSharedObject(player, openedId, MapOreTables.LostShipmentChestObject, opened.Blob(), "Open Lost Shipment");
         }
         finally { state.Gate.Release(); }
 
+        await DropLostShipmentLoot(player, state, node);
+        await Shared(player, member => ChestAnimations.PlayOpen(member, node.PrimaryId, node.Variant == 0 ? 2u : 1u));
+    }
+
+    static async Task DropLostShipmentLoot(Player player, InstanceOres state, OreNodeState node)
+    {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
 
         // Drop Runegrafts, currency, and gold piles.

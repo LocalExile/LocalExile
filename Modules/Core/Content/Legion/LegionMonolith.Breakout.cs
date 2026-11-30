@@ -537,20 +537,12 @@ static partial class LegionMonolith
         if (oldSymbols is { Length: > 0 })
             foreach (uint symId in oldSymbols)
                 if (symId != 0 && InArea(player, symId)) await LegionOutput.Remove(player, symId);
-        if (InArea(player, targetId))
-        {
-            if (info.Components.Contains("Animated"))
-            {
-                await LegionOutput.ToArea(player, p => global::Game.SendWorldRecord(PlayerOf(p), targetId,
-                    InstanceProtocol.AnimationUpdate(targetId, 0, 0, 1f),
-                    $"0x01b2 Legion chest 0x{targetId:x} open clip"));
-                await global::Game.AreaDelay(player, 0.25);
-            }
-            if (InArea(player, targetId)) await LegionOutput.Remove(player, targetId);
-        }
+        if (InArea(player, targetId)) await LegionOutput.Remove(player, targetId);
         if (await ShowBox(player, opened, info))
             foreach (var member in Members(player)) BlockBox(member, opened, info);
         await DropBox(module, player, e, opened, info.Size);
+        if (info.Components.Contains("Animated"))
+            await LegionOutput.ToArea(player, member => ChestAnimations.PlayOpen(PlayerOf(member), opened.Id, 0));
         return true;
     }
 

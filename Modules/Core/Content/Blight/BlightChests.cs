@@ -384,24 +384,15 @@ public static class BlightChests
                 owner.Chests[nextState.Id] = nextState;
             }
             foreach (var member in membersOf(player)) member.RemoveBlocker(oldId);
-            var targetInstance = player.Instance;
-            var targetArea = player.Area;
-            // The three fungal chest rigs have idle_01 at 0 and open at 1. The salvaged tower has no open clip.
-            if (info?.Components.Contains("Animated") == true && !chest.IsSalvagedTower)
-            {
-                await shared(player, member => SendWorldRecord(member, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 1, 1f),
-                    $"0x01b2 Blight chest 0x{oldId:x} open clip"));
-                await AreaDelay(player, 0.25);
-                if (!CurrentGameWork || player.Closed || player.LeavingArea
-                    || !ReferenceEquals(player.Instance, targetInstance) || !ReferenceEquals(player.Area, targetArea))
-                    return true;
-            }
             await shared(player, member => SendWorldRemoval(member, oldId, $"Blight chest 0x{oldId:x} opened{(reopened ? " (re-closed by Bounty/Epidemiology)" : "")}"));
             await ShowChest(player, nextState, shared, membersOf);
             await DropChestLoot(player, owner, nextState);
             if (!reopened && onChestOpened is not null)
                 await onChestOpened(player, owner);
             save(player, run);
+            // The fungal rigs have idle_01 at 0 and open at 1. The salvaged tower has no open clip.
+            if (!reopened && !chest.IsSalvagedTower && info?.Components.Contains("Animated") == true)
+                await shared(player, member => ChestAnimations.PlayOpen(member, nextState.Id, 1));
         }
         finally
         {

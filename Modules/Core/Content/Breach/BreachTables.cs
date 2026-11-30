@@ -425,20 +425,12 @@ public static class BreachTables
     {
         uint id = player.Instance!.World.TakeObjectId();
         string log = $"0x02bb Breach chest 0x{oldId:x} opened as 0x{id:x} at ({x}, {y})";
-        var targetInstance = player.Instance;
-        var targetArea = player.Area;
-        await global::Game.SendToAreaMembers(Members(player), member =>
-            SendWorldRecord(member, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1f),
-                $"0x01b2 Breach chest 0x{oldId:x} open clip"));
-        await AreaDelay(player, 0.25);
-        if (!CurrentGameWork || player.Closed || player.LeavingArea
-            || !ReferenceEquals(player.Instance, targetInstance) || !ReferenceEquals(player.Area, targetArea))
-            return id;
         await global::Game.SendToAreaMembers(Members(player), async member =>
         {
             await SendWorldRemoval(member, oldId, null);
             await CreateWorldObject(member, id, ChestBaseType, x, y, rotation, model: model, opened: true,
                 log: log, states: [("open", 1)]);
+            await ChestAnimations.PlayOpen(member, id, 0);
         });
         return id;
     }
