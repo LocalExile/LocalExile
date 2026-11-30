@@ -333,7 +333,6 @@ public sealed class MercenaryCompanionCombatTests
         player.Clock.Start();
         player.Walk.Teleport(100, 100, 0);
         AllocateLuminaryFollower(player);
-        var previousOutgoing = Program.Outgoing;
 
         try
         {
@@ -578,7 +577,6 @@ public sealed class MercenaryCompanionCombatTests
         }
         finally
         {
-            Program.Outgoing = previousOutgoing;
             player.Closed = true;
             PlayerInventories.Forget(player.Character.Name!);
             module.Stop(ex => throw ex);
