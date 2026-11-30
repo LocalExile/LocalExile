@@ -20,7 +20,17 @@ public static class QuantityHooks
         FlaskAmountInputs = ["base_amount", "quality", "local_increased", "character_increased", "effect", "low_life_more"],
         FlaskSecondsInputs = ["base_seconds", "local_duration", "character_duration", "common_rate", "typed_rate", "instant"],
         EffectiveMonsterLevelInputs = ["monster_level"], LevelPenaltyInputs = ["player_level", "effective_monster_level"],
-        RarityInputs = ["rarity"];
+        RarityInputs = ["rarity"],
+        ImpaleStoredInputs = ["physical_damage", "stored_share", "effect_percent"],
+        WardDelayInputs = ["override_ms", "recovery_increased"],
+        WardMaxInputs = ["flat", "increased", "equipment_ward", "equipment_increased", "more"],
+        WardBypassInputs = ["amount", "bypass_pct"],
+        FlaskChargesPerUseInputs = ["base_used", "local_used", "character_used"],
+        FlaskMaxChargesInputs = ["base_max", "local_extra"],
+        FlaskKillChargesInputs = ["kill_base", "rarity_increase", "granted_pct"],
+        FlaskGainMultInputs = ["character_gained", "area_increase", "local_added"],
+        FlaskEffectMultInputs = ["global_increase", "local_increase", "magic_increase", "self_increase", "final_multiplier"],
+        AccuracyFinalInputs = ["basis", "increased"];
     static int _installed;
 
     public static void Install()
@@ -94,6 +104,43 @@ public static class QuantityHooks
         var xpRarity = Quantities.For("monster_experience_from_rarity", RarityInputs, inDoubles: true);
         Progression.RarityMultiplierFormula = xpRarity is null ? null
             : (rarity, code) => Quantities.RunDouble(xpRarity, code, [rarity]);
+
+        ImpaleState.HitsPerStack = Math.Max(0, Whole(Constant("impale_hits_per_stack", ImpaleState.DefaultHitsPerStack)));
+        ImpaleState.BaseDuration = Constant("impale_duration_seconds", ImpaleState.DefaultBaseDuration);
+        ImpaleState.StoredShare = Constant("impale_stored_damage_%", 10) / 100;
+        var impaleStored = Quantities.For("impale_stored_damage", ImpaleStoredInputs, inDoubles: true);
+        ImpaleState.StoredDamageFormula = impaleStored is null ? null
+            : (phys, share, eff, code) => Quantities.RunDouble(impaleStored, code, [phys, share, eff]);
+
+        var wardDelay = Quantities.For("ward_restoration_delay_seconds", WardDelayInputs, inDoubles: true);
+        WardState.DelayFormula = wardDelay is null ? null
+            : (overrideMs, recInc, code) => Quantities.RunDouble(wardDelay, code, [overrideMs, recInc]);
+        var wardMax = Quantities.For("maximum_ward", WardMaxInputs);
+        WardState.MaxFormula = wardMax is null ? null
+            : (flat, inc, eqWard, eqInc, more, code) => (uint)Math.Clamp(Quantities.Run(wardMax, code, [flat, inc, eqWard, eqInc, more]), 0, int.MaxValue);
+        var wardBypass = Quantities.For("ward_bypass_damage", WardBypassInputs);
+        WardState.BypassFormula = wardBypass is null ? null
+            : (amount, pct, code) => Whole(Quantities.Run(wardBypass, code, [amount, pct]));
+
+        var flaskPerUse = Quantities.For("flask_charges_per_use", FlaskChargesPerUseInputs, inDoubles: true);
+        FlaskCharges.ChargesPerUseFormula = flaskPerUse is null ? null
+            : (b, loc, ch, code) => Whole(Quantities.RunDouble(flaskPerUse, code, [b, loc, ch]));
+        var flaskMaxCh = Quantities.For("flask_max_charges", FlaskMaxChargesInputs, inDoubles: true);
+        FlaskCharges.MaxChargesFormula = flaskMaxCh is null ? null
+            : (b, extra, code) => Whole(Quantities.RunDouble(flaskMaxCh, code, [b, extra]));
+        var flaskKillCh = Quantities.For("flask_kill_charges", FlaskKillChargesInputs, inDoubles: true);
+        FlaskCharges.KillChargesFormula = flaskKillCh is null ? null
+            : (b, rarInc, granted, code) => Quantities.RunDouble(flaskKillCh, code, [b, rarInc, granted]);
+        var flaskGainMult = Quantities.For("flask_charge_gain_multiplier", FlaskGainMultInputs, inDoubles: true);
+        FlaskCharges.GainMultiplierFormula = flaskGainMult is null ? null
+            : (chGain, areaInc, locAdd, code) => Quantities.RunDouble(flaskGainMult, code, [chGain, areaInc, locAdd]);
+        var flaskEffMult = Quantities.For("flask_effect_multiplier", FlaskEffectMultInputs, inDoubles: true);
+        FlaskEffectScaling.MultiplierFormula = flaskEffMult is null ? null
+            : (glob, loc, mag, self, fin, code) => Quantities.RunDouble(flaskEffMult, code, [glob, loc, mag, self, fin]);
+
+        var accFinal = Quantities.For("accuracy_rating_final", AccuracyFinalInputs);
+        AccuracyRating.CalculateFormula = accFinal is null ? null
+            : (basis, inc, code) => (int)Math.Clamp(Quantities.Run(accFinal, code, [basis, inc]), 0, int.MaxValue);
 
         var critical = Quantities.For("critical_strike_chance", CriticalInputs);
         DamageModel.CriticalChanceFormula = critical is null ? null : (b, increased, code) => Whole(Quantities.Run(critical, code, [b, increased]));

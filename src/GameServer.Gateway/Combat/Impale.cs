@@ -5,9 +5,12 @@
 /// </summary>
 public sealed class ImpaleState
 {
-    public const int HitsPerStack = 5;
-    public const double BaseDuration = 8;
-    public const double StoredShare = 0.10;
+    public const int DefaultHitsPerStack = 5;
+    public const double DefaultBaseDuration = 8;
+    public static int HitsPerStack = DefaultHitsPerStack;
+    public static double BaseDuration = DefaultBaseDuration;
+    public static double StoredShare = 0.10;
+    public static Func<double, double, int, double, double>? StoredDamageFormula;
 
     public readonly record struct ReflectedStack(double Stored, int IgnorePhysicalReductionChance = 0, int OverwhelmPhysicalReductionPct = 0);
 
@@ -27,17 +30,18 @@ public sealed class ImpaleState
     /// <summary>Store the rolled physical damage including the inflicting critical multiplier, before target mitigation.
     /// Effect, hit count, expiry, and creator physical-reduction modifiers are captured at application; subsequent source changes do not rewrite an instance.</summary>
     public bool Apply(double physicalDamage, double now = 0, int effectPercent = 0,
-        int hits = HitsPerStack, double duration = BaseDuration)
+        int? hits = null, double? duration = null)
     {
         Expire(now);
-        return Store(physicalDamage, now, effectPercent, hits, duration, 1, 0, 0);
+        return Store(physicalDamage, now, effectPercent, hits ?? HitsPerStack, duration ?? BaseDuration, 1, 0, 0);
     }
 
     bool Store(double physicalDamage, double now, int effectPercent, int hits, double duration, int count,
         int ignorePhysicalReductionChance, int overwhelmPhysicalReductionPct)
     {
         if (now < _cannotBeImpaledUntil) return false;
-        double stored = physicalDamage * StoredShare * Math.Max(0, 1 + effectPercent / 100.0);
+        double code = physicalDamage * StoredShare * Math.Max(0, 1 + effectPercent / 100.0);
+        double stored = StoredDamageFormula is { } f ? f(physicalDamage, StoredShare, effectPercent, code) : code;
         if (!double.IsFinite(stored) || stored <= 0 || hits <= 0 || !double.IsFinite(duration) || duration <= 0) return false;
         for (int i = 0; i < count; i++)
             _stacks.Add((stored, hits, now + duration, ignorePhysicalReductionChance, overwhelmPhysicalReductionPct));

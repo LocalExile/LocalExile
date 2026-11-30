@@ -5,7 +5,7 @@ public static class ImpaleStats
         or Stat.VirtualTotalOffHandImpaleOnHitPctChance or Stat.VirtualTotalSpellImpaleOnHitPctChance;
 
     public readonly record struct Settings(int Chance, int EffectPercent = 0,
-        int Hits = ImpaleState.HitsPerStack, double Duration = ImpaleState.BaseDuration)
+        int Hits = ImpaleState.DefaultHitsPerStack, double Duration = ImpaleState.DefaultBaseDuration)
     {
         public int Applications { get; init; } = 1;
         public double ReapplicationDelay { get; init; }

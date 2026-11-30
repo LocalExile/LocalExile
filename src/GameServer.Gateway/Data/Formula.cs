@@ -47,11 +47,13 @@ public sealed class Formula
 
     // Helpers the compiled formulas call.
     static decimal Pow(decimal x, decimal n) => (decimal)Math.Pow((double)x, (double)n);
+    static decimal Sqrt(decimal x) => (decimal)Math.Sqrt((double)x);
     static decimal Divide(decimal a, decimal b) => b == 0 ? 0 : a / b;
     static decimal Remainder(decimal a, decimal b) => b == 0 ? 0 : a % b;
     static decimal Clamp(decimal x, decimal low, decimal high) => Math.Clamp(x, low, Math.Max(low, high));
     static decimal RoundAway(decimal x) => decimal.Round(x, MidpointRounding.AwayFromZero);
     static double Pow(double x, double n) => Math.Pow(x, n);
+    static double Sqrt(double x) => Math.Sqrt(x);
     static double Divide(double a, double b) => b == 0 ? 0 : a / b;
     static double Remainder(double a, double b) => b == 0 ? 0 : a % b;
     static double Clamp(double x, double low, double high) => Math.Clamp(x, low, Math.Max(low, high));
@@ -224,6 +226,7 @@ public sealed class Formula
                 "max" => Fold("Max"),
                 "clamp" => Need(3, () => Call(nameof(Clamp), a[0], a[1], a[2])),
                 "pow" => Need(2, () => Call(nameof(Pow), a[0], a[1])),
+                "sqrt" => Need(1, () => Call(nameof(Sqrt), a[0])),
                 _ => throw Wrong($"unknown function \"{function}\""),
             };
         }

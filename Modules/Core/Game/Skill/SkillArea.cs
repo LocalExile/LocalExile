@@ -82,9 +82,29 @@ public static class SkillArea
     /// <summary>The client's precomputed radius percentage (0x1591), not the increased area percentage.</summary>
     public static int RadiusPercent(Func<uint, int> get, bool spell) => RadiusPercent(get, spell, 1);
 
-    internal static int RadiusPercent(Func<uint, int> get, bool spell, double areaMore) =>
-        (int)Math.Clamp((long)Math.Floor(100 * Math.Sqrt(Modifier(get, spell) * areaMore))
-            * Math.Max(0L, 100L + get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)) / 100 - 100, -100, int.MaxValue);
+    static readonly string[] RadiusMultInputs = ["more_area"], RadiusPctInputs = ["area_modifier", "radius_final"];
+    static int _areaFormulaVersion = -1;
+    static Formula? _radiusMultFormula, _radiusPctFormula;
+
+    static void RefreshAreaFormulas()
+    {
+        int version = Quantities.Version;
+        if (version == _areaFormulaVersion) return;
+        _radiusMultFormula = Quantities.For("skill_area_radius_multiplier", RadiusMultInputs, inDoubles: true);
+        _radiusPctFormula = Quantities.For("skill_area_radius_percent", RadiusPctInputs, inDoubles: true);
+        _areaFormulaVersion = version;
+    }
+
+    internal static int RadiusPercent(Func<uint, int> get, bool spell, double areaMore)
+    {
+        RefreshAreaFormulas();
+        double areaMod = Modifier(get, spell) * areaMore;
+        int radiusFinal = get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal);
+        int code = (int)Math.Clamp((long)Math.Floor(100 * Math.Sqrt(areaMod))
+            * Math.Max(0L, 100L + radiusFinal) / 100 - 100, -100, int.MaxValue);
+        return _radiusPctFormula is { } f
+            ? (int)Math.Clamp(Math.Round(Quantities.RunDouble(f, code, [areaMod, radiusFinal]), MidpointRounding.AwayFromZero), -100, int.MaxValue) : code;
+    }
 
     /// <summary>Supports' more or less area, each a "_final" multiplier on the supported skill: Spell Cascade, Arcanist
     /// Brand, Corrupting Cry and Blessed Call (only a warcry carries the last two).</summary>
@@ -100,7 +120,12 @@ public static class SkillArea
 
     /// <summary>A "more area" percentage as the radius multiplier it gives: the square root of (1 + more), as the area
     /// modifier is (Fist of War's 59% more area is ×1.26 radius, not ×1.59).</summary>
-    public static double RadiusMultiplier(int moreAreaPercent) => Math.Sqrt(Math.Max(0, 1 + moreAreaPercent / 100.0));
+    public static double RadiusMultiplier(int moreAreaPercent)
+    {
+        RefreshAreaFormulas();
+        double code = Math.Sqrt(Math.Max(0, 1 + moreAreaPercent / 100.0));
+        return _radiusMultFormula is { } f ? Quantities.RunDouble(f, code, [moreAreaPercent]) : code;
+    }
 
     /// <summary>The area modifier: (1 + increased) × each more multiplier, at least 0.</summary>
     public static double Modifier(Func<uint, int> get, bool spell)

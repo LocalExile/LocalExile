@@ -17,6 +17,11 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         "flask_recovery_amount", "flask_recovery_seconds",
         "experience_effective_monster_level", "experience_level_penalty", "monster_experience_from_rarity",
         "monster_base_damage", "monster_damage_+%_from_rarity", "monster_attack_speed_+%_from_rarity",
+        "impale_hits_per_stack", "impale_duration_seconds", "impale_stored_damage_%", "impale_stored_damage",
+        "ward_restoration_delay_seconds", "maximum_ward", "ward_bypass_damage",
+        "flask_charges_per_use", "flask_max_charges", "flask_kill_charges", "flask_charge_gain_multiplier", "flask_effect_multiplier",
+        "alternate_ailment_duration_seconds", "alternate_ailment_effect", "alternate_ailment_non_hit_effect",
+        "accuracy_rating_final", "skill_area_radius_multiplier", "skill_area_radius_percent",
     ];
 
     static void LoadWorldFormulas()
@@ -49,6 +54,16 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         Assert.NotNull(Progression.EffectiveMonsterLevelFormula);
         Assert.NotNull(Progression.LevelPenaltyFormula);
         Assert.NotNull(Progression.RarityMultiplierFormula);
+        Assert.NotNull(ImpaleState.StoredDamageFormula);
+        Assert.NotNull(WardState.DelayFormula);
+        Assert.NotNull(WardState.MaxFormula);
+        Assert.NotNull(WardState.BypassFormula);
+        Assert.NotNull(FlaskCharges.ChargesPerUseFormula);
+        Assert.NotNull(FlaskCharges.MaxChargesFormula);
+        Assert.NotNull(FlaskCharges.KillChargesFormula);
+        Assert.NotNull(FlaskCharges.GainMultiplierFormula);
+        Assert.NotNull(FlaskEffectScaling.MultiplierFormula);
+        Assert.NotNull(AccuracyRating.CalculateFormula);
     }
 
     [Fact]
@@ -410,5 +425,217 @@ public sealed class QuantityFormulaParityTests(ITestOutputHelper output)
         {
             Quantities.Set("chill_shock_effect", null);
         }
+    }
+
+    [Fact]
+    public void Impale_ward_flask_charges_alternate_ailments_accuracy_and_area_match_code()
+    {
+        LoadWorldFormulas();
+        var rng = new Random(606);
+
+        // 1. Alternate ailments (1,000,000 cases)
+        const int altCases = 1_000_000;
+        var altKinds = new int[altCases];
+        var altDmg = new double[altCases];
+        var altThr = new double[altCases];
+        var altMod = new double[altCases];
+        for (int i = 0; i < altCases; i++)
+        {
+            altKinds[i] = i % 3;
+            altDmg[i] = i % 25 == 0 ? 0 : rng.NextDouble() * 50_000;
+            altThr[i] = i % 40 == 0 ? 0 : 1 + rng.NextDouble() * 100_000;
+            altMod[i] = rng.NextDouble() * 3.5;
+        }
+        var altCode = new int[altCases];
+        Quantities.UseTable = false;
+        var swAltCode = Stopwatch.StartNew();
+        for (int i = 0; i < altCases; i++)
+            altCode[i] = Game.AlternateMagnitude(Game.AlternateAilments[altKinds[i]], altDmg[i], altThr[i], altMod[i]);
+        swAltCode.Stop();
+
+        Quantities.UseTable = true;
+        var swAltTable = Stopwatch.StartNew();
+        for (int i = 0; i < altCases; i++)
+        {
+            int actual = Game.AlternateMagnitude(Game.AlternateAilments[altKinds[i]], altDmg[i], altThr[i], altMod[i]);
+            if (actual != altCode[i]) Assert.Fail($"alternate_ailment_effect mismatch at {i}: code={altCode[i]} table={actual}");
+        }
+        swAltTable.Stop();
+        output.WriteLine($"AlternateAilments ({altCases:N0} cases): code={swAltCode.ElapsedMilliseconds}ms, table={swAltTable.ElapsedMilliseconds}ms");
+
+        // 2. Impale, Ward, FlaskCharges, FlaskEffectScaling, AccuracyRating, SkillArea (200,000 cases each)
+        const int cases = 200_000;
+        var phys = new double[cases];
+        var effPct = new int[cases];
+        var wardFlat = new decimal[cases];
+        var wardInc = new int[cases];
+        var wardEq = new decimal[cases];
+        var wardEqInc = new int[cases];
+        var wardMore = new decimal[cases];
+        var wardDelayOv = new int[cases];
+        var wardRecInc = new int[cases];
+        var wardHit = new int[cases];
+        var wardBypassPct = new int[cases];
+        var accBasis = new long[cases];
+        var accInc = new long[cases];
+        var areaInc = new int[cases];
+        var areaRadFinal = new int[cases];
+        var flBaseUsed = new int[cases];
+        var flBaseMax = new int[cases];
+        var flLocUsed = new int[cases];
+        var flCharUsed = new int[cases];
+        var flLocExtra = new int[cases];
+        var flCharGain = new int[cases];
+        var flLocAdd = new int[cases];
+        var flEffGlob = new int[cases];
+        var flEffLoc = new int[cases];
+        for (int i = 0; i < cases; i++)
+        {
+            phys[i] = rng.NextDouble() * 50_000;
+            effPct[i] = rng.Next(-120, 350);
+            wardFlat[i] = rng.Next(0, 5000);
+            wardInc[i] = rng.Next(-120, 400);
+            wardEq[i] = rng.Next(0, 4000);
+            wardEqInc[i] = rng.Next(-120, 400);
+            wardMore[i] = rng.Next(-120, 200);
+            wardDelayOv[i] = i % 4 == 0 ? rng.Next(500, 6000) : 0;
+            wardRecInc[i] = rng.Next(-120, 300);
+            wardHit[i] = rng.Next(0, 10_000);
+            wardBypassPct[i] = rng.Next(-10, 110);
+            accBasis[i] = rng.Next(-50, 20_000);
+            accInc[i] = rng.Next(-120, 500);
+            areaInc[i] = rng.Next(-120, 500);
+            areaRadFinal[i] = rng.Next(-120, 200);
+            flBaseUsed[i] = rng.Next(5, 60);
+            flBaseMax[i] = rng.Next(20, 100);
+            flLocUsed[i] = rng.Next(-50, 100);
+            flCharUsed[i] = rng.Next(-50, 100);
+            flLocExtra[i] = rng.Next(-10, 50);
+            flCharGain[i] = rng.Next(-120, 250);
+            flLocAdd[i] = rng.Next(-120, 200);
+            flEffGlob[i] = rng.Next(-120, 250);
+            flEffLoc[i] = rng.Next(-50, 100);
+        }
+
+        var impCode = new double[cases];
+        var wMaxCode = new uint[cases];
+        var wDelCode = new double[cases];
+        var wDmgCode = new int[cases];
+        var aCode = new int[cases];
+        var areaMultCode = new double[cases];
+        var areaPctCode = new int[cases];
+        var flUsedCode = new int[cases];
+        var flMaxCode = new int[cases];
+        var flGainCode = new double[cases];
+        var flEffCode = new double[cases];
+
+        Quantities.UseTable = false;
+        var swCode = Stopwatch.StartNew();
+        for (int i = 0; i < cases; i++)
+        {
+            var imp = new ImpaleState();
+            imp.Apply(phys[i], 0, effPct[i]);
+            impCode[i] = imp.Bonus;
+
+            wMaxCode[i] = WardState.Max(wardFlat[i], wardInc[i], wardEq[i], wardEqInc[i], wardMore[i]);
+            int ov = wardDelayOv[i], wr = wardRecInc[i], wb = wardBypassPct[i];
+            Func<uint, int> wGet = k => k switch
+            {
+                Stat.BaseWardDelayOverride => ov,
+                Stat.WardDelayRecoveryPlusPct => wr,
+                Stat.BaseDamageBypassWardPct => wb,
+                _ => 0,
+            };
+            wDelCode[i] = WardState.Delay(wGet);
+            var ws = new WardState();
+            ws.SetMaximum(1000);
+            wDmgCode[i] = ws.Damage(wardHit[i], 0, wGet);
+
+            aCode[i] = AccuracyRating.Calculate(accBasis[i], accInc[i]);
+            areaMultCode[i] = SkillArea.RadiusMultiplier(areaInc[i]);
+            int ai = areaInc[i], ar = areaRadFinal[i];
+            areaPctCode[i] = SkillArea.RadiusPercent(k => k switch
+            {
+                Stat.SkillAreaOfEffectPlusPct => ai,
+                Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal => ar,
+                _ => 0,
+            }, spell: false);
+
+            var loc = new Dictionary<uint, int>
+            {
+                [Stat.LocalChargesUsedPlusPct] = flLocUsed[i],
+                [Stat.LocalExtraMaxCharges] = flLocExtra[i],
+                [Stat.LocalChargesAddedPlusPct] = flLocAdd[i],
+            };
+            int cu = flCharUsed[i], cg = flCharGain[i], fe = flEffGlob[i];
+            Func<uint, int> fGet = k => k switch
+            {
+                Stat.FlaskChargesUsedPlusPct => cu,
+                Stat.FlaskChargesGainedPlusPct => cg,
+                Stat.FlaskEffectPlusPct => fe,
+                _ => 0,
+            };
+            var fl = FlaskCharges.Of(new Flasks.Flask(100, 0, 4, flBaseUsed[i], flBaseMax[i]), loc, fGet);
+            flUsedCode[i] = fl.ChargesPerUse;
+            flMaxCode[i] = fl.MaxCharges;
+            flGainCode[i] = FlaskCharges.GainMultiplier(loc, fGet, 10);
+            flEffCode[i] = FlaskEffectScaling.Multiplier(fGet, 50, flEffLoc[i]);
+        }
+        swCode.Stop();
+
+        Quantities.UseTable = true;
+        var swTable = Stopwatch.StartNew();
+        for (int i = 0; i < cases; i++)
+        {
+            var imp = new ImpaleState();
+            imp.Apply(phys[i], 0, effPct[i]);
+            Assert.Equal(impCode[i], imp.Bonus);
+
+            Assert.Equal(wMaxCode[i], WardState.Max(wardFlat[i], wardInc[i], wardEq[i], wardEqInc[i], wardMore[i]));
+            int ov = wardDelayOv[i], wr = wardRecInc[i], wb = wardBypassPct[i];
+            Func<uint, int> wGet = k => k switch
+            {
+                Stat.BaseWardDelayOverride => ov,
+                Stat.WardDelayRecoveryPlusPct => wr,
+                Stat.BaseDamageBypassWardPct => wb,
+                _ => 0,
+            };
+            Assert.Equal(wDelCode[i], WardState.Delay(wGet));
+            var ws = new WardState();
+            ws.SetMaximum(1000);
+            Assert.Equal(wDmgCode[i], ws.Damage(wardHit[i], 0, wGet));
+
+            Assert.Equal(aCode[i], AccuracyRating.Calculate(accBasis[i], accInc[i]));
+            Assert.Equal(areaMultCode[i], SkillArea.RadiusMultiplier(areaInc[i]));
+            int ai = areaInc[i], ar = areaRadFinal[i];
+            Assert.Equal(areaPctCode[i], SkillArea.RadiusPercent(k => k switch
+            {
+                Stat.SkillAreaOfEffectPlusPct => ai,
+                Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal => ar,
+                _ => 0,
+            }, spell: false));
+
+            var loc = new Dictionary<uint, int>
+            {
+                [Stat.LocalChargesUsedPlusPct] = flLocUsed[i],
+                [Stat.LocalExtraMaxCharges] = flLocExtra[i],
+                [Stat.LocalChargesAddedPlusPct] = flLocAdd[i],
+            };
+            int cu = flCharUsed[i], cg = flCharGain[i], fe = flEffGlob[i];
+            Func<uint, int> fGet = k => k switch
+            {
+                Stat.FlaskChargesUsedPlusPct => cu,
+                Stat.FlaskChargesGainedPlusPct => cg,
+                Stat.FlaskEffectPlusPct => fe,
+                _ => 0,
+            };
+            var fl = FlaskCharges.Of(new Flasks.Flask(100, 0, 4, flBaseUsed[i], flBaseMax[i]), loc, fGet);
+            Assert.Equal(flUsedCode[i], fl.ChargesPerUse);
+            Assert.Equal(flMaxCode[i], fl.MaxCharges);
+            Assert.Equal(flGainCode[i], FlaskCharges.GainMultiplier(loc, fGet, 10));
+            Assert.Equal(flEffCode[i], FlaskEffectScaling.Multiplier(fGet, 50, flEffLoc[i]));
+        }
+        swTable.Stop();
+        output.WriteLine($"Batch 4 combined ({cases:N0} cases x11): code={swCode.ElapsedMilliseconds}ms, table={swTable.ElapsedMilliseconds}ms");
     }
 }
