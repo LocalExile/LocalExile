@@ -530,7 +530,7 @@ public sealed partial class MercenaryModule
         bool isWand = isAttack && (hand?.IsWand == true || catalog.HasType(effect, "WandAttack"));
         bool projectileStrike = isAttack && catalog.IsMelee(effect) && catalog.IsProjectile(effect);
         bool isMelee = isAttack && !isBow && !isWand
-            && (projectileStrike ? baseAttack.Projectile is null
+            && (projectileStrike ? baseAttack.Projectile is null && !baseAttack.Ranged
                 : catalog.IsMelee(effect) || hand?.IsMelee == true || !baseAttack.Ranged);
         bool isProjectile = projectileStrike ? baseAttack.Projectile is not null
             : baseAttack.Projectile is not null || catalog.IsProjectile(effect) || isBow || isWand;

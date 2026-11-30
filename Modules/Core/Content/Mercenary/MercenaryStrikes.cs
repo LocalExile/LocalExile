@@ -122,6 +122,8 @@ public sealed partial class MercenaryModule
 
         void WildStrike()
         {
+            // The follow-up is not a melee hit (Game.WildStrikeDamageSource drops the type for the player's).
+            var followUp = baseAttack with { Ranged = true };
             switch (comp.StrikeElement)
             {
                 case DamageType.Cold:
@@ -130,7 +132,7 @@ public sealed partial class MercenaryModule
                 case DamageType.Fire:
                 {
                     double radius = WildStrikeFireRadius * areaScale;
-                    ApplyCompanionAreaDamageLocked(player, comp, effect, baseAttack, at, radius, now, pending.UseOffHand,
+                    ApplyCompanionAreaDamageLocked(player, comp, effect, followUp, at, radius, now, pending.UseOffHand,
                         useOverrideBase: true, excludeTarget: pending.TargetId);
                     PresentAreaImpact(player, WildStrikeFireArt, from, at, radius);
                     break;
@@ -139,6 +141,7 @@ public sealed partial class MercenaryModule
                 {
                     var offence = EvaluateForEffectLocked(player, comp, effect, baseAttack, target, now, pending.UseOffHand);
                     int chains = Math.Clamp(Get(Stat.AdditionalBeamOnlyChains) + offence.AdditionalChains, 0, 12);
+                    var session = ProjectilesFor(player);
                     var seen = new HashSet<uint> { pending.TargetId };
                     var centre = at;
                     for (int i = 0; i <= chains; i++)
@@ -150,11 +153,12 @@ public sealed partial class MercenaryModule
                             if (seen.Contains(id) || !MinionMayTarget(enemy)) continue;
                             var enemyAt = enemy.Walk.Position(now);
                             double d = Dist(centre, enemyAt);
-                            if (d <= WildStrikeBeamRange && d < best) (best, next) = (d, (id, enemy, enemyAt));
+                            if (d <= WildStrikeBeamRange && d < best && session.TraceTerrain(ProjectileSession.Vector(centre),
+                                ProjectileSession.Vector(enemyAt)) is null) (best, next) = (d, (id, enemy, enemyAt));
                         }
                         if (next is not { } beam) break;
                         seen.Add(beam.Id);
-                        var hit = EvaluateForEffectLocked(player, comp, effect, baseAttack, beam.Monster, now, pending.UseOffHand);
+                        var hit = EvaluateForEffectLocked(player, comp, effect, followUp, beam.Monster, now, pending.UseOffHand, useOverrideBase: true);
                         CommitCompanionSingleHitLocked(player, comp, beam.Id, beam.Monster, hit, now, isProjectile: false);
                         PresentAreaImpact(player, WildStrikeBeamHitArt, centre, beam.At, 6);
                         centre = beam.At;
