@@ -292,12 +292,15 @@ public sealed class StatEngineL1ReflectAilmentTests
             Assert.Equal(player.PlayerMaxLife - 500u, player.PlayerLife);
             overrides.Remove(Stat.ImmuneToReflectDamageIfCastPunishmentInPast10Seconds);
 
-            // A normal monster can have percentage reflect without either of the rare-only thorns buffs.
+            // Percentage reflect on the map and its normal monster stacks without either rare-only thorns buff.
             player.Area.Monsters.Remove(960);
+            var area = new MapDevice.MapArea(player.Layout.Hash, "MapWorldsStrand", "Strand", 1);
+            var map = new MapMods(new Dictionary<uint, int> { [Stat.MapMonstersReflectPctPhysicalDamage] = 20 });
+            player.Instance.OpenedWith(new MapDevice.Run(player.Character.Name!, area, map));
             var reflector = new SpawnedMonster("projectile-reflect", new(125, 100, 0), 0, 0, 100_000)
             {
                 Hostile = true,
-                Mods = new([], [], new(new Dictionary<uint, int> { [Stat.MapMonstersReflectPctPhysicalDamage] = 50 })),
+                Mods = new([], [], new(new Dictionary<uint, int> { [Stat.MapMonstersReflectPctPhysicalDamage] = 30 })),
             };
             player.Area.Monsters[961] = reflector;
             player.Area.Grid.Set(new(961), (125, 100));
