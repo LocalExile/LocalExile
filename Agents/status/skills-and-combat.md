@@ -498,6 +498,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Lightning Warp queues teleports and hits both endpoints.
   Bodyswap selects a corpse first on an untargeted cast and uses the explicit valid target when selected.
   Both ends deal spell damage and a consumed corpse adds a separate fire hit.
+- The Runesmithing fire enchantment triggers socketed fire spells from hits by its weapon. Seven Teachings triggers
+  socketed spells from unarmed melee critical strikes. Both cycle eligible sockets and pay each spell’s cost.
+- Festering Resentment adds its rolled spell block chance in the active off hand.
 - Misty Reflection backs away from the aim and leaves a taunting copy. A hostile hit or damaging ailment that kills
   the copy applies its four-second area debuff. The copy wears the player's equipment and uses the native mist visual.
 - Instant skills, shared Blink and Guard cooldowns (a guard skill cast from the bar as well as one a trigger releases),
