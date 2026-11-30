@@ -372,6 +372,7 @@ public static partial class Game
         if (source is not { Active: true }) return false;
         double release = AreaTime(player) + (CastMs(player, gem.Effect, skill) ?? 1000) / 1000d;
         var lifetime = CombatLifetime;
+        TriggerGloveCurses(player, skill, aim, target, current);
         while (true)
         {
             if (!CurrentGameWork || !ReferenceEquals(lifetime, CombatLifetime) || !current() || player.Closed || player.LeavingArea

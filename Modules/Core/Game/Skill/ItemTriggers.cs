@@ -2,6 +2,59 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    static GemSupports.Applied? GloveCurseTrigger(SupportedGem gem) =>
+        gem.Stats.GetValueOrDefault(Stat.CastWhenCastCursePct) <= 0 ? null
+            : gem.Supports.FirstOrDefault(support => support.Effect.Id == "SupportUniqueCastCurseOnCurse");
+
+    static void TriggerGloveCurses(Player player, ushort sourceSkill, (int X, int Y) aim, uint target, Func<bool> current)
+    {
+        var gloves = ItemsOf(player).Items(PlayerInventories.Gloves).FirstOrDefault();
+        if (gloves is null || IsInactive(player, gloves.Id)
+            || !HasModStat(player, gloves.Item, Stat.LocalDisplayTriggerSocketedCursesOnCastingCursePctChance))
+            return;
+        using var mutation = ProjectileMutation(player, advance: false);
+        if (!current() || !CurrentGameWork || player.Closed || player.LeavingArea || player.Paused
+            || player.PendingTransfer is not null || player.PlayerLife == 0 || InTown(player)) return;
+        var session = ProjectilesFor(player);
+        if (!session.Active) return;
+        double now = AreaTime(player);
+        var origin = player.Walk.Position(now);
+        var aimed = player.Area.Monsters.GetValueOrDefault(target);
+        if (aimed is { Hostile: true, Dead: false, Life: > 0 })
+            aim = aimed.Walk.Position(now);
+        else target = 0;
+
+        // These casts release in socket order during the manual cast's windup and use their own costs and timers.
+        foreach (var source in PlayerSkillSourcesLocked(player).Where(s => s.Active && s.Id != sourceSkill && s.Identity.Host == gloves.Id
+            && s.SourceGem is not null && CurseCatalog.All.ContainsKey(SkillsFor(player).EffectId(s.Effect) ?? ""))
+            .OrderBy(s => s.Identity.Socket))
+        {
+            var gem = SupportedSkill(player, source.Id);
+            if (GloveCurseTrigger(gem) is null || !TriggeredSpellExecutable(player, source.Id, gem)
+                || GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null
+                || CooldownForSkill(player, source.Id) is not { } cooldown) continue;
+            var definition = CurseCatalog.All[SkillsFor(player).EffectId(gem.Effect)!];
+            uint marked = definition.Mark && target == 0
+                ? PlacedSpellTarget(player, aim, 60, now).Key : target;
+            if (definition.Mark && marked == 0) continue;
+            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
+                    null, true, null, source.Id, null, reserveAttack: false, triggered: true, advanceProjectiles: false)
+                || ticket?.TryExecute(player, gem.Effect) != true) continue;
+            ticket.CommitNativeUse(player, source.Id);
+            ApplyCurseTargetsLocked(player, source.Id, gem, definition, aim, marked, now, CharacterPlayerStats(player),
+                cascadeFrom: origin);
+
+            var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y,
+                targetObjectId: definition.Mark ? marked : null,
+                sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+                flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
+            session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Vixen's Entrapment triggers socketed curse"));
+            if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
+                session.Enqueue(() => SendSkillCost(player, paid.Life, "Vixen's Entrapment curse cost"));
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
+        }
+    }
+
     static void TriggerEnduranceLossWarcryLocked(Player player, double now)
     {
         if (!CurrentGameRules || player.Closed || player.LeavingArea || player.PendingTransfer is not null

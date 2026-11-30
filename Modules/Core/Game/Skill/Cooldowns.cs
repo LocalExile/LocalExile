@@ -108,9 +108,9 @@ public static partial class Game
                 + own.GetValueOrDefault(Stat.DischargeCooldownOverrideMs) : 0;
         if (dischargeCooldown > 0 && skills.CooldownMs(effect, supported.Level) <= 0)
             addedMilliseconds = ActorScale.Saturate(dischargeCooldown);
-        if (FindSpellslingerSupport(supported) is { } slinger)
+        if ((GloveCurseTrigger(supported) ?? FindSpellslingerSupport(supported)) is { } trigger)
         {
-            int triggerCooldown = skills.CooldownMs(slinger.Gem.Effect, slinger.Gem.Level);
+            int triggerCooldown = skills.CooldownMs(trigger.Gem.Effect, trigger.Gem.Level);
             int nativeCooldown = skills.CooldownMs(effect, supported.Level);
             addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - nativeCooldown);
         }

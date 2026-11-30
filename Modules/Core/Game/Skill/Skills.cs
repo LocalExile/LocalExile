@@ -1478,9 +1478,15 @@ public static partial class Game
         if (!triggered && gem.WornGrant is { } grant && TriggeredItemMinion(grant) is not null)
             return "this minion is triggered by its item";
         if (GolemStat(gem.Stats, Stat.CannotCastCurses) != 0)
-            return GolemStat(gem.Stats, Stat.UniqueCurseEnemiesWithSocketedCurseOnHitPctChance) > 0
+        {
+            if (GloveCurseTrigger(gem) is not null)
+            {
+                if (!triggered) return "this curse is triggered by casting another curse";
+            }
+            else return GolemStat(gem.Stats, Stat.UniqueCurseEnemiesWithSocketedCurseOnHitPctChance) > 0
                 ? "this curse is applied on hit by the item it is socketed in"
                 : "this curse is triggered by Hextouch";
+        }
         if (!triggered && CurseCatalog.Hex(SkillsFor(player).EffectId(effect)) && IsBaneLinkedHex(player, gem))
             return "this curse is triggered by Bane";
         if ((TravelSkillsExceptDashDisabled(player, effect, skillId) ?? TravelSkillsDisabledByMap(player, effect)) is { } travel) return travel;
