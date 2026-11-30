@@ -24,11 +24,29 @@ public sealed class SaveDatabase : IDisposable
     // writes in between. Reentrant, so a transaction can run inside another (it joins it).
     readonly Lock _gate = new();
     bool _inAtomic;
+    int _txStartChanges;
     SqliteTransaction? _tx;
     List<Action>? _undo;
     long _ended;
     SqliteCommand? _dataVersion;
     SqliteCommand? _preparedRead;
+
+    /// <summary>Optional hook called under the connection lock just before committing an outermost transaction.</summary>
+    public Action<SaveDatabase>? BeforeCommit { get; set; }
+
+    /// <summary>Optional hook called under the connection lock after an outermost transaction finishes (commit or rollback).</summary>
+    public Action<SaveDatabase>? AfterAtomic { get; set; }
+
+    /// <summary>Whether the active outermost transaction has executed at least one SQLite INSERT/UPDATE/DELETE.</summary>
+    public bool HasTransactionWrites
+    {
+        get
+        {
+            lock (_gate)
+                return _inAtomic && _tx is not null && _db.Handle is { } handle
+                    && SQLitePCL.raw.sqlite3_total_changes(handle) != _txStartChanges;
+        }
+    }
 
     /// <summary>The characters database.</summary>
     public string Path { get; }
@@ -88,10 +106,12 @@ public sealed class SaveDatabase : IDisposable
         {
             if (_inAtomic) return work();
             _inAtomic = true;
+            _txStartChanges = _db.Handle is { } handle ? SQLitePCL.raw.sqlite3_total_changes(handle) : 0;
             _undo = [];
             try
             {
                 T result = work();
+                BeforeCommit?.Invoke(this);
                 if (_tx is not null) _tx.Commit();
                 return result;
             }
@@ -107,6 +127,7 @@ public sealed class SaveDatabase : IDisposable
                 _tx = null;
                 _undo = null;
                 _inAtomic = false;
+                AfterAtomic?.Invoke(this);
                 if (hadTx) _ended++;
             }
         }

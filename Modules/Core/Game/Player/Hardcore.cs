@@ -12,10 +12,15 @@ public static partial class Game
     {
         if (!player.Character.Hardcore || player.PlayerLife != 0 || player.Character.HardcoreDeathRecorded) return;
         string name = CharacterName(player);
-        ItemsOf(player).SaveUnsaved();
-        // Loading the save includes the pending XP total, so this saves it without consuming its retry buffer.
-        CharacterSaves.ClearActiveAuras(name);
-        CharacterSaves.ChangeModuleData(name, HardcoreDeathMark, _ => "1");
+        Saves.Atomically(() =>
+        {
+            ItemsOf(player).SaveUnsaved();
+            // Loading the save includes the pending XP total, so this saves it without consuming its retry buffer.
+            CharacterSaves.ClearActiveAuras(name);
+            CharacterSaves.ChangeModuleData(name, HardcoreDeathMark, _ => "1");
+            // Crash-durable before sending the death screen: pinned sessions otherwise keep hardcore.dead in RAM only.
+            Saves.FlushCharacter(name);
+        });
         player.Character.HardcoreDeathRecorded = true;
         player.PendingTransfer = null;
         Console.WriteLine($"[gateway] {name}: Hardcore death in {player.Character.League}: moves to the parent league when the player leaves");
@@ -36,6 +41,7 @@ public static partial class Game
             Saves.FlushSession(name, player.Character.Account, player.Character.League);
         }, expectedCharacterId: player.Character.Id);
         CharacterSaves.ChangeModuleData(name, HardcoreDeathMark, _ => "");
+        Saves.FlushCharacter(name);
         Console.WriteLine($"[gateway] {name}: Hardcore death committed: {source.Name} → {dead.League}" +
             (dead.HardcoreDeath?.PermanentlyDead == true ? " (permanently dead)" : " (carried items retained)"));
     }
