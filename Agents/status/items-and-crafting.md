@@ -141,7 +141,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   [evidence](../docs/re/instilling-coe.md).
 - **Currency results look right in the client** for every implemented currency's main use (fresh client check pending
   for the expanded 3.29 Vaal Orb targets). Currency cannot be used out of a public stash tab; currency other than quality and flask enchants is
-  refused on a worn item ("Item is currently equipped."), and on mirrored or corrupted targets with the client's
+  refused on a worn item ("Item is currently equipped."), and on mirrored (except Scroll of Wisdom) or corrupted targets with the client's
   reason ("Item is mirrored.", "Target is corrupted.").
 - **Glassblower's Bauble** (level-scaled quality not checked live).
   Docs: [13](../docs/protocol/13-items.md), "Glassblower's Bauble".
