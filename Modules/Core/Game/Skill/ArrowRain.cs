@@ -426,7 +426,8 @@ public static partial class Game
         }
         return Math.Max(0, get(Stat.BaseChaosDamageToDealPerMinute) / 60d) * more * Math.Max(0, 1 + increased / 100)
             * Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ChaosDotMultiplierPlus)
-                + get(Stat.DotMultiplierPlusWithBowSkills)) / 100);
+                + get(Stat.DotMultiplierPlusWithBowSkills)) / 100)
+            * DamageStats.EssenceSkillDotMore(DamageType.Chaos, get);
     }
 }
 

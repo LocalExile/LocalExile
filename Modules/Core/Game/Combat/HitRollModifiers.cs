@@ -9,6 +9,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 {
     public int EnemyPhysicalExtraRolls { get; init; }
     public int NecromancerAuraMorePct { get; init; }
+    bool AlwaysDoubleDamage { get; init; }
 
     public static HitRollModifiers From(Func<uint, int> get) => new(
         get(Stat.BaseExtraDamageRolls), get(Stat.BaseEnemyExtraDamageRolls),
@@ -21,7 +22,8 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     /// <summary>One skill's hit: the skill's own chance to deal double damage (Heavy Strike's gem) adds to the player's,
     /// a spell adds spell_chance_to_deal_double_damage_%, and the final repeat of a spell adds Awakened Spell Echo's
-    /// spell_echo_plus_chance_double_damage_%_final. Attribute-scaled skill stats use complete groups of ten.</summary>
+    /// spell_echo_plus_chance_double_damage_%_final. A skill's guarantee, including the socketed trigger support,
+    /// is independent of chance modifiers. Attribute-scaled skill stats use complete groups of ten.</summary>
     public HitRollModifiers ForSkill(Func<uint, int> skill, bool spell, bool finalRepeat = false, int intelligence = 0,
         bool elementalSkill = false) => this with
     {
@@ -30,6 +32,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
             + (long)(Math.Max(0, intelligence) / 10) * skill(Stat.ChanceToDealDoubleDamagePctPer10Intelligence)
             + (spell ? SpellDoubleDamageChance : 0)
             + (spell && finalRepeat ? skill(Stat.SpellEchoPlusChanceDoubleDamagePctFinal) : 0)),
+        AlwaysDoubleDamage = AlwaysDoubleDamage || skill(Stat.AlwaysDealDoubleDamage) != 0,
         TripleDamageChance = ElementalTripleDamage && elementalSkill ? 100 : TripleDamageChance,
     };
 
@@ -92,7 +95,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     // Triple damage overrides double, so double only rolls when triple misses.
     int RollDamageMultiplier(Random random) => RandomRolls.Chance(TripleDamageChance, 100, random) ? 3
-            : RandomRolls.Chance(DoubleDamageChance, 100, random) ? 2 : 1;
+            : AlwaysDoubleDamage || RandomRolls.Chance(DoubleDamageChance, 100, random) ? 2 : 1;
 
     /// <summary>Overly Confident changes enemy HIT damage rolls, never damage-over-time ticks.</summary>
     public DamagePacket RollIncomingHit(DamagePacket hit, Random random) => hit.Roll(random, EnemyDamageExtraRolls,
