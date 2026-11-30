@@ -163,8 +163,11 @@ public static partial class Game
     /// <summary>When a row's talk ends (C→S 0x85 after it, or at once for a row without text): its next page
     /// (DoNPCChat), or the end of the dialogue (FinishNPCChat) with the screen it opens or the area it moves to. True when
     /// the script decided what comes next (the option list does not come back).</summary>
-    public static async Task<bool> EndTalkScript(Player player, uint npcId,
-        SpawnedNpc npc, NpcCatalog.Talk talk, bool fromClick = false)
+    public static Task<bool> EndTalkScript(Player player, uint npcId,
+        SpawnedNpc npc, NpcCatalog.Talk talk) => EndTalkScript(player, npcId, npc, talk, fromClick: false);
+
+    static async Task<bool> EndTalkScript(Player player, uint npcId,
+        SpawnedNpc npc, NpcCatalog.Talk talk, bool fromClick)
     {
         if (await BanditChoices.OpenVote(player, npcId, npc, talk)) return true;
         if (talk.NextChat is int next && Npcs.TalkOf(npc.Npc, next) is { } page)
