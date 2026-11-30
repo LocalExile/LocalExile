@@ -140,10 +140,23 @@ public sealed class TotemState
 
     /// <summary>The bodies a placement replaces, in order. Each group's bonus raises the shared cap while that
     /// group is present and the largest live bonus applies. The incoming group still uses its own placement limit.</summary>
-    public List<Totem> Replacements(int limit, double now, int? ordinaryLimit, bool ballista, int group, int bonusSlots)
+    public List<Totem> Replacements(int limit, double now, int? ordinaryLimit, bool ballista, int group, int bonusSlots) =>
+        Replacements(limit, now, ordinaryLimit, ballista, group, bonusSlots, null);
+
+    public List<Totem> Replacements(int limit, double now, int? ordinaryLimit, bool ballista, int group, int bonusSlots,
+        (int Effect, int Limit)? effectCap)
     {
         var living = Living(now).ToList();
         var replaced = new List<Totem>();
+        if (effectCap is { Effect: >= 0, Limit: > 0 } cap)
+        {
+            var sameEffect = living.Where(totem => totem.EffectRow == cap.Effect).ToArray();
+            foreach (var old in sameEffect.Take(sameEffect.Length - cap.Limit + 1))
+            {
+                replaced.Add(old);
+                living.Remove(old);
+            }
+        }
         if (ordinaryLimit is not null && !ballista)
         {
             bool SameGroup(Totem totem) => !totem.Ballista && totem.PlacementGroup == group;
@@ -166,9 +179,13 @@ public sealed class TotemState
     }
 
     /// <summary>Adds a totem and retires the bodies the placement replaces.</summary>
-    public List<Totem> Place(Totem totem, int limit, double now, int? ordinaryLimit = null)
+    public List<Totem> Place(Totem totem, int limit, double now, int? ordinaryLimit = null) =>
+        Place(totem, limit, now, ordinaryLimit, null);
+
+    public List<Totem> Place(Totem totem, int limit, double now, int? ordinaryLimit, int? perEffectLimit)
     {
-        var replaced = Replacements(limit, now, ordinaryLimit, totem.Ballista, totem.PlacementGroup, totem.BonusSlots);
+        var replaced = Replacements(limit, now, ordinaryLimit, totem.Ballista, totem.PlacementGroup, totem.BonusSlots,
+            perEffectLimit is int cap ? (totem.EffectRow, cap) : null);
         foreach (var old in replaced) old.DiedAt = now;
         _totems.Add(totem);
         Changed?.Invoke();

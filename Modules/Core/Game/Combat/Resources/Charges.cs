@@ -156,6 +156,7 @@ public static partial class Game
         player.RecentEvents.RecordAmount(StatConditions.KilledEnemy, now);
         if (monster.CursedAtDeath)
             player.RecentEvents.Record(StatConditions.KilledCursedEnemy, now);
+        GrantEnemiesKillBuffsLocked(player, monster, now);
     }
 
     // A monster's hit on the player that landed or was blocked (when hit), and on block when blocked: "if you've been hit
@@ -257,6 +258,11 @@ public static partial class Game
         Dictionary<uint, int> Expand() => ChargeEffects.Expand(Coefficient, t => counted[t], t => converted[t],
             ChargeScaling.Rules, t => limits[t].Maximum);
         var finalAdded = new Dictionary<uint, int>(added);
+        int maxFrenzy = limits[ChargeType.Frenzy].Maximum;
+        if (maxFrenzy > 0 && counted[ChargeType.Frenzy] == maxFrenzy && !converted[ChargeType.Frenzy]
+            && Get(Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges) is int attackPoison && attackPoison != 0)
+            finalAdded[Stat.ChanceToPoisonOnHitWithAttacksPct] = ActorScale.Saturate(
+                (long)finalAdded.GetValueOrDefault(Stat.ChanceToPoisonOnHitWithAttacksPct) + attackPoison);
         foreach (var (stat, value) in ItemChargeDefences.Expand(Coefficient, t => counted[t], t => converted[t]))
             finalAdded[stat] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(stat) + value);
         foreach (var (stat, value) in ItemChargeDamage.Expand(Coefficient, t => counted[t], t => converted[t]))

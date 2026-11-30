@@ -442,6 +442,8 @@ public static partial class Game
             }
             else if (ReservationAura(player, "TemporalRift") is null) state.Echoes.Clear();
             ReservationArcticTrailLocked(player, now);
+            LeaveBootGroundsLocked(player, now);
+            if (IsMonsterRunner(player)) TickBootGroundsLocked(player, now);
             SpiderAspectTickLocked(player, now);
             MadnessExplosionsLocked(player, now);
         }

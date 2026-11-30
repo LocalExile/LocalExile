@@ -1422,6 +1422,8 @@ public static partial class Game
 
     public static string? ActorSkillDisabledCore(Player player, int effect, ushort? skillId)
     {
+        if (HasPlayerDebuff(player, SilencePlayerBuffRow) && (CastingSpell(player, effect) || SkillsFor(player).IsWarcry(effect)))
+            return "Silence prevents using this skill";
         if (SkillsFor(player).EffectId(effect) is "AnimateGuardian" or "AnimateGuardianAltX"
             && AnimatedGuardianUnavailable(player)) return "the Animated Guardian died in this area";
         if (EternalBlessingDisables(player, skillId)) return "Eternal Blessing disables mana reservations";
@@ -1508,6 +1510,8 @@ public static partial class Game
             if (triggered) return "Energy Blade must be used directly";
             if (!CanUseEnergyBlade(player)) return "Energy Blade requires swords in the active weapon set";
         }
+        if (!triggered && gem.Granted && SkillsFor(player).EffectId(effect) == CompanionWolfEffect)
+            return "this minion is triggered on a critical strike";
         if (triggered && SkillsFor(player).EffectId(effect) == ThunderstormEffect)
             return "Thunderstorm must be used directly";
         if (!triggered && TriggerOnlyReason(gem) is { } trigger) return trigger;

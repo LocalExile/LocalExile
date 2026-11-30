@@ -39,7 +39,7 @@ public static class SupportedAttackDamage
         var other = Game.PlainItemSum(item, mods);
         foreach (uint name in new[] { ColdPerDexterityMin, ColdPerDexterityMax, Stat.WeaponPhysicalDamagePctToAddAsEachElement,
             Stat.HitsHaveCriticalStrikeMultiplerPlusPerMonsterPower, Stat.HitsHaveLeechPctIsInstantPerMonsterPower,
-            Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct })
+            Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct, Stat.LocalHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance })
             if (other.TryGetValue(name, out int value)) sources[name] = value;
         return sources.ToFrozenDictionary();
     }

@@ -152,6 +152,15 @@ public static partial class Game
                 AddTo(stats, Stat.CastSpeedPlusPct, CorpsePactSpeed(player, stats, now));
                 MarkLaterStep(player, PlayerStatStep.Rage);
             }
+            if (GetIn(stats, Stat.ArmourPlusPctPerSecondWhileStationaryUpTo100) > 0 && player.PlayerLife > 0)
+            {
+                StatGraph.ReadInput((int)StatInput.Walk);
+                int armour = StationaryArmour(player, sources, now);
+                if (armour > 0) AddTo(stats, Stat.PhysicalDamageReductionRatingPlusPct, armour);
+                double arrives = player.Walk.ArrivesAt;
+                if (armour < 100 && double.IsFinite(arrives))
+                    StatsChangeIn(arrives + Math.Max(0, Math.Floor(now - arrives)) + 1 - now);
+            }
             int totemSpeed = GetIn(stats, Stat.AttackAndCastSpeedPlusPctOnPlacingTotem);
             if (totemSpeed != 0 && player.RecentEvents.Happened(StatConditions.SummonedTotem, now))
             {
@@ -374,6 +383,12 @@ public static partial class Game
             if (OwnConsecratedGroundAccuracy(player, FlaskGet) is long accuracy and not 0)
                 AddTo(stats, Stat.AccuracyRatingPlusPct, accuracy);
             AddItemUtilityFlaskRawStats(stats, running, Stats);
+            if (TimedUnholyMightActive(player, AreaTime(player))) stats[Stat.HasUnholyMight] = 1;
+            if (GetIn(stats, Stat.HasUnholyMight) > 0)
+            {
+                AddTo(stats, Stat.PhysicalDamagePctToConvertToChaos, 100);
+                AddTo(stats, Stat.WitheredOnHitFor2SecondsPctChance, 25);
+            }
             ApplyWiseOak(stats, running);
             if (player.FlaskGrounds.Consecrated
                 && GetIn(stats, Stat.ConsecratedGroundAlliesRecoverEsAsWellAsLifeFromLifeRegeneration) != 0)
@@ -383,6 +398,11 @@ public static partial class Game
         {
             var selfVulnerability = AddSelfVulnerabilityStats(player, stats);
             AddMapHexStats(player, MapModsOf(player), stats, existingVulnerability: selfVulnerability);
+            const uint conditional = Stat.DamageTakenPlusPctIfNotHitRecentlyFinal;
+            if (stats.GetValueOrDefault(conditional) == 0 ||
+                player.RecentEvents.LastWindow(StatConditions.BeenHit) is not { } hit || hit.Until <= AreaTime(player)) return;
+            stats[conditional] = 0;
+            StatsChangeAt(hit.Until, () => AreaTime(player));
         });
         Step(PlayerStatStep.Onslaught, (player, stats, _) =>
         {
@@ -442,9 +462,30 @@ public static partial class Game
             var value = EvaluateFortificationLocked(player, now, stats).Value;
             if (value.NextExpiry is double expires) StatsChangeIn(expires - now);
             AddFortificationCounts(stats, value);
+            int perStack = stats.GetValueOrDefault(Stat.DurationOfAilmentsOnSelfPlusPctPerFortification);
+            if (perStack != 0 && value.Current > 0)
+                AddTo(stats, Stat.BaseAllAilmentDurationOnSelfPlusPct, ActorScale.Saturate((long)perStack * value.Current));
             if (FortificationSession.Regeneration is var regen)
                 stats[regen] = (int)Math.Clamp((long)stats.GetValueOrDefault(regen)
                     + value.LifeRegenerationPerMinutePercent(session.RegenPerStack), int.MinValue, int.MaxValue);
+            int missingResistanceDamage = GetIn(stats, Stat.ElementalDamagePlusPctPerMissingLightningColdFireResistance);
+            if (missingResistanceDamage != 0)
+            {
+                long Missing(DamageType type) => Math.Max(0L, (long)MaxResistance(player, type) - Resistance(player, type));
+                long missing = Missing(DamageType.Fire) + Missing(DamageType.Cold) + Missing(DamageType.Lightning);
+                long increase = Math.Min(missing, 450) * missingResistanceDamage;
+                AddTo(stats, Stat.ElementalDamagePlusPct, Math.Clamp(increase, -450, 450));
+                if (player.RuleAilments.NextExpiry((int)AlternateKind.Scorch, now) is double scorchEnds)
+                    StatsChangeIn(scorchEnds - now);
+            }
+            int magmatic = GetIn(stats, Stat.Every10SecondsPhysicalDamagePctToAddAsFireFor3Seconds);
+            if (magmatic != 0)
+            {
+                double cycle = now % 10;
+                bool active = now >= 10 && cycle < 4;
+                if (active) AddTo(stats, Stat.PhysicalDamagePctToAddAsFire, magmatic);
+                StatsChangeIn(active ? 4 - cycle : 10 - cycle);
+            }
         });
         Step(PlayerStatStep.TailPanels, (player, stats, _) => ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Panels));
         Step(PlayerStatStep.Rampage, (player, stats, _) => WithRampage(player, stats));

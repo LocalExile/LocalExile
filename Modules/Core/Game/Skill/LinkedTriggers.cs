@@ -150,7 +150,7 @@ public static partial class Game
     // group (an item's trigger cycles for the item: ReleaseItemCriticalTrigger).
     static bool ReleaseLinkedSpell(Player player, ProjectileSession session, LinkedTriggerSource source,
         string family, (int X, int Y) aim, double at, uint spellFlag, (int X, int Y)? origin = null,
-        Func<bool>? activeTarget = null, (uint Host, int Group)? rotation = null, bool announce = false)
+        Func<bool>? activeTarget = null, (uint Host, int Group)? rotation = null, bool announce = false, string? supportEffect = null)
     {
         var state = LinkedTriggersOf(player);
         var key = (rotation?.Host ?? source.Gem.Host, rotation?.Group ?? source.Gem.Group, family);
@@ -170,7 +170,8 @@ public static partial class Game
                 && SameTriggerSource(spell.Gem, SupportedSkill(player, spell.Skill)) && (activeTarget?.Invoke() ?? true);
             var release = PrepareTriggeredPayload(player, session, spell.Skill, aim, Current, origin);
             if (release is null) continue;
-            if (gem.Supports.FirstOrDefault(s => SupportHas(s, spellFlag)) is not { } trigger) continue;
+            if (gem.Supports.FirstOrDefault(s => SupportHas(s, spellFlag)
+                    && (supportEffect is null || s.Effect.Id == supportEffect)) is not { } trigger) continue;
             if (!PayMana(player, spell.Skill, out uint mana, out uint life, 100, triggered: true))
             {
                 state.Rotation[key] = (source.Spells, (index + 1) % source.Spells.Length);

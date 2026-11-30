@@ -481,55 +481,58 @@ public static class GatewayProjectileSkillProfiles
         };
     }
 
-    public static ProjectileProfile ScaleAreas(ProjectileProfile p, string effect, Func<uint, int> get, bool spell)
+    public static ProjectileProfile ScaleAreas(ProjectileProfile p, string effect, Func<uint, int> get, bool spell) =>
+        ScaleAreas(p, effect, get, spell, 1);
+
+    internal static ProjectileProfile ScaleAreas(ProjectileProfile p, string effect, Func<uint, int> get, bool spell, double areaMore)
     {
         int Value(uint key, int fallback) => get(key) is > 0 and var value ? value : fallback;
         if (Game.MovingBallLightning(effect) && p.Pulse is { } pulse)
         {
             int basis = Value(Stat.ActiveSkillBaseAreaOfEffectRadius, effect == "BallLightningRoyale" ? 18 : 20);
-            return p with { Pulse = pulse with { Radius = SkillArea.Radius(basis, get, spell) } };
+            return p with { Pulse = pulse with { Radius = SkillArea.Radius(basis, get, spell, areaMore) } };
         }
         if (IsKineticBlast(effect) && p.ContactArea is { } contact)
         {
             bool clustering = effect == "KineticBlastAltX";
-            int blast = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, clustering ? 19 : 14), get, spell);
-            int placement = SkillArea.Radius(Value(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius, clustering ? 28 : 20), get, spell);
+            int blast = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, clustering ? 19 : 14), get, spell, areaMore);
+            int placement = SkillArea.Radius(Value(Stat.ActiveSkillBaseSecondaryAreaOfEffectRadius, clustering ? 28 : 20), get, spell, areaMore);
             // Centers lie on the scaled placement circle; only the angle is sampled within each sector.
             var area = contact with { Radius = blast, Offset = placement, MinimumOffset = placement };
             return p with { ContactArea = area, EndArea = area };
         }
         if (IsLightningArrow(effect) && p.ContactTargets is { } targets)
             return p with { ContactTargets = targets with
-                { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 18), get, spell) } };
+                { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 18), get, spell, areaMore) } };
         if (effect == Game.SpectrumHitEffect && p.ContactArea is { } spectrum)
-            return p with { ContactArea = spectrum with { Radius = SkillArea.Radius(SkillArea.BaseRadius(effect, get), get, spell) } };
+            return p with { ContactArea = spectrum with { Radius = SkillArea.Radius(SkillArea.BaseRadius(effect, get), get, spell, areaMore) } };
         if (IsIceShot(effect) && p.ContactArea is { } iceCone)
         {
             int AreaStat(uint key) => key == SkillArea.BaseIncreased
                 ? ActorScale.Add(key, get(key), get(Stat.IceShotRadiusPlusPct)) : get(key);
             int basis = Value(Stat.ActiveSkillBaseAreaOfEffectRadius, effect == "IceShotAltX" ? 26 : 24);
-            return p with { ContactArea = iceCone with { Radius = SkillArea.Radius(basis, AreaStat, spell) } };
+            return p with { ContactArea = iceCone with { Radius = SkillArea.Radius(basis, AreaStat, spell, areaMore) } };
         }
         if (IsMoltenStrike(effect) && p.EndArea is { } moltenArea)
         {
             int AreaStat(uint name) => name == SkillArea.BaseIncreased
                 ? get(name) + get(Stat.MoltenStrikeRadiusPlusPct) : get(name);
             int baseRadius = Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 9);
-            return p with { EndArea = moltenArea with { Radius = SkillArea.Radius(baseRadius, AreaStat, spell) } };
+            return p with { EndArea = moltenArea with { Radius = SkillArea.Radius(baseRadius, AreaStat, spell, areaMore) } };
         }
         if (IsForbiddenRite(effect) && p.EndArea is { } riteArea)
             return p with { EndArea = riteArea with
-                { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 8), get, spell) } };
+                { Radius = SkillArea.Radius(Value(Stat.ActiveSkillBaseAreaOfEffectRadius, 8), get, spell, areaMore) } };
         if (IsCausticArrow(effect) && p.ContactArea is { } causticArea)
         {
             int AreaStat(uint name) => name == SkillArea.BaseIncreased
                 ? get(name) + get(Stat.CausticArrowRadiusPlusPct) : get(name);
             int baseRadius = Value(Stat.CausticArrowExplodeOnHitBaseAreaOfEffectRadius, 12);
-            var scaled = causticArea with { Radius = SkillArea.Radius(baseRadius, AreaStat, spell) };
+            var scaled = causticArea with { Radius = SkillArea.Radius(baseRadius, AreaStat, spell, areaMore) };
             return p with { ContactArea = scaled, EndArea = scaled };
         }
         if (Game.IsPyroclastMine(effect) && p.EndArea is { } pyroclast)
-            return p with { EndArea = pyroclast with { Radius = SkillArea.Radius(12, get, spell) } };
+            return p with { EndArea = pyroclast with { Radius = SkillArea.Radius(12, get, spell, areaMore) } };
         if (IsSplittingSteel(effect) && p.EndArea is { } splitArea && p.SplitForm is { EndArea: { } shardArea } splitForm)
         {
             int basis = SkillArea.BaseRadius(effect, get);
@@ -543,13 +546,13 @@ public static class GatewayProjectileSkillProfiles
         if (p.EndArea is { } terminal)
         {
             int basis = SkillArea.BaseRadius(effect, get);
-            terminal = terminal with { Radius = SkillArea.Radius(basis, get, spell) };
+            terminal = terminal with { Radius = SkillArea.Radius(basis, get, spell, areaMore) };
             if (terminal.Stage == "fireball-explosion"
                 && get(Stat.FireballBaseRadiusUpToPlusAtLongerRanges) is int maxTravelBonus and not 0)
             {
                 // The client adds flat base radius before area scaling and reaches the full bonus at 50 cells.
                 terminal = terminal with { RadiusForTravel = distance => SkillArea.Radius(
-                    basis + (int)(Math.Clamp((float)distance / 50, 0, 1) * maxTravelBonus), get, spell) };
+                    basis + (int)(Math.Clamp((float)distance / 50, 0, 1) * maxTravelBonus), get, spell, areaMore) };
             }
             return p with { EndArea = terminal };
         }
