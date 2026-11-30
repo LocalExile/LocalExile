@@ -637,7 +637,7 @@ public static partial class Game
             WeaponHitTriggers = weaponAttack && hitInputs is { Attack: true, Secondary: false }
                 && attackSource is not null && totem is null && !fromMirage
                 ? CaptureWeaponHitTriggers(player, skillId, swingHand, attackSource,
-                    swingHand == AttackHand.Both ? OffhandWeaponFor(player) : null) : null,
+                    swingHand == AttackHand.Both ? OffhandWeaponFor(player) : null, allowUnarmedCritical: false) : null,
             BowKillTrigger = weaponAttack && hitInputs is { Attack: true, Secondary: false }
                 && totem is null && from is null && !fromMirage
                 ? CaptureBowKillTrigger(player, attackSource, playerStats) : null,
@@ -674,7 +674,8 @@ public static partial class Game
                 WithOverheat(player, skillId, PoisonSettingsFrom(blindedRows, poisonHand, Get, local,
                     projectileAttack: projectileDamage && !spell,
                     applyTriggeredSpellPoison: hitInputs.ApplyTriggeredSpellPoison, player: player))),
-            MaimChance = spell ? 0 : Get(Stat.ProjectileAttacksChanceToMaimOnHitPctIfYouHaveBeastMinion),
+            MaimChance = spell ? 0 : ActorScale.Saturate((long)Get(Stat.ProjectileAttacksChanceToMaimOnHitPctIfYouHaveBeastMinion)
+                + (projectileDamage && Get(Stat.KeystoneBarbedTips) != 0 ? 100 : 0)),
             AccuracyMoreUnique = player.Pools.AccuracyMoreVsUniquePct,
             LocalStunThresholdReduction = spell ? 0 : local?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
             WeaponClass = spell ? null : (handWeapon ?? WeaponFor(player)).ItemClass ?? "",

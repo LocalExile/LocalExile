@@ -474,9 +474,9 @@ public static partial class Game
                 var rampageSource = RampageOnMeleeHitLocked(player, m, melee: true, playerStats);
                 bool pyreTarget = skillStats.GetValueOrDefault(PyreTriggerChance) > 0 && m.Ignites.IgnitedAt(now);
                 uint lifeBefore = m.Life;
-                var applied = ApplyMonsterHitLocked(player, m, damage, rampageSource, playerStats, allyAt: null,
+                var applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, playerStats, allyAt: null,
                     cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: null,
-                    chaosDamage: chaosDamage);
+                    chaosDamage: chaosDamage, critical: critical);
                 if (applied is not { } hit) continue;
                 IntimidateOnRuthlessHitLocked(m, ruthless.HitMore, playerStats, now);
                 if (hit.Life < lifeBefore) RecordResonanceHitLocked(player, m, skillStats, rolled, now);
@@ -486,7 +486,7 @@ public static partial class Game
                     if (m.Hostile)
                         RecordWeaponHitEventsLocked(player, now, hand, weapon.ItemClass, weapon.LocalSources, critical);
                 }
-                if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, now);
+                if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, now, critical);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, now);
                 if (hit.Life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 // Cruelty, as AreaSkillHit's hit grants it: this pipeline is a copy of that one.

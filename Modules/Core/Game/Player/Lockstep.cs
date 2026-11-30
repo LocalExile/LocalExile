@@ -670,6 +670,8 @@ public static partial class Game
                     await LaunchOrdinaryRanged(player, aim, LockstepAttackSeconds(player, skill, sequence), action,
                         epoch, ordinaryProjectile, sequence, CaptureSkillCriticalRoll(player, skill), decided.Start);
                 }
+                else if (skill == SkillCatalog.FirstSkillId && ordinaryProjectile is null)
+                    TriggerStormCascade(player, aim);
                 return;
             }
             if (!TryBeginSkillCooldownUse(player, skill, gem.Effect, CooldownForSkill(player, skill), false,

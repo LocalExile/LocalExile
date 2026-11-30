@@ -36,7 +36,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   delay and each warcry's own cooldown.
 - Mark of Submission applies its socketed Hex to the enemy hit by the wearer.
 - Vixen's Entrapment triggers the socketed curses in order during a manual curse cast, with separate costs and cooldowns.
-- Hand of the Lords applies its socketed Hexes to the enemy that triggers the wearer's trap before the payload resolves.
 - Focus granted by equipment triggers the crafted helmet's eligible socketed spells separately. Its cooldown begins when the Focus buff ends.
 - Experimental rune daggers trigger their granted Flame Dash when the player uses a skill in that dagger. The dash uses the Blink cooldown and leaves damaging burning ground.
 - The Crucible modifier triggers one eligible spell socketed in its item each second while the player channels Blade Flurry or Charged Dash. Socket links are optional.
@@ -47,6 +46,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Vertex's item-granted support halves the Mana cost of its socketed gems. Mana reservation uses its own calculation.
 - The Hungry Loop consumes up to four distinct uncorrupted supports when they reach their natural maximum through
   either gem level-up action. The learned supports persist and apply to the ring's socketed skill at native level and zero quality.
+- Veiled and crafted weapon modifiers trigger level 1 Blood Rage on credited kills, with its Life cost and cooldown.
+  A stronger active Blood Rage keeps its effect and refreshes on a kill.
+- Jorrhast's Blacksteel triggers level 20 Animate Weapon on credited kills. It consumes a nearby eligible weapon or
+  Lingering Blade, creates the item's extra copy and pays the skill cost when the source is consumed.
+- Hand of the Lords grants Will of the Lords from both item variants. The trap gains damage from glove socket colours
+  and each active curse on its target. Enemies that trigger the wearer's traps receive the glove's socketed Hexes.
+- Atziri's Rule grants Queen's Demand, alternating between Flames of Judgement (caster and aim) and Storm of Judgement
+  (twelve staggered markers) with each spell's own cooldown.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
 - Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
   and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.

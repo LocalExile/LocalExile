@@ -642,7 +642,7 @@ public static partial class Game
                 if (critical) damage = DamageModel.CriticalDamage(damage, CriticalMultiplierOn(m, multiplier, hitAt, playerStats, own));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, hitAt, damage, takenRules);
                 var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false, spell: true, critical, playerStats, own);
-                var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage);
+                var applied = ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, critical: critical);
                 if (applied is { StageStarts: true } staged)
                 {
                     CommitBossStage(player, id, m, ProjectileWorldTime(player));

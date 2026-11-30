@@ -493,6 +493,8 @@ public static partial class Game
                 Mark("echo");
                 if (chargeBonus != 0 && !acknowledged) continue;
                 if (!projectileRuntime && !acknowledged) continue;
+                if (!cast && inPlace && use.SkillId == SkillCatalog.FirstSkillId)
+                    TriggerStormCascade(player, (use.X, use.Y));
                 if (!cast && HasOpenInteraction(player) && SkillsFor(player).ActionName(use.SkillId) == "Move")
                     await CloseInteractionsIfMovingAway(player, (use.X, use.Y), at);
                 if (cooldownUse?.Current(player) == false) continue;

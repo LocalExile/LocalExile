@@ -16,8 +16,9 @@ public static partial class Game
             if (skill.Gem == 0 || !CurseCatalog.Hex(skills.EffectId(skill.Effect))) continue;
             var gem = SupportedSkill(player, skill.Id);
             if (gem.RequirementsMet && gem.Stats.GetValueOrDefault(Stat.HexAppliedWhenTrapTriggers) > 0
-                && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1)
-                ApplyCurseLocked(player, enemy, skill.Id, now, aura: false, gem, playerStats);
+                && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1
+                && ActorSkillInstanceDisabled(player, skill.Effect, skill.Id) is null)
+                ApplyCurseLocked(player, enemy, skill.Id, now, aura: false, gem, playerStats, 0, 1, fromPlacement: true);
         }
     }
 
@@ -178,6 +179,8 @@ public static partial class Game
         CaptureItemTriggeredSpells(player, host, trigger => SupportHas(trigger, spellFlag));
 
     const string UniqueWeaponTriggerSupport = "UniqueWeaponTrigger";
+    const string SocketedFireOnHitSupport = "SupportTriggerFireSpellOnHit";
+    const string UnarmedMeleeCriticalSupport = "SupportTriggerSpellOnUnarmedMeleeCriticalHit";
 
     static bool IsMoonbenderWarp(WornGrantedSkills.Grant grant) =>
         grant.ModId is "TriggeredLightningWarpUnique__1__" or "TriggeredLightningWarpUnique__1Royale";
@@ -186,27 +189,60 @@ public static partial class Game
         IsMoonbenderWarp(grant) || grant.ModId == "LightningWarpSkillUniqueOneHandAxe8";
 
     internal sealed record WeaponHitTrigger(LinkedTriggerSource Source, int Chance, uint Host, string Family,
-        uint SupportFlag, GemSourceLifetimes.SourceLifetime? WornLifetime = null);
+        uint SupportFlag, GemSourceLifetimes.SourceLifetime? WornLifetime = null, bool CriticalOnly = false);
 
     static WeaponHitTrigger[]? CaptureWeaponHitTriggers(Player player, ushort skill, AttackHand hand,
-        SkillCatalog.Unarmed weapon, SkillCatalog.Unarmed? secondWeapon = null)
+        SkillCatalog.Unarmed weapon, SkillCatalog.Unarmed? secondWeapon = null, bool allowUnarmedCritical = true)
     {
-        var first = Capture(hand == AttackHand.Off ? PlayerInventories.Offhand1 : PlayerInventories.Weapon1, weapon);
-        var second = secondWeapon is null ? null : Capture(PlayerInventories.Offhand1, secondWeapon);
-        if (first is not null && second is not null) return [first, second];
-        return (first ?? second) is { } only ? [only] : null;
+        WeaponHitTrigger? first = null;
+        List<WeaponHitTrigger>? multiple = null;
+        Capture(hand == AttackHand.Off ? PlayerInventories.Offhand1 : PlayerInventories.Weapon1, weapon);
+        if (secondWeapon is not null) Capture(PlayerInventories.Offhand1, secondWeapon);
+        return first is null ? null : multiple?.ToArray() ?? [first];
 
-        WeaponHitTrigger? Capture(byte row, SkillCatalog.Unarmed swinging)
+        void Add(WeaponHitTrigger trigger)
         {
+            if (first is null) first = trigger;
+            else (multiple ??= [first]).Add(trigger);
+        }
+
+        LinkedTriggerSource Source(LinkedSpell[] spells) =>
+            new(skill, SupportedSkill(player, skill), spells, player.ProjectileEpoch, CombatLifetime);
+
+        void AddSocketed(uint host, int chance, string family, uint flag,
+            Func<GemSupports.Applied, bool> matches, bool criticalOnly = false)
+        {
+            var spells = CaptureItemTriggeredSpells(player, host, matches);
+            if (spells.Length != 0)
+                Add(new(Source(spells), chance, host, family, flag, CriticalOnly: criticalOnly));
+        }
+
+        void Capture(byte row, SkillCatalog.Unarmed swinging)
+        {
+            if (swinging.ItemClass is null && swinging.Melee && allowUnarmedCritical)
+            {
+                var equipment = ItemsOf(player).EquipmentSnapshot();
+                for (int i = 0; i < equipment.Count; i++)
+                {
+                    var (slot, body) = equipment[i];
+                    if (slot != PlayerInventories.BodyArmour) continue;
+                    if (PlainItemSum(body.Item, ItemsFor(player).Mods)
+                            .GetValueOrDefault(Stat.BodyArmourTriggerSocketedSpellOnUnarmedMeleeCriticalHitCooldown) > 0
+                        && !IsInactive(player, body.Id))
+                        AddSocketed(body.Id, 100, "Seven Teachings", Stat.SpellIsTriggeredOnHit,
+                            static support => support.Effect.Id == UnarmedMeleeCriticalSupport, criticalOnly: true);
+                    break;
+                }
+                return;
+            }
             var local = swinging.LocalSources;
             int mjolner = local?.GetValueOrDefault(Stat.LocalUniqueAttacksCastSocketedLightningSpellsPct) ?? 0;
             int moonbender = local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXLightningWarpOnHitWithThisWeapon) ?? 0;
-            if (mjolner <= 0 && moonbender <= 0
+            int runesmith = local?.GetValueOrDefault(Stat.LocalWeaponTriggerSocketedFireSpellOnHitDisplayCooldown) ?? 0;
+            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0
                 || ItemsOf(player).Items(row).FirstOrDefault() is not { } host || IsInactive(player, host.Id))
-                return null;
+                return;
 
-            LinkedTriggerSource Source(LinkedSpell[] spells) =>
-                new(skill, SupportedSkill(player, skill), spells, player.ProjectileEpoch, CombatLifetime);
             if (moonbender > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
                     && source.WornGrant is { } grant && grant.Host == host.Id && IsMoonbenderWarp(grant)) is { } warp)
             {
@@ -214,24 +250,26 @@ public static partial class Game
                 if (TriggeredSpellExecutable(player, warp.Id, gem) && gem.Supports.Any(
                         support => support.Effect.Id == UniqueWeaponTriggerSupport
                             && SupportHas(support, Stat.SkillHasTriggerFromUniqueItem)))
-                    return new(Source([new(warp.Id, gem)]), 100, host.Id, "Moonbender's Wing",
-                        Stat.SkillHasTriggerFromUniqueItem, CaptureGemSourceLifetimeLocked(player, warp));
+                    Add(new(Source([new(warp.Id, gem)]), 100, host.Id, "Moonbender's Wing",
+                        Stat.SkillHasTriggerFromUniqueItem, CaptureGemSourceLifetimeLocked(player, warp)));
             }
-            if (mjolner <= 0) return null;
-            const uint flag = Stat.UniqueMjolnerLightningSpellsTriggered;
-            var socketed = CaptureItemTriggeredSpells(player, host.Id, flag);
-            return socketed.Length == 0 ? null : new(Source(socketed), mjolner, host.Id, "Mjolner", flag);
+            if (mjolner > 0)
+                AddSocketed(host.Id, mjolner, "Mjolner", Stat.UniqueMjolnerLightningSpellsTriggered,
+                    static support => SupportHas(support, Stat.UniqueMjolnerLightningSpellsTriggered));
+            if (runesmith > 0)
+                AddSocketed(host.Id, 100, "Runesmith Fire", Stat.SpellIsTriggeredOnHit,
+                    static support => support.Effect.Id == SocketedFireOnHitSupport);
         }
     }
 
-    static void ReleaseWeaponHitTriggers(Player player, WeaponHitTrigger[] triggers, SpawnedMonster target, double at)
+    static void ReleaseWeaponHitTriggers(Player player, WeaponHitTrigger[] triggers, SpawnedMonster target, double at, bool critical = false)
     {
         if (!target.Hostile || target.Invulnerable) return;
         var session = ProjectilesFor(player);
         foreach (var trigger in triggers)
         {
             var source = trigger.Source;
-            if (!session.Active || !LinkedSourceCurrent(player, source)
+            if (trigger.CriticalOnly && !critical || !session.Active || !LinkedSourceCurrent(player, source)
                 || trigger.WornLifetime is { } lifetime && !player.GemSourceLifetimes.IsCurrent(lifetime)
                 || !RandomRolls.Chance(trigger.Chance, 100, AreaRng(player))) continue;
             ReleaseLinkedSpell(player, session, source, trigger.Family, target.Walk.Position(at), at,
@@ -289,7 +327,7 @@ public static partial class Game
     }
 
     static bool TryReleaseStoredItemSpell(Player player, ProjectileSession session, SocketedItemTriggerSpell source,
-        (int X, int Y) aim, string label, uint targetId = 0)
+        (int X, int Y) aim, string label, uint targetId = 0, bool announce = false)
     {
         using (ProjectileMutation(player, advance: false))
         {
@@ -305,7 +343,17 @@ public static partial class Game
                     out var ticket, null, true, null, spell.Skill, Current,
                     reserveAttack: false, triggered: true, advanceProjectiles: false)
                 || ticket?.TryExecute(player, spell.Gem.Effect) != true) return false;
-            ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: true);
+            bool lockstep = player.Connection.LockstepClient;
+            ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: !announce || !lockstep);
+            if (announce)
+            {
+                ushort sequence = NextLockstepSequence(player);
+                if (!lockstep) sequence &= 0x7fff;
+                session.World(player.Id, InstanceProtocol.InstantAction(player.Id, spell.Skill, aim.X, aim.Y,
+                    sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
+                    $"0x01ce {label} triggers skill 0x{spell.Skill:x4} at {aim}");
+                if (!lockstep || ticket.CooldownReset) session.Enqueue(() => SendNativeCooldownRefresh(player));
+            }
             release();
             if (ticket.Paid is { } cost && (cost.Mana > 0 || cost.Life > 0))
             {

@@ -12,7 +12,13 @@ public static class Flasks
     public sealed record Flask(int LifePerUse, int ManaPerUse, double Seconds, int ChargesPerUse, int MaxCharges);
 
     /// <summary>The flask after a use, or null when it has fewer charges than a use needs.</summary>
-    public static Item? Spend(Item flask, Flask f) => flask.Charges < f.ChargesPerUse ? null : flask with { Charges = flask.Charges - f.ChargesPerUse };
+    public static Item? Spend(Item flask, Flask f) => Spend(flask, f, consumeCharges: true);
+
+    /// <summary>The flask after a use (unchanged when <paramref name="consumeCharges"/> is false), or null when it has
+    /// fewer charges than a use needs.</summary>
+    public static Item? Spend(Item flask, Flask f, bool consumeCharges) =>
+        flask.Charges < f.ChargesPerUse ? null
+        : consumeCharges ? flask with { Charges = flask.Charges - f.ChargesPerUse } : flask;
 
     /// <summary>Gives each flask in the flask bar (life, mana and utility: <see cref="ItemCatalog.FlaskChargesOf"/>) up to
     /// <paramref name="charges"/> charges, up to its maximum with its mods (<see cref="FlaskCharges.Of"/>), saved now or, with <paramref name="saveNow"/> false, with the next save
