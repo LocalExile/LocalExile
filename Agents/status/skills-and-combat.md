@@ -238,6 +238,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Vile Reinvigoration grants Energy Shield regeneration during the recent-kill window (checked offline).
 - Energy Shield skill costs (Energy Blade, Wild Strike of Extremes, Replica Covenant) and Eldritch Battery: costs paid
   from Energy Shield first, hits past it to Life, its Mana share taken from it, 50% less recharge (not checked live).
+  Transformer, Reciprocation and Battery Staves spend available Energy Shield before Mana for their socketed skills.
   Eternal Youth redirects recharge to Life and reduces regeneration and total Life leech. Immortal Ambition
   prevents shield recharge and regeneration and redirects retained Life leech at full Life ([15](../docs/protocol/15-progression.md)).
   Docs: [20](../docs/protocol/20-damage.md).
@@ -294,6 +295,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Prismatic clones burst with their own radius and rolled element.
 - Venom Gyre catches returning blades, releases them with Whirling Blades and replenishes them during the Vaal buff.
 - Vaal souls (#308), Vaal Ground Slam's radial wave, Vaal Fireball, Vaal Spark and Vaal Discipline (allied recharge).
+  Triumvirate Authority's socketed Vaal damage modifier applies to hits, ailments and skill damage over time. Its soul
+  refund modifier rolls on an affordable use and preserves the normal soul gain prevention. Its mitigation bypass
+  and lucky damage rolls apply to socketed Vaal hits. Its on-use modifiers grant Elusive without refreshing an existing
+  instance, and Tailwind for four seconds while the used skill's source remains equipped.
   Vaal Sacrifice leaves up to one life and energy shield per use. Vaal Temptation replaces that use's prevention with
   stacking physical damage over time.
   Docs: [27](../docs/protocol/27-vaal-souls.md),
