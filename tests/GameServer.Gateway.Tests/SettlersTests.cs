@@ -386,4 +386,29 @@ public sealed class SettlersTests
         Assert.False(GameServer.Modules.Settlers.MapOres.MapOreEncounter.TryGetDecoSpawnerComponents(
             "Metadata/Unknown/Spawner", out _));
     }
+
+    [Fact]
+    public void PetrifiedWood_addon_merges_StateMachine_component_and_visible_state()
+    {
+        foreach (string id in new[]
+        {
+            "Metadata/Monsters/LeagueKalguur/PetrifiedWood/PetrifiedWoodFungusZombie_",
+            "Metadata/Monsters/LeagueKalguur/PetrifiedWood/PetrifiedWoodPrimordialMonster3__",
+        })
+        {
+            var variety = Game.Monsters.Find(id);
+            Assert.NotNull(variety);
+            Assert.True(variety!.Supported);
+            Assert.NotNull(variety.Components);
+            Assert.Contains("StateMachine", variety.Components!);
+            Assert.NotNull(variety.StateMachine);
+            Assert.Contains("visible", variety.StateMachine!.Names ?? []);
+            var blob = new MonsterObject(10, 10, 100, variety.Components!, StateMachine: variety.StateMachine)
+            {
+                LifeData = variety.LifeData,
+                Chain = variety.Chain,
+            }.Blob();
+            Assert.NotEmpty(blob);
+        }
+    }
 }
