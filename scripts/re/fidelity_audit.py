@@ -1644,10 +1644,11 @@ def print_summary(report: dict[str, Any], verbose: bool = False) -> None:
                 print(f"    server: {f['server_witness']}")
 
 
-def print_calibration(base_rep: dict[str, Any], head_rep: dict[str, Any]) -> None:
+def print_calibration(base_rep: dict[str, Any], head_rep: dict[str, Any]) -> int:
     print(f"\n=== Calibration Gate: {base_rep['ref']} -> {head_rep['ref']} ===")
     base_by_s = {s["surface"]: s for s in base_rep["surfaces"]}
     head_by_s = {s["surface"]: s for s in head_rep["surfaces"]}
+    total_added = 0
     for sname in head_by_s:
         bf = base_by_s[sname]["findings"]
         hf = head_by_s[sname]["findings"]
@@ -1656,6 +1657,7 @@ def print_calibration(base_rep: dict[str, Any], head_rep: dict[str, Any]) -> Non
         fixed = sorted(set(bkeys) - set(hkeys))
         remaining = sorted(set(bkeys) & set(hkeys))
         added = sorted(set(hkeys) - set(bkeys))
+        total_added += len(added)
         by_class_base = collections.Counter(f["class"] for f in bf)
         by_class_head = collections.Counter(f["class"] for f in hf)
         base_str = ", ".join(f"{k}={v}" for k, v in sorted(by_class_base.items()))
@@ -1669,6 +1671,11 @@ def print_calibration(base_rep: dict[str, Any], head_rep: dict[str, Any]) -> Non
         if len(fixed) > 25:
             print(f"    ... +{len(fixed) - 25} more resolved findings")
         print(f"  Still open on HEAD: {len(remaining)}, newly introduced/expanded surface: {len(added)}")
+        for k in added[:25]:
+            print(f"    [NEW] {k[0]} | {k[1]} :: {k[2]}")
+        if len(added) > 25:
+            print(f"    ... +{len(added) - 25} more new findings")
+    return total_added
 
 
 def main() -> int:
@@ -1678,23 +1685,28 @@ def main() -> int:
     ap.add_argument("--surface", action="append", help="Limit to one or more named surfaces")
     ap.add_argument("--json", dest="json_out", help="Write full structured JSON report to path")
     ap.add_argument("--verbose", "-v", action="store_true", help="Print every individual finding")
+    ap.add_argument("--fail-on-regression", action="store_true",
+                    help="With --calibrate, exit with code 2 when new findings are introduced over base")
     args = ap.parse_args()
 
     sfilter = set(args.surface) if args.surface else None
     gt = ClientGroundTruth(CLIENT_DB, GAME_FILES_ZIP)
+    exit_code = 0
     try:
         head_rep = run_audit(args.ref, sfilter, gt)
         print_summary(head_rep, verbose=args.verbose)
         if args.calibrate:
             base_rep = run_audit(args.calibrate, sfilter, gt)
-            print_calibration(base_rep, head_rep)
+            added_count = print_calibration(base_rep, head_rep)
+            if args.fail_on_regression and added_count > 0:
+                exit_code = 2
         if args.json_out:
             with open(args.json_out, "w", encoding="utf-8") as f:
                 json.dump(head_rep, f, indent=2)
             print(f"\nWrote JSON report to {args.json_out}")
     finally:
         gt.close()
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":
