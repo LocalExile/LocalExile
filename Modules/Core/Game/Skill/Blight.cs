@@ -108,7 +108,8 @@ public static partial class Game
             more *= Math.Max(0, 1 + Own(stat) / 100d);
         more *= pact * FocusedChannelMore(elapsed, Own(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
         double dps = DamageStats.Prohibited(DamageType.Chaos, Get) ? 0
-            : Own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d) * Math.Max(0, multiplier) * more;
+            : Own(Stat.BaseChaosDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d) * Math.Max(0, multiplier) * more
+                * DamageStats.EssenceSkillDotMore(DamageType.Chaos, Get);
         dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
         var cast = new BlightCast(player, dps, maximum, Spreads: effectId == "BlightAltX");
         int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));

@@ -41,7 +41,7 @@ public static partial class Game
             if (tell)
             {
                 Interlocked.Increment(ref player.ActionCount);
-                player.ChannelSkill = 0;
+                SetChannelSkill(player, 0, now);
             }
             player.Walk.Teleport(to.X, to.Y, now);
         }

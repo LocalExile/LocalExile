@@ -495,7 +495,11 @@ public sealed class NpcCatalog
     /// quest flags the character meets (rows that share one differ in them: Alva's "View Temple" in the player's own
     /// hideout, else "Sell Items"). The rows' other conditions (17-npcs.md §3) are not read, as for a picked option.</summary>
     public Talk? ShortcutOf(Npc npc, Shortcut keys, IReadOnlySet<string> flags) =>
-        keys == Shortcut.None ? null : TalksOf(npc).FirstOrDefault(t => t.Shortcut == keys && t.Available(flags));
+        ShortcutOf(npc, keys, flags, null);
+
+    public Talk? ShortcutOf(Npc npc, Shortcut keys, IReadOnlySet<string> flags, IReadOnlySet<int>? leagueFlags) =>
+        keys == Shortcut.None ? null : TalksOf(npc).FirstOrDefault(t => t.Shortcut == keys
+            && (leagueFlags is null ? t.Available(flags) : t.Available(flags, leagueFlags)));
 
     public bool HasAvailableReward(Npc npc, int offer, IReadOnlySet<string> flags)
     {

@@ -38,6 +38,8 @@ public sealed class MonsterCatalog
     {
         public MonsterLifeData LifeData { get; init; } = new(null, null, null);
         public bool RangedWeapon { get; init; }
+        /// <summary>The MonsterCategories row reported by this variety, when it has one.</summary>
+        public int? Category { get; init; }
         /// <summary>What its row says it holds (Weapon1, Weapon2: the first of each, with the MainHand and OffHand classes), as
         /// the Inventories component lists it. Only an encounter that passes it on sends it (Izaro's).</summary>
         public IReadOnlyList<GameServer.Core.Protocol.Instance.VisibleItem> Weapons { get; init; } = [];
@@ -858,6 +860,7 @@ public sealed class MonsterCatalog
                         StateMeta = mergedMeta ?? meta ?? EmptyStateMeta,
                         SlowAnimationsGoToIdle = r.Texts("AddonMonsterTypeIndex").Length == 0 ? idleSlowAnimations.GetValueOrDefault(type) : null,
                         Hash16 = (ushort)r.Int("HASH16"),
+                        Category = r.IntOrNull("MonsterCategory"),
                         SpeedRollMin = Column(r, "__col75"), SpeedRollMax = Column(r, "__col76"),
                         ModelScale = Column(r, "ModelSizeMultiplier") is int scale and > 0 ? scale / 100.0 : 1,
                         MinAgroRange = r.IntOrNull("MinAgroRange") ?? 0,

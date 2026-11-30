@@ -78,7 +78,7 @@ public static partial class Game
                 player.HeldMove = null;
                 Interlocked.Increment(ref player.ActionCount);
                 var from = player.Walk.Order(use.X, use.Y, Math.Max(player.HitRecovery.Until, now - MonsterAiCadence.StepSeconds));
-                player.ChannelSkill = 0;
+                SetChannelSkill(player, 0, now);
                 return InstanceProtocol.ActionStarted(player.Id, from.X, from.Y, use.X, use.Y, use.SkillId, use.Slot, use.Flags);
             }
         });
@@ -183,6 +183,17 @@ public static partial class Game
             if (LivingCollision.StepsWithBodies(m) || player.CorpseWalks(id, m)) walks[id] = m.Walk;
         }
         if (player.Connection.PlayerSent && player.PlayerLife > 0) walks[player.Id] = player.Walk;
+        AddMovingTotems(player);
+        foreach (var peer in player.Instance?.PlayersExcept(player.Id) ?? [])
+            AddMovingTotems(peer);
+
+        void AddMovingTotems(Player owner)
+        {
+            foreach (var totem in owner.Totems.All)
+                if (totem.Movement is { } movement && totem.Alive(from))
+                    walks[totem.Id] = movement.Path;
+        }
+
         if (frame is { } f)
         {
             StepFrames(player, walks, from, now, f.End - f.Start);
