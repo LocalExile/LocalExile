@@ -336,6 +336,20 @@ public static partial class Game
         await RefreshDebuffedPlayer(player);
     }
 
+    internal static async Task CleanseTimeOfNeedCursesAsync(Player player)
+    {
+        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+        {
+            PlayerDebuff[] curses = [.. set.Active.Where(debuff => debuff.Holder is null && IsPlayerCurseRow(debuff.Row))];
+            if (curses.Length > 0)
+            {
+                foreach (var curse in curses) set.Active.Remove(curse);
+                await EndPlayerDebuffs(player, set, curses);
+            }
+        }
+        await MapHarbinger.ClearHarbingerPlayerCursesAsync(player);
+    }
+
     static async Task ClearDeathDebuffs(Player player)
     {
         if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) return;

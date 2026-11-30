@@ -191,6 +191,12 @@ public static partial class Game
             }
         }
         else player.RecentEvents.Record(StatConditions.UsedSkill, now);
+        if (activated && effect >= 0)
+        {
+            var skills = SkillsFor(player);
+            if (skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.UsedAttack, now);
+            if (skills.IsSpell(effect) && !skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.CastSpell, now);
+        }
         var raw = StatSourceValues(player);
         if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
         ApplySiphoningSkillUseLocked(player, now, raw);
