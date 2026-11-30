@@ -3616,7 +3616,7 @@ public static partial class Game
         return new(packet, life, player.PlayerMana, manaBefore, damage, rawDamage, blocked, monsterCritical, recovery, armour, spirit)
         {
             Debuffs = hitDebuffs is { Count: > 0 } ? (id, hitDebuffs) : null,
-            GlaceNovaSource = !blocked && life > 0 && !a.Spell && m.Variety?.Row == 2467 ? m : null,
+            GlaceNovaSource = !blocked && !a.Spell && m.Variety?.Row == 2467 ? m : null,
         };
     }
 
@@ -3822,36 +3822,38 @@ public static partial class Game
             await SendPlayerMana(player,
                 $"0x01b1 player mana {hit.Mana} ({(long)hit.Mana - hit.ManaBefore:+0;-0}{(hit.Blocked ? ", blocked" : "")})");
         if (!CurrentGameWork) return;
-        if (hit.Life == 0)
-        {
-            await PlayerDied(player, $"0x0055 death screen ({player.Character.League ?? "?"} league)");
-            await CampaignBossHelpers.OnPlayerDiedInBossArea(player);
-        }
-        else
+        if (hit.Life > 0)
         {
             if (!hit.Blocked) await SendAttackerSlows(player, id);
             await GainFlaskChargesWhenHit(player);
             if (hit.Debuffs is { } debuffs)
                 foreach (var spec in debuffs.Specs) await AddPlayerDebuff(player, spec.Row, debuffs.Caster, spec.Stats, spec.Seconds);
-            if (hit.GlaceNovaSource is { Variety: { } variety } glace && MonsterPresent(player, id, glace))
+        }
+
+        if (hit.GlaceNovaSource is { Variety: { } variety } glace && MonsterPresent(player, id, glace))
+        {
+            const int effect = BossKits.GlaceIceNovaEffect;
+            const string art = "Metadata/Effects/Spells/icenova_02/ice_nova.ao";
+            var catalog = SkillsFor(player);
+            var nova = BossKits.AttackFor(player, variety, glace.Level, effect, 0x4000);
+            if (BossKits.Shaped(player, variety, glace.Level, effect, nova) is { AreaRadius: > 0 } shaped)
             {
-                const int effect = BossKits.GlaceIceNovaEffect;
-                const string art = "Metadata/Effects/Spells/icenova_02/ice_nova.ao";
-                var catalog = SkillsFor(player);
-                var nova = BossKits.AttackFor(player, variety, glace.Level, effect, 0x4000);
-                if (BossKits.Shaped(player, variety, glace.Level, effect, nova) is { AreaRadius: > 0 } shaped)
+                nova = shaped with
                 {
-                    nova = shaped with
-                    {
-                        Effect = effect,
-                        Damage = glace.Effects.Hit(shaped.Damage.Scale(Monsters.MapBossScaling(glace.Level).Damage),
-                            glace.Level, shaped.SkillPhysicalToCold),
-                        AreaRadius = shaped.AreaRadius * glace.Effects.AreaScaleFactor,
-                    };
-                    await PlaceMonsterMarker(player, id, glace, nova, new(0, null, art, 1, false),
-                        glace.Walk.Position(AreaTime(player)));
-                }
+                    Effect = effect,
+                    Damage = glace.Effects.Hit(shaped.Damage.Scale(Monsters.MapBossScaling(glace.Level).Damage),
+                        glace.Level, shaped.SkillPhysicalToCold),
+                    AreaRadius = shaped.AreaRadius * glace.Effects.AreaScaleFactor,
+                };
+                await PlaceMonsterMarker(player, id, glace, nova, new(0, null, art, 1, false),
+                    glace.Walk.Position(AreaTime(player)));
             }
+        }
+
+        if (hit.Life == 0)
+        {
+            await PlayerDied(player, $"0x0055 death screen ({player.Character.League ?? "?"} league)");
+            await CampaignBossHelpers.OnPlayerDiedInBossArea(player);
         }
     }
 
