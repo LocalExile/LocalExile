@@ -340,6 +340,7 @@ public static partial class Game
                 stats[critInc] = (int)Math.Clamp((long)stats.GetValueOrDefault(critInc) + overCrit, int.MinValue, int.MaxValue);
             bool firePenetration = GetIn(stats, Stat.OvercappedFireResistanceGainAsFirePenetration) != 0;
             int coldDot = GetIn(stats, Stat.ColdDamageOverTimeMultiplierPlusPer4PctOvercappedColdResistance);
+            int missingResistanceDamage = GetIn(stats, Stat.ElementalDamagePlusPctPerMissingLightningColdFireResistance);
             if (firePenetration)
                 AddTo(stats, Stat.BaseReduceEnemyFireResistancePct,
                     Math.Min(200, DamageModel.Overcap(Resistance(player, DamageType.Fire), MaxResistance(player, DamageType.Fire))));
@@ -348,7 +349,14 @@ public static partial class Game
                 int overcap = DamageModel.Overcap(Resistance(player, DamageType.Cold), MaxResistance(player, DamageType.Cold));
                 AddTo(stats, Stat.ColdDotMultiplierPlus, (long)coldDot * (overcap / 4));
             }
-            if (firePenetration || coldDot != 0)
+            if (missingResistanceDamage != 0)
+            {
+                long Missing(DamageType type) => Math.Max(0L, (long)MaxResistance(player, type) - Resistance(player, type));
+                long missing = Missing(DamageType.Fire) + Missing(DamageType.Cold) + Missing(DamageType.Lightning);
+                long increase = Math.Min(missing, 450) * missingResistanceDamage;
+                AddTo(stats, Stat.ElementalDamagePlusPct, Math.Clamp(increase, -450, 450));
+            }
+            if (firePenetration || coldDot != 0 || missingResistanceDamage != 0)
             {
                 double now = AreaTime(player);
                 if (player.RuleAilments.NextExpiry((int)AlternateKind.Scorch, now) is double expiry)
@@ -470,16 +478,6 @@ public static partial class Game
             if (FortificationSession.Regeneration is var regen)
                 stats[regen] = (int)Math.Clamp((long)stats.GetValueOrDefault(regen)
                     + value.LifeRegenerationPerMinutePercent(session.RegenPerStack), int.MinValue, int.MaxValue);
-            int missingResistanceDamage = GetIn(stats, Stat.ElementalDamagePlusPctPerMissingLightningColdFireResistance);
-            if (missingResistanceDamage != 0)
-            {
-                long Missing(DamageType type) => Math.Max(0L, (long)MaxResistance(player, type) - Resistance(player, type));
-                long missing = Missing(DamageType.Fire) + Missing(DamageType.Cold) + Missing(DamageType.Lightning);
-                long increase = Math.Min(missing, 450) * missingResistanceDamage;
-                AddTo(stats, Stat.ElementalDamagePlusPct, Math.Clamp(increase, -450, 450));
-                if (player.RuleAilments.NextExpiry((int)AlternateKind.Scorch, now) is double scorchEnds)
-                    StatsChangeIn(scorchEnds - now);
-            }
             int magmatic = GetIn(stats, Stat.Every10SecondsPhysicalDamagePctToAddAsFireFor3Seconds);
             if (magmatic != 0)
             {

@@ -144,7 +144,7 @@ public sealed class RuleAilments
         lock (instances)
         {
             int removed = instances.RemoveAll(e => e.Kind == kind && e.From <= now && now < e.Until);
-            count = instances.Count;
+            count = instances.Count + (held?.Count ?? 0);
             return removed > 0;
         }
     }

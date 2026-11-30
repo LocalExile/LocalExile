@@ -324,7 +324,7 @@ public static partial class Game
         foreach (var packet in packets) await Send(player, packet, null);
         if (stats)
         {
-            if (StatSourceValues(player).GetValueOrDefault(Stat.CastSpeedIncreaseFromArcaneSurgeAlsoAppliesToMoveSpeed) > 0)
+            if (PlayerStatValues(player).GetValueOrDefault(Stat.CastSpeedIncreaseFromArcaneSurgeAlsoAppliesToMoveSpeed) > 0)
                 RecomputePoolsAndSpeed(player);
             await SendCharacterStats(player, PlayerStatChange.Sources);
         }

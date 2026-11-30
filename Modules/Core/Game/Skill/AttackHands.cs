@@ -97,10 +97,14 @@ public static partial class Game
 {
     static int InherentAttackSpeedMore(WeaponProfile weapons, Func<uint, int> get)
     {
-        if (!weapons.DualWield && !weapons.Unarmed) return 0;
-        bool doubled = (weapons.DualWield && get(Stat.DualWieldInherentBonusesAreDoubled) != 0)
-            || (weapons.DualClaws && get(Stat.DualWieldInherentAttackSpeedIsDoubledWhileDualWieldingClaws) != 0);
-        return doubled ? 20 : 10;
+        int dualWield = !weapons.DualWield && !weapons.Unarmed ? 0
+            : (weapons.DualWield && get(Stat.DualWieldInherentBonusesAreDoubled) != 0)
+              || (weapons.DualClaws && get(Stat.DualWieldInherentAttackSpeedIsDoubledWhileDualWieldingClaws) != 0)
+            ? 20 : 10;
+        int ring = get(Stat.LocalRingAttackSpeedPlusPctFinal);
+        if (ring == 0) return dualWield;
+        double factor = (1 + dualWield / 100d) * Math.Max(.01, 1 + ring / 100d);
+        return (int)Math.Clamp(Math.Round((factor - 1) * 100d, MidpointRounding.AwayFromZero), -99, int.MaxValue);
     }
     /// <summary>The hand an attack gem's use swings (<see cref="AttackHands"/>), recorded at its first question.</summary>
     public static AttackHand AttackHandFor(Player player, ushort skillId, ushort sequence) =>
@@ -224,7 +228,7 @@ public static partial class Game
         bonus += get(Stat.OffHandAttackSpeedPlusPctWhileDualWielding);
         int different = get(Stat.OffHandAttackSpeedPlusPctWhileWieldingTwoWeaponTypes);
         if (different != 0 && WeaponIdentity.WieldingDifferentTypes(get))
-            bonus += (long)Math.Round(different * Math.Max(.01, 1 + get(Stat.LocalRingAttackSpeedPlusPctFinal) / 100d));
+            bonus += different;
         return ActorScale.Saturate(bonus);
     }
 

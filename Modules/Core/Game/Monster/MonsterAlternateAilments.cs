@@ -323,7 +323,7 @@ public static partial class Game
     static void MarkPlayerAlternateAilmentStats(Player player, AlternateKind kind)
     {
         if (kind == AlternateKind.Sap) MarkPlayerStats(player, PlayerStatStep.Sources);
-        else if (kind == AlternateKind.Scorch) MarkPlayerStats(player, PlayerStatStep.TimedRecovery);
+        else if (kind == AlternateKind.Scorch) MarkPlayerStats(player, PlayerStatStep.OvercapCrit);
     }
 
     /// <summary>Mirrored: the alternate ailments a hit added act on the player as well, the effect they landed with

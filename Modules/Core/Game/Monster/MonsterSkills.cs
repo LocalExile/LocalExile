@@ -408,6 +408,7 @@ public static partial class MonsterSkills
                     if (travelBarrier.Contains(cell)) return null;
                     if (groundSlide && cell != preFrom && !m.Walk.Floor(cell.X, cell.Y)) return null;
                 }
+                if (delayedWarp && (m.Walk.Speed <= 0 || preFrom == preTarget)) return null;
             }
             if (MonsterSwingOrderLocked(player, m, a, action, false, seconds, now, seq) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
@@ -421,7 +422,6 @@ public static partial class MonsterSkills
             // position mid-Dash, the jump at the order 17).
             if (delayedWarp)
             {
-                if (m.Walk.Speed <= 0 || from == target) return null;
                 var own = GolemData.Skill(SkillsFor(player), a.Effect!.Value, m.Level).Stats;
                 int walkMs = (int)Math.Min(int.MaxValue, 1000 * Dist(from, target) / m.Walk.Speed);
                 warpDelay = .1 + SkillDurationModifiers.Seconds(walkMs, key => m.Effects[key], key => own.GetValueOrDefault(key));

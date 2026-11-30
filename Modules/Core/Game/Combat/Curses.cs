@@ -234,11 +234,18 @@ public static partial class Game
             uint source = monster.ObjectId;
             int epoch = player.IncomingHitEpoch;
             var area = player.Area;
-            _ = AreaFrames.Start(() => ReferenceEquals(player.Area, area) && player.IncomingHitEpoch == epoch
-                && area.Monsters.GetValueOrDefault(source) == monster
-                ? ApplyPlayerDebuff(player, definition.Buff, source, stats, hexMaster ? double.PositiveInfinity : seconds,
-                    holder: null, canReflect: false)
-                : Task.CompletedTask);
+            var recipient = PlayerStatValues(player);
+            var reflectedStats = PlayerHexStats(effect, curseStats, 1);
+            double effectiveMore = casterMore * effectMultiplier * (hexMaster ? .8 : 1)
+                * Math.Max(0, 1 + curseStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
+            double reflectedDuration = Math.Max(0, 1 + recipient.GetValueOrDefault(Stat.SelfCurseDurationPlusPct) / 100d);
+            if (reflectedDuration > 0)
+                _ = AreaFrames.Start(() => ReferenceEquals(player.Area, area) && player.IncomingHitEpoch == epoch
+                    && area.Monsters.GetValueOrDefault(source) == monster
+                    ? ApplyPlayerDebuff(player, definition.Buff, source, reflectedStats,
+                        hexMaster ? double.PositiveInfinity : seconds * reflectedDuration,
+                        holder: null, casterIncreased: casterIncreased, casterMore: effectiveMore, canReflect: false)
+                    : Task.CompletedTask);
         }
         if (curse.Mark)
         {

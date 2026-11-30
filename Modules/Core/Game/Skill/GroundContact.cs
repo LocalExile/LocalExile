@@ -54,7 +54,7 @@ public static partial class Game
         }
         Add(GroundContact.Burning, Stat.DamagePlusPctWhenOnBurningGround, Stat.DamagePlusPct);
         Add(GroundContact.Chilled, Stat.LifeRegenerationRatePerMinutePctWhenOnChilledGround, Stat.LifeRegenerationRatePerMinutePct);
-        Add(GroundContact.Shocked, Stat.MovementVelocityPlusPctWhenOnShockedGround, Stat.MovementVelocityPlusPct);
+        Add(GroundContact.Shocked, Stat.MovementVelocityPlusPctWhenOnShockedGround, Stat.BaseMovementVelocityPlusPct);
         if ((contact & GroundContact.Chilled) != 0 && stats.GetValueOrDefault(Stat.ChillEffectIsReversedWhenOnChilledGround) != 0)
             stats[Stat.ChillEffectIsReversed] = 1;
     }

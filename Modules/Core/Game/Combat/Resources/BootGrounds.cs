@@ -53,10 +53,11 @@ public static partial class Game
         trail.Last = at;
         trail.Next = now + .25;
 
-        var boots = ItemsOf(player).Items(PlayerInventories.Boots).FirstOrDefault()?.Item;
-        if (boots is null) return;
-        var bootStats = PlainItemSum(boots, ItemsFor(player).Mods);
-        if (!BootGroundKinds.Any(kind => bootStats.GetValueOrDefault(kind.Duration) > 0)) return;
+        var cached = PlayerStatValues(player);
+        bool any = false;
+        foreach (var (duration, _, _) in BootGroundKinds)
+            if (cached.GetValueOrDefault(duration) > 0) { any = true; break; }
+        if (!any) return;
         var stats = CharacterPlayerStats(player);
         int Read(uint stat) => stats.GetValueOrDefault(stat);
         foreach (var (duration, kind, name) in BootGroundKinds)

@@ -767,7 +767,7 @@ public static partial class Game
             return;
         if (!player.Placed.All.Values.Any(mine => mine.Mine && mine.Landed && mine.Armed <= now && now < mine.Until
                 && double.IsPositiveInfinity(mine.DetonateAt) && MineCanDetonateFrom(mine, at))) return;
-        var stats = CharacterPlayerStats(player);
+        var stats = PlayerStatValues(player);
         if (stats.GetValueOrDefault(Stat.TriggerDetonateMinesWhileMoving) == 0) return;
         var skills = SkillsFor(player);
         int effect = skills.EffectRow("TriggeredDetonateMines");
