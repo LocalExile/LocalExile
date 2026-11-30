@@ -644,8 +644,10 @@ public static partial class DeepwaterVelka
     /// enrage, and Victory. Zero allocations when the run has no Kishara's Rest cell or after completion.</summary>
     internal static async Task Tick(IModuleContext module, Player player, DeepwaterRun run)
     {
-        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent || run.Phase == DeepwaterRun.RunPhase.Ended) return;
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
         if (!Encounters.TryGetValue(run, out var enc)) return;
+        // A run that ended (a death after the last blow) still completes a victory already won.
+        if (run.Phase == DeepwaterRun.RunPhase.Ended && enc.Arena is not { Phase: ArenaPhase.Victory }) return;
 
         bool needBarrier = enc.Barrier is { Seen: false };
         bool needArena = enc.Arena is { Phase: not ArenaPhase.Defeated };
@@ -1046,6 +1048,7 @@ public static partial class DeepwaterVelka
         if (a.Phase is ArenaPhase.Victory or ArenaPhase.Defeated) return;
         a.Phase = ArenaPhase.Victory;
         a.VictoryAt = now + (velkaLast ? VelkaDeathSeconds : CressieDeathSeconds);
+        await GrantKill(player);
         await ClearStormcalls(player, a);
         // DeepwaterEelBoss.ot client Function death2: the boss music's ending (SetGlobalAudioParam( DeepwaterBoss, 2 )),
         // called on Cressie (alive or a corpse), the only one of the two whose .ot has it.
@@ -1365,6 +1368,18 @@ public static partial class DeepwaterVelka
         finally { enc.Gate.Release(); }
     }
 
+    /// <summary>The kill's quest and league flags, for every member here (at the last blow: one who leaves during the death
+    /// clip keeps the credit).</summary>
+    static async Task GrantKill(Player player)
+    {
+        foreach (var member in DeepwaterLoot.Members(player))
+        {
+            await SetQuestFlags(member, [VelkaDefeatedJustNowFlag, VelkaDefeatedFlag]);
+            if (!HasLeagueFlag(member, VelkaKilledLeagueFlag))
+                await SetLeagueQuestFlags(member, [VelkaKilledLeagueFlag]);
+        }
+    }
+
     static async Task CompleteVictory(IModuleContext module, Player player, DeepwaterRun run, ArenaState a)
     {
         if (a.Phase == ArenaPhase.Defeated) return;
@@ -1385,12 +1400,9 @@ public static partial class DeepwaterVelka
             if (tpOff is not null) await SendObjectStates(member, a.Teleporter, tpOff, "active=0");
             if (altarOn is not null) await SendObjectStates(member, a.Altar, altarOn, "enabled=1, visible=1 (Velka Bloodline)");
             member.SetBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, altarSize);
-
-            await SetQuestFlags(member, [VelkaDefeatedJustNowFlag, VelkaDefeatedFlag]);
-            if (!HasLeagueFlag(member, VelkaKilledLeagueFlag))
-                await SetLeagueQuestFlags(member, [VelkaKilledLeagueFlag]);
         }
 
+        await GrantKill(player);
         await DropVictoryLoot(module, player, run, a, members);
         module.Log($"{CharacterName(player)}: Velka & Cressie defeated — barrier reopened, {VelkaDefeatedJustNowFlag}/{VelkaDefeatedFlag}/LQF {VelkaKilledLeagueFlag} set, VelkaDescensionObject 0x{a.Altar.Id:x} activated");
     }
