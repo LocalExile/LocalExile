@@ -177,7 +177,6 @@ public sealed partial class DeliriumModule
             && (fragmentRows is not { Count: > 0 } || fragmentRows.Contains(t.Row)),
         19 => t.Class == "Amulet" && t.Id.Contains("Talisman", StringComparison.Ordinal),
         20 => t.Id.Contains("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
-        22 => t.Class == "IncubatorStackable" || t.Id.Contains("CurrencyLegion", StringComparison.Ordinal),
         23 => t.Class == "StackableCurrency" && (BasicOilRows.Contains(t.Row)
             || t.Id == "Metadata/Items/Currency/CurrencyExtractOil"),
         24 => t.Class == "StackableCurrency" && t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal)
