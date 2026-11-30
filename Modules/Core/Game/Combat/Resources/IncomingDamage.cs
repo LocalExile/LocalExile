@@ -87,15 +87,6 @@ public static partial class Game
         finally { ImmediateSelfHitDepth--; }
     }
 
-    static void ReflectAttackSelfHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now)
-    {
-        if (player.PlayerLife == 0) return;
-        int physical = playerStats.GetValueOrDefault(Stat.MinimumPhysicalDamageToReflectToSelfOnAttack);
-        if (physical <= 0) return;
-        ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Physical, physical, physical), now,
-            "death from reflected attack self-damage", reflectedPhysical: true);
-    }
-
     // The converted part is recovery of Life. It does not pass through Guard, Ward, Energy Shield or recoup.
     static DamagePacket ReplaceElementalDamageWithHealing(Player player, DamagePacket incoming, Func<uint, int> stat)
     {

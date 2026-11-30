@@ -1603,7 +1603,7 @@ public static partial class Game
                     if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
                     double wardBreakLife = player.WardBreak.TakeRecovery(now) * (noRegeneration ? 0 : mapRecovery);
                     if (convertLifeRegen) player.EnergyShield.Gain(wardBreakLife, esCeiling);
-                    double unhingedHitLife = player.Unhinged.HitRecovery.Take(now);
+                    double unhingedHitLife = player.Unhinged.HitRecovery.Take(now) + player.HitRegenRecovery.Take(now);
                     if (noRegeneration) unhingedHitLife = 0;
                     double preventedLife = PreventedDamageOf(player).Take(recoveryFrom, now, preventedPerSecond);
                     if (convertLifeRegen) player.EnergyShield.Gain(preventedLife, esCeiling);
@@ -1794,6 +1794,7 @@ public static partial class Game
         FortificationOf(player).TakeRecovery(now);
         player.WardBreak.TakeRecovery(now);
         player.Unhinged.HitRecovery.Take(now);
+        player.HitRegenRecovery.Take(now);
         player.LifeRecoup.Take(now);
         if (ShieldRecoup.TryGetValue(player, out var recoup)) recoup.Take(now);
         DiscardDivineShieldLoading(player, now);

@@ -54,4 +54,31 @@ public static partial class Game
                 .Select(i => (leftLayers.ElementAtOrDefault(i), rightLayers.ElementAtOrDefault(i)))],
         };
     }
+
+    public sealed record ConditionalHandSlots(Item? Main, Item? Off, bool MainCountsAsDualWield = false)
+    {
+        public int? Value(Item source, string key) => key switch
+        {
+            "in_main_hand" => ReferenceEquals(source, Main) ? 1 : 0,
+            "in_off_hand" => ReferenceEquals(source, Off)
+                || MainCountsAsDualWield && ReferenceEquals(source, Main) ? 1 : 0,
+            _ => null,
+        };
+    }
+
+    public static ConditionalHandSlots ConditionalHands(IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
+        IReadOnlyCollection<Item>? active = null, ModCatalog? mods = null)
+    {
+        Item? main = null, off = null;
+        for (int i = 0; i < equipment.Count; i++)
+        {
+            var e = equipment[i];
+            if (e.Row is not (PlayerInventories.Weapon1 or PlayerInventories.Offhand1)) continue;
+            if (active is not null && !active.Contains(e.Item.Item, ReferenceEqualityComparer.Instance)) continue;
+            if (e.Row == PlayerInventories.Weapon1 && main is null) main = e.Item.Item;
+            else if (e.Row == PlayerInventories.Offhand1 && off is null) off = e.Item.Item;
+        }
+        bool countsAsDualWield = mods is not null && CountsAsDualWielding(main, mods);
+        return new(main, off, countsAsDualWield);
+    }
 }

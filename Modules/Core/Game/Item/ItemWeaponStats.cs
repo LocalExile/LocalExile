@@ -9,12 +9,13 @@ public static class ItemWeaponStats
 
     /// <summary>PoB 3.29.x Item.lua: local physical increases and ordinary quality multiply, then round once.
     /// Elemental local increases apply to fire, cold and lightning; chaos has only its local flat range here.</summary>
-    public static Result Calculate(Item item, (int AttackMs, int Min, int Max, int Range) basis, ModCatalog mods)
+    public static Result Calculate(Item item, (int AttackMs, int Min, int Max, int Range) basis, ModCatalog mods,
+        StatConditions.Subject subject = default, Func<string, bool>? statExists = null)
     {
         // Keep signed sources wide until the completed item value is bounded. Multiple native mod sections can
         // contribute to the same local key, including opposing values that cancel before scaling.
         var local = new Dictionary<uint, long>();
-        foreach (var (name, value) in ItemModStats.Values(item, mods, local: true))
+        foreach (var (name, value) in ItemModStats.Values(item, mods, local: true, subject: subject, statExists: statExists))
             local[name] = local.GetValueOrDefault(name) + value;
         return Calculate(basis, name => local.GetValueOrDefault(name), item.Quality);
     }

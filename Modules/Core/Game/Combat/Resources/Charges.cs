@@ -547,7 +547,8 @@ public static partial class Game
                 }
                 step = session.Step(now, stats, () => weapon, alive: player.PlayerLife > 0, moving: player.Walk.Moving(now),
                     inTown: InTown(player), AreaRng(player),
-                    mineDetonatedRecently: player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)));
+                    mineDetonatedRecently: player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)),
+                    channelling: player.PaidChannel is { } payment && ChannelPaymentActionCurrent(player, payment, now));
                 presentationPending = ChargePresentationPending(session);
                 ChargeSideEffectsLocked(player, session, now);
                 var refresh = ChargePoolRefreshes.GetOrCreateValue(player);

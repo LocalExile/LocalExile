@@ -32,6 +32,7 @@ public static partial class Game
         player.PaidChannel = CombatLifetime is { IsActive: true } rules
             ? new(skill, effect, action, generation, rules) { StartedAt = player.LastChannelUpdateAt } : null;
         ArmPaidChannelThresholds(player, generation, player.LastChannelUpdateAt);
+        MarkPlayerStats(player, PlayerStatStep.Sources);
         return generation;
     }
 
@@ -59,6 +60,7 @@ public static partial class Game
             StartPaidChannelRecovery(player, player.PaidChannel, at);
             player.PaidChannel = null;
             player.ChannelGeneration++;
+            MarkPlayerStats(player, PlayerStatStep.Sources);
             SnipeWakeChannel(player);
         }
     }
@@ -832,7 +834,9 @@ public static partial class Game
                 if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                 if (splashDamageMore != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashDamageMore));
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, at, damage, takenRules);
-                LeechOnHitTargetLocked(player, m, MonsterTakenComponents(m, mitigated, spell: false, at, takenRules), damage,
+                var defaultTaken = MonsterTakenComponents(m, mitigated, spell: false, at, takenRules);
+                int directDamage = damage;
+                LeechOnHitTargetLocked(player, m, defaultTaken, damage,
                     HitLeechSources(playerStats, true, ownPenetration, weapon.LocalSources, weapon.Melee), targetId);
                 (damage, stored, impaled) = WithImpaleHitLocked(player, m, damage, ownRolled, critical,
                     sourceCriticalMultiplier + FullLifeCriticalMultiplier(m, playerStats, ownPenetration),
@@ -868,6 +872,8 @@ public static partial class Game
                 int lifeDamage = AbsorbMonsterEnergyShieldLocked(player.Area, m, afterWard, chaosDamage, contactAt);
                 (m.Life, stageStarts) = TakeOwnerHitLocked(player, m, lifeDamage,
                     Cull.Of(playerStats, ownPenetration, critical, spell: false).WithWeapon(weapon.LocalSources), rampageSource, playerStats);
+                ApplyMonsterReflectToPlayerLocked(player, targetId, m, defaultTaken, directDamage, critical, at,
+                    playerStats, ownPenetration);
                 ApplyPunishmentOnHitLocked(player, m, contactAt);
                 AlchemistChargeOnHitLocked(player, m, contactAt);
                 NonUniqueFlaskChargeOnHitLocked(player, m, playerStats, contactAt);
@@ -959,7 +965,7 @@ public static partial class Game
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 if (player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
-                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, at);
+                if (m.Hostile && !m.Invulnerable) ReflectAttackSelfHitLocked(player, playerStats, at, ownPenetration, critical);
             }
             ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
             primaryCharged = true;
@@ -3404,6 +3410,7 @@ public static partial class Game
                 if (!OwnsChannel()) return;
                 dashLanding = EndChannel(player, now);
                 player.PaidChannel = null;
+                MarkPlayerStats(player, PlayerStatStep.Sources);
                 if (!player.Connection.LockstepClient) return;
                 player.LockstepSkill.Clear();
             }
@@ -3817,6 +3824,7 @@ public static partial class Game
             player.PaidChannel = null;
             EndCycloneStages(player, player.ChannelGeneration, at);
             player.ChannelGeneration++;
+            MarkPlayerStats(player, PlayerStatStep.Sources);
             SnipeWakeChannel(player);
             return landing;
         }
@@ -5589,6 +5597,7 @@ public static partial class Game
                     if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
                     int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, at, damage, takenRules);
                     if (ownerContact) LeechOnHitTargetLocked(player, m, taken, damage, leech!, id);
+                    int directDamage = damage;
                     var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical,
                         sourceMultiplier + FullLifeCriticalMultiplier(m, playerStats, skillStats),
                         critical ? criticalImpale : impale, more);
@@ -5824,8 +5833,9 @@ public static partial class Game
                             HallowOnMeleeHit(player, m, skillStats, at, playerStats);
                             ExcommunicateOnMeleeHit(player, m, skillStats, at);
                         }
+                        ApplyMonsterReflectToPlayerLocked(player, id, m, taken, directDamage, critical, at, playerStats, skillStats);
                         if (isAttackSkill && m.Hostile && !m.Invulnerable)
-                            ReflectAttackSelfHitLocked(player, playerStats, at);
+                            ReflectAttackSelfHitLocked(player, playerStats, at, skillStats, critical);
                     }
                 }
                 if (applied is not { } hit) continue;

@@ -274,9 +274,10 @@ public static class ChargeGains
 
     /// <summary>A charge granted over time, while its condition holds: every <c>Period</c> seconds, <c>Count</c>
     /// charges.</summary>
-    public sealed record Periodic(uint Stat, ChargeType? Type, PeriodicCondition Condition, Func<int, (double Period, int Count)> Rate);
+    public sealed record Periodic(uint Stat, ChargeType? Type, PeriodicCondition Condition, Func<int, (double Period, int Count)> Rate,
+        bool Chance = false);
 
-    public enum PeriodicCondition { Always, HitRecently, Stationary, Moving, NoMineDetonatedRecently, NotLostRecently }
+    public enum PeriodicCondition { Always, HitRecently, Stationary, Moving, NoMineDetonatedRecently, NotLostRecently, Channelling }
 
     /// <summary>
     /// The "gain a … Charge every …" stats the server can time (game clock, alive, outside towns): each second, every
@@ -303,6 +304,8 @@ public static class ChargeGains
             PeriodicCondition.NotLostRecently, v => (1, v)),
         new(Stat.LosePowerChargeEachSecondIfNotDetonatedMinesRecently, ChargeType.Power,
             PeriodicCondition.NoMineDetonatedRecently, _ => (1, -1)),
+        new(Stat.PctChanceToGainEnduranceChargeEachSecondWhileChannelling, ChargeType.Endurance,
+            PeriodicCondition.Channelling, _ => (1, 1), Chance: true),
     ];
 
     /// <summary>
@@ -325,7 +328,7 @@ public static class ChargeGains
             Advance(seconds, get, hitRecently, moving, rng, mineDetonatedRecently: false);
 
         public List<Gain> Advance(double seconds, Func<uint, int> get, bool hitRecently, bool moving, Random rng,
-            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently = null)
+            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently = null, bool channelling = false)
         {
             var gains = new List<Gain>();
             for (int i = 0; i < Periodics.Count; i++)
@@ -340,6 +343,7 @@ public static class ChargeGains
                     PeriodicCondition.Moving => moving,
                     PeriodicCondition.NoMineDetonatedRecently => !mineDetonatedRecently,
                     PeriodicCondition.NotLostRecently => p.Type is { } lost && lostRecently?.Invoke(lost) != true,
+                    PeriodicCondition.Channelling => channelling,
                     _ => true,
                 };
                 var (period, count) = value != 0 ? p.Rate(value) : (0, 0);
@@ -350,6 +354,7 @@ public static class ChargeGains
                 while (elapsed[i] >= period)
                 {
                     elapsed[i] -= period;
+                    if (p.Chance && rng.Next(100) >= Math.Clamp(value, 0, 100)) continue;
                     if (p.Type is { } type) gains.Add(new(type, count, Stats.Name(p.Stat)));
                     else for (int n = 0; n < count; n++) gains.Add(new(Charges.Types[rng.Next(Charges.Types.Length)], 1, Stats.Name(p.Stat)));
                 }
