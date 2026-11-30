@@ -223,6 +223,7 @@ public static class AilmentPanelStats
             // Crimson Dance: "50% less Damage with Bleeding" (ReminderTextKeystoneCrimsonDance).
             * (ailment == "bleeding" && get(Stat.KeystoneCrimsonDance) != 0 ? .5 : 1)
             // Aspect of Carnage (Berserker 40% / Ascendant 15%): "X% more Damage".
+            * DamageStats.HeraldOfTheHiveMore(get)
             * (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0
                 ? Math.Max(0, 1 + berserkerMore / 100.0) : 1)
             // Trickster Polymath: "X% more Damage for each different type of Mastery you have Allocated".

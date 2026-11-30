@@ -111,6 +111,7 @@ public static partial class Game
     public static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until)
     {
         m.MarkSource(player.Id, InflictedKeys[(int)type], until);
+        GainHeraldHivePressureLocked(player);
         if (type == AilmentType.Poison)
             m.SetSourceValue(player.Id, PoisonedChaosResistance, PlayerStat(player, Stat.EnemiesPoisonedByYouChaosResistancePlusPct));
     }
@@ -298,7 +299,7 @@ public static partial class Game
             m.IntimidatedUntil = double.PositiveInfinity;
             m.PresentationChanged?.Invoke();
         }
-        AlternateAilmentsOnBlockLocked(m, playerStats, now);
+        AlternateAilmentsOnBlockLocked(player, m, playerStats, now);
         if (RandomRolls.Chance(playerStats(Stat.ChillAttackersFor4SecondsOnBlockPctChance), 100, random))
             InflictedLocked(player, m, m.Ailments.WithoutDamage(Kind.Chill, 4, now, playerStats, Target, area));
         if (RandomRolls.Chance(playerStats(Stat.ShockAttackersFor4SecondsOnBlockPctChance), 100, random)
@@ -666,6 +667,7 @@ public static partial class Game
             added.Add(weaponChill);
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
         var alternate = AlternateAilmentsOnHitLocked(m, taken, critical, now, Attacker, random);
+        if (playerAilmentOwned && alternate.Count != 0) GainHeraldHivePressureLocked(player, alternate.Count);
         if (playerHit) RecordUnboundFuryAilmentsLocked(player, added, alternate, now);
         foreach (var effect in added)
         {

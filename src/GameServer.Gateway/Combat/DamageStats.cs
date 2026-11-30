@@ -17,6 +17,13 @@ public static class DamageStats
         get(Stat.EssenceHysteriaBootsDamagePlusPctFinalWhileOnLowLife) is int bonus and not 0
             && get(Stat.OnLowLife) != 0 ? Math.Max(0, 1 + bonus / 100d) : 1;
 
+    public static double HeraldOfTheHiveMore(Func<uint, int> get) =>
+        get(Stat.DamagePlusPctFinalPerHeraldSkillAffectingYou) is var perHerald and not 0
+            ? Math.Max(0, 1 + perHerald * (double)get(Stat.NumberOfActiveHeralds) / 100) : 1;
+
+    public static double SkillDotMore(DamageType type, Func<uint, int> get) =>
+        EssenceSkillDotMore(type, get) * HeraldOfTheHiveMore(get);
+
     public static double EssenceSkillDotMore(DamageType type, Func<uint, int> get) =>
         Math.Max(0, 1 + get(Stat.EssenceSupportDamageOverTimePlusPctFinal) / 100d)
         * ((DamageTypes.HistoryOf(type) & DamageTypeHistory.Elemental) != 0
