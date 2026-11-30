@@ -35,9 +35,11 @@ public static class Flasks
         return changed;
     }
 
-    /// <summary>Recovery flasks need room in at least one pool they restore. Mana's cap excludes reservations.</summary>
-    public static bool CanRecover(Flask f, uint life, uint maxLife, uint mana, uint unreservedMana) =>
-        (f.LifePerUse > 0 && life < maxLife) || (f.ManaPerUse > 0 && mana < unreservedMana);
+    /// <summary>Recovery flasks need room in at least one pool they restore, unless that pool's flask effect stays at full. Mana's cap excludes reservations.</summary>
+    public static bool CanRecover(Flask f, uint life, uint maxLife, uint mana, uint unreservedMana,
+        bool lifeStaysAtFull = false, bool manaStaysAtFull = false) =>
+        (f.LifePerUse > 0 && (life < maxLife || lifeStaysAtFull))
+        || (f.ManaPerUse > 0 && (mana < unreservedMana || manaStaysAtFull));
 
     /// <summary>The flask with <paramref name="charges"/> more, up to its maximum.</summary>
     public static Item Gain(Item flask, Flask f, int charges) =>

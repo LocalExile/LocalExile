@@ -61,6 +61,7 @@ public static partial class Game
             if (!Active || !current()) return;
             var source = SupportedSkill(Player, gem.Id);
             var intensity = CastingIntensity(Player, gem.Id);
+            var distiller = CastingMasterDistiller(Player, gem.Id);
             double beidatMore = CastingBeidatSpell(Player, gem.Id)?.More ?? 1;
             double dotMore = GhorrDotMore(Player, gem.Id);
             long released = Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player))) + ProjectileRuntime.Time(windup);
@@ -77,19 +78,27 @@ public static partial class Game
                     Func<uint, (int X, int Y), bool>? targetFilter = null, bool centred = false,
                     int extraShockChance = 0, double burstMore = 1, CascadeBurst cascadeBurst = CascadeBurst.None,
                     long baseChaos = 0, bool nearbyOnly = false) =>
-                    Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, centred ? centre : from, centre, immediate: true, sequence: sequence,
-                        repeat: repeat, damageMore: damageMore * more, radiusOverride: radius, criticalRoll: critical,
-                        sacrifice: sacrifice, triggeredCurrent: CurrentSource, brandedTarget: brandedTarget, targetFilter: targetFilter,
-                        hitAndAilmentMore: beidatMore * burstMore, extraShockChance: extraShockChance, cascadeBurst: cascadeBurst,
-                        baseChaos: baseChaos, nearbyOnly: nearbyOnly));
+                    Enqueue(() =>
+                    {
+                        using var distillerScope = distiller is null ? null : new MasterDistillerScope(distiller);
+                        return AreaSkillHitForUse(null, Player, gem.Id, gem, centred ? centre : from, centre, immediate: true, sequence: sequence,
+                            repeat: repeat, damageMore: damageMore * more, radiusOverride: radius, criticalRoll: critical,
+                            sacrifice: sacrifice, triggeredCurrent: CurrentSource, brandedTarget: brandedTarget, targetFilter: targetFilter,
+                            hitAndAilmentMore: beidatMore * burstMore, extraShockChance: extraShockChance, cascadeBurst: cascadeBurst,
+                            baseChaos: baseChaos, nearbyOnly: nearbyOnly);
+                    });
 
                 if (IsPurifyingFlame(effect))
                 {
                     SchedulePurifyingFlame(Player, this, gem.Effect, source.Stats, caster, from, aim, CurrentSource,
-                        (radius, filter, waveMore, onHit) => Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, from, aim,
-                            immediate: true, sequence: sequence, repeat: repeat, damageMore: damageMore, radiusOverride: radius,
-                            criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: CurrentSource, brandedTarget: brandedTarget,
-                            targetFilter: filter, hitAndAilmentMore: waveMore * beidatMore, onDirectHit: onHit)), repeat);
+                        (radius, filter, waveMore, onHit) => Enqueue(() =>
+                        {
+                            using var distillerScope = distiller is null ? null : new MasterDistillerScope(distiller);
+                            return AreaSkillHitForUse(null, Player, gem.Id, gem, from, aim,
+                                immediate: true, sequence: sequence, repeat: repeat, damageMore: damageMore, radiusOverride: radius,
+                                criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: CurrentSource, brandedTarget: brandedTarget,
+                                targetFilter: filter, hitAndAilmentMore: waveMore * beidatMore, onDirectHit: onHit);
+                        }), repeat);
                 }
                 else if (IsWaveOfConviction(effect))
                 {
@@ -187,6 +196,7 @@ public static partial class Game
                         (reach, filter, intensityMore) => Enqueue(() =>
                         {
                             using var scope = intensity is null ? null : new IntensityScope(intensity);
+                            using var distillerScope = distiller is null ? null : new MasterDistillerScope(distiller);
                             return AreaSkillHitForUse(null, Player, gem.Id, gem, from, from, immediate: true, sequence: sequence,
                                 repeat: repeat, damageMore: damageMore, radiusOverride: reach, criticalRoll: critical,
                                 sacrifice: sacrifice, triggeredCurrent: CurrentSource, brandedTarget: brandedTarget,

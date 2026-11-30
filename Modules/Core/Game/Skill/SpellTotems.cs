@@ -777,9 +777,12 @@ public static partial class Game
                 session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), () =>
                 {
                     if (session.Active && ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem))
+                    {
+                        using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
                         ReleaseArrowRain(session, totem.SkillId, gem, ReleaseAim(),
                             CaptureSkillCriticalRoll(player, totem.SkillId), sequence,
                             mirage: false, transform: null, podDamageFactor: 1, totem: totem);
+                    }
                 });
                 continue;
             }
@@ -787,9 +790,13 @@ public static partial class Game
             {
                 ScheduleBarrage(player, session, totem.SkillId, gem.Effect, now, seconds, sequence,
                     () => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem),
-                    _ => ClientDrawnVolley(player, session, totem.SkillId, gem,
-                        CaptureGemProjectile(player, session, totem.SkillId, gem, ReleaseAim(),
-                            CaptureSkillCriticalRoll(player, totem.SkillId), sequence, totem: totem), sequence, 0));
+                    _ =>
+                    {
+                        using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
+                        return ClientDrawnVolley(player, session, totem.SkillId, gem,
+                            CaptureGemProjectile(player, session, totem.SkillId, gem, ReleaseAim(),
+                                CaptureSkillCriticalRoll(player, totem.SkillId), sequence, totem: totem), sequence, 0);
+                    });
                 continue;
             }
             long releaseAt = ProjectileRuntime.Time(totem.NextCast);
@@ -798,6 +805,7 @@ public static partial class Game
                 () => ReferenceEquals(lifetime, CombatLifetime) && SpellTotemCurrent(player, totem),
                 () =>
                 {
+                    using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
                     var use = CaptureGemProjectile(player, session, totem.SkillId, gem, ReleaseAim(),
                         CaptureSkillCriticalRoll(player, totem.SkillId), sequence, totem: totem);
                     if (formation is not null)

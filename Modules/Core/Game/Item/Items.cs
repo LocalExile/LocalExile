@@ -934,8 +934,12 @@ public static partial class Game
         bool RecoveryTargetAvailable(Func<uint, int> read)
         {
             uint lifeCap = LifeCap(player);
+            bool lifeStaysAtFull = read(Stat.LifeFlaskEffectsAreNotRemovedAtFullLife) > 0;
+            bool manaStaysAtFull = local.GetValueOrDefault(Stat.LocalFlaskEffectNotRemovedAtFullMana) > 0
+                || read(Stat.ManaFlaskEffectsAreNotRemovedAtFullMana) > 0;
             return read(Stat.CannotBeAffectedByFlasks) == 0
-                && (Flasks.CanRecover(use, player.PlayerLife, lifeCap, player.PlayerMana, (uint)UnreservedMana(player))
+                && (Flasks.CanRecover(use, player.PlayerLife, lifeCap, player.PlayerMana, (uint)UnreservedMana(player),
+                        lifeStaysAtFull, manaStaysAtFull)
                     || copyLife && player.PlayerLife < lifeCap || use.LifePerUse > 0 && CanRecoverFlaskEnergyShield(player, read)
                     || ConditionalFlaskAilmentProtectionTriggered(player, local, AreaTime(player)))
                 || CanRecoverRaisedMinionsWithFlask(player, use, read);

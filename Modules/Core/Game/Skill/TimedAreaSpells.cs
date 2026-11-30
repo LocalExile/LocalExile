@@ -15,6 +15,7 @@ public static partial class Game
             SkillCriticalRoll? critical, SacrificeUse sacrifice, double more, int repeat, (int X, int Y)? origin = null)
         {
             var intensity = CastingIntensity(Player, gem.Id);
+            var distiller = CastingMasterDistiller(Player, gem.Id);
             double beidatMore = CastingBeidatSpell(Player, gem.Id)?.More ?? 1;
             var source = SupportedSkill(Player, gem.Id);
             string? effect = SkillsFor(Player).EffectId(gem.Effect);
@@ -44,11 +45,15 @@ public static partial class Game
                 {
                     ReleaseFrostWall(Player.Id, gem.Effect, source.Stats, CharacterPlayerStats(Player),
                         origin ?? Player.Walk.Position(now), aim, Current, contact =>
-                            Enqueue(() => AreaSkillHitForUse(null, Player, gem.Id, gem, contact.At, contact.At, immediate: true,
-                                sequence: sequence, repeat: repeat, radiusOverride: contact.Radius,
-                                criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: Current, targetFilter: contact.Covers,
-                                onDirectHit: contact.Hit, hitAndAilmentMore: more * beidatMore * contact.More,
-                                scheduledSession: this)));
+                            Enqueue(() =>
+                            {
+                                using var distillerScope = distiller is null ? null : new MasterDistillerScope(distiller);
+                                return AreaSkillHitForUse(null, Player, gem.Id, gem, contact.At, contact.At, immediate: true,
+                                    sequence: sequence, repeat: repeat, radiusOverride: contact.Radius,
+                                    criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: Current, targetFilter: contact.Covers,
+                                    onDirectHit: contact.Hit, hitAndAilmentMore: more * beidatMore * contact.More,
+                                    scheduledSession: this);
+                            }));
                     return;
                 }
                 if (effect == VaalBladeVortexEffect)
@@ -62,6 +67,7 @@ public static partial class Game
                     ReleaseBladeVortex(Player.Id, gem.Id, SkillArtVariation(Player, gem.Gem), source, CharacterPlayerStats(Player), Current,
                         (radius, scale, critIncrease) =>
                         {
+                            using var distillerScope = distiller is null ? null : new MasterDistillerScope(distiller);
                             var at = Player.Walk.Position(ProjectileWorldTime(Player));
                             // Repeats add blades to the same vortex. Its subsequent hits use the blade count.
                             var task = AreaSkillHitForUse(null, Player, gem.Id, gem, at, at, immediate: true, sequence: sequence,
@@ -129,6 +135,7 @@ public static partial class Game
                 {
                     ReleaseStormOrb(Player.Id, gem.Effect, gem.Id, source.Stats, aim, Current, (centre, reach, targets, struck) =>
                     {
+                        using var distillerScope = distiller is null ? null : new MasterDistillerScope(distiller);
                         var task = AreaSkillHitForUse(null, Player, gem.Id, gem, centre, centre, immediate: true,
                             sequence: sequence, sacrifice: sacrifice, triggeredCurrent: Current, scheduledSession: this,
                             contactTargets: targets, radiusOverride: reach, onHit: struck, hitAndAilmentMore: more * beidatMore);
@@ -191,6 +198,7 @@ public static partial class Game
                 double hitMore = 1, double ailmentMore = 1)
             {
                 using var scope = intensity is null ? null : new IntensityScope(intensity);
+                using var distillerScope = distiller is null ? null : new MasterDistillerScope(distiller);
                 var task = AreaSkillHitForUse(null, Player, gem.Id, gem, at, at, immediate: true, sequence: sequence,
                     radiusOverride: radius, criticalRoll: critical, sacrifice: sacrifice, triggeredCurrent: Current,
                     scheduledSession: this, repeat: repeat, damageMore: more * stageMore,

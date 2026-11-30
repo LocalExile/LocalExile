@@ -29,7 +29,7 @@ public static partial class Game
     // critical rules read the live owner at impact, and target evasion and impales resolve at contact.
     public static Task ScheduleOrdinaryRanged(Player player,
         (int X, int Y) aim, double attackSeconds, int action, int epoch, string projectileId, ushort sequence,
-        SkillCriticalRoll criticalRoll, double? swingAt = null)
+        SkillCriticalRoll criticalRoll, double? swingAt = null, MasterDistillerBonus distiller = default)
     {
         var session = ProjectilesFor(player);
         session.Advance();
@@ -50,12 +50,13 @@ public static partial class Game
         session.Schedule(ProjectileRuntime.Time(lockstep ? LockstepShotAt(acceptedAt, delay) : acceptedAt + AttackReleaseDelay(delay)),
             () => OrdinaryRangedReleaseCurrent(player, action, epoch)
                 && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == projectileId,
-            () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release), pen);
+            () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll, release, distiller), pen);
         return Task.CompletedTask;
     }
 
     public static ProjectileUse CaptureOrdinaryRangedProjectile(Player player, ProjectileSession session,
-        (int X, int Y) aim, string projectileId, ushort sequence, SkillCriticalRoll criticalRoll, ContactPoint? release)
+        (int X, int Y) aim, string projectileId, ushort sequence, SkillCriticalRoll criticalRoll, ContactPoint? release,
+        MasterDistillerBonus distiller = default)
     {
         // A delayed release reads current combat state once, independently of the input handler's earlier snapshot.
         using var snapshot = new PlayerStatScope(player, fresh: true);
@@ -74,9 +75,10 @@ public static partial class Game
         int handAccuracy = HandAccuracy(player, hand, character);
         int criticalChance = CriticalProhibited(player, attack: true)
             ? AttackBaseCriticalStrike.Chance(!weapon.Unarmed, HandWeaponCritical(player, hand, character),
-                player.Pools.CriticalStrikeChancePct, RawCritical)
-            : HandAttackCriticalChance(player, hand, character);
+                player.Pools.CriticalStrikeChancePct + distiller.CriticalChancePct, RawCritical)
+            : HandAttackCriticalChance(player, hand, character, 0, extraIncreasedCrit: distiller.CriticalChancePct);
         var ownStats = SkillsFor(player).EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2);
+        if (distiller.Any) AddMasterDistillerStats(ownStats, distiller);
         var impale = WeaponImpaleRules(character, Stats, attack: true, ownStats, sourceWeapon);
         var captured = OrdinaryRangedShot.Capture(sourceWeapon, character, ownStats, Stats,
             handAccuracy, criticalChance, player.Pools.CriticalStrikeMultiplier, impale.Base);
@@ -94,8 +96,15 @@ public static partial class Game
                 blindedCapture = blindedCapture with { Hit = ApplyRoilingTempest(blindedCapture.Hit, Get) };
         }
         var raw = SupportedAttackDamage.Raw(sourceWeapon, Get, new(handAccuracy));
+        var ailmentStats = distiller.PhysicalAsChaosPct != 0
+            ? new Dictionary<uint, int>(character)
+            {
+                [Stat.PhysicalDamagePctToAddAsChaos] = ActorScale.Add(Stat.PhysicalDamagePctToAddAsChaos,
+                    character.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsChaos), distiller.PhysicalAsChaosPct)
+            }
+            : character;
         var conversion = SupportedAttackDamage.WithWeaponGains(
-            DamageStats.Conversion(character, Stats, attack: true), sourceWeapon, Get);
+            DamageStats.Conversion(ailmentStats, Stats, attack: true), sourceWeapon, Get);
         var ailmentContext = new AilmentPanelStats.Context("main_hand", Spell: false) { WeaponStats = sourceWeapon.LocalSources };
         var ailmentRows = AilmentPanelStats.Compute(ailmentContext, raw, conversion, Get);
         var blindedRows = blindedCapture is null ? null
@@ -134,8 +143,8 @@ public static partial class Game
                     - Get(Stat.ProjectileDamagePlusPct),
             },
             SkillStats = ownStats,
-            VsBlindedCriticalChance = AttackCriticalChanceVsBlinded(player, character, release: true, hand: hand),
-            VsGroundCriticalChance = AttackCriticalChanceVsGround(player, character, release: true, hand: hand),
+            VsBlindedCriticalChance = AttackCriticalChanceVsBlinded(player, character, release: true, hand: hand, extraBaseCrit: 0, extraIncreasedCrit: distiller.CriticalChancePct),
+            VsGroundCriticalChance = AttackCriticalChanceVsGround(player, character, release: true, hand: hand, extraBaseCrit: 0, extraIncreasedCrit: distiller.CriticalChancePct),
             Penetration = captured.Penetration, ResistanceMods = captured.ResistanceMods, ImpaleChance = captured.ImpaleChance,
             ImpaleSettings = captured.ImpaleSettings,
             ImpaleMasteries = new(impale),

@@ -1,0 +1,227 @@
+using GameServer.Core.Projectiles;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+
+namespace GameServer.Gateway.Tests;
+
+public sealed class MasterDistillerTests
+{
+    internal static async Task Non_channelled_skill_consumes_qualifying_bismuth_diamond_and_amethyst_charges_and_grants_bonuses()
+    {
+        var clock = new TestClock { At = 10 };
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.ProjectileRuntimeState = fixture.Session;
+        player.Walk.Teleport(100, 100, clock.At);
+        player.Connection.LockstepClient = false;
+        player.Connection.PlayerObjectCreated = true;
+
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        bool cannotCrit = false;
+        using var statSub = GameEvents.PlayerStatSources.Add("Game", (owner, stats) =>
+        {
+            if (!ReferenceEquals(owner, player)) return stats;
+            var updated = new Dictionary<uint, int>(stats)
+            {
+                [Stat.PathfinderSkillsConsumeXChargesFromABismuthDiamondOrAmethystFlask] = 3,
+                [Stat.PathfinderSkillsPenetrateElementalResistancesPctIfChargesConsumedFromBismuthFlask] = 25,
+                [Stat.PathfinderSkillsCriticalStrikeChancePlusPctIfChargesConsumedFromDiamondFlask] = 250,
+                [Stat.PathfinderSkillsPhysicalDamagePctToAddAsChaosIfChargesConsumedFromAmethystFlask] = 37,
+            };
+            if (cannotCrit) updated[Stat.GlobalCannotCrit] = 1;
+            return updated;
+        });
+
+        var packets = new List<byte[]>();
+        var outgoing = Program.Outgoing;
+        Program.Outgoing = (p, bytes) =>
+        {
+            if (ReferenceEquals(p, player)) packets.Add(bytes.ToArray());
+            else outgoing?.Invoke(p, bytes);
+        };
+        try
+        {
+            var items = Game.ItemsOf(player);
+            foreach (var existing in items.Items(PlayerInventories.Flask).ToArray())
+                items.Remove(PlayerInventories.Flask, existing.Id);
+
+            ushort skill = Assert.Single(fixture.Equip(("Purifying Flame", 20)));
+            Game.RecomputePoolsAndSpeed(player);
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+
+            // Baseline scope checks before any flask charge consumption.
+            var baselineInputs = Game.SupportedHitInputsFor(player, skill)!;
+            int baselineChaosGain = baselineInputs.Conversion.GainPercent(DamageType.Physical, DamageType.Chaos);
+            var baselineStats = Game.SupportedSkill(player, skill).Stats;
+            var baselinePen = Penetration.Of(Game.CharacterPlayerStats(player), Program.Stats, attack: false, baselineStats);
+            int baselineCritChance = Game.SupportedCriticalChanceFor(player, skill, release: true);
+            int baselineCritStat = baselineStats.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct);
+
+            // Scope verification for Master Distiller bonuses across hit conversion, penetration, and crit chance.
+            using (new Game.MasterDistillerScope(new(player, skill, new(25, 250, 37))))
+            {
+                var distilledInputs = Game.SupportedHitInputsFor(player, skill)!;
+                Assert.Equal(baselineChaosGain + 37,
+                    distilledInputs.Conversion.GainPercent(DamageType.Physical, DamageType.Chaos));
+                var distilledStats = Game.SupportedSkill(player, skill).Stats;
+                var distilledPen = Penetration.Of(Game.CharacterPlayerStats(player), Program.Stats, attack: false, distilledStats);
+                Assert.Equal(baselinePen.Fire + 25, distilledPen.Fire);
+                Assert.Equal(baselinePen.Cold + 25, distilledPen.Cold);
+                Assert.Equal(baselinePen.Lightning + 25, distilledPen.Lightning);
+                Assert.Equal(baselineCritStat + 250, distilledStats.GetValueOrDefault(Stat.CriticalStrikeChancePlusPct));
+                Assert.True(Game.SupportedCriticalChanceFor(player, skill, release: true) > baselineCritChance);
+            }
+
+            // Compare actual combat damage through CastGemSkill -> SpatialSpellReleases -> AreaSkillHitForUse
+            // with GlobalCannotCrit active so damage variance stays strictly ordered by penetration + phys-as-chaos.
+            cannotCrit = true;
+            var baselineMonster = SpawnTarget(player, 901, (112, 100));
+            Assert.True(await Game.CastGemSkill(player, skill, (100, 100), (112, 100)));
+            Step(2.0);
+            await Drain(fixture.Session);
+            uint baselineDamage = baselineMonster.MaxLife - baselineMonster.Life;
+            Assert.True(baselineDamage > 0);
+            player.Area.Monsters.Remove(901);
+
+            // Equip one under-charged Bismuth (slot 0, 2 charges < 3) plus qualifying Bismuth (slot 1), Diamond (slot 2), Amethyst (slot 3).
+            var bismuthType = Program.Items.Find("Bismuth Flask")!;
+            var diamondType = Program.Items.Find("Diamond Flask")!;
+            var amethystType = Program.Items.Find("Amethyst Flask")!;
+            uint lowBismuthId = items.Add(PlayerInventories.Flask, 0, 0, ItemCatalog.Create(bismuthType) with { Charges = 2 })!.Id;
+            uint bismuthId = items.Add(PlayerInventories.Flask, 1, 0, ItemCatalog.Create(bismuthType) with { Charges = 10 })!.Id;
+            uint diamondId = items.Add(PlayerInventories.Flask, 2, 0, ItemCatalog.Create(diamondType) with { Charges = 10 })!.Id;
+            uint amethystId = items.Add(PlayerInventories.Flask, 3, 0, ItemCatalog.Create(amethystType) with { Charges = 10 })!.Id;
+
+            packets.Clear();
+            var distilledMonster = SpawnTarget(player, 902, (112, 100));
+            Assert.True(await Game.CastGemSkill(player, skill, (100, 100), (112, 100)));
+
+            // Slot 0 (< 3 charges) untouched; slots 1, 2, 3 independently deducted by 3 and synced via 0x00c6.
+            Assert.Equal(2, items.Items(PlayerInventories.Flask).Single(f => f.Id == lowBismuthId).Item.Charges);
+            Assert.Equal(7, items.Items(PlayerInventories.Flask).Single(f => f.Id == bismuthId).Item.Charges);
+            Assert.Equal(7, items.Items(PlayerInventories.Flask).Single(f => f.Id == diamondId).Item.Charges);
+            Assert.Equal(7, items.Items(PlayerInventories.Flask).Single(f => f.Id == amethystId).Item.Charges);
+
+            byte[] expectedChargeSync =
+            [
+                .. InstanceItems.FlaskCharges(bismuthId, 7),
+                .. InstanceItems.FlaskCharges(diamondId, 7),
+                .. InstanceItems.FlaskCharges(amethystId, 7),
+            ];
+            Assert.Contains(packets, p => p.AsSpan().IndexOf(expectedChargeSync) >= 0);
+
+            Step(2.0);
+            await Drain(fixture.Session);
+            uint distilledDamage = distilledMonster.MaxLife - distilledMonster.Life;
+            Assert.True(distilledDamage > baselineDamage);
+        }
+        finally
+        {
+            Program.Outgoing = outgoing;
+            Game.AreaUpdateContext.Value = previous;
+        }
+
+        void Step(double seconds)
+        {
+            clock.At += seconds;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+        }
+
+        static async Task Drain(Game.ProjectileSession session)
+        {
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.Enqueue(() => { done.SetResult(); return Task.CompletedTask; });
+            await done.Task;
+        }
+    }
+
+    internal static async Task Channelled_and_insufficient_charge_flasks_are_not_consumed_and_lowest_slot_is_chosen()
+    {
+        var clock = new TestClock { At = 10 };
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        player.ProjectileRuntimeState = fixture.Session;
+        player.Walk.Teleport(100, 100, clock.At);
+        player.Connection.LockstepClient = false;
+        player.Connection.PlayerObjectCreated = true;
+
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        using var statSub = GameEvents.PlayerStatSources.Add("Game", (owner, stats) =>
+            !ReferenceEquals(owner, player) ? stats : new Dictionary<uint, int>(stats)
+            {
+                [Stat.PathfinderSkillsConsumeXChargesFromABismuthDiamondOrAmethystFlask] = 3,
+                [Stat.PathfinderSkillsPenetrateElementalResistancesPctIfChargesConsumedFromBismuthFlask] = 25,
+                [Stat.PathfinderSkillsCriticalStrikeChancePlusPctIfChargesConsumedFromDiamondFlask] = 250,
+                [Stat.PathfinderSkillsPhysicalDamagePctToAddAsChaosIfChargesConsumedFromAmethystFlask] = 37,
+            });
+        try
+        {
+            var items = Game.ItemsOf(player);
+            foreach (var existing in items.Items(PlayerInventories.Flask).ToArray())
+                items.Remove(PlayerInventories.Flask, existing.Id);
+
+            var bismuthType = Program.Items.Find("Bismuth Flask")!;
+            var diamondType = Program.Items.Find("Diamond Flask")!;
+            var amethystType = Program.Items.Find("Amethyst Flask")!;
+            uint bismuth1 = items.Add(PlayerInventories.Flask, 0, 0, ItemCatalog.Create(bismuthType) with { Charges = 10 })!.Id;
+            uint diamond = items.Add(PlayerInventories.Flask, 1, 0, ItemCatalog.Create(diamondType) with { Charges = 10 })!.Id;
+            uint amethyst = items.Add(PlayerInventories.Flask, 2, 0, ItemCatalog.Create(amethystType) with { Charges = 10 })!.Id;
+            uint bismuth2 = items.Add(PlayerInventories.Flask, 3, 0, ItemCatalog.Create(bismuthType) with { Charges = 10 })!.Id;
+
+            // Channelled skill does not consume charges from any qualifying flask.
+            ushort channelSkill = Assert.Single(fixture.Equip(("Lightning Tendrils", 20)));
+            Game.RecomputePoolsAndSpeed(player);
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            Assert.True(await Game.CastGemSkill(player, channelSkill, (100, 100), (112, 100)));
+            Assert.Equal(10, items.Items(PlayerInventories.Flask).Single(f => f.Id == bismuth1).Item.Charges);
+            Assert.Equal(10, items.Items(PlayerInventories.Flask).Single(f => f.Id == diamond).Item.Charges);
+            Assert.Equal(10, items.Items(PlayerInventories.Flask).Single(f => f.Id == amethyst).Item.Charges);
+            Assert.Equal(10, items.Items(PlayerInventories.Flask).Single(f => f.Id == bismuth2).Item.Charges);
+            Game.ChannelReleased(player, clock.At);
+
+            // Non-channelled skill consumes only from the lowest-slot qualifying flask per base type.
+            player.PlayerMana = 10000;
+            items.Change(PlayerInventories.Flask, diamond, i => i with { Charges = 2 });
+            ushort nonChannelSkill = Assert.Single(fixture.Equip(("Purifying Flame", 20)));
+            Game.RecomputePoolsAndSpeed(player);
+            Assert.True(await Game.CastGemSkill(player, nonChannelSkill, (100, 100), (112, 100)));
+            Assert.Equal(7, items.Items(PlayerInventories.Flask).Single(f => f.Id == bismuth1).Item.Charges);
+            Assert.Equal(2, items.Items(PlayerInventories.Flask).Single(f => f.Id == diamond).Item.Charges);
+            Assert.Equal(7, items.Items(PlayerInventories.Flask).Single(f => f.Id == amethyst).Item.Charges);
+            Assert.Equal(10, items.Items(PlayerInventories.Flask).Single(f => f.Id == bismuth2).Item.Charges);
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+    }
+
+    static SpawnedMonster SpawnTarget(Player player, uint id, (int X, int Y) at)
+    {
+        var monster = new SpawnedMonster("distiller target", new(at.X, at.Y, 0), 0, 0, 1_000_000)
+        {
+            ObjectId = id,
+            Hostile = true,
+            NoRewards = true,
+            EncounterStats = new Dictionary<uint, int>
+            {
+                [Stat.BaseFireDamageResistancePct] = 75,
+                [Stat.BaseAdditionalPhysicalDamageReductionPct] = 50,
+            },
+        };
+        player.Area.Monsters[id] = monster;
+        player.Area.Grid.Set(new(id), at);
+        return monster;
+    }
+
+    sealed class TestClock : IPlayerUpdateSchedule
+    {
+        public double At = 1;
+        public double Now(Player player) => At;
+        public Task Wait(int milliseconds, CancellationToken stopping)
+        {
+            stopping.ThrowIfCancellationRequested();
+            At += milliseconds / 1000d;
+            return Task.CompletedTask;
+        }
+    }
+}
