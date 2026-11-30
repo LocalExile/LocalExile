@@ -880,7 +880,7 @@ public static partial class Game
                 AilmentsOnHitLocked(player, targetId, m, mitigated, spell: false, critical, criticalMultiplier, playerStats,
                     WithWeaponAilmentStats(ownPenetration, weapon.LocalSources, offHand: hand == AttackHand.Off),
                     at, AreaRng(player), poison: prehit.Poison,
-                    blind: BlindHitInput.Capture(playerStats), attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
+                    blind: BlindHitInput.Capture(playerStats, weaponLocal: weapon.LocalSources), attackGains: AttackAilmentGains.Capture(playerStats, attack: true),
                     projectileDamage: false, projectileFreezeChance: 0, meleeAttack: weapon.Melee,
                     weaponWitherChance: weapon.LocalSources?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
@@ -4723,7 +4723,7 @@ public static partial class Game
         Item? weaponContactSource = null, secondWeaponContactSource = null;
         PlayerSkillSource? goreShockwave = null;
         TinctureKillBonus? tinctureKill = null;
-        IReadOnlyDictionary<uint, int>? weaponLocal = null;
+        IReadOnlyDictionary<uint, int>? weaponLocal = null, offHandLocal = null;
         int weaponWitherChance = 0;
         string? sweepWeaponClass = null, secondSweepWeaponClass = null;
         ImpaleRules impale = default, criticalImpale = default;
@@ -4875,10 +4875,11 @@ public static partial class Game
                             : null;
                         if (weaponAttack && offInputs is not null)
                         {
-                            secondWeaponContactSource = SkeletonWeaponContactSource(player, AttackHand.Off, bothOff?.LocalSources);
+                            offHandLocal = bothOff?.LocalSources;
+                            secondWeaponContactSource = SkeletonWeaponContactSource(player, AttackHand.Off, offHandLocal);
                             secondSweepWeaponClass = bothOff?.ItemClass;
                             weaponWitherChance = Math.Max(weaponWitherChance,
-                                bothOff?.LocalSources?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
+                                offHandLocal?.GetValueOrDefault(global::Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
                         }
                         // Sacrifice's prepaid chaos is flat added damage. Apply the admitted skill's effectiveness
                         // before the shared hit and ailment ancestry, so increases, more multipliers and prohibition
@@ -5364,7 +5365,7 @@ public static partial class Game
                         AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, multiplier, playerStats, ailmentSkillStats!, at,
                             AreaRng(player), sourceEffect: gem.Effect, reflected: ownerContact ? reflected : null,
                             poison: profile.Poison, sourceSkill: skillId,
-                            blind: BlindHitInput.Capture(playerStats, skillStats),
+                            blind: BlindHitInput.Capture(playerStats, skillStats, weaponLocal).WithWeapon(offHandLocal),
                             hitOrigin: cascadePush == default ? retainedAttack?.ProxyActor?.At ?? (IsLeapSlam(player, gem.Effect) ? centre : null)
                                 : CascadeKnockbackOrigin(m.Walk.Position(at), cascadePush),
                             attackGains: AttackAilmentGains.Capture(playerStats, ownerContact && SkillsFor(player).IsAttack(gem.Effect)),

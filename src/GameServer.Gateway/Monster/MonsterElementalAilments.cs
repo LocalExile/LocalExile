@@ -39,9 +39,15 @@ public sealed class MonsterElementalAilments
 
     public void ReleaseExpiry(object owner) => expiryHolds?.RemoveAll(hold => ReferenceEquals(hold.Owner, owner));
 
-    bool Expired(Effect effect, double now) => effect.Until <= now
-        && (expiryHolds is null || !expiryHolds.Any(hold => hold.Kind == effect.Kind
-            && hold.From < effect.Until && hold.Current(now)));
+    bool Expired(Effect effect, double now)
+    {
+        if (effect.Until > now) return false;
+        if (expiryHolds is null) return true;
+        foreach (var hold in expiryHolds)
+            if (hold.Kind == effect.Kind && hold.From < effect.Until && hold.Current(now))
+                return false;
+        return true;
+    }
 
     public void SetExpiryRate(double now, double rate)
     {
@@ -87,9 +93,20 @@ public sealed class MonsterElementalAilments
     IEnumerable<Effect> Active(Kind kind, double now) => (spread.Count == 0 ? effects : effects.Concat(spread.Values))
         .Where(e => e.Kind == kind && e.From <= now && !Expired(e, now));
 
-    // The AI asks every living monster each tick, and most have no ailment: that case allocates nothing.
-    public double Magnitude(Kind kind, double now) =>
-        effects.Count == 0 && spread.Count == 0 ? 0 : Active(kind, now).Select(e => e.Magnitude).DefaultIfEmpty().Max();
+    // The AI asks every living monster each tick; keep zero-allocation even when ailments are active.
+    public double Magnitude(Kind kind, double now)
+    {
+        if (effects.Count == 0 && spread.Count == 0) return 0;
+        double max = 0;
+        foreach (var e in effects)
+            if (e.Kind == kind && e.From <= now && !Expired(e, now) && e.Magnitude > max)
+                max = e.Magnitude;
+        if (spread.Count != 0)
+            foreach (var e in spread.Values)
+                if (e.Kind == kind && e.From <= now && !Expired(e, now) && e.Magnitude > max)
+                    max = e.Magnitude;
+        return max;
+    }
 
     /// <summary>Removes the selected active ailment, including weaker sources under the strongest one.</summary>
     public bool RemoveActive(Kind kind, double now)
