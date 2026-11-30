@@ -670,6 +670,8 @@ public static partial class Game
             write(Stat.SkillCostLifeInsteadOfMana, 1);
         if ((scope & SkillCostScope.Curse) != 0 && read(Stat.CurseSkillsCostLifeInsteadOfMana) > 0)
             write(Stat.SkillCostLifeInsteadOfMana, 1);
+        if ((scope & SkillCostScope.Attack) != 0 && read(Stat.AttacksUseLifeInPlaceOfMana) > 0)
+            write(Stat.SkillCostLifeInsteadOfMana, 1);
         long conditionalEfficiency = ((scope & SkillCostScope.Spell) != 0 ? (long)read(Stat.BaseSpellManaCostEfficiencyPlusPct) : 0)
             + ((scope & SkillCostScope.Curse) != 0 ? read(Stat.BaseManaCostEfficiencyPlusPctOfCurseSkills) : 0)
             + ((scope & SkillCostScope.Mark) != 0 ? read(Stat.BaseManaCostEfficiencyPlusPctOfMarkSkills) : 0)
@@ -1117,10 +1119,36 @@ public static partial class Game
         bool attack = SkillsFor(player).IsAttack(gem.Effect);
         var types = Supports.Of(gem.Effect)?.Types.ToHashSet() ?? [];
         // Trigger supports add Triggered to the spell and disallow direct casts. Placed skills use their own execution.
-        bool applyTriggeredSpellPoison = !attack && !totem && placed is (false, false)
-            && (Get(Stat.TriggeredSpellsPoisonOnHit) != 0 || Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0)
+        bool isTriggeredSpell = !attack && !totem && placed is (false, false)
             && skills.IsSpell(gem.Effect)
             && (types.Contains(36) || gem.Supports.Any(support => support.Effect.Added.Contains(36)));
+        bool applyTriggeredSpellPoison = isTriggeredSpell
+            && (Get(Stat.TriggeredSpellsPoisonOnHit) != 0 || Get(Stat.TriggeredSpellsAllDamageCanPoison) != 0);
+        if (isTriggeredSpell && Get(Stat.TriggeredSpellSpellDamagePlusPct) is int trigSpellPct and not 0)
+            stats[Stat.SpellDamagePlusPct] = ActorScale.Add(Stat.SpellDamagePlusPct, Get(Stat.SpellDamagePlusPct), trigSpellPct);
+        // Cannibalised Faith / Necromancer Nightblood: self-cast spells gain added physical damage equal to % of payable life cost.
+        if (!attack && !totem && placed is (false, false) && skills.IsSpell(gem.Effect) && !isTriggeredSpell
+            && Get(Stat.SpellsYouCastGainAddedPhysicalDamagePctLifeCostIfPayable) is int lifeCostDmgPct and > 0
+            && Get(Stat.LifeCost) is int lifeCostAmt and > 0 && lifeCostAmt < player.Pools.Life)
+        {
+            int added = (int)Math.Clamp((long)lifeCostAmt * lifeCostDmgPct / 100, 0, int.MaxValue);
+            if (added > 0)
+            {
+                stats[Stat.SpellMinimumAddedPhysicalDamage] = ActorScale.Add(Stat.SpellMinimumAddedPhysicalDamage, Get(Stat.SpellMinimumAddedPhysicalDamage), added);
+                stats[Stat.SpellMaximumAddedPhysicalDamage] = ActorScale.Add(Stat.SpellMaximumAddedPhysicalDamage, Get(Stat.SpellMaximumAddedPhysicalDamage), added);
+            }
+        }
+        // Necromancer Rotten Core: skills gain added chaos damage equal to % of payable mana cost.
+        if (Get(Stat.AddedChaosDamagePctManaCostIfPayable) is int manaCostDmgPct and > 0
+            && Get(Stat.ManaCost) is int manaCostAmt and > 0 && manaCostAmt <= UnreservedMana(player))
+        {
+            int added = (int)Math.Clamp((long)manaCostAmt * manaCostDmgPct / 100, 0, int.MaxValue);
+            if (added > 0)
+            {
+                stats[Stat.GlobalMinimumAddedChaosDamage] = ActorScale.Add(Stat.GlobalMinimumAddedChaosDamage, Get(Stat.GlobalMinimumAddedChaosDamage), added);
+                stats[Stat.GlobalMaximumAddedChaosDamage] = ActorScale.Add(Stat.GlobalMaximumAddedChaosDamage, Get(Stat.GlobalMaximumAddedChaosDamage), added);
+            }
+        }
         // Rain attacks have separate projectile-speed/number support tags, but their landing hits are projectiles.
         if (attack && Get(Stat.BaseIsProjectile) != 0 && ArrowRain(skills.EffectId(gem.Effect)))
             types.Add(2);

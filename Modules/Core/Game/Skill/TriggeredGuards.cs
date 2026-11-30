@@ -80,6 +80,7 @@ public static partial class Game
         guard.LightningDamage = 0;
         guard.LifeRegenPerMinute = 0;
         bool regular = guard.Effect != VaalMoltenShellEffect;
+        if (regular) player.RecentEvents.Record(GuardBuffLostEvent, now);
         var cooldown = player.SingleUseCooldowns.GetValueOrDefault(GuardCooldownKey);
         bool resume = regular && cooldown is not null && cooldown.UseVersion == guard.CooldownVersion;
         if (resume) cooldown!.Resume(now, cooldown.TotalBaseMilliseconds);
@@ -416,6 +417,12 @@ public static partial class Game
         }
         Add(Stat.AffectedByGuardSkill, 1);
         Add(Stat.BasePhysicalDamageReductionRating, guard.Armour);
+        if (guard.Effect != VaalMoltenShellEffect && stats.GetValueOrDefault(Stat.KeystoneVeteransAwareness) != 0)
+        {
+            Add(Stat.BaseResistAllElementsPct, 10);
+            Add(Stat.AdditionalMaximumAllElementalResistancesPct, 10);
+            Add(Stat.BaseAdditionalPhysicalDamageReductionPct, 20);
+        }
         if (guard.Effect == "QuickGuard") Add(Stat.ImmuneToBleeding, 1);
         if (guard.LightningDamage > 0)
         {

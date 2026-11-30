@@ -98,8 +98,8 @@ public static partial class Game
         WeaponIn(player, mainHand) ?? SkillsFor(player).UnarmedFor(player.Character.ClassRow);
 
     // A hand's weapon attack (WeaponOf); null when the hand holds no weapon (empty, a shield, a quiver).
-    public static SkillCatalog.Unarmed? WeaponIn(Player player, (Item Item, ItemCatalog.BaseType? Type)? hand) =>
-        WeaponIn(SkillsFor(player), ItemsFor(player), player.Character.ClassRow, hand) is { } weapon && hand is { } active
+    public static SkillCatalog.Unarmed? WeaponIn(Player player, (Item Item, ItemCatalog.BaseType? Type)? hand, bool mainHand = true) =>
+        WeaponIn(SkillsFor(player), ItemsFor(player), player.Character.ClassRow, hand, mainHand) is { } weapon && hand is { } active
             ? weapon with { LocalSources = QualifiedHandLocalStats(player, active.Item, weapon.LocalSources!).ToFrozenDictionary() } : null;
 
     static Dictionary<uint, int> QualifiedHandLocalStats(Player player, Item item,
@@ -119,11 +119,11 @@ public static partial class Game
     }
 
     public static SkillCatalog.Unarmed? WeaponIn(SkillCatalog skills, ItemCatalog catalog, int classRow,
-        (Item Item, ItemCatalog.BaseType? Type)? hand)
+        (Item Item, ItemCatalog.BaseType? Type)? hand, bool mainHand = true)
     {
         var unarmed = skills.UnarmedFor(classRow);
         if (hand is not var (item, type) || type is null || skills.WeaponBase(type.Row) is not var (ms, min, max, range)) return null;
-        var local = ItemWeaponStats.Calculate(item, (ms, min, max, range), catalog.Mods);
+        var local = ItemWeaponStats.Calculate(item, (ms, min, max, range), catalog.Mods, mainHand);
         var physical = local.Damage[GameServer.Core.World.DamageType.Physical];
         var sources = SupportedAttackDamage.WeaponSources(item, catalog.Mods);
         // "+# to Weapon Range" is in the same tenths of a metre as WeaponTypes' range.
@@ -140,7 +140,8 @@ public static partial class Game
     // The off-hand weapon of a dual-wielded attack (the active set's Offhand1), with the same values WeaponIn gives the main
     // hand. Null when there is nothing to swing with there (empty, a shield, a quiver) or the main hand holds no weapon.
     public static SkillCatalog.Unarmed? OffhandWeaponFor(Player player) =>
-        WeaponIn(player, ActiveMainHand(player)) is not null && WeaponIn(player, ActiveOffHand(player)) is { } off
+        WeaponIn(player, ActiveMainHand(player), mainHand: true) is not null
+            && WeaponIn(player, ActiveOffHand(player), mainHand: false) is { } off
             ? off with { OffHand = true } : null;
 
     public static (Dictionary<uint, int> Main, Dictionary<uint, int> Off) HandLocalStats(Player player)
@@ -235,7 +236,10 @@ public static partial class Game
             // The main hand's local critical chance and accuracy feed its character calculations. Local attack speed
             // is item metadata here; ItemWeaponStats already includes it in that hand's duration.
             Critical: (main1 ?? main2) is { } main ? AddedBaseCriticalStrike.LocalWeaponChance(catalog.WeaponCritical(main),
-                local.GetValueOrDefault(Stat.LocalCriticalStrikeChance), local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct)) : 0,
+                local.GetValueOrDefault(Stat.LocalCriticalStrikeChance),
+                local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct)
+                    + (mainItem is null ? 0 : (Math.Max(0, mainItem.Quality + local.GetValueOrDefault(Stat.LocalItemQualityPlus)) / 4)
+                        * local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPctPer4PctQuality))) : 0,
             LocalAttackSpeedPct: local.GetValueOrDefault(Stat.LocalAttackSpeedPlusPct),
             LocalAccuracy: local.GetValueOrDefault(Stat.LocalAccuracyRating));
     }

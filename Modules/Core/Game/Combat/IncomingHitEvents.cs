@@ -47,6 +47,7 @@ public static partial class Game
         if (enemy)
         {
             player.RecentEnemyHits.Record(now);
+            RecordArsenalOfVengeanceHit(player, stats, now);
             if (attack) player.RecentEvents.Record(EnemyAttackHit, now);
             if (damaged)
             {
@@ -59,7 +60,8 @@ public static partial class Game
         if (blocked)
         {
             player.RecentEvents.Record(StatConditions.Blocked, now);
-            OpenRetaliationWindows(player, blocked: true, now);
+            if ((stats?.GetValueOrDefault(Stat.KeystoneRetaliationHits) ?? 0) == 0)
+                OpenRetaliationWindows(player, blocked: true, now);
             player.RecentEvents.Record(spell ? StatConditions.BlockedSpell : StatConditions.BlockedAttack, now);
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Block);
             if (enemy) TryQueueManaStaffWave(player, now);

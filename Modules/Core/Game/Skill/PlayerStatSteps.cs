@@ -218,7 +218,19 @@ public static partial class Game
             }
             if (OwnEternalBlessingActive(player)) stats[Stat.NonBlessingSkillsWithManaReservationAreDisabled] = 1;
             // "X% increased Effect of Herald Buffs on you" (passives, gear and tattoos) scales the heralds' buff stats.
-            int heraldEffectPct = GetIn(stats, Stat.HeraldEffectOnSelfPlusPct);
+            bool loneMessenger = GetIn(stats, Stat.KeystoneHeraldOfDoom) != 0;
+            if (loneMessenger)
+            {
+                var skills = SkillsFor(player);
+                bool keptHerald = false;
+                auras = auras.Where(a =>
+                {
+                    if (a.ExternalEffectPct is not null) return true;
+                    if (a.IsHerald) { if (keptHerald) return false; keptHerald = true; return true; }
+                    return !skills.IsAura(a.Effect);
+                }).ToList();
+            }
+            int heraldEffectPct = LoneMessengerHeraldEffectPct(stats, GetIn(stats, Stat.HeraldEffectOnSelfPlusPct));
             int damagePerHerald = GetIn(stats, Stat.DamagePlusPctForEachHeraldAffectingYou);
             int auraPerHerald = GetIn(stats, Stat.AuraEffectOnSelfFromSkillsPlusPctPerHeraldEffectingYou);
             int heraldElementalDamage = GetIn(stats, Stat.ElementalDamagePlusPctWhileAffectedByAHerald);

@@ -64,6 +64,14 @@ public static partial class Game
         RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: false);
         InflictedLocked(player, m, AilmentType.Ignite, now + ignite.RemainingSeconds);
         ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
+        if (player.PlayerLife > 0 && CharacterPlayerStats(player).GetValueOrDefault(Stat.ElementalAilmentsReflectedToSelf) != 0)
+        {
+            var stats = CharacterPlayerStats(player);
+            var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
+            ApplyPlayerAilmentsLocked(player, now, ailments =>
+                ailments.Inflict(PlayerElementalAilments.Kind.Ignite, ignite.DamagePerSecond, ignite.RemainingSeconds,
+                    now, defences, player.IncomingHitRandom));
+        }
         return [];
     }
 

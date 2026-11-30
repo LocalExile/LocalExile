@@ -462,6 +462,7 @@ public static partial class Game
         int championTauntRadius = current.Where(a => a.Template == ChampionNearbyTauntedTemplate && a.Radius > 0)
             .Select(a => a.Radius).DefaultIfEmpty().Max();
         var playerStats = CharacterPlayerStats(player);
+        StepDiscipleOfKitavaLocked(player, playerStats, now);
         // The influenced blind and unique intimidate BuffTemplates use 35 and 25 cells respectively;
         // Rage Mastery's nearby_enemies_are_intimidated_while_you_have_rage uses 60 cells (6 metres).
         if (StatOf(playerStats, Stat.VirtualNearbyEnemiesAreBlinded) > 0)

@@ -1226,7 +1226,12 @@ public static partial class Game
                 more *= 1 + shot.ShatteringSteelAmmoHitBonus * Math.Clamp((70 - contact.Projectile.Distance) / 60, 0, 1);
             var baseHit = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
             var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, player).Hit(baseHit).Scale(more * chainsMore);
+            int chainsDone = contact.Projectile.Profile.Chain - contact.Projectile.ChainsRemaining;
+            if (chainsDone > 0 && player.GetValueOrDefault(Stat.ProjectileNonChaosDamageToAddAsChaosDamagePctIfChained) is int gloomPct and > 0)
+                packet = WithGloomfangChainedChaos(packet, gloomPct);
             var hitRolls = HitRollsFor(player);
+            int vineDouble = NaturesPatienceDoubleDamagePct(Player, at, player);
+            if (vineDouble > 0) hitRolls = hitRolls with { DoubleDamageChance = ActorScale.Saturate((long)hitRolls.DoubleDamageChance + vineDouble) };
             var damageRoll = WithExertedAttackRollModifiers((hitRolls with { DamageMorePct = 0 })
                 .ForSkill(name => name is var k ? shot.SkillStats.GetValueOrDefault(k) : 0, shot.Spell,
                     finalRepeat: contact.Projectile.Use.RepeatsLeft == 0,
@@ -1250,6 +1255,7 @@ public static partial class Game
             // Base chance/multiplier belong to release; conditional owner state is read at this contact.
             bool critical = RollCriticalStrike(Player, chance, shot.SkillStats, attack: !shot.Spell, skillRoll: shot.CriticalRoll, playerStats: player)
                 && (shot.Spell || EvasionEntropy.ConfirmsCritical(hitChance, Player.AttackAccuracyRandom));
+            rolled = damageRoll.ApplyNonCritLightningLucky(packet, rolled, random, critical);
             rolled = damageRoll.CompleteCriticalMultiplier(rolled, random, critical, criticalDoubleDamage);
             var weaponLocal = shot.WeaponAttack ? shot.WeaponLocal : null;
             int criticalMultiplier = formCrit?.MultiplierPlus is int bonus and not 0

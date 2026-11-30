@@ -115,8 +115,11 @@ public static partial class Game
         bool additionalAllowed = Get(Stat.CannotInflictAdditionalPoisons) == 0;
         int extraOnFreshTarget = additionalAllowed ? Get(Stat.AdditionalPoisonsPlusToApplyVsNonPoisonedEnemies) : 0;
         int extraWithWeapon = additionalAllowed && !spell && !settings.Secondary ? settings.AdditionalWithWeapon : 0;
+        int extraFromChance = additionalAllowed
+            && Get(Stat.AdditionalPoisonChancePctWhenInflictingPoison) is int extraPoisonChance and > 0
+            && RandomRolls.Chance(Math.Min(extraPoisonChance, 100), 100, random) ? 1 : 0;
         if (!ApplyHitPoisonsLocked(target.Poisons, now, perSecond, seconds, extraOnFreshTarget, out double appliedDps, doubleChance, random,
-            extraWithWeapon, poisonSkill, KillLootSupport.Read(skill))) return false;
+            extraWithWeapon + extraFromChance, poisonSkill, KillLootSupport.Read(skill))) return false;
         if (playerOwned)
         {
             PlagueBearerOnPoisonInflictedLocked(player, appliedDps * seconds);

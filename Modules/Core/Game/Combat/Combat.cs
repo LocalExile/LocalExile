@@ -780,6 +780,8 @@ public static partial class Game
                 if (weapon.Melee)
                     hit = WithMeleeProximityLocked(player, playerStats, ownPenetration, m, hit, contactAt);
                 var hitRolls = HitRollsFor(playerStats);
+                int vineDouble = NaturesPatienceDoubleDamagePct(player, contactAt, playerStats);
+                if (vineDouble > 0) hitRolls = hitRolls with { DoubleDamageChance = ActorScale.Saturate((long)hitRolls.DoubleDamageChance + vineDouble) };
                 var damageRoll = WithExertedAttackRollModifiers(hitRolls with { DamageMorePct = 0 }, cryExerted,
                     defaultTotalWarcries, playerStats, ownPenetration).ForWeapon(weapon.LocalSources).Against(m, contactAt);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, ownPenetration);
@@ -795,6 +797,7 @@ public static partial class Game
                 critical = RollCriticalStrike(player, defaultCritChance,
                         ownPenetration, skillRoll: criticalRoll)
                     && GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
+                ownRolled = damageRoll.ApplyNonCritLightningLucky(hit, ownRolled, AreaRng(player), critical);
                 ownRolled = damageRoll.CompleteCriticalMultiplier(ownRolled, AreaRng(player), critical, criticalDoubleDamage);
                 if (exertedMore != 1) ownRolled = ownRolled.Scale(exertedMore);
                 long weaponMultiplier = (long)AttackCriticalMultiplier(player, playerStats)
@@ -2719,6 +2722,8 @@ public static partial class Game
             return false;
         }
         else if (AuraCatalog.IsAspect(effectId) && player.Auras.Values.Any(a => AuraCatalog.IsAspect(a.EffectId)))
+            return false;
+        else if (LoneMessengerBlocksToggle(CharacterStatSources(player).Stats, player.Auras.Values, effectId, SkillsFor(player).IsAura(effect)))
             return false;
         else
         {
@@ -5214,6 +5219,8 @@ public static partial class Game
                         continue;
                     }
                     var hitRolls = HitRollsFor(playerStats);
+                    int sweepVineDouble = NaturesPatienceDoubleDamagePct(player, ProjectileWorldTime(player), playerStats);
+                    if (sweepVineDouble > 0) hitRolls = hitRolls with { DoubleDamageChance = ActorScale.Saturate((long)hitRolls.DoubleDamageChance + sweepVineDouble) };
                     int hitExertWarcries = !attack ? 0 : (cryExerted == true ? 1 : 0) + otherWarcries + (rallyingDamage.HasValue ? 1 : 0);
                     var damageRoll = WithExertedAttackRollModifiers((hitRolls with { DamageMorePct = 0 })
                         .ForSkill(Stat, spell, finalRepeat: repeat == SpellRepeats(player, skillId, gem.Effect),
@@ -5278,6 +5285,7 @@ public static partial class Game
                                 attack: !spell, skillRoll: criticalRoll, playerStats: playerStats)
                             && (spell || GameServer.Core.World.EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom));
                     }
+                    rolled = damageRoll.ApplyNonCritLightningLucky(contactHit, rolled, AreaRng(player), critical);
                     rolled = damageRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
                     int sourceMultiplier = TargetStateCriticalMultiplier(m, CriticalMultiplierWithWeapon(
                         ActorScale.Saturate((long)sweepMultiplier + (attack && retainedAttack is null ? criticalRoll.AmbushCritMultiplier : 0)), m, weaponLocal),

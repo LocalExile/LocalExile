@@ -120,10 +120,16 @@ public static class AilmentPanelStats
         }
         bool tinctureWeapon = context.Attack && !context.Spell && get(Stat.TinctureApplied) != 0;
         if (context.Attack && !igniteOnly) Add("bleeding", DamageType.Physical, [DamageType.Physical], BleedPercent);
-        DamageType[] ignite = get(Stat.AllDamageCanIgnite) != 0
-            || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0
-            ? DamageTypes.ConversionOrder : get(Stat.UniqueColdDamageIgnites) != 0
-                ? [DamageType.Fire, DamageType.Cold] : [DamageType.Fire];
+        DamageType[] ignite;
+        if (get(Stat.AllDamageCanIgnite) != 0 || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanIgnite) != 0)
+            ignite = DamageTypes.ConversionOrder;
+        else
+        {
+            var igniteTypes = new List<DamageType>(3) { DamageType.Fire };
+            if (get(Stat.UniqueColdDamageIgnites) != 0) igniteTypes.Add(DamageType.Cold);
+            if (get(Stat.BaseChaosDamageCanIgnite) != 0) igniteTypes.Add(DamageType.Chaos);
+            ignite = [.. igniteTypes];
+        }
         if (get(Stat.UniqueFireDamageShocks) != 0) ignite = [.. ignite.Where(type => type != DamageType.Fire)];
         Add("ignite", DamageType.Fire, ignite, IgnitePercent);
         if (igniteOnly) return rows;

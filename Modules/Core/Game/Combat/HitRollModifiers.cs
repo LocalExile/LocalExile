@@ -9,6 +9,7 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 {
     public int EnemyPhysicalExtraRolls { get; init; }
     public int NecromancerAuraMorePct { get; init; }
+    public bool NonCritLightningLucky { get; init; }
     bool AlwaysDoubleDamage { get; init; }
     public bool DoubleDamageToChilled { get; init; }
 
@@ -19,7 +20,10 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
         get(Stat.EnemyHitsPctChanceToTreatElementalResistancesAs90Pct),
         get(Stat.ChanceToDealDoubleDamagePct), get(Stat.SpellChanceToDealDoubleDamagePct),
         get(Stat.ElementalSkillsDealTripleDamage) != 0)
-        { EnemyPhysicalExtraRolls = get(Stat.EnemiesExtraDamageRollsWithPhysicalDamage) };
+        {
+            EnemyPhysicalExtraRolls = get(Stat.EnemiesExtraDamageRollsWithPhysicalDamage),
+            NonCritLightningLucky = get(Stat.ExtraDamageRollsWithLightningDamageOnNonCriticalHits) != 0,
+        };
 
     /// <summary>One skill's hit: the skill's own chance to deal double damage (Heavy Strike's gem) adds to the player's,
     /// a spell adds spell_chance_to_deal_double_damage_%, and the final repeat of a spell adds Awakened Spell Echo's
@@ -92,6 +96,20 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
     internal DamagePacket RollBeforeCritical(DamagePacket hit, Random random, long criticalDoubleDamage) =>
         criticalDoubleDamage == 0 ? RollOutgoingHit(hit, random)
             : (DamageFactor == 1 ? hit : hit.Scale(DamageFactor)).Roll(random, DamageExtraRolls);
+
+    /// <summary>Supercharge: Lightning Damage with Non-Critical Strikes is Lucky (rerolls Lightning once and keeps the higher value).</summary>
+    public DamagePacket ApplyNonCritLightningLucky(DamagePacket raw, DamagePacket rolled, Random random, bool critical)
+    {
+        if (critical || !NonCritLightningLucky) return rolled;
+        var baseLightning = raw[DamageType.Lightning];
+        if (baseLightning.Max <= baseLightning.Min) return rolled;
+        var current = rolled[DamageType.Lightning];
+        double scale = DamageFactor;
+        var scaledRange = scale == 1 ? baseLightning : baseLightning.Scale(scale);
+        int second = scaledRange.Roll(random, DamageExtraRolls);
+        if (second <= current.Min) return rolled;
+        return rolled.Select((type, range) => type == DamageType.Lightning ? new DamageRange(second, second) : range);
+    }
 
     internal DamagePacket CompleteCriticalMultiplier(DamagePacket rolled, Random random, bool critical, long criticalDoubleDamage) =>
         criticalDoubleDamage == 0 ? rolled

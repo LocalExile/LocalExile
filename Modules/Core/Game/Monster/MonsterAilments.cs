@@ -934,6 +934,10 @@ public static partial class Game
             // Scorch and Brittle stop no action, so they act on the player at once, even inside a sweep.
             ReflectAlternateAilmentsLocked(player, alternate, now, Player, random);
         }
+        else if ((ownHit ?? playerHit) && Player(Stat.ElementalAilmentsReflectedToSelf) != 0)
+        {
+            // The Fulcrum / Ascendant Fulcrum: all inflicted elemental ailments (Chill, Freeze, Shock) reflect to self.
+        }
         else
         {
             if (!(ownHit ?? playerHit) || Player(Stat.ShocksReflectedToSelf) == 0) return;

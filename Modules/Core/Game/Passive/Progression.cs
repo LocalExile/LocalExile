@@ -276,6 +276,18 @@ public static partial class Game
         if (sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPerNearbyEnemy) is int perEnemy and not 0)
             sources[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
                 + (long)Math.Min(8, sources.GetValueOrDefault(Stat.NumberOfNearbyEnemies)) * perEnemy);
+        if (sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPerNearbyCorpse) is int perCorpse and not 0 && player.PlayerLife > 0)
+        {
+            double corpseNow = AreaTime(player);
+            var corpseHere = player.Walk.Position(corpseNow);
+            int nearbyCorpses = 0;
+            foreach (var m in player.Area.Monsters.Values)
+                if (m.Dead && !m.CorpseConsumed && Dist(corpseHere, m.Walk.Position(corpseNow)) <= 60)
+                    nearbyCorpses++;
+            if (nearbyCorpses > 0)
+                sources[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
+                    + (long)nearbyCorpses * perCorpse);
+        }
         // The stat buffs on the player's entity in its area (AreaStatBuffs): sources like any other, so the pools have them.
         if (player.Frames.Area is { } statArea) statArea.AddStatBuffs(new EntityId(player.Id), sources);
         AddWarcryStats(player, sources);
@@ -288,6 +300,15 @@ public static partial class Game
         if (sources.GetValueOrDefault(Stat.AdditiveModifiersToMinionCastSpeedAlsoAffectYou) != 0)
             sources[Stat.BaseCastSpeedPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseCastSpeedPlusPct)
                 + sources.GetValueOrDefault(Stat.MinionCastSpeedPlusPct) + sources.GetValueOrDefault(Stat.MinionAttackAndCastSpeedPlusPct));
+        if (sources.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0 && IsUnencumbered(equipment, inactive))
+        {
+            var classInfo = SkillsFor(player).ClassFor(player.Character.ClassRow);
+            var (_, flatDex, _) = CharacterStats.Attributes(sources.GetValueOrDefault);
+            var (_, totalDex, _) = attributes.Apply(classInfo.Strength, (long)classInfo.Dexterity + flatDex, classInfo.Intelligence);
+            var (hpMin, hpMax) = HollowPalmAddedPhysical(totalDex);
+            sources[Stat.AttackMinimumAddedPhysicalDamage] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.AttackMinimumAddedPhysicalDamage) + hpMin);
+            sources[Stat.AttackMaximumAddedPhysicalDamage] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.AttackMaximumAddedPhysicalDamage) + hpMax);
+        }
         ApplyRecoveryKeystoneStats(sources);
         ApplyDamageTakenKeystoneStats(sources);
         if (sources.GetValueOrDefault(Stat.KeystoneQuietMight) != 0)
@@ -1542,7 +1563,8 @@ public static partial class Game
                 run(player, sources, attributes.Value);
             }
         }
-        var bonus = PassiveBonus(sources, weapons, snapshot.Attributes);
+        bool hasGloves = ItemsOf(player).Items(PlayerInventories.Gloves).Any(i => !IsInactive(player, i.Id));
+        var bonus = PassiveBonus(sources, weapons, snapshot.Attributes, hasGloves);
         int rageSpeed = sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPer5Rage);
         int rageArmour = sources.GetValueOrDefault(Stat.ArmourPlusPctPerRage);
         if (rageSpeed != 0 || rageArmour != 0)
@@ -1616,17 +1638,25 @@ public static partial class Game
         var converted = ConvertEquipmentEnergyShield(player, EquipmentStat, gear.EnergyShield);
         int bodyEvasionStep = EquipmentInput(Stat.MaximumEnergyShieldPlusPerXBodyArmourEvasionRating);
         long bodyArmourEnergyShield = bodyEvasionStep > 0 ? (long)(body.Evasion / bodyEvasionStep) : 0;
+        // Cerberus Limb / Ascendant Cerberus Limb: per-5 shield defence conversions.
+        decimal shieldEvasionToArmour = Math.Truncate(shieldDefence.Evasion / 5)
+            * EquipmentInput(Stat.PhysicalDamageReductionRatingPer5EvasionOnShield);
+        long shieldArmourToEs = (long)Math.Truncate(shieldDefence.Armour / 5)
+            * EquipmentInput(Stat.MaximumEnergyShieldPlusPer5ArmourOnShield);
+        decimal shieldEsToEvasion = (long)(shieldDefence.EnergyShield / 5)
+            * EquipmentInput(Stat.EvasionRatingPlusPer5MaximumEnergyShieldOnShield);
         bonus = bonus with
         {
-            Armour = bonus.Armour + gear.Armour + extraShieldArmour,
+            Armour = bonus.Armour + gear.Armour + extraShieldArmour + shieldEvasionToArmour,
             Evasion = bonus.Evasion + gear.Evasion
-                + helmet.EnergyShield * EquipmentInput(Stat.EvasionRatingPlusPer1HelmetEnergyShield),
+                + helmet.EnergyShield * EquipmentInput(Stat.EvasionRatingPlusPer1HelmetEnergyShield)
+                + shieldEsToEvasion,
             Ward = bonus.Ward + wardFromOtherDefences,
             EquipmentWard = gear.Ward,
             EquipmentWardPct = EquipmentInput(Stat.WardFromArmourItemPlusPct),
             Life = (int)Math.Min(int.MaxValue, (long)bonus.Life + converted.Life),
             ShieldArmour = shieldDefence.Armour + extraShieldArmour, ShieldEvasion = shieldDefence.Evasion,
-            EnergyShield = ActorScale.Saturate((long)bonus.EnergyShield + converted.EnergyShield + bodyArmourEnergyShield),
+            EnergyShield = ActorScale.Saturate((long)bonus.EnergyShield + converted.EnergyShield + bodyArmourEnergyShield + shieldArmourToEs),
             // ES-to-Life consumes the local item source before any shield/global increases can act on it.
             ShieldEnergyShield = converted.EnergyShield == 0 ? 0 : shieldDefence.EnergyShield,
             BodyArmour = body.Armour, BodyEvasion = body.Evasion,
@@ -2126,9 +2156,12 @@ public static partial class Game
     // block nodes when a shield is equipped, critical strike chance and multiplier, and reservation efficiency and aura
     // effect.
 
-    public static CharacterStats.Bonus PassiveBonus(Dictionary<uint, int> stats, WeaponProfile weapons, AttributeModifiers attributes)
+    public static CharacterStats.Bonus PassiveBonus(Dictionary<uint, int> stats, WeaponProfile weapons, AttributeModifiers attributes,
+        bool hasGloves = false)
     {
         int Get(uint k) => stats.GetValueOrDefault(k);
+        bool hollowPalm = HollowPalmActive(stats, weapons, hasGloves);
+        if (hollowPalm) weapons = weapons with { DualWield = true };
         int allRes = Get(Stat.BaseResistAllElementsPct);
         // "X% increased maximum Life, Mana and Global Energy Shield" is one increase on each of the three pools
         // (PoB ModParser.lua:427 lists Life, Mana and EnergyShield for that one phrase).
@@ -2184,6 +2217,7 @@ public static partial class Game
         // ItemWeaponStats already applies the weapon's local speed to its duration, before character increases.
         // The Claw Mastery doubles it while wielding two claws.
         int attackSpeedMore = InherentAttackSpeedMore(weapons, Get);
+        if (hollowPalm) attackSpeedMore = ActorScale.Saturate((long)Math.Round((100.0 + attackSpeedMore) * 1.4) - 100);
         // Unconditional critical strike chance and multiplier passives: generic, attack/melee/weapon-shape and spell.
         // Timed or enemy-state conditions are not modelled.
         long criticalChance = AttackBaseCriticalStrike.IncreasedSum(weapons, name => Get(name));
@@ -2364,7 +2398,7 @@ public static partial class Game
             AuraEffectPct: auraEffect, AuraAreaPct: auraArea)
         {
             ConvertSuppressionToSpellDodge = Get(Stat.KeystoneAcrobatics) != 0,
-            BaseSpellDodgeChance = Get(Stat.ChanceToDodgeSpellsPct),
+            BaseSpellDodgeChance = Get(Stat.ChanceToDodgeSpellsPct) + (Get(Stat.KeystonePhaseAcrobatics) != 0 ? 30 : 0),
             NoEnergyShield = Get(Stat.KeystoneMiracleOfThaumaturgy) != 0 || Get(Stat.KeystoneVoranasAdaption) != 0
                 || Get(Stat.NoEnergyShield) != 0,
             NoEnergyShieldFromIntelligence = Get(Stat.KeystoneSolipsism) != 0,

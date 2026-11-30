@@ -129,6 +129,10 @@ public static partial class Game
                 + own.GetValueOrDefault(Stat.SummonSkeletonsCooldownModifierMs))
             : focus ? ActorScale.Saturate(Bonus(Stat.FocusCooldownModifierMs))
             : own.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs);
+        if (skills.IsWarcry(effect))
+            addedMilliseconds = ActorScale.Saturate((long)addedMilliseconds
+                + playerStats.GetValueOrDefault(Stat.WarcryCooldownModifierMs)
+                + own.GetValueOrDefault(Stat.WarcryCooldownModifierMs));
         long dischargeCooldown = IsDischarge(skills.EffectId(effect))
             ? (long)playerStats.GetValueOrDefault(Stat.DischargeCooldownOverrideMs)
                 + own.GetValueOrDefault(Stat.DischargeCooldownOverrideMs) : 0;
@@ -153,6 +157,9 @@ public static partial class Game
             return null;
         if (dischargeCooldown > 0)
             plan = plan with { BaseMilliseconds = ActorScale.Saturate(dischargeCooldown) };
+        if (skills.IsWarcry(effect) && (playerStats.GetValueOrDefault(Stat.WarcrySkillsCooldownIs4Seconds) != 0
+                || own.GetValueOrDefault(Stat.WarcrySkillsCooldownIs4Seconds) != 0))
+            plan = plan with { BaseMilliseconds = 4000 };
         if (skills.EffectId(effect) == MadnessEffect && MadnessActiveLocked(player))
             plan = plan with { BaseMilliseconds = plan.BaseMilliseconds
                 + MadnessSkillValue(player, Stat.EmbraceMadnessAmountOfCooldownToGainMs) };
