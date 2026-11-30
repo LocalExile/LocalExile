@@ -236,8 +236,9 @@ The Gateway suite checks that an idle summon tick allocates under 512 bytes afte
 
 ## Tooling
 
-Pull request checks: a scan of added lines for hidden text, the SQL rules and a from-scratch build of every database, and
-files only the maintainer approves ([docs](../docs/dev/pr-checks.md)).
+Pull request checks: hidden-text scan, SQL rebuild, `PR hygiene` (template, status wrap/dupes, test budget,
+`RuleTable`, dead code, size/cross-review advisories), `SaveRowsRoundTripTests`, `RuleTableUsageTests`, and CODEOWNERS
+([docs](../docs/dev/pr-checks.md), [checklist](../docs/dev/review-checklist.md)).
 
 Everything used to work out the protocol is in the repository: the Ghidra, Frida and Python scripts in `scripts/re/`,
 our own tools in `Tools/`, and how to install the third-party ones in [GettingStarted](../GettingStarted.md)

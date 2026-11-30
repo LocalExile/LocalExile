@@ -54,6 +54,7 @@ Use the copy on `main`, not the pull request's own.
 |---|---|
 | `BLOCKED` | waits on another pull request, named in a comment |
 | `protected-files` | changes a path in `.github/CODEOWNERS`, so it needs that path's owner (managed automatically by `.github/workflows/pr-hygiene.yml`) |
+| `extra-tests` | maintainer override allowing a pull request to exceed the `<= 2` net new tests cap in `PR hygiene` |
 
 A maintainer who starts on a pull request or an issue assigns themselves; one with no assignee is free.
 
@@ -68,15 +69,50 @@ and failing checks, without changing anything:
 
 ## PR hygiene
 
-`.github/workflows/pr-hygiene.yml` runs `.github/scripts/check-pr.py` on pull requests:
+`.github/workflows/pr-hygiene.yml` runs `.github/scripts/check-pr.py` on pull requests (including label changes, without
+checking out PR code):
 
-- Checks that the title follows Conventional Commits (`feat:`, `fix:`, `docs:`, ...).
-- Checks that `## What changes` and `## Layer` from `.github/pull_request_template.md` are filled in (and warns when
-  `## Checks` is missing or unfilled).
+- **Hard errors (block merge until the author fixes them):**
+  - PR title must follow Conventional Commits (`feat:`, `fix:`, `docs:`, ...) within 120 characters.
+  - `## What changes` and `## Layer` from `.github/pull_request_template.md` must be filled in.
+  - No files under `Modules/` outside `Modules/Core/` (past leagues and custom features belong in `LocalExile-Mods`).
+  - Added prose lines in `Agents/status/*.md` stay `<= 120` characters, and touched status or roadmap files cannot
+    keep duplicate `merge=union` entries.
+  - Net added tests (`[Fact]`, `[Theory]`, `[GameFilesFact]`, `[ClientArchiveFact]`) must stay `<= 2` unless a
+    maintainer adds the `extra-tests` label; no test attributes inside `Modules/`.
+  - No newly added raw `ConditionalWeakTable` for live runtime objects in `Modules/Core/Game/` (use `RuleTable` or
+    `Store` from `Modules/Core/Game/RuleTable.cs`; also enforced by `RuleTableUsageTests`).
+  - No newly added uncalled `private` or `internal` methods in `src/` or `Modules/`.
+- **Advisory warnings (never block merge):**
+  - Missing or unfilled `## Checks` section, micro-PR / pure doc-churn edits, newly added `public` methods with no
+    non-test callers in `src/` or `Modules/`, large PRs (`> 1,000` changed lines in `src/` + `Modules/`), and edits to
+    save/auth/trade/inventory integrity paths.
 - Adds or removes the `protected-files` label automatically when a pull request touches or stops touching paths in
   `.github/CODEOWNERS`.
-- Posts an advisory warning on micro-PRs or pure documentation-churn PRs that could be batched into a single pull
-  request.
+- Authors should resolve failing `PR hygiene` and `Tests` checks before requesting maintainer review rather than relying
+  on maintainers to push hygiene fix-up commits.
+
+## Fidelity audit (local)
+
+`scripts/re/fidelity_audit.py` checks the 18 `Modules/Core/Content/*` modules plus QuestObjects, Atlas, NPC, and Quest
+surfaces against local `data/client.db` and `data/game-files.zip` (not present in GitHub Actions).
+Before opening a PR that touches one of those surfaces, run:
+
+```powershell
+python scripts/re/fidelity_audit.py --calibrate upstream/main --surface <Surface> --fail-on-regression
+```
+
+Passing `--fail-on-regression` with `--calibrate` exits with code `2` (advisory warning) when the branch introduces new
+client-contract findings over base, and `0` otherwise.
+
+## Maintainer cross-review norm
+
+- Small, surgical, non-security maintainer PRs (`< 500-1,000` code lines) stay fast-path self-mergeable.
+- Request cross-maintainer review (avoid self-merging) on any PR that changes `> 1,000` lines of `src/` + `Modules/`
+  code **or** touches saves, auth, trade, or inventory integrity (`Saves/`, `Auth/`, `PlayerInventories`, `Trade`,
+  `ItemMoves`).
+- Split large new league mechanics into two PRs when practical (PR 1: data, `SaveRows`, core rules; PR 2: wire
+  presentation, co-op, live client) and run through [review-checklist.md](review-checklist.md).
 
 ## Stale PRs and issues
 
