@@ -1467,7 +1467,7 @@ public static partial class Game
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
             if (placed.Mine && placed.Own.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
                 LeechPlacedMineHitLocked(player, m, mitigated, spell, damage, now, owner, rules: takenRules);
-            if (spellImpale || killingBlowImpale > 0)
+            if (spellImpale || killingBlowImpale > 0 || m.Impale.Stacks > 0)
             {
                 var impale = spellImpale ? (critical ? spellImpaleCritical : spellImpaleNormal) : secondaryImpale;
                 int physicalMultiplier = spellImpale ? hitMultiplier : critical ? multiplier : 100;

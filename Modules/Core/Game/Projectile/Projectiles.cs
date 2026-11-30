@@ -456,6 +456,7 @@ public static partial class Game
             ClearFlameWalls();
             RetireVaalReapCapacity(Player);
             ClearCursedGround();
+            ClearBrineTorrent();
             ClearEarthshatterSpikes();
             ClearBonespires();
             ClearVoidstorms();
@@ -1049,7 +1050,8 @@ public static partial class Game
                 int ownedDamage = RampageOwnedDamage(target, raw, crit, !shot.Spell, contactTime, random);
                 if (crit) ownedDamage = DamageModel.CriticalDamage(ownedDamage, CriticalMultiplierOn(target,
                     shot.CriticalMultiplier, shot.TargetCritical, contactTime, shot.NoExtraCriticalDamage));
-                var ownedHit = ApplyMonsterHitLocked(Player, target, ownedDamage, rampageSource: true);
+                var ownedHit = ApplyMonsterHitLocked(Player, target, ownedDamage, rampageSource: true,
+                    allyAt: shot.Spell ? null : RoundCell(contact.Projectile.Use.Origin));
                 if (ownedHit is null) return ProjectileHitResult.Miss;
                 ApplyFlameWallBurn(contact, target, Player.Area);
                 Player.RecentEvents.RecordCriticalOutcome(
@@ -1285,11 +1287,11 @@ public static partial class Game
                     shot.Leech, contact.Target.Id);
             if (!immune)
             {
-                var settings = (critical ? shot.CriticalImpaleSettings : null) ?? shot.ImpaleSettings ?? new(shot.ImpaleChance);
+                var rules = shot.ImpaleFor(critical);
                 long impaleMultiplier = shot.NoExtraCriticalDamage ? sourceMultiplier
                     : sourceMultiplier + (target.MaxLife > 0 && target.Life >= target.MaxLife ? shot.TargetCritical.FullLife : 0);
                 double physical = rolled[DamageType.Physical].Min * (critical ? Math.Max(0, impaleMultiplier) / 100d : 1);
-                var impaleResult = ApplyPlayerImpaleContact(Player, target, damage, physical, at, at, settings, random);
+                var impaleResult = ApplyPlayerImpaleContact(Player, target, damage, physical, at, at, rules, random);
                 damage = impaleResult.Damage;
                 if (impaleResult.Applied && ownHit) Player.RecentEvents.Record("impaled", at);
             }

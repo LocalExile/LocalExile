@@ -236,7 +236,8 @@ public static partial class Game
                 break;
             case StatInput.RecentEnemyHits:
                 if (graph.Values.GetValueOrDefault(RecentEnemyHits.PerHit) != 0
-                    || graph.Values.GetValueOrDefault(RecentEnemyHits.GenericChance) != 0)
+                    || graph.Values.GetValueOrDefault(RecentEnemyHits.GenericChance) != 0
+                    || graph.Values.GetValueOrDefault(Stat.WardDelayRecoveryPlusPctPerEnemyHitTakenRecently) != 0)
                     graph.MarkRule((int)PlayerStatStep.RecentHits);
                 break;
             case StatInput.FlaskEffects:

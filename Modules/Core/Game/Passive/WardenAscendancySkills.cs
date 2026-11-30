@@ -66,6 +66,8 @@ public static partial class Game
         public bool UnboundActive;
         public double UnboundUntil;
         public ushort SkillId;
+        internal int CooldownKey;
+        internal int CooldownVersion = -1;
         public readonly double[] AilmentReadyAt = new double[7];
 
         public int PassivesCount = -1;
@@ -409,11 +411,12 @@ public static partial class Game
     public static bool RecordUnboundFuryIgniteLocked(Player player, double now) =>
         RecordUnboundFuryLocked(player, UnboundFuryAilment.Ignite, now);
 
-    static bool? HandleCastAilmentBearer(Player player, string? effectId, ushort skillId, (int X, int Y) to, Func<bool> current)
+    static bool? HandleCastAilmentBearer(Player player, string? effectId, ushort skillId)
     {
         if (effectId != AilmentBearerEffect) return null;
-        double now = AreaTime(player);
-        bool activated = ActivateUnboundAvatarLocked(player, skillId, now);
+        bool activated;
+        using (ProjectileMutation(player, advance: false))
+            activated = ActivateUnboundAvatarLocked(player, skillId, AreaTime(player));
         if (activated && !player.Closed && !player.LeavingArea)
             _ = SendCharacterStats(player, PlayerStatChange.Sources);
         return activated;
@@ -425,7 +428,7 @@ public static partial class Game
     /// </summary>
     public static bool ActivateUnboundAvatarLocked(Player player, ushort skillId, double now)
     {
-        if (player.PlayerLife == 0) return false;
+        if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return false;
         var state = UnboundAvatarStates.GetOrCreateValue(player);
         if (!HasAilmentBearerGrant(player, state)) return false;
         if (state.UnboundActive && now < state.UnboundUntil) return false;
@@ -435,6 +438,8 @@ public static partial class Game
         state.SkillId = skillId;
         state.UnboundActive = true;
         state.UnboundUntil = now + state.DurationSeconds;
+        HoldSkillCooldownLocked(player, skillId, SkillsFor(player).EffectRow(AilmentBearerEffect), now,
+            out state.CooldownKey, out state.CooldownVersion);
         PresentUnboundBuffsLocked(player, state, now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         RecomputePoolsAndSpeed(player);
@@ -445,6 +450,8 @@ public static partial class Game
     {
         state.UnboundActive = false;
         state.UnboundUntil = 0;
+        ResumeSkillCooldownLocked(player, state.CooldownKey, state.CooldownVersion, now);
+        state.CooldownVersion = -1;
         PresentUnboundBuffsLocked(player, state, now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         RecomputePoolsAndSpeed(player);
@@ -552,7 +559,7 @@ public static partial class Game
         }
         if (state.UnboundActive && now >= state.UnboundUntil)
         {
-            EndUnboundAvatarLocked(player, state, now);
+            EndUnboundAvatarLocked(player, state, state.UnboundUntil);
             return true;
         }
         PresentUnboundBuffsLocked(player, state, now);
@@ -572,6 +579,8 @@ public static partial class Game
         }
         if (UnboundAvatarStates.TryGetValue(player, out var unbound))
         {
+            using var mutation = ProjectileMutation(player, advance: false);
+            ResumeSkillCooldownLocked(player, unbound.CooldownKey, unbound.CooldownVersion, AreaTime(player));
             if (player.Area is not null)
             {
                 player.Area.Buffs.Clear(player.Id, UnboundBuffRow, player.Id);

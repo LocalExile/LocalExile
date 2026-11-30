@@ -19,6 +19,8 @@ public static partial class Game
         (Stat.ArmourPlusPctWhileYouHaveUnbrokenWard, UnbrokenWardItemFlag, [Stat.PhysicalDamageReductionRatingPlusPct]),
         (Stat.EvasionRatingPlusPctWhileYouHaveUnbrokenWard, UnbrokenWardItemFlag, [Stat.EvasionRatingPlusPct]),
         (Stat.DamagePlusPctWhileYouHaveUnbrokenWard, UnbrokenWardItemFlag, [Stat.DamagePlusPct]),
+        (Stat.AlternateAscendancyDamageTakenOverTimePlusPctFinalWhileYouHaveUnbrokenWard, UnbrokenWardItemFlag,
+            [Stat.DamageTakenOverTimePlusPctFinal]),
         (Stat.DamagePenetratesPctElementalResistanceWhileYouHaveBrokenWard, BrokenWardItemFlag, [Stat.BasePenetrateElementalResistancesPct]),
         (Stat.NonCurseAuraEffectPlusPctWhileYouHaveBrokenWard, BrokenWardItemFlag, [Stat.NonCurseAuraEffectPlusPct]),
     ];
