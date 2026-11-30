@@ -1759,7 +1759,8 @@ public sealed partial class MercenaryModule
             {
                 var landAt = pending.TravelLanding ?? m.Walk.Position(now);
                 double radius = attack.AreaRadius > 0 ? attack.AreaRadius : 14.0;
-                ApplyCompanionAreaDamageLocked(player, comp, effect, attack with { Use = null }, landAt, radius, now, pending.UseOffHand);
+                ApplyCompanionAreaDamageLocked(player, comp, effect, attack with { Use = null }, landAt, radius, now, pending.UseOffHand,
+                    sequence: pending.Sequence);
             }
             return false;
         }
@@ -1801,15 +1802,16 @@ public sealed partial class MercenaryModule
                 var child = step.ChildAttack;
                 if (child.Projectile is { } cp)
                     launched |= LaunchCompanionProjectileLocked(player, comp, step.ChildEffect, child, cp, at, pending.Aim, now,
-                        pending.UseOffHand, useOverrideBase: true);
+                        pending.UseOffHand, useOverrideBase: true, sequence: pending.Sequence);
                 else if (child.AreaRadius > 0)
                     ApplyCompanionAreaDamageLocked(player, comp, step.ChildEffect, child, child.AreaAtSelf ? at : pending.Aim,
-                        child.AreaRadius, now, pending.UseOffHand, useOverrideBase: true);
+                        child.AreaRadius, now, pending.UseOffHand, useOverrideBase: true, sequence: pending.Sequence);
                 else if (!pending.Target.Dead && MinionMayTarget(pending.Target))
                 {
                     var off = EvaluateForEffectLocked(player, comp, step.ChildEffect, child, pending.Target, now,
                         pending.UseOffHand, useOverrideBase: true);
-                    CommitCompanionSingleHitLocked(player, comp, pending.TargetId, pending.Target, off, now, isProjectile: child.Ranged);
+                    CommitCompanionSingleHitLocked(player, comp, pending.TargetId, pending.Target, off, now, isProjectile: child.Ranged,
+                        sequence: pending.Sequence);
                 }
             }
             return launched;
@@ -1821,7 +1823,8 @@ public sealed partial class MercenaryModule
             var from = m.Walk.Position(now);
             var aim = !pending.Target.Dead && MinionMayTarget(pending.Target)
                 ? pending.Target.Walk.Position(now) : pending.Aim;
-            return LaunchCompanionProjectileLocked(player, comp, effect, attack, projectile, from, aim, now, pending.UseOffHand);
+            return LaunchCompanionProjectileLocked(player, comp, effect, attack, projectile, from, aim, now, pending.UseOffHand,
+                sequence: pending.Sequence);
         }
 
         // 9. Area / Nova / Slam / Rain hits (+ Ground effect)
@@ -1830,7 +1833,8 @@ public sealed partial class MercenaryModule
             var center = attack.AreaAtSelf
                 ? m.Walk.Position(now)
                 : (!pending.Target.Dead && MinionMayTarget(pending.Target) ? pending.Target.Walk.Position(now) : pending.Aim);
-            ApplyCompanionAreaDamageLocked(player, comp, effect, attack, center, attack.AreaRadius, now, pending.UseOffHand);
+            ApplyCompanionAreaDamageLocked(player, comp, effect, attack, center, attack.AreaRadius, now, pending.UseOffHand,
+                sequence: pending.Sequence);
             if (attack.Ground is { } areaGround)
                 AddCompanionGroundLocked(comp, effect, UnscaledBaseAttack(comp, effect, pending.Skill.Attack), center, Math.Max(attack.AreaRadius, areaGround.Radius), areaGround.Seconds, now);
             return false;
@@ -1883,7 +1887,8 @@ public sealed partial class MercenaryModule
                     if (next is not { } chained) break;
                     hitSet.Add(chained.Id);
                     var chainOff = EvaluateForEffectLocked(player, comp, effect, attack, chained.Monster, now, pending.UseOffHand);
-                    CommitCompanionSingleHitLocked(player, comp, chained.Id, chained.Monster, chainOff, now, isProjectile: false);
+                    CommitCompanionSingleHitLocked(player, comp, chained.Id, chained.Monster, chainOff, now, isProjectile: false,
+                        sequence: pending.Sequence);
                     chainFrom = chained.At;
                 }
             }
@@ -2137,7 +2142,8 @@ public sealed partial class MercenaryModule
     bool LaunchCompanionProjectileLocked(Player player, CompanionRuntime comp, int effect, MonsterAttack attack,
         SkillCatalog.MonsterProjectileInfo proj, (int X, int Y) from, (int X, int Y) aim, double now, bool useOffHand,
         bool useOverrideBase = false, uint excludeTarget = 0, Func<int, double, double[]>? volleyAngles = null,
-        string? flightVisual = null, Func<int, (ProjectileVector[] Targets, double[] Speeds, double Seconds)>? landings = null)
+        string? flightVisual = null, Func<int, (ProjectileVector[] Targets, double[] Speeds, double Seconds)>? landings = null,
+        ushort sequence = 0xffff)
     {
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
@@ -2230,7 +2236,8 @@ public sealed partial class MercenaryModule
             double scale = contact.Multiplier * (contact.Phase > 0 ? returnMultiplier : 1.0);
             if (Math.Abs(scale - 1.0) > 1e-6)
                 hitOff = hitOff with { Attack = hitOff.Attack with { Damage = hitOff.Attack.Damage.Scale(scale) } };
-            bool hit = CommitCompanionSingleHitLocked(player, comp, contact.Target.Id, victim, hitOff, hitAt, isProjectile: !contact.IsArea);
+            bool hit = CommitCompanionSingleHitLocked(player, comp, contact.Target.Id, victim, hitOff, hitAt, isProjectile: !contact.IsArea,
+                sequence: sequence);
             if (hit)
             {
                 if (attack.Ground is { } ground)
@@ -2257,7 +2264,7 @@ public sealed partial class MercenaryModule
 
     void ApplyCompanionAreaDamageLocked(Player player, CompanionRuntime comp, int effect, MonsterAttack attack,
         (int X, int Y) center, double radius, double now, bool useOffHand, bool useOverrideBase = false, double damageScale = 1.0,
-        uint excludeTarget = 0)
+        uint excludeTarget = 0, ushort sequence = 0xffff)
     {
         if (attack.Damage.IsZero || radius <= 0) return;
         foreach (var (enemyId, enemy) in player.Area.MonstersNear(center, radius + 8).ToArray())
@@ -2268,7 +2275,7 @@ public sealed partial class MercenaryModule
             var off = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, useOffHand, useOverrideBase);
             if (Math.Abs(damageScale - 1.0) > 1e-6)
                 off = off with { Attack = off.Attack with { Damage = off.Attack.Damage.Scale(damageScale) } };
-            CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false);
+            CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence);
         }
     }
 

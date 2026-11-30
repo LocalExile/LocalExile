@@ -135,7 +135,7 @@ public sealed partial class MercenaryModule
             // The follow-up is a projectile of the skill: its supports' projectile terms apply (Evaluate: isProjectile).
             LaunchCompanionProjectileLocked(player, comp, effect, baseAttack with { Projectile = shot }, shot, origin, aim, now,
                 pending.UseOffHand, useOverrideBase: true, excludeTarget: molten ? 0 : pending.TargetId, volleyAngles: angles,
-                flightVisual: art, landings: molten ? Balls : null);
+                flightVisual: art, landings: molten ? Balls : null, sequence: pending.Sequence);
         }
 
         void WildStrike()
@@ -151,7 +151,7 @@ public sealed partial class MercenaryModule
                 {
                     double radius = WildStrikeFireRadius * AreaScale();
                     ApplyCompanionAreaDamageLocked(player, comp, effect, followUp, at, radius, now, pending.UseOffHand,
-                        useOverrideBase: true, excludeTarget: pending.TargetId);
+                        useOverrideBase: true, excludeTarget: pending.TargetId, sequence: pending.Sequence);
                     PresentAreaImpact(player, WildStrikeFireArt, from, at, radius);
                     break;
                 }
@@ -177,7 +177,8 @@ public sealed partial class MercenaryModule
                         if (next is not { } beam) break;
                         seen.Add(beam.Id);
                         var hit = EvaluateForEffectLocked(player, comp, effect, followUp, beam.Monster, now, pending.UseOffHand, useOverrideBase: true);
-                        CommitCompanionSingleHitLocked(player, comp, beam.Id, beam.Monster, hit, now, isProjectile: false);
+                        CommitCompanionSingleHitLocked(player, comp, beam.Id, beam.Monster, hit, now, isProjectile: false,
+                            sequence: pending.Sequence);
                         PresentAreaImpact(player, WildStrikeBeamHitArt, centre, beam.At, 6);
                         centre = beam.At;
                     }
@@ -204,7 +205,7 @@ public sealed partial class MercenaryModule
             };
             if (ailing && Get(Stat.ElementalHitAreaOfEffectPlus100PctFinalVsEnemyWithAssociatedAilment) != 0) radius *= 1.8;
             ApplyCompanionAreaDamageLocked(player, comp, effect, baseAttack, at, radius, now, pending.UseOffHand,
-                useOverrideBase: true, excludeTarget: pending.TargetId);
+                useOverrideBase: true, excludeTarget: pending.TargetId, sequence: pending.Sequence);
             PresentAreaImpact(player, ElementalHitArt[element], from, at, radius);
         }
     }
