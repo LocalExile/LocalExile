@@ -49,7 +49,7 @@ public sealed class LeechRecoveryState
         double remaining = amount - instant;
         if (remaining > 0)
         {
-            double rate = maximumPool * .02;
+            double rate = maximumPool * LeechLimits.InstanceRateShare;
             expiries.Enqueue(new(rate, attack), at + remaining / rate);
             if (attack) attackCount++;
             baseRate += rate;

@@ -7,9 +7,25 @@
 /// </summary>
 public static class LeechLimits
 {
-    public const int BaseInstancePercent = 10;
-    public const int BaseLifeManaRatePercentPerMinute = 1200;
-    public const int BaseEnergyShieldRatePercentPerMinute = 600;
+    // The base limits (fx_quantities leech_*: 10% of the pool per instance, 1200% / 600% per minute) and the rate one
+    // instance recovers (2% of the pool per second), kept while the formulas in force stay the same.
+    public static int BaseInstancePercent => Bases().Instance;
+    public static int BaseLifeManaRatePercentPerMinute => Bases().LifeMana;
+    public static int BaseEnergyShieldRatePercentPerMinute => Bases().EnergyShield;
+    public static double InstanceRateShare => Bases().PerSecond;
+
+    static (int Version, int Instance, int LifeMana, int EnergyShield, double PerSecond) _bases = (-1, 10, 1200, 600, 0.02);
+
+    static (int Version, int Instance, int LifeMana, int EnergyShield, double PerSecond) Bases()
+    {
+        var bases = _bases;
+        int version = Quantities.Version;
+        if (bases.Version == version) return bases;
+        bases = (version, (int)Quantities.Constant("leech_instance_maximum_%", 10), (int)Quantities.Constant("leech_rate_maximum_%_per_minute", 1200),
+            (int)Quantities.Constant("energy_shield_leech_rate_maximum_%_per_minute", 600), Quantities.Constant("leech_instance_rate_%_per_second", 2) / 100);
+        _bases = bases;
+        return bases;
+    }
 
     public sealed record Resource(string Pool, uint MaximumPool, bool CannotLeech, decimal InstancePermyriad,
         decimal RatePermyriadPerMinute)

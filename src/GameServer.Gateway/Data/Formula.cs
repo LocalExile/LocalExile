@@ -266,6 +266,7 @@ public static class Quantities
         foreach (var (id, text) in _set) effective[id] = text;
         _effective = effective;
         _compiled = new(StringComparer.Ordinal);
+        Interlocked.Increment(ref _version);
         Changed?.Invoke();
     }
 
@@ -283,6 +284,17 @@ public static class Quantities
     {
         lock (Gate) { if (formula is null) _set.Remove(id); else _set[id] = formula; Publish(); }
     }
+
+    /// <summary>Goes up each time the formulas in force change (and when <see cref="UseTable"/> is switched): a site that
+    /// caches a number from a formula keeps it while this stays the same.</summary>
+    public static int Version => Volatile.Read(ref _version) * 2 + (_useTable ? 1 : 0);
+    static int _version;
+
+    static readonly string[] NoInputs = [];
+
+    /// <summary>A number with no inputs ("4" seconds, "90" %): the formula's, or <paramref name="code"/>.</summary>
+    public static double Constant(string id, double code) =>
+        For(id, NoInputs, inDoubles: true) is { } formula ? RunDouble(formula, code, []) : code;
 
     /// <summary>Whether the quantity has a formula now (cheap: a site checks it before it gathers its inputs).</summary>
     public static bool Active(string id) => UseTable && _effective.ContainsKey(id);

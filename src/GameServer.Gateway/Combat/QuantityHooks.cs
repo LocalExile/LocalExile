@@ -22,9 +22,7 @@ public static class QuantityHooks
     static int Whole(decimal value) => (int)Math.Clamp(decimal.Round(value, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
     static int Whole(double value) => double.IsNaN(value) ? 0 : (int)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
 
-    static readonly string[] NoInputs = [];
-    static double Constant(string id, double code) =>
-        Quantities.For(id, NoInputs, inDoubles: true) is { } formula ? Quantities.RunDouble(formula, code, []) : code;
+    static double Constant(string id, double code) => Quantities.Constant(id, code);
 
     static void Refresh()
     {
