@@ -31,22 +31,14 @@ public sealed class SaveDatabase : IDisposable
     SqliteCommand? _dataVersion;
     SqliteCommand? _preparedRead;
 
-    /// <summary>Optional hook called under the connection lock just before committing an outermost transaction.</summary>
-    public Action<SaveDatabase>? BeforeCommit { get; set; }
+    /// <summary>Called under the connection lock before commit, with whether SQLite has already changed rows.</summary>
+    public Action<SaveDatabase, bool>? BeforeCommit { get; set; }
 
     /// <summary>Optional hook called under the connection lock after an outermost transaction finishes (commit or rollback).</summary>
     public Action<SaveDatabase>? AfterAtomic { get; set; }
 
-    /// <summary>Whether the active outermost transaction has executed at least one SQLite INSERT/UPDATE/DELETE.</summary>
-    public bool HasTransactionWrites
-    {
-        get
-        {
-            lock (_gate)
-                return _inAtomic && _tx is not null && _db.Handle is { } handle
-                    && SQLitePCL.raw.sqlite3_total_changes(handle) != _txStartChanges;
-        }
-    }
+    bool HasTransactionWrites => _tx is not null && _db.Handle is { } handle
+        && SQLitePCL.raw.sqlite3_total_changes(handle) != _txStartChanges;
 
     /// <summary>The characters database.</summary>
     public string Path { get; }
@@ -109,7 +101,7 @@ public sealed class SaveDatabase : IDisposable
             try
             {
                 T result = work();
-                BeforeCommit?.Invoke(this);
+                BeforeCommit?.Invoke(this, HasTransactionWrites);
                 if (_tx is not null) _tx.Commit();
                 return result;
             }
@@ -398,7 +390,8 @@ public sealed class SaveDatabase : IDisposable
     {
         if (!_inAtomic || _tx is not null) return;
         _tx = _db.BeginTransaction();
-        _txStartChanges = _db.Handle is { } handle ? SQLitePCL.raw.sqlite3_total_changes(handle) : 0;
+        if (BeforeCommit is not null && _db.Handle is { } handle)
+            _txStartChanges = SQLitePCL.raw.sqlite3_total_changes(handle);
     }
 
     void Execute(string sql) { using var c = Command(sql); c.ExecuteNonQuery(); }

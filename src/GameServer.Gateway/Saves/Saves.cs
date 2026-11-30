@@ -125,10 +125,10 @@ public static class Saves
     static string OwnerOfStash(string account) =>
         _stashOwners.TryGetValue(account, out var owner) ? owner : account;
 
-    static bool IsCrossEntityAtomic(SaveDatabase db)
+    static bool IsCrossEntityAtomic(bool hasTransactionWrites)
     {
         if (_atomicPinnedCharacter is null && _atomicPinnedStash is null) return false;
-        if (db.HasTransactionWrites) return true;
+        if (hasTransactionWrites) return true;
         if (_atomicExtraCharacters is { Count: > 0 }) return true;
         if (_atomicPinnedCharacter is not null && _atomicPinnedStash is not null
             && !SaveNames.Equals(OwnerOfCharacter(_atomicPinnedCharacter), OwnerOfStash(_atomicPinnedStash)))
@@ -142,9 +142,9 @@ public static class Saves
         return false;
     }
 
-    static void FlushCrossEntityLocked(SaveDatabase db)
+    static void FlushCrossEntityLocked(SaveDatabase db, bool hasTransactionWrites)
     {
-        if (!IsCrossEntityAtomic(db)) return;
+        if (!IsCrossEntityAtomic(hasTransactionWrites)) return;
         var owners = new HashSet<string>(SaveNames);
         if (_atomicPinnedCharacter is not null) owners.Add(OwnerOfCharacter(_atomicPinnedCharacter));
         if (_atomicExtraCharacters is not null)
