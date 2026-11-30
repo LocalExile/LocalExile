@@ -331,6 +331,7 @@ public sealed class MercenaryCompanionCombatTests
         player.Clock.Start();
         player.Walk.Teleport(100, 100, 0);
         AllocateLuminaryFollower(player);
+        var previousOutgoing = Program.Outgoing;
 
         try
         {
@@ -390,31 +391,31 @@ public sealed class MercenaryCompanionCombatTests
 
             // Step companion AI across 6 seconds of deterministic game time (no sleeps).
             var session = Game.ProjectilesFor(player);
-            var usedSkillIds = new HashSet<ushort>();
+            var publishedSkillIds = new System.Collections.Concurrent.ConcurrentDictionary<ushort, byte>();
+            Program.Outgoing = (recipient, packet) =>
+            {
+                previousOutgoing?.Invoke(recipient, packet);
+                if (!ReferenceEquals(recipient, player) || packet.Length < 18 || packet[0] != 0x01 || packet[1] != 0xab
+                    || System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(packet.AsSpan(2)) != comp.EntityId)
+                    return;
+                ushort skill = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(packet.AsSpan(packet.Length - 4));
+                if (skill >= 0x4000) publishedSkillIds.TryAdd(skill, 0);
+            };
             bool sawSelfBuff = false;
             bool sawCurse = false;
             for (double t = 0.1; t <= 6.0; t += 0.1)
             {
-                using (Game.ProjectileMutation(player, advance: false))
-                    player.Minions.OutputQueue.Clear();
                 foreach (var tick in GameEvents.CompanionTick.For(player))
                     await tick(player, t);
                 using (Game.ProjectileMutation(player))
                 {
                     session.Runtime.AdvanceTo(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(t)));
-                    // Read the packets under the same gate used by the projectile pump and companion tick.
-                    foreach (var msg in player.Minions.OutputQueue)
-                    {
-                        if (msg.Packet.Length >= 18 && msg.Packet[0] == 0x01 && msg.Packet[1] == 0xab)
-                        {
-                            ushort sid = (ushort)((msg.Packet[^4] << 8) | msg.Packet[^3]);
-                            if (sid >= 0x4000) usedSkillIds.Add(sid);
-                        }
-                    }
                     if (compMonster.BuffStats is { Count: > 0 }) sawSelfBuff = true;
                     if (enemyA.HasCurses && enemyA.Curses.All.ContainsKey((comp.EntityId, "Conductivity"))) sawCurse = true;
                 }
+                await Game.PublishMinionOutcomes(player);
             }
+            var usedSkillIds = publishedSkillIds.Keys.ToArray();
 
             // 1. Companion executed its self-buff (Molten Shell) and hex (Conductivity).
             Assert.True(sawSelfBuff, "Expected companion to cast self-buff (Molten Shell) in combat");
@@ -428,8 +429,8 @@ public sealed class MercenaryCompanionCombatTests
                 $"Expected ranged caster mercenary to stay at range, not walk into melee (dist={Game.Dist(endPos, enemyA.Walk.Position(6.0)):0.0})");
 
             // 3. Companion used multiple distinct 0x4000+ skills (buff, curse, projectile/AoE rotation).
-            Assert.True(usedSkillIds.Count >= 3,
-                $"Expected companion to execute >= 3 distinct build skills (got {usedSkillIds.Count}: {string.Join(", ", usedSkillIds.Select(x => $"0x{x:x4}"))})");
+            Assert.True(usedSkillIds.Length >= 3,
+                $"Expected companion to execute >= 3 distinct build skills (got {usedSkillIds.Length}: {string.Join(", ", usedSkillIds.Select(x => $"0x{x:x4}"))})");
 
             // 4. Both enemies took substantial real damage (projectiles/AoE hitting multiple targets, not chip damage).
             uint dmgA = enemyA.MaxLife - enemyA.Life;
@@ -439,6 +440,7 @@ public sealed class MercenaryCompanionCombatTests
         }
         finally
         {
+            Program.Outgoing = previousOutgoing;
             player.Closed = true;
             PlayerInventories.Forget(player.Character.Name!);
             module.Stop(ex => throw ex);
