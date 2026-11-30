@@ -108,9 +108,13 @@ public static partial class Game
     /// owner's. Under the Monsters lock.</summary>
     const string PoisonedChaosResistance = "poisoned_chaos_resistance";
 
-    public static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until)
+    public static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until) =>
+        InflictedLocked(player, m, type, until, countAsInflicted: true);
+
+    internal static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until, bool countAsInflicted)
     {
         m.MarkSource(player.Id, InflictedKeys[(int)type], until);
+        if (countAsInflicted) GainHeraldHivePressureLocked(player);
         if (type == AilmentType.Poison)
             m.SetSourceValue(player.Id, PoisonedChaosResistance, PlayerStat(player, Stat.EnemiesPoisonedByYouChaosResistancePlusPct));
         // Every ailment the character puts on a monster passes here (hits, auras, spreads, rules): the effect rules'
@@ -141,10 +145,13 @@ public static partial class Game
 
     /// <summary><see cref="InflictedLocked(Player, SpawnedMonster, AilmentType, double)"/> for a chill, freeze or
     /// shock the player's hit or effect put on it (null: none).</summary>
-    public static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect)
+    public static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect) =>
+        InflictedLocked(player, m, effect, countAsInflicted: true);
+
+    internal static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect, bool countAsInflicted)
     {
         if (effect is null) return;
-        InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until);
+        InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted);
         if (effect.Kind == Kind.Chill)
         {
             player.RecentEvents.Record(StatConditions.ChilledEnemy, effect.From);
@@ -315,7 +322,7 @@ public static partial class Game
             m.IntimidatedUntil = double.PositiveInfinity;
             m.PresentationChanged?.Invoke();
         }
-        AlternateAilmentsOnBlockLocked(m, playerStats, now, Ruled);
+        AlternateAilmentsOnBlockLocked(player, m, playerStats, now, Ruled);
         if (!Ruled(Stat.ChillAttackersFor4SecondsOnBlockPctChance)
             && RandomRolls.Chance(playerStats(Stat.ChillAttackersFor4SecondsOnBlockPctChance), 100, random))
             InflictedLocked(player, m, m.Ailments.WithoutDamage(Kind.Chill, 4, now, playerStats, Target, area));
@@ -350,7 +357,8 @@ public static partial class Game
             case "freeze": InflictedLocked(player, m, m.Ailments.Freeze(seconds, now, playerStats, Target, area)); break;
             case "scorch" or "brittle" or "sap":
                 var kind = ailment switch { "scorch" => AlternateKind.Scorch, "brittle" => AlternateKind.Brittle, _ => AlternateKind.Sap };
-                if (!m.EntranceGrace) AlternateAilmentWithoutHit(m.RuleAilments, kind, now, playerStats, Target);
+                if (!m.EntranceGrace && AlternateAilmentWithoutHit(m.RuleAilments, kind, now, playerStats, Target) is not null)
+                    GainHeraldHivePressureLocked(player);
                 break;
         }
     }
@@ -756,6 +764,7 @@ public static partial class Game
             added.Add(weaponChill);
         // Scorch, Brittle and Sap (MonsterAlternateAilments): only from a source, after chill, freeze and shock's draws.
         var alternate = AlternateAilmentsOnHitLocked(m, taken, inherent, now, Attacker, random);
+        if (playerAilmentOwned && alternate.Count != 0) GainHeraldHivePressureLocked(player, alternate.Count);
         if (playerHit) RecordUnboundFuryAilmentsLocked(player, added, alternate, now);
         foreach (var effect in added)
         {

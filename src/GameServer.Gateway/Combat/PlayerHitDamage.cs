@@ -31,16 +31,14 @@ public static class PlayerHitDamage
         supportTypes.Remove(19);
         if (!secondary) supportTypes.Add(spell ? 1 : 0);
         if (melee) supportTypes.Add(19);
-        double common = (double)get(Stat.DamagePlusPct) + (secondary ? 0 : get(spell ? Stat.SpellDamagePlusPct : Stat.AttackDamagePlusPct))
+        double common = (double)get(Stat.DamagePlusPct)
+            + (secondary ? 0 : spell ? DamageStats.SpellIncrease(get)
+                : get(Stat.AttackDamagePlusPct) + DamageStats.SpellAttackIncrease(get, wieldingWand, retaliation, includeIronWill: false))
             + (melee ? get(Stat.MeleeDamagePlusPct) : 0) + (area ? get(Stat.AreaDamagePlusPct) : 0)
             + (projectile ? get(Stat.ProjectileDamagePlusPct) : 0)
             + (supportTypes.Contains(64) || get(Stat.SkillGetsBrandDamageCritModifiers) != 0 ? get(Stat.SigilDamagePlusPct) : 0)
             + (spell && get(Stat.IsTotem) != 0 ? get(Stat.TotemSpellsDamagePlusPct) : 0)
-            + (spell || secondary ? 0 : DamageStats.SpellAttackIncrease(get, wieldingWand, retaliation))
             + additionalIncreased;
-        // Iron Will: Strength's damage bonus applies to spell damage.
-        double strength = DamageStats.StrengthDamageBonus(get);
-        if (spell && get(Stat.StrongCasting) != 0) common += strength;
         bool lifeLeech = get(Stat.IsLifeLeeching) != 0, manaLeech = get(Stat.IsManaLeeching) != 0,
             shieldLeech = get(Stat.IsEsLeeching) != 0, fullShield = get(Stat.OnFullEnergyShield) != 0;
         bool anyLeech = lifeLeech || manaLeech || shieldLeech;
@@ -80,10 +78,12 @@ public static class PlayerHitDamage
             if (attackCold != 0 && (path.History & DamageTypeHistory.Cold) != 0) increased += attackCold;
             if (attackLightning != 0 && (path.History & DamageTypeHistory.Lightning) != 0) increased += attackLightning;
             if ((path.History & DamageTypeHistory.Elemental) != 0) increased += elemental + additional.Elemental;
-            if ((path.History & DamageTypeHistory.Physical) != 0)
+            bool physicalHistory = (path.History & DamageTypeHistory.Physical) != 0;
+            if (physicalHistory)
                 increased += (double)physicalAttack + meleePhysical + additional.Physical
-                    + (!melee && !spell && projectile && get(Stat.KeystoneStrongBowman) != 0 ? strength : 0)
                     + (lifeLeech ? (double)get(Stat.PhysicalDamagePlusPctWhileLifeLeeching) : 0);
+            if (!spell && !secondary)
+                increased += DamageStats.AttackStrengthBonus(get, melee, projectile, physicalHistory, wieldingWand, retaliation);
             if (additional.Typed is { } extra)
                 foreach (var source in extra)
                     if ((path.History & source.History) != 0) increased += source.Increased;
@@ -138,6 +138,7 @@ public static class PlayerHitDamage
         if (get(Stat.UniqueQuillRainDamagePlusPctFinal) is var quillRain and not 0)
             result = result.Scale(Math.Max(0, 1 + quillRain / 100.0));
         // Aspect of Carnage (Berserker 40% / Ascendant 15%): "X% more Damage".
+        if (DamageStats.HeraldOfTheHiveMore(get) is var hiveMore and not 1) result = result.Scale(hiveMore);
         if (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
             result = result.Scale(Math.Max(0, 1 + berserkerMore / 100.0));
         // Trickster Polymath: "3% more Damage for each different type of Mastery you have Allocated" (1% Ascendant).
@@ -147,8 +148,13 @@ public static class PlayerHitDamage
         if (spell && supportTypes.Contains(36) && get(Stat.TriggeredSkillsTriggerFromTriggerbots) != 0
             && get(Stat.TriggerbotsDamagePlusPctFinalWithTriggeredSpells) is var triggerbotMore and not 0)
             result = result.Scale(Math.Max(0, 1 + triggerbotMore / 100.0));
+        double essenceLowLife = DamageStats.EssenceLowLifeMore(get);
+        if (essenceLowLife != 1) result = result.Scale(essenceLowLife);
         if (attack && additional.AttackMorePct is int attackMore and not 0)
             result = result.Scale(Math.Max(0, 1 + attackMore / 100d));
+        // Black Zenith is hit damage only. Ailments resolve independently from the unscaled raw skill damage.
+        if (get(Stat.UniqueEbbAndFlowSupportHitDamagePlusPctFinal) is int zenithMore and not 0)
+            result = result.Scale(Math.Max(0, 1 + zenithMore / 100d));
         return spell || charges == 1 ? result : result.Scale(charges);
     }
 

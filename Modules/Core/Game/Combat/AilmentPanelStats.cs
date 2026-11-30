@@ -32,6 +32,7 @@ public static class AilmentPanelStats
     {
         public bool Attack => Hand is "main_hand" or "off_hand";
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
+        internal bool AllDamageWithTriggeredSpell { get; init; }
     }
 
     static int BleedPercent => (int)Math.Round(GameServer.Core.World.Ailments.BleedShare * 100);
@@ -48,7 +49,8 @@ public static class AilmentPanelStats
     // (GemSupportDamage applies those to the hit, with the generic and typed ones here).
     static readonly More[] SupportMore =
     [
-        new(Stat.ActiveSkillAilmentDamagePlusPctFinal),
+        new(Stat.UniqueReplicaTheStampedeTravelSocketedSkillDamagePlusPctFinal),
+        new(Stat.ActiveSkillAilmentDamagePlusPctFinal), new(Stat.UniqueRingSupportEffectDamagePlusPctFinal),
         new(Stat.DoedreAuraDamagePlusPctFinal), new(Stat.CastOnDamageTakenDamagePlusPctFinal),
         new(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal),
         new(Stat.SupportDivineCryDamagePlusPctFinal),
@@ -62,15 +64,17 @@ public static class AilmentPanelStats
         new(Stat.SupportClustertrapDamagePlusPctFinal), new(Stat.SupportMultithrowDamagePlusPctFinal),
         new(Stat.SupportGemMineDamagePlusPctFinal), new(Stat.SupportRemoteMine2DamagePlusPctFinal),
         new(Stat.SupportLocusMineDamagePlusPctFinal), new(Stat.SupportAdditionalTotemDamagePlusPctFinal),
-        new(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal),
+        new(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal), new(Stat.SupportCrabTotemDamagePlusPctFinal),
         new(Stat.SupportBetterAilmentsAilmentDamagePlusPctFinal), new(Stat.SupportUnboundAilmentsAilmentDamagePlusPctFinal),
         new(Stat.SupportEfficacyDamageOverTimePlusPctFinal), new(Stat.SupportRapidDecayDamageOverTimePlusPctFinal),
+        new(Stat.EssenceSupportDamageOverTimePlusPctFinal),
         new(Stat.SupportBrutalityPhysicalDamagePlusPctFinal, DamageTypeHistory.Physical),
         new(Stat.SupportMaimChancePhysicalDamagePlusPctFinal, DamageTypeHistory.Physical),
         new(Stat.SupportVoidManipulationChaosDamagePlusPctFinal, DamageTypeHistory.Chaos),
         new(Stat.SupportBonechillColdDamagePlusPctFinal, DamageTypeHistory.Cold),
         new(Stat.SupportChanceToIgniteFireDamagePlusPctFinal, DamageTypeHistory.Fire),
         new(Stat.SupportGemElementalDamagePlusPctFinal, DamageTypeHistory.Elemental),
+        new(Stat.EssenceSupportElementalDamagePlusPctFinal, DamageTypeHistory.Elemental),
         new(Stat.SupportAttackSkillsElementalDamagePlusPctFinal, DamageTypeHistory.Elemental, Attack: true),
         new(Stat.SupportChanceToBleedBleedingDamagePlusPctFinal, Only: ["bleeding"]),
         new(Stat.SupportPhysChaosProjectilePhysicalDamageOverTimePlusPctFinal, Only: ["bleeding"]),
@@ -122,6 +126,7 @@ public static class AilmentPanelStats
         Add("ignite", DamageType.Fire, ignite, IgnitePercent);
         if (igniteOnly) return rows;
         Add("poison", DamageType.Chaos, get(Stat.AllDamageCanPoison) != 0
+            || context.AllDamageWithTriggeredSpell
             || context.Skill is not null && SkillPoisonStats.Of(context.Skill, get).AllDamage
             || context.Attack && (context.WeaponStats?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) ?? 0) != 0
             || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanPoison) != 0
@@ -210,7 +215,7 @@ public static class AilmentPanelStats
                 + (critical && !neverFromCrit ? get(Stat.CriticalAilmentDotMultiplierPlus) + get(Stat.Of("critical_" + ailment + "_dot_multiplier_+")) : 0)) / 100);
         int localIgniteMore = attack && ailment == "ignite"
             ? context.WeaponStats?.GetValueOrDefault(Stat.LocalIgniteDamagePlusPctFinalWithThisWeapon) ?? 0 : 0;
-        double multiplier = dotMultiplier * Math.Max(0, 1 + localIgniteMore / 100d)
+        double multiplier = dotMultiplier * Math.Max(0, 1 + localIgniteMore / 100d) * DamageStats.EssenceLowLifeMore(get)
             * (ailment == "poison" && critical && !neverFromCrit
                 ? Math.Max(0, 1 + get(Stat.PoisonFromCriticalStrikesDamagePlusPctFinal) / 100d) : 1)
             // Burning Arrow's quality: 1% more ignite damage per quality (GrantedEffectQualityStats).
@@ -221,6 +226,7 @@ public static class AilmentPanelStats
             // Crimson Dance: "50% less Damage with Bleeding" (ReminderTextKeystoneCrimsonDance).
             * (ailment == "bleeding" && get(Stat.KeystoneCrimsonDance) != 0 ? .5 : 1)
             // Aspect of Carnage (Berserker 40% / Ascendant 15%): "X% more Damage".
+            * DamageStats.HeraldOfTheHiveMore(get)
             * (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0
                 ? Math.Max(0, 1 + berserkerMore / 100.0) : 1)
             // Trickster Polymath: "X% more Damage for each different type of Mastery you have Allocated".

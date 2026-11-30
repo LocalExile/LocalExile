@@ -1,13 +1,14 @@
 using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
 
-/// <summary>World rules bind a stat to an existing effect: charges on every charge event, Onslaught on kill, a worn
+/// <summary>World rules bind a stat to an existing effect: charges on every charge event, recovery and Onslaught on kill, a worn
 /// skill's mark on hit and its socketed spell on block.</summary>
 sealed partial class ItemEffectRules
 {
     internal sealed record MarkRule(uint Stat, bool RareOrUnique, bool RequiresNoMark);
     sealed record OnslaughtRule(uint[] Stats, bool Roll, double Seconds, uint? DurationStat, bool FromRoll);
     readonly List<OnslaughtRule> onKill = [];
+    readonly List<uint> flatLifeOnKill = [], flatManaOnKill = [], flatEnergyShieldOnKill = [];
     readonly List<MarkRule> onHit = [];
     readonly HashSet<uint> blockSupportStats = [];
     readonly ConcurrentDictionary<(SkillCatalog Skills, int Effect, int Level), MarkRule[]> grantedMarks = new();
@@ -69,6 +70,18 @@ sealed partial class ItemEffectRules
     internal bool HasBlockRules => blockSupportStats.Count != 0;
     internal bool TriggersOnBlock(IReadOnlyList<(uint Key, int Value)> stats) =>
         stats.Any(s => s.Value != 0 && blockSupportStats.Contains(s.Key));
+
+    // Read signed amounts at stat build; the kill handler combines them with its other recovery before rounding.
+    internal (int Life, int Mana, int EnergyShield) FlatKillRecovery(Func<uint, int> get)
+    {
+        int Sum(List<uint> sources)
+        {
+            long sum = 0;
+            foreach (uint stat in sources) sum += get(stat);
+            return ActorScale.Saturate(sum);
+        }
+        return (Sum(flatLifeOnKill), Sum(flatManaOnKill), Sum(flatEnergyShieldOnKill));
+    }
 
     internal IReadOnlyList<(int Chance, double Seconds)> OnslaughtRolls(Func<uint, int> get)
     {

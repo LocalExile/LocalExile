@@ -7,6 +7,37 @@ public static partial class Game
         => !attack || stats.GetValueOrDefault(Stat.KeystoneWindDancer) == 0 ? 1
             : player.RecentEvents.Happened(EnemyAttackHit, now) ? 1.2 : .8;
 
+    sealed record ChannelHitSupport(int Generation, PlayerInventories Items, long ItemChanges, CharacterStats.Pools Pools,
+        object? PublishedSkills, long ExtraModsRevision, long RequirementsRevision, double Factor)
+    {
+        public bool Current(Player player, ChannelPaymentReceipt paid, PlayerInventories? items) =>
+            Generation == paid.Generation && ReferenceEquals(items, Items) && Items.Changes == ItemChanges
+            && ReferenceEquals(player.Pools, Pools) && ReferenceEquals(player.PlayerSkillsCache, PublishedSkills)
+            && ExtraModsRevision == GameEvents.ItemExtraMods.Revision && RequirementsRevision == GameEvents.RequirementExemptions.Revision;
+    }
+    static readonly RuleTable<Player, ChannelHitSupport> ChannelHitSupports = new();
+
+    static double CaptureChannelHitSupport(Player player, ChannelPaymentReceipt paid, SupportedGem skill, PlayerInventories items)
+    {
+        int pct = skill.Effect == paid.Effect && skill.RequirementsMet
+            ? skill.Stats.GetValueOrDefault(Stat.SupportStormBarrierDamageTakenWhenHitPlusPctFinalWhileChannelling) : 0;
+        double factor = Math.Max(0, 1 + pct / 100d);
+        ChannelHitSupports.AddOrUpdate(player, new(paid.Generation, items, items.Changes, player.Pools, player.PlayerSkillsCache,
+            GameEvents.ItemExtraMods.Revision, GameEvents.RequirementExemptions.Revision, factor));
+        return factor;
+    }
+
+    // Keep the paid skill's factor until its source changes. A hit can arrive after a socket change and before
+    // the next skill publication, or outside area frames where a SupportedSkill lookup builds the entire skill.
+    public static double InfusedChannellingHitFactor(Player player, double now)
+    {
+        if (player.PaidChannel is not { } paid) return 1;
+        var items = PlayerInventories.Current(CharacterName(player));
+        double factor = ChannelHitSupports.TryGetValue(player, out var kept) && kept.Current(player, paid, items)
+            ? kept.Factor : CaptureChannelHitSupport(player, paid, BaseSupportedSkill(player, paid.Skill), items ?? ItemsOf(player));
+        return factor != 1 && ChannelPaymentActionCurrent(player, paid, now) ? factor : 1;
+    }
+
     // Every accepted enemy hit records the same events, whether it came from a monster action or a testing tool.
     // Call in the area's frame after applying damage. Presentation must not create gameplay events a second time.
     static void RecordIncomingHitLocked(Player player, double now, bool spell, bool blocked, bool suppressed,

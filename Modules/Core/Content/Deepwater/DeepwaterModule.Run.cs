@@ -32,7 +32,7 @@ public sealed partial class DeepwaterModule
         if (player.Instance is not { } instance) return;
         bool made = false;
         DeepwaterRun? run;
-        DeepwaterRun.Lantern? first = null;
+        (int X, int Y) firstAt = default;
         List<MapStrongboxes.SpawnRequest>? pendingStrongboxes = null;
         List<MapEssences.MonolithRequest>? pendingMonoliths = null;
         lock (_runs)
@@ -80,11 +80,12 @@ public sealed partial class DeepwaterModule
                 run.Planned.AddRange(plan);
                 run.PlannedPacks = plan.Count;
                 (pendingStrongboxes, pendingMonoliths) = DeepwaterLoot.Plan(player, run, module.Log);
-                // The first lantern burns at the start Bathysphere (cell 0's "bathysphere" point; the wiki: placed on entry)
-                // and is not one of the run's (G: the tutorial's count starts at 6 with it already lit). Without an anchor
-                // the client allows no placement.
+                // The first lantern burns beside the start Bathysphere (cell 0's "bathysphere" point; the wiki: placed on
+                // entry) and is not one of the run's (G: the tutorial's count starts at 6 with it already lit). It drops
+                // once the owner is in the area (FirstLantern); without an anchor the client allows no placement.
                 var start = board.Cells[0].Point("bathysphere") ?? board.Cells[0].Point("default") ?? (player.Layout.SpawnX, player.Layout.SpawnY);
-                first = DeepwaterLanterns.TryAdd(player, run, start.X, start.Y, counts: false, out _, out _);
+                firstAt = player.Layout.Near((start.X - FirstLanternBeside, start.Y));
+                run.AwaitingFirstLight = true;
                 DeepwaterExtraction.Plan(player, run, start, module.Log);
                 DeepwaterVelka.Plan(player, run, module.Log);
                 _runs.Add(instance, run);
@@ -99,6 +100,13 @@ public sealed partial class DeepwaterModule
                 await MapStrongboxes.SpawnAt(player, pendingStrongboxes, new Random(unchecked((int)(player.Seed ^ 0x44575342))));
             if (pendingMonoliths is { Count: > 0 })
                 await MapEssences.SpawnMonolithsAt(player, pendingMonoliths, new Random(unchecked((int)(player.Seed ^ 0x44574553))));
+            // The first tick of a member who is in the area (the steps wait for PlayerSent) starts the first lantern's wait.
+            var run0 = run;
+            run.After(0, ticking =>
+            {
+                run0.After(AreaTime(ticking) + FirstLanternWait, t => FirstLantern(module, t, run0, firstAt));
+                return Task.CompletedTask;
+            });
         }
         // Set owner/tracker flags BEFORE sending DeepwaterRules mode 3 / mode 2 / mode 1: the client HUD's "Place Lantern"
         // prompt checks IsDeepwaterLanternController (0x1403fbb40) and ignores mode 1 & mode 2 until mode 3 != 3 sets HUD
@@ -129,7 +137,7 @@ public sealed partial class DeepwaterModule
         byte hudState = run.Phase == DeepwaterRun.RunPhase.Ended ? (byte)3 : run.CollapseState;
         if (DeepwaterRuleset.Collapse(hudState) is { } collapse)
             await modPlayer.Send(collapse, $"0x02c9 ruleset DeepwaterRules mode 3: {hudState} (sync)");
-        foreach (var lantern in run.Snapshot()) await DeepwaterLanterns.Show(module, player, run, lantern, dropping: made);
+        foreach (var lantern in run.Snapshot()) await DeepwaterLanterns.Show(module, player, run, lantern, dropping: false);
         await DeepwaterLanterns.SendCount(player, run);
         if (DeepwaterCollapse.RemainingTimerSeconds(run, AreaTime(player)) is uint timerLeft and > 0)
             await modPlayer.Send(InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Deepwater, timerLeft),
@@ -137,17 +145,10 @@ public sealed partial class DeepwaterModule
         await DeepwaterLoot.Show(player, run);
         await DeepwaterExtraction.Show(player, run);
         await DeepwaterVelka.Show(player, run);
-        // The first lantern's light wakes the packs around the start and collects the Sulphur there.
-        if (first is not null)
-        {
-            await DeepwaterMonsters.Release(module, player, run, first);
-            await DeepwaterLoot.Collect(module, player, run, first);
-        }
         await DeepwaterExtraction.SyncFlags(player, run);
         await DeepwaterCursedDucats.SyncFlags(player);
         await DeepwaterProgression.SyncQuestItemFlags(player);
-        if (firstOwnerEntry && !run.Voyage)
-            await DeepwaterSpeech.EnterChart(player);
+        if (firstOwnerEntry) Greet(player, run);
         if (run.Phase == DeepwaterRun.RunPhase.Ended && (ClientHasQuestFlag(player, DeepwaterConstants.InPseudoHub)
             || run.Board.OnDeck(player.Walk.Position(AreaTime(player)))))
         {
@@ -175,6 +176,71 @@ public sealed partial class DeepwaterModule
             rarity[i] = Math.Max(0, 100 + map.Rarity) / 100.0 * Math.Max(0, 100 + map.Get(Stat.ChartItemDropRarityPlusPctFinalFromBorderModifier)) / 100.0;
         }
         return (mods, quantity, rarity);
+    }
+
+    /// <summary>G: how long after the owner is in the area the first lantern drops, so its drop clip, light, flare and
+    /// Sulphur collection (the mechanic's introduction) play in view rather than under the loading screen; and how far
+    /// from the Bathysphere (size 12, its entry capsule 16 cells to the east) it stands, so the staff is not inside it.</summary>
+    const double FirstLanternWait = 1.0;
+    const int FirstLanternBeside = 10;
+
+    /// <summary>Valerie's greeting at the owner's first entry (a Chart's <c>ReachOceanFloorChart</c> or tutorial
+    /// "See that ghostly light?", a Voyage's <c>ReachOceanFloorVoyage</c>): on the owner's first tick in the area, and
+    /// while the first lantern is still to drop, timed after its drop and light.</summary>
+    static void Greet(Player owner, DeepwaterRun run)
+    {
+        var instance = owner.Instance;
+        Func<Player, Task>? greet = null;
+        greet = async ticking =>
+        {
+            if (owner.Closed || owner.LeavingArea || owner.Instance != instance) return;
+            if (!ReferenceEquals(ticking, owner))
+            {
+                run.After(0, greet!);
+                return;
+            }
+            uint delay = 500 + (run.AwaitingFirstLight ? (uint)((FirstLanternWait + DeepwaterLanterns.LightDelay) * 1000) : 0);
+            await (run.Voyage ? DeepwaterSpeech.EnterVoyage(owner, delay) : DeepwaterSpeech.EnterChart(owner, delay));
+        };
+        run.After(0, greet);
+    }
+
+    /// <summary>The run's first lantern drops (on every member's connection) and lights at its drop clip's light event.</summary>
+    static async Task FirstLantern(IModuleContext module, Player player, DeepwaterRun run, (int X, int Y) at)
+    {
+        if (run.Phase == DeepwaterRun.RunPhase.Ended || DeepwaterLanterns.TryAdd(player, run, at.X, at.Y, counts: false, out _, out _) is not { } lantern)
+        {
+            run.AwaitingFirstLight = false;
+            return;
+        }
+        module.Log($"{PlayerOf(player).Character}: the run's first lantern drops at ({at.X}, {at.Y})");
+        foreach (var member in DeepwaterLoot.Members(player))
+            await DeepwaterLanterns.Show(module, member, run, lantern, dropping: true);
+        run.After(lantern.LitAt, t => LanternLit(module, t, run, lantern.Id, last: false));
+    }
+
+    /// <summary>A dropped lantern's drop clip reached its <c>light</c> event: its light task (0x2c2, as its light stands
+    /// now, should the collapse have reached it already) on every member's connection, then its light wakes the packs
+    /// and collects the Sulphur around it, and a Chart's last lantern starts the collapse.</summary>
+    static async Task LanternLit(IModuleContext module, Player player, DeepwaterRun run, uint id, bool last)
+    {
+        DeepwaterRun.Lantern? lantern;
+        bool lit;
+        lock (run.Gate)
+        {
+            if (!run.Unlit.Remove(id)) return;
+            lantern = run.Lanterns.FirstOrDefault(l => l.Id == id);
+            if (lantern?.Order == 0) run.AwaitingFirstLight = false;
+            lit = lantern is not null && run.Shrinks.GetValueOrDefault(id)?.Out != true;
+        }
+        if (lantern is null) return;
+        double now = AreaTime(player);
+        if (lit)
+            foreach (var member in DeepwaterLoot.Members(player)) await DeepwaterLanterns.Light(member, lantern, now);
+        await DeepwaterMonsters.Release(module, player, run, lantern);
+        await DeepwaterLoot.Collect(module, player, run, lantern);
+        // A Chart's last lantern: the lanterns collapse and its Bathysphere can be used (QuestFlags 3562).
+        if (last && !run.Voyage) await ChartCollapse(module, player, run);
     }
 
     async Task<bool> RulesetAction(IModuleContext module, Player player, byte[] bytes)
@@ -226,8 +292,8 @@ public sealed partial class DeepwaterModule
             await DeepwaterLanterns.Show(module, member, run, lantern, dropping: true);
             await DeepwaterLanterns.SendCount(member, run);
         }
-        await DeepwaterMonsters.Release(module, player, run, lantern);
-        await DeepwaterLoot.Collect(module, player, run, lantern);
+        // Its light, packs and Sulphur (and a Chart's collapse after the last) wait for the drop clip's light event.
+        run.After(lantern.LitAt, t => LanternLit(module, t, run, lantern.Id, last: placed == total));
         if (placed >= 1 && placed <= DeepwaterConstants.LanternPlacedFlags.Length)
         {
             string placedFlag = DeepwaterConstants.LanternPlacedFlags[placed - 1];
@@ -235,20 +301,32 @@ public sealed partial class DeepwaterModule
                 await SetQuestFlags(player, [placedFlag]);
         }
         if (placed < total)
-            await DeepwaterSpeech.LanternPlaced(player, placed);
+            await DeepwaterSpeech.LanternPlaced(player, placed, lantern.Id);
         if (placed == total)
         {
             await DeepwaterUpgrades.GrantFinalLanternAdrenaline(module, player);
-            // A Chart's last lantern: the lanterns collapse and its Bathysphere can be used (QuestFlags 3562).
-            if (!run.Voyage) await ChartCollapse(module, player, run);
-            else await DeepwaterSpeech.LanternPlaced(player, placed);
+            if (run.Voyage) await DeepwaterSpeech.LanternPlaced(player, placed, lantern.Id);
         }
     }
 
+    // The run's delayed steps first (DeepwaterRun.After), then Auto-Lanterns.
     async Task TickAutoLantern(IModuleContext module, Player player, DeepwaterRun run)
     {
+        await TickSteps(module, player, run);
         if (DeepwaterLanterns.TryAutoLantern(player, run, AreaTime(player), out string note) is not { } at) return;
         await PlaceLantern(module, player, run, at, $"Auto-Lanterns -> ({at.X}, {at.Y})", note, manual: false);
+    }
+
+    /// <summary>Runs the run's steps that are due, with this member as the one ticking (each step sends to every member).</summary>
+    static async Task TickSteps(IModuleContext module, Player player, DeepwaterRun run)
+    {
+        if (!player.Connection.PlayerSent || player.Closed || player.LeavingArea) return;
+        if (run.TakeDue(AreaTime(player)) is not { } due) return;
+        foreach (var step in due)
+        {
+            try { await step(player); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { module.Log($"{CharacterName(player)}: an Allflame run step failed: {ex.Message}"); }
+        }
     }
 
     // The Chart's collapse: every lantern shrinks, the Bathysphere's own one (the first) only to the floor radius.
@@ -267,8 +345,10 @@ public sealed partial class DeepwaterModule
             // The tracker's "return and extract" (QuestFlags 3570) for whoever had its "place lanterns".
             await SetQuestFlags(member, member.Character.HasQuestFlag(DeepwaterConstants.PlaceLanterns)
                 ? [DeepwaterConstants.CanExtract, DeepwaterConstants.ReturnToSurface] : [DeepwaterConstants.CanExtract]);
-            await DeepwaterSpeech.LanternsShrinking(member);
+            await DeepwaterSpeech.LanternsShrinking(member, run);
         }
+        // The Bathysphere can be used now: its hatch opens.
+        await DeepwaterExtraction.OpenHatch(player, run);
     }
 
     static DeepwaterExtraction.Device[] DevicesOf(DeepwaterRun run) { lock (run.Gate) return [.. run.Devices]; }

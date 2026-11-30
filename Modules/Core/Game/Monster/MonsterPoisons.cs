@@ -6,11 +6,18 @@ using GameServer.Core.World;
 public static partial class Game
 {
     static MonsterPoisons.Settings PoisonSettingsFrom(IEnumerable<(uint Stat, int Value)> rows, string hand, Func<uint, int> get,
-        IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false)
+        IReadOnlyDictionary<uint, int>? local = null, bool projectileAttack = false, bool applyTriggeredSpellPoison = false)
     {
         var settings = MonsterPoisons.Settings.From(rows, hand, get, local, projectileAttack);
         double factor = Math.Max(0, 1 + get(Stat.UniqueVolkuursClutchPoisonDurationPlusPctFinal) / 100d);
-        return settings with { Seconds = settings.Seconds * factor };
+        bool alwaysPoisons = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsPoisonOnHit) != 0;
+        return settings with
+        {
+            Seconds = settings.Seconds * factor,
+            Chance = alwaysPoisons ? 100 : settings.Chance,
+            TriggeredSpellPoisonsOnHit = alwaysPoisons,
+            AllDamageWithTriggeredSpell = applyTriggeredSpellPoison && get(Stat.TriggeredSpellsAllDamageCanPoison) != 0,
+        };
     }
 
     /// <summary>BuffDefinitions row 10 <c>poison</c>.</summary>
@@ -22,12 +29,12 @@ public static partial class Game
         SupportedHitInputs? capturedInputs = null, int addedChaos = 0)
     {
         var get = SupportedAilmentStats(player, skillId, playerStats, capturedInputs);
-        string hand = spell ? "spell" : "main_hand";
-        var rows = capturedInputs is null
-            ? SupportedAilmentRows(player, skillId, hand, weapon, additionalIncreased, addedChaos: addedChaos)
-            : SupportedAilmentRowsFrom(capturedInputs, hand, additionalIncreased);
+        var inputs = capturedInputs ?? SupportedHitInputsFor(player, skillId, weapon: weapon, addedChaos: addedChaos);
+        string hand = inputs?.Secondary == true ? "secondary" : spell ? "spell" : "main_hand";
+        var rows = inputs is null ? [] : SupportedAilmentRowsFrom(inputs, hand, additionalIncreased);
         return WithOverheat(player, skillId, PoisonSettingsFrom(rows, hand, get,
-            spell ? null : weapon is null ? MainHandLocalSources(player) : weapon.LocalSources));
+            spell ? null : weapon is null ? MainHandLocalSources(player) : weapon.LocalSources,
+            applyTriggeredSpellPoison: inputs?.ApplyTriggeredSpellPoison == true));
     }
 
     /// <summary>The default melee attack's poison, from the rows <see cref="DefaultAttackIgnite"/> reads.</summary>
@@ -73,7 +80,8 @@ public static partial class Game
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Skill(uint name) => skill is not null && name is var key ? skill.GetValueOrDefault(key) : 0;
         int Get(uint name) => Player(name) + Skill(name);
-        bool allDamage = poisonSkill.AllDamage || Get(Stat.AllDamageCanPoison) != 0 || !spell && !settings.Secondary && settings.AllDamageWithWeapon;
+        bool allDamage = poisonSkill.AllDamage || settings.AllDamageWithTriggeredSpell
+            || Get(Stat.AllDamageCanPoison) != 0 || !spell && !settings.Secondary && settings.AllDamageWithWeapon;
         if ((allDamage ? mitigated.MinTotal : phys + chaos) <= 0) return false;
 
         if (MonsterPoisons.Prohibited(Get)) return false;
@@ -91,7 +99,8 @@ public static partial class Game
             && Player(Stat.VirtualMaximumFrenzyCharges) is > 0 and var maximumFrenzy && Player(Stat.CurrentFrenzyCharges) >= maximumFrenzy)
             chance += atMaxFrenzy;
 
-        if (chance <= 0 || !RandomRolls.Chance((int)Math.Clamp(chance, 0, 100), 100, random)) return false;
+        if (!settings.TriggeredSpellPoisonsOnHit
+            && (chance <= 0 || !RandomRolls.Chance((int)Math.Clamp(chance, 0, 100), 100, random))) return false;
         if (target.Mods.Effects[Stat.CannotBePoisoned] != 0) return false;
         int avoid = target.Mods.Effects[Stat.AvoidPoisonPct];
         if (avoid > 0 && RandomRolls.Chance(avoid, 100, random)) return false;

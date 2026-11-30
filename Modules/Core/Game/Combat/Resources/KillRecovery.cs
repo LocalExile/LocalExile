@@ -18,16 +18,21 @@ public readonly record struct KillRecovery(int Life, int LifePct, int Mana, int 
     }
     public Ailing When { get; init; }
 
-    public static KillRecovery From(Func<uint, int> get, int level)
+    public static KillRecovery From(Func<uint, int> get, int level) => From(get, level, null);
+
+    internal static KillRecovery From(Func<uint, int> get, int level, ItemEffectRules? rules)
     {
         bool life = !LifeRecovery.NonLeechBlocked(get), shield = get(Stat.CannotRecoverEnergyShield) == 0;
-        int flatLife = ActorScale.Saturate((long)get(Stat.BaseLifeGainedOnEnemyDeath) + (long)get(Stat.LifeGainedOnEnemyDeathPerLevel) * level);
+        var (baseLife, baseMana, baseShield) = rules?.FlatKillRecovery(get) ??
+            (get(Stat.BaseLifeGainedOnEnemyDeath), get(Stat.BaseManaGainedOnEnemyDeath),
+                shield ? get(Stat.BaseEnergyShieldGainedOnEnemyDeath) : 0);
+        int flatLife = ActorScale.Saturate(baseLife + (long)get(Stat.LifeGainedOnEnemyDeathPerLevel) * level);
         return new(
             life ? flatLife : Math.Min(0, flatLife),
             life ? get(Stat.RecoverPctMaximumLifeOnKill) : 0,
-            get(Stat.BaseManaGainedOnEnemyDeath) + get(Stat.ManaGainedOnEnemyDeathPerLevel) * level,
+            baseMana + get(Stat.ManaGainedOnEnemyDeathPerLevel) * level,
             get(Stat.RecoverPctMaximumManaOnKill) + get(Stat.MaximumManaPctGainedOnKill),
-            shield ? get(Stat.BaseEnergyShieldGainedOnEnemyDeath) + get(Stat.EnergyShieldGainedOnEnemyDeathPerLevel) * level : 0,
+            shield ? baseShield + get(Stat.EnergyShieldGainedOnEnemyDeathPerLevel) * level : 0,
             shield ? get(Stat.RecoverEnergyShieldPctOnKill) : 0)
         {
             When = new(life ? get(Stat.LifeGainedOnKillingIgnitedEnemies) : 0,

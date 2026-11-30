@@ -28,16 +28,36 @@ public sealed class VillageRewardsService(IOperationsHost host)
     sealed class OpenRewardSession
     {
         public readonly Lock Gate = new();
+        public required string Account { get; init; }
+        public required string League { get; init; }
         public required byte SourceKind { get; init; }
         public required byte SlotIndex { get; init; }
         public required List<uint> PageInventoryIds { get; init; }
+        public required HashSet<VillageStore.RewardItemRow> OpenedRows { get; init; }
         public Dictionary<uint, RewardEntry> ByItemId { get; } = [];
         public Dictionary<uint, uint> PageRevisions { get; } = [];
     }
 
-    sealed record RewardEntry(string ItemJson, uint PageInventoryId, InventoryItem InvItem);
+    sealed record RewardEntry(VillageStore.RewardItemRow Row, uint PageInventoryId, InventoryItem InvItem);
+
+    static bool CanAct(Player player) => player.PlayerLife > 0 && !player.Closed && !player.LeavingArea;
 
     readonly ConcurrentDictionary<Player, OpenRewardSession> _sessions = new();
+    readonly Lock _rowIdGate = new();
+    long _lastRowId;
+    static readonly IEqualityComparer<VillageStore.RewardItemRow> RowIdentity =
+        EqualityComparer<VillageStore.RewardItemRow>.Create((left, right) => left == right, row => row.Id.GetHashCode());
+
+    // Open pages can outlive the last row in their slot. Never issue an ID those pages already observed.
+    long ReserveRowIds(long existingMax, int count)
+    {
+        lock (_rowIdGate)
+        {
+            long previous = Math.Max(_lastRowId, existingMax);
+            _lastRowId = checked(previous + count);
+            return previous;
+        }
+    }
 
     public void ClearSession(Player player) => _sessions.TryRemove(player, out _);
 
@@ -48,12 +68,12 @@ public sealed class VillageRewardsService(IOperationsHost host)
         return host.MutateSnapshot(account, league, snap =>
         {
             var existing = snap.RewardItems.ToList();
-            long nextRowId = existing.Count == 0 ? 1 : existing.Max(r => r.Id) + 1;
+            long rowId = ReserveRowIds(existing.Count == 0 ? 0 : existing.Max(r => r.Id), items.Count);
             int added = 0;
             foreach (var item in items)
             {
                 string json = OperationsData.SerializeItem(item, mods);
-                existing.Add(new VillageStore.RewardItemRow(nextRowId++, sourceKind, sourceIndex, 0, 0, json));
+                existing.Add(new VillageStore.RewardItemRow(++rowId, sourceKind, sourceIndex, 0, 0, json));
                 added++;
             }
             return (snap with { RewardItems = existing }, added);
@@ -108,16 +128,20 @@ public sealed class VillageRewardsService(IOperationsHost host)
                     $"0x00c1 remove previous village reward inventory 0x{oldInv:x}");
         }
 
-        var loaded = new List<(string ItemJson, Item Item)>();
+        var loaded = new List<(VillageStore.RewardItemRow Row, Item Item)>();
+        var openedRows = new HashSet<VillageStore.RewardItemRow>(RowIdentity);
         if (host.ReadSnapshot(account, league) is { } snap)
         {
             foreach (var r in snap.RewardItems)
             {
                 if (r.SourceKind != cmd.SourceKind || r.SourceIndex != cmd.SlotIndex) continue;
+                openedRows.Add(r);
                 if (OperationsData.DeserializeItem(r.ItemJson, catalog) is { } item)
-                    loaded.Add((r.ItemJson, item));
+                    loaded.Add((r, item));
             }
         }
+
+        if (openedRows.Count > 0) ReserveRowIds(openedRows.Max(r => r.Id), 0);
 
         uint invBase = (cmd.SourceKind == SourceShipping ? ShippingRewardInvBase : MappingRewardInvBase)
             + (uint)(cmd.SlotIndex * MaxPagesPerSlot);
@@ -128,9 +152,12 @@ public sealed class VillageRewardsService(IOperationsHost host)
 
         var session = new OpenRewardSession
         {
+            Account = account,
+            League = league,
             SourceKind = cmd.SourceKind,
             SlotIndex = cmd.SlotIndex,
             PageInventoryIds = [.. pages.Select(p => p.InvId)],
+            OpenedRows = openedRows,
         };
         foreach (var kv in entriesByItemId) session.ByItemId[kv.Key] = kv.Value;
         foreach (var (invId, _) in pages) session.PageRevisions[invId] = 0;
@@ -157,6 +184,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
     /// <summary>C→S <c>0x02ca</c> subtag <c>0x13</c>: TakeRewardCtrlClick.</summary>
     public async Task<bool> HandleTakeRewardCtrlClickAsync(Player player, InstanceVillage.TakeRewardCtrlClickCommand cmd)
     {
+        if (!CanAct(player)) return true;
         if (!_sessions.TryGetValue(player, out var session)) return true;
 
         // Atomically claim entry BEFORE modifying player inventory so duplicate clicks cannot dupe.
@@ -171,22 +199,20 @@ public sealed class VillageRewardsService(IOperationsHost host)
             ? new[] { PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory }
             : new[] { PlayerInventories.MainInventory };
 
-        var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: true);
-        if (preview.Values.Min(s => s.Left) > 0)
+        IReadOnlyDictionary<byte, PlayerInventories.Stacking>? stacked = null;
+        bool remove = ClaimOne(player, session, entry, () =>
         {
-            RestoreEntries(session, [entry]);
-            return true;
-        }
-
-        // Commit both the player inventory addition and the reward deletion atomically before sending packets
-        // so a crash or disconnect mid-Send can never duplicate the claimed reward.
-        IReadOnlyDictionary<byte, PlayerInventories.Stacking> stacked = null!;
-        Saves.Atomically(() =>
-        {
+            var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: true);
+            if (preview.Values.Min(s => s.Left) > 0) return false;
             stacked = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: false);
-            DeleteClaimedFromStore(player, session, [entry]);
             return true;
         });
+
+        if (stacked is null)
+        {
+            if (remove) await NotifyClaimedEntriesAsync(player, session, [entry]);
+            return true;
+        }
 
         foreach (var (row, st) in stacked)
         {
@@ -203,6 +229,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
     /// <summary>C→S <c>0x02ca</c> subtag <c>0x14</c>: TakeRewardToSlot.</summary>
     public async Task<bool> HandleTakeRewardToSlotAsync(Player player, InstanceVillage.TakeRewardToSlotCommand cmd)
     {
+        if (!CanAct(player)) return true;
         if (!_sessions.TryGetValue(player, out var session)) return true;
 
         RewardEntry? entry;
@@ -214,7 +241,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         uint maskedInv = cmd.DstInventoryId & 0xc01fffffu;
         if (PlayerInventories.Row(maskedInv) is not byte row)
         {
-            RestoreEntries(session, [entry]);
+            RestoreEntry(session, entry);
             return true;
         }
 
@@ -224,66 +251,62 @@ public sealed class VillageRewardsService(IOperationsHost host)
 
         if (LevelTooLow(player, row, rewardItem) is { } low)
         {
-            RestoreEntries(session, [entry]);
+            RestoreEntry(session, entry);
             if (player.Commands is { } cmds) await cmds.Reply(low);
             return true;
         }
 
-        // Direct placement into passive jewel sockets must go through Items.PlaceItem (allocation/cluster/limit checks).
-        if (row == PlayerInventories.PassiveJewels)
+        // Direct placement into passive jewel sockets or account-scoped Kingsmarch rows must go through their own handlers.
+        if (row == PlayerInventories.PassiveJewels || VillageSharedInventories.IsSharedRow(row))
         {
-            RestoreEntries(session, [entry]);
+            RestoreEntry(session, entry);
             return true;
         }
 
         bool allowDisplace = row is >= 1 and <= 11 or 14 or 15 or 102;
-        var displacedPreview = row == PlayerInventories.Cursor
+        bool checkPlacement = row != PlayerInventories.Cursor && GameEvents.InventoryPlacementRefusal.Any;
+        var preview = !checkPlacement
             ? null
-            : items.PreviewPurchase(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, expandedAllowed, allowDisplace)?.Displaced;
-        if (GameEvents.FirstInventoryRefusal(player, row, rewardItem, displacedPreview, (byte)cmd.X, (byte)cmd.Y) is not null)
+            : items.PreviewPurchase(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, expandedAllowed, allowDisplace);
+        if (GameEvents.FirstInventoryRefusal(player, row, rewardItem, preview?.Displaced, (byte)cmd.X, (byte)cmd.Y) is not null)
         {
-            RestoreEntries(session, [entry]);
+            RestoreEntry(session, entry);
             return true;
         }
 
         if (row == PlayerInventories.Cursor)
         {
-            if (items.Items(PlayerInventories.Cursor).Count > 0)
+            InventoryItem? added = null;
+            bool remove = ClaimOne(player, session, entry, () =>
             {
-                RestoreEntries(session, [entry]);
-                return true;
-            }
-            InventoryItem added = null!;
-            Saves.Atomically(() =>
-            {
+                if (items.Items(PlayerInventories.Cursor).Count > 0) return false;
                 added = items.Add(PlayerInventories.Cursor, 0, 0, rewardItem);
-                DeleteClaimedFromStore(player, session, [entry]);
                 return true;
             });
-            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
-                items.NextRevision(PlayerInventories.Cursor), [], [added]), "0x00bf village reward to cursor");
-            await NotifyClaimedEntriesAsync(player, session, [entry]);
+            if (added is not null)
+                await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.Cursor),
+                    items.NextRevision(PlayerInventories.Cursor), [], [added]), "0x00bf village reward to cursor");
+            if (remove) await NotifyClaimedEntriesAsync(player, session, [entry]);
             return true;
         }
 
         PlayerInventories.Placement? placement = null;
-        Saves.Atomically(() =>
+        bool removeFromPage = ClaimOne(player, session, entry, () =>
         {
+            if (checkPlacement && preview is null) return false;
             placement = items.PlaceIncoming(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, out _, expandedAllowed, allowDisplace);
-            if (placement is null) return false;
-            DeleteClaimedFromStore(player, session, [entry]);
-            return true;
+            return placement is not null;
         });
         if (placement is null)
         {
-            RestoreEntries(session, [entry]);
+            if (removeFromPage) await NotifyClaimedEntriesAsync(player, session, [entry]);
             return true;
         }
 
-        uint[] removed = placement.Merged ? [placement.Placed.Id]
+        uint[] removedIds = placement.Merged ? [placement.Placed.Id]
             : placement.Displaced is { } old ? [old.Id] : [];
         await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(placement.Row),
-            items.NextRevision(placement.Row), removed, [placement.Placed]),
+            items.NextRevision(placement.Row), removedIds, [placement.Placed]),
             $"0x00bf village reward to row {placement.Row} ({placement.Placed.X},{placement.Placed.Y})");
 
         if (placement.Displaced is { } displaced)
@@ -308,6 +331,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
     /// <summary>C→S <c>0x02ca</c> subtag <c>0x15</c>: TakeRewardAndSocket.</summary>
     public async Task<bool> HandleTakeRewardAndSocketAsync(Player player, InstanceVillage.TakeRewardAndSocketCommand cmd)
     {
+        if (!CanAct(player)) return true;
         if (!_sessions.TryGetValue(player, out var session)) return true;
 
         RewardEntry? entry;
@@ -319,7 +343,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         uint maskedInv = cmd.DstInventoryId & 0xc01fffffu;
         if (PlayerInventories.Row(maskedInv) is not byte targetRow)
         {
-            RestoreEntries(session, [entry]);
+            RestoreEntry(session, entry);
             return true;
         }
 
@@ -327,21 +351,19 @@ public sealed class VillageRewardsService(IOperationsHost host)
         var rewardItem = entry.InvItem.Item;
         if (GemRequirementsUnmetAt(player, rewardItem, null, targetItemId: cmd.TargetItemId) is not null)
         {
-            RestoreEntries(session, [entry]);
+            RestoreEntry(session, entry);
             return true;
         }
 
         (InventoryItem Host, InventoryItem? Displaced)? result = null;
-        Saves.Atomically(() =>
+        bool remove = ClaimOne(player, session, entry, () =>
         {
             result = items.SocketItem(targetRow, cmd.TargetItemId, (int)cmd.SocketIndex, rewardItem, ShapeOf, items.NewItemId, out _);
-            if (result is null) return false;
-            DeleteClaimedFromStore(player, session, [entry]);
-            return true;
+            return result is not null;
         });
         if (result is not var (updatedHost, displacedGem))
         {
-            RestoreEntries(session, [entry]);
+            if (remove) await NotifyClaimedEntriesAsync(player, session, [entry]);
             return true;
         }
 
@@ -363,6 +385,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
     /// <summary>C→S <c>0x02ca</c> subtag <c>0x16</c>: TakeAllRewards (optional <c>baseItemTypeHash32</c> filter, 0 = all).</summary>
     public async Task<bool> HandleTakeAllRewardsAsync(Player player, InstanceVillage.TakeAllRewardsCommand cmd)
     {
+        if (!CanAct(player)) return true;
         if (!_sessions.TryGetValue(player, out var session)) return true;
 
         // Atomically claim all matching entries under session.Gate before touching player inventory.
@@ -382,39 +405,27 @@ public sealed class VillageRewardsService(IOperationsHost host)
             ? new[] { PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory }
             : new[] { PlayerInventories.MainInventory };
 
-        var taken = new List<RewardEntry>();
-        var leftover = new List<RewardEntry>();
+        int taken = 0;
         var removedByRow = new Dictionary<byte, List<uint>>();
         var addedByRow = new Dictionary<byte, List<InventoryItem>>();
         // Track pre-existing item IDs per row so newly created stacks merged within this batch are never sent in removedIds.
         var preExistingByRow = targetRows.ToDictionary(r => r, r => items.Items(r).Select(i => i.Id).ToHashSet());
 
-        Saves.Atomically(() =>
+        var removedEntries = ClaimAvailable(player, session, candidates, entry =>
         {
-            foreach (var entry in candidates)
+            var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: true);
+            if (preview.Values.Min(s => s.Left) > 0) return false;
+
+            var stacked = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: false);
+            foreach (var (row, st) in stacked)
             {
-                var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: true);
-                if (preview.Values.Min(s => s.Left) > 0)
-                {
-                    leftover.Add(entry);
-                    continue;
-                }
-
-                var stacked = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: false);
-                foreach (var (row, st) in stacked)
-                {
-                    if (!st.Any) continue;
-                    (removedByRow.TryGetValue(row, out var rl) ? rl : removedByRow[row] = []).AddRange(st.RemovedIds);
-                    (addedByRow.TryGetValue(row, out var al) ? al : addedByRow[row] = []).AddRange(st.AddedItems);
-                }
-                taken.Add(entry);
+                if (!st.Any) continue;
+                (removedByRow.TryGetValue(row, out var rl) ? rl : removedByRow[row] = []).AddRange(st.RemovedIds);
+                (addedByRow.TryGetValue(row, out var al) ? al : addedByRow[row] = []).AddRange(st.AddedItems);
             }
-            if (taken.Count > 0) DeleteClaimedFromStore(player, session, taken);
-            return taken.Count > 0;
+            taken++;
+            return true;
         });
-
-        if (leftover.Count > 0) RestoreEntries(session, leftover);
-        if (taken.Count == 0) return true;
 
         foreach (var (row, added) in addedByRow)
         {
@@ -426,16 +437,17 @@ public sealed class VillageRewardsService(IOperationsHost host)
                 : [];
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
                 items.NextRevision(row), distinctRemoved, [.. latestAdded.Values]),
-                $"0x00bf village take-all rewards ({taken.Count} items) -> row {row}");
+                $"0x00bf village take-all rewards ({taken} items) -> row {row}");
         }
 
-        await NotifyClaimedEntriesAsync(player, session, taken);
+        if (removedEntries.Count > 0) await NotifyClaimedEntriesAsync(player, session, removedEntries);
         return true;
     }
 
     /// <summary>C→S <c>0x02ca</c> subtag <c>0x17</c>: DiscardAllRewards (clears all rows for this slot, including overflow/unparseable rows).</summary>
     public async Task<bool> HandleDiscardAllRewardsAsync(Player player)
     {
+        if (!CanAct(player)) return true;
         if (!_sessions.TryGetValue(player, out var session)) return true;
         List<RewardEntry> all;
         lock (session.Gate)
@@ -443,14 +455,19 @@ public sealed class VillageRewardsService(IOperationsHost host)
             all = session.ByItemId.Values.ToList();
             session.ByItemId.Clear();
         }
-        var (account, league) = VillageStore.ScopeOf(player);
-        host.MutateSnapshot(account, league, snap =>
+        try
         {
-            var remaining = snap.RewardItems
-                .Where(r => !(r.SourceKind == session.SourceKind && r.SourceIndex == session.SlotIndex))
-                .ToList();
-            return (snap with { RewardItems = remaining }, remaining.Count);
-        }, persistNow: true);
+            host.MutateRewardItems(session.Account, session.League, rows =>
+            {
+                var remaining = rows.Where(r => !session.OpenedRows.Contains(r)).ToList();
+                return remaining.Count == rows.Count ? null : remaining;
+            });
+        }
+        catch
+        {
+            RestoreEntries(session, all);
+            throw;
+        }
         await NotifyClaimedEntriesAsync(player, session, all);
         return true;
     }
@@ -469,6 +486,11 @@ public sealed class VillageRewardsService(IOperationsHost host)
         return true;
     }
 
+    static void RestoreEntry(OpenRewardSession session, RewardEntry entry)
+    {
+        lock (session.Gate) session.ByItemId[entry.InvItem.Id] = entry;
+    }
+
     static void RestoreEntries(OpenRewardSession session, IReadOnlyList<RewardEntry> entries)
     {
         lock (session.Gate)
@@ -478,28 +500,73 @@ public sealed class VillageRewardsService(IOperationsHost host)
         }
     }
 
-    void DeleteClaimedFromStore(Player player, OpenRewardSession session, IReadOnlyList<RewardEntry> entries)
+    bool ClaimOne(Player player, OpenRewardSession session, RewardEntry entry, Func<bool> tryPlace)
     {
-        var (account, league) = VillageStore.ScopeOf(player);
-        var removeCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var e in entries)
-            removeCounts[e.ItemJson] = removeCounts.GetValueOrDefault(e.ItemJson) + 1;
-
-        host.MutateSnapshot(account, league, snap =>
+        bool refused = false;
+        try
         {
-            var remaining = new List<VillageStore.RewardItemRow>(snap.RewardItems.Count);
-            foreach (var r in snap.RewardItems)
+            host.MutateRewardItems(session.Account, session.League, rows =>
             {
-                if (r.SourceKind == session.SourceKind && r.SourceIndex == session.SlotIndex
-                    && removeCounts.TryGetValue(r.ItemJson, out int pending) && pending > 0)
+                int index = 0;
+                while (index < rows.Count && rows[index] != entry.Row) index++;
+                if (index == rows.Count) return null; // Another session already removed it.
+                if (!tryPlace())
                 {
-                    removeCounts[r.ItemJson] = pending - 1;
-                    continue;
+                    refused = true;
+                    return null;
                 }
-                remaining.Add(r);
-            }
-            return (snap with { RewardItems = remaining }, remaining.Count);
-        }, persistNow: true);
+                Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+                var remaining = rows.ToList();
+                remaining.RemoveAt(index);
+                return remaining;
+            });
+        }
+        catch
+        {
+            RestoreEntry(session, entry);
+            throw;
+        }
+        if (refused) RestoreEntry(session, entry);
+        return !refused;
+    }
+
+    List<RewardEntry> ClaimAvailable(Player player, OpenRewardSession session,
+        IReadOnlyList<RewardEntry> candidates, Func<RewardEntry, bool> tryPlace)
+    {
+        var removed = new List<RewardEntry>(candidates.Count);
+        var left = new List<RewardEntry>();
+        try
+        {
+            host.MutateRewardItems(session.Account, session.League, rows =>
+            {
+                var remaining = new HashSet<VillageStore.RewardItemRow>(rows, RowIdentity);
+                foreach (var entry in candidates)
+                {
+                    if (remaining.Contains(entry.Row))
+                    {
+                        if (!tryPlace(entry))
+                        {
+                            left.Add(entry);
+                            continue;
+                        }
+                        remaining.Remove(entry.Row);
+                    }
+                    // The item was granted here or previously taken by another session. Remove it from this client's page.
+                    removed.Add(entry);
+                }
+                if (remaining.Count == rows.Count) return null;
+                // An active character keeps inventory writes in memory until leaving the area.
+                Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+                return rows.Where(remaining.Contains).ToList();
+            });
+        }
+        catch
+        {
+            RestoreEntries(session, candidates);
+            throw;
+        }
+        if (left.Count > 0) RestoreEntries(session, left);
+        return removed;
     }
 
     async Task NotifyClaimedEntriesAsync(Player player, OpenRewardSession session, IReadOnlyList<RewardEntry> entries)
@@ -533,7 +600,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
     }
 
     static List<(uint InvId, List<InventoryItem> Items)> LayoutIntoPages(
-        List<(string ItemJson, Item Item)> rewards,
+        List<(VillageStore.RewardItemRow Row, Item Item)> rewards,
         ItemCatalog catalog,
         uint invBase,
         out Dictionary<uint, RewardEntry> entriesByItemId)
@@ -543,7 +610,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
         var grids = new List<bool[,]>();
         uint nextItemId = 1;
 
-        foreach (var (itemJson, item) in rewards)
+        foreach (var (row, item) in rewards)
         {
             var baseType = catalog.ByHash(item.TypeHash);
             byte w = Math.Clamp(baseType?.Width ?? 1, (byte)1, PageWidth);
@@ -557,7 +624,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
                     MarkCells(grids[p], x, y, w, h);
                     var invItem = new InventoryItem(nextItemId++, x, y, item);
                     pages[p].Items.Add(invItem);
-                    entriesByItemId[invItem.Id] = new RewardEntry(itemJson, pages[p].InvId, invItem);
+                    entriesByItemId[invItem.Id] = new RewardEntry(row, pages[p].InvId, invItem);
                     placed = true;
                     break;
                 }
@@ -572,7 +639,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
                     var invItem = new InventoryItem(nextItemId++, x, y, item);
                     pages.Add((invId, [invItem]));
                     grids.Add(grid);
-                    entriesByItemId[invItem.Id] = new RewardEntry(itemJson, invId, invItem);
+                    entriesByItemId[invItem.Id] = new RewardEntry(row, invId, invItem);
                 }
             }
         }

@@ -456,6 +456,7 @@ public static partial class Game
             ClearFlameWalls();
             RetireVaalReapCapacity(Player);
             ClearCursedGround();
+            ClearBrineTorrent();
             ClearEarthshatterSpikes();
             ClearBonespires();
             ClearVoidstorms();
@@ -1030,7 +1031,9 @@ public static partial class Game
                         contactTime);
                     if (!DamageModel.Hits(ownedHitChance, random.Next(100))) return ProjectileHitResult.Miss;
                 }
-                if (MonsterBlocks(target, random, shot.Spell)) return ProjectileHitResult.Blocked;
+                if (MonsterBlocks(target, random, shot.Spell, contactTime, shot.SkillStats,
+                        !shot.Spell && target.Effects.BlockChance > 0 ? StatSourceValues(Player) : null))
+                    return ProjectileHitResult.Blocked;
                 double hitAt = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
                 var added = PoachersAddedPhysical(target, hitAt)
                     .Add(MasterOfMetalAddedPhysical(StatSourceValues(Player), target))
@@ -1332,8 +1335,15 @@ public static partial class Game
             if (shot.WeaponAttack && shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage && target.Hostile)
             {
                 RecordWeaponContactLocked(Player, at, shot.SkeletonWeaponContactSource);
+                if (ownHit && !immune && shot.WeaponHitTriggers is { } weaponTriggers)
+                    ReleaseWeaponHitTriggers(Player, weaponTriggers, target, at);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(Player, shot.SkeletonWeaponContactSource, target, at);
-                if (hit.Value.Life == 0) RecordTinctureKill(target, shot.TinctureKill);
+                if (hit.Value.Life == 0)
+                {
+                    if (ownHit && !immune && shot.BowKillTrigger is { } bow)
+                        ReleaseBowKillTrigger(Player, this, bow, target, at);
+                    RecordTinctureKill(target, shot.TinctureKill);
+                }
             }
             if (shot.ActualCaster is null && !shot.Spell && Player.TinctureEffects.AnyEffective)
                 TinctureOnWeaponHitLocked(Player, player, target, lifeBefore, at, contact.Projectile.ReactionRandomSource);

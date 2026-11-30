@@ -83,7 +83,7 @@ public static partial class Game
         double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
             + Get(Stat.FireBeamDamagePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
-        if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += Get(Stat.SpellDamagePlusPct);
+        if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal));
         foreach (uint key in SearingBondDamageMore)
             more *= Math.Max(0, 1 + own.GetValueOrDefault(key) / 100d);
@@ -93,7 +93,8 @@ public static partial class Game
         double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
             playerStats.GetValueOrDefault, own.GetValueOrDefault);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d
-            * Math.Max(0, 1 + increased / 100d) * more * multiplier;
+            * Math.Max(0, 1 + increased / 100d) * more * multiplier
+            * DamageStats.SkillDotMore(DamageType.Fire, Get);
         dps = new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, duration)).DamagePerSecond;
         int exposure = own.GetValueOrDefault(Stat.BaseFireDamageResistancePct);
         double unmodified = SkillsFor(player).CastMs(effect) / 1000d;

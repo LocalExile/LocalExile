@@ -510,7 +510,11 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
     {
         foreach (var close in GameEvents.TransientClosing.For(player)) close(player);
         Rules.EndEscapePause(player);
-        player.PaidChannel = null;
+        lock (Rules.LevelUpdatesFor(player).Gate)
+        {
+            Rules.StartPaidChannelRecovery(player, player.PaidChannel, Rules.AreaTime(player));
+            player.PaidChannel = null;
+        }
         player.NonChaosDotBypassCarry = player.NonChaosDotTakenCarry = player.ChaosDotBypassCarry = player.ChaosDotManaCarry = 0;
         player.IncomingAilments.Clear();
         Rules.ClearPlayerDecay(player);

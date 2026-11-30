@@ -483,6 +483,15 @@ public static class PanelStats
     /// null (no DefaultMonsterStats row for the level) leaves the rows that need them out rather than estimating
     /// against a 0-damage, 0-accuracy attacker.
     /// </summary>
+    /// <summary>Armour rating after projectile-only increased/reduced modifiers, which join ordinary armour increases.</summary>
+    public static int ProjectileArmour(CharacterStats.Pools pools, int projectilePct)
+    {
+        if (projectilePct == 0 || pools.Armour <= 0) return pools.Armour;
+        long baseline = 100L + pools.ArmourPct;
+        return baseline <= 0 ? pools.Armour
+            : (int)Math.Clamp((long)pools.Armour * Math.Max(0, baseline + projectilePct) / baseline, 0, int.MaxValue);
+    }
+
     public static List<(uint Stat, int Value)> Defence(Func<uint, int> get, CharacterStats.Pools pools,
         int? referenceDamage, int? referenceAccuracy)
     {
@@ -496,10 +505,7 @@ public static class PanelStats
             result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonPct, Estimate(pools.Armour, damage, additional)));
             if (get(Stat.PhysicalDamageReductionRatingPlusPctAgainstProjectiles) is int projectilePct and not 0)
             {
-                // The projectile-only increase joins the ordinary increases; the pools hold their total, so scale by ratio.
-                long baseline = 100L + pools.ArmourPct;
-                int armour = baseline <= 0 ? pools.Armour
-                    : (int)Math.Clamp((long)pools.Armour * Math.Max(0, baseline + projectilePct) / baseline, 0, int.MaxValue);
+                int armour = ProjectileArmour(pools, projectilePct);
                 result.Add((Stat.PhysicalDamageReductionRatingAgainstProjectiles, armour));
                 result.Add((Stat.ArmourDiffersAgainstProjectiles, 1));
                 result.Add((Stat.DisplayEstimatedPhysicalDamageReducitonAgainstProjectilesPct, Estimate(armour, damage, additional)));

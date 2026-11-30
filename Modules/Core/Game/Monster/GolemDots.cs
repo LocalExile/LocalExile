@@ -70,6 +70,7 @@ public static partial class Game
         int poison = m.Poisons.Advance(to, chaosFactor, out double? poisonAt);
         int whispers = MinionWhispersDamageLocked(player, golem, from, to, chaosFactor);
         int spiritSelfDamage = RagingSpiritSelfDamage(golem, to - from, chaosFactor);
+        int affliction = AfflictionDamageLocked(player, golem, from, to, ignoresDots, supportReduction * linkDamageTaken);
         if (ignoresDots) fire = bleed = poison = 0;
 
         bool healed = false;
@@ -83,7 +84,7 @@ public static partial class Game
         foreach (double? at in new[] { fireAt, bleedAt, poisonAt })
             if (at is double value && (lastDamageAt is not double last || value > last))
                 lastDamageAt = value;
-        if (legion > 0 || blessing > 0 || whispers > 0 || spiritSelfDamage > 0) lastDamageAt = to;
+        if (legion > 0 || blessing > 0 || whispers > 0 || spiritSelfDamage > 0 || affliction > 0) lastDamageAt = to;
         if (lastDamageAt is double endpoint) golem.ShieldPool.Interrupt(endpoint);
 
         long lifeDamage = 0;
@@ -95,6 +96,9 @@ public static partial class Game
             lifeDamage += golem.ShieldPool.Damage(ActorScale.Saturate((long)poison + whispers + spiritSelfDamage),
                 m.Mods.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0, lastDamageAt!.Value);
 
+        // Affliction crosses its living explosion threshold even if one tick could drain all remaining Life.
+        if (affliction > 0 && lifeDamage < m.Life)
+            lifeDamage += Math.Min(m.Life - lifeDamage - 1, golem.ShieldPool.Damage(affliction, bypass: false, to));
         if (lifeDamage > 0) m.Life = (uint)Math.Max(0, (long)m.Life - lifeDamage);
         if (lifeDamage > 0 || healed)
             player.Minions.OutputQueue.Add(new([], "golem life from damage over time", golem.Id, m, PlayerMinions.OutputKind.Life,
@@ -105,7 +109,7 @@ public static partial class Game
             {
                 // These ailments on owned fighters come from hostile contact. Keep self-damage and expiry out.
                 if (golem.Definition.Id == MistyReflectionEffect && (fire > 0 || bleed > 0 || poison > 0)
-                    && legion == 0 && blessing == 0 && whispers == 0 && spiritSelfDamage == 0)
+                    && legion == 0 && blessing == 0 && whispers == 0 && spiritSelfDamage == 0 && affliction == 0)
                     MistyReflectionKilled(player, golem, lastDamageAt ?? to);
                 GolemDieLocked(player, golem, to);
             }

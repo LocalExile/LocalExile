@@ -196,8 +196,11 @@ public sealed class SkillCatalog
             Put(Stat.VirtualAdditionalProjectilesFireParallelXDist, parallelDist);
         if (gepl >= 0 && t.RageCost[gepl] > 0) { Put(Stat.BaseRageCost, t.RageCost[gepl]); Put(Stat.TotalBaseRageCost, t.RageCost[gepl]); }
         if (gepl >= 0 && t.ManaCost[gepl] > 0) { Put(Stat.BaseManaCost, t.ManaCost[gepl]); Put(Stat.ManaCost, t.ManaCost[gepl]); }
-        // Manabond uses CostTypes 4, a percent of maximum Mana, with the same support and skill cost modifiers.
-        if (gepl >= 0 && t.ManaPercentCost[gepl] > 0) Put(Stat.BaseManaCostPct, t.ManaPercentCost[gepl]);
+        if (gepl >= 0 && t.PercentCosts.TryGetValue(gepl, out var percentCost))
+        {
+            if (percentCost.Mana > 0) Put(Stat.BaseManaCostPct, percentCost.Mana);
+            if (percentCost.Life > 0) Put(Stat.BaseLifeCostPct, percentCost.Life);
+        }
         if (gepl >= 0 && t.LifeCost[gepl] > 0) { Put(Stat.BaseLifeCost, t.LifeCost[gepl]); Put(Stat.LifeCost, t.LifeCost[gepl]); }
         // An Energy Shield cost (CostTypes 2: Energy Blade, Wild Strike of Extremes).
         if (gepl >= 0 && t.EsCost[gepl] > 0) { Put(Stat.BaseEsCost, t.EsCost[gepl]); Put(Stat.EsCost, t.EsCost[gepl]); }
@@ -590,6 +593,16 @@ public sealed class SkillCatalog
         var r = t.Reservations[row];
         return r.ManaFlat == 0 && r.ManaPercent == 0 && r.LifeFlat == 0 && r.LifePercent == 0
             ? null : new(r.ManaFlat, r.ManaPercent, r.LifeFlat, r.LifePercent);
+    }
+
+    // Unmodified mana and life costs from GrantedEffectsPerLevel. Percentage costs use whole percentage points.
+    public (int ManaFlat, int ManaPercent, int LifeFlat, int LifePercent) BaseResourceCosts(int effectRow, int level)
+    {
+        if (_tables is not { } t) return default;
+        int row = PickLevel(t.PerLevel, effectRow, level);
+        if (row < 0) return default;
+        var percent = t.PercentCosts.GetValueOrDefault(row);
+        return (t.ManaCost[row], percent.Mana, t.LifeCost[row], percent.Life);
     }
 
     public readonly record struct ReservationCost(int ManaFlat, int ManaPercent, int LifeFlat, int LifePercent)
@@ -2053,7 +2066,8 @@ public sealed class SkillCatalog
     // StatSetLevelStats: per GESSPL row its (FloatStats, BaseResolvedValues) and (AdditionalStats, AdditionalStatsValues).
     // Effectiveness: resolved permyriad, 10000 + the GESSPL DamageEffectiveness offset; 0 for missing data.
     // ManaCost: per GEPL row the CostAmounts entry of CostTypes 0 (mana), else 0; LifeCost of CostTypes 1, EsCost of
-    // CostTypes 2, ManaPercentCost of CostTypes 4, ManaPerMinute of CostTypes 7, ManaPercentPerMinute of CostTypes 9.
+    // CostTypes 2, PercentCosts of CostTypes 4 and 5, ManaPerMinute of CostTypes 7,
+    // ManaPercentPerMinute of CostTypes 9.
     // Reservations: per GEPL row the Mana/LifeReservationFlat and -Percent (permyriad), parallel to PerLevel.
     // Cooldowns: per GEPL row its Cooldown (ms), StoredUses, CooldownBypassType and Group, parallel to PerLevel. VaalSouls: per GEPL row its VaalSouls.
     // Quality: per GrantedEffects row its (quality stat, permille).
@@ -2065,7 +2079,7 @@ public sealed class SkillCatalog
         List<int> VaalSouls, List<int> VaalStoredUses, List<int?> ActiveSkills, List<int> SoulPrevention, List<int> RageCost,
         Dictionary<int, (int, int)[]> Quality, List<int> Effectiveness, List<(int? Spell, int? Attack)> CriticalChances, List<int> AttackSpeedMultipliers,
         List<int> ManaPerMinute, List<int> ManaPercentPerMinute, List<(int Base, int Added)> DamageCoefficients,
-        List<int> EsCost, List<int> ManaPercentCost)
+        List<int> EsCost, Dictionary<int, (int Mana, int Life)> PercentCosts)
     {
         public FrozenDictionary<int, string> EffectIds { get; } = EffectRows
             .GroupBy(p => p.Value.Row).ToFrozenDictionary(g => g.Key, g => g.First().Key);
@@ -2118,7 +2132,7 @@ public sealed class SkillCatalog
             var mana = new List<int>();
             var life = new List<int>();
             var es = new List<int>();
-            var manaPercent = new List<int>();
+            var percentCosts = new Dictionary<int, (int Mana, int Life)>();
             var manaPerMinute = new List<int>();
             var manaPercentPerMinute = new List<int>();
             var reservations = new List<(int ManaFlat, int ManaPercent, int LifeFlat, int LifePercent)>();
@@ -2139,7 +2153,10 @@ public sealed class SkillCatalog
                 int esIndex = Array.IndexOf(types, 2);
                 es.Add(esIndex >= 0 && esIndex < amounts.Length ? amounts[esIndex] : 0);
                 int percentIndex = Array.IndexOf(types, 4);
-                manaPercent.Add(percentIndex >= 0 && percentIndex < amounts.Length ? amounts[percentIndex] : 0);
+                int lifePercentIndex = Array.IndexOf(types, 5);
+                int manaPct = percentIndex >= 0 && percentIndex < amounts.Length ? amounts[percentIndex] : 0;
+                int lifePct = lifePercentIndex >= 0 && lifePercentIndex < amounts.Length ? amounts[lifePercentIndex] : 0;
+                if (manaPct > 0 || lifePct > 0) percentCosts.Add(r.Index, (manaPct, lifePct));
                 int m = Array.IndexOf(types, 7);
                 manaPerMinute.Add(m >= 0 && m < amounts.Length ? amounts[m] : 0);
                 int mp = Array.IndexOf(types, 9);
@@ -2181,7 +2198,7 @@ public sealed class SkillCatalog
             }
             return new Tables(effects, statSets, perLevel, setLevels, effectInfo, baseStats, levelStats, levelReqs, mana, life, reservations, cooldowns,
                 vaalSouls, vaalStoredUses, activeSkills, soulPrevention, rageCost, quality, effectiveness, criticalChances, attackSpeedMultipliers, manaPerMinute,
-                manaPercentPerMinute, damageCoefficients, es, manaPercent);
+                manaPercentPerMinute, damageCoefficients, es, percentCosts);
 
             static int Coefficient(int? offset) => offset is int value
                 ? (int)Math.Clamp(10_000L + value, 0, int.MaxValue) : 10_000;

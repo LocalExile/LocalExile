@@ -130,13 +130,14 @@ public static partial class Game
         double acceptedAt = swingAt ?? AreaTime(player);
         // A Spectral Throw's own weapon leaves on the client's swing (SpectralThrowRelease), without the server-object lead.
         var effect = SkillsFor(player).EffectId(gem.Effect);
+        double attackSeconds = attack ? SupportedAttackSeconds(player, skillId, sequence) : 0;
         double? thrown = attack && (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect) || IsSpectralHelix(effect))
             ? SpectralThrowRelease.Delay(player, Environment.GetEnvironmentVariable("Game_PLAYER_AO")
                 ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject, AnimationWeaponProfileFor(player),
-                SupportedAttackSeconds(player, skillId, sequence))
+                attackSeconds)
             : null;
         double delay = thrown is { } swing ? swing
-            : attack ? AttackReleaseDelay(AttackContactDelay(player, SupportedAttackSeconds(player, skillId, sequence), false))
+            : attack ? AttackReleaseDelay(AttackContactDelay(player, attackSeconds, false))
             : cast.Value / 1000d * Animations.SpellRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
         int epoch = player.ProjectileEpoch;
         var sacrifice = new SacrificeUse(player, skillId, gem.Effect, gem.Gem);
@@ -150,9 +151,10 @@ public static partial class Game
             && GemSkillInstanceDisabled(player, gem.Effect, skillId) is null;
         if (IsBarrageGem(SkillsFor(player).EffectId(gem.Effect)))
         {
-            ScheduleBarrage(player, session, skillId, gem.Effect, acceptedAt, SupportedAttackSeconds(player, skillId, sequence),
+            var completedAttack = SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
+            ScheduleBarrage(player, session, skillId, gem.Effect, acceptedAt, attackSeconds,
                 sequence, Valid, firstRelease => CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll,
-                    sequence, releaseDelay: firstRelease, cryExerted: cryExerted, sacrifice: sacrifice));
+                    sequence, releaseDelay: firstRelease, cryExerted: cryExerted, sacrifice: sacrifice), completedAttack);
             return Task.CompletedTask;
         }
         // A spell's repeats (SpellRepeats) release again a cast time apart, with the use's critical roll; a new action
@@ -230,6 +232,8 @@ public static partial class Game
             completed?.Invoke();
             GainGluttonyOnCast(player, skillId);
         } : completed;
+        if (attack)
+            firstCompleted += SchedulePoetsPen(player, session, skillId, sequence, action, acceptedAt + attackSeconds, aim);
         for (int release = 0; release <= repeats + seals; release++)
         {
             int ordinal = Math.Max(0, release - seals);
@@ -542,6 +546,7 @@ public static partial class Game
             projectile: true, addedChaos: addedChaos, totem: totem is not null, projectileTotemLife: totem?.MaxLife);
         var areaHitInputs = SupportedHitInputsFor(player, skillId, area: true, weapon: handWeapon, capturedGem: admittedGem,
             projectile: true, addedChaos: addedChaos, totem: totem is not null, projectileTotemLife: totem?.MaxLife);
+        string poisonHand = hitInputs?.Secondary == true ? "secondary" : hand;
         if (!spell) otherWarcryExertions += MeleeWarcryTriggersFor(criticalRoll)?.Count ?? 0;
         int totalExertWarcries = spell ? 0 : (cryExerted ? 1 : 0) + otherWarcryExertions + (rallyingDamage.HasValue ? 1 : 0);
         long exertedIncreased = spell ? 0 : ExertedAttackIncreasedDamage(playerStats, own, totalExertWarcries, seismicExerted, ancestralExerted);
@@ -618,6 +623,13 @@ public static partial class Game
                 required: trackTrajectoryDamage, extraIncreased: exertedIncreased, forMarkedTarget: true),
             MirageSource = totem is null && Own(Stat.SupportMirageArcherBaseDuration) > 0 ? SupportedSkill(player, skillId) : null,
             CriticalTrigger = spell ? null : CaptureCriticalTriggerSource(player, skillId),
+            WeaponHitTriggers = weaponAttack && hitInputs is { Attack: true, Secondary: false }
+                && attackSource is not null && totem is null && !fromMirage
+                ? CaptureWeaponHitTriggers(player, skillId, swingHand, attackSource,
+                    swingHand == AttackHand.Both ? OffhandWeaponFor(player) : null) : null,
+            BowKillTrigger = weaponAttack && hitInputs is { Attack: true, Secondary: false }
+                && totem is null && from is null && !fromMirage
+                ? CaptureBowKillTrigger(player, attackSource, playerStats) : null,
             KineticFluxDriver = !spell && totem is null && from is null && sacrifice?.Triggered != true
                 && (Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnCriticalStrikePct) > 0
                     || Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnKillPct) > 0) ? admittedGem : null,
@@ -629,8 +641,8 @@ public static partial class Game
             // Burning Arrow's 25% base_chance_to_ignite_% and the caster's sources, with the panel's ignite range.
             Ignite = WithOverheat(player, skillId, NotedIgnite(player, skillId,
                 WithIgniteSpread(ignite, playerStats, own, spell, hand))),
-            Poison = WithOverheat(player, skillId, PoisonSettingsFrom(ailmentRows, hand, Get, local,
-                projectileAttack: projectileDamage && !spell)),
+            Poison = WithOverheat(player, skillId, PoisonSettingsFrom(ailmentRows, poisonHand, Get, local,
+                projectileAttack: projectileDamage && !spell, applyTriggeredSpellPoison: hitInputs?.ApplyTriggeredSpellPoison == true)),
             PoisonSkill = hitInputs is null ? default : SkillPoisonStats.Of(hitInputs.ActiveSkill, Get),
             EssenceDrain = EssenceDrainCast(player, skillId, gem.Effect),
             GhorrDotMore = GhorrDotMore(player, skillId),
@@ -647,7 +659,8 @@ public static partial class Game
                 spell ? MonsterIgnites.Settings.None
                     : WithOverheat(player, skillId, BleedSettings(blindedRows, "main_hand", Get, local, melee: false,
                         bow: WeaponProfileFor(player, activeSet: true).Bow, projectileAttack: projectileDamage)),
-                WithOverheat(player, skillId, PoisonSettingsFrom(blindedRows, hand, Get, local, projectileAttack: projectileDamage && !spell))),
+                WithOverheat(player, skillId, PoisonSettingsFrom(blindedRows, poisonHand, Get, local,
+                    projectileAttack: projectileDamage && !spell, applyTriggeredSpellPoison: hitInputs.ApplyTriggeredSpellPoison))),
             MaimChance = spell ? 0 : Get(Stat.KeystoneBarbedTips) != 0 ? 100 : Get(Stat.ProjectileAttacksChanceToMaimOnHitPctIfYouHaveBeastMinion),
             AccuracyMoreUnique = player.Pools.AccuracyMoreVsUniquePct,
             LocalStunThresholdReduction = spell ? 0 : local?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
@@ -655,7 +668,7 @@ public static partial class Game
             AccuracyMoreClose = player.Pools.AccuracyMoreInCloseRangePct,
             AlwaysHits = Get(Stat.GlobalAlwaysHit) != 0, FarShot = projectileDamage && Get(Stat.PlayerFarShot) != 0,
             PointBlank = projectileDamage && Get(Stat.KeystonePointBlank) != 0,
-            ReturnMultiplier = ProjectileReturn.DamageMore(Get), Blind = BlindHitInput.Capture(playerStats, own),
+            ReturnMultiplier = ProjectileReturn.DamageMore(Get), Blind = BlindHitInput.Capture(playerStats, own, local),
             // A spell's action spawns its projectiles itself, every one of a volley, from where it stands (Frida
             // 2026-10-29, 0x141ec47e0 from the action at 0x141e9a160): a server object for them was a second fireball.
             // The older packet-driven Burning Arrow control missed local input prediction: real mouse input creates

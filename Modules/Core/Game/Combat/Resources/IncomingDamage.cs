@@ -2,7 +2,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    static void ApplySelfHitLocked(Player player, DamagePacket hit, double now, bool reflectedPhysical = false)
+    internal static void ApplySelfHitLocked(Player player, DamagePacket hit, double now, bool reflectedPhysical = false)
     {
         var stats = PlayerStatValues(player);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
@@ -22,13 +22,14 @@ public static partial class Game
         int reflectedTaken = reflectedPhysical ? ActorScale.Saturate((long)Get(Stat.ReflectDamageTakenPlusPct)
             + Get(Stat.PhysicalReflectDamageTakenPlusPct) + Get(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)
             + Get(Stat.PhysicalReflectDamageTakenAndMinionPhysicalReflectDamageTakenPlusPct)) : 0;
+        double hitMore = InfusedChannellingHitFactor(player, now);
         var taken = shifted.Select((type, range) =>
         {
             int resisted = type == DamageType.Physical ? (int)range.Min
                 : DamageModel.Mitigate((int)range.Min, Resistance(player, type), MaxResistance(player, type));
             int damage = immune.Contains(type) ? 0 : FortificationDamageTaken(player,
                 TakenAfterResistance(player, type, resisted, armour.EffectiveArmour, stats,
-                    attack: false, ranged: false, spell: false, additionalIncreased: reflectedTaken));
+                    attack: false, ranged: false, spell: false, additionalIncreased: reflectedTaken, hitMore: hitMore));
 
             return new(damage, damage);
         });
@@ -157,7 +158,7 @@ public static partial class Game
         DamagePlayerHitFrom(player, physical, other, chaos, at, playerStats, types, attacker: 0);
 
     static int DamagePlayerHitFrom(Player player, int physical, int other, int chaos, double at,
-        IReadOnlyDictionary<uint, int> playerStats, GameServer.Core.World.DamagePacket types, uint attacker)
+        IReadOnlyDictionary<uint, int> playerStats, GameServer.Core.World.DamagePacket types, uint attacker, bool enemyHit = false)
     {
         if (player.Immune) return 0;
         // "You cannot be Damaged or Killed": base_cannot_be_damaged (BuffDefinitions 261 shrine_godmode, the Divine
@@ -198,7 +199,8 @@ public static partial class Game
         other = PrimalAegisDamage(player, other, at);
         (physical, other, chaos) = AbsorbTriggeredGuardHit(player, physical, other, chaos, at);
         int total = (int)Math.Min(int.MaxValue, (long)physical + other + chaos);
-        int diverted = MinionsTakeOwnerHitLocked(player, total, at, playerStats);
+        int diverted = enemyHit ? DarkEffigyTakeOwnerHitLocked(player, total, at) : 0;
+        diverted += MinionsTakeOwnerHitLocked(player, total - diverted, at, playerStats);
         diverted += RadiantSentinelTakeOwnerHitLocked(player, total - diverted, at, playerStats);
         if (diverted > 0)
         {
@@ -238,7 +240,7 @@ public static partial class Game
         if (ResourceEffectsCurrent(player, state))
             state.Mana.Hit(at, recoupable,
                 Get(Stat.DamageTakenGoesToManaPct) + Get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct),
-                ManaRecoupSeconds(Get));
+                ManaRecoupSeconds(Get), ManaRecoupRate(Get));
         // Petrified Blood sees the life loss after Ward, Energy Shield and Mana: it protects Life, not the other pools.
         // Vaal Immortal Call's "you cannot die" holds that Life at 1 (wiki); the hit and its effects still land.
         int lifeDamage = VaalImmortalCallHitLife(player,

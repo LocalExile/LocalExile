@@ -18,6 +18,7 @@ public static partial class Game
         public readonly long ItemChanges = itemChanges;
         public readonly (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem)[] Gems = gems;
         public readonly Dictionary<ushort, SupportedGem> Supported = supported;
+        public SocketedHitHex[]? HitHexes;
         // Where the skills come from (PlayerSkillSourcesLocked): made on the first use, kept while the gems are.
         public IReadOnlyList<PlayerSkillSource>? Sources;
         // The final stats (FinalPlayerStats) and those a skill's area and hits start from (AreaPlayerStats), made on the
@@ -51,7 +52,11 @@ public static partial class Game
         // The same gems with the stats of a later step (a build that found its skills unchanged).
         public ActiveSkillSet WithValues(IReadOnlyDictionary<uint, int> next)
         {
-            var later = new ActiveSkillSet(next, Items, ItemChanges, Gems, Supported, null) { Sources = Sources };
+            var later = new ActiveSkillSet(next, Items, ItemChanges, Gems, Supported, null)
+            {
+                Sources = Sources,
+                HitHexes = HitHexes,
+            };
             foreach (var (gem, variation) in ArtVariations) later.ArtVariations[gem] = variation;
             // The skills' graphs go on: each one runs again only for the player stats it read that changed (Changed).
             foreach (var (skill, graph) in Graphs) later.Graphs[skill] = graph;
@@ -74,9 +79,10 @@ public static partial class Game
         public readonly SupportedGem Supported;
         public readonly bool Channelled;
         readonly SkillCostScope costScope;
+        readonly bool costsMaximumMana, costsMaximumLife;
         double costMore = double.NaN;
         bool? shockedForPayment;
-        (int Support, uint Maximum) manaCostPool = (-1, 0);
+        (int ManaSupport, uint MaximumMana, uint MaximumLife) resourceCostPools = (-1, 0, 0);
         IReadOnlyDictionary<uint, int> costStats;
         object? mapMods;
         IReadOnlyDictionary<uint, int> player = new Dictionary<uint, int>(), areaPlayer = new Dictionary<uint, int>();
@@ -89,6 +95,8 @@ public static partial class Game
         {
             (this.owner, Supported, Channelled) = (owner, supported, channelled);
             costStats = supported.Stats;
+            costsMaximumMana = costStats.GetValueOrDefault(Stat.BaseManaCostPct) > 0;
+            costsMaximumLife = costStats.GetValueOrDefault(Stat.BaseLifeCostPct) > 0;
             int Tracked(IReadOnlyDictionary<uint, int> from, uint key)
             {
                 StatGraph.ReadInput((int)key);
@@ -129,12 +137,13 @@ public static partial class Game
             // The last character frame can predate an ailment change in this use's admission frame.
             bool? shocked = LightningCostShock(owner, costScope, playerStats, Supported.Stats);
             if (shocked != shockedForPayment) { shockedForPayment = shocked; graph.MarkRule(merge); }
-            var nextPool = (Support: ManaCostPool(owner, Supported),
-                Maximum: Supported.Stats.GetValueOrDefault(Stat.BaseManaCostPct) > 0 ? owner.Pools.Mana : 0u);
-            if (manaCostPool != nextPool)
+            var nextPools = (ManaSupport: ManaCostPool(owner, Supported),
+                MaximumMana: costsMaximumMana ? owner.Pools.Mana : 0u,
+                MaximumLife: costsMaximumLife ? owner.Pools.Life : 0u);
+            if (resourceCostPools != nextPools)
             {
-                manaCostPool = nextPool;
-                costStats = WithManaPoolCost(owner, Supported, Supported.Stats, nextPool.Support);
+                resourceCostPools = nextPools;
+                costStats = WithResourcePoolCosts(owner, Supported, Supported.Stats, nextPools.ManaSupport);
                 graph.MarkRule(merge);
                 graph.MarkRule(area);
                 graph.MarkRule(timing);

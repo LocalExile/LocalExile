@@ -43,6 +43,19 @@ public static class VillageTownService
     public static void TrackPlayer(Player player) => OnlinePlayers[player] = 0;
     public static void UntrackPlayer(Player player) => OnlinePlayers.TryRemove(player, out _);
 
+    /// <summary>Returns all tracked online players currently belonging to <paramref name="scope"/>.</summary>
+    public static IReadOnlyList<Player> OnlinePlayersInScope(TownScope scope)
+    {
+        List<Player>? result = null;
+        foreach (var player in OnlinePlayers.Keys)
+        {
+            if (player.Closed || player.LeavingArea) continue;
+            if (ScopeOf(player) != scope) continue;
+            (result ??= []).Add(player);
+        }
+        return result ?? (IReadOnlyList<Player>)[];
+    }
+
     public static TownScope ScopeOf(Player player)
     {
         var (account, league) = VillageStore.ScopeOf(player);
@@ -69,6 +82,15 @@ public static class VillageTownService
         if (snapshot is not null)
         {
             var loaded = VillageTownState.FromStoreSnapshot(snapshot);
+            if (loaded.PendingGoldTransfer is { } pending && Saves.IsOpen && Program.Items.All.Count > 0)
+            {
+                try
+                {
+                    var stash = AccountStash.For(pending.StashKey, Program.Items);
+                    VillageGoldLedger.ReconcilePendingLocked(loaded, stash, db);
+                }
+                catch (Exception ex) { Console.WriteLine($"[settlers] pending gold transfer recovery deferred: {ex.Message}"); }
+            }
             if (loaded.Recruits.Count == 0)
             {
                 VillageWorkersAndEconomy.PopulateRecruitsLocked(loaded, isSuper: false, SettlersModule.Settings, Random.Shared);
@@ -127,9 +149,12 @@ public static class VillageTownService
 
     /// <summary>Persists <paramref name="state"/> atomically to SQLite. Caller must hold <see cref="VillageTownState.Gate"/>.</summary>
     public static void SaveLocked(VillageTownState state, SaveDatabase? db = null)
+        => SaveLocked(state, db ?? Saves.Db, changesOnly: false);
+
+    internal static void SaveLocked(VillageTownState state, SaveDatabase db, bool changesOnly)
     {
         var snap = state.ToStoreSnapshot();
-        if (db is null) VillageStore.Save(snap);
+        if (changesOnly) VillageStore.SaveChanges(db, snap);
         else VillageStore.Save(db, snap);
         state.Dirty = false;
         state.LastSavedUtc = ClockUtcSeconds();
@@ -204,7 +229,8 @@ public static class VillageTownService
             }
 
             double nextDepleteDt = EarliestInputDepletionSecondsLocked(state, settings);
-            double stepDt = Math.Min(maxAffordableDt, nextDepleteDt);
+            double nextShipArrivalDt = EarliestShipArrivalSecondsLocked(state);
+            double stepDt = Math.Min(maxAffordableDt, Math.Min(nextDepleteDt, nextShipArrivalDt));
             if (stepDt <= 1e-6)
             {
                 if (treasuryRunsOut)
@@ -238,6 +264,10 @@ public static class VillageTownService
 
             if (VillageWorkersAndEconomy.SimulateProductionLocked(state, stepDt, settings))
                 changed = true;
+            if (AdvanceSailingShipsLocked(state, stepDt))
+                changed = true;
+            if (AccumulateFundedOperationSecondsLocked(state, stepDt))
+                changed = true;
 
             totalProductiveSeconds += stepDt;
             remainingDt -= stepDt;
@@ -246,7 +276,7 @@ public static class VillageTownService
                 break;
         }
 
-        // Notify sibling operations (shipping, mapping, disenchanting) on the same authoritative clock & cutoff.
+        // Notify external simulation callbacks on the same authoritative clock & cutoff.
         if (OnSimulateTick is { } tickHandlers)
         {
             foreach (Func<VillageTownState, double, long, bool> handler in Delegate.EnumerateInvocationList(tickHandlers))
@@ -261,6 +291,83 @@ public static class VillageTownService
         }
 
         return changed;
+    }
+
+    /// <summary>
+    /// Advances sailing ships by <paramref name="fundedSeconds"/> (bounded by treasury gold / wage burn),
+    /// updating <see cref="TownShip.ElapsedSeconds"/> and <c>0x1424c7c10</c> progress units (<c>TimerElapsed</c>/<c>TimerTotal</c>).
+    /// Caller must hold <see cref="VillageTownState.Gate"/>.
+    /// </summary>
+    public static bool AdvanceSailingShipsLocked(VillageTownState state, double fundedSeconds)
+    {
+        if (fundedSeconds <= 0.0) return false;
+        bool changed = false;
+        for (int i = 0; i < state.Ships.Length; i++)
+        {
+            var s = state.Ships[i];
+            if (!s.IsAtSea) continue;
+            double totalSec = s.TotalVoyageSeconds;
+            uint target = Operations.VillageShippingService.ComputeTravelTime(s.PortRow, 0, 1.0).ProgressTarget;
+            double nextElapsed = Math.Min(totalSec, s.ElapsedSeconds + fundedSeconds);
+            uint elapsedProg = (uint)Math.Clamp((long)Math.Round(target * (nextElapsed / totalSec)), 0, target);
+            if (nextElapsed >= totalSec - 1e-6)
+            {
+                nextElapsed = totalSec;
+                elapsedProg = target;
+            }
+            if (Math.Abs(nextElapsed - s.ElapsedSeconds) > 1e-9 || s.TimerElapsed != elapsedProg || s.TimerTotal != target)
+            {
+                s.ElapsedSeconds = nextElapsed;
+                s.TimerTotal = target;
+                s.TimerElapsed = elapsedProg;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    static bool AccumulateFundedOperationSecondsLocked(VillageTownState state, double fundedSeconds)
+    {
+        if (fundedSeconds <= 0.0) return false;
+        bool changed = false;
+        for (int i = 0; i < state.MapDevices.Length; i++)
+        {
+            var d = state.MapDevices[i];
+            if (!d.IsRunning) continue;
+            d.PendingFundedSeconds += fundedSeconds;
+            changed = true;
+        }
+        if ((state.DisenchantQueue.Count > 0 || state.DisenchantTotal > 0) && HasActiveDisenchanterLocked(state))
+        {
+            state.PendingDisenchantSeconds += fundedSeconds;
+            changed = true;
+        }
+        return changed;
+    }
+
+    static double EarliestShipArrivalSecondsLocked(VillageTownState state)
+    {
+        double earliest = double.PositiveInfinity;
+        for (int i = 0; i < state.Ships.Length; i++)
+        {
+            var s = state.Ships[i];
+            if (!s.IsAtSea) continue;
+            double rem = s.TotalVoyageSeconds - s.ElapsedSeconds;
+            if (rem <= 1e-6) return 0.001;
+            if (rem < earliest) earliest = rem;
+        }
+        return earliest;
+    }
+
+    static bool HasActiveDisenchanterLocked(VillageTownState state)
+    {
+        for (int i = 0; i < state.Workers.Count; i++)
+        {
+            var w = state.Workers[i];
+            if (w.Status == 0 && w.AssignedJobRow == VillageData.JobDisenchanting)
+                return true;
+        }
+        return false;
     }
 
     static double EarliestInputDepletionSecondsLocked(VillageTownState state, SettlersSettings settings)
@@ -363,13 +470,20 @@ public static class VillageTownService
         return updated;
     }
 
-    /// <summary>Atomically spends <paramref name="amount"/> gold from the player's account gold (sending S→C <c>0x02aa</c>).</summary>
+    /// <summary>Atomically spends <paramref name="amount"/> gold from the player's account gold (flushing pinned stash gold
+    /// to SQLite in the same transaction and sending S→C <c>0x02aa</c>).</summary>
     public static async Task<bool> TrySpendGoldAsync(Player player, uint amount, string reason)
     {
         if (amount == 0) return true;
         var stash = G.PersonalStashOf(player);
-        if (stash.TrySpendGold(amount) is not uint after) return false;
-        await Program.Send(player, InstanceEntities.Gold(after), $"0x02aa {reason} (-{amount}g, now {after}g)");
+        uint? after = Saves.Atomically(() =>
+        {
+            if (stash.TrySpendGold(amount) is not uint left) return (uint?)null;
+            Saves.FlushSession(Program.CharacterName(player), player.Character.Account, player.Character.League);
+            return left;
+        });
+        if (after is not uint remaining) return false;
+        await Program.Send(player, InstanceEntities.Gold(remaining), $"0x02aa {reason} (-{amount}g, now {remaining}g)");
         return true;
     }
 

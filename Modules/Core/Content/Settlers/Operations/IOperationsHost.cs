@@ -26,6 +26,21 @@ public interface IOperationsHost
 {
     SettlersSettings Settings { get; }
 
+    /// <summary>Authoritative UTC timestamp in seconds (respects <c>VillageTownService.ClockUtcSeconds</c> when bridged).</summary>
+    long ClockUtcSeconds => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+    /// <summary>True when backed by <c>VillageTownService</c>'s single-clock wage/offline simulation; false for standalone hosts.</summary>
+    bool UsesAuthoritativeClock => false;
+
+    /// <summary>Advances the authoritative town clock up to <see cref="ClockUtcSeconds"/> (no-op for standalone hosts).</summary>
+    void SimulateToNow(string account, string league) { }
+
+    /// <summary>Drains funded simulation seconds banked for map device <paramref name="deviceIndex"/> by the authoritative town clock.</summary>
+    double ConsumePendingMapSeconds(string account, string league, int deviceIndex) => 0.0;
+
+    /// <summary>Drains funded simulation seconds banked for disenchanting by the authoritative town clock.</summary>
+    double ConsumePendingDisenchantSeconds(string account, string league) => 0.0;
+
     /// <summary>Fast in-memory check whether this town has any active sailing ship, running map device, or active disenchant queue.</summary>
     bool HasActiveWork(string account, string league);
 
@@ -42,6 +57,30 @@ public interface IOperationsHost
         string league,
         Func<VillageStore.TownSnapshot, (VillageStore.TownSnapshot? Next, T Result)> mutate,
         bool persistNow = true);
+
+    /// <summary>
+    /// Runs a reward transfer or craft under the town lock and in the same save transaction as the player's items.
+    /// </summary>
+    void WithTownTransaction(string account, string league, Action work) =>
+        MutateSnapshot<int>(account, league, before =>
+        {
+            Saves.Atomically(() =>
+            {
+                Saves.Db.OnRollback(() => MutateSnapshot(account, league, _ => (before, 0), persistNow: false));
+                work();
+            });
+            return (null, 0);
+        }, persistNow: false);
+
+    /// <summary>Updates only this town's reward rows together with any inventory changes made by the callback.
+    /// Returning null leaves the town unchanged.</summary>
+    void MutateRewardItems(string account, string league,
+        Func<IReadOnlyList<VillageStore.RewardItemRow>, List<VillageStore.RewardItemRow>?> change) =>
+        WithTownTransaction(account, league, () => MutateSnapshot(account, league, snap =>
+        {
+            var rows = change(snap.RewardItems);
+            return (rows is null ? null : snap with { RewardItems = rows }, 0);
+        }));
 
     /// <summary>Flushes any deferred in-memory progress to SQLite (called on player leave / shutdown).</summary>
     void FlushIfDirty(string account, string league);
@@ -61,6 +100,13 @@ public interface IOperationsHost
     /// <summary>Tries to spend gold from the player's account gold (or treasury fallback) and syncs <c>S→C 0x02aa</c>.</summary>
     Task<bool> TrySpendPlayerOrTreasuryGoldAsync(Player player, uint amount, string reason);
 
+    /// <summary>
+    /// Spends <paramref name="amount"/> gold from the player's <see cref="AccountStash"/> (flushing pinned stash gold)
+    /// or Kingsmarch treasury inside an already-open <see cref="WithTownTransaction"/>.
+    /// Sets <paramref name="playerGoldAfter"/> when deducted from the player's stash (null when deducted from treasury).
+    /// </summary>
+    bool TrySpendPlayerOrTreasuryGoldInTransaction(Player player, uint amount, out uint? playerGoldAfter);
+
     /// <summary>Workers currently assigned to a specific <c>VillageJobs</c> row (17=Disenchanting, 18..20=Mapping, 21..23=Shipping).</summary>
     IReadOnlyList<OperationsWorkerView> GetWorkersForJob(string account, string league, byte villageJobRow);
 
@@ -78,6 +124,21 @@ public interface IOperationsHost
 
     /// <summary>Opens an Abandoned Port portal to Sasan, the Bandit Lord to rescue kidnapped mappers.</summary>
     Task<bool> OpenBanditBossPortalAsync(Player player, int deviceIndex);
+
+    /// <summary>Returns the current account+league shared items for row 87 (<c>KalguurDisenchanting</c>) or 88 (<c>KalguurMapping</c>).</summary>
+    IReadOnlyList<InventoryItem> GetSharedInventoryItems(string account, string league, byte row, ItemCatalog catalog);
+
+    /// <summary>Fast check whether account+league shared row 87 or 88 currently holds any items.</summary>
+    bool HasSharedInventoryItems(string account, string league, byte row);
+
+    /// <summary>Atomically mutates account+league shared row 87 or 88 under the town lock.</summary>
+    T MutateSharedInventory<T>(
+        string account,
+        string league,
+        byte row,
+        ItemCatalog catalog,
+        Func<List<InventoryItem>, Func<uint>, (bool Changed, T Result)> mutate,
+        bool persistNow = true);
 }
 
 /// <summary>
@@ -155,6 +216,33 @@ public sealed class StandaloneOperationsHost : IOperationsHost
             }
             return result;
         }
+    }
+
+    public void WithTownTransaction(string account, string league, Action work)
+    {
+        var entry = EntryFor(account, league);
+        lock (entry.Gate)
+        {
+            Saves.Atomically(() =>
+            {
+                var before = (entry.Snapshot, entry.Loaded, entry.Dirty, entry.ActiveWork);
+                Saves.Db.OnRollback(() => (entry.Snapshot, entry.Loaded, entry.Dirty, entry.ActiveWork) = before);
+                work();
+            });
+        }
+    }
+
+    public void MutateRewardItems(string account, string league,
+        Func<IReadOnlyList<VillageStore.RewardItemRow>, List<VillageStore.RewardItemRow>?> change)
+    {
+        var entry = EntryFor(account, league);
+        WithTownTransaction(account, league, () =>
+        {
+            var current = EnsureLoadedLocked(entry, account, league);
+            if (change(current.RewardItems) is not { } next) return;
+            VillageStore.SaveRewardItems(Saves.Db, current.Town.Account, current.Town.League, next);
+            entry.Snapshot = current with { RewardItems = next };
+        });
     }
 
     public void FlushIfDirty(string account, string league)
@@ -278,13 +366,15 @@ public sealed class StandaloneOperationsHost : IOperationsHost
         return snap is null ? 0u : (uint)Math.Clamp(snap.Town.TreasuryGold, 0, uint.MaxValue);
     }
 
-    public async Task<bool> TrySpendPlayerOrTreasuryGoldAsync(Player player, uint amount, string reason)
+    public bool TrySpendPlayerOrTreasuryGoldInTransaction(Player player, uint amount, out uint? playerGoldAfter)
     {
+        playerGoldAfter = null;
         if (amount == 0) return true;
         var stash = PersonalStashOf(player);
         if (stash.TrySpendGold(amount) is uint left)
         {
-            await Send(player, InstanceEntities.Gold(left), $"0x02aa gold: {left} ({reason}, -{amount})");
+            playerGoldAfter = left;
+            if (Saves.IsOpen) Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
             return true;
         }
         var (account, league) = VillageStore.ScopeOf(player);
@@ -293,6 +383,19 @@ public sealed class StandaloneOperationsHost : IOperationsHost
             if (snap.Town.TreasuryGold < amount) return (null, false);
             return (snap with { Town = snap.Town with { TreasuryGold = snap.Town.TreasuryGold - amount } }, true);
         }, persistNow: true);
+    }
+
+    public async Task<bool> TrySpendPlayerOrTreasuryGoldAsync(Player player, uint amount, string reason)
+    {
+        if (amount == 0) return true;
+        var (account, league) = VillageStore.ScopeOf(player);
+        uint? leftAfter = null;
+        bool ok = false;
+        WithTownTransaction(account, league, () => ok = TrySpendPlayerOrTreasuryGoldInTransaction(player, amount, out leftAfter));
+        if (!ok) return false;
+        if (leftAfter is uint left)
+            await Send(player, InstanceEntities.Gold(left), $"0x02aa gold: {left} ({reason}, -{amount})");
+        return true;
     }
 
     public IReadOnlyList<OperationsWorkerView> GetWorkersForJob(string account, string league, byte villageJobRow)
@@ -428,6 +531,49 @@ public sealed class StandaloneOperationsHost : IOperationsHost
         return false;
     }
 
+    public IReadOnlyList<InventoryItem> GetSharedInventoryItems(string account, string league, byte row, ItemCatalog catalog)
+    {
+        if (!VillageSharedInventories.IsSharedRow(row)) return [];
+        var snap = ReadSnapshot(account, league);
+        if (snap is null) return [];
+        var (_, dis, map) = VillageSharedInventories.ReadFromStateJson(snap.Town.StateJson);
+        return VillageSharedInventories.DeserializeList(row == VillageSharedInventories.DisenchantRow ? dis : map, catalog);
+    }
+
+    public bool HasSharedInventoryItems(string account, string league, byte row)
+    {
+        if (!VillageSharedInventories.IsSharedRow(row)) return false;
+        var snap = ReadSnapshot(account, league);
+        if (snap is null) return false;
+        var (_, dis, map) = VillageSharedInventories.ReadFromStateJson(snap.Town.StateJson);
+        return (row == VillageSharedInventories.DisenchantRow ? dis : map).Count > 0;
+    }
+
+    public T MutateSharedInventory<T>(
+        string account,
+        string league,
+        byte row,
+        ItemCatalog catalog,
+        Func<List<InventoryItem>, Func<uint>, (bool Changed, T Result)> mutate,
+        bool persistNow = true)
+    {
+        return MutateSnapshot(account, league, snap =>
+        {
+            var (nextId, dis, map) = VillageSharedInventories.ReadFromStateJson(snap.Town.StateJson);
+            var targetSaved = row == VillageSharedInventories.DisenchantRow ? dis : map;
+            var items = VillageSharedInventories.DeserializeList(targetSaved, catalog);
+            var (changed, result) = mutate(items, () => nextId++);
+            if (!changed) return (null, result);
+
+            var serialized = VillageSharedInventories.SerializeList(items, catalog.Mods);
+            if (row == VillageSharedInventories.DisenchantRow) dis = serialized;
+            else map = serialized;
+
+            string nextJson = VillageSharedInventories.WriteIntoStateJson(snap.Town.StateJson, nextId, dis, map);
+            return (snap with { Town = snap.Town with { StateJson = nextJson } }, result);
+        }, persistNow);
+    }
+
     /// <summary>
     /// Parses worker skills from <c>village_workers.skills_json</c>, supporting <c>town-idle</c>'s exact
     /// <c>{"firstWord":..,"lastWord":..,"skills":[{"j":..,"r":..}]}</c> schema as well as array and flat-object forms.
@@ -542,8 +688,20 @@ public static class OperationsSubsystem
         GameEvents.Packet(InstanceVillage.RecombinatorQuickMoveId).Add(id, Recombinator.HandleQuickMoveAsync);
         GameEvents.Packet(InstanceVillage.RecombinateId).Add(id, Recombinator.HandleRecombinateAsync);
 
-        // Inventory placement validation, pickup lock, and post-change notifications.
-        GameEvents.InventoryPick.Add(id, GuardInventoryPickAsync);
+        // Account+league shared rows 87 (KalguurDisenchanting) & 88 (KalguurMapping):
+        // migrate any legacy per-character items before 0x00c0 AddInventory, then populate via 0x00bf on enter.
+        GameEvents.InventorySlot.Add(id, (player, slot) =>
+        {
+            if (VillageSharedInventories.IsSharedRow(slot.Row))
+                VillageSharedInventories.EnsureMigrated(player, Host);
+            return null;
+        });
+        GameEvents.EnterMessages.Add(id, player => VillageSharedInventories.BuildEnterSyncMessages(player, Host));
+
+        // Inventory placement validation, shared row 87/88 pickup/place/swap interception, and post-change notifications.
+        GameEvents.InventoryPick.Add(id, HandleInventoryPickAsync);
+        GameEvents.InventoryPlace.Add(id, HandleInventoryPlaceAsync);
+        GameEvents.InventoryItemAction.Add(id, HandleInventoryItemActionAsync);
         GameEvents.InventoryRefusal.Add(id, ValidateInventoryRefusal);
         GameEvents.InventoryPlacementRefusal.Add(id, ValidateInventoryPlacementRefusal);
         GameEvents.InventoryChanged.Add(id, OnInventoryChangedAsync);
@@ -571,7 +729,8 @@ public static class OperationsSubsystem
                 accum = 0;
 
                 var (account, league) = VillageStore.ScopeOf(player);
-                bool hasDisenchantItems = ItemsOf(player).Items(PlayerInventories.KalguurDisenchanting).Count > 0;
+                bool hasDisenchantItems = Host.HasSharedInventoryItems(account, league, PlayerInventories.KalguurDisenchanting)
+                    || ItemsOf(player).Items(PlayerInventories.KalguurDisenchanting).Count > 0;
                 if (!Host.HasActiveWork(account, league) && !hasDisenchantItems)
                     return;
 
@@ -613,14 +772,14 @@ public static class OperationsSubsystem
         };
     }
 
-    static Task<bool> GuardInventoryPickAsync(Player player, InstanceItems.PickUpItem pick)
-    {
-        if (PlayerInventories.Row(pick.InventoryId) != PlayerInventories.KalguurMapping)
-            return Task.FromResult(false);
-        var item = ItemsOf(player).Items(PlayerInventories.KalguurMapping).FirstOrDefault(i => i.Id == pick.ItemId);
-        if (item is null) return Task.FromResult(false);
-        return Task.FromResult(Mapping.IsSlotLocked(player, item.Y, item.X));
-    }
+    static Task<bool> HandleInventoryPickAsync(Player player, InstanceItems.PickUpItem pick) =>
+        VillageSharedInventories.HandlePickUpAsync(player, pick, Host, Mapping, Disenchanting);
+
+    static Task<bool> HandleInventoryPlaceAsync(Player player, InstanceItems.PlaceItem place) =>
+        VillageSharedInventories.HandlePlaceAsync(player, place, Host, Mapping, Disenchanting);
+
+    static Task<bool> HandleInventoryItemActionAsync(Player player, InstanceItems.ItemAction action) =>
+        VillageSharedInventories.HandleItemActionAsync(player, action, Host, Mapping, Disenchanting);
 
     static string? ValidateInventoryRefusal(Player player, byte row, Item item) => row switch
     {
@@ -650,16 +809,26 @@ public static class OperationsSubsystem
 
     static async Task OnPlayerEnteredAsync(Player player)
     {
+        VillageSharedInventories.EnsureMigrated(player, Host);
+
+        // Flush any funded offline catch-up / arrived ships / map runs / disenchants on area enter.
+        await TickOperationsAsync(player, 0.0);
+
         // Only perform village wire syncs in areas where VillageRules (0x9b) is relevant (Kingsmarch, Karui Shores, Hideouts).
         // VillageTownService.SyncFullAsync already sends ships, quotas, and active map names; only refresh reward notice visibility here.
         if (!IsVillageArea(player)) return;
         await Rewards.SyncRewardVisibilityAsync(player);
     }
 
-    /// <summary>Advances Shipping, Mapping, and Disenchanting by <paramref name="elapsedSeconds"/> (online tick or offline catch-up).</summary>
+    /// <summary>Advances Shipping, Mapping, and Disenchanting on the authoritative funded clock (online tick or offline catch-up).</summary>
     public static async Task TickOperationsAsync(Player player, double elapsedSeconds)
     {
-        if (elapsedSeconds <= 0) return;
+        var (account, league) = VillageStore.ScopeOf(player);
+        if (Host.UsesAuthoritativeClock)
+            Host.SimulateToNow(account, league);
+        else if (elapsedSeconds <= 0)
+            return;
+
         bool changed = false;
         changed |= await Shipping.TickAsync(player, elapsedSeconds);
         changed |= await Mapping.TickAsync(player, elapsedSeconds);

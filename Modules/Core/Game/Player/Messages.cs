@@ -251,7 +251,7 @@ public static partial class Game
                                 walkAction = Interlocked.Increment(ref player.ActionCount);
                                 if (player.Connection.LockstepClient) player.Walk.Order(use.X, use.Y, at);
                                 else arrive = player.Walk.Approach(use.X, use.Y, walkRange, at, tolerance, projectile?.Precision ?? 1).At;
-                                player.ChannelSkill = 0;
+                                SetChannelSkill(player, 0, at);
                             },
                             out var approachTicket, reserve: false, requestedAt: at)) continue;
                         await SendWorldRecord(player, player.Id, InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, use.X, use.Y, use.SkillId, use.Slot, use.Flags),
@@ -330,6 +330,8 @@ public static partial class Game
                 (uint Id, (int X, int Y) At, (int X, int Y) Landing)? flickerTo = null;
                 var moveEffect = cast && gem.Name is not null && chargeBonus == 0 ? SkillsFor(player).EffectId(gem.Effect) : null;
                 bool ambush = moveEffect == AmbushEffect;
+                bool ravenous = moveEffect == RavenousEffect;
+                bool illusoryWarp = moveEffect == IllusoryWarpEffect;
                 AmbushTarget? ambushTarget = null;
                 bool flameDash = IsFlameDashEffect(moveEffect);
                 bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
@@ -373,7 +375,7 @@ public static partial class Game
                         moveLanding = landing;
                         movedByCast = landing != (px, py);
                     }
-                    player.ChannelSkill = cast ? use.SkillId : (ushort)0;
+                    SetChannelSkill(player, cast ? use.SkillId : (ushort)0, actionAt);
                     player.ChannelSkillSequence = use.Slot;
                 }
                 // With no monster in range, Flicker Strike is not used: no cost, cooldown use or charge.
@@ -409,10 +411,16 @@ public static partial class Game
                     if (!TryBeginSkillCooldownUse(player, use.SkillId, gem.Effect,
                         CooldownForSkill(player, use.SkillId),
                         false, StartAction, out cooldownUse, reserve: !ambush, requestedAt: at,
-                        admit: flicker ? FlickerAdmit : ambush ? AmbushAdmit : null))
+                        admit: flicker ? FlickerAdmit : ambush ? AmbushAdmit
+                            : ravenous ? () => FindRavenousCorpseLocked(player, (use.X, use.Y), 0) is not null
+                            : illusoryWarp ? () => IllusoryWarpLanding(player, player.Walk.Position(ProjectileWorldTime(player)),
+                                (use.X, use.Y)) is not null
+                            : null))
                     {
                         if (noFlickerTarget) await FlickerRefused(player, gem.Name);
                         else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
+                        else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
+                        else if (illusoryWarp) await SendPlayerMana(player, "Illusory Warp: skill refused, cost back");
                         continue;
                     }
                 }
@@ -722,12 +730,11 @@ public static partial class Game
                 await UseItemOn(player, InstanceItems.ReadUseItemOn(bytes), Convert.ToHexString(bytes));
             else if (id == InstanceItems.UseItemTypeOnId)
             {
-                // Shift held: the currency stays on the cursor and is named by type; use a stack of it from the inventories,
-                // the main inventory first.
+                // Shift held: empty the most recently added matching stack in the inventory before moving to another.
                 var again = InstanceItems.ReadUseItemTypeOn(bytes);
                 var items = ItemsOf(player);
                 byte[] rows = [PlayerInventories.MainInventory, .. Enumerable.Range(0, InstanceInventories.PlayerDefaults.Length).Select(r => (byte)r)];
-                var stack = rows.Select(r => (Row: r, Item: items.Items(r).FirstOrDefault(i => i.Item.TypeHash == again.TypeHash))).FirstOrDefault(s => s.Item is not null);
+                var stack = rows.Select(r => (Row: r, Item: items.Items(r).LastOrDefault(i => i.Item.TypeHash == again.TypeHash))).FirstOrDefault(s => s.Item is not null);
                 // None in the inventories: the currency was taken from the open stash, so use a stack of it from a stash tab.
                 var stash = StashOf(player);
                 (int Tab, InventoryItem Item)? inStash = null;
@@ -1271,14 +1278,14 @@ public static partial class Game
             }
             else if (PlayerInventories.Row(preferredInventoryId) is byte prefRow
                 && (prefRow == PlayerInventories.MainInventory || (expandedAllowed && prefRow == PlayerInventories.ExpandedInventory))
-                && items.Items(prefRow).FirstOrDefault(i => i.Item.TypeHash == typeHash) is { } prefInvHit)
+                && items.Items(prefRow).LastOrDefault(i => i.Item.TypeHash == typeHash) is { } prefInvHit)
                 return (preferredInventoryId, prefInvHit.Id);
         }
         byte[] rows = expandedAllowed
             ? [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory]
             : [PlayerInventories.MainInventory];
         foreach (byte row in rows)
-            if (items.Items(row).FirstOrDefault(i => i.Item.TypeHash == typeHash) is { } hit)
+            if (items.Items(row).LastOrDefault(i => i.Item.TypeHash == typeHash) is { } hit)
                 return (PlayerInventories.InventoryId(row), hit.Id);
         if (stashAllowed)
             for (int t = 0; t < stash.Count; t++)

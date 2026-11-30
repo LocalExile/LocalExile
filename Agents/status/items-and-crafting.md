@@ -81,7 +81,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Paradoxica's double damage (main hand only), Yoke of Suffering's damage taken per ailment type its wearer inflicted
   (no scorch, brittle or sap), Forbidden Shako's random supports, Death's Oath (Death Aura, walls block it; on-kill
   degeneration), The Sundered Will's chaos aura effect (Blasphemy hexes too) and hexes' no reservation as an aura
-  (Impresence); most uniques' own mechanics are missing.
+  (Impresence), Whispers of Infinity (Mana and Life costs paid as Energy Shield; per-minute costs still Mana), Pearl of
+  Tsoatha's rolled slot supports (Helmet, Gloves, Boots, Passive Tree skills); most uniques' own mechanics are missing.
   Bino's spreads the strongest poison and regenerates nearby players and allied monsters; fresh client checks are pending.
   Every client unique has a definition (from Path of Building, or the PoE wiki for those it lacks) but the maps,
   Impossible Escape, watchstones and the six unique Heist contracts. Docs: [13](../docs/protocol/13-items.md) §2e, §8a.
@@ -93,7 +94,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Socket colours** (3.29; verified live). Docs: [13](../docs/protocol/13-items.md), "Socket colours (3.29)".
 - **Orb of Alchemy.**
   Docs: [13](../docs/protocol/13-items.md), "Orb of Alchemy", [evidence](../docs/re/alchemy-coe.md).
-- **Chaos Orb.** Docs: [13](../docs/protocol/13-items.md), "Chaos Orb", [evidence](../docs/re/chaos-coe.md).
+- **Chaos Orb** (an Originator-influenced map rolls the tier-17 affixes, verified live). Docs:
+  [13](../docs/protocol/13-items.md), "Chaos Orb", [evidence](../docs/re/chaos-coe.md).
 - **Divine Orb** (verified live). Docs: [13](../docs/protocol/13-items.md), "Divine Orb".
 - **Orb of Scouring** (verified live). Docs: [13](../docs/protocol/13-items.md), "Orb of Scouring".
 - **Orb of Transmutation.** Docs: [13](../docs/protocol/13-items.md), "Orb of Transmutation",
@@ -129,6 +131,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
 - **Orb of Binding, the Eldritch Orb of Annulment and the Tainted family** (local rules; the Tainted orbs live 2026-11-14).
   Docs: [13](../docs/protocol/13-items.md), "Ancient Orb, chisels and the Eldritch rerolls".
+- **Orb of Dominance** (live 2026-11-29): on influenced armour one influenced mod leaves and another goes a tier up,
+  the top tier to its Elevated mod, by the client's InfluenceModUpgrades table (`OrbOfDominance` in the Core Game
+  module); refusing corrupted and mirrored items is the general currency rule.
 - **Enkindling Orb.** Docs: [13](../docs/protocol/13-items.md), "Enkindling Orb and Instilling Orb",
   [evidence](../docs/re/enkindling-coe.md).
 - **Instilling Orb.** Docs: [13](../docs/protocol/13-items.md), "Enkindling Orb and Instilling Orb",

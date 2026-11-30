@@ -34,6 +34,7 @@ public static partial class Game
                 GameEvents.CompanionTick.Add(owner, TickPassiveGrantedSkills),
                 GameEvents.PlayerStatSources.Add(owner, WithPassiveGrantedSkillStats),
                 GameEvents.OutgoingDamage.Add(owner, UnboundAvatarOutgoingDamage),
+                GameEvents.OutgoingDamage.Add(owner, RavenousOutgoingDamage),
                 GameEvents.PlayerEntered.Add(owner, OnPassiveSkillsPlayerEntered),
                 GameEvents.PlayerStatsChanged.Add(owner, OnPassiveSkillsPlayerStatsChanged),
                 GameEvents.PlayerLeaving.Add(owner, OnPassiveSkillsPlayerLeaving),
@@ -46,20 +47,21 @@ public static partial class Game
     static bool? HandlePassiveGrantedSkillCastAt(Player player, string? effectId, ushort skillId,
         (int X, int Y) to, Func<bool> current) =>
         HandleCastBarkskin(player, effectId, skillId, to, current)
-        ?? HandleCastAilmentBearer(player, effectId, skillId, to, current);
+        ?? HandleCastAilmentBearer(player, effectId, skillId);
 
     public static Dictionary<uint, int> WithPassiveGrantedSkillStats(Player player, Dictionary<uint, int> stats)
     {
         stats = WithTriggerbotsStats(player, stats);
         stats = WithBarkskinStats(player, stats);
         stats = WithUnboundAvatarStats(player, stats);
-        return stats;
+        return WithRavenousStats(player, stats);
     }
 
     static bool NeedsPassiveGrantedSkillLockTick(Player player) =>
         HasPrimalAegisTickWork(player)
         || LivingSentinelOfRadiance(player) is not null
         || SentinelBurningFields.TryGetValue(player, out _)
+        || DarkEffigies.TryGetValue(player, out _)
         || (BarkskinStates.TryGetValue(player, out var bark) && (bark.Active || bark.PresentedActive))
         || (UnboundAvatarStates.TryGetValue(player, out var unbound)
             && (unbound.HasGrant || unbound.UnboundActive || unbound.Charges > 0
@@ -69,6 +71,7 @@ public static partial class Game
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
         bool statsChanged = false;
+        bool unboundChanged = false;
         if (NeedsPassiveGrantedSkillLockTick(player))
         {
             using (ProjectileMutation(player, advance: false))
@@ -76,15 +79,19 @@ public static partial class Game
                 if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
                 TickPrimalAegisLocked(player, now);
                 TickSentinelBurningAuraLocked(player, now);
+                TickDarkEffigyLocked(player, now);
                 statsChanged |= TickBarkskinLocked(player, now);
-                statsChanged |= TickUnboundAvatarLocked(player, now);
+                unboundChanged = TickUnboundAvatarLocked(player, now);
             }
         }
         await TickTriggerbots(player, now);
         await TickBoneFeeders(player, now);
         await TickTawhoasChosen(player, now);
-        if (statsChanged && !player.Closed && !player.LeavingArea)
+        if ((statsChanged || unboundChanged) && !player.Closed && !player.LeavingArea)
+        {
             await SendCharacterStats(player, PlayerStatChange.Sources);
+            if (unboundChanged) await SendNativeCooldownRefresh(player);
+        }
     }
 
     static async Task OnPassiveSkillsPlayerEntered(Player player)
@@ -98,6 +105,8 @@ public static partial class Game
     static async Task OnPassiveSkillsPlayerStatsChanged(Player player)
     {
         if (player.Closed || player.LeavingArea) return;
+        if (RavenousBuffOf.TryGetValue(player, out _))
+            using (ProjectileMutation(player, advance: false)) ReconcileRavenousLocked(player);
         double now = AreaTime(player);
         TickPrimalAegisLocked(player, now);
         await TickTriggerbots(player, now);
@@ -116,6 +125,8 @@ public static partial class Game
         ClearSentinelBurningAuraLocked(player);
         ClearTriggerbots(player);
         ClearBoneFeeders(player);
+        ClearDarkEffigyForLeaving(player);
+        ClearRavenousLocked(player);
         ClearWardenAscendancySkills(player);
         ClearTawhoasChosen(player);
     }
@@ -289,7 +300,8 @@ public static partial class Game
                 || CurseCatalog.All.ContainsKey(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))),
             .. catalog.For(player.Character.DescendancyNodes)
-                .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect or PenanceMarkEffect or PacifyEffect
+                .Where(g => g.EffectId is MistyReflectionEffect or WardShatterEffect or MadnessEffect or PenanceMarkEffect
+                    or PacifyEffect or DarkEffigyEffect or AfflictionEffect or RavenousEffect or BrineTorrentEffect
                     || IsPassiveSpectralCompanion(g.EffectId))];
     }
 
@@ -391,12 +403,22 @@ public static partial class Game
 
     // A granted skill resolved like a gem: its own stats at the granted level and the aura markers SupportedSkillAt
     // adds. No EffectiveGemLevel or GemQualityBonus: those raise gems.
-    static SupportedGem GrantedSupportedSkill(Player player, PassiveGrantedSkills.Grant grant)
+    static SupportedGem GrantedSupportedSkill(Player player, PassiveGrantedSkills.Grant grant, ushort skillId,
+        IReadOnlyList<(byte Row, InventoryItem Item)> equipment, IReadOnlySet<uint>? inactive)
     {
         var own = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(kv => kv.Item1, kv => kv.Item2);
-        if (SkillsFor(player).IsAura(grant.Effect)) own[OwnAuraRestriction.BaseAura] = 1;
+        // Pearl of Tsoatha's "Skills granted by your Passive Tree are Supported by ..." rolls.
+        IReadOnlyList<GemSupports.Applied> supports = [];
+        var candidates = PearlSupports(player, skillId, PearlPassiveTree, equipment, inactive);
+        if (candidates.Count > 0)
+        {
+            supports = ResolveEquippedSupports(player, grant.Effect, grant.Level, [.. candidates], equipment, inactive, sourceIsGem: false);
+            ApplySupportStats(player, own, supports);
+            AddIntensityBaseStats(player, own);
+        }
+        if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row))) own[OwnAuraRestriction.BaseAura] = 1;
         own[OwnAuraRestriction.Aura] = OwnAuraRestriction.IsAura(own) ? 1 : 0;
-        return new(grant.Effect, grant.Level, 0, [], own, Granted: true);
+        return new(grant.Effect, grant.Level, 0, supports, own, Granted: true);
     }
 
     sealed class FootstepTimer { public bool Has, Running; public double Last = double.NaN; }

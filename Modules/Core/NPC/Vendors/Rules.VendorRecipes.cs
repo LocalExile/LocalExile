@@ -8,6 +8,9 @@ sealed partial class VendorRecipes
 {
     readonly ItemCatalog _catalog;
     readonly ItemRolls _rolls;
+    readonly UniqueCatalog _uniques;
+    readonly ItemDrops _scarabDrops;
+    readonly HashSet<int> _scarabRows;
     readonly Dictionary<ushort, int[]> _sellTypes = [];
     readonly Dictionary<ushort, string> _sellFamilies = [];
     // Sell types >= 9 (other than 34) that no table settles: the item sells without a special reward, and each such
@@ -15,14 +18,20 @@ sealed partial class VendorRecipes
     readonly HashSet<int> _loggedUnpricedTypes = [];
     readonly Dictionary<uint, int> _upgradeCosts = [];
     readonly Dictionary<uint, uint> _upgrades = [];
+    readonly HashSet<uint> _genericMapUpgrades = [];
     readonly List<ItemCatalog.BaseType> _types;
     readonly Dictionary<string, ItemCatalog.BaseType> _byId;
     readonly Dictionary<string, ItemCatalog.BaseType> _byName;
 
-    public VendorRecipes(ItemCatalog catalog, string folder = "data")
+    public VendorRecipes(ItemCatalog catalog, string folder = "data") : this(catalog, folder, null, null) { }
+
+    internal VendorRecipes(ItemCatalog catalog, string folder, UniqueCatalog? uniques, ItemDrops? scarabDrops)
     {
         _catalog = catalog;
         _rolls = new(catalog, folder);
+        _uniques = uniques ?? new UniqueCatalog(catalog, folder);
+        _scarabDrops = scarabDrops ?? new ItemDrops(catalog, _rolls, folder, uniques: _uniques);
+        _scarabRows = Read("Scarabs").SelectMany(r => r.Ints("Items")).ToHashSet();
         _types = [];
         _byId = new(StringComparer.Ordinal);
         _byName = new(StringComparer.Ordinal);
@@ -64,6 +73,15 @@ sealed partial class VendorRecipes
                 && catalog.Row(map.Int("BaseItemTypesKey")) is { Supported: true } from
                 && catalog.Row(next) is { Supported: true } to)
                 _upgrades.TryAdd(from.Hash, to.Hash);
+        var atlas = new AtlasCatalog(catalog, folder);
+        for (int tier = 1; tier < 16; tier++)
+            if (atlas.KeyOfTier(tier) is uint from && !atlas.IsSpecialKey(from)
+                && atlas.KeyOfTier(tier + 1) is uint to && !atlas.IsSpecialKey(to)
+                && catalog.ByHash(from) is { Supported: true } && catalog.ByHash(to) is { Supported: true })
+            {
+                _upgrades.TryAdd(from, to);
+                _genericMapUpgrades.Add(from);
+            }
         string[] oils = ["Clear", "Sepia", "Amber", "Verdant", "Teal", "Azure", "Indigo", "Violet", "Crimson", "Black", "Opalescent", "Silver", "Golden"];
         foreach (var (a, b) in oils.Zip(oils.Skip(1)))
             if (Exact(a + " Oil") is { } from && Exact(b + " Oil") is { } to) _upgrades.TryAdd(from.Hash, to.Hash);
@@ -73,6 +91,46 @@ sealed partial class VendorRecipes
             { _upgrades[from.Hash] = to.Hash; _upgradeCosts[from.Hash] = 5; }
 
         IReadOnlyList<ClientRow> Read(string name) => ClientTables.TableOrNull(name) ?? (IReadOnlyList<ClientRow>)[];
+    }
+
+    void ScarabRecipes(List<Ingredient> pool, List<Item> rewards, List<string> recipes, Random rng)
+    {
+        var entries = pool.Where(i => i.Left > 0 && _scarabRows.Contains(i.Type.Row)).ToArray();
+        int count = entries.Sum(i => i.Left) / 3;
+        if (count == 0) return;
+
+        int cursor = 0;
+        bool anyConverted = false;
+        for (int group = 0; group < count; group++)
+        {
+            int remaining = 3;
+            int probe = cursor;
+            var excluded = new DropWeights();
+            var taken = new List<(Ingredient Entry, int Used)>(3);
+            while (remaining > 0)
+            {
+                var entry = entries[probe];
+                int used = Math.Min(remaining, entry.Left);
+                excluded.Items[entry.Type.Id] = 0;
+                taken.Add((entry, used));
+                remaining -= used;
+                if (entry.Left == used) probe++;
+            }
+            if (_scarabDrops.Scarab(rng, level: 0, mods: null, factors: excluded) is not { } scarab)
+                break;
+            foreach (var (entry, used) in taken) entry.Left -= used;
+            cursor = probe;
+            anyConverted = true;
+            rewards.Add(scarab.Item);
+            recipes.Add("three scarabs for a different scarab");
+        }
+        if (!anyConverted) return;
+        foreach (var entry in entries.Skip(cursor))
+        {
+            if (entry.Left == 0) continue;
+            rewards.Add(entry.Item with { StackSize = (ushort)entry.Left });
+            entry.Left = 0;
+        }
     }
 
     ItemCatalog.BaseType? Exact(string idOrName) =>
@@ -172,6 +230,8 @@ sealed partial class VendorRecipes
         Item Fresh(Ingredient item, ItemCatalog.BaseType? type = null, ItemRarity? rarity = null) =>
             _rolls.Roll(ItemCatalog.Create(type ?? item.Type) with { ItemLevel = item.Item.ItemLevel }, rarity ?? item.Item.Rarity, rng);
 
+        RecipeUniques(pool, rewards, rng, Has, Spend, Use);
+
         // Gem transformations must run before currency downgrades or quality recipes.
         foreach (var gem in pool.Where(i => i.Type.Components.Contains("SkillGem")))
         {
@@ -261,7 +321,8 @@ sealed partial class VendorRecipes
                 var mods = source.Item.Mods.Where(m => m.Section == ModSection.Explicit)
                     .Select(m => _catalog.Mods.ByHash(m.Hash)?.Roll(m.Section, rng) ?? m).ToList();
                 mods.InsertRange(0, ItemCatalog.Create(source.Type).Mods);
-                rewards.Add(source.Item with { Mods = mods, Quality = 0, Sockets = [], Links = null, Identified = false, Price = [] });
+                var rerolled = source.Item with { Mods = mods, Quality = 0, Sockets = [], Links = null, Identified = false, Price = [] };
+                rewards.Add(UniqueCatalog.WithUniqueSockets(rerolled, source.Type, _catalog, rng, fixedOnly: true));
                 Use("three identical uniques", used); list.RemoveRange(0, 3);
             }
         }
@@ -314,7 +375,8 @@ sealed partial class VendorRecipes
         }
 
         // Three matching essences or maps. Currency remainders are returned, not silently sold.
-        foreach (var group in pool.Where(i => i.Left > 0 && _upgrades.ContainsKey(i.Item.TypeHash)).GroupBy(i => i.Item.TypeHash))
+        foreach (var group in pool.Where(i => i.Left > 0 && _upgrades.ContainsKey(i.Item.TypeHash)
+            && (i.Item.Rarity != ItemRarity.Unique || !_genericMapUpgrades.Contains(i.Item.TypeHash))).GroupBy(i => i.Item.TypeHash))
         {
             var entries = group.ToList();
             int cost = _upgradeCosts.GetValueOrDefault(group.Key, 3);
@@ -358,6 +420,7 @@ sealed partial class VendorRecipes
             }
         }
 
+        ScarabRecipes(pool, rewards, recipes, rng);
         FlaskRecipes(pool, rewards, recipes, rng, Has, Spend);
 
         // 40 quality must be covered by disjoint item subsets, not floor(total / 40).
@@ -365,7 +428,8 @@ sealed partial class VendorRecipes
         {
             var singles = group.Where(i => i.Item.Rarity == ItemRarity.Normal && i.Item.Quality >= 20 && !LinkedRgb(i.Item)).ToArray();
             foreach (var single in singles) { Money(group.Key!); Use("20 quality", single); }
-            while (QualitySubset(group.Where(i => i.Left > 0).ToList()) is { Count: > 0 } used)
+            var remaining = group.Where(i => i.Left > 0).OrderByDescending(i => i.Item.Quality).ToList();
+            foreach (var used in QualityGroups(remaining))
             { Money(group.Key!); Use("40 total quality", used.ToArray()); }
         }
 
@@ -494,6 +558,48 @@ sealed partial class VendorRecipes
         return new(rewards, placements.Length == 0 ? [] : ["basic sale"]);
     }
 
+    void RecipeUniques(List<Ingredient> pool, List<Item> rewards, Random rng, Func<string, int, bool> has,
+        Func<string, int, bool> spend, Action<string, Ingredient[]> use)
+    {
+        var offered = pool.Where(i => i.Item.Rarity == ItemRarity.Unique && !i.Item.Mirrored && Empty(i.Item)).ToArray();
+        if (offered.Length < 2) return;
+        var uniques = _uniques;
+        Ingredient? FindNamed(string name)
+        {
+            if (uniques.Find(name) is not { } definition || definition.Name != name
+                || uniques.NameWord(definition) is not uint word || Exact(definition.BaseTypeId) is not { } type)
+                return null;
+            return offered.FirstOrDefault(i => i.Left > 0 && i.Type.Hash == type.Hash && i.Item.NameWords.Contains(word));
+        }
+
+        bool Award(string name, Ingredient[] materials)
+        {
+            if (uniques.Find(name) is not { } definition || definition.Name != name) return false;
+            byte itemLevel = materials.Min(i => i.Item.ItemLevel);
+            if (uniques.Create(definition with { ItemLevel = itemLevel }, rng) is not { } reward) return false;
+            var influence = materials[0].Item.Influences;
+            if (influence is ItemInfluence.Shaper or ItemInfluence.Elder
+                && materials.All(i => i.Item.Influences == influence))
+                reward = reward with { Influences = influence };
+            rewards.Add(reward);
+            use(name, materials);
+            return true;
+        }
+
+        var rings = offered.Where(i => i.Type.Class == "Ring").Take(60).ToArray();
+        if (rings.Length == 60) Award("Loreweave", rings);
+
+        while (has("Orb of Fusing", 1)
+            && FindNamed("Soul Taker") is { } axe && FindNamed("Heartbreaker") is { } dagger
+            && Award("Kingmaker", [axe, dagger]))
+            spend("Orb of Fusing", 1);
+
+        while (FindNamed("Berek's Grip") is { } grip && FindNamed("Berek's Pass") is { } pass
+            && FindNamed("Berek's Respite") is { } respite && Award("The Taming", [grip, pass, respite]))
+        {
+        }
+    }
+
     static bool Empty(Item i) => i.Sockets.All(s => s.Gem is null);
     static bool Weapon(ItemCatalog.BaseType t) => t.Components.Contains("Weapon") && t.Class != "FishingRod";
     static bool TwoHanded(ItemCatalog.BaseType t) => t.Class is "Bow" or "Staff" or "Warstaff" || t.Class.StartsWith("Two Hand");
@@ -501,6 +607,52 @@ sealed partial class VendorRecipes
     static string? QualityCurrency(Ingredient i) => i.Type.Components.Contains("SkillGem") ? "Gemcutter's Prism"
         : Weapon(i.Type) ? "Blacksmith's Whetstone" : Armour(i.Type) ? "Armourer's Scrap"
         : i.Type.Class.Contains("Flask") ? "Glassblower's Bauble" : null;
+
+    static IEnumerable<List<Ingredient>> QualityGroups(List<Ingredient> entries)
+    {
+        int total = entries.Sum(i => i.Item.Quality);
+        var groups = new List<List<Ingredient>>();
+        // For small offers, try to reach the theoretical maximum by choosing groups together. Bound the search;
+        // larger offers and unsolved partitions have a deterministic least-overfill fallback.
+        int budget = 32768;
+        if (entries.Count <= 16 && total >= 80 && Partition((1 << entries.Count) - 1, total, total / 40))
+            return groups;
+        groups.Clear();
+        while (QualitySubset(entries) is { Count: > 0 } group)
+        {
+            groups.Add(group);
+            foreach (var entry in group) entries.Remove(entry);
+        }
+        return groups;
+
+        bool Partition(int available, int quality, int needed)
+        {
+            if (needed == 0) return true;
+            if (quality < 40 * needed || budget <= 0) return false;
+            return Choose(0, 0, 0);
+
+            bool Choose(int next, int mask, int sum)
+            {
+                if (budget-- <= 0) return false;
+                if (sum >= 40)
+                {
+                    if (!Partition(available ^ mask, quality - sum, needed - 1)) return false;
+                    groups.Add(entries.Where((_, index) => (mask & (1 << index)) != 0).ToList());
+                    return true;
+                }
+                int previous = -1;
+                for (int i = next; i < entries.Count && budget > 0; i++)
+                {
+                    int value = entries[i].Item.Quality;
+                    if ((available & (1 << i)) == 0 || value == previous) continue;
+                    previous = value;
+                    if (sum + value <= quality - (needed - 1) * 40 && Choose(i + 1, mask | (1 << i), sum + value))
+                        return true;
+                }
+                return false;
+            }
+        }
+    }
 
     static List<Ingredient>? QualitySubset(List<Ingredient> entries)
     {

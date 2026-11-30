@@ -307,6 +307,10 @@ public sealed record DoodadRecord(int X, int Y, int W, int H, Dictionary<string,
     /// row; null and -1 for any other record.</summary>
     public string? FeatureRow { get; init; }
     public int FeatureWorldArea { get; init; } = -1;
+    /// <summary>The primary graph node's "subarea=&lt;tag&gt;" tag that queued this record as a sub-area (e.g. "hideout",
+    /// "2_9_SubareaRefinery", "BetrayalStoryVault"), and that sub-area's WorldAreas row; null and -1 for other records.</summary>
+    public string? SubAreaTag { get; init; }
+    public int SubAreaWorldArea { get; init; } = -1;
 }
 
 /// <summary>The doodad stage (<c>0x142048e20</c>, "Generating doodads..."), the parts ported so far: first the doodads

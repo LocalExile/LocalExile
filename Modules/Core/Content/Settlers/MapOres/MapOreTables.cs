@@ -39,7 +39,6 @@ public static class MapOreTables
         "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner2",
         "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner3",
         "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner4",
-        "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/PetrifiedWoodObjects/FungalSpawner5",
     ];
     public const string BismuthObject = "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/Bismuth";
     public const string VerisiumObject = "Metadata/Terrain/Leagues/Settlers/Node/Objects/NodeTypes/Verisium";

@@ -231,6 +231,7 @@ Nothing yet.
 
 The three suites are `tests/GameServer.Core.Tests`, `tests/GameServer.Data.Tests` and `tests/GameServer.Gateway.Tests`.
 Gateway tests cover the Gateway and its module interactions; rules for new tests: AGENTS.md.
+The Gateway suite checks that an idle summon tick allocates under 512 bytes after Corpse Pact cleanup.
 
 ## Tooling
 

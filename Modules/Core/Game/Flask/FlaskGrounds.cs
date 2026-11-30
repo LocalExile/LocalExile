@@ -231,7 +231,7 @@ public static partial class Game
             {
                 chilledAny = true;
                 InflictedLocked(player, monster, monster.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
-                    .3, now, _ => 0, n => monster.Mods.Effects[n], stated: 10));
+                    .3, now, _ => 0, n => monster.Mods.Effects[n], stated: 10), countAsInflicted: false);
             }
             // Shocked ground: a shock with no damage behind it, at the ground's stated 15%, kept up the same way.
             if (aliveMonster && InFlaskGround(player, FlaskGrounds.Kind.ShockedGround, id))

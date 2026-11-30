@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using GameServer.Core.Accounts;
@@ -311,6 +312,7 @@ public sealed class MercenaryCompanionCombatTests
         TestEnvironment.OpenOwnSaves("merc-comp-skills");
         var previousLogic = Program.GameLogicOrNull;
         var previousLifetime = Game.CombatLifetime;
+        var previousOutgoing = Program.Outgoing;
         var lifetime = new ModuleLifetime("Game");
         Game.CombatLifetime = lifetime;
         Program.SetGameLogic(new GameLogic(lifetime));
@@ -391,28 +393,36 @@ public sealed class MercenaryCompanionCombatTests
             // Step companion AI across 6 seconds of deterministic game time (no sleeps).
             var session = Game.ProjectilesFor(player);
             var usedSkillIds = new HashSet<ushort>();
+            // The projectile output worker can drain pending packets during a tick. Observe the actual sends.
+            Program.Outgoing = (recipient, packet) =>
+            {
+                previousOutgoing?.Invoke(recipient, packet);
+                if (!ReferenceEquals(recipient, player) || packet.Length < 18
+                    || BinaryPrimitives.ReadUInt16BigEndian(packet) != InstanceProtocol.ActionStartedId
+                    || BinaryPrimitives.ReadUInt32BigEndian(packet.AsSpan(2)) != comp.EntityId)
+                    return;
+
+                ushort skill = BinaryPrimitives.ReadUInt16BigEndian(packet.AsSpan(packet.Length - 4));
+                if (skill >= 0x4000) lock (usedSkillIds) usedSkillIds.Add(skill);
+            };
             bool sawSelfBuff = false;
             bool sawCurse = false;
             for (double t = 0.1; t <= 6.0; t += 0.1)
             {
-                player.Minions.OutputQueue.Clear();
                 foreach (var tick in GameEvents.CompanionTick.For(player))
                     await tick(player, t);
                 using (Game.ProjectileMutation(player))
                     session.Runtime.AdvanceTo(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(t)));
-
-                // Inspect ActionStarted packets emitted by the companion to verify multi-skill rotation.
-                foreach (var msg in player.Minions.OutputQueue)
-                {
-                    if (msg.Packet.Length >= 18 && msg.Packet[0] == 0x01 && msg.Packet[1] == 0xab)
-                    {
-                        ushort sid = (ushort)((msg.Packet[^4] << 8) | msg.Packet[^3]);
-                        if (sid >= 0x4000) usedSkillIds.Add(sid);
-                    }
-                }
                 if (compMonster.BuffStats is { Count: > 0 }) sawSelfBuff = true;
                 if (enemyA.HasCurses && enemyA.Curses.All.ContainsKey((comp.EntityId, "Conductivity"))) sawCurse = true;
             }
+
+            var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.Enqueue(() => Game.PublishMinionOutcomes(player));
+            session.Enqueue(() => { flushed.TrySetResult(); return Task.CompletedTask; });
+            await flushed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            ushort[] sentSkillIds;
+            lock (usedSkillIds) sentSkillIds = [.. usedSkillIds];
 
             // 1. Companion executed its self-buff (Molten Shell) and hex (Conductivity).
             Assert.True(sawSelfBuff, "Expected companion to cast self-buff (Molten Shell) in combat");
@@ -426,14 +436,142 @@ public sealed class MercenaryCompanionCombatTests
                 $"Expected ranged caster mercenary to stay at range, not walk into melee (dist={Game.Dist(endPos, enemyA.Walk.Position(6.0)):0.0})");
 
             // 3. Companion used multiple distinct 0x4000+ skills (buff, curse, projectile/AoE rotation).
-            Assert.True(usedSkillIds.Count >= 3,
-                $"Expected companion to execute >= 3 distinct build skills (got {usedSkillIds.Count}: {string.Join(", ", usedSkillIds.Select(x => $"0x{x:x4}"))})");
+            Assert.True(sentSkillIds.Length >= 3,
+                $"Expected companion to execute >= 3 distinct build skills (got {sentSkillIds.Length}: {string.Join(", ", sentSkillIds.Select(x => $"0x{x:x4}"))})");
 
             // 4. Both enemies took substantial real damage (projectiles/AoE hitting multiple targets, not chip damage).
             uint dmgA = enemyA.MaxLife - enemyA.Life;
             uint dmgB = enemyB.MaxLife - enemyB.Life;
             Assert.True(dmgA >= 500, $"Expected meaningful scaled spell/projectile damage on enemyA (got {dmgA})");
             Assert.True(dmgB >= 500, $"Expected AoE/multi-projectile damage on clustered enemyB (got {dmgB})");
+
+            // 5. A shared map shrine buff changes its stats for the buff's duration and no longer.
+            int before = compMonster.Effects[Stat.BaseFireDamageResistancePct];
+            await GameEvents.RunShrineBuffGranted(player, 1, [(Stat.BaseFireDamageResistancePct, 20)], 30);
+            Assert.Equal(before + 20, compMonster.Effects[Stat.BaseFireDamageResistancePct]);
+            await StepCompanionTicks(player, 100, 100.1);
+            Assert.Equal(before, compMonster.Effects[Stat.BaseFireDamageResistancePct]);
+        }
+        finally
+        {
+            Program.Outgoing = previousOutgoing;
+            player.Closed = true;
+            PlayerInventories.Forget(player.Character.Name!);
+            module.Stop(ex => throw ex);
+            GameEventOwners.Release("Mercenary", GameEventOwners.ModuleRank);
+            Game.CombatLifetime = previousLifetime;
+            Program.SetGameLogic(previousLogic!);
+            TestEnvironment.ReleaseOwnSaves();
+        }
+    }
+
+    [Fact]
+    public async Task Frost_blades_followup_seeks_across_projectile_range_and_resolves_fork_chain_pierce_and_return()
+    {
+        MercenaryModule.LoadData();
+        TestEnvironment.OpenOwnSaves("merc-frost-blades-proj");
+        var previousLogic = Program.GameLogicOrNull;
+        var previousLifetime = Game.CombatLifetime;
+        var lifetime = new ModuleLifetime("Game");
+        Game.CombatLifetime = lifetime;
+        Program.SetGameLogic(new GameLogic(lifetime));
+        var module = new ModuleLifetime("Mercenary");
+        new MercenaryModule().Load(Context(module));
+
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var accepting = listener.AcceptTcpClientAsync();
+        using var writer = new TcpClient();
+        await writer.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+        using var reader = await accepting;
+        using var captured = new MemoryStream();
+        var drain = reader.GetStream().CopyToAsync(captured);
+
+        var instance = new InstanceState();
+        var layout = new AreaLayout(1, "1_1_2", 400, 400, 100, 100, null, []);
+        var cipher = new ConnectionCiphers(new byte[64], false);
+        var player = new Player(layout, 1, 1)
+        {
+            Connection = { LockstepClient = false, PlayerSent = true, Session = new("merc-fb", writer.GetStream(), cipher) },
+            Character = { Name = "MercFB" + Guid.NewGuid().ToString("N")[..8], ClassRow = 2, League = "Standard", Experience = CharacterStats.LevelStarts[85] },
+            Instance = instance,
+            PlayerLife = 3000,
+            PlayerMana = 1000,
+            Pools = new(85, 3000, 1000, 500, 0, Strength: 200, Dexterity: 200, Intelligence: 200),
+            LeagueModule = new(new League("Standard", "Standard", false, false), new HashSet<string>(["Game", "Mercenary"])),
+        };
+        player.Clock.Start();
+        player.Walk.Teleport(100, 100, 0);
+        AllocateLuminaryFollower(player);
+
+        try
+        {
+            var dexClass = MercenaryTables.Classes.First(c => c.Attribute == "Dex" && MercenaryTables.BuildsOf(c.Row).Count > 0);
+            var dexBuild = MercenaryTables.BuildsOf(dexClass.Row)[0];
+            var frostBlades = Rolled("FrostBladesMercenary", "MultipleProjectilesLow", "PierceLow", "ForkHigh", "AdditionalChainsLow", "ProjectilesReturnHigh");
+
+            var seedRoster = new MercenaryModule.RosterState
+            {
+                InvitedKey = 0,
+                Slots = new Dictionary<byte, MercenaryModule.HiredMercenary>
+                {
+                    [0] = new MercenaryModule.HiredMercenary
+                    {
+                        Key = 0,
+                        ClassRow = dexClass.Row,
+                        BuildRow = dexBuild.Row,
+                        Level = 80,
+                        FirstNameHash32 = 1u,
+                        SecondNameHash32 = 2u,
+                        FlavourHash16 = 3,
+                        Skills = [frostBlades],
+                        Dead = false,
+                    },
+                },
+            };
+            string rosterJson = System.Text.Json.JsonSerializer.Serialize(seedRoster);
+            Assert.True(CharacterSaves.ChangeModuleData(player.Character.Name!, "mercenary.roster", _ => rosterJson));
+
+            await GameEvents.RunPlayerEntered(player);
+            Assert.NotNull(player.Companion);
+            var comp = player.Companion!;
+            var startPos = comp.Monster.Walk.Position(0);
+
+            // Primary melee target right in front, plus a far target 80 cells behind it (beyond old 60-cell seek cap)
+            // inside the 110-degree spread cone.
+            var primary = SpawnDummyEnemy(player, 0x90000201u, startPos.X + 8, startPos.Y, maxLife: 500_000);
+            var farTarget = SpawnDummyEnemy(player, 0x90000202u, startPos.X + 88, startPos.Y + 12, maxLife: 500_000);
+
+            var session = Game.ProjectilesFor(player);
+            ProjectileProfile? observedProfile = null;
+            var seenProjectileIds = new HashSet<long>();
+            bool sawReturnPhase = false;
+            for (double t = 0.1; t <= 3.0 + 1e-6; t += 0.05)
+            {
+                foreach (var tick in GameEvents.CompanionTick.For(player))
+                    await tick(player, t);
+                using (Game.ProjectileMutation(player))
+                    session.Runtime.AdvanceTo(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(t)));
+                foreach (var proj in session.Runtime.Projectiles)
+                {
+                    if (proj.Profile.Id != "Metadata/Projectiles/IceStrikeProjectileNew") continue;
+                    observedProfile ??= proj.Profile;
+                    seenProjectileIds.Add(proj.Id);
+                    if (proj.Phase > 0) sawReturnPhase = true;
+                }
+            }
+
+            Assert.NotNull(observedProfile);
+            Assert.True(observedProfile!.Count >= 11, $"Expected base (9) + LMP (2) Frost Blades projectiles (got {observedProfile.Count})");
+            Assert.Equal(1, observedProfile.Pierce);
+            Assert.Equal(1, observedProfile.Fork);
+            Assert.Equal(1, observedProfile.Chain);
+            Assert.True(observedProfile.Returns, "Expected ProjectilesReturnHigh to enable Return on Frost Blades projectiles");
+            Assert.True(observedProfile.SkipDeniedContacts, "Expected SkipDeniedContacts so sibling blades pass through shared targets");
+            Assert.True(seenProjectileIds.Count >= observedProfile.Count, $"Expected Frost Blades volley to spawn (got {seenProjectileIds.Count})");
+            Assert.True(sawReturnPhase, "Expected Frost Blades projectiles to enter Return phase");
+            Assert.True(farTarget.Life < farTarget.MaxLife, "Expected Frost Blades blade to seek and hit enemy 80 cells behind primary target");
+            Assert.True(primary.Life < primary.MaxLife, "Expected primary target to take strike/return damage");
         }
         finally
         {

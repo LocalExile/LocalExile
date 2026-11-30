@@ -118,14 +118,20 @@ public sealed class ItemRolls
     /// <summary>The same with a tag the item itself has beyond its base's: a cluster jewel's theme, behind which its
     /// notables are. Its own overload: mods built against the three-parameter one keep working.</summary>
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> Pool(ItemCatalog.BaseType t, int itemLevel,
-        ItemInfluence influences, string? tag)
+        ItemInfluence influences, string? tag) =>
+        PoolWithTags(t, itemLevel, influences, tag is { Length: > 0 } ? [tag] : []);
+
+    /// <summary>The pool with extra item tags; the cache key joins them in order, so equal sets share a pool.</summary>
+    IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> PoolWithTags(ItemCatalog.BaseType t, int itemLevel,
+        ItemInfluence influences, IReadOnlyCollection<string> extra)
     {
         var tables = CurrentTables();
-        return tables.Pools.GetOrAdd((t.Row, itemLevel, influences, tag), _ =>
+        string? key = extra.Count == 0 ? null : string.Join('\n', extra.Distinct().Order(StringComparer.Ordinal));
+        return tables.Pools.GetOrAdd((t.Row, itemLevel, influences, key), _ =>
         {
             if (!tables.AffixesByDomain.TryGetValue(t.ModDomain, out var domainMods)) return [];
             var tags = TagsWith(t, influences);
-            if (tag is { Length: > 0 }) tags = new HashSet<string>(tags) { tag };
+            if (extra.Count > 0) tags = new HashSet<string>(tags.Concat(extra));
             var result = new List<(ModCatalog.Mod, int)>();
             for (int i = 0; i < domainMods.Length; i++)
             {
@@ -140,7 +146,19 @@ public sealed class ItemRolls
 
     /// <summary>The affixes that can roll on this item.</summary>
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> Pool(ItemCatalog.BaseType t, Item item) =>
-        Pool(t, item.ItemLevel, item.Influences, ClusterJewels.ThemeOf(t, item)?.Tag);
+        ItemPool(t, item, item.ItemLevel);
+
+    /// <summary>The item's pool at a mod level cap (a currency's maximum mod level).</summary>
+    IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> ItemPool(ItemCatalog.BaseType t, Item item, int itemLevel)
+    {
+        var extra = new List<string>();
+        if (ClusterJewels.ThemeOf(t, item)?.Tag is { Length: > 0 } theme) extra.Add(theme);
+        // An implicit's TagsKeys are item tags: the Originator's MapZanaInfluenced makes a map uber_tier_map.
+        foreach (var mod in item.Mods)
+            if (mod.Section != ModSection.Explicit && catalog.Mods.ByHash(mod.Hash) is { AddedTags.Count: > 0 } row)
+                extra.AddRange(row.AddedTags);
+        return PoolWithTags(t, itemLevel, item.Influences, extra);
+    }
 
     /// <summary>A base's spawn tags with those its influences open.</summary>
     public IReadOnlySet<string> TagsWith(ItemCatalog.BaseType t, ItemInfluence influences)
@@ -171,13 +189,13 @@ public sealed class ItemRolls
         return true;
     }
 
-    /// <summary>Hinekora's Lock: a modifiable rare item that is not already foreseeing enters the state with a
-    /// non-zero seed. Normal, magic, gem, corrupted, mirrored and unmodifiable items are refused (the item text says
-    /// "left click a rare item"; gems have no Mods component and the rest fail <see cref="TryModifiable"/>). The
-    /// original is unchanged on refusal.</summary>
+    /// <summary>Hinekora's Lock: a modifiable item of any rarity (uniques included) that is not already foreseeing
+    /// enters the state with a non-zero seed. The client's CurrencyItems text says "left click an item", with no
+    /// rarity limit. Gem, corrupted, mirrored and unmodifiable items are refused (gems have no Mods component and the
+    /// rest fail <see cref="TryModifiable"/>). The original is unchanged on refusal.</summary>
     public Item? ApplyLock(Item item, Random random)
     {
-        if (item.Foreseeing || item.Rarity != ItemRarity.Rare || !TryModifiable(item, out _)) return null;
+        if (item.Foreseeing || !TryModifiable(item, out _)) return null;
         uint seed = (uint)random.NextInt64(1, (long)uint.MaxValue + 1);
         return item with { Foreseeing = true, ForeseeSeed = seed };
     }
@@ -605,7 +623,7 @@ public sealed class ItemRolls
                 ? t.Class == "AnimalCharm" ? (1, 1, 1) : (rng.Next(1, 3), 1, 1)
                 : RarePlan(t, item, rng);
         var generation = new MetacraftRules(item with { Mods = kept }, catalog.Mods);
-        var pool = Pool(t, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel), item.Influences, ClusterJewels.ThemeOf(t, item)?.Tag)
+        var pool = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel))
             .Where(p => (!respectMetamods || generation.Allows(p.Mod)) && (allow is null || allow(p.Mod))).ToList();
         var chosen = kept.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
         int keptCount = chosen.Count;

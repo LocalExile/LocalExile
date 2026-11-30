@@ -718,6 +718,152 @@ public sealed class DeepwaterLeagueTests
         }
     }
 
+    // Committing a Bathysphere extraction starts the hatch-close clip with the outcome locked and BaseCannotBeDamaged
+    // active: neither a death tick nor a party member leaving during HatchSeconds fails the run, and the scheduled
+    // ride-up removes the protection and delivers remaining live riders to the deck.
+    [Fact]
+    public async Task Deepwater_Bathysphere_hatch_close_commits_extraction_and_protects_riders()
+    {
+        using var fixture = new MinionUtilityTests.Fixture();
+        var deepwaterLifetime = new ModuleLifetime("Deepwater");
+        Player? owner = null;
+        Player? guest = null;
+        try
+        {
+            var ctx = Context(deepwaterLifetime);
+            DeepwaterModule.LoadData();
+
+            var dwAsm = typeof(DeepwaterModule).Assembly;
+            var extractionType = dwAsm.GetType("GameServer.Modules.Deepwater.DeepwaterExtraction", throwOnError: true)!;
+            var deviceType = extractionType.GetNestedType("Device", BindingFlags.Public | BindingFlags.NonPublic)!;
+            var kindEnum = extractionType.GetNestedType("Kind", BindingFlags.Public | BindingFlags.NonPublic)!;
+            var runType = dwAsm.GetType("GameServer.Modules.Deepwater.DeepwaterRun", throwOnError: true)!;
+            var phaseEnum = runType.GetNestedType("RunPhase", BindingFlags.Public | BindingFlags.NonPublic)!;
+            var boardType = dwAsm.GetType("GameServer.Modules.Deepwater.DeepwaterBoard", throwOnError: true)!;
+            var cellType = boardType.GetNestedType("Cell", BindingFlags.Public | BindingFlags.NonPublic)!;
+            var constantsType = dwAsm.GetType("GameServer.Modules.Deepwater.DeepwaterConstants", throwOnError: true)!;
+
+            string chartArea = (string)constantsType.GetField("ChartArea", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+            string inPseudoHub = (string)constantsType.GetField("InPseudoHub", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+            double hatchSeconds = (double)extractionType.GetField("HatchSeconds", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+            object protectionOwner = extractionType.GetField("ExtractionProtectionOwner", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+
+            var layout = new AreaLayout(0x9001, chartArea, 400, 400, 100, 100, (_, _) => true, []);
+            var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Allflame", "Allflame", false, false), new HashSet<string>(["Game", "Deepwater"]));
+            var instance = new InstanceState();
+            using var ownerWire = new CaptureWire();
+            using var guestWire = new CaptureWire();
+            string ownerName = "DwExO" + Guid.NewGuid().ToString("N")[..6];
+            string guestName = "DwExG" + Guid.NewGuid().ToString("N")[..6];
+
+            owner = new Player(layout, 1, 1)
+            {
+                Character = { Account = "dw-ex-o", Name = ownerName, League = "Allflame" },
+                Instance = instance,
+                PlayerLife = 1000,
+                Pools = new(20, 1000, 100, 2, 0),
+                Connection = { LockstepClient = false, PlayerSent = true, Session = new(ownerName, ownerWire.Stream, ownerWire.ServerCiphers) },
+                LeagueModule = league,
+            };
+            guest = new Player(layout, 1, 1)
+            {
+                Character = { Account = "dw-ex-g", Name = guestName, League = "Allflame" },
+                Instance = instance,
+                PlayerLife = 1000,
+                Pools = new(20, 1000, 100, 2, 0),
+                Connection = { LockstepClient = false, PlayerSent = true, Session = new(guestName, guestWire.Stream, guestWire.ServerCiphers) },
+                LeagueModule = league,
+            };
+            owner.Clock.Start();
+            guest.Clock.Start();
+            instance.AddPlayer(owner);
+            instance.AddPlayer(guest);
+            Program.InGame.TryAdd(owner, 0);
+            Program.InGame.TryAdd(guest, 0);
+
+            var board = Activator.CreateInstance(boardType)!;
+            boardType.GetProperty("Size")!.SetValue(board, 1);
+            boardType.GetProperty("Cells")!.SetValue(board, Array.CreateInstance(cellType, 0));
+            boardType.GetProperty("Deck")!.SetValue(board, ((int, int, int, int)?)(200, 200, 320, 320));
+            boardType.GetProperty("DeckDefault")!.SetValue(board, ((int, int)?)(260, 260));
+
+            bool? onEndSuccess = null;
+            int onEndCount = 0;
+            var deckArrivals = new List<string>();
+            var bathysphere = Activator.CreateInstance(deviceType)!;
+            deviceType.GetProperty("Kind")!.SetValue(bathysphere, Enum.Parse(kindEnum, "Bathysphere"));
+            deviceType.GetProperty("Id")!.SetValue(bathysphere, owner.TakeObjectId());
+            deviceType.GetProperty("X")!.SetValue(bathysphere, 110);
+            deviceType.GetProperty("Y")!.SetValue(bathysphere, 110);
+            deviceType.GetProperty("Landed")!.SetValue(bathysphere, 2);
+            deviceType.GetField("HatchOpen")!.SetValue(bathysphere, true);
+
+            var run = Activator.CreateInstance(runType)!;
+            runType.GetProperty("Voyage")!.SetValue(run, false);
+            runType.GetProperty("Board")!.SetValue(run, board);
+            runType.GetProperty("Controller")!.SetValue(run, ownerName);
+            runType.GetProperty("Level")!.SetValue(run, 20);
+            runType.GetProperty("Phase")!.SetValue(run, Enum.Parse(phaseEnum, "Collapsing"));
+            runType.GetProperty("Sulphur")!.SetValue(run, 50);
+            runType.GetProperty("SulphurCap")!.SetValue(run, 100);
+            runType.GetProperty("OnEnd")!.SetValue(run, new Func<IReadOnlyList<Player>, bool, Task>((_, success) => { onEndCount++; onEndSuccess = success; return Task.CompletedTask; }));
+            runType.GetProperty("OnDeckArrival")!.SetValue(run, new Func<Player, Task>(p => { deckArrivals.Add(p.Character.Name ?? ""); return Task.CompletedTask; }));
+            var devicesList = runType.GetField("Devices")!.GetValue(run)!;
+            devicesList.GetType().GetMethod("Add")!.Invoke(devicesList, [bathysphere]);
+
+            var beginMethod = extractionType.GetMethod("BeginBathysphereExtraction", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
+            var tickMethod = extractionType.GetMethod("Tick", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
+            var failMethod = extractionType.GetMethod("Fail", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
+            var takeDueMethod = runType.GetMethod("TakeDue", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            // 1) Begin Bathysphere hatch close at t = 10.0: outcome commits immediately and BaseCannotBeDamaged is granted.
+            Assert.True(await (Task<bool>)beginMethod.Invoke(null, [ctx, owner, run, bathysphere, 10.0])!);
+            Assert.False(await (Task<bool>)beginMethod.Invoke(null, [ctx, guest, run, bathysphere, 10.1])!);
+            Assert.True((bool)deviceType.GetField("Closing")!.GetValue(bathysphere)!);
+            Assert.Equal(Enum.Parse(phaseEnum, "Ended"), runType.GetProperty("Phase")!.GetValue(run));
+            Assert.Equal("success", (string?)runType.GetProperty("Outcome")!.GetValue(run));
+            Assert.False((bool)runType.GetProperty("Failed")!.GetValue(run)!);
+            Assert.Equal(1, onEndCount);
+            Assert.True(onEndSuccess);
+
+            owner.Area.Step(1, 10.0);
+            Assert.Equal(1, owner.Area.StatBuff(new EntityId(owner.Id), protectionOwner)?.GetValueOrDefault(Stat.BaseCannotBeDamaged));
+            Assert.Equal(1, guest.Area.StatBuff(new EntityId(guest.Id), protectionOwner)?.GetValueOrDefault(Stat.BaseCannotBeDamaged));
+
+            // 2) Death or disconnect during the 1.666s hatch-close hold cannot fail the run.
+            bool failedCalled = false;
+            guest.PlayerLife = 0;
+            await (Task)tickMethod.Invoke(null, [ctx, guest, run, new Func<Player, string, Task>((_, _) => { failedCalled = true; return Task.CompletedTask; })])!;
+            Assert.False(failedCalled);
+            Assert.False((bool)runType.GetProperty("Failed")!.GetValue(run)!);
+
+            owner.Closed = true; // owner disconnects mid-clip; guest remains in instance
+            var failedPlayers = await (Task<IReadOnlyList<Player>>)failMethod.Invoke(null, [ctx, owner, run, "left (disconnect)"])!;
+            Assert.Empty(failedPlayers);
+            Assert.False((bool)runType.GetProperty("Failed")!.GetValue(run)!);
+            Assert.Equal(1, onEndCount);
+
+            // 3) Scheduled ride-up at 10.0 + HatchSeconds completes via the remaining live member and clears protection.
+            Assert.Null(takeDueMethod.Invoke(run, [10.0 + hatchSeconds - 0.01]));
+            var due = (List<Func<Player, Task>>?)takeDueMethod.Invoke(run, [10.0 + hatchSeconds + 0.01]);
+            Assert.NotNull(due);
+            foreach (var step in due!) await step(guest);
+
+            owner.Area.Step(2, 12.0);
+            Assert.Null(owner.Area.StatBuff(new EntityId(owner.Id), protectionOwner));
+            Assert.Null(guest.Area.StatBuff(new EntityId(guest.Id), protectionOwner));
+            Assert.Equal([guestName], deckArrivals);
+            Assert.True(guest.Character.HasQuestFlag(inPseudoHub));
+        }
+        finally
+        {
+            if (owner is not null) { owner.Closed = true; Program.InGame.TryRemove(owner, out _); }
+            if (guest is not null) { guest.Closed = true; Program.InGame.TryRemove(guest, out _); }
+            deepwaterLifetime.Stop(ex => throw ex);
+            GameEventOwners.Release("Deepwater", GameEventOwners.ModuleRank);
+        }
+    }
+
     static byte[] Tick()
     {
         byte[] tick = new byte[InstanceProtocol.KnownClientLength(0x1b) ?? throw new InvalidOperationException("0x1b has no fixed length")];

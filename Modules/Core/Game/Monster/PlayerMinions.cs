@@ -29,6 +29,7 @@ public static partial class Game
     {
         // Loads the relic trigger's tables now, so that no step or hit loads them in the area's frame.
         _ = RelicTriggerOf(player);
+        ReconcileQueensHungerLocked(player);
         EveryFrameAsPlayer(player, () => PlayerUpdatesCurrent(player, updates), async player =>
         {
             try
@@ -313,6 +314,8 @@ public static partial class Game
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
             var at = minion.Monster.Walk.Position(now);
+            QueueUtilityEffect(player, at, "Metadata/Effects/Spells/infernal_blow/new_explosion_small.ao", 1.5,
+                "Minion death explosion");
             amount = (int)Math.Min(int.MaxValue, minion.Monster.MaxLife * (long)blast.LifePct / 100);
             var packet = DamagePacket.Of(blast.Type, amount, amount);
             var ownerStats = PlayerStatValues(player);

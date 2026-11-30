@@ -136,7 +136,7 @@ public static partial class Game
         bool spellDamage = Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0;
         if (spellDamage)
         {
-            increased += Get(Stat.SpellDamagePlusPct);
+            increased += DamageStats.SpellIncrease(Get);
             more *= Factor(Get(Stat.SpellDamageAuraSpellDamagePlusPctFinal))
                 * Factor(Get(Stat.RighteousFireSpellDamagePlusPctFinal))
                 * Factor(Get(Stat.SpellDamagePlusPctFinalFromArcaneSurge));
@@ -173,13 +173,15 @@ public static partial class Game
             * Factor(Own(Stat.SupportCastOnCritSpellDamagePlusPctFinal))
             * Factor(Own(Stat.CastOnDamageTakenDamagePlusPctFinal))
             * Factor(Own(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal))
+            * Factor(Own(Stat.UniqueRingSupportEffectDamagePlusPctFinal))
             * Factor(Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal))
             * Factor(Get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal))
             * Factor(Get(Stat.DeliriumAuraDamageOverTimePlusPctFinal));
         if (player.Lifetap.Until > now) more *= Factor(Own(Lifetap.DamageStat));
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
-        double dps = baseDps * Factor(increased) * more * Math.Max(0, multiplier);
+        double dps = baseDps * Factor(increased) * more * Math.Max(0, multiplier)
+            * DamageStats.SkillDotMore(DamageType.Physical, Get);
         var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Physical, dps, duration));
         return damage.DamagePerSecond > 0 ? new(player, skill, damage.DamagePerSecond, duration, reap, reap && !totem && mine is null) : null;
 

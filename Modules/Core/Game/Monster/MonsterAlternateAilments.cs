@@ -89,7 +89,9 @@ public static partial class Game
         Math.Max(0, 1 + attacker(a.VirtualEffect) / 100.0) * AlternateEffectOnSelf(a, target);
 
     static double AlternateEffectOnSelf(AlternateAilment a, Func<uint, int> target) =>
-        Math.Max(0, 1 + (target(Stat.NonDamagingAilmentEffectPlusPctOnSelf) + (a.SelfEffect is uint self ? target(self) : 0)) / 100.0);
+        Math.Max(0, 1 + ((long)target(Stat.NonDamagingAilmentEffectPlusPctOnSelf) + (a.SelfEffect is uint self ? target(self) : 0)
+            + (a.Element == DamageType.Cold ? target(Stat.ColdAilmentEffectOnSelfPlusPct)
+                : a.Element == DamageType.Lightning ? target(Stat.LightningAilmentEffectOnSelfPlusPct) : 0)) / 100.0);
 
     // The attacker's duration modifiers (the panel's virtual_X_duration_+%: elemental, all and the element's ailments').
     static double AlternateSeconds(AlternateAilment a, Func<uint, int> attacker) =>
@@ -183,11 +185,12 @@ public static partial class Game
 
     /// <summary>The player's "X% chance to Scorch Enemies when you Block their Damage" (and Brittle's, Sap's) on the
     /// monster whose hit was blocked, each on its own roll of Random.Shared. Under the Monsters lock.</summary>
-    static void AlternateAilmentsOnBlockLocked(SpawnedMonster m, Func<uint, int> player, double now, Func<uint, bool>? ruled = null)
+    static void AlternateAilmentsOnBlockLocked(Player player, SpawnedMonster m, Func<uint, int> stats, double now, Func<uint, bool>? ruled = null)
     {
         foreach (var a in AlternateAilments)
-            if (ruled?.Invoke(a.OnBlock) != true && RandomRolls.Chance(player(a.OnBlock), 100, Random.Shared) && !m.EntranceGrace)
-                AlternateAilmentWithoutHit(m.RuleAilments, a.Kind, now, player, name => m.Effects[name]);
+            if (ruled?.Invoke(a.OnBlock) != true && RandomRolls.Chance(stats(a.OnBlock), 100, Random.Shared) && !m.EntranceGrace
+                && AlternateAilmentWithoutHit(m.RuleAilments, a.Kind, now, stats, name => m.Effects[name]) is not null)
+                GainHeraldHivePressureLocked(player);
     }
 
     /// <summary>Scorch: the monster's fire, cold and lightning resistances lowered by its strongest scorch (a negative

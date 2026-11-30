@@ -177,10 +177,11 @@ public static partial class Game
             AddStat(Stat.BaseMovementVelocityPlusPct, ActorScale.Saturate((long)heralds
                 * GolemStat(playerStats, Stat.MinionMovementVelocityPlusPctForEachHeraldAffectingYou)));
         }
-        if (golem.DevouredSouls?.Stacks(now) is > 0 and int souls)
+        if (MinionSoulEaterStacksLocked(golem, now) is > 0 and int souls)
         {
             AddStat(Stat.AttackSpeedPlusPct, 5 * souls);
             AddStat(Stat.CastSpeedPlusPct, 5 * souls);
+            AddStat(Stat.CappedActorScalePlusPct, Math.Min(souls, 50));
         }
         if (link.MainHandCrit is int linkedCrit)
         {
@@ -245,9 +246,10 @@ public static partial class Game
         }
         var flaskSources = MinionUtilityFlaskSources(player, golem, now);
         IEnumerable<UtilityFlasks.Source> utility = flaskSources;
-        if (ItemsFor(player).Onslaught is { } onslaught && (flaskSources.Count > 0 || now < golem.OnslaughtUntil))
+        bool hasOnslaught = MinionHasOnslaught(golem, playerStats, now);
+        if (ItemsFor(player).Onslaught is { } onslaught && (flaskSources.Count > 0 || hasOnslaught))
         {
-            if (now < golem.OnslaughtUntil)
+            if (hasOnslaught)
             {
                 double effect = Math.Max(0, 1 + values.GetValueOrDefault(Stat.OnslaughtEffectPlusPct) / 100d);
                 utility = utility.Concat(UtilityFlasks.OnslaughtSources(onslaught, effect));
@@ -256,7 +258,7 @@ public static partial class Game
             else if (flaskSources.Any(source => source.Effect == $"buff {onslaught.BuffRow}"))
                 values[Stat.CurrentlyHasOnslaught] = 1;
         }
-        if (flaskSources.Count > 0 || now < golem.OnslaughtUntil)
+        if (flaskSources.Count > 0 || hasOnslaught)
             foreach (var (stat, value) in UtilityFlasks.Strongest(utility))
                 AddStat(stat, value);
         if (golem.CombatCharges is { } charges)
@@ -477,6 +479,7 @@ public static partial class Game
         var catalog = SkillsFor(player); var result = new List<GolemState.Ability>();
         double now = at ?? AreaTime(player);
         var mods = GolemModifiers(player, golem, playerStats, now, ownerResistances).Effects;
+        bool brined = HasAllyBrine(golem.Monster);
         int shieldChaos = SkeletonShieldChaos(player, golem, playerStats);
         int animatedWeaponDamage = GuardianAnimatedWeaponDamage(player, golem, playerStats);
         bool avatarOfFire = golem.Definition.Kind switch
@@ -587,7 +590,8 @@ public static partial class Game
                 conversion.AddSkill(DamageType.Physical, type, Raw(Stat.Of($"base_physical_damage_%_to_convert_to_{slug}")) + Raw(Stat.Of($"skill_physical_damage_%_to_convert_to_{slug}")));
                 conversion.AddGlobal(DamageType.Physical, type, mods[Stat.Of($"physical_damage_%_to_convert_to_{slug}")]
                     + mods[Stat.Of($"base_physical_damage_%_to_convert_to_{slug}")]);
-                conversion.AddGain(DamageType.Physical, type, mods[Stat.Of($"physical_damage_%_to_add_as_{slug}")]);
+                uint gain = Stat.Of($"physical_damage_%_to_add_as_{slug}");
+                conversion.AddGain(DamageType.Physical, type, mods[gain] + (brined ? BrineAllyStats.GetValueOrDefault(gain) : 0));
             }
             conversion.AddGlobal(DamageType.Fire, DamageType.Chaos, mods[Stat.BaseFireDamagePctToConvertToChaos]);
             int physicalAsChaos = GolemStat(playerStats, Stat.MinionsDealPctOfPhysicalDamageAsAdditionalChaosDamage);
@@ -858,6 +862,7 @@ public static partial class Game
         golem.Auras = MinionAuraStats(player, golem);
         var hash = new HashCode();
         hash.Add(CombatLifetime);
+        if (HasAllyBrine(golem.Monster)) hash.Add(BrineAllyBuff);
         hash.Add(GolemSummonedInPastEightSeconds(golem, now));
         hash.Add(HasRecentCreationEffects(playerStats) && MinionCreatedRecently(golem, now));
         hash.Add(OwnerUsedMinionSkillRecently(player, playerStats, now));
@@ -865,9 +870,10 @@ public static partial class Game
         hash.Add(MinionPhysicalFromHelmet(player, playerStats));
         hash.Add(MinionHeraldCount(player, playerStats));
         hash.Add(PresentMinionDevouredSoulsLocked(player, golem, now));
+        hash.Add(MinionSoulEaterAuraActiveLocked(golem, now));
         hash.Add(FreshMeatActive(golem, now));
         hash.Add(ExemplarAttackCriticals(player, golem, now));
-        hash.Add(now < golem.OnslaughtUntil);
+        hash.Add(MinionHasOnslaught(golem, playerStats, now));
         hash.Add(now < golem.UnholyMightUntil);
         hash.Add(HearsWhispers(golem, now));
         EndMinionUtilityFlasksLocked(player, golem, now);

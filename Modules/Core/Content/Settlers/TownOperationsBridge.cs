@@ -23,10 +23,62 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
 
     public SettlersSettings Settings => SettingsOverride?.Invoke() ?? SettlersModule.Settings;
 
+    public long ClockUtcSeconds => VillageTownService.ClockUtcSeconds();
+
+    public bool UsesAuthoritativeClock => true;
+
     VillageTownState StateFor(string account, string league) =>
         VillageTownService.GetState(account, league, _dbOverride);
 
     public void Clear() => _dirty.Clear();
+
+    public void SimulateToNow(string account, string league)
+    {
+        var state = StateFor(account, league);
+        long now = ClockUtcSeconds;
+        lock (state.Gate)
+        {
+            if (VillageTownService.SimulateLocked(state, now, Settings))
+            {
+                state.Dirty = true;
+                _dirty[state.Scope] = 1;
+                if (now - state.LastSavedUtc >= 60)
+                {
+                    VillageTownService.SaveLocked(state, _dbOverride);
+                    _dirty.TryRemove(state.Scope, out _);
+                }
+            }
+        }
+    }
+
+    public double ConsumePendingMapSeconds(string account, string league, int deviceIndex)
+    {
+        if (deviceIndex is < 0 or >= VillageData.MapDeviceCount) return 0.0;
+        var state = StateFor(account, league);
+        lock (state.Gate)
+        {
+            double sec = state.MapDevices[deviceIndex].PendingFundedSeconds;
+            if (sec <= 0.0) return 0.0;
+            state.MapDevices[deviceIndex].PendingFundedSeconds = 0.0;
+            state.Dirty = true;
+            _dirty[state.Scope] = 1;
+            return sec;
+        }
+    }
+
+    public double ConsumePendingDisenchantSeconds(string account, string league)
+    {
+        var state = StateFor(account, league);
+        lock (state.Gate)
+        {
+            double sec = state.PendingDisenchantSeconds;
+            if (sec <= 0.0) return 0.0;
+            state.PendingDisenchantSeconds = 0.0;
+            state.Dirty = true;
+            _dirty[state.Scope] = 1;
+            return sec;
+        }
+    }
 
     public bool HasActiveWork(string account, string league)
     {
@@ -36,8 +88,9 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             for (int i = 0; i < state.Ships.Length; i++)
                 if (state.Ships[i].State == VillageShippingService.ShipStateSailing) return true;
             for (int i = 0; i < state.MapDevices.Length; i++)
-                if (state.MapDevices[i].State == VillageMappingService.DeviceStateRunning) return true;
-            if (state.DisenchantQueue.Count > 0) return true;
+                if (state.MapDevices[i].State == VillageMappingService.DeviceStateRunning
+                    || state.MapDevices[i].PendingFundedSeconds > 0.0) return true;
+            if (state.DisenchantQueue.Count > 0 || state.PendingDisenchantSeconds > 0.0) return true;
             return false;
         }
     }
@@ -62,6 +115,8 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             var (next, result) = mutate(current);
             if (next is not null)
             {
+                if (persistNow && (_dbOverride ?? Saves.Db).InAtomic)
+                    RestoreOnRollback(state, () => state.ApplyFromStoreSnapshot(current));
                 state.ApplyFromStoreSnapshot(next);
                 if (persistNow)
                 {
@@ -70,11 +125,52 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
                 }
                 else
                 {
+                    state.Dirty = true;
                     _dirty[state.Scope] = 1;
                 }
             }
             return result;
         }
+    }
+
+    public void WithTownTransaction(string account, string league, Action work)
+    {
+        var state = StateFor(account, league);
+        lock (state.Gate) (_dbOverride ?? Saves.Db).Atomically(work);
+    }
+
+    public void MutateRewardItems(string account, string league,
+        Func<IReadOnlyList<VillageStore.RewardItemRow>, List<VillageStore.RewardItemRow>?> change)
+    {
+        var state = StateFor(account, league);
+        var db = _dbOverride ?? Saves.Db;
+        lock (state.Gate) db.Atomically(() =>
+        {
+            if (change(state.RewardItems) is not { } next) return;
+            VillageStore.SaveRewardItems(db, state.Account, state.League, next);
+            var before = state.RewardItems.ToArray();
+            db.OnRollback(() =>
+            {
+                state.RewardItems.Clear();
+                state.RewardItems.AddRange(before);
+            });
+            state.RewardItems.Clear();
+            state.RewardItems.AddRange(next);
+        });
+    }
+
+    void RestoreOnRollback(VillageTownState state, Action restore)
+    {
+        bool dirty = state.Dirty;
+        long lastSaved = state.LastSavedUtc;
+        bool pendingFlush = _dirty.ContainsKey(state.Scope);
+        (_dbOverride ?? Saves.Db).OnRollback(() =>
+        {
+            restore();
+            state.Dirty = dirty;
+            state.LastSavedUtc = lastSaved;
+            if (pendingFlush) _dirty[state.Scope] = 1;
+        });
     }
 
     public void FlushIfDirty(string account, string league)
@@ -111,14 +207,26 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             if (amt == 0) continue;
             totals[rid] = (uint)Math.Min((long)totals.GetValueOrDefault(rid) + amt, uint.MaxValue);
         }
-        lock (state.Gate)
+        var db = _dbOverride ?? Saves.Db;
+        lock (state.Gate) return db.Atomically(() =>
         {
+            uint[] before = [.. state.Resources];
             if (!VillageTownService.TrySpendResourcesLocked(state, totals))
                 return false;
-            VillageTownService.SaveLocked(state, _dbOverride);
-            _dirty.TryRemove(state.Scope, out _);
+            RestoreOnRollback(state, () => before.CopyTo(state.Resources, 0));
+            if (state.Dirty)
+            {
+                // Unflushed production may have supplied the resources being spent.
+                VillageTownService.SaveLocked(state, db, changesOnly: true);
+                _dirty.TryRemove(state.Scope, out _);
+            }
+            else
+            {
+                foreach (int resourceId in totals.Keys)
+                    VillageStore.SetResourceBalance(db, state.Account, state.League, resourceId, state.Resources[resourceId]);
+            }
             return true;
-        }
+        });
     }
 
     public uint GetTreasuryGold(string account, string league)
@@ -128,21 +236,45 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             return state.TreasuryGold;
     }
 
-    public async Task<bool> TrySpendPlayerOrTreasuryGoldAsync(Player player, uint amount, string reason)
+    public bool TrySpendPlayerOrTreasuryGoldInTransaction(Player player, uint amount, out uint? playerGoldAfter)
     {
+        playerGoldAfter = null;
         if (amount == 0) return true;
-        if (await VillageTownService.TrySpendGoldAsync(player, amount, reason))
-            return true;
         var (account, league) = VillageStore.ScopeOf(player);
         var state = StateFor(account, league);
+        var db = _dbOverride ?? Saves.Db;
         lock (state.Gate)
         {
+            var stash = PersonalStashOf(player);
+            if (stash.TrySpendGold(amount) is uint left)
+            {
+                playerGoldAfter = left;
+                if (Saves.IsOpen) Saves.FlushSession(CharacterName(player), player.Character.Account, player.Character.League);
+                return true;
+            }
+            uint beforeTreasury = state.TreasuryGold;
+            uint beforeRemainder = state.GoldBurnRemainder;
             if (!VillageTownService.TrySpendTreasuryGoldLocked(state, amount))
                 return false;
-            VillageTownService.SaveLocked(state, _dbOverride);
+            if (db.InAtomic)
+                RestoreOnRollback(state, () => { state.TreasuryGold = beforeTreasury; state.GoldBurnRemainder = beforeRemainder; });
+            VillageTownService.SaveLocked(state, db, changesOnly: true);
             _dirty.TryRemove(state.Scope, out _);
             return true;
         }
+    }
+
+    public async Task<bool> TrySpendPlayerOrTreasuryGoldAsync(Player player, uint amount, string reason)
+    {
+        if (amount == 0) return true;
+        var (account, league) = VillageStore.ScopeOf(player);
+        uint? leftAfter = null;
+        bool ok = false;
+        WithTownTransaction(account, league, () => ok = TrySpendPlayerOrTreasuryGoldInTransaction(player, amount, out leftAfter));
+        if (!ok) return false;
+        if (leftAfter is uint left)
+            await Send(player, InstanceEntities.Gold(left), $"0x02aa {reason} (-{amount}g, now {left}g)");
+        return true;
     }
 
     public IReadOnlyList<OperationsWorkerView> GetWorkersForJob(string account, string league, byte villageJobRow)
@@ -231,6 +363,75 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
         return portalId is not null;
     }
 
+    public IReadOnlyList<InventoryItem> GetSharedInventoryItems(string account, string league, byte row, ItemCatalog catalog)
+    {
+        if (!VillageSharedInventories.IsSharedRow(row)) return [];
+        var state = StateFor(account, league);
+        lock (state.Gate)
+        {
+            var source = row == VillageSharedInventories.DisenchantRow ? state.DisenchantItems : state.MappingItems;
+            return VillageSharedInventories.DeserializeList(source, catalog);
+        }
+    }
+
+    public bool HasSharedInventoryItems(string account, string league, byte row)
+    {
+        if (!VillageSharedInventories.IsSharedRow(row)) return false;
+        var state = StateFor(account, league);
+        lock (state.Gate)
+            return (row == VillageSharedInventories.DisenchantRow ? state.DisenchantItems : state.MappingItems).Count > 0;
+    }
+
+    public T MutateSharedInventory<T>(
+        string account,
+        string league,
+        byte row,
+        ItemCatalog catalog,
+        Func<List<InventoryItem>, Func<uint>, (bool Changed, T Result)> mutate,
+        bool persistNow = true)
+    {
+        var state = StateFor(account, league);
+        var db = _dbOverride ?? Saves.Db;
+        lock (state.Gate)
+        {
+            var savedList = row == VillageSharedInventories.DisenchantRow ? state.DisenchantItems : state.MappingItems;
+            var beforeSaved = savedList.ToArray();
+            uint beforeNextId = state.NextSharedItemId;
+            var items = VillageSharedInventories.DeserializeList(savedList, catalog);
+            uint nextId = Math.Max(VillageSharedInventories.FirstSharedItemId, state.NextSharedItemId);
+            foreach (var it in items) if (it.Id >= nextId) nextId = it.Id + 1;
+
+            var (changed, result) = mutate(items, () => nextId++);
+            if (!changed) return result;
+
+            if (persistNow && db.InAtomic)
+            {
+                RestoreOnRollback(state, () =>
+                {
+                    savedList.Clear();
+                    savedList.AddRange(beforeSaved);
+                    state.NextSharedItemId = beforeNextId;
+                });
+            }
+
+            savedList.Clear();
+            savedList.AddRange(VillageSharedInventories.SerializeList(items, catalog.Mods));
+            state.NextSharedItemId = nextId;
+
+            if (persistNow)
+            {
+                VillageTownService.SaveLocked(state, _dbOverride);
+                _dirty.TryRemove(state.Scope, out _);
+            }
+            else
+            {
+                state.Dirty = true;
+                _dirty[state.Scope] = 1;
+            }
+            return result;
+        }
+    }
+
     /// <summary>
     /// <see cref="IVillageOreSink"/> entry point called by <c>MapOres</c> (all 6 ore/dust encounters + Refiner's Bargain).
     /// Updates the authoritative <see cref="VillageTownState"/> + SQLite and pushes a live sync when applicable.
@@ -250,23 +451,13 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
     }
 
     /// <summary>
-    /// Hooked to <see cref="VillageTownService.OnSimulateTick"/> (called inside <see cref="VillageTownState.Gate"/>)
-    /// to keep live sailing ship countdown timers in <c>0x1424c7c10</c> progress units (<c>((dist/20) + 100) * 6000</c>)
-    /// in memory without forcing a per-second SQLite write (<c>DepartedUtc</c>/<c>ArrivalUtc</c> are already persisted).
+    /// Advances sailing ship countdown timers in <c>0x1424c7c10</c> progress units (<c>((dist/20) + 100) * 6000</c>)
+    /// strictly by <paramref name="productiveSeconds"/> (bounded by treasury gold — never wall clock) in memory
+    /// without forcing a per-second SQLite write.
     /// </summary>
     public bool OnSimulateTickLocked(VillageTownState state, double productiveSeconds, long nowUtc)
     {
-        for (int i = 0; i < state.Ships.Length; i++)
-        {
-            var s = state.Ships[i];
-            if (s.State != VillageShippingService.ShipStateSailing || s.ArrivalUtc <= s.DepartedUtc) continue;
-            long totalSec = Math.Max(1, s.ArrivalUtc - s.DepartedUtc);
-            long elapsedSec = Math.Clamp(nowUtc - s.DepartedUtc, 0, totalSec);
-            uint target = VillageShippingService.ComputeTravelTime(s.PortRow, 0, 1.0).ProgressTarget;
-            uint elapsedProg = (uint)Math.Clamp((long)Math.Round(target * (elapsedSec / (double)totalSec)), 0, target);
-            s.TimerTotal = target;
-            s.TimerElapsed = elapsedProg;
-        }
+        VillageTownService.AdvanceSailingShipsLocked(state, productiveSeconds);
         return false;
     }
 }

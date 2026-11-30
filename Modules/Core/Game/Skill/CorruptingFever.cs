@@ -216,7 +216,8 @@ public static partial class Game
         if (player.Lifetap.Until > now && Own(Lifetap.DamageStat) is int lifetap and not 0)
             more *= Math.Max(0, 1 + lifetap / 100d);
         double dotMult = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100d);
-        return damagePerMinute / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMult;
+        return damagePerMinute / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMult
+            * DamageStats.SkillDotMore(DamageType.Physical, Get);
     }
 
     static bool CanInflictAreaCorruptedBlood(SpawnedMonster target) =>
@@ -230,6 +231,7 @@ public static partial class Game
         double duration = seconds / Math.Max(0.01, monster.RecipientDebuffRate);
         var cb = MonsterCorruptedBloods.GetValue(monster, static _ => new());
         cb.Settle(now);
+        dps *= RavenousDealtFactor(player, monster);
         var stack = new CorruptedBloodStack(dps, new(now, loot));
         for (int i = 0; i < count; i++)
         {

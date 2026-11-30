@@ -19,14 +19,19 @@ public static partial class Game
         FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph
             ? graph.Values.GetValueOrDefault(key) : CachedPlayerStats(player, out _).GetValueOrDefault(key);
 
-    /// <summary>The raw stats of the passives and items (CharacterStatSources): in an area's frames those the graph's last
-    /// Sources step summed, not to be changed; off them worked out now.</summary>
-    /// A stat rule works them out itself, so the graph records what it read.
+    // The last Sources step is usable between rules while its inventory is current. A weapon swap can change it mid-frame.
+    static IReadOnlyDictionary<uint, int>? CurrentFrameStatSources(Player player)
+    {
+        if (StatGraph.InRule || !FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame
+            || frame.Outputs.Sources is not { } sources) return null;
+        var items = ItemsOfUnread(player);
+        return ReferenceEquals(items, frame.Items) && items.Changes == frame.ItemChanges ? sources : null;
+    }
+
+    /// <summary>The raw passive and item stats. Uses the current frame's sources when available, otherwise rebuilds them.
+    /// Stat rules can read their in-scope <see cref="StatMap"/> for inputs tracked by <see cref="StatGraph"/>.</summary>
     public static IReadOnlyDictionary<uint, int> StatSourceValues(Player player) =>
-        !StatGraph.InRule && FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Outputs.Sources is { } sources
-            && ReferenceEquals(ItemsOfUnread(player), frame.Items)
-            && ItemsOfUnread(player).Changes == frame.ItemChanges
-            ? sources : CharacterStatSources(player).Stats;
+        CurrentFrameStatSources(player) ?? CharacterStatSources(player).Stats;
 
     /// <summary>The player's stats, not to be changed: in an area's frames the graph's last step's values, off them a
     /// fresh build.</summary>
@@ -320,6 +325,8 @@ public static partial class Game
         if (!ReferenceEquals(items, frame.Items) || items.Changes != frame.ItemChanges || frame.WorldRevision != worldRevision)
         {
             if (frame.Items is not null) graph.MarkInput((int)StatInput.Items);
+            // Reconfigure cached effects even when a world rule changed but its source stat still has the same value.
+            if (frame.WorldRevision != worldRevision) frame.Updated = true;
             (frame.Items, frame.ItemChanges, frame.WorldRevision) = (items, items.Changes, worldRevision);
         }
         long statsRev = GameEvents.Stats.Revision;

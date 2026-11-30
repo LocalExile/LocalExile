@@ -383,10 +383,12 @@ public static partial class Game
     // apply it once to its totals as a monster's hit does.
     public static int TakenAfterResistance(Player player, DamageType type, int resisted, int effectiveArmour,
         IReadOnlyDictionary<uint, int> stats, bool attack, bool ranged, bool spell) =>
-        TakenAfterResistance(player, type, resisted, effectiveArmour, stats, attack, ranged, spell, additionalIncreased: 0);
+        TakenAfterResistance(player, type, resisted, effectiveArmour, stats, attack, ranged, spell, additionalIncreased: 0,
+            hitMore: InfusedChannellingHitFactor(player, AreaTime(player)));
 
     static int TakenAfterResistance(Player player, DamageType type, int resisted, int effectiveArmour,
-        IReadOnlyDictionary<uint, int> stats, bool attack, bool ranged, bool spell, int additionalIncreased)
+        IReadOnlyDictionary<uint, int> stats, bool attack, bool ranged, bool spell, int additionalIncreased,
+        double hitMore)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         int increased = ActorScale.Saturate((long)PlayerDamageTaken.IncreasedPct(type, melee: attack && !ranged, Get, spell: spell)
@@ -399,7 +401,7 @@ public static partial class Game
         if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, ranged, Get);
         double now = AreaTime(player);
         return (int)Math.Round(value * PlayerAilmentDamageTakenFactor(player, now, increased)
-            * WindDancerHitFactor(player, attack, now, stats));
+            * WindDancerHitFactor(player, attack, now, stats) * hitMore);
     }
 
     // Release the accepted warcry on the area clock: taunt, any buffs or charges, then on-warcry effects.
@@ -603,8 +605,7 @@ public static partial class Game
         catch (Exception) { }   // the connection has gone
     }
 
-    // Under the Monsters lock, after a step: the Life the loss triggers granted (Kingsguard), recovered as instant leech
-    // is and sent with the next vitals update.
+    // Resolve real charge-loss effects after the session has settled its counts, under the Monsters lock.
     internal static void ChargeSideEffectsLocked(Player player, ChargeSession session, double now)
     {
         int life = session.TakeLifeGained();
@@ -619,6 +620,7 @@ public static partial class Game
         if (selfCold > 0 && player.PlayerLife > 0)
             ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Cold, selfCold, selfCold), now,
                 "death from Replica Tulfall self-damage");
+        if (session.TakeEnduranceChargeLoss()) TriggerEnduranceLossWarcryLocked(player, now);
     }
 
     // The stats after a charge count changed: 0x1b3 and the skills' stats (the client swings and casts with the speed in

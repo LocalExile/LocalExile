@@ -12,6 +12,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     public readonly TimedBlind PlayerBlind = new();
     internal FlameTouchedState? FlameTouched;
     internal VaalTemptationState? Temptation;
+    internal Dictionary<GemSourceLifetimes.SourceLifetime, double>? VaalTailwindUses;
     internal double MinionLifeLossCarry, MinionShieldLossCarry;
     public readonly Dictionary<uint, (SpawnedMonster Target, TimedBlind Blind)> Targets = [];
     readonly HashSet<(uint Actor, ushort Buff)> retired = [];
@@ -96,6 +97,7 @@ public sealed class ResourceEffectsState(IModuleLifetime? rules, IModuleLifetime
     public void Clear()
     {
         MinionLifeLossCarry = MinionShieldLossCarry = 0;
+        VaalTailwindUses = null;
         if (player is not null)
         {
             Temptation?.Clear(player);
@@ -189,6 +191,12 @@ public static partial class Game
             }
         }
         else player.RecentEvents.Record(StatConditions.UsedSkill, now);
+        if (activated && effect >= 0)
+        {
+            var skills = SkillsFor(player);
+            if (skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.UsedAttack, now);
+            if (skills.IsSpell(effect) && !skills.IsAttack(effect)) player.RecentEvents.Record(StatConditions.CastSpell, now);
+        }
         var raw = StatSourceValues(player);
         if (activated && effect >= 0) BlindOnElementalSkillUseLocked(player, effect, now, raw);
         ApplySiphoningSkillUseLocked(player, now, raw);
