@@ -50,12 +50,11 @@ public sealed partial class UltimatumModule
                 var at = p.Layout.Near((live.X + rng.Next(-25, 26), live.Y + rng.Next(-25, 26)));
                 uint id = await SpawnMonster(p, variety, live.Level, MonsterRarity.Normal, at.X, at.Y,
                     instanceOwned: true, scripted: true, nonBlocking: true,
-                    owned: (_, body) => { body.NoRewards = true; body.EntranceGrace = true; body.Attack = attack; });
+                    owned: (_, body) => { body.NoRewards = true; body.DamageImmune = true; body.Attack = attack; });
                 if (id == 0) throw new InvalidDataException($"Ultimatum rune {variety.Id} could not be spawned");
                 live.Members.TryAdd(id, 0);
                 live.Hazards.Add(new(id, AreaTime(p)));
                 Keep(p, live);
-                if (p.Area.Monsters.TryGetValue(id, out var monster)) monster.EntranceGrace = false;
             }
         }
     }

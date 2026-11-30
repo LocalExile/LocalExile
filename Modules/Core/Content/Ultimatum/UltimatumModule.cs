@@ -240,8 +240,6 @@ public sealed partial class UltimatumModule : IModule
             var view = views.GetValue(p, _ => new());
             if (view.Npc == 0) lock (p.Npcs) view.Npc = p.Npcs.FirstOrDefault(e => e.Value.Npc.Id == UltimatumTables.Trialmaster).Key;
             if (stopped || !Active(p, live) || p.PlayerLife == 0 || view.Npc == 0) return true;
-            var pos = p.Walk.Position(AreaTime(p));
-            if (Distance(((int)pos.X, (int)pos.Y), (live.X, live.Y)) > Radius(p, live)) return true;
             if (choice.Index == 255 && choice.Confirmed)
             {
                 if (live.Run.Current is not (UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Complete)
@@ -482,6 +480,7 @@ public sealed partial class UltimatumModule : IModule
             removed.Add(id);
         }
         live.Contacts.Clear();
+        live.Hazards.Clear();
         if (removed.Count > 0) p.Area.MonstersVersion++;
         foreach (uint id in removed) await SendWorldRemoval(p, id, "Ultimatum ended");
     }
