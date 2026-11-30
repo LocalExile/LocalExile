@@ -67,6 +67,9 @@ public static class CharacterStats
         public bool EvasionBasedOnWard { get; init; }
         public bool ImpalesNearbyEnemies { get; init; }
         public bool HalveColdAndLightningResistance { get; init; }
+        public int ChaosResistancePerLightningResistance { get; init; }
+        public bool ImmuneToAllyBuffAuras { get; init; }
+        public bool BuffAurasDoNotReachAllies { get; init; }
         public int? AttackSpeedIncreasedPct { get; init; }
         public int AttackSpeedMorePct { get; init; }
 
@@ -78,9 +81,12 @@ public static class CharacterStats
         public int MapTemporalChainsActionSpeedPct { get; init; }
         public int AttackerSlowPct { get; init; }
         public int EnemyRegenerationOnHitPct { get; init; }
+        public int RecentlyHitEnemyEvasionPct { get; init; }
         public int ArmourPctPer50ReservedMana { get; init; }
         public int ArmourPctFromReservedMana { get; init; }
         public int VsBlindedCriticalPct { get; init; }
+        public int VsPoisonedCriticalPct { get; init; }
+        public bool ChillsUnchilledEnemiesOnBleed { get; init; }
         public bool WhileMovingStats { get; init; }
         public bool ConvertSuppressionToSpellDodge { get; init; }
         public int BaseSpellDodgeChance { get; init; }

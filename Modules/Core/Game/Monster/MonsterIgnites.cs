@@ -10,7 +10,12 @@ public static partial class Game
         var settings = MonsterIgnites.Settings.From(rows, hand, get, get(Stat.BaseElementalStatusAilmentDurationPlusPct));
         double factor = Math.Max(0, 1 + get(Stat.EmberglowIgniteDurationPlusPctFinal) / 100d)
             * Math.Max(0, 1 + get(Stat.UniqueReplicaVolkuursGuidanceIgniteDurationPlusPctFinal) / 100d);
-        return settings with { Seconds = settings.Seconds * factor, Loot = KillLootSupport.Read(get) };
+        return settings with
+        {
+            Seconds = get(Stat.ApplyScorchInsteadOfIgnite) == 0 ? settings.Seconds * factor : 0,
+            Loot = KillLootSupport.Read(get),
+            PreventsWitherExpiry = get(Stat.EnemiesYouIgniteWitherDoesNotExpire) != 0,
+        };
     }
 
     /// <summary>BuffDefinitions row 0 <c>ignited</c> ("You're on fire", BuffVisuals 2: the burning flames).</summary>
@@ -35,7 +40,8 @@ public static partial class Game
     public static DamageOverTime? IgniteFromHit(double baseFire, bool critical, Func<uint, int> attacker, double more,
         SpawnedMonster m, Random random)
     {
-        if (baseFire <= 0 || MonsterElementalAilments.CannotInflict("ignite", attacker)
+        if (baseFire <= 0 || attacker(Stat.ApplyScorchInsteadOfIgnite) != 0
+            || MonsterElementalAilments.CannotInflict("ignite", attacker)
             || attacker(Stat.NeverDamagingAilments) != 0) return null;
         int chance = ActorScale.Saturate((long)attacker(Stat.BaseChanceToIgnitePct) + attacker(Stat.ChanceToIgnitePct)
             + attacker(Stat.ChanceToFreezeShockIgnitePct) + m.Effects[Stat.ChanceToBeIgnitedPct]
@@ -298,6 +304,7 @@ public static partial class Game
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (playerIgnite && target.Hostile)
         {
+            if (settings.PreventsWitherExpiry) ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds);
             AlchemistGroundOnAilmentLocked(player, target, DamageType.Fire, now);
             player.RecentEvents.Record(StatConditions.IgnitedEnemy, now);
             RecoverLifeOnIgniteLocked(player, freshRecovery, includeExisting: true);

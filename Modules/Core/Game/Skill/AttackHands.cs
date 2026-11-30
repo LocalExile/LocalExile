@@ -97,10 +97,14 @@ public static partial class Game
 {
     static int InherentAttackSpeedMore(WeaponProfile weapons, Func<uint, int> get)
     {
-        if (!weapons.DualWield && !weapons.Unarmed) return 0;
-        bool doubled = (weapons.DualWield && get(Stat.DualWieldInherentBonusesAreDoubled) != 0)
-            || (weapons.DualClaws && get(Stat.DualWieldInherentAttackSpeedIsDoubledWhileDualWieldingClaws) != 0);
-        return doubled ? 20 : 10;
+        int dualWield = !weapons.DualWield && !weapons.Unarmed ? 0
+            : (weapons.DualWield && get(Stat.DualWieldInherentBonusesAreDoubled) != 0)
+              || (weapons.DualClaws && get(Stat.DualWieldInherentAttackSpeedIsDoubledWhileDualWieldingClaws) != 0)
+            ? 20 : 10;
+        int ring = get(Stat.LocalRingAttackSpeedPlusPctFinal);
+        if (ring == 0) return dualWield;
+        double factor = (1 + dualWield / 100d) * Math.Max(.01, 1 + ring / 100d);
+        return (int)Math.Clamp(Math.Round((factor - 1) * 100d, MidpointRounding.AwayFromZero), -99, int.MaxValue);
     }
     /// <summary>The hand an attack gem's use swings (<see cref="AttackHands"/>), recorded at its first question.</summary>
     public static AttackHand AttackHandFor(Player player, ushort skillId, ushort sequence) =>
@@ -216,11 +220,17 @@ public static partial class Game
             player.Pools.CriticalStrikeChancePct, RawCritical), RawCritical);
     }
 
-    /// <summary>Off-hand-only increased attack speed before inherent dual-wield more multipliers:
-    /// <c>base_off_hand_attack_speed_+%</c> plus <c>off_hand_attack_speed_+%_while_dual_wielding</c> while dual wielding.</summary>
-    internal static int OffHandAttackSpeedBonus(WeaponProfile weapons, Func<uint, int> get) =>
-        ActorScale.Saturate((long)get(Stat.BaseOffHandAttackSpeedPlusPct)
-            + (weapons.DualWield ? get(Stat.OffHandAttackSpeedPlusPctWhileDualWielding) : 0));
+    /// <summary>Increased attack speed exclusive to the off hand, before inherent dual-wield multipliers.</summary>
+    internal static int OffHandAttackSpeedBonus(WeaponProfile weapons, Func<uint, int> get)
+    {
+        long bonus = get(Stat.BaseOffHandAttackSpeedPlusPct);
+        if (!weapons.DualWield) return (int)bonus;
+        bonus += get(Stat.OffHandAttackSpeedPlusPctWhileDualWielding);
+        int different = get(Stat.OffHandAttackSpeedPlusPctWhileWieldingTwoWeaponTypes);
+        if (different != 0 && WeaponIdentity.WieldingDifferentTypes(get))
+            bonus += different;
+        return ActorScale.Saturate(bonus);
+    }
 
     /// <summary>The off hand's final attack speed percentage for the default attack: the shared main-hand bucket plus
     /// off-hand-only increased attack speed scaled by the inherent dual-wield more multiplier. Neither hand strips

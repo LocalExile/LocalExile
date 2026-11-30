@@ -14,7 +14,6 @@ public static class MonsterRegeneration
     {
         // Capture area-scoped handles (never the joining Player, who may leave while others stay in the instance).
         var frames = player.Frames;
-        var instance = player.Instance;
         double last = double.NaN;
         area.Systems.Add("monster regeneration", AreaPhase.Recovery, a =>
         {
@@ -24,11 +23,12 @@ public static class MonsterRegeneration
             var living = a.SyncLivingMonsters();
             if (living.Count > 0)
             {
-                Game.RegenerateMonstersLocked(living, seconds, now, OnHitPct(instance, frames, now, seconds));
+                Game.RegenerateMonstersLocked(living, seconds, now);
                 for (int i = 0; i < living.Count; i++)
                 {
                     var (id, m) = living[i];
                     Game.StepMonsterEnergyShieldLocked(a, id, m, seconds, now);
+                    Game.StepMonsterWardLocked(a, id, m, now);
                 }
                 Game.StepMonsterChargesLocked(a, living, now, frames.Rng);
             }
@@ -36,18 +36,4 @@ public static class MonsterRegeneration
         }, every: EveryFrames, source: source);
     }
 
-    // Devout of Ryslatha's enemy regeneration on hit (Pools.EnemyRegenerationOnHitPct) of a player who hit an enemy in the
-    // last 4 s; with several, the strongest.
-    static int OnHitPct(InstanceState? instance, AreaFrames frames, double now, double seconds)
-    {
-        int pct = 0;
-        var players = instance is null
-            ? (IEnumerable<Player>)frames.Players()
-            : Program.InGame.Keys.Where(c => ReferenceEquals(c.Instance, instance));
-        foreach (var player in players)
-            if (now - seconds - player.LastEnemyHitAt <= Game.RecentlySeconds && player.Pools.EnemyRegenerationOnHitPct is var p
-                && Math.Abs(p) > Math.Abs(pct))
-                pct = p;
-        return pct;
-    }
 }

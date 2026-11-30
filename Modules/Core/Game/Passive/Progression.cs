@@ -271,6 +271,17 @@ public static partial class Game
         sources = WithTinctures(player, sources);
         sources = WithAlchemistsGenius(player, sources);
         AddBannerAuraStats(player, sources);
+        AddWildSavageryStats(player, sources);
+        AddPlayerSapStats(player, sources);
+        AddGroundContactStats(player, sources);
+        ReconcileBloodsoakedMedallion(player, sources);
+        AddMalachaiMarkStats(player, sources);
+        AddBoundFateStats(player, sources);
+        AddAugyreStats(player, sources);
+        AddSingleConfluxStats(player, sources);
+        AddOnHitMovementStats(player, sources);
+        AddCorpsewalkerStats(player, sources);
+        AddFragileRegrowthStats(player, sources);
         sources = WithLinks(player, GameEvents.WithPlayerStatSources(player, WithQuestStats(player, WithWardBreak(player, WithFortification(player, WithCharges(player, WithSupportGemBuffs(player, sources))), equipment, inactive))));
         if (sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPerNearbyEnemy) is int perEnemy and not 0)
             sources[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
@@ -287,6 +298,16 @@ public static partial class Game
         if (sources.GetValueOrDefault(Stat.AdditiveModifiersToMinionCastSpeedAlsoAffectYou) != 0)
             sources[Stat.BaseCastSpeedPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseCastSpeedPlusPct)
                 + sources.GetValueOrDefault(Stat.MinionCastSpeedPlusPct) + sources.GetValueOrDefault(Stat.MinionAttackAndCastSpeedPlusPct));
+        int lightRadius = sources.GetValueOrDefault(Stat.LightRadiusPlusPct);
+        if (lightRadius != 0)
+        {
+            if (sources.GetValueOrDefault(Stat.LightRadiusAdditiveModifiersApplyToDamage) != 0)
+                sources[Stat.DamagePlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.DamagePlusPct) + lightRadius);
+            int areaShare = sources.GetValueOrDefault(Stat.LightRadiusAdditiveModifiersApplyToAreaPctValue);
+            if (areaShare != 0)
+                sources[Stat.SkillAreaOfEffectPlusPct] = ActorScale.Saturate(
+                    sources.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) + (long)lightRadius * areaShare / 100);
+        }
         ApplyRecoveryKeystoneStats(sources);
         ApplyDamageTakenKeystoneStats(sources);
         if (sources.GetValueOrDefault(Stat.KeystoneQuietMight) != 0)
@@ -1139,6 +1160,25 @@ public static partial class Game
         if (sources.GetValueOrDefault(daggerCrit) != 0
             && !WeaponProfileFrom(row => items.Items(row), inactive.Contains, catalog, activeSet: true, () => false).Dagger)
             sources.Remove(daggerCrit);
+        double ringSpeed = 1, ringBurning = 1;
+        foreach (var item in itemBonuses)
+        {
+            string? itemClass = catalog.ByHash(item.TypeHash)?.Class;
+            // The quiver's local coefficient scales the wearer's Lightning Damage from their final Intelligence.
+            const uint lightningPerIntelligence = Stat.LightningDamagePlusPctPer10Intelligence;
+            if (itemClass == "Quiver" && ItemModStats.LocalValue(item, catalog.Mods, lightningPerIntelligence) is int coefficient and not 0)
+                sources[lightningPerIntelligence] = ActorScale.Add(lightningPerIntelligence,
+                    sources.GetValueOrDefault(lightningPerIntelligence), coefficient);
+            if (itemClass != "Ring") continue;
+            ringSpeed *= Math.Max(.01, 1 + ItemModStats.LocalValue(item, catalog.Mods, Stat.LocalRingAttackSpeedPlusPctFinal) / 100d);
+            ringBurning *= Math.Max(0, 1 + ItemModStats.LocalValue(item, catalog.Mods, Stat.LocalRingBurningDamagePlusPctFinal) / 100d);
+            if (item.Mods.Any(mod => catalog.Mods.ByHash(mod.Hash)?.BuffTemplate == OriginalSinAuraTemplate))
+                sources[Stat.LocalDisplayNearbyEnemyNoChaosDamageResistance] = 1;
+        }
+        if (ringSpeed != 1)
+            sources[Stat.LocalRingAttackSpeedPlusPctFinal] = (int)Math.Round((ringSpeed - 1) * 100, MidpointRounding.AwayFromZero);
+        if (ringBurning != 1)
+            sources[RingBurningDamageFactorDelta] = ActorScale.Saturate((long)Math.Round((ringBurning - 1) * 1_000_000));
         var attributes = AttributeInputs(rawAttributes);
         var finalAttributes = attributes.Apply(c.Strength + (player.God ? 1000 : 0),
             c.Dexterity + (player.God ? 1000 : 0), c.Intelligence + (player.God ? 1000 : 0));
@@ -1498,6 +1538,8 @@ public static partial class Game
         // Bite's conditional base critical chance becomes qualified only once the exact root owner exists.
         if (CatAspectReconcileLocked(player, AreaTime(player), snapshot.Stats) && CatAspectRootActiveLocked(player))
             snapshot = CharacterStatSources(player, level: level);
+        conditional.AppliedAugyreCriticalWindow = snapshot.Stats.GetValueOrDefault(Stat.ElementalOverloadRotationActive) != 0
+            && AugyreCriticalWindowActive(player);
         var sources = new Dictionary<uint, int>(snapshot.Stats);
         if (Stat.BaseMovementVelocityPlusPct is var cryMovement)
             sources[cryMovement] = ActorScale.Saturate((long)sources.GetValueOrDefault(cryMovement) + IntimidatingCryMovement(player));
@@ -1527,6 +1569,11 @@ public static partial class Game
                 run(player, sources, attributes.Value);
             }
         }
+        int stationaryArmour = StationaryArmour(player, sources, AreaTime(player));
+        ConditionalItemPools.GetOrCreateValue(player).AppliedStationaryArmour = stationaryArmour;
+        if (stationaryArmour != 0)
+            sources[Stat.PhysicalDamageReductionRatingPlusPct] = ActorScale.Saturate(
+                (long)sources.GetValueOrDefault(Stat.PhysicalDamageReductionRatingPlusPct) + stationaryArmour);
         var bonus = PassiveBonus(sources, weapons, snapshot.Attributes);
         int rageSpeed = sources.GetValueOrDefault(Stat.MovementSpeedPlusPctPer5Rage);
         int rageArmour = sources.GetValueOrDefault(Stat.ArmourPlusPctPerRage);
@@ -2054,12 +2101,19 @@ public static partial class Game
             EvasionBasedOnWard = EquipmentInput(Stat.KeystoneVoranasAdaption) != 0,
             ImpalesNearbyEnemies = EquipmentInput(Stat.KeystoneImpale) != 0,
             HalveColdAndLightningResistance = EquipmentInput(Stat.KeystoneTemperedByWar) != 0,
+            ImmuneToAllyBuffAuras = EquipmentInput(Stat.ImmuneToAllyBuffAuras) != 0,
+            BuffAurasDoNotReachAllies = EquipmentInput(Stat.BuffAurasDontAffectAllies) != 0,
+            ChaosResistancePerLightningResistance = EquipmentInput(Stat.ChaosDamageResistancePctPer1PctLightningResistance),
             AccuracyAreaMorePct = areaAccuracy,
             AccuracyWeaponMorePct = weaponAccuracy,
             AccuracyChargeMorePct = chargeAccuracyMore,
             FortificationRevision = FortificationOf(player).Revision,
             AttackerSlowPct = EquipmentInput(AttackerSlow), EnemyRegenerationOnHitPct = EquipmentInput(EnemyRegenerationOnHit),
-            VsBlindedCriticalPct = EquipmentInput(VsBlindedCriticalStat), WhileMovingStats = WhileMovingInputs.Any(n => EquipmentInput(n) != 0),
+            RecentlyHitEnemyEvasionPct = EquipmentInput(Stat.EnemyEvasionPlusPctIfYouHaveHitThemRecently),
+            VsBlindedCriticalPct = EquipmentInput(VsBlindedCriticalStat),
+            VsPoisonedCriticalPct = EquipmentInput(Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies),
+            ChillsUnchilledEnemiesOnBleed = EquipmentInput(Stat.NonChilledEnemiesYouBleedAreChilled) != 0,
+            WhileMovingStats = WhileMovingInputs.Any(n => EquipmentInput(n) != 0),
         };
     }
 
@@ -2146,6 +2200,9 @@ public static partial class Game
             + (weapons.Wand ? Get(Stat.WandAttackSpeedPlusPct) : 0)
             + (weapons.Bow ? Get(Stat.BowAttackSpeedPlusPct) : 0)
             + (weapons.Staff ? Get(Stat.StaffAttackSpeedPlusPct) : 0);
+        int castSpeedAsAttack = Get(Stat.UniqueHelmetCastSpeedPlusPctAppliesToAttackSpeedAtPctOfOriginalValue);
+        if (castSpeedAsAttack != 0)
+            attackSpeed = ActorScale.Saturate(attackSpeed + (long)castSpeedAsAttack * PanelStats.Of(Stat.CastSpeedPlusPct, Get) / 100);
         // PoB Misc.lua: 10% more attack speed while dual wielding; unarmed attacks count as dual wielding.
         // ItemWeaponStats already applies the weapon's local speed to its duration, before character increases.
         // The Claw Mastery doubles it while wielding two claws.
@@ -2157,7 +2214,7 @@ public static partial class Game
             + (weapons.Shield ? Get(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
             + (weapons.Bow ? Get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
             + (weapons.Staff ? Get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0);
-        int criticalMultiplier = Get(Stat.BaseCriticalStrikeMultiplierPlus)
+        int criticalMultiplier = Get(Stat.BaseCriticalStrikeMultiplierPlus) + Get(Stat.AttackCriticalStrikeMultiplierPlus)
             + (weapons.Melee ? Get(Stat.Of("melee_critical_strike_multiplier_+")) + Get(Stat.MeleeWeaponCriticalStrikeMultiplierPlus) : 0)
             + (weapons.OneHandMelee ? Get(Stat.OneHandedMeleeCriticalStrikeMultiplierPlus) : 0)
             + (weapons.TwoHandMelee ? Get(Stat.TwoHandedMeleeCriticalStrikeMultiplierPlus) : 0)

@@ -60,6 +60,8 @@ public sealed class StatEngineL1GemWeaponTests
         ];
 
         Item supportGem = Gem("Added Fire Damage Support");
+        Item chaosSpellSupport = Gem("Impending Doom Support");
+        Item lightningSpellSupport = Gem("Archmage Support");
         foreach (var (stat, spellName, attackName) in spellElementCases)
         {
             overrides.Clear();
@@ -70,15 +72,29 @@ public sealed class StatEngineL1GemWeaponTests
             Assert.Equal(20, Game.EffectiveGemLevel(player, spellGem, 0));
             Assert.Equal(20, Game.EffectiveGemLevel(player, attackGem, 0));
             Assert.Equal(20, Game.EffectiveGemLevel(player, supportGem, 0));
+            Assert.Equal(20, Game.EffectiveGemLevel(player, chaosSpellSupport, 0));
+            Assert.Equal(20, Game.EffectiveGemLevel(player, lightningSpellSupport, 0));
 
             overrides[stat] = 3;
             Game.MarkPlayerStats(player, PlayerStatStep.Sources);
             Assert.Equal(23, Game.EffectiveGemLevel(player, spellGem, 0));
             Assert.Equal(20, Game.EffectiveGemLevel(player, attackGem, 0));
             Assert.Equal(20, Game.EffectiveGemLevel(player, supportGem, 0));
+            Assert.Equal(20, Game.EffectiveGemLevel(player, chaosSpellSupport, 0));
+            Assert.Equal(20, Game.EffectiveGemLevel(player, lightningSpellSupport, 0));
         }
 
-        // Real unique integration: Cold Iron Point (+3 physical spell gems).
+        // Preserve melee_skill_gem_level_+ alongside all 5 elemental spell gem-level stats.
+        overrides.Clear();
+        Item meleeGem = Gem("Double Strike");
+        Item spellGemCheck = Gem("Fireball");
+        ReplaceSlot(items, PlayerInventories.Weapon1, SocketedSword(meleeGem, spellGemCheck));
+        overrides[Stat.MeleeSkillGemLevelPlus] = 2;
+        Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+        Assert.Equal(22, Game.EffectiveGemLevel(player, meleeGem, 0));
+        Assert.Equal(20, Game.EffectiveGemLevel(player, spellGemCheck, 0));
+
+        // Real unique integration: Cold Iron Point (+3 physical spell gems), active weapon set only.
         overrides.Clear();
         var uniqueCatalog = new UniqueCatalog(Program.Items);
         var coldIronDef = Assert.IsType<UniqueCatalog.Definition>(uniqueCatalog.Find("Cold Iron Point"));
@@ -93,6 +109,13 @@ public sealed class StatEngineL1GemWeaponTests
         Game.MarkPlayerStats(player, PlayerStatStep.Sources);
         Assert.Equal(23, Game.EffectiveGemLevel(player, bladeVortex, 0));
         Assert.Equal(20, Game.EffectiveGemLevel(player, doubleStrike, 0));
+        // Inactive weapon set (Weapon2) must not grant weapon global gem-level bonuses.
+        ReplaceSlot(items, PlayerInventories.Weapon1, SocketedSword(bladeVortex, doubleStrike));
+        ReplaceSlot(items, PlayerInventories.Weapon2, coldIronPoint);
+        Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+        Assert.Equal(20, Game.EffectiveGemLevel(player, bladeVortex, 0));
+        foreach (var existing in items.Items(PlayerInventories.Weapon2).ToArray())
+            items.Remove(PlayerInventories.Weapon2, existing.Id);
 
         // 2. Replica Dragonfang's Flight: +3 to matching skill gem (base, Vaal, transfigured) and +0 to non-matching/support gems.
         ReplaceSlot(items, PlayerInventories.Weapon1, SocketedSword(Gem("Fireball")));
@@ -230,6 +253,9 @@ public sealed class StatEngineL1GemWeaponTests
         var spireStats = Game.CharacterPlayerStats(player);
         int spirePct = spireStats[Stat.OnWeaponGlobalDamagePlusPct];
         Assert.InRange(spirePct, 300, 400);
+        // Must NOT also fold on_weapon_global_damage_+% into damage_+%, or DamageStats.GlobalDamageIncrease would double-count it.
+        Assert.Equal(0, spireStats.GetValueOrDefault(Stat.DamagePlusPct));
+        Assert.Equal(spirePct, DamageStats.GlobalDamageIncrease(spireStats.GetValueOrDefault), 9);
 
         var spireWeapon = Game.WeaponFor(player);
         var baselineAttack = Game.AttackHit(spireWeapon, zeroStats, melee: true, accuracy: new(0));
@@ -239,5 +265,18 @@ public sealed class StatEngineL1GemWeaponTests
 
         var spireSpell = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Fire, 100, 100), spireStats.GetValueOrDefault, new(), spell: true);
         Assert.Equal(100 * expectedScale, spireSpell[DamageType.Fire].Min, 4);
+
+        var spireAilments = AilmentPanelStats.Compute(new("main_hand", Spell: false, Melee: true),
+            DamagePacket.Of(DamageType.Fire, 100, 100), new(), spireStats.GetValueOrDefault).ToDictionary(r => r.Stat, r => r.Value);
+        Assert.Equal((int)Math.Round(5400 * expectedScale), spireAilments[Stat.MinimumIgniteDamageToDealPerMinuteFromNonCriticalMainHandDamage]);
+
+        // Inactive weapon set (Weapon2) must not grant on_weapon_global_damage_+%.
+        ReplaceSlot(items, PlayerInventories.Weapon1, shortSword);
+        ReplaceSlot(items, PlayerInventories.Weapon2, greySpire);
+        Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+        var swappedStats = Game.CharacterPlayerStats(player);
+        Assert.Equal(0, swappedStats.GetValueOrDefault(Stat.OnWeaponGlobalDamagePlusPct));
+        var unscaledSpell = PlayerHitDamage.Resolve(DamagePacket.Of(DamageType.Fire, 100, 100), swappedStats.GetValueOrDefault, new(), spell: true);
+        Assert.Equal(100, unscaledSpell[DamageType.Fire].Min, 4);
     }
 }

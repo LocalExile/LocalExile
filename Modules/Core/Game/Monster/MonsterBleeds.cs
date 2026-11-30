@@ -150,7 +150,18 @@ public static partial class Game
                 player.IgniteRandom, out double perSecond)) return null;
         target.Bleeds.Stacks = settings.Stacks;
         player.Area.ActiveBleedMonsters.Add(id);
-        if (playerOwned) InflictedLocked(player, target, AilmentType.Bleed, now + settings.Seconds / target.Bleeds.ExpiryRate);
+        if (playerOwned)
+        {
+            InflictedLocked(player, target, AilmentType.Bleed, now + settings.Seconds / target.Bleeds.ExpiryRate);
+            if (player.Pools.ChillsUnchilledEnemiesOnBleed
+                && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) == 0)
+            {
+                var stats = CharacterPlayerStats(player);
+                if (!MonsterElementalAilments.CannotInflict("chill", stats.GetValueOrDefault))
+                    InflictedLocked(player, target, target.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, 2, now,
+                        stats.GetValueOrDefault, stat => target.Effects[stat]));
+            }
+        }
         // Rupture Support: the critical strike that inflicted this bleeding also ruptures the target.
         if (critical && settings.RupturePercent > 0)
         {
@@ -179,11 +190,12 @@ public static partial class Game
         {
             double now = ProjectileWorldTime(player);
             if (m.Dead || m.Life == 0 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) return;
-            packets = BleedOnHitLocked(player, id, m, new(100, perSecond, perSecond, perSecond, perSecond, seconds, 100), false, now);
+            packets = BleedOnHitLocked(player, id, m, new(100, perSecond, perSecond, perSecond, perSecond, seconds, 100), false, now, reflect: false, playerOwned: false);
             log = BleedingLog(id, m, false, now);
         }
         await SendDotBuff(player, packets, log);
     }
+
 
     public static string BleedingLog(uint id, SpawnedMonster target, bool critical, double now) =>
         $"monster 0x{id:x} ({target.Label}) bleeding{(critical ? " from a critical hit" : "")} for {target.Bleeds.Until - now:0.##} s";
