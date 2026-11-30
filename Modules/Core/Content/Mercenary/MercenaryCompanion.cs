@@ -1838,18 +1838,24 @@ public sealed partial class MercenaryModule
 
         // 10. Direct Single-Target / Chaining / Multi-hit attack or spell
         var target = pending.Target;
+        // Lightning Strike's bolts leave the weapon as it swings, whether the strike lands or not (Game.LightningStrike).
+        bool swingVolley = SkillPoisonStats.ActiveSkillId(effect) == "lightning_strike"
+            && StrikeFollowUpLocked(player, comp, pending, target, target.Dead ? pending.Aim : target.Walk.Position(now), now);
         if (target.Dead || target.Life == 0 || !MinionMayTarget(target)
             || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(pending.TargetId), target))
             return false;
 
         var offence = EvaluateForEffectLocked(player, comp, effect, attack, target, now, pending.UseOffHand);
         int hits = Math.Clamp(offence.Attack.Hits, 1, 4);
-        bool anyHit = false;
+        bool anyHit = false, strikeFollowUp = swingVolley;
         var struckAt = target.Walk.Position(now);
         for (int h = 0; h < hits && !target.Dead && target.Life > 0; h++)
-            anyHit |= CommitCompanionSingleHitLocked(player, comp, pending.TargetId, target, offence, now, isProjectile: attack.Ranged,
-                sequence: pending.Sequence);
-        bool strikeFollowUp = anyHit && StrikeFollowUpLocked(player, comp, pending, target, struckAt, now);
+        {
+            if (!CommitCompanionSingleHitLocked(player, comp, pending.TargetId, target, offence, now, isProjectile: attack.Ranged,
+                sequence: pending.Sequence)) continue;
+            anyHit = true;
+            if (!swingVolley) strikeFollowUp |= StrikeFollowUpLocked(player, comp, pending, target, struckAt, now);
+        }
 
         // Chaining skills without projectile (e.g., Arc): chain to nearby distinct hostiles
         var catalog = SkillsFor(player);
