@@ -237,6 +237,8 @@ public static class CharacterStats
     static readonly string[] LifeInputs = ["base", "level", "strength", "no_life_from_strength", "flat", "increased", "more", "to_energy_shield", "chaos_inoculation"];
     static readonly string[] ManaInputs = ["base", "level", "intelligence", "no_mana_from_intelligence", "flat", "increased", "per_four_strength"];
     static readonly string[] AttributeShareInputs = ["attribute", "none"];
+    static readonly string[] DefenceScaledInputs = ["basis", "increased"];
+    static readonly string[] LifeToShieldInputs = ["flat_life", "conversion", "life_increased", "energy_shield_increased", "life_more", "chaos_inoculation"];
     static readonly string[] EvasionBaseInputs = ["flat", "per_ten_life", "life"];
     static readonly string[] BonusInputs = ["bonus"];
     static readonly string[] AccuracyInputs = ["level", "per_level_extra", "dexterity", "no_dexterity_bonuses", "dexterity_triple", "flat", "from_intelligence", "from_strength"];
@@ -301,6 +303,7 @@ public static class CharacterStats
         // Native slot calculations add slot-specific increases to the applicable global bucket. Sum fractional
         // contributions before rounding the final rating (AR 0x142739a97, EV 0x14273114b, ES 0x142533297).
         // A further slot (the helmet, or the gloves and boots) has its own increase in the same way.
+        bool scaledTable = Quantities.Active("defence_scaled");
         decimal Increased(decimal total, decimal shield, decimal body, long increase, long shieldIncrease,
             long bodyIncrease = 0, bool bodyAsArmour = false, decimal slot = 0, long slotIncrease = 0,
             decimal extraSlot = 0, long extraSlotIncrease = 0, decimal overlap = 0)
@@ -310,7 +313,8 @@ public static class CharacterStats
             decimal bodyFactor = bodyAsArmour ? b.NoBodyArmour ? 0m : b.DoubleBodyArmour ? 2m : 1m : 1m;
             decimal fromExtra = Math.Max(0m, extraSlot);
             decimal fromBoth = Math.Clamp(overlap, 0m, Math.Min(fromSlot, fromExtra));
-            decimal Scale(decimal basis, long added = 0) => basis * Math.Max(0m, 100m + increase + added) / 100m;
+            decimal Scale(decimal basis, long added = 0) => basis * Math.Max(0m, 100m + increase + added) / 100m is var byCode && scaledTable
+                ? Quantities.Of("defence_scaled", byCode, DefenceScaledInputs, [basis, increase + added]) : byCode;
             return Scale(Math.Max(0m, total - fromShield - fromBody - fromSlot - fromExtra + fromBoth))
                 + (b.NoShieldDefences ? 0m : Scale(fromShield, shieldIncrease))
                 + Scale(fromBody, bodyIncrease) * bodyFactor
@@ -389,6 +393,9 @@ public static class CharacterStats
         decimal convertedShield = lifeConversion == 0 ? 0m : b.ChaosInoculation ? 1m
             : Math.Max(0m, flatLife) * lifeConversion / 100m
                 * Math.Max(0m, 100m + b.LifePct + totalEnergyShieldPct) / 100m * lifeMore;
+        if (Quantities.Active("life_to_energy_shield"))
+            convertedShield = Quantities.Of("life_to_energy_shield", convertedShield, LifeToShieldInputs,
+                [flatLife, lifeConversion, b.LifePct, totalEnergyShieldPct, b.LifeMorePct, b.ChaosInoculation ? 1 : 0]);
         uint energyShield = b.NoEnergyShield ? 0u : (uint)Rating(Increased(b.EnergyShield, b.ShieldEnergyShield, b.BodyEnergyShield,
             totalEnergyShieldPct, (long)b.ShieldEnergyShieldPct + b.SharedShieldDefencesPct, b.BodyEnergyShieldPct,
             slot: b.HelmetEnergyShield, slotIncrease: b.HelmetEnergyShieldPct,

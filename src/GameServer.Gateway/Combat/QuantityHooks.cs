@@ -22,10 +22,21 @@ public static class QuantityHooks
     static int Whole(decimal value) => (int)Math.Clamp(decimal.Round(value, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
     static int Whole(double value) => double.IsNaN(value) ? 0 : (int)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
 
+    static readonly string[] NoInputs = [];
+    static double Constant(string id, double code) =>
+        Quantities.For(id, NoInputs, inDoubles: true) is { } formula ? Quantities.RunDouble(formula, code, []) : code;
+
     static void Refresh()
     {
         // Each hook keeps its compiled formula: a hit costs the formula alone, no lookup. The critical chance's code
         // works in decimals; the hit chance's and armour's in doubles, as their formulas then do.
+        // The ailments' base durations and damage shares: numbers with no inputs.
+        Ailments.IgniteDurationSeconds = Constant("ignite_duration_seconds", 4);
+        Ailments.BleedDurationSeconds = Constant("bleed_duration_seconds", 5);
+        Ailments.PoisonDurationSeconds = Constant("poison_duration_seconds", 2);
+        Ailments.IgniteShare = Constant("ignite_damage_per_second_%", 90) / 100;
+        Ailments.BleedShare = Constant("bleed_damage_per_second_%", 70) / 100;
+        Ailments.PoisonShare = Constant("poison_damage_per_second_%", 30) / 100;
         var critical = Quantities.For("critical_strike_chance", CriticalInputs);
         DamageModel.CriticalChanceFormula = critical is null ? null : (b, increased, code) => Whole(Quantities.Run(critical, code, [b, increased]));
         var hit = Quantities.For("hit_chance", HitInputs, inDoubles: true);

@@ -192,21 +192,30 @@ public sealed class MonsterCatalog
         var row = t.Levels[level - 1];
         var type = v.MonsterType >= 0 && v.MonsterType < t.Types.Count ? t.Types[v.MonsterType] : default;
         int column = type.AltLife1 ? row.AltLife1 : type.AltLife2 ? row.AltLife2 : type.Minion ? row.MinionLife : row.MonsterLife;
-        return Math.Max(1, column * v.LifeMultiplier / 100);
+        int code = Math.Max(1, column * v.LifeMultiplier / 100);
+        return Quantities.Active("monster_base_life")
+            ? (int)Math.Clamp(Quantities.Of("monster_base_life", code, BaseLifeInputs, [column, v.LifeMultiplier, level]), 1, int.MaxValue) : code;
     }
+
+    static readonly string[] BaseLifeInputs = ["column", "multiplier", "level"], RarityInputs = ["rarity"];
 
     /// <summary>
     /// monster_life_+%_final_from_rarity of the rarity's own monster mod (Mods.dat MonsterMagic2 148, MonsterRare2 390,
     /// MonsterUnique2 698): the life a magic, rare or unique monster has more than a normal one. Hillock at level 1:
     /// 39 → 311.
     /// </summary>
-    public static int RarityLifePct(MonsterRarity rarity) => rarity switch
+    public static int RarityLifePct(MonsterRarity rarity)
     {
-        MonsterRarity.Magic => 148,
-        MonsterRarity.Rare => 390,
-        MonsterRarity.Unique => 698,
-        _ => 0,
-    };
+        int code = rarity switch
+        {
+            MonsterRarity.Magic => 148,
+            MonsterRarity.Rare => 390,
+            MonsterRarity.Unique => 698,
+            _ => 0,
+        };
+        return Quantities.Active("monster_life_+%_from_rarity")
+            ? (int)Quantities.Of("monster_life_+%_from_rarity", code, RarityInputs, [(int)rarity]) : code;
+    }
 
     /// <summary>The maximum life with the rarity's monster_life_+%_final_from_rarity (<see cref="RarityLifePct"/>).</summary>
     public static int LifeWithRarity(int baseLife, MonsterRarity rarity) => (int)((long)baseLife * (100 + RarityLifePct(rarity)) / 100);

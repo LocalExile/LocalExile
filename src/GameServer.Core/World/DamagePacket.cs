@@ -439,21 +439,27 @@ public readonly record struct DamageOverTime(
 /// ignite fire (90%/s for 4 s), bleed physical (70%/s for 5 s) and poison physical + chaos (30%/s for 2 s, stacking).</summary>
 public static class Ailments
 {
-    public const double IgniteDurationSeconds = 4;
-    public const double BleedDurationSeconds = 5;
-    public const double PoisonDurationSeconds = 2;
+    // The base durations and the shares of the hit's damage dealt per second. Set from the game data's formulas
+    // (fx_quantities ignite_duration_seconds ... poison_damage_per_second_%, the Gateway's QuantityHooks); these are the
+    // game's own numbers until then.
+    public static double IgniteDurationSeconds { get; set; } = 4;
+    public static double BleedDurationSeconds { get; set; } = 5;
+    public static double PoisonDurationSeconds { get; set; } = 2;
+    public static double IgniteShare { get; set; } = 0.9;
+    public static double BleedShare { get; set; } = 0.7;
+    public static double PoisonShare { get; set; } = 0.3;
 
     public static DamageOverTime Ignite(DamagePacket baseHit, double increasedPct = 0, double more = 1) =>
-        new(DamageType.Fire, baseHit[DamageType.Fire].Average * 0.9 * Scale(increasedPct, more),
+        new(DamageType.Fire, baseHit[DamageType.Fire].Average * IgniteShare * Scale(increasedPct, more),
             IgniteDurationSeconds, Ailment.Ignite);
 
     public static DamageOverTime Bleed(DamagePacket baseHit, double increasedPct = 0, double more = 1) =>
-        new(DamageType.Physical, baseHit[DamageType.Physical].Average * 0.7 * Scale(increasedPct, more),
+        new(DamageType.Physical, baseHit[DamageType.Physical].Average * BleedShare * Scale(increasedPct, more),
             BleedDurationSeconds, Ailment.Bleed);
 
     public static DamageOverTime Poison(DamagePacket baseHit, double increasedPct = 0, double more = 1) =>
         new(DamageType.Chaos,
-            (baseHit[DamageType.Physical].Average + baseHit[DamageType.Chaos].Average) * 0.3 * Scale(increasedPct, more),
+            (baseHit[DamageType.Physical].Average + baseHit[DamageType.Chaos].Average) * PoisonShare * Scale(increasedPct, more),
             PoisonDurationSeconds, Ailment.Poison);
 
     private static double Scale(double increasedPct, double more) =>

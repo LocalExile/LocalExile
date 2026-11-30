@@ -397,7 +397,10 @@ In the table now: `maximum_life`, `maximum_mana`, `accuracy_rating_base`, `evasi
 `evasion_rating_+%_from_dexterity`, `energy_shield_+%_from_intelligence`, `melee_physical_damage_+%_from_strength`,
 `maximum_resistance`, `maximum_block_chance`, `maximum_spell_block_chance`, and on every hit (the damage model's hooks,
 `QuantityHooks.cs`) `critical_strike_chance`, `hit_chance`, `armour_damage_reduction`, `effective_resistance`,
-`suppressed_damage`, `critical_damage`. A site checks
+`suppressed_damage`, `critical_damage`; the ailments' base durations and damage shares (`ignite_duration_seconds`,
+`bleed_damage_per_second_%` ...: `Ailments.*`, set by `QuantityHooks`), `life_regeneration_per_minute`,
+`mana_regeneration_per_minute`, `defence_scaled` (each part of a defence rating after its increases),
+`life_to_energy_shield`, `monster_base_life`, `monster_life_+%_from_rarity`, `party_monster_life_+%`. A site checks
 `Quantities.Active(id)` before it gathers its inputs: a quantity without a formula costs one dictionary lookup.
 Formulas compile to expression trees; a site whose code works in doubles asks for `inDoubles` (the per-hit ones:
 about 90 ns a formula, against a million cases equal to the code).

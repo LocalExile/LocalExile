@@ -633,6 +633,9 @@ public static class PanelStats
         double lifeBeforeRecovery = (flatLife + maxLife * pctLife / 100.0)
             * Math.Max(0, 1 + get(Stat.LifeRegenerationRatePlusPct) / 100.0) * lifeRegenerationFactor;
         double life = lifeBeforeRecovery * Math.Max(0, 1 + get(Stat.LifeRecoveryRatePlusPct) / 100.0) * MapRecoveryMultiplier(get);
+        if (Quantities.For("life_regeneration_per_minute", LifeRegenerationInputs, inDoubles: true) is { } lifeFormula)
+            life = Quantities.RunDouble(lifeFormula, life, [flatLife, maxLife, pctLife, get(Stat.LifeRegenerationRatePlusPct),
+                get(Stat.LifeRecoveryRatePlusPct), lifeRegenerationFactor, MapRecoveryMultiplier(get)]);
         double es = 0;
         if (esAllowed)
         {
@@ -656,9 +659,19 @@ public static class PanelStats
         get(Stat.MapPlayersNoRegenerationIncludingEs) != 0 || get(Stat.NoManaRegeneration) != 0
             || get(Stat.CannotLeechOrRegenerateMana) != 0 ? 0 : GrossManaRegenerationPerMinute(get, maxMana);
 
-    public static double GrossManaRegenerationPerMinute(Func<uint, int> get, uint maxMana) =>
-        (maxMana * (BaseManaRegenPctPerMinute + (double)get(Stat.ManaRegenerationRatePerMinutePct)) / 100.0
+    public static double GrossManaRegenerationPerMinute(Func<uint, int> get, uint maxMana)
+    {
+        double code = (maxMana * (BaseManaRegenPctPerMinute + (double)get(Stat.ManaRegenerationRatePerMinutePct)) / 100.0
             + get(Stat.BaseManaRegenerationRatePerMinute))
-        * Math.Max(0, 1 + get(Stat.ManaRegenerationRatePlusPct) / 100.0)
-        * Math.Max(0, 1 + get(Stat.ManaRecoveryRatePlusPct) / 100.0);
+            * Math.Max(0, 1 + get(Stat.ManaRegenerationRatePlusPct) / 100.0)
+            * Math.Max(0, 1 + get(Stat.ManaRecoveryRatePlusPct) / 100.0);
+        return Quantities.For("mana_regeneration_per_minute", ManaRegenerationInputs, inDoubles: true) is { } formula
+            ? Quantities.RunDouble(formula, code, [maxMana, get(Stat.ManaRegenerationRatePerMinutePct), get(Stat.BaseManaRegenerationRatePerMinute),
+                get(Stat.ManaRegenerationRatePlusPct), get(Stat.ManaRecoveryRatePlusPct)])
+            : code;
+    }
+
+    // The inputs the regeneration formulas take (fx_quantities), after "code".
+    static readonly string[] LifeRegenerationInputs = ["flat", "maximum", "percent", "regeneration_increased", "recovery_increased", "factor", "map_multiplier"];
+    static readonly string[] ManaRegenerationInputs = ["maximum", "percent", "flat", "regeneration_increased", "recovery_increased"];
 }

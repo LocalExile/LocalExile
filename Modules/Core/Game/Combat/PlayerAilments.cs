@@ -315,7 +315,7 @@ public static partial class Game
             double more = Math.Max(0, 1 + effects[Stat.BleedingDamagePlusPct] / 100.0);
             double seconds = Ailments.BleedDurationSeconds
                 * Math.Max(0, 1 + effects[Stat.BaseBleedDurationPlusPct] / 100.0);
-            player.IncomingAilments.ApplyBleed(now, physical * 0.70 * more
+            player.IncomingAilments.ApplyBleed(now, physical * Ailments.BleedShare * more
                 * Math.Max(0, 1 + effects[Stat.MonsterBleedingDamagePlusPctFinal] / 100.0), seconds, source,
                 victim: Player, durationFactor: LetheShadeAilmentDuration(Player));
         }
@@ -327,7 +327,7 @@ public static partial class Game
             double more = Math.Max(0, 1 + effects[Stat.BasePoisonDamagePlusPct] / 100.0);
             double seconds = (skillPoisonSeconds > 0 ? skillPoisonSeconds : Ailments.PoisonDurationSeconds)
                 * Math.Max(0, 1 + effects[Stat.BasePoisonDurationPlusPct] / 100.0);
-            player.IncomingAilments.ApplyPoison(now, poisonBase * 0.30 * more
+            player.IncomingAilments.ApplyPoison(now, poisonBase * Ailments.PoisonShare * more
                 * Math.Max(0, 1 + effects[Stat.MonsterPoisonDamagePlusPctFinal] / 100.0), seconds, source,
                 victim: Player, durationFactor: LetheShadeAilmentDuration(Player));
         }

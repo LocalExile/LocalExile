@@ -34,7 +34,9 @@ public static class AilmentPanelStats
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
     }
 
-    public const int BleedPercent = 70, IgnitePercent = 90, PoisonPercent = 30;
+    static int BleedPercent => (int)Math.Round(GameServer.Core.World.Ailments.BleedShare * 100);
+    static int IgnitePercent => (int)Math.Round(GameServer.Core.World.Ailments.IgniteShare * 100);
+    static int PoisonPercent => (int)Math.Round(GameServer.Core.World.Ailments.PoisonShare * 100);
 
     /// <summary>A support's more multiplier that reaches ailments: the damage type the portion or the ailment needs
     /// (<see cref="DamageTypeHistory.None"/>: any), the ailments it is limited to, and whether only ailments from melee
