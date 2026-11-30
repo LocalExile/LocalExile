@@ -109,112 +109,90 @@ public static class VillageStore
 
     public static TownSnapshot? Load(string account, string league) => Load(Saves.Db, account, league);
 
-    public static TownSnapshot? Load(SaveDatabase db, string account, string league) => db.Read(() =>
-    {
-        TownRow? town = null;
-        using (var c = db.Command(
-            "SELECT treasury_gold, last_simulated_utc, last_reroll_utc, reroll_cost_gold, super_reroll_cost_gold, " +
-            "shipping_seed, next_worker_id, next_shipment_id, next_map_run_id, tutorial_flags, state_json " +
-            "FROM village_towns WHERE account = $a AND league = $l",
-            ("$a", account), ("$l", league)))
-        using (var r = c.ExecuteReader())
-        {
-            if (r.Read())
-            {
-                town = new TownRow(
-                    account, league,
-                    r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4),
-                    r.GetInt64(5), r.GetInt64(6), r.GetInt64(7), r.GetInt64(8), r.GetInt64(9),
-                    r.GetString(10));
-            }
-        }
-        if (town is null) return null;
+    const string ReadTownSql = """
+        SELECT treasury_gold, last_simulated_utc, last_reroll_utc, reroll_cost_gold, super_reroll_cost_gold,
+               shipping_seed, next_worker_id, next_shipment_id, next_map_run_id, tutorial_flags, state_json
+        FROM village_towns WHERE account = $account AND league = $league;
+        SELECT resource_id, amount, fractional_progress
+        FROM village_resources WHERE account = $account AND league = $league ORDER BY resource_id;
+        SELECT plot_index, crop_resource_id, growth_progress
+        FROM village_farm_plots WHERE account = $account AND league = $league ORDER BY plot_index;
+        SELECT worker_id, name, portrait_id, wage_per_hour, assigned_job, assigned_slot, status, skills_json
+        FROM village_workers WHERE account = $account AND league = $league ORDER BY worker_id;
+        SELECT slot_index, name, portrait_id, hire_cost_gold, wage_per_hour, skills_json
+        FROM village_recruits WHERE account = $account AND league = $league ORDER BY slot_index;
+        SELECT ship_index, state, port_id, departed_utc, arrival_utc, risk_percent, shipment_value,
+               cargo_json, crew_json, event_id, ransom_gold, boss_pending
+        FROM village_ships WHERE account = $account AND league = $league ORDER BY ship_index;
+        SELECT port_id, quota_index, resource_id, required_amount, fulfilled_amount, bonus_percent
+        FROM village_port_quotas WHERE account = $account AND league = $league ORDER BY port_id, quota_index;
+        SELECT device_index, state, active_map_slot, map_started_utc, map_duration_seconds, completion_percent,
+               portals_remaining, boss_ambush_pending, ransom_gold, runner_ids_json, summary_json
+        FROM village_map_devices WHERE account = $account AND league = $league ORDER BY device_index;
+        SELECT id, source_kind, source_index, slot_x, slot_y, item_json
+        FROM village_reward_items WHERE account = $account AND league = $league ORDER BY id;
+        SELECT slot_index, item_id, dust_total, dust_granted, duration_seconds, elapsed_seconds
+        FROM village_disenchant_queue WHERE account = $account AND league = $league ORDER BY slot_index
+        """;
 
-        var resources = new List<ResourceRow>();
-        using (var c = db.Command(
-            "SELECT resource_id, amount, fractional_progress FROM village_resources WHERE account = $a AND league = $l ORDER BY resource_id",
-            ("$a", account), ("$l", league)))
-        using (var r = c.ExecuteReader())
+    public static TownSnapshot? Load(SaveDatabase db, string account, string league) =>
+        db.ReadPrepared(ReadTownSql, r =>
+        {
+            if (!r.Read()) return null;
+            var town = new TownRow(
+                account, league,
+                r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4),
+                r.GetInt64(5), r.GetInt64(6), r.GetInt64(7), r.GetInt64(8), r.GetInt64(9), r.GetString(10));
+
+            r.NextResult();
+            var resources = new List<ResourceRow>();
             while (r.Read()) resources.Add(new(r.GetInt32(0), r.GetInt64(1), r.GetDouble(2)));
 
-        var plots = new List<FarmPlotRow>();
-        using (var c = db.Command(
-            "SELECT plot_index, crop_resource_id, growth_progress FROM village_farm_plots WHERE account = $a AND league = $l ORDER BY plot_index",
-            ("$a", account), ("$l", league)))
-        using (var r = c.ExecuteReader())
+            r.NextResult();
+            var plots = new List<FarmPlotRow>();
             while (r.Read()) plots.Add(new(r.GetInt32(0), r.GetInt32(1), r.GetDouble(2)));
 
-        var workers = new List<WorkerRow>();
-        using (var c = db.Command(
-            "SELECT worker_id, name, portrait_id, wage_per_hour, assigned_job, assigned_slot, status, skills_json " +
-            "FROM village_workers WHERE account = $a AND league = $l ORDER BY worker_id",
-            ("$a", account), ("$l", league)))
-        using (var r = c.ExecuteReader())
+            r.NextResult();
+            var workers = new List<WorkerRow>();
             while (r.Read())
                 workers.Add(new(r.GetInt64(0), r.GetString(1), r.GetInt32(2), r.GetInt64(3),
                     r.GetInt32(4), r.GetInt32(5), r.GetInt32(6), r.GetString(7)));
 
-        var recruits = new List<RecruitRow>();
-        using (var c = db.Command(
-            "SELECT slot_index, name, portrait_id, hire_cost_gold, wage_per_hour, skills_json " +
-            "FROM village_recruits WHERE account = $a AND league = $l ORDER BY slot_index",
-            ("$a", account), ("$l", league)))
-        using (var r = c.ExecuteReader())
+            r.NextResult();
+            var recruits = new List<RecruitRow>();
             while (r.Read())
                 recruits.Add(new(r.GetInt32(0), r.GetString(1), r.GetInt32(2), r.GetInt64(3), r.GetInt64(4), r.GetString(5)));
 
-        var ships = new List<ShipRow>();
-        using (var c = db.Command(
-            "SELECT ship_index, state, port_id, departed_utc, arrival_utc, risk_percent, shipment_value, " +
-            "cargo_json, crew_json, event_id, ransom_gold, boss_pending " +
-            "FROM village_ships WHERE account = $a AND league = $l ORDER BY ship_index",
-            ("$a", account), ("$l", league)))
-        using (var r = c.ExecuteReader())
+            r.NextResult();
+            var ships = new List<ShipRow>();
             while (r.Read())
                 ships.Add(new(r.GetInt32(0), r.GetInt32(1), r.GetInt32(2), r.GetInt64(3), r.GetInt64(4),
                     r.GetInt32(5), r.GetInt64(6), r.GetString(7), r.GetString(8), r.GetInt32(9),
                     r.GetInt64(10), r.GetInt32(11) != 0));
 
-        var quotas = new List<PortQuotaRow>();
-        using (var c = db.Command(
-            "SELECT port_id, quota_index, resource_id, required_amount, fulfilled_amount, bonus_percent " +
-            "FROM village_port_quotas WHERE account = $a AND league = $l ORDER BY port_id, quota_index",
-            ("$a", account), ("$l", league)))
-        using (var r = c.ExecuteReader())
+            r.NextResult();
+            var quotas = new List<PortQuotaRow>();
             while (r.Read())
                 quotas.Add(new(r.GetInt32(0), r.GetInt32(1), r.GetInt32(2), r.GetInt64(3), r.GetInt64(4), r.GetInt32(5)));
 
-        var devices = new List<MapDeviceRow>();
-        using (var c = db.Command(
-            "SELECT device_index, state, active_map_slot, map_started_utc, map_duration_seconds, completion_percent, " +
-            "portals_remaining, boss_ambush_pending, ransom_gold, runner_ids_json, summary_json " +
-            "FROM village_map_devices WHERE account = $a AND league = $l ORDER BY device_index",
-            ("$a", account), ("$l", league)))
-        using (var r = c.ExecuteReader())
+            r.NextResult();
+            var devices = new List<MapDeviceRow>();
             while (r.Read())
                 devices.Add(new(r.GetInt32(0), r.GetInt32(1), r.GetInt32(2), r.GetInt64(3), r.GetInt64(4),
                     r.GetInt32(5), r.GetInt32(6), r.GetInt32(7) != 0, r.GetInt64(8), r.GetString(9), r.GetString(10)));
 
-        var rewards = new List<RewardItemRow>();
-        using (var c = db.Command(
-            "SELECT id, source_kind, source_index, slot_x, slot_y, item_json " +
-            "FROM village_reward_items WHERE account = $a AND league = $l ORDER BY id",
-            ("$a", account), ("$l", league)))
-        using (var r = c.ExecuteReader())
+            r.NextResult();
+            var rewards = new List<RewardItemRow>();
             while (r.Read())
                 rewards.Add(new(r.GetInt64(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3), r.GetInt32(4), r.GetString(5)));
 
-        var disenchant = new List<DisenchantQueueRow>();
-        using (var c = db.Command(
-            "SELECT slot_index, item_id, dust_total, dust_granted, duration_seconds, elapsed_seconds " +
-            "FROM village_disenchant_queue WHERE account = $a AND league = $l ORDER BY slot_index",
-            ("$a", account), ("$l", league)))
-        using (var r = c.ExecuteReader())
+            r.NextResult();
+            var disenchant = new List<DisenchantQueueRow>();
             while (r.Read())
                 disenchant.Add(new(r.GetInt32(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetDouble(4), r.GetDouble(5)));
 
-        return new TownSnapshot(town, resources, plots, workers, recruits, ships, quotas, devices, rewards, disenchant);
-    });
+            return new TownSnapshot(town, resources, plots, workers, recruits, ships, quotas, devices, rewards, disenchant);
+        }, ("$account", account), ("$league", league));
 
     public static void Save(TownSnapshot snapshot) => Save(Saves.Db, snapshot);
 
