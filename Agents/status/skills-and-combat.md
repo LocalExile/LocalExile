@@ -155,7 +155,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Maloney's Mechanism rotates through its socketed bow skills on bow attacks. The Replica triggers when casting a spell
   while wielding a bow. Each triggered skill pays its cost and has at least a one-second base cooldown.
 - Manaforged Arrows counts Mana spent on direct bow attacks and bow attacks triggered by other effects, including
-  Maloney's Mechanism and Snipe. Its own triggers cannot charge another Manaforged link.
+  Maloney's Mechanism and Snipe. Its own triggers cannot charge another Manaforged link. Supported arrow-rain skills
+  release through their normal landing and damage rules when triggered.
 - Mark Mastery blinds around the live marked enemy in offline tests, using the server's 35-cell nearby blind reach.
 - Weapon-local Bloodseeker instant Life leech, Elder life gained against blinded enemies and culling against bleeding
   enemies, and Nametaker critical multiplier and instant leech follow the hand that makes the hit.

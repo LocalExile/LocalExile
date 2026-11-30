@@ -18,7 +18,7 @@ public static partial class Game
             && PlacedKind(gem) is (false, false) && gem.Stats.GetValueOrDefault(Stat.IsTotem) == 0
             && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1
             && skills.VaalBudget(gem.Effect, gem.Level) is null
-            && (ArrowRain(skills.EffectId(gem.Effect)) || TriggerPayloadAvailable(player, gem));
+            && TriggerPayloadAvailable(player, gem);
     }
 
     static void QueueMaloneyBowAttack(Player player, (int X, int Y) aim) =>
