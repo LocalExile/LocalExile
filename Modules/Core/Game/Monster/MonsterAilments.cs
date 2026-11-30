@@ -301,13 +301,20 @@ public static partial class Game
         AlternateAilmentsOnBlockLocked(m, playerStats, now);
         if (RandomRolls.Chance(playerStats(Stat.ChillAttackersFor4SecondsOnBlockPctChance), 100, random))
             InflictedLocked(player, m, m.Ailments.WithoutDamage(Kind.Chill, 4, now, playerStats, Target, area));
-        if (RandomRolls.Chance(playerStats(Stat.ShockAttackersFor4SecondsOnBlockPctChance), 100, random)
-            && m.Ailments.WithoutDamage(Kind.Shock, 4, now, playerStats, Target, area) is { } shock)
+        if (RandomRolls.Chance(playerStats(Stat.ShockAttackersFor4SecondsOnBlockPctChance), 100, random))
         {
-            InflictedLocked(player, m, shock);
-            player.ProjectileRuntime?.GalvanicOnShock(m, now);
+            bool unshocked = IsUnshockedLivingEnemy(m, now);
+            if (m.Ailments.WithoutDamage(Kind.Shock, 4, now, playerStats, Target, area) is { } shock)
+            {
+                InflictedLocked(player, m, shock);
+                player.ProjectileRuntime?.GalvanicOnShock(m, now);
+                if (unshocked) player.RecentEvents.RecordAmount(ShockedUnshockedEnemy, now);
+            }
         }
     }
+
+    static bool IsUnshockedLivingEnemy(SpawnedMonster monster, double now) =>
+        monster is { Hostile: true, Dead: false, Life: > 0 } && monster.Ailments.Magnitude(Kind.Shock, now) <= 0;
 
     /// <summary>The area of effect modifier a hit's shock spreads by (SkillArea.Modifier): the player's panel total
     /// skill_area_of_effect_+% (which holds the player's base form, so that is left out, as AreaPlayerStats does) and the
@@ -666,7 +673,7 @@ public static partial class Game
         long ailmentThreshold = thresholdScale > 0 && m.Variety is not null
             ? Math.Max(1L, (long)Math.Round(Monsters.AilmentThreshold(m.Variety, m.Level, m.MaxLife) * thresholdScale))
             : m.MaxLife;
-        bool unshocked = owned && m.Hostile && !m.Dead && m.Life > 0 && m.Ailments.Magnitude(Kind.Shock, now) <= 0;
+        bool unshocked = owned && IsUnshockedLivingEnemy(m, now);
         var added = m.Ailments.Inflict(taken, critical, (uint)Math.Min(uint.MaxValue, ailmentThreshold), now, Attacker, name => m.Effects[name], random,
             AilmentArea(Player, Skill, spell), coldTakenFromChill: Player(Stat.KeystoneColdPurist) != 0,
             freezeDamageMultiplier: Math.Max(0, 1 + glacialFreezeMore / 100.0));
