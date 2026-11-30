@@ -85,9 +85,16 @@ public sealed partial class HeistModule : IModule
 
         GameEvents.ObjectUse.Add(id, async (player, use, at) =>
         {
-            if (LockerOf(player) is not uint locker || use.TargetId != locker) return false;
+            bool isLocker = LockerOf(player) is uint locker && use.TargetId == locker;
+            if (!isLocker)
+            {
+                lock (player.HideoutDoodads)
+                    isLocker = player.HideoutDoodads.TryGetValue(use.TargetId, out var doodad)
+                        && (doodad.Type == LockerType || doodad.Type == "Metadata/MiscellaneousObjects/Heist/HeistStash");
+            }
+            if (!isLocker) return false;
             var world = WorldOf(player);
-            if (await world.WalkUpToStation(locker, at))
+            if (await world.WalkUpToStation(use.TargetId, at))
                 await world.OpenWindow("heist", InstanceWaypoints.HeistLockerUi, "0x007b open native Heist Locker (HeistStashOpen)");
             return true;
         });
@@ -110,6 +117,7 @@ public sealed partial class HeistModule : IModule
 
         GameEvents.InventoryRefusal.Add(id, HeistPlanning.Refusal);
         GameEvents.InventoryPlace.Add(id, (player, place) => Task.FromResult(HeistLocker.RefusedPlace(module, player, place)));
+        GameEvents.LockerAffinityStore.Add(id, HeistLocker.StoreFromAffinityAsync);
 
         GameEvents.MessagesHandled.Add(id, async (player, ids) =>
         {

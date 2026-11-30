@@ -560,6 +560,12 @@ public static class InstanceItems
     /// (row 0x6c) has an extra argument of unknown length and is not framed.</summary>
     public const ushort MissionSlotMoveId = 0x010e, CraftingSlotMoveId = 0x010f,
         LockerMoveId = 0x0111, ExtractionMoveId = 0x0112, CollectionTakeId = 0x0113, SocketStorageMoveId = 0x0115;
+    /// <summary>Ctrl + click quick-move opcodes (8-byte <see cref="LeagueWindowMove"/>) for Expedition Map (row 41),
+    /// Expedition Locker (row 69), Sentinel Locker (row 73), and Necropolis Locker (row 85).</summary>
+    public const ushort ExpeditionMapMoveId = 0x00ff, ExpeditionLockerMoveId = 0x0100,
+        SentinelLockerMoveId = 0x0105, NecropolisLockerMoveId = 0x0108;
+    /// <summary>C→S 0x00da (3 bytes): refresh an Expedition vendor's stock (u8 mode: 0/1/2); C→S 0x0177 (11 bytes): Tujen haggle offer.</summary>
+    public const ushort ExpeditionVendorRerollId = 0x00da, ExpeditionHaggleId = 0x0177;
     public const int LeagueWindowMoveLength = 8, CollectionTakeLength = 6;
 
     public readonly record struct LeagueWindowMove(uint ItemId, bool FromExpanded, bool Into);

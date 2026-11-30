@@ -505,16 +505,18 @@ public sealed class ExpeditionEncounter : IDisposable
     const int LeaderCellDx = 17, LeaderCellDy = 3;
     const float LeaderFacing = 5.2360f;
 
-    /// <summary>The leader's type for a measured faction, else null: an unmeasured faction spawns no leader.</summary>
+    /// <summary>The leader's monster variety for each of the four Expedition factions.</summary>
     static string? LeaderType(string factionId) => factionId switch
     {
+        "Faction1" => "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionGwennen_",
         "Faction2" => "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionTujen",
+        "Faction3" => "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionRog",
         "Faction4" => "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionDannig",
         _ => null,
     };
 
     /// <summary>The talk entry for a leader spawned as a monster: the talk-owning NPC row of the faction
-    /// (Haggler for Faction2, Saga for Faction4), so TalkSource resolves its dialogue options. Only when the
+    /// (Gambler for Faction1, Haggler for Faction2, Dealer for Faction3, Saga for Faction4), so TalkSource resolves its dialogue options. Only when the
     /// catalog has no such row does the entry fall back to the synthetic one, whose Row -1 resolves nothing;
     /// the interaction size comes from the monster body, not the entry.</summary>
     static NpcCatalog.Npc LeaderNpc(string factionId, MonsterCatalog.Variety variety)
@@ -523,11 +525,12 @@ public sealed class ExpeditionEncounter : IDisposable
         return new(-1, variety.Id, variety.Name, null, null, 1);
     }
 
-    /// <summary>The talk-owning NPC row for a measured faction, else null: the row the leader's own NPCs row
-    /// points at with __col10 (ExpeditionTujen 517 → Haggler 513, ExpeditionDannig 515 → Saga 511).</summary>
+    /// <summary>The talk-owning NPC row for each Expedition faction.</summary>
     static string? LeaderTalkId(string factionId) => factionId switch
     {
+        "Faction1" => "Metadata/NPC/League/Expedition/Gambler",
         "Faction2" => "Metadata/NPC/League/Expedition/Haggler",
+        "Faction3" => "Metadata/NPC/League/Expedition/Dealer",
         "Faction4" => "Metadata/NPC/League/Expedition/Saga",
         _ => null,
     };
@@ -847,6 +850,7 @@ public sealed class ExpeditionEncounter : IDisposable
             roll.OnAward(() =>
             {
                 ExpeditionArtifacts.Credit(roll.Player, amounts);
+                _ = ExpeditionLocker.CreditArtifactsToLockerAsync(roll.Player, amounts);
                 _ = NotifyArtifactsCreditedAsync(roll.Player, amounts);
             });
 
@@ -1111,11 +1115,12 @@ public sealed class ExpeditionEncounter : IDisposable
         await Update(player, chestId, ExpeditionWire.StateUpdate(chestId, chest.Type, [2], true), "Expedition chest ready");
     }
 
-    /// <summary>A click on a ready chest: ObjectMagicProperties 08000000 and the StateMachine at 3 [capture], then its items on
-    /// the floor.</summary>
-    async Task OpenChest(Player player, State state, uint chestId)
+    /// <summary>A click on an unearthed chest: marks it opened across all chest components and drops its rewards.</summary>
+    async Task OpenChest(Player player, State state, uint chestId, bool allowBeforeReady = false)
     {
-        if (!state.Chests.TryGetValue(chestId, out var chest) || !chest.Ready || chest.Opened) return;
+        if (!state.Chests.TryGetValue(chestId, out var chest) || chest.Opened) return;
+        if (!chest.Ready && !allowBeforeReady) return;
+        chest.Ready = true;
         chest.Opened = true;
         await Update(player, chestId, ExpeditionWire.ComponentUpdate(chestId, chest.Type, "InteractionAction", 0x00), "Expedition chest interaction off");
         await Update(player, chestId, ExpeditionWire.ComponentUpdate(chestId, chest.Type, "MinimapIcon", 0x06), "Expedition chest hide minimap icon");
@@ -1153,7 +1158,9 @@ public sealed class ExpeditionEncounter : IDisposable
         string factionId = state.Plan?.FactionId ?? FactionIdFromChest(chest.Type);
         var items = RollChestRewards(player, factionId, chest.Tier, chest.Mods, level, rng, out var artifacts);
         ExpeditionArtifacts.Credit(player, artifacts);
+        await ExpeditionLocker.CreditArtifactsToLockerAsync(player, artifacts);
         await NotifyArtifactsCreditedAsync(player, artifacts);
+        Console.WriteLine($"[gateway] {player.Connection.Remote} Expedition chest 0x{chestId:x} ({factionId} {chest.Tier}): dropped {items.Count} item(s), credited {artifacts.Values.Sum()} artifact(s)");
         var layout = player.Layout;
         for (int i = 0; i < items.Count; i++)
         {
@@ -1444,6 +1451,36 @@ public sealed class ExpeditionEncounter : IDisposable
             rolled.Add(new(item with { Identified = false }, type));
         });
 
+        // Guaranteed tier-appropriate bonus currency/league drops so unearthed chests always yield meaningful loot.
+        int bonusCurrency = tier switch
+        {
+            ExpeditionTables.ChestTier.High => 3,
+            ExpeditionTables.ChestTier.Mid => 2,
+            _ => 1,
+        };
+        for (int c = 0; c < bonusCurrency; c++)
+            if (drops.CurrencyDrop(level, rng, weights: null, context: context) is { } d) rolled.Add(d);
+        if (tier >= ExpeditionTables.ChestTier.Mid && rng.NextDouble() < (tier == ExpeditionTables.ChestTier.High ? 0.65 : 0.35))
+            AddStackable(pools.StackedDeck, tier == ExpeditionTables.ChestTier.High ? rng.Next(1, 3) : 1);
+        if (tier == ExpeditionTables.ChestTier.High)
+        {
+            switch (rng.Next(4))
+            {
+                case 0:
+                    if (drops.Scarab(rng, level, mapMods, factors: null, context: context) is { } sc) rolled.Add(sc);
+                    break;
+                case 1:
+                    PickFrom(pools.Essences, t => AddStackable(t, 1));
+                    break;
+                case 2:
+                    PickFrom(pools.Fossils, t => AddStackable(t, 1));
+                    break;
+                default:
+                    if (drops.Card(rng, level, factors: null, context: context) is { } cd) rolled.Add(cd);
+                    break;
+            }
+        }
+
         if (mapStat(Stat.MapExpeditionChestDoubleDropsChancePct) is int doubleChance && doubleChance > 0 && rng.Next(100) < doubleChance)
         {
             rolled.AddRange(rolled.ToArray());
@@ -1471,7 +1508,7 @@ public sealed class ExpeditionEncounter : IDisposable
             }
             return true;
         }
-        return await Interact(player, state, use, requestedAt, chest.Cell, 8, () => OpenChest(player, state, use.TargetId));
+        return await Interact(player, state, use, requestedAt, chest.Cell, 10, () => OpenChest(player, state, use.TargetId, allowBeforeReady: true));
     }
 
     /// <summary>A click on an object as the other walked-up objects take it (MapStrongboxes.Use): the walk up, the action's start

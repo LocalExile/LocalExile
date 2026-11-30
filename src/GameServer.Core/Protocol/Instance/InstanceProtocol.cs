@@ -58,13 +58,26 @@ public static class InstanceProtocol
     /// Flag bit 2 is "this is my own hideout" (→ session +0xcd36); without it the Decorations panel never leaves
     /// "Loading…" (03-area-and-world.md §5).</remarks>
     public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab>? stash = null, bool secondWeaponSet = false,
-        byte frameMs = 0, IReadOnlyList<InstanceStash.Tab>? tradeStash = null, bool ownHideout = false)
+        byte frameMs = 0, IReadOnlyList<InstanceStash.Tab>? tradeStash = null, bool ownHideout = false,
+        uint lockerAffinities = 0)
     {
         var w = new LoginWriter().U16(EnterAreaId);
         InstanceStash.WriteTabs(w, stash ?? []);
         InstanceStash.WriteTabs(w, tradeStash ?? []);
-        byte flags = (byte)((secondWeaponSet ? 0x01 : 0) | (ownHideout ? 0x04 : 0));
-        return w.U16(0).WStr("").Bytes([flags, 0, 0]).U8(frameMs).U8(0).ToArray();
+        byte flags0 = (byte)((secondWeaponSet ? 0x01 : 0) | (ownHideout ? 0x04 : 0));
+        // 3.29.3d EnterArea (0x142153cc9..0x142153dd0): 24-bit flags hold the 7 league locker affinities:
+        // bit 12 -> 22 (Heist), bit 13 -> 23 (Expedition), bit 14 -> 24 (Sentinel), bit 16 -> 25 (Relic),
+        // bit 19 -> 26 (Necropolis), bit 21 -> 27 (Wombgift), bit 22 -> 28 (Chart).
+        byte flags1 = (byte)(
+            ((lockerAffinities & (1u << InstanceStash.HeistLockerAffinity)) != 0 ? 0x10 : 0)
+            | ((lockerAffinities & (1u << InstanceStash.ExpeditionLockerAffinity)) != 0 ? 0x20 : 0)
+            | ((lockerAffinities & (1u << InstanceStash.SentinelLockerAffinity)) != 0 ? 0x40 : 0));
+        byte flags2 = (byte)(
+            ((lockerAffinities & (1u << InstanceStash.RelicLockerAffinity)) != 0 ? 0x01 : 0)
+            | ((lockerAffinities & (1u << InstanceStash.NecropolisLockerAffinity)) != 0 ? 0x08 : 0)
+            | ((lockerAffinities & (1u << InstanceStash.BrequelLockerAffinity)) != 0 ? 0x20 : 0)
+            | ((lockerAffinities & (1u << InstanceStash.DeepwaterLockerAffinity)) != 0 ? 0x40 : 0));
+        return w.U16(0).WStr("").Bytes([flags0, flags1, flags2]).U8(frameMs).U8(0).ToArray();
     }
 
     /// <summary>C→S 0xdd (3 bytes, built by 0x14216faa0): swap the weapon set. u8: the set wanted (1 the second, 0 the

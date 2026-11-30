@@ -87,8 +87,9 @@ public sealed class BreachModule : IModule
                 await BreachHub.SyncBodyPartQuestFlagsAsync(player);
         });
 
-        // Wombgift Locker (BrequelStorage1, row 101) validation & C→S 0x010d Ctrl+click quick-move.
+        // Wombgift Locker (BrequelStorage1, row 101) validation, stash affinity, & C→S 0x010d Ctrl+click quick-move.
         GameEvents.InventoryRefusal.Add(id, BreachLocker.Refusal);
+        GameEvents.LockerAffinityStore.Add(id, BreachLocker.StoreFromAffinityAsync);
         GameEvents.Packet(InstanceBrequel.LockerMoveId).Add(id, async (player, bytes) =>
         {
             if (bytes.Length < InstanceBrequel.LockerMoveLength) return false;
