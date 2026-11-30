@@ -148,7 +148,7 @@ public static partial class Game
             int radius = CorpseBodyswapRadius(player, totem.Effect, source.Stats, target.Corpse, caster);
             if (target.Corpse) session.ConsumeSpellCorpse(target.Id, target.Monster, contact, playerConsumes: false);
             totem.Relocate(to);
-            player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
+            if (totem.Movement is null) player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
             session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y), "Bodyswap totem landing");
             var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
             double more = Math.Max(0, 1 + GolemStat(source.Stats, Stat.SupportTotemDamagePlusPctFinal) / 100d);
