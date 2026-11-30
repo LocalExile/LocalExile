@@ -33,6 +33,53 @@ public sealed class BreachHive
     /// <summary>The waves advance on kills, not on time: a wave's kills before the next one starts. ESTIMATED.</summary>
     public static int KillsForWave(int wave) => 14 + 3 * Math.Max(1, wave);
     const double WaveSpawnInterval = 2.5;
+
+    /// <summary>A wave's kills with <paramref name="active"/> rifts open: each rift past the first two adds a quarter, so
+    /// burning more walls and covers before the defence makes the waves bigger ("Break more walls = harder waves, more
+    /// monsters, more rewards", 3.27 Hive guides). The share is ESTIMATED.</summary>
+    public static int KillsForWave(int wave, int active) =>
+        (int)Math.Round(KillsForWave(wave) * (1 + 0.25 * Math.Max(0, active - MinActiveSpawners)));
+    /// <summary>The rifts the defence opens even when no cover was burnt before it. ESTIMATED.</summary>
+    const int MinActiveSpawners = 2;
+    /// <summary>A burnt spawner's purple flame wave: it destroys every wall within 7.5 m (3.27.0c: "destroying all walls
+    /// within a 7.5 metre radius"; 10 units a metre, 250/23 units a cell) and chains to the spawners it reaches.</summary>
+    const double SpawnerFlameRadius = 75 / (250.0 / 23);
+    /// <summary>How close a player walks to burn a wall or a spawner's cover down before the defence: 150 units
+    /// (ExecuteGEAL 164, the BrequelBlocker burn: radius 150), in cells.</summary>
+    const double WallBurnRadius = 150 / (250.0 / 23) * BurningAuraScale, CoverBurnRadius = WallBurnRadius;
+    /// <summary>The burning aura's size: BreachRighteousFire.ao is drawn for 150 units (MiscAnimated BrequelBurningAura), the
+    /// burn reached past it (3.27.0c: "the flame aura that burns Breach Hive walls having a visual radius lower than the
+    /// actual burn radius"), and in play it covered far more than that. ESTIMATED; the burn follows the drawn size.</summary>
+    const float BurningAuraScale = 2.5f;
+    /// <summary>How far out the spawners stand: past the walls, so their packs come in through the gaps the players
+    /// burnt. ESTIMATED.</summary>
+    const int SpawnerMinDistance = 50, SpawnerMaxDistance = 255;
+    /// <summary>BrequelSpawnerCover's doodad: like BrequelBlocker it has no model of its own (the client logged "Requires an
+    /// Animated Object" for each one created without, and drew nothing).</summary>
+    const string SpawnerCoverModel = "Metadata/Terrain/Leagues/Breach/Doodads/BreachSpawneBlocker01.ao";
+    /// <summary>The map Hive's walls: MiscAnimated BrequelBlocker01..12 are TileableWall01..12.ao, the pieces a Hive's
+    /// walls are chained from (the Mud Flats' Hiveborn barrier, MudFlatsBlockerExtras, chains them about 12 cells apart,
+    /// each turned along the chain). The map Hive's own layout (brequel_established.arm) holds only the hand and Ailith,
+    /// so the server lays the walls: "Hive encounters spawn tons of walls around them" (GGG, 3.27).</summary>
+    static readonly string[] WallModels = [.. Enumerable.Range(1, 12).Select(n => $"Metadata/Terrain/Leagues/Breach/Doodads/TileableWall{n:00}.ao")];
+    /// <summary>The rings of wall round the hand (cells), each broken into arcs with gaps the Hiveborn come through, and the
+    /// cells between two pieces of an arc. ESTIMATED from the client's pieces; the real generator is server-side.</summary>
+    static readonly int[] WallRings = [32, 66, 100, 134, 168, 202, 236, 270];
+    const double WallPieceSpacing = 11;
+    /// <summary>How far past the outer ring a player carries the burning aura (BreachRighteousFire.ao). ESTIMATED.</summary>
+    const double AuraZoneMargin = 30;
+    /// <summary>Environments LeagueBrequelHiveEncounter: the Hive's weather attachment (Unstable_Breach/weather_attachment.ao,
+    /// with the BreachSnapshot, BreachEnvironment and BreachMapEncounter_Scatterers ambient loops), the sound of walking into
+    /// a Hive; LeagueBrequelHiveEncounter_Music adds the defence's music (BreachTwoBombEncounter).</summary>
+    static byte[] DefenceEnvironment() =>
+        HiveMusicEnvRow is { } music && HiveEnvRow is { } env
+            ? InstanceEnvironments.Data((env, EnvSeconds), (music, EnvSeconds))
+            : HiveEnvRow is { } only ? InstanceEnvironments.Data((only, EnvSeconds)) : InstanceEnvironments.Data();
+
+    /// <summary>A pack rises this far (square) from a player at most: inside the wake zone (SharedMonsters, 172).</summary>
+    const int HiveWakeMargin = 160;
+
+    const string BurningAuraArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/Environment/DoodadBurner/AOs/BreachRighteousFire.ao";
     /// <summary>How long Ailith cannot lose another segment after losing one. ESTIMATED.</summary>
     public const double AilithImmuneSeconds = 1.5;
     /// <summary>How often a Hiveborn next to Ailith is looked for while she is not immune.</summary>
@@ -49,6 +96,8 @@ public sealed class BreachHive
         public int Y { get; set; }
         public float Rotation { get; set; }
         public bool Destroyed { get; set; }
+        /// <summary>Its doodad (BrequelBlocker has no model of its own: the room that places it names one).</summary>
+        public string? Model { get; set; }
     }
 
     public sealed class SpawnerObj
@@ -58,7 +107,10 @@ public sealed class BreachHive
         public int X { get; set; }
         public int Y { get; set; }
         public float Rotation { get; set; }
+        /// <summary>Its cover burnt by a player before the defence: counts towards the rewards.</summary>
         public bool Broken { get; set; }
+        /// <summary>Open (a rift): the defence's packs come out of the active spawners only.</summary>
+        public bool Active { get; set; }
     }
 
     public sealed class SkillPad
@@ -135,6 +187,15 @@ public sealed class BreachHive
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal bool ObjectsCreated;
+        /// <summary>The burning aura (BreachRighteousFire.ao) each player near the Hive carries before the defence.</summary>
+        [JsonIgnore] internal Dictionary<uint, uint> AuraByPlayer { get; } = [];
+        [JsonIgnore] internal Dictionary<uint, double> NextBurnWaveAt { get; } = [];
+        /// <summary>The players inside the Hive's zone before the defence, who have its environment.</summary>
+        [JsonIgnore] internal HashSet<uint> EnvPlayers { get; } = [];
+        /// <summary>The loot the defence's monsters dropped, held until it ends (<see cref="OnDrops"/>).</summary>
+        [JsonIgnore] internal List<Item> HeldLoot { get; } = [];
+        /// <summary>Per cell: whether the area's arrival walks to it (<see cref="ReachOf"/>).</summary>
+        [JsonIgnore] internal bool[]? Reach;
         [JsonIgnore] internal HashSet<uint> AllMonsterIds { get; } = [];
         [JsonIgnore] internal HashSet<uint> SpottedPlayers { get; } = [];
         [JsonIgnore] internal HashSet<uint> CentreSpottedPlayers { get; } = [];
@@ -143,7 +204,6 @@ public sealed class BreachHive
     }
 
     readonly ConditionalWeakTable<InstanceState, HiveState> _hives = new();
-    readonly ConditionalWeakTable<HiveState, bool[]?> _reach = new();
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
 
     public void Clear() => _hives.Clear();
@@ -236,31 +296,79 @@ public sealed class BreachHive
             Atlas = atlas,
         };
 
-        // Plan Hive walls (BrequelBlocker) around perimeter
-        int wallCount = 10;
-        for (int i = 0; i < wallCount; i++)
+        // The Hive's walls (BrequelBlocker): a hive of chambers round the hand. Rings of tileable wall wander in and out,
+        // broken into arcs with gaps; walls run out between neighbouring rings, so each ring is cut into cells the
+        // Hiveborn find their way through. Pieces on unwalkable ground are left out.
+        var rings = new List<Func<double, double>>();
+        foreach (int ring in WallRings)
         {
-            double angle = i * Math.Tau / wallCount + rng.NextDouble() * 0.15;
-            double dist = 26 + rng.NextDouble() * 14;
-            var at = layout.Near(((int)Math.Round(centre.X + Math.Cos(angle) * dist),
-                (int)Math.Round(centre.Y + Math.Sin(angle) * dist)));
+            double baseRadius = ring + rng.Next(-2, 3);
+            double amp1 = 4 + rng.NextDouble() * 6, amp2 = 2 + rng.NextDouble() * 3, ph1 = rng.NextDouble() * Math.Tau, ph2 = rng.NextDouble() * Math.Tau;
+            int lobes1 = rng.Next(2, 5), lobes2 = rng.Next(5, 9);
+            rings.Add(a => baseRadius + amp1 * Math.Sin(lobes1 * a + ph1) + amp2 * Math.Sin(lobes2 * a + ph2));
+        }
+        void AddWall(double px, double py, double rotation)
+        {
+            int wx = (int)Math.Round(px), wy = (int)Math.Round(py);
+            if (!Reachable(layout, hive, wx, wy)) return;
             hive.Walls.Add(new WallObj
             {
-                Id = instance.World.TakeObjectId(),
-                X = at.X,
-                Y = at.Y,
-                Rotation = (float)(angle + Math.PI / 2),
+                Id = instance.World.TakeObjectId(), X = wx, Y = wy,
+                Rotation = (float)((rotation % Math.Tau + Math.Tau) % Math.Tau), Model = WallModels[rng.Next(WallModels.Length)],
             });
         }
+        (double X, double Y) On(Func<double, double> ring, double a) => (centre.X + Math.Cos(a) * ring(a), centre.Y + Math.Sin(a) * ring(a));
+        for (int r = 0; r < rings.Count; r++)
+        {
+            var ring = rings[r];
+            double mean = WallRings[r];
+            int pieces = (int)Math.Round(Math.Tau * mean / WallPieceSpacing);
+            double step = Math.Tau / pieces, start = rng.NextDouble() * Math.Tau;
+            int k = 0;
+            while (k < pieces)
+            {
+                // Arcs of 3-7 pieces, then a gap of 2-4: the walls stand apart over a wide area.
+                int arc = rng.Next(3, 8);
+                for (int a = 0; a < arc && k < pieces; a++, k++)
+                {
+                    double angle = start + k * step;
+                    var (px, py) = On(ring, angle);
+                    var (nx, ny) = On(ring, angle + 0.01);
+                    AddWall(px, py, Math.Atan2(ny - py, nx - px));
+                }
+                // A wider gap between arcs: the walls stand apart rather than closing the ring.
+                k += rng.Next(2, 5);
+            }
+            // The walls between this ring and the next: one every 40 cells or so round it, each a run of pieces outward.
+            if (r + 1 >= rings.Count) continue;
+            var outer = rings[r + 1];
+            int spokes = Math.Max(2, (int)Math.Round(Math.Tau * mean / 90));
+            double spokeStart = rng.NextDouble() * Math.Tau;
+            for (int sIdx = 0; sIdx < spokes; sIdx++)
+            {
+                double angle = spokeStart + sIdx * Math.Tau / spokes + (rng.NextDouble() - 0.5) * 0.25;
+                double from = ring(angle) + WallPieceSpacing * 0.6, to = outer(angle) - WallPieceSpacing * 0.6;
+                for (double d = from; d <= to + 0.1; d += WallPieceSpacing)
+                    AddWall(centre.X + Math.Cos(angle) * d, centre.Y + Math.Sin(angle) * d, angle);
+            }
+        }
 
-        // Plan Breakable Spawners (BrequelSpawner + BrequelSpawnerCover), scaled by map_breach_hive_number_of_breakable_spawners_+%
-        int spawnerCount = Math.Clamp((int)Math.Round(4 * Math.Max(0.5, 1.0 + atlas.BreakableSpawnersPct / 100.0)), 3, 10);
+        // 3.27.0c: "Increased the breakable Hive pack spawners by 40% in Maps." The base of 5 (7 in maps) is ESTIMATED.
+        int spawnerBase = MapDevices.IsMapArea(layout.Hash) ? 7 : 5;
+        int spawnerCount = Math.Clamp((int)Math.Round(spawnerBase * Math.Max(0.5, 1.0 + atlas.BreakableSpawnersPct / 100.0)), 3, 14);
         for (int i = 0; i < spawnerCount; i++)
         {
-            double angle = (i + 0.5) * Math.Tau / spawnerCount;
-            double dist = 42 + rng.NextDouble() * 18;
-            var at = layout.Near(((int)Math.Round(centre.X + Math.Cos(angle) * dist),
-                (int)Math.Round(centre.Y + Math.Sin(angle) * dist)));
+            double angle = (i + 0.5) * Math.Tau / spawnerCount + (rng.NextDouble() - 0.5) * 0.4;
+            double dist = SpawnerMinDistance + rng.NextDouble() * (SpawnerMaxDistance - SpawnerMinDistance);
+            // Out along its angle, then back towards the hand until the ground is reachable.
+            (int X, int Y)? found = null;
+            for (double d = dist; d >= SpawnerMinDistance * 0.5 && found is null; d -= 4)
+            {
+                int sx = (int)Math.Round(centre.X + Math.Cos(angle) * d), sy = (int)Math.Round(centre.Y + Math.Sin(angle) * d);
+                if (Reachable(layout, hive, sx, sy)) found = (sx, sy);
+            }
+            if (found is not { } at) continue;
+            if (hive.Spawners.Any(o => double.Hypot(o.X - at.X, o.Y - at.Y) < 20)) continue;
             hive.Spawners.Add(new SpawnerObj
             {
                 SpawnerId = instance.World.TakeObjectId(),
@@ -269,6 +377,15 @@ public sealed class BreachHive
                 Y = at.Y,
                 Rotation = (float)angle,
             });
+        }
+
+        // A Hive at the map's edge loses the rifts that fell outside it: at least three stand on reachable ground nearer in.
+        for (int attempt = 0; attempt < 200 && hive.Spawners.Count < 3; attempt++)
+        {
+            double angle = rng.NextDouble() * Math.Tau, dist = 30 + rng.NextDouble() * 50;
+            int sx = (int)Math.Round(centre.X + Math.Cos(angle) * dist), sy = (int)Math.Round(centre.Y + Math.Sin(angle) * dist);
+            if (!Reachable(layout, hive, sx, sy) || hive.Spawners.Any(o => double.Hypot(o.X - sx, o.Y - sy) < 20)) continue;
+            hive.Spawners.Add(new SpawnerObj { SpawnerId = instance.World.TakeObjectId(), CoverId = instance.World.TakeObjectId(), X = sx, Y = sy, Rotation = (float)angle });
         }
 
         // Plan Ailith encounter skill objects (BrequelSkillObject), scaled by Protracted Siege & Incensed Swarm
@@ -292,10 +409,25 @@ public sealed class BreachHive
             });
         }
 
+        // No wall stands on a spawner, a skill object or Ailith's way to the hand.
+        hive.Walls.RemoveAll(w => hive.Spawners.Any(sp => double.Hypot(w.X - sp.X, w.Y - sp.Y) < 8)
+            || hive.Skills.Any(pad => double.Hypot(w.X - pad.X, w.Y - pad.Y) < 7)
+            || double.Hypot(w.X - hive.AilithX, w.Y - hive.AilithY) < 8);
+        Console.WriteLine($"[breach] Hive walls: {hive.Walls.Count} pieces in {WallRings.Length} rings");
+
         _hives.AddOrUpdate(instance, hive);
         Save(instance, hive);
         await PresentHiveObjects(player, hive);
-        Console.WriteLine($"[breach] Hive placed in {layout.Id} at ({centre.X}, {centre.Y}): {totalWaves} waves, {spawnerCount} spawners, {skillCount} Ailith skills");
+        Console.WriteLine($"[breach] Hive placed in {layout.Id} at ({centre.X}, {centre.Y}): {totalWaves} waves, {hive.Spawners.Count} spawners, {skillCount} Ailith skills");
+    }
+
+    public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player)
+    {
+        if (player.Instance is not { } instance || Of(instance) is not { } hive) yield break;
+        if (EstablishedRulesetRow is { } est)
+            yield return ($"0x001f ruleset EstablishedBrequelEncounterRules (row {est})", InstanceProtocol.AddRuleset(est));
+        if (BarrierRulesetRow is { } bar)
+            yield return ($"0x001f ruleset BrequelBarrierRules (row {bar})", InstanceProtocol.AddRuleset(bar));
     }
 
     public async Task Enter(Player player)
@@ -310,8 +442,8 @@ public sealed class BreachHive
             else if (hive.Phase == PhaseSucceeded)
                 await EnsureWildAilithAsync(player, hive, portalIn: false);
             SyncBlockers(player, hive);
-            if (hive.EnvironmentOn && EnvRow is { } env)
-                await Send(player, InstanceEnvironments.Data((env, EnvSeconds)), "0x00df Hive environment override");
+            if (hive.EnvironmentOn && HiveEnvRow is not null)
+                await Send(player, DefenceEnvironment(), "0x00df Hive environment and music");
             await SendHiveRulesetUpdate([player], hive);
         }
         finally { hive.Gate.Release(); }
@@ -343,17 +475,18 @@ public sealed class BreachHive
         foreach (var wall in hive.Walls)
         {
             if (wall.Destroyed) continue;
-            await CreateWorldObject(player, wall.Id, BlockerType, wall.X, wall.Y, wall.Rotation,
-                blocked: true, states: [("destroyed", 0), ("breakable_by_players", 1)]);
+            await CreateWorldObject(player, wall.Id, BlockerType, wall.X, wall.Y, wall.Rotation, model: wall.Model ?? WallModels[0],
+                blocked: true, states: [("destroyed", 0), ("breakable_by_players", hive.Phase == PhaseIdle ? 1 : 0)]);
         }
 
         foreach (var sp in hive.Spawners)
         {
+            bool open = sp.Broken || sp.Active;
             await CreateWorldObject(player, sp.SpawnerId, SpawnerType, sp.X, sp.Y, sp.Rotation,
-                states: [("spawning", sp.Broken ? 2 : 1), ("spawned", 0)]);
-            await CreateWorldObject(player, sp.CoverId, SpawnerCoverType, sp.X, sp.Y, sp.Rotation,
-                blocked: !sp.Broken,
-                states: [("destroyed", sp.Broken ? 2 : 0), ("minimap_icon_visible", 1)]);
+                states: [("spawning", open ? 2 : 1), ("spawned", open ? 1 : 0)]);
+            await CreateWorldObject(player, sp.CoverId, SpawnerCoverType, sp.X, sp.Y, sp.Rotation, model: SpawnerCoverModel,
+                blocked: !open,
+                states: [("destroyed", open ? 2 : 0), ("minimap_icon_visible", 1)]);
         }
 
         foreach (var pad in hive.Skills)
@@ -460,11 +593,12 @@ public sealed class BreachHive
         hive.NextAilithHitAt = now + 2.0;
 
         var members = Members(player);
-        if (!hive.EnvironmentOn && EnvRow is { } env)
+        if (!hive.EnvironmentOn && HiveEnvRow is not null)
         {
-            await Broadcast(members, InstanceEnvironments.Data((env, EnvSeconds)), "0x00df Hive environment override on");
+            await Broadcast(members, DefenceEnvironment(), "0x00df Hive environment and music on");
             hive.EnvironmentOn = true;
         }
+        hive.EnvPlayers.Clear();
 
         await SetObjectStates(player, hive.StabiliserId, StabiliserType, ("interaction_state", 1), ("bomb_defence", PhaseRunning));
 
@@ -496,9 +630,18 @@ public sealed class BreachHive
                 ("activated", 0), ("brequel_skill_row_index_plus_one", pad.SkillRow + 1), ("ready", 1));
         }
 
-        // Activate spawners visually
+        // The rifts open: every spawner whose cover was burnt, and at least MinActiveSpawners of them. The walls no longer
+        // burn at a touch (3.27: "Once the encounter begins, walking near the hive walls or attacking them will no longer
+        // destroy them"); the waves and Ailith's skills take them down from now on.
+        foreach (var sp in hive.Spawners.Where(s => s.Broken)) sp.Active = true;
+        var rngStart = AreaRng(player);
+        foreach (var sp in hive.Spawners.Where(s => !s.Active).OrderBy(_ => rngStart.Next())
+                     .Take(Math.Max(0, MinActiveSpawners - hive.Spawners.Count(s => s.Active))).ToList())
+            await OpenRift(player, sp);
         foreach (var sp in hive.Spawners)
-            await SetObjectStates(player, sp.SpawnerId, SpawnerType, ("spawning", 2), ("spawned", 1));
+            await SetObjectStates(player, sp.SpawnerId, SpawnerType, ("spawning", sp.Active ? 2 : 1), ("spawned", sp.Active ? 1 : 0));
+        foreach (var wall in hive.Walls.Where(w => !w.Destroyed))
+            await SetObjectStates(player, wall.Id, BlockerType, ("breakable_by_players", 0));
 
         await SendHiveRulesetUpdate(members, hive);
         foreach (var m in members)
@@ -547,23 +690,30 @@ public sealed class BreachHive
                 }
             }
 
-            // Allow players to burn walls & break spawner covers by walking right through them (matching 3.29 flare aura)
-            if (hive.Phase is PhaseIdle or PhaseRunning)
+            await SyncBurningAuras(runner, members, hive, now);
+
+            // Before the defence a player burns the walls and the spawners' covers by walking up to them (the flare aura):
+            // each burn shows the aura's wave at the player, with its sound.
+            if (hive.Phase is PhaseIdle)
             {
-                foreach (var wall in hive.Walls)
+                foreach (var m in members)
                 {
-                    if (wall.Destroyed) continue;
-                    var breaker = members.FirstOrDefault(m => { if (m.PlayerLife == 0) return false; var (mx, my) = m.Walk.Position(now); return double.Hypot(wall.X - mx, wall.Y - my) <= 8; });
-                    if (breaker is not null)
+                    if (m.PlayerLife == 0 || !hive.AuraByPlayer.ContainsKey(m.Id)) continue;
+                    var (mx, my) = m.Walk.Position(now);
+                    var burnt = hive.Walls.Where(w => !w.Destroyed && double.Hypot(w.X - mx, w.Y - my) <= WallBurnRadius).ToList();
+                    if (burnt.Count == 0) continue;
+                    foreach (var wall in burnt) await DestroyWall(runner, hive, wall, m.Id);
+                    if (now >= hive.NextBurnWaveAt.GetValueOrDefault(m.Id))
                     {
-                        await DestroyWall(runner, hive, wall, breaker.Id);
-                        dirty = true;
+                        hive.NextBurnWaveAt[m.Id] = now + 0.8;
+                        await ShowArt(runner, (mx, my), BurnWaveArt, 2.0);
                     }
+                    dirty = true;
                 }
                 foreach (var sp in hive.Spawners)
                 {
                     if (sp.Broken) continue;
-                    var breaker = members.FirstOrDefault(m => { if (m.PlayerLife == 0) return false; var (mx, my) = m.Walk.Position(now); return double.Hypot(sp.X - mx, sp.Y - my) <= 9; });
+                    var breaker = members.FirstOrDefault(m => { if (m.PlayerLife == 0) return false; var (mx, my) = m.Walk.Position(now); return double.Hypot(sp.X - mx, sp.Y - my) <= CoverBurnRadius; });
                     if (breaker is not null)
                     {
                         await BreakSpawner(runner, hive, sp, breaker.Id);
@@ -640,14 +790,19 @@ public sealed class BreachHive
                     }
                 }
 
-                // Non-final waves keep spawning up to the alive cap until their kills are made; the final wave stops at its quota (refilling only if empty).
+                // Non-final waves keep spawning up to the alive cap until their kills are made; the final wave stops at its quota
+                // (refilling only if empty). The quota grows with the open rifts.
+                int quota = KillsForWave(hive.Wave, hive.Spawners.Count(s => s.Active));
                 bool lastWave = hive.Wave >= hive.TotalWaves;
-                bool needFinalRefill = lastWave && hive.WaveKills < KillsForWave(hive.Wave)
+                bool needFinalRefill = lastWave && hive.WaveKills < quota
                     && !hive.Monsters.Any(id => runner.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0);
-                if (now >= hive.NextSpawnAt && (!lastWave || hive.WaveSpawned < KillsForWave(hive.Wave) || needFinalRefill))
+                if (now >= hive.NextSpawnAt && (!lastWave || hive.WaveSpawned < quota || needFinalRefill))
                 {
                     hive.NextSpawnAt = now + WaveSpawnInterval;
-                    await SpawnWavePack(runner, hive, atlas);
+                    // A pack from every second open rift: the more were opened, the faster the Hiveborn come.
+                    int packs = Math.Max(1, (hive.Spawners.Count(s => s.Active) + 1) / 2);
+                    for (int i = 0; i < packs && hive.WaveSpawned < quota; i++)
+                        await SpawnWavePack(runner, hive, atlas);
                     dirty = true;
                 }
 
@@ -684,17 +839,16 @@ public sealed class BreachHive
                 }
 
                 // Wave advancement: a wave ends when its kills are made
-                if (hive.Phase == PhaseRunning && hive.WaveKills >= KillsForWave(hive.Wave))
+                if (hive.Phase == PhaseRunning && hive.WaveKills >= quota)
                 {
                     if (hive.Wave < hive.TotalWaves)
                     {
                         hive.Wave++;
+                        await AdvanceHiveStructure(runner, hive);
                         hive.WaveStartedAt = now;
                         hive.WaveKills = 0;
                         hive.WaveSpawned = 0;
                         await SendHiveRulesetUpdate(members, hive);
-                        foreach (var m in members)
-                            await PlayerOf(m).Tell($"Breach Hive Wave {hive.Wave}/{hive.TotalWaves}");
                         dirty = true;
                     }
                     else
@@ -735,6 +889,7 @@ public sealed class BreachHive
         try
         {
             if (!hive.CreditedDeaths.Add(kill.Monster.ObjectId)) return;
+            ScheduleCorpseRemoval(player, kill.Monster.ObjectId);
             hive.Kills++;
             if (hive.Phase == PhaseRunning) hive.WaveKills++;
             var atlas = AtlasOf(player, hive);
@@ -763,28 +918,39 @@ public sealed class BreachHive
         int alive = hive.Monsters.Count(id => runner.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0);
         if (alive >= 42) return;
         var rng = AreaRng(runner);
-        var spawner = hive.Spawners[rng.Next(hive.Spawners.Count)];
+        var open = hive.Spawners.Where(s => s.Active).ToList();
+        if (open.Count == 0) open = hive.Spawners;
+        var spawner = open[rng.Next(open.Count)];
+        // The pack rises on the rift's way in to the hand, but inside the wake zone of a player: a pack farther out (the
+        // rifts stand up to 255 cells out) slept where it rose and never came (live 2026-11-30).
+        double now = AreaTime(runner);
+        var players = Members(runner).Where(m => m.PlayerLife > 0).Select(m => m.Walk.Position(now)).ToArray();
+        (int X, int Y) anchor = (spawner.X, spawner.Y);
+        for (double t = 0; t <= 0.95; t += 0.05)
+        {
+            int x = (int)Math.Round(spawner.X + (hive.CentreX - spawner.X) * t), y = (int)Math.Round(spawner.Y + (hive.CentreY - spawner.Y) * t);
+            if (!Reachable(runner.Layout, hive, x, y)) continue;
+            anchor = (x, y);
+            if (players.Length == 0 || players.Any(p => Math.Max(Math.Abs(x - p.X), Math.Abs(y - p.Y)) <= HiveWakeMargin)) break;
+        }
         var pack = FortPacks[rng.Next(FortPacks.Count)];
         var rarity = hive.Wave >= hive.TotalWaves && rng.Next(3) == 0 ? MonsterRarity.Rare : atlas.RollPackRarity(rng);
         byte level = AreaLevel(runner);
         var extra = atlas.BuildMonsterMods(level, isBoss: false, brokenSpawners: hive.BrokenSpawners, enraged: hive.EnragedWave);
         var layout = runner.Layout;
-        var reach = _reach.GetValue(hive, _ => layout.Walkable is { } w
-            ? AreaPopulation.Reachable(layout.GridW, layout.GridH, w, (hive.CentreX, hive.CentreY)) : null);
-        bool Open(int x, int y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 1)
-            && (reach is null || reach[y * layout.GridW + x]);
-        var anchor = Open(spawner.X, spawner.Y) ? (spawner.X, spawner.Y) : (hive.CentreX, hive.CentreY);
-        var spawns = AreaPopulation.AtPacks([(pack, anchor.Item1, anchor.Item2, rarity)], Open,
+        bool Open(int x, int y) => Reachable(layout, hive, x, y);
+        var spawns = AreaPopulation.AtPacks([(pack, anchor.X, anchor.Y, rarity)], Open,
             v => Monsters.Find(v.ToString()) is { Supported: true }, rng.Next(), MapModsOf(runner)?.PackSizeFactor ?? 1.0);
         using (HoldMonstersRemaining(runner))
         {
             foreach (var spawn in spawns)
             {
                 if (Monsters.Find(spawn.Variety.ToString()) is not { Supported: true } variety) continue;
-                // The Hiveborn come for the defence at once (aggressive from their spawn), with minimap_icon baked into 0x02bb.
-                var risen = BreachEncounter.Risen(variety);
+                // The Hiveborn come for the defence at once and hunt the players across the walls, with minimap_icon baked
+                // into 0x02bb.
+                var risen = BreachFortress.Hunter(variety);
                 uint id = await SpawnMonster(runner, risen, level, spawn.Rarity, spawn.X, spawn.Y,
-                    alone: false, extraMods: extra, bulk: true, shape: o => WithMinimapIcon(risen, o));
+                    alone: false, extraMods: extra, bulk: true, shape: o => WithMinimapIcon(risen, o), owned: (_, m) => m.Aggro = true);
                 if (id == 0) continue;
                 hive.Monsters.Add(id);
                 hive.AllMonsterIds.Add(id);
@@ -813,9 +979,12 @@ public sealed class BreachHive
     /// <summary>A wall's segments (ChayulaFlameWallSegment.ot, one flamewall.ao each), their spacing, and how far out from
     /// the centre it stands, across the Hiveborn's way in. ESTIMATED.</summary>
     const int FlameWallSegments = 9, FlameWallSpacing = 6, FlameWallOut = 30;
-    /// <summary>flamewall.ao's clips are end, loop, start: the default (end) is its dissolve, so the wall showed nothing
-    /// (live 2026-11-30); the segment's .ot plays loop while active.</summary>
-    const uint FlameWallLoopClip = 1;
+    /// <summary>flamewall.ao's clips: its rig (fxRIG.amd) has one animation, animationPreSet (0), and the .ao's views follow
+    /// it: end (1, the dissolve), loop (2), start (3, the eruption). Clip 1 was sent as the loop, so the wall dissolved as it
+    /// rose and nothing showed (live 2026-11-30). As ChayulaFlameWallSegment.ot: start, then loop while active, end at the
+    /// close (with FlameWall_Erupt, _Loop and _Dissolve).</summary>
+    const uint FlameWallEndClip = 1, FlameWallLoopClip = 2, FlameWallStartClip = 3;
+    const double FlameWallStartSeconds = 1.0, FlameWallEndSeconds = 2.5;
 
     /// <summary>Raises a flame wall across the way from <paramref name="centre"/> towards <paramref name="at"/>: a line of
     /// burning segments that stays until <see cref="ClearFlameWalls"/>.</summary>
@@ -832,10 +1001,16 @@ public sealed class BreachHive
             uint id = runner.TakeObjectId();
             var blob = new EffectObject(cell.Item1, cell.Item2, FlameWallArt)
             {
-                Flags0 = EffectObject.FixedRotation, Rotation = rotation, AnimatedFlags = 9, AnimationId = FlameWallLoopClip,
+                Flags0 = EffectObject.FixedRotation, Rotation = rotation, AnimatedFlags = 9, AnimationId = FlameWallStartClip,
             }.Blob();
             await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
                 i == 0 ? $"0x02bb Breach flame wall ({FlameWallSegments} segments) at ({(int)mx}, {(int)my})" : null, wake: true, awaitBirth: false);
+            uint segment = id;
+            SendAfter(runner, FlameWallStartSeconds, async () =>
+            {
+                if (walls.Any(w => w.Art == segment) && !runner.Closed && !runner.LeavingArea)
+                    await SendWorldRecord(runner, segment, InstanceProtocol.AnimationUpdate(segment, 0, FlameWallLoopClip, 1f), null);
+            });
             walls.Add(new FlameWall { Art = id, X = cell.Item1, Y = cell.Item2 });
         }
     }
@@ -864,9 +1039,17 @@ public sealed class BreachHive
     {
         var all = walls.ToList();
         walls.Clear();
-        var members = Members(runner);
+        // Each segment dissolves (its end clip), then goes.
         foreach (var wall in all)
-            await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, wall.Art, null));
+            await SendWorldRecord(runner, wall.Art, InstanceProtocol.AnimationUpdate(wall.Art, 0, FlameWallEndClip, 1f), null);
+        if (all.Count == 0) return;
+        SendAfter(runner, FlameWallEndSeconds, async () =>
+        {
+            if (runner.Closed || runner.LeavingArea) return;
+            var members = Members(runner);
+            foreach (var wall in all)
+                await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, wall.Art, null));
+        });
     }
 
     /// <summary>The Ailith the players see: the NPC (Metadata/NPC/League/Chayula/ChayulaFarmerWild, the Ailith the client draws
@@ -923,6 +1106,8 @@ public sealed class BreachHive
     const string ShieldArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/AilithShield/ailithshield_01.ao";
     const string EnhancedFlameArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/Environment/DoodadBurner/AOs/BreachRighteousFire.ao";
     const string GraspingHandArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/GraftSystem/Active_UulNetol_01/AOs/UG01_BreachArm.ao";
+    /// <summary>MiscAnimated BreaquelBurnWave (ExecuteGEAL 164's effect as it burns the BrequelBlockers it reaches): its
+    /// sound is DoodadBurner/WaveEffect/Activate.ogg.</summary>
     const string BurnWaveArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/Environment/DoodadBurner/AOs/BreachBurn_Wave.ao";
     const string EnrageArt = "Metadata/Effects/Spells/monsters_effects/League_Chayula/Environment/Wave/AOs/Wave_Hard.ao";
 
@@ -960,6 +1145,40 @@ public sealed class BreachHive
         return spots;
     }
 
+    /// <summary>BreachRighteousFire.ao's clips: its rig (fxRIG.amd) has animationPreSet (0), then the views RF_start_01 (1,
+    /// the flare up, with Activate and the Idle loop), RF_end_01 (2, the fade) and RF_burn_01 (3, a pulse).</summary>
+    const uint FlameEndClip = 2, FlameBurnClip = 3;
+    /// <summary>The Enhanced Flame's size: its burn reaches 28 cells (the aura's tick), so it is drawn that wide (the art is
+    /// 150 units at scale 1, about 14 cells; drawn at 1 it sat under the player's own effects, live 2026-11-30).</summary>
+    const float EnhancedFlameScale = 2f;
+
+    /// <summary>Gain an Enhanced Flame: the purple flame round the player for <paramref name="seconds"/>, pulsing each second as
+    /// it burns (the aura's tick), then fading.</summary>
+    static async Task ShowEnhancedFlame(Player player, double seconds)
+    {
+        if (player.Closed || player.LeavingArea) return;
+        uint id = player.TakeObjectId();
+        var at = player.Walk.Position(AreaTime(player));
+        var blob = new EffectObject(at.X, at.Y, EnhancedFlameArt) { Flags0 = EffectObject.FixedRotation, Parent = player.Id, Scale = EnhancedFlameScale }.Blob();
+        await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
+            $"0x02bb Breach Enhanced Flame 0x{id:x} on 0x{player.Id:x} for {seconds:0} s", wake: true, awaitBirth: false);
+        for (int t = 1; t < (int)seconds - 1; t++)
+            SendAfter(player, t, async () =>
+            {
+                if (!player.Closed && !player.LeavingArea)
+                    await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, FlameBurnClip, 1f), null);
+            });
+        SendAfter(player, seconds - 1.7, async () =>
+        {
+            if (!player.Closed && !player.LeavingArea)
+                await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, FlameEndClip, 1f), null);
+        });
+        SendAfter(player, seconds, async () =>
+        {
+            if (!player.Closed && !player.LeavingArea) await SendWorldRemoval(player, id, null);
+        });
+    }
+
     /// <summary>Shows Ailith's skill <paramref name="row"/> (BrequelEncounterSkills) used from the pad at
     /// <paramref name="pad"/>, the encounter's centre at <paramref name="centre"/>. Hive and Fortress share it.</summary>
     internal static async Task ShowAilithSkill(Player player, int row, (int X, int Y) centre, (int X, int Y) pad,
@@ -974,7 +1193,7 @@ public sealed class BreachHive
                 break;
             case 4: await ShowArt(player, ailithAt, HealArt, 2.0, parent: ailithId); break;
             case 5: await ShowArt(player, ailithAt, ShieldArt, 10.0, parent: ailithId); break;
-            case 6: await ShowArt(player, player.Walk.Position(AreaTime(player)), EnhancedFlameArt, 12.0, parent: player.Id); break;
+            case 6: await ShowEnhancedFlame(player, 12.0); break;
             case 7:
                 foreach (var at in MonsterSpots(player, monsters, pad, 55, 6)) await ShowArt(player, at, GraspingHandArt, 3.0);
                 break;
@@ -1061,6 +1280,61 @@ public sealed class BreachHive
         }
     }
 
+    /// <summary>Each new wave opens one more rift and takes two walls down (BrequelBlocker's ExplodeOut: "the ruleset ...
+    /// destroys some doodads each wave"; 3.27 guides: each wave can "Destroy more walls; Add new rifts"). The counts are
+    /// ESTIMATED.</summary>
+    async Task AdvanceHiveStructure(Player runner, HiveState hive)
+    {
+        var rng = AreaRng(runner);
+        if (hive.Spawners.Where(s => !s.Active).OrderBy(_ => rng.Next()).FirstOrDefault() is { } rift)
+        {
+            await OpenRift(runner, rift);
+            await SetObjectStates(runner, rift.SpawnerId, SpawnerType, ("spawning", 2), ("spawned", 1));
+        }
+        uint source = hive.AilithId != 0 ? hive.AilithId : runner.Id;
+        foreach (var wall in hive.Walls.Where(w => !w.Destroyed).OrderBy(_ => rng.Next()).Take(2).ToList())
+            await DestroyWall(runner, hive, wall, source);
+    }
+
+    /// <summary>The burning aura on every living player within reach of the Hive before its defence, and off again for
+    /// anyone who leaves, dies or once the defence starts (as mudflatsbreach.ot's ControlZone attaches and detaches it).</summary>
+    static async Task SyncBurningAuras(Player runner, List<Player> members, HiveState hive, double now)
+    {
+        double zone = WallRings[^1] + AuraZoneMargin;
+        foreach (var m in members)
+        {
+            var (mx, my) = m.Walk.Position(now);
+            bool inside = hive.Phase == PhaseIdle && m.PlayerLife > 0 && double.Hypot(hive.CentreX - mx, hive.CentreY - my) <= zone;
+            if (inside && !hive.AuraByPlayer.ContainsKey(m.Id))
+            {
+                uint id = runner.TakeObjectId();
+                var blob = new EffectObject(mx, my, BurningAuraArt) { Flags0 = EffectObject.FixedRotation, Parent = m.Id, Scale = BurningAuraScale }.Blob();
+                await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
+                    null, wake: true, awaitBirth: false);
+                hive.AuraByPlayer[m.Id] = id;
+            }
+            else if (!inside && hive.AuraByPlayer.Remove(m.Id, out uint aura))
+                await SendWorldRemoval(runner, aura, null);
+            // The Hive's environment (its ambient sound) for whoever walks into its zone before the defence.
+            if (hive.Phase != PhaseIdle || HiveEnvRow is not { } env) continue;
+            if (inside && hive.EnvPlayers.Add(m.Id))
+                await Send(m, InstanceEnvironments.Data((env, EnvSeconds)), "0x00df Hive environment (entered its zone)");
+            else if (!inside && m.PlayerLife > 0 && hive.EnvPlayers.Remove(m.Id))
+                await Send(m, InstanceEnvironments.Data(), "0x00df Hive environment (left its zone)");
+        }
+        foreach (uint gone in hive.AuraByPlayer.Keys.Where(id => members.All(m => m.Id != id)).ToList())
+            if (hive.AuraByPlayer.Remove(gone, out uint aura)) await SendWorldRemoval(runner, aura, null);
+    }
+
+    /// <summary>A spawner's cover burns and its rift opens, without the reward a player's burn earns.</summary>
+    static async Task OpenRift(Player player, SpawnerObj sp)
+    {
+        sp.Active = true;
+        await SetObjectStates(player, sp.CoverId, SpawnerCoverType, ("destroyed", 1), ("minimap_icon_visible", 1));
+        await SetObjectBlocked(player, sp.CoverId, SpawnerCoverType, blocked: false);
+        await SetObjectStates(player, sp.CoverId, SpawnerCoverType, ("destroyed", 2), ("minimap_icon_visible", 1));
+    }
+
     async Task BreakSpawner(Player player, HiveState hive, SpawnerObj sp, uint sourceId)
     {
         if (sp.Broken) return;
@@ -1078,6 +1352,14 @@ public sealed class BreachHive
         int dmg = SkillDamage(AreaLevel(player), atlas, baseDmg: 300);
         await DamageHiveMonstersNear(player, hive, (sp.X, sp.Y), radius, dmg);
         await GiveHiveblood(player, atlas.ScaleHiveblood(player, 20, hive.BrokenSpawners));
+
+        // The purple flame wave: the walls within its reach go, and the spawners it reaches burn in turn.
+        await ShowArt(player, (sp.X, sp.Y), BurnWaveArt, 2.0);
+        double flame = SpawnerFlameRadius * Math.Max(0.5, 1.0 + atlas.BreakableSpawnersAoePct / 100.0);
+        foreach (var wall in hive.Walls.Where(w => !w.Destroyed && double.Hypot(w.X - sp.X, w.Y - sp.Y) <= flame).ToList())
+            await DestroyWall(player, hive, wall, sourceId);
+        foreach (var next in hive.Spawners.Where(o => !o.Broken && double.Hypot(o.X - sp.X, o.Y - sp.Y) <= flame).ToList())
+            await BreakSpawner(player, hive, next, sourceId);
     }
 
     async Task DestroyWall(Player player, HiveState hive, WallObj wall, uint sourceId)
@@ -1116,6 +1398,39 @@ public sealed class BreachHive
         if (portalIn)
             await CallNpcFunction(member, npcId, "PortalIn");
         return npcId;
+    }
+
+    /// <summary>The defence's monsters drop nothing where they die: their loot is kept and falls at the hand when the last
+    /// wave is done (or the Hive fails: GGG 3.27, "Failing a Hive ... will now drop all the loot of the monsters you had
+    /// killed up to that point").</summary>
+    public void OnDrops(DropRoll drop)
+    {
+        if (drop.Player.Instance is not { } instance || Of(instance) is not { Phase: PhaseRunning } hive) return;
+        if (!hive.AllMonsterIds.Contains(drop.Monster.ObjectId)) return;
+        drop.AddTransform(drops =>
+        {
+            lock (hive.HeldLoot) hive.HeldLoot.AddRange(drops.Select(d => d.Item));
+            drops.Clear();
+        });
+    }
+
+    /// <summary>The cells a player can walk to from the area's arrival: walkable cells beyond the map's edge (islands the
+    /// walk map has outside the play area) are not, and nothing of the Hive goes there (live 2026-11-30: a Hive near the
+    /// edge put its rifts and packs outside the map).</summary>
+    static bool[]? ReachOf(AreaLayout layout, HiveState hive) =>
+        hive.Reach ??= AreaPopulation.Reachable(layout.GridW, layout.GridH, (x, y) => layout.WalkableFor(x, y, 1), (layout.SpawnX, layout.SpawnY));
+
+    static bool Reachable(AreaLayout layout, HiveState hive, int x, int y) =>
+        x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 1)
+        && (ReachOf(layout, hive) is not { } reach || reach[y * layout.GridW + x]);
+
+    static async Task ReleaseHeldLoot(Player player, HiveState hive)
+    {
+        List<Item> held;
+        lock (hive.HeldLoot) { held = [.. hive.HeldLoot]; hive.HeldLoot.Clear(); }
+        if (held.Count == 0) return;
+        foreach (var item in held) await DropGroundItem(player, (hive.CentreX, hive.CentreY), item, "Breach Hive monster loot");
+        Console.WriteLine($"[breach] Hive: {held.Count} held item(s) of its monsters dropped at the hand ({hive.CentreX}, {hive.CentreY})");
     }
 
     async Task SucceedDefense(Player runner, List<Player> members, HiveState hive, BreachAtlas atlas)
@@ -1167,6 +1482,7 @@ public sealed class BreachHive
 
         // Rewards: the run's banked kill rewards, then big Hiveblood, Wombgifts, Hivebrain Gland roll, quest body part roll
         byte level = AreaLevel(runner);
+        await ReleaseHeldLoot(runner, hive);
         await PayBankedRewards(runner, members, hive, (hive.CentreX, hive.CentreY), rng, level);
         int baseBlood = 140 + hive.Wave * 25 + hive.BrokenSpawners * 20;
         foreach (var m in members)
@@ -1231,6 +1547,7 @@ public sealed class BreachHive
         hive.PendingHiveblood = 0;
         hive.PendingWombgifts.Clear();
         hive.Phase = PhaseFailed;
+        await ReleaseHeldLoot(runner, hive);
         await SetObjectStates(runner, hive.StabiliserId, StabiliserType, ("interaction_state", 1), ("bomb_defence", PhaseFailed));
         if (hive.AilithId != 0)
             await SetMonsterStates(runner, hive.AilithId, ("bomb_defence", PhaseFailed), ("shielded", 0));
@@ -1408,6 +1725,23 @@ public sealed class BreachHive
         foreach (var (id, m) in kills) await MonsterKilled(runner, id, m, byHit: false);
     }
 
+    /// <summary>Breach monsters dissolve after they die, so a Hive or Fortress defence (hundreds of kills) does not leave its
+    /// corpses lying around: removes the dead monster from the area and every client a few seconds after the kill, unless a
+    /// skill consumed the corpse first or the runner has left the area.</summary>
+    internal const double CorpseLingerSeconds = 4;
+
+    internal static void ScheduleCorpseRemoval(Player player, uint id)
+    {
+        var area = player.Area;
+        SendAfter(player, CorpseLingerSeconds, async () =>
+        {
+            if (player.Area != area || !area.Monsters.TryGetValue(id, out var m) || !m.Dead) return;
+            area.Monsters.Remove(id);
+            player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
+            await global::Game.SendToAreaMembers(Members(player), member => SendWorldRemoval(member, id, null));
+        });
+    }
+
     /// <summary>Removes the encounter's living monsters from the area (a failed defense) and forgets their ids.</summary>
     internal static async Task ClearMonsters(Player runner, List<uint> monsters, HashSet<uint> allIds)
     {
@@ -1431,6 +1765,16 @@ public sealed class BreachHive
         await SendRemainingMonsters(runner);
     }
 
+    /// <summary>The Hive's purple area (BrequelBarrierRules' radius, cells): over every rift and wall it has, so every pack
+    /// rises inside it. It was a fixed 60, and the rifts stand up to 255 out (live 2026-11-30).</summary>
+    static float AreaRadius(HiveState hive)
+    {
+        double far = 60;
+        foreach (var sp in hive.Spawners) far = Math.Max(far, double.Hypot(sp.X - hive.CentreX, sp.Y - hive.CentreY));
+        foreach (var w in hive.Walls) far = Math.Max(far, double.Hypot(w.X - hive.CentreX, w.Y - hive.CentreY));
+        return (float)(far + 15);
+    }
+
     static async Task SendHiveRulesetUpdate(List<Player> members, HiveState hive)
     {
         uint wireState = hive.Phase switch
@@ -1450,9 +1794,11 @@ public sealed class BreachHive
             await Broadcast(members, hp, null);
         if (BreachRulesets.EstablishedOverlay(hive.Phase == PhaseRunning) is { } ov)
             await Broadcast(members, ov, null);
-        if (hive.Phase == PhaseRunning)
+        // The purple area shows from the start, before Ailith is called, as it does in the game.
+        if (hive.Phase is PhaseIdle or PhaseRunning)
         {
-            if (BreachRulesets.BarrierRadius(hive.CentreX, hive.CentreY, 60f, 60f, 1f, 1f) is { } br)
+            float area = AreaRadius(hive);
+            if (BreachRulesets.BarrierRadius(hive.CentreX, hive.CentreY, area, area, 1f, 1f) is { } br)
                 await Broadcast(members, br, null);
             if (BreachRulesets.BarrierActive(true) is { } ba)
                 await Broadcast(members, ba, null);

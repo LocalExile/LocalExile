@@ -181,6 +181,10 @@ public static class BreachTables
 
     /// <summary>The environment's row: BreachArtVariations row 0's Encounter (Environments 1187 LeagueBrequelEncounter).</summary>
     public static ushort? EnvRow { get; private set; }
+    /// <summary>The map Hive's environments: its ambient zone (LeagueBrequelHiveEncounter, else the Breach's) and its defence
+    /// music (LeagueBrequelHiveEncounter_Music).</summary>
+    public static ushort? HiveEnvRow { get; private set; }
+    public static ushort? HiveMusicEnvRow { get; private set; }
 
     /// <summary>Rulesets rows: 164 Expanding, 165 Established, 166 Barrier.</summary>
     public static byte? RulesetRow { get; private set; }
@@ -262,6 +266,10 @@ public static class BreachTables
     {
         EnvRow = ClientTables.TableOrEmpty("BreachArtVariations").Where(r => r.Index == 0).Select(r => r.IntOrNull("Encounter")).FirstOrDefault()
             is int env and >= 0 and <= ushort.MaxValue ? (ushort)env : null;
+        ushort? EnvRowById(string id) => ClientTables.TableOrEmpty("Environments").Where(r => r.TextOrNull("Id") == id)
+            .Select(r => (int?)r.Index).FirstOrDefault() is int row and >= 0 and <= ushort.MaxValue ? (ushort)row : null;
+        HiveEnvRow = EnvRowById("LeagueBrequelHiveEncounter") ?? EnvRow;
+        HiveMusicEnvRow = EnvRowById("LeagueBrequelHiveEncounter_Music");
 
         byte? FindRuleset(string id) => ClientTables.TableOrEmpty("Rulesets")
             .Where(r => r.TextOrNull("Id") == id)

@@ -116,6 +116,7 @@ public sealed class BreachWorldHost
             Unstable.OnDrops(drop);
             Bosses.OnDrops(drop);
             Fortresses.OnDrops(drop);
+            Hives.OnDrops(drop);
         });
         GameEvents.Experience.Add(id, gain =>
         {
