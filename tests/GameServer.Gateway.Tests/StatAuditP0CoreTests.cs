@@ -65,6 +65,40 @@ public sealed class StatAuditP0CoreTests
             // Restore test fixture stream on player before hit tests.
             player.Connection.Session = new("test", fixture.Stream, fixture.Ciphers);
 
+            // 1b. Spell Totem proxy also emits VirtualSelfTargetedSkillsTargetLocationInstead for non-WoC Nova spells,
+            //     and server-side Shock Nova mine detonation centres on the target when projected.
+            ushort shockNovaTotem = Assert.Single(fixture.Equip(("Shock Nova", 1), ("Spell Totem Support", 1)));
+            Assert.DoesNotContain(Game.TotemProxy(player, shockNovaTotem)!.Stats!,
+                s => s.Key == Stat.VirtualSelfTargetedSkillsTargetLocationInstead);
+            projectedNova = true;
+            Game.MarkPlayerStats(player, PlayerStatStep.Subscribers);
+            Assert.Contains(Game.TotemProxy(player, shockNovaTotem)!.Stats!,
+                s => s.Key == Stat.VirtualSelfTargetedSkillsTargetLocationInstead && s.Value == 1);
+
+            ushort shockNovaMine = Assert.Single(fixture.Equip(("Shock Nova", 1), ("Blastchain Mine Support", 1)));
+            foreach (bool projected in new[] { false, true })
+            {
+                projectedNova = projected;
+                Game.MarkPlayerStats(player, PlayerStatStep.Subscribers);
+                clock.At += 1;
+                fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+                Assert.True(await Game.CastGemSkill(player, shockNovaMine, (100, 100), (112, 100)));
+                var mine = Assert.Single(player.Placed.All.Values);
+                var distant = new SpawnedMonster("nova distant", new(mine.At.X + 40, mine.At.Y, 0), 0, 0, 100_000) { Hostile = true };
+                player.Area.Monsters.Clear();
+                player.Area.Monsters[800] = distant;
+                clock.At = mine.Armed + 0.05;
+                fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+                Game.DetonateMinesLocked(player, clock.At);
+                await Game.PlayerMinionsTick(player, clock.At);
+                clock.At += 0.2;
+                fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+                Assert.Equal(projected, distant.Life < distant.MaxLife);
+                player.Area.Monsters.Clear();
+            }
+            projectedNova = false;
+            Game.MarkPlayerStats(player, PlayerStatStep.Subscribers);
+
             // 2. hallowing_flame_magnitude_+% from player stats (e.g. Guardian) scales Hallow Support on melee hits.
             ushort doubleStrikeId = Assert.Single(fixture.Equip(("Double Strike", 1), ("Hallow Support", 1)));
             var doubleStrike = Game.GemSkillEffects(player).Single(g => g.Id == doubleStrikeId);
@@ -255,6 +289,23 @@ public sealed class StatAuditP0CoreTests
         Game.MarkPlayerStats(player, PlayerStatStep.Subscribers);
         double hsIronWillCoe = Game.SupportedHitFor(player, heavyStrike, suppress: false)[DamageType.Physical].Min;
         Assert.Equal(hsBase, hsIronWillCoe, 6);
+
+        // 4. Spell DoTs with implicit spell_damage_modifiers_apply_to_skill_dot (Essence Drain, Contagion) scale with Iron Will.
+        coe = false;
+        ironWill = false;
+        Game.MarkPlayerStats(player, PlayerStatStep.Subscribers);
+        ushort[] dotSkills = fixture.Equip(("Essence Drain", 1), ("Contagion", 1));
+        var edEffect = Game.GemSkillEffects(player).Single(g => g.Id == dotSkills[0]).Effect;
+        var contEffect = Game.GemSkillEffects(player).Single(g => g.Id == dotSkills[1]).Effect;
+        double edBase = Game.EssenceDrainCast(player, dotSkills[0], edEffect)!.DamagePerSecond;
+        double contBase = Game.ContagionCast(player, dotSkills[1], contEffect)!.DamagePerSecond;
+
+        ironWill = true;
+        Game.MarkPlayerStats(player, PlayerStatStep.Subscribers);
+        double edIronWill = Game.EssenceDrainCast(player, dotSkills[0], edEffect)!.DamagePerSecond;
+        double contIronWill = Game.ContagionCast(player, dotSkills[1], contEffect)!.DamagePerSecond;
+        Assert.True(edIronWill > edBase * 2.5);
+        Assert.True(contIronWill > contBase * 2.5);
     }
 
     static bool ContainsSubsequence(byte[] haystack, byte[] needle)

@@ -1050,7 +1050,8 @@ public static partial class Game
         bool ruin = effect == TrarthanBargain;
         bool voltaxicBurst = IsVoltaxicBurst(effect);
         if (forceWall || frostWall || flameWall || bladefall || purifyingFlame || conviction || bladeBlast || lance || manabond || conduit || tornado
-            || cascade || effect == "ShockNovaAltX")
+            || cascade || effect == "ShockNovaAltX"
+            || (SkillsFor(player).IsNova(placed.Effect) && CharacterPlayerStats(player).GetValueOrDefault(Stat.NovaSpellsCastAtTargetLocation) != 0))
         {
             var enemy = triggeringEnemy.Value is not null ? triggeringEnemy
                 : PlacedSpellTarget(player, placed.At, 60, now);
@@ -1319,13 +1320,14 @@ public static partial class Game
             });
             if (!pyroclast) return;
         }
+        var areaCentre = SkillsFor(player).IsNova(placed.Effect) ? SpellCentre(player, placed.Effect, placed.At, aim) : placed.At;
         if (IsVortex(effect))
-            ProjectilesFor(player).PlaceVortexGround(placed.At, placed.Effect, placed.Own, releaseMore, placed,
+            ProjectilesFor(player).PlaceVortexGround(areaCentre, placed.Effect, placed.Own, releaseMore, placed,
                 placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player)));
         else if (IsColdSnap(effect))
             ProjectilesFor(player).PlaceColdSnapPlacedGround(placed, payload.Gem,
                 placed.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(player)), releaseMore);
-        PlacedAreaDamageLocked(player, placed, placed.At, radius, now, releaseMore, currentSkill, spellDamage,
+        PlacedAreaDamageLocked(player, placed, areaCentre, radius, now, releaseMore, currentSkill, spellDamage,
             bear ? target.Key : null);
     }
 

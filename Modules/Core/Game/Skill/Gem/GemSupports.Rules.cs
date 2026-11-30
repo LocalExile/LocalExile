@@ -735,8 +735,8 @@ public static partial class Game
         double seconds = Math.Max(0, skill.GetValueOrDefault(Stat.HallowingFlameDurationMs)) / 1000.0;
         if (seconds <= 0) return;
         playerStats ??= CharacterPlayerStats(player);
-        int magnitude = skill.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct)
-            + playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct);
+        long magnitude = (long)skill.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct)
+            + (!ReferenceEquals(skill, playerStats) ? playerStats.GetValueOrDefault(Stat.HallowingFlameMagnitudePlusPct) : 0);
         m.HallowingFlameUntil = Math.Max(m.HallowingFlameUntil, now + seconds);
         m.HallowingFlamePct = 25 * Math.Max(0, 1 + magnitude / 100.0);
     }
