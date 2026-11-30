@@ -194,6 +194,19 @@ public sealed class AutomationTests
             // 5. Plague Bearer: Off -> Incubating (-20% poison damage while storing), stores 40% of poison damage up to cap,
             // toggling switches to Infecting which drains stored plague to deal chaos DoT and returns to Incubating at 0.
             fixture.Equip(("Plague Bearer", 1));
+            player.Character.DescendancyNodes.Add(58281); // Blood Hunt
+            player.MarkStatsDirty(StatInput.Passives);
+            var zombie = Game.Monsters.Find("Metadata/Monsters/Zombies/Zombie")!;
+            player.Area.Monsters[804] = new("corpse", new(108, 100, 0), 0, 0, 1000)
+                { Variety = zombie, Dead = true, Life = 0 };
+            var ravenous = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "Ravenous");
+            var castClock = new GlacialHammerTests.Clock { At = clock.At };
+            Game.AreaUpdateContext.Value = new(fixture.Lifetime, castClock);
+            Assert.True(await Game.CastGemSkill(player, ravenous.Id, origin, (108, 100), 804));
+            clock.At = castClock.At;
+            Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+            Assert.False(player.Area.Monsters.ContainsKey(804));
+            Assert.Equal(15, Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.DamagePlusPctFinalVsUndeadCorpseType));
             var plague = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "PlagueBearer");
             player.PlayerMana = 1000;
             Assert.True(await ManualCastInstant(player, plague.Id, origin));
@@ -211,6 +224,8 @@ public sealed class AutomationTests
             // Toggle to Infecting -> deals chaos DoT to nearby monster and drains back to Incubating.
             var pbTarget = new SpawnedMonster("plague dummy", new(108, 100, 0), 0, 0, 50_000);
             player.Area.Monsters[803] = pbTarget;
+            var undeadTarget = new SpawnedMonster("undead dummy", new(108, 100, 0), 0, 0, 50_000) { Variety = zombie };
+            player.Area.Monsters[805] = undeadTarget;
             Assert.True(await ManualCastInstant(player, plague.Id, origin));
             Assert.Equal(Game.PlagueBearerMode.Infecting, Game.PlagueBearerStatus(player).Mode);
             uint pbLifeBefore = pbTarget.Life;
@@ -220,8 +235,12 @@ public sealed class AutomationTests
                 await Game.TickInstantBuffSkills(player, clock.At);
             }
             Assert.True(pbTarget.Life < pbLifeBefore);
+            Assert.Equal(pbTarget.Life, undeadTarget.Life);
             Assert.Equal(Game.PlagueBearerMode.Incubating, Game.PlagueBearerStatus(player).Mode);
             Assert.Equal(0, Game.PlagueBearerStatus(player).Stored);
+            player.PlayerLife = 0;
+            await Game.PlayerDied(player, "test death");
+            Assert.Equal(0, Game.WithPassiveGrantedSkillStats(player, []).GetValueOrDefault(Stat.DamagePlusPctFinalVsUndeadCorpseType));
             await Drain(fixture.Session);
         }
         finally
