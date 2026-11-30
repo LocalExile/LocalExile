@@ -67,6 +67,8 @@ public static partial class Game
             return "this skill can only trigger on an Intuitive Link target's hit";
         if (GolemStat(gem.Stats, Stat.CastSpellWhileLinkedSkillChannelling) != 0)
             return "this skill can only trigger while a linked skill is channelled";
+        if (gem.Stats.GetValueOrDefault(CrucibleChannelSpell) != 0)
+            return "this spell triggers when you channel Blade Flurry or Charged Dash";
         if (GolemStat(gem.Stats, Stat.UniqueCosprisMaliceColdSpellsTriggered) != 0)
             return "this skill can only trigger on a melee critical strike with the item it is socketed in";
         if (GolemStat(gem.Stats, Stat.UniqueSocketedWarcryTriggered) != 0)

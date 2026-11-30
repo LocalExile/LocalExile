@@ -1984,6 +1984,8 @@ public static partial class Game
                 // single cast. Starting an owner channel would tie the placement to the input that movement clears.
                 if (paid && Supports.Of(gem.Effect)?.Types.Contains(47) == true && !IsTotemSkill(player, skillId))
                 {
+                    bool bladeFlurry = IsBladeFlurry(player, gem.Effect);
+                    bool chargedDash = IsChargedDash(player, gem.Effect);
                     lock (LevelUpdatesFor(player).Gate)
                     {
                         channelGeneration = BeginPaidChannel(player, skillId, gem.Effect, action, sequence);
@@ -2005,9 +2007,9 @@ public static partial class Game
                             });
                         if (IsFlameblast(aimedEffect))
                             BeginFlameblast(player, paymentGem, skillId, action, channelGeneration.Value, sequence, to);
-                        if (IsBladeFlurry(player, gem.Effect))
+                        if (bladeFlurry)
                             BeginBladeFlurry(player, paymentGem, skillId, action, channelGeneration.Value, sequence, to);
-                        if (IsChargedDash(player, gem.Effect))
+                        if (chargedDash)
                             BeginChargedDash(player, paymentGem, skillId, sequence, action, channelGeneration.Value,
                                 player.Walk.Position(AreaTime(player)), to, AreaTime(player));
                         if (paidMomentum is { } channelMomentum)
@@ -2022,7 +2024,8 @@ public static partial class Game
                     }
                     player.LastLockstepChannelAim = null;
                     player.LockstepChannelAimPending = HeldLockstepAimedChannel(player);
-                    if (GolemStat(SupportedSkill(player, skillId).Stats, Stat.CastWhileChannellingTimeMs) > 0)
+                    if (bladeFlurry || chargedDash
+                        || GolemStat(SupportedSkill(player, skillId).Stats, Stat.CastWhileChannellingTimeMs) > 0)
                         BeginChannelTriggers(player, ProjectilesFor(player), skillId,
                             action, player.ChannelGeneration, to, AreaTime(player));
                 }
