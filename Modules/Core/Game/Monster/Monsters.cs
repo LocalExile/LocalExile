@@ -1219,7 +1219,11 @@ public static partial class Game
             // each monster's AI runs on its target player's connection (MonsterTargetsLocked below).
             bool runner = IsMonsterRunner(player);
             // In an instance the area presents them, to every player (MonsterAilmentSystem.cs).
-            if (!player.Paused && runner && !AreaRunsGame(player)) plan.Ailments.AddRange(MonsterAilmentChangesLocked(player, now));
+            if (!player.Paused && runner && !AreaRunsGame(player))
+            {
+                var ailments = AreaAilmentChangesReadOnlyLocked(player, now);
+                if (ailments.Count > 0) plan.Ailments.AddRange(ailments);
+            }
             if (!cadence.TryBeginStep(now, player.AiEnabled && !player.Paused && player.PlayerLife > 0)) return plan;
             // Before any order replaces a walk: its steps since the last pass would go unchecked.
             if (runner) StepWalkers(player, now);

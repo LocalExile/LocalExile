@@ -64,9 +64,13 @@ public static class InstantLocationSkill
     // Called again under the send gate: an old request cannot move the player after transfer/death/pause.
     // 0x141c00cd0 accepts a valid endpoint via 0x141c006d0 before running its fallback terrain trace.
     public static bool TryResolve(Player player, int epoch, (uint X, uint Y) aim,
-        bool inTown, Func<uint, int> stat, out (int X, int Y) from, out (int X, int Y) to)
+        bool inTown, Func<uint, int> stat, out (int X, int Y) from, out (int X, int Y) to) =>
+        TryResolveAt(player, epoch, aim, inTown, stat, Game.ProjectileWorldTime(player), out from, out to);
+
+    public static bool TryResolveAt(Player player, int epoch, (uint X, uint Y) aim,
+        bool inTown, Func<uint, int> stat, double at, out (int X, int Y) from, out (int X, int Y) to)
     {
-        from = player.Walk.Position(Game.ProjectileWorldTime(player));
+        from = player.Walk.Position(at);
         return TryResolveFrom(player, epoch, from, aim, inTown, stat, out to);
     }
 
@@ -215,9 +219,12 @@ public static class InstantLocationSkill
         TryResolveObject(player, epoch, targetId, inTown, stat, out from, out to, out aim, out _);
 
     public static bool TryResolveObject(Player player, int epoch, uint targetId, bool inTown,
-        Func<uint, int> stat, out (int X, int Y) from, out (int X, int Y) to, out (int X, int Y) aim, out bool monsterTarget)
+        Func<uint, int> stat, out (int X, int Y) from, out (int X, int Y) to, out (int X, int Y) aim, out bool monsterTarget) =>
+        TryResolveObjectAt(player, epoch, targetId, inTown, stat, Game.ProjectileWorldTime(player), out from, out to, out aim, out monsterTarget);
+
+    public static bool TryResolveObjectAt(Player player, int epoch, uint targetId, bool inTown,
+        Func<uint, int> stat, double now, out (int X, int Y) from, out (int X, int Y) to, out (int X, int Y) aim, out bool monsterTarget)
     {
-        double now = Game.ProjectileWorldTime(player);
         from = player.Walk.Position(now); to = aim = default; monsterTarget = false;
         if (player.Area.Monsters.TryGetValue(targetId, out var target)
             && !target.Dead && target.Life > 0

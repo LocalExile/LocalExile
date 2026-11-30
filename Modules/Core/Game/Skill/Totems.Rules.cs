@@ -225,6 +225,9 @@ public static partial class Game
         ushort skillId, int effect, int level, MonsterCatalog.Variety variety, (int X, int Y) at, Func<bool> current, int count)
     {
         double seconds = TotemPlacementSeconds(player, skillId, effect);
+        // The cast-time origin, taken before the placement wait: the two-totem formation is laid across the line
+        // from here to the aim point, so it must not follow where the player walks during the wait.
+        (int X, int Y) from = player.Walk.Position(AreaTime(player));
         var lifetime = CombatLifetime;
         var source = SupportedSkill(player, skillId);
         bool SourceCurrent() => SupportedSkill(player, skillId) is var live && live.Host == source.Host
@@ -256,7 +259,9 @@ public static partial class Game
         if (count == 2)
         {
             if (await WaitUntil(placedAt))
-                await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null, count: 2);
+                // One call for both spots, so the send gate runs once and re-checks the limit for the whole use.
+                await CreateTotems(player, skillId, effect, level, variety, at, Valid, finishPlacement: null,
+                    count: 2, spots: TotemSpots(from, at, 2, variety.ObjectSize));
             return;
         }
         bool twoStage = seconds > 0
@@ -383,7 +388,8 @@ public static partial class Game
 
     static async Task<uint?> CreateTotems(Player player,
         ushort skillId, int effect, int gemLevel, MonsterCatalog.Variety variety, (int X, int Y) at, Func<bool>? current,
-        Func<Task<bool>>? finishPlacement, int count, int? formationRadius = null)
+        Func<Task<bool>>? finishPlacement, int count, int? formationRadius = null,
+        IReadOnlyList<(int X, int Y)>? spots = null)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return null;
         var stats = SupportedStats(player, skillId);
@@ -605,10 +611,15 @@ public static partial class Game
                 objectStats.Add((Stat.ActionSpeedCannotBeReducedBelowBase, 1));
             if (TotemCannotBeStunned(stats))
                 objectStats.Add((Stat.BaseCannotBeStunned, 1));
-            for (int i = 0; i < Math.Min(count, limit); i++)
+            int toPlace = Math.Min(count, limit);
+            for (int i = 0; i < toPlace; i++)
             {
                 uint objectId = player.TakeObjectId();
-                place = requested;
+                // A caller-supplied spot per totem when placing multiple; a single totem starts at the aimed point.
+                place = toPlace > 1 && spots is { Count: var n } && i < n
+                    ? (Math.Clamp(spots[i].X, 0, Math.Max(0, player.Layout.GridW - 1)),
+                        Math.Clamp(spots[i].Y, 0, Math.Max(0, player.Layout.GridH - 1)))
+                    : requested;
                 if (ClearPosition(objectId) is not { } point) continue;
                 place = point;
                 var blob = new MonsterObject(place.X, place.Y, life, variety.ComponentsOrBase, StateMachine: variety.StateMachine,
@@ -687,6 +698,19 @@ public static partial class Game
         return GolemStat(own.Stats, Stat.Summon2Totems) != 0
             || own.Supports.Any(s => s.Effect.Id is "SupportMultipleTotems" or "SupportMultipleTotemsRoyale")
             || Random.Shared.Next(100) < GolemStat(SupportedStats(player, skillId), Stat.ChanceToSummonTwoTotemsPct);
+    }
+
+    /// <summary>Where one use's totems stand: side by side across the line from the caster to the aimed point, centred
+    /// on that point, a body and a gap apart. The spacing is the server's own; the client is not told a formation.</summary>
+    public static (int X, int Y)[] TotemSpots((int X, int Y) from, (int X, int Y) at, int count, int objectSize)
+    {
+        if (count <= 1) return [at];
+        double dx = at.X - from.X, dy = at.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        // Across the cast line; a totem placed on the caster's own cell has none, so the row lies along X.
+        var (acrossX, acrossY) = length < 1 ? (1d, 0d) : (-dy / length, dx / length);
+        double step = Math.Max(6, objectSize * 2 + 2);
+        return [.. Enumerable.Range(0, count).Select(i => (i - (count - 1) / 2d) * step)
+            .Select(offset => ((int)Math.Round(at.X + acrossX * offset), (int)Math.Round(at.Y + acrossY * offset)))];
     }
 
     static bool TotemSummonedLocked(Player player, (int X, int Y) at, double now,
