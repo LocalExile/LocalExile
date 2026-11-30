@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace GameServer.Gateway.Tests;
 
 public sealed class HotReloadIntegrityTests
@@ -100,41 +98,75 @@ public sealed class HotReloadIntegrityTests
             HotReload.Unregister(active);
         }
 
-        // Kept empty AreaFrames (View == null, e.g. player portalled to hideout) must still drop unloaded rules and
-        // track GameEvents.AreaStarted.Revision so returning players install the new generation's rules cleanly.
-        active.LeagueModule = new LeagueRuntime(
-            new GameServer.Core.Accounts.League("Test", "Test", false, false),
-            new HashSet<string>(["test-v1", "test-v2"], StringComparer.OrdinalIgnoreCase));
-        var watch = new Stopwatch();
-        var frames = new AreaFrames(() => watch);
-        var area = frames.World(active);
-        var v1 = new object();
-        var v2 = new object();
-        int v1Ticks = 0, v2Ticks = 0;
-
-        using (GameEvents.AreaStarted.Add("test-v1", (a, _) =>
-            a.Systems.Add("v1-system", AreaPhase.Bookkeeping, _ => v1Ticks++, source: v1)))
+        const string game = "test-area-game", independent = "test-area-independent";
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Test", "Test", false, false),
+            new HashSet<string>([game, independent], StringComparer.OrdinalIgnoreCase));
+        var first = new Player(layout, 3, 12346) { Instance = new(), LeagueModule = league };
+        var returning = new Player(layout, 4, 12346) { Instance = first.Instance, LeagueModule = league };
+        var frames = first.Frames;
+        using var reading = new CancellationTokenSource();
+        using var registration = GameEvents.AreaStarted.Add(independent, (a, _) =>
+            a.Systems.Add("independent", AreaPhase.Bookkeeping, _ => { }, source: independent));
+        using var original = new GameEventsTests.TestModuleContext(game);
+        using var activeReload = new GameEventsTests.TestModuleContext(game);
+        using var intermediate = new GameEventsTests.TestModuleContext(game);
+        using var current = new GameEventsTests.TestModuleContext(game);
+        try
         {
-            area.Step(1, 0.033);
-            Assert.Equal(1, v1Ticks);
-            Assert.Equal(GameEvents.AreaStarted.Revision, area.RulesRevision);
-            Assert.Null(frames.View);
-            Assert.Contains(area, AreaFrames.AllAreas());
+            AreaSetup.Load(original);
+            frames.Attach(first, new ClientInbox(), reading);
+            var initial = await NextFrame(first);
+            string[] expected = initial.Where(s => ReferenceEquals(s.Source, original.Lifetime)).Select(s => s.Name).ToArray();
+            Assert.Contains("wake zone", expected);
+            Assert.Single(initial, s => Equals(s.Source, independent));
+
+            // A change in another league must not run the independent module's setup a second time.
+            using (GameEvents.AreaStarted.Add("other-league", (_, _) => { }))
+                Assert.Single(await NextFrame(first), s => Equals(s.Source, independent));
+
+            Unload(original);
+            AreaSetup.Load(activeReload);
+            var activeSystems = await NextFrame(first);
+            Assert.Equal(expected, activeSystems.Where(s => ReferenceEquals(s.Source, activeReload.Lifetime)).Select(s => s.Name));
+            Assert.Single(activeSystems, s => Equals(s.Source, independent));
+            Assert.DoesNotContain(activeSystems, s => ReferenceEquals(s.Source, original.Lifetime));
+
+            var stopped = frames.Wait(first, PlayerUpdateRole.MonsterAction, int.MaxValue, reading.Token);
+            frames.Detach(first);
+            await stopped.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(frames.Running);
+            Unload(activeReload);
+            AreaSetup.Load(intermediate);
+            Unload(intermediate);
+            AreaSetup.Load(current);
+
+            frames.Attach(returning, new ClientInbox(), reading);
+            var restored = await NextFrame(returning);
+            Assert.Equal(expected, restored.Where(s => ReferenceEquals(s.Source, current.Lifetime)).Select(s => s.Name));
+            Assert.Single(restored, s => Equals(s.Source, independent));
+            Assert.Equal(expected.Length + 1, restored.Length);
+        }
+        finally
+        {
+            frames.Detach(first);
+            frames.Detach(returning);
+            Unload(original);
+            Unload(activeReload);
+            Unload(intermediate);
+            Unload(current);
         }
 
-        // Simulate v1 unload while the area is empty (LiveAreas omits it, AllAreas includes it).
-        foreach (var known in AreaFrames.AllAreas()) known.Defer(a => a.Drop(v1));
-
-        // Simulate v2 load bumping GameEvents.AreaStarted.Revision; returning player re-applies StartRules after Drop.
-        using (GameEvents.AreaStarted.Add("test-v2", (a, _) =>
-            a.Systems.Add("v2-system", AreaPhase.Bookkeeping, _ => v2Ticks++, source: v2)))
+        async Task<AreaSystems.AreaSystem[]> NextFrame(Player player)
         {
-            Assert.NotEqual(GameEvents.AreaStarted.Revision, area.RulesRevision);
-            area.Defer(a => { if (a.RulesRevision != GameEvents.AreaStarted.Revision) AreaFrames.StartRules(a, active); });
-            area.Step(2, 0.066);
-            Assert.Equal(1, v1Ticks); // v1 was dropped and never ticked again.
-            Assert.Equal(1, v2Ticks); // v2 installed and ticked on return.
-            Assert.Equal(GameEvents.AreaStarted.Revision, area.RulesRevision);
+            await frames.Wait(player, PlayerUpdateRole.MonsterAction, Program.FrameMs, reading.Token).WaitAsync(TimeSpan.FromSeconds(5));
+            return await frames.Run(() => Task.FromResult(player.Area.Systems.All.ToArray()));
+        }
+
+        static void Unload(GameEventsTests.TestModuleContext context)
+        {
+            if (!context.Lifetime.IsActive) return;
+            context.Dispose();
+            GameEventOwners.Release(context.Manifest.Id, GameEventOwners.ModuleRank);
         }
     }
 }

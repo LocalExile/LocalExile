@@ -155,33 +155,68 @@ public sealed class AreaFrames
     /// them (GameArea.Defer, at their next frame).</summary>
     public static (GameArea Area, Player View)[] LiveAreas()
     {
-        lock (live)
-        {
-            live.RemoveAll(w => !w.TryGetTarget(out _));
-            return [.. live.Select(w => w.TryGetTarget(out var f) ? f : null).OfType<AreaFrames>()
-                .Where(f => f.Area is not null && f.View is not null).Select(f => (f.Area!, f.View!))];
-        }
+        var areas = new List<(GameArea, Player)>();
+        foreach (var frames in KnownFrames())
+            if (frames.View is { } view) areas.Add((frames.Area!, view));
+        return [.. areas];
     }
 
-    /// <summary>Every area whose world exists (including temporarily empty kept instances and pre-framed entries): an
-    /// unloading module drops its source from all of them so stale rules never resume when a player returns.</summary>
-    public static GameArea[] AllAreas()
+    static AreaFrames[] KnownFrames()
     {
         lock (live)
         {
             live.RemoveAll(w => !w.TryGetTarget(out _));
-            return [.. live.Select(w => w.TryGetTarget(out var f) ? f : null).OfType<AreaFrames>()
-                .Where(f => f.Area is not null).Select(f => f.Area!)];
+            return [.. live.Select(w => w.TryGetTarget(out var f) ? f : null).OfType<AreaFrames>()];
         }
     }
 
-    /// <summary>Asks the rules of <paramref name="conn"/>'s league to set up <paramref name="area"/> (GameEvents.AreaStarted).</summary>
+    HashSet<string>? pendingRules;
+    bool rulesScheduled;
+
+    /// <summary>Installs one module's current area rules on the next occupied frame in each league that uses it.</summary>
+    public static void RefreshModuleRules(string module)
+    {
+        foreach (var frames in KnownFrames())
+        {
+            if (frames.Area!.League?.Modules.Contains(module) != true) continue;
+            lock (frames.gate)
+            {
+                (frames.pendingRules ??= new(StringComparer.OrdinalIgnoreCase)).Add(module);
+                frames.SchedulePendingRules();
+            }
+        }
+    }
+
+    // Under gate. A parked area retains only module ids and takes its player from the frame that actually applies them.
+    void SchedulePendingRules()
+    {
+        if (pendingRules is null || rulesScheduled || members.Count == 0) return;
+        rulesScheduled = true;
+        Area!.Defer(ApplyPendingRules);
+    }
+
+    void ApplyPendingRules(GameArea area)
+    {
+        Player player;
+        HashSet<string> pending;
+        lock (gate)
+        {
+            rulesScheduled = false;
+            if (members.FirstOrDefault(m => !m.Detached && !m.Player.Closed) is not { } member) return;
+            player = member.Player;
+            pending = pendingRules!;
+            pendingRules = null;
+        }
+        foreach (var subscriber in GameEvents.AreaStarted.Snapshot)
+            if (subscriber.Rank == GameEventOwners.ModuleRank && pending.Contains(subscriber.Owner))
+                GameEventOwners.Guard(subscriber.Owner, nameof(GameEvents.AreaStarted), () => subscriber.Run(area, player));
+    }
+
+    /// <summary>Asks the rules of <paramref name="player"/>'s league to set up <paramref name="area"/> (GameEvents.AreaStarted).</summary>
     public static void StartRules(GameArea area, Player player)
     {
-        long revision = GameEvents.AreaStarted.Revision;
         foreach (var (owner, run) in GameEvents.AreaStarted.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(GameEvents.AreaStarted), () => run(area, player));
-        Volatile.Write(ref area.RulesRevision, revision);
     }
 
     /// <summary>The frame time for the loops: the last boundary stepped while the frames run, else the Clock.</summary>
@@ -278,6 +313,7 @@ public sealed class AreaFrames
     // Under gate.
     void StartDriver()
     {
+        SchedulePendingRules();
         if (running) return;
         running = true;
         long generation = ++driverGeneration;
@@ -857,16 +893,6 @@ public sealed class AreaFrames
         {
             foreach (var (id, joined) in changes)
                 if (joined) area.Entities.Add(id, EntityKind.Player); else area.Entities.Remove(id);
-            // Kept empty instances miss AreaSetup.Load during hot reload; re-run AreaStarted after any deferred Drop.
-            if (Volatile.Read(ref area.RulesRevision) != GameEvents.AreaStarted.Revision && now.Length > 0)
-            {
-                Player? startPlayer = View;
-                if (startPlayer is null)
-                    for (int i = 0; i < now.Length; i++)
-                        if (!now[i].Detached && !now[i].Player.Closed) { startPlayer = now[i].Player; break; }
-                if (startPlayer is not null)
-                    area.Defer(a => { if (Volatile.Read(ref a.RulesRevision) != GameEvents.AreaStarted.Revision) StartRules(a, startPlayer); });
-            }
             // The area's own frame count: the driver's keeps counting while paused, and the area's timers must not run
             // the paused frames' ticks at once on the resume.
             OnFrame(() => area.Step(area.Frame + 1, time));

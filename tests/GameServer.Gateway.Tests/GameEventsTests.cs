@@ -12,7 +12,7 @@ public sealed class GameEventsTests
     static byte[] ChatPacket(string text) =>
         new LoginWriter().U16(InstanceChat.ChatId).WStr(text).U8(0).ToArray();
 
-    sealed class TestModuleContext(string id) : IModuleContext, IDisposable
+    internal sealed class TestModuleContext(string id) : IModuleContext, IDisposable
     {
         readonly ModuleLifetime _lifetime = new(id);
         public ModManifest Manifest => new(id, "1.0.0", ModKind.Feature, ["Game"], $"{id.ToLowerInvariant()}.dll");
