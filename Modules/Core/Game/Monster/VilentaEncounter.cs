@@ -406,11 +406,17 @@ public static class VilentaEncounter
             await CastAction(runner, ownerId, boss, VilentaEffects, HideEffect, pos, now, DamageType.Fire, 0.5, 10, "Vilenta");
             SetInvulnerable(runner, ownerId, boss, true, CannotBeDamagedBuff);
             uint hideId = ownerId;
+            var targetArea = runner.Area;
             _ = AreaFrames.Start(async () =>
             {
-                await AreaDelay(runner, 0.45);
-                if (!stopped && airborne && CurrentGameWork && runner.Area.Monsters.TryGetValue(hideId, out var m))
-                    await SetWorldHidden(runner, hideId, m, true);
+                try
+                {
+                    await AreaDelay(runner, 0.45);
+                    if (!stopped && airborne && CurrentGameWork && !runner.Closed && !runner.LeavingArea
+                        && ReferenceEquals(runner.Area, targetArea) && runner.Area.Monsters.TryGetValue(hideId, out var m))
+                        await SetWorldHidden(runner, hideId, m, true);
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
             });
 
             // Spawn Test Subject & Kiln Crawler add wave (NoRewards = true).

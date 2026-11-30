@@ -392,14 +392,21 @@ public static class ValdoMaps
             oldId = chest.Id;
             chest.Id = player.TakeObjectId();
         }
+        var targetInstance = player.Instance;
+        var targetArea = player.Area;
         await SendWorldRecord(player, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1),
             $"0x02bc Singular Reliquary 0x{oldId:x} opens");
         await AreaDelay(player, 0.8);
-        if (player.Closed || player.LeavingArea) return true;
-        await SendWorldRemoval(player, oldId, null);
-        if (QuestObjectTypes.Find(ChestBasePath) is { } info)
-            await SendChest(player, info, chest, spawned: 1, "opened");
-        await DropReward(player, chest);
+        bool stillHere = CurrentGameWork && !player.Closed && !player.LeavingArea
+            && ReferenceEquals(player.Instance, targetInstance) && ReferenceEquals(player.Area, targetArea);
+        if (stillHere)
+        {
+            await SendWorldRemoval(player, oldId, null);
+            if (QuestObjectTypes.Find(ChestBasePath) is { } info)
+                await SendChest(player, info, chest, spawned: 1, "opened");
+        }
+        if (ReferenceEquals(player.Instance, targetInstance))
+            await DropReward(player, chest);
         return true;
     }
 

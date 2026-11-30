@@ -410,7 +410,16 @@ static class KitavaActFive
             if (point is null) return;
             var to = p.Layout.Near((point.X, point.Y));
             Interlocked.Increment(ref p.ActionCount);
-            await FadeTeleportPlayer(p, to, "Kitava A5 Sin rescue");
+            var targetArea = p.Area;
+            _ = AreaFrames.Start(async () =>
+            {
+                try
+                {
+                    await FadeTeleportPlayer(p, to, "Kitava A5 Sin rescue",
+                        still: () => CurrentGameWork && ReferenceEquals(p.Area, targetArea));
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+            });
         }
         async Task Cast(Player c, int effect, double now)
         {

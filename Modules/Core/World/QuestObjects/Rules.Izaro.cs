@@ -52,14 +52,23 @@ static partial class QuestobjectsRules
     static async Task BroadcastIzaro(Player player, byte[] bytes, string? log)
     {
         if (bytes.Length == 0) return;
+        var previousView = Program.ViewOf.Value;
         bool logged = false;
-        foreach (var peer in IzaroClients(player))
+        try
         {
-            await Send(peer, logged ? (byte[])bytes.Clone() : bytes, logged ? null : log);
-            logged = true;
+            foreach (var peer in IzaroClients(player))
+            {
+                Program.ViewOf.Value = peer;
+                await Send(peer, logged ? (byte[])bytes.Clone() : bytes, logged ? null : log);
+                logged = true;
+            }
+            if (!logged && !player.Closed && !player.LeavingArea)
+            {
+                Program.ViewOf.Value = player;
+                await Send(player, bytes, log);
+            }
         }
-        if (!logged && !player.Closed && !player.LeavingArea)
-            await Send(player, bytes, log);
+        finally { Program.ViewOf.Value = previousView; }
     }
 
     internal static async Task RunIzaroArena(Player player,
@@ -413,6 +422,11 @@ static partial class QuestobjectsRules
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
         { if (!player.Closed) Console.WriteLine($"[gateway] {player.Connection.Remote} {what} stopped: {ServerLog.Describe(ex)}"); }
+        finally
+        {
+            if (IzaroObjects.TryGetValue(player.Instance, out var shared) && !player.Instance.HasState(IzaroFights.Beaten))
+                lock (shared.Sync) shared.TrialStarted = false;
+        }
     }
 
     // A trial before the last ends: his line, his swing played out, the walk to the elevator's middle, a stand, then down on

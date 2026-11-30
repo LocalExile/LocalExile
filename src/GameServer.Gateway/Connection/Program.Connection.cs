@@ -616,9 +616,12 @@ public partial class Program
     }
 
     /// <summary>Whether a message is a player-private world-group message that must preserve order with <see cref="AreaDelta"/>
-    /// world records (such as <c>0x02bc</c> quest/league flags) without broadcasting to other players in the area.</summary>
+    /// world records (such as <c>0x02bc</c> quest/league flags) without broadcasting to other players in the area.
+    /// Excludes <c>Talk(0)</c> (objectId == 0) because <c>Talk(0)</c> closes NPC/shipping/vendor panels on the client
+    /// (<c>0x140dca380</c>) and must never be delayed behind immediate <c>0x007b OpenUi</c> or <c>0x02b4 ChangeArea</c>.</summary>
     static bool? PlayerWorldMessage(byte[]? bytes) => bytes is null ? null
-        : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is InstanceNpcs.TalkId;
+        : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is InstanceNpcs.TalkId
+            && System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) != 0;
 
     /// <summary>Whether a message is about one entity (null: not known yet, its bytes are made at the gate).</summary>
     static bool? EntityMessage(byte[]? bytes) => bytes is null ? null : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is

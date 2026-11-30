@@ -639,7 +639,16 @@ public static class DepravedTrinity
             if (Stopped || !CurrentGameWork || p.Closed || p.LeavingArea || p.PlayerLife == 0) return;
             Interlocked.Increment(ref p.ActionCount);
             await Fx(p, to, Art + "blood_vortex/rig.ao", AreaTime(p) + 4, 1);
-            await FadeTeleportPlayer(p, to, "Rotting Core blood evacuation");
+            var targetArea = p.Area;
+            _ = AreaFrames.Start(async () =>
+            {
+                try
+                {
+                    await FadeTeleportPlayer(p, to, "Rotting Core blood evacuation",
+                        still: () => !Stopped && CurrentGameWork && ReferenceEquals(p.Area, targetArea));
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+            });
         }
     }
 }

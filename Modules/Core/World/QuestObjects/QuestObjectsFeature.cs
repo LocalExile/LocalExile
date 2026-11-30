@@ -185,11 +185,16 @@ static class QuestObjectsFeature
         if(!LeagueFor(player).Rules.TutorialGifts || CharacterSaves.Load(CharacterName(player))?.Tutorial is not { ChestOpened:false }) return false;
         // The walk-up and a warcry can both get here at once: only the first opens it.
         if(Interlocked.Exchange(ref player.TutorialChestOpening,1)==1) return false;
-        CharacterSaves.ChangeTutorial(CharacterName(player),t=>t with { ChestOpened=true });
+        var targetArea = player.Area;
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 0, 1),
             $"0x01b2 tutorial support gem chest 0x{id:x} opens");
         await AreaDelay(player, 0.4);
-        if (player.Closed || player.LeavingArea) return true;
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, targetArea))
+        {
+            Volatile.Write(ref player.TutorialChestOpening, 0);
+            return true;
+        }
+        CharacterSaves.ChangeTutorial(CharacterName(player),t=>t with { ChestOpened=true });
         await global::Game.SendWorldRemoval(player, id,null);
         await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,InstanceEntities.ObjectTypeHash(chest.Type),TutorialObjects.ChestBlob(chest,true)),"0x02bb opened support gem chest");
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id),null);

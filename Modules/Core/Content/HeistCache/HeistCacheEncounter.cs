@@ -239,6 +239,8 @@ public sealed class HeistCacheEncounter
     public async Task<bool> Open(Player player, Box box, State? state = null)
     {
         state ??= For(player);
+        var targetInstance = player.Instance;
+        var targetArea = player.Area;
         await state.Gate.WaitAsync();
         try
         {
@@ -247,7 +249,15 @@ public sealed class HeistCacheEncounter
             Save(player, state);
             await SendWorldRecord(player, box.Id, InstanceProtocol.AnimationUpdate(box.Id, 0, 0, 1f),
                 $"0x01b2 Smuggler's Cache 0x{box.Id:x} open clip");
-            await AreaDelay(player, 0.25);
+        }
+        finally { state.Gate.Release(); }
+        await AreaDelay(player, 0.25);
+        if (!CurrentGameWork || player.Closed || player.LeavingArea
+            || !ReferenceEquals(player.Instance, targetInstance) || !ReferenceEquals(player.Area, targetArea))
+            return true;
+        await state.Gate.WaitAsync();
+        try
+        {
             await SendWorldRemoval(player, box.Id);
             await Present(player, box);
         }

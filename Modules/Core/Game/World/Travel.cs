@@ -389,12 +389,20 @@ public static partial class Game
     public static void RemoveAfterDelay(Player player, uint entityId, double delaySeconds, string? log = null)
     {
         if (entityId == 0 || player.Closed || player.LeavingArea) return;
+        var area = player.Area;
+        var instance = player.Instance;
         _ = AreaFrames.Start(async () =>
         {
-            if (delaySeconds > 0) await AreaDelay(player, delaySeconds);
-            if (player.Closed || player.LeavingArea) return;
-            await SendWorldRemoval(player, entityId, log ?? $"0x02bd remove 0x{entityId:x} after animation",
-                still: () => !player.Closed && !player.LeavingArea);
+            try
+            {
+                if (delaySeconds > 0) await AreaDelay(player, delaySeconds);
+                if (!CurrentGameWork || player.Closed || player.LeavingArea
+                    || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance)) return;
+                await SendWorldRemoval(player, entityId, log ?? $"0x02bd remove 0x{entityId:x} after animation",
+                    still: () => CurrentGameWork && !player.Closed && !player.LeavingArea
+                        && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance));
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         });
     }
 

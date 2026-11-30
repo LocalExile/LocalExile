@@ -543,11 +543,16 @@ public static class CampaignChests
         if (chest.Index < area.Chests!.Count) area.Chests[chest.Index] = opened;
         area.Shown.Remove(oldId);
         area.Shown[openedId] = true;
+        var targetInstance = player.Instance;
+        var targetArea = player.Area;
         if (def.Tier != ChestTier.Breakable && def.Components.Contains("Animated"))
         {
             await SendWorldRecord(player, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1f),
                 $"0x01b2 campaign chest 0x{oldId:x} open clip");
             await AreaDelay(player, 0.25);
+            if (!CurrentGameWork || player.Closed || player.LeavingArea
+                || !ReferenceEquals(player.Instance, targetInstance) || !ReferenceEquals(player.Area, targetArea))
+                return;
         }
         await SendWorldRemoval(player, oldId, null);
         var blob = new QuestObject(opened.X, opened.Y, def.Components, opened.Rotation, opened.Z, def.Model,

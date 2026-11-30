@@ -889,7 +889,7 @@ public sealed class BreachFortress
                         "0x0163 Hive Fortress escape timer cleared");
                     if (state.EnvironmentOn)
                     {
-                        await AreaEnvironments.Clear(runner, "breach", 1.0f, "0x00df Fortress environment override cleared");
+                        await AreaEnvironments.Clear(runner, "breach", -1.0f, "0x00df Fortress environment override cleared");
                         state.EnvironmentOn = false;
                     }
                     if (state.WholeArea)
@@ -999,7 +999,7 @@ public sealed class BreachFortress
         }
         if (state.EnvironmentOn)
         {
-            await AreaEnvironments.Clear(runner, "breach", 1.0f, "0x00df Fortress environment override cleared");
+            await AreaEnvironments.Clear(runner, "breach", -1.0f, "0x00df Fortress environment override cleared");
             state.EnvironmentOn = false;
         }
         await BreachHive.ClearMonsters(runner, state.Monsters, state.AllMonsterIds);

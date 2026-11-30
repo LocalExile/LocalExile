@@ -1173,7 +1173,7 @@ public sealed class BreachHive
 
         if (hive.EnvironmentOn)
         {
-            await AreaEnvironments.Clear(runner, "breach", 1.0f, "0x00df Hive environment override cleared");
+            await AreaEnvironments.Clear(runner, "breach", -1.0f, "0x00df Hive environment override cleared");
             hive.EnvironmentOn = false;
         }
         await SendWorldRecord(runner, hive.StabiliserId, InstanceProtocol.AnimationUpdate(hive.StabiliserId, 0, PortalCloseClip, 1f),
@@ -1263,7 +1263,7 @@ public sealed class BreachHive
         }
         if (hive.EnvironmentOn)
         {
-            await AreaEnvironments.Clear(runner, "breach", 1.0f, "0x00df Hive environment override cleared");
+            await AreaEnvironments.Clear(runner, "breach", -1.0f, "0x00df Hive environment override cleared");
             hive.EnvironmentOn = false;
         }
         await Broadcast(members, InstanceProtocol.PlaySoundEffect(0, BombFailSound), "0x01c9 BreachBombFail");

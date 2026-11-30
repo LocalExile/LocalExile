@@ -722,7 +722,13 @@ internal static class DeepwaterExtraction
             {
                 member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
                 if (!member.Closed && !member.LeavingArea)
-                    await PlayerOf(member).Send(InstanceProtocol.FreezeActions(false), "0x00bb unfreeze actions after Bathysphere extraction abort");
+                {
+                    try
+                    {
+                        await PlayerOf(member).Send(InstanceProtocol.FreezeActions(false), "0x00bb unfreeze actions after Bathysphere extraction abort");
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                }
             }
             throw;
         }
@@ -827,8 +833,10 @@ internal static class DeepwaterExtraction
                 await SendCount(member);
             }
             if (deck is not null)
-                await AreaEnvironments.Clear(player, DeepwaterConstants.EnvKey, DeepwaterConstants.EnvTransitionSeconds,
-                    "0x00df clear Deepwater environment on deck return");
+                await AreaEnvironments.Clear(player, DeepwaterConstants.EnvKey, -DeepwaterConstants.EnvTransitionSeconds,
+                    "0x00df clear Deepwater environment on deck return",
+                    fallbackRows: [DeepwaterConstants.EnvChartEncounter, DeepwaterConstants.EnvVoyageEncounter,
+                        DeepwaterConstants.EnvBossEncounter, DeepwaterConstants.EnvChartEscape, DeepwaterConstants.EnvVoyageEscape]);
             if (deck is not null && run.DeckChest != 0)
                 await global::Game.SendToAreaMembers(members, member => ShowDeckChest(member, run));
             if (deck is not null && sulphur > 0 && recipient is not null) await DropSulphur(module, recipient, sulphur);
@@ -847,7 +855,11 @@ internal static class DeepwaterExtraction
                 foreach (var member in committedMembers)
                 {
                     if (unfrozen.Contains(member) || member.Closed || member.LeavingArea) continue;
-                    await PlayerOf(member).Send(InstanceProtocol.FreezeActions(false), "0x00bb unfreeze actions after Bathysphere extraction");
+                    try
+                    {
+                        await PlayerOf(member).Send(InstanceProtocol.FreezeActions(false), "0x00bb unfreeze actions after Bathysphere extraction");
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
                 }
             }
         }

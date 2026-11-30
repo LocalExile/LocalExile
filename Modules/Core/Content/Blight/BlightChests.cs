@@ -384,11 +384,16 @@ public static class BlightChests
                 owner.Chests[nextState.Id] = nextState;
             }
             foreach (var member in membersOf(player)) member.RemoveBlocker(oldId);
+            var targetInstance = player.Instance;
+            var targetArea = player.Area;
             if (info?.Components.Contains("Animated") == true)
             {
                 await shared(player, member => SendWorldRecord(member, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1f),
                     $"0x01b2 Blight chest 0x{oldId:x} open clip"));
                 await AreaDelay(player, 0.25);
+                if (!CurrentGameWork || player.Closed || player.LeavingArea
+                    || !ReferenceEquals(player.Instance, targetInstance) || !ReferenceEquals(player.Area, targetArea))
+                    return true;
             }
             await shared(player, member => SendWorldRemoval(member, oldId, $"Blight chest 0x{oldId:x} opened{(reopened ? " (re-closed by Bounty/Epidemiology)" : "")}"));
             await ShowChest(player, nextState, shared, membersOf);

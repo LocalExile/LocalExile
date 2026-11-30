@@ -384,7 +384,7 @@ public static partial class Game
             {
                 foreach (var other in instance.Presence.PlayersExcept(player.Id))
                 {
-                    if (other.Closed || other.LeavingArea || other.Character.Ssf || !other.GuildStashOpen) continue;
+                    if (other.Closed || other.LeavingArea || other.Character.Ssf) continue;
                     if (!string.Equals(GameEvents.ResolveGuildStorageKey(other), guildKey, StringComparison.Ordinal)) continue;
                     if (!TabsSentOf(other, stash).Contains(tab)) continue;
                     await Send(other, packet, label is null ? null : $"{label} (guild peer)");

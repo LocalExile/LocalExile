@@ -65,12 +65,15 @@ public class RetailPolishParityTests : IDisposable
 
         byte[] flags = InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, [1841]);
         byte[] talk = InstanceNpcs.Talk(0x04000010);
+        byte[] closeTalk = InstanceNpcs.Talk(0);
 
         var previous = GameArea.Own(player.Area);
         try
         {
             player.Area.Delta.Add(player.Id, flags, "0x02bc league flags", AreaDelta.Kind.World, only: player);
             await Program.Send(player, talk, "0x0084 npc options refresh");
+            // Talk(0) must NOT be buffered into AreaDelta (must stay immediate so it precedes subsequent 0x007b OpenUi).
+            await Program.Send(player, closeTalk, "0x0084 close dialogue");
 
             var records = player.Area.Delta.Take();
             Assert.Equal(2, records.Count);
