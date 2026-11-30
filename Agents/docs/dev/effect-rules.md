@@ -203,14 +203,18 @@ by code, 8,902 by nothing); later updates correct rows and never regenerate the 
 - `who`: whose event (`self` by default; `totem`, `trap`, `mine`, `minion`, or `any`).
 - `carrier`: where the stat is read. Without it, the actor's own stats. `"skill"`: each skill a worn, active item grants,
   with that skill's own stats; `only` narrows the rule to one of them by its GrantedEffects Id.
-- `checks`: facts of the event, `!` for not; all must hold, or any with `"any":true`.
+- `checks`: facts of the event, `!` for not; all must hold, or any with `"any":true`. `groups` stands in their place:
+  a list of lists, and the rule passes when every check of any one list holds ("frozen and rare, or 5 poisons"). In
+  the tables, each `fx_rule_if.grp` is one list. A check can also be an object `{"fact", "not", "at_least",
+  "at_most"}` that holds a number of the event against bounds (VALUEs, worked out with the rule's other numbers):
+  `poisons` on `hit` (on the target) and `kill` (at its death), the condition `enemy_poison_count`.
   - hit: critical, spell, attack, melee, bow, killed, frozen, ignited, bleeding, marked, has_mark, normal, magic, rare,
     unique, rare_or_unique
   - kill: frozen, ignited, bleeding, poisoned, and the rarities
   - when_hit: critical. block: spell, attack. stun: melee.
   - skill_use: vaal, curse, trap, attack, spell, melee, bow, travel, movement, warcry, strike, slam, channelled, brand,
     aura, guard
-- `need`: stats of the actor, checked when its rules are worked out, never per event.
+- `need`: stats of the actor, checked when its rules are worked out, never per event; `min` and `max` are VALUEs.
 - VALUE: `{"fixed":n}`, `{"from":"stat"}` (the rule's own stat), `{"stat":"name"}`, or `{"data":"name"}` (a number of
   the carrier: a granted skill has `cooldown`, `uses`, `level`); each with optional `scale`, `fallback`, `min`, `max`.
 - `depth`: how many triggered effects may stand between the actor's own action and the event (the loop guard: by

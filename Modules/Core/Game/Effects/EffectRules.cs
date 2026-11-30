@@ -87,7 +87,16 @@ public static class EffectRules
         string Scaled(string from) => (Scale == 1 ? from : $"{from} x {Scale:0.######}") + (Fallback != 0 ? $" (else {Fallback:0.###})" : "");
     }
 
-    public sealed record Check(string Fact, bool Not);
+    /// <summary>One check of a rule: a fact of the event, or a number of the event held against bounds ("at_least",
+    /// "at_most": values, worked out for the actor with the rule's other numbers). Checks of one group must all hold;
+    /// the rule passes when any group does.</summary>
+    public sealed record Check(string Fact, bool Not)
+    {
+        public int Group { get; init; }
+        public Value? AtLeast { get; init; }
+        public Value? AtMost { get; init; }
+        public bool Counts => AtLeast is not null || AtMost is not null;
+    }
 
     /// <summary>What an effect kind takes and does: its value parameters (numbers) and name parameters (words), by name.</summary>
     public sealed record Kind(string Name, string[] Values, string[] Names, Action<Fire> Run, Func<string, string, bool>? NameOk = null)
@@ -183,11 +192,13 @@ public static class EffectRules
 
     public sealed record Term(string Stat, uint Key, string? Fact, bool Not);
     sealed record LiveEffect(Kind Kind, double[] Values, string?[] Names, object? Data);
-    public sealed record Need(string Stat, uint Key, double? Min, double? Max);
+    public sealed record Need(string Stat, uint Key, Value? Min, Value? Max);
     sealed record LiveRule(Rule Rule, double Chance, double Cooldown, LiveEffect[] Do, Source? Source = null, int Uses = 1)
     {
         // The actor's own value of each term of a summed chance (Rule.Sum).
         public int[]? Terms { get; init; }
+        // Each check's bounds for this actor (2 per check: at least, at most), for a rule with a numeric check.
+        public double[]? Bounds { get; init; }
     }
     sealed class Live
     {
@@ -227,6 +238,13 @@ public static class EffectRules
     static readonly object Gate = new();
     static Table _table = new(-1, [], [], new());
     static readonly HashSet<string> KnownCarriers = new(StringComparer.Ordinal);
+
+    /// <summary>The numbers each event can answer, for a check with bounds ({"fact":"poisons","at_least":5}).</summary>
+    static readonly Dictionary<What, string[]> Numbers = new()
+    {
+        [What.Hit] = ["poisons"],
+        [What.Kill] = ["poisons"],
+    };
 
     /// <summary>The facts each event can answer, for a rule's checks.</summary>
     static readonly Dictionary<What, string[]> Facts = new()
@@ -373,7 +391,7 @@ public static class EffectRules
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         foreach (var property in root.EnumerateObject())
-            if (property.Name is not ("when" or "who" or "carrier" or "checks" or "any" or "need" or "only" or "standing" or "chance" or "cooldown" or "uses" or "depth" or "do"))
+            if (property.Name is not ("when" or "who" or "carrier" or "checks" or "groups" or "any" or "need" or "only" or "standing" or "chance" or "cooldown" or "uses" or "depth" or "do"))
                 throw new FormatException($"unknown key \"{property.Name}\"");
         string whenName = root.GetProperty("when").GetString() ?? "";
         int when = Array.IndexOf(WhatNames, whenName);
@@ -384,17 +402,48 @@ public static class EffectRules
         if (who == "any") who = null;
         if ((What)when == What.Worn && (root.TryGetProperty("chance", out _) || root.TryGetProperty("cooldown", out _) || root.TryGetProperty("uses", out _)))
             throw new FormatException("a \"worn\" rule stands while its stat is there: it has no chance, cooldown or uses");
+        // Checks: "checks" (all must hold, or any with "any": true), or "groups", a list of lists (any group whose
+        // checks all hold). A check is a fact ("frozen", "!frozen") or an object {"fact", "not", "at_least", "at_most"}.
         var checks = new List<Check>();
-        if (root.TryGetProperty("checks", out var list))
-            foreach (var item in list.EnumerateArray())
+        bool any = root.TryGetProperty("any", out var anyOf) && anyOf.GetBoolean();
+        Check ParseCheck(JsonElement item, int group)
+        {
+            if (item.ValueKind == JsonValueKind.String)
             {
                 string text = item.GetString() ?? "";
                 bool not = text.StartsWith('!');
                 string fact = not ? text[1..] : text;
                 if (!Facts[(What)when].Contains(fact)) throw new FormatException($"the event \"{whenName}\" has no fact \"{fact}\"");
-                checks.Add(new(fact, not));
+                return new(fact, not) { Group = group };
             }
-        bool any = root.TryGetProperty("any", out var anyOf) && anyOf.GetBoolean();
+            foreach (var property in item.EnumerateObject())
+                if (property.Name is not ("fact" or "not" or "at_least" or "at_most")) throw new FormatException($"a check has no \"{property.Name}\"");
+            string name = item.TryGetProperty("fact", out var f) ? f.GetString() ?? "" : throw new FormatException("a check needs \"fact\"");
+            bool negated = item.TryGetProperty("not", out var n) && n.GetBoolean();
+            Value? low = item.TryGetProperty("at_least", out var l) ? ParseValue(l) : null, high = item.TryGetProperty("at_most", out var h) ? ParseValue(h) : null;
+            if (low is null && high is null)
+            {
+                if (!Facts[(What)when].Contains(name)) throw new FormatException($"the event \"{whenName}\" has no fact \"{name}\"");
+            }
+            else if (!(Numbers.TryGetValue((What)when, out var numbers) && numbers.Contains(name)))
+                throw new FormatException($"the event \"{whenName}\" has no number \"{name}\"");
+            return new(name, negated) { Group = group, AtLeast = low, AtMost = high };
+        }
+        if (root.TryGetProperty("groups", out var groupList))
+        {
+            if (root.TryGetProperty("checks", out _) || any) throw new FormatException("\"groups\" stands in place of \"checks\" and \"any\"");
+            int group = 0;
+            foreach (var inner in groupList.EnumerateArray())
+            {
+                foreach (var item in inner.EnumerateArray()) checks.Add(ParseCheck(item, group));
+                group++;
+            }
+        }
+        else if (root.TryGetProperty("checks", out var list))
+        {
+            int index = 0;
+            foreach (var item in list.EnumerateArray()) checks.Add(ParseCheck(item, any ? index++ : 0));
+        }
         Term[]? sum = null;
         bool sumWithSkill = false;
         if (root.TryGetProperty("chance", out var summed) && summed.ValueKind == JsonValueKind.Object && summed.TryGetProperty("sum", out var terms))
@@ -460,8 +509,8 @@ public static class EffectRules
                     if (property.Name is not ("stat" or "min" or "max")) throw new FormatException($"unknown need key \"{property.Name}\"");
                 string needStat = item.GetProperty("stat").GetString() ?? "";
                 if (Program.Stats.Key(needStat) is not uint needKey) throw new FormatException($"unknown stat \"{needStat}\"");
-                needs.Add(new(needStat, needKey, item.TryGetProperty("min", out var low) ? low.GetDouble() : null,
-                    item.TryGetProperty("max", out var high) ? high.GetDouble() : null));
+                needs.Add(new(needStat, needKey, item.TryGetProperty("min", out var low) ? ParseValue(low) : null,
+                    item.TryGetProperty("max", out var high) ? ParseValue(high) : null));
             }
         int depth = root.TryGetProperty("depth", out var deep) ? deep.GetInt32() : 0;
         if (depth < 0) throw new FormatException("\"depth\" is negative");
@@ -512,7 +561,17 @@ public static class EffectRules
             double chance = terms is null ? rule.Chance.Resolve(own, read, source?.Data) : 100;
             if (chance <= 0) return;
             foreach (var need in rule.Needs)
-                if (read(need.Key) is var has && (has < need.Min || has > need.Max)) return;
+                if (read(need.Key) is var has && (has < need.Min?.Resolve(own, read, source?.Data) || has > need.Max?.Resolve(own, read, source?.Data))) return;
+            double[]? bounds = null;
+            if (rule.Checks.Any(c => c.Counts))
+            {
+                bounds = new double[rule.Checks.Length * 2];
+                for (int i = 0; i < rule.Checks.Length; i++)
+                {
+                    bounds[2 * i] = rule.Checks[i].AtLeast?.Resolve(own, read, source?.Data) ?? double.NegativeInfinity;
+                    bounds[2 * i + 1] = rule.Checks[i].AtMost?.Resolve(own, read, source?.Data) ?? double.PositiveInfinity;
+                }
+            }
             var effects = new LiveEffect[rule.Do.Length];
             for (int i = 0; i < effects.Length; i++)
             {
@@ -523,7 +582,7 @@ public static class EffectRules
             }
             lists ??= new List<LiveRule>?[WhatNames.Length];
             (lists[(int)rule.When] ??= []).Add(new(rule, chance, rule.Cooldown?.Resolve(own, read, source?.Data) ?? 0, effects, source,
-                (int)Math.Round(rule.Uses?.Resolve(own, read, source?.Data) ?? 1)) { Terms = terms });
+                (int)Math.Round(rule.Uses?.Resolve(own, read, source?.Data) ?? 1)) { Terms = terms, Bounds = bounds });
         }
         if (table is not null)
             foreach (var rule in table.Rules)
@@ -605,7 +664,7 @@ public static class EffectRules
             // A flask's own line fires for that flask's use, not for another flask's.
             if (e is ChargeEvent.FlaskUse used && rule.Source is { ItemId: not 0 } carrier && carrier.ItemId != used.ItemId) continue;
             if (rule.Rule.Chains && e.Depth > rule.Rule.MaxDepth && LoopGuard) continue;
-            if (!Passes(rule.Rule, e, player)) continue;
+            if (!Passes(rule, e, player)) continue;
             double chance = rule.Terms is { } held ? SummedChance(rule.Rule, held, e, player)
                 : rule.Rule.Chance.WithSkill ? rule.Chance + SkillStat(e, rule.Rule.Key) : rule.Chance;
             if (chance * ChanceScale < 100 && Game.AreaRng(player).NextDouble() * 100 >= chance * ChanceScale) continue;
@@ -657,17 +716,39 @@ public static class EffectRules
         _ => 0,
     };
 
-    static bool Passes(Rule rule, CombatEvent e, Player player)
+    // Any group whose checks all hold (the checks are kept in group order).
+    static bool Passes(LiveRule live, CombatEvent e, Player player)
     {
-        if (rule.Checks.Length == 0) return true;
-        foreach (var check in rule.Checks)
+        var checks = live.Rule.Checks;
+        if (checks.Length == 0) return true;
+        int i = 0;
+        while (i < checks.Length)
         {
-            bool holds = Fact(check.Fact, e, player) != check.Not;
-            if (holds && rule.Any) return true;
-            if (!holds && !rule.Any) return false;
+            int group = checks[i].Group;
+            bool all = true;
+            for (; i < checks.Length && checks[i].Group == group; i++)
+                if (all && !Holds(live, i, e, player)) all = false;
+            if (all) return true;
         }
-        return !rule.Any;
+        return false;
     }
+
+    static bool Holds(LiveRule live, int i, CombatEvent e, Player player)
+    {
+        var check = live.Rule.Checks[i];
+        if (!check.Counts) return Fact(check.Fact, e, player) != check.Not;
+        double n = Number(check.Fact, e, player);
+        bool within = n >= live.Bounds![2 * i] && n <= live.Bounds[2 * i + 1];
+        return within != check.Not;
+    }
+
+    // The event's numbers, for a check with bounds.
+    static double Number(string fact, CombatEvent e, Player player) => (fact, e) switch
+    {
+        ("poisons", ChargeEvent.Kill k) => k.Poisons,
+        ("poisons", HitLanded { Monster: { } m } h) => m.Poisons.Stacks(h.At ?? Game.ProjectileWorldTime(player)),
+        _ => 0,
+    };
 
     // A hit's facts about the monster are read from the monster when a rule asks (the hit is raised inside the
     // Monsters lock): nothing is worked out for a hit no rule checks.
@@ -809,10 +890,13 @@ public static class EffectRules
         for (int what = 0; what < byWhat.Length; what++)
             foreach (var rule in byWhat[what])
                 lines.Add($"{(rule.Source is { } from ? from.Label + ": " : "")}{rule.Rule.Stat} on {WhatNames[what]}"
-                    + (rule.Rule.Checks.Length > 0 ? $" if {string.Join(rule.Rule.Any ? " or " : " and ", rule.Rule.Checks.Select(c => (c.Not ? "not " : "") + c.Fact))}" : "")
+                    + (rule.Rule.Checks.Length > 0 ? $" if {string.Join(" or ", rule.Rule.Checks.GroupBy(c => c.Group).Select(g => string.Join(" and ", g.Select(CheckText))))}" : "")
                     + $": {Describe(rule)}");
         return lines;
     }
+
+    static string CheckText(Check c) => (c.Not ? "not " : "") + c.Fact
+        + (c.AtLeast is { } low ? $" >= {low}" : "") + (c.AtMost is { } high ? $" <= {high}" : "");
 
     /// <summary>How many rules are loaded and how many effect kinds there are.</summary>
     public static (int Rules, int Kinds) Counts() { var table = Current(); lock (Gate) return (table.Rules.Length, Kinds.Count); }

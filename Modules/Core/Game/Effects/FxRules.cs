@@ -234,7 +234,7 @@ public static class FxRules
 
         // Conditions: the event's facts (all of one group, or one each of several groups), and the ones worked out
         // once for the actor (a chance, a cooldown, a needed stat, the one skill the rule is for).
-        var facts = new SortedDictionary<int, List<string>>();
+        var facts = new SortedDictionary<int, List<JsonNode>>();
         var needs = new JsonArray();
         foreach (var (group, condition, negate, text) in row.If)
         {
@@ -273,11 +273,23 @@ public static class FxRules
                 case "stat_at_least":
                     Whole(condition);
                     var need = new JsonObject { ["stat"] = Word("stat") ?? throw new FormatException("\"stat_at_least\" needs \"stat\"") };
-                    if (with.ContainsKey("min")) need["min"] = with["min"]!.DeepClone();
-                    if (with.ContainsKey("max")) need["max"] = with["max"]!.DeepClone();
+                    if (with.ContainsKey("min")) need["min"] = Value(with["min"]);
+                    if (with.ContainsKey("max")) need["max"] = Value(with["max"]);
                     needs.Add(need);
                     break;
                 case "critical" or "has_mark" or "suppressed": Add(facts, group, Fact(condition)); break;
+                // How many poisons are on the enemy (the hit's target, or the kill's at its death): bounds are values.
+                case "enemy_poison_count" or "enemy_poison_count_at_death":
+                {
+                    var check = new JsonObject { ["fact"] = "poisons" };
+                    if (negate) check["not"] = true;
+                    foreach (var (name, part) in with)
+                        if (name is "at_least" or "at_most") check[name] = Value(part);
+                        else throw new FormatException($"\"{condition}\" takes no \"{name}\"");
+                    if (check.Count == (negate ? 2 : 1)) throw new FormatException($"\"{condition}\" needs \"at_least\" or \"at_most\"");
+                    Add(facts, group, check);
+                    break;
+                }
                 // What the hit inflicted (the "inflict" trigger): {"is":"ignite"}, "knockback" ...
                 case "inflicted": Add(facts, group, Fact(Word("is") ?? throw new FormatException("\"inflicted\" needs \"is\""))); break;
                 case "enemy_rarity" or "enemy_state" or "skill_type" or "flask_kind":
@@ -300,12 +312,13 @@ public static class FxRules
             }
         }
         if (needs.Count > 0) rule["need"] = needs;
-        if (facts.Count == 1) rule["checks"] = Array(facts.Values.First());
+        // One group: all its conditions hold. Several: any group whose conditions all hold.
+        if (facts.Count == 1) rule["checks"] = Nodes(facts.Values.First());
         else if (facts.Count > 1)
         {
-            if (facts.Values.Any(group => group.Count != 1)) throw new FormatException("several groups of more than one condition have no code yet");
-            rule["checks"] = Array(facts.Values.Select(group => group[0]));
-            rule["any"] = true;
+            var groups = new JsonArray();
+            foreach (var list in facts.Values) groups.Add(Nodes(list));
+            rule["groups"] = groups;
         }
 
         var effects = new JsonArray();
@@ -488,7 +501,14 @@ public static class FxRules
         return array;
     }
 
-    static void Add(SortedDictionary<int, List<string>> groups, int group, string fact)
+    static JsonArray Nodes(IEnumerable<JsonNode> nodes)
+    {
+        var array = new JsonArray();
+        foreach (var node in nodes) array.Add(node.DeepClone());
+        return array;
+    }
+
+    static void Add(SortedDictionary<int, List<JsonNode>> groups, int group, JsonNode fact)
     {
         if (!groups.TryGetValue(group, out var list)) groups[group] = list = [];
         list.Add(fact);
