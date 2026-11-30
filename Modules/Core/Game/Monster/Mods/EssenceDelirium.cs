@@ -15,7 +15,7 @@ public static partial class MapEssences
 
     static Task CastDeliriumChaosProjectile(Player conn, SpawnedMonster monster, Player target, SpecialSpell spell)
     {
-        if (monster.Dead || monster.Life == 0 || monster.Variety is null || !Areas.TryGetValue(conn.Instance, out var area))
+        if (monster.Dead || monster.Life == 0 || monster.Variety is null || !Areas.TryGetValue(conn.Instance, out _))
             return Task.CompletedTask;
         var catalog = SkillsFor(conn);
         var damage = EssenceSkillDamage(conn, spell.Pulse, monster.Level);
@@ -49,13 +49,13 @@ public static partial class MapEssences
             double dx = aim.X - from.X, dy = aim.Y - from.Y, len = Math.Sqrt(dx * dx + dy * dy);
             double ux = len < 1 ? 1 : dx / len, uy = len < 1 ? 0 : dy / len;
             double cps = ProjectileSpeed.CellsPerSecond(speed, _ => 0, _ => 0);
-            _ = DropDeliriumCausticTrail(conn, area, from, ux, uy, radius, duration, dot, cps);
+            _ = DropDeliriumCausticTrail(conn, monster, from, ux, uy, radius, duration, dot, cps);
         }
         Console.WriteLine($"[map-content] essence delirium chaos projectile from 0x{monster.ObjectId:x} toward ({aim.X}, {aim.Y})");
         return Task.CompletedTask;
     }
 
-    static async Task DropDeliriumCausticTrail(Player conn, Area area, (int X, int Y) from, double ux, double uy,
+    static async Task DropDeliriumCausticTrail(Player conn, SpawnedMonster source, (int X, int Y) from, double ux, double uy,
         double radius, double duration, DamagePacket dot, double cellsPerSecond)
     {
         double prevDelay = 0;
@@ -67,7 +67,7 @@ public static partial class MapEssences
             if (conn.Closed || conn.LeavingArea) return;
             (int X, int Y) spot = (from.X + (int)Math.Round(ux * d), from.Y + (int)Math.Round(uy * d));
             if (!conn.Layout.WalkableFor(spot.X, spot.Y, 0)) return;
-            AddGroundZone(conn, area, spot, DeliriumCausticGroundArt, radius, duration, dot);
+            AddGroundZone(conn, source, spot, DeliriumCausticGroundArt, radius, duration, dot);
         }
     }
 }

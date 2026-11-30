@@ -1324,6 +1324,7 @@ static partial class QuestobjectsRules
     internal static uint? TrapHitLocked(Player player, int damage, double now)
     {
         if (player.PlayerLife == 0 || HardcoreProgressBlocked(player)) return null;
+        damage = (int)Math.Round(damage * InfusedChannellingHitFactor(player, now));
         long before = player.PlayerLife, lifeDamage = DamagePlayerHitTyped(player, damage, 0, 0, now, CharacterPlayerStats(player),
             GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, damage, damage));
         player.PlayerLife = (uint)Math.Max(0, before - lifeDamage);

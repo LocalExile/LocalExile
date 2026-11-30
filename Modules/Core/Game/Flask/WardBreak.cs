@@ -15,6 +15,13 @@ public static partial class Game
         WardRestoredLocked(player, now);
     }
 
+    static void TryRestoreWardOnHitLocked(Player player, double now, IReadOnlyDictionary<uint, int>? stats = null)
+    {
+        if (!player.Ward.Broken) return;
+        int chance = (stats ?? StatSourceValues(player)).GetValueOrDefault(Stat.RestoreWardOnHitPct);
+        if (chance > 0) TryRestoreBrokenWard(player, now, chance, AreaRng(player));
+    }
+
     static void AdvanceWardLocked(Player player, double now)
     {
         double restoredAt = player.Ward.RestoresAt;

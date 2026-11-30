@@ -245,6 +245,197 @@ public sealed class EquipmentAndUniqueFlaskTests
         finally { Game.AreaUpdateContext.Value = previous; }
     }
 
+    [Fact]
+    public async Task Olroth_ward_conversion_bypass_recovery_restore_and_dot_reduction_work()
+    {
+        var clock = new CastClock { At = 10 };
+        using var fixture = new TriggeredSummonTests.Fixture(clock);
+        var player = fixture.Player;
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(fixture.Lifetime, clock);
+        using var overTimeMore = IncomingResourceDefences.HandOverOverTimeMoreStat(Stat.DamageTakenOverTimePlusPctFinal);
+        var overrides = new Dictionary<uint, int>();
+        using var statSub = GameEvents.PlayerStatSources.Add("Game", (p, s) =>
+        {
+            if (!ReferenceEquals(p, player)) return s;
+            var merged = new Dictionary<uint, int>(s);
+            foreach (var (k, v) in overrides) merged[k] = merged.GetValueOrDefault(k) + v;
+            return merged;
+        });
+        try
+        {
+            using var waive = TestRequirements.Waive(player);
+            player.Use(new(1, "ward-test", 400, 400, 100, 100, (_, _) => true, []) { Sight = (_, _) => 2 });
+            player.Walk.Teleport(100, 100, clock.At);
+            player.Connection.PlayerSent = player.Connection.PlayerObjectCreated = true;
+            player.ProjectileRuntimeState = fixture.Session;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            player.Character.DescendancyRow = 10;
+            player.Character.DescendancyNodes.Add(8138); // Olroth Bloodline: Boon of the Mountain
+            var chest = ModItem("Full Wyrmscale", ItemRarity.Normal);
+            Game.ItemsOf(player).Add(PlayerInventories.BodyArmour, 0, 0, chest);
+            var sword = ItemCatalog.Create(Program.Items.Find("Gnarled Branch")!) with
+            {
+                Sockets = [new(SocketColour.Blue, ItemCatalog.Create(Program.Items.Find("Frozen Legion")!))],
+                Links = [1],
+            };
+            Game.ItemsOf(player).Change(PlayerInventories.Weapon1,
+                Assert.Single(Game.ItemsOf(player).Items(PlayerInventories.Weapon1)).Id, _ => sword);
+            var baseDef = Game.EquippedBaseDefences(player);
+            Assert.True(baseDef.Armour > 0 && baseDef.Evasion > 0);
+
+            overrides[Stat.WardInsteadOfPctBodyArmourAndEvasion] = 50;
+            overrides[Stat.GlobalDefencesPlusPct] = 100;
+            overrides[Stat.WardFromArmourItemPlusPct] = 100;
+            overrides[Stat.DamageTakenBypassesWardIfHitsDealLessThanPctOfWard] = 15;
+            overrides[Stat.WardDelayRecoveryPlusPctPerEnemyHitTakenRecently] = 30;
+            overrides[Stat.RestoreWardOnHitPct] = 100;
+            overrides[Stat.GlobalAlwaysHit] = 1;
+            overrides[Stat.BaseMaximumLife] = 100_000;
+            Game.RecomputePoolsAndSpeed(player);
+            player.PlayerLife = player.PlayerMaxLife;
+
+            var convertedDef = Game.EquippedBaseDefences(player, key => overrides.GetValueOrDefault(key));
+            uint expectedWard = WardState.Max(0, 100, convertedDef.Ward, 100);
+            Assert.True(expectedWard >= 300);
+            Assert.Equal(expectedWard, player.Pools.Ward);
+            Assert.Equal(expectedWard, player.Ward.Maximum);
+            Assert.False(player.Ward.Broken);
+
+            // Boon of the Mountain: -50% DoT taken only while Ward is unbroken.
+            double carry = 0;
+            var stats = Game.CharacterPlayerStats(player);
+            Assert.Equal(-50, stats.GetValueOrDefault(Stat.DamageTakenOverTimePlusPctFinal));
+            Assert.Equal(50, IncomingResourceDefences.TakenOverTime(100, k => stats.GetValueOrDefault(k), ref carry));
+
+            // Actual incoming hits < 15% of Ward bypass Ward in IncomingDamage and record RecentEnemyHits (+60% recovery speed).
+            var hitter = new SpawnedMonster("hitter", new(101, 100, 0), 0, 0, 1000)
+            {
+                Level = 10,
+                EncounterStats = new Dictionary<uint, int> { [Stat.GlobalAlwaysHit] = 1 },
+            };
+            int smallAmount = (int)(expectedWard / 10);
+            var smallAttack = new MonsterAttack(0, 1, 10, DamagePacket.Of(DamageType.Physical, smallAmount, smallAmount));
+            Assert.NotNull(Game.CommitMonsterHitLocked(player, 1, hitter, smallAttack, clock.At, (100, 100), (101, 100), checkRange: false));
+            Assert.False(player.Ward.Broken);
+            Assert.NotNull(Game.CommitMonsterHitLocked(player, 1, hitter, smallAttack, clock.At, (100, 100), (101, 100), checkRange: false));
+            Assert.False(player.Ward.Broken);
+            Assert.Equal(2, player.RecentEnemyHits.Count(clock.At));
+
+            Game.RecomputePoolsAndSpeed(player);
+            stats = Game.CharacterPlayerStats(player);
+            Assert.Equal(60, stats.GetValueOrDefault(Stat.WardDelayRecoveryPlusPct));
+            int largeAmount = (int)(expectedWard * 2);
+            var (remPhys, _, _) = Game.AbsorbPlayerWard(player, largeAmount, 0, 0, clock.At, stats);
+            Assert.Equal(largeAmount - (int)expectedWard, remPhys);
+            Assert.True(player.Ward.Broken);
+            Assert.Equal(clock.At + 2.0 / 1.6, player.Ward.RestoresAt, 6);
+
+            // Breaking Ward ends Boon of the Mountain DoT reduction.
+            var brokenStats = Game.CharacterPlayerStats(player);
+            Assert.Equal(0, brokenStats.GetValueOrDefault(Stat.DamageTakenOverTimePlusPctFinal));
+            carry = 0;
+            Assert.Equal(100, IncomingResourceDefences.TakenOverTime(100, k => brokenStats.GetValueOrDefault(k), ref carry));
+
+            // Frozen Legion statue hit (ownerContact=false) must NOT restore broken Ward even at 100% RestoreWardOnHitPct.
+            // Extend Ward delay beyond the statue sweep duration so natural timeout does not restore it mid-test.
+            overrides[Stat.BaseWardDelayOverride] = 10_000;
+            Game.RecomputePoolsAndSpeed(player);
+            player.Ward.Restore();
+            clock.At += 0.1;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            Game.AbsorbPlayerWard(player, largeAmount, 0, 0, clock.At, Game.CharacterPlayerStats(player));
+            Assert.True(player.Ward.Broken);
+            var target = new SpawnedMonster("dummy", new(100, 100, 0), 0, 0, 10000)
+                { Hostile = true, ObjectId = 801, Life = 10000 };
+            player.Area.Monsters[801] = target;
+            player.Area.Grid.Set(new(801), (100, 100));
+            var frozenSkill = Game.GemSkillEffects(player).Single(g => Program.Skills.EffectId(g.Effect) == "FrozenLegion");
+            Assert.True(Game.TryBeginSkillCooldownUse(player, frozenSkill.Id, frozenSkill.Effect,
+                Game.CooldownForSkill(player, frozenSkill.Id), false, () => { }, out var frozenTicket));
+            Assert.True(await Game.CastGemSkill(player, frozenSkill.Id, (100, 100), (105, 100), cooldownUse: frozenTicket));
+            for (int step = 0; step < 50 && target.Life == 10000; step++)
+            {
+                clock.At += 0.1;
+                fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+                var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                fixture.Session.Enqueue(() => { drained.TrySetResult(); return Task.CompletedTask; });
+                await drained.Task;
+            }
+            Assert.True(target.Life < 10000);
+            Assert.True(player.Ward.Broken);
+
+            // Player's own hit restores broken Ward and re-enables Boon of the Mountain.
+            Assert.NotNull(Game.ApplyMonsterHitLocked(player, target, 10, playerStats: stats));
+            Assert.False(player.Ward.Broken);
+            Assert.Equal(expectedWard, player.Ward.Current);
+            var restoredStats = Game.CharacterPlayerStats(player);
+            Assert.Equal(-50, restoredStats.GetValueOrDefault(Stat.DamageTakenOverTimePlusPctFinal));
+
+            await CheckRampageWardContacts(fixture, clock, overrides);
+        }
+        finally { Game.AreaUpdateContext.Value = previous; }
+    }
+
+    static async Task CheckRampageWardContacts(TriggeredSummonTests.Fixture fixture, CastClock clock,
+        Dictionary<uint, int> overrides)
+    {
+        var player = fixture.Player;
+        var world = player.RampageWorld;
+        // Drive the same per-frame worker as the server, with its clock under test control.
+        Assert.True(player.OwnedCombatWorker.TryStart(player, fixture.Lifetime, world.SourceOwner, world, out _));
+        overrides[RampageSession.KillSource] = 1;
+        world.Enable();
+        void BreakWard()
+        {
+            player.Ward.Restore();
+            Game.AbsorbPlayerWard(player, (int)player.Ward.Maximum, 0, 0, clock.At, Game.CharacterPlayerStats(player));
+            Assert.True(player.Ward.Broken);
+        }
+        uint targetId = player.TakeObjectId();
+        var target = new SpawnedMonster("Rampage target", new(175, 170, 0), 0, 0, 100_000)
+            { ObjectId = targetId, Hostile = true, Level = 1 };
+        player.Area.Monsters[targetId] = target;
+        player.Area.Grid.Set(new(targetId), (175, 170));
+        foreach (var kind in new[] { RampageCatalog.WeaponKind.Dagger, RampageCatalog.WeaponKind.Bow })
+        {
+            var plan = Game.RampageData.AnimatedWeapons.Single(w => w.Kind == kind).Variety;
+            uint id = player.TakeObjectId();
+            var actor = new SpawnedMonster(plan.Id, new(170, 170, 0), 0, 0, 1000)
+                { ObjectId = id, OwnerId = player.Id, Hostile = false, AlliedMinion = true,
+                    Variety = Game.Monsters.Find(plan.Row.ToString()), Level = 100 };
+            player.Area.Monsters[id] = actor;
+            player.Area.Grid.Set(new(id), (170, 170));
+            world.Actors[id] = new(id, world.Epoch, kind, actor.Level, clock.At + 10, clock.At, plan.Skills[0].Row);
+            BreakWard();
+            uint before = target.Life;
+            await Game.AdvanceRampageEffects(player);
+            clock.At += .5;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            await Game.AdvanceRampageEffects(player);
+            Assert.True(target.Life < before, $"Rampage {kind} did not hit the target.");
+            Assert.True(player.Ward.Broken, $"Rampage {kind} restored the owner's Ward.");
+            world.Actors.Remove(id);
+            player.Area.Monsters.Remove(id);
+            player.Area.Grid.Remove(new(id));
+        }
+
+        // Direct Rampage effects use the owner's hit for both the area pulse and the projectile contact.
+        foreach (var kind in new[] { RampageCatalog.Kind.RippleNova, RampageCatalog.Kind.StunNova })
+        {
+            BreakWard();
+            var nova = Game.RampageData.Tiers.Single(t => t.Effect == kind);
+            uint id = player.TakeObjectId();
+            player.Area.Monsters[id] = new(nova.Daemon.Id, new(175, 170, 0), 0, 0, 1000)
+                { ObjectId = id, OwnerId = player.Id, Hostile = false, AlliedMinion = true };
+            world.Jobs.Add(new(clock.At, world.Epoch, id, nova, RampageExecution.Steps(nova, 100)[0], (175, 170), 100));
+            await Game.AdvanceRampageEffects(player);
+            clock.At += .25;
+            fixture.Session.AdvanceTo(ProjectileRuntime.Time(clock.At));
+            Assert.False(player.Ward.Broken, $"Direct Rampage {kind} did not restore Ward.");
+        }
+    }
+
     sealed class CastClock : IPlayerUpdateSchedule
     {
         public double At = 1;

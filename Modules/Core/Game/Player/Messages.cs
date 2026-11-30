@@ -251,7 +251,7 @@ public static partial class Game
                                 walkAction = Interlocked.Increment(ref player.ActionCount);
                                 if (player.Connection.LockstepClient) player.Walk.Order(use.X, use.Y, at);
                                 else arrive = player.Walk.Approach(use.X, use.Y, walkRange, at, tolerance, projectile?.Precision ?? 1).At;
-                                player.ChannelSkill = 0;
+                                SetChannelSkill(player, 0, at);
                             },
                             out var approachTicket, reserve: false, requestedAt: at)) continue;
                         await SendWorldRecord(player, player.Id, InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, use.X, use.Y, use.SkillId, use.Slot, use.Flags),
@@ -330,6 +330,7 @@ public static partial class Game
                 (uint Id, (int X, int Y) At, (int X, int Y) Landing)? flickerTo = null;
                 var moveEffect = cast && gem.Name is not null && chargeBonus == 0 ? SkillsFor(player).EffectId(gem.Effect) : null;
                 bool ambush = moveEffect == AmbushEffect;
+                bool ravenous = moveEffect == RavenousEffect;
                 AmbushTarget? ambushTarget = null;
                 bool flameDash = IsFlameDashEffect(moveEffect);
                 bool resolvedTravel = flameDash || moveEffect == MistyReflectionEffect;
@@ -373,7 +374,7 @@ public static partial class Game
                         moveLanding = landing;
                         movedByCast = landing != (px, py);
                     }
-                    player.ChannelSkill = cast ? use.SkillId : (ushort)0;
+                    SetChannelSkill(player, cast ? use.SkillId : (ushort)0, actionAt);
                     player.ChannelSkillSequence = use.Slot;
                 }
                 // With no monster in range, Flicker Strike is not used: no cost, cooldown use or charge.
@@ -409,10 +410,12 @@ public static partial class Game
                     if (!TryBeginSkillCooldownUse(player, use.SkillId, gem.Effect,
                         CooldownForSkill(player, use.SkillId),
                         false, StartAction, out cooldownUse, reserve: !ambush, requestedAt: at,
-                        admit: flicker ? FlickerAdmit : ambush ? AmbushAdmit : null))
+                        admit: flicker ? FlickerAdmit : ambush ? AmbushAdmit
+                            : ravenous ? () => FindRavenousCorpseLocked(player, (use.X, use.Y), 0) is not null : null))
                     {
                         if (noFlickerTarget) await FlickerRefused(player, gem.Name);
                         else if (ambush) await SendPlayerMana(player, "Ambush: skill refused, cost back");
+                        else if (ravenous) await SendPlayerMana(player, "Ravenous: skill refused, cost back");
                         continue;
                     }
                 }
