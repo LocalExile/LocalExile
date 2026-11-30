@@ -108,6 +108,11 @@ public sealed class SupportHitDamageTests
             Assert.Equal(200, Dealt(spells.ForSkill(Get(), spell: true)));
             Assert.Equal(200, Dealt(HitRollModifiers.From(Get()).ForSkill(Get((Stat.ChanceToDealDoubleDamagePct, 100)), spell: false)));
 
+            var guaranteed = HitRollModifiers.From(Get((Stat.ChanceToDealDoubleDamagePct, -100)))
+                .ForSkill(Get((Stat.AlwaysDealDoubleDamage, 1)), spell: true);
+            Assert.Equal(200, Dealt(guaranteed));
+            Assert.Equal(300, Dealt(guaranteed with { TripleDamageChance = 100 }));
+
             double AlreadyRolled(HitRollModifiers policy) => policy.ApplyDamageMultiplier(hit, random).MinTotal;
             Assert.Equal(100, AlreadyRolled(new()));
             Assert.Equal(200, AlreadyRolled(new(DoubleDamageChance: 100)));
@@ -266,7 +271,8 @@ public sealed class SupportHitDamageTests
             (Stat.SupportTrapAndMineDamagePlusPctFinal, 30), (Stat.SupportClustertrapDamagePlusPctFinal, -61),
             (Stat.SupportMultithrowDamagePlusPctFinal, -58), (Stat.SupportGemMineDamagePlusPctFinal, -60),
             (Stat.SupportRemoteMine2DamagePlusPctFinal, -60), (Stat.SupportLocusMineDamagePlusPctFinal, -30),
-            (Stat.SupportAdditionalTotemDamagePlusPctFinal, -40), (Stat.SupportFocusedBallistaTotemDamagePlusPctFinal, 9) })
+            (Stat.SupportAdditionalTotemDamagePlusPctFinal, -40), (Stat.SupportFocusedBallistaTotemDamagePlusPctFinal, 9),
+            (Stat.SupportCrabTotemDamagePlusPctFinal, -50) })
         {
             var (general, typed) = GemSupportDamage.Multipliers(DamageTypeHistory.Fire, [(stat, value)], new HashSet<int> { 1 });
             Assert.Equal(1 + value / 100.0, general, 9);

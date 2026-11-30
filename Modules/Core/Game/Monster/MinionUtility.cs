@@ -66,7 +66,7 @@ static partial class Game
     }
 
     static void QueueUtilityEffect(Player player, (int X, int Y) at, string art, double seconds, string log,
-        uint parent = 0, byte flags0 = EffectObject.FixedRotation)
+        uint parent = 0, byte flags0 = EffectObject.FixedRotation, float scale = 1)
     {
         uint effectId = player.TakeObjectId();
         var obj = new EffectObject(at.X, at.Y, art)
@@ -74,6 +74,7 @@ static partial class Game
             AnimatedFlags = 9,
             Flags0 = flags0,
             Parent = parent,
+            Scale = scale,
         };
         AddTemporarySkillEffect(player, effectId, seconds);
         player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(effectId,

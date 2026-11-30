@@ -68,6 +68,7 @@ public sealed partial class DeepwaterModule : IModule
         DeepwaterSpeech.LoadGameData();
         DeepwaterUpgrades.LoadGameData();
         DeepwaterVelka.LoadGameData();
+        DeepwaterClientCalls.LoadGameData();
     }
 
     /// <summary>True for The Sovereign hub and the encounter areas that embed The Sovereign as record 1.</summary>
@@ -100,8 +101,17 @@ public sealed partial class DeepwaterModule : IModule
         public int BoatReach;
         public uint CoastValerie;
         public bool CoastIntroPlayed;
+        /// <summary>Area time until which the Coast's Valerie is looked for again: the quest engine (QuestObjects, whose
+        /// PlayerEntered runs after this module's) creates her after this module's entry handler has run.</summary>
+        public double CoastLookupUntil;
         // The deck's Chart Locker and Bathysphere (DeepwaterHub / PseudoHub).
         public uint Locker, Portal;
+        /// <summary>The Bathysphere's minimap locator (ChartPortalLocator), mirroring the portal's <c>ready</c>.</summary>
+        public uint Locator;
+        /// <summary>The standalone Sovereign's CollectionChest (the run's deck has its own, DeepwaterExtraction).</summary>
+        public uint Chest;
+        public (int X, int Y) ChestAt;
+        public int ChestReach;
         public (int X, int Y) LockerAt, PortalAt;
         public int LockerReach, PortalReach;
         public bool LockerOpen, DeckSpawned;
@@ -130,10 +140,13 @@ public sealed partial class DeepwaterModule : IModule
     public void Load(IModuleContext module)
     {
         LoadData();
+        DeepwaterClientCalls.Log = module.Log;
         string id = module.Manifest.Id;
         module.Lifetime.Own(Quests.Register(id, [new DeepwaterQuests()]));
         // The league monsters' more life (DeepwaterLifeScalingPerLevel) and Cursed Ducat toughness more life, as Harvest's grove monsters.
         module.Lifetime.Own(MonsterModEffects.HandOverMore([DeepwaterMonsters.LevelMoreLife, DeepwaterCursedDucats.CursedMoreLife], []));
+        // Velka's and Cressie's kit filter (staged sub-steps) and their combat barks (DeepwaterVelka.Speech.cs).
+        module.Lifetime.Own(DeepwaterVelka.RegisterHooks());
         // Clear weak tables on hot-reload so live Gateway objects never pin this collectible ALC.
         module.Lifetime.Own(new UnloadCleanup(() =>
         {
@@ -145,6 +158,7 @@ public sealed partial class DeepwaterModule : IModule
             DeepwaterBuffs.ClearCache();
             DeepwaterDredge.ClearCache();
             DeepwaterLanterns.ClearCache();
+            DeepwaterClientCalls.Log = static _ => { };
         }));
         Func<Player, string, Task> failRun = (c, why) => RunFailed(module, c, why);
         LoadHub(module);
@@ -208,10 +222,12 @@ public sealed partial class DeepwaterModule : IModule
             try
             {
                 await SpawnRowboat(module, player);
+                await SpawnCoastBathysphere(module, player);
                 var modPlayer = PlayerOf(player);
                 var enterState = _states.GetOrCreateValue(modPlayer);
                 enterState.CoastValerie = await DeepwaterProgression.AnimateCoastValerie(player);
-                enterState.CoastIntroPlayed = enterState.CoastValerie == 0 || ClientHasQuestFlag(player, "DeepwaterNPCSeen");
+                enterState.CoastIntroPlayed = ClientHasQuestFlag(player, "DeepwaterNPCSeen");
+                enterState.CoastLookupUntil = enterState.CoastValerie == 0 && modPlayer.AreaId == Coast ? AreaTime(player) + 10 : 0;
                 await SpawnDeck(module, player);
                 await StartRun(module, player);
                 await DeepwaterFairgraves.Enter(module, player);
@@ -248,7 +264,12 @@ public sealed partial class DeepwaterModule : IModule
             await DeepwaterProgression.TickQuestPickups(player);
             await DeepwaterFairgraves.Tick(module, player);
             await DeepwaterEncounters.Tick(module, player);
-            if (_states.TryGetValue(PlayerOf(player), out var coastState) && coastState.CoastValerie != 0
+            if (_states.TryGetValue(PlayerOf(player), out var coastState) && coastState.CoastLookupUntil > 0)
+            {
+                if (AreaTime(player) > coastState.CoastLookupUntil) coastState.CoastLookupUntil = 0;
+                else if ((coastState.CoastValerie = await DeepwaterProgression.AnimateCoastValerie(player)) != 0) coastState.CoastLookupUntil = 0;
+            }
+            if (coastState is not null && coastState.CoastValerie != 0
                 && !coastState.CoastIntroPlayed && ClientHasQuestFlag(player, "DeepwaterNPCSeen"))
             {
                 coastState.CoastIntroPlayed = true;
@@ -260,6 +281,7 @@ public sealed partial class DeepwaterModule : IModule
             await DeepwaterCollapse.Tick(module, player, run);
             await DeepwaterExtraction.Tick(module, player, run, failRun);
             await DeepwaterVelka.Tick(module, player, run);
+            await DeepwaterSpawners.Tick(module, player, run);
             await TickAutoLantern(module, player, run);
             await DeepwaterDredge.Tick(module, player);
         }));
@@ -276,7 +298,7 @@ public sealed partial class DeepwaterModule : IModule
                 || ground.Item.TypeHash == DeepwaterFairgraves.AllflameItemHash;
             if (!questPickup && RunOf(player) is { } run && (run.Phase != DeepwaterRun.RunPhase.Ended || run.Failed))
                 DeepwaterDredge.Noted(player, groundId, ground);
-            if (questPickup) DeepwaterProgression.NoteQuestPickup(player, groundId);
+            if (questPickup) DeepwaterProgression.NoteQuestPickup(player, groundId, ground.Item.TypeHash);
             if (!player.Character.HasQuestFlag(DeepwaterCharts.ChartFound) && DeepwaterCharts.IsChart(catalog, ground.Item))
             {
                 await SetQuestFlags(player, [DeepwaterCharts.ChartFound]);
@@ -302,6 +324,12 @@ public sealed partial class DeepwaterModule : IModule
             DeepwaterProgression.ForgetQuestPickups(player);
             DeepwaterLanterns.ForgetAuto(player);
             var state = _states.GetOrCreateValue(PlayerOf(player));
+            // The owner left with a run armed: the others' Bathysphere closes (the chart comes back at the next entry).
+            if (state.Armed is not null)
+            {
+                (state.Armed, state.ArmedPlan, state.PortalOpenAt) = (null, null, 0);
+                await SetPortalReady(player, 0);
+            }
             if (player.PendingTransfer is { } transfer)
                 state.SameInstanceReload = !transfer.New
                     && transfer.Area == player.Layout.Hash

@@ -392,8 +392,13 @@ Sent, in order: **0x20** (once per variety and level on a connection), **0x2bb**
   ```
   u8 shared-state count, u8 shared-timer count       (the client throws unless both match the type)
   per shared state, in definition order:  compact int value (0x141e4c7e0), u8 flags (0x02 keeps the sent value)
-  per shared timer:                       u32, u8
+  per shared timer:                       f32 seconds left (0 = idle), u8 paused
   ```
+  Timers (3.29.3d): both readers copy the pair to component `+0x178`; the per-frame tick (`0x141e416c0`, component slot 8)
+  counts every unpaused non-zero timer down by the frame time and at 0 runs the type's `on_timer_<name>` itself (a
+  restart inside it keeps the overshoot, floor 0.001 s), the same path as the client's own `StartStateTimer` (`0x141e417f0`).
+  So the server starts a timer once (`StateMachineData.SetTimer`) and looping scripts re-arm themselves. A 0x2bc
+  rewrites every timer, so it stops a running one unless it carries it again.
   Only states declared with `define_shared_state` and timers with `define_shared_timer` in the type's .ot chain
   (top-level StateMachine sections, parents first; a string is a `;` list of `name` or `name = default`; a
   redefinition keeps the first position and takes the later default) are networked; `define_state` / `define_timer`

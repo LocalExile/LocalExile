@@ -71,7 +71,7 @@ public static partial class Game
                     or "BearTrap" or "WintertideBrand" or "DecoyTotem" or "Smite" or "Frostblink" or CallOfSteelEffect or PenanceMarkEffect or PacifyEffect
                     or "SummonStoneGolem" or "Convocation" or BloodOfferingEffect or "EnduringCry" or "IntimidatingCry" or GuardianWeaponEffect
                 || TriggeredItemMinion(g) is not null
-                || g.EffectId is ShaperMemoryEffect or GluttonyOfElementsEffect
+                || g.EffectId is ShaperMemoryEffect or GluttonyOfElementsEffect or AfflictionEffect or RavenousEffect
                 || SummonData.Find(g.EffectId) is { Family: "DoedresEffigy" or ItemHarbingerFamily }
                 || AuraCatalog.Supported(g.EffectId)
                 || GameEvents.GrantedSkillExecutable.For(player).Any(accept => accept(player, g.EffectId))))];
@@ -448,7 +448,7 @@ public static partial class Game
         var skill = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var scope = SkillCostScopeFor(skills, skill);
-        var costStats = WithManaPoolCost(player, skill, WithBlessingCost(player, skill), ManaCostPool(player, skill));
+        var costStats = WithResourcePoolCosts(player, skill, WithBlessingCost(player, skill), ManaCostPool(player, skill));
         bool? shocked = LightningCostShock(player, scope, playerStats, costStats);
         MergeSkillStatsInto(playerStats.GetValueOrDefault, (key, value) => playerStats[key] = value,
             costStats, skills.IsChannelled(skill.Effect), SkillCostMore(player, skill.Stats), scope, shocked);
@@ -460,6 +460,22 @@ public static partial class Game
     {
         if (skill.Stats.GetValueOrDefault(Stat.FrostmageCostEqualsPctReservedMana) > 0) return ReservedMana(player);
         return skill.Stats.GetValueOrDefault(Stat.ManaweaveCostEqualsPctUnreservedMana) > 0 ? UnreservedMana(player) : -1;
+    }
+
+    // Native percentage costs use maximum resources, before reservations.
+    static IReadOnlyDictionary<uint, int> WithResourcePoolCosts(Player player, SupportedGem skill,
+        IReadOnlyDictionary<uint, int> own, int manaPool)
+    {
+        int lifePercent = own.GetValueOrDefault(Stat.BaseLifeCostPct);
+        var manaCosts = WithManaPoolCost(player, skill, own, manaPool);
+        if (lifePercent <= 0) return manaCosts;
+        int flatLife = 0;
+        foreach (var (key, value) in SkillsFor(player).EffectStats(skill.Effect, skill.Level, skill.Quality))
+            if (key == Stat.LifeCost) { flatLife = value; break; }
+        decimal nativeLife = flatLife + player.Pools.Life * (decimal)lifePercent / 100m;
+        decimal factor = skill.Supports.Aggregate(1m, (value, support) => value * support.CostMultiplier / 100m);
+        int cost = (int)Math.Clamp(decimal.Floor(nativeLife * factor), 0, int.MaxValue);
+        return new Dictionary<uint, int>(manaCosts) { [Stat.BaseLifeCost] = cost, [Stat.LifeCost] = cost };
     }
 
     static IReadOnlyDictionary<uint, int> WithManaPoolCost(Player player, SupportedGem skill,
@@ -947,7 +963,7 @@ public static partial class Game
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);
         var scope = SkillCostScopeFor(skills, gem);
-        var ownCostStats = WithManaPoolCost(player, gem, gem.Stats, manaPool);
+        var ownCostStats = WithResourcePoolCosts(player, gem, gem.Stats, manaPool);
         var stats = MergeSkillStats(caster, ownCostStats, skills.IsChannelled(gem.Effect), SkillCostMore(player, gem.Stats), scope,
             LightningCostShock(player, scope, caster, ownCostStats));
         if (gem.Stats.Count > 0 && ExpandSkillChargeStats(player, caster, gem.Stats) is { Count: > 0 } expanded)

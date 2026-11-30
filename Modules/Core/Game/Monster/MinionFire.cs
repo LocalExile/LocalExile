@@ -166,8 +166,16 @@ public static partial class Game
         if (monster.Dead || monster.Life == 0 || monster.Life * 2L > monster.MaxLife || GolemIgnoresDots(minion)) return false;
         int percent = GolemStat(minion.Player, Stat.MinionsExplodeOnLowLifeMaximumLifePctToDeal);
         if (GolemStat(minion.Player, Stat.KeystoneMinionInstability) > 0) percent = Math.Max(percent, 33);
-        if (percent <= 0) return false;
+        var affliction = monster.Life * 5L <= monster.MaxLife && AfflictedMinions.TryGetValue(minion, out var active)
+            ? active : null;
+        if (percent <= 0 && affliction is null) return false;
         var at = monster.Walk.Position(now);
+        if (percent <= 0)
+        {
+            GolemDieLocked(player, minion, now);
+            ExplodeAfflictionLocked(player, minion, affliction!.ExplosionPct, at, now);
+            return true;
+        }
         double radius = MinionFireRadius(minion, 22);
         double basis = monster.MaxLife * (percent / 100d);
         double raw = MinionFireDamage(minion, basis, damageOverTime: false);
@@ -178,6 +186,7 @@ public static partial class Game
         int cursedPen = cannotPenetrate == 0 ? GolemStat(minion.Player, Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies) : 0;
         var rng = AreaRng(player);
         GolemDieLocked(player, minion, now);
+        if (affliction is not null) ExplodeAfflictionLocked(player, minion, affliction.ExplosionPct, at, now);
         if (TakeExplosionArt(player, now))
             QueueExplosionEffect(player, at, MinionInstabilityAo, "Minion Instability explosion");
         foreach (var (id, target) in player.Area.Monsters.ToArray())
