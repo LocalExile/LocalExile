@@ -85,5 +85,7 @@ public class AreaExitsLinkTests
         Assert.Null(backFromClaim.Feature);
         Assert.Contains(level!.Exits, e => e.Object.X == toClaim.GridX && e.Object.Y == toClaim.GridY && e.Kind == ExitKind.Teleport);
         Assert.Contains(level.Exits, e => e.Object.X == backFromClaim.GridX && e.Object.Y == backFromClaim.GridY && e.Kind == ExitKind.Teleport);
+        var helenaObj = Assert.Single(level.RoomObjects, o => o.Type == "Metadata/NPC/Missions/HelenaClaim");
+        Assert.True(layout.Walkable!(helenaObj.X, helenaObj.Y), $"HelenaClaim at ({helenaObj.X},{helenaObj.Y}) must be walkable");
     }
 }

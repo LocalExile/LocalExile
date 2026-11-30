@@ -47,6 +47,25 @@ static partial class QuestobjectsRules
         return count;
     }
 
+    static (int X, int Y) NearestWalkable(AreaLayout layout, (int X, int Y) anchor, (int X0, int Y0, int X1, int Y1) bounds)
+    {
+        if (layout.Walkable is not { } walkable) return layout.Near(anchor);
+        if (walkable(anchor.X, anchor.Y)) return anchor;
+        int maxR = Math.Max(64, Math.Max(bounds.X1 - bounds.X0, bounds.Y1 - bounds.Y0));
+        for (int r = 1; r <= maxR; r++)
+        {
+            for (int d = -r; d <= r; d++)
+            {
+                foreach (var (cx, cy) in new[] { (anchor.X + d, anchor.Y - r), (anchor.X + d, anchor.Y + r), (anchor.X - r, anchor.Y + d), (anchor.X + r, anchor.Y + d) })
+                {
+                    if (cx >= bounds.X0 && cx <= bounds.X1 && cy >= bounds.Y0 && cy <= bounds.Y1 && walkable(cx, cy))
+                        return (cx, cy);
+                }
+            }
+        }
+        return layout.Near(anchor);
+    }
+
     internal static async Task SpawnHideoutClaim(Player player)
     {
         string areaId = player.Layout.Id;
@@ -64,30 +83,50 @@ static partial class QuestobjectsRules
         bool isStandaloneClaimArea = string.Equals(claim.ClaimAreaId, areaId, StringComparison.OrdinalIgnoreCase);
         (int X0, int Y0, int X1, int Y1) bounds;
         (int X, int Y) helenaAt;
+        float helenaRot = 4.0f;
         if (isStandaloneClaimArea)
         {
             bounds = (0, 0, player.Layout.GridW - 1, player.Layout.GridH - 1);
-            helenaAt = player.Layout.Near((player.Layout.SpawnX, player.Layout.SpawnY));
+            var placedHelena = player.Layout.Level?.RoomObjects.FirstOrDefault(o => string.Equals(o.Type, HelenaClaimNpc, StringComparison.OrdinalIgnoreCase));
+            if (placedHelena is not null)
+            {
+                helenaAt = NearestWalkable(player.Layout, (placedHelena.X, placedHelena.Y), bounds);
+                helenaRot = placedHelena.Rotation;
+            }
+            else
+            {
+                helenaAt = NearestWalkable(player.Layout, (player.Layout.SpawnX, player.Layout.SpawnY), bounds);
+            }
         }
         else
         {
             var rec = FindHideoutClaimRecord(player.Layout.Level);
             if (rec is null) return;
             bounds = (rec.X * 23, rec.Y * 23, (rec.X + rec.W) * 23, (rec.Y + rec.H) * 23);
-            var anchor = rec.Rooms.SelectMany(r => r.Room.Points.Where(p => p.Name == "default")
-                    .Select(p => AreaObjects.Place(r, p.X, p.Y, p.Angle)))
-                .Select(p => (p.X, p.Y))
-                .FirstOrDefault();
-            if (anchor == default) anchor = ((bounds.X0 + bounds.X1) / 2, (bounds.Y0 + bounds.Y1) / 2);
-            helenaAt = player.Layout.Near(anchor);
+            var placedHelena = player.Layout.Level?.RoomObjects.FirstOrDefault(o =>
+                string.Equals(o.Type, HelenaClaimNpc, StringComparison.OrdinalIgnoreCase) && InsideBounds((o.X, o.Y), bounds));
+            if (placedHelena is not null)
+            {
+                helenaAt = NearestWalkable(player.Layout, (placedHelena.X, placedHelena.Y), bounds);
+                helenaRot = placedHelena.Rotation;
+            }
+            else
+            {
+                var anchor = rec.Rooms.SelectMany(r => r.Room.Points.Where(p => p.Name is "default" or "telepad")
+                        .Select(p => AreaObjects.Place(r, p.X, p.Y, p.Angle)))
+                    .Select(p => (p.X, p.Y))
+                    .FirstOrDefault();
+                if (anchor == default) anchor = ((bounds.X0 + bounds.X1) / 2, (bounds.Y0 + bounds.Y1) / 2);
+                helenaAt = NearestWalkable(player.Layout, anchor, bounds);
+            }
         }
 
         var state = ClaimStates.GetValue(player.Area, _ => new HideoutClaimState { Claim = claim, Bounds = bounds });
         bool helenaForPlayer;
         lock (player.Npcs)
             helenaForPlayer = player.Npcs.Values.Any(n => string.Equals(n.Npc.Id, HelenaClaimNpc, StringComparison.OrdinalIgnoreCase));
-        if (!helenaForPlayer && Npcs.Place(new NpcCatalog.Placement(HelenaClaimNpc, helenaAt.X, helenaAt.Y, 4.0f)) is { Supported: true } helena)
-            await SpawnNpc(player, helena, helenaAt.X, helenaAt.Y, 4.0f);
+        if (!helenaForPlayer && Npcs.Place(new NpcCatalog.Placement(HelenaClaimNpc, helenaAt.X, helenaAt.Y, helenaRot)) is { Supported: true } helena)
+            await SpawnNpc(player, helena, helenaAt.X, helenaAt.Y, helenaRot);
 
         if (isStandaloneClaimArea)
         {
