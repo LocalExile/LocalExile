@@ -259,7 +259,8 @@ public sealed class ItemDrops
         long gemRev)
     {
         var pools = Build(catalog, folder, hardMode, league, dropData);
-        var cards = LoadCards(catalog);
+        var disabledCards = DisabledCardRows();
+        var cards = LoadCards(catalog, disabledCards);
         var cardWeights = PublishedWeights(dropData, "card");
         var scarabWeights = PublishedWeights(dropData, "scarab");
         var scarabs = LoadScarabs(catalog, folder);
@@ -298,7 +299,8 @@ public sealed class ItemDrops
                     if (ResolveBase(entry.ItemId) is { } gm) gemOverlays.Add(new(entry, gm, null));
                     break;
                 case DropPoolCategory.DivinationCard:
-                    if (ResolveBase(entry.ItemId) is { } cd) cardOverlays.Add(new(entry, cd, null));
+                    if (ResolveBase(entry.ItemId) is { } cd && !disabledCards.Contains(cd.Row))
+                        cardOverlays.Add(new(entry, cd, null));
                     break;
                 case DropPoolCategory.Scarab:
                     if (ResolveBase(entry.ItemId) is { } sc) scarabOverlays.Add(new(entry, sc, null));
@@ -394,11 +396,16 @@ public sealed class ItemDrops
 
     public sealed record Drop(Item Item, ItemCatalog.BaseType Type);
 
-    static List<ItemCatalog.BaseType> LoadCards(ItemCatalog catalog)
+    static HashSet<int> DisabledCardRows() => !ClientTables.Has("CurrencyItems") ? []
+        : [.. ClientTables.Table("CurrencyItems")
+            .Where(row => string.Equals(row.Text("Description"), "Disabled", StringComparison.OrdinalIgnoreCase))
+            .Select(row => row.IntOrNull("BaseItemTypesKey")).OfType<int>()];
+
+    static List<ItemCatalog.BaseType> LoadCards(ItemCatalog catalog, HashSet<int> disabledCards)
     {
         var list = new List<ItemCatalog.BaseType>();
         foreach (var t in catalog.All)
-            if (t.Class == "DivinationCard" && t.Supported && !string.IsNullOrEmpty(t.Name)) list.Add(t);
+            if (t.Class == "DivinationCard" && t.Supported && !string.IsNullOrEmpty(t.Name) && !disabledCards.Contains(t.Row)) list.Add(t);
         return list;
     }
 
