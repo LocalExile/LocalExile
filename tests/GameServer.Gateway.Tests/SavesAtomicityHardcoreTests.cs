@@ -194,7 +194,7 @@ public sealed class SavesAtomicityHardcoreTests : IDisposable
     {
         TestEnvironment.OpenOwnSaves("saves-case-retry");
 
-        // 1. Case-insensitive key consistency matching SQLite COLLATE NOCASE & PlayerInventories/AccountStash.
+        // SQLite NOCASE treats ASCII case variants as one name.
         string charName = "CaseHero";
         string accName = "CaseAcc";
         CharacterSaves.Write(charName, new([], Experience: 100));
@@ -218,6 +218,32 @@ public sealed class SavesAtomicityHardcoreTests : IDisposable
         }
         Assert.Equal(300u, SaveRows.LoadCharacter(Saves.Db, charName)!.Experience);
         Assert.Equal(99u, SaveRows.LoadStash(Saves.Db, accName)!.Gold);
+
+        // SQLite allows these two Unicode names to own separate characters and stashes.
+        Saves.PinSession("Éva", "ÉvaAcc", "Standard");
+        Saves.PinSession("éva", "évaAcc", "Standard");
+        try
+        {
+            var header = SaveRows.LoadStash(Saves.Db, accName)!;
+            Saves.Atomically(() =>
+            {
+                Saves.PutCharacter("Éva", new([], Experience: 40));
+                Saves.PutCharacter("éva", new([], Experience: 70));
+                Saves.PutStash("ÉvaAcc", header with { Gold = 4 });
+                Saves.PutStash("évaAcc", header with { Gold = 7 });
+            });
+            Assert.Equal(40u, Saves.LoadCharacter("ÉVA")!.Experience);
+            Assert.Equal(70u, Saves.LoadCharacter("éVA")!.Experience);
+            Assert.Equal(40u, SaveRows.LoadCharacter(Saves.Db, "Éva")!.Experience);
+            Assert.Equal(70u, SaveRows.LoadCharacter(Saves.Db, "éva")!.Experience);
+            Assert.Equal(4u, SaveRows.LoadStash(Saves.Db, "ÉvaAcc")!.Gold);
+            Assert.Equal(7u, SaveRows.LoadStash(Saves.Db, "évaAcc")!.Gold);
+        }
+        finally
+        {
+            Saves.UnpinAndFlushSession("Éva", "ÉvaAcc", "Standard");
+            Saves.UnpinAndFlushSession("éva", "évaAcc", "Standard");
+        }
 
         // 2. Failed FlushSession inside UnpinAndFlushSession must not leave an orphaned stale cache entry.
         string retry = "RetryHero";

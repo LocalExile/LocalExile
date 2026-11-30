@@ -16,6 +16,27 @@ using GameServer.Storage;
 public static class Saves
 {
     static SaveDatabase? _db;
+
+    // The name columns use SQLite NOCASE, which folds only ASCII A-Z.
+    sealed class SaveNameComparer : IEqualityComparer<string>
+    {
+        static char Fold(char c) => c is >= 'A' and <= 'Z' ? (char)(c + ('a' - 'A')) : c;
+
+        public bool Equals(string? x, string? y)
+        {
+            if (ReferenceEquals(x, y)) return true;
+            if (x is null || y is null || x.Length != y.Length) return false;
+            for (int i = 0; i < x.Length; i++)
+                if (Fold(x[i]) != Fold(y[i])) return false;
+            return true;
+        }
+
+        // Non-ASCII variants may share a hash; Equals still distinguishes their database rows.
+        public int GetHashCode(string name) => StringComparer.OrdinalIgnoreCase.GetHashCode(name);
+    }
+
+    static readonly SaveNameComparer SaveNames = new();
+
     // Active area sessions keep their character save and stash in memory (ref-counted per key, guarded by Db's lock)
     // and flush dirty entries atomically to SQLite when leaving the area, exiting, disconnecting, shutting down, or
     // committing a cross-entity transaction (trade, shared guild stash, cross-account transfer).
@@ -23,21 +44,21 @@ public static class Saves
     {
         public static readonly StashTabKeyComparer Instance = new();
         public bool Equals((string Account, int Tab) x, (string Account, int Tab) y) =>
-            x.Tab == y.Tab && StringComparer.OrdinalIgnoreCase.Equals(x.Account, y.Account);
+            x.Tab == y.Tab && SaveNames.Equals(x.Account, y.Account);
         public int GetHashCode((string Account, int Tab) obj) =>
-            HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Account), obj.Tab);
+            HashCode.Combine(SaveNames.GetHashCode(obj.Account), obj.Tab);
     }
 
-    static readonly Dictionary<string, int> _pinnedCharacters = new(StringComparer.OrdinalIgnoreCase);
-    static readonly Dictionary<string, string> _characterOwners = new(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, int> _pinnedCharacters = new(SaveNames);
+    static readonly Dictionary<string, string> _characterOwners = new(SaveNames);
     enum CharacterWrite { None, Experience, Inventories, Full }
     readonly record struct CachedCharacter(CharacterSaves.Save? Save, CharacterWrite Write = CharacterWrite.None, uint? UnsavedExperience = null);
-    static readonly Dictionary<string, CachedCharacter> _characters = new(StringComparer.OrdinalIgnoreCase);
-    static readonly Dictionary<string, int> _pinnedStashes = new(StringComparer.OrdinalIgnoreCase);
-    static readonly Dictionary<string, string> _stashOwners = new(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, CachedCharacter> _characters = new(SaveNames);
+    static readonly Dictionary<string, int> _pinnedStashes = new(SaveNames);
+    static readonly Dictionary<string, string> _stashOwners = new(SaveNames);
     enum StashWrite { None, Gold, Full }
     readonly record struct CachedStash(AccountStash.Save? Header, StashWrite Write = StashWrite.None, AccountStash? Source = null);
-    static readonly Dictionary<string, CachedStash> _stashes = new(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, CachedStash> _stashes = new(SaveNames);
     static readonly Dictionary<(string Account, int Tab), (List<CharacterSaves.SavedPlacement>? Items, bool Dirty)> _stashTabs = new(StashTabKeyComparer.Instance);
     // Outermost SaveDatabase.Atomically write tracking (guarded by Db's reentrant lock); zero allocations on solo single-session writes.
     static string? _atomicPinnedCharacter;
@@ -84,9 +105,9 @@ public static class Saves
     {
         if (!db.InAtomic) return;
         if (_atomicPinnedCharacter is null) { _atomicPinnedCharacter = character; return; }
-        if (StringComparer.OrdinalIgnoreCase.Equals(_atomicPinnedCharacter, character)) return;
+        if (SaveNames.Equals(_atomicPinnedCharacter, character)) return;
         _atomicExtraCharacters ??= [];
-        if (!_atomicExtraCharacters.Contains(character, StringComparer.OrdinalIgnoreCase))
+        if (!_atomicExtraCharacters.Contains(character, SaveNames))
             _atomicExtraCharacters.Add(character);
     }
 
@@ -94,9 +115,9 @@ public static class Saves
     {
         if (!db.InAtomic) return;
         if (_atomicPinnedStash is null) { _atomicPinnedStash = account; return; }
-        if (StringComparer.OrdinalIgnoreCase.Equals(_atomicPinnedStash, account)) return;
+        if (SaveNames.Equals(_atomicPinnedStash, account)) return;
         _atomicExtraStashes ??= [];
-        if (!_atomicExtraStashes.Contains(account, StringComparer.OrdinalIgnoreCase))
+        if (!_atomicExtraStashes.Contains(account, SaveNames))
             _atomicExtraStashes.Add(account);
     }
 
@@ -112,13 +133,13 @@ public static class Saves
         if (db.HasTransactionWrites) return true;
         if (_atomicExtraCharacters is { Count: > 0 }) return true;
         if (_atomicPinnedCharacter is not null && _atomicPinnedStash is not null
-            && !StringComparer.OrdinalIgnoreCase.Equals(OwnerOfCharacter(_atomicPinnedCharacter), OwnerOfStash(_atomicPinnedStash)))
+            && !SaveNames.Equals(OwnerOfCharacter(_atomicPinnedCharacter), OwnerOfStash(_atomicPinnedStash)))
             return true;
         if (_atomicExtraStashes is { Count: > 0 })
         {
             string owner = _atomicPinnedCharacter is not null ? OwnerOfCharacter(_atomicPinnedCharacter) : OwnerOfStash(_atomicPinnedStash!);
             foreach (string extra in _atomicExtraStashes)
-                if (!StringComparer.OrdinalIgnoreCase.Equals(owner, OwnerOfStash(extra))) return true;
+                if (!SaveNames.Equals(owner, OwnerOfStash(extra))) return true;
         }
         return false;
     }
@@ -222,7 +243,7 @@ public static class Saves
                         _pinnedStashes.Remove(key);
                         _stashOwners.Remove(key);
                         if (_stashes.TryGetValue(key, out var st) && st.Write == StashWrite.None) _stashes.Remove(key);
-                        foreach (var tabKey in _stashTabs.Keys.Where(k => StringComparer.OrdinalIgnoreCase.Equals(k.Account, key)).ToList())
+                        foreach (var tabKey in _stashTabs.Keys.Where(k => SaveNames.Equals(k.Account, key)).ToList())
                             if (!_stashTabs[tabKey].Dirty) _stashTabs.Remove(tabKey);
                     }
                     else _pinnedStashes[key] = s - 1;
@@ -240,7 +261,7 @@ public static class Saves
         db.Atomically(() =>
         {
             foreach (string character in _characters.Keys.ToList()) FlushCharacterLocked(db, character);
-            var stashKeys = _stashes.Keys.Concat(_stashTabs.Keys.Select(k => k.Account)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var stashKeys = _stashes.Keys.Concat(_stashTabs.Keys.Select(k => k.Account)).Distinct(SaveNames).ToList();
             foreach (string key in stashKeys) FlushStashLocked(db, key);
         });
     }
@@ -273,7 +294,7 @@ public static class Saves
             if (pinned) _stashes[account] = header with { Write = StashWrite.None };
             else _stashes.Remove(account);
         }
-        foreach (var tabKey in _stashTabs.Keys.Where(k => StringComparer.OrdinalIgnoreCase.Equals(k.Account, account)).OrderBy(k => k.Tab).ToList())
+        foreach (var tabKey in _stashTabs.Keys.Where(k => SaveNames.Equals(k.Account, account)).OrderBy(k => k.Tab).ToList())
         {
             var tab = _stashTabs[tabKey];
             if (!tab.Dirty || tab.Items is null) continue;
