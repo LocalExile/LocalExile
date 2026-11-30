@@ -863,7 +863,7 @@ public static class AreaPopulation
                         || centres.AnyNear(c) || scatterable is not null && !scatterable(c.X, c.Y)) continue;
                     var pack = choices[rng.Next(choices.Count)];
                     int before = spawns.Count;
-                    AddPack(spawns, taken, ReachableMember, c, pack, RollRarity(rng.Next(100)), true, rng, spawnable, packSize: request.Size, packId: nextPackId++);
+                    AddPack(spawns, taken, ReachableMember, c, pack, RollRarity(rng.Next(100), ServerLevels.IsMapArea(area.AreaId)), true, rng, spawnable, packSize: request.Size, packId: nextPackId++);
                     if (spawns.Count == before) continue;
                     centres.Add(c);
                     placed++;
@@ -906,12 +906,21 @@ public static class AreaPopulation
             rarities = [.. Enumerable.Repeat(MonsterRarity.Normal, plans.Count)];
         else
         {
-            // Rarity per pack: rare (one rare member), magic (all members) or normal; at least MinRares rares.
-            rarities = plans.Select(_ => RollRarity(rng.Next(100))).ToList();
-            for (int i = 0; rarities.Count(r => r == MonsterRarity.Rare) < Math.Min(MinRares, plans.Count) && i < 100; i++)
+            // Rarity per pack: rare (one rare member), magic (all members) or normal; at least MinRares rares, and in a map
+            // at least a quarter of the packs [ESTIMATE], so an unlucky roll still has a map's density of rares.
+            bool mapArea = ServerLevels.IsMapArea(area.AreaId);
+            rarities = plans.Select(_ => RollRarity(rng.Next(100), mapArea)).ToList();
+            int minRares = Math.Min(mapArea ? Math.Max(MinRares, plans.Count / 4) : MinRares, plans.Count);
+            for (int i = 0; rarities.Count(r => r == MonsterRarity.Rare) < minRares && i < 1000; i++)
                 rarities[rng.Next(plans.Count)] = MonsterRarity.Rare;
-            Promote(rarities, MonsterRarity.Rare, scale.ExtraRare + (int)Math.Round(plans.Count * scale.RareIncrease / 100.0));
-            Promote(rarities, MonsterRarity.Magic, scale.ExtraMagic + (int)Math.Round(plans.Count * scale.MagicIncrease / 100.0));
+            int baseRares = rarities.Count(r => r == MonsterRarity.Rare);
+            int baseMagics = rarities.Count(r => r == MonsterRarity.Magic);
+            int extraRarePromotes = scale.ExtraRare + (int)Math.Round(Math.Max(baseRares, 1) * scale.RareIncrease / 100.0);
+            int extraMagicPromotes = scale.ExtraMagic + (int)Math.Round(Math.Max(baseMagics, 1) * scale.MagicIncrease / 100.0);
+            // A map's "increased number of rare/magic monsters" scales the packs of that rarity it rolled. Magic first, then
+            // rare, so neither undoes the other.
+            Promote(rarities, MonsterRarity.Magic, extraMagicPromotes);
+            Promote(rarities, MonsterRarity.Rare, extraRarePromotes);
         }
         int scatteredStart = spawns.Count;
         int memberBudget = strand ? Math.Max(0, StrandMonsterTarget - 1 - scatteredStart) : int.MaxValue;
@@ -932,12 +941,18 @@ public static class AreaPopulation
     /// when false, and left out when null (that unique boss stands elsewhere already).</summary>
     static void Promote(List<MonsterRarity> rarities, MonsterRarity rarity, int extra)
     {
-        for (int i = 0; extra > 0 && i < rarities.Count; i++)
-            if (rarities[i] != rarity && (rarity != MonsterRarity.Rare || rarities[i] != MonsterRarity.Unique))
+        // Only a lower rarity is promoted, so a magic increase never turns a rare or unique pack magic; normal packs go
+        // first, so a rare increase keeps the magic packs while it can.
+        for (int pass = 0; pass < 2 && extra > 0; pass++)
+        {
+            for (int i = 0; extra > 0 && i < rarities.Count; i++)
             {
+                if (rarities[i] >= rarity) continue;
+                if (pass == 0 && rarities[i] != MonsterRarity.Normal) continue;
                 rarities[i] = rarity;
                 extra--;
             }
+        }
     }
 
     static List<int> AddPack(List<Spawn> spawns, HashSet<(int, int)> taken, Func<int, int, bool> walkable, (int X, int Y) at, PackCatalog.Pack pack,
@@ -1162,10 +1177,10 @@ public static class AreaPopulation
         return bestClearDist >= 0 ? bestClear : bestAny;
     }
 
-    static MonsterRarity RollRarity(int roll)
+    static MonsterRarity RollRarity(int roll, bool map = false)
     {
-        int rare = (int)Math.Round(SystemSettings.Default.CampaignPackRareChancePct, MidpointRounding.AwayFromZero);
-        int magic = (int)Math.Round(SystemSettings.Default.CampaignPackMagicChancePct, MidpointRounding.AwayFromZero);
+        int rare = (int)Math.Round(map ? SystemSettings.Default.MapPackRareChancePct : SystemSettings.Default.CampaignPackRareChancePct, MidpointRounding.AwayFromZero);
+        int magic = (int)Math.Round(map ? SystemSettings.Default.MapPackMagicChancePct : SystemSettings.Default.CampaignPackMagicChancePct, MidpointRounding.AwayFromZero);
         return roll < rare ? MonsterRarity.Rare : roll < rare + magic ? MonsterRarity.Magic : MonsterRarity.Normal;
     }
 
