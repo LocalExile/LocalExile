@@ -187,7 +187,7 @@ internal static class DeepwaterExtraction
             if (device is null || device.HatchOpen || run.Phase == DeepwaterRun.RunPhase.Ended) return;
             device.HatchOpen = true;
         }
-        foreach (var member in DeepwaterLoot.Members(player)) await PlayHatch(member, device, open: true);
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => PlayHatch(member, device, open: true));
     }
 
     static async Task Transition(Player player, Device device)
@@ -284,7 +284,7 @@ internal static class DeepwaterExtraction
                     device.Called = true;
                 }
                 module.Log($"{modPlayer.Character} <= 0x0024 Allflame backup capsule 0x{device.Id:x}: an early exit, a failure");
-                foreach (var member in DeepwaterLoot.Members(player)) await Transition(member, device);
+                await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => Transition(member, device));
                 await End(module, player, run, backup: true);
                 break;
             default:
@@ -482,7 +482,7 @@ internal static class DeepwaterExtraction
         await SendCount(player);
         AfterWindow(module, player, "the capsule's take-off", async () =>
         {
-            foreach (var member in DeepwaterLoot.Members(player)) await Transition(member, capsule!);
+            await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => Transition(member, capsule!));
         });
         int stayed = items.Items(CapsuleRow).Count;
         module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules SendItemsToSurface: capsule 0x{capsule!.Id:x} sent {moved.Count} items to inventory 114"
@@ -550,7 +550,8 @@ internal static class DeepwaterExtraction
         await CloseWindow(player, run);
         AfterWindow(module, player, "the Bathysphere call", async () =>
         {
-            foreach (var member in DeepwaterLoot.Members(player))
+            var members = DeepwaterLoot.Members(player).ToList();
+            await global::Game.SendToAreaMembers(members, async member =>
             {
                 await Transition(member, capsule);
                 await Create(member, bathysphere, 0);
@@ -562,6 +563,9 @@ internal static class DeepwaterExtraction
                         await global::Game.SendWorldRecord(PlayerOf(member), start.Id, InstanceEntities.HideMinimapIcon(start.Id, (byte)miIdx),
                             $"0x02bc Allflame retired Bathysphere 0x{start.Id:x} hide minimap icon");
                 }
+            });
+            foreach (var member in members)
+            {
                 await SetQuestFlags(member, [DeepwaterConstants.VoyageDefend]);
                 await PlayerOf(member).Send(InstanceTimers.CountdownTimer((uint)Math.Ceiling(Descent)),
                     $"0x0162 countdown timer: {Descent:0} s (Bathysphere descent)");
@@ -650,23 +654,29 @@ internal static class DeepwaterExtraction
             }
         if (lower is not null)
         {
-            foreach (var member in DeepwaterLoot.Members(player)) await SendDropStage(member, lower, stage);
+            await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => SendDropStage(member, lower, stage));
             return;
         }
         if (landed is null) return;
         module.Log($"{CharacterName(player)}: Allflame Bathysphere 0x{landed.Id:x} landed at ({landed.X}, {landed.Y})");
         // M: whether Targetable re-reads its required quest flag on a flag change is untraced, so the flag goes first and
         // landed = 1 (which refreshes it) last. The stage past the last plays land_01 and ends the task.
-        foreach (var member in DeepwaterLoot.Members(player))
+        var members = DeepwaterLoot.Members(player).ToList();
+        foreach (var member in members)
         {
             // With the tracker's "extract" (QuestFlags 3573) in a Voyage from the deck (G: the trigger).
             await SetQuestFlags(member, run is { Voyage: true, Plan: not null }
                 ? [DeepwaterConstants.CanExtract, DeepwaterConstants.VoyageReturn] : [DeepwaterConstants.CanExtract]);
-            await SendDropStage(member, landed, DropStages);
-            await SendLanded(member, landed);
+            if (member.Character.HasQuestFlag(DeepwaterConstants.VoyageDefend))
+                await SetQuestFlags(member, [DeepwaterConstants.VoyageDefend], on: false);
             await PlayerOf(member).Send(InstanceTimers.HideCountdownTimer(),
                 "0x0162 hide countdown timer (Bathysphere landed)");
         }
+        await global::Game.SendToAreaMembers(members, async member =>
+        {
+            await SendDropStage(member, landed, DropStages);
+            await SendLanded(member, landed);
+        });
         // The hatch opens once land_01 is over.
         run.After(now + LandSeconds, ticking => OpenHatch(ticking, run));
     }
@@ -767,13 +777,15 @@ internal static class DeepwaterExtraction
         }
         var deck = run.Board.DeckDefault;
         if (deck is not null && run.DeckChest == 0 && DeckChestAt(player) is not null) run.DeckChest = player.TakeObjectId();
+        var recipient = members.Contains(player) ? player : members.FirstOrDefault(m => !m.Closed && !m.LeavingArea);
         for (int i = 0; i < members.Count; i++)
         {
             var member = members[i];
+            await DeepwaterLoot.RemovePointer(member, run);
             if (deck is not { } at)
             {
                 module.Log($"{CharacterName(member)}: the deck has no default point; travelling to The Sovereign");
-                if (member == player) await Receive(player, sulphur);
+                if (member == recipient) await Receive(member, sulphur);
                 await WorldOf(member).TravelTo(DeepwaterModule.HubId, "Allflame extraction (no deck)");
                 continue;
             }
@@ -784,10 +796,11 @@ internal static class DeepwaterExtraction
             await global::Game.SendWorldRecord(member, member.Id, InstanceProtocol.Teleport(member.Id, to.X, to.Y),
                 $"player rides the Bathysphere up to the deck ({to.X}, {to.Y})");
             await SendEnd(member, success);
-            if (run.DeckChest != 0) await ShowDeckChest(member, run);
             await SendCount(member);
         }
-        if (deck is not null && sulphur > 0 && members.Contains(player)) await DropSulphur(module, player, sulphur);
+        if (deck is not null && run.DeckChest != 0)
+            await global::Game.SendToAreaMembers(members, member => ShowDeckChest(member, run));
+        if (deck is not null && sulphur > 0 && recipient is not null) await DropSulphur(module, recipient, sulphur);
         if (deck is not null && run.OnDeckArrival is { } arrive)
         {
             foreach (var member in members)
@@ -888,6 +901,7 @@ internal static class DeepwaterExtraction
             await SetQuestFlags(member,
                 [DeepwaterConstants.CanExtract, DeepwaterConstants.VoyageDefend, .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)], on: false);
             await SendEnd(member, success: false);
+            await DeepwaterLoot.RemovePointer(member, run);
         }
         if (run.OnEnd is { } ended) await ended(members, false);
         return members;

@@ -364,12 +364,12 @@ internal static class DeepwaterEncounters
     // Every member sees the encounter's states now (the chest and its parts).
     static async Task Broadcast(Player player, Encounter e, string what)
     {
-        foreach (var member in DeepwaterLoot.Members(player))
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
         {
             // Not while the chest's open clip plays: the clients have its old id until it is created again.
             if (e.WasId == 0) await SendStates(member, e.Type, e.Id, ChestStates(e), what);
             foreach (var p in e.Parts) await SendStates(member, p.Type, p.Id, PartStates(e, p), what);
-        }
+        });
     }
 
     // ---- start ----
@@ -403,9 +403,9 @@ internal static class DeepwaterEncounters
         e.Id = player.TakeObjectId();
         Keep(player, area);
         var members = DeepwaterLoot.Members(player).ToArray();
-        foreach (var member in members)
-            await global::Game.SendWorldRecord(PlayerOf(member), was, InstanceProtocol.AnimationUpdate(was, 0, 0, 1),
-                $"0x01b2 Allflame encounter 0x{was:x} plays its {clip} clip");
+        await global::Game.SendToAreaMembers(members, member =>
+            global::Game.SendWorldRecord(PlayerOf(member), was, InstanceProtocol.AnimationUpdate(was, 0, 0, 1),
+                $"0x01b2 Allflame encounter 0x{was:x} plays its {clip} clip"));
         var instance = player.Instance;
         global::Game.SendAfter(player, seconds, async () =>
         {
@@ -687,8 +687,10 @@ internal static class DeepwaterEncounters
         e.Phase = Phase.Opened;
         e.Granted.Add(CharacterName(player));
         Keep(player, area);
-        foreach (var member in DeepwaterLoot.Members(player))
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
+        {
             foreach (var p in e.Parts) await SendStates(member, p.Type, p.Id, PartStates(e, p), "opened");
+        });
         if (e.Kind != EncounterKind.CoralNest) await SwapAfterClip(player, area, e, PirateOpenSeconds, "open");
         else if (!e.Shattered)
         {
