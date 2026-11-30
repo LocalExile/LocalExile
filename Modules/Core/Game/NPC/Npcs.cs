@@ -258,7 +258,6 @@ public static partial class Game
         player.NpcTalkScript = null;
         var option = new NpcOption(player, npc.Npc.Name, talk.Category, talk.Option,
             talk.Script, talk.TextAudio.Count > 0, talk.Index, talk.Row, talk.OpensGuildHideouts, talk.RewardOffer);
-        bool offeredScript = false;
         // A scripted row's end (FinishNPCChat, DoNPCChat, a screen, a move): after its talk, or now when it has none.
         if (EndsWithScript(talk)
             && (talk.Category is "Gossip" or "Quests" or "QuestReward"
@@ -275,27 +274,26 @@ public static partial class Game
                     if (!player.Character.LeagueQuestFlags.Contains(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
                 }
                 // Let the owning module execute its no-audio script before generic FinishNPCChat consumes it.
-                offeredScript = true;
                 if (await GameEvents.AnyNpcOption(option)) return true;
-                // On the click itself a script that only ends the talk shows nothing: FinishNPCChat with a screen or an
-                // event of a system the server does not have (Einhar's BestiaryScreen). The caller lists the options.
                 if (onClick && talk.NextChat is null && talk.AreaTransition is null && !talk.GoToKingsmarch
                     && !(talk.OpensScreen is { } screen && ScriptScreens.ContainsKey(screen))
-                    && talk.RulesetEvents.Count == 0 && talk.MavenDialogs.Count == 0
                     && talk.ScriptTextAudios.Count == 0 && talk.PlayAnimations.Count == 0)
                 {
-                    Console.WriteLine($"[gateway] {player.Connection.Remote} npc option {talk.Category} \"{talk.Option}\": its script shows nothing here ({talk.Script.Trim()})");
-                    return false;
+                    var events = talk.RulesetEvents;
+                    var dialogs = talk.MavenDialogs;
+                    if (events.Count == 0 && dialogs.Count == 0)
+                    {
+                        Console.WriteLine($"[gateway] {player.Connection.Remote} npc option {talk.Category} \"{talk.Option}\": its script shows nothing here ({talk.Script.Trim()})");
+                        return false;
+                    }
+                    if (!talk.UnlocksHideout && !talk.CreatesHideout && !events.Contains("create_hideout", StringComparer.OrdinalIgnoreCase))
+                        return await RunShortcutEvents(player, id, npc, talk, events, dialogs);
                 }
-                if (await EndTalkScript(player, id, npc, talk, fromClick: onClick)) return true;
-                // A row whose script only has post actions ran them above; the caller lists the options as before.
-                if (talk.RulesetEvents.Count > 0 || talk.MavenDialogs.Count > 0
-                    || talk.ScriptTextAudios.Count > 0 || talk.PlayAnimations.Count > 0) return false;
+                return await EndTalkScript(player, id, npc, talk);
             }
         }
         // What an option does is a module's (Modules/Core/npcdialogue); one nothing answers does nothing.
-        if (!offeredScript && await GameEvents.AnyNpcOption(new(player, npc.Npc.Name, talk.Category, talk.Option, talk.Script, talk.TextAudio.Count > 0,
-                talk.Index, talk.Row, talk.OpensGuildHideouts, talk.RewardOffer))) return true;
+        if (await GameEvents.AnyNpcOption(option)) return true;
         Console.WriteLine($"[gateway] {player.Connection.Remote} npc option category {talk.Category}: no module answers it");
         return false;
     }
