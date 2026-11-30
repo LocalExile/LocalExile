@@ -54,8 +54,9 @@ public sealed class AreaDelta(GameArea area)
         Add(entity, bytes, log, Kind.Remove);
     }
 
-    /// <summary>Forgets a departed player from every private-entity viewer list so long-lived areas (such as hideouts)
-    /// do not retain closed sessions.</summary>
+    /// <summary>Forgets a departed player from every private-entity viewer list and purges any pending <see cref="Record.Only"/>
+    /// records queued solely for them so long-lived areas (such as hideouts) neither retain closed sessions nor hold
+    /// subsequent updates behind an undeliverable create.</summary>
     public void RemoveViewer(Player player)
     {
         lock (viewers)
@@ -69,6 +70,9 @@ public sealed class AreaDelta(GameArea area)
             if (empty is not null)
                 foreach (uint entity in empty) viewers.Remove(entity);
         }
+        records.RemoveAll(r => ReferenceEquals(r.Only, player));
+        held.RemoveAll(r => ReferenceEquals(r.Only, player));
+        if (createdFor.Count > 0) createdFor.RemoveWhere(entry => ReferenceEquals(entry.Player, player));
     }
 
     /// <summary>Discards undelivered frame delta records once no client remains in the area (for example when a player

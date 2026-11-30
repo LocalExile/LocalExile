@@ -2540,8 +2540,8 @@ public static partial class Game
                     {
                         if (lockstepFrame)
                         {
-                            if (!InstantLocationSkill.TryResolveObject(player, epoch, target, InTown(player), CurrentStats(),
-                                out _, out to, out rawAim, out monsterTarget)) return null;
+                            if (!InstantLocationSkill.TryResolveObjectAt(player, epoch, target, InTown(player), CurrentStats(),
+                                acceptedAt, out from, out to, out rawAim, out monsterTarget)) return null;
                             player.Walk.Teleport(to.X, to.Y, acceptedAt);
                         }
                         else if (!InstantLocationSkill.TryCommitObject(player, epoch, target, InTown(player), CurrentStats(),
@@ -2551,8 +2551,8 @@ public static partial class Game
                     {
                         if (lockstepFrame)
                         {
-                            if (!InstantLocationSkill.TryResolve(player, epoch, aim, InTown(player), CurrentStats(),
-                                out _, out to)) return null;
+                            if (!InstantLocationSkill.TryResolveAt(player, epoch, aim, InTown(player), CurrentStats(),
+                                acceptedAt, out from, out to)) return null;
                             player.Walk.Teleport(to.X, to.Y, acceptedAt);
                         }
                         else if (!InstantLocationSkill.TryCommit(player, epoch, aim, InTown(player), CurrentStats(), out to)) return null;
@@ -3906,15 +3906,7 @@ public static partial class Game
                 (targetId, to) = repeatTargets.Select(repeat, now);
             }
         }
-        PlayerStatScope? setupStats = new PlayerStatScope(player);
-        void EndSetupStats()
-        {
-            if (setupStats is { } s)
-            {
-                s.Dispose();
-                setupStats = null;
-            }
-        }
+        using var setupStats = new PlayerStatScope(player);
         var currentGem = SupportedSkill(player, skillId);
         var admittedGem = lacerate?.Source ?? flurryRelease?.Source ?? infernalBlast?.Source ?? retainedAttack?.Gem
             ?? triggeredSpellSource ?? currentGem;
@@ -3946,7 +3938,7 @@ public static partial class Game
         int Stat(uint k) => skillStats.GetValueOrDefault(k);
         int inversionChance = Stat(global::Stat.TreatEnemyResistancesAsNegatedOnElementalDamageHitPctChance);
         var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
-        if (Stat(global::Stat.BaseDealNoDamage) != 0) { EndSetupStats(); return; }
+        if (Stat(global::Stat.BaseDealNoDamage) != 0) return;
         double chargeAttackMore = 1, chargeRadius = 1;
         int perChargeDamage = Stat(global::Stat.ActiveSkillAttackDamagePlusPctFinalPerEnduranceCharge);
         // Normal Tectonic Slam resolves its per-Endurance-Charge area in CommitTectonicSlamLocked before spending on every 3rd slam.
@@ -3961,7 +3953,7 @@ public static partial class Game
         hitPlan = ManaStaffHitPlan(player, hitPlan, skillStats);
         if (!hitPlan.CanHit)
         {
-            EndSetupStats();
+            setupStats.Dispose();
             if (IsBane(player, gem.Effect))
                 await CastBane(player, skillId, admittedGem, from, to, repeat, radiusMore, Current);
             else if (ContagionCast(player, skillId, gem.Effect) is { } contagion)
@@ -3988,7 +3980,6 @@ public static partial class Game
         if (hitPlan.SpendsCharges) discharge ??= new(RemovableCharges(player));
         if (discharge is not null && discharge.Total == 0)
         {
-            EndSetupStats();
             Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name}: no removable charges, nothing discharged");
             return;
         }
@@ -4007,7 +3998,7 @@ public static partial class Game
             ? HandWeaponCritical(player, AttackHand.Off) : null;
         int? swingCritical = hand == AttackHand.Off ? offCritical : null;
         int? castDuration = spell && !immediate ? CastMs(player, gem.Effect, skillId) : 0;
-        if (castDuration is null) { EndSetupStats(); return; }
+        if (castDuration is null) return;
         // Ruthless: whether this use is its skill's Ruthless Blow, counted as it starts.
         // A holy hammer (hammer: RunHolyHammers) is a hit of its sweep's use, not a use of its own.
         ruthlessUse ??= spell || hammer is not null ? RuthlessUse.None : CaptureRuthlessUse(player, skillId, Stat);
@@ -4168,7 +4159,7 @@ public static partial class Game
                 + $"{player.ActionCount} before its hit (action {action}), no hit lands");
             return true;
         }
-        if (Replaced()) { EndSetupStats(); return; }
+        if (Replaced()) return;
         // A Strike's spirit strikes and previous-location strike, chosen as it starts, as the client chooses them
         // (StrikeTargets). Each monster takes one hit of the use, whichever of them reaches it.
         IReadOnlyList<uint> spirit = additionalStrikeTargets ?? [];
@@ -4188,7 +4179,7 @@ public static partial class Game
         }
         // A channel's hits (Cyclone, C→S 0x197) land at once, where the player is. A swing that began before now
         // (swingAt) lands its contact after its start.
-        EndSetupStats();
+        setupStats.Dispose();
         if (fistStartedAt is { } fistStart)
         {
             if (!immediate)

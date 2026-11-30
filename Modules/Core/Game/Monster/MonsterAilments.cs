@@ -888,10 +888,14 @@ public static partial class Game
     public static List<(byte[] Packet, string Log)> MonsterAilmentChangesLocked(Player player, double now) =>
         AreaAilmentChangesLocked(player, now);
 
-    static readonly List<(byte[] Packet, string Log)> EmptyAilmentPackets = [];
-
     /// <summary><see cref="MonsterAilmentChangesLocked"/> for the whole area.</summary>
-    public static List<(byte[] Packet, string Log)> AreaAilmentChangesLocked(Player player, double now)
+    public static List<(byte[] Packet, string Log)> AreaAilmentChangesLocked(Player player, double now) =>
+        CollectAreaAilmentChangesLocked(player, now) ?? [];
+
+    internal static IReadOnlyList<(byte[] Packet, string Log)> AreaAilmentChangesReadOnlyLocked(Player player, double now) =>
+        CollectAreaAilmentChangesLocked(player, now) is { } list ? list : [];
+
+    static List<(byte[] Packet, string Log)>? CollectAreaAilmentChangesLocked(Player player, double now)
     {
         ProliferateLocked(player, now);
         List<(byte[] Packet, string Log)>? changes = null;
@@ -907,14 +911,19 @@ public static partial class Game
                 if (m.Dead || m.Life <= 0 || m.Asleep) continue;
                 ProcessMonsterAilmentLocked(player, id, m, now, ref changes);
             }
-            return changes ?? EmptyAilmentPackets;
+            return changes;
         }
         foreach (var (id, m) in player.Area.Monsters)
         {
-            if (m.Dead || m.Life <= 0 || m.Asleep) continue;
+            if (m.Asleep) continue;
+            if ((m.Dead || m.Life <= 0)
+                && (m.CorpseConsumed || m.Ailments.Shattered
+                    || (m.Ailments.Idle && m.RuleAilments.Idle && m.TemporaryAllyUntil <= 0
+                        && m.KnockbackPending is null && !BearTraps.TryGetValue(m, out _))))
+                continue;
             ProcessMonsterAilmentLocked(player, id, m, now, ref changes);
         }
-        return changes ?? EmptyAilmentPackets;
+        return changes;
     }
 
     static void ProcessMonsterAilmentLocked(Player player, uint id, SpawnedMonster m, double now,

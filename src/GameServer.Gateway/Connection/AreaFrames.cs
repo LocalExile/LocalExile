@@ -519,7 +519,7 @@ public sealed class AreaFrames
                     continue;
                 }
                 // Wait until the next frame boundary: truncate to whole ms for OS sleep, then only yield-spin on a
-                // sub-ms early wake (<= 0.5 ms) so we neither burn spin CPU nor sleep an extra 1 ms tick.
+                // sub-ms early wake (<= 1 ms) so we neither burn spin CPU nor sleep an extra 1 ms tick.
                 if (!watch.IsRunning)
                 {
                     await Task.Delay(Math.Max(1, Program.FrameMs / 3));
@@ -535,8 +535,8 @@ public sealed class AreaFrames
                 }
                 double now = watch.Elapsed.TotalSeconds;
                 if (now < next) continue;
-                // Massive stall (> 1 s, e.g. process suspend / debugger pause): resync instead of spiraling catch-up.
-                if (now - next > frame * 30) next = now;
+                // Massive stall (> 1 s, e.g. process suspend / debugger pause): resync onto the frame grid instead of spiraling catch-up.
+                if (now - next > frame * 30) next = Math.Floor(now / frame) * frame;
                 // A frame missed by a late timer goes out now; cap catch-up burst per wake so we never starve IO/pause checks.
                 const int MaxCatchUpFrames = 2;
                 for (int caughtUp = 0; next <= now && caughtUp < MaxCatchUpFrames; next += frame, caughtUp++)

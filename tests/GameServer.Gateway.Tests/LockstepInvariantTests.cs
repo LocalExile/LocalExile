@@ -48,6 +48,20 @@ public class LockstepInvariantTests
             var frame2 = area.Delta.Take([m1, m2]);
             Assert.Contains(frame2, r => r.Entity == monsterId && r.Kind == AreaDelta.Kind.Create && r.For(m2));
             Assert.Contains(frame2, r => r.Entity == 0x08000099 && r.For(m2));
+
+            // Departed viewer: RemoveViewer must purge m2's pending Only records and createdFor so later frames neither
+            // retain m2 nor keep holding broadcast updates behind an undeliverable create.
+            const uint otherMonster = 0x08000043;
+            area.Delta.Add(otherMonster, WorldPacket(InstanceEntities.CreateObjectId, otherMonster, uint.MaxValue, 0, extra: 8),
+                kind: AreaDelta.Kind.Create, only: m2);
+            area.Delta.Add(otherMonster, WorldPacket(InstanceProtocol.ActionStartedId, otherMonster, 0, 0, extra: 8),
+                kind: AreaDelta.Kind.World);
+            area.Delta.RemoveViewer(m2);
+            var afterLeave1 = area.Delta.Take([m1]);
+            Assert.DoesNotContain(afterLeave1, r => ReferenceEquals(r.Only, m2));
+            Assert.Contains(afterLeave1, r => r.Entity == otherMonster && r.Kind == AreaDelta.Kind.World && r.For(m1));
+            var afterLeave2 = area.Delta.Take([m1]);
+            Assert.Empty(afterLeave2);
         }
         finally
         {
