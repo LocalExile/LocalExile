@@ -251,6 +251,7 @@ public static partial class Game
         bool petrifiedEnded;
         if (player.PlayerLife != 0 || player.AuraDeathHandled || ProjectileOutputGuard.Value is { } current && !current()) return;
         player.AuraDeathHandled = true;
+        RaiseDeathRuleEvent(player, "self");
         CharacterSaves.ClearActiveAuras(CharacterName(player));
         CharacterSaves.SetPetrifiedBlood(CharacterName(player), false);
         ended = [.. player.Auras.Values];

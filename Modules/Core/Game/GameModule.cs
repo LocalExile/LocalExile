@@ -416,10 +416,12 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.Kill.Add(id, Rules.BrandOnMonsterKill);
         module.Lifetime.Own(Rules.CleanupBrandsOnUnload());
         GameEvents.AreaGenerated.Add(id, CharacterVoiceLines.OnAreaGenerated);
+        GameEvents.AreaGenerated.Add(id, global::Game.RaiseAreaMadeRules);
         GameEvents.Kill.Add(id, CharacterVoiceLines.OnKill);
         GameEvents.AreaHeader.Add(id, player => new AreaHeader(null, Rules.ActiveAchievementSets(player)));
         GameEvents.EnterMessages.Add(id, Rules.AchievementEnterMessages);
         GameEvents.PlayerEntered.Add(id, Rules.CheckAreaEntryAchievements);
+        GameEvents.PlayerEntered.Add(id, global::Game.RaiseAreaEnterRules);
         GameEvents.Kill.Add(id, Rules.OnMonsterKillAchievements);
     }
 }

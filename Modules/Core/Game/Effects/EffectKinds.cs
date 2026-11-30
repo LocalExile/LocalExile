@@ -300,12 +300,24 @@ public static partial class Game
             NameDefaults = new Dictionary<string, string> { ["does"] = "gain", ["to"] = "self", ["flags"] = "", ["kinds"] = "" },
         });
 
-        // Records that something happened now, for "seconds" (4: "Recently").
+        // Records that something happened now, for "seconds" (4: "Recently"), and raises any custom-trigger rule listening for it.
         EffectRules.Register(new("remember", ["seconds"], [], fire =>
-            fire.Conn.RecentEvents.Record((string)fire.Data!, ProjectileWorldTime(fire.Conn), fire.Number("seconds") is var seconds && seconds != 4 ? seconds : null))
+        {
+            string name = (string)fire.Data!;
+            fire.Conn.RecentEvents.Record(name, ProjectileWorldTime(fire.Conn), fire.Number("seconds") is var seconds && seconds != 4 ? seconds : null);
+            if (EffectRules.Listens(fire.Conn, EffectRules.What.Custom) && (!EffectRules.LoopGuard || fire.Event.Depth < 4))
+                EffectRules.Run(fire.Conn, new CustomRuleEvent(name)
+                {
+                    Monster = fire.Event.Monster,
+                    TargetItem = fire.Event.TargetItem,
+                    TargetItemId = fire.Event.TargetItemId,
+                    Depth = fire.Event.Depth + 1,
+                });
+        })
         {
             Defaults = new Dictionary<string, double> { ["seconds"] = 4 },
             Extra = ["event"],
+            Chains = true,
             Prepare = effect =>
             {
                 string name = effect.TryGetProperty("event", out var given) ? given.GetString() ?? "" : "";

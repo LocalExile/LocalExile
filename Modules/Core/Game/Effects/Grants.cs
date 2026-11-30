@@ -309,7 +309,7 @@ public static partial class Game
         {
             lock (set)
             {
-                if (set.Standing.Length > 0 || set.Timed.Count > 0 || set.TimedItems.Count > 0 || set.TimedArea.Count > 0) return true;
+                if (set.Standing.Length > 0 || set.Timed.Count > 0 || set.TimedItems.Count > 0 || set.TimedArea.Count > 0 || HasPendingRuleTimers(player)) return true;
                 set.Stepping = false;
                 return false;
             }
@@ -332,6 +332,7 @@ public static partial class Game
     public static void StepGrantsLocked(Player player, double now)
     {
         if (GrantSets.TryGetValue(player, out var set)) StepGrantsLocked(player, set, now);
+        else StepRuleTimersLocked(player, now);
     }
 
     static void StepGrantsLocked(Player player, GrantSet set, double now)
@@ -507,6 +508,7 @@ public static partial class Game
                 }
             }
         }
+        StepRuleTimersLocked(player, now);
     }
 
     sealed record AreaStepEvent : CombatEvent;
@@ -551,6 +553,7 @@ public static partial class Game
     /// <summary>A leaving player's grants come off the instance's monsters, allied players, minions, and the area.</summary>
     public static void ForgetGrants(Player player)
     {
+        ForgetRuleTimers(player);
         if (!GrantSets.TryGetValue(player, out var set)) return;
         StandingGrant[] standing;
         lock (set)

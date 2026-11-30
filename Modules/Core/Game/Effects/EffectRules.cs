@@ -27,8 +27,8 @@ public static partial class EffectRules
     /// traps and mines included.
     /// Inflict: the character's hit put an ailment or effect on a monster (ChargeEvent.Inflict: you ignite, you knock
     /// back), raised after the hit, where it lands.
-    public enum What { Hit, Kill, WhenHit, Block, Stun, SkillUse, Worn, SkillHit, FlaskUse, Inflict, ItemUse }
-    static readonly string[] WhatNames = ["hit", "kill", "when_hit", "block", "stun", "skill_use", "worn", "skill_hit", "flask_use", "inflict", "item_use"];
+    public enum What { Hit, Kill, WhenHit, Block, Stun, SkillUse, Worn, SkillHit, FlaskUse, Inflict, ItemUse, AreaEnter, AreaMade, Custom, Death }
+    static readonly string[] WhatNames = ["hit", "kill", "when_hit", "block", "stun", "skill_use", "worn", "skill_hit", "flask_use", "inflict", "item_use", "area_enter", "area_made", "custom", "death"];
 
     /// <summary>Turns every rule off (the code a rule replaced runs again from the next stat build). A testing switch.</summary>
     public static bool Enabled
@@ -162,7 +162,12 @@ public static partial class EffectRules
         public string? Word(string name) => Names[Array.IndexOf(Kind.Names, name)];
     }
 
-    public sealed record EffectSpec(Kind Kind, Value[] Values, string?[] Names, object? Data);
+    public sealed record EffectSpec(Kind Kind, Value[] Values, string?[] Names, object? Data)
+    {
+        public Value? Delay { get; init; }
+        public Value? RepeatSeconds { get; init; }
+        public Value? RepeatCount { get; init; }
+    }
     /// <summary>Who: whose event fires the rule (CombatActors: "self" unless the row says otherwise); null for anyone's.
     /// Carrier: where the rule's stat is read. Null: the actor's own summed stats. Otherwise a kind of
     /// <see cref="Source"/> ("skill": each skill an item grants), and the rule is live once for each one that has it.</summary>
@@ -172,6 +177,8 @@ public static partial class EffectRules
         /// <summary>How many uses the cooldown holds: each comes back one cooldown after the one before. 1 when the row
         /// does not say.</summary>
         public Value? Uses { get; init; }
+        /// <summary>True when the rule explicitly set a use limit (<c>uses</c>), even without a cooldown.</summary>
+        public bool HasUsesLimit { get; init; }
         /// <summary>The deepest event (CombatEvent.Depth) the rule's chaining effects run for (LoopGuard).</summary>
         public int MaxDepth { get; init; }
         public bool Chains { get; init; }
@@ -194,6 +201,10 @@ public static partial class EffectRules
         public bool Always { get; init; }
         /// <summary>Named non-stat carrier key (passive node id, buff id, currency name).</summary>
         public string? SourceKey { get; init; }
+        /// <summary>For <see cref="What.Custom"/>: the custom event name this rule listens for.</summary>
+        public string? EventName { get; init; }
+        /// <summary>For <see cref="What.Death"/>: whose death (<c>self</c>, <c>minion</c>, <c>enemy_nearby</c>).</summary>
+        public string? DeathWhose { get; init; }
     }
 
     /// <summary>
@@ -209,6 +220,8 @@ public static partial class EffectRules
         public string? Name { get; init; }
         /// <summary>The item the carrier is, for one that is an item (its id in the inventories); 0 otherwise.</summary>
         public uint ItemId { get; init; }
+        /// <summary>Equipment/inventory slot byte (e.g. <see cref="PlayerInventories.Ring1"/>), 0 when not slot-bound.</summary>
+        public byte Slot { get; init; }
         /// <summary>Whether the carrier's standing ("worn") rules hold now. A flask in the flask bar carries its
         /// "when used" rules always, and its "during Effect" rules only while its effect runs.</summary>
         public bool Standing { get; init; } = true;
@@ -230,6 +243,9 @@ public static partial class EffectRules
     {
         // The row's values when one of them is read at fire time (Value.AtFire); null otherwise.
         public Value[]? AtFire { get; init; }
+        public double Delay { get; init; }
+        public double RepeatSeconds { get; init; }
+        public int RepeatCount { get; init; }
     }
     public sealed record Need(string Stat, uint Key, Value? Min, Value? Max);
     sealed record LiveRule(Rule Rule, double Chance, double Cooldown, LiveEffect[] Do, Source? Source = null, int Uses = 1)
@@ -251,16 +267,17 @@ public static partial class EffectRules
         // The "worn" rules whose effects stand now, by rule and carrier. Replaced whole, read by each effect's On.
         public HashSet<(Rule Rule, object? Source)> Standing = [];
 
-        // Takes one use at now, or says there is none. Uses come back one at a time, a cooldown apart.
+        // Takes one use at now, or says there is none. Uses come back one at a time, a cooldown apart (or never refill when cooldown is 0).
         public bool TakeUse(LiveRule rule, double now)
         {
             var key = (rule.Rule, rule.Source?.Key);
             int uses = Math.Max(1, rule.Uses);
             var (held, nextAt) = (Cooldowns ??= []).TryGetValue(key, out var state) ? state : (uses, 0d);
             held = Math.Min(held, uses);
-            while (held < uses && now >= nextAt) { held++; nextAt += rule.Cooldown; }
+            if (rule.Cooldown > 0)
+                while (held < uses && now >= nextAt) { held++; nextAt += rule.Cooldown; }
             if (held == 0) { Cooldowns[key] = (held, nextAt); return false; }
-            if (held == uses) nextAt = now + rule.Cooldown;
+            if (rule.Cooldown > 0 && held == uses) nextAt = now + rule.Cooldown;
             Cooldowns[key] = (held - 1, nextAt);
             return true;
         }
@@ -288,14 +305,14 @@ public static partial class EffectRules
     static readonly Dictionary<What, string[]> Facts = new()
     {
         [What.Hit] = ["critical", "spell", "attack", "melee", "bow", "killed", "frozen", "ignited", "bleeding", "marked", "has_mark",
-            "poisoned", "chilled", "shocked", "blinded", "cursed",
+            "poisoned", "chilled", "shocked", "blinded", "cursed", "was_not_chilled_before",
             "deals_fire", "deals_cold", "deals_lightning", "normal", "magic", "rare", "unique", "rare_or_unique"],
-        [What.Kill] = ["frozen", "ignited", "bleeding", "poisoned", "five_poisons", "shield", "dual_wield", "normal", "magic", "rare", "unique", "rare_or_unique"],
+        [What.Kill] = ["frozen", "ignited", "bleeding", "poisoned", "chilled", "shocked", "five_poisons", "shield", "dual_wield", "normal", "magic", "rare", "unique", "rare_or_unique"],
         [What.SkillHit] = ["critical", "spell", "attack", "melee", "killed", "primary", "frozen", "bleeding", "marked", "self_bleeding", "self_poisoned",
             "shield", "dual_wield", "wand", "claw_or_dagger", "normal", "magic", "rare", "unique", "rare_or_unique"],
         [What.WhenHit] = ["critical", "melee", "spell", "attack", "suppressed", "normal", "magic", "rare", "unique", "rare_or_unique"],
         [What.Inflict] = ["ignite", "chill", "freeze", "shock", "bleed", "poison", "knockback", "melee", "spell", "attack",
-            "chilled", "shocked", "frozen", "ignited", "bleeding", "poisoned",
+            "chilled", "shocked", "frozen", "ignited", "bleeding", "poisoned", "was_not_chilled_before",
             "normal", "magic", "rare", "unique", "rare_or_unique"],
         [What.Block] = ["spell", "attack", "melee", "normal", "magic", "rare", "unique", "rare_or_unique"],
         [What.Stun] = ["melee"],
@@ -303,7 +320,39 @@ public static partial class EffectRules
         [What.FlaskUse] = ["utility", "life", "mana", "hybrid"],
         [What.SkillUse] = ["vaal", "curse", "trap", "attack", "spell", "melee", "bow", "travel", "movement", "warcry", "strike", "slam", "channelled", "brand", "aura", "guard"],
         [What.ItemUse] = [],
+        [What.AreaEnter] = [],
+        [What.AreaMade] = [],
+        [What.Custom] = [],
+        [What.Death] = ["normal", "magic", "rare", "unique", "rare_or_unique"],
     };
+
+    static bool IsValidFact(What when, string fact)
+    {
+        if (Facts[when].Contains(fact)) return true;
+        if (fact is "low_life" or "full_life") return true;
+        if (fact.StartsWith("area_is:", StringComparison.Ordinal))
+            return fact[8..] is "map" or "town" or "hideout" or "league_area";
+        if (fact.StartsWith("during_flask:", StringComparison.Ordinal))
+            return fact[13..] is "this_one" or "any" or "utility" or "life" or "mana" or "hybrid";
+        if (fact.StartsWith("has_buff:", StringComparison.Ordinal))
+            return fact.Length > 9;
+        if (fact.StartsWith("item_is:", StringComparison.Ordinal))
+        {
+            string spec = fact[8..];
+            int eq = spec.IndexOf('=');
+            return eq > 0 && eq < spec.Length - 1
+                && spec[..eq] is "rarity" or "corrupted" or "mirrored" or "class" or "influenced";
+        }
+        if (fact.StartsWith("worn_slot:", StringComparison.Ordinal))
+            return Game.IsValidWornSlot(fact[10..]);
+        if (fact.StartsWith("enemy_immune:", StringComparison.Ordinal))
+            return Game.IsValidEnemyImmune(fact[13..]);
+        if (fact.StartsWith("enemy_avoids:", StringComparison.Ordinal))
+            return Game.IsValidEnemyAvoids(fact[13..]);
+        if (fact.StartsWith("recently:", StringComparison.Ordinal))
+            return fact.Length > 9;
+        return false;
+    }
 
     /// <summary>Adds an effect kind. The game module registers its own when it loads; a mod can add more.</summary>
     public static void Register(Kind kind)
@@ -436,7 +485,7 @@ public static partial class EffectRules
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         foreach (var property in root.EnumerateObject())
-            if (property.Name is not ("when" or "who" or "carrier" or "source_key" or "always" or "checks" or "groups" or "any" or "need" or "only" or "standing" or "chance" or "cooldown" or "uses" or "depth" or "do"))
+            if (property.Name is not ("when" or "who" or "carrier" or "source_key" or "always" or "event_name" or "whose" or "checks" or "groups" or "any" or "need" or "only" or "standing" or "chance" or "cooldown" or "uses" or "depth" or "do"))
                 throw new FormatException($"unknown key \"{property.Name}\"");
         bool always = root.TryGetProperty("always", out var alwaysProp) && alwaysProp.GetBoolean();
         string? sourceKey = root.TryGetProperty("source_key", out var skProp) ? skProp.GetString() : null;
@@ -466,7 +515,7 @@ public static partial class EffectRules
                 string text = item.GetString() ?? "";
                 bool not = text.StartsWith('!');
                 string fact = not ? text[1..] : text;
-                if (!Facts[(What)when].Contains(fact)) throw new FormatException($"the event \"{whenName}\" has no fact \"{fact}\"");
+                if (!IsValidFact((What)when, fact)) throw new FormatException($"the event \"{whenName}\" has no fact \"{fact}\"");
                 return new(fact, not) { Group = group };
             }
             foreach (var property in item.EnumerateObject())
@@ -476,7 +525,7 @@ public static partial class EffectRules
             Value? low = item.TryGetProperty("at_least", out var l) ? ParseValue(l) : null, high = item.TryGetProperty("at_most", out var h) ? ParseValue(h) : null;
             if (low is null && high is null)
             {
-                if (!Facts[(What)when].Contains(name)) throw new FormatException($"the event \"{whenName}\" has no fact \"{name}\"");
+                if (!IsValidFact((What)when, name)) throw new FormatException($"the event \"{whenName}\" has no fact \"{name}\"");
             }
             else CounterFor(name, (What)when, whenName);
             return new(name, negated) { Group = group, AtLeast = low, AtMost = high };
@@ -511,7 +560,7 @@ public static partial class EffectRules
                 string? text = term.TryGetProperty("if", out var termIf) ? termIf.GetString() : null;
                 bool not = text?.StartsWith('!') == true;
                 string? fact = not ? text![1..] : text;
-                if (fact is not null && !Facts[(What)when].Contains(fact)) throw new FormatException($"the event \"{whenName}\" has no fact \"{fact}\"");
+                if (fact is not null && !IsValidFact((What)when, fact)) throw new FormatException($"the event \"{whenName}\" has no fact \"{fact}\"");
                 summedTerms.Add(new(termStat, termKey, fact, not));
             }
             if (summedTerms.Count == 0) throw new FormatException("a summed chance needs a term");
@@ -526,7 +575,8 @@ public static partial class EffectRules
             string kindName = effect.GetProperty("kind").GetString() ?? "";
             if (!Kinds.TryGetValue(kindName, out var kind)) throw new FormatException($"unknown effect kind \"{kindName}\"");
             foreach (var property in effect.EnumerateObject())
-                if (property.Name != "kind" && !kind.Values.Contains(property.Name) && !kind.Names.Contains(property.Name)
+                if (property.Name is not ("kind" or "delay" or "repeat_seconds" or "repeat_count")
+                    && !kind.Values.Contains(property.Name) && !kind.Names.Contains(property.Name)
                     && !kind.Extra.Contains(property.Name))
                     throw new FormatException($"the effect \"{kindName}\" has no parameter \"{property.Name}\"");
             var values = new Value[kind.Values.Length];
@@ -543,7 +593,10 @@ public static partial class EffectRules
                 if (kind.NameOk is { } ok && !ok(kind.Names[i], names[i] ?? ""))
                     throw new FormatException($"the effect \"{kindName}\" does not know {kind.Names[i]} \"{names[i]}\"");
             }
-            effects.Add(new(kind, values, names, kind.Prepare?.Invoke(effect)));
+            var delay = effect.TryGetProperty("delay", out var dl) ? ParseValue(dl) : null;
+            var repeatSec = effect.TryGetProperty("repeat_seconds", out var rs) ? ParseValue(rs) : null;
+            var repeatCnt = effect.TryGetProperty("repeat_count", out var rc) ? ParseValue(rc) : null;
+            effects.Add(new(kind, values, names, kind.Prepare?.Invoke(effect)) { Delay = delay, RepeatSeconds = repeatSec, RepeatCount = repeatCnt });
         }
         if (effects.Count == 0) throw new FormatException("\"do\" is empty");
         string? carrier = root.TryGetProperty("carrier", out var carried) ? carried.GetString() : null;
@@ -551,14 +604,14 @@ public static partial class EffectRules
         var uses = root.TryGetProperty("uses", out var u) ? ParseValue(u) : null;
         // Counts: each must be one the event can answer. A live one is read when the rule fires: in an effect's values
         // and the chance, not in a cooldown, the uses or a check's bounds (worked out once for the actor).
-        foreach (var v in effects.SelectMany(e => e.Values).Append(chance).Append(cooldown).Append(uses)
+        foreach (var v in effects.SelectMany(e => e.Values.Append(e.Delay).Append(e.RepeatSeconds).Append(e.RepeatCount)).Append(chance).Append(cooldown).Append(uses)
             .Concat(checks.SelectMany(c => new[] { c.AtLeast, c.AtMost })))
             if (v is not null)
                 foreach (var counter in new[] { v.Count, v.Per })
                     if (counter is not null) CounterFor(counter.Name, (What)when, whenName);
         if ((cooldown?.AtFire ?? false) || (uses?.AtFire ?? false) || checks.Any(c => c.AtLeast?.AtFire == true || c.AtMost?.AtFire == true))
             throw new FormatException("a count read when the rule fires is for an effect's value or the chance, not a cooldown, the uses or a bound");
-        if (carrier is null && (chance.Data ?? cooldown?.Data ?? uses?.Data ?? effects.SelectMany(e => e.Values).FirstOrDefault(v => v.Data is not null)?.Data) is { } data)
+        if (carrier is null && (chance.Data ?? cooldown?.Data ?? uses?.Data ?? effects.SelectMany(e => e.Values.Append(e.Delay).Append(e.RepeatSeconds).Append(e.RepeatCount)).FirstOrDefault(v => v?.Data is not null)?.Data) is { } data)
             throw new FormatException($"the value \"{data}\" is a carrier's, and the rule has no \"carrier\"");
         // What the actor itself must have for the rule to be live at all ("with at least 150 Strength"): stats of the
         // actor, read where its rules are worked out, so nothing is checked per event.
@@ -577,15 +630,17 @@ public static partial class EffectRules
         if (depth < 0) throw new FormatException("\"depth\" is negative");
         if ((What)when != What.Worn && effects.Find(e => e.Kind.StandOnly) is { } standsOnly)
             throw new FormatException($"the effect \"{standsOnly.Kind.Name}\" is for a \"worn\" rule only");
-        if ((What)when == What.Worn && effects.Find(e => e.Kind.Stand is null) is { } cannot)
+        if ((What)when == What.Worn && effects.Find(e => e.Kind.Stand is null && e.RepeatSeconds is null && e.Delay is null) is { } cannot)
             throw new FormatException($"the effect \"{cannot.Kind.Name}\" cannot stand: it is for an event, not for \"worn\"");
+        string? eventName = root.TryGetProperty("event_name", out var evn) ? evn.GetString() : null;
+        string? deathWhose = root.TryGetProperty("whose", out var dwh) ? dwh.GetString() : null;
         return new(stat, ord, (What)when, who, [.. checks], any, chance, cooldown, [.. effects])
-        { Key = statKey, Carrier = carrier, Uses = uses, MaxDepth = depth, Chains = effects.Exists(e => e.Kind.Chains), Needs = [.. needs],
+        { Key = statKey, Carrier = carrier, Uses = uses, HasUsesLimit = uses is not null, MaxDepth = depth, Chains = effects.Exists(e => e.Kind.Chains), Needs = [.. needs],
           Sum = carrier is null || sum is null ? sum : throw new FormatException("a summed chance is for a rule of the actor's own stats, not a carrier's"), SumWithSkill = sumWithSkill,
           Only = root.TryGetProperty("only", out var only) ? carrier is not null ? only.GetString() : throw new FormatException("\"only\" names a carrier, and the rule has no \"carrier\"") : null,
           Standing = root.TryGetProperty("standing", out var standing) && standing.GetBoolean()
             && (carrier is not null ? true : throw new FormatException("\"standing\" is about a carrier, and the rule has no \"carrier\"")),
-          Always = always, SourceKey = sourceKey };
+          Always = always, SourceKey = sourceKey, EventName = eventName, DeathWhose = deathWhose };
     }
 
     static Value ParseValue(JsonElement e)
@@ -656,11 +711,19 @@ public static partial class EffectRules
                 var spec = rule.Do[i];
                 var numbers = new double[spec.Values.Length];
                 for (int n = 0; n < numbers.Length; n++) numbers[n] = spec.Values[n].Resolve(own, read, source?.Data, player);
-                effects[i] = new(spec.Kind, numbers, spec.Names, spec.Data) { AtFire = spec.Values.Any(v => v.AtFire) ? spec.Values : null };
+                effects[i] = new(spec.Kind, numbers, spec.Names, spec.Data)
+                {
+                    AtFire = spec.Values.Any(v => v.AtFire) ? spec.Values : null,
+                    Delay = Math.Max(0, spec.Delay?.Resolve(own, read, source?.Data, player) ?? 0),
+                    RepeatSeconds = Math.Max(0, spec.RepeatSeconds?.Resolve(own, read, source?.Data, player) ?? 0),
+                    RepeatCount = Math.Max(0, (int)Math.Round(spec.RepeatCount?.Resolve(own, read, source?.Data, player) ?? 0)),
+                };
             }
+            var liveRule = new LiveRule(rule, chance, rule.Cooldown?.Resolve(own, read, source?.Data, player) ?? 0, effects, source,
+                (int)Math.Round(rule.Uses?.Resolve(own, read, source?.Data, player) ?? 1)) { Terms = terms, Bounds = bounds, Counted = counted };
+            if (rule.When == What.Worn && rule.Checks.Length > 0 && !Passes(liveRule, WornCheck, player)) return;
             lists ??= new List<LiveRule>?[WhatNames.Length];
-            (lists[(int)rule.When] ??= []).Add(new(rule, chance, rule.Cooldown?.Resolve(own, read, source?.Data, player) ?? 0, effects, source,
-                (int)Math.Round(rule.Uses?.Resolve(own, read, source?.Data, player) ?? 1)) { Terms = terms, Bounds = bounds, Counted = counted });
+            (lists[(int)rule.When] ??= []).Add(liveRule);
         }
         if (table is not null)
             foreach (var rule in table.Rules)
@@ -714,7 +777,19 @@ public static partial class EffectRules
             if (before.Contains(key)) continue;
             bool On() => Enabled && !player.Closed && !player.LeavingArea && Volatile.Read(ref live.Standing).Contains(key);
             foreach (var effect in rule.Do)
-                effect.Kind.Stand?.Invoke(new(player, effect.Kind, effect.Values, effect.Names, effect.Data, rule.Source, On) { Stat = rule.Rule.Key });
+            {
+                if (effect.RepeatSeconds > 0 || effect.Delay > 0)
+                {
+                    var capturedEffect = effect;
+                    var capturedRule = rule;
+                    Game.ScheduleRuleTimerLocked(player, capturedEffect.Delay, capturedEffect.RepeatSeconds, capturedEffect.RepeatCount, On,
+                        at => new Fire(player, WornCheck, at, capturedEffect.Kind, capturedEffect.Values, capturedEffect.Names, capturedEffect.Data)
+                            { Source = capturedRule.Source, Stat = capturedRule.Rule.Key },
+                        Game.ProjectileWorldTime(player));
+                }
+                else
+                    effect.Kind.Stand?.Invoke(new(player, effect.Kind, effect.Values, effect.Names, effect.Data, rule.Source, On) { Stat = rule.Rule.Key });
+            }
         }
         // A rule that is gone took stats with it, perhaps: the sources are read again.
         if (before.Any(key => !now.Contains(key))) Game.MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -729,6 +804,9 @@ public static partial class EffectRules
     public static bool Listens(Player player, What what) =>
         Enabled && Lives.TryGetValue(player, out var live) && Volatile.Read(ref live.ByWhat)[(int)what].Length > 0;
 
+    sealed record WornCheckEvent : CombatEvent;
+    static readonly WornCheckEvent WornCheck = new();
+
     /// <summary>Runs the actor's live rules for a combat event of its side. A hit is <see cref="HitLanded"/>, raised
     /// where every hit passes; the charge system's own hit record (ChargeEvent.Hit) is not an event here.</summary>
     public static void Run(Player player, CombatEvent e)
@@ -739,7 +817,8 @@ public static partial class EffectRules
         {
             HitLanded => 0, ChargeEvent.Kill => 1, ChargeEvent.WhenHit => 2, ChargeEvent.Block => 3,
             ChargeEvent.Stun => 4, ChargeEvent.SkillUse => 5, ChargeEvent.Hit => 7, ChargeEvent.FlaskUse => 8,
-            ChargeEvent.Inflict => 9, ItemUseEvent => 10, _ => -1,
+            ChargeEvent.Inflict => 9, ItemUseEvent => 10, AreaEnterEvent => 11, AreaMadeEvent => 12,
+            CustomRuleEvent => 13, DeathRuleEvent => 14, _ => -1,
         };
         if (what < 0) return;
         var rules = Volatile.Read(ref live.ByWhat)[what];
@@ -755,13 +834,15 @@ public static partial class EffectRules
             if (e is ChargeEvent.FlaskUse used && rule.Source is { ItemId: not 0 } carrier && carrier.ItemId != used.ItemId) continue;
             // A currency rule fires only when that currency item was used.
             if (rule.Rule.Carrier == Game.CurrencyCarrier && (e is not ItemUseEvent itemUse || !Game.MatchesCurrency(itemUse, rule.Rule.SourceKey))) continue;
+            if (e is CustomRuleEvent custom && rule.Rule.EventName is { } wanted && !wanted.Equals(custom.Name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (e is DeathRuleEvent death && rule.Rule.DeathWhose is { } whose && !whose.Equals(death.Whose, StringComparison.OrdinalIgnoreCase)) continue;
             if (rule.Rule.Chains && e.Depth > rule.Rule.MaxDepth && LoopGuard) continue;
             if (!Passes(rule, e, player)) continue;
             double chance = rule.Terms is { } held ? SummedChance(rule.Rule, held, e, player)
                 : rule.Rule.Chance.WithSkill ? rule.Chance + SkillStat(e, rule.Rule.Key) : rule.Chance;
             if (rule.Rule.Chance.AtFire) chance = rule.Rule.Chance.ForEvent(chance, n => CountNow(n, e, player));
             if (chance * ChanceScale < 100 && Game.AreaRng(player).NextDouble() * 100 >= chance * ChanceScale) continue;
-            if (rule.Cooldown > 0)
+            if (rule.Cooldown > 0 || rule.Rule.HasUsesLimit)
                 lock (live)
                     if (!live.TakeUse(rule, now)) continue;
             foreach (var effect in rule.Do)
@@ -774,6 +855,13 @@ public static partial class EffectRules
                         if (written[n].AtFire) values[n] = written[n].ForEvent(values[n], name => CountNow(name, e, player));
                 }
                 var fire = new Fire(player, e, now, effect.Kind, values, effect.Names, effect.Data) { Source = rule.Source, Stat = rule.Rule.Key };
+                if (effect.Delay > 0)
+                {
+                    var capturedFire = fire;
+                    Game.ScheduleRuleTimerLocked(player, effect.Delay, effect.RepeatSeconds, effect.RepeatCount, null,
+                        at => capturedFire with { Now = at }, Game.ProjectileWorldTime(player));
+                    continue;
+                }
                 bool goesOn = true;
                 try
                 {
@@ -782,6 +870,12 @@ public static partial class EffectRules
                 }
                 catch (Exception ex) { Console.WriteLine($"[rules] {rule.Rule.Stat}: the effect {effect.Kind.Name} failed: {ex.Message}"); }
                 if (!goesOn) break;
+                if (effect.RepeatSeconds > 0 && effect.RepeatCount > 1)
+                {
+                    var capturedFire = fire;
+                    Game.ScheduleRuleTimerLocked(player, effect.RepeatSeconds, effect.RepeatSeconds, effect.RepeatCount - 1, null,
+                        at => capturedFire with { Now = at }, Game.ProjectileWorldTime(player));
+                }
             }
             if (Fired.Any)
             {
@@ -836,7 +930,7 @@ public static partial class EffectRules
     static bool Holds(LiveRule live, int i, CombatEvent e, Player player)
     {
         var check = live.Rule.Checks[i];
-        if (!check.Counts) return Fact(check.Fact, e, player) != check.Not;
+        if (!check.Counts) return Fact(check.Fact, e, player, live.Source) != check.Not;
         double n = Number(live, i, e, player);
         bool within = n >= live.Bounds![2 * i] && n <= live.Bounds[2 * i + 1];
         return within != check.Not;
@@ -848,87 +942,122 @@ public static partial class EffectRules
 
     // A hit's facts about the monster are read from the monster when a rule asks (the hit is raised inside the
     // Monsters lock): nothing is worked out for a hit no rule checks.
-    static bool Fact(string fact, CombatEvent e, Player player) => (fact, e) switch
+    static bool Fact(string fact, CombatEvent e, Player player, Source? source = null)
     {
-        ("utility" or "life" or "mana" or "hybrid", ChargeEvent.FlaskUse used) => used.Kind == fact,
-        // The character's own weapons, for a rule that asks ("while holding a Shield", "with Wands").
-        ("shield", _) => Game.WeaponProfileFor(player).Shield,
-        ("dual_wield", _) => Game.WeaponProfileFor(player).DualWield,
-        ("wand", _) => Game.WeaponProfileFor(player).Wand,
-        ("claw_or_dagger", _) => Game.WeaponProfileFor(player) is { Claw: true } or { Dagger: true },
-        // The hit as the charge system counts it carries its facts.
-        ("critical", ChargeEvent.Hit h) => h.Critical,
-        ("spell", ChargeEvent.Hit h) => h.Spell,
-        ("attack", ChargeEvent.Hit h) => !h.Spell,
-        ("melee", ChargeEvent.Hit h) => h.Melee ?? (!h.Spell && Game.WeaponProfileFor(player) is { Bow: false, Wand: false }),
-        ("killed", ChargeEvent.Hit h) => h.Killed,
-        ("primary", ChargeEvent.Hit h) => h.Primary,
-        ("frozen", ChargeEvent.Hit h) => h.Frozen,
-        ("bleeding", ChargeEvent.Hit h) => h.Bleeding,
-        ("marked", ChargeEvent.Hit h) => h.Marked,
-        ("self_bleeding", ChargeEvent.Hit h) => h.SelfBleeding,
-        ("self_poisoned", ChargeEvent.Hit h) => h.SelfPoisoned,
-        (_, ChargeEvent.Hit h) => Rarity(fact, h.Rarity),
-        ("five_poisons", ChargeEvent.Kill k) => k.Poisons >= 5,
-        ("critical", HitLanded h) => h.Critical,
-        ("critical", ChargeEvent.WhenHit w) => w.Critical,
-        ("spell", ChargeEvent.WhenHit w) => w.Spell,
-        ("attack", ChargeEvent.WhenHit w) => !w.Spell,
-        ("suppressed", ChargeEvent.WhenHit w) => w.Suppressed,
-        ("melee", ChargeEvent.Inflict i) => i.Melee,
-        ("spell", ChargeEvent.Inflict i) => i.Spell,
-        ("attack", ChargeEvent.Inflict i) => !i.Spell,
-        ("ignite" or "chill" or "freeze" or "shock" or "bleed" or "poison" or "knockback", ChargeEvent.Inflict i) => i.What == fact,
-        // The monster's state once the ailment is on it ("when you Shock a Chilled Enemy", "Non-Chilled Enemies you
-        // Bleed"): the event is raised where the ailment lands.
-        ("chilled", ChargeEvent.Inflict { Monster: { } im }) => im.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, Game.ProjectileWorldTime(player)) > 0,
-        ("shocked", ChargeEvent.Inflict { Monster: { } im }) => im.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, Game.ProjectileWorldTime(player)) > 0,
-        ("frozen", ChargeEvent.Inflict { Monster: { } im }) => Game.MonsterFrozenNow(player, im),
-        ("ignited", ChargeEvent.Inflict { Monster: { } im }) => im.Ignites.Burning,
-        ("bleeding", ChargeEvent.Inflict { Monster: { } im }) => im.Bleeds.Burning,
-        ("poisoned", ChargeEvent.Inflict { Monster: { } im }) => im.Poisons.Stacks(Game.ProjectileWorldTime(player)) > 0,
-        (_, ChargeEvent.Inflict { Monster: { } inflicted }) => Rarity(fact, inflicted.Rarity),
-        ("spell", HitLanded h) => h.Spell,
-        ("spell", ChargeEvent.Block b) => b.Spell,
-        ("attack", HitLanded h) => !h.Spell,
-        ("attack", ChargeEvent.Block b) => !b.Spell,
-        ("killed", HitLanded h) => h.Killed,
-        ("frozen", HitLanded { Monster: { } m }) => Game.MonsterFrozenNow(player, m),
-        ("frozen", ChargeEvent.Kill k) => k.Frozen,
-        ("bleeding", HitLanded { Monster: { } m }) => m.Bleeds.Burning,
-        ("ignited", HitLanded { Monster: { } m }) => m.Ignites.Burning,
-        // A kill is read after the death, which ends the monster's ignites and bleeds: they keep that it died with one.
-        ("ignited", ChargeEvent.Kill { Monster: { } m }) => DiedWith(player, m.Ignites),
-        ("bleeding", ChargeEvent.Kill { Monster: { } m }) => DiedWith(player, m.Bleeds),
-        ("marked", HitLanded { Monster: { } m }) => Game.MarkedBy(player, m),
-        // The monster's state as the hit found it (the event is raised before the hit's own ailments and debuffs).
-        // Read at the hit's own time where its site gave one.
-        ("poisoned", HitLanded { Monster: { } m } h) => m.Poisons.Stacks(h.At ?? Game.ProjectileWorldTime(player)) > 0,
-        ("chilled", HitLanded { Monster: { } m } h) => m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, h.At ?? Game.ProjectileWorldTime(player)) > 0,
-        ("shocked", HitLanded { Monster: { } m } h) => m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, h.At ?? Game.ProjectileWorldTime(player)) > 0,
-        ("blinded", HitLanded h) => h.MonsterId != 0 && Game.Blinded(player, h.MonsterId, h.At ?? Game.ProjectileWorldTime(player)),
-        ("cursed", HitLanded { Monster: { } m } h) => Game.CursedNow(m, h.At ?? Game.ProjectileWorldTime(player)),
-        ("has_mark", HitLanded) => Game.HasMarkedEnemy(player),
-        ("poisoned", ChargeEvent.Kill k) => k.Poisons > 0,
-        ("melee", ChargeEvent.Stun s) => s.Melee,
-        ("melee", ChargeEvent { MeleeAttacker: var meleeAttacker } and (ChargeEvent.WhenHit or ChargeEvent.Block)) => meleeAttacker,
-        ("melee", HitLanded h) => Game.MeleeHit(player, h),
-        ("bow", HitLanded h) => !h.Spell && Game.BowWorn(player),
-        // The hit's own damage by type, after the monster's mitigation ("on Hit with Fire Damage").
-        ("deals_fire", HitLanded h) => h.Damage is { } dealt && dealt[GameServer.Core.World.DamageType.Fire].Max > 0,
-        ("deals_cold", HitLanded h) => h.Damage is { } dealt && dealt[GameServer.Core.World.DamageType.Cold].Max > 0,
-        ("deals_lightning", HitLanded h) => h.Damage is { } dealt && dealt[GameServer.Core.World.DamageType.Lightning].Max > 0,
-        ("vaal", ChargeEvent.SkillUse u) => u.Vaal,
-        (_, ChargeEvent.SkillUse { Effect: >= 0 } u) when fact is not ("curse" or "trap") => UseFact(fact, u.Effect, player),
-        ("curse", ChargeEvent.SkillUse u) => u.Curse,
-        ("trap", ChargeEvent.SkillUse u) => u.Trap,
-        (_, HitLanded { Monster: { } m }) => Rarity(fact, m.Rarity),
-        (_, ChargeEvent.Kill k) => Rarity(fact, k.Rarity),
-        // The attacker's rarity, for a monster's hit that reached the actor.
-        (_, ChargeEvent.WhenHit { Monster: { } by }) => Rarity(fact, by.Rarity),
-        (_, ChargeEvent.Block { Monster: { } by }) => Rarity(fact, by.Rarity),
-        _ => false,
-    };
+        switch (fact)
+        {
+            case "low_life": return Game.PlayerIsLowLife(player);
+            case "full_life": return Game.PlayerIsFullLife(player);
+            case "was_not_chilled_before":
+                return e switch
+                {
+                    ChargeEvent.Inflict inf => inf.WasNotChilledBefore,
+                    HitLanded { Monster: { } hm } hl => hm.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, hl.At ?? Game.ProjectileWorldTime(player)) <= 0,
+                    _ => false,
+                };
+        }
+        if (fact.StartsWith("area_is:", StringComparison.Ordinal))
+            return Game.AreaMatchesKind(player, e, fact[8..]);
+        if (fact.StartsWith("during_flask:", StringComparison.Ordinal))
+            return Game.PlayerDuringFlask(player, fact[13..], source);
+        if (fact.StartsWith("has_buff:", StringComparison.Ordinal))
+            return Game.PlayerHasBuff(player, fact[9..]);
+        if (fact.StartsWith("item_is:", StringComparison.Ordinal))
+            return Game.ItemMatchesCheck(player, source, e, fact[8..]);
+        if (fact.StartsWith("worn_slot:", StringComparison.Ordinal))
+            return Game.MatchesWornSlot(player, source, fact[10..]);
+        if (fact.StartsWith("enemy_immune:", StringComparison.Ordinal))
+            return Game.MonsterIsImmune(e.Monster, fact[13..]);
+        if (fact.StartsWith("enemy_avoids:", StringComparison.Ordinal))
+            return Game.MonsterAvoids(player, e.Monster, fact[13..]);
+        if (fact.StartsWith("recently:", StringComparison.Ordinal))
+            return Game.PlayerRecentEvent(player, fact[9..]);
+
+        return (fact, e) switch
+        {
+            ("utility" or "life" or "mana" or "hybrid", ChargeEvent.FlaskUse used) => used.Kind == fact,
+            // The character's own weapons, for a rule that asks ("while holding a Shield", "with Wands").
+            ("shield", _) => Game.WeaponProfileFor(player).Shield,
+            ("dual_wield", _) => Game.WeaponProfileFor(player).DualWield,
+            ("wand", _) => Game.WeaponProfileFor(player).Wand,
+            ("claw_or_dagger", _) => Game.WeaponProfileFor(player) is { Claw: true } or { Dagger: true },
+            // The hit as the charge system counts it carries its facts.
+            ("critical", ChargeEvent.Hit h) => h.Critical,
+            ("spell", ChargeEvent.Hit h) => h.Spell,
+            ("attack", ChargeEvent.Hit h) => !h.Spell,
+            ("melee", ChargeEvent.Hit h) => h.Melee ?? (!h.Spell && Game.WeaponProfileFor(player) is { Bow: false, Wand: false }),
+            ("killed", ChargeEvent.Hit h) => h.Killed,
+            ("primary", ChargeEvent.Hit h) => h.Primary,
+            ("frozen", ChargeEvent.Hit h) => h.Frozen,
+            ("bleeding", ChargeEvent.Hit h) => h.Bleeding,
+            ("marked", ChargeEvent.Hit h) => h.Marked,
+            ("self_bleeding", ChargeEvent.Hit h) => h.SelfBleeding,
+            ("self_poisoned", ChargeEvent.Hit h) => h.SelfPoisoned,
+            (_, ChargeEvent.Hit h) => Rarity(fact, h.Rarity),
+            ("five_poisons", ChargeEvent.Kill k) => k.Poisons >= 5,
+            ("chilled", ChargeEvent.Kill k) => k.Chilled || (k.Monster is { } cm && cm.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, Game.ProjectileWorldTime(player)) > 0),
+            ("shocked", ChargeEvent.Kill k) => k.Shocked || (k.Monster is { } sm && sm.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, Game.ProjectileWorldTime(player)) > 0),
+            ("critical", HitLanded h) => h.Critical,
+            ("critical", ChargeEvent.WhenHit w) => w.Critical,
+            ("spell", ChargeEvent.WhenHit w) => w.Spell,
+            ("attack", ChargeEvent.WhenHit w) => !w.Spell,
+            ("suppressed", ChargeEvent.WhenHit w) => w.Suppressed,
+            ("melee", ChargeEvent.Inflict i) => i.Melee,
+            ("spell", ChargeEvent.Inflict i) => i.Spell,
+            ("attack", ChargeEvent.Inflict i) => !i.Spell,
+            ("ignite" or "chill" or "freeze" or "shock" or "bleed" or "poison" or "knockback", ChargeEvent.Inflict i) => i.What == fact,
+            // The monster's state once the ailment is on it ("when you Shock a Chilled Enemy", "Non-Chilled Enemies you
+            // Bleed"): the event is raised where the ailment lands.
+            ("chilled", ChargeEvent.Inflict { Monster: { } im }) => im.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, Game.ProjectileWorldTime(player)) > 0,
+            ("shocked", ChargeEvent.Inflict { Monster: { } im }) => im.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, Game.ProjectileWorldTime(player)) > 0,
+            ("frozen", ChargeEvent.Inflict { Monster: { } im }) => Game.MonsterFrozenNow(player, im),
+            ("ignited", ChargeEvent.Inflict { Monster: { } im }) => im.Ignites.Burning,
+            ("bleeding", ChargeEvent.Inflict { Monster: { } im }) => im.Bleeds.Burning,
+            ("poisoned", ChargeEvent.Inflict { Monster: { } im }) => im.Poisons.Stacks(Game.ProjectileWorldTime(player)) > 0,
+            (_, ChargeEvent.Inflict { Monster: { } inflicted }) => Rarity(fact, inflicted.Rarity),
+            ("spell", HitLanded h) => h.Spell,
+            ("spell", ChargeEvent.Block b) => b.Spell,
+            ("attack", HitLanded h) => !h.Spell,
+            ("attack", ChargeEvent.Block b) => !b.Spell,
+            ("killed", HitLanded h) => h.Killed,
+            ("frozen", HitLanded { Monster: { } m }) => Game.MonsterFrozenNow(player, m),
+            ("frozen", ChargeEvent.Kill k) => k.Frozen,
+            ("bleeding", HitLanded { Monster: { } m }) => m.Bleeds.Burning,
+            ("ignited", HitLanded { Monster: { } m }) => m.Ignites.Burning,
+            // A kill is read after the death, which ends the monster's ignites and bleeds: they keep that it died with one.
+            ("ignited", ChargeEvent.Kill { Monster: { } m }) => DiedWith(player, m.Ignites),
+            ("bleeding", ChargeEvent.Kill { Monster: { } m }) => DiedWith(player, m.Bleeds),
+            ("marked", HitLanded { Monster: { } m }) => Game.MarkedBy(player, m),
+            // The monster's state as the hit found it (the event is raised before the hit's own ailments and debuffs).
+            // Read at the hit's own time where its site gave one.
+            ("poisoned", HitLanded { Monster: { } m } h) => m.Poisons.Stacks(h.At ?? Game.ProjectileWorldTime(player)) > 0,
+            ("chilled", HitLanded { Monster: { } m } h) => m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, h.At ?? Game.ProjectileWorldTime(player)) > 0,
+            ("shocked", HitLanded { Monster: { } m } h) => m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, h.At ?? Game.ProjectileWorldTime(player)) > 0,
+            ("blinded", HitLanded h) => h.MonsterId != 0 && Game.Blinded(player, h.MonsterId, h.At ?? Game.ProjectileWorldTime(player)),
+            ("cursed", HitLanded { Monster: { } m } h) => Game.CursedNow(m, h.At ?? Game.ProjectileWorldTime(player)),
+            ("has_mark", HitLanded) => Game.HasMarkedEnemy(player),
+            ("poisoned", ChargeEvent.Kill k) => k.Poisons > 0,
+            ("melee", ChargeEvent.Stun s) => s.Melee,
+            ("melee", ChargeEvent { MeleeAttacker: var meleeAttacker } and (ChargeEvent.WhenHit or ChargeEvent.Block)) => meleeAttacker,
+            ("melee", HitLanded h) => Game.MeleeHit(player, h),
+            ("bow", HitLanded h) => !h.Spell && Game.BowWorn(player),
+            // The hit's own damage by type, after the monster's mitigation ("on Hit with Fire Damage").
+            ("deals_fire", HitLanded h) => h.Damage is { } dealt && dealt[GameServer.Core.World.DamageType.Fire].Max > 0,
+            ("deals_cold", HitLanded h) => h.Damage is { } dealt && dealt[GameServer.Core.World.DamageType.Cold].Max > 0,
+            ("deals_lightning", HitLanded h) => h.Damage is { } dealt && dealt[GameServer.Core.World.DamageType.Lightning].Max > 0,
+            ("vaal", ChargeEvent.SkillUse u) => u.Vaal,
+            (_, ChargeEvent.SkillUse { Effect: >= 0 } u) when fact is not ("curse" or "trap") => UseFact(fact, u.Effect, player),
+            ("curse", ChargeEvent.SkillUse u) => u.Curse,
+            ("trap", ChargeEvent.SkillUse u) => u.Trap,
+            (_, HitLanded { Monster: { } m }) => Rarity(fact, m.Rarity),
+            (_, ChargeEvent.Kill k) => Rarity(fact, k.Rarity),
+            // The attacker's rarity, for a monster's hit that reached the actor.
+            (_, ChargeEvent.WhenHit { Monster: { } by }) => Rarity(fact, by.Rarity),
+            (_, ChargeEvent.Block { Monster: { } by }) => Rarity(fact, by.Rarity),
+            (_, DeathRuleEvent { DeadMonster: { } dm }) => Rarity(fact, dm.Rarity),
+            _ => false,
+        };
+    }
 
     // What kind of skill was used: the catalog's own skill types.
     static bool UseFact(string fact, int effect, Player player)

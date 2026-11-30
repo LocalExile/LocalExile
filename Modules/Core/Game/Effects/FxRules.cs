@@ -21,6 +21,7 @@ public static class FxRules
         ["hit"] = "hit", ["kill"] = "kill", ["when_hit"] = "when_hit", ["block"] = "block", ["stun"] = "stun",
         ["skill_use"] = "skill_use", ["active"] = "worn", ["skill_hit"] = "skill_hit", ["flask_use"] = "flask_use",
         ["inflict"] = "inflict", ["item_use"] = "item_use",
+        ["area_enter"] = "area_enter", ["area_made"] = "area_made", ["critical"] = "hit", ["custom"] = "custom", ["death"] = "death",
     };
 
     static bool IsAreaGrantRow(GameDataStore.FxRuleRow row) =>
@@ -477,6 +478,8 @@ public static class FxRules
         var args = Object(whenArgs);
         foreach (var (name, value) in args)
             if (name is "who" or "depth") rule[name] = value?.DeepClone();
+            else if (trigger == "custom" && name is "name" or "event") rule["event_name"] = value?.DeepClone();
+            else if (trigger == "death" && name == "whose") rule["whose"] = (value?.GetValue<string>() ?? "").Replace(' ', '_');
             else throw new FormatException($"the trigger \"{trigger}\" takes no \"{name}\"");
 
         // Conditions: the event's facts (all of one group, or one each of several groups), and the ones worked out
@@ -524,7 +527,58 @@ public static class FxRules
                     if (with.ContainsKey("max")) need["max"] = Value(with["max"]);
                     needs.Add(need);
                     break;
-                case "critical" or "has_mark" or "suppressed": Add(facts, group, Fact(condition)); break;
+                case "critical" or "has_mark" or "suppressed" or "low_life" or "full_life" or "was_not_chilled_before":
+                    Add(facts, group, Fact(condition));
+                    break;
+                case "uses":
+                    Whole(condition);
+                    rule["uses"] = Value(with["count"] ?? with["uses"] ?? throw new FormatException("\"uses\" needs \"count\""));
+                    break;
+                case "area_is":
+                    Add(facts, group, Fact("area_is:" + (Word("kind") ?? Word("is") ?? throw new FormatException("\"area_is\" needs \"kind\"")).Replace(' ', '_')));
+                    break;
+                case "during_flask":
+                    Add(facts, group, Fact("during_flask:" + (Word("which") ?? Word("is") ?? "any").Replace(' ', '_')));
+                    break;
+                case "has_buff":
+                    Add(facts, group, Fact("has_buff:" + (Word("buff") ?? Word("is") ?? throw new FormatException("\"has_buff\" needs \"buff\""))));
+                    break;
+                case "worn_slot":
+                    Add(facts, group, Fact("worn_slot:" + (Word("slot") ?? Word("is") ?? throw new FormatException("\"worn_slot\" needs \"slot\"")).Replace(' ', '_')));
+                    break;
+                case "enemy_state_at_death":
+                    Add(facts, group, Fact(Word("is") ?? throw new FormatException("\"enemy_state_at_death\" needs \"is\"")));
+                    break;
+                case "enemy_immune":
+                    Add(facts, group, Fact("enemy_immune:" + (Word("to") ?? Word("is") ?? Word("what") ?? throw new FormatException("\"enemy_immune\" needs \"to\"")).Replace(' ', '_')));
+                    break;
+                case "enemy_avoids":
+                    Add(facts, group, Fact("enemy_avoids:" + (Word("to") ?? Word("is") ?? Word("what") ?? throw new FormatException("\"enemy_avoids\" needs \"to\"")).Replace(' ', '_')));
+                    break;
+                case "item_is":
+                {
+                    if (with.Count == 0) throw new FormatException("\"item_is\" needs at least one property (rarity, class, corrupted, mirrored, influenced)");
+                    foreach (var (prop, node) in with)
+                    {
+                        if (prop is not ("rarity" or "class" or "corrupted" or "mirrored" or "influenced"))
+                            throw new FormatException($"\"item_is\" takes no \"{prop}\"");
+                        string val = node is JsonValue jv && jv.TryGetValue<bool>(out bool b) ? (b ? "true" : "false")
+                            : node?.GetValue<string>() ?? throw new FormatException($"\"item_is\" property \"{prop}\" needs a value");
+                        Add(facts, group, Fact($"item_is:{prop}={val}"));
+                    }
+                    break;
+                }
+                case "recently":
+                {
+                    string ev = Word("event") ?? Word("is") ?? throw new FormatException("\"recently\" needs \"event\"");
+                    double? sec = with["seconds"] is JsonValue sv ? sv.GetValue<double>()
+                        : with["seconds"] is JsonObject so && so["fixed"] is JsonValue sf ? sf.GetValue<double>()
+                        : null;
+                    Add(facts, group, Fact(sec is double s && s > 0
+                        ? $"recently:{ev}@{s.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}"
+                        : $"recently:{ev}"));
+                    break;
+                }
                 // A count held against bounds (values): how many poisons on the enemy (the hit's target, or the kill's at
                 // its death), or any count ({"of":"stat:strength","at_least":200}, {"of":"equipped_magic","at_least":5}).
                 case "enemy_poison_count" or "enemy_poison_count_at_death" or "count":
@@ -561,6 +615,11 @@ public static class FxRules
                 default: throw new FormatException($"the condition \"{condition}\" has no code yet");
             }
         }
+        if (trigger == "critical")
+        {
+            if (facts.Count == 0) Add(facts, 0, "critical");
+            else foreach (var list in facts.Values) list.Add("critical");
+        }
         if (needs.Count > 0) rule["need"] = needs;
         // One group: all its conditions hold. Several: any group whose conditions all hold.
         if (facts.Count == 1) rule["checks"] = Nodes(facts.Values.First());
@@ -577,10 +636,19 @@ public static class FxRules
             var with = Object(text);
             var targs = Object(targetArgs);
             var effect = new JsonObject();
+            var timerList = JsonNode.Parse(timers)?.AsArray();
             JsonNode? Duration()
             {
-                foreach (var timer in JsonNode.Parse(timers)?.AsArray() ?? [])
+                if (timerList is null) return null;
+                foreach (var timer in timerList)
                     if (timer?["timer"]?.GetValue<string>() == "duration") return Value(timer["seconds"]);
+                return null;
+            }
+            JsonNode? WindowOrDuration()
+            {
+                if (timerList is null) return null;
+                foreach (var timer in timerList)
+                    if (timer?["timer"]?.GetValue<string>() is "window" or "duration") return Value(timer["seconds"]);
                 return null;
             }
             void ApplyEnemyTarget(bool radiusOptional = false)
@@ -784,8 +852,8 @@ public static class FxRules
                 case "raise":
                     if (target != "self") throw new FormatException("an event is recorded for the actor itself");
                     effect["kind"] = "remember";
-                    effect["event"] = with["event"]?.DeepClone() ?? throw new FormatException("the action \"raise\" needs \"event\"");
-                    if (Duration() is { } remembered) effect["seconds"] = remembered;
+                    effect["event"] = (with["event"] ?? with["name"])?.DeepClone() ?? throw new FormatException("the action \"raise\" needs \"event\"");
+                    if (WindowOrDuration() is { } remembered) effect["seconds"] = remembered;
                     break;
                 case "ailment":
                     ApplyEnemyTarget();
@@ -881,6 +949,20 @@ public static class FxRules
                     break;
                 default: throw new FormatException($"the action \"{action}\" has no code yet");
             }
+            if (timerList is not null)
+            {
+                foreach (var timer in timerList)
+                {
+                    string? kind = timer?["timer"]?.GetValue<string>();
+                    if (kind == "delay")
+                        effect["delay"] = Value(timer!["seconds"]) ?? throw new FormatException("timer \"delay\" needs \"seconds\"");
+                    else if (kind == "repeat")
+                    {
+                        effect["repeat_seconds"] = Value(timer!["seconds"]) ?? throw new FormatException("timer \"repeat\" needs \"seconds\"");
+                        if (Value(timer["count"]) is { } repeatCount) effect["repeat_count"] = repeatCount;
+                    }
+                }
+            }
             effects.Add(effect);
         }
         rule["do"] = effects;
@@ -905,6 +987,7 @@ public static class FxRules
                 case "name" when from == "source": value["data"] = part?.DeepClone(); break;
                 case "name" when from is "event" or "count": value["count"] = CounterName(part!.GetValue<string>()); break;
                 case "name" when from == "counter": value["count"] = CounterName("counter:" + part!.GetValue<string>()); break;
+                case "id" or "quantity" or "name" when from == "quantity": value["count"] = CounterName("quantity:" + part!.GetValue<string>()); break;
                 case "fixed" or "scale" or "fallback" or "min" or "max" or "skill": value[name] = part?.DeepClone(); break;
                 case "per" when part is JsonValue: value["per"] = CounterName(part.GetValue<string>()); break;
                 case "per" when part is JsonObject per:
@@ -915,7 +998,9 @@ public static class FxRules
                 default: throw new FormatException($"a value has no \"{name}\"" + (from is null ? "" : $" from \"{from}\""));
             }
         if (from == "roll") value["from"] = "stat";
-        else if (from is not (null or "stat" or "source" or "event" or "count" or "counter")) throw new FormatException($"a value from \"{from}\" has no code yet");
+        else if (from == "area_level") value["count"] = "area_level";
+        else if (from == "quantity" && !value.ContainsKey("count")) throw new FormatException("a value from \"quantity\" needs \"id\"");
+        else if (from is not (null or "stat" or "source" or "event" or "count" or "counter" or "area_level" or "quantity")) throw new FormatException($"a value from \"{from}\" has no code yet");
         return value;
     }
 

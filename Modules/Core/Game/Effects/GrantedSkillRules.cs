@@ -127,7 +127,7 @@ public static partial class Game
         if (EffectRules.HasCarrierRules(ItemCarrier))
         {
             var mods = ItemsFor(player).Mods;
-            foreach (var (_, worn) in ItemsOf(player).EquipmentSnapshot())
+            foreach (var (slot, worn) in ItemsOf(player).EquipmentSnapshot())
             {
                 if (IsInactive(player, worn.Id)) continue;
                 var item = worn.Item;
@@ -137,7 +137,7 @@ public static partial class Game
                 if (!EffectRules.CarrierRuleFor(ItemCarrier, Get)) continue;
                 // The key tells two worn items apart and changes when the item itself does (a new roll is a new item).
                 (all ??= [.. skills]).Add(new(ItemCarrier, (worn.Id, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item)),
-                    Get, NoSourceData, item, $"worn item 0x{worn.Id:x}") { ItemId = worn.Id });
+                    Get, NoSourceData, item, $"worn item 0x{worn.Id:x}") { ItemId = worn.Id, Slot = slot });
             }
             // The flasks in the flask bar: each carries its "when used" rules, and its "during Effect" rules while
             // active (both utility flasks and recovering life/mana/hybrid flasks), scaled by flask effect.
@@ -167,7 +167,7 @@ public static partial class Game
                     : new Dictionary<string, double> { ["effect"] = scale * 100 };
                 (all ??= [.. skills]).Add(new(ItemCarrier, (flask.Id, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item)),
                     Get, flaskData, item, $"flask 0x{flask.Id:x}")
-                    { ItemId = flask.Id, Standing = active });
+                    { ItemId = flask.Id, Slot = PlayerInventories.Flask, Standing = active });
             }
         }
         all = AppendExtraRuleSources(player, skills, all);

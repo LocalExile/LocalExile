@@ -36,7 +36,11 @@ public abstract record ChargeEvent : CombatEvent
     /// <paramref name="Skill"/>: the stats of the skill whose hit killed it (its supports' included), when the kill came
     /// from a hit that had them: a support's "on Kill" chance (Ice Bite's Frenzy Charge on Killing a Frozen Enemy) is
     /// its skill's stat, not the character's.</summary>
-    public sealed record Kill(MonsterRarity Rarity, bool Frozen = false, int Poisons = 0, Func<uint, int>? Skill = null) : ChargeEvent;
+    public sealed record Kill(MonsterRarity Rarity, bool Frozen = false, int Poisons = 0, Func<uint, int>? Skill = null) : ChargeEvent
+    {
+        public bool Chilled { get; init; }
+        public bool Shocked { get; init; }
+    }
 
     /// <summary>A monster's hit reached the player: it landed or was blocked, not evaded (blocking keeps the defender's
     /// when-hit effects, wiki Blocking). <paramref name="Critical"/>: the monster's hit was a critical strike.</summary>
@@ -51,7 +55,11 @@ public abstract record ChargeEvent : CombatEvent
     /// ("ignite", "chill", "freeze", "shock", "bleed", "poison", "knockback"); <paramref name="Melee"/> and
     /// <paramref name="Spell"/> say what kind of hit it was. Raised where the hit's ailments and effects land, after
     /// the hit itself (an "on Hit" rule sees the monster as the hit found it).</summary>
-    public sealed record Inflict(string What, bool Melee = false, bool Spell = false) : ChargeEvent;
+    public sealed record Inflict(string What, bool Melee = false, bool Spell = false) : ChargeEvent
+    {
+        /// <summary>True when a chill landed on a monster that was not already chilled before this hit.</summary>
+        public bool WasNotChilledBefore { get; init; }
+    }
 
     /// <summary>The player's hit stunned a monster (<see cref="HitReaction"/>): <paramref name="Melee"/> a melee hit,
     /// <paramref name="Skill"/> the stunning skill's own stats (its supports' included).</summary>

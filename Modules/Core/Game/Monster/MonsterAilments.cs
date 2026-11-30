@@ -109,9 +109,10 @@ public static partial class Game
     const string PoisonedChaosResistance = "poisoned_chaos_resistance";
 
     public static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until) =>
-        InflictedLocked(player, m, type, until, countAsInflicted: true);
+        InflictedLocked(player, m, type, until, countAsInflicted: true, wasNotChilledBefore: false);
 
-    internal static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until, bool countAsInflicted)
+    internal static void InflictedLocked(Player player, SpawnedMonster m, AilmentType type, double until, bool countAsInflicted,
+        bool wasNotChilledBefore = false)
     {
         m.MarkSource(player.Id, InflictedKeys[(int)type], until);
         if (countAsInflicted) GainHeraldHivePressureLocked(player);
@@ -127,7 +128,7 @@ public static partial class Game
         double at = ProjectileWorldTime(player);
         if (at - last[(int)type] < 0.25) return;
         last[(int)type] = at;
-        RaiseCombatEvent(player, new ChargeEvent.Inflict(InflictNames[(int)type]) { Monster = m, MonsterId = m.ObjectId });
+        RaiseCombatEvent(player, new ChargeEvent.Inflict(InflictNames[(int)type]) { Monster = m, MonsterId = m.ObjectId, WasNotChilledBefore = wasNotChilledBefore });
     }
 
     static readonly string[] InflictNames = ["ignite", "chill", "freeze", "shock", "bleed", "poison"];
@@ -146,12 +147,14 @@ public static partial class Game
     /// <summary><see cref="InflictedLocked(Player, SpawnedMonster, AilmentType, double)"/> for a chill, freeze or
     /// shock the player's hit or effect put on it (null: none).</summary>
     public static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect) =>
-        InflictedLocked(player, m, effect, countAsInflicted: true);
+        InflictedLocked(player, m, effect, countAsInflicted: true, wasNotChilledBefore: false);
 
-    internal static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect, bool countAsInflicted)
+    internal static void InflictedLocked(Player player, SpawnedMonster m, MonsterElementalAilments.Effect? effect, bool countAsInflicted,
+        bool wasNotChilledBefore = false)
     {
         if (effect is null) return;
-        InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted);
+        InflictedLocked(player, m, TypeOf(effect.Kind), effect.Until, countAsInflicted,
+            wasNotChilledBefore: effect.Kind == Kind.Chill && wasNotChilledBefore);
         if (effect.Kind == Kind.Chill)
         {
             player.RecentEvents.Record(StatConditions.ChilledEnemy, effect.From);
@@ -579,7 +582,7 @@ public static partial class Game
         long shockVsCursed = Effect(Stat.ShockEffectAgainstCursedEnemiesPlusPct);
         if (shockVsCursed != 0 && (!m.HasCurses || !m.Curses.HasActive(now))) shockVsCursed = 0;
         long lightningVsChilled = Effect(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies);
-        bool chilledBeforeHit = (blindChilled > 0 || lightningVsChilled != 0) && m.Ailments.Magnitude(Kind.Chill, now) > 0;
+        bool chilledBeforeHit = m.Ailments.Magnitude(Kind.Chill, now) > 0;
         if (!chilledBeforeHit) lightningVsChilled = 0;
         long coldVsShocked = Effect(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies);
         if (coldVsShocked != 0 && m.Ailments.Magnitude(Kind.Shock, now) <= 0) coldVsShocked = 0;
@@ -768,7 +771,8 @@ public static partial class Game
         if (playerHit) RecordUnboundFuryAilmentsLocked(player, added, alternate, now);
         foreach (var effect in added)
         {
-            if (playerAilmentOwned) InflictedLocked(player, m, effect);
+            if (playerAilmentOwned) InflictedLocked(player, m, effect, countAsInflicted: true,
+                wasNotChilledBefore: effect.Kind == Kind.Chill && !chilledBeforeHit);
             if (playerHit && effect.Kind == Kind.Freeze)
             {
                 player.RecentEvents.Record(StatConditions.FrozeEnemy, now);
