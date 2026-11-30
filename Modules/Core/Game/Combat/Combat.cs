@@ -23,6 +23,7 @@ public static partial class Game
         RetireDivineIre(player, player.ChannelGeneration);
         RetireStormbind(player, player.ChannelGeneration);
         RetireIncinerateLocked(player, player.ChannelGeneration);
+        RetireFlameblastLocked(player, player.ChannelGeneration);
         int generation = ++player.ChannelGeneration;
         player.LastChannelUpdateAt = AreaTime(player);
         SetChannelSkill(player, skill, player.LastChannelUpdateAt);
@@ -631,6 +632,7 @@ public static partial class Game
         PhaseRunOnSkillUse(player, use.SkillId, duration);
         WitheringStepOnSkillUse(player, use.SkillId);
         SpiritBurstOnSkillUse(player, target, begun);
+        TriggerStormCascade(player, target);
         // As GGG does for every action but Move: the client counts unanswered actions and would ask for a resync.
         byte[][] actionRecords = [InstanceProtocol.ActionStarted(player.Id, stop.X, stop.Y, target.X, target.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId), InstanceProtocol.ActionEnded(player.Id)];
         string actionLog = $"0x01ab player skill 0x{use.SkillId:x4} on monster 0x{use.TargetId:x} ({m.Label}, life {m.Life}/{m.MaxLife}), attack time {duration:0.000} s{handNote}";
@@ -873,6 +875,7 @@ public static partial class Game
                 // The "recently" stats (issue #504): hit an enemy, and crit with it when the roll was a critical one.
                 player.RecentEvents.RecordHit(m.PlayerHitAt, critical, attack: true);
                 if (m.Hostile) player.RecentEvents.Record(OwnedEnemyHitRecently, m.PlayerHitAt);
+                if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
                 TriggerIntuitivePlayerLinkLocked(player, m, at);
                 GainConvergenceOnHitLocked(player, m, ProjectileWorldTime(player), playerStats);
                 if (ElementalOverloadCritLocked(player, SkillCatalog.FirstSkillId, null, playerStats, critical) is { } eoBuff)
@@ -917,7 +920,7 @@ public static partial class Game
                 }
                 if (!raged) raged = RageOnHitWithWeaponLocked(player, attack: true, melee: weapon.Melee, critical, weapon.ItemClass, target: m);
                 if (weapon.ItemClass is not null) RecordWeaponContactLocked(player, at, weaponContactSource);
-                if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at);
+                if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at, critical);
                 if (critical) ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                 if (life == 0) RecordTinctureKill(m, TinctureKillBonusFor(player, playerStats, hand));
                 if (player.TinctureEffects.AnyEffective) TinctureOnWeaponHitLocked(player, playerStats, m, lifeBefore, at, AreaRng(player));
@@ -1918,6 +1921,7 @@ public static partial class Game
             return true;
         }
         if (placedAdmission is null && !vaalCast && gem.Name is not null && PlacedKind(SupportedSkill(player, skillId)) is { Trap: false, Mine: false }
+            && SkillsFor(player).EffectId(gem.Effect) != BloodSacramentEffect
             && SupportedReservationCost(player, skillId) is { } reservation)
         {
             if (!Current()) return false;
@@ -2247,6 +2251,9 @@ public static partial class Game
                 () => Task.FromResult(ReleaseAffliction(player, SupportedSkill(player, skillId), to, TotemPlacementCurrent))));
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == ShaperMemoryEffect)
             return CompleteSupportedUse(await CastShaperMemory(player, skillId, to, Current));
+        if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) == QueensDemandEffect && spellCastMs is int queenCast)
+            return CompleteSupportedUse(ScheduleQueensDemand(player, skillId, to, queenCast,
+                swingAt ?? AreaTime(player), recoveryGeneration, Current));
         // A summon's mana is paid at the cast's start and its minion arrives after the cast time, as a totem placement's does: the
         // next action (the held key's next cast, a walk) must not cancel it, so it takes the placement's gate, not the action token.
         if (gem.Name is not null && SkillsFor(player).EffectId(gem.Effect) is string sentinel
@@ -2395,7 +2402,11 @@ public static partial class Game
                 QueueMaloneySpellCast(player, spellSkill, aim);
         }
         if (SkillsFor(player).IsAttack(effect))
+        {
             player.RecentEvents.Record("attacked", acceptedAt);
+            if (activated && manualSkill is ushort attack && !IsTotemSkill(player, attack))
+                TriggerStormCascade(player, aim);
+        }
         if (SkillsFor(player).HasType(effect, "Mark"))
             player.RecentEvents.Record("cast_a_mark_spell", acceptedAt);
         if (SkillsFor(player).HasType(effect, "Minion"))
@@ -3567,7 +3578,12 @@ public static partial class Game
                 if (SkillsFor(player).EffectId(gem.Effect) == WitherEffect
                     && WitherChannels.TryGetValue(player, out var wither) && wither.Generation == generation)
                     WitherChannels.Remove(player);
-                if (flameblast is not null) RetireFlameblastLocked(player, generation);
+                if (flameblast?.Blood is not null && player.ChannelGeneration == generation)
+                {
+                    AbortStartedChannel(player, generation);
+                    if (player.Connection.LockstepClient) player.LockstepSkill.Clear();
+                }
+                else if (flameblast is not null) RetireFlameblastLocked(player, generation);
                 if (aimedPulse is not null && AimedPulseChannels.TryGetValue(player, out var currentPulse)
                     && ReferenceEquals(aimedPulse, currentPulse))
                 {
@@ -5018,7 +5034,8 @@ public static partial class Game
                         if (!spell) sweepWeaponClass = sourceWeapon.ItemClass ?? "";
                         var local = spell || shield is not null ? null : sourceWeapon.LocalSources;
                         weaponLocal = local;
-                        weaponAttack = !spell && shield is null && sourceWeapon.ItemClass is not null && SkillsFor(player).IsAttack(gem.Effect);
+                        bool attackContact = !spell && shield is null && SkillsFor(player).IsAttack(gem.Effect);
+                        weaponAttack = attackContact && sourceWeapon.ItemClass is not null;
                         if (weaponAttack)
                         {
                             tinctureKill = TinctureKillBonusFor(player, playerStats, hand);
@@ -5033,7 +5050,8 @@ public static partial class Game
                         var offInputs = bothOff is not null
                             ? SupportedHitInputsFor(player, skillId, weapon: bothOff, charges: discharge?.Charges, capturedGem: admittedGem, area: hitArea)
                             : null;
-                        if (ownerContact && weaponAttack && !capturedInputs.Secondary)
+                        if (ownerContact && attackContact && !capturedInputs.Secondary
+                            && (weaponAttack || sourceWeapon.Melee && SkillsFor(player).IsMelee(gem.Effect)))
                             weaponTriggers = retainedAttack is null
                                 ? CaptureWeaponHitTriggers(player, skillId, hand, sourceWeapon, offInputs is null ? null : bothOff)
                                 : retainedAttack.WeaponHitTriggers;
@@ -5526,7 +5544,7 @@ public static partial class Game
                         cull: cull, cullPlayer: playerStats, chaosDamage: chaosDamage,
                         ignoresProximityShield: ignoresProximityShield,
                         ownHit: ownerContact,
-                        reapHitOwner: reap ? player : null);
+                        reapHitOwner: reap ? player : null, critical: critical);
                     if (applied is not null)
                     {
                         if (bloodDebuff is not null) ApplyBloodSpellLocked(player.Area, id, m, bloodDebuff, at);
@@ -5576,11 +5594,11 @@ public static partial class Game
                         hammerTargets?.Add((id, m.Walk.Position(at)));
                         sweepKillLoot.Record(m);
                         if (ownerContact) SoulEaterHit(player, m);
-                        if (ownerContact && weaponAttack)
+                        if (ownerContact)
                         {
-                            RecordWeaponContactLocked(player, at, weaponContactSource, secondWeaponContactSource);
-                            if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at);
-                            if (critical)
+                            if (weaponAttack) RecordWeaponContactLocked(player, at, weaponContactSource, secondWeaponContactSource);
+                            if (weaponTriggers is not null) ReleaseWeaponHitTriggers(player, weaponTriggers, m, at, critical);
+                            if (weaponAttack && critical)
                             {
                                 ItemMinionsOnWeaponCriticalLocked(player, weaponContactSource, m, at);
                                 if (!ReferenceEquals(weaponContactSource, secondWeaponContactSource))
@@ -6093,8 +6111,8 @@ public static partial class Game
         ApplyMonsterHitLocked(player, m, damage, rampageSource, playerStats, allyAt, cull, null);
 
     static MonsterHit? ApplyTypedMonsterHitLocked(Player player, SpawnedMonster m, int damage, int chaosDamage,
-        (int X, int Y)? allyAt = null, IReadOnlyDictionary<uint, int>? playerStats = null, Cull cull = default) =>
-        ApplyMonsterHitLocked(player, m, damage, null, playerStats, allyAt, cull, null, chaosDamage);
+        (int X, int Y)? allyAt = null, IReadOnlyDictionary<uint, int>? playerStats = null, Cull cull = default, bool critical = false) =>
+        ApplyMonsterHitCoreLocked(player, m, damage, null, playerStats, allyAt, cull, null, chaosDamage, critical: critical);
 
     static MonsterHit? ApplyMonsterIndirectDamageLocked(Player player, SpawnedMonster monster, int damage,
         int chaosDamage = 0, (int X, int Y)? allyAt = null, IReadOnlyDictionary<uint, int>? playerStats = null) =>
@@ -6119,7 +6137,7 @@ public static partial class Game
         bool? rampageSource, IReadOnlyDictionary<uint, int>? playerStats, (int X, int Y)? allyAt,
         Cull cull, IReadOnlyDictionary<uint, int>? cullPlayer, int chaosDamage, ImpaleContact? impale = null,
         bool bypassesShell = false, bool ignoresProximityShield = false, bool? ownHit = null, bool hitContact = true,
-        Player? reapHitOwner = null)
+        Player? reapHitOwner = null, bool critical = false)
     {
         if (m.Dead || m.Life == 0) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
@@ -6150,6 +6168,7 @@ public static partial class Game
             {
                 AlchemistChargeOnHitLocked(player, m, hitNow);
                 TryRestoreWardOnHitLocked(player, hitNow, playerStats);
+                if (critical) TriggerConsecrateOnCriticalHitLocked(player, m);
             }
             PenanceMarkOnHitLocked(player, m, hitNow);
         }
@@ -6790,7 +6809,7 @@ public static partial class Game
                 await PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch);
             else if (player.PlayerLife > 0)
                 GainPhasingOnKill(player);
-            QueueSocketedKillSpellsLocked(player, m, at);
+            QueueEquipmentKillTriggersLocked(player, m, at);
             // ChargesOnKill recorded this accepted kill before the explosion samples its conditions.
             bool corpseDestroyed = destroyCorpse && DestroyHitKillCorpseLocked(player, id, m);
             bool corpseConsumed, devoured;

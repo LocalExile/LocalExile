@@ -856,7 +856,7 @@ public static partial class Game
                 && own.GetValueOrDefault(Stat.TriggeredByInfernalCry) == 0
                 && own.GetValueOrDefault(Stat.TriggeredByShockwaveSupport) == 0
                 && own.GetValueOrDefault(Stat.TriggeredByPyreSupport) == 0
-                && supported.WornGrant is not { EffectId: GoreShockwaveEffect }
+                && supported.WornGrant is not { EffectId: GoreShockwaveEffect or StormCascadeEffect or ConsecrateEffect }
                 && own.GetValueOrDefault(Stat.TriggeredByDivineCry) == 0
                 && own.GetValueOrDefault(Stat.TriggeredPrismaticBurst) == 0 && TriggerOnlyReason(supported) is not null)
                 stats[OwnAuraRestriction.SkillDisabled] = 1;

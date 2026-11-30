@@ -30,7 +30,8 @@ public static partial class Game
         IsPurifyingFlame(effect) || IsWaveOfConviction(effect) || IsGroundBladeBlast(effect) || IsBladeBlastOfUnloading(effect)
             || IsCracklingLance(effect) || effect is ConduitOfTheHeavens or ManabondEffect || IsVortex(effect)
             || effect is "FlameSurge" or "FlameSurgeAltX" or ArcSurgingEffect or TrarthanBargain
-            || ShockNovaEffect(effect) || GlacialCascadeEffect(effect) || effect == DivineRetributionEffect
+            || ShockNovaEffect(effect) || GlacialCascadeEffect(effect)
+            || effect is DivineRetributionEffect or StormCascadeEffect
             || IsVoltaxicBurst(effect);
 
     static DamagePacket BladeBlastDaggerDamage(Player player, int gain)
@@ -200,6 +201,9 @@ public static partial class Game
                     ScheduleGlacialCascade(effect, from, aim, source.Stats,
                         () => SkillRadius(Player, source.Stats, spell: true, gem.Effect), CurrentSource,
                         pulse => Hit(pulse.Centre, pulse.Radius, burstMore: pulse.DamageMore, cascadeBurst: pulse.Burst));
+                else if (effect == StormCascadeEffect)
+                    ScheduleStormCascade(from, aim, Math.Clamp(Own(Stat.UpheavalNumberOfSpikes), 0, 32), Radius(12),
+                        CurrentSource, (centre, radius) => Hit(centre, radius, centred: true));
                 else if (IsVoltaxicBurst(effect))
                     ScheduleVoltaxicBurst(gem, aim, source.Stats, caster, critical, sacrifice, CurrentSource,
                         sequence, repeat, damageMore, brandedTarget, beidatMore);

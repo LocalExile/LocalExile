@@ -38,6 +38,12 @@ public static partial class Game
 
     public static string? TriggerOnlyReason(SupportedGem gem)
     {
+        if (gem.WornGrant is { EffectId: JunBloodRageEffect })
+            return "the granting item triggers Blood Rage when you kill an enemy";
+        if (gem.WornGrant is { EffectId: JorrhastAnimateWeaponEffect })
+            return "the granting item triggers Animate Weapon when you kill an enemy";
+        if (gem.WornGrant is { } judgement && IsJudgementPayload(judgement.EffectId))
+            return "this spell is triggered by Queen's Demand";
         if (gem.Granted && gem.Stats.GetValueOrDefault(Stat.TriggerOnWardBreakPctChance) > 0)
             return "this spell can only trigger when Ward breaks";
         if (gem.Granted && gem.Stats.GetValueOrDefault(Stat.CastOnElementalSpellUsePct) > 0)
@@ -93,6 +99,13 @@ public static partial class Game
             return "this bow skill can only be triggered by the quiver";
         if (GolemStat(gem.Stats, Stat.UniqueMjolnerLightningSpellsTriggered) != 0)
             return "this skill can only trigger on a hit with the item it is socketed in";
+        if (gem.Stats.GetValueOrDefault(Stat.SpellIsTriggeredOnHit) != 0)
+        {
+            if (gem.Supports.Any(s => s.Effect.Id == SocketedFireOnHitSupport))
+                return "this spell can only trigger on a hit with the weapon it is socketed in";
+            if (gem.Supports.Any(s => s.Effect.Id == UnarmedMeleeCriticalSupport))
+                return "this spell can only trigger on an unarmed melee critical strike";
+        }
         if (GolemStat(gem.Stats, Stat.SkillTriggeredBySnipe) != 0)
             return "this skill can only be triggered by Snipe";
         if (GolemStat(gem.Stats, Stat.TriggeredByFissureSupport) != 0)
@@ -121,6 +134,10 @@ public static partial class Game
             return "Windburst triggers on a supported attack hit after moving";
         if (GolemStat(gem.Stats, Stat.TriggeredByHivebornSupport) != 0)
             return "Summon Hiveborn triggers when you use a supported offering";
+        if (gem.WornGrant is { } cascade && IsStormCascadeGrant(cascade))
+            return "Storm Cascade triggers when you attack";
+        if (gem.WornGrant is { } consecrate && IsConsecrateGrant(consecrate))
+            return "Consecrate triggers on a critical hit against an enemy";
         if (gem.WornGrant is { } offering && IsQueensHungerOffering(offering))
             return "this offering is triggered by The Queen's Hunger";
         if (gem.WornGrant is { EffectId: GoreShockwaveEffect })
