@@ -28,6 +28,9 @@ public sealed class BlightModule : IModule
             BlightSpores.ClearAll();
         }));
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
+        // The official header (0x1d) lists BlightRules on a map with a Blight encounter; the layout's pumps decide it.
+        module.Lifetime.Own(GameEvents.AreaRuleset.Add(id, BlightEncounter.HeaderRuleset));
+
         module.Lifetime.Own(GameEvents.MapOpening.Add(id, BlightEncounter.OnMapOpening));
         module.Lifetime.Own(GameEvents.HideoutReady.Add(id, BlightCassia.SpawnInHideout));
         module.Lifetime.Own(GameEvents.NpcTalk.Add(id, BlightCassia.OnNpcTalk));
