@@ -699,6 +699,13 @@ public static class GameEvents
 
     public static bool AllowsLoot(Player player) => LootAllowed.For(player).All(run => run(player));
 
+    /// <summary>True from any subscriber: the cell belongs to a league encounter's own space (a sub-area built inside the
+    /// area), where other league content (altars, encounters a kill rolls) is not placed.</summary>
+    public static readonly GameEvent<Func<Player, (int X, int Y), bool>> LeagueContentBlockedAt = new();
+
+    public static bool BlocksLeagueContentAt(Player player, (int X, int Y) at) =>
+        LeagueContentBlockedAt.For(player).Any(run => run(player, at));
+
     public static async Task<bool> AnyRewardClosing(Player player)
     {
         foreach (var run in RewardClosing.For(player)) if (await run(player)) return true;

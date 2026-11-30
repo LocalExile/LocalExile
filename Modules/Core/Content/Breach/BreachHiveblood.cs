@@ -202,8 +202,23 @@ public static class BreachHiveblood
         int cap = Capacity(player);
         await SyncAsync(player, updated.Balance, cap, reason ?? $"spend -{amount}");
         if (countTowardTreeQuests)
+        {
+            await SyncTreeFedAsync(player, updated.LifetimeSpent);
             await SyncFruitQuestFlagsAsync(player, updated.LifetimeSpent);
+        }
         return true;
+    }
+
+    /// <summary>S→C 0x02d4 (read <c>0x140911270</c>: one raw u32 BE): the Hiveblood fed into the Genesis Tree so far, which
+    /// "Fertilising the Genesis Tree" counts ("Gift Hiveblood to the Genesis Tree ({1}/{0})", QuestStates counter kind 11;
+    /// it stayed 0/3000 without it). Seen live 2026-11-30: the tracker's counter moves with it.</summary>
+    public const ushort TreeFedPacketId = 0x02d4;
+
+    public static Task SyncTreeFedAsync(Player player, int? fed = null)
+    {
+        int total = fed ?? LifetimeSpent(player);
+        return PlayerOf(player).Send(new LoginWriter().U16(TreeFedPacketId).U32((uint)Math.Max(0, total)).ToArray(),
+            $"0x02d4 Genesis Tree Hiveblood fed {total}");
     }
 
     /// <summary>Checks <see cref="LifetimeSpent"/> against <c>BrequelFruitQuests</c> and sets any newly reached
