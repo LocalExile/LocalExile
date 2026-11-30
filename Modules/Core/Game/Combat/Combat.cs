@@ -1743,7 +1743,9 @@ public static partial class Game
             return false;
         }
         bool vaalCast = SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is not null;
-        if (placedAdmission is { } placedPreflight && !PlacedCastAdmissionCurrent(player, placedPreflight))
+        if (placedAdmission is { } placedPreflight && (!PlacedCastAdmissionCurrent(player, placedPreflight)
+            || placedPreflight.Mine && cooldownUse?.Paid is null
+                && !CanReserveMineThrow(player, skillId, SupportedSkill(player, skillId))))
             return false;
         if (vaalCast && (vaalUse = ExecuteVaalUse(player, skillId, gem.Effect)) is null)
         {
@@ -1939,7 +1941,12 @@ public static partial class Game
                 }
                 // A cooldown use paid when it was accepted (TryBeginCooldownUseCore) is not paid again.
                 if (cooldownUse?.Paid is { } prepaid) (paid, cost, lifeCost) = (true, prepaid.Mana, prepaid.Life);
-                else paid = PayMana(player, skillId, out cost, out lifeCost);
+                else
+                {
+                    if (placedAdmission is { Mine: true } && !CanReserveMineThrow(player, skillId, paymentGem))
+                        return false;
+                    paid = PayMana(player, skillId, out cost, out lifeCost);
+                }
                 if (paid && dash) player.Walk.Teleport(dashTo.X, dashTo.Y, ProjectileWorldTime(player));
                 if (paid)
                 {

@@ -624,8 +624,9 @@ public static partial class Game
     // bypass charge, or moves the player (TryBeginCooldownUseCore), so a refused payment leaves them as they were.
     public static bool CanPaySkillCost(Player player, ushort skillId)
     {
-        var own = SupportedSkill(player, skillId).Stats;
-        return SkillCostLocked(player, skillId, own, out _, out _, out _, out _, out _, out _);
+        var gem = SupportedSkill(player, skillId);
+        return SkillCostLocked(player, skillId, gem.Stats, out _, out _, out _, out _, out _, out _)
+            && (!PlacedKind(gem).Mine || CanReserveMineThrow(player, skillId, gem));
     }
 
     // A gem skill's mana cost at the gem's level (its mana_cost stat), paid when the cast starts, plus Petrified
