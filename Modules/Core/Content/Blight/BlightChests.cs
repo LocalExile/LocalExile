@@ -386,9 +386,10 @@ public static class BlightChests
             foreach (var member in membersOf(player)) member.RemoveBlocker(oldId);
             var targetInstance = player.Instance;
             var targetArea = player.Area;
-            if (info?.Components.Contains("Animated") == true)
+            // The three fungal chest rigs have idle_01 at 0 and open at 1. The salvaged tower has no open clip.
+            if (info?.Components.Contains("Animated") == true && !chest.IsSalvagedTower)
             {
-                await shared(player, member => SendWorldRecord(member, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1f),
+                await shared(player, member => SendWorldRecord(member, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 1, 1f),
                     $"0x01b2 Blight chest 0x{oldId:x} open clip"));
                 await AreaDelay(player, 0.25);
                 if (!CurrentGameWork || player.Closed || player.LeavingArea

@@ -981,7 +981,8 @@ public sealed class MapOreEncounter
 
         var targetInstance = player.Instance;
         var targetArea = player.Area;
-        await Shared(player, member => SendWorldRecord(member, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1f),
+        uint openClip = variant == 0 ? 2u : 1u;
+        await Shared(player, member => SendWorldRecord(member, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, openClip, 1f),
             $"0x01b2 Lost Shipment chest 0x{oldId:x} open clip"));
         await AreaDelay(player, 0.25);
         if (!CurrentGameWork || player.Closed || player.LeavingArea
