@@ -77,26 +77,30 @@ sealed partial class ItemEffectRules
     sealed class RecoveryPool
     {
         internal readonly List<uint> Flat = [], PerLevel = [], Percent = [];
-        (uint Flat, uint PerLevel)? singleAmounts;
-        uint[] percentages = [];
+        (uint Flat, uint PerLevel, uint Percent)? primary;
+        uint? secondPercent;
 
         internal void Compile()
         {
-            // A shipped pool has one flat stat and one per-level stat. Read that pair directly on every stat rebuild.
-            if (Flat is [var flat] && PerLevel is [var perLevel]) singleAmounts = (flat, perLevel);
-            percentages = [.. Percent];
+            // The shipped pools have one flat stat, one per-level stat, and one or two percentages.
+            if (Flat is [var flat] && PerLevel is [var perLevel] && Percent.Count is 1 or 2)
+            {
+                primary = (flat, perLevel, Percent[0]);
+                if (Percent.Count == 2) secondPercent = Percent[1];
+            }
         }
 
-        internal long FlatAtLevel(Func<uint, int> get, int level) => singleAmounts is { } keys
-            ? get(keys.Flat) + (long)level * get(keys.PerLevel)
-            : ActorScale.Saturate(Sum(Flat, get)) + level * Sum(PerLevel, get);
-
-        internal int PercentOfMaximum(Func<uint, int> get) => percentages switch
+        internal (long Flat, int Percent) AtLevel(Func<uint, int> get, int level, bool recoverPercent)
         {
-            [var first] => get(first),
-            [var first, var second] => get(first) + get(second),
-            _ => (int)Sum(Percent, get),
-        };
+            if (primary is not { } keys)
+                return (ActorScale.Saturate(Sum(Flat, get)) + level * Sum(PerLevel, get),
+                    recoverPercent ? (int)Sum(Percent, get) : 0);
+            long flat = get(keys.Flat) + (long)level * get(keys.PerLevel);
+            if (!recoverPercent) return (flat, 0);
+            int percent = get(keys.Percent);
+            if (secondPercent is uint second) percent += get(second);
+            return (flat, percent);
+        }
 
         static long Sum(List<uint> keys, Func<uint, int> get)
         {
@@ -108,10 +112,13 @@ sealed partial class ItemEffectRules
 
     // Cache signed amounts at stat build. The kill handler reads the current maximum and rounds once.
     internal (int Life, int LifePct, int Mana, int ManaPct, int EnergyShield, int EnergyShieldPct)
-        RecoveryOnKill(Func<uint, int> get, int level, bool life, bool shield) => (
-        ActorScale.Saturate(lifeOnKill.FlatAtLevel(get, level)), life ? lifeOnKill.PercentOfMaximum(get) : 0,
-        (int)manaOnKill.FlatAtLevel(get, level), manaOnKill.PercentOfMaximum(get),
-        shield ? (int)shieldOnKill.FlatAtLevel(get, level) : 0, shield ? shieldOnKill.PercentOfMaximum(get) : 0);
+        RecoveryOnKill(Func<uint, int> get, int level, bool life, bool shield)
+    {
+        var (flatLife, lifePct) = lifeOnKill.AtLevel(get, level, life);
+        var (flatMana, manaPct) = manaOnKill.AtLevel(get, level, true);
+        var (flatShield, shieldPct) = shield ? shieldOnKill.AtLevel(get, level, true) : default;
+        return (ActorScale.Saturate(flatLife), lifePct, (int)flatMana, manaPct, (int)flatShield, shieldPct);
+    }
 
     internal IReadOnlyList<(int Chance, double Seconds)> OnslaughtRolls(Func<uint, int> get)
     {
