@@ -294,8 +294,31 @@ public static class InstanceStash
 
     public const ushort MoveToAffinityTabId = 0xe1, SetAffinitiesId = 0xd3,
         AffinityMoveResultId = 0xd5, PersonalStashTabId = 0xd6;
-    /// <summary>Sentinel tab index in S→C 0x00d5 indicating a league locker rather than a stash tab.</summary>
+    /// <summary>Sentinel tab index in C→S/S→C 0x00d3, C→S 0x00e1, and S→C 0x00d5 indicating a league locker rather than a stash tab.</summary>
     public const ushort LockerTabIndex = 0xffff;
+
+    /// <summary>League locker affinity ids (3.29.3d <c>0x142174850</c> jump table <c>0x16..0x1c</c> and <c>0x0021</c> flag bits).</summary>
+    public const byte HeistLockerAffinity = 22,
+        ExpeditionLockerAffinity = 23,
+        SentinelLockerAffinity = 24,
+        RelicLockerAffinity = 25,
+        NecropolisLockerAffinity = 26,
+        BrequelLockerAffinity = 27,
+        DeepwaterLockerAffinity = 28;
+
+    /// <summary>Whether <paramref name="affinity"/> is one of the 7 native league locker affinities (22..28).</summary>
+    public static bool IsLockerAffinity(byte affinity) =>
+        affinity is >= HeistLockerAffinity and <= DeepwaterLockerAffinity;
+
+    /// <summary>Bitmask covering all 7 native league locker affinities (bits 22..28).</summary>
+    public const uint AllLockerAffinitiesMask =
+        (1u << HeistLockerAffinity)
+        | (1u << ExpeditionLockerAffinity)
+        | (1u << SentinelLockerAffinity)
+        | (1u << RelicLockerAffinity)
+        | (1u << NecropolisLockerAffinity)
+        | (1u << BrequelLockerAffinity)
+        | (1u << DeepwaterLockerAffinity);
 
     /// <summary>
     /// S→C 0x00d5 (class 0x1435e6fe0, read 0x1421aab70; dispatcher case 0x40 at 0x14215483e..0x142154cec → HUD

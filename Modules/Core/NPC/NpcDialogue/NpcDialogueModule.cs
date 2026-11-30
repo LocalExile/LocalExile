@@ -61,7 +61,40 @@ public sealed class NpcDialogueModule : IModule
             case "IdentifyItems":
                 await world.NpcIdentifyItems();
                 return true;
+            // Universal "Invite to Hideout" across all invitable town, league, and wild NPCs (Tujen, Gwennen, Rog, Dannig,
+            // Kirac, Einhar, Niko, Alva, Jun, Cassia, Lilly, Helena, Tane, Arimor, Ailith, etc.).
+            case "InviteToHideout":
+            {
+                SpawnedNpc? npc;
+                lock (talk.Player.Npcs) npc = talk.Player.Npcs.GetValueOrDefault(talk.Player.TalkingTo);
+                string npcId = npc?.Npc.Id ?? "";
+                string npcName = npc?.Npc.Name is { Length: > 0 } n ? n : talk.Npc;
+                var target = NpcCatalog.HideoutInviteTarget(npcId);
+                string hideoutId = target?.HideoutNpcId ?? npcId;
+                if (!string.IsNullOrEmpty(hideoutId))
+                    PersonalStashOf(talk.Player).InviteHideoutNpc(hideoutId);
+                if (target?.LeagueFlag is int flag && !talk.Player.Character.LeagueQuestFlags.Contains(flag))
+                    await global::Game.SetLeagueQuestFlags(talk.Player, [flag]);
+                await talk.ModPlayer.Send(InstanceChat.ChatLine($"{npcName} has been invited to your Hideout."),
+                    $"0x0017 {npcName} invited to hideout");
+                if (talk.HasText)
+                    await world.NpcSay(talk.Npc, talk.Option, talk.Index, talk.Row);
+                else
+                    await world.NpcClose($"0x0084 {npcName} invite to hideout complete");
+                return true;
+            }
+            case "ViewNecropolisCorpses":
+                await world.NpcClose("0x0084 close NPC dialogue for Necropolis Locker");
+                await talk.ModPlayer.Send(InstanceWaypoints.OpenUi(InstanceWaypoints.NecropolisLockerUi),
+                    "0x007b open Necropolis Locker (0x51)");
+                return true;
             default:
+                // Any other dialogue option that carries text/audio still opens and speaks its lines cleanly.
+                if (talk.HasText)
+                {
+                    await world.NpcSay(talk.Npc, talk.Option, talk.Index, talk.Row);
+                    return true;
+                }
                 return false;
         }
     });

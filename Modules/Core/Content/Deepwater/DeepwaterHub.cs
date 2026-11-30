@@ -76,6 +76,7 @@ public sealed partial class DeepwaterModule
         GameEvents.InventoryPlace.Add(id, (player, place) => Task.FromResult(
             DeepwaterLocker.RefusedPlace(module, player, place)
             || DeepwaterCursedDucats.RefusedPlace(module, player, place)));
+        GameEvents.LockerAffinityStore.Add(id, DeepwaterLocker.StoreFromAffinityAsync);
         // Refuse 0x0028 pickups from server-managed Deepwater grids (ActiveRow 109, ChartedRow 104, OutputRow 106).
         GameEvents.InventoryPick.Add(id, (player, pick) => Task.FromResult(
             PlayerInventories.Row(pick.InventoryId) is DeepwaterLocker.ActiveRow or DeepwaterLocker.ChartedRow or DeepwaterCrafting.OutputRow));
