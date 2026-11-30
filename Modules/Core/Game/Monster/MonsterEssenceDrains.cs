@@ -12,6 +12,7 @@ static partial class Game
         Stat.SupportRapidDecayDamageOverTimePlusPctFinal, Stat.SupportEfficacySpellDamagePlusPctFinal,
         Stat.SupportEfficacyDamageOverTimePlusPctFinal, Stat.SupportPhysChaosProjectileChaosDamageOverTimePlusPctFinal,
         Stat.CrueltyDamageOverTimePlusPctFinal, Stat.SupportDivineCryDamagePlusPctFinal,
+        Stat.SupportCrabTotemDamagePlusPctFinal,
     ];
 
     /// <summary>Essence Drain (GrantedEffects <c>EssenceDrain</c>) and its transfigured versions: the debuff one projectile

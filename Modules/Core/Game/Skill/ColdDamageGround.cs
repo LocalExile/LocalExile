@@ -23,6 +23,7 @@ public static partial class Game
         Stat.SupportBonechillColdDamagePlusPctFinal,
         Stat.CrueltyDamageOverTimePlusPctFinal, Stat.SupportTrapAndMineDamagePlusPctFinal,
         Stat.SupportTrapDamagePlusPctFinal, Stat.SupportRemoteMine2DamagePlusPctFinal, Stat.SupportDivineCryDamagePlusPctFinal,
+        Stat.SupportCrabTotemDamagePlusPctFinal,
     ];
 
     static bool ChillingAreaIncreasesColdTaken(IReadOnlyDictionary<uint, int> stats) =>

@@ -271,7 +271,8 @@ public sealed class SupportHitDamageTests
             (Stat.SupportTrapAndMineDamagePlusPctFinal, 30), (Stat.SupportClustertrapDamagePlusPctFinal, -61),
             (Stat.SupportMultithrowDamagePlusPctFinal, -58), (Stat.SupportGemMineDamagePlusPctFinal, -60),
             (Stat.SupportRemoteMine2DamagePlusPctFinal, -60), (Stat.SupportLocusMineDamagePlusPctFinal, -30),
-            (Stat.SupportAdditionalTotemDamagePlusPctFinal, -40), (Stat.SupportFocusedBallistaTotemDamagePlusPctFinal, 9) })
+            (Stat.SupportAdditionalTotemDamagePlusPctFinal, -40), (Stat.SupportFocusedBallistaTotemDamagePlusPctFinal, 9),
+            (Stat.SupportCrabTotemDamagePlusPctFinal, -50) })
         {
             var (general, typed) = GemSupportDamage.Multipliers(DamageTypeHistory.Fire, [(stat, value)], new HashSet<int> { 1 });
             Assert.Equal(1 + value / 100.0, general, 9);

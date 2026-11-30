@@ -57,7 +57,7 @@ public static partial class Game
         {
             increased += Get(Stat.TotemDamagePlusPct);
             more *= More(Stat.SupportTotemDamagePlusPctFinal) * More(Stat.SupportAdditionalTotemDamagePlusPctFinal)
-                * More(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal);
+                * More(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal) * More(Stat.SupportCrabTotemDamagePlusPctFinal);
         }
         if (contact.Actor is DecayActor.Trap or DecayActor.Mine)
         {
