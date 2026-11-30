@@ -116,7 +116,7 @@ public static partial class Game
         var source = PlayerSkillSourcesAt(name, equipment, inactive, LeagueFor(player), granted, worn)
             .FirstOrDefault(s => s.Id == skillId);
         if (source is null) return new(-1, 1, 0, [], new Dictionary<uint, int>());
-        if (source.PassiveGrant is { } passive) return GrantedSupportedSkill(player, passive);
+        if (source.PassiveGrant is { } passive) return GrantedSupportedSkill(player, passive, source.Id, equipment, inactive);
         if (source.WornGrant is { } itemGrant)
             return WornSupportedSkill(player, itemGrant, equipment, requirements);
         var places = GemRequirementSnapshot.PlacesIn(equipment);
@@ -154,6 +154,8 @@ public static partial class Game
             }
         candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
         candidates.AddRange(OffhandSupportsForMainHand(player, skillId, selected.Place.ItemId, equipment, places, requirements));
+        if (PearlSlotOf(selected.Place.Row) is int pearlSlot)
+            candidates.AddRange(PearlSupports(player, skillId, pearlSlot, equipment, requirements?.Inactive ?? inactive));
         var supports = ResolveEquippedSupports(player, selected.Effect, ItemsFor(player).GemLevel(selected.Place.Gem),
             candidates, equipment, requirements?.Inactive ?? inactive, sourceIsGem: true);
         int Value(uint k) => supports.Sum(s => s.Stats.Where(v => v.Key == k).Sum(v => v.Value));
@@ -404,11 +406,71 @@ public static partial class Game
         return result;
     }
 
+    // Pearl of Tsoatha (UniquePearlSupportOne/Two): each mod rolls a slot (1 Helmet, 2 Gloves, 3 Boots, 4 skills granted
+    // by the Passive Tree, per the client's stat description), an IndexableNonActiveSupportGems Index and a level. Every
+    // worn, active Pearl supports the skills of its rolled slot; duplicate supports resolve as usual. Candidates use
+    // sockets from PearlSocketBase so they never collide with gem or off-hand sockets.
+    public const int PearlSocketBase = 200, PearlPassiveTree = 4;
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, ushort), string> PearlSupportLog = new();
+    static readonly (uint Slot, uint Index, uint Level)[] PearlRolls =
+    [
+        (Stat.LocalPearlRandomSupportGem1SlotIndex, Stat.LocalPearlRandomSupportGem1Index, Stat.LocalPearlRandomSupportGem1Level),
+        (Stat.LocalPearlRandomSupportGem2SlotIndex, Stat.LocalPearlRandomSupportGem2Index, Stat.LocalPearlRandomSupportGem2Level),
+    ];
+
+    static int? PearlSlotOf(byte row) => row switch
+    {
+        PlayerInventories.Helmet => 1,
+        PlayerInventories.Gloves => 2,
+        PlayerInventories.Boots => 3,
+        _ => null,
+    };
+
+    static IReadOnlyList<GemSupports.Candidate> PearlSupports(Player player, ushort skillId, int slot,
+        IReadOnlyList<(byte Row, InventoryItem Item)> equipment, IReadOnlySet<uint>? inactive)
+    {
+        List<GemSupports.Candidate>? result = null;
+        var mods = ItemsFor(player).Mods;
+        foreach (var (row, worn) in equipment)
+        {
+            if (row is not (PlayerInventories.Ring1 or PlayerInventories.Ring2) || inactive?.Contains(worn.Id) == true)
+                continue;
+            for (int n = 0; n < PearlRolls.Length; n++)
+            {
+                var (slotKey, indexKey, levelKey) = PearlRolls[n];
+                if (ItemModStats.LocalValue(worn.Item, mods, slotKey) != slot) continue;
+                int level = ItemModStats.LocalValue(worn.Item, mods, levelKey);
+                if (level <= 0) continue;
+                var effects = Supports.NonActiveSupportEffects(ItemModStats.LocalValue(worn.Item, mods, indexKey));
+                if (effects.Count == 0) continue;
+                int socket = PearlSocketBase + (row == PlayerInventories.Ring2 ? 2 : 0) + n + 1;
+                result ??= [];
+                for (int i = 0; i < effects.Count; i++)
+                    result.Add(new(effects[i], level, 0, socket));
+            }
+        }
+        var key = (CharacterName(player), skillId);
+        if (result is null)
+        {
+            if (PearlSupportLog.TryRemove(key, out _))
+                Console.WriteLine($"[gateway] {key.Item1}: Pearl of Tsoatha slot {slot} supports skill {skillId}: none");
+            return [];
+        }
+        string summary = string.Join(", ", result.Select(c => $"{Supports.Of(c.Effect)?.Id} L{c.Level}"));
+        if (PearlSupportLog.TryGetValue(key, out var last) is false || last != summary)
+        {
+            PearlSupportLog[key] = summary;
+            Console.WriteLine($"[gateway] {key.Item1}: Pearl of Tsoatha slot {slot} supports skill {skillId}: {summary}");
+        }
+        return result;
+    }
+
     internal static PlayerSkillSource? SupportCompanionSourceLocked(Player player, SupportedGem parent,
         GemSupports.Applied support, string effectId, string hungryLoopSupport)
     {
         uint host = parent.WornGrant?.Host ?? parent.Host;
         int socket = support.Gem.Socket;
+        if (socket >= PearlSocketBase) return null;
         if (socket >= OffhandSocketBase)
         {
             var offhand = ItemsOf(player).EquipmentSnapshot().FirstOrDefault(item => item.Row == PlayerInventories.Offhand1).Item;
