@@ -469,6 +469,8 @@ public sealed class LoginServerSession(AccountService accounts)
             || !SupportsManualProgressMigration(source, parent))
             return [new U16Message(MigrateResultId, ResultLeagueDoesNotExist)];
         var r = accounts.MigrateCharacterLeague(Session.AccountId, c.Id, parent.Name);
+        if (r.Error == AuthError.MigrationUnavailable)
+            return [new U16Message(MigrateResultId, ResultActionTemporarilyDisabled)];
         if (!r.Ok) return [new U16Message(MigrateResultId, ResultCharacterDoesNotExist)];
         CharacterMigrated?.Invoke(c.Name, source.Name, parent.Name);
         return [CharacterList(), new U16Message(MigrateResultId, ResultOk)];

@@ -3,7 +3,7 @@ using System.Text;
 
 namespace GameServer.Core.Accounts;
 
-public enum AuthError { None, NameTaken, InvalidName, WeakPassword, BadCredentials, CharacterNameTaken, InvalidCharacterName, LimitReached, NotFound, SessionInvalid, InvalidClass, InvalidLevel }
+public enum AuthError { None, NameTaken, InvalidName, WeakPassword, BadCredentials, CharacterNameTaken, InvalidCharacterName, LimitReached, NotFound, SessionInvalid, InvalidClass, InvalidLevel, MigrationUnavailable }
 
 public readonly record struct Result<T>(T? Value, AuthError Error)
 {
@@ -256,9 +256,11 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
             var c = store.GetCharacter(characterId);
             if (c is null || c.AccountId != accountId || c.HardcoreDeath?.PermanentlyDead == true)
                 return Result<Character>.Fail(AuthError.NotFound);
-            var migrated = c with { League = targetLeague };
-            store.UpdateCharacter(migrated);
-            return Result<Character>.Success(migrated);
+            store.UpdateCharacter(c with { League = targetLeague });
+            if (store.GetCharacter(characterId) is not { } migrated) return Result<Character>.Fail(AuthError.NotFound);
+            return migrated.League == targetLeague
+                ? Result<Character>.Success(migrated)
+                : Result<Character>.Fail(AuthError.MigrationUnavailable);
         }
     }
 
