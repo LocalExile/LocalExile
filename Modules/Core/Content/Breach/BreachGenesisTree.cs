@@ -503,13 +503,16 @@ public static partial class BreachGenesisTree
         var stats = CollectSubTreeStats(state, fruit.SubTree);
         var rewards = await RollRewardsAsync(player, fruit.SubTree, Math.Clamp(level, 1, 86), stats, rng);
 
-        MutateState(player, s => { s.TotalHarvested++; return true; }, out _);
+        int harvested = 0;
+        MutateState(player, s => { harvested = ++s.TotalHarvested; return true; }, out _);
 
-        await DeliverRewardsAsync(player, rewards, dropAtTree: PlayerOf(player).AreaId == BreachHub.HubAreaId);
+        bool inMonastery = PlayerOf(player).AreaId == BreachHub.HubAreaId;
+        await DeliverRewardsAsync(player, rewards, dropAtTree: inMonastery);
+        if (inMonastery)
+            await BreachHub.NotifyFruitGrownAsync(player, harvested);
 
         if (!player.Character.LeagueQuestFlags.Contains(BreachHub.LqfFirstFruitGrown))
             await SetLeagueQuestFlags(player, [BreachHub.LqfFirstFruitGrown]);
-
         return (null, rewards);
     }
 

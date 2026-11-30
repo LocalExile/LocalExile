@@ -161,6 +161,7 @@ public static class BreachTables
         int TriggerableBlockageIndex,
         int InteractionActionIndex,
         int ChestIndex,
+        bool HasFunctions,
         bool Blocking,
         int Size);
 
@@ -306,6 +307,7 @@ public static class BreachTables
                 comps.IndexOf("TriggerableBlockage"),
                 comps.IndexOf("InteractionAction"),
                 comps.IndexOf("Chest"),
+                comps.Contains("Functions"),
                 info.Blocking,
                 info.Size);
         }
@@ -399,6 +401,45 @@ public static class BreachTables
             foreach (var m in Members(runner)) m.RemoveBlocker(id);
     }
 
+    public static async Task SetObjectTransition(Player runner, uint id, string type, byte state)
+    {
+        if (id == 0 || Spec(type) is not { TransitionableIndex: >= 0 } spec) return;
+        var bytes = InstanceEntities.TransitionableUpdate(id, (byte)spec.TransitionableIndex, state);
+        string log = $"0x02bc {type.Split('/')[^1]} 0x{id:x} Transitionable={state}";
+        await global::Game.SendToAreaMembers(Members(runner), member => SendWorldRecord(member, id, bytes, log));
+    }
+
+    public static async Task CallObjectFunction(Player runner, uint id, string type, string function, params FunctionArg[] args)
+    {
+        if (id == 0 || Spec(type) is not { HasFunctions: true }) return;
+        var bytes = InstanceEntities.CallFunction(id, function, args);
+        string log = $"0x0285 {type.Split('/')[^1]} 0x{id:x} {function}";
+        await global::Game.SendToAreaMembers(Members(runner), member => SendWorldRecord(member, id, bytes, log));
+    }
+
+    public static async Task CallMonsterFunction(Player runner, uint id, string function, params FunctionArg[] args)
+    {
+        if (id == 0 || !runner.Area.Monsters.TryGetValue(id, out var monster) || monster.Variety is not { } variety) return;
+        if (!variety.ComponentsOrBase.Contains("Functions")) return;
+        var bytes = InstanceEntities.CallFunction(id, function, args);
+        string log = $"0x0285 {variety.Id.Split('/')[^1]} 0x{id:x} {function}";
+        var live = Members(runner).Where(member => member.Area.Monsters.TryGetValue(id, out var m) && !m.Asleep);
+        await global::Game.SendToAreaMembers(live, member => SendWorldRecord(member, id, bytes, log));
+    }
+
+    public static async Task CallNpcFunction(Player player, uint npcId, string function, params FunctionArg[] args)
+    {
+        if (npcId == 0 || player.Closed || player.LeavingArea) return;
+        var previous = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            await SendWorldRecord(player, npcId, InstanceEntities.CallFunction(npcId, function, args),
+                $"0x0285 npc 0x{npcId:x} {function}");
+        }
+        finally { Program.ViewOf.Value = previous; }
+    }
+
     public static async Task SetMonsterStates(Player runner, uint id, params (string Name, int Value)[] changes)
     {
         if (!runner.Area.Monsters.TryGetValue(id, out var monster) || monster.States is not { } current || monster.Variety is not { } variety) return;
@@ -409,11 +450,9 @@ public static class BreachTables
             runner.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = states } };
         int comp = variety.ComponentsOrBase.ToList().IndexOf("StateMachine");
         if (comp < 0) return;
-        foreach (var member in Members(runner))
-        {
-            if (!member.Area.Monsters.TryGetValue(id, out var m) || m.Asleep) continue;
-            await SendWorldRecord(member, id, InstanceEntities.StateMachineUpdate(id, (byte)comp, states), null);
-        }
+        var update = InstanceEntities.StateMachineUpdate(id, (byte)comp, states);
+        var live = Members(runner).Where(member => member.Area.Monsters.TryGetValue(id, out var m) && !m.Asleep);
+        await global::Game.SendToAreaMembers(live, member => SendWorldRecord(member, id, update, null));
     }
 
     /// <summary>Drops loot from a Breach Clasped Hand / Grasping Coffer (<c>BrequelChestBase</c>).</summary>
