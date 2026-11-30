@@ -1058,7 +1058,7 @@ public static partial class Game
         bool frostWall = IsFrostWall(effect);
         bool flameWall = effect == FlameWallEffect;
         bool arc = ArcProxyEffect(effect);
-        bool storm = IsStormCall(effect) || IsFirestorm(player, placed.Effect);
+        bool storm = IsStormCall(effect) || IsFallingStorm(player, placed.Effect);
         bool brand = TriggerBrandSpell(player, placed.Effect);
         bool frostBomb = FrostBombEffect(effect);
         bool stormOrb = OrbOfStormsEffect(effect);
@@ -1263,7 +1263,7 @@ public static partial class Game
                 else
                 {
                     var sacrifice = new SacrificeUse(player, placed.Skill, payload.Effect, payload.Gem, triggered: true);
-                    session.ScheduleFirestorm(payload, placed.At, 0, Current, sacrifice, critical: null, placedHit: placedHit,
+                    session.ScheduleFallingStorm(payload, placed.At, 0, Current, sacrifice, critical: null, placedHit: placedHit,
                         placedArea: inventionArea == 0 ? null : placed.Own);
                 }
             }
@@ -1572,7 +1572,7 @@ public static partial class Game
             groundMore *= Math.Max(0, 1 + GolemStat(placed.Own, Stat.UniqueRingSupportEffectDamagePlusPctFinal) / 100d);
             double dps = Get(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
                 * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d) * groundMore * skitterMore * damageMore
-                * DamageStats.EssenceSkillDotMore(DamageType.Fire, Get);
+                * DamageStats.SkillDotMore(DamageType.Fire, Get);
             var damage = new SkillDamageContext(SkillHitKind.Spell, placed.Offense?.Caster ?? TotemCasterStats(playerStats))
                 .OverTime(new(DamageType.Fire, dps, 1));
             int baseDuration = Get(Stat.BaseSkillEffectDuration);

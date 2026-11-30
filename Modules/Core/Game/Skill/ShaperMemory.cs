@@ -184,7 +184,7 @@ public static partial class Game
                 double amount = GolemStat(own, term) / 600d * Math.Max(0, 1 + (Get(Stat.DamagePlusPct) + DamageStats.SpellIncrease(Get)
                     + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ElementalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)) / 100d)
                     * Math.Max(0, 1 + Get(Stat.DotMultiplierPlus) / 100d) * more
-                    * DamageStats.EssenceSkillDotMore(type, Get);
+                    * DamageStats.SkillDotMore(type, Get);
                 packet = packet.Add(type, new(amount, amount));
             }
             for (long at = finish + step; at <= until; at += step)

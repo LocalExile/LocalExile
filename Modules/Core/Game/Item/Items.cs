@@ -221,8 +221,9 @@ public static partial class Game
     {
         var items = ItemsOf(player);
         var sourcesBefore = CaptureGemSourceRowsLocked(player);
-        var changed = items.ChangeSocketedGems((itemId, gem) =>
-            GemLevelUpReady(player, gem) ? NextGemLevel(player, gem, out _) : null);
+        var changed = items.ChangeSocketedGems((_, _, socket) =>
+            GemLevelUpReady(player, socket.Gem!) ? NextGemLevel(player, socket.Gem!, out _) : null,
+            (before, after) => ConsumeLeveledSupports(player, before, after));
         if (changed.Count != 0) ReconcileLeveledGemSourcesLocked(player, sourcesBefore);
         return changed;
     }
@@ -246,9 +247,9 @@ public static partial class Game
             next = PlayerInventories.PreserveGemIdentity(gem, upgraded);
             after = items.Change(row, s.ItemId, it =>
             {
-                var sockets = it.Sockets.ToList();
+                var sockets = it.Sockets.ToArray();
                 sockets[(int)s.Socket] = sockets[(int)s.Socket] with { Gem = next };
-                return it with { Sockets = sockets };
+                return ConsumeLeveledSupports(player, it, it with { Sockets = sockets });
             });
             if (after is not null) ReconcileLeveledGemSourcesLocked(player, sourcesBefore);
         }
@@ -271,6 +272,40 @@ public static partial class Game
         RecomputePoolsAndSpeed(player);
         ReconcileBeastCompanionsLocked(player);
         ReconcileEquipmentSourceLifetimesLocked(player, sourcesBefore);
+    }
+
+    static Item ConsumeLeveledSupports(Player player, Item before, Item after)
+    {
+        if (before.Rarity != ItemRarity.Unique) return after;
+        var catalog = ItemsFor(player);
+        // The ring grants capacity and each consumed-support modifier subtracts one from it.
+        int remaining = ItemModStats.LocalValue(before, catalog.Mods, Stat.LocalUniqueHungryLoopNumberOfGemsToConsume);
+        ItemSocket[]? sockets = null;
+        for (int i = 0; remaining > 0 && i < after.Sockets.Count; i++)
+        {
+            if (before.Sockets[i].Gem is not { Corrupted: false } original || after.Sockets[i].Gem is not { } upgraded
+                || ReferenceEquals(original, upgraded) || HungryLoopSupport(catalog, after, original, upgraded) is not { } consumed)
+                continue;
+            sockets ??= after.Sockets.ToArray();
+            sockets[i] = sockets[i] with { Gem = null };
+            after = after with { Mods = [.. after.Mods, new(ModSection.Explicit, consumed.Hash, consumed.MaxValues())] };
+            remaining--;
+        }
+        return sockets is null ? after : after with { Sockets = sockets };
+    }
+
+    static ModCatalog.Mod? HungryLoopSupport(ItemCatalog catalog, Item host, Item original, Item upgraded)
+    {
+        if (catalog.ByHash(upgraded.TypeHash) is not { } gem
+            || catalog.Gem(gem) is not { IsSupport: true } type
+            || upgraded.GemExperience != type.ExperienceFor(type.MaxLevel)
+            || original.GemExperience != upgraded.GemExperience - 1
+            || type.Variant(upgraded.GemVariant).ConsumedModRow is not int row
+            || catalog.Mods.Row(row) is not { } mod
+            || !mod.Stats.Any(stat => stat.Id == Stat.LocalUniqueHungryLoopHasConsumedGem)
+            || host.Mods.Any(existing => existing.Hash == mod.Hash))
+            return null;
+        return mod;
     }
 
     // C→S 0x32 (2 bytes, id only): the gem level-up panel's "Click to level up ALL". Only this message levels the batch

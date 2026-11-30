@@ -52,7 +52,7 @@ public static partial class Game
         double more = ColdGroundMore.Aggregate(1d, (value, stat) => value * Math.Max(0, 1 + own(stat) / 100d));
         double multiplier = Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.ColdDotMultiplierPlus)) / 100d);
         return Math.Max(0, own(Stat.BaseColdDamageToDealPerMinute) / 60d) * Math.Max(0, 1 + increased / 100) * more * multiplier
-            * DamageStats.EssenceSkillDotMore(DamageType.Cold, get);
+            * DamageStats.SkillDotMore(DamageType.Cold, get);
     }
 
     public sealed partial class ProjectileSession
