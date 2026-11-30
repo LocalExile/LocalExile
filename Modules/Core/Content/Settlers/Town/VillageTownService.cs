@@ -127,9 +127,12 @@ public static class VillageTownService
 
     /// <summary>Persists <paramref name="state"/> atomically to SQLite. Caller must hold <see cref="VillageTownState.Gate"/>.</summary>
     public static void SaveLocked(VillageTownState state, SaveDatabase? db = null)
+        => SaveLocked(state, db ?? Saves.Db, changesOnly: false);
+
+    internal static void SaveLocked(VillageTownState state, SaveDatabase db, bool changesOnly)
     {
         var snap = state.ToStoreSnapshot();
-        if (db is null) VillageStore.Save(snap);
+        if (changesOnly) VillageStore.SaveChanges(db, snap);
         else VillageStore.Save(db, snap);
         state.Dirty = false;
         state.LastSavedUtc = ClockUtcSeconds();

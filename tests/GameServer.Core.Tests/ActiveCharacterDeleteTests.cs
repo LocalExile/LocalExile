@@ -12,8 +12,23 @@ public sealed class ActiveCharacterDeleteTests
     static AccountLogin LoginRequest(string name, string password) =>
         new(2, name, new byte[32], AccountService.ClientPasswordDigest(password), new byte[32], false, false, 0x40, 0);
 
-    [Fact]
-    public async Task Delete_character_is_refused_while_active_across_sessions_and_allowed_after_leave()
+    public enum SessionEnd { Leave, LogoutAfterTransfer, LoginClosed, TicketExpired, GatewayRestartAfterRetry }
+
+    private sealed class TicketClock : TimeProvider
+    {
+        private long _ticks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => _ticks;
+        public void Advance(TimeSpan elapsed) => _ticks += elapsed.Ticks;
+    }
+
+    [Theory]
+    [InlineData(SessionEnd.Leave)]
+    [InlineData(SessionEnd.LogoutAfterTransfer)]
+    [InlineData(SessionEnd.LoginClosed)]
+    [InlineData(SessionEnd.TicketExpired)]
+    [InlineData(SessionEnd.GatewayRestartAfterRetry)]
+    public async Task Delete_character_is_refused_across_sessions_until_its_active_ticket_is_released(SessionEnd end)
     {
         string folder = Path.Combine(Path.GetTempPath(), $"active-delete-{Guid.NewGuid():N}");
         using var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -30,7 +45,8 @@ public sealed class ActiveCharacterDeleteTests
             accounts.CreateCharacter(account.Id, "ActiveHero", CharacterClass.Witch, "Standard");
             accounts.CreateCharacter(account.Id, "IdleAlt", CharacterClass.Ranger, "Standard");
 
-            var directory = new InstanceDirectory(new InstanceRegistry(), accounts);
+            var clock = new TicketClock();
+            var directory = new InstanceDirectory(new InstanceRegistry(), accounts, clock: clock);
             InstanceDirectory.LoginLink? link1 = null;
             var session1 = new LoginServerSession(accounts)
             {
@@ -63,17 +79,38 @@ public sealed class ActiveCharacterDeleteTests
                 (otherSessionRefused.MessageId, otherSessionRefused.Value));
             Assert.NotNull(accounts.FindCharacter("ActiveHero"));
 
-            // Nearest legitimate behavior: deleting an inactive character succeeds; after ActiveHero leaves the instance,
-            // deleting ActiveHero from the same login session also succeeds.
+            // The other character is available to delete throughout the active session.
             var idleDeleted = session2.Handle(new WStringU8Message(LoginServerSession.DeleteCharacterId, "IdleAlt", 0));
             Assert.Equal(2, idleDeleted.Count);
             Assert.Equal(new U16Message(LoginServerSession.DeleteCharacterResultId, LoginServerSession.ResultOk), idleDeleted[1]);
             Assert.Null(accounts.FindCharacter("IdleAlt"));
 
-            Assert.True(directory.Handle(new() { Op = "leave", Ticket = assigned.U32_38 }).Ok);
+            uint ticket = assigned.U32_38;
+            switch (end)
+            {
+                case SessionEnd.Leave:
+                    Assert.True(directory.Handle(new() { Op = "leave", Ticket = ticket }).Ok);
+                    break;
+                case SessionEnd.LogoutAfterTransfer:
+                    clock.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
+                    TransferAndLogOut(directory, ticket);
+                    break;
+                case SessionEnd.LoginClosed:
+                    directory.Forget(link1);
+                    break;
+                case SessionEnd.TicketExpired:
+                    clock.Advance(TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(1));
+                    Assert.False(directory.Handle(new() { Op = "resolve", Ticket = ticket }).Ok);
+                    break;
+                case SessionEnd.GatewayRestartAfterRetry:
+                    RetryAndRestart(directory, clock, session1, ticket);
+                    break;
+            }
             Assert.False(directory.IsCharacterActive("ActiveHero"));
+            Assert.False(directory.Handle(new() { Op = "resolve", Ticket = ticket }).Ok);
 
-            var afterLeave = session1.Handle(new WStringU8Message(LoginServerSession.DeleteCharacterId, "ActiveHero", 0));
+            var openSession = end is SessionEnd.LoginClosed or SessionEnd.LogoutAfterTransfer ? session2 : session1;
+            var afterLeave = openSession.Handle(new WStringU8Message(LoginServerSession.DeleteCharacterId, "ActiveHero", 0));
             Assert.Equal(2, afterLeave.Count);
             Assert.Equal(new U16Message(LoginServerSession.DeleteCharacterResultId, LoginServerSession.ResultOk), afterLeave[1]);
             Assert.Null(accounts.FindCharacter("ActiveHero"));
@@ -83,5 +120,50 @@ public sealed class ActiveCharacterDeleteTests
             db.Dispose();
             if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
         }
+    }
+
+    private static void TransferAndLogOut(InstanceDirectory directory, uint ticket)
+    {
+        Assert.True(directory.Handle(new() { Op = "resolve", Ticket = ticket }).Ok);
+        Assert.False(directory.Handle(new() { Op = "resolve", Ticket = ticket }).Ok);
+        var next = directory.Handle(new() { Op = "transfer", Ticket = ticket, Area = 0x2222 });
+        Assert.True(next.Ok);
+        Assert.NotEqual(ticket, next.Ticket);
+        Assert.True(directory.Handle(new() { Op = "resolve", Ticket = next.Ticket }).Ok);
+        Assert.False(directory.Handle(new() { Op = "resolve", Ticket = next.Ticket }).Ok);
+        Assert.True(directory.Handle(new() { Op = "leave", Ticket = ticket }).Ok);
+        Assert.True(directory.IsCharacterActive("ActiveHero"));
+
+        var same = directory.Handle(new() { Op = "transfer", Ticket = next.Ticket, Area = 0x2222, Instance = next.Instance });
+        Assert.True(same.Ok);
+        Assert.True(directory.Handle(new() { Op = "resolve", Ticket = same.Ticket }).Ok);
+        Assert.True(directory.Handle(new() { Op = "leave", Ticket = next.Ticket }).Ok);
+        Assert.Contains("ActiveHero", directory.Registry.Get(next.Instance)!.Players);
+        Assert.True(directory.Handle(new() { Op = "logout", Ticket = same.Ticket }).Ok);
+        Assert.False(directory.Handle(new() { Op = "resolve", Ticket = same.Ticket }).Ok);
+        Assert.True(directory.Handle(new() { Op = "leave", Ticket = same.Ticket }).Ok);
+        Assert.False(directory.Handle(new() { Op = "resolve", Ticket = same.Ticket }).Ok);
+    }
+
+    private static void RetryAndRestart(InstanceDirectory directory, TicketClock clock, LoginServerSession session, uint first)
+    {
+        uint Play() => Assert.IsType<InstanceInfo>(Assert.Single(session.Handle(new U8U32(0, 0)))).U32_38;
+
+        Assert.True(directory.Handle(new() { Op = "resolve", Ticket = first }).Ok);
+        Play();
+        clock.Advance(TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(1));
+        uint retry = Play();
+        Assert.True(directory.Handle(new() { Op = "logout", Ticket = first }).Ok);
+        var joined = directory.Handle(new() { Op = "resolve", Ticket = retry });
+        Assert.True(joined.Ok);
+        Assert.Contains("ActiveHero", directory.Registry.Get(joined.Instance)!.Players);
+        Assert.Equal(joined.CharacterId, session.CharacterId);
+        var transfer = directory.Handle(new() { Op = "transfer", Ticket = retry, Area = 0x2222 });
+        Assert.True(transfer.Ok);
+        Assert.True(directory.IsCharacterActive("ActiveHero"));
+
+        Assert.True(directory.Handle(new() { Op = "gateway_started" }).Ok);
+        Assert.False(directory.Handle(new() { Op = "resolve", Ticket = retry }).Ok);
+        Assert.False(directory.Handle(new() { Op = "resolve", Ticket = transfer.Ticket }).Ok);
     }
 }
