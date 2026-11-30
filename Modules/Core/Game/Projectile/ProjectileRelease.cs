@@ -622,6 +622,9 @@ public static partial class Game
                 && attackSource is not null && totem is null && !fromMirage
                 ? CaptureWeaponHitTriggers(player, skillId, swingHand, attackSource,
                     swingHand == AttackHand.Both ? OffhandWeaponFor(player) : null) : null,
+            BowKillTrigger = weaponAttack && hitInputs is { Attack: true, Secondary: false }
+                && totem is null && from is null && !fromMirage
+                ? CaptureBowKillTrigger(player, attackSource, playerStats) : null,
             KineticFluxDriver = !spell && totem is null && from is null && sacrifice?.Triggered != true
                 && (Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnCriticalStrikePct) > 0
                     || Own(Stat.SupportKineticInstabilityChanceToCreateInstabilityOnKillPct) > 0) ? admittedGem : null,

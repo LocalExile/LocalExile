@@ -100,6 +100,7 @@ public static partial class Game
         {
             WeaponAttack = true,
             WeaponClass = sourceWeapon.ItemClass,
+            BowKillTrigger = CaptureBowKillTrigger(player, sourceWeapon, character),
             DirectAttackContact = true,
             TinctureKill = TinctureKillBonusFor(player, character, hand),
             NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(character),

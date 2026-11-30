@@ -10,6 +10,10 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
 
     public static SingleUseCooldown? ForSkill(SkillCatalog skills, StatCatalog catalog, int effect, int level,
         IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own, int additionalMilliseconds)
+        => ForSkill(skills, catalog, effect, level, player, own, additionalMilliseconds, minimumUses: 0);
+
+    public static SingleUseCooldown? ForSkill(SkillCatalog skills, StatCatalog catalog, int effect, int level,
+        IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own, int additionalMilliseconds, int minimumUses)
     {
         int Get(IReadOnlyDictionary<uint, int> values, uint name) => name is var key ? values.GetValueOrDefault(key) : 0;
         int native = skills.CooldownMs(effect, level);
@@ -23,7 +27,7 @@ public readonly record struct SingleUseCooldown(int BaseMilliseconds, int Recove
                 : native;
         int ms = ActorScale.Saturate((long)baseMs + additionalMilliseconds
             + Get(player, Stat.VirtualCooldownModifierMs) + Get(own, Stat.VirtualCooldownModifierMs));
-        long uses = skills.CooldownUses(effect, level);
+        long uses = Math.Max(skills.CooldownUses(effect, level), minimumUses);
         if (uses <= 0 && ms > 0) uses = 1;
         // The hidden "Trigger level X Summon Spirit of ..." skills (the Ancestral Spirit options and the Loyalty
         // tattoos) are neither spells, attacks nor warcries, but their shared cooldown is still a plain stored use.

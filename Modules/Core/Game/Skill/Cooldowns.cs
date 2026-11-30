@@ -137,7 +137,14 @@ public static partial class Game
             int nativeCooldown = skills.CooldownMs(effect, supported.Level);
             addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - nativeCooldown);
         }
-        if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds) is not { } plan)
+        int minimumUses = 0;
+        if (BowKillSupport(supported) is { } bow)
+        {
+            int triggerCooldown = skills.CooldownMs(bow.Gem.Effect, bow.Gem.Level);
+            addedMilliseconds = Math.Max(addedMilliseconds, triggerCooldown - skills.CooldownMs(effect, supported.Level));
+            minimumUses = skills.CooldownUses(bow.Gem.Effect, bow.Gem.Level);
+        }
+        if (SingleUseCooldown.ForSkill(skills, Stats, effect, supported.Level, playerStats, own, addedMilliseconds, minimumUses) is not { } plan)
             return null;
         if (dischargeCooldown > 0)
             plan = plan with { BaseMilliseconds = ActorScale.Saturate(dischargeCooldown) };
