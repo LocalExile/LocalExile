@@ -1697,6 +1697,19 @@ public static partial class Game
                 LightningResistance = ActorScale.Saturate((long)bonus.LightningResistance + helmetResistance),
             };
         }
+        if (EquipmentInput(Stat.MovementVelocityPlusPctWhileNoGemsInBoots) is int bootsSpeed and not 0
+            && Gemless(PlayerInventories.Boots))
+            bonus = bonus with { MovementVelocityPct = ActorScale.Saturate((long)bonus.MovementVelocityPct + bootsSpeed) };
+        if (EverlastingSacrificeActive(player, AreaTime(player)))
+        {
+            bonus = bonus with
+            {
+                FireMaxResistance = ActorScale.Saturate((long)bonus.FireMaxResistance + 5),
+                ColdMaxResistance = ActorScale.Saturate((long)bonus.ColdMaxResistance + 5),
+                LightningMaxResistance = ActorScale.Saturate((long)bonus.LightningMaxResistance + 5),
+                ChaosMaxResistance = ActorScale.Saturate((long)bonus.ChaosMaxResistance + 5),
+            };
+        }
         List<AuraCatalog.Aura> auras;
         auras = AffectingAuras(player);
         var minionAuras = SelectMinionAuras(player, player.Id, auras, bonus.AuraEffectPct);

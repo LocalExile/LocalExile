@@ -46,7 +46,8 @@ public static partial class Game
             + m.Ignites.DamageTaken(now)
             + PerAilmentTypeTakenPct(m, now)
             + (m.HasCurses ? m.Curses.DamageTaken(now)
-                + m.Curses.DelayedStat(Stat.EnemiesPacifiedByYouTakePlusPctDamage, now) : 0)
+                + m.Curses.DelayedStat(Stat.EnemiesPacifiedByYouTakePlusPctDamage, now)
+                + (m.Curses.DelayedStat(Stat.WhileCurseIs33PctExpiredMalediction, now) != 0 ? 10 : 0) : 0)
             + BrandMonsterTakenPctLocked(m)
             + (m.Life * 2L <= m.MaxLife ? m.Curses[Stat.DamageTakenPlusPctOnLowLife] : 0))
         * MonsterToughnessFactor(m.Effects);
@@ -296,6 +297,25 @@ public static partial class Game
         }
         if (Get(Stat.EnemyShockOnKill) != 0)
             InflictedLocked(player, m, m.Ailments.ShockOnKill(now, Get, name => m.Effects[name], AilmentArea(Get, _ => 0, spell: false)));
+    }
+
+    /// <summary>Berek's Respite (<c>ignite_X_nearby_enemies_for_4_s_on_killing_ignited_enemy</c>): when an ignited
+    /// enemy is killed, spreads an equivalent ignite (same DPS and remaining duration) to nearby living hostile
+    /// monsters within 25 cells.</summary>
+    public static int IgniteSpreadOnKillLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats, double now)
+    {
+        int count = playerStats.GetValueOrDefault(Stat.IgniteXNearbyEnemiesFor4SOnKillingIgnitedEnemy);
+        if (count <= 0 || m.Ignites.StrongestAtDeath(now) is not { } strongest) return 0;
+        var at = m.Walk.Position(now);
+        var ignite = new DamageOverTime(DamageType.Fire, strongest.DamagePerSecond, strongest.RemainingSeconds);
+        int spread = 0;
+        foreach (var (otherId, other) in player.Area.Monsters)
+        {
+            if (ReferenceEquals(other, m) || other.Dead || other.Life == 0 || !other.Hostile) continue;
+            if (Dist(other.Walk.Position(now), at) > 25) continue;
+            if (IgniteLocked(player, otherId, other, ignite, now) is not null) spread++;
+        }
+        return spread;
     }
 
     /// <summary>The chills and shocks without damage (MonsterElementalAilments.WithoutDamage) a monster hit that lands on
@@ -788,9 +808,15 @@ public static partial class Game
                     ReservationShockLocked(player, now);
             }
         }
+        if (playerHit && !m.Dead && m.Life > 0 && m.Hostile)
+        {
+            int stealChance = Player(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct) + Skill(Stat.BaseStealPowerFrenzyEnduranceChargesOnHitPct);
+            if (stealChance > 0) StealMonsterChargesOnHitLocked(player, targetId, m, stealChance, now, random);
+        }
         if (m.Dead || m.Life == 0)
         {
             if (owned) GainInnervationLocked(player, m, skill, playerStats, now, sourceEffect);
+            IgniteSpreadOnKillLocked(player, m, playerStats, now);
             if (ownMeleeHit && m.Hostile
                 && RandomRolls.Chance(Player(Stat.ChanceToCreateConsecratedGroundOnMeleeKillPct), 100, AreaRng(player)))
             {

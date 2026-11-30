@@ -481,6 +481,11 @@ public static partial class Game
                 || Skill(skill, Stat.HitsAgainstMarkedEnemyCannotBeBlockedOrSuppressed) != 0)) return false;
         long globalReduce = spell ? 0 : Math.Max(0L, (long)Skill(skill, Stat.GlobalReduceEnemyBlockPct)
             + (!ReferenceEquals(skill, attacker) ? (attacker?.GetValueOrDefault(Stat.GlobalReduceEnemyBlockPct) ?? 0) : 0));
+        if (!spell && attacker is not null
+            && attacker.GetValueOrDefault(Stat.WhileUsingSwordReduceEnemyBlockPct) is int swordReduce and > 0
+            && ((attacker.TryGetValue(Stat.MainHandWeaponType, out int mh) && mh is 0 or 1 or 2)
+                || (attacker.TryGetValue(Stat.OffHandWeaponType, out int oh) && oh is 0 or 1 or 2)))
+            globalReduce += swordReduce;
         long chance = baseChance - Math.Max(0L, Skill(skill, Stat.SupportReduceEnemyBlockAndSpellBlockPct)) - globalReduce;
         if (m.OverpoweredUntil > now) chance -= m.OverpoweredPercent;
         if (chance <= 0 || random.Next(100) >= chance) return false;

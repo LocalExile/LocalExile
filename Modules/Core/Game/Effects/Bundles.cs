@@ -212,7 +212,7 @@ public static partial class Game
         return buff.ToLowerInvariant() switch
         {
             "onslaught" => ([(Stat.AttackSpeedPlusPct, 20), (Stat.BaseCastSpeedPlusPct, 20), (Stat.BaseMovementVelocityPlusPct, 20)], RowOf("onslaught")),
-            "unholy_might" => ([(Stat.PhysicalDamagePctToAddAsChaos, 30)], RowOf("unholy_might")),
+            "unholy_might" => ([(Stat.PhysicalDamagePctToAddAsChaos, 30), (Stat.HasUnholyMight, 1)], RowOf("unholy_might")),
             "adrenaline" => ([(Stat.DamagePlusPct, 100), (Stat.AttackSpeedPlusPct, 25), (Stat.BaseCastSpeedPlusPct, 25), (Stat.BaseMovementVelocityPlusPct, 25), (Stat.BaseAdditionalPhysicalDamageReductionPct, 10)], RowOf("adrenaline")),
             "tailwind" => ([(Stat.VirtualActionSpeedPlusPct, 8)], RowOf("tailwind")),
             _ => null,

@@ -178,12 +178,16 @@ public static partial class Game
         int critGuaranteed = (weapon?.GetValueOrDefault(Stat.CauseMaimOnCriticalStrikeAttack) ?? 0)
             | (otherWeapon?.GetValueOrDefault(Stat.CauseMaimOnCriticalStrikeAttack) ?? 0);
         int chillMs = (offHand ? weapon : otherWeapon)?.GetValueOrDefault(Stat.LocalChillOnHitMsIfInOffHand) ?? 0;
-        if (guaranteed == 0 && chance == 0 && critGuaranteed == 0 && chillMs <= 0) return skill;
+        int shockAsThough = weapon?.GetValueOrDefault(Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal) ?? 0;
+        int ignorePdrChance = weapon?.GetValueOrDefault(Stat.LocalHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance) ?? 0;
+        if (guaranteed == 0 && chance == 0 && critGuaranteed == 0 && chillMs <= 0 && shockAsThough == 0 && ignorePdrChance == 0) return skill;
         Dictionary<uint, int> hit = skill is null ? new() : new(skill);
         if (guaranteed != 0) hit[Stat.LocalMaimOnHit] = guaranteed;
         if (chance != 0) hit[Stat.LocalMaimOnHitPct] = chance;
         if (critGuaranteed != 0) hit[Stat.CauseMaimOnCriticalStrikeAttack] = critGuaranteed;
         if (chillMs > 0) hit[Stat.LocalChillOnHitMsIfInOffHand] = chillMs;
+        if (shockAsThough != 0) hit[Stat.LocalHitsWithThisWeaponShockAsThoughDamagePlusPctFinal] = shockAsThough;
+        if (ignorePdrChance != 0) hit[Stat.LocalHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance] = ignorePdrChance;
         return hit;
     }
 

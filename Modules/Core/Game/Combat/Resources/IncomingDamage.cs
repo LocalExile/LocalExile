@@ -7,12 +7,19 @@ public static partial class Game
         var stats = PlayerStatValues(player);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         if (player.Immune || Get(Stat.BaseCannotBeDamaged) != 0) return;
-        if (reflectedPhysical && (Get(Stat.ImmuneToReflectedDamage) != 0
-            || Get(Stat.CannotTakeReflectedPhysicalDamage) != 0
-            || Get(Stat.VirtualCannotTakeReflectedPhysicalDamage) != 0
-            || Get(Stat.MapPlayersCannotTakeReflectedDamage) != 0
-            || (MapModsOf(player)?.Get(Stat.MapPlayersCannotTakeReflectedDamage) ?? 0) != 0))
-            return;
+        if (reflectedPhysical)
+        {
+            if (Get(Stat.ImmuneToReflectedDamage) != 0
+                || Get(Stat.CannotTakeReflectedPhysicalDamage) != 0
+                || Get(Stat.VirtualCannotTakeReflectedPhysicalDamage) != 0
+                || Get(Stat.MapPlayersCannotTakeReflectedDamage) != 0
+                || (MapModsOf(player)?.Get(Stat.MapPlayersCannotTakeReflectedDamage) ?? 0) != 0)
+                return;
+            int cannotReflectPct = ActorScale.Saturate((long)Get(Stat.PctOfYourDamageCannotBeReflected)
+                + Get(Stat.MinusPctOfYourDamageCannotBeReflected));
+            if (cannotReflectPct >= 100) return;
+            if (cannotReflectPct > 0) hit = hit.Scale((100 - cannotReflectPct) / 100.0);
+        }
         using var defenceTime = FortificationOf(player).Capture(now);
         var shifted = PlayerDamageTaken.Shift(hit, Get);
         var immune = PlayerImmunities(player, stats);

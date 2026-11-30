@@ -709,6 +709,12 @@ public static partial class Game
     public static double MineSequenceGap(int milliseconds, int prior) =>
         (milliseconds > 0 ? milliseconds : 250) / 1000d / (1 + .1 * Math.Max(0, prior));
 
+    /// <summary>Chance for a mine to detonate an additional time (<c>mine_%_chance_to_detonate_twice</c>,
+    /// Efficient Explosives &amp; Expert Sabotage).</summary>
+    public static int MineDetonateTwiceChance(IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? own = null) =>
+        Math.Clamp(ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.MinePctChanceToDetonateTwice)
+            + (own?.GetValueOrDefault(Stat.MinePctChanceToDetonateTwice) ?? 0)), 0, 100);
+
     // A detonation starts with the mine nearest the targeted position and queues the rest by distance.
     // A mine that is not armed yet goes off once it is. A use during a running sequence adds the new mines to its end
     // and keeps its speed; a use after the last queued mine has gone off starts a new sequence.
@@ -1739,6 +1745,15 @@ public static partial class Game
                         TriggerSmokeMine(player, PrepareInventionRelease(placed, now, bytes, out _, out _), now, bytes);
                     else if (conversion) TriggerConversionTrap(player, placed, trigger, now, bytes);
                     else PlacedDamageLocked(player, placed, now, trigger, bytes);
+                    if (placed.Mine && !expired
+                        && MineDetonateTwiceChance(PlayerStatValues(player), placed.Own) is int twiceChance and > 0
+                        && RandomRolls.Chance(twiceChance, 100, AreaRng(player)))
+                    {
+                        if (effect == SmokeMineEffect)
+                            TriggerSmokeMine(player, PrepareInventionRelease(placed, now, bytes, out _, out _), now, bytes);
+                        else
+                            PlacedDamageLocked(player, placed, now, trigger, bytes);
+                    }
                     PlacedChargesLocked(player, placed, nearby, now);
                     if (!placed.Mine)
                     {

@@ -43,6 +43,22 @@ public static class ItemModStats
     /// <c>enable_ring_slot_3</c>). The second weapon set (14, 15) and the flasks (11) do not.</summary>
     public static readonly byte[] EquipmentRows = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 102];
 
+    /// <summary>Local stats that grant a global stat to the wearer only when the item carrying them is Corrupted.</summary>
+    static readonly Dictionary<uint, uint> CorruptedItemLocalStats = new()
+    {
+        [Stat.LocalMovementSpeedPlusPctIfItemCorrupted] = Stat.BaseMovementVelocityPlusPct,
+        [Stat.LocalAttackAndCastSpeedPlusPctIfItemCorrupted] = Stat.AttackAndCastSpeedPlusPct,
+        [Stat.LocalResistAllElementsPctIfItemCorrupted] = Stat.BaseResistAllElementsPct,
+        [Stat.LocalDamageTakenPlusPctIfItemCorrupted] = Stat.DamageTakenPlusPct,
+        [Stat.LocalMaximumLifePlusPctIfItemCorrupted] = Stat.MaximumLifePlusPct,
+        [Stat.LocalMaximumEnergyShieldPlusPctIfItemCorrupted] = Stat.MaximumEnergyShieldPlusPct,
+        [Stat.LocalDamagePlusPctIfItemCorrupted] = Stat.DamagePlusPct,
+        [Stat.LocalCriticalStrikeChancePlusPctIfItemCorrupted] = Stat.CriticalStrikeChancePlusPct,
+        [Stat.LocalImmuneToCursesIfItemCorrupted] = Stat.ImmuneToCurses,
+        [Stat.LocalAttackDamagePlusPctIfItemCorrupted] = Stat.AttackDamagePlusPct,
+        [Stat.LocalSpellDamagePlusPctIfItemCorrupted] = Stat.SpellDamagePlusPct,
+    };
+
     /// <summary>The item-local stats that raise the effect of the item's own explicit modifiers: every explicit one,
     /// or only that side (Simplex and Focused Amulets, the Simplex ring bases, Subsume the Source).</summary>
     const uint ExplicitEffect = Stat.LocalExplicitModEffectPlusPct, PrefixEffect = Stat.LocalPrefixModEffectPlusPct,
@@ -146,7 +162,15 @@ public static class ItemModStats
                 // The same gate for "while a Unique Enemy is in your Presence" (Stats 15801, 1,362 Mods rows).
                 if (!local && RequiresUniquePresence(row, mod) && !UniqueEnemyInPresence(subject)) continue;
                 for (int s = 0; s < row.Stats.Count && s < mod.Values.Count; s++)
-                    if (row.Stats[s].Local == local
+                    if (!local && row.Stats[s].Local && CorruptedItemLocalStats.TryGetValue(row.Stats[s].Id, out uint corruptedTarget))
+                    {
+                        if (!item.Corrupted) continue;
+                        int value = (percent != 0 || rule is not null) && ModScaling.Unscalable(row, s)
+                            ? mod.Values[s]
+                            : rule?.Invoke(mod, row, s, percent) ?? Scale(mod.Values[s], percent);
+                        yield return (corruptedTarget, value);
+                    }
+                    else if (row.Stats[s].Local == local
                         || !local && sourceBound && StatConditions.SourceLocalCondition(row.Stats[s].Name))
                     {
                         uint id = row.Stats[s].Id;

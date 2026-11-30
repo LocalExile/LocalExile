@@ -177,6 +177,32 @@ public sealed class MonsterIgnites
         return refreshed;
     }
 
+    /// <summary>Berek's Respite: the strongest live ignite on this monster at <paramref name="now"/>
+    /// (checking both active and corpse entries) so killing an ignited enemy can spread an equivalent ignite.</summary>
+    public (double DamagePerSecond, double RemainingSeconds)? StrongestAtDeath(double now)
+    {
+        double bestDps = 0, bestRemaining = 0;
+        for (int i = 0; i < active.Count; i++)
+        {
+            var ig = active[i];
+            if (ig.From <= now && ig.Until > now && ig.DamagePerSecond > bestDps)
+            {
+                bestDps = ig.DamagePerSecond;
+                bestRemaining = ig.Until - now;
+            }
+        }
+        for (int i = 0; i < corpse.Count; i++)
+        {
+            var ig = corpse[i];
+            if (ig.From <= now && ig.Until > now && ig.DamagePerSecond > bestDps)
+            {
+                bestDps = ig.DamagePerSecond;
+                bestRemaining = ig.Until - now;
+            }
+        }
+        return bestDps > 0 && bestRemaining > 0 ? (bestDps, bestRemaining) : null;
+    }
+
     // The damage per second of the live instances: the Stacks strongest by effective DPS, where an aggravated bleed
     // scales by (1 + aggravatedExtra) and competes as one instance rather than adding on top of a stronger unaggravated one.
     double Dealing(List<Ignite> live, double aggravatedExtra)

@@ -3212,7 +3212,8 @@ public static partial class Game
             * SigilEnemyDamageFactor(player, m, now)
             * PlaguebringerEnemyDamageFactorLocked(player, m, now)
             * CompanionTauntedHitAgainstOtherFactor(player, m, now)
-            * EnemyAuraHitDamageFactorLocked(player, m, here, now);
+            * EnemyAuraHitDamageFactorLocked(player, m, here, now)
+            * (m.HasCurses && m.Curses.DelayedStat(Stat.WhileCurseIs33PctExpiredMalediction, now) != 0 ? 0.9 : 1.0);
         if (lessened < 1) (rolled, baseHit) = (rolled.Scale(lessened), baseHit.Scale(lessened));
         double eleAuraFactor = EnemyAuraElementalDamageFactorLocked(player, m, here, now);
         if (eleAuraFactor < 1)
@@ -3541,6 +3542,19 @@ public static partial class Game
         if (lifeDamage <= 0) return;
         uint before = m.Life;
         (m.Life, bool stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
+        // "X% of Damage Reflected to Enemies is Leeched as Life" (e.g. Crown of the Pale King).
+        if (lifeDamage > 0 && player.PlayerLife > 0
+            && stats.GetValueOrDefault(Stat.DamageReflectedToEnemiesPctGainedAsLife) is int reflectLeechPct and > 0
+            && m.Effects[Stat.MapMonstersCannotBeLeechedFrom] == 0
+            && m.Effects[Stat.CannotHaveLifeLeechedFrom] == 0)
+        {
+            double leechLife = lifeDamage * (reflectLeechPct / 100.0);
+            if (leechLife > 0)
+                LeechOf(player).Hit(now, (leechLife, 0, 0),
+                    player.PlayerLife >= LifeCap(player),
+                    player.PlayerMana >= UnreservedMana(player),
+                    player.EnergyShield.Current >= player.EnergyShield.Maximum);
+        }
         if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life);
         if (stageStarts) CommitBossStage(player, id, m, now);
         if (m.Life == 0)

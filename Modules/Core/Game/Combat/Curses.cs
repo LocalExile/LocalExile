@@ -183,6 +183,15 @@ public static partial class Game
                 [Stat.EnemiesPacifiedByYouTakePlusPctDamage] = Get(Stat.EnemiesPacifiedByYouTakePlusPctDamage),
             });
         }
+        else if (transferred is null && later is null && !aura && !definition.Mark && double.IsFinite(until) && until > now
+            && Get(Stat.WhileCurseIs33PctExpiredMalediction) != 0)
+        {
+            const ushort maledictionBuff = 1090;
+            later = new(maledictionBuff, now + (until - now) / 3.0, new Dictionary<uint, int>
+            {
+                [Stat.WhileCurseIs33PctExpiredMalediction] = 1,
+            });
+        }
         var curse = new MonsterCurses.Curse(caster, effect, skill, definition.Buff, player.NextBuff++, now, until, aura, definition.Mark, stats)
         {
             RemainsOnDeath = !aura && Get(Stat.CursesYouInflictRemainAfterDeath) != 0,

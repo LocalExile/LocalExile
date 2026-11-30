@@ -88,6 +88,15 @@ public static partial class Game
             outputs.Sources = sources;
             foreach (var (k, v) in sources) stats[k] = v;
             double now = AreaTime(player);
+            if (GetIn(stats, Stat.KeystoneEverlastingSacrificeIfAtLeast6CorruptedItemsEquipped) != 0)
+            {
+                int corrupted = 0;
+                foreach (var entry in ItemsOf(player).EquipmentSnapshot())
+                    if (!IsInactive(player, entry.Item.Id) && entry.Item.Item.Corrupted) corrupted++;
+                if (corrupted >= 6) stats[Stat.VirtualKeystoneEverlastingSacrifice] = 1;
+            }
+            if (EverlastingSacrificeActive(player, now))
+                AddTo(stats, Stat.AdditionalMaximumAllResistancesPct, 5);
             if (GetIn(stats, Stat.MinionDamagePlusPctIfEnemyHitRecently) is int minionHitDamage and not 0
                 && player.RecentEvents.Happened(OwnedEnemyHitRecently, now))
                 AddTo(stats, Stat.MinionDamagePlusPct, minionHitDamage);

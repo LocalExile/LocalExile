@@ -8,6 +8,7 @@ public static partial class Game
         (Stat.MapPlayerHasLevelXVulnerability, "Vulnerability", Stat.YouAreCursedWithVulnerability, 79),
         (Stat.MapPlayerHasLevelXTemporalChains, "TemporalChains", Stat.YouAreCursedWithTemporalChains, 69),
         (Stat.MapPlayerHasLevelXElementalWeakness, "ElementalWeakness", Stat.YouAreCursedWithElementalWeakness, 70),
+        (Stat.MapPlayerHasLevelXEnfeeble, "Enfeeble", Stat.YouAreCursedWithEnfeeble, 76),
     ];
 
     static readonly ConditionalWeakTable<SkillCatalog, ConcurrentDictionary<(string Effect, int Level), (uint, int)[]>> MapHexRows = new();
@@ -49,7 +50,9 @@ public static partial class Game
                     || Get(Stat.UnaffectedByVulnerabilityWhileAffectedByDetermination) != 0 && HasAura("Determination"))
                 || name == "TemporalChains" && (Get(Stat.UnaffectedByTemporalChains) != 0
                     || Get(Stat.VirtualUnaffectedByTemporalChains) != 0
-                    || Get(Stat.UnaffectedByTemporalChainsWhileAffectedByHaste) != 0 && HasAura("Haste"))) continue;
+                    || Get(Stat.UnaffectedByTemporalChainsWhileAffectedByHaste) != 0 && HasAura("Haste"))
+                || name == "Enfeeble" && (Get(Stat.VirtualUnaffectedByEnfeeble) != 0
+                    || Get(Stat.UnaffectedByEnfeebleWhileAffectedByGrace) != 0 && HasAura("Grace"))) continue;
 
             var native = rows.GetOrAdd((name, level), static (hex, skills) =>
                 [.. skills.EffectStats(skills.EffectRow(hex.Effect), hex.Level)], catalog);

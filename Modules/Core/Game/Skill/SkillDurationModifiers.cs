@@ -10,7 +10,7 @@ public static class SkillDurationModifiers
     /// Func{string, int}, Kinds)"/>): a CreatesMinion skill's, a warcry's, a Vaal skill's, a Buff skill's, or a skill's
     /// secondary duration (base_secondary_skill_effect_duration) instead of its primary one, or a bow skill's.</summary>
     [Flags]
-    public enum Kinds { None = 0, Minion = 1, Warcry = 2, Vaal = 4, Buff = 8, Secondary = 16, Brand = 32, Banner = 64, Bow = 128, NonCurseAura = 256 }
+    public enum Kinds { None = 0, Minion = 1, Warcry = 2, Vaal = 4, Buff = 8, Secondary = 16, Brand = 32, Banner = 64, Bow = 128, NonCurseAura = 256, Trap = 512 }
 
     // The increases scoped to a kind, from the player and the skill alike. base_minion_duration_+% is the player's only
     // (PoB SkillStatMap: Duration INC for SkillType.CreatesMinion).
@@ -20,6 +20,7 @@ public static class SkillDurationModifiers
         (Kinds.Secondary, Stat.SecondarySkillEffectDurationPlusPct), (Kinds.Brand, Stat.SigilDurationPlusPct),
         (Kinds.Banner, Stat.BannerDurationPlusPct), (Kinds.Bow, Stat.SkillEffectDurationPlusPctWithBowSkills),
         (Kinds.NonCurseAura, Stat.SkillEffectDurationPlusPctWithNonCurseAuraSkills),
+        (Kinds.Trap, Stat.TrapSkillEffectDurationPlusPct),
     ];
 
     // Supports' more or less duration, on the supported skill's own stats.
@@ -73,6 +74,7 @@ public static partial class Game
             | (skills.IsBrand(effect) ? SkillDurationModifiers.Kinds.Brand : 0)
             | (skills.HasType(effect, "Bow") ? SkillDurationModifiers.Kinds.Bow : 0)
             | (skills.IsAura(effect) && !skills.HasType(effect, "AppliesCurse") ? SkillDurationModifiers.Kinds.NonCurseAura : 0)
+            | (skills.HasType(effect, "Trap") ? SkillDurationModifiers.Kinds.Trap : 0)
             | (skills.HasType(effect, "CreatesMinion") ? SkillDurationModifiers.Kinds.Minion : 0);
     }
 }

@@ -37,6 +37,7 @@ public static class PlayerHitDamage
             + (melee ? get(Stat.MeleeDamagePlusPct) : 0) + (area ? get(Stat.AreaDamagePlusPct) : 0)
             + (projectile ? get(Stat.ProjectileDamagePlusPct) : 0)
             + (supportTypes.Contains(64) || get(Stat.SkillGetsBrandDamageCritModifiers) != 0 ? get(Stat.SigilDamagePlusPct) : 0)
+            + (supportTypes.Contains(32) ? get(Stat.DamagePlusPctWithMovementSkills) : 0)
             + (spell && get(Stat.IsTotem) != 0 ? get(Stat.TotemSpellsDamagePlusPct) : 0)
             + additionalIncreased;
         bool lifeLeech = get(Stat.IsLifeLeeching) != 0, manaLeech = get(Stat.IsManaLeeching) != 0,
@@ -81,7 +82,9 @@ public static class PlayerHitDamage
             bool physicalHistory = (path.History & DamageTypeHistory.Physical) != 0;
             if (physicalHistory)
                 increased += (double)physicalAttack + meleePhysical + additional.Physical
-                    + (lifeLeech ? (double)get(Stat.PhysicalDamagePlusPctWhileLifeLeeching) : 0);
+                    + (lifeLeech ? (double)get(Stat.PhysicalDamagePlusPctWhileLifeLeeching) : 0)
+                    + (get(Stat.HasUnholyMight) != 0 || get(Stat.HaveUnholyMight) != 0 || get(Stat.BaseShouldHaveUnholyMight) != 0
+                        ? (double)get(Stat.PhysicalDamagePlusPctWithUnholyMight) : 0);
             if (!spell && !secondary)
                 increased += DamageStats.AttackStrengthBonus(get, melee, projectile, physicalHistory, wieldingWand, retaliation);
             if (additional.Typed is { } extra)

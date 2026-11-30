@@ -707,6 +707,17 @@ public static partial class Game
                     AreaTime(player), "death from Scold's Bridle self-damage");
         }
         if (upfront && (cost > 0 || life > 0)) QueueKitavaCostTrigger(player, supported, cost, life, playerStats);
+        if (cost > 0 && player.PlayerLife > 0
+            && playerStats.GetValueOrDefault(Stat.ChanceToGainSkillCostAsManaWhenPaidPct) is int manaRefundChance and > 0
+            && GameServer.Core.World.RandomRolls.Chance(manaRefundChance, 100, AreaRng(player)))
+        {
+            uint cap = (uint)Math.Max(0, UnreservedMana(player));
+            if (player.PlayerMana < cap)
+            {
+                player.PlayerMana = (uint)Math.Min(cap, (long)player.PlayerMana + cost);
+                player.Frames.Area?.Life.Changed(player);
+            }
+        }
         return true;
     }
 
@@ -1578,6 +1589,7 @@ public static partial class Game
                             + wardBreakLife * piousWardBreakFactor, esCeiling);
                     double recoupLife = player.LifeRecoup.Take(now) * mapRecovery;
                     AdvanceShieldRecoupLocked(player, now, RecoveryStat, mapRecovery, esCeiling);
+                    TriggerEverlastingSacrificeLocked(player, recoveryStats, now);
                     // Flask recovery alone may pass Low Life under Petrified Blood. Every other source, leech included,
                     // stops at the boundary; leech instances stay alive, but their recovery above Low Life is ignored.
                     double nonFlaskLife = (zealotsOath ? 0 : lifeRate * seconds + periodicLife
@@ -2014,14 +2026,41 @@ public static partial class Game
         return result;
     }
 
-    /// <summary>"Unaffected by Burning/Chilled/Shocked Ground": the player's, not their minions'. Burning ground is a
-    /// zone's fire damage over time, chilled and shocked ground its chill and shock.</summary>
-    public static (bool Burning, bool Chilled, bool Shocked) UnaffectedByGround(Player player)
+    /// <summary>"Unaffected by Burning/Chilled/Shocked/Desecrated Ground": the player's, not their minions'. Burning
+    /// and desecrated ground are zones' fire/chaos damage over time; chilled and shocked ground their chill and shock.</summary>
+    public static (bool Burning, bool Chilled, bool Shocked, bool Desecrated) UnaffectedByGround(Player player)
     {
         bool Has(uint stat, uint virtualStat) => PlayerStat(player, stat) != 0 || PlayerStat(player, virtualStat) != 0;
         return (Has(Stat.UnaffectedByBurningGround, Stat.VirtualUnaffectedByBurningGround),
             Has(Stat.UnaffectedByChilledGround, Stat.VirtualUnaffectedByChilledGround),
-            Has(Stat.UnaffectedByShockedGround, Stat.VirtualUnaffectedByShockedGround));
+            Has(Stat.UnaffectedByShockedGround, Stat.VirtualUnaffectedByShockedGround),
+            PlayerStat(player, Stat.UnaffectedByDesecratedGround) != 0);
+    }
+
+    // Everlasting Sacrifice (Mahuxotl's Machination): reaching full Energy Shield sacrifices all Energy Shield
+    // to grant +5% to all Maximum Resistances for 4 seconds.
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, double[]> EverlastingSacrificeUntil = new();
+
+    public static bool EverlastingSacrificeActive(Player player, double now) =>
+        EverlastingSacrificeUntil.TryGetValue(player, out var until) && now < until[0];
+
+    public static bool TriggerEverlastingSacrificeLocked(Player player, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        if (player.PlayerLife == 0 || player.EnergyShield.Maximum == 0 || !player.EnergyShield.Full) return false;
+        if (stats.GetValueOrDefault(Stat.KeystoneEverlastingSacrifice) == 0
+            && stats.GetValueOrDefault(Stat.VirtualKeystoneEverlastingSacrifice) == 0)
+            return false;
+        player.EnergyShield.Spend(player.EnergyShield.Current);
+        var until = EverlastingSacrificeUntil.GetValue(player, _ => [double.NegativeInfinity]);
+        bool wasActive = now < until[0];
+        until[0] = now + 4.0;
+        player.Frames.Area?.Life.Changed(player);
+        if (!wasActive)
+        {
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+            RecomputePoolsAndSpeed(player);
+        }
+        return true;
     }
 
     // Spell Suppression: chance in 0..100 with the conditional passives that hold now (full life, full energy shield,

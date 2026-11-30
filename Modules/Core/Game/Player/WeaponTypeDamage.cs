@@ -53,6 +53,7 @@ public static class WeaponTypeDamage
     /// rows, which are the Two Hand Mastery's 60% and its attack speed cost).</summary>
     public static int Any(SkillCatalog.Unarmed weapon, Func<uint, int> get) =>
         ActorScale.Saturate((long)Any(FamiliesOf(weapon), TwoHanded(weapon.ItemClass), get, ailment: false)
+            + (!weapon.OffHand ? get(Stat.BaseMainHandDamagePlusPct) : get(Stat.BaseOffHandDamagePlusPct))
             + (!weapon.OffHand && weapon.ItemClass is not null && get(Stat.IsDualWielding) != 0
                 ? get(Stat.MainHandDamagePlusPctWhileDualWielding) : 0));
 
@@ -95,7 +96,8 @@ public static class WeaponTypeDamage
     {
         var families = FamiliesOf(weaponType);
         bool twoHanded = TwoHanded(weaponType);
-        long any = Any(families, twoHanded, get, ailment: true);
+        long any = Any(families, twoHanded, get, ailment: true)
+            + (!offHand ? get(Stat.BaseMainHandDamagePlusPct) : get(Stat.BaseOffHandDamagePlusPct));
         if (!offHand && weaponType is not (WeaponTypeStats.EmptyHand or WeaponTypeStats.Shield)
             && get(Stat.IsDualWielding) != 0)
             any += get(Stat.MainHandDamagePlusPctWhileDualWielding);
