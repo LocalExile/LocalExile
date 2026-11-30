@@ -104,13 +104,13 @@ public static partial class Game
         return (long)AuraCatalog.RequiredMana(player.Pools, player.Auras.Values) + mana
                 + PlacedSkills.Reserved(player.Pools, placements, false) + CooldownTriggerReservation(player, life: false) <= player.Pools.Mana
             && (long)lifeReservation.Required + PlacedSkills.Reserved(player.Pools, placements, true)
-                + CooldownTriggerReservation(player, life: true) < player.Pools.Life;
+                + CooldownTriggerReservation(player, life: true) + player.TemporarySkillLifeReserved < player.Pools.Life;
     }
 
     public static int AdditionalLifeReservation(Player player) => (int)Math.Clamp(
         (long)PetrifiedBlood.RequiredLife(player.Pools, player.PetrifiedBlood)
         + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, true)
-        + CooldownTriggerReservation(player, life: true),
+        + CooldownTriggerReservation(player, life: true) + player.TemporarySkillLifeReserved,
         0, int.MaxValue);
 
     static int ReservedManaArmourIncrease(int reserved, int per50) =>

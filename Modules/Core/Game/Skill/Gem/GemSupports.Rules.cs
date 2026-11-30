@@ -79,7 +79,7 @@ public static partial class Game
                     or BreachHandTrapEffect
                     or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect
                     or GoreShockwaveEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
-                    or "DoryanisTouch" or ApproachingFlamesEffect
+                    or "DoryanisTouch" or ApproachingFlamesEffect or BloodSacramentEffect
                     or "BearTrap" or "WintertideBrand" or "DecoyTotem" or "Smite" or "Frostblink" or CallOfSteelEffect or PenanceMarkEffect or PacifyEffect
                     or "SummonStoneGolem" or "Convocation" or BloodOfferingEffect or "EnduringCry" or "IntimidatingCry" or GuardianWeaponEffect
                 || TriggeredItemMinion(g) is not null
@@ -320,6 +320,8 @@ public static partial class Game
         // Queen's Demand can repeat, but cannot be converted to a proxy or triggered by another skill.
         if (grant.EffectId == QueensDemandEffect)
             candidates.RemoveAll(c => Supports.Of(c.Effect)?.Added.Any(type => type is 25 or 32 or 35 or 36) == true);
+        if (grant.EffectId == BloodSacramentEffect)
+            candidates.RemoveAll(candidate => Supports.Of(candidate.Effect)?.Added.Contains(25) == true);
         var supports = ResolveEquippedSupports(player, supportTarget ?? grant.Effect, grant.Level, candidates, equipment,
             requirements.Inactive, sourceIsGem: false);
         var own = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(kv => kv.Item1, kv => kv.Item2);

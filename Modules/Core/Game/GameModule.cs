@@ -512,6 +512,7 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.EndEscapePause(player);
         lock (Rules.LevelUpdatesFor(player).Gate)
         {
+            Rules.RetireFlameblastLocked(player, player.ChannelGeneration);
             Rules.StartPaidChannelRecovery(player, player.PaidChannel, Rules.AreaTime(player));
             player.PaidChannel = null;
         }

@@ -42,7 +42,8 @@ public static partial class Game
     static void DeferPaidChannelCooldown(Player player, SupportedGem gem, CooldownUseTicket? ticket)
     {
         if (ticket is not { CooldownReset: false, State: { } state }
-            || gem.Stats.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs) <= 0
+            || (SkillsFor(player).EffectId(gem.Effect) != BloodSacramentEffect
+                && gem.Stats.GetValueOrDefault(Stat.ProjectileSpellCooldownModifierMs) <= 0)
             || player.PaidChannel is not { } payment
             || !state.DeferUseRecovery(ticket.UseVersion, payment.StartedAt)) return;
         int key = CooldownKey(player, payment.Effect, payment.Skill);
@@ -365,6 +366,8 @@ public static partial class Game
             if (opportunity is { } retaliation && (triggered || skillId is not ushort retaliationSkill
                 || !RetaliationReady(player, retaliationSkill, retaliation.Event, AreaTime(player))))
                 return false;
+            if (effectId == BloodSacramentEffect && (triggered || skillId is not ushort blood
+                || !CanStartBloodSacrament(player, blood))) return false;
             if (admit is not null && !admit()) return false;
             int? totemPlacements = null;
             int frozenLegionUses = 0;

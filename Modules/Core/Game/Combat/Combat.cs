@@ -23,6 +23,7 @@ public static partial class Game
         RetireDivineIre(player, player.ChannelGeneration);
         RetireStormbind(player, player.ChannelGeneration);
         RetireIncinerateLocked(player, player.ChannelGeneration);
+        RetireFlameblastLocked(player, player.ChannelGeneration);
         int generation = ++player.ChannelGeneration;
         player.LastChannelUpdateAt = AreaTime(player);
         SetChannelSkill(player, skill, player.LastChannelUpdateAt);
@@ -1894,6 +1895,7 @@ public static partial class Game
             return true;
         }
         if (placedAdmission is null && !vaalCast && gem.Name is not null && PlacedKind(SupportedSkill(player, skillId)) is { Trap: false, Mine: false }
+            && SkillsFor(player).EffectId(gem.Effect) != BloodSacramentEffect
             && SupportedReservationCost(player, skillId) is { } reservation)
         {
             if (!Current()) return false;
@@ -3505,7 +3507,12 @@ public static partial class Game
                 if (SkillsFor(player).EffectId(gem.Effect) == WitherEffect
                     && WitherChannels.TryGetValue(player, out var wither) && wither.Generation == generation)
                     WitherChannels.Remove(player);
-                if (flameblast is not null) RetireFlameblastLocked(player, generation);
+                if (flameblast?.Blood is not null && player.ChannelGeneration == generation)
+                {
+                    AbortStartedChannel(player, generation);
+                    if (player.Connection.LockstepClient) player.LockstepSkill.Clear();
+                }
+                else if (flameblast is not null) RetireFlameblastLocked(player, generation);
                 if (aimedPulse is not null && AimedPulseChannels.TryGetValue(player, out var currentPulse)
                     && ReferenceEquals(aimedPulse, currentPulse))
                 {
