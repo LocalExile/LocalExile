@@ -141,23 +141,25 @@ public static class FxRules
                     "lose_one" => _ => -1,
                     var other => throw new FormatException($"a timed rule cannot \"{other}\" yet"),
                 };
-                var condition = ChargeGains.PeriodicCondition.Always;
-                if (row.If.Count > 1) throw new FormatException("a timed rule has one condition at most so far");
-                if (row.If.Count == 1)
+                // Every condition of a timed rule must hold (all its rows are one group).
+                var conditions = new List<ChargeGains.PeriodicCondition>();
+                if (row.If.Select(r => r.Group).Distinct().Count() > 1) throw new FormatException("a timed rule's conditions are one group: all must hold");
+                foreach (var (_, name, negate, text) in row.If)
                 {
-                    var (_, name, negate, text) = row.If[0];
                     var asked = Object(text);
-                    condition = (name, asked["is"]?.GetValue<string>() ?? asked["event"]?.GetValue<string>(), negate) switch
+                    conditions.Add((name, asked["is"]?.GetValue<string>() ?? asked["event"]?.GetValue<string>(), negate) switch
                     {
                         ("recently", "been_hit", false) => ChargeGains.PeriodicCondition.HitRecently,
+                        ("recently", "been_hit", true) => ChargeGains.PeriodicCondition.NotHitRecently,
                         ("self_state", "stationary", false) => ChargeGains.PeriodicCondition.Stationary,
                         ("self_state", "moving", false) => ChargeGains.PeriodicCondition.Moving,
                         ("recently", "detonated_mines", true) => ChargeGains.PeriodicCondition.NoMineDetonatedRecently,
                         ("recently", "lost_charge", true) => ChargeGains.PeriodicCondition.NotLostRecently,
                         _ => throw new FormatException($"the condition \"{name}\" has no code yet for a timed rule"),
-                    };
+                    });
                 }
-                result.Add(new(stat, type, condition, value => (seconds(value), (int)Math.Round(count(value)))));
+                var condition = conditions.Count > 0 ? conditions[0] : ChargeGains.PeriodicCondition.Always;
+                result.Add(new(stat, type, condition, value => (seconds(value), (int)Math.Round(count(value)))) { Also = [.. conditions.Skip(1)] });
             }
             catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
             {
@@ -278,10 +280,13 @@ public static class FxRules
                     needs.Add(need);
                     break;
                 case "critical" or "has_mark" or "suppressed": Add(facts, group, Fact(condition)); break;
-                // How many poisons are on the enemy (the hit's target, or the kill's at its death): bounds are values.
-                case "enemy_poison_count" or "enemy_poison_count_at_death":
+                // A count held against bounds (values): how many poisons on the enemy (the hit's target, or the kill's at
+                // its death), or any count ({"of":"stat:strength","at_least":200}, {"of":"equipped_magic","at_least":5}).
+                case "enemy_poison_count" or "enemy_poison_count_at_death" or "count":
                 {
-                    var check = new JsonObject { ["fact"] = "poisons" };
+                    JsonNode? ofNode = null;
+                    if (condition == "count" && !with.Remove("of", out ofNode)) throw new FormatException("\"count\" needs \"of\"");
+                    var check = new JsonObject { ["fact"] = ofNode is null ? "poisons" : CounterName(ofNode.GetValue<string>()) };
                     if (negate) check["not"] = true;
                     foreach (var (name, part) in with)
                         if (name is "at_least" or "at_most") check[name] = Value(part);
@@ -406,7 +411,14 @@ public static class FxRules
                 case "buff":
                     if (target != "self") throw new FormatException("a buff is given to the actor itself so far");
                     effect["kind"] = "buff";
-                    foreach (var (name, node) in with) effect[name] = name == "effect" ? Value(node) : node?.DeepClone();
+                    foreach (var (name, node) in with)
+                        if (name == "values" && node is JsonArray list && list.Any(v => v is JsonObject))
+                        {
+                            // Values that are not all plain numbers: each one is a value of its own (value_1 ...).
+                            if (list.Count > 8) throw new FormatException("a buff takes 8 values at most");
+                            for (int v = 0; v < list.Count; v++) effect[$"value_{v + 1}"] = Value(list[v]);
+                        }
+                        else effect[name] = name == "effect" ? Value(node) : node?.DeepClone();
                     effect["seconds"] = Duration() ?? throw new FormatException("a buff needs a \"duration\" timer");
                     break;
                 case "quantity":
@@ -469,7 +481,8 @@ public static class FxRules
     }
 
     // A value as the tables write it ({"from":"roll"}, {"from":"stat","stat":...}, {"from":"source","name":...},
-    // {"fixed":n} or a bare number), as the engine reads it.
+    // {"from":"event","name":...}, {"fixed":n} or a bare number; any with "per": a number of the event), as the
+    // engine reads it.
     static JsonNode? Value(JsonNode? node)
     {
         if (node is null) return null;
@@ -483,13 +496,29 @@ public static class FxRules
                 case "from": break;
                 case "stat" when from == "stat": value["stat"] = part?.DeepClone(); break;
                 case "name" when from == "source": value["data"] = part?.DeepClone(); break;
+                case "name" when from is "event" or "count": value["count"] = CounterName(part!.GetValue<string>()); break;
                 case "fixed" or "scale" or "fallback" or "min" or "max" or "skill": value[name] = part?.DeepClone(); break;
+                case "per" when part is JsonValue: value["per"] = CounterName(part.GetValue<string>()); break;
+                case "per" when part is JsonObject per:
+                    var steps = (JsonObject)per.DeepClone();
+                    if (steps["of"] is JsonValue of) steps["of"] = CounterName(of.GetValue<string>());
+                    value["per"] = steps;
+                    break;
                 default: throw new FormatException($"a value has no \"{name}\"" + (from is null ? "" : $" from \"{from}\""));
             }
         if (from == "roll") value["from"] = "stat";
-        else if (from is not (null or "stat" or "source")) throw new FormatException($"a value from \"{from}\" has no code yet");
+        else if (from is not (null or "stat" or "source" or "event" or "count")) throw new FormatException($"a value from \"{from}\" has no code yet");
         return value;
     }
+
+    // A count as the tables name it: the engine's own name, or the names the "count" condition of fx_conditions uses
+    // for modifier rows ("strength", "equipped_magic").
+    static string CounterName(string name) =>
+        EffectRules.FindCounter(name) is not null ? name
+        : name.StartsWith("equipped_", StringComparison.Ordinal) && EffectRules.FindCounter("equipped:" + name["equipped_".Length..]) is not null ? "equipped:" + name["equipped_".Length..]
+        : EffectRules.FindCounter(name) is null && EffectRules.FindCounter("equipped:" + name) is not null ? "equipped:" + name
+        : EffectRules.FindCounter("stat:" + name) is not null ? "stat:" + name
+        : throw new FormatException($"nothing counts \"{name}\"");
 
     static JsonObject Object(string text) => JsonNode.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text) as JsonObject
         ?? throw new FormatException("inputs must be a JSON object");

@@ -310,9 +310,13 @@ public static class ChargeGains
 
     /// <summary>A charge granted over time, while its condition holds: every <c>Period</c> seconds, <c>Count</c>
     /// charges.</summary>
-    public sealed record Periodic(uint Stat, ChargeType? Type, PeriodicCondition Condition, Func<int, (double Period, int Count)> Rate);
+    public sealed record Periodic(uint Stat, ChargeType? Type, PeriodicCondition Condition, Func<int, (double Period, int Count)> Rate)
+    {
+        /// <summary>Further conditions that must all hold with <see cref="Condition"/> (a timed rule's other rows).</summary>
+        public PeriodicCondition[] Also { get; init; } = [];
+    }
 
-    public enum PeriodicCondition { Always, HitRecently, Stationary, Moving, NoMineDetonatedRecently, NotLostRecently }
+    public enum PeriodicCondition { Always, HitRecently, Stationary, Moving, NoMineDetonatedRecently, NotLostRecently, NotHitRecently }
 
     /// <summary>
     /// The "gain a … Charge every …" stats the server can time (game clock, alive, outside towns): each second, every
@@ -396,15 +400,17 @@ public static class ChargeGains
                 var p = periodics[i];
                 int value = get(p.Stat);
                 // Not zero rather than above zero: the per-second jewel stats store -1 for their one charge.
-                bool holds = value != 0 && p.Condition switch
+                bool Holds(PeriodicCondition condition) => condition switch
                 {
                     PeriodicCondition.HitRecently => hitRecently,
+                    PeriodicCondition.NotHitRecently => !hitRecently,
                     PeriodicCondition.Stationary => !moving,
                     PeriodicCondition.Moving => moving,
                     PeriodicCondition.NoMineDetonatedRecently => !mineDetonatedRecently,
                     PeriodicCondition.NotLostRecently => p.Type is { } lost && lostRecently?.Invoke(lost) != true,
                     _ => true,
                 };
+                bool holds = value != 0 && Holds(p.Condition) && Array.TrueForAll(p.Also, Holds);
                 var (period, count) = value != 0 ? p.Rate(value) : (0, 0);
                 // A negative count takes charges away (Replica Fragility and its two siblings); a random type
                 // ("gain X random charges") only ever adds them.

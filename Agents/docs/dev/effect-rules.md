@@ -125,7 +125,11 @@ hit found it (`enemy_state`: bleeding, poisoned, chilled, shocked, blinded, curs
 `recover` gives or takes life, mana or energy shield at once (flat, or a percent of the maximum with `"of":"maximum"`).
 `raise` records an event by name for the duration timer (4 seconds), and a modifier row's `recently` condition can ask
 for it. A stat whose rule records the event its own condition waits for keeps its id in the sums whatever the condition
-says (`StatConditions.KeepsOwnId`), or the rule could never be live.
+says (`StatConditions.KeepsOwnId`), or the rule could never be live. A `recently` condition takes `seconds` for a window
+other than four (`{"if":"recently","event":"used_life_flask","seconds":10}`): crit for 8 and a curse cast for its
+history's seconds read the keys the game records; any other window is registered (`RecentEvents.AlsoWithin`), and
+the event is kept that long too. The buff action's `values` can be values (`[{"from":"roll"}, 30]`; up to 8). A timed
+rule takes several conditions; all must hold.
 
 An area modifier that gives the area's monsters a stat they already act on is a modifier row with the target
 `enemies_area` (the quantity is the monster's stat, the scale how many of it one point gives): `MapMonsterEffects` adds
@@ -207,7 +211,7 @@ by code, 8,902 by nothing); later updates correct rows and never regenerate the 
   a list of lists, and the rule passes when every check of any one list holds ("frozen and rare, or 5 poisons"). In
   the tables, each `fx_rule_if.grp` is one list. A check can also be an object `{"fact", "not", "at_least",
   "at_most"}` that holds a number of the event against bounds (VALUEs, worked out with the rule's other numbers):
-  `poisons` on `hit` (on the target) and `kill` (at its death), the condition `enemy_poison_count`.
+  any COUNT (below); the conditions `enemy_poison_count` and `count`.
   - hit: critical, spell, attack, melee, bow, killed, frozen, ignited, bleeding, marked, has_mark, normal, magic, rare,
     unique, rare_or_unique
   - kill: frozen, ignited, bleeding, poisoned, and the rarities
@@ -215,8 +219,19 @@ by code, 8,902 by nothing); later updates correct rows and never regenerate the 
   - skill_use: vaal, curse, trap, attack, spell, melee, bow, travel, movement, warcry, strike, slam, channelled, brand,
     aura, guard
 - `need`: stats of the actor, checked when its rules are worked out, never per event; `min` and `max` are VALUEs.
-- VALUE: `{"fixed":n}`, `{"from":"stat"}` (the rule's own stat), `{"stat":"name"}`, or `{"data":"name"}` (a number of
-  the carrier: a granted skill has `cooldown`, `uses`, `level`); each with optional `scale`, `fallback`, `min`, `max`.
+- VALUE: `{"fixed":n}`, `{"from":"stat"}` (the rule's own stat), `{"stat":"name"}`, `{"data":"name"}` (a number of
+  the carrier: a granted skill has `cooldown`, `uses`, `level`) or `{"count":"name"}`; each with optional `scale`,
+  `fallback`, `min`, `max`, and `per` ("for each"): a count, or `{"of": count, "every": n, "max": m}` (whole steps of
+  `every`, at most `max` of them; the value's `min` and `max` hold for the product).
+- COUNTS (`Counters.cs`; `EffectRules.RegisterCounter` / `RegisterCounterFamily` for a module's or mod's own): read
+  when the rule fires: `poisons` (hit, kill), `curses` (hit), `physical_taken` (when_hit, block), `life`, `mana`,
+  `maximum_life`, `maximum_mana`, `missing_life`, `missing_mana`, `endurance_charges`, `frenzy_charges`,
+  `power_charges`, `charges`; read at the stat build: `stat:<any stat>`, `equipped:<total, normal, magic, rare, unique,
+  corrupted, uncorrupted, dagger, one_handed_sword, shaper, elder, crusader, redeemer, hunter, warlord>`,
+  `equipped:magic_ring_equipped`, `equipped:shield_block_chance`. A count read when the rule fires works in an
+  effect's values and the chance; the rest work anywhere a value does, and in a check's bounds. In the tables, the
+  condition `count` (`{"of", "at_least", "at_most"}`) and the value `{"from":"count","name":...}` take these names, or
+  the modifier rows' names (`strength`, `equipped_magic`).
 - `depth`: how many triggered effects may stand between the actor's own action and the event (the loop guard: by
   default a triggered skill's hits trigger no further skill).
 - `do`: effects, each a `kind` with its own parameters.

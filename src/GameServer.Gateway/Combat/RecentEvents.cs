@@ -13,6 +13,32 @@ public sealed class RecentEvents
     public const double WindowSeconds = RecentEnemyHits.RecentlySeconds;
     public const double EightSecondWindow = 8;
 
+    // Longer or shorter windows the data asks for ("if you have crit in the past 6 seconds"): each event key, the
+    // windows it is also kept for, under a key of its own (WithinKey). Registered when the stat data loads.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, double[]> extraWindows = new(StringComparer.Ordinal);
+
+    /// <summary>The key an event has for a window of <paramref name="seconds"/>, other than the usual four.</summary>
+    public static string WithinKey(string key, double seconds) => $"{key}_past_{seconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}_seconds";
+
+    /// <summary>From now on, every <see cref="Record"/> of <paramref name="key"/> also records it for a window of
+    /// <paramref name="seconds"/> under <see cref="WithinKey"/>. Returns that key.</summary>
+    public static string AlsoWithin(string key, double seconds)
+    {
+        extraWindows.AddOrUpdate(key, [seconds], (_, had) => had.Contains(seconds) ? had : [.. had, seconds]);
+        return WithinKey(key, seconds);
+    }
+
+    /// <summary>Whether <paramref name="key"/> is a window registered through <see cref="AlsoWithin"/> of an event
+    /// key, and which.</summary>
+    public static bool IsWithinKey(string key, out string of)
+    {
+        foreach (var (baseKey, seconds) in extraWindows)
+            foreach (double s in seconds)
+                if (WithinKey(baseKey, s) == key) { of = baseKey; return true; }
+        of = "";
+        return false;
+    }
+
     // Keep the event and its window together during each read and write. Notify stat consumers after releasing the gate.
     readonly object gate = new();
     readonly Dictionary<string, double> last = new(StringComparer.Ordinal);
@@ -151,6 +177,14 @@ public sealed class RecentEvents
         last[key] = now;
         if (seconds is double duration && duration > 0) windows[key] = duration;
         else windows.Remove(key);
+        if (extraWindows.TryGetValue(key, out var extra))
+            foreach (double within in extra)
+            {
+                string derived = WithinKey(key, within);
+                happened &= HappenedLocked(derived, now);
+                last[derived] = now;
+                windows[derived] = within;
+            }
         return !happened;
     }
 

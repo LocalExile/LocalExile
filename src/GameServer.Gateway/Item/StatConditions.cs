@@ -758,10 +758,12 @@ public static class StatConditions
                 return subject => subject.Flags is { } flags && flags.TryGetValue(key, out bool active)
                     ? active != negated ? State.Holds : State.Fails : State.NotModelled;
             case "recently":
-                string happening = Word(part, "event");
+                // "seconds": the window, when it is not PoE's four ("in the past 10 seconds").
+                double? within = part.TryGetProperty("seconds", out var w) && w.ValueKind == System.Text.Json.JsonValueKind.Number ? w.GetDouble() : null;
+                string happening = RecentKey(Word(part, "event"), within, out string recordedAs);
                 return subject =>
                 {
-                    if (subject.Recent is not { } recent || subject.KnownRecent is { } known && !known.Contains(happening)) return State.NotModelled;
+                    if (subject.Recent is not { } recent || subject.KnownRecent is { } known && !known.Contains(happening) && !known.Contains(recordedAs)) return State.NotModelled;
                     return recent.Contains(happening) != negated ? State.Holds : State.Fails;
                 };
             case "weapon":
@@ -1136,6 +1138,20 @@ public static class StatConditions
         new(@"_if_cast_(?<spell>[a-z_]+)_in_past_(?<seconds>\d+)_seconds$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     public static string CastEventKey(string spell, int seconds) => $"cast_{spell}_past_{seconds}_seconds";
+
+    /// <summary>The key a "recently" condition reads for an event and a window (null or 4: the event's own key). The
+    /// windows the game records itself keep their keys (crit for 8 seconds, a curse cast for its history's
+    /// seconds); any other window is registered, so the event is kept that long too. <paramref name="recordedAs"/>:
+    /// the key whose recording makes this one (for <see cref="Subject.KnownRecent"/>).</summary>
+    public static string RecentKey(string happening, double? seconds, out string recordedAs)
+    {
+        recordedAs = happening;
+        if (seconds is not double within || within == global::RecentEvents.WindowSeconds) return happening;
+        if (happening == "crit" && within == global::RecentEvents.EightSecondWindow) return recordedAs = Crit8Seconds;
+        if (happening.StartsWith("cast_", StringComparison.Ordinal) && within == Math.Round(within))
+            return recordedAs = CastEventKey(happening["cast_".Length..], (int)within);
+        return global::RecentEvents.AlsoWithin(happening, within);
+    }
 
     public static bool TryRecentCast(string statId, out string spell, out int seconds)
     {

@@ -64,13 +64,35 @@ public static partial class Game
         return new(definition.Text("Id") ?? "", (ushort)definition.Index, [.. stats]);
     }
 
-    // The "buff" effect kind's own keys: "template", or "buff" with "values".
+    // The "buff" effect kind's own keys: "template", or "buff" with "values" (numbers), or "buff" with value_1 ...
+    // value_8 (values, worked out for the actor: the buff is made for the numbers when it is given).
     static object BuffSpecOf(JsonElement effect)
     {
         if (effect.TryGetProperty("template", out var template)) return BuffFromTemplate(template.GetString() ?? "");
         if (effect.TryGetProperty("buff", out var buff) && effect.TryGetProperty("values", out var values))
             return BuffWithValues(buff.GetString() ?? "", [.. values.EnumerateArray().Select(v => v.GetInt32())]);
-        throw new FormatException("the effect \"buff\" needs \"template\", or \"buff\" with \"values\"");
+        if (effect.TryGetProperty("buff", out var named) && effect.TryGetProperty("value_1", out _))
+        {
+            string id = named.GetString() ?? "";
+            BuffWithValues(id, [0]);   // the buff must exist: refused at load, not when it is given
+            return new BuffByValues(id);
+        }
+        throw new FormatException("the effect \"buff\" needs \"template\", or \"buff\" with \"values\" or \"value_1\"");
+    }
+
+    /// <summary>A buff whose stat values are the effect's value_1 ... value_8.</summary>
+    sealed record BuffByValues(string Buff);
+    public const int BuffValueSlots = 8;
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, string), BuffSpec> BuffsByValues = new();
+
+    static BuffSpec BuffFor(EffectRules.Fire fire)
+    {
+        if (fire.Data is BuffSpec fixedSpec) return fixedSpec;
+        var by = (BuffByValues)fire.Data!;
+        var numbers = new List<int>();
+        for (int i = 1; i <= BuffValueSlots && fire.Number($"value_{i}") is var n && !double.IsNaN(n); i++) numbers.Add((int)Math.Round(n));
+        string key = string.Join(",", numbers);
+        return BuffsByValues.GetOrAdd((by.Buff, key), _ => BuffWithValues(by.Buff, [.. numbers]));
     }
 
     /// <summary>The player gains the buff for <paramref name="seconds"/>, its stats times <paramref name="effect"/>

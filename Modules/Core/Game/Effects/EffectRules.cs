@@ -18,7 +18,7 @@ using GameServer.Storage;
 /// An actor's live rules (those whose stat it has) are worked out when its stats are built
 /// (<see cref="Configure"/>), so an event with no live rule costs one table lookup and one length check.
 /// </summary>
-public static class EffectRules
+public static partial class EffectRules
 {
     /// <summary>The events a rule may name. Worn is no event: its rule stands while its stat is there (an item's
     /// always-on skill), and its effects are started and ended rather than run (<see cref="Kind.Stand"/>).</summary>
@@ -63,10 +63,39 @@ public static class EffectRules
         public string? Data { get; init; }
         /// <summary>The id of <see cref="Stat"/>: what the lookups take.</summary>
         public uint StatKey { get; init; }
+        /// <summary>A count in place of a stat ({"count":"poisons"}): <see cref="Counter"/>.</summary>
+        public Counter? Count { get; init; }
+        /// <summary>"For each": the value is multiplied by a count ({"per":"poisons"} or {"per":{"of":"stat:strength",
+        /// "every":10,"max":5}}: whole steps of "every", at most "max" of them). min and max hold for the product.</summary>
+        public Counter? Per { get; init; }
+        public double PerEvery { get; init; } = 1;
+        public double? PerMost { get; init; }
+        /// <summary>Some of it is read when the rule fires (a live count).</summary>
+        public bool AtFire => Count?.IsLive == true || Per?.IsLive == true;
 
-        public double Resolve(int own, Func<uint, int> get, IReadOnlyDictionary<string, double>? data = null)
+        double Steps(double count)
         {
+            double steps = PerEvery == 1 ? count : Math.Floor(count / PerEvery);
+            return PerMost is double most ? Math.Min(most, steps) : steps;
+        }
+
+        /// <summary>The value for one event: <paramref name="resolved"/> is what <see cref="Resolve"/> gave for the
+        /// actor; <paramref name="count"/> reads a live count.</summary>
+        public double ForEvent(double resolved, Func<string, double> count)
+        {
+            double value = resolved;
+            if (Count is { IsLive: true } live) { double raw = count(live.Name); value = raw == 0 ? Fallback : raw * Scale; }
+            if (Per is { IsLive: true } per) value *= Steps(count(per.Name));
+            if (Min is double min) value = Math.Max(min, value);
+            if (Max is double max) value = Math.Min(max, value);
+            return value;
+        }
+
+        public double Resolve(int own, Func<uint, int> get, IReadOnlyDictionary<string, double>? data = null, Player? player = null)
+        {
+            if (Count?.IsLive == true) return 0;
             double value = Fixed;
+            if (Count is { Build: { } counted }) { double raw = player is null ? 0 : counted(player, get); value = raw == 0 ? Fallback : raw * Scale; }
             if (Data is not null)
             {
                 double raw = data is not null && data.TryGetValue(Data, out double found) ? found : 0;
@@ -77,13 +106,15 @@ public static class EffectRules
                 int raw = OwnStat ? own : get(StatKey);
                 value = raw == 0 ? Fallback : raw * Scale;
             }
+            if (Per is { IsLive: true }) return value;
+            if (Per is { Build: { } perBuild }) value *= Steps(player is null ? 0 : perBuild(player, get));
             if (Min is double min) value = Math.Max(min, value);
             if (Max is double max) value = Math.Min(max, value);
             return value;
         }
 
-        public override string ToString() => Data is not null ? Scaled($"the carrier's {Data}")
-            : OwnStat ? Scaled("the stat") : Stat is not null ? Scaled(Stat) : $"{Fixed:0.###}";
+        public override string ToString() => (Count is not null ? Scaled($"the count {Count.Name}") : Data is not null ? Scaled($"the carrier's {Data}")
+            : OwnStat ? Scaled("the stat") : Stat is not null ? Scaled(Stat) : $"{Fixed:0.###}") + (Per is not null ? $" per {(PerEvery == 1 ? "" : $"{PerEvery:0.###} ")}{Per.Name}{(PerMost is double most ? $" (at most {most:0.###})" : "")}" : "");
         string Scaled(string from) => (Scale == 1 ? from : $"{from} x {Scale:0.######}") + (Fallback != 0 ? $" (else {Fallback:0.###})" : "");
     }
 
@@ -191,7 +222,11 @@ public static class EffectRules
     }
 
     public sealed record Term(string Stat, uint Key, string? Fact, bool Not);
-    sealed record LiveEffect(Kind Kind, double[] Values, string?[] Names, object? Data);
+    sealed record LiveEffect(Kind Kind, double[] Values, string?[] Names, object? Data)
+    {
+        // The row's values when one of them is read at fire time (Value.AtFire); null otherwise.
+        public Value[]? AtFire { get; init; }
+    }
     public sealed record Need(string Stat, uint Key, Value? Min, Value? Max);
     sealed record LiveRule(Rule Rule, double Chance, double Cooldown, LiveEffect[] Do, Source? Source = null, int Uses = 1)
     {
@@ -199,6 +234,8 @@ public static class EffectRules
         public int[]? Terms { get; init; }
         // Each check's bounds for this actor (2 per check: at least, at most), for a rule with a numeric check.
         public double[]? Bounds { get; init; }
+        // Each check's count when it is one worked out at the stat build (NaN: read when the rule fires).
+        public double[]? Counted { get; init; }
     }
     sealed class Live
     {
@@ -238,13 +275,6 @@ public static class EffectRules
     static readonly object Gate = new();
     static Table _table = new(-1, [], [], new());
     static readonly HashSet<string> KnownCarriers = new(StringComparer.Ordinal);
-
-    /// <summary>The numbers each event can answer, for a check with bounds ({"fact":"poisons","at_least":5}).</summary>
-    static readonly Dictionary<What, string[]> Numbers = new()
-    {
-        [What.Hit] = ["poisons"],
-        [What.Kill] = ["poisons"],
-    };
 
     /// <summary>The facts each event can answer, for a rule's checks.</summary>
     static readonly Dictionary<What, string[]> Facts = new()
@@ -425,8 +455,7 @@ public static class EffectRules
             {
                 if (!Facts[(What)when].Contains(name)) throw new FormatException($"the event \"{whenName}\" has no fact \"{name}\"");
             }
-            else if (!(Numbers.TryGetValue((What)when, out var numbers) && numbers.Contains(name)))
-                throw new FormatException($"the event \"{whenName}\" has no number \"{name}\"");
+            else CounterFor(name, (What)when, whenName);
             return new(name, negated) { Group = group, AtLeast = low, AtMost = high };
         }
         if (root.TryGetProperty("groups", out var groupList))
@@ -497,6 +526,15 @@ public static class EffectRules
         string? carrier = root.TryGetProperty("carrier", out var carried) ? carried.GetString() : null;
         if (carrier is not null && !KnownCarriers.Contains(carrier)) throw new FormatException($"unknown carrier \"{carrier}\"");
         var uses = root.TryGetProperty("uses", out var u) ? ParseValue(u) : null;
+        // Counts: each must be one the event can answer. A live one is read when the rule fires: in an effect's values
+        // and the chance, not in a cooldown, the uses or a check's bounds (worked out once for the actor).
+        foreach (var v in effects.SelectMany(e => e.Values).Append(chance).Append(cooldown).Append(uses)
+            .Concat(checks.SelectMany(c => new[] { c.AtLeast, c.AtMost })))
+            if (v is not null)
+                foreach (var counter in new[] { v.Count, v.Per })
+                    if (counter is not null) CounterFor(counter.Name, (What)when, whenName);
+        if ((cooldown?.AtFire ?? false) || (uses?.AtFire ?? false) || checks.Any(c => c.AtLeast?.AtFire == true || c.AtMost?.AtFire == true))
+            throw new FormatException("a count read when the rule fires is for an effect's value or the chance, not a cooldown, the uses or a bound");
         if (carrier is null && (chance.Data ?? cooldown?.Data ?? uses?.Data ?? effects.SelectMany(e => e.Values).FirstOrDefault(v => v.Data is not null)?.Data) is { } data)
             throw new FormatException($"the value \"{data}\" is a carrier's, and the rule has no \"carrier\"");
         // What the actor itself must have for the rule to be live at all ("with at least 150 Strength"): stats of the
@@ -531,21 +569,35 @@ public static class EffectRules
         if (e.ValueKind == JsonValueKind.Number) return new(e.GetDouble(), null, false, 1, 0, null, null);
         double? Number(string name) => e.TryGetProperty(name, out var n) ? n.GetDouble() : null;
         foreach (var property in e.EnumerateObject())
-            if (property.Name is not ("fixed" or "from" or "stat" or "data" or "scale" or "fallback" or "min" or "max" or "skill"))
+            if (property.Name is not ("fixed" or "from" or "stat" or "data" or "count" or "event" or "per" or "scale" or "fallback" or "min" or "max" or "skill"))
                 throw new FormatException($"unknown value key \"{property.Name}\"");
         bool own = e.TryGetProperty("from", out var from)
             && (from.GetString() == "stat" ? true : throw new FormatException($"unknown value source \"{from.GetString()}\""));
         string? stat = e.TryGetProperty("stat", out var s) ? s.GetString() : null;
         double? value = Number("fixed");
         string? data = e.TryGetProperty("data", out var d) ? d.GetString() : null;
-        if ((own ? 1 : 0) + (stat is not null ? 1 : 0) + (value is not null ? 1 : 0) + (data is not null ? 1 : 0) != 1)
-            throw new FormatException("a value needs exactly one of \"fixed\", \"from\", \"stat\" and \"data\"");
+        string? ev = e.TryGetProperty("count", out var cp) ? cp.GetString() : e.TryGetProperty("event", out var evp) ? evp.GetString() : null;
+        Counter? counted = ev is null ? null : FindCounter(ev) ?? throw new FormatException($"nothing counts \"{ev}\"");
+        Counter? per = null; double every = 1; double? most = null;
+        if (e.TryGetProperty("per", out var pp))
+        {
+            string? of = pp.ValueKind == JsonValueKind.String ? pp.GetString() : pp.TryGetProperty("of", out var o) ? o.GetString() : null;
+            if (pp.ValueKind == JsonValueKind.Object)
+                foreach (var property in pp.EnumerateObject())
+                    if (property.Name is not ("of" or "every" or "max")) throw new FormatException($"a \"per\" has no \"{property.Name}\"");
+            per = FindCounter(of ?? throw new FormatException("a \"per\" needs \"of\"")) ?? throw new FormatException($"nothing counts \"{of}\"");
+            if (pp.ValueKind == JsonValueKind.Object && pp.TryGetProperty("every", out var ev2)) every = ev2.GetDouble();
+            if (pp.ValueKind == JsonValueKind.Object && pp.TryGetProperty("max", out var mx)) most = mx.GetDouble();
+            if (every <= 0) throw new FormatException("\"every\" must be above 0");
+        }
+        if ((own ? 1 : 0) + (stat is not null ? 1 : 0) + (value is not null ? 1 : 0) + (data is not null ? 1 : 0) + (ev is not null ? 1 : 0) != 1)
+            throw new FormatException("a value needs exactly one of \"fixed\", \"from\", \"stat\", \"data\" and \"event\"");
         uint key = 0;
         if (stat is not null && Program.Stats.Key(stat) is not uint known) throw new FormatException($"unknown stat \"{stat}\"");
         else if (stat is not null) key = Program.Stats.Key(stat)!.Value;
         bool withSkill = e.TryGetProperty("skill", out var adds) && adds.GetBoolean();
         if (withSkill && !own) throw new FormatException("\"skill\" adds the event's skill to a value from the rule's own stat (\"from\":\"stat\")");
-        return new(value ?? 0, stat, own, Number("scale") ?? 1, Number("fallback") ?? 0, Number("min"), Number("max")) { Data = data, StatKey = key, WithSkill = withSkill };
+        return new(value ?? 0, stat, own, Number("scale") ?? 1, Number("fallback") ?? 0, Number("min"), Number("max")) { Data = data, StatKey = key, WithSkill = withSkill, Count = counted, Per = per, PerEvery = every, PerMost = most };
     }
 
     /// <summary>Works out the actor's live rules from its stats, and from the stats of its carriers
@@ -558,18 +610,20 @@ public static class EffectRules
         {
             // A carrier's own stats come first for a value that names a stat; the actor's are behind them.
             Func<uint, int> read = source is null ? get : key => source.Get(key) is var held and not 0 ? held : get(key);
-            double chance = terms is null ? rule.Chance.Resolve(own, read, source?.Data) : 100;
+            double chance = terms is null ? rule.Chance.Resolve(own, read, source?.Data, player) : 100;
             if (chance <= 0) return;
             foreach (var need in rule.Needs)
-                if (read(need.Key) is var has && (has < need.Min?.Resolve(own, read, source?.Data) || has > need.Max?.Resolve(own, read, source?.Data))) return;
-            double[]? bounds = null;
+                if (read(need.Key) is var has && (has < need.Min?.Resolve(own, read, source?.Data, player) || has > need.Max?.Resolve(own, read, source?.Data, player))) return;
+            double[]? bounds = null, counted = null;
             if (rule.Checks.Any(c => c.Counts))
             {
                 bounds = new double[rule.Checks.Length * 2];
+                counted = new double[rule.Checks.Length];
                 for (int i = 0; i < rule.Checks.Length; i++)
                 {
-                    bounds[2 * i] = rule.Checks[i].AtLeast?.Resolve(own, read, source?.Data) ?? double.NegativeInfinity;
-                    bounds[2 * i + 1] = rule.Checks[i].AtMost?.Resolve(own, read, source?.Data) ?? double.PositiveInfinity;
+                    bounds[2 * i] = rule.Checks[i].AtLeast?.Resolve(own, read, source?.Data, player) ?? double.NegativeInfinity;
+                    bounds[2 * i + 1] = rule.Checks[i].AtMost?.Resolve(own, read, source?.Data, player) ?? double.PositiveInfinity;
+                    counted[i] = rule.Checks[i].Counts && FindCounter(rule.Checks[i].Fact) is { Build: { } build } ? build(player, read) : double.NaN;
                 }
             }
             var effects = new LiveEffect[rule.Do.Length];
@@ -577,12 +631,12 @@ public static class EffectRules
             {
                 var spec = rule.Do[i];
                 var numbers = new double[spec.Values.Length];
-                for (int n = 0; n < numbers.Length; n++) numbers[n] = spec.Values[n].Resolve(own, read, source?.Data);
-                effects[i] = new(spec.Kind, numbers, spec.Names, spec.Data);
+                for (int n = 0; n < numbers.Length; n++) numbers[n] = spec.Values[n].Resolve(own, read, source?.Data, player);
+                effects[i] = new(spec.Kind, numbers, spec.Names, spec.Data) { AtFire = spec.Values.Any(v => v.AtFire) ? spec.Values : null };
             }
             lists ??= new List<LiveRule>?[WhatNames.Length];
-            (lists[(int)rule.When] ??= []).Add(new(rule, chance, rule.Cooldown?.Resolve(own, read, source?.Data) ?? 0, effects, source,
-                (int)Math.Round(rule.Uses?.Resolve(own, read, source?.Data) ?? 1)) { Terms = terms, Bounds = bounds });
+            (lists[(int)rule.When] ??= []).Add(new(rule, chance, rule.Cooldown?.Resolve(own, read, source?.Data, player) ?? 0, effects, source,
+                (int)Math.Round(rule.Uses?.Resolve(own, read, source?.Data, player) ?? 1)) { Terms = terms, Bounds = bounds, Counted = counted });
         }
         if (table is not null)
             foreach (var rule in table.Rules)
@@ -667,13 +721,21 @@ public static class EffectRules
             if (!Passes(rule, e, player)) continue;
             double chance = rule.Terms is { } held ? SummedChance(rule.Rule, held, e, player)
                 : rule.Rule.Chance.WithSkill ? rule.Chance + SkillStat(e, rule.Rule.Key) : rule.Chance;
+            if (rule.Rule.Chance.AtFire) chance = rule.Rule.Chance.ForEvent(chance, n => CountNow(n, e, player));
             if (chance * ChanceScale < 100 && Game.AreaRng(player).NextDouble() * 100 >= chance * ChanceScale) continue;
             if (rule.Cooldown > 0)
                 lock (live)
                     if (!live.TakeUse(rule, now)) continue;
             foreach (var effect in rule.Do)
             {
-                var fire = new Fire(player, e, now, effect.Kind, effect.Values, effect.Names, effect.Data) { Source = rule.Source, Stat = rule.Rule.Key };
+                var values = effect.Values;
+                if (effect.AtFire is { } written)
+                {
+                    values = (double[])values.Clone();
+                    for (int n = 0; n < values.Length; n++)
+                        if (written[n].AtFire) values[n] = written[n].ForEvent(values[n], name => CountNow(name, e, player));
+                }
+                var fire = new Fire(player, e, now, effect.Kind, values, effect.Names, effect.Data) { Source = rule.Source, Stat = rule.Rule.Key };
                 bool goesOn = true;
                 try
                 {
@@ -737,18 +799,14 @@ public static class EffectRules
     {
         var check = live.Rule.Checks[i];
         if (!check.Counts) return Fact(check.Fact, e, player) != check.Not;
-        double n = Number(check.Fact, e, player);
+        double n = Number(live, i, e, player);
         bool within = n >= live.Bounds![2 * i] && n <= live.Bounds[2 * i + 1];
         return within != check.Not;
     }
 
-    // The event's numbers, for a check with bounds.
-    static double Number(string fact, CombatEvent e, Player player) => (fact, e) switch
-    {
-        ("poisons", ChargeEvent.Kill k) => k.Poisons,
-        ("poisons", HitLanded { Monster: { } m } h) => m.Poisons.Stacks(h.At ?? Game.ProjectileWorldTime(player)),
-        _ => 0,
-    };
+    // A check's number: a live count now, or a build-time one worked out with the rule (LiveRule.Counted).
+    static double Number(LiveRule live, int i, CombatEvent e, Player player) =>
+        live.Counted is { } counted && !double.IsNaN(counted[i]) ? counted[i] : CountNow(live.Rule.Checks[i].Fact, e, player);
 
     // A hit's facts about the monster are read from the monster when a rule asks (the hit is raised inside the
     // Monsters lock): nothing is worked out for a hit no rule checks.

@@ -23,10 +23,11 @@ public static partial class Game
 
         // A buff for "seconds", by one of the client's BuffTemplates rows ("template") or by its BuffDefinitions Id
         // with a value per stat ("buff", "values"); "effect" scales its stats (percent, 100 = as given).
-        EffectRules.Register(new("buff", ["seconds", "effect"], [], fire =>
-            GainTimedBuffLocked(fire.Conn, (BuffSpec)fire.Data!, fire.Number("seconds"), fire.Number("effect") / 100, fire.Now))
+        EffectRules.Register(new("buff", ["seconds", "effect", .. Enumerable.Range(1, BuffValueSlots).Select(i => $"value_{i}")], [], fire =>
+            GainTimedBuffLocked(fire.Conn, BuffFor(fire), fire.Number("seconds"), fire.Number("effect") / 100, fire.Now))
         {
-            Defaults = new Dictionary<string, double> { ["effect"] = 100 },
+            // value_1 ... value_8: the buff's stat values when they are values (NaN: not given).
+            Defaults = new Dictionary<string, double>(Enumerable.Range(1, BuffValueSlots).Select(i => KeyValuePair.Create($"value_{i}", double.NaN))) { ["effect"] = 100 },
             Extra = ["template", "buff", "values"],
             Prepare = BuffSpecOf,
         });
