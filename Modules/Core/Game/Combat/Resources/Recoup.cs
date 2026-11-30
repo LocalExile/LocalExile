@@ -100,6 +100,9 @@ public static partial class Game
     public static double ShieldRecoupSeconds(Func<uint, int> get) =>
         get(Stat.RecoupEffectsApplyOver3SecondsInstead) != 0 ? 3 : 4;
 
+    /// <summary>The Mana recoup rate multiplier (<c>mana_recovery_rate_+%</c>), matching Life and Energy Shield recoup.</summary>
+    public static double ManaRecoupRate(Func<uint, int> get) => Math.Max(0, 1 + get(Stat.ManaRecoveryRatePlusPct) / 100d);
+
     /// <summary>The Mana recoup window. "Recoup Effects instead occur over 3 seconds" covers every kind of recoup; the
     /// stat has a Life-only form, which does not shorten this.</summary>
     public static double ManaRecoupSeconds(Func<uint, int> get) =>

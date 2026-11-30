@@ -240,7 +240,8 @@ sealed class MavenFight(uint id, SpawnedMonster boss, Player player) : AtlasBoss
             lastSector = -1;
             await Shield(player, true);
             await Teleport(player, centre, now);
-            Swing(player, AtlasBosses.MavenMemoryGameEffect);
+            if (player.Layout.Id == MavenNucleus.Area)
+                Swing(player, AtlasBosses.MavenMemoryGameEffect);
             memoryRingFx = await Effect(player, centre, MemoryDmgCircleArt, 30, 1.8f);
             await Announce($"MEMORY GAME ({length} steps)! Watch the glowing floor sectors and repeat the order!");
             nextFlashAt = now + 1.0;

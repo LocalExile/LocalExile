@@ -69,12 +69,15 @@ sealed class ChatService : IDisposable
         foreach (var session in _sessions.Values) session.RouteChanged();
     }
 
-    ChatSession Session(Player player)
+    ChatSession Session(Player player) => GetOrOpenSession(player, out _);
+
+    ChatSession GetOrOpenSession(Player player, out bool created)
     {
         string name = CharacterName(player);
-        if (_sessions.TryGetValue(name, out var open)) return open;
+        if (_sessions.TryGetValue(name, out var open)) { created = false; return open; }
         var session = new ChatSession(this, name, player);
-        if (!_sessions.TryAdd(name, session)) return _sessions[name];
+        if (!_sessions.TryAdd(name, session)) { created = false; return _sessions[name]; }
+        created = true;
         session.Open();
         return session;
     }
@@ -247,9 +250,37 @@ sealed class ChatService : IDisposable
                 if (space <= 0 || text[(space + 1)..].Trim() is not { Length: > 0 } whisper) break;
                 int start = text.Length - text[(space + 1)..].TrimStart().Length;
                 var (finalWhisper, finalLinks) = ChatWire.ExpandNamedLinks(whisper, chat.Links, prefix + start, namedLinks);
+                string targetName = text[..space];
+                if (InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
+                    && string.Equals(CharacterName(c), targetName, StringComparison.OrdinalIgnoreCase)) is { } target)
+                {
+                    var ownItems = OwnLine(finalLinks, linked, finalWhisper, prefix + start);
+                    string targetLabel = CharacterName(target);
+                    await Send(player, InstanceChat.ChatLine(finalWhisper, "@" + targetLabel, InstanceChat.WhisperSentFlag, ownItems),
+                        $"0x0017 whisper to {targetLabel}");
+                    if (!ReferenceEquals(target, player) && IsIgnored(target, player.Character.Account ?? name)) break;
+                    var status = GameEvents.GetChatAvailability(target);
+                    if (status.Dnd)
+                    {
+                        await SendAutoReply(target, targetLabel, name, status.DndMessage, recipient: player);
+                        break;
+                    }
+                    if (target is { Closed: false, LeavingArea: false, Connection.Outbox: { } outbox })
+                    {
+                        try
+                        {
+                            await outbox(InstanceChat.ChatLine(finalWhisper, "@" + name, items: ownItems),
+                                $"0x0017 whisper from {name}");
+                        }
+                        catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+                    }
+                    if (status.Afk && !ReferenceEquals(target, player))
+                        await SendAutoReply(target, targetLabel, name, status.AfkMessage, recipient: player);
+                    break;
+                }
                 var whispering = Session(player);
                 await whispering.Ready;
-                whispering.Send(ChatWire.Fitted(new ChatFrame(ChatFrame.Whisper, text[..space], Text: finalWhisper,
+                whispering.Send(ChatWire.Fitted(new ChatFrame(ChatFrame.Whisper, targetName, Text: finalWhisper,
                     Items: FrameItems(player, Placed(finalLinks, linked, finalWhisper, prefix + start), finalWhisper))));
                 break;
             }
@@ -257,14 +288,16 @@ sealed class ChatService : IDisposable
         return true;
     }
 
-    internal async Task SendAutoReply(Player responder, string fromCharacter, string toCharacter, string message)
+    internal async Task SendAutoReply(Player responder, string fromCharacter, string toCharacter, string message, Player? recipient = null)
     {
         string clean = ChatWire.Clean(message).Trim();
         if (clean.Length == 0) return;
-        var target = _sessions.TryGetValue(toCharacter, out var session) ? session.Player
-            : InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed
-                && string.Equals(CharacterName(c), toCharacter, StringComparison.OrdinalIgnoreCase));
-        if (target is not { Closed: false, Connection.Outbox: { } outbox }) return;
+        var target = recipient
+            ?? (_sessions.TryGetValue(toCharacter, out var session) && session.Player is { Closed: false, LeavingArea: false }
+                ? session.Player
+                : InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
+                    && string.Equals(CharacterName(c), toCharacter, StringComparison.OrdinalIgnoreCase)));
+        if (target is not { Closed: false, LeavingArea: false, Connection.Outbox: { } outbox }) return;
         if (IsIgnored(target, responder.Character.Account ?? fromCharacter)) return;
         try
         {
@@ -322,13 +355,15 @@ sealed class ChatService : IDisposable
         return true;
     }
 
-    // Every area: the channels the character joined earlier in the session (S→C 0x135), since the new instance connection
-    // starts without any and the client asks only once per session.
+    // Every area: register/update the session (whispers need no joined Global/Trade channel), then replay the channels the
+    // character joined earlier in the session (S→C 0x135), since the new instance connection starts without any.
     public async Task Entered(Player player)
     {
+        if (!player.HasClient) return;
+        var session = GetOrOpenSession(player, out bool created);
+        if (!created) session.Entered(player);
         var channels = Channels.Current(CharacterName(player));
         if (channels.Count == 0) return;
-        Session(player).Entered(player);
         foreach (var (kind, channel, language) in channels)
             await Send(player, InstanceChat.ChannelJoined(kind, channel, language), $"0x0135 still on {kind} chat channel {channel}");
     }
