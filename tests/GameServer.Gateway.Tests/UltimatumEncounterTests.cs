@@ -197,7 +197,7 @@ public sealed class UltimatumEncounterTests
             using (var context = new Context())
             {
                 new UltimatumModule().Load(context);
-                await GameEvents.RunPlayerEntered(owner.Player); await GameEvents.RunPlayerEntered(peer.Player);
+                await new GameEvents.AreaTickRunner(owner.Player).Run(0);
                 Assert.True(owner.Player.Paused);
                 await GameEvents.RunPlayerDied(owner.Player, 0);
                 Assert.Equal(((int)UltimatumRun.Stage.Choosing).ToString(), Stage());
