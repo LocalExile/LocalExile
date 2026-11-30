@@ -36,13 +36,18 @@ The monster rolls only at 10 and 30. A blocked monster hit grants neither charge
 | `when_hit` | Stat on a player or a hostile monster | Charge to self. Can require that the hit was a critical strike. |
 | `block`, `stun`, `skill_use` | Stat on a player | Charge to self. Can require a `skill_type`: `attack` or `spell` (the blocked hit), `melee` (the stun), `vaal`, `curse` or `trap` (the skill used). |
 | `kill` | Stat on a player | Grant Onslaught to self. Duration may be fixed, read from the roll in milliseconds, or read from another stat with a fallback. Chance is optional. Multiple sources use the strongest roll as the duration of a guaranteed grant. |
+| `kill` | Stat on a player | Recover a flat amount of Life, Mana or Energy Shield on the killer. The source stat supplies the signed amount. |
 | `hit` | Skill stat on a worn player grant | Cast the granted mark on the enemy. Requires the skill's cooldown. Can require a rare or unique enemy and no active mark. |
 | `block` | Skill stat on a worn player grant | Trigger an eligible spell socketed in the granting item against the attacker. Svalinn uses this combination. |
 
 Each enabled rule needs `status = 'built'`, at least one source, one event kind, and one action; a charge rule may
 have several (`do` rows in order: Yaomac's Accord gains all three charges). All conditions belong to group 0 and must
-pass. Each condition name can occur once. Actions take `{}` for `target_args` and `value`. Only Onslaught uses a
-duration timer.
+pass. Each condition name can occur once. All actions use `{}` for `target_args`. Recovery uses `{"from":"roll"}`
+for `value`, and other actions take `{}`. Only Onslaught uses a duration timer.
+
+A flat `recover` action takes `{"pool":"life"}`, `{"pool":"mana"}` or `{"pool":"energy shield"}`. At stat build,
+the player sums each pool's source stats. The kill handler combines these with per-level, percentage and conditional
+recovery, then rounds and applies each pool once. These inputs have no roll position, conditions or timers.
 
 A charge action is `{"charge":"endurance"}` (or `frenzy`, `power`, `random`), with an optional `"does"`: `to_maximum`,
 `lose_all` or `lose_one`. A charge rule with `chance` rolls its stat as a percentage; without it the stat is a flag
@@ -56,7 +61,7 @@ replaced: on kill -30 to 70, on hit 10 to 450, on the other events 240 to 600. `
 rule reads, and the stats still handled in C# with the step that takes them ([design](effect-rules-design.md)).
 
 For an effect that fits one of these combinations, start a new SQL file in `sql/updates/pending_world/`.
-Use a shipped rule as a template, a stable rule ID, a stat key the actor already receives, and a free position. Opening a world applies pending files. Reloading reads edits already committed to the database.
+Use a shipped rule as a template, a stable rule ID, a stat key the actor already receives, and a free position for a charge roll. Opening a world applies pending files. Reloading reads edits already committed to the database.
 When migrating a C# roll, keep it at the same point relative to the remaining rolls and make sure it runs only once.
 [Database update conventions](databases.md) · [Order of compiled and existing rules](../../../Modules/Core/Game/Combat/ItemEffectRules.cs)
 

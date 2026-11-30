@@ -655,7 +655,8 @@ public static class MercenaryEquipment
             * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.GraceAuraEvasionRatingPlusPctFinal) / 100.0)));
 
         int allEle = stats.GetValueOrDefault(Stat.BaseResistAllElementsPct);
-        int maxAllEle = stats.GetValueOrDefault(Stat.AdditionalMaximumAllElementalResistancesPct);
+        int maxAll = stats.GetValueOrDefault(Stat.AdditionalMaximumAllResistancesPct); // chaos too (Resistance shrine)
+        int maxAllEle = maxAll + stats.GetValueOrDefault(Stat.AdditionalMaximumAllElementalResistancesPct);
         int baseFireRes = HitMitigation.Resistance(Monsters, variety, mercLevel, DamageType.Fire).Value;
         int baseColdRes = HitMitigation.Resistance(Monsters, variety, mercLevel, DamageType.Cold).Value;
         int baseLightRes = HitMitigation.Resistance(Monsters, variety, mercLevel, DamageType.Lightning).Value;
@@ -668,7 +669,7 @@ public static class MercenaryEquipment
         int maxFire = Math.Clamp(75 + maxAllEle + stats.GetValueOrDefault(Stat.BaseMaximumFireDamageResistancePct), -100, 90);
         int maxCold = Math.Clamp(75 + maxAllEle + stats.GetValueOrDefault(Stat.BaseMaximumColdDamageResistancePct), -100, 90);
         int maxLight = Math.Clamp(75 + maxAllEle + stats.GetValueOrDefault(Stat.BaseMaximumLightningDamageResistancePct), -100, 90);
-        int maxChaos = Math.Clamp(75 + stats.GetValueOrDefault(Stat.BaseMaximumChaosDamageResistancePct), -100, 90);
+        int maxChaos = Math.Clamp(75 + maxAll + stats.GetValueOrDefault(Stat.BaseMaximumChaosDamageResistancePct), -100, 90);
 
         int cappedFire = Math.Min(uncappedFire, maxFire);
         int cappedCold = Math.Min(uncappedCold, maxCold);
