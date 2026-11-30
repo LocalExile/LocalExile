@@ -579,7 +579,7 @@ public static class SaveRows
         "heist_blueprint", "deepwater_chart", "ritual_encounter",
         "incursion_temple", "expedition_saga", "brequel_fruit_level", "foulborn", "mercenary_contract", "mercenary_locked",
         "memory_strands", "intangibility", "required_level", "relic_style", "scrying_area_hash", "skill_bar_gem_id", "custom_name",
-        "content_data", "map_key",
+        "content_data", "map_key", "note",
     ];
 
     static readonly string[] PlacementParameters = ["$o", "$inv", "$role", "$parent", "$ord", "$placement", "$x", "$y"];
@@ -599,7 +599,7 @@ public static class SaveRows
         i.AlternateQualityType, i.Vestigial, JsonOf(i.HeistBlueprint), JsonOf(i.Chart), JsonOf(i.RitualEncounter),
         JsonOf(i.IncursionTemple), JsonOf(i.ExpeditionSaga), i.BrequelFruitLevel, i.Foulborn, JsonOf(i.MercenaryContract), i.MercenaryLocked,
         i.MemoryStrands, i.Intangibility, i.RequiredLevel, i.RelicStyle, i.ScryingAreaHash, i.SkillBarGemId?.ToString("N"), i.CustomName,
-        JsonOf(i.ContentData), JsonOf(i.MapKey),
+        JsonOf(i.ContentData), JsonOf(i.MapKey), i.Note,
     ];
 
     static List<ItemRow> ReadItems(SaveDatabase db, Owner owner, long id, long? inventory)
@@ -668,6 +668,7 @@ public static class SaveRows
                     MercenaryContract = v.Json<MercenaryContractData?>("mercenary_contract"),
                     MercenaryLocked = v.Bool("mercenary_locked") == true,
                     CustomName = v.Text("custom_name"),
+                    Note = v.Text("note"),
                     ContentData = v.Json<Dictionary<string, string>>("content_data"),
                     MapKey = v.Json<MapKeyData>("map_key"),
                     SkillBarGemId = v.Text("skill_bar_gem_id") is { } gemId
