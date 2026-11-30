@@ -2131,7 +2131,7 @@ public sealed partial class MercenaryModule
     bool LaunchCompanionProjectileLocked(Player player, CompanionRuntime comp, int effect, MonsterAttack attack,
         SkillCatalog.MonsterProjectileInfo proj, (int X, int Y) from, (int X, int Y) aim, double now, bool useOffHand,
         bool useOverrideBase = false, uint excludeTarget = 0, Func<int, double, double[]>? volleyAngles = null,
-        string? flightVisual = null)
+        string? flightVisual = null, Func<int, (ProjectileVector[] Targets, double[] Speeds, double Seconds)>? landings = null)
     {
         var session = ProjectilesFor(player);
         if (!session.Active) return false;
@@ -2203,7 +2203,8 @@ public sealed partial class MercenaryModule
 
         var owner = session.ActorKey(comp.EntityId, m);
         double flightCells = scaledProj.Lobbed ? distance : profile.Range;
-        var presentation = MonsterProjectilePresentation(catalog.Clips(scaledProj.Metadata), flightCells / profile.Speed);
+        var landing = landings?.Invoke(count);
+        var presentation = MonsterProjectilePresentation(catalog.Clips(scaledProj.Metadata), landing?.Seconds ?? flightCells / profile.Speed);
         if (attack.Release?.Point is { } launch)
             presentation = (presentation ?? new ProjectilePresentation()) with { LaunchHeight = launch.HeightSteps };
         if (flightVisual is not null)
@@ -2242,6 +2243,8 @@ public sealed partial class MercenaryModule
             {
                 Payload = offense,
                 ReturnAnchor = canReturn ? owner : null,
+                ProjectileTargets = landing?.Targets,
+                ProjectileSpeeds = landing?.Speeds,
             });
         return true;
     }
