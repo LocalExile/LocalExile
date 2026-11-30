@@ -575,8 +575,7 @@ public static partial class Game
         catch (Exception) { }   // the connection has gone
     }
 
-    // Under the Monsters lock, after a step: the Life the loss triggers granted (Kingsguard), recovered as instant leech
-    // is and sent with the next vitals update.
+    // Resolve real charge-loss effects after the session has settled its counts, under the Monsters lock.
     internal static void ChargeSideEffectsLocked(Player player, ChargeSession session, double now)
     {
         int life = session.TakeLifeGained();
@@ -591,6 +590,7 @@ public static partial class Game
         if (selfCold > 0 && player.PlayerLife > 0)
             ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Cold, selfCold, selfCold), now,
                 "death from Replica Tulfall self-damage");
+        if (session.TakeEnduranceChargeLoss()) TriggerEnduranceLossWarcryLocked(player, now);
     }
 
     // The stats after a charge count changed: 0x1b3 and the skills' stats (the client swings and casts with the speed in

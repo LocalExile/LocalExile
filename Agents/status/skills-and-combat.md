@@ -20,6 +20,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Multistrike reselects targets for the player's repeat swings using the first aim and targets picked earlier.
 - Tawhoa's Felling triggers Tawhoa's Chosen from the active weapon on non-Vaal Slams and Strikes near an enemy.
   The mirage repeats the attack under the shared trigger cooldown.
+- The Eternal Apple triggers one warcry from its own sockets when Endurance Charges are lost, with a shared trigger
+  delay and each warcry's own cooldown.
 - Olroth's Volatile Runes triggers Ward Shatter from Ward available before the hit. Enervation slows hit monsters
   and stops their Life and Energy Shield recovery until it expires.
 - Velka's Tide Caller triggers Surging Torrent from elemental spell casts, with a delayed cold hit and Brine Ground.

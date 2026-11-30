@@ -69,6 +69,8 @@ public static partial class Game
             return "this skill can only trigger while a linked skill is channelled";
         if (GolemStat(gem.Stats, Stat.UniqueCosprisMaliceColdSpellsTriggered) != 0)
             return "this skill can only trigger on a melee critical strike with the item it is socketed in";
+        if (GolemStat(gem.Stats, Stat.UniqueSocketedWarcryTriggered) != 0)
+            return "this warcry can only trigger when you lose an Endurance Charge";
         if (GolemStat(gem.Stats, Stat.SkillTriggeredBySnipe) != 0)
             return "this skill can only be triggered by Snipe";
         if (GolemStat(gem.Stats, Stat.TriggeredByFissureSupport) != 0)

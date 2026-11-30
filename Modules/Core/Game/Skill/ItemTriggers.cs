@@ -1,5 +1,54 @@
+using GameServer.Core.Protocol.Instance;
+
 public static partial class Game
 {
+    static void TriggerEnduranceLossWarcryLocked(Player player, double now)
+    {
+        if (!CurrentGameRules || player.Closed || player.LeavingArea || player.PendingTransfer is not null
+            || player.Paused || player.PlayerLife == 0 || InTown(player)) return;
+        var shield = ItemsOf(player).Items(PlayerInventories.Offhand1).FirstOrDefault();
+        if (shield is null || !HasModStat(player, shield.Item, Stat.TriggerSocketedWarcryWhenEnduranceChargeExpiresOrConsumedPctChance)
+            || IsInactive(player, shield.Id)) return;
+
+        var state = LinkedTriggersOf(player);
+        if (now < state.EnduranceLossWarcryReadyAt) return;
+        var skills = SkillsFor(player);
+        var cries = GemSkillEffects(player).Where(skill => skills.IsWarcry(skill.Effect))
+            .Select(skill => (skill.Id, Gem: SupportedSkill(player, skill.Id)))
+            .Where(skill => skill.Gem.Host == shield.Id
+                && GolemStat(skill.Gem.Stats, Stat.UniqueSocketedWarcryTriggered) != 0).ToArray();
+        var key = (shield.Id, -1, "EnduranceLossWarcry");
+        int next = state.Rotation.GetValueOrDefault(key).Next;
+        for (int i = 0; i < cries.Length; i++)
+        {
+            int index = (next + i) % cries.Length;
+            var (id, gem) = cries[index];
+            if (gem.Supports.FirstOrDefault(s => SupportHas(s, Stat.UniqueSocketedWarcryTriggered)) is not { } source
+                || GemSkillInstanceDisabled(player, gem.Effect, id, triggered: true) is not null
+                || CooldownForSkill(player, id) is not { } cooldown
+                || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
+                    null, true, null, id, null, reserveAttack: false, triggered: true, advanceProjectiles: false)
+                || ticket?.TryExecute(player, gem.Effect) != true) continue;
+
+            int supportCooldown = skills.CooldownMs(source.Gem.Effect, source.Gem.Level);
+            state.EnduranceLossWarcryReadyAt = now + supportCooldown / 1000.0;
+            state.Rotation[key] = (null, (index + 1) % cries.Length);
+            ticket.CommitNativeUse(player, id);
+            UseWarcry(player, gem.Effect, gem.Stats, id, triggered: true);
+
+            var (x, y) = player.Walk.Position(now);
+            var action = InstanceProtocol.InstantAction(player.Id, id, x, y,
+                sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+                flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
+            var session = ProjectilesFor(player);
+            session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Eternal Apple triggers socketed warcry"));
+            if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
+                session.Enqueue(() => SendSkillCost(player, paid.Life, "Eternal Apple warcry cost"));
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
+            break;
+        }
+    }
+
     /// <summary>
     /// Cospri's Malice: "Trigger a Socketed Cold Spell on Melee Critical Strike, with a 0.25 second Cooldown".
     /// Its mod CastSocketedColdSkillsOnCriticalStrikeUnique__1 prints Stats row 4984 (0-based;
