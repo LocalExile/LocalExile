@@ -160,13 +160,18 @@ public static partial class Game
             : default;
         ImpaleContact? impale = impaleRules.Base.Chance > 0 || t.Impale.Stacks > 0
             ? new(physicalAttack ? rolled[DamageType.Physical].Min : 0, now, impaleRules, random) : null;
+        bool feedingFrenzy = supported is not null && beast is not null && damage > 0 && !t.Invulnerable
+            && GolemStat(beast.Own, Stat.MinionGrantPuppetMasterBuffToParentOnHitPct) > 0;
+        uint lifeBefore = t.Life;
+        uint shieldBefore = feedingFrenzy ? MonsterEnergyShieldOf(t).Current : 0;
         if (ApplyMonsterHitCoreLocked(player, t, damage, rampageSource: null, playerStats: null, allyAt: at,
             cull: cull, cullPlayer: null, chaosDamage: chaosDamage, impale: impale) is not { } hit) return null;
         bool knockedBack = false;
         if (supported is not null && beast is not null)
         {
             PhantasmsOnHitLocked(player, t, beast.Source, now, random, beast);
-            if (damage > 0) FeedingFrenzyOnHitLocked(player, beast, now);
+            if (feedingFrenzy && (t.Life < lifeBefore || shieldBefore > 0 && MonsterEnergyShieldOf(t).Current < shieldBefore))
+                FeedingFrenzyOnHitLocked(player, beast, now);
             if (!t.Dead)
             {
                 if (damage > 0 && (long)effects[KnockbackChanceStat] + GolemStat(supported.Stats, KnockbackChanceStat) > 0)
