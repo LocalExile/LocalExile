@@ -1153,11 +1153,14 @@ public sealed partial class MercenaryModule
         return sum;
     }
 
-    /// <summary>[ESTIMATE] How near (cells) the hired Mercenary must be to its owner to share a shrine buff: about a screen.</summary>
-    const double CompanionShrineShareRange = 60.0;
+    /// <summary>How near (cells) the hired Mercenary must be to share a shrine buff: a party member's range from the shrine
+    /// (ShrineManager.NearbyRadius), measured from its owner, who stands at the shrine to claim it.</summary>
+    const double CompanionShrineShareRange = 20.0;
 
-    /// <summary>A map shrine's buff on the owner also goes to their hired Mercenary when it is nearby, with the owner's final
-    /// values (shrine buff effect and duration modifiers such as Syncretism included), for the same duration.</summary>
+    /// <summary>A buff shrine its owner claims also goes to their hired Mercenary when it is near, like to a nearby party
+    /// member: only buff shrines (a spell shrine acts around the player, and a lesser shrine is not shared), with the
+    /// owner's final values (shrine buff effect and duration modifiers such as Syncretism included), for the same
+    /// duration.</summary>
     async Task ShareShrineBuff(Player player, ushort buffRow, IReadOnlyList<(uint Key, int Value)> stats, double seconds)
     {
         if (seconds <= 0 || player.Closed || player.LeavingArea) return;

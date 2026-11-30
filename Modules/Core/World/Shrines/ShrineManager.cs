@@ -398,7 +398,8 @@ public static class ShrineManager
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         if (TouchesSkillPanel(shrine)) await SendSkills(player);
         foreach (var effect in shrine.After) await effect.OnBuffApplied(ctx, shrine);
-        if (mapGranted && !definition.Lesser)
+        // Shared like with a nearby party member: only a buff shrine (one with a monster buff), never a spell or lesser one.
+        if (mapGranted && definition.Monster is not null)
             await GameEvents.RunShrineBuffGranted(player, definition.BuffRow, shrine.Stats, shrine.Duration);
     }
 
