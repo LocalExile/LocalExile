@@ -4,7 +4,7 @@ public static partial class Game
 {
     /// <summary>Left in the character's saved data from the moment of a Hardcore death until it has moved, so that a crash in between
     /// cannot bring the character back.</summary>
-    public const string HardcoreDeathMark = "hardcore.dead";
+    public const string HardcoreDeathMark = HardcoreDeathRules.PendingDeathKey;
 
     // Called synchronously inside the lethal damage mutation, before its first network write. The player sees the death screen and
     // stays connected; the character (only: stashes stay) moves to the parent league once they have left (CommitHardcoreDeath).
