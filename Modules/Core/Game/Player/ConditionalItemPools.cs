@@ -5,6 +5,8 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    const string NearbyRareOrUniqueFlag = "_if_rare_or_unique_enemy_nearby";
+
     public readonly record struct LifeReservationConditionSnapshot(int MaximumLife, int EfficiencyPct,
         int? ItemPercentOverride, int AdditionalSkillReserved, AuraCatalog.Aura[] Auras)
     {
@@ -110,6 +112,12 @@ public static partial class Game
                 && MagebloodFlasks(ItemsOf(player).Items(PlayerInventories.Flask), MagebloodFlaskCount(belt)).Count > 0;
         flags["_while_using_flask"] = flags["_during_flask_effect"] = flags[StatConditions.DuringAnyFlaskEffect] = flask;
         flags["_if_affected_by_no_flasks"] = !flask;
+        flags["_while_affected_by_a_mana_flask"] = alive && player.FlaskEffects.AnyMana;
+        // The raw gear snapshot already collected above retains each nearby modifier under its original id.
+        if (lowLifeSources.ContainsKey(Stat.AttackSpeedPlusPctIfRareOrUniqueEnemyNearby)
+            || lowLifeSources.ContainsKey(Stat.CriticalStrikeMultiplierPlusIfRareOrUniqueEnemyNearby)
+            || lowLifeSources.ContainsKey(Stat.EnergyShieldRegenerationRatePerMinuteIfRareOrUniqueEnemyNearby))
+            flags[NearbyRareOrUniqueFlag] = alive && RareOrUniqueForStatSnapshot(player, now);
         flags["_while_bleeding"] = player.IncomingAilments.Bleeding(now);
         flags["_while_poisoned"] = player.IncomingAilments.PoisonStacks(now) > 0;
         flags["_while_on_consecrated_ground"] = player.FlaskGrounds.Consecrated;

@@ -72,12 +72,13 @@ public static partial class Game
 
     static readonly Action<Player, StatMap, PlayerStepOutputs>[] PlayerSteps = BuildPlayerSteps();
 
+    static void AddTo(StatMap stats, uint key, long value) => stats[key] = ActorScale.Saturate(stats.GetValueOrDefault(key) + value);
+
     static Action<Player, StatMap, PlayerStepOutputs>[] BuildPlayerSteps()
     {
         var steps = new Action<Player, StatMap, PlayerStepOutputs>[Enum.GetValues<PlayerStatStep>().Length];
         void Step(PlayerStatStep step, Action<Player, StatMap, PlayerStepOutputs> run) => steps[(int)step] = run;
         static int GetIn(StatMap stats, uint name) => stats.GetValueOrDefault(name);
-        static void AddTo(StatMap stats, uint key, long value) => stats[key] = ActorScale.Saturate(stats.GetValueOrDefault(key) + value);
 
         // The character's own stats (BaseStats): every stat of the allocated passives and the active items, summed.
         Step(PlayerStatStep.Sources, (player, stats, outputs) =>
@@ -514,6 +515,7 @@ public static partial class Game
             var ailments = player.ElementalAilments.Snapshot(now);
             if (player.ElementalAilments.NextChangeAt(now) is double ailment) StatsChangeIn(ailment - now);
             if (now - player.LastEnemyHitAt <= RecentlySeconds) StatsChangeIn(player.LastEnemyHitAt + RecentlySeconds - now + 1e-6);
+            ApplyElementalAilmentAvoidanceTransfers(player, stats, now);
             var spellDefences = SpellDefences(player);
             stats[Stat.ChanceToDodgeSpellsPct] = spellDefences.Dodge;
             ComputeStatSnapshotTail(PlayerTailInputs(player, stats) with

@@ -104,7 +104,9 @@ public static partial class Game
     // The target's immunities to it.
     static bool AlternateImmune(AlternateAilment a, Func<uint, int> target) =>
         target(a.Immune) != 0 || target(a.CannotBe) != 0 || target(a.BaseCannotBe) != 0
-        || target(a.VirtualCannotBe) != 0 || a.Kind == AlternateKind.Brittle && target(Stat.CannotGainBrittle) != 0;
+        || target(a.VirtualCannotBe) != 0
+        || target(Stat.ImmuneToElementalAilments) != 0 || target(Stat.CannotReceiveElementalAilments) != 0
+        || a.Kind == AlternateKind.Brittle && target(Stat.CannotGainBrittle) != 0;
 
     // The damage that can inflict it: its own element's, and another type's with all_damage_can_X, the type's
     // X_damage_can_X or, on a critical strike, all_damage_from_critical_strikes_can_X (Stormblood). Runs per hit with a
