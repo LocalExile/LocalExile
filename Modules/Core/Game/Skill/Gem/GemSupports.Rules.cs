@@ -84,7 +84,7 @@ public static partial class Game
                     or RainOfArrowsTriggeredEffect or ToxicRainTriggeredEffect
                     or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect
                     or StalkingPustuleEffect
-                    or "DoryanisTouch" or ApproachingFlamesEffect or BloodSacramentEffect or DeathWishEffect
+                    or "DoryanisTouch" or ApproachingFlamesEffect or BloodSacramentEffect or DeathWishEffect or ThirstForBloodEffect
                     or "BearTrap" or "WintertideBrand" or "DecoyTotem" or "Smite" or "Frostblink" or CallOfSteelEffect or PenanceMarkEffect or PacifyEffect
                     or "SummonStoneGolem" or "Convocation" or BloodOfferingEffect or "EnduringCry" or "IntimidatingCry" or GuardianWeaponEffect
                 || TriggeredItemMinion(g) is not null

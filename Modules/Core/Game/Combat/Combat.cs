@@ -2017,6 +2017,11 @@ public static partial class Game
                 accepted = await TogglePetrifiedBlood(player, skillId, gem.Effect, gem.Name, reservation,
                     SupportedSkill(player, skillId).Level, SupportedSkill(player, skillId).Quality);
             }
+            else if (effectId == ThirstForBloodEffect)
+            {
+                activated = !ThirstForBloodActive(player);
+                accepted = await ToggleThirstForBlood(player, skillId, gem.Effect, gem.Name, reservation);
+            }
             else
             {
                 activated = effectId == "TemporalRift" || !player.Auras.ContainsKey(skillId);
