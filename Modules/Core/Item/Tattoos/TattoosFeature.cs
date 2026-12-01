@@ -73,11 +73,7 @@ static class TattoosFeature
             taken = consumed;
         }
         else CharacterSaves.SetTattoos(CharacterName(player), next, nextKeystones);
-        player.Character.Tattoos = next;
-        player.Character.TattooKeystones = nextKeystones;
-        player.Character.TattooRevision++;
-        player.Pools = PoolsFor(player, player.Pools.Level);
-        player.ApplyMovementSpeed();
+        Game.CommitTattooChange(player, next, nextKeystones);
         if (taken is { } usedStack && consumeRow is byte usedRow)
         {
             uint inventory = PlayerInventories.InventoryId(usedRow);
@@ -177,11 +173,7 @@ static class TattoosFeature
             taken = consumed;
         }
         else CharacterSaves.SetTattoos(CharacterName(player), next, nextKeystones);
-        player.Character.Tattoos = next;
-        player.Character.TattooKeystones = nextKeystones;
-        player.Character.TattooRevision++;
-        player.Pools = PoolsFor(player, player.Pools.Level);
-        player.ApplyMovementSpeed();
+        Game.CommitTattooChange(player, next, nextKeystones);
         if (taken is { } usedStack && consumeRow is byte usedRow)
         {
             uint inventory = PlayerInventories.InventoryId(usedRow);

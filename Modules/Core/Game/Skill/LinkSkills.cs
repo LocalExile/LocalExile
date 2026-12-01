@@ -373,6 +373,7 @@ public static partial class Game
     public static async Task LinkSkillsTick(Player player, double now)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+        ExpireLinkedPeerFlasksLocked(player, now);
         if (player.Links.Count == 0 && player.Links.Flasks.Count == 0) { player.Links.PaidAt = now; return; }
         var playerStats = CharacterPlayerStats(player);
         var bytes = new List<byte>();
@@ -513,6 +514,11 @@ public static partial class Game
         double now = AreaTime(player);
         foreach (var link in player.Links.All.ToArray())
         {
+            if (link.PlayerTarget is { } peer && ActivePlayerLink(player, peer, link, now))
+            {
+                ApplyLinkedPeerFlaskLocked(player, peer, utility, stats, seconds, now);
+                continue;
+            }
             if (OwnedFighter(player, link.Target) is not { } minion || !LinkTargetAliveLocked(player, link.Target)
                 || ActiveMinionLink(player, minion, now) is null) continue;
             ushort buff = player.NextBuff++;

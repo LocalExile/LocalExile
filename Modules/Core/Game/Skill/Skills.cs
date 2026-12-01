@@ -525,6 +525,16 @@ public static partial class Game
                 // Bladestorm's native action (0x141b5ea30) reads in_sand_stance directly from the skill stats to pick Sand vs Blood spin visuals.
                 stats[Stat.InSandStance] = player.Stance == StanceCatalog.SandSelection ? 1 : 0;
             }
+            // A melee Strike's spirit strikes (0x1428b7e90 → 0x141c9d7c0) and its splash are drawn by the client from these
+            // virtual stats, which network stats do not calculate: without them it drew neither while the server's
+            // spirit strikes and splash hit (live 2026-12-01, Frida: melee_attack_number_of_spirit_strikes 1 and
+            // melee_splash 1, virtual_number_of_spirit_strikes 0 in the melee action).
+            if (skills.IsStrike(effect) && MeleeAttack(player, effect))
+            {
+                int spirit = StrikeTargets.SpiritStrikes(stats.GetValueOrDefault, strike: true, skills.IsVaal(effect), melee: true);
+                if (spirit > 0) stats[Stat.VirtualNumberOfSpiritStrikes] = spirit;
+                if (MeleeSplash.Settings(stats.GetValueOrDefault) is not null) stats[Stat.VirtualMeleeSplash] = 1;
+            }
             bool perforate = skills.ActionHash(effect) == PerforateAction;
             if (perforate) PublishPerforateStats(player, skills, effect, stats);
             if (gatheringLightning)
@@ -674,6 +684,12 @@ public static partial class Game
                 int baseRadius = perforate ? PerforateBaseRadius(sand, skills.BehaviourVariation(effect) == 3)
                     : SkillArea.BaseRadius(skills.EffectId(effect), AreaGet);
                 double areaMore = sand ? PerforateSandAreaMore(AreaGet) : 1;
+                // An exerted slam's art grows with Seismic Cry's more area, as its hit does (radiusMore in Combat): the
+                // client read the same area stats before and after the cry and drew the wave unchanged (live 2026-12-01,
+                // Frida: total_skill_area_of_effect_radius_+%_including_final; server wave 79.8 → 96.6 cells).
+                if (skills.HasType(effect, "Slam") && SeismicSlamArea(player) is var seismicArea and not 0
+                        && WarcryCanExert(player, id, effect))
+                    areaMore *= Math.Max(0, 1 + seismicArea / 100.0);
                 if (Stat.ActiveSkillAreaOfEffectRadius is var finalRadius)
                     stats[finalRadius] = SkillArea.Radius(baseRadius, AreaGet, spellArea, areaMore);
                 if (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal is var scaleKey)
@@ -1501,6 +1517,8 @@ public static partial class Game
     // A second gem with the same GrantedEffects row may have a different level or link group.
     public static string? GemSkillInstanceDisabled(Player player, int effect, ushort skillId, bool triggered = false)
     {
+        if (!LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(effect)))
+            return $"This skill is unavailable in {LeagueFor(player).Name}";
         var gem = SupportedSkill(player, skillId);
         if (gem.Effect != effect || gem.SourceGem is null && !gem.Granted && gem.WornGrant is null)
             return "skill is unavailable";

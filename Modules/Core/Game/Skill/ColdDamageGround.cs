@@ -143,6 +143,22 @@ public static partial class Game
                 chillStats: area, loot: KillLootSupport.Read(own));
         }
 
+        internal void PlaceKatabasisGround((int X, int Y) at, int effect, IReadOnlyDictionary<uint, int> own,
+            IReadOnlyDictionary<uint, int> caster)
+        {
+            var area = SkillAreaStats(Player, own, effect, caster);
+            int Own(uint key) => own.GetValueOrDefault(key);
+            int Get(uint key) => area.GetValueOrDefault(key);
+            double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), caster.GetValueOrDefault, Own);
+            if (duration <= 0) return;
+            double dps = new SkillDamageContext(SkillHitKind.Attack, caster).OverTime(
+                new(DamageType.Cold, ColdGroundDps(Get, Own, spell: false, mine: false, trap: false), duration)).DamagePerSecond;
+            int baseRadius = Own(Stat.ActiveSkillBaseAreaOfEffectRadius) is > 0 and var br ? br : 16;
+            int radius = SkillArea.Radius(baseRadius, Get, spell: false);
+            PlaceDamageGround(Vector(at), radius, duration, DamageType.Cold, dps, Runtime.Now,
+                chillStats: area, loot: KillLootSupport.Read(own));
+        }
+
         internal void PlaceVortexTotemGround(int effect, IReadOnlyDictionary<uint, int> own,
             IReadOnlyDictionary<uint, int> caster, (int X, int Y) centre, double damageMore)
         {

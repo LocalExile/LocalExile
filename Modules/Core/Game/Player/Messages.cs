@@ -486,7 +486,12 @@ public static partial class Game
                         await SendWorldRecords(player, player.Id, () =>
                         {
                             Interlocked.Exchange(ref startCharge, null)?.Invoke();
-                            var started = InstanceProtocol.ActionStarted(player.Id, px, py, use.X, use.Y, use.SkillId, use.Slot, use.Flags);
+                            // A Leap Slam aimed beyond its range is sent with the in-range point it lands toward (LeapSlam.Target,
+                            // the client's own clamp): a lockstep client did not play the action at the far aim a zoomed-out
+                            // camera allows, and stood still while the server landed it (live 2026-12-01, aim 128 cells away).
+                            var (aimX, aimY) = leapSkill ? LeapSlam.Target((px, py), (use.X, use.Y),
+                                SkillsFor(player).BehaviourVariation(gem.Effect)) : (use.X, use.Y);
+                            var started = InstanceProtocol.ActionStarted(player.Id, px, py, aimX, aimY, use.SkillId, use.Slot, use.Flags);
                             return cast ? [started, InstanceProtocol.ActionEnded(player.Id)] : [started];
                         }, echoLog, still: EchoStill);
                     if (acknowledged) await SendNativeCooldownRefresh(player);

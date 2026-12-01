@@ -332,13 +332,14 @@ static class PortalsFeature
     // A click on the portal back (C→S 0x24, the map's own or a Portal Scroll's): walk there, then to the hideout next to its
     // waypoint, or to the town the scroll's portal leads to (ReturnPortalTo), at its spawn.
     internal static async Task UseMapReturnPortal(Player player,
-        InstanceTransfer.UseSkillOnObject use, (int X, int Y) at, double requestedAt, ushort? returnToTown = null)
+        InstanceTransfer.UseSkillOnObject use, (int X, int Y) at, double requestedAt, ushort? returnToTown = null,
+        Func<bool>? portalStillOpen = null)
     {
         if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, AreaTransitionObjectSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 portal back 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (!PlayerActionCurrent(player, action)) return;
+        if (!PlayerActionCurrent(player, action) || portalStillOpen is not null && !portalStillOpen()) return;
         ushort town = returnToTown ?? player.ReturnPortalTo;
         if (MapReturnOrigin(player) is { } origin)
         {
@@ -606,7 +607,7 @@ static class PortalsFeature
         // 0x8f only reaches a portal the client has finished creating (Game.ListPortal).
         global::Game.ListPortal(player, id, leadsTo,
             $"the Portal Scroll's portal, to {(toHideout ? "the hideout" : "the last town")}",
-            global::Game.PortalScrollListMs, global::Game.PortalScrollRelistMs, variation: variation);
+            global::Game.PortalScrollListMs, global::Game.PortalScrollRelistMs);
         if (replace && player.Instance is { } instance)
         {
             foreach (var other in instance.Presence.PlayersExcept(player.Id))
@@ -678,7 +679,7 @@ static class PortalsFeature
             id = viewer.TakeObjectId();
             viewer.PeerPortals[id] = entry;
         }
-        ushort variation = portal.Variation;
+        ushort variation = global::Game.PortalVariationForOwner(viewer, owner, id);
         bool created = false;
         var previousView = Program.ViewOf.Value;
         Program.ViewOf.Value = viewer;
@@ -706,7 +707,7 @@ static class PortalsFeature
             $"{owner}'s portal, to {(toHideout ? "the hideout" : "the last town")}",
             replace ? global::Game.PortalScrollListMs : global::Game.MapPortalListMs,
             replace ? global::Game.PortalScrollRelistMs : null,
-            owner, variation);
+            owner);
     }
     // C→S 0x00e7: an Atlas map node picked in the hideout map device (u16 WorldAreas HASH16, u8). The layout becomes
     // what the next generic map key opens; non-layout nodes (e.g. Atlas Anomalies) are remembered in module data.
