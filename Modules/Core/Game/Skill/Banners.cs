@@ -91,11 +91,22 @@ public static partial class Game
             : Enumerable.Empty<(PlacedBanner Banner, double Until)>();
         if (player.PlayerLife > 0 && Banners.TryGetValue(player, out var state))
             auras = auras.Concat(state.Lingering.Values.Where(entry => now < entry.Until));
-        foreach (var (banner, until) in auras.GroupBy(a => a.Banner.Row)
-            .Select(group => group.MaxBy(a => a.Banner.AuraEffect)))
+        foreach (var group in auras.GroupBy(a => a.Banner.Row))
         {
-            StatsChangeIn(until - now);
-            foreach (var (id, value) in banner.Stats)
+            double earliest = double.PositiveInfinity;
+            var strongest = new Dictionary<uint, int>();
+            foreach (var (banner, until) in group)
+            {
+                if (until < earliest) earliest = until;
+                foreach (var (id, value) in banner.Stats)
+                {
+                    if (!strongest.TryGetValue(id, out int current) || Math.Abs(value) > Math.Abs(current)
+                        || Math.Abs(value) == Math.Abs(current) && value > current)
+                        strongest[id] = value;
+                }
+            }
+            if (double.IsFinite(earliest)) StatsChangeIn(earliest - now);
+            foreach (var (id, value) in strongest)
                 stats[id] = ActorScale.Add(id, stats.GetValueOrDefault(id), value);
         }
     }
