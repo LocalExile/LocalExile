@@ -800,6 +800,11 @@ public static partial class Game
             if (SkillsFor(player).IsSpell(gem.Effect) && !SkillsFor(player).IsAttack(gem.Effect))
                 return (SpellTimingFor(player, gem.Effect, skill)?.DurationSeconds ?? 0)
                     * (1d + SpellRepeats(player, skill, gem.Effect)) / PlayerActionFactor(player);
+            // A warcry is released after its cast time over warcry speed (WarcryCastSeconds, as the client times it): holding
+            // the player for the bare cast time kept them standing after the cry (live 2026-12-01: Seismic Cry released
+            // 0.37 s after its use, the next skill held to 0.79 s).
+            if (SkillsFor(player).IsWarcry(gem.Effect))
+                return WarcryCastSeconds(player, gem.Effect, CharacterPlayerStats(player), supported.Stats);
             if (!SkillsFor(player).IsAttack(gem.Effect)) return SkillsFor(player).CastTimeMs(gem.Effect) / 1000d / PlayerActionFactor(player);
             // LeapSlam::CanCancel (0x1412faf60) clears +0x368 at hit_ground and allows cancellation at contact = hit_ground
             // (0x141942cf0). With startup skip (0x1419fda80, seek to leave_ground - 10 ms), the client lands at timing.Land
