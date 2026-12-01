@@ -19,7 +19,7 @@ public class ItemElementalAegisAndGrantsTests
     }
 
     [Fact]
-    public void Item_granted_elemental_aegis_shields_absorb_matching_hits_recharge_and_retire_on_unequip()
+    public async Task Item_granted_elemental_aegis_shields_absorb_matching_hits_recharge_and_retire_on_unequip()
     {
         using var f = new TriggeredSummonTests.Fixture();
         var player = f.Player;
@@ -34,6 +34,10 @@ public class ItemElementalAegisAndGrantsTests
         Assert.True(fireSlot.Active);
         Assert.Equal(1000, fireSlot.Maximum);
         Assert.Equal(1000, fireSlot.Current);
+        await Game.SendElementalAegis(player);
+        var fireBuff = player.Area.Buffs.Get(player.Id, Game.FireAegisBuffRow, player.Id);
+        Assert.NotNull(fireBuff);
+        Assert.Equal([1u], fireBuff.Values); // 1-based AegisVariations index (Fire = 0 -> wire 1)
 
         // Pure Cold hit bypasses Fire Aegis completely.
         var coldPacket = DamagePacket.Of(DamageType.Cold, 300, 300);

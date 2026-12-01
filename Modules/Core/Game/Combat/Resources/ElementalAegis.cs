@@ -270,10 +270,12 @@ public static partial class Game
                 buffs.Clear(player.Id, desc.PersistRow, player.Id);
                 continue;
             }
+            // Client AegisBuff (0x1415c7660) indexes Data/AegisVariations.dat by Values[0] - 1 (1-based: 1=Fire..6=Primal);
+            // sending 0 for FireAegis (variation 0) passes -1 and crashes at 0x1415c77a3.
             buffs.Keep(player.Id, new(desc.PersistRow, player.Id));
             buffs.Keep(player.Id, slot.Depleted
                 ? new(wanted, player.Id, U68: Buff.Seconds(slot.RestoresAt - now))
-                : new(wanted, player.Id, Values: [(uint)Math.Max(0, slot.Variation)],
+                : new(wanted, player.Id, Values: [(uint)Math.Max(0, slot.Variation) + 1],
                     Stacks: (ushort)Math.Clamp(slot.Current, 0, ushort.MaxValue)));
         }
         return null;
