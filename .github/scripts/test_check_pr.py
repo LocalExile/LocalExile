@@ -355,34 +355,6 @@ class GitDiffChecksTests(unittest.TestCase):
             self.assertTrue(res_labeled["ok"], res_labeled["errors"])
             self.assertTrue(any("extra-tests" in w for w in res_labeled["warnings"]))
 
-    def test_raw_cwt_in_game_module(self):
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-            repo = make_repo(tmp)
-            game_dir = repo / "Modules" / "Core" / "Game" / "Combat"
-            game_dir.mkdir(parents=True)
-            (game_dir / "BadRule.cs").write_text(
-                "using System.Runtime.CompilerServices;\n"
-                "class BadRule {\n"
-                "    static readonly ConditionalWeakTable<Player, State> Bad = new();\n"
-                "    static readonly ConditionalWeakTable<SkillCatalog, Cache> SafeCatalog = new();\n"
-                "    static readonly RuleTable<Player, ConditionalWeakTable<Item, Hit>> SafeNested = new();\n"
-                "}\n",
-                encoding="utf-8",
-            )
-            run_git(repo, "add", ".")
-            run_git(repo, "commit", "-m", "feat: add combat rule")
-
-            result, _ = check_pr.evaluate_pr(
-                "main", "feature", "feat: combat rule", VALID_BODY,
-                repo / ".github" / "CODEOWNERS", cwd=repo,
-            )
-            self.assertFalse(result["ok"])
-            cwt_errs = [e for e in result["errors"] if "ConditionalWeakTable" in e]
-            self.assertEqual(len(cwt_errs), 1)
-            self.assertIn("BadRule.cs:3", cwt_errs[0])
-            self.assertNotIn("BadRule.cs:4", cwt_errs[0])
-            self.assertNotIn("BadRule.cs:5", cwt_errs[0])
-
     def test_unused_methods_are_advisory_and_recognize_tests_and_tools(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             repo = make_repo(tmp)

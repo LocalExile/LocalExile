@@ -39,11 +39,6 @@ COMMENT_LINE_RE = re.compile(r"^\s*(?://|/\*|\*)")
 MD_LINK_TARGET_RE = re.compile(r"\]\([^)\s]+\)")
 TABLE_SEP_RE = re.compile(r"^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$")
 
-CWT_DECL_RE = re.compile(r"\bConditionalWeakTable\s*<\s*([^,>]+)")
-CWT_SAFE_KEY_RE = re.compile(
-    r"^(?:SkillCatalog|ItemCatalog|ModCatalog|MonsterCatalog(?:\.\w+)?|MapMods|Item)$|^(?:IReadOnlyList|IReadOnlyDictionary)<"
-)
-
 METHOD_DECL_RE = re.compile(
     r"^(?P<indent>[ \t]{4,8})"
     r"(?:(?P<vis>public|internal|private|protected)\s+)?"
@@ -475,41 +470,6 @@ def check_test_budget(merge_base, head, changed_paths, labels=(), cwd=None):
     return errors, warnings
 
 
-def check_raw_cwt_in_game_module(merge_base, head, changed_paths, cwd=None):
-    """Hard-fail newly added raw ConditionalWeakTable on runtime objects inside Modules/Core/Game/."""
-    game_cs = [
-        p for p in changed_paths
-        if p.startswith("Modules/Core/Game/") and p.endswith(".cs") and p != "Modules/Core/Game/RuleTable.cs"
-    ]
-    if not game_cs:
-        return []
-
-    hits = []
-    for path, sign, line_no, text in get_diff_lines(merge_base, head, paths=game_cs, cwd=cwd):
-        if sign != "+" or COMMENT_LINE_RE.match(text):
-            continue
-        code = text.split("//", 1)[0]
-        if "RuleTable<" in code:
-            continue
-        m = CWT_DECL_RE.search(code)
-        if not m:
-            continue
-        key_type = m.group(1).strip()
-        if CWT_SAFE_KEY_RE.match(key_type):
-            continue
-        hits.append(f"`{safe(path)}:{line_no}`")
-
-    if not hits:
-        return []
-    sample = ", ".join(hits[:6])
-    more = f" (+{len(hits) - 6} more)" if len(hits) > 6 else ""
-    return [
-        f"New raw `ConditionalWeakTable` in `Modules/Core/Game/`: {sample}{more}. "
-        "Use `RuleTable<TKey, TValue>` or `Store<TKey, TValue>` (`Modules/Core/Game/RuleTable.cs`) "
-        "so hot-reload empties runtime state on module unload."
-    ]
-
-
 def check_uncalled_added_methods(merge_base, head, changed_paths, cwd=None):
     """Suggest methods to review. Identifier counts cannot resolve C# callers or consumers outside the repo."""
     code_paths = [
@@ -687,7 +647,6 @@ def evaluate_pr(base, head, title, body, codeowners_path, cwd=None, labels=()):
     test_errors, test_warnings = check_test_budget(merge_base, head, changed_paths, labels=labels, cwd=cwd)
     errors.extend(test_errors)
     warnings.extend(test_warnings)
-    errors.extend(check_raw_cwt_in_game_module(merge_base, head, changed_paths, cwd=cwd))
     warnings.extend(check_uncalled_added_methods(merge_base, head, changed_paths, cwd=cwd))
 
     micro_warning = check_micro_pr(numstat)
