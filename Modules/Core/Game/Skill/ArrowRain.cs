@@ -13,9 +13,9 @@ public static partial class Game
     static bool ArrowRain(string? id) => IsRainOfArrows(id) || IsBlastRain(id) || id is TrarthusBlastRain or ConflagrationEffect
         || id == ThunderstormEffect || IsRainOfArrowsVariant(id) || IsToxicRain(id) || IsKineticRain(id) || IsStormRain(id);
 
-    static bool IsRainOfArrows(string? id) => id is "RainOfArrows" or "RainOfArrowsRoyale";
+    static bool IsRainOfArrows(string? id) => id is "RainOfArrows" or "RainOfArrowsRoyale" or RainOfArrowsTriggeredEffect;
     static bool IsBlastRain(string? id) => id is "BlastRain" or "BlastRainRoyale";
-    static bool IsToxicRain(string? id) => id is "ToxicRain" or "ToxicRainAltX" or "ToxicRainAltY" or "ToxicRainRoyale";
+    static bool IsToxicRain(string? id) => id is "ToxicRain" or "ToxicRainAltX" or "ToxicRainAltY" or "ToxicRainRoyale" or ToxicRainTriggeredEffect;
 
     static bool IsArtilleryBallista(string? id) =>
         id is "ArtilleryBallista" or "ArtilleryBallistaAltX" or "ArtilleryBallistaAltY" or "ArtilleryBallistaRoyale";

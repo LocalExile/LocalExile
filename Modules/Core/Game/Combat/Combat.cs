@@ -641,6 +641,7 @@ public static partial class Game
         WitheringStepOnSkillUse(player, use.SkillId);
         SpiritBurstOnSkillUse(player, target, begun);
         TriggerStormCascade(player, target);
+        if (ranged && weapon.Bow) TriggerItemBowAttacksLocked(player, use.SkillId, -1, target, begun);
         // As GGG does for every action but Move: the client counts unanswered actions and would ask for a resync.
         byte[][] actionRecords = [InstanceProtocol.ActionStarted(player.Id, stop.X, stop.Y, target.X, target.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId), InstanceProtocol.ActionEnded(player.Id)];
         string actionLog = $"0x01ab player skill 0x{use.SkillId:x4} on monster 0x{use.TargetId:x} ({m.Label}, life {m.Life}/{m.MaxLife}), attack time {duration:0.000} s{handNote}";
@@ -2480,7 +2481,11 @@ public static partial class Game
         {
             player.RecentEvents.Record("attacked", acceptedAt);
             if (activated && manualSkill is ushort attack && !IsTotemSkill(player, attack))
+            {
                 TriggerStormCascade(player, aim);
+                if (PlacedKind(SupportedSkill(player, attack)) is (false, false))
+                    TriggerItemBowAttacksLocked(player, attack, effect, aim, acceptedAt);
+            }
         }
         if (SkillsFor(player).HasType(effect, "Mark"))
             player.RecentEvents.Record("cast_a_mark_spell", acceptedAt);
