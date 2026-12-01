@@ -36,6 +36,7 @@ internal static class ScarabTempestAssertions
         peer.Player.Walk.Teleport(layout.SpawnX, layout.SpawnY, 0);
         var opening = new MapOpening(owner.Player, [], false, new(new(hash, layout.Id, "Strand", 16), mods), "");
         MapTempests.Opening(opening); Assert.Contains(MapTempests.Content, opening.HandledContent);
+        Assert.Contains(opening.UnhandledContent, message => message.Contains("replica calibration", StringComparison.Ordinal));
         using var cleanup = MapTempests.CleanupOnUnload();
         await MapTempests.Tick(owner.Player);
         await MapTempests.Tick(peer.Player);

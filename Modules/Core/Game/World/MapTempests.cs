@@ -42,7 +42,7 @@ public static class MapTempests
     {
         if (request.Campaign || request.Opening is not { } opening || !Enabled(opening.Mods) || !Ready) return;
         request.HandledContent.Add(Content);
-        request.ContentWarnings.Add((Content,
+        request.ContentWarnings.Add((Content + ".Balance",
             $"area={opening.Area.Id} content={Content}: native player/monster buff values; storm placement, cadence, radius and linear decay use replica calibration"));
     }
 

@@ -21,6 +21,7 @@ internal static class ScarabEmpowermentAssertions
         var player = wire.Player;
         var opening = new MapOpening(player, [], false, new(new(hash, layout.Id, "Strand", 16), mods), "");
         MapWisps.Opening(opening); Assert.Contains(MapWisps.Content, opening.HandledContent);
+        Assert.Contains(opening.UnhandledContent, message => message.Contains("replica balance", StringComparison.Ordinal));
         var variety = Game.Monsters.Find("Metadata/Monsters/Zombies/Zombie")!;
         var original = Game.MonsterModRolls.Roll(variety, 83, MonsterRarity.Rare, new Random(505));
         var samples = Enumerable.Range(1, 200).Select(pack =>

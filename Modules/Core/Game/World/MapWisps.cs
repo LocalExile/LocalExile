@@ -35,7 +35,7 @@ public static class MapWisps
     {
         if (request.Campaign || request.Opening is not { } opening || opening.Mods.Get(CountStat) <= 0 || Kinds.Count != 3) return;
         request.HandledContent.Add(Content);
-        request.ContentWarnings.Add((Content,
+        request.ContentWarnings.Add((Content + ".Balance",
             $"area={opening.Area.Id} content={Content}: native colours, modifier/visual rows and 0.04 toughness per wisp; selection and other scaling use replica balance"));
     }
 
