@@ -29,11 +29,13 @@ public class SanctumTests
     public async Task Sanctum_run_with_the_setting_on_walks_the_floor_and_places_its_monsters()
     {
         var before = SystemSettings.Default.Values;
+        // The switches are read once, while the connection loads the game data (SanctumTables.ReadSwitch), so they
+        // must be in place BEFORE Connect() -- set afterwards, the flip is dead and an assert on it is a tautology.
+        SystemSettings.Default.Replace(new Dictionary<string, double>(before, StringComparer.OrdinalIgnoreCase)
+            { ["sanctum_content"] = 1 });
         var (conn, cleanup) = Connect();
         try
         {
-            SystemSettings.Default.Replace(new Dictionary<string, double>(before, StringComparer.OrdinalIgnoreCase)
-                { ["sanctum_content"] = 1 });
             var direct = new List<byte[]>();
             var (_, _, ciphers) = conn.Connection.Session;
             var previous = Program.Outgoing;
@@ -138,11 +140,12 @@ public class SanctumTests
     public async Task Sanctum_floor_end_with_deferred_rewards_on_grants_the_rows_item_and_count()
     {
         var before = SystemSettings.Default.Values;
+        // Before Connect(), for the same reason as the run test: the switches are read during the game-data load.
+        SystemSettings.Default.Replace(new Dictionary<string, double>(before, StringComparer.OrdinalIgnoreCase)
+            { ["sanctum_content"] = 1, ["sanctum_deferred_rewards"] = 1 });
         var (conn, cleanup) = Connect();
         try
         {
-            SystemSettings.Default.Replace(new Dictionary<string, double>(before, StringComparer.OrdinalIgnoreCase)
-                { ["sanctum_content"] = 1, ["sanctum_deferred_rewards"] = 1 });
             var sent = new List<byte[]>();
             conn.Connection.Outbox = (message, _) =>
             {
