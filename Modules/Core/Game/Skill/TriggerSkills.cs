@@ -177,11 +177,7 @@ public static partial class Game
             || FocusTriggerSupport(gem) is not null && CooldownTriggerSelfBuff(SkillsFor(player).EffectId(gem.Effect)))
         && !SkillsFor(player).IsRetaliation(gem.Effect)
         && Supports.Of(gem.Effect)?.Types.Contains(47) != true && PlacedKind(gem) is (false, false)
-        // At least one trigger support, not exactly one: a spell with two (a socketed cold spell in
-        // Cospri's Malice linked to Cast when Damage Taken) is released by each family through its own
-        // flag, and the family whose event fired drives. One release per event: the families share
-        // ReadyAt[effect].
-        && gem.Supports.Count(s => s.Effect.Added.Contains(36)) >= 1
+        && gem.Supports.Count(s => s.Effect.Added.Contains(36)) == 1
         && SupportedReservation(player, id) is null && SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is null
         && (IsSocketedFlameDashPayload(gem) || TriggerPayloadAvailable(player, gem));
 
