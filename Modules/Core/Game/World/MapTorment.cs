@@ -107,12 +107,6 @@ public static partial class MapTorment
         Stat.MonsterDropAdditionalCurrencyItems, Stat.MonsterDropAdditionalVaalItems,
     ];
 
-    // The scarab weights still belong to the drops' scarab types, so an opening reports them here.
-    static readonly uint[] Unsupported =
-    [
-        Stat.MapTormentScarabMoreLikelyPct,
-    ];
-
     // A possessed monster's own chance to drop an item of a kind (the Atlas's sextant-era map stats).
     static readonly (uint Stat, string Kind)[] PossessedDropChances =
     [
@@ -132,12 +126,8 @@ public static partial class MapTorment
 
     public static void Opening(MapOpening request)
     {
-        if (request.Opening is not { } opening || TormentCatalog.All.Count == 0) return;
+        if (request.Opening is null || TormentCatalog.All.Count == 0) return;
         request.HandledContent.Add(Content);
-        var present = Unsupported.Where(s => opening.Mods.Get(s) != 0).Select(Program.Stats.Name).ToArray();
-        if (present.Length > 0)
-            request.ContentWarnings.Add(("Torment.Parity",
-                $"area={opening.Area.Id} content=Torment: spirits enabled; not acted on: {string.Join(", ", present)}"));
     }
 
     static bool HasExplicitTormentMod(Player player) =>

@@ -237,6 +237,16 @@ Neuroses uses the existing boss kits and places both bosses in the first spawned
 reward types uniformly; the client tables supply their identities and 20% layer size, not the retail distribution.
 Permanent Delirium-map gameplay is a separate engine from this scarab's found-item enchant.
 
+## Essence Adaptation
+
+The client flag `map_essence_imprisoned_monsters_enhanced_for_each_essence` enhances the released rare for every
+essence it currently holds, including transfers and corruption. One additional roll of each essence's native common
+damage/toughness and quantity/rarity rows supplies the extra scaling. This doubling of the common contributions is
+local balance, not an exported retail coefficient. Aura/daemon and display rows stay single, and guaranteed essence
+items keep their identity and count. The release snapshot retains the rolled mods through reentry and module reload;
+it does not recompute the enhancement on entry. Encased previews, magic guards and Crystal Resonance's map boss do
+not receive the scarab's enhancement.
+
 ## Influence, Legion, Abyss and Mercenary scarabs
 
 The twelve Shaper/Elder/current Influence inputs use the client fragment flags, pack lists and monster drop mods.
