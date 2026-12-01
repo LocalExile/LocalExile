@@ -109,6 +109,16 @@ public static partial class Game
                 if (SpawnItemShockedGroundLocked(player, source.Id, gem, effectId, hitAt, now))
                     triggered++;
             }
+            else if (effectId == TriggeredStarfallEffect)
+            {
+                if (!attack || !critical) continue;
+                var gem = SupportedSkill(player, source.Id);
+                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
+                int chance = gem.Stats.GetValueOrDefault(Stat.AttackTriggerOnMeleeCriticalHitPct, 100);
+                if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
+                if (ExecuteItemAttackNovaLocked(player, source.Id, gem, effectId, originTargetId: 0, hitAt, now))
+                    triggered++;
+            }
         }
         return triggered;
     }
@@ -189,7 +199,8 @@ public static partial class Game
     }
 
     static bool ExecuteItemSpellBurstLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
-        (int X, int Y) centre, double now, int extraFireFlat, int baseRadius)
+        (int X, int Y) centre, double now, int extraFireFlat, int baseRadius,
+        int extraPhysicalMin = 0, int extraPhysicalMax = 0)
     {
         using var mutation = ProjectileMutation(player, advance: false);
         var session = ProjectilesFor(player);
@@ -225,6 +236,8 @@ public static partial class Game
         AddSpell(DamageType.Chaos, Stat.SpellMinimumBaseChaosDamage, Stat.SpellMaximumBaseChaosDamage);
         if (extraFireFlat > 0)
             basePacket = basePacket.Add(DamageType.Fire, new(extraFireFlat, extraFireFlat));
+        if (extraPhysicalMax > 0)
+            basePacket = basePacket.Add(DamageType.Physical, new(extraPhysicalMin, extraPhysicalMax));
 
         if (!basePacket.IsZero)
         {

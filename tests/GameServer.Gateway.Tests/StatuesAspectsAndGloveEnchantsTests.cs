@@ -125,6 +125,63 @@ public class StatuesAspectsAndGloveEnchantsTests
         Assert.True(await Game.ToggleCraftedAspect(player, arakaali.Id, arakaali.Effect, arakaali.Name,
             Game.SupportedReservationCost(player, arakaali.Id)!.Value));
         Assert.Equal(reservedBefore, Game.ReservedMana(player));
+
+        // 3. Wave 3: ViolentPace, DeathWalk, ArcaneWake (200-mana Slipstream), UnseenStrike, and ShieldShatter.
+        items.Remove(PlayerInventories.Belt, items.Items(PlayerInventories.Belt).Single().Id);
+        items.Add(PlayerInventories.Boots, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Armours/Boots/BootsStr1",
+            "DeathWalk",
+            "ViolentPaceUnique__1"));
+        items.Add(PlayerInventories.Belt, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Belts/Belt1",
+            "TriggerArcaneWakeSkillUnique__1"));
+        items.Add(PlayerInventories.Offhand1, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Armours/Shields/ShieldStr1",
+            "StrUniqueShieldTriggerShieldShatterOnBlock") with { Quality = 20 });
+        items.Add(PlayerInventories.Weapon1, 0, 0, MakeItemWithMods(
+            "Metadata/Items/Weapons/OneHandWeapons/Daggers/Dagger1",
+            "UniqueSecretBladeGrantHiddenBlade"));
+
+        var walkWorn = Game.WornGrantedSkillsOf(player).Select(g => g.EffectId).ToHashSet();
+        Assert.Contains(Game.DeathWalkEffect, walkWorn);
+        Assert.Contains(Game.ViolentPaceEffect, walkWorn);
+        Assert.Contains(Game.ArcaneWakeEffect, walkWorn);
+        Assert.Contains(Game.ShieldShatterEffect, walkWorn);
+        Assert.Contains(Game.UnseenStrikeEffect, walkWorn);
+
+        // DeathWalk + ViolentPace footstep consumes a corpse and damages nearby enemy.
+        var dwVariety = Game.Monsters.All.First(v => v.LifeData.IsUsableAsCorpse(0));
+        var dwCorpse = new SpawnedMonster(dwVariety.Id, new(origin.X + 4, origin.Y, 0), 0, 0, 2000)
+        {
+            Variety = dwVariety,
+            Hostile = true,
+            Dead = true,
+            Life = 0,
+            MaxLife = 2000,
+            ObjectId = 0x8000105,
+        };
+        player.Area.Monsters[dwCorpse.ObjectId] = dwCorpse;
+        double tw = Game.AreaTime(player) + 2.0;
+        Assert.Equal(2, Game.StepItemWalkTriggersLocked(player, tw));
+        Assert.True(dwCorpse.CorpseConsumed);
+
+        // ArcaneWake triggers Slipstream (+10% action speed) once 200 mana is spent.
+        Assert.False(Game.RecordArcaneWakeManaSpentLocked(player, 100, tw));
+        Assert.Equal(0, Game.ArcaneWakeActionSpeedPct(player, tw));
+        Assert.True(Game.RecordArcaneWakeManaSpentLocked(player, 100, tw + 0.1));
+        Assert.Equal(10, Game.ArcaneWakeActionSpeedPct(player, tw + 0.2));
+        Assert.True(player.Area.Buffs.HasRow(player.Id, Game.ArcaneWakeBuffRow));
+
+        // ShieldShatter triggers on block, sets shattered state for 4s, and prevents immediate re-trigger.
+        Assert.False(Game.ShieldShatteredActive(player, tw + 0.2));
+        Assert.True(Game.TriggerShieldShatterOnBlockLocked(player, tw + 0.2));
+        Assert.True(Game.ShieldShatteredActive(player, tw + 0.3));
+        Assert.False(Game.TriggerShieldShatterOnBlockLocked(player, tw + 0.3));
+        var shatterStats = Game.CharacterPlayerStats(player);
+        Assert.True(shatterStats.GetValueOrDefault(Stat.SpellMaximumAddedPhysicalDamage) >= 20 * 23);
+
+        // UnseenStrike requires Phasing (returns 0 while not phasing).
+        Assert.Equal(0, Game.TriggerUnseenStrikeWhilePhasingLocked(player, tw + 0.4));
     }
 
     [Fact]

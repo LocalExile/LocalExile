@@ -160,7 +160,118 @@ public static partial class Game
             extraFireFlat: fireFlat, baseRadius: 22);
     }
 
-    static int TriggerUnseenStrikeWhilePhasingLocked(Player player, double now) => 0;
+    // S-433: UnseenStrike (The Hidden Blade) — fires a weapon attack nova every 0.5 s while Phasing.
+    internal static int TriggerUnseenStrikeWhilePhasingLocked(Player player, double now)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null
+            || player.Paused || player.PlayerLife == 0 || InTown(player))
+            return 0;
+
+        var playerStats = CharacterPlayerStats(player);
+        if (playerStats.GetValueOrDefault(Stat.PhaseThroughObjects) == 0
+            && playerStats.GetValueOrDefault(Stat.VirtualPhaseThroughObjects) == 0)
+            return 0;
+
+        var skills = SkillsFor(player);
+        var origin = player.Walk.Position(now);
+        int triggered = 0;
+        foreach (var source in GemSkillEffects(player))
+        {
+            if (skills.EffectId(source.Effect) != UnseenStrikeEffect) continue;
+            var gem = SupportedSkill(player, source.Id);
+            if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
+            if (ExecuteItemAttackNovaLocked(player, source.Id, gem, UnseenStrikeEffect, originTargetId: 0, origin, now))
+                triggered++;
+        }
+        return triggered;
+    }
+
+    // S-434: ShieldShatter (Shattershard) — explodes on block and temporarily shatters the shield for 4 s.
+    sealed class ShieldShatterState
+    {
+        public double ShatteredUntil;
+        public int AddedSpellMinPhysical;
+        public int AddedSpellMaxPhysical;
+    }
+
+    static readonly RuleTable<Player, ShieldShatterState> ShieldShatterStates = new();
+
+    /// <summary>Whether <paramref name="player"/>'s shield is currently shattered by Shield Shatter.</summary>
+    public static bool ShieldShatteredActive(Player player, double now) =>
+        ShieldShatterStates.TryGetValue(player, out var state) && now < state.ShatteredUntil;
+
+    internal static bool TriggerShieldShatterOnBlockLocked(Player player, double now)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PendingTransfer is not null
+            || player.Paused || player.PlayerLife == 0 || InTown(player))
+            return false;
+
+        if (ShieldShatteredActive(player, now)) return false;
+
+        var skills = SkillsFor(player);
+        ushort skillId = 0;
+        int effect = 0;
+        foreach (var source in GemSkillEffects(player))
+        {
+            if (skills.EffectId(source.Effect) == ShieldShatterEffect)
+            {
+                skillId = source.Id;
+                effect = source.Effect;
+                break;
+            }
+        }
+        if (skillId == 0) return false;
+
+        var gem = SupportedSkill(player, skillId);
+        if (gem.Effect != effect || GemSkillInstanceDisabled(player, gem.Effect, skillId, triggered: true) is not null)
+            return false;
+        int chance = gem.Stats.GetValueOrDefault(Stat.TriggerOnBlockPctChance, 100);
+        if (chance <= 0 || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) return false;
+
+        var offhand = ItemsOf(player).Items(PlayerInventories.Offhand1).FirstOrDefault();
+        int quality = Math.Max(1, (int)(offhand?.Item.Quality ?? 0));
+        int minPerQ = Math.Max(1, gem.Stats.GetValueOrDefault(Stat.SpellMinimumBasePhysicalDamagePerShieldQuality, 20));
+        int maxPerQ = Math.Max(minPerQ, gem.Stats.GetValueOrDefault(Stat.SpellMaximumBasePhysicalDamagePerShieldQuality, 30));
+        int physMin = (int)Math.Clamp((long)minPerQ * quality, 1L, int.MaxValue);
+        int physMax = (int)Math.Clamp((long)maxPerQ * quality, physMin, int.MaxValue);
+
+        var playerStats = CharacterPlayerStats(player);
+        double duration = SkillDurationModifiers.Seconds(
+            gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration, 4000),
+            playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault);
+        if (duration <= 0) return false;
+
+        var state = ShieldShatterStates.GetOrCreateValue(player);
+        state.ShatteredUntil = now + duration;
+        state.AddedSpellMinPhysical = (int)Math.Clamp(
+            (long)gem.Stats.GetValueOrDefault(Stat.BuffAddedSpellMinimumBasePhysicalDamagePerShieldQuality, 15) * quality,
+            0L, int.MaxValue);
+        state.AddedSpellMaxPhysical = (int)Math.Clamp(
+            (long)gem.Stats.GetValueOrDefault(Stat.BuffAddedSpellMaximumBasePhysicalDamagePerShieldQuality, 23) * quality,
+            state.AddedSpellMinPhysical, int.MaxValue);
+        MarkPlayerStats(player, PlayerStatStep.Auras);
+
+        var origin = player.Walk.Position(now);
+        return ExecuteItemSpellBurstLocked(player, skillId, gem, ShieldShatterEffect, origin, now,
+            extraFireFlat: 0, baseRadius: 24, extraPhysicalMin: physMin, extraPhysicalMax: physMax);
+    }
+
+    static void ApplyShieldShatterStats(Player player, StatMap stats)
+    {
+        if (!ShieldShatterStates.TryGetValue(player, out var state)) return;
+        if (AreaTime(player) >= state.ShatteredUntil)
+        {
+            ShieldShatterStates.Remove(player);
+            return;
+        }
+        if (state.AddedSpellMaxPhysical > 0)
+        {
+            stats[Stat.SpellMinimumAddedPhysicalDamage] = ActorScale.Saturate(
+                (long)stats.GetValueOrDefault(Stat.SpellMinimumAddedPhysicalDamage) + state.AddedSpellMinPhysical);
+            stats[Stat.SpellMaximumAddedPhysicalDamage] = ActorScale.Saturate(
+                (long)stats.GetValueOrDefault(Stat.SpellMaximumAddedPhysicalDamage) + state.AddedSpellMaxPhysical);
+        }
+    }
 
     // S-428: ArcaneWake (The Flow Untethered / The Torrent's Reclamation) — Slipstream (+10% action speed) after spending 200 mana.
     sealed class ArcaneWakeState

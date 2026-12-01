@@ -57,7 +57,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Gorgon's Gaze grants Summon Petrification Statue, applying a cone gaze slow and petrification after sustained ticks;
   crafted Brine King, Lunaris, Solaris, and Arakaali Aspects toggle with reservation and buffs; legacy glove enchants
   and Unyielding Flame trigger on matching hit, kill, when-hit, or critical conditions; item-granted Fire Burst,
-  Ignition Blast, Bone Nova, Icicle Burst, Lightning Bolt, Shocked Ground, and Feast of Flesh execute on trigger.
+  Ignition Blast, Bone Nova, Icicle Burst, Lightning Bolt, Shocked Ground, Feast of Flesh, Violent Pace, Death Walk,
+  Arcane Wake, Unseen Strike, Shield Shatter, and Starfall execute on their triggers.
 - Once Primal Aegis is depleted, further hits cannot delay its five-second recharge.
 - Perfect Crime's Triggerbots release triggered Fireball from their own positions through Cast on Critical Strike
   and Cast while Channelling. Each cast pays its skill cost. The trigger shares one cooldown.
