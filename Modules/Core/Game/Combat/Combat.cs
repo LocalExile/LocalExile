@@ -3427,16 +3427,6 @@ public static partial class Game
 
     sealed class ChannelEndTracker { public int FinishedGeneration = -1; }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, ChannelEndTracker> ChannelEnds = new();
-    sealed class ChannelAimState { public int Generation; public int Action; public (int X, int Y) Aim; public bool HasAim; }
-    static readonly RuleTable<Player, ChannelAimState> SharedChannelAims = new();
-
-    internal static (int X, int Y) SharedChannelHitAim(Player player, int effect, int generation, int action,
-        (int X, int Y) fallback, (int X, int Y) initialAim) =>
-        IsMovingChannel(player, effect)
-            ? fallback
-            : SharedChannelAims.TryGetValue(player, out var currentAim)
-                && currentAim.Generation == generation && currentAim.Action == action && currentAim.HasAim
-                ? currentAim.Aim : initialAim != default ? initialAim : fallback;
 
     public static Task EmitPredictiveChannelFinished(Player player, int generation, ushort sequence) =>
         EmitPredictiveChannelFinished(player, generation, sequence, null);
@@ -3465,14 +3455,6 @@ public static partial class Game
         int generation = player.ChannelGeneration;
         ushort channelSequence = player.ChannelSkillSequence;
         double channelStarted = AreaTime(player);
-        lock (LevelUpdatesFor(player).Gate)
-        {
-            var aimState = SharedChannelAims.GetOrCreateValue(player);
-            aimState.Generation = generation;
-            aimState.Action = action;
-            aimState.Aim = initialAim;
-            aimState.HasAim = initialAim != default;
-        }
         var paymentAtStart = player.PaidChannel;
         var lycia = initialCostPaid ? StartLyciaChannel(player, skillId, gem.Effect, action, generation, initialAim, channelStarted) : null;
         bool Running() => ChannelCurrent(player, skillId, action, generation);
@@ -3725,8 +3707,7 @@ public static partial class Game
                     continue;
                 }
                 var at = player.Walk.Position(AreaTime(player));
-                var hitAim = SharedChannelHitAim(player, gem.Effect, generation, action, at, initialAim);
-                await AreaSkillHitForUse(null, player, skillId, gem, at, hitAim,
+                await AreaSkillHitForUse(null, player, skillId, gem, at, at,
                     immediate: true, sequence: player.ChannelSkillSequence, actionToken: action, channelGeneration: generation,
                     damageMore: focusedMore,
                     hitAndAilmentMore: lycia?.Pact.DamageMore ?? 1);
@@ -3752,8 +3733,6 @@ public static partial class Game
                     player.PaidChannel = null;
                 if (ChannelHitSupports.TryGetValue(player, out var support) && support.Generation == generation)
                     ChannelHitSupports.Remove(player);
-                if (SharedChannelAims.TryGetValue(player, out var trackedAim) && trackedAim.Generation == generation)
-                    SharedChannelAims.Remove(player);
                 if (OwnsChannel() && IsMovingChannel(player, gem.Effect))
                 {
                     double endedAt = AreaTime(player);
@@ -3818,12 +3797,6 @@ public static partial class Game
 
     static bool ApplyChannelAim(Player player, int x, int y, double at)
     {
-        if (SharedChannelAims.TryGetValue(player, out var sharedAim)
-            && sharedAim.Generation == player.ChannelGeneration && sharedAim.Action == player.ActionCount)
-        {
-            sharedAim.Aim = (x, y);
-            sharedAim.HasAim = true;
-        }
         bool dashAimed = AimChargedDash(player, (x, y), at);
         AimChannelTriggers(player, (x, y));
         if (player.ProjectileRuntime is ProjectileSession { LyciaChannel: { } lycia }

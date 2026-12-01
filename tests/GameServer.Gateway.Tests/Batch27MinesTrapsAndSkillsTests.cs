@@ -138,19 +138,42 @@ public class Batch27MinesTrapsAndSkillsTests
         Assert.Equal(0, player.ChannelSkill);
         Assert.Equal(player.Walk.Position(now), player.Walk.Position(now + 10));
 
-        // S-141: Non-moving shared channels preserve updated aim from ChannelAimedAt.
-        int tendrilEffect = skills.EffectRow("LightningTendrilsChannelled");
-        player.ActionCount = 8;
-        player.ChannelSkill = 0x4303;
-        player.ChannelMovement = default;
-        player.LastChannelUpdateAt = now;
-        player.NextChannelHitAt = now + 10;
-        int gen = player.ChannelGeneration;
-        var runTask = Game.RunChannel(player, 0x4303, (0x4303, tendrilEffect, "LightningTendrils", 1, 0, 0), 8, (120, 100));
-        Game.ChannelAimedAt(player, 145, 115, now);
-        Assert.Equal((145, 115), Game.SharedChannelHitAim(player, tendrilEffect, gen, 8, (100, 100), (120, 100)));
-        Game.ChannelReleased(player, now);
-        await runTask;
+        var clock = new ChargedDashTests.HeldClock { At = Game.AreaTime(player) + 1 };
+        var previous = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(f.Lifetime, clock);
+        try
+        {
+            player.Connection.LockstepClient = false;
+            player.Walk.Teleport(200, 200, clock.At);
+            ushort tendrils = Assert.Single(f.Equip(("Lightning Tendrils", 20)));
+            var east = Target(9041, 210);
+            var west = Target(9042, 190);
+            Assert.True(await Game.CastGemSkill(player, tendrils, (200, 200), (220, 200)));
+            Assert.InRange(east.Life, 1u, east.MaxLife - 1);
+            Assert.Equal(west.MaxLife, west.Life);
+            uint eastAfterFirstPulse = east.Life;
+            await Game.RetargetAction(player, west.ObjectId);
+            clock.Advance(Game.SupportedChannelSeconds(player, tendrils)!.Value + .01);
+            Assert.InRange(west.Life, 1u, west.MaxLife - 1);
+            Assert.Equal(eastAfterFirstPulse, east.Life);
+
+            SpawnedMonster Target(uint id, int x)
+            {
+                var monster = new SpawnedMonster("Tendrils target", new(x, 200, 0), 0, 0, 100_000)
+                    { ObjectId = id, Hostile = true, NoRewards = true };
+                player.Area.Monsters[id] = monster;
+                player.Area.Grid.Set(new(id), (x, 200));
+                return monster;
+            }
+        }
+        finally
+        {
+            Game.ChannelReleased(player, clock.At);
+            clock.Advance(1);
+            Game.AreaUpdateContext.Value = previous;
+            player.Area.Monsters.Remove(9041);
+            player.Area.Monsters.Remove(9042);
+        }
 
         // S-294: Proliferated ignite preserves DamageTakenPct and source attribution from the spreading monster.
         var src = new SpawnedMonster("src", new(100, 100, 1), 1000, 8, 1000) { Hostile = true, Life = 1000 };

@@ -283,7 +283,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Energy Shield while its debuff deals damage. The debuff icon and Survivors support remain open.
 - Mines, traps, channels, and proliferated ignites: mine detonation enforces arming and chain radius, Multiple Traps
   and Locus Mine use line/arc formations, Cold Snap ground expands over time, moving channels stop walking on silence
-  retirement, shared channels track updated aim, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
+  retirement, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
   on weapon swap, and proliferated ignites preserve increased damage taken and source attribution.
 - Ice Shot damages enemies in a cone behind the impact. Ice Shot of Penetration applies two sideways cones.
 - Lightning Arrow of Electrocution applies its timed strikes to the enemy where the arrow stops.
