@@ -905,6 +905,7 @@ public static class GuildFeature
         await global::Game.SendWorldRecord(player, player.Id,
             InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(player.Character.LeagueQuestFlags)),
             "0x02bc guild league quest flags");
+        await global::Game.UpdateQuestNpcs(player, "guild league quest flags");
     }
 
     /// <summary>C→S 0x0185 / <c>/guild</c>: travel to the guild's hideout when the account is in a guild that has created one.</summary>
@@ -941,7 +942,8 @@ public static class GuildFeature
                 : "The Guild Leader has not yet created a Guild Hideout.");
             return;
         }
-        await global::Game.ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true),
+        await global::Game.ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
+            { TransitionType = InstanceTransfer.TransitionWaypoint },
             $"{why}: Guild Hideout ({hideout.Name})");
     }
 
@@ -996,7 +998,8 @@ public static class GuildFeature
                 $"0x02bc guild hideout updated: {hideout.Name}");
         }
         Console.WriteLine($"[gateway] {CharacterName(player)} selected guild hideout row {hideout.Row}: {hideout.AreaId}");
-        await global::Game.ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true),
+        await global::Game.ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
+            { TransitionType = InstanceTransfer.TransitionWaypoint },
             $"Helena: Select Guild Hideout ({hideout.Name})");
         return true;
     }

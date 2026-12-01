@@ -28,7 +28,7 @@ static partial class PortalsRules
                     foreach (uint id in ids)
                     {
                         await SendMapPortals(visitor, MapDeviceHere(visitor)?.Id ?? 0, run.Area.Hash16, closed: id);
-                        await global::Game.SendWorldRemoval(visitor, id, $"map portal {index} used");
+                        global::Game.RemoveAfterDelay(visitor, id, 0.5, $"map portal {index} used");
                     }
                 }
                 finally { Program.ViewOf.Value = previousView; }
@@ -223,7 +223,7 @@ static partial class PortalsRules
             if (ids.Count > 0 && deviceId != 0)
                 await Send(player, InstanceMapDevice.Portals(deviceId, [.. ids.Select(id => new InstanceMapDevice.Portal(id, 0))]),
                     $"0x008f map device 0x{deviceId:x}: {ids.Count} portal(s) closed");
-            foreach (uint id in ids) await global::Game.SendWorldRemoval(player, id, $"0x{InstanceProtocol.RemoveObjectId:x4} remove map portal 0x{id:x}");
+            foreach (uint id in ids) global::Game.RemoveAfterDelay(player, id, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove map portal 0x{id:x}");
         }
         finally { Program.ViewOf.Value = previousView; }
     }

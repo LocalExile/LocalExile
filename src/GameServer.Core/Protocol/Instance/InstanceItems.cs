@@ -941,13 +941,34 @@ public static class InstanceItems
     /// </summary>
     public static uint ReadUseFlask(ReadOnlySpan<byte> m) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m[2..]);
 
+    public const ushort ItemUsedId = 0x0263, CurrencyUseEffectId = 0x0225;
+
     /// <summary>
-    /// S→C 0x263: item-use result. Reader 0x1421b4840: u32 type HASH32, inventory id, item id, string, u32 result.
-    /// The empty string and zero result let the native callback play the base item's use sound; 0x4e2 refuses a full
-    /// recovery pool without that sound. The result occupies four wire bytes despite its u16 client field.
+    /// S→C 0x263: item-use result (vtable 0x1435e7830, reader 0x1421b4840, handler 0x14215a26b → 0x140dda620 &amp; 0x14027b040).
+    /// Wire: u32 type HASH32, inventory id, item id, wstr soundEffectId, u32 result.
+    /// With <paramref name="result"/> == 0 and empty <paramref name="soundEffectId"/>, the client plays the base item's
+    /// <c>BaseItemTypes.SoundEffect</c> (or tattoo/runegraft sound when the passive tree is open); a non-empty
+    /// <paramref name="soundEffectId"/> plays that <c>SoundEffects.dat</c> key directly. With <paramref name="result"/> != 0,
+    /// 0x4e2 refuses a full recovery flask silently, any other non-zero on a flask plays <c>UseFlaskEmpty</c>, and any
+    /// non-zero on a non-flask plays <c>GenericFail.ogg</c> and shows the floating error message.
     /// </summary>
-    public static byte[] ItemUsed(uint typeHash, uint inventoryId, uint itemId, ushort result = 0) =>
-        new LoginWriter().U16(0x263).U32(typeHash).U32(inventoryId).U32(itemId).U16(0).U32(result).ToArray();
+    public static byte[] ItemUsed(uint typeHash, uint inventoryId, uint itemId, ushort result = 0, string soundEffectId = "")
+    {
+        var w = new LoginWriter().U16(ItemUsedId).U32(typeHash).U32(inventoryId).U32(itemId);
+        if (string.IsNullOrEmpty(soundEffectId)) w.U16(0); else w.WStr(soundEffectId);
+        return w.U32(result).ToArray();
+    }
+
+    /// <summary>
+    /// S→C 0x0225: <c>CurrencyUseEffect</c> (vtable 0x1435e6f10, reader 0x1421b3100, handler 0x1421591b6 → 0x1402df2d0).
+    /// 34 bytes: u32 BE rectLeft, rectTop, rectRight, rectBottom, currencyTypeHash, targetInventoryId, 0, 0.
+    /// Plays the matching <c>Data/CurrencyUseEffects.dat</c> sound and <c>.bk2</c> overlay over the target item's grid rect.
+    /// </summary>
+    public static byte[] CurrencyUseEffect(uint rectLeft, uint rectTop, uint rectRight, uint rectBottom,
+        uint currencyTypeHash, uint targetInventoryId) =>
+        new LoginWriter().U16(CurrencyUseEffectId)
+            .U32(rectLeft).U32(rectTop).U32(rectRight).U32(rectBottom)
+            .U32(currencyTypeHash).U32(targetInventoryId).U32(0).U32(0).ToArray();
 
     public const ushort UseItemTypeOnId = 0x72;
     public const int UseItemTypeOnLength = 23;

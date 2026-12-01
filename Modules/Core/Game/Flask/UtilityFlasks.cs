@@ -114,6 +114,8 @@ public static partial class Game
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 use flask {slot} ({type.Name}): {utility.BuffId} for {seconds:0.##} s: " +
                 string.Join(", ", stats.Select(s => $"{s.Stat} {s.Value}")) + $"; walk estimate {player.Walk.Speed:0.##} cells/s");
+            state.Packets.Add(new(InstanceItems.ItemUsed(flask.Item.TypeHash,
+                PlayerInventories.InventoryId(PlayerInventories.Flask), flask.Id), $"0x0263 flask {slot} used"));
             state.Packets.Add(new([], $"0x01c1 player buff: {type.Name} (flask {slot}), {seconds:0.##} s",
                 UtilityStart: effect));
             QueueFlaskUseCharges(player, type.Name, local);
@@ -219,7 +221,8 @@ public static partial class Game
         var stats = PlayerStatValues(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         int rawPlayerIir = ActorScale.Saturate((long)Get(Stat.BaseItemFoundRarityPlusPct) + Get(Stat.ItemFoundRarityPlusPct)
-            + (monster?.Rarity == MonsterRarity.Magic ? Get(Stat.MagicMonsterDroppedItemRarityPlusPct) : 0));
+            + (monster?.Rarity == MonsterRarity.Magic ? Get(Stat.MagicMonsterDroppedItemRarityPlusPct) : 0)
+            + (monster?.Rarity == MonsterRarity.Unique ? Get(Stat.UniqueMonsterDroppedItemRarityPlusPct) : 0));
         if (monster is not null)
         {
             double at = ProjectileWorldTime(player);

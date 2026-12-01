@@ -292,6 +292,7 @@ public static partial class Game
             if (player.Connection.LockstepClient && !player.Connection.WorldOutput.PublishedObject(totem.Id).IsReady) continue;
             // Focused Ballista: due, but no owner attack to spend, no attack. It spends one when due, found a target or not.
             if (!FocusedBallistaMayAttack(player, totem)) continue;
+            using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
             double range = TotemTargetRange(player, totem.SkillId);
             var gem = GemSkillEffects(player).First(g => g.Id == totem.SkillId);
             string effect = SkillsFor(player).EffectId(gem.Effect) ?? "";

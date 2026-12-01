@@ -106,6 +106,16 @@ public static partial class Game
             || get(Stat.UnaffectedByVulnerabilityWhileAffectedByDetermination) != 0
                 && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Determination")))
             return true;
+        if (PlayerCurseRows.TryGetValue(row, out var curse) && curse.Key switch
+        {
+            "ElementalWeakness" => get(Stat.VirtualUnaffectedByElementalWeakness) != 0,
+            "Flammability" => get(Stat.VirtualUnaffectedByFlammability) != 0,
+            "Frostbite" => get(Stat.VirtualUnaffectedByFrostbite) != 0,
+            "Conductivity" => get(Stat.VirtualUnaffectedByConductivity) != 0,
+            "Enfeeble" => get(Stat.VirtualUnaffectedByEnfeeble) != 0,
+            _ => false,
+        })
+            return true;
         return false;
     }
 

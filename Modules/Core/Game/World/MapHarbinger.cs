@@ -816,7 +816,7 @@ public static partial class MapHarbinger
         foreach (var viewer in Members(player))
         {
             byte[] create = InstanceEntities.CreateObject(id, hash, blob);
-            await SendWorldCreate(viewer, id, () => create, awaitBirth: false);
+            await SendWorldCreate(viewer, id, () => create, wake: true, awaitBirth: false);
         }
         area.Effects.Add(new(id, durationSeconds));
         area.HasEffects = true;

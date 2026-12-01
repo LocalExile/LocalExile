@@ -96,7 +96,8 @@ public static partial class Game
 
     static bool IsDashMovementEffect(string? effectId) => IsDashEffect(effectId) || effectId == QuickstepEffect;
     public static SupportedGem SupportedSkill(Player player, ushort skillId) =>
-        ApplyCurrentMomentum(player, skillId, ApplyCurrentIntensity(player, skillId, BaseSupportedSkill(player, skillId)));
+        ApplyCurrentMasterDistiller(player, skillId,
+            ApplyCurrentMomentum(player, skillId, ApplyCurrentIntensity(player, skillId, BaseSupportedSkill(player, skillId))));
 
     static SupportedGem BaseSupportedSkill(Player player, ushort skillId)
     {
@@ -1048,6 +1049,8 @@ public static partial class Game
     {
         public IReadOnlyDictionary<uint, int> FrozenStats { get; init; } = new Dictionary<uint, int>();
         public int WeaponIncreased { get; init; }
+        public int BurningWeaponMeleeModifier { get; init; }
+        public int BurningWeaponMeleeBonus { get; init; }
         public HitIncreases WeaponTypedIncreases { get; init; }
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
         public bool Armed { get; init; }
@@ -1350,6 +1353,9 @@ public static partial class Game
         var conversion = DamageStats.Conversion(stats, Stats, secondary ? null : attack);
         if (attackWeapon is not null && !secondary)
             SupportedAttackDamage.WithWeaponGains(conversion, attackWeapon, Get);
+        int burningWeaponModifier = attackWeapon is not null && !secondary && types.Contains(19) && !projectile
+            && !totem && !placed.Trap && !placed.Mine && !skills.RequiresShield(gem.Effect)
+            ? BurningWeaponMeleeModifier(attackWeapon) : 0;
         return new(raw, hitStats, conversion, attack,
             Melee: attack && types.Contains(19), Area: attack ? (iceShot && area is bool iceArea ? iceArea : types.Contains(7))
                 : Get(Stat.IsAreaDamage) != 0,
@@ -1365,6 +1371,9 @@ public static partial class Game
                     && WeaponTypeDamage.FamilyOf(WeaponFor(player).ItemClass) == "staff" ? staff : 0,
             WeaponTypedIncreases = attackWeapon is null || secondary ? default : WeaponTypeDamage.Of(attackWeapon, Get),
             WeaponStats = secondary ? null : attackWeapon?.LocalSources,
+            BurningWeaponMeleeModifier = burningWeaponModifier,
+            BurningWeaponMeleeBonus = burningWeaponModifier != 0 && PlayerBurningAt(player, ProjectileWorldTime(player))
+                ? burningWeaponModifier : 0,
             Armed = attackWeapon is not null && !secondary && WeaponAttributeDamage.Armed(attackWeapon),
             ReleaseAilmentMore = gem.Stats.ContainsKey(Stat.SupportOverheatAilmentDamagePlusPctFinalPer3FortificationConsumed)
                 ? OverheatAilmentMore(player, skillId) : 1,
@@ -1400,7 +1409,12 @@ public static partial class Game
             additional: inputs.WeaponTypedIncreases, trackPhysicalOrigin: inputs.Melee && !inputs.Secondary
                 && inputs.Get(Stat.SupportBloodlustMeleePhysicalDamagePlusPctFinalVsBleedingEnemies) != 0);
         if (inputs.Attack) hit = GameEvents.WithAttackHit(Volatility.Apply(RageStats.ApplyAttack(hit, inputs.Get), inputs.Get), inputs.Get);
-        if (inputs.Melee && !inputs.Secondary) hit = WithVaalWarchiefBuff(hit, inputs.Get);
+        if (inputs.Melee && !inputs.Secondary)
+        {
+            hit = WithVaalWarchiefBuff(hit, inputs.Get);
+            if (inputs.BurningWeaponMeleeBonus != 0)
+                hit = hit.Scale(Math.Max(0, 1 + inputs.BurningWeaponMeleeBonus / 100d));
+        }
         double intensityMore = SupportedHitIntensityMore(inputs);
         if (intensityMore != 1) hit = hit.Scale(intensityMore);
         hit = ApplyRoilingTempest(hit, inputs.Get);

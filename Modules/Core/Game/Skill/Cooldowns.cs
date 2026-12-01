@@ -181,8 +181,9 @@ public static partial class Game
         var mapped = WithMapCooldown(player, plan with { SharedGroup = shared });
         long more = retaliation ? Bonus(Stat.SupportExpertRetaliationCooldownSpeedPlusPctFinal) : 0;
         if (frozenLegion) more += Bonus(Stat.FrozenLegionAndGeneralsCryActiveSkillCooldownSpeedPlusPctFinalFromSkillSpecificStat);
-        if (more == 0 || mapped is not { } current) return mapped;
-        double rate = current.RecoveryRate * Math.Max(0, 1 + more / 100.0);
+        int ultimatum = GolemStat(playerStats, Stat.UltimatumCooldownSpeedPlusPctFinal);
+        if (more == 0 && ultimatum == 0 || mapped is not { } current) return mapped;
+        double rate = current.RecoveryRate * Math.Max(0, 1 + more / 100.0) * Math.Max(0, 1 + ultimatum / 100.0);
         int finalRecovery = (int)Math.Clamp(Math.Round((rate - 1) * 100), -100, int.MaxValue - 100);
         return current with { RecoveryPercent = finalRecovery };
     }
@@ -515,9 +516,11 @@ public static partial class Game
         var gem = GemSkillEffects(player).FirstOrDefault(g => skillId is ushort id ? g.Id == id : g.Effect == effect);
         if (gem.Name is null || gem.Effect != effect) return null;
         int type = SkillsFor(player).CooldownBypassType(effect, gem.Level);
+        string? effectId = SkillsFor(player).EffectId(effect);
         bool power = GolemStat(SupportedSkill(player, gem.Id).Stats, CooldownBypass.PowerOverride) != 0
-            || CooldownBypass.FlickerVigilantOverride(SkillsFor(player).EffectId(effect), type)
-                && GolemStat(CharacterPlayerStats(player), CooldownBypass.FlickerVigilantPowerOverride) != 0;
+            || CooldownBypass.FlickerVigilantOverride(effectId, type)
+                && GolemStat(CharacterPlayerStats(player), CooldownBypass.FlickerVigilantPowerOverride) != 0
+            || effectId == "ColdSnap" && GolemStat(CharacterPlayerStats(player), Stat.ColdSnapUsesAndGainsPowerChargesInsteadOfFrenzy) != 0;
         return CooldownBypass.Charge(type, power);
     }
 

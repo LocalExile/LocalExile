@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Validate pull request title, template sections, diff hygiene, and CODEOWNERS protection.
+"""Validate pull request title, template sections, diff hygiene, mechanical invariants, and CODEOWNERS protection.
 
-Only reads git metadata and CLI inputs; never echoes raw PR title or body text into reports.
+Only reads git objects and CLI inputs (never checks out or executes PR code); never echoes raw PR title, body, or
+unsanitized diff lines into reports.
 Exit code: 0 when no hard errors exist (advisory warnings may be present), 1 when any hard error exists.
 """
 import argparse
+import collections
 import json
 import re
 import subprocess
@@ -12,6 +14,11 @@ import sys
 from pathlib import Path
 
 MAX_TITLE_LENGTH = 120
+MAX_STATUS_LINE_LENGTH = 120
+MAX_NET_NEW_TESTS = 2
+LARGE_PR_CODE_LINES = 1000
+EXTRA_TESTS_LABEL = "extra-tests"
+
 TITLE_RE = re.compile(
     r"^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .+\Z"
 )
@@ -26,6 +33,38 @@ COMMIT_LINE_RE = re.compile(
     r"^[ \t]*(?:[-*][ \t]*)?(?:\*\*)?(?:base|head)[ \t]+commit[^:\r\n]*:(?:\*\*)?[ \t]*([^\r\n]+)$",
     re.IGNORECASE | re.MULTILINE,
 )
+HUNK_RE = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+TEST_ATTR_RE = re.compile(r"(?:^|[\s{])\[(?:\w+\.)?\w*(?:Fact|Theory)\b")
+COMMENT_LINE_RE = re.compile(r"^\s*(?://|/\*|\*)")
+MD_LINK_TARGET_RE = re.compile(r"\]\([^)\s]+\)")
+TABLE_SEP_RE = re.compile(r"^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$")
+
+METHOD_DECL_RE = re.compile(
+    r"^(?P<indent>[ \t]{4,8})"
+    r"(?:(?P<vis>public|internal|private|protected)\s+)?"
+    r"(?:(?:static|sealed|virtual|override|async|unsafe|new|partial|readonly|extern)\s+)*"
+    r"(?P<ret>[A-Za-z_][\w<>,.\[\]? ()]*?)\s+"
+    r"(?P<name>[A-Z][A-Za-z0-9_]{3,})\s*(?:<[^>]+>)?\s*\("
+)
+DEAD_SKIP_NAMES = {
+    "Main", "Dispose", "DisposeAsync", "ToString", "Equals", "GetHashCode", "GetEnumerator",
+    "Register", "Initialize", "LoadData", "Unload", "Configure", "OnLoad", "OnUnload",
+    "Deconstruct", "CompareTo", "Clone", "WriteTo", "ReadFrom", "TryParse", "Parse",
+}
+DEAD_SKIP_RET = {
+    "return", "throw", "new", "if", "else", "for", "foreach", "while", "switch", "catch",
+    "using", "lock", "await", "case", "yield", "class", "struct", "record", "interface",
+    "enum", "namespace", "delegate", "event", "operator", "public", "internal", "private", "protected",
+}
+
+CROSS_REVIEW_PATH_RE = re.compile(
+    r"^(?:src/GameServer\.Gateway/Saves/|src/GameServer\.Auth/|src/GameServer\.Core/(?:Accounts|Protocol/Login|Trade)/"
+    r"|src/GameServer\.Storage/(?:[^/]*AccountStore|SaveDatabase|SavesMigration)\.cs$"
+    r"|sql/(?:base|updates)/(?:pending_)?(?:auth|characters)/|Modules/Core/NPC/CurrencyExchange/)"
+    r"|(?:^|/)(?:PlayerInventories(?:\.[^/]+)?|ItemMoves(?:\.[^/]+)?|[^/]*(?:Trade|Inventory)[^/]*)\.cs$",
+    re.IGNORECASE,
+)
+
 DOC_EXTENSIONS = (".md", ".rst", ".txt")
 
 
@@ -152,14 +191,14 @@ def validate_body(body):
     return errors, warnings
 
 
-def run_git(args, cwd=None):
-    """Execute a git command and return stdout text."""
+def run_git(args, cwd=None, check=True):
+    """Execute a git command and return stdout text (or CompletedProcess when check=False)."""
     cmd = ["git"]
     if cwd is not None:
         cmd.extend(["-C", str(cwd)])
     cmd.extend(args)
-    result = subprocess.run(cmd, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    return result.stdout
+    result = subprocess.run(cmd, check=check, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return result.stdout if check else result
 
 
 def get_merge_base(base, head, cwd=None):
@@ -167,10 +206,11 @@ def get_merge_base(base, head, cwd=None):
     return run_git(["merge-base", base, head], cwd=cwd).strip()
 
 
-def get_changed_files(merge_base, head, cwd=None):
-    """Return non-renamed changed paths between merge_base and head."""
-    out = run_git(["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", merge_base, head], cwd=cwd)
-    return [line.rstrip("\r") for line in out.splitlines() if line.strip()]
+def get_file_statuses(merge_base, head, cwd=None):
+    """Return changed path -> status, treating renames as a deletion and an addition."""
+    out = run_git(["diff", "--name-status", "-z", "--no-renames", merge_base, head], cwd=cwd)
+    fields = iter(out.split("\0"))
+    return {path: status for status, path in zip(fields, fields)}
 
 
 def get_numstat(merge_base, head, cwd=None):
@@ -188,6 +228,57 @@ def get_numstat(merge_base, head, cwd=None):
         deleted = 0 if deleted_s == "-" else int(deleted_s)
         entries.append((added, deleted, path))
     return entries
+
+
+def get_diff_lines(merge_base, head, paths=None, cwd=None):
+    """Yield (path, sign, new_line_no, text) for '+' and '-' lines in a --unified=0 diff."""
+    args = ["-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-renames", merge_base, head]
+    if paths:
+        args.extend(["--", *paths])
+    diff_text = run_git(args, cwd=cwd)
+    path = ""
+    lines = diff_text.split("\n")
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx]
+        idx += 1
+        if line.startswith("+++ "):
+            target = line[4:].strip().strip('"')
+            path = "" if target == "/dev/null" else (target[2:] if target.startswith("b/") else target)
+            continue
+        if line.startswith("--- ") and not path:
+            source = line[4:].strip().strip('"')
+            if source != "/dev/null":
+                path = source[2:] if source.startswith("a/") else source
+            continue
+        m = HUNK_RE.match(line)
+        if not m:
+            continue
+        removed = int(m.group(1) or 1)
+        new_no = int(m.group(2))
+        added = int(m.group(3) or 1)
+        seen_del = 0
+        seen_add = 0
+        while idx < len(lines) and (seen_del < removed or seen_add < added):
+            row = lines[idx]
+            idx += 1
+            if row.startswith("\\"):
+                continue
+            if row.startswith("+"):
+                yield path, "+", new_no, row[1:]
+                new_no += 1
+                seen_add += 1
+            elif row.startswith("-"):
+                yield path, "-", new_no, row[1:]
+                seen_del += 1
+            else:
+                break
+
+
+def read_blob(head, path, cwd=None):
+    """Read a file from git object store at head, or None if missing/deleted."""
+    res = run_git(["show", f"{head}:{path}"], cwd=cwd, check=False)
+    return res.stdout if res.returncode == 0 else None
 
 
 def is_doc_path(path):
@@ -232,6 +323,282 @@ def check_micro_pr(numstat_entries):
     return None
 
 
+def check_module_layer_paths(file_statuses):
+    """Check new and modified module files, leaving shared build settings and removals available."""
+    bad = [
+        path for path, status in file_statuses.items()
+        if status != "D" and path.lower().startswith("modules/")
+        and not path.startswith("Modules/Core/") and path != "Modules/Directory.Build.props"
+    ]
+    if not bad:
+        return []
+    sample = ", ".join(f"`{safe(p)}`" for p in bad[:5])
+    more = f" (+{len(bad) - 5} more)" if len(bad) > 5 else ""
+    return [
+        f"Invalid Modules/ path: {sample}{more}. Module content belongs under `Modules/Core/` (PoE 3.29 parity); "
+        "past leagues and custom/QoL features belong in `LocalExile-Mods`."
+    ]
+
+
+def check_status_and_roadmap_hygiene(merge_base, head, changed_paths, cwd=None):
+    """Hard-fail Agents/status/ added lines > 120 chars and merge=union duplicate entries in touched status/roadmap files."""
+    status_paths = [p for p in changed_paths if p.startswith("Agents/status/") and p.endswith(".md")]
+    union_paths = [
+        p for p in changed_paths
+        if (p.startswith("Agents/status/") or p.startswith("Agents/roadmap/")) and p.endswith(".md")
+    ]
+    if not union_paths:
+        return []
+
+    added_by_file = collections.defaultdict(list)
+    removed_lines = collections.Counter()
+    for path, sign, line_no, text in get_diff_lines(merge_base, head, paths=union_paths, cwd=cwd):
+        if sign == "+" and path:
+            added_by_file[path].append((line_no, text))
+        elif sign == "-":
+            removed_lines[text] += 1
+
+    errors = []
+    # 1. Line length <= 120 on newly added lines in Agents/status/*.md (skip tables, fenced code, and link-target-only overflows).
+    long_hits = []
+    for path in status_paths:
+        blob = read_blob(head, path, cwd=cwd)
+        if blob is None:
+            continue
+        in_fence = set()
+        fenced = False
+        for idx, fline in enumerate(blob.split("\n"), 1):
+            if fline.lstrip().startswith(("```", "~~~")):
+                fenced = not fenced
+                in_fence.add(idx)
+            elif fenced:
+                in_fence.add(idx)
+        for line_no, text in added_by_file.get(path, []):
+            if line_no in in_fence or len(text) <= MAX_STATUS_LINE_LENGTH:
+                continue
+            stripped = text.strip()
+            if not stripped or stripped.startswith("|"):
+                continue
+            # Allow lines that only cross 120 because of markdown link target URLs or a single long token.
+            if len(MD_LINK_TARGET_RE.sub("]()", text)) <= MAX_STATUS_LINE_LENGTH:
+                continue
+            if " " not in re.sub(r"^[-*]\s+", "", stripped):
+                continue
+            if removed_lines[text] > 0:  # moved as it was
+                removed_lines[text] -= 1
+                continue
+            long_hits.append(f"`{safe(path)}:{line_no}` ({len(text)} chars)")
+
+    if long_hits:
+        sample = ", ".join(long_hits[:6])
+        more = f" (+{len(long_hits) - 6} more)" if len(long_hits) > 6 else ""
+        errors.append(
+            f"`Agents/status/` line length > {MAX_STATUS_LINE_LENGTH} chars: {sample}{more}. "
+            "Wrap only lines you added/changed per `Agents/Status.md` (do not rewrap untouched lines)."
+        )
+
+    # 2. Exact duplicate bullet/table lines in touched status/roadmap files where this PR added at least one copy.
+    dup_hits = []
+    for path in union_paths:
+        blob = read_blob(head, path, cwd=cwd)
+        if blob is None:
+            continue
+        added_line_nos = {ln for ln, _ in added_by_file.get(path, [])}
+        if not added_line_nos:
+            continue
+        base_lines = collections.Counter(line.rstrip() for line in (read_blob(merge_base, path, cwd=cwd) or "").split("\n"))
+        occurrences = collections.defaultdict(list)
+        file_lines = blob.split("\n")
+        fenced = False
+        for idx, fline in enumerate(file_lines, 1):
+            # Indented bullets may repeat under different parents.
+            norm = fline.rstrip()
+            if norm.lstrip().startswith(("```", "~~~")):
+                fenced = not fenced
+            if fenced:
+                continue
+            if norm.startswith("|") and (TABLE_SEP_RE.fullmatch(norm) or
+                    idx < len(file_lines) and TABLE_SEP_RE.fullmatch(file_lines[idx].strip())):
+                continue
+            if norm.startswith(("- ", "* ", "|")):
+                occurrences[norm].append(idx)
+        for norm, line_nos in occurrences.items():
+            if len(line_nos) >= 2 and len(line_nos) > base_lines[norm] and any(ln in added_line_nos for ln in line_nos):
+                dup_hits.append(f"`{safe(path)}:{line_nos[0]},{line_nos[1]}`")
+
+    if dup_hits:
+        sample = ", ".join(dup_hits[:6])
+        more = f" (+{len(dup_hits) - 6} more)" if len(dup_hits) > 6 else ""
+        errors.append(
+            f"Duplicate status/roadmap entry detected (likely `merge=union` artifact): {sample}{more}. "
+            "Remove the duplicate or superseded line."
+        )
+
+    return errors
+
+
+def check_test_budget(merge_base, head, changed_paths, labels=(), cwd=None):
+    """Hard-fail net new tests > 2 unless maintainer `extra-tests` label is present, and forbid tests inside Modules/."""
+    cs_paths = [p for p in changed_paths if p.lower().endswith(".cs")]
+    if not cs_paths:
+        return [], []
+
+    net_tests = 0
+    module_test_hits = []
+    for path, sign, line_no, text in get_diff_lines(merge_base, head, paths=cs_paths, cwd=cwd):
+        if COMMENT_LINE_RE.match(text):
+            continue
+        code_part = text.split("//", 1)[0]
+        if not TEST_ATTR_RE.search(code_part):
+            continue
+        if sign == "+":
+            net_tests += 1
+            if path.startswith("Modules/"):
+                module_test_hits.append(f"`{safe(path)}:{line_no}`")
+        elif sign == "-":
+            net_tests -= 1
+
+    errors = []
+    warnings = []
+    if module_test_hits:
+        sample = ", ".join(module_test_hits[:5])
+        errors.append(
+            f"Test attribute added inside `Modules/` ({sample}). "
+            "Per `AGENTS.md`, modules have no tests; place tests in `tests/GameServer.Gateway.Tests/`."
+        )
+
+    has_override = any(lbl.lower() == EXTRA_TESTS_LABEL for lbl in labels)
+    if net_tests > MAX_NET_NEW_TESTS:
+        if has_override:
+            warnings.append(
+                f"Test budget override (`{EXTRA_TESTS_LABEL}`): net added test cases is +{net_tests} "
+                f"(standard cap is {MAX_NET_NEW_TESTS})."
+            )
+        else:
+            errors.append(
+                f"Net added test cases is +{net_tests} (`AGENTS.md` limit is {MAX_NET_NEW_TESTS} per PR). "
+                f"Consolidate related assertions into <= {MAX_NET_NEW_TESTS} tests, or ask a maintainer to add the "
+                f"`{EXTRA_TESTS_LABEL}` label when more tests are genuinely required."
+            )
+    return errors, warnings
+
+
+def check_uncalled_added_methods(merge_base, head, changed_paths, cwd=None):
+    """Suggest methods to review. Identifier counts cannot resolve C# callers or consumers outside the repo."""
+    code_paths = [
+        p for p in changed_paths
+        if p.endswith(".cs")
+        and (p.startswith("src/") or p.startswith("Modules/"))
+        and not p.startswith("src/GameServer.Modding/")
+        and "/Modding/" not in p
+    ]
+    if not code_paths:
+        return []
+
+    candidates = []
+    for path, sign, line_no, line in get_diff_lines(merge_base, head, paths=code_paths, cwd=cwd):
+        if sign != "+":
+            continue
+        stripped = line.lstrip()
+        if stripped.startswith(("//", "/*", "*", "[")):
+            continue
+        if " override " in line or " partial " in line or " extern " in line or "=>" in line.split("(", 1)[0]:
+            continue
+        m = METHOD_DECL_RE.match(line)
+        if not m:
+            continue
+        ret = m.group("ret").strip()
+        first_ret = ret.split()[0] if ret else ""
+        if first_ret in DEAD_SKIP_RET or "=>" in ret or "=" in ret:
+            continue
+        name = m.group("name")
+        if name in DEAD_SKIP_NAMES:
+            continue
+        stem = path.rsplit("/", 1)[-1].split(".", 1)[0]
+        if name == stem:
+            continue
+        vis = m.group("vis") or "private"
+        candidates.append((path, line_no, vis, name))
+
+    if not candidates:
+        return []
+
+    file_cache = {}
+    filtered = []
+    seen = set()
+    for path, line_no, vis, name in candidates:
+        if (path, name) in seen:
+            continue
+        seen.add((path, name))
+        if path not in file_cache:
+            file_cache[path] = read_blob(head, path, cwd=cwd) or ""
+        content = file_cache[path]
+        flines = content.splitlines()
+        if 2 <= line_no <= len(flines) and flines[line_no - 2].lstrip().startswith("["):
+            continue
+        if re.search(rf"\b(?:class|struct|record|interface)\s+{re.escape(name)}\b", content):
+            continue
+        filtered.append((path, line_no, vis, name))
+
+    if not filtered:
+        return []
+
+    def count_occurrences(names_list, scopes):
+        counts = collections.Counter()
+        for i in range(0, len(names_list), 80):
+            chunk = names_list[i:i + 80]
+            pattern = r"\b(" + "|".join(re.escape(n) for n in chunk) + r")\b"
+            res = run_git(["grep", "-E", "-o", pattern, head, "--", *scopes], cwd=cwd, check=False)
+            if res.returncode == 0:
+                for row in res.stdout.splitlines():
+                    counts[row.rsplit(":", 1)[-1]] += 1
+        return counts
+
+    all_names = sorted({n for _, _, _, n in filtered})
+    prod_counts = count_occurrences(all_names, ["src/", "Modules/"])
+
+    other_names = sorted({n for _, _, vis, n in filtered if vis != "public" and prod_counts[n] <= 1})
+    other_counts = count_occurrences(other_names, ["tests/", "scripts/"])
+    hits = []
+    for path, line_no, vis, name in filtered:
+        if vis == "protected" or prod_counts[name] > 1 or (vis != "public" and other_counts[name]):
+            continue
+        hits.append(f"`{safe(path)}:{line_no}` (`{safe(name)}`)")
+    if not hits:
+        return []
+    sample = ", ".join(hits[:8])
+    more = f" (+{len(hits) - 8} more)" if len(hits) > 8 else ""
+    return [
+        f"Unused-method advisory: {sample}{more}. No other matching name was found in production code. "
+        "Verify callers, including reflection and published mods, before removing a method."
+    ]
+
+
+def check_size_and_cross_review_advisories(changed_paths, numstat_entries):
+    """Emit non-blocking advisories for large PRs (> 1,000 non-doc code lines) and security/save/trade/auth paths."""
+    warnings = []
+    code_churn = 0
+    for added, deleted, path in numstat_entries:
+        if path.startswith(("src/", "Modules/")):
+            code_churn += added + deleted
+    if code_churn > LARGE_PR_CODE_LINES:
+        warnings.append(
+            f"Large PR advisory: {code_churn} changed lines in `src/` + `Modules/` (> {LARGE_PR_CODE_LINES}). "
+            "Request cross-maintainer review before merging, and consider splitting new league features into two PRs "
+            "(1: data/`SaveRows`/core rules; 2: wire presentation/co-op/live client)."
+        )
+
+    critical_hits = [p for p in changed_paths if CROSS_REVIEW_PATH_RE.search(p)]
+    if critical_hits:
+        sample = ", ".join(f"`{safe(p)}`" for p in critical_hits[:5])
+        more = f" (+{len(critical_hits) - 5} more)" if len(critical_hits) > 5 else ""
+        warnings.append(
+            f"Cross-review advisory: touches save/auth/trade/inventory integrity paths ({sample}{more}). "
+            "Request peer review before merging and sweep all sibling mutation opcodes and failure/rollback exits."
+        )
+    return warnings
+
+
 def detect_protected_paths(changed_paths, codeowners_text):
     """Return list of (path, pattern, owners) for changed paths matching CODEOWNERS."""
     rules = owner_rules(codeowners_text)
@@ -273,7 +640,7 @@ def build_report(errors, warnings, protected_hits):
     return "\n".join(lines)
 
 
-def evaluate_pr(base, head, title, body, codeowners_path, cwd=None):
+def evaluate_pr(base, head, title, body, codeowners_path, cwd=None, labels=()):
     """Run all PR checks and return (result_dict, report_markdown)."""
     errors = []
     warnings = []
@@ -284,12 +651,21 @@ def evaluate_pr(base, head, title, body, codeowners_path, cwd=None):
     warnings.extend(body_warnings)
 
     merge_base = get_merge_base(base, head, cwd=cwd)
-    changed_paths = get_changed_files(merge_base, head, cwd=cwd)
+    file_statuses = get_file_statuses(merge_base, head, cwd=cwd)
+    changed_paths = list(file_statuses)
     numstat = get_numstat(merge_base, head, cwd=cwd)
+
+    errors.extend(check_module_layer_paths(file_statuses))
+    errors.extend(check_status_and_roadmap_hygiene(merge_base, head, changed_paths, cwd=cwd))
+    test_errors, test_warnings = check_test_budget(merge_base, head, changed_paths, labels=labels, cwd=cwd)
+    errors.extend(test_errors)
+    warnings.extend(test_warnings)
+    warnings.extend(check_uncalled_added_methods(merge_base, head, changed_paths, cwd=cwd))
 
     micro_warning = check_micro_pr(numstat)
     if micro_warning:
         warnings.append(micro_warning)
+    warnings.extend(check_size_and_cross_review_advisories(changed_paths, numstat))
 
     codeowners_text = Path(codeowners_path).read_text(encoding="utf-8")
     protected_hits = detect_protected_paths(changed_paths, codeowners_text)
@@ -312,12 +688,18 @@ def main():
     parser.add_argument("--title", required=True, help="Pull request title")
     parser.add_argument("--body-file", required=True, help="Path to file containing pull request body")
     parser.add_argument("--codeowners", default=".github/CODEOWNERS", help="Path to CODEOWNERS file")
+    parser.add_argument("--label", action="append", default=[], help="Pull request label name (repeatable)")
+    parser.add_argument("--allow-extra-tests", action="store_true", help=f"Alias for --label {EXTRA_TESTS_LABEL}")
     parser.add_argument("--json-out", help="Optional path to write JSON summary")
     parser.add_argument("--report", help="Optional path to write Markdown report")
     args = parser.parse_args()
 
+    labels = list(args.label)
+    if args.allow_extra_tests:
+        labels.append(EXTRA_TESTS_LABEL)
+
     body = Path(args.body_file).read_text(encoding="utf-8", errors="replace")
-    result, report = evaluate_pr(args.base, args.head, args.title, body, args.codeowners)
+    result, report = evaluate_pr(args.base, args.head, args.title, body, args.codeowners, labels=labels)
 
     if args.json_out:
         Path(args.json_out).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

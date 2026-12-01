@@ -74,9 +74,12 @@ public static partial class Game
         }
         int WithVampiricCap(uint key) => key != Stat.MaximumLifeLeechRatePctPerMinute
             ? get(key) : ActorScale.Saturate(get(key) + lifeLeechCap);
+        int reserveCoefficient = get(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved);
+        int reservedLife = reserveCoefficient == 0 ? 0 : LifeReservationFor(player, player.Auras.Values).Reserved;
         session.SetLifeRecoveryRedirected(now, redirects);
         session.Configure(now,
-            LeechLimits.Resolve(WithVampiricCap, player.Pools.Life, player.Pools.Mana, player.Pools.EnergyShield, Replacement, onLowLife),
+            LeechLimits.Resolve(WithVampiricCap, player.Pools.Life, player.Pools.Mana, player.Pools.EnergyShield,
+                Replacement, onLowLife, reservedLife),
             get, Replacement, claws);
         session.OnKill = KillRecovery.From(get, player.Pools.Level, ItemEffectRules.Enabled ? ItemEffectRules.Current : null);
         TrimLeechLocked(player);
@@ -110,7 +113,7 @@ public static partial class Game
         int directDamage, LeechSources sources) => LeechOnHitTargetLocked(player, target, taken, directDamage, sources, targetId: 0);
 
     static void LeechOnHitTargetLocked(Player player, SpawnedMonster target, DamagePacket taken,
-        int directDamage, LeechSources sources, uint targetId)
+        int directDamage, LeechSources sources, uint targetId, bool critical = false)
     {
         if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
         if (sources.Attack)
@@ -138,6 +141,18 @@ public static partial class Game
         if (sources.Spell && sources.EnergyShieldLeechFromSpellPerCurse > 0 && target.HasCurses)
             extraEs += (long)sources.EnergyShieldLeechFromSpellPerCurse * TargetStateSnapshot.CountActiveCurses(target, now);
         var amounts = sources.Amounts(taken, directDamage, extraLife, extraMana, extraEs);
+        if (directDamage > 0 && taken.MinTotal > 0)
+        {
+            if (critical && sources.LifeLeechOnAttackCritical > 0)
+                amounts.Life += directDamage * (sources.LifeLeechOnAttackCritical / 10000d);
+            if (sources.LifeAndManaLeechAfterKill > 0
+                && player.RecentEvents.Amount(StatConditions.KilledEnemy, AreaTime(player)) > 0)
+            {
+                double recovery = directDamage * (sources.LifeAndManaLeechAfterKill / 10000d);
+                amounts.Life += recovery;
+                amounts.Mana += recovery;
+            }
+        }
         // Called before the hit's damage is applied, so the target's Life is what the hit has to overkill.
         amounts.Life += sources.OverkillLife(directDamage, target.Life);
         var session = LeechOf(player);

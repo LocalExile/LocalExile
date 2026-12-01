@@ -587,13 +587,24 @@ public partial class Program
         Func<bool>? still = null, Func<byte[]?>? atGate = null, string? sync = null)
     {
         // In the area's frame a message about an entity goes to every client in the area, the sender's too, at the frame's end.
-        if (player.Area.Owned && player.Connection.WorldOutput.Started && EntityMessage(atGate is null ? bytes : null) is not false)
+        // Player-private world messages (such as S→C 0x0084 NPC Talk) also go into the frame (only: player) so they stay
+        // strictly ordered behind queued 0x02bc quest/league-flag updates instead of overtaking them on the socket.
+        if (player.Area.Owned && player.Connection.WorldOutput.Started
+            && (EntityMessage(atGate is null ? bytes : null) is not false || PlayerWorldMessage(atGate is null ? bytes : null) is not false))
         {
             var performance = sync is not null ? MetricsFor(player.Connection.Session.Ciphers) : null;
             if (performance is not null && !performance.SyncReady(sync!, SyncPublishMilliseconds)) return Task.CompletedTask;
             if (still is not null && !still()) return Task.CompletedTask;
             if (atGate is not null) bytes = atGate() ?? [];
             if (bytes.Length == 0) return Task.CompletedTask;
+            if (PlayerWorldMessage(bytes) is true)
+            {
+                performance?.SyncPublished(sync!);
+                player.Connection.QueueTalk(bytes);
+                player.Area.Delta.Add(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)),
+                    bytes, log, AreaDelta.Kind.NpcTalk, only: player);
+                return Task.CompletedTask;
+            }
             if (EntityMessage(bytes) is true)
             {
                 performance?.SyncPublished(sync!);
@@ -606,10 +617,20 @@ public partial class Program
             : Task.CompletedTask;
     }
 
+    /// <summary>Whether a message is a player-private world-group message that must preserve order with <see cref="AreaDelta"/>
+    /// world records (such as <c>0x02bc</c> quest/league flags) without broadcasting to other players in the area.
+    /// Excludes <c>Talk(0)</c> (objectId == 0) because <c>Talk(0)</c> closes NPC/shipping/vendor panels on the client
+    /// (<c>0x140dca380</c>) and must never be delayed behind immediate <c>0x007b OpenUi</c> or <c>0x02b4 ChangeArea</c>.</summary>
+    static bool? PlayerWorldMessage(byte[]? bytes) => bytes is null ? null
+        : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is InstanceNpcs.TalkId
+            && System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) != 0;
+
     /// <summary>Whether a message is about one entity (null: not known yet, its bytes are made at the gate).</summary>
     static bool? EntityMessage(byte[]? bytes) => bytes is null ? null : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is
         InstanceProtocol.ActionStartedId or 0x1ac or InstanceProtocol.ActionTargetId or InstanceProtocol.ActionHitId
         or InstanceProtocol.InstantActionId or InstanceProtocol.AnimationUpdateId or InstanceProtocol.ActorAnimationId
+        or InstanceProtocol.AnimatedSwapRowId or InstanceProtocol.AnimatedSwapPathId or InstanceProtocol.AnimatedSpeedId
+        or InstanceNpcs.ConversationId
         or InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId or InstanceEntities.StatsUpdateId or InstanceProtocol.TeleportId or InstanceProtocol.MoveToId
         or InstanceProtocol.EnterWakeZoneId or InstanceProtocol.LeaveWakeZoneId
         or InstanceEntities.CreateObjectId or InstanceProtocol.RemoveObjectId;
@@ -694,6 +715,7 @@ public partial class Program
     public static async Task WritePacket(string remote, NetworkStream stream, ConnectionCiphers ciphers,
         byte[] bytes, string? log, WorldOutput.Packet? record = null)
     {
+        SupersedeQueuedTalks(ciphers, bytes);
         string? trace = Written(remote, ciphers, bytes, log, record);
         await Write(stream, ciphers, bytes).ConfigureAwait(false);
         if (trace is not null) Console.WriteLine($"[move-trace] qpc={Stopwatch.GetTimestamp()} send {trace}");
@@ -773,6 +795,14 @@ public partial class Program
                 ? Convert.ToHexString(bytes) : null;
     }
 
+    // At the send gate so an already-taken frame cannot reopen a panel after a direct close reaches the client.
+    static void SupersedeQueuedTalks(ConnectionCiphers ciphers, byte[] bytes)
+    {
+        if (bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) == InstanceNpcs.TalkId
+            && PlayersByCiphers.TryGetValue(ciphers, out var player))
+            player.Connection.SupersedeTalks();
+    }
+
     // A run of sends that each would take the send gate on their own (the player tick's eleven state publications: Antiquarian,
     // Onslaught, totems, Spirit Chieftain, recent hits, attacker slows, Lifetap, leech, Petrified Blood, enemy auras,
     // blind) queue in a batch and take the gate once, in their order, each still evaluated at the gate as on its own; the
@@ -822,6 +852,7 @@ public partial class Program
                 }
                 if (bytes.Length == 0) continue;
                 if (item.Sync is not null) performance.SyncPublished(item.Sync);
+                SupersedeQueuedTalks(ciphers, bytes);
                 if (item.Log is not null)
                 {
                     string line = $"[gateway] {remote} => {item.Log}: {Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 96)))}";

@@ -109,6 +109,31 @@ public static partial class Game
         return BeastSourceGenerationCurrentLocked(player, source);
     }
 
+    static readonly RuleTable<BeastCompanions.ActiveBeast, Charges.State> BeastPowerCharges = new();
+
+    static void GrantBeastPowerChargeLocked(Player player, BeastCompanions.ActiveBeast beast, int amount, double now)
+    {
+        if (!HasSourceValidBeastMinion(player) || PlayerStat(player, Stat.MinionsHaveSameNumOfChargesAsOwner) != 0) return;
+        const ChargeType type = ChargeType.Power;
+        var charges = BeastPowerCharges.GetOrCreateValue(beast);
+        if (charges.Held(type) > 0 && now >= charges.ExpiresAt(type)) charges.Set(type, 0, now, default);
+        int? maximum = PlayerStat(player, Stat.MinionsHaveSameMaximumNumOfChargesAsOwner) != 0
+            ? ChargeMaxima.Of(type, key => PlayerStat(player, key)) : null;
+        var limits = Charges.LimitsOf(type, name => beast.Monster.Effects[name], charges.Held(type), maximum);
+        var (_, count) = charges.Gain(type, amount, now, limits);
+        if (count > 0)
+            player.Area.Buffs.Set(beast.Id, new(ChargeBuffs.Row(type), beast.Id,
+                U68: Buff.Seconds(charges.Remaining(type, now)), Stacks: (ushort)Math.Clamp(count, 0, ushort.MaxValue)));
+    }
+
+    static int BeastPowerChargeCount(Player player, uint id, SpawnedMonster monster, double now)
+    {
+        const ChargeType type = ChargeType.Power;
+        return player.Beasts.Active is { } beast && beast.Id == id && ReferenceEquals(beast.Monster, monster)
+            && BeastPowerCharges.TryGetValue(beast, out var charges) && charges.Remaining(type, now) > 0
+            ? charges.Held(type) : 0;
+    }
+
     static bool BeastGrantCurrent(Player player, WornGrantedSkills.Grant grant)
     {
         return CurrentBeastSourceLocked(player, grant) is not null;
@@ -244,12 +269,14 @@ public static partial class Game
         };
 
     static GolemState.Ability? BeastSupportedAttack(Player player, uint id, SpawnedMonster monster,
-        MonsterAttack attack, double now)
+        MonsterAttack attack, double now, out GolemState.Golem? combat)
     {
+        combat = null;
         if (player.Beasts.Active is not { } active || active.Id != id || !ReferenceEquals(active.Monster, monster)
             || monster.Variety is not { } variety) return null;
-        var combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
+        combat = BeastCombatInputs(active.Source, active.SourceSkill, active.MinionKind,
             active.Variety, active.SkillStats, active.Intrinsic, id, monster);
+        combat.Auras = MinionAuraStats(player, combat);
         var abilities = GolemAbilities(player, variety, monster.Level, combat, CharacterPlayerStats(player), now);
         return abilities.FirstOrDefault(a => a.Skill == attack.SkillId)
             ?? abilities.FirstOrDefault(a => a.Attack.Spell == attack.Spell);
@@ -274,6 +301,8 @@ public static partial class Game
     static void RetireBeastCompanionLocked(Player player, BeastCompanions.ActiveBeast active, double now, bool output)
     {
         if (ReferenceEquals(player.Beasts.Active, active)) player.Beasts.Active = null;
+        if (BeastPowerCharges.Remove(active) && ReferenceEquals(active.Area, player.Instance))
+            player.Area.Buffs.Clear(active.Id, ChargeBuffs.Row(ChargeType.Power), active.Id);
         if (player.Minions.All.FirstOrDefault(m => m.Id == active.Id
                 && ReferenceEquals(m.Monster, active.Monster)) is { } owned)
             player.Minions.Remove(owned.Id);

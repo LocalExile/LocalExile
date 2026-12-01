@@ -138,10 +138,13 @@ public static class GameEventOwners
     }
 
     /// <inheritdoc cref="Guard(string, string, Action)"/>
-    public static async Task<bool> Guard(string owner, string name, Func<Task> run)
+    public static Task<bool> Guard(string owner, string name, Func<Task> run) =>
+        Guard(owner, name, run, static callback => callback());
+
+    internal static async Task<bool> Guard<T>(string owner, string name, T state, Func<T, Task> run)
     {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { await run(); return true; }
+        try { await run(state); return true; }
         catch (Exception ex) { Failed(owner, name, ex); return false; }
         finally
         {
@@ -465,7 +468,9 @@ public static class GameEvents
 
     public static async Task RunAreaTick(List<(string Owner, Func<Player, double, Task> Run)> work, Player player, double seconds)
     {
-        foreach (var (owner, run) in work) await GameEventOwners.Guard(owner, nameof(AreaTick), () => run(player, seconds));
+        foreach (var (owner, run) in work)
+            await GameEventOwners.Guard(owner, nameof(AreaTick), (run, player, seconds),
+                static tick => tick.run(tick.player, tick.seconds));
     }
 
     /// <summary>One player's area work, refreshed only when its subscriptions change.</summary>
@@ -802,6 +807,8 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, byte, InventoryItem, ItemCatalog.BaseType, Task<bool>>> ItemUse = new();
     /// <summary>A warcry with open_nearby_chests_on_warcry went off: a module opens its chests within the radius (cells).</summary>
     public static readonly GameEvent<Func<Player, (int X, int Y), int, Task>> ChestsOpened = new();
+    /// <summary>A named container has opened and advanced its instance state.</summary>
+    public static readonly GameEvent<Func<Player, string, Task>> ContainerOpened = new();
     /// <summary>A party line ("%…"), cleaned: the party is a module's to know, the text is the Chat module's; true when
     /// the module delivered it to the party.</summary>
     public static readonly GameEvent<Func<Player, string, IReadOnlyList<ChatLineItem>?, Task<bool>>> PartyChat = new();
@@ -1095,6 +1102,11 @@ public static class GameEvents
     public static async Task RunChestsOpened(Player player, (int X, int Y) at, int radius)
     {
         foreach (var run in ChestsOpened.For(player)) await run(player, at, radius);
+    }
+
+    public static async Task RunContainerOpened(Player player, string id)
+    {
+        foreach (var run in ContainerOpened.For(player)) await run(player, id);
     }
 
     public static async Task RunNpcDialogueClosing(Player player)

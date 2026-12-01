@@ -58,11 +58,14 @@ static class TattoosFeature
         else nextKeystones.Remove(node);
         var items = ItemsOf(player);
         PlayerInventories.Consumption? taken = null;
+        uint usedTypeHash = 0;
         if (consumeRow is byte row)
         {
             var used = Saves.Atomically(() =>
             {
-                if (items.ConsumeOne(row, consumeItemId) is not { } consumed) return null;
+                var stack = items.Items(row).FirstOrDefault(i => i.Id == consumeItemId);
+                if (stack is null || items.ConsumeOne(row, consumeItemId) is not { } consumed) return null;
+                usedTypeHash = stack.Item.TypeHash;
                 CharacterSaves.SetTattoos(CharacterName(player), next, nextKeystones);
                 return consumed;
             });
@@ -81,6 +84,9 @@ static class TattoosFeature
             await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(usedRow), [consumeItemId],
                 usedStack.Left is { } left ? [left] : []),
                 $"0x00bf inventory {inventory}: tattoo used" + (usedStack.Left is { } now ? $", {now.Item.StackSize} left" : ", stack empty"));
+            if (usedTypeHash != 0)
+                await Send(player, InstanceItems.ItemUsed(usedTypeHash, inventory, consumeItemId),
+                    $"0x0263 {entry.Name} used");
         }
         await SendCharacterStats(player, PlayerStatChange.Build);
         await SendPassives(player);
@@ -185,6 +191,7 @@ static class TattoosFeature
         }
         await SendCharacterStats(player, PlayerStatChange.Build);
         await SendPassives(player);
+        await Send(player, InstanceProtocol.PlaySoundEffect(0, 515), "0x01c9 sound PassiveTreeTattooRefund");
         Console.WriteLine($"[gateway] {player.Connection.Remote} tattoo removed from {node} {passive.Name} ({player.Character.Tattoos.Count} applied)");
         return null;
     }

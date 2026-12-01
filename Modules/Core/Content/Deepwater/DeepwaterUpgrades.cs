@@ -684,6 +684,8 @@ public static class DeepwaterUpgrades
         if (HasLeagueFlag(player, piece.TurnInLeagueFlag))
         {
             module.Log($"{modPlayer.Character} <= Vesper NPCTalk {talk.Row} \"{talk.Option}\": refused (LQF {piece.TurnInLeagueFlag} already set)");
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
             return false;
         }
 
@@ -693,6 +695,8 @@ public static class DeepwaterUpgrades
         {
             module.Log($"{modPlayer.Character} <= Vesper NPCTalk {talk.Row} \"{talk.Option}\": refused ({piece.Name} not carried)");
             await SyncHeldQuestFlags(player);
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after held-flag sync");
             return false;
         }
 
@@ -723,6 +727,8 @@ public static class DeepwaterUpgrades
         if (!committed)
         {
             module.Log($"{modPlayer.Character} <= Vesper NPCTalk {talk.Row} \"{talk.Option}\": refused ({piece.Name} unavailable or already turned in)");
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after turn-in refusal");
             return false;
         }
 
@@ -736,13 +742,18 @@ public static class DeepwaterUpgrades
         if (flagsToSet.Count > 0)
             await SetLeagueQuestFlags(player, flagsToSet, on: true);
 
-        // Reveal & animate newly unlocked below-deck bench stage prop(s) immediately (Stage2..Stage6).
+        // Reveal & animate newly unlocked below-deck bench stage prop(s) immediately (Stage2..Stage6), then reset
+        // animate back to 0 so future crafts can pulse the newly unlocked stage again.
+        int animatedMask = 0;
         for (int stage = 2; stage <= totalTurnedIn + 1 && stage <= BenchStageTypes.Length; stage++)
         {
             int lqf = TotalTurnedInLeagueFlags[stage - 2];
             bool newlyUnlocked = flagsToSet.Contains(lqf);
             await UpdateUpgradeBenchStage(player, stage, visible: true, animate: newlyUnlocked);
+            if (newlyUnlocked) animatedMask |= 1 << stage;
         }
+        if (animatedMask != 0)
+            ScheduleBenchAnimateReset(player, animatedMask);
 
         module.Log($"{modPlayer.Character} <= Vesper turn-in {piece.Name} (NPCTalk#{talk.Row}): {totalTurnedIn}/{PieceCount} upgrades turned in, LQF [{string.Join(", ", flagsToSet)}]");
         return true;
@@ -916,11 +927,14 @@ public static class DeepwaterUpgrades
     /// <summary>Seconds a bench stage's <c>animate</c> stays 1 before it is reset for the next craft (the props' .ao
     /// "animate" view ends at 3000 ms).</summary>
     const double BenchAnimateSeconds = 3.0;
+    /// <summary><c>SoundEffects</c> row 841 (<c>DeepwaterCraftDown</c>): audible craft cue for Stage 1 tutorial crafts
+    /// before any Stage 2..6 bench upgrade prop is visible.</summary>
+    const ushort Stage1CraftCueSound = 841;
 
     /// <summary>A committed craft pulses <c>animate</c> on every visible bench stage 2..6 (on_state_animate_1 plays its
     /// "animate": Crafting_Start, PipeFireSteam, Crafting_PipeCreak, pipeSurge.epk; ActivationGhostly on 5 and 6), and
-    /// sets it back to 0 afterwards so the next craft is a change again (G: that each craft pulses them is a reading of the
-    /// sound names). Stage 1's flame_craft_01 needs an AnimationUpdate whose clip index is in its .amd, not extracted.</summary>
+    /// sets it back to 0 afterwards so the next craft is a change again. On Stage 1 tutorial crafts (before any upgrade
+    /// stage 2..6 is unlocked), plays the craft cue (<see cref="Stage1CraftCueSound"/>) so the craft isn't silent.</summary>
     public static async Task PulseBench(Player player)
     {
         int pulsedMask = 0;
@@ -930,7 +944,18 @@ public static class DeepwaterUpgrades
             await UpdateUpgradeBenchStage(player, stage, visible: true, animate: true);
             pulsedMask |= 1 << stage;
         }
-        if (pulsedMask == 0) return;
+        if (pulsedMask == 0)
+        {
+            await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+                PlayerOf(member).Send(InstanceProtocol.PlaySoundEffect(0, Stage1CraftCueSound),
+                    "0x01c9 Deepwater Stage 1 bench craft cue"));
+            return;
+        }
+        ScheduleBenchAnimateReset(player, pulsedMask);
+    }
+
+    static void ScheduleBenchAnimateReset(Player player, int stageMask)
+    {
         var instance = player.Instance;
         _ = Task.Run(async () =>
         {
@@ -939,7 +964,7 @@ public static class DeepwaterUpgrades
                 await AreaDelay(player, BenchAnimateSeconds);
                 if (global::Game.LiveAreaPlayer(player, instance) is not { } live) return;
                 for (int stage = 2; stage <= BenchStageTypes.Length; stage++)
-                    if ((pulsedMask & (1 << stage)) != 0)
+                    if ((stageMask & (1 << stage)) != 0)
                         await UpdateUpgradeBenchStage(live, stage, visible: true, animate: false);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }

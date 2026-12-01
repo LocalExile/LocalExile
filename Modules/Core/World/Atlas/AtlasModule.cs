@@ -82,8 +82,19 @@ public sealed class AtlasModule : IModule
         if (AtlasProgress.OfArea(PlayerOf(player).AreaId) is not { } node
             || !AtlasProgress.CompletesMap(node, monster, player.Area)) return;
         await AtlasFeature.DropScryingOrbOnCompletion(player, monster, node);
+        await CompleteMapObjective(player, node, monster.Name, monster);
+    }
+
+    static Task CompleteMapOnContainerOpened(Player player, string container) =>
+        container == StrongboxCatalog.AtziriVessel && player.Layout.Id == "MapWorldsVaalPyramidUnique"
+        && AtlasProgress.OfArea(player.Layout.Id) is { IsUniqueMap: true } node
+            ? CompleteMapObjective(player, node, "Atziri's Vessel") : Task.CompletedTask;
+
+    static async Task CompleteMapObjective(Player player, AtlasProgress.Node node, string description, MonsterInfo? monster = null)
+    {
         var peers = InstanceClients(player).ToList();
-        await EldritchInfluence.OnMapBossKilled(player, monster, peers);
+        if (monster is { } boss) await EldritchInfluence.OnMapBossKilled(player, boss, peers);
+        bool witnessedAny = false;
         foreach (var peer in peers)
         {
             try
@@ -96,14 +107,15 @@ public sealed class AtlasModule : IModule
                 bool bonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node)
                     && AtlasProgress.CompleteBonus(data, [node]);
                 bool alreadyBonus = bonus || AtlasProgress.BonusCompleted(data).Contains(node.Id);
-                bool witnessed = await MavenWitnessing.OnMapBossKilled(player, peer, monster, node);
+                bool witnessed = monster is { } witnessBoss && await MavenWitnessing.OnMapBossKilled(player, peer, witnessBoss, node);
+                witnessedAny |= witnessed;
                 int earned = bonus ? ApplyBonusPoints(peer, data) : 0;
                 var (tangle, cleansing) = AtlasFeature.PrimordialTrackerCounts(data);
                 if (completed || witnessed)
                 {
                     await Send(peer, AtlasProgress.NodeMessage(node, bonus: completed ? bonus : alreadyBonus,
                         witnessed: witnessed, tangleCount: tangle, cleansingCount: cleansing),
-                        $"0x01a4 Atlas map {(completed ? "completed" : "witnessed")}: {node.Name} ({node.Id}) by {monster.Name}{(witnessed ? " [Maven witnessed]" : "")}");
+                        $"0x01a4 Atlas map {(completed ? "completed" : "witnessed")}: {node.Name} ({node.Id}) by {description}{(witnessed ? " [Maven witnessed]" : "")}");
                     await AtlasFeature.Refresh(peer);
                     if (completed) await modPeer.Tell($"Atlas: {node.Name} completed.");
                 }
@@ -120,6 +132,7 @@ public sealed class AtlasModule : IModule
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
+        if (monster is { } finalBoss) await VoidstoneRewards.FinalBoss(player, finalBoss, node, witnessedAny);
     }
 
     /// <summary>This module's game data, built in a fixed order when it loads: before the Gateway listens, as the
@@ -174,6 +187,8 @@ public sealed class AtlasModule : IModule
         VoidbornReliquary.Register(module.Manifest.Id);
         ExtraPlayerMessages = player => AtlasFeature.Restore(player);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
+        GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
+        GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
         GameEvents.AreaPopulated.Add(module.Manifest.Id, EldritchInfluence.OnAreaPopulated);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, EldritchInfluence.OnPlayerEntered);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, EldritchInfluence.AreaQuestFlags);
@@ -226,6 +241,7 @@ public sealed class AtlasModule : IModule
             await EnvoyEncounters.OnBossKilled(kill.Player, kill.Monster);
             await MavenWitnessing.OnMonsterKilled(kill.Player, kill.Monster);
         });
+        GameEvents.ContainerOpened.Add(module.Manifest.Id, CompleteMapOnContainerOpened);
         // Minion, party, and non-playerKill deaths emit GameEvents.Kill without MonsterKilled.
         GameEvents.Kill.Add(module.Manifest.Id, kill =>
         {
@@ -761,11 +777,19 @@ public static class AtlasFeature
     /// S→C 0x01d5 award toasts when Atlas trees II or III unlock.</summary>
     internal static async Task SyncTreeFlags(Player player)
     {
+        bool hadSlot5 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot);
+        bool hadSlot6 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot);
         bool hadTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
         bool hadTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
         if (!ApplyTreeFlags(player) || !player.Connection.PlayerSent) return;
         await global::Game.SendWorldRecord(player, player.Id,
             InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(player.Character.LeagueQuestFlags)), "0x02bc Atlas tree flags");
+        if (!hadSlot5 && player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot))
+            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.LegionMapDeviceAward),
+                "0x01d5 award display: 5th Map Device slot unlocked");
+        if (!hadSlot6 && player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot))
+            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.SixthMapDeviceSlotUnlocked),
+                "0x01d5 award display: 6th Map Device slot unlocked");
         if (!hadTree2 && player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked))
             await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.AtlasPassiveAllocationSetUnlock1),
                 "0x01d5 award display: Atlas tree II unlocked");
@@ -843,6 +867,8 @@ public static class AtlasFeature
         await Send(player, InstanceItems.InventoryChange(invId, items.NextRevision(row), [item.Id],
             taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {invId}: {type.Name} ({type.Id}) consumed");
+        await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, invId, item.Id),
+            $"0x0263 {type.Name} used");
         if (player.Connection.PlayerSent)
         {
             await global::Game.SendWorldRecord(player, player.Id,
@@ -851,6 +877,7 @@ public static class AtlasFeature
         }
         if (book.GrantFlag is { Length: > 0 } grantFlag && ClientHasQuestFlag(player, grantFlag))
             await SetQuestFlags(player, [grantFlag], on: false);
+        await UpdateQuestNpcs(player, $"Atlas Book of Skill ({type.Id})");
         await SendAtlasSlots(player, $"Atlas Book of Skill ({type.Id})");
         if (earned > 0)
         {
@@ -991,12 +1018,18 @@ public static class AtlasFeature
     sealed record ScryOffer(InstanceState Instance, uint ObjectId, string Source);
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, ScryOffer> ScryOffers = new();
 
-    public static Task OpenScrying(Player player, uint sourceObjectId)
+    public static async Task OpenScrying(Player player, uint sourceObjectId)
     {
         ScryOffers.Remove(player);
         if (sourceObjectId != 0 && player.TalkingTo == sourceObjectId && AtlasProgress.OfArea(player.Layout.Id) is { IsNormalMap: true } source)
             ScryOffers.AddOrUpdate(player, new(player.Instance, sourceObjectId, source.Id));
-        return Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.AtlasScryingUi, 1, sourceObjectId),
+        if (player.TalkingTo != 0)
+        {
+            player.TalkingTo = 0;
+            player.InNpcTalk = false;
+            await Send(player, InstanceNpcs.Talk(0), "0x0084 close Nameless Seer dialogue before scrying");
+        }
+        await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.AtlasScryingUi, 1, sourceObjectId),
             $"0x007b open Atlas in scrying mode (source 0x{sourceObjectId:x})");
     }
 
@@ -1029,6 +1062,12 @@ public static class AtlasFeature
         await SendScryPairs(player, data);
         if (player.Layout.Id == AtlasAnomalies.NamelessSeerArea)
             await AtlasAnomalies.ConsumeAnomaly(player, 1836);
+        if (player.TalkingTo != 0)
+        {
+            player.TalkingTo = 0;
+            player.InNpcTalk = false;
+            await Send(player, InstanceNpcs.Talk(0), "0x0084 close Nameless Seer dialogue after scry");
+        }
         await PlayerOf(player).Tell($"Atlas Scrying: {to.Name} now drops the divination cards from {from.Name}.");
     }
 
@@ -1446,12 +1485,9 @@ public static class AtlasFeature
             await Send(target, AtlasProgress.VoidstoneDeltaMessage(slot, socketed),
                 $"0x01a5 Atlas voidstone delta: slot {slot} (region bit {AtlasProgress.RegionBit(slot)}) = {(socketed ? 1 : 0)}");
             await Refresh(target);
-            if (isPeer)
-            {
-                await SendPlayerQuestFlags(target);
-                if (grantedLeagueFlags is { Count: > 0 })
-                    await SetLeagueQuestFlags(target, grantedLeagueFlags);
-            }
+            await SendPlayerQuestFlags(target);
+            if (isPeer && grantedLeagueFlags is { Count: > 0 })
+                await SetLeagueQuestFlags(target, grantedLeagueFlags);
         }
 
         if (!actor.Closed && !actor.LeavingArea)

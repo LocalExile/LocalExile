@@ -13,6 +13,10 @@ namespace GameServer.Modules.Heist;
 public sealed partial class HeistModule : IModule
 {
     const string LockerType = "Metadata/MiscellaneousObjects/Heist/HeistStash_Hideout";
+    const string HubLockerType = "Metadata/MiscellaneousObjects/Heist/HeistStash";
+    const string HubLockerModel = "Metadata/Terrain/Doodads/Leagues/Heist/HeistStash.ao";
+    static readonly (int X, int Y, float Rotation) HubLockerFallback = (275, 354, 0f);
+    static readonly uint HubLockerTypeHash = InstanceEntities.ObjectTypeHash(HubLockerType);
     const string HeistCoinId = "Metadata/Items/Heist/HeistCoin";
     const string NpcPrefix = "Metadata/NPC/League/Heist/";
 
@@ -24,10 +28,16 @@ public sealed partial class HeistModule : IModule
     [GeneratedRegex(@"SendOpenScreen\(\s*(\w+)\s*(?:,\s*(-?\d+)\s*)?(?:,\s*(-?\d+)\s*)?\)")]
     private static partial Regex OpenScreen();
 
-    sealed class State { public uint Locker; }
+    sealed class State
+    {
+        public readonly SemaphoreSlim Gate = new(1, 1);
+        public uint Locker;
+        public (int X, int Y)? LockerAt;
+        public int LockerReach;
+    }
     sealed class Cleanup(Action clean) : IDisposable { public void Dispose() => clean(); }
 
-    // Key by GameArea (plus HideoutEditor fallback) so re-entering, guest visits, and module reloads resolve the locker.
+    // Key by GameArea (plus HideoutEditor / Rogue Harbour object fallback) so re-entering, guest visits, and module reloads resolve the locker.
     readonly ConditionalWeakTable<GameArea, State> _states = new();
     readonly HeistMissionController _missions = new();
 
@@ -35,6 +45,20 @@ public sealed partial class HeistModule : IModule
     {
         if (_states.TryGetValue(player.Area, out var state) && state.Locker != 0)
             return state.Locker;
+        if (HeistTables.IsRogueHarbour(player.Layout.Id))
+        {
+            var existing = player.Area.Objects.SnapshotCreates().FirstOrDefault(o => o.TypeHash == HubLockerTypeHash);
+            if (existing.Id != 0)
+            {
+                var (x, y, _, _, _) = HubLockerPlacement(player);
+                var s = _states.GetOrCreateValue(player.Area);
+                s.Locker = existing.Id;
+                s.LockerAt = (x, y);
+                s.LockerReach = (QuestObjectTypes.Find(HubLockerType)?.Size ?? 4) + 2;
+                return existing.Id;
+            }
+            return null;
+        }
         foreach (var (id, entry) in player.HideoutEditor.All())
         {
             if (entry.Key == "heist-locker")
@@ -44,6 +68,55 @@ public sealed partial class HeistModule : IModule
             }
         }
         return null;
+    }
+
+    static (int X, int Y, float Rotation, float? Z, string Model) HubLockerPlacement(Player player)
+    {
+        var obj = player.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == HubLockerType);
+        return obj is not null
+            ? (obj.X, obj.Y, obj.Rotation, obj.Z, string.IsNullOrEmpty(obj.Model) ? HubLockerModel : obj.Model)
+            : (HubLockerFallback.X, HubLockerFallback.Y, HubLockerFallback.Rotation, null, HubLockerModel);
+    }
+
+    async Task SpawnRogueHarbourLocker(Player player)
+    {
+        var state = _states.GetOrCreateValue(player.Area);
+        await state.Gate.WaitAsync();
+        try
+        {
+            if (state.Locker != 0 && player.Area.Objects.Has(state.Locker)) return;
+            var (x, y, rot, z, model) = HubLockerPlacement(player);
+            var info = QuestObjectTypes.Find(HubLockerType);
+            int reach = Math.Max(1, info?.Size ?? 4) + 2;
+            var existing = player.Area.Objects.SnapshotCreates().FirstOrDefault(o => o.TypeHash == HubLockerTypeHash);
+            if (existing.Id != 0)
+            {
+                state.Locker = existing.Id;
+                state.LockerAt = (x, y);
+                state.LockerReach = reach;
+                if (info?.Blocking == true) player.SetObjectBlocker(existing.Id, x, y, Math.Max(1, info.Size), info.ActorOrChest);
+                return;
+            }
+            var typeRow = ObjectTypes.All().FirstOrDefault(t => t.Type == HubLockerType);
+            if (info is null || typeRow.Type is null || !QuestObject.CanSerialize(info.Components, true)) return;
+            var states = ObjectTypes.StateMachine(typeRow.Row, ObjectTypes.SharedStates());
+            if (states is null) return;
+            uint lockerId = player.TakeObjectId();
+            var obj = new QuestObject(x, y, info.Components, rot, z, model == info.AnimatedModel ? null : model)
+            {
+                // HeistStash.ot: interactable = 0 enables targetable; interactable = 1 disables targetable.
+                StateMachine = states.Set("interactable", 0),
+            };
+            byte[] packet = InstanceEntities.CreateObject(lockerId, HubLockerTypeHash, obj.Blob());
+            if (!await SendWorldCreate(player, lockerId, () => packet,
+                $"0x02bb Rogue Harbour Heist Locker 0x{lockerId:x} at ({x}, {y})", wake: true, awaitBirth: false))
+                return;
+            if (info.Blocking) player.SetObjectBlocker(lockerId, x, y, Math.Max(1, info.Size), info.ActorOrChest);
+            state.Locker = lockerId;
+            state.LockerAt = (x, y);
+            state.LockerReach = reach;
+        }
+        finally { state.Gate.Release(); }
     }
 
     public static void LoadData() => HeistTables.LoadGameData();
@@ -87,8 +160,11 @@ public sealed partial class HeistModule : IModule
         {
             if (LockerOf(player) is not uint locker || use.TargetId != locker) return false;
             var world = WorldOf(player);
-            if (await world.WalkUpToStation(locker, at))
-                await world.OpenWindow("heist", InstanceWaypoints.HeistLockerUi, "0x007b open native Heist Locker (HeistStashOpen)");
+            bool reached = _states.TryGetValue(player.Area, out var state) && state.LockerAt is { } pos
+                ? await world.WalkUpTo(pos.X, pos.Y, state.LockerReach, at)
+                : await world.WalkUpToStation(locker, at);
+            if (reached)
+                await world.OpenWindow(HeistLocker.LockerWindow, InstanceWaypoints.HeistLockerUi, "0x007b open native Heist Locker (HeistStashOpen)");
             return true;
         });
 
@@ -96,6 +172,7 @@ public sealed partial class HeistModule : IModule
         {
             if (HeistTables.IsRogueHarbour(player.Layout.Id))
             {
+                await SpawnRogueHarbourLocker(player);
                 await HeistProgress.EnsureRogueUnlocks(player);
                 await HeistProgress.SendState(player, reason: "entered Rogue Harbour");
             }
@@ -181,7 +258,10 @@ public sealed partial class HeistModule : IModule
             return;
         }
         if (AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is { } harbour && player.Layout.Hash != harbour)
-            await ChangeArea(player, new PendingTransfer(harbour, 0, false, AtSpawn: true), why);
+            await ChangeArea(player, new PendingTransfer(harbour, 0, false, AtSpawn: true)
+            {
+                TransitionType = InstanceTransfer.TransitionWaypoint,
+            }, why);
     }
 
     static async Task<bool> UseHeistCoin(IModuleContext module, Player player, byte row, InventoryItem item, ItemCatalog.BaseType type)
@@ -228,7 +308,10 @@ public sealed partial class HeistModule : IModule
         if (AreaTransitionCatalog.HashOf(WaypointCatalog.HeistHub) is { } harbour && player.Layout.Hash != harbour)
         {
             module.Log($"{PlayerOf(player).Character} used Rogue's Marker -> Rogue Harbour");
-            await ChangeArea(player, new PendingTransfer(harbour, 0, false, AtSpawn: true), "Rogue's Marker to Rogue Harbour");
+            await ChangeArea(player, new PendingTransfer(harbour, 0, false, AtSpawn: true)
+            {
+                TransitionType = InstanceTransfer.TransitionTownPortal,
+            }, "Rogue's Marker to Rogue Harbour");
         }
         return true;
     }

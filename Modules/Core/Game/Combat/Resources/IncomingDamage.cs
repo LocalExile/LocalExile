@@ -87,15 +87,6 @@ public static partial class Game
         finally { ImmediateSelfHitDepth--; }
     }
 
-    static void ReflectAttackSelfHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now)
-    {
-        if (player.PlayerLife == 0) return;
-        int physical = playerStats.GetValueOrDefault(Stat.MinimumPhysicalDamageToReflectToSelfOnAttack);
-        if (physical <= 0) return;
-        ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Physical, physical, physical), now,
-            "death from reflected attack self-damage", reflectedPhysical: true);
-    }
-
     // The converted part is recovery of Life. It does not pass through Guard, Ward, Energy Shield or recoup.
     static DamagePacket ReplaceElementalDamageWithHealing(Player player, DamagePacket incoming, Func<uint, int> stat)
     {
@@ -118,6 +109,26 @@ public static partial class Game
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, before, amount, ref carry, minimum: 1,
             ceilingPct: PetrifiedBlood.RecoveryCeilingPct(stat));
         return player.PlayerLife > before;
+    }
+
+    static double LifeFlaskOverTimeTakenFactor(int pct) => Math.Max(0, 1 + pct / 100d);
+
+    static double PlayerLifeFlaskOverTimeTakenFactor(Player player, Func<uint, int> stat)
+    {
+        int pct = stat(Stat.DamageTakenOverTimePlusPctFinalDuringLifeFlaskEffect);
+        return pct != 0 && player.FlaskEffects.AnyLife ? LifeFlaskOverTimeTakenFactor(pct) : 1;
+    }
+
+    internal static double PlayerFinalOverTimeTakenFactor(Player player, Func<uint, int> stat, bool lifeFlaskActive) =>
+        IncomingResourceDefences.FinalOverTimeTakenFactor(player.Pools, stat) * (lifeFlaskActive
+            ? LifeFlaskOverTimeTakenFactor(stat(Stat.DamageTakenOverTimePlusPctFinalDuringLifeFlaskEffect)) : 1);
+
+    static int PlayerTakenOverTime(Player player, double damage, Func<uint, int> stat, ref double carry,
+        int lessPct = 0, int typedIncreasedPct = 0, int reductionPct = 0, int finalTakenPct = 0)
+    {
+        if (damage > 0) damage *= PlayerLifeFlaskOverTimeTakenFactor(player, stat);
+        return IncomingResourceDefences.TakenOverTime(damage, stat, ref carry, lessPct, typedIncreasedPct,
+            reductionPct, finalTakenPct);
     }
 
     internal static int DamagePlayerNonChaosOverTime(Player player, DamageType type, int damage, double now, Func<uint, int> stat) =>

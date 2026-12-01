@@ -111,7 +111,7 @@ public static partial class Game
             * PlayerAilmentDamageTakenFactor(player, until, 0) * lethe + state.Carry;
         int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
         state.Carry = amount - damage;
-        damage = IncomingResourceDefences.TakenOverTime(damage, Get, ref state.TakenCarry,
+        damage = PlayerTakenOverTime(player, damage, Get, ref state.TakenCarry,
             IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         return DamagePlayerChaosOverTime(player, damage, until, playerStats);

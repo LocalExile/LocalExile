@@ -104,7 +104,9 @@ public static partial class Game
     // The target's immunities to it.
     static bool AlternateImmune(AlternateAilment a, Func<uint, int> target) =>
         target(a.Immune) != 0 || target(a.CannotBe) != 0 || target(a.BaseCannotBe) != 0
-        || target(a.VirtualCannotBe) != 0 || a.Kind == AlternateKind.Brittle && target(Stat.CannotGainBrittle) != 0;
+        || target(a.VirtualCannotBe) != 0
+        || target(Stat.ImmuneToElementalAilments) != 0 || target(Stat.CannotReceiveElementalAilments) != 0
+        || a.Kind == AlternateKind.Brittle && target(Stat.CannotGainBrittle) != 0;
 
     // The damage that can inflict it: its own element's, and another type's with all_damage_can_X, the type's
     // X_damage_can_X or, on a critical strike, all_damage_from_critical_strikes_can_X (Stormblood). Runs per hit with a
@@ -314,8 +316,8 @@ public static partial class Game
         if (!a.OnPlayer || magnitude <= 0 || AlternateImmune(a, get)
             || RandomRolls.Chance(get(a.Avoid) + get(a.BaseAvoid) + get(Stat.AvoidAllElementalStatusPct) + critAvoid, 100, random))
             return;
-        double seconds = AlternateAilmentSeconds
-            * Math.Max(0, 1 - (get(Stat.SelfElementalStatusDurationMinusPct) - get(Stat.BaseAllAilmentDurationOnSelfPlusPct)) / 100.0);
+        int reduction = get(Stat.SelfElementalStatusDurationMinusPct) - get(Stat.BaseAllAilmentDurationOnSelfPlusPct);
+        double seconds = AlternateAilmentSeconds * PlayerElementalAilments.SelfDurationFactor(false, reduction, get);
         if (player.RuleAilments.Add((int)a.Kind, now, seconds, magnitude) is not null)
             MarkPlayerAlternateAilmentStats(player, a.Kind);
     }

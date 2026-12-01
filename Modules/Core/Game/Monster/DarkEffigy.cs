@@ -123,7 +123,7 @@ public static partial class Game
             : MonsterBaseCritChancePermyriad;
         var rolled = MonsterModHit(source, MonsterTemporaryHit(source, attack.Damage, random).Roll(random),
             body.Life, body.MaxLife, random, out bool critical, now: now,
-            cannotCrit: source.Effects[Stat.GlobalCannotCrit] != 0 || VaalOversoul.CannotCrit(source, attack), baseCritPermyriad: baseCrit)
+            cannotCrit: MonsterAttackCannotCrit(player, source, attack), baseCritPermyriad: baseCrit)
             .Scale(SappedDamageFactor(source, now) * source.Ailments.ChillDamageDealtFactor(now));
         var taken = DamageModel.Mitigate(rolled, type =>
             MonsterHitResistance(body, type, default, now) with { Penetration = Math.Max(0, MonsterPenetration(source.Effects, type)) });
