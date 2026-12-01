@@ -125,9 +125,10 @@ public static partial class Game
         if (layout.Waypoint is { } wp) safePoints.Add((wp.GridX, wp.GridY));
         var earlyMapMods = MapModsOf(player);
         bool isMapArea = MapDevices.IsMapArea(layout.Hash);
+        bool allowRandomLeagues = AllowsRandomLeagueEncounters(player);
         bool magicShrineGuards = earlyMapMods?.Get(Stat.MapShrinesHaveGuaranteedMagicPack) > 0;
         int extraShrinePackChance = earlyMapMods?.Get(Stat.MapShrinesAdditionalPackChancePct) ?? 0;
-        var shrineGuards = ServerLevels.For(layout.Id, player.Seed) is { } shrineLevel
+        var shrineGuards = allowRandomLeagues && ServerLevels.For(layout.Id, player.Seed) is { } shrineLevel
             ? MapShrines.Plan(shrineLevel.RoomObjects, walkable, player.Seed, earlyMapMods)
                 .Where(p => !ShrineGuards.TooNearEntrance((p.X, p.Y), (layout.SpawnX, layout.SpawnY),
                     safePoints, AreaPopulation.TransitionClearance))
@@ -257,7 +258,7 @@ public static partial class Game
             MapStatMonsters.AddSynthesisBoss(spawns, area.Bosses, mapMods, player.Seed, layout.WalkableFor);
         }
         spawns.AddRange(MapInfluence.Accompany(player, layout, spawns));
-        if (mapMods?.Get(Stat.MapShrinesHaveStandaloneMapBoss) > 0 && ServerLevels.For(layout.Id, player.Seed) is { } shrineRooms)
+        if (allowRandomLeagues && mapMods?.Get(Stat.MapShrinesHaveStandaloneMapBoss) > 0 && ServerLevels.For(layout.Id, player.Seed) is { } shrineRooms)
             spawns.AddRange(MapScarabBosses.Guards(player,
                 [.. MapShrines.Plan(shrineRooms.RoomObjects, walkable, player.Seed, mapMods).Select(p => (p.X, p.Y))], spawns, layout));
         spawns.AddRange(nests);

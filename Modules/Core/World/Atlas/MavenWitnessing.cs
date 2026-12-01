@@ -90,12 +90,17 @@ public static class MavenWitnessing
 
     internal sealed class CrucibleState
     {
+        public readonly SemaphoreSlim Gate = new(1, 1);
         public MapBossFights.Invitation? Fight;
         public uint DeviceId;
         public (int X, int Y) Center;
         public bool Started;
         public bool Completed;
+        public bool RewardClaimed;
         public HashSet<uint> BossIds = [];
+        public List<string> PendingBosses = [];
+        public int NextBossIndex;
+        public double NextReleaseAt = double.PositiveInfinity;
         public List<ushort> UsedWitnessHashes = [];
         public byte AreaLevel = 73;
         public bool SpectatorSpawned;
@@ -103,6 +108,9 @@ public static class MavenWitnessing
 
     static readonly ConditionalWeakTable<InstanceState, MapWitnessState> MapStates = new();
     static readonly ConditionalWeakTable<InstanceState, CrucibleState> CrucibleStates = new();
+
+    internal static CrucibleState? CrucibleStateOf(Player player) =>
+        player.Instance is { } instance && CrucibleStates.TryGetValue(instance, out var state) ? state : null;
 
     /// <summary>Loads <c>MavenDialog</c>, <c>WorldAreas</c> boss mappings, and <c>Void1..6</c> witness hashes.</summary>
     public static void LoadData()
@@ -478,10 +486,25 @@ public static class MavenWitnessing
         state.SpectatorSpawned = true;
     }
 
-    /// <summary>AreaTick binding: applies Maven's Grace buff and heal to the witnessed map boss during combat.</summary>
+    /// <summary>AreaTick binding: releases staggered Maven Crucible waves and applies Maven's Grace buff/heal during witnessing.</summary>
     internal static Func<Player, double, Task>? TickBinding(Player player)
     {
-        if (player.Layout.Id is MavenHubAreaId or MavenBossAreaId) return null;
+        if (player.Layout.Id == MavenHubAreaId)
+        {
+            return async (p, _) =>
+            {
+                if (p.Closed || p.LeavingArea) return;
+                if (!CrucibleStates.TryGetValue(p.Instance, out var state) || !state.Started || state.Completed) return;
+                if (state.NextBossIndex >= state.PendingBosses.Count) return;
+                double now = global::Game.AreaTime(p);
+                if (now < state.NextReleaseAt) return;
+                state.NextReleaseAt = now + 12.0;
+                int spawned = await ReleaseNextCrucibleBosses(p, state, 1, announceDialog: true);
+                if (spawned > 0 || state.NextBossIndex < state.PendingBosses.Count)
+                    state.NextReleaseAt = global::Game.AreaTime(p) + 12.0;
+            };
+        }
+        if (player.Layout.Id == MavenBossAreaId) return null;
         if (global::Game.MapRunOf(player) is null) return null;
         return async (p, _) =>
         {
@@ -628,7 +651,7 @@ public static class MavenWitnessing
 
         if (state.DeviceId == 0)
             state.DeviceId = player.TakeObjectId();
-        int smVal = state.Completed ? 2 : state.Started ? 1 : 0;
+        int smVal = state.Completed ? (state.RewardClaimed ? 3 : 2) : state.Started ? 1 : 0;
         var device = new QuestObject(state.Center.X, state.Center.Y, CrucibleDeviceComponents)
         {
             StateMachine = new StateMachineData([smVal], 0, ["current_state"]),
@@ -658,12 +681,15 @@ public static class MavenWitnessing
         if (player.Layout.Id != MavenHubAreaId) return false;
         if (!CrucibleStates.TryGetValue(player.Instance, out var state) || state.DeviceId != use.TargetId)
             return false;
-        if (state.Started || state.Completed) return true;
+        if (state.Completed && state.RewardClaimed) return true;
+        if (!state.Completed && state.Started) return true;
 
         var run = global::Game.MapRunOf(player);
         if (run is not null && !string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
         {
-            await PlayerOf(player).Tell("Only the map owner can activate the Maven's Crucible.");
+            await PlayerOf(player).Tell(state.Completed
+                ? "Only the map owner can claim the Maven's Crucible rewards."
+                : "Only the map owner can activate the Maven's Crucible.");
             return true;
         }
 
@@ -671,8 +697,16 @@ public static class MavenWitnessing
             return true;
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await global::Game.AreaDelay(player, arrive - now);
-        if (!global::Game.PlayerActionCurrent(player, action) || state.Started) return true;
+        if (!global::Game.PlayerActionCurrent(player, action)) return true;
 
+        if (state.Completed)
+        {
+            if (!state.RewardClaimed)
+                await ClaimCrucibleReward(player, state);
+            return true;
+        }
+
+        if (state.Started) return true;
         await StartCrucibleFight(player, state);
         return true;
     }
@@ -692,23 +726,50 @@ public static class MavenWitnessing
         var (bossVarieties, usedHashes) = ResolveCrucibleBosses(player, state.Fight);
         state.UsedWitnessHashes = usedHashes;
         state.BossIds.Clear();
+        state.PendingBosses = bossVarieties;
+        state.NextBossIndex = 0;
 
-        int n = bossVarieties.Count;
-        for (int i = 0; i < n; i++)
+        bool releaseAll = global::Game.MapModsOf(player)?.Get(Stat.MavenReleaseAllBossesAtOnce) > 0;
+        int initial = releaseAll ? bossVarieties.Count : Math.Min(bossVarieties.Count, bossVarieties.Count >= 6 ? 2 : 1);
+        state.NextReleaseAt = global::Game.AreaTime(player) + 12.0;
+        await ReleaseNextCrucibleBosses(player, state, initial, announceDialog: true);
+    }
+
+    static async Task<int> ReleaseNextCrucibleBosses(Player player, CrucibleState state, int maxToSpawn, bool announceDialog)
+    {
+        if (maxToSpawn <= 0 || state.Completed) return 0;
+        int spawnedCount = 0;
+        await state.Gate.WaitAsync();
+        try
         {
-            string varietyId = bossVarieties[i];
-            if (global::Game.Monsters.Find(varietyId) is not { Supported: true } variety || variety.Id != varietyId)
-                continue;
-            double angle = 2.0 * Math.PI * i / Math.Max(1, n);
-            var pos = player.Layout.Near((
-                state.Center.X + (int)Math.Round(Math.Cos(angle) * 14),
-                state.Center.Y + (int)Math.Round(Math.Sin(angle) * 14)));
-            uint bossId = await global::Game.SpawnMonster(player, variety, state.AreaLevel, MonsterRarity.Unique,
-                pos.X, pos.Y, log: true, alone: false);
-            if (bossId != 0) state.BossIds.Add(bossId);
+            if (state.Completed) return 0;
+            int total = Math.Max(1, state.PendingBosses.Count);
+            while (spawnedCount < maxToSpawn && state.NextBossIndex < state.PendingBosses.Count)
+            {
+                int index = state.NextBossIndex++;
+                string varietyId = state.PendingBosses[index];
+                if (global::Game.Monsters.Find(varietyId) is not { Supported: true } variety || variety.Id != varietyId)
+                    continue;
+                double angle = 2.0 * Math.PI * index / total;
+                var pos = player.Layout.Near((
+                    state.Center.X + (int)Math.Round(Math.Cos(angle) * 14),
+                    state.Center.Y + (int)Math.Round(Math.Sin(angle) * 14)));
+                uint bossId = await global::Game.SpawnMonster(player, variety, state.AreaLevel, MonsterRarity.Unique,
+                    pos.X, pos.Y, log: true, alone: false);
+                if (bossId != 0)
+                {
+                    state.BossIds.Add(bossId);
+                    spawnedCount++;
+                }
+            }
         }
-
-        await PlayMavenDialog(player, "MavenReleaseBossIntoArena");
+        finally
+        {
+            state.Gate.Release();
+        }
+        if (spawnedCount > 0 && announceDialog)
+            await PlayMavenDialog(player, "MavenReleaseBossIntoArena");
+        return spawnedCount;
     }
 
     /// <summary>Resolves the boss MonsterVarieties to spawn inside <c>MavenHub</c>: uses the player's actual witnessed
@@ -762,15 +823,28 @@ public static class MavenWitnessing
         if (!CrucibleStates.TryGetValue(player.Instance, out var state) || !state.Started || state.Completed)
             return;
         if (monster.ObjectId != 0) state.BossIds.Remove(monster.ObjectId);
-        // Check if any tracked Crucible boss (or any other unique boss in the arena) is still alive.
+        // Count living hostile bosses remaining in the Crucible arena.
+        int livingBosses = 0;
         foreach (var kv in player.Area.Monsters)
         {
             var m = kv.Value;
-            if (m.Dead || m.Life <= 0) continue;
+            if (!m.Hostile || m.Dead || m.Life <= 0) continue;
             if (monster.ObjectId != 0 && kv.Key == monster.ObjectId) continue;
             if (state.BossIds.Contains(kv.Key) || m.Rarity == MonsterRarity.Unique)
+                livingBosses++;
+        }
+        if (state.NextBossIndex < state.PendingBosses.Count)
+        {
+            int released = 0;
+            if (livingBosses < 2)
+            {
+                released = await ReleaseNextCrucibleBosses(player, state, 1, announceDialog: true);
+                state.NextReleaseAt = global::Game.AreaTime(player) + 12.0;
+            }
+            if (state.NextBossIndex < state.PendingBosses.Count || released > 0 || livingBosses > 0)
                 return;
         }
+        if (livingBosses > 0) return;
         await CompleteCrucibleFight(player, state, (monster.X, monster.Y));
     }
 
@@ -779,12 +853,16 @@ public static class MavenWitnessing
         if (state.Completed) return;
         state.Completed = true;
         var fight = state.Fight;
+        string? owner = global::Game.MapRunOf(player)?.Owner;
+        bool ownerPresent = false;
         bool anyFirstClear = false;
 
         foreach (var peer in InstancePeers(player))
         {
             try
             {
+                if (!string.IsNullOrEmpty(owner) && string.Equals(owner, CharacterName(peer), StringComparison.OrdinalIgnoreCase))
+                    ownerPresent = true;
                 var data = WorldOf(PlayerOf(peer)).AccountData;
                 var lqfs = peer.Character.LeagueQuestFlags;
                 bool firstClear = fight is { CompleteLeagueFlag: > 0 } && !lqfs.Contains(fight.CompleteLeagueFlag);
@@ -807,38 +885,79 @@ public static class MavenWitnessing
                         await SetLeagueQuestFlags(peer, [LqfAtlasReady], on: false);
                 }
 
-                // Advance completion LQFs + CompletedAnyMavenFight (374) + MavenVoidQuestUnlocked (426).
+                // Advance base progression LQFs immediately; first-clear passive reward waits until beacon interaction (state 2 -> 3).
                 var toSet = new List<int>();
-                if (fight is { CompleteLeagueFlag: > 0 } && !lqfs.Contains(fight.CompleteLeagueFlag))
-                    toSet.Add(fight.CompleteLeagueFlag);
                 if (!lqfs.Contains(LqfCompletedAnyMavenFight)) toSet.Add(LqfCompletedAnyMavenFight);
                 if (!lqfs.Contains(LqfVoidQuestUnlocked)) toSet.Add(LqfVoidQuestUnlocked);
                 if (toSet.Count > 0)
                     await SetLeagueQuestFlags(peer, toSet);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        }
+        if (fight is { CompleteLeagueFlag: > 0 } && !string.IsNullOrEmpty(owner) && !ownerPresent)
+            anyFirstClear = true;
 
-                if (firstClear)
-                {
-                    ushort nextRespec = (ushort)Math.Min(ushort.MaxValue, global::Game.AtlasRespecPoints(peer) + 2);
-                    global::Game.SetAtlasRespecPoints(peer, nextRespec);
-                    await AtlasModule.SyncAtlasPassivePoints(peer, $"Maven Crucible {fight!.Id} completed");
-                }
+        state.RewardClaimed = !anyFirstClear;
+        int nextSm = anyFirstClear ? 2 : 3;
+        var doneSm = new StateMachineData([nextSm], 0, ["current_state"]);
 
-                var doneSm = new StateMachineData([firstClear ? 2 : 3], 0, ["current_state"]);
+        foreach (var peer in InstancePeers(player))
+        {
+            try
+            {
                 if (state.DeviceId != 0)
                 {
                     await global::Game.SendWorldRecord(peer, state.DeviceId,
                         InstanceEntities.StateMachineUpdate(state.DeviceId, CrucibleStateMachineComponentIndex, doneSm),
-                        $"0x02bc MavenBossRushObject 0x{state.DeviceId:x} current_state={(firstClear ? 2 : 3)} (complete)");
+                        $"0x02bc MavenBossRushObject 0x{state.DeviceId:x} current_state={nextSm} ({(anyFirstClear ? "claimable" : "complete")})");
                 }
                 await FlushQuestFlags(peer, "Maven Crucible complete");
                 await AtlasFeature.SyncTreeFlags(peer);
                 await AtlasFeature.Refresh(peer);
-                await PlayMavenDialog(peer, firstClear ? "MavenPassivesWon" : "MavenAllBossesDead");
+                await PlayMavenDialog(peer, "MavenAllBossesDead");
+                if (anyFirstClear)
+                    await PlayerOf(peer).Tell("The Maven's Crucible is complete — interact with the central beacon to claim your Atlas Passive reward.");
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
 
         await DropCrescentSplinters(player, fight, dropAt);
+    }
+
+    internal static async Task ClaimCrucibleReward(Player player, CrucibleState state)
+    {
+        if (!state.Completed || state.RewardClaimed) return;
+        state.RewardClaimed = true;
+        var fight = state.Fight;
+        var claimedSm = new StateMachineData([3], 0, ["current_state"]);
+
+        foreach (var peer in InstancePeers(player))
+        {
+            try
+            {
+                var lqfs = peer.Character.LeagueQuestFlags;
+                bool firstClear = fight is { CompleteLeagueFlag: > 0 } && !lqfs.Contains(fight.CompleteLeagueFlag);
+                if (firstClear)
+                {
+                    await SetLeagueQuestFlags(peer, [fight!.CompleteLeagueFlag]);
+                    ushort nextRespec = (ushort)Math.Min(ushort.MaxValue, global::Game.AtlasRespecPoints(peer) + 2);
+                    global::Game.SetAtlasRespecPoints(peer, nextRespec);
+                    await AtlasModule.SyncAtlasPassivePoints(peer, $"Maven Crucible {fight.Id} claimed");
+                }
+                await FlushQuestFlags(peer, "Maven Crucible reward claimed");
+                await AtlasFeature.SyncTreeFlags(peer);
+                await AtlasFeature.Refresh(peer);
+                if (state.DeviceId != 0)
+                {
+                    await global::Game.SendWorldRecord(peer, state.DeviceId,
+                        InstanceEntities.StateMachineUpdate(state.DeviceId, CrucibleStateMachineComponentIndex, claimedSm),
+                        $"0x02bc MavenBossRushObject 0x{state.DeviceId:x} current_state=3 (reward claimed)");
+                }
+                if (firstClear)
+                    await PlayMavenDialog(peer, "MavenPassivesWon");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        }
     }
 
     static async Task DropCrescentSplinters(Player player, MapBossFights.Invitation? fight, (int X, int Y) at)
