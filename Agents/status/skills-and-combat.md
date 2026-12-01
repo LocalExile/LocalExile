@@ -791,7 +791,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Combat: server-side damage, monster AI and player hit recovery. Real and synthetic enemy hits share recent-hit,
   attack/spell block, suppression, charge and automatic-flask event bookkeeping.
   Blocked monster hits retain flask charge gain from being hit.
-  Real and synthetic blocks recover Life, Mana and Energy Shield before damage, with shared recovery caps.
+  Real and synthetic blocks recover Life, Mana and Energy Shield before damage, with shared recovery caps
+  (Safeguard's flat Energy Shield on spell block included; live check pending).
   Incoming player stuns and block recovery cover melee, ranged, spell and non-physical hits with 50% ES stun avoidance.
   Melee thorns return damage to melee attackers, and Ring 3 equipping and stats require `enable_ring_slot_3`.
   Docs: [11](../docs/protocol/11-skills.md) Â§5â€“6.
