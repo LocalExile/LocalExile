@@ -19,6 +19,7 @@ static class UniqueBeltsFeature
     const ushort LifeRegenAuraBuffRow = 90;      // monster_aura_life_regen ("Life Regen Aura", of Recovery)
     const ushort MagmaBarrierBuffRow = 2005;     // archnemesis_bubble_shield (Magma Barrier / FlameBubbleDaemon_)
     const int MagmaBarrierEffectRow = 12176;     // GrantedEffects ArchnemesisBubbleShieldPlayer (ActiveSkill 1787 bubble_shield)
+    const string MagmaBarrierShieldAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/flameblood_volatile_shield.ao";
     const string MagmaBarrierExplodeAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/flameblood_volatile_shield_explode.ao";
     const ushort BenevolentAuraBuffRow = 135;    // monster_aura_cannot_die (Benevolent Guardian aura visual)
     const ushort HinderAuraSourceBuffRow = 1521; // generic_buff_aura (BuffTemplates 382 MonsterModHinderAura)
@@ -112,6 +113,7 @@ static class UniqueBeltsFeature
         public double ShownExecutionerUntil;
         public double ShownDroughtUntil;
         public double ShownMagmaBarrierUntil;
+        public uint MagmaBarrierShieldObject;
         public double ShownArcaneBufferUntil;
         public double ShownBenevolentUntil;
         public double ShownLivingCrystalsUntil;
@@ -487,7 +489,8 @@ static class UniqueBeltsFeature
         SyncSingleBuff(DroughtAuraBuffRow, null, auraSource: true, visual: null,
             state.DroughtUntil, ref state.ShownDroughtUntil);
 
-        // Magma Barrier ("of the Barrier"): actual ArchnemesisBubbleShieldPlayer buff (row 2005 + ActiveSkill 1787 bubble_shield).
+        // Magma Barrier ("of the Barrier"): attach the actual ArchnemesisBubbleShieldShield (flameblood_volatile_shield.ao)
+        // directly to the player's root bone alongside BuffDefinitions 2005 (archnemesis_bubble_shield).
         bool magmaActive = state.MagmaBarrierUntil > now;
         if (magmaActive && state.MagmaBarrierUntil != state.ShownMagmaBarrierUntil)
         {
@@ -495,11 +498,31 @@ static class UniqueBeltsFeature
             (ushort Id, ushort Action)? activeSkill = SkillsFor(player).ActionHash(MagmaBarrierEffectRow) is ushort hash ? ((ushort)0, hash) : null;
             buffs.Set(id, new(MagmaBarrierBuffRow, id, U68: u68, ActiveSkill: activeSkill));
             state.ShownMagmaBarrierUntil = state.MagmaBarrierUntil;
+            if (state.MagmaBarrierShieldObject == 0)
+            {
+                uint shieldObj = player.TakeObjectId();
+                state.MagmaBarrierShieldObject = shieldObj;
+                var pat = player.Walk.Position(now);
+                var fx = new EffectObject(pat.X, pat.Y, MagmaBarrierShieldAo) { Parent = id };
+                _ = AreaFrames.Start(async () =>
+                {
+                    await global::Game.SendWorldRecord(player, shieldObj,
+                        InstanceEntities.CreateObject(shieldObj, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), fx.Blob()),
+                        "0x02bb Magma Barrier shield");
+                    await global::Game.SendWorldRecord(player, shieldObj, InstanceProtocol.EnterWakeZone(shieldObj), "Magma Barrier wake");
+                });
+            }
         }
-        else if (!magmaActive && state.ShownMagmaBarrierUntil > 0)
+        else if (!magmaActive && (state.ShownMagmaBarrierUntil > 0 || state.MagmaBarrierShieldObject != 0))
         {
             buffs.Clear(id, MagmaBarrierBuffRow, id);
             state.ShownMagmaBarrierUntil = 0;
+            if (state.MagmaBarrierShieldObject is uint oldShield and not 0)
+            {
+                state.MagmaBarrierShieldObject = 0;
+                _ = AreaFrames.Start(() => global::Game.SendWorldRecord(player, oldShield,
+                    InstanceProtocol.RemoveObject(oldShield), "remove Magma Barrier shield"));
+            }
         }
 
         // Arcane Buffer ("of Arcane Energy"): Energy Shield bubble around character + icon (row 93).
