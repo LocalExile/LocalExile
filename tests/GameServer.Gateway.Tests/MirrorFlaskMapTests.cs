@@ -187,6 +187,17 @@ public class MirrorFlaskMapTests
             await Game.OnClientMessages([(InstanceItems.UseItemOnId, onWorn)], [], c);
             Assert.Empty(items.Items(PlayerInventories.Cursor));
             Assert.Equal(1, items.Items(main).Single(i => i.Id == invMirror.Id).Item.StackSize);
+            // A Scroll of Wisdom still identifies an unidentified mirrored item (e.g. mirrored strongbox drop).
+            var unidMirrored = items.Add(main, 8, 2, source with { Mirrored = true, Identified = false });
+            var wisdom = items.Add(main, 9, 2, ItemCatalog.Create(Program.Items.Find("Metadata/Items/Currency/CurrencyIdentification")!) with { StackSize = 2 });
+            Assert.Null(Game.RefusedByState(c, wisdom.Item, unidMirrored.Item));
+            Assert.Equal(InstanceItems.ItemErrorItemMirrored, Game.RefusedByState(c, bauble.Item, unidMirrored.Item));
+            BinaryPrimitives.WriteUInt32BigEndian(onWorn.AsSpan(6), wisdom.Id);
+            BinaryPrimitives.WriteUInt32BigEndian(onWorn.AsSpan(14), unidMirrored.Id);
+            await Game.OnClientMessages([(InstanceItems.UseItemOnId, onWorn)], [], c);
+            Assert.True(items.Items(main).Single(i => i.Id == unidMirrored.Id).Item.Identified);
+            Assert.True(items.Items(main).Single(i => i.Id == unidMirrored.Id).Item.Mirrored);
+            Assert.Equal(1, items.Items(main).Single(i => i.Id == wisdom.Id).Item.StackSize);
             var corrupted = items.Add(main, 10, 0, source with { Quality = 0, Corrupted = true });
             BinaryPrimitives.WriteUInt32BigEndian(onWorn.AsSpan(6), bauble.Id);
             BinaryPrimitives.WriteUInt32BigEndian(onWorn.AsSpan(14), corrupted.Id);
@@ -223,7 +234,8 @@ public class MirrorFlaskMapTests
             AccountStash.Forget(key);
             var restored = PlayerInventories.For(name, Program.Items);
             var restoredStash = AccountStash.For(key, Program.Items);
-            Assert.Equal(3, restored.Items(main).Count(i => i.Item.Mirrored));
+            Assert.Equal(4, restored.Items(main).Count(i => i.Item.Mirrored));
+            Assert.True(restored.Items(main).Single(i => i.Id == unidMirrored.Id).Item.Identified);
             Assert.Equal(1, restored.Items(main).Single(i => i.Item.TypeHash == mirror.TypeHash).Item.StackSize);
             Assert.DoesNotContain(restoredStash.Inventory(mirrorTab).Items, i => i.Item.TypeHash == mirror.TypeHash);
             Assert.True(restoredStash.IsPublic(publicTab));

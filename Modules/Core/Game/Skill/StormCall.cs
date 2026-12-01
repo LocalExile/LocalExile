@@ -59,7 +59,7 @@ public static partial class Game
     }
 
     sealed record StormCallUse(SkillCriticalRoll? Critical, SacrificeUse Sacrifice, double DamageMore, IntensityCast? Intensity,
-        double DotMore, double BeidatMore, MasterDistillerCast? Distiller = null);
+        double DotMore, double BeidatMore, MasterDistillerCast? Distiller = null, bool AllowDead = false);
     internal sealed record PlacedStormCallUse(PlacedAreaHit Placement, Func<bool> Current, string? Loop, string? Impact);
 
     public static async Task PlaceStormCall(Player player,
@@ -79,21 +79,21 @@ public static partial class Game
 
     static async Task TriggerStormCall(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
-        (int X, int Y)? origin, SkillCriticalRoll critical, SacrificeUse sacrifice, Func<bool> current)
+        (int X, int Y)? origin, SkillCriticalRoll critical, SacrificeUse sacrifice, Func<bool> current, bool allowDead = false)
     {
         if (!current()) return;
         var from = origin ?? player.Walk.Position(AreaTime(player));
         var areas = SpellCascadeAreas(player, gem.Effect, SupportedSkill(player, skillId).Stats, from, aim);
-        await PlaceStormCallMarker(player, skillId, gem, aim, 0, critical, sacrifice, 1, current);
+        await PlaceStormCallMarker(player, skillId, gem, aim, 0, critical, sacrifice, 1, current, allowDead);
         foreach (var area in areas)
-            await PlaceStormCallMarker(player, skillId, gem, area, 0, critical, sacrifice, 1, current);
+            await PlaceStormCallMarker(player, skillId, gem, area, 0, critical, sacrifice, 1, current, allowDead);
     }
 
     static async Task PlaceStormCallMarker(Player player, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) at, int repeat,
-        SkillCriticalRoll? criticalRoll, SacrificeUse sacrifice, double damageMore, Func<bool> current)
+        SkillCriticalRoll? criticalRoll, SacrificeUse sacrifice, double damageMore, Func<bool> current, bool allowDead = false)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !current()) return;
+        if (player.Closed || player.LeavingArea || (!allowDead && player.PlayerLife == 0) || !current()) return;
         var own = SupportedSkill(player, skillId).Stats;
         var playerStats = CharacterPlayerStats(player);
         int Own(uint k) => own.GetValueOrDefault(k);
@@ -108,7 +108,7 @@ public static partial class Game
         var distiller = CastingMasterDistiller(player, skillId);
         marker = new(player.TakeObjectId(), skillId, at, now + duration, repeat, player.ProjectileEpoch,
             sacrifice.AddedChaos(), new StormCallUse(criticalRoll, sacrifice, damageMore, intensity, GhorrDotMore(player, skillId),
-                CastingBeidatSpell(player, skillId)?.More ?? 1, distiller));
+                CastingBeidatSpell(player, skillId)?.More ?? 1, distiller, allowDead));
         var markers = player.StormCall;
         lock (markers) markers.Place(marker);
         intensity?.Complete();
@@ -184,7 +184,7 @@ public static partial class Game
         if (removeMarker) await Send(player, InstanceProtocol.RemoveObject(marker.Object), null);
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == marker.Skill);
         if (marker.Use is not StormCallUse use || !use.Sacrifice.Current || gem.Name is null
-            || !IsStormCall(SkillsFor(player).EffectId(gem.Effect)) || player.PlayerLife == 0)
+            || !IsStormCall(SkillsFor(player).EffectId(gem.Effect)) || (!use.AllowDead && player.PlayerLife == 0))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} storm call marker 0x{marker.Object:x} strikes nothing (gem gone or player dead)");
             return;
@@ -210,7 +210,7 @@ public static partial class Game
             });
         }
 
-        bool Current() => !player.Closed && !player.LeavingArea && player.ProjectileEpoch == marker.Epoch && player.PlayerLife > 0;
+        bool Current() => !player.Closed && !player.LeavingArea && player.ProjectileEpoch == marker.Epoch && (use.AllowDead || player.PlayerLife > 0);
         await AreaSkillHitForUse(null, player, marker.Skill, gem, marker.At, marker.At, immediate: true,
             criticalRoll: use.Critical, repeat: marker.Repeat, sacrifice: use.Sacrifice, damageMore: use.DamageMore,
             triggeredCurrent: Current, hitAndAilmentMore: use.BeidatMore);

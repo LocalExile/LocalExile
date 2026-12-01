@@ -195,6 +195,8 @@ public static partial class Game
             await PlayerDied(player, $"0x0055 death screen ({player.Character.League ?? "?"} league)");
             return;
         }
+        if (player.PlayerLife > 0 && IncomingHitTriggersPending(player))
+            ReleaseDamageTakenTriggers(player, ProjectilesFor(player));
         if (player.Pools.AttackerSlowPct != 0 || player.Area.SlowedAttackers.Count > 0)
             for (int i = 0; i < outcomes.Count; i++)
                 if (!outcomes[i].Hit.Blocked) await SendAttackerSlows(player, outcomes[i].Id);

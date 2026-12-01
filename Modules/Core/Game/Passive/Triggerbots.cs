@@ -98,14 +98,15 @@ public static partial class Game
     /// </summary>
     public static bool TryWrapTriggerbotsPayload(Player player, ProjectileSession session, ushort id,
         (int X, int Y) aim, Func<bool> current, SpawnedMonster? brandedTarget, uint triggerTarget,
-        out Action? release)
+        out Action? release, bool allowDead = false)
     {
         release = null;
         if (!HasActiveTriggerbots(player)) return false;
         var gem = SupportedSkill(player, id);
         if (!SkillsFor(player).IsSpell(gem.Effect) || SkillsFor(player).IsAttack(gem.Effect)) return false;
-        // Guard skills, self buffs and brands do not double-trigger from Triggerbots.
-        if (TriggerGuardSpell(player, gem) || TriggerBrandSpell(player, gem.Effect)) return false;
+        // Guard skills, self buffs, brands and Portal do not double-trigger from Triggerbots.
+        if (TriggerGuardSpell(player, gem) || TriggerBrandSpell(player, gem.Effect)
+            || SkillsFor(player).EffectId(gem.Effect) == "Portal") return false;
 
         double now = AreaTime(player);
         var positions = TriggerbotPositions(player, now);
@@ -115,7 +116,7 @@ public static partial class Game
         foreach (var pos in positions)
         {
             var single = PrepareTriggeredPayload(player, session, id, aim, current,
-                brandOrigin: pos, brandedTarget: brandedTarget, triggerTarget: triggerTarget);
+                brandOrigin: pos, brandedTarget: brandedTarget, triggerTarget: triggerTarget, allowDead: allowDead);
             if (single is not null) releases.Add(single);
         }
         if (releases.Count == 0) return false;

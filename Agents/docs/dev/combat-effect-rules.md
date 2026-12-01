@@ -45,14 +45,18 @@ have several (`do` rows in order: Yaomac's Accord gains all three charges). All 
 pass. Each condition name can occur once. All actions use `{}` for `target_args`. Only recovery uses `value`.
 Other actions take `{}`. Only Onslaught uses a duration timer.
 
-For a `recover` action, choose a `pool` of `life`, `mana` or `energy shield`. These unconditional inputs have no
-roll position, conditions or timers. These examples use Mana.
+For a `recover` action, choose a `pool` of `life`, `mana` or `energy shield`. Recovery takes no roll position or timers.
+These examples use Mana.
 
 | Recovery amount | `args` | `value` |
 | --- | --- | --- |
 | Flat | `{"pool":"mana"}` | `{"from":"roll"}` |
 | Flat per character level | `{"pool":"mana"}` | `{"from":"roll","per":"level"}` |
 | Percentage of maximum | `{"pool":"mana","of":"maximum"}` | `{"from":"roll"}` |
+
+Flat Life can require `enemy_ignited_at_death`, percentage Life `enemy_chilled_at_death`, flat Energy Shield
+`enemy_shocked_at_death`, and flat Mana `enemy_frozen_at_death`. Use one positive condition with `{}` arguments.
+Shatter qualifies as frozen. Shock inflicted after the kill does not qualify.
 
 The player's stat snapshot adds the level-scaled amounts to flat recovery and sums percentages for each pool.
 On kill, the handler uses the current maximum, includes any conditional recovery, then rounds down and applies each
