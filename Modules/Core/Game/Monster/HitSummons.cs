@@ -159,13 +159,17 @@ public static partial class Game
             var alive = player.Summons.Fighters.Values.Where(g => g.Definition.Kind == definition.Family && !g.Monster.Dead && g.Monster.Life > 0).ToArray();
             if (alive.Length >= limit && definition.Family == "Absolution")
             {
-                var refresh = alive.MinBy(g => player.Summons.Until[g.Id])!;
-                player.Summons.Until[refresh.Id] = now + SummonDuration(player, definition, gem);
-                foreach (var minion in player.Minions.All.Where(m => m.Id == refresh.Id)) minion.Until = player.Summons.Until[refresh.Id];
-                refresh.Monster.Life = refresh.Monster.MaxLife;
-                player.Minions.OutputQueue.Add(new([], "Sentinel refreshed", refresh.Id, refresh.Monster, PlayerMinions.OutputKind.Life));
-                if (request.ConsumeCorpse) ConsumeHitSummonCorpseLocked(player, request);
-                continue;
+                var sameSource = alive.Where(g => g.Definition.Effect == gem.Effect && g.Source == request.Source).ToArray();
+                if (sameSource.Length > 0)
+                {
+                    var refresh = sameSource.MinBy(g => player.Summons.Until[g.Id])!;
+                    player.Summons.Until[refresh.Id] = now + SummonDuration(player, definition, gem);
+                    foreach (var minion in player.Minions.All.Where(m => m.Id == refresh.Id)) minion.Until = player.Summons.Until[refresh.Id];
+                    refresh.Monster.Life = refresh.Monster.MaxLife;
+                    player.Minions.OutputQueue.Add(new([], "Sentinel refreshed", refresh.Id, refresh.Monster, PlayerMinions.OutputKind.Life));
+                    if (request.ConsumeCorpse) ConsumeHitSummonCorpseLocked(player, request);
+                    continue;
+                }
             }
             uint id = await SummonFighterCore(player, request.Source, definition,
                 request.Monster.Walk.Position(now), current: Current, triggered: true,
