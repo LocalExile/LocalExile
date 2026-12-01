@@ -174,20 +174,30 @@ public static class AuraCatalog
     public static int PerAuraEffectPctFor(string effectId, IReadOnlyDictionary<uint, int> sources) =>
         PerAuraEffectStats.TryGetValue(Family(effectId), out uint key) ? sources.GetValueOrDefault(key) : 0;
 
+    public static readonly IReadOnlyDictionary<string, uint> NoManaReservationStats =
+        new Dictionary<string, uint>(StringComparer.Ordinal)
+        {
+            ["Malevolence"] = Stat.DeliriumReservesNoMana,
+            ["AspectOfTheAvian"] = Stat.BirdAspectReservesNoMana,
+            ["AspectOfTheSpider"] = Stat.SpiderAspectReservesNoMana,
+            ["TemporalRift"] = Stat.ChronomancerReservesNoMana,
+        };
+
     /// <summary>The character stat that exempts a supported aura family from Mana reservation. The shipped rows use the
     /// lower snake-case effect family (for example EnvyNoReservationUnique__1 carries envy_reserves_no_mana).</summary>
     public static uint NoManaReservationStat(string effectId)
     {
         if (Family(effectId) == "AspectOfTheCrab") return Stat.Of("crab_aspect_reserves_no_mana");
         string family = Family(effectId);
-        var stat = new System.Text.StringBuilder(family.Length + 16);
+        if (NoManaReservationStats.TryGetValue(family, out uint stat)) return stat;
+        var sb = new System.Text.StringBuilder(family.Length + 16);
         for (int i = 0; i < family.Length; i++)
         {
             char c = family[i];
-            if (i > 0 && char.IsUpper(c)) stat.Append('_');
-            stat.Append(char.ToLowerInvariant(c));
+            if (i > 0 && char.IsUpper(c)) sb.Append('_');
+            sb.Append(char.ToLowerInvariant(c));
         }
-        return Stat.Of(stat.Append("_reserves_no_mana").ToString());
+        return Stat.Of(sb.Append("_reserves_no_mana").ToString());
     }
 
     /// <summary>Pride's "more Physical Damage taken" at its minimum and maximum, scaled by aura effect.</summary>
