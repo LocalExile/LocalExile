@@ -130,13 +130,15 @@ public static class StrongboxLoot
         AddCards(boxStat("chest_drop_additional_unique_item_divination_cards"), r => r.Kind == "unique");
         AddCards(boxStat("chest_drop_additional_corrupted_item_divination_cards"), r => r.Corrupted);
         AddCards(boxStat("chest_drop_additional_currency_item_divination_cards"), r => r.Kind == "currency");
-        var flasks = catalog.All.Where(t => t.Supported && t.DropLevel <= level && t.Class == "UtilityFlask").ToArray();
+        var flasks = catalog.All.Where(t => t.Supported && ItemDrops.Droppable(t) && t.DropLevel <= level && t.Class == "UtilityFlask").ToArray();
         for (int i = 0; i < boxStat("chest_drops_additional_utility_flasks") && flasks.Length > 0; i++)
         {
             var type = flasks[rng.Next(flasks.Length)];
             result.Add(new(ItemCatalog.Create(type) with { ItemLevel = (byte)level }, type));
         }
-        var vaal = catalog.All.Where(t => t.Supported && t.DropLevel <= level && t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)).ToArray();
+        var vaal = catalog.All.Where(t => t.Supported && t.DropLevel <= level
+            && t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)
+            && catalog.Gem(t) is { } g && g.Variant(0).Creatable).ToArray();
         for (int i = 0; i < boxStat("chest_drops_extra_vaal_gems") && vaal.Length > 0; i++)
         {
             var type = vaal[rng.Next(vaal.Length)];
