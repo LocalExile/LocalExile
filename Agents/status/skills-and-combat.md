@@ -736,6 +736,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Energy Shield when the player kills an enemy, Onslaught and basic percentage-based charge gains on kill and their
   shield, dual-wield, frozen-enemy and poison-count variants, item-granted marks on hit and Svalinn's socketed spell on
   block.
+  Recovery rules also cover enemies that were ignited, chilled, shocked or frozen at death.
   Player and hostile monster skill hits share the Frenzy and Power charge rules.
   The separate Power-on-hit roll is player-only.
   Ice Bite uses the same frozen-kill rule for a player and a supported minion; the killer gains the Frenzy Charge.
