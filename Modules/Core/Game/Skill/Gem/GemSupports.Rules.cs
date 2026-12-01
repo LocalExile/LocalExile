@@ -786,13 +786,15 @@ public static partial class Game
     {
         if (repeat <= 0) return 1;
         var gem = SupportedSkill(player, skillId);
-        uint stat = repeat switch
+        // Multistrike names its first three repeats only; a fourth (Fatal Flourish's extra repeat) has no Multistrike more.
+        uint? stat = repeat switch
         {
             1 => Stat.MultistrikeDamagePlusPctFinalOnFirstRepeat,
             2 => Stat.MultistrikeDamagePlusPctFinalOnSecondRepeat,
-            _ => Stat.MultistrikeDamagePlusPctFinalOnThirdRepeat,
+            3 => Stat.MultistrikeDamagePlusPctFinalOnThirdRepeat,
+            _ => null,
         };
-        double more = stat is var key ? Math.Max(0, 1 + gem.Stats.GetValueOrDefault(key) / 100.0) : 1;
+        double more = stat is uint key ? Math.Max(0, 1 + gem.Stats.GetValueOrDefault(key) / 100.0) : 1;
         int finalRepeatBonus = CharacterPlayerStats(player).GetValueOrDefault(Stat.DuelistHiddenAscendancyAttackSkillFinalRepeatDamagePlusPctFinal);
         if (finalRepeatBonus != 0 && repeat == MeleeAttackRepeats(player, skillId))
             more *= Math.Max(0, 1 + finalRepeatBonus / 100.0);
