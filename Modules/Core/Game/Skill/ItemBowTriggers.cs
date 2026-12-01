@@ -18,7 +18,8 @@ public static partial class Game
             return;
         if (!WeaponProfileFor(player, activeSet: true).Bow) return;
         string? driverId = driverEffect >= 0 ? SkillsFor(player).EffectId(driverEffect) : null;
-        if (IsItemBowRainTrigger(driverId) || driverId == "VoidShot") return;
+        if (IsItemBowRainTrigger(driverId) || driverId == VoidShotEffect) return;
+        TriggerVoidShotOnBowAttackLocked(player, driverSkill, driverEffect, aim, now);
 
         using var mutation = ProjectileMutation(player, advance: false);
         var session = ProjectilesFor(player);

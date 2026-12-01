@@ -191,6 +191,7 @@ public static partial class Game
         if (!CurrentGameRules || player.Closed || player.LeavingArea || player.PendingTransfer is not null
             || player.PlayerLife == 0) { triggers.Remove(player); return; }
         if (player.Paused || (!stunned && damage <= 0) || InTown(player)) return;
+        if (!stunned) TriggerGlimpseOfEternityWhenHitLocked(player, at, attacker);
         if (!triggers.TryGetValue(player, out var state) || state.Epoch != player.ProjectileEpoch
             || !ReferenceEquals(state.Rules, CombatLifetime))
         {

@@ -207,7 +207,11 @@ public static partial class Game
             siphoning = SiphoningRawStatsLocked(player, stats);
             foreach (var (key, value) in siphoning) AddTo(stats, key, value);
         });
-        Step(PlayerStatStep.SpiritCharges, (player, stats, _) => ApplySpiritChargeStats(player, stats));
+        Step(PlayerStatStep.SpiritCharges, (player, stats, _) =>
+        {
+            ApplySpiritChargeStats(player, stats);
+            ApplyVoidArrowStats(player, stats);
+        });
         Step(PlayerStatStep.CryMovement, (player, stats, _) =>
         {
             if (Stat.BaseMovementVelocityPlusPct is var cryMovement) AddTo(stats, cryMovement, IntimidatingCryMovement(player));
