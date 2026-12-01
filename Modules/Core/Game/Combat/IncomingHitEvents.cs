@@ -145,6 +145,7 @@ public static partial class Game
                 if (fireDamage > 0) player.RecentEvents.RecordAmount(StatConditions.TakenFireHitDamage, now, fireDamage);
                 if (projectile) player.RecentEvents.Record(TakenProjectileDamage, now);
             }
+            if (lifeDamage > 0) GainDefianceOnLifeLossLocked(player, now);
         }
         bool losesKintsugiProtection = !player.RecentEvents.Happened(StatConditions.BeenHit, now)
             && PlayerStatValues(player).GetValueOrDefault(Stat.DamageTakenPlusPctIfNotHitRecentlyFinal) != 0;

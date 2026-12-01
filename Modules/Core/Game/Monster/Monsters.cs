@@ -2492,13 +2492,18 @@ public static partial class Game
     public static void GainLifeBeforeEnemyHitLocked(Player player, IReadOnlyDictionary<uint, int> stats)
     {
         uint lifeCap = LifeCap(player);
-        if (player.PlayerLife == 0 || player.PlayerLife >= lifeCap
-            || !(Stat.MissingUnreservedLifePctGainedAsLifeBeforeHit is var key)
-            || stats.GetValueOrDefault(key) is not (> 0 and var pct)) return;
+        // Defy Pain's per-Defiance percentage adds to the flat one.
+        long pct = stats.GetValueOrDefault(Stat.MissingUnreservedLifePctGainedAsLifeBeforeHit)
+            + DefianceLifeBeforeHitPct(player, stats);
+        if (player.PlayerLife == 0 || player.PlayerLife >= lifeCap || pct <= 0) return;
         if (LifeRecovery.NonLeechBlocked(name => stats.GetValueOrDefault(name))) return;
         var leech = LeechOf(player);
+        uint before = player.PlayerLife;
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife,
             (lifeCap - player.PlayerLife) * (double)pct / 100.0, ref leech.LifeInstantCarry, minimum: 1);
+        if (DefianceCount(player) is int defiance and > 0)
+            Console.WriteLine($"[gateway] {player.Character.Name} gains {pct}% of missing Life before an enemy hit "
+                + $"({defiance} Defiance): life {before} -> {player.PlayerLife}/{lifeCap}");
     }
 
     static void GainManaBeforeEnemyHitLocked(Player player, IReadOnlyDictionary<uint, int> stats)
