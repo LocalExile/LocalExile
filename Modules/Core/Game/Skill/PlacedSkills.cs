@@ -330,16 +330,13 @@ public static partial class Game
         return total;
     }
 
-    // Where each trap or mine of one use lands. One lands on the aim. Several scatter at random around it: within
-    // throw_traps_in_circle_radius when the support gives one (Cluster Traps, Swift Assembly), otherwise (Multiple
-    // Traps, Minefield) within a small radius that grows with their number, 4 cells and 2 more for each. They cluster
+    // Random placement for skills without a line or arc. Several scatter within throw_traps_in_circle_radius
+    // when the support gives one (Cluster Traps, Swift Assembly), or a radius that grows by 2 cells per mine. They cluster
     // near the aim with a few outliers: the distance is the radius times a uniform roll to the power 1.5, so about
     // five in eight land within half of it. The growing radius and the clustering are a player's description of the live game, not a
     // client measurement.
     public static double PlacedScatterRadius(int count, int circle) => count <= 1 ? 0 : circle > 0 ? circle : 4 + 2 * count;
 
-    static readonly uint MultiTrapAndMineSupportFlagsStat = Stat.Of("multi_trap_and_mine_support_flags");
-    static readonly uint LocusMineArcStat = Stat.Of("support_locus_mine_throw_mines_in_an_arc");
     const double BaseMineDetonationChainRadius = 40;
 
     public static (int X, int Y) PlacedThrowPoint((int X, int Y) aim, int count, int circle, Random random)
@@ -366,10 +363,10 @@ public static partial class Game
         }
         if ((multiFlags & 2) != 0 && circle <= 0)
         {
-            double baseAngle = from == aim ? 0 : Math.Atan2(aim.Y - from.Y, aim.X - from.X);
-            double px = -Math.Sin(baseAngle), py = Math.Cos(baseAngle);
-            double offset = (index - (count - 1) / 2.0) * 8.0;
-            return (aim.X + (int)Math.Round(px * offset), aim.Y + (int)Math.Round(py * offset));
+            // Multiple Traps ends its line at the cursor. Split the throw evenly; exact retail spacing is unmeasured.
+            double fraction = (index + 1d) / count;
+            return (from.X + (int)Math.Round((aim.X - from.X) * fraction),
+                from.Y + (int)Math.Round((aim.Y - from.Y) * fraction));
         }
         return PlacedThrowPoint(aim, count, circle, random);
     }
@@ -580,8 +577,8 @@ public static partial class Game
                 bool spectralTrap = !admission.Mine
                     && (GatewayProjectileSkillProfiles.IsSpectralThrowTrap(effectId) || effectId == SpectralHelixTrapEffect);
                 var spectralHands = spectralTrap ? HandsFit(player, gem.Effect, gem.Stats) : default;
-                int multiFlags = Get(MultiTrapAndMineSupportFlagsStat);
-                bool locusArc = admission.Mine && Get(LocusMineArcStat) != 0;
+                int multiFlags = Get(Stat.MultiTrapAndMineSupportFlags);
+                bool locusArc = admission.Mine && Get(Stat.SupportLocusMineThrowMinesInAnArc) != 0;
                 for (int i = 0; i < count; i++)
                 {
                     // Several from one use form a line (Multiple Traps), an arc (Locus Mine), or scatter around the aim.

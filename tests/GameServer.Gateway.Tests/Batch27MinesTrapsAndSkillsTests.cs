@@ -53,14 +53,20 @@ public class Batch27MinesTrapsAndSkillsTests
         Assert.Same(otherSide, Assert.Single(player.Placed.All.Values));
         player.Placed.All.Clear();
 
-        // S-279: Multiple Traps places traps in a perpendicular line and Locus Mine places mines in an arc.
+        // Multiple Traps runs from the thrower to the cursor, with more spread on a longer throw.
         var rng = new Random(1);
-        var line0 = Game.PlacedThrowPoint((100, 100), (140, 100), 0, 3, 0, multiFlags: 2, locusArc: false, rng);
-        var line1 = Game.PlacedThrowPoint((100, 100), (140, 100), 1, 3, 0, multiFlags: 2, locusArc: false, rng);
-        var line2 = Game.PlacedThrowPoint((100, 100), (140, 100), 2, 3, 0, multiFlags: 2, locusArc: false, rng);
-        Assert.Equal((140, 92), line0);
-        Assert.Equal((140, 100), line1);
-        Assert.Equal((140, 108), line2);
+        (int X, int Y) Line((int X, int Y) aim, int index) =>
+            Game.PlacedThrowPoint((100, 100), aim, index, 3, 0, multiFlags: 2, locusArc: false, rng);
+        var target = (X: 142, Y: 121);
+        var line0 = Line(target, 0);
+        var line1 = Line(target, 1);
+        var line2 = Line(target, 2);
+        Assert.Equal(target, line2);
+        Assert.True(100 < line0.X && line0.X < line1.X && line1.X < line2.X);
+        Assert.Equal(line0.X - 100, 2 * (line0.Y - 100));
+        Assert.Equal((line1.X - line0.X, line1.Y - line0.Y), (line2.X - line1.X, line2.Y - line1.Y));
+        Assert.True(Line((112, 106), 1).X - Line((112, 106), 0).X < line1.X - line0.X);
+        Assert.Equal((100, 100), Line((100, 100), 0));
 
         var arc0 = Game.PlacedThrowPoint((100, 100), (140, 100), 0, 3, 0, multiFlags: 0, locusArc: true, rng);
         var arc1 = Game.PlacedThrowPoint((100, 100), (140, 100), 1, 3, 0, multiFlags: 0, locusArc: true, rng);
