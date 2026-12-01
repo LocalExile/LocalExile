@@ -63,7 +63,7 @@ public static class ExpeditionVendor
     /// <summary>Opens the Expedition vendor's stock window (S→C 0x00c0 + 0x008c).</summary>
     public static async Task OpenAsync(Player player, uint npcObject, SpawnedNpc npc, VendorKind kind, bool forceRefresh = false)
     {
-        await ExpeditionLocker.SyncLegacyBalancesToLockerAsync(player);
+        await ExpeditionLocker.SyncBalancesAsync(player);
         player.Shop = null;
         player.BenchOpen = false;
         player.ModuleWindow = null;
