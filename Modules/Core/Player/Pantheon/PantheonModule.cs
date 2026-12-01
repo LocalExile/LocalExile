@@ -222,7 +222,9 @@ static class PantheonRules
                 if (commit is null) throw new InvalidOperationException("Unable to commit the Pantheon upgrade.");
                 if (!upgraded)
                     global::Game.PersonalStashOf(player).ChangeModuleData(SoulsSaveKey, saved =>
-                        string.IsNullOrEmpty(saved) ? soul.UpgradeFlag : $"{saved},{soul.UpgradeFlag}");
+                        string.IsNullOrEmpty(saved) ? soul.UpgradeFlag
+                        : saved.Split(',', StringSplitOptions.RemoveEmptyEntries).Contains(soul.UpgradeFlag, StringComparer.Ordinal) ? null
+                        : $"{saved},{soul.UpgradeFlag}");
             });
             if (commit is null || taken is null)
             {
