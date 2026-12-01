@@ -162,7 +162,7 @@ static class UniqueBeltsFeature
             return;
         }
         var random = AreaRng(player);
-        if (stats.GetValueOrDefault(StolenMods.SourceStat) > 0 || EquippedLocal(player, catalog, StolenMods.SourceStat) > 0)
+        if (stats.GetValueOrDefault(StolenMods.SourceStat) > 0)
         {
             player.StolenMods.Steal(m.Mods, catalog, now);
             RecordStolenSpecials(player, m.Mods, catalog, now, StolenMods.Seconds);
@@ -301,18 +301,6 @@ static class UniqueBeltsFeature
         }
     }
 
-    /// <summary>Headhunter's <c>gain_rare_monster_mods_on_kill_ms</c> is IsLocal in Stats.dat, so it never reaches the
-    /// character's stats: read it off the active equipment (only on a rare kill).</summary>
-    static int EquippedLocal(Player player, ModCatalog mods, uint stat)
-    {
-        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
-        int sum = 0;
-        foreach (var (_, equipped) in ItemsOf(player).EquipmentSnapshot())
-            if (inactive?.Contains(equipped.Id) != true)
-                sum += ItemModStats.LocalValue(equipped.Item, mods, stat);
-        return sum;
-    }
-
     /// <summary>The character's stat sources with the modifiers it stole (CharacterStatSources).</summary>
     internal static Dictionary<uint, int> WithStolenMods(Player player, Dictionary<uint, int> sources)
     {
@@ -417,19 +405,46 @@ static class UniqueBeltsFeature
         return rolled.Scale((100.0 + increased + bonus) / (100.0 + increased));
     }
 
-    /// <summary>Clears any player stolen aura buffs/visuals and monster temporary stats (on death or area leave).</summary>
+    /// <summary>Clears stolen aura visuals and monster temporary stats for every player on module unload.</summary>
+    internal static void ClearAllStolenAuras()
+    {
+        foreach (var (player, _) in Specials)
+            ClearStolenAuras(player);
+    }
+
+    /// <summary>Clears any player stolen aura buffs/visuals and monster temporary stats (on death, area leave, disconnect, or unload).</summary>
     internal static void ClearStolenAuras(Player player)
     {
         if (!Specials.TryGetValue(player, out var state)) return;
-        state.ClearAllTimers();
-        SyncStolenAuraBuffs(player, state, double.PositiveInfinity);
-        state.AppliedRecovery = state.AppliedTemporal = state.AppliedSoulEater = false;
-        state.LastConsecratedPulseAt = state.LastShroudWalkerAt = state.LastChilledTrailAt = double.NegativeInfinity;
-        state.SiphonCarry.Clear();
-        if (state.AffectedMonsters.Count == 0) return;
-        foreach (var (monster, flags) in state.AffectedMonsters)
-            ClearMonsterAura(player, monster, flags);
-        state.AffectedMonsters.Clear();
+        if (player.Area is not { } area)
+        {
+            state.ClearAllTimers();
+            state.AffectedMonsters.Clear();
+            state.SiphonCarry.Clear();
+            return;
+        }
+        if (!area.Owned && player.Frames.Running)
+        {
+            area.Defer(_ => ClearStolenAurasLocked(player, state));
+            return;
+        }
+        ClearStolenAurasLocked(player, state);
+    }
+
+    static void ClearStolenAurasLocked(Player player, StolenSpecialState state)
+    {
+        using (global::Game.ProjectileMutation(player, advance: false))
+        {
+            state.ClearAllTimers();
+            SyncStolenAuraBuffs(player, state, double.PositiveInfinity);
+            state.AppliedRecovery = state.AppliedTemporal = state.AppliedSoulEater = false;
+            state.LastConsecratedPulseAt = state.LastShroudWalkerAt = state.LastChilledTrailAt = double.NegativeInfinity;
+            state.SiphonCarry.Clear();
+            if (state.AffectedMonsters.Count == 0) return;
+            foreach (var (monster, flags) in state.AffectedMonsters)
+                ClearMonsterAura(player, monster, flags);
+            state.AffectedMonsters.Clear();
+        }
     }
 
     static void ClearMonsterAura(Player player, SpawnedMonster monster, byte flags)
@@ -652,22 +667,28 @@ static class UniqueBeltsFeature
         // Shroud Walker ("Ambushes" / MonsterModShroudWalker): blink onto a nearby hostile enemy every ~4 s + Smoke Cloud.
         if (state.ShroudWalkerUntil > now && now - state.LastShroudWalkerAt >= ShroudWalkerInterval)
         {
-            var pat = player.Walk.Position(now);
-            SpawnedMonster? best = null;
-            (int X, int Y) bestAt = default;
-            double bestD2 = ShroudWalkerRadius * ShroudWalkerRadius;
-            foreach (var (_, monster) in player.Area.Monsters)
+            (int X, int Y)? ambushAt = null;
+            using (global::Game.ProjectileMutation(player, advance: false))
             {
-                if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.EntranceGrace) continue;
-                var mat = monster.Walk.Position(now);
-                double dx = mat.X - pat.X, dy = mat.Y - pat.Y;
-                double d2 = dx * dx + dy * dy;
-                if (d2 >= 64 && d2 <= bestD2) { best = monster; bestAt = mat; bestD2 = d2; }
+                var pat = player.Walk.Position(now);
+                double bestD2 = ShroudWalkerRadius * ShroudWalkerRadius;
+                foreach (var (_, monster) in player.Area.Monsters)
+                {
+                    if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.EntranceGrace
+                        || monster.WorldHidden || monster.Invulnerable || monster.OwnerId is not null) continue;
+                    var mat = monster.Walk.Position(now);
+                    double dx = mat.X - pat.X, dy = mat.Y - pat.Y;
+                    double d2 = dx * dx + dy * dy;
+                    if (d2 >= 64 && d2 <= bestD2) { ambushAt = mat; bestD2 = d2; }
+                }
+                if (ambushAt is { } targetAt)
+                {
+                    state.LastShroudWalkerAt = now;
+                    player.Walk.Teleport(targetAt.X, targetAt.Y, now);
+                }
             }
-            if (best is not null)
+            if (ambushAt is { } bestAt)
             {
-                state.LastShroudWalkerAt = now;
-                player.Walk.Teleport(bestAt.X, bestAt.Y, now);
                 await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, bestAt.X, bestAt.Y),
                     $"0x01b7 Shroud Walker ambush to ({bestAt.X}, {bestAt.Y})");
                 await global::Game.CreatePlayerGround(player, FlaskGrounds.Kind.SmokeCloud, bestAt, 18, 4.0);
@@ -721,91 +742,94 @@ static class UniqueBeltsFeature
         List<(uint Id, SpawnedMonster Monster, int Damage)>? siphonHits = null;
         double baseSiphonDps = siphon ? (Monsters.BaseDamage(player.Pools.Level) ?? 10) * 1.5 : 0;
 
-        foreach (var (id, m) in player.Area.Monsters.ToArray())
+        using (global::Game.ProjectileMutation(player, advance: false))
         {
-            if (!m.Hostile || m.Dead || m.Life == 0 || m.EntranceGrace)
+            foreach (var (id, m) in player.Area.Monsters)
             {
-                if (state.AffectedMonsters.Remove(m, out byte oldFlags))
-                    ClearMonsterAura(player, m, oldFlags);
-                state.SiphonCarry.Remove(m);
-                continue;
-            }
-            var at = m.Walk.Position(now);
-            double dx = at.X - pat.X, dy = at.Y - pat.Y;
-            double d2 = dx * dx + dy * dy;
-
-            byte flags = 0;
-            if (hinder && d2 <= h2) flags |= 1;
-            if (temporal && d2 <= t2) flags |= 2;
-            bool inSiphonRing = siphon && !m.Invulnerable && d2 >= sIn2 && d2 <= sOut2;
-            if (inSiphonRing) flags |= 4;
-            if (executioner && d2 <= e2) flags |= 8;
-
-            byte prev = state.AffectedMonsters.GetValueOrDefault(m);
-            if (flags != prev)
-            {
-                byte statFlags = (byte)(flags & 3);
-                byte prevStatFlags = (byte)(prev & 3);
-                if (statFlags != prevStatFlags)
+                if (!m.Hostile || m.Dead || m.Life == 0 || m.EntranceGrace)
                 {
-                    if (statFlags == 0) m.RemoveTemporaryStats(StolenAuraStatsKey);
-                    else m.SetTemporaryStats(StolenAuraStatsKey, statFlags switch
+                    if (state.AffectedMonsters.Remove(m, out byte oldFlags))
+                        ClearMonsterAura(player, m, oldFlags);
+                    state.SiphonCarry.Remove(m);
+                    continue;
+                }
+                var at = m.Walk.Position(now);
+                double dx = at.X - pat.X, dy = at.Y - pat.Y;
+                double d2 = dx * dx + dy * dy;
+
+                byte flags = 0;
+                if (hinder && d2 <= h2) flags |= 1;
+                if (temporal && d2 <= t2) flags |= 2;
+                bool inSiphonRing = siphon && !m.Invulnerable && d2 >= sIn2 && d2 <= sOut2;
+                if (inSiphonRing) flags |= 4;
+                if (executioner && d2 <= e2) flags |= 8;
+
+                byte prev = state.AffectedMonsters.GetValueOrDefault(m);
+                if (flags != prev)
+                {
+                    byte statFlags = (byte)(flags & 3);
+                    byte prevStatFlags = (byte)(prev & 3);
+                    if (statFlags != prevStatFlags)
                     {
-                        1 => HinderOnlyStats,
-                        2 => TemporalOnlyStats,
-                        _ => HinderAndTemporalStats,
-                    });
-                    m.RebuildStats();
+                        if (statFlags == 0) m.RemoveTemporaryStats(StolenAuraStatsKey);
+                        else m.SetTemporaryStats(StolenAuraStatsKey, statFlags switch
+                        {
+                            1 => HinderOnlyStats,
+                            2 => TemporalOnlyStats,
+                            _ => HinderAndTemporalStats,
+                        });
+                        m.RebuildStats();
+                    }
+
+                    if (flags == 0) state.AffectedMonsters.Remove(m);
+                    else state.AffectedMonsters[m] = flags;
+
+                    // Sync debuff visuals on the monster entity.
+                    if ((flags & 1) != (prev & 1))
+                    {
+                        if ((flags & 1) != 0) player.Area.Buffs.Set(id, new(HinderDebuffRow, player.Id));
+                        else player.Area.Buffs.Clear(id, HinderDebuffRow, player.Id);
+                    }
+                    if ((flags & 2) != (prev & 2))
+                    {
+                        if ((flags & 2) != 0) player.Area.Buffs.Set(id, new(TemporalBubbleBuffRow, player.Id));
+                        else player.Area.Buffs.Clear(id, TemporalBubbleBuffRow, player.Id);
+                    }
+                    if ((flags & 4) != (prev & 4))
+                    {
+                        if ((flags & 4) != 0) player.Area.Buffs.Set(id, new(ManaDonutBuffRow, player.Id));
+                        else player.Area.Buffs.Clear(id, ManaDonutBuffRow, player.Id);
+                    }
+                    if ((flags & 8) != (prev & 8))
+                    {
+                        if ((flags & 8) != 0) player.Area.Buffs.Set(id, new(ExecutionerDebuffRow, player.Id));
+                        else player.Area.Buffs.Clear(id, ExecutionerDebuffRow, player.Id);
+                    }
                 }
 
-                if (flags == 0) state.AffectedMonsters.Remove(m);
-                else state.AffectedMonsters[m] = flags;
-
-                // Sync debuff visuals on the monster entity.
-                if ((flags & 1) != (prev & 1))
+                if (inSiphonRing)
                 {
-                    if ((flags & 1) != 0) player.Area.Buffs.Set(id, new(HinderDebuffRow, player.Id));
-                    else player.Area.Buffs.Clear(id, HinderDebuffRow, player.Id);
+                    double mitigated = baseSiphonDps * dt * DamageModel.Mitigate(1.0,
+                        m.Effects.Resistance(DamageType.Lightning), MonsterModEffects.MaxResistance);
+                    double total = mitigated + state.SiphonCarry.GetValueOrDefault(m);
+                    int whole = (int)Math.Truncate(total);
+                    state.SiphonCarry[m] = total - whole;
+                    if (whole > 0) (siphonHits ??= []).Add((id, m, whole));
                 }
-                if ((flags & 2) != (prev & 2))
+                else if (state.SiphonCarry.Count > 0)
                 {
-                    if ((flags & 2) != 0) player.Area.Buffs.Set(id, new(TemporalBubbleBuffRow, player.Id));
-                    else player.Area.Buffs.Clear(id, TemporalBubbleBuffRow, player.Id);
-                }
-                if ((flags & 4) != (prev & 4))
-                {
-                    if ((flags & 4) != 0) player.Area.Buffs.Set(id, new(ManaDonutBuffRow, player.Id));
-                    else player.Area.Buffs.Clear(id, ManaDonutBuffRow, player.Id);
-                }
-                if ((flags & 8) != (prev & 8))
-                {
-                    if ((flags & 8) != 0) player.Area.Buffs.Set(id, new(ExecutionerDebuffRow, player.Id));
-                    else player.Area.Buffs.Clear(id, ExecutionerDebuffRow, player.Id);
+                    state.SiphonCarry.Remove(m);
                 }
             }
 
-            if (inSiphonRing)
+            if (!hinder && !temporal && !siphon && !executioner && state.AffectedMonsters.Count > 0)
             {
-                double mitigated = baseSiphonDps * dt * DamageModel.Mitigate(1.0,
-                    m.Effects.Resistance(DamageType.Lightning), MonsterModEffects.MaxResistance);
-                double total = mitigated + state.SiphonCarry.GetValueOrDefault(m);
-                int whole = (int)Math.Truncate(total);
-                state.SiphonCarry[m] = total - whole;
-                if (whole > 0) (siphonHits ??= []).Add((id, m, whole));
+                foreach (var (monster, oldFlags) in state.AffectedMonsters)
+                    ClearMonsterAura(player, monster, oldFlags);
+                state.AffectedMonsters.Clear();
             }
-            else if (state.SiphonCarry.Count > 0)
-            {
-                state.SiphonCarry.Remove(m);
-            }
+            if (!siphon && state.SiphonCarry.Count > 0) state.SiphonCarry.Clear();
         }
-
-        if (!hinder && !temporal && !siphon && !executioner && state.AffectedMonsters.Count > 0)
-        {
-            foreach (var (monster, oldFlags) in state.AffectedMonsters)
-                ClearMonsterAura(player, monster, oldFlags);
-            state.AffectedMonsters.Clear();
-        }
-        if (!siphon && state.SiphonCarry.Count > 0) state.SiphonCarry.Clear();
 
         if (siphonHits is not null)
             foreach (var (id, m, dmg) in siphonHits)
@@ -883,19 +907,25 @@ static class UniqueBeltsFeature
             if (await global::Game.SendWorldCreate(player, fxId,
                 InstanceEntities.CreateObject(fxId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), fx.Blob()),
                 $"0x02bb {label} effect"))
+            {
                 await global::Game.SendWorldRecord(player, fxId, InstanceProtocol.EnterWakeZone(fxId), $"{label} wake");
+                global::Game.RemoveAfterDelay(player, fxId, 1.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove {label} effect");
+            }
         }
         double r2 = radius * radius;
         var hits = new List<(uint Id, SpawnedMonster Monster, int Damage)>();
-        foreach (var (id, m) in player.Area.Monsters.ToArray())
+        using (global::Game.ProjectileMutation(player, advance: false))
         {
-            if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable || m.EntranceGrace) continue;
-            var pos = m.Walk.Position(now);
-            double dx = pos.X - center.X, dy = pos.Y - center.Y;
-            if (dx * dx + dy * dy > r2) continue;
-            double mitigated = rawDamage * DamageModel.Mitigate(1.0, m.Effects.Resistance(type), MonsterModEffects.MaxResistance);
-            int whole = (int)Math.Round(mitigated);
-            if (whole > 0) hits.Add((id, m, whole));
+            foreach (var (id, m) in player.Area.Monsters)
+            {
+                if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable || m.EntranceGrace) continue;
+                var pos = m.Walk.Position(now);
+                double dx = pos.X - center.X, dy = pos.Y - center.Y;
+                if (dx * dx + dy * dy > r2) continue;
+                double mitigated = rawDamage * DamageModel.Mitigate(1.0, m.Effects.Resistance(type), MonsterModEffects.MaxResistance);
+                int whole = (int)Math.Round(mitigated);
+                if (whole > 0) hits.Add((id, m, whole));
+            }
         }
         foreach (var (id, m, dmg) in hits)
             if (!m.Dead && m.Life > 0)

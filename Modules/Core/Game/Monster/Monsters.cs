@@ -3267,10 +3267,6 @@ public static partial class Game
     // The monster's hit on the player, committed in the area's frame at the moment it lands: reach (melee only),
     // evasion, the mod-rolled packet, block, armour, resistances, ailments, recovery and death. Null when it misses or is
     // evaded. `from` is where the hit comes from: the monster for a swing, the shot's contact point for a projectile.
-    /// <summary>Hooks for stolen Headhunter on-hit / when-hit effects (UniqueBelts module).</summary>
-    public static Action<Player, uint, SpawnedMonster, double>? OnPlayerHitMonsterStolen;
-    public static Action<Player, uint, SpawnedMonster, double>? OnMonsterHitPlayerStolen;
-
     public static MonsterHitOutcome? CommitMonsterHitLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a,
         double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence = MonsterActionSequence)
     {
@@ -3612,7 +3608,7 @@ public static partial class Game
         RecordIncomingHitLocked(player, now, spellHit, blocked, suppressed, lifeDamage, damage > 0, monsterCritical,
             projectile: projectile, attack: attackHit, attacker: m, fireDamage: Math.Clamp(fireDamage, 0, Math.Max(0, damage)));
         BarkskinOnEnemyHitLocked(player, attackHit, spellHit, now, stats);
-        OnMonsterHitPlayerStolen?.Invoke(player, id, m, now);
+        GameEvents.RunMonsterHitPlayer(player, id, m, now);
         if (suppressed && m.Hostile && !m.Dead && m.Life > 0
             && StatOf(Stat.DebilitateEnemiesForXMillisecondsWhenSuppressingTheirSpell) is > 0 and var debilitateMs)
             ApplyDebilitateLocked(player, id, m, now, debilitateMs / 1000d);
