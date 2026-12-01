@@ -241,9 +241,20 @@ public static partial class Game
             int runesmith = local?.GetValueOrDefault(Stat.LocalWeaponTriggerSocketedFireSpellOnHitDisplayCooldown) ?? 0;
             int lightningBolt = swinging.Melee
                 ? local?.GetValueOrDefault(Stat.LocalUniqueCastLightningBoltOnMeleeHitPct) ?? 0 : 0;
-            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && lightningBolt <= 0
+            int saviour = local?.GetValueOrDefault(Stat.SummonMirageWarriorOnCrit) ?? 0;
+            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && lightningBolt <= 0 && saviour <= 0
                 || ItemsOf(player).Items(row).FirstOrDefault() is not { } host || IsInactive(player, host.Id))
                 return;
+
+            if (saviour > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
+                    && source.WornGrant is { } grant && grant.Host == host.Id
+                    && grant.EffectId == UniqueMirageWarriorsEffect) is { } reflection)
+            {
+                var gem = SupportedSkill(player, reflection.Id);
+                if (GemSkillInstanceDisabled(player, gem.Effect, reflection.Id, triggered: true) is null)
+                    Add(new(Source([new(reflection.Id, gem)]), saviour, host.Id, UniqueMirageWarriorsEffect,
+                        Stat.SummonMirageWarriorOnCrit, CaptureGemSourceLifetimeLocked(player, reflection), CriticalOnly: true));
+            }
 
             if (lightningBolt > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
                     && source.WornGrant is { } grant && grant.Host == host.Id
@@ -289,6 +300,12 @@ public static partial class Game
                 var bolt = source.Spells[0];
                 ExecuteItemSpellBurstLocked(player, bolt.Skill, bolt.Gem, LightningBoltOnHitEffect,
                     target.Walk.Position(at), at, extraFireFlat: 0, baseRadius: 18);
+                continue;
+            }
+            if (trigger.Family == UniqueMirageWarriorsEffect && source.Spells.Length > 0)
+            {
+                QueueSaviourReflectionLocked(player, source.Skill, source.Gem, source.Spells[0].Gem,
+                    target.Walk.Position(at));
                 continue;
             }
             ReleaseLinkedSpell(player, session, source, trigger.Family, target.Walk.Position(at), at,

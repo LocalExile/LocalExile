@@ -1390,7 +1390,7 @@ public static partial class Game
             {
                 RecordWeaponContactLocked(Player, at, shot.SkeletonWeaponContactSource);
                 if (ownHit && !immune && shot.WeaponHitTriggers is { } weaponTriggers)
-                    ReleaseWeaponHitTriggers(Player, weaponTriggers, target, at);
+                    ReleaseWeaponHitTriggers(Player, weaponTriggers, target, at, critical);
                 if (ownHit && !immune && !string.IsNullOrEmpty(shot.WeaponClass))
                     RecordWeaponHitEventsLocked(Player, at, shot.OffHandWeapon ? AttackHand.Off : AttackHand.Main,
                         shot.WeaponClass, shot.WeaponLocal, critical);
