@@ -17,8 +17,6 @@ static class UniqueBeltsFeature
     const ushort EnergyShieldAuraBuffRow = 92;   // monster_aura_energy_shield ("Energy Shield Aura", of Discipline)
     const ushort EnergyShieldBubbleBuffRow = 93; // monster_aura_energy_shield_bubble (of Arcane Energy)
     const ushort LifeRegenAuraBuffRow = 90;      // monster_aura_life_regen ("Life Regen Aura", of Recovery)
-    const ushort MagmaBarrierBuffRow = 2005;     // archnemesis_bubble_shield (Magma Barrier / FlameBubbleDaemon_)
-    const int MagmaBarrierEffectRow = 12176;     // GrantedEffects ArchnemesisBubbleShieldPlayer (ActiveSkill 1787 bubble_shield)
     const string MagmaBarrierShieldAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/flameblood_volatile_shield.ao";
     const string MagmaBarrierExplodeAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/flameblood_volatile_shield_explode.ao";
     const ushort BenevolentAuraBuffRow = 135;    // monster_aura_cannot_die (Benevolent Guardian aura visual)
@@ -489,14 +487,12 @@ static class UniqueBeltsFeature
         SyncSingleBuff(DroughtAuraBuffRow, null, auraSource: true, visual: null,
             state.DroughtUntil, ref state.ShownDroughtUntil);
 
-        // Magma Barrier ("of the Barrier"): attach the actual ArchnemesisBubbleShieldShield (flameblood_volatile_shield.ao)
-        // directly to the player's root bone alongside BuffDefinitions 2005 (archnemesis_bubble_shield).
+        // Magma Barrier ("of the Barrier"): attach ArchnemesisBubbleShieldShield (flameblood_volatile_shield.ao) to the
+        // player's root bone without publishing BuffDefinitions 2005 (QuickGuardBuff), which conflicts with player Guard skills
+        // such as Molten Shell.
         bool magmaActive = state.MagmaBarrierUntil > now;
         if (magmaActive && state.MagmaBarrierUntil != state.ShownMagmaBarrierUntil)
         {
-            uint u68 = Buff.Seconds(state.MagmaBarrierUntil - now);
-            (ushort Id, ushort Action)? activeSkill = SkillsFor(player).ActionHash(MagmaBarrierEffectRow) is ushort hash ? ((ushort)0, hash) : null;
-            buffs.Set(id, new(MagmaBarrierBuffRow, id, U68: u68, ActiveSkill: activeSkill));
             state.ShownMagmaBarrierUntil = state.MagmaBarrierUntil;
             if (state.MagmaBarrierShieldObject == 0)
             {
@@ -515,7 +511,6 @@ static class UniqueBeltsFeature
         }
         else if (!magmaActive && (state.ShownMagmaBarrierUntil > 0 || state.MagmaBarrierShieldObject != 0))
         {
-            buffs.Clear(id, MagmaBarrierBuffRow, id);
             state.ShownMagmaBarrierUntil = 0;
             if (state.MagmaBarrierShieldObject is uint oldShield and not 0)
             {
