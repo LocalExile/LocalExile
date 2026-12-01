@@ -80,4 +80,47 @@ public sealed class SlayerNodesTests
         Assert.Equal(5, ChargePanelStats.Compute(With((Stat.MaxEnduranceCharges, 2)))
             .Single(c => c.Stat == Stat.VirtualMaximumEnduranceCharges).Value);
     }
+
+    [Fact]
+    public async Task Attack_mastery_close_range_attack_speed_counts_only_visible_living_hostiles_within_20_cells()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        var player = f.Player;
+        player.Connection.PlayerSent = true;
+        player.Walk.Teleport(100, 100, Game.AreaTime(player));
+        using var slayerHook = GameEvents.PlayerStatSources.Add("Game", Slayer.PlayerStats);
+        // Allocate real Attack Mastery (Attack5: node 45372, HASH16 11938 -> 5% increased Attack Speed per Enemy in Close Range).
+        player.Character.Passives.Add(45372);
+        player.Character.MasteryEffects[45372] = 11938;
+        Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+        Game.StepPlayerStats(player);
+        int baseSpeed = Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.AttackSpeedPlusPct);
+        int baseMainHand = Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct);
+        Assert.Equal(5, Game.PlayerStatValues(player).GetValueOrDefault(Slayer.AttackSpeedPerCloseEnemy));
+
+        var m1 = new SpawnedMonster("close-15", new(115, 100, 0), 0, 0, 100) { Hostile = true };
+        var m2 = new SpawnedMonster("close-20", new(120, 100, 0), 0, 0, 100) { Hostile = true };
+        var far = new SpawnedMonster("far-21", new(121, 100, 0), 0, 0, 100) { Hostile = true };
+        var hidden = new SpawnedMonster("hidden-5", new(105, 100, 0), 0, 0, 100) { Hostile = true, WorldHidden = true };
+        player.Area.Monsters[0x8101] = m1;
+        player.Area.Monsters[0x8102] = m2;
+        player.Area.Monsters[0x8103] = far;
+        player.Area.Monsters[0x8104] = hidden;
+
+        await Slayer.Tick(player);
+        Assert.Equal(2, Slayer.Of(player).Close);
+        var stats2 = Game.CharacterPlayerStats(player);
+        Assert.Equal(baseSpeed + 10, stats2.GetValueOrDefault(Stat.AttackSpeedPlusPct));
+        Assert.Equal(baseMainHand + 10, stats2.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct));
+
+        m1.Dead = true; m1.Life = 0;
+        await Slayer.Tick(player);
+        Assert.Equal(1, Slayer.Of(player).Close);
+        Assert.Equal(baseSpeed + 5, Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.AttackSpeedPlusPct));
+
+        player.PlayerLife = 0;
+        await Slayer.Tick(player);
+        Assert.Equal(0, Slayer.Of(player).Close);
+        Assert.Equal(baseSpeed, Game.CharacterPlayerStats(player).GetValueOrDefault(Stat.AttackSpeedPlusPct));
+    }
 }

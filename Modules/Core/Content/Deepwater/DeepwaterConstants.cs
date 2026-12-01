@@ -77,8 +77,19 @@ internal static class DeepwaterConstants
     public const string VoyageDefend = "DeepwaterVoyageDefendUntilExtraction";
     /// <summary>QuestFlags 3578: Vesper has unclaimed Ghostly Copies in inventory 106 (disables targeting VesperCrafting).</summary>
     public const string CraftInProgress = "HasDeepwaterCraftInProgress";
-    /// <summary>QuestFlags 3579.</summary>
+    /// <summary>QuestFlags 3579, 3614–3618: lantern placement progression flags.</summary>
     public const string FirstLanternPlaced = "FirstLanternPlaced";
+    public static readonly string[] LanternPlacedFlags =
+    [
+        FirstLanternPlaced,
+        "SecondLanternPlaced",
+        "ThirdLanternPlaced",
+        "FourthLanternPlaced",
+        "FifthLanternPlaced",
+        "SixthLanternPlaced",
+    ];
+    /// <summary>QuestFlags 3582: Valerie's first out-of-light warning has played.</summary>
+    public const string FirstDrowningHeard = "DeepwaterFirstDrowningHeard";
     /// <summary>QuestFlags 3625: the player is on the encounter's own deck.</summary>
     public const string InPseudoHub = "InMyDeepwaterPseudoHub";
     // The Maiden Voyage's run steps (Quest 209's tracker, QuestStates 1975-1965; G: what sets each, R1 §6).
@@ -97,6 +108,8 @@ internal static class DeepwaterConstants
     /// <summary>The run's flags, cleared at any entry outside the encounter areas (a crash or a relog left them on; an
     /// armed run does not outlive a new entry of the deck, so 3568 goes too).</summary>
     public static readonly string[] RunFlags = [LanternController, MapOwner, CanExtract, InPseudoHub, VoyageDefend, .. TutorialRunFlags];
+    /// <summary>Client-driven ghostflame arrow pointing at <c>globals.deepwater_poi</c> (<c>["Positioned", "Pointer"]</c>).</summary>
+    public const string Pointer = "Metadata/Terrain/Leagues/Deepwater/Objects/Pointer";
 
     /// <summary>League quest flag 1893 <c>Deepwater3x3VoyagesEnabled</c>: a Voyage then has 40 more lanterns (the wiki's
     /// 65 after the first Voyage; DeepwaterUpgrades 5, stat 23281).</summary>
@@ -120,9 +133,19 @@ internal static class DeepwaterConstants
     public const int FirstVoyageLeagueFlag = 1823;
     /// <summary>League quest flag 1881 <c>DeepwaterTutorialFailedFirstChart</c> (tracker 1972; Valerie's 3928 needs it).</summary>
     public const int FailedFirstChartLeagueFlag = 1881;
-    /// <summary>League quest flag 1892 <c>DeepwaterFirstChartEntered</c>: the first arrival in a Chart started from the deck. Live check: the Voyage window tests league flag 0x764 (1892) for its 3 × 3 board, which may be 1893 0-based.</summary>
+    /// <summary>League quest flag 1892 <c>DeepwaterFirstChartEntered</c>: the first arrival in a Chart started from the deck. Confirmed via <c>Game.exe:0x140417e89</c> (<c>mov edx, 0x764</c> + <c>0x14012ae40</c>) + <c>0x141e7bd78</c> (<c>dec rdx</c>) that <see cref="VoyagesEnabledLeagueFlag"/> (1893) maps to wire bit <c>0x764</c> (1892).</summary>
     public const int FirstChartEnteredLeagueFlag = 1892;
     /// <summary>The charted charts (in 104) that set <see cref="FourChartsLeagueFlag"/> (the wiki's 4 Charts for the
     /// tutorial Voyage; the 2 × 2 board's size).</summary>
     public const int ChartsForFirstVoyage = 4;
+
+    /// <summary>Keyed <see cref="AreaEnvironments"/> layer and verified <c>Environments.dat</c> rows for Deepwater
+    /// runs: Chart/Voyage exploration, Kishara's Rest boss arena, and collapse escape.</summary>
+    public const string EnvKey = "deepwater";
+    public const float EnvTransitionSeconds = 1.5f;
+    public const ushort EnvChartEncounter = 1388;
+    public const ushort EnvVoyageEncounter = 1392;
+    public const ushort EnvBossEncounter = 1393;
+    public const ushort EnvChartEscape = 1394;
+    public const ushort EnvVoyageEscape = 1395;
 }

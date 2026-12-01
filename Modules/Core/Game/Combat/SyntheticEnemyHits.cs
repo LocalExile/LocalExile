@@ -48,11 +48,13 @@ public static partial class Game
             // Each part through armour and the rest, kept as the damage taken the ailments and recoup read.
             var ailmentTaken = DamagePacket.Empty;
             int physicalDealt = 0, chaosDealt = 0, dealt = 0;
+            double hitMore = InfusedChannellingHitFactor(player, now);
             foreach (var (part, range) in mitigated.Components)
             {
                 if (immune.Contains(part)) continue;
                 int value = TakenAfterResistance(player, part, (int)Math.Round(range.Min), armour.EffectiveArmour, stats,
-                    attack: !spell, ranged: ranged && !spell, spell: spell);
+                    attack: !spell, ranged: ranged && !spell, spell: spell, additionalIncreased: 0,
+                    hitMore: hitMore);
                 // A blocked hit deals only its share ("You take X% of Damage from Blocked Hits", 0 by default).
                 if (blocked) value = (int)Math.Round(value * PlayerDamageTaken.BlockedPct(part, stats.GetValueOrDefault) / 100.0);
                 if (suppressed) value = DamageModel.Suppress(value, suppression.Effect);
@@ -68,18 +70,26 @@ public static partial class Game
             if (blocked) RecoverOnBlockLocked(player, stats, now, attack: !spell);
             var recouped = ailmentTaken.Select((_, r) => new(FortificationDamageTakenLocked(player, (int)r.Min, now, stats),
                 FortificationDamageTakenLocked(player, (int)r.Max, now, stats)));
+            if (stats.GetValueOrDefault(Stat.BaseElementalDamageHeals) != 0)
+            {
+                int elemental = Math.Max(0, dealt - physicalDealt - chaosDealt);
+                RecoverElementalDamageAsLife(player, elemental, stats.GetValueOrDefault);
+                dealt -= elemental;
+                recouped = recouped.Select((part, range) => DamageTypes.IsElemental(part) ? default : range);
+            }
             RecoupHitLocked(player, recouped, now, stats);
             if (shifted[DamageType.Physical].Min > 0 || type == DamageType.Physical)
                 PreventedDamageOf(player).Add(now, shifted[DamageType.Physical].Min - physicalDealt);
             uint lifeBefore = player.PlayerLife;
-            int lifeDamage = DamagePlayerHitTyped(player, physicalDealt, Math.Max(0, dealt - physicalDealt - chaosDealt), chaosDealt,
-                now, stats, recouped);
+            int lifeDamage = DamagePlayerHitFrom(player, physicalDealt, Math.Max(0, dealt - physicalDealt - chaosDealt), chaosDealt,
+                now, stats, recouped, attacker: 0, enemyHit: true);
             player.PlayerLife = (uint)Math.Max(0, (long)lifeBefore - lifeDamage);
             TrimLeechLocked(player);
             RecordIncomingHitLocked(player, now, spell, blocked, suppressed, lifeDamage, dealt > 0, attack: !spell);
             RecentHitLifeLossOnHitLocked(player, now);
             UnhingedHitRecoveryLocked(player, now, stats);
-            if (player.PlayerLife == 0) { player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
+            RageWhenHitLocked(player);
+            if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
             RecordHardcoreDeath(player);
             hit = new(dealt, mitigation, player.PlayerLife, player.PlayerMana, manaBefore,
                 blocked, blockChance, suppressed, suppression, recouped);
@@ -97,7 +107,7 @@ public static partial class Game
         {
             bool ninetyPart = ninety && DamageTypes.IsElemental(part);
             labels.Add(avoided.Contains(part) ? "avoidance" : immune.Contains(part) ? "immunity"
-                : MitigationLabel(player, part, (int)Math.Round(range.Min), ninetyPart ? 90 : Resistance(player, part),
+                : MitigationLabel(player, part, (int)Math.Round(range.Min), ninetyPart ? 90 : DamageTakenResistance(player, part),
                     ninetyPart ? 90 : MaxResistance(player, part), effectiveArmour, stats));
         }
         return labels.Count == 1 ? labels[0]

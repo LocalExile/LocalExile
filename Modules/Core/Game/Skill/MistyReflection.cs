@@ -1,0 +1,68 @@
+public static partial class Game
+{
+    const string MistyReflectionEffect = "MistyReflection";
+    const ushort MistyReflectionDebuffRow = 2668;
+    // BuffVisuals.misty_reflection_clone on the same visual-only buff used by other player copies.
+    const ushort MistyReflectionVisual = 1138;
+    const int MistyReflectionDamagePct = 30;
+    const int MistyReflectionDebuffMs = 4000;
+
+    static readonly SummonCatalog.Definition MistyReflection = new(MistyReflectionEffect,
+        MistyReflectionEffect, "Metadata/Monsters/Clone/MarauderCloneImmobile", 0, 0, Follows: false);
+
+    sealed record ReflectionDebuff(double Until);
+
+    static readonly RuleTable<SpawnedMonster, ReflectionDebuff> MistyReflectionDebuffs = new();
+
+    static double MistyReflectionBaseLife(Player player, SupportedGem gem) =>
+        Math.Max(1, player.PlayerMaxLife * (double)GolemStat(gem.Stats,
+            Stat.MistyReflectionCloneBaseMaximumLifePctOfOwnerMaximumLife) / 100);
+
+    static async Task<bool> CreateMistyReflection(Player player, ushort skill, (int X, int Y) from, Func<bool> current) =>
+        await SummonFighterCore(player, skill, MistyReflection, from, current: current) != 0;
+
+    static bool MistyReflectionEnemy(SpawnedMonster monster) =>
+        monster is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false, EntranceGrace: false };
+
+    static void MistyReflectionAppeared(Player player, GolemState.Golem clone, SupportedGem gem, double now)
+    {
+        var at = clone.Monster.Walk.Position(now);
+        player.Area.Buffs.Set(clone.Id, new(MirageWarriorDisplayBuffRow, Visual: MistyReflectionVisual,
+            U68: Buff.Seconds(player.Summons.Until[clone.Id] - now)));
+        int radius = SkillRadius(player, gem.Stats, spell: true, gem.Effect);
+        double seconds = FlaskGrounds.TauntSeconds * Math.Max(0, 1 + PlayerStat(player, Stat.TauntDurationPlusPct) / 100d);
+        if (seconds <= 0) return;
+        foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
+        {
+            if (!MistyReflectionEnemy(enemy) || MonsterAsleep(player, id) || Dist(at, enemy.Walk.Position(now)) > radius
+                || enemy.Effects[Stat.CannotBeTaunted] != 0 || enemy.TauntedUntil > now
+                || DecoyTarget(enemy, now) is not null || ActiveMinionTaunter(player, id, enemy, now) is not null) continue;
+            clone.Taunts[id] = now + seconds / enemy.RecipientDebuffRate;
+            MinionTauntSources.AddOrUpdate(enemy, clone);
+            enemy.Aggro = true;
+        }
+    }
+
+    static void MistyReflectionKilled(Player player, GolemState.Golem clone, double now)
+    {
+        if (!player.Summons.Until.TryGetValue(clone.Id, out double until) || now >= until) return;
+        var at = clone.Monster.Walk.Position(now);
+        var gem = SupportedSkill(player, clone.Source);
+        if (!gem.RequirementsMet || SkillsFor(player).EffectId(gem.Effect) != MistyReflectionEffect) return;
+        int radius = SkillRadius(player, gem.Stats, spell: true, gem.Effect);
+        double seconds = SkillDurationModifiers.Seconds(MistyReflectionDebuffMs,
+            k => PlayerStat(player, k), k => GolemStat(gem.Stats, k), DurationKinds(player, gem.Effect));
+        foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
+        {
+            if (!MistyReflectionEnemy(enemy) || Dist(at, enemy.Walk.Position(now)) > radius) continue;
+            double duration = seconds / enemy.RecipientDebuffRate;
+            if (duration <= 0 || MistyReflectionDebuffs.TryGetValue(enemy, out var old) && old.Until >= now + duration) continue;
+            MistyReflectionDebuffs.AddOrUpdate(enemy, new(now + duration));
+            player.Area.Buffs.Set(id, new(MistyReflectionDebuffRow,
+                Values: [unchecked((uint)-MistyReflectionDamagePct), MistyReflectionDamagePct], U68: Buff.Seconds(duration)));
+        }
+    }
+
+    static int MistyReflectionDamageTaken(SpawnedMonster enemy, double now) =>
+        MistyReflectionDebuffs.TryGetValue(enemy, out var debuff) && now < debuff.Until ? MistyReflectionDamagePct : 0;
+}

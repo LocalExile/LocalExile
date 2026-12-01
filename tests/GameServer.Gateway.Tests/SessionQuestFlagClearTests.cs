@@ -14,21 +14,19 @@ namespace GameServer.Gateway.Tests;
 public class SessionQuestFlagClearTests
 {
     [Fact]
-    public void Five_of_the_every_character_flags_are_session_rows_so_the_clear_must_exclude_them()
+    public void Four_of_the_every_character_flags_are_session_rows_so_the_clear_must_exclude_them()
     {
         var states = QuestStates.Default;
-        string[] session = [.. Quests.EveryCharacter.Where(states.IsSession)];
-        Assert.Equal(
-            ["CanEditHideout", "HideoutJukeboxEnabled", "HideoutUnlocked", "MapDeviceActive", "ThisIsMyHideout"],
-            [.. session.Order()]);
-        // The other one is not a session row, so it is saved and must survive an area change either way.
-        Assert.Equal(["EndGameAvailable"],
-            [.. Quests.EveryCharacter.Where(f => !states.IsSession(f)).Order()]);
+        // Retail parity: no quest flags are pre-granted globally; hideout session flags are projected dynamically by PlayerQuestFlags.
+        Assert.Empty(Quests.EveryCharacter);
+        string[] hideoutSessionFlags = ["CanEditHideout", "HideoutJukeboxEnabled", "HideoutUnlocked", "ThisIsMyHideout"];
+        Assert.All(hideoutSessionFlags, f => Assert.True(states.IsSession(f)));
+        Assert.True(states.IsSession("MapDeviceActive"));
+        Assert.False(states.IsSession("EndGameAvailable"));
 
         const string sessionFlag = "a1q6-FairgravesAggro";
         const string persistentFlag = "a1q1-KilledHillock";
         Assert.True(states.IsSession(sessionFlag));
-        Assert.DoesNotContain(sessionFlag, Quests.EveryCharacter);
         Assert.False(states.IsSession(persistentFlag));
 
         var player = new Player(new(0x1234, "test_area", 100, 100, 50, 50, null, []), 1, 1)
@@ -36,7 +34,6 @@ public class SessionQuestFlagClearTests
             InstanceNumber = 42,
             Character = { Name = "SessionFlagTest" },
         };
-        player.Character.QuestFlags.UnionWith(Quests.EveryCharacter);
         player.Character.QuestFlags.Add(sessionFlag);
         player.Character.QuestFlags.Add(persistentFlag);
 
@@ -44,19 +41,16 @@ public class SessionQuestFlagClearTests
         Game.ClearSessionQuestFlags(player, 0x1234, 42);
         Assert.Contains(sessionFlag, player.Character.QuestFlags);
         Assert.Contains(persistentFlag, player.Character.QuestFlags);
-        Assert.All(Quests.EveryCharacter, f => Assert.Contains(f, player.Character.QuestFlags));
 
-        // Same area + new instance (e.g. Ctrl-click fresh instance or another map on the same tileset): clears non-EveryCharacter session flags.
+        // Same area + new instance (e.g. Ctrl-click fresh instance or another map on the same tileset): clears session flags.
         Game.ClearSessionQuestFlags(player, 0x1234, 43);
         Assert.DoesNotContain(sessionFlag, player.Character.QuestFlags);
         Assert.Contains(persistentFlag, player.Character.QuestFlags);
-        Assert.All(Quests.EveryCharacter, f => Assert.Contains(f, player.Character.QuestFlags));
 
-        // Different area: clears non-EveryCharacter session flags while keeping EveryCharacter and non-session flags.
+        // Different area: clears session flags while keeping persistent flags.
         player.Character.QuestFlags.Add(sessionFlag);
         Game.ClearSessionQuestFlags(player, 0x5678, 44);
         Assert.DoesNotContain(sessionFlag, player.Character.QuestFlags);
         Assert.Contains(persistentFlag, player.Character.QuestFlags);
-        Assert.All(Quests.EveryCharacter, f => Assert.Contains(f, player.Character.QuestFlags));
     }
 }

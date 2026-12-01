@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -46,6 +47,9 @@ public class RitualTests
 
         // 0x0166 exact 3.29.3c/d layout: u16 id, u32 tribute, u8 rerollsUsed, u8 count, count x 9B, u8 altars, u8 done.
         var favours = RitualWire.Favours(1500, 1, RitualTables.FavoursRows(0), 3, 0);
+        Assert.Equal("0166000009c401000302", Hex(InstanceRulesets.RitualHudStatus(2500, 1, 3, 2)));
+        Assert.Equal("0166000009c401011234567801020304050302",
+            Hex(RitualWire.Favours(2500, 1, [(0x12345678u, 0x0102, 0x0304, 5)], 3, 2)));
         Assert.Equal(2 + 4 + 1 + 1 + 20 * 9 + 2, favours.Length);
         Assert.Equal(1, favours[6]);  // rerollsUsed
         Assert.Equal(20, favours[7]); // count
@@ -162,6 +166,8 @@ public class RitualTests
             Assert.Null(encounter.Populate(new AreaPopulated(player, 70, 1234, [])));
             await encounter.Placed(player);
             var state = encounter.Of(player)!;
+            Assert.Contains(player.Id, state.EntryPairSentTo);
+            Assert.DoesNotContain(player.Id, state.ShopSentTo);
             var placedModSet = RitualTables.RuneModSet(state.Altars[0].Rune, state.Level);
             Assert.Equal(placedModSet is null, state.ModSet is null);
             Assert.Equal(placedModSet?.Mods.Count, state.ModSet?.Mods.Count);
@@ -170,7 +176,12 @@ public class RitualTests
 
             var second = new Player(layout, 2, seed) { Instance = player.Instance };
             Assert.Same(state, encounter.Of(second));
-            Assert.Equal(2, encounter.EnterMessages(second).Count());
+            var entryMsgs = encounter.EnterMessages(second).ToList();
+            Assert.Equal(2, entryMsgs.Count);
+            Assert.Equal(RitualWire.TributeId, BinaryPrimitives.ReadUInt16BigEndian(entryMsgs[0].Message));
+            Assert.Equal(RitualWire.FavoursId, BinaryPrimitives.ReadUInt16BigEndian(entryMsgs[1].Message));
+            Assert.Contains(second.Id, state.EntryPairSentTo);
+            Assert.DoesNotContain(second.Id, state.ShopSentTo);
             Assert.NotNull(encounter.Populate(new AreaPopulated(player, 70, 1234, [])));
             var (lo, hi) = RitualTables.AltarRange(70);
             Assert.InRange(state.Altars.Count, lo, hi);
@@ -275,35 +286,53 @@ public class RitualTests
             Assert.Equal(2, state.Completed);
 
             // Favour window: open (0x0169), defer (0x0284), buy (0x0283), reroll (0x0168).
-            state.Tribute = 20000;
-            Assert.True(await RitualFavours.HandleOpen(player, encounter));
-            var revealed = state.Offers.Where(o => o.Revealed && !o.Purchased).ToList();
-            Assert.True(revealed.Count >= 2);
-            var toDefer = revealed[0];
-            int tribBeforeDefer = state.Tribute;
-            Assert.True(await RitualFavours.HandleDefer(player,
-                new LoginWriter().U16(RitualWire.DeferFavourId).U32(toDefer.ItemId).ToArray(), encounter));
-            Assert.True(toDefer.DeferredThisPage);
-            Assert.True(state.Tribute < tribBeforeDefer);
-            Assert.Single(RitualFavours.LoadDeferred(player));
-            // League isolation: another league on the same account does not see Standard's deferred rewards.
-            var otherLeague = new Player(layout, 3, seed) { Instance = player.Instance };
-            otherLeague.Character.Account = player.Character.Account;
-            otherLeague.Character.League = "Hardcore";
-            Assert.Empty(RitualFavours.LoadDeferred(otherLeague));
+            // Concurrent co-op joiner (Entered without EnterMessages) gets only the entry pair, never 0x00c0 stock,
+            // and stays out of ShopSentTo across owner buys and rerolls until it opens the window itself.
+            await using var coopPeer = await ScarabEncounterTests.Wire.Open(instance, layout, seed);
+            Program.InGame.TryAdd(coopPeer.Player, 0);
+            try
+            {
+                await encounter.Entered(coopPeer.Player);
+                Assert.Contains(coopPeer.Player.Id, state.EntryPairSentTo);
+                Assert.DoesNotContain(coopPeer.Player.Id, state.ShopSentTo);
 
-            var toBuy = revealed[1];
-            int tribBeforeBuy = state.Tribute;
-            // Requesting locked ExpandedInventory falls back to MainInventory (never deposits into ExpandedInventory).
-            Assert.True(await RitualFavours.HandleBuy(player,
-                new LoginWriter().U16(RitualWire.BuyFavourId).U32(toBuy.ItemId)
-                    .U32(PlayerInventories.ExpandedInventory).U32(0).U32(0).ToArray(), encounter));
-            Assert.True(toBuy.Purchased);
-            Assert.Equal(tribBeforeBuy - toBuy.BuyCost, state.Tribute);
-            Assert.Empty(Game.ItemsOf(player).Items(PlayerInventories.ExpandedInventory));
+                state.Tribute = 20000;
+                Assert.True(await RitualFavours.HandleOpen(player, encounter));
+                Assert.Contains(player.Id, state.ShopSentTo);
+                var revealed = state.Offers.Where(o => o.Revealed && !o.Purchased).ToList();
+                Assert.True(revealed.Count >= 2);
+                var toDefer = revealed[0];
+                int tribBeforeDefer = state.Tribute;
+                Assert.True(await RitualFavours.HandleDefer(player,
+                    new LoginWriter().U16(RitualWire.DeferFavourId).U32(toDefer.ItemId).ToArray(), encounter));
+                Assert.True(toDefer.DeferredThisPage);
+                Assert.True(state.Tribute < tribBeforeDefer);
+                Assert.Single(RitualFavours.LoadDeferred(player));
+                // League isolation: another league on the same account does not see Standard's deferred rewards.
+                var otherLeague = new Player(layout, 3, seed) { Instance = player.Instance };
+                otherLeague.Character.Account = player.Character.Account;
+                otherLeague.Character.League = "Hardcore";
+                Assert.Empty(RitualFavours.LoadDeferred(otherLeague));
 
-            Assert.True(await RitualFavours.HandleReroll(player, encounter));
-            Assert.Equal(1, state.RerollsUsed);
+                var toBuy = revealed[1];
+                int tribBeforeBuy = state.Tribute;
+                // Requesting locked ExpandedInventory falls back to MainInventory (never deposits into ExpandedInventory).
+                Assert.True(await RitualFavours.HandleBuy(player,
+                    new LoginWriter().U16(RitualWire.BuyFavourId).U32(toBuy.ItemId)
+                        .U32(PlayerInventories.ExpandedInventory).U32(0).U32(0).ToArray(), encounter));
+                Assert.True(toBuy.Purchased);
+                Assert.Equal(tribBeforeBuy - toBuy.BuyCost, state.Tribute);
+                Assert.Empty(Game.ItemsOf(player).Items(PlayerInventories.ExpandedInventory));
+                Assert.DoesNotContain(coopPeer.Player.Id, state.ShopSentTo);
+
+                Assert.True(await RitualFavours.HandleReroll(player, encounter));
+                Assert.Equal(1, state.RerollsUsed);
+                Assert.DoesNotContain(coopPeer.Player.Id, state.ShopSentTo);
+            }
+            finally
+            {
+                Program.InGame.TryRemove(coopPeer.Player, out _);
+            }
 
             // Ritual Vessel bottling on completed altar -> Blood-filled Vessel with captured monsters.
             var vesselCurType = Program.Items.Find(RitualTables.RitualVesselId)!;
@@ -466,6 +495,185 @@ public class RitualTests
         }
         finally
         {
+            Game.CombatLifetime = previousLifetime;
+            Program.SetGameLogic(previousLogic!);
+            TestEnvironment.ReleaseOwnSaves();
+        }
+    }
+
+    /// <summary>Retail 3.29 Ritual Scarab of Wisps proximity rule: no 60s instance-wide timer; per-player
+    /// <c>Wisp's Blessing</c> tracks live Wisp position, awards 20 Tribute inside the blessing and 10 outside
+    /// for identical Normal N=1 kills, toggles on enter/exit (and per-killer in multiplayer), and cleans up on end.</summary>
+    [GameFilesFact]
+    public async Task Ritual_wisp_blessing_doubles_tribute_only_within_proximity_and_clears_on_exit_and_end()
+    {
+        RitualModule.LoadData();
+        var mods = new MapMods(new Dictionary<uint, int>
+        {
+            [Stat.MapAreaRitualAdditionalChancePct] = 100,
+            [Stat.RitualAltarsSpawnWisp] = 1,
+        });
+        var area = AreaInfo.Load(GamePack.Default.TryRead, "MapWorldsStrand", 70);
+        var instance = new InstanceState();
+        var stats = instance.AreaStats(() => Game.ComposeMapAreaStats(mods, 3, new Dictionary<uint, int>(), new HashSet<string>(), -1));
+        uint seed = ServerLevels.PlayableSeed(area.Id, 0x7769, 70, stats);
+        var layout = AreaLayouts.For(area.Hash16, seed);
+        instance.OpenedWith(new("RitualWispMap", new(layout.Hash, area.Id, "Strand", 3) { Level = 70 }, mods));
+
+        TestEnvironment.OpenOwnSaves("ritual-wisp");
+        var previousLogic = Program.GameLogicOrNull;
+        var previousLifetime = Game.CombatLifetime;
+        var lifetime = new ModuleLifetime("Game");
+        Game.CombatLifetime = lifetime;
+        Program.SetGameLogic(new GameServer.Modules.Game.GameLogic(lifetime));
+        await using var owner = await ScarabEncounterTests.Wire.Open(instance, layout, seed);
+        await using var peerWire = await ScarabEncounterTests.Wire.Open(instance, layout, seed);
+        instance.World.Runner = owner.Player;
+        Program.InGame.TryAdd(owner.Player, 0);
+        Program.InGame.TryAdd(peerWire.Player, 0);
+        try
+        {
+            var player = owner.Player;
+            var peer = peerWire.Player;
+            var encounter = new RitualEncounter();
+            Assert.Null(encounter.Populate(new AreaPopulated(player, 70, 5678, [])));
+            await encounter.Placed(player);
+            var state = encounter.Of(player)!;
+            Assert.True(state.SpawnWisp);
+            state.TributePct = 0;
+            state.TributeMorePct = 0;
+
+            var altar = state.Altars[0];
+            altar.Cell = layout.Near((layout.SpawnX + 10, layout.SpawnY));
+            // Use a real client rune without daemon hazards/golden-coin pulses so every Tribute delta comes strictly from kills.
+            altar.Rune = RitualTables.Runes.First(r => r.Id == "Fire1") with { Daemon = null };
+
+            player.Clock.Start();
+            await encounter.Advance(player, 0.25);
+            Assert.True(altar.Shown);
+
+            // Prepare 5 identical Normal N=1 monsters for exact 20 vs 10 Tribute comparisons.
+            foreach (uint id in altar.Tied) player.Area.Monsters[id].Life = 0;
+            await encounter.Advance(player, 0.25);
+            Assert.Equal(RitualEncounter.Ready, altar.State);
+            string normalMonster = altar.Credit[0].Path;
+            altar.Credit.Clear();
+            for (int i = 0; i < 5; i++) altar.Credit.Add((normalMonster, MonsterRarity.Normal));
+
+            // Pick a cell inside the 87-cell arena but well outside the 30-cell Wisp blessing radius.
+            (int X, int Y) farCell = (altar.Cell.X + 55, altar.Cell.Y);
+            for (int r = 50; r <= 72; r += 4)
+            {
+                var candidate = layout.Near((altar.Cell.X + r, altar.Cell.Y));
+                double d = double.Hypot(candidate.X - altar.Cell.X, candidate.Y - altar.Cell.Y);
+                if (d > RitualEncounter.WispBlessingRadiusCells + 10 && d < RitualTables.RadiusCells - 5)
+                {
+                    farCell = candidate;
+                    break;
+                }
+            }
+            Assert.True(double.Hypot(farCell.X - altar.Cell.X, farCell.Y - altar.Cell.Y) > RitualEncounter.WispBlessingRadiusCells + 5);
+
+            // Start the altar with owner beside the altar/Wisp and peer across the arena.
+            player.Walk.Teleport(altar.Cell.X, altar.Cell.Y, Game.AreaTime(player));
+            peer.Walk.Teleport(farCell.X, farCell.Y, Game.AreaTime(peer));
+            var use = new InstanceTransfer.UseSkillOnObject(altar.Interactable, 0x0266, 0, 0x0408) { Started = true };
+            Assert.True(await encounter.OnUse(player, use, Game.AreaTime(player)));
+
+            var run = state.Run!;
+            Assert.NotEqual(0u, run.Wisp);
+            Assert.NotNull(run.WispWalk);
+            var wispStart = run.WispPosition(Game.AreaTime(player))!.Value;
+
+            int StatBonus(Player p)
+            {
+                var sheet = new StatSheet(p);
+                encounter.ApplyStats(sheet);
+                return sheet.Added.GetValueOrDefault(Stat.RitualTributePlusPct);
+            }
+
+            // Owner beside Wisp gets untimed Wisp's Blessing + 100% stat; peer across the arena gets neither.
+            var ownerBuff = player.Area.Buffs.Get(player.Id, RitualTables.WispBuffRow, run.Wisp);
+            Assert.NotNull(ownerBuff);
+            Assert.Null(ownerBuff!.U68);
+            Assert.Equal(100, StatBonus(player));
+            Assert.False(peer.Area.Buffs.HasRow(peer.Id, RitualTables.WispBuffRow));
+            Assert.Equal(0, StatBonus(peer));
+
+            // Advance past 60 seconds (no 60-second timer expiration!): spawn all 5 monsters and stay beside Wisp.
+            for (int f = 0; f < 90 && run.Alive.Count < 5; f++)
+                await encounter.Advance(player, 1 / 30.0);
+            Assert.Equal(5, run.Alive.Count);
+            await encounter.Advance(player, 65.0);
+            Assert.True(player.Area.Buffs.Has(player.Id, RitualTables.WispBuffRow, run.Wisp));
+            Assert.Equal(100, StatBonus(player));
+
+            var aliveIds = run.Alive.Keys.ToList();
+
+            // 1. Kill #1 by owner INSIDE the Wisp's blessing (>60s into encounter) -> exactly 20 Tribute.
+            int before = state.Tribute;
+            player.Area.Monsters[aliveIds[0]].LastHitBy = player;
+            player.Area.Monsters[aliveIds[0]].Life = 0;
+            await encounter.Advance(player, 1 / 30.0);
+            Assert.Equal(20, state.Tribute - before);
+
+            // 2. Kill #2 by peer OUTSIDE the Wisp's blessing, with corpse removed (shatter/destruction) before RunStep
+            //    polls -> retains LastHitBy attribution and awards exactly 10 Tribute (not 20 from owner standing inside!).
+            before = state.Tribute;
+            var shattered = player.Area.Monsters[aliveIds[1]];
+            shattered.LastHitBy = peer;
+            shattered.Life = 0;
+            player.Area.Monsters.Remove(aliveIds[1]);
+            await encounter.Advance(player, 1 / 30.0);
+            Assert.Equal(10, state.Tribute - before);
+
+            // 3. Move owner OUTSIDE the Wisp's blessing -> buff clears, stat drops to 0, unattributed/owner kill awards 10 Tribute.
+            player.Walk.Teleport(farCell.X, farCell.Y, Game.AreaTime(player));
+            await encounter.Advance(player, 1 / 30.0);
+            Assert.False(player.Area.Buffs.HasRow(player.Id, RitualTables.WispBuffRow));
+            Assert.Equal(0, StatBonus(player));
+            before = state.Tribute;
+            player.Area.Monsters[aliveIds[2]].LastHitBy = player;
+            player.Area.Monsters[aliveIds[2]].Life = 0;
+            await encounter.Advance(player, 1 / 30.0);
+            Assert.Equal(10, state.Tribute - before);
+
+            // 4. Move owner back INSIDE -> buff toggles back on; then move the Wisp itself away -> buff clears (tracks live Wisp position, not altar!).
+            player.Walk.Teleport(wispStart.X, wispStart.Y, Game.AreaTime(player));
+            await encounter.Advance(player, 1 / 30.0);
+            Assert.True(player.Area.Buffs.Has(player.Id, RitualTables.WispBuffRow, run.Wisp));
+            Assert.Equal(100, StatBonus(player));
+
+            run.WispWalk!.Teleport(farCell.X, farCell.Y, Game.AreaTime(player));
+            await encounter.Advance(player, 1 / 30.0);
+            Assert.False(player.Area.Buffs.HasRow(player.Id, RitualTables.WispBuffRow));
+            Assert.Equal(0, StatBonus(player));
+            // Peer standing at farCell is now inside the Wisp's blessing!
+            Assert.True(peer.Area.Buffs.Has(peer.Id, RitualTables.WispBuffRow, run.Wisp));
+            Assert.Equal(100, StatBonus(peer));
+
+            // Kill #4 by peer now inside the moved Wisp's blessing -> 20 Tribute.
+            before = state.Tribute;
+            player.Area.Monsters[aliveIds[3]].LastHitBy = peer;
+            player.Area.Monsters[aliveIds[3]].Life = 0;
+            await encounter.Advance(player, 1 / 30.0);
+            Assert.Equal(20, state.Tribute - before);
+
+            // 5. Finish encounter -> Wisp's Blessing clears from all players and stat resets to 0.
+            player.Area.Monsters[aliveIds[4]].LastHitBy = peer;
+            player.Area.Monsters[aliveIds[4]].Life = 0;
+            await encounter.Advance(player, 1 / 30.0);
+            Assert.Equal(RitualEncounter.Done, altar.State);
+            Assert.Null(state.Run);
+            Assert.False(player.Area.Buffs.HasRow(player.Id, RitualTables.WispBuffRow));
+            Assert.False(peer.Area.Buffs.HasRow(peer.Id, RitualTables.WispBuffRow));
+            Assert.Equal(0, StatBonus(player));
+            Assert.Equal(0, StatBonus(peer));
+        }
+        finally
+        {
+            Program.InGame.TryRemove(owner.Player, out _);
+            Program.InGame.TryRemove(peerWire.Player, out _);
             Game.CombatLifetime = previousLifetime;
             Program.SetGameLogic(previousLogic!);
             TestEnvironment.ReleaseOwnSaves();

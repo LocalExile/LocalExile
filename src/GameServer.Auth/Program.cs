@@ -252,11 +252,19 @@ static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountS
             int have = 0;
             KeyExchange? hello;
             int used;
-            while (!KeyExchange.TryDecode(buf.AsSpan(0, have), out hello, out used))
+            using (var handshakeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
             {
-                int n = await stream.ReadAsync(buf.AsMemory(have));
-                if (n == 0) { Console.WriteLine($"[auth] {peer} closed before key exchange"); return; }
-                have += n;
+                while (!KeyExchange.TryDecode(buf.AsSpan(0, have), out hello, out used))
+                {
+                    if (have == buf.Length)
+                    {
+                        Console.WriteLine($"[auth] {peer} key exchange exceeded {buf.Length} bytes; closing");
+                        return;
+                    }
+                    int n = await stream.ReadAsync(buf.AsMemory(have), handshakeTimeout.Token);
+                    if (n == 0) { Console.WriteLine($"[auth] {peer} closed before key exchange"); return; }
+                    have += n;
+                }
             }
             Console.WriteLine($"[auth] {peer} 0x0002 client key {hello!.Key.Length} bytes, sig {hello.Signature.Length} bytes");
 
@@ -267,7 +275,8 @@ static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountS
             // Anything the client sent after its 0x0002 is already ciphertext.
             var incoming = new LoginMessageStream(LoginDirection.ClientToServer);
             InstanceDirectory.LoginLink? link = null;
-            var session = new LoginServerSession(accounts)
+            LoginServerSession? session = null;
+            session = new LoginServerSession(accounts)
             {
                 CharacterListClass = characterListClass.For,
                 InstanceHost = GatewayEndpoint.Host,
@@ -278,6 +287,9 @@ static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountS
                 IsCharacterActive = directory.IsCharacterActive,
                 CharacterRenamed = RenameLegacySave,
                 CharacterMigrated = (name, from, to) => Console.WriteLine($"[auth] {name} migrated from {from} to {to}"),
+                IsValidStartingArea = directory.IsKnownTown,
+                CharacterCreatedAsync = (character, league, options) =>
+                    directory.NotifyCharacterCreatedAsync(session?.Account?.Name ?? "", character, league, options),
                 Assign = s => directory.AssignStart(s, link!),
             };
             link = new InstanceDirectory.LoginLink(stream, ciphers, session, peer, () => tcp.Close());
@@ -285,7 +297,7 @@ static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountS
             try
             {
                 if (rest.Length > 0) await Reply(link, Receive(peer, ciphers, incoming, rest));
-                while (!session.Failed)
+                while (!session.Failed && !incoming.Desynced)
                 {
                     int n = await stream.ReadAsync(buf);
                     if (n == 0) break;
@@ -294,11 +306,12 @@ static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountS
             }
             finally { directory.Forget(link); }
             if (session.Failed) Console.WriteLine($"[auth] {peer} login failed; closing so the client can retry");
+            if (incoming.Desynced) Console.WriteLine($"[auth] {peer} login stream desynced; closing");
             if (incoming.Undecoded.Count > 0 && !incoming.Desynced)
                 Console.WriteLine($"[auth] {peer} closed with {incoming.Undecoded.Count} bytes of an incomplete message");
         }
     }
-    catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or InvalidDataException or System.Security.Cryptography.CryptographicException)
+    catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException or InvalidDataException or System.Security.Cryptography.CryptographicException)
     {
         Console.WriteLine($"[auth] {peer} error: {GameServer.Core.Diagnostics.ServerLog.Describe(ex)}");
     }
@@ -382,16 +395,20 @@ static void RenameLegacySave(string oldName, string newName)
 static async Task Reply(InstanceDirectory.LoginLink link, List<ILoginMessage> received)
 {
     foreach (var m in received)
-        foreach (var reply in link.Session.Handle(m))
+        foreach (var reply in await link.Session.HandleAsync(m))
             await link.SendAsync(reply);
 }
 
 static void Dump(byte[] data)
 {
-    for (int i = 0; i < data.Length; i += 16)
+    const int MaxDumpBytes = 256;
+    int shown = Math.Min(data.Length, MaxDumpBytes);
+    for (int i = 0; i < shown; i += 16)
     {
-        var row = data.AsSpan(i, Math.Min(16, data.Length - i));
+        var row = data.AsSpan(i, Math.Min(16, shown - i));
         string ascii = new(row.ToArray().Select(b => b is >= 0x20 and < 0x7f ? (char)b : '.').ToArray());
         Console.WriteLine($"        {i:x4}  {Convert.ToHexString(row).ToLowerInvariant(),-32}  {ascii}");
     }
+    if (data.Length > shown)
+        Console.WriteLine($"        ... ({data.Length - shown} more bytes truncated)");
 }

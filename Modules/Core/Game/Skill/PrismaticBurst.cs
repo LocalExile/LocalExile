@@ -72,7 +72,7 @@ public static partial class Game
         ushort sequence = NextLockstepSequence(player);
         if (!lockstep) sequence &= 0x7fff;
         int element = PrismaticBurstElementIndex(player.Id, sequence, playerStats, spell.Stats);
-        if (element < 0 || !PayMana(player, child.Id, out uint mana, out uint life)) return;
+        if (element < 0 || !PayMana(player, child.Id, out uint mana, out uint life, 100, triggered: true)) return;
         state.TryUse(now, cooldown);
         player.CooldownSources[child.Effect] = child.Id;
         player.SkillReadyAt[key] = now + state.RemainingSeconds;
@@ -97,7 +97,7 @@ public static partial class Game
                 actionToken: null, cooldownUse: null, melee: false, damageMore: 1, excludeMonster: 0, critical,
                 channelGeneration: null, targetId: 0, repeat: 0, radiusOverride: null, once: null, repeatDelay: 0,
                 radiusMore: 1, sacrifice: null, swingAt: null, triggeredCurrent: Current, discharge: null,
-                strikeIndex: 0, firstContactAt: null, ruthlessMore: 1, priorTargets: null, scaledBlastChaos: 0,
+                strikeIndex: 0, firstContactAt: null, ruthlessUse: RuthlessUse.None, priorTargets: null, scaledBlastChaos: 0,
                 singleStrikeTarget: null, onHit: null, scheduledSession: null, cryExerted: false,
                 prepaidRawExtra: 0, baseChaos: 0, hammer: null, nearbyOnly: true, triggeredSpellSource: source);
         });

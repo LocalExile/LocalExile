@@ -311,6 +311,180 @@ public sealed class SpellTotemExecutionTests
             Assert.Equal(near, VolleyTarget(written));
         });
 
+    [Fact]
+    public async Task Crab_totem_support_scales_hits_ailments_skill_dots_and_decay_once()
+    {
+        CheckCrabTotemFireballHitAndIgnite();
+        await CheckCrabTotemSkillDotsAndDecay();
+    }
+
+    static async Task CheckCrabTotemSkillDotsAndDecay()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"crab-totem-dot-{Guid.NewGuid():N}.db");
+        var previous = Program.GameLogicOrNull;
+        var previousLifetime = Game.CombatLifetime;
+        var lifetime = new ModuleLifetime("Game"); Game.CombatLifetime = lifetime;
+        Saves.Open(path); Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
+        var player = PlayerOf("CrabTotemDot");
+        using var wire = new Wire();
+        player.Connection.Session = new("test", wire.Stream, wire.Ciphers);
+        var session = new Game.ProjectileSession(player);
+        player.ProjectileRuntimeState = session;
+        var clock = new FixedClock();
+        var previousAreaContext = Game.AreaUpdateContext.Value;
+        Game.AreaUpdateContext.Value = new(lifetime, clock);
+        var crabMod = new ItemMod(ModSection.Explicit, Program.Items.Mods.ById("SupportedByCrabTotemSupportUnique__1")!.Hash, []);
+        try
+        {
+            ushort EquipWith(string active, bool crab, string? support = null)
+            {
+                var items = Game.ItemsOf(player);
+                foreach (var old in items.EquipmentSnapshot().Where(e => e.Row == PlayerInventories.Weapon1))
+                    items.Remove(PlayerInventories.Weapon1, old.Item.Id);
+                var sword = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSword1")!);
+                var gems = new[] { active, support }.OfType<string>().Select(n => new ItemSocket(SocketColour.White, Gem(n))).ToList();
+                items.Add(PlayerInventories.Weapon1, 0, 0, sword with
+                {
+                    Sockets = gems,
+                    Links = [(byte)gems.Count],
+                    Mods = crab ? [crabMod] : [],
+                });
+                return Game.GemSkillEffects(player).Single().Id;
+            }
+
+            // Essence Drain direct chaos DoT scales by Crab Totem's -50% damage penalty.
+            ushort drainBase = EquipWith("SkillGemEssenceDrain", crab: false);
+            double edBase = Assert.IsType<MonsterEssenceDrain.Cast>(Game.EssenceDrainCast(player, drainBase, Game.SupportedSkill(player, drainBase).Effect)).DamagePerSecond;
+            ushort drainCrab = EquipWith("SkillGemEssenceDrain", crab: true);
+            double edCrab = Assert.IsType<MonsterEssenceDrain.Cast>(Game.EssenceDrainCast(player, drainCrab, Game.SupportedSkill(player, drainCrab).Effect)).DamagePerSecond;
+            Assert.Equal(edBase * 0.5, edCrab, 6);
+
+            // Flame Wall ground burn and Vortex chilling ground DoT each scale by Crab Totem's -50% penalty.
+            long MeasureGround(Action<Game.SupportedGem, IReadOnlyDictionary<uint, int>> place, string gemId, bool crab)
+            {
+                player.Area.Monsters.Clear();
+                var target = new SpawnedMonster("dot-target", new(110, 100, 0), 0, 0, 1_000_000) { Hostile = true };
+                player.Area.Monsters[910] = target;
+                ushort skill = EquipWith(gemId, crab);
+                var supported = Game.SupportedSkill(player, skill);
+                var caster = Game.TotemCasterStats(Game.CharacterPlayerStats(player));
+                long start = session.Runtime.Now;
+                place(supported, caster);
+                session.AdvanceTo(start + ProjectileRuntime.QuantaPerSecond);
+                long dealt = 1_000_000L - target.Life;
+                session.AdvanceTo(start + 30 * ProjectileRuntime.QuantaPerSecond);
+                return dealt;
+            }
+
+            long fwBase = MeasureGround((s, c) => session.ReleaseFlameWall(700, s.Effect, s.Stats, c, (100, 100), (110, 100), 1), "SkillGemFlameWall", crab: false);
+            long fwCrab = MeasureGround((s, c) => session.ReleaseFlameWall(700, s.Effect, s.Stats, c, (100, 100), (110, 100), 1), "SkillGemFlameWall", crab: true);
+            Assert.True(fwBase > 0);
+            Assert.InRange(fwCrab, fwBase / 2 - 2, fwBase / 2 + 2);
+
+            long vxBase = MeasureGround((s, c) => session.PlaceVortexTotemGround(s.Effect, s.Stats, c, (110, 100), 1), "SkillGemFrostBoltNova", crab: false);
+            long vxCrab = MeasureGround((s, c) => session.PlaceVortexTotemGround(s.Effect, s.Stats, c, (110, 100), 1), "SkillGemFrostBoltNova", crab: true);
+            Assert.True(vxBase > 0);
+            Assert.InRange(vxCrab, vxBase / 2 - 2, vxBase / 2 + 2);
+
+            // Exsanguinate DoT and Decay Support cast by a Crab Totem both apply Crab Totem's -50% penalty.
+            async Task<(long BloodDot, double DecayDps, int SpellTotemPenalty)> CastExsanguinateTotem(bool crab)
+            {
+                foreach (var old in player.Totems.All) old.DiedAt = 0;
+                player.Area.Monsters.Clear();
+                var target = new SpawnedMonster("blood-target", new(110, 100, 0), 0, 0, 1_000_000) { Hostile = true };
+                player.Area.Monsters[920] = target;
+                ushort skill = EquipWith("SkillGemExsanguinate", crab, crab ? "SupportGemDecay" : "SupportGemSpellTotem");
+                if (!crab)
+                {
+                    var items = Game.ItemsOf(player);
+                    var equipped = items.EquipmentSnapshot().Single(e => e.Row == PlayerInventories.Weapon1);
+                    items.Remove(PlayerInventories.Weapon1, equipped.Item.Id);
+                    var sockets = equipped.Item.Item.Sockets.Append(new ItemSocket(SocketColour.White, Gem("SupportGemDecay"))).ToList();
+                    items.Add(PlayerInventories.Weapon1, 0, 0, equipped.Item.Item with { Sockets = sockets, Links = [(byte)sockets.Count] });
+                    skill = Game.GemSkillEffects(player).Single().Id;
+                }
+                var gemInfo = Game.GemSkillEffects(player).Single();
+                var source = Game.SupportedSkill(player, skill);
+                int penalty = source.Stats.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal);
+                double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
+                clock.At = now;
+                var totem = new TotemState.Totem(crab ? 781u : 780u, skill, (100, 100), 100, now + 1000, null)
+                { Effect = source.Effect, SourceGem = gemInfo.Gem, SourceHost = source.Host, SourceItem = source.SourceGem, NextCast = now };
+                player.Totems.Place(totem, 1, now);
+                Game.TickSpellTotemsLocked(player, new List<byte>());
+                Assert.True(totem.NextCast > now);
+                long releaseAt = ProjectileRuntime.Time(totem.NextCast);
+                clock.At = totem.NextCast;
+                session.AdvanceTo(releaseAt + 1);
+                double afterHit = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
+                long lifeAfterHit = target.Life;
+                double decayDps = target.Decay.StrongestDamagePerSecond(afterHit);
+                clock.At = afterHit + 0.5;
+                await Game.TickContagions(player);
+                return (lifeAfterHit - target.Life, decayDps, penalty);
+            }
+
+            var (bloodSpellTotem, decaySpellTotem, spellTotemPct) = await CastExsanguinateTotem(crab: false);
+            var (bloodCrab, decayCrab, _) = await CastExsanguinateTotem(crab: true);
+            double expectedRatio = 0.5 / (1 + spellTotemPct / 100d);
+            Assert.True(decaySpellTotem > 0 && bloodSpellTotem > 0);
+            Assert.Equal(decaySpellTotem * expectedRatio, decayCrab, 6);
+            Assert.InRange(bloodCrab, Math.Floor(bloodSpellTotem * expectedRatio) - 2, Math.Ceiling(bloodSpellTotem * expectedRatio) + 2);
+        }
+        finally
+        {
+            Game.AreaUpdateContext.Value = previousAreaContext;
+            session.Invalidate(); player.Closed = true; lifetime.Stop(_ => { }); Game.CombatLifetime = previousLifetime;
+            PlayerInventories.Forget(player.Character.Name!); Program.SetGameLogic(previous!); TestEnvironment.ReleaseSaves(path);
+        }
+    }
+
+    static void CheckCrabTotemFireballHitAndIgnite()
+    {
+        using var battle = new ArrowRainAndMirageTests.Battle("Fireball");
+        var player = battle.Player;
+        var items = Game.ItemsOf(player);
+        var starter = Assert.Single(items.EquipmentSnapshot());
+        items.Remove(PlayerInventories.Weapon1, starter.Item.Id);
+        var staff = Game.UniquesFor(player).Create("The Crustacean's Call", new Random(289))! with
+        { Sockets = starter.Item.Item.Sockets, Links = starter.Item.Item.Links };
+        var crabMod = Program.Items.Mods.ById("SupportedByCrabTotemSupportUnique__1")!;
+        Assert.Contains(staff.Mods, mod => mod.Hash == crabMod.Hash);
+
+        ProjectileOffense Capture(Item host, bool crab)
+        {
+            var equipped = items.Add(PlayerInventories.Weapon1, 0, 0, host)!;
+            var gem = Assert.Single(Game.GemSkillEffects(player));
+            var supported = Game.SupportedSkill(player, gem.Id);
+            Assert.Equal(crab ? -50 : 0, supported.Stats.GetValueOrDefault(Stat.SupportCrabTotemDamagePlusPctFinal));
+            var totem = new TotemState.Totem(777, gem.Id, (100, 100), 100, 100, null)
+            { Effect = gem.Effect, SourceGem = gem.Gem, SourceHost = supported.Host, SourceItem = supported.SourceGem };
+            var use = Game.CaptureGemProjectile(player, battle.Session, gem.Id, gem, (120, 100), new(0), totem: totem);
+            var shot = Assert.IsType<ProjectileOffense>(use.Payload);
+            Assert.Equal(totem.Id, use.Emitter.Id);
+            items.Remove(PlayerInventories.Weapon1, equipped.Id);
+            return shot;
+        }
+
+        var ordinary = Capture(staff with { Mods = [.. staff.Mods.Where(mod => mod.Hash != crabMod.Hash)] }, false);
+        var crab = Capture(staff, true);
+        var ordinaryFire = ordinary.Hit[DamageType.Fire];
+        var crabFire = crab.Hit[DamageType.Fire];
+        Assert.True(ordinaryFire.Min > 0);
+        Assert.Equal(ordinaryFire.Min / 2, crabFire.Min, 8);
+        Assert.Equal(ordinaryFire.Max / 2, crabFire.Max, 8);
+        Assert.True(ordinary.Ignite.Min > 0);
+        Assert.InRange(crab.Ignite.Min, ordinary.Ignite.Min / 2 - 1d / 60, ordinary.Ignite.Min / 2 + 1d / 60);
+        Assert.InRange(crab.Ignite.Max, ordinary.Ignite.Max / 2 - 1d / 60, ordinary.Ignite.Max / 2 + 1d / 60);
+    }
+
+    sealed class FixedClock : IPlayerUpdateSchedule
+    {
+        public double At;
+        public double Now(Player player) => At;
+        public Task Wait(int milliseconds, CancellationToken stopping) => Task.CompletedTask;
+    }
+
     internal sealed class Wire : IDisposable
     {
         readonly TcpListener listener = new(IPAddress.Loopback, 0);

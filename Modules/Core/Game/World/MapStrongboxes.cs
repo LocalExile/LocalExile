@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GameServer.Core;
@@ -113,6 +114,7 @@ public static partial class MapStrongboxes
     public static (int Count, string Roll) Count(Player player, int level)
     {
         int extra = AreaMods(player).Get(CountStat);
+        if (!AllowsRandomLeagueEncounters(player)) return (extra, "random league encounters disabled");
         if (AmbushRow < 0) return (extra, "no Ambush row in CoreLeagues");
         AreaInfo area;
         try
@@ -303,7 +305,8 @@ public static partial class MapStrongboxes
 
     public static async Task Enter(Player player)
     {
-        if (player.Instance is null || InTown(player) || player.Layout.Walkable is null) return;
+        if (player.Instance is null || IsNonCombatHub(player) || player.Layout.Walkable is null
+            || (!AllowsRandomLeagueEncounters(player) && AreaMods(player).Get(CountStat) <= 0)) return;
         var area = Areas.GetOrCreateValue(player.Instance);
         await area.Gate.WaitAsync();
         try
@@ -318,6 +321,13 @@ public static partial class MapStrongboxes
                     Keep(player, area);
                 }
             }
+            if (player.Layout.Id == "MapWorldsVaalPyramidUnique"
+                && !area.Boxes.Any(b => b.Unique == StrongboxCatalog.AtziriVessel)
+                && PlanAtziriVessel(player, area.Boxes.Count) is { } vessel)
+            {
+                area.Boxes.Add(vessel);
+                Keep(player, area);
+            }
             foreach (var box in area.Boxes) await Present(player, box);
         }
         finally { area.Gate.Release(); }
@@ -326,6 +336,8 @@ public static partial class MapStrongboxes
     static List<Box> Plan(Player player)
     {
         var boxes = new List<Box>();
+        if (PlanAtziriVessel(player, boxes.Count) is { } vessel) boxes.Add(vessel);
+        int firstRandom = boxes.Count;
         int level = AreaLevel(player);
         var (count, roll) = Count(player, level);
         if (count <= 0)
@@ -342,7 +354,7 @@ public static partial class MapStrongboxes
         foreach (var (x, y) in Positions(player.Layout, player.Seed, count))
         {
             // map_area_contains_unique_strongbox: the area's first box is unique.
-            bool forced = boxes.Count == 0 && mods.Get(Stat.MapAreaContainsUniqueStrongbox) != 0;
+            bool forced = boxes.Count == firstRandom && mods.Get(Stat.MapAreaContainsUniqueStrongbox) != 0;
             if ((forced || random.NextDouble() * 100 < unique) && StrongboxCatalog.RollUnique(level, random) is { } special)
             {
                 boxes.Add(new(player.Instance.World.TakeObjectId(), boxes.Count, x, y, special.Type.Id)
@@ -367,6 +379,23 @@ public static partial class MapStrongboxes
         return boxes;
     }
 
+    static Box? PlanAtziriVessel(Player player, int index)
+    {
+        if (player.Layout.Id != "MapWorldsVaalPyramidUnique" || player.Layout.Level is not { } level
+            || StrongboxCatalog.FindUnique(StrongboxCatalog.AtziriVessel) is not { } vessel
+            || StrongboxCatalog.All.FirstOrDefault(type => type.Row == vessel.ChestRow) is not { } type) return null;
+
+        foreach (var room in level.Records.SelectMany(record => record.Rooms))
+            foreach (var point in room.Room.Points)
+                if (point.Name.Equals(vessel.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    var (x, y, _) = AreaObjects.Place(room, point.X, point.Y, point.Angle);
+                    return new(player.Instance.World.TakeObjectId(), index, x, y, type.Id)
+                        { Unique = vessel.Id, Rarity = 3 };
+                }
+        return null;
+    }
+
     static readonly string[] RarityNames = ["Normal", "Magic", "Rare", "Unique"];
 
     /// <summary>The box for the log: its rarity, type and mods.</summary>
@@ -387,7 +416,13 @@ public static partial class MapStrongboxes
         var area = Areas.GetOrCreateValue(player.Instance);
         if (!area.Shown.TryGetValue(box.Id, out var was) || !ReferenceEquals(was, box))
         {
-            if (was is not null) await SendWorldRemoval(player, box.Id, null);
+            if (was is not null)
+            {
+                int miIdx = type.Components.ToList().IndexOf("MinimapIcon");
+                if (miIdx >= 0)
+                    await SendWorldRecord(player, box.Id, InstanceEntities.HideMinimapIcon(box.Id, (byte)miIdx), null);
+                await SendWorldRemoval(player, box.Id, null);
+            }
             // Chest bit 1 is the box's activated flag: the client plays a trap mod's warning sound (chest_play_warning_sound)
             // and drops the nameplate. Set only once the box is open — a closed box created with it showed no label at all
             // (live 2026-11-22).
@@ -585,7 +620,28 @@ public static partial class MapStrongboxes
     /// (and, when its mods delay the drop, not before its daemons are gone).</summary>
     static async Task Open(Player player, Area area, Box box)
     {
-        bool first = area.Boxes!.All(b => b.Phase == 0 && b.Cycle == 0);
+        if (box.Unique == StrongboxCatalog.AtziriVessel)
+        {
+            var vessel = box with { Phase = 2 };
+            var items = PlaceRewards(player, vessel).ToArray();
+            area.Boxes![box.Index] = vessel;
+            Keep(player, area);
+            await GameEvents.RunContainerOpened(player, StrongboxCatalog.AtziriVessel);
+            if (Survivor(player) is { } viewer)
+            {
+                try
+                {
+                    await OpenPresentation(viewer, vessel);
+                    foreach (var item in items) await PresentReward(viewer, vessel, item);
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException)
+                {
+                    Console.WriteLine($"[map-content] Atziri's Vessel 0x{vessel.Id:x}: presentation ended: {ex.Message}");
+                }
+            }
+            return;
+        }
+        bool first = area.Boxes!.All(b => b.Unique == StrongboxCatalog.AtziriVessel || b.Phase == 0 && b.Cycle == 0);
         var now = DateTime.UtcNow;
         var waves = StrongboxCatalog.Find(box.Type) is { } type
             ? SummonWaves(player, type, box, now, new Random(unchecked((int)player.Seed ^ box.Index * 7349 ^ box.Cycle * 13)))
@@ -835,7 +891,8 @@ public static partial class MapStrongboxes
     public static async Task Tick(Player player)
     {
         if (!Areas.TryGetValue(player.Instance, out var area) || area.Boxes is not { } boxes || player.Closed || player.LeavingArea) return;
-        if (area.Zones.Count > 0 || ZoneShare.TryGetValue(player, out var share) && share.Dps > 0) TickZones(player, area);
+        if (area.Zones.Count > 0 || ZoneShare.TryGetValue(player, out var share) && share.Dps > 0
+            || Game.HasGroundContact(player, Game.GroundContactSource.Strongbox)) TickZones(player, area);
         if (!boxes.Any(b => b.Phase == 1)) return;
         await area.Gate.WaitAsync();
         try
@@ -881,8 +938,16 @@ public static partial class MapStrongboxes
     /// <summary>The box's items (<see cref="StrongboxLoot"/>) on the ground around it.</summary>
     static async Task Rewards(Player player, Box box)
     {
+        foreach (var item in PlaceRewards(player, box)) await PresentReward(player, box, item);
+    }
+
+    static Task PresentReward(Player player, Box box, (uint Id, WorldItemObject Ground, string Name) item) =>
+        SendGroundItem(player, item.Id, item.Ground, $"strongbox 0x{box.Id:x} drops {item.Name}", justDropped: true);
+
+    static IEnumerable<(uint Id, WorldItemObject Ground, string Name)> PlaceRewards(Player player, Box box)
+    {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)
-            || StrongboxCatalog.Find(box.Type) is not { } type) return;
+            || StrongboxCatalog.Find(box.Type) is not { } type) yield break;
         var catalog = ItemsFor(player).Mods;
         var mods = box.Explicits;
         var contents = StrongboxLoot.Roll(player, type,
@@ -890,7 +955,7 @@ public static partial class MapStrongboxes
             AreaLevel(player), AreaMods(player), AreaRng(player), box.Corrupted);
         // The party bonus, as on a kill (Game.PartyCurrency, the client's own constants); poewiki (Strongbox): Diviner's
         // and Cartographer's Strongboxes "do not drop extra items for additional party members".
-        if (type.Kind is not (StrongboxCatalog.Contents.Card or StrongboxCatalog.Contents.Map))
+        if (type.Kind is not (StrongboxCatalog.Contents.Card or StrongboxCatalog.Contents.Map) && box.Unique != StrongboxCatalog.AtziriVessel)
             contents.AddRange(PartyCurrency(player, contents, AreaRng(player)));
         var items = ItemDrops.Stacked(contents);
         foreach (var drop in items)
@@ -900,7 +965,7 @@ public static partial class MapStrongboxes
             var at = player.Layout.Near((box.X + (int)Math.Round(Math.Cos(turn) * reach), box.Y + (int)Math.Round(Math.Sin(turn) * reach)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"strongbox 0x{box.Id:x} drops {drop.Type.Name}", justDropped: true);
+            yield return (id, ground, drop.Type.Name);
         }
         Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {Label(player, box)} ({type.Kind}, {type.Items} base items) dropped {items.Count} item(s)");
     }

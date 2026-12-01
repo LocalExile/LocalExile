@@ -50,7 +50,11 @@ public static partial class Game
         var player = session.Player;
         var from = ProjectileSession.Vector(m.Walk.Position(now));
         var aim = ProjectileSession.Vector(targetMonster.Walk.Position(now));
-        double speed = ProjectileSpeed.CellsPerSecond(projectile.Speed, _ => 0, _ => 0,
+        var skill = player.Beasts.Active is { } beast && beast.Id == id && ReferenceEquals(beast.Monster, m)
+            ? beast.SkillStats : null;
+        int Skill(uint stat) => skill?.GetValueOrDefault(stat) ?? 0;
+        double speed = ProjectileSpeed.CellsPerSecond(projectile.Speed,
+            Skill, Skill,
             Environment.GetEnvironmentVariable("Game_PROJECTILE_SPEED"));
         double distance = Math.Max(1, (aim - from).Length);
         var toward = (aim - from).Unit;
@@ -59,6 +63,8 @@ public static partial class Game
             : OrdinaryRangedAttack.ReleaseAheadCells;
         ahead = Math.Min(ahead, distance / 2);
         var origin = from + toward * ahead;
+        int pierce = Math.Max(0, Math.Max(Skill(Stat.ProjectileBaseNumberOfTargetsToPierce),
+            Skill(Stat.ProjectileNumberOfTargetsToPierce)));
         var profile = new ProjectileProfile(projectile.Metadata)
         {
             Speed = speed,
@@ -66,7 +72,14 @@ public static partial class Game
             ContactCells = Math.Max(1, (int)Math.Ceiling(projectile.CollisionRadius)),
             Count = Math.Max(1, projectile.Count),
             SpreadRadians = projectile.SpreadRadians,
-            Range = distance * 1.5 + 5,
+            Pierce = pierce,
+            Range = projectile.Lobbed ? distance : pierce > 0
+                ? Math.Max(distance * 1.5 + 5, SystemSettings.Default.ProjectileMaximumRangeCells) : distance * 1.5 + 5,
+            Lobbed = projectile.Lobbed,
+            DirectDamage = !projectile.Lobbed,
+            EndArea = projectile.Lobbed ? new("allied mortar", projectile.AreaRadius > 0 ? projectile.AreaRadius : 10) : null,
+            EndAreaReasons = projectile.Lobbed ? new HashSet<ProjectileEndReason>
+                { ProjectileEndReason.Landing, ProjectileEndReason.Terrain } : null,
         };
         var owner = session.ActorKey(id, m);
         double flightCells = (aim - origin).Length;
@@ -101,8 +114,10 @@ public static partial class Game
             || active.Id != shot.MinionId || !ReferenceEquals(active.Monster, shot.Monster))
             return ProjectileHitResult.Miss;
         var landed = MinionHitTargetLocked(player, shot.MinionId, shot.Monster, contact.Target.Id, target, now,
-            contact.Projectile.RandomSource, checkReach: false, shot.Attack, shot.Accuracy);
+            contact.Projectile.RandomSource, checkReach: false, shot.Attack, shot.Accuracy,
+            ProjectileSession.FlameWallAddedFire(contact.Projectile));
         if (landed is not { } accepted) return ProjectileHitResult.Miss;
+        ProjectileSession.ApplyFlameWallBurn(contact, target, player.Area);
         var hit = accepted.Hit;
         if (hit.StageStarts)
         {
@@ -113,7 +128,7 @@ public static partial class Game
         int fromX = (int)Math.Round(contact.Position.X), fromY = (int)Math.Round(contact.Position.Y);
         // Immediate kind 3 reaches the attacker's native result consumer; 0xffff never supplies a consuming action.
         player.Minions.OutputQueue.Add(new(MinionActionHit(shot.MinionId, contact.Target.Id, accepted.HitCode,
-                HitAngle(to.X - fromX, to.Y - fromY)),
+                HitAngle(to.X - fromX, to.Y - fromY), accepted.Critical, accepted.KnockedBack ? target : null),
             $"0x01af minion 0x{shot.MinionId:x} projectile hit on monster 0x{contact.Target.Id:x}",
             contact.Target.Id, target, WorldId: shot.MinionId));
         var skill = player.Beasts.Active is { } source && ReferenceEquals(source.Monster, shot.Monster)

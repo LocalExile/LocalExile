@@ -19,12 +19,17 @@ public static class RageStats
         GainOnHit: get(Stat.GainXRageOnHit), GainOnAttackHit: get(Stat.GainXRageOnAttackHit),
         GainOnMeleeHit: get(Stat.GainXRageOnMeleeHit), GainOnAttackCritical: get(Stat.GainXRageOnAttackCrit),
         GainOnMeleeCritical: get(Stat.GainXRageOnMeleeCrit), GainWhenHit: get(Stat.GainXRageWhenHit),
-        LossRatePercent: get(Stat.RageDecaySpeedPlusPct), RegenerationPerMinute: get(Stat.BaseRageRegenerationPerMinute));
-
-    public static RageState.Inputs Inputs(Player player, Func<uint, int> get) => Inputs(get) with
+        LossRatePercent: get(Stat.RageDecaySpeedPlusPct), RegenerationPerMinute: get(Stat.BaseRageRegenerationPerMinute))
     {
-        NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get),
+        AdditionalLossPerMinute = get(Stat.ShouldNotLoseRage) == 0 ? Math.Max(0, get(Stat.AdditionalRageLossPerMinute)) : 0,
+        ActiveDrainFractionPerUnitPerSecond = Math.Max(0, get(Stat.LifeLossPctPerMinutePerRageWhileNotLosingRage)) / 6000d,
     };
+
+    public static RageState.Inputs Inputs(Player player, Func<uint, int> get)
+    {
+        Game.ConfigureWildSavagery(player, get);
+        return Inputs(get) with { NonDelayingRegenerationPerMinute = ManaRegenerationPerMinute(player, get) };
+    }
 
     internal static double ManaRegenerationPerMinute(Player player, Func<uint, int> get)
     {

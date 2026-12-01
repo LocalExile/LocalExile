@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using GameServer.Core;
 using GameServer.Core.World;
 
 public static partial class Game
@@ -9,12 +11,22 @@ public static partial class Game
     const string SerpentWarrior = "Metadata/Monsters/LeagueAzmeri/SpecialCorpses/Basalisk";
     const int SerpentSword = 417, SerpentShroud = 6863;
     const int NavalCannonFire = 10349, NavalCannonImpact = 7603;
+    const int SecretPoliceDaggersCast = 8003,
+        SecretPoliceDagger1 = 6525, SecretPoliceDagger2 = 6526, SecretPoliceDagger3 = 6527;
+    const int EyrieArcherTrickshot = 8124, EyrieArcherScatter = 1858,
+        EyrieArcherSpawnCrystal = 9855, EyrieArcherCrystalImpact = 7063;
+    const int DemonHarpyScreechCast = 8243, DemonHarpyScreechImpact = 7329,
+        RhexScreechCast = 8157, RhexScreechImpact = 7102;
     const int CannibalPartnerRadius = 60;
+
+    static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int VarietyRow, int Effect), bool>> SpectrePlayableCache = new();
 
     static bool SpectreShoulderMortar(int effect) => effect is 9992 or 9994;
 
     static bool SpectreUtilityAction(int effect) => effect is NavalCannonFire or SpectreFireOffering or SpectreChaosOffering
-        or AstralMineCast or PustuleCast or AstralProjectileCast;
+        or AstralMineCast or PustuleCast or AstralProjectileCast or DruidicFlaskCast
+        or DemonHarpyScreechCast or RhexScreechCast
+        or SecretPoliceDaggersCast or EyrieArcherTrickshot;
 
     static bool SpectreVarietyStartsWith(GolemState.Golem fighter, string family) =>
         fighter.Monster.Variety?.Id.StartsWith(family, StringComparison.Ordinal) == true;
@@ -34,7 +46,7 @@ public static partial class Game
             && Dist(other.Monster.Walk.Position(now), at) <= CannibalPartnerRadius);
     }
 
-    static bool SpectreActionAllowed(GolemState.Golem fighter, GolemState.Ability ability, bool defensive,
+    internal static bool SpectreActionAllowed(GolemState.Golem fighter, GolemState.Ability ability, bool defensive,
         bool pairedCannibal, double distance)
     {
         if (ability.Effect is CannibalIceCrash or CannibalIceNova && SpectreVarietyStartsWith(fighter, FrozenCannibal)) return false;
@@ -43,10 +55,69 @@ public static partial class Game
         if (SpectreVarietyStartsWith(fighter, SerpentWarrior))
             return defensive ? SpectreShoulderMortar(ability.Effect)
                 && distance >= GolemStat(ability.Stats, Stat.ProjectileMinimumRange) : ability.Effect == SerpentSword;
-        return ability.Effect is not (SerpentShroud or NavalCannonImpact or AstralProjectileImpact or AstralMineImpact or PustuleImpact);
+        if (SpectreVarietyStartsWith(fighter, "Metadata/Monsters/LeagueBetrayal/BetrayalSecretPolice2"))
+            return ability.Effect == SecretPoliceDaggersCast;
+        if (ability.Effect is SerpentShroud or NavalCannonImpact
+            or AstralProjectileImpact or AstralMineImpact or PustuleImpact or DruidicFlaskImpact
+            or DemonHarpyScreechImpact or RhexScreechImpact
+            or SecretPoliceDagger1 or SecretPoliceDagger2 or SecretPoliceDagger3
+            or EyrieArcherSpawnCrystal or EyrieArcherCrystalImpact)
+            return false;
+        if (SpectreUtilityAction(ability.Effect)) return true;
+        if (!HasPositiveDamage(ability.Attack.Damage)) return false;
+        return Program.Skills is not { } catalog || IsSpectreEffectPlayable(catalog, fighter.Monster.Variety, ability.Effect);
     }
 
-    static bool ReleaseSpectreRoleLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
+    static bool HasPositiveDamage(DamagePacket packet)
+    {
+        var order = DamageTypes.ConversionOrder;
+        for (int i = 0; i < order.Length; i++)
+            if (packet[order[i]].Max > 0) return true;
+        return false;
+    }
+
+    static bool IsSpectreEffectPlayable(SkillCatalog catalog, MonsterCatalog.Variety? variety, int effect)
+    {
+        if (effect < 0) return false;
+        if (!SpectrePlayableCache.TryGetValue(catalog, out var map))
+            map = SpectrePlayableCache.GetValue(catalog, static _ => new ConcurrentDictionary<(int, int), bool>());
+        var key = (variety?.Row ?? -1, effect);
+        if (map.TryGetValue(key, out bool allowed)) return allowed;
+        allowed = ComputeSpectreEffectPlayable(catalog, variety, effect);
+        map.TryAdd(key, allowed);
+        return allowed;
+    }
+
+    static bool ComputeSpectreEffectPlayable(SkillCatalog catalog, MonsterCatalog.Variety? variety, int effect)
+    {
+        if (catalog.CastsOnDeath(effect) || BossKits.IsDamageTakenTrigger(catalog, effect)
+            || BossKits.IsUnsafeGenericTarget(effect)
+            || (catalog.IsAura(effect) && !catalog.IsAttack(effect))
+            || (variety is not null && BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
+            || catalog.HasType(effect, "Triggered") || catalog.HasType(effect, "RemoteMined"))
+            return false;
+        foreach (var stat in catalog.EffectStats(effect, 1))
+            if (stat.Item1 == Stat.SkillUnusable && stat.Item2 != 0)
+                return false;
+        string? id = catalog.EffectId(effect);
+        if (string.IsNullOrEmpty(id)
+            || id is "DoLiterallyNothing" or "SuicideExplosion"
+            || id.Contains("WalkEmerge", StringComparison.Ordinal)
+            || id.Contains("ChangeToStance", StringComparison.Ordinal))
+            return false;
+        string? actionType = SkillCatalog.ActionTypeId(effect);
+        if (actionType is "DoNothing" or "WalkEmerge" or "Taunt" or "IzaroTaunt" or "Wait"
+            or "Flee" or "Hide" or "MonsterDodge" or "RootSpiderBurrow" or "RootSpiderEmerge"
+            or "ChangeToStance" or "ChangeToStance1" or "ChangeToStance2")
+            return false;
+        if (SkillCatalog.EffectAnimationName(effect) is null
+            && actionType is "GeometryAttack" or "GeometrySpell" or "GeometryTrigger"
+                or "TriggerBeam" or "MultiTriggerBeam" or "ExecuteGEAL")
+            return false;
+        return true;
+    }
+
+    internal static bool ReleaseSpectreRoleLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
     {
         if (SpectreVarietyStartsWith(fighter, SerpentWarrior) && (action.Ability.Effect == SerpentSword || SpectreShoulderMortar(action.Ability.Effect)))
         {
@@ -68,16 +139,69 @@ public static partial class Game
             GrantTurtleBoonLocked(player, fighter, action.Ability, now);
             return true;
         }
-        if (action.Ability.Effect != NavalCannonFire) return false;
-        var catalog = SkillsFor(player);
-        if (fighter.Abilities.FirstOrDefault(a => a.Effect == NavalCannonImpact) is { } impact
-            && catalog.Projectile("Metadata/Projectiles/GhostCannonball") is { } projectile)
+        if (action.Ability.Effect == SecretPoliceDaggersCast)
         {
-            var payload = new SkillCatalog.MonsterProjectileInfo(projectile.Id, projectile.Speed, true,
-                catalog.ProjectileContactCells(projectile.Id) ?? 2);
-            GolemLaunch(player, fighter, impact with { Projectile = payload }, action.Aim, now);
+            ReleaseSecretPoliceDaggersLocked(player, fighter, action, now);
+            return true;
         }
+        if (action.Ability.Effect == EyrieArcherTrickshot)
+        {
+            ReleaseEyrieTrickshotLocked(player, fighter, action, now);
+            return true;
+        }
+        if (action.Ability.Effect is DemonHarpyScreechCast or RhexScreechCast)
+        {
+            int impactEffect = action.Ability.Effect == DemonHarpyScreechCast ? DemonHarpyScreechImpact : RhexScreechImpact;
+            if (fighter.Abilities.FirstOrDefault(a => a.Effect == impactEffect) is { } screech)
+            {
+                double radius = Math.Max(screech.Radius, 28);
+                var at = fighter.Monster.Walk.Position(now);
+                foreach (var (enemyId, enemy) in player.Area.MonstersNear(at, radius + 8).ToArray())
+                    if (enemy is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
+                        && Dist(enemy.Walk.Position(now), at) <= radius + LivingCollision.Size(enemy))
+                        GolemHitLocked(player, fighter, screech, enemyId, enemy, now);
+            }
+            return true;
+        }
+        if (action.Ability.Effect != NavalCannonFire) return false;
+        if (fighter.Abilities.FirstOrDefault(a => a.Effect == NavalCannonImpact) is { } impact
+            && NamedProjectile(SkillsFor(player), "Metadata/Projectiles/GhostCannonball", lobbed: true) is { } payload)
+            GolemLaunch(player, fighter, impact with { Projectile = payload }, action.Aim, now);
         return true;
+    }
+
+    static void ReleaseSecretPoliceDaggersLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
+    {
+        if (NamedProjectile(SkillsFor(player), "Metadata/Projectiles/BetrayalSecretPoliceDagger") is not { } payload) return;
+        var origin = fighter.Monster.Walk.Position(now);
+        double dx = action.Aim.X - origin.X, dy = action.Aim.Y - origin.Y;
+        double baseAngle = dx == 0 && dy == 0 ? 0 : Math.Atan2(dy, dx);
+        double reach = Math.Max(40, Math.Sqrt(dx * dx + dy * dy));
+        foreach (int effect in (ReadOnlySpan<int>)[SecretPoliceDagger1, SecretPoliceDagger2, SecretPoliceDagger3])
+        {
+            if (fighter.Abilities.FirstOrDefault(a => a.Effect == effect) is not { } wave) continue;
+            double angle = baseAngle + GolemStat(wave.Stats, Stat.LunarisGlaiveAngle) * (Math.PI / 180.0);
+            var aim = (origin.X + (int)Math.Round(Math.Cos(angle) * reach),
+                origin.Y + (int)Math.Round(Math.Sin(angle) * reach));
+            GolemLaunch(player, fighter, wave with { Projectile = payload }, aim, now);
+        }
+    }
+
+    static void ReleaseEyrieTrickshotLocked(Player player, GolemState.Golem fighter, GolemState.Action action, double now)
+    {
+        var catalog = SkillsFor(player);
+        if (NamedProjectile(catalog, "Metadata/Projectiles/AtlasEyrieArcherSnipeTrickshot") is { } trickshot)
+        {
+            var impact = fighter.Abilities.FirstOrDefault(a => a.Effect == EyrieArcherCrystalImpact) ?? action.Ability;
+            GolemLaunch(player, fighter, impact with { Projectile = trickshot }, action.Aim, now);
+        }
+        if (fighter.Abilities.FirstOrDefault(a => a.Effect == EyrieArcherScatter) is { } scatter
+            && NamedProjectile(catalog, "Metadata/Projectiles/AtlasEyrieArcherShatterProjectile") is { } shatter)
+        {
+            GolemLaunch(player, fighter,
+                scatter with { Projectile = shatter with { Count = 4, SpreadRadians = Math.PI * 2 / 3 } },
+                action.Aim, now);
+        }
     }
 
     static void SpectreRoleOnHitLocked(Player player, GolemState.Golem fighter, GolemState.Ability hit, uint id,

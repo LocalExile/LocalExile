@@ -78,6 +78,7 @@ public sealed class SecondarySkillExecutionTests
         uint Detonate(string name, bool mine, params string[] supports)
         {
             // Each comparison starts on fresh ground. Fire Trap adds damage against a burning target.
+            foreach (var ground in f.Player.Placed.Grounds) ground.Cancelled = true;
             f.Player.Placed.Grounds.Clear();
             ushort source = Equip(f, [name, .. supports]);
             var gem = Game.SupportedSkill(f.Player, source);
@@ -96,6 +97,38 @@ public sealed class SecondarySkillExecutionTests
             alive: true, new Random(1));
         Assert.Equal(2, charges.Effective(ChargeType.Power));
         player.Pools = Game.PoolsFor(player, 100);
+    }
+
+    [Fact]
+    public void Conduit_placements_use_shock_for_selection_damage_and_consumption()
+    {
+        using var f = new MinionUtilityTests.Fixture();
+        using var noCrit = OverrideStat(f.Player, Stat.GlobalCannotCrit, 1);
+        ushort source = Equip(f, "Lightning Conduit", "Trap Support");
+        var gem = Game.SupportedSkill(f.Player, source);
+        var placed = new PlacedSkills.Placed(777, source, gem.Effect, (100, 100), false, 0, 10,
+            DamagePacket.Of(DamageType.Lightning, 100, 100), gem.Stats, 0, 0, false, 0);
+
+        uint AddTarget(uint id, int x, int shock)
+        {
+            var m = new SpawnedMonster("victim", new(x, 100, 0), 0, 0, 1000) { Hostile = true };
+            if (shock > 0)
+                m.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Shock, 10, 0, _ => 0, _ => 0, stated: shock);
+            f.Player.Area.Monsters[id] = m;
+            return id;
+        }
+
+        uint unshocked = AddTarget(900, 105, 0);
+        uint shocked = AddTarget(901, 107, 20);
+        uint distant = AddTarget(902, 180, 40);
+        PlacedHit(f, placed);
+        int morePerFive = gem.Stats.GetValueOrDefault(Stat.EnergyReleaseDamagePlusPctFinalPer5PctIncreasedDamageTakenFromShockOnTarget);
+        Assert.True(morePerFive > 0);
+        Assert.Equal(1000u, f.Player.Area.Monsters[unshocked].Life);
+        Assert.Equal((uint)Math.Round(1000 - (100 + 4 * morePerFive) * 1.2), f.Player.Area.Monsters[shocked].Life);
+        Assert.Equal(0, f.Player.Area.Monsters[shocked].Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, 1));
+        Assert.Equal(1000u, f.Player.Area.Monsters[distant].Life);
+        Assert.Equal(40, f.Player.Area.Monsters[distant].Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, 1));
     }
 
     sealed class FixedCriticalRoll : Random

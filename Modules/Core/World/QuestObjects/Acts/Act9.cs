@@ -42,6 +42,10 @@ static class Act9Objects
         MembraneAnimated = "Metadata/QuestObjects/Act9/BeastMembraneAnimated", MembraneBlocker = "Metadata/QuestObjects/Act9/BeastMembraneBlocker",
         SinQuarry = "Metadata/NPC/Act9/SinQuarry", SinCore = "Metadata/NPC/Act9/SinCore", Lilly = "Metadata/NPC/Act9/Lilly",
         SinGarukhan = "Metadata/NPC/Act9/SinGarukhan", SinShakari = "Metadata/NPC/Act9/SinShakari";
+    // sincore.ot (object_types 7960, read=7): wire StateMachine shared states open_portals (0, NPCTalk 1388) and
+    // dark_ember (1, NPCTalk 1386). sinquarry.ot (object_types 7962, read=6): open_animation is client-only
+    // define_state driven by beastmembranetransition.ot on_transition.
+    public const int SinQuarryOpenTalkRow = 1376, SinCoreDarkEmberTalkRow = 1386, SinCoreOpenPortalsTalkRow = 1388;
 }
 
 /// <summary>

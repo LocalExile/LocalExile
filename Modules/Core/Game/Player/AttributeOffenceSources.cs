@@ -17,6 +17,7 @@ public static class AttributeOffenceSources
         (Stat.DamagePlusPctPer100Intelligence, Stat.DamagePlusPct, 2, 100),
         (Stat.ElementalDamagePlusPctPer10Dexterity, Stat.ElementalDamagePlusPct, 1, 10),
         (Stat.FireDamagePlusPctPer20Strength, Stat.FireDamagePlusPct, 0, 20),
+        (Stat.LightningDamagePlusPctPer10Intelligence, Stat.LightningDamagePlusPct, 2, 10),
         (Stat.SpellDamagePlusPctPer10Strength, Stat.SpellDamagePlusPct, 0, 10),
         (Stat.SpellDamagePlusPctPer10Int, Stat.SpellDamagePlusPct, 2, 10),
         (Stat.SpellDamagePlusPctPer16Strength, Stat.SpellDamagePlusPct, 0, 16),
@@ -25,6 +26,7 @@ public static class AttributeOffenceSources
         (Stat.XAccuracyPer2Intelligence, Stat.AccuracyRating, 2, 2),
         (Stat.BleedDurationPer12IntelligencePlusPct, Stat.BleedDurationPlusPct, 2, 12),
         (Stat.PhysicalDamageOverTimePer10DexterityPlusPct, Stat.PhysicalDamageOverTimePlusPct, 1, 10),
+        (Stat.ProjectileDamagePlusPctPer16Dexterity, Stat.ProjectileDamagePlusPct, 1, 16),
     ];
 
     // Apply once to a fresh qualified source sum, before pools, skill snapshots and panels consume it.

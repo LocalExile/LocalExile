@@ -11,6 +11,8 @@ public sealed class RageState
         int LossRatePercent = 0, int RegenerationPerMinute = 0)
     {
         public double NonDelayingRegenerationPerMinute { get; init; }
+        public double ActiveDrainFractionPerUnitPerSecond { get; init; }
+        public int AdditionalLossPerMinute { get; init; }
 
         public int Maximum
         {
@@ -46,17 +48,25 @@ public sealed class RageState
         double RegenProgress = 0)
     {
         public double NonDelayingRegenProgress { get; init; }
+        public double PendingActiveDrain { get; init; }
+        public double ActiveDrainCarry { get; init; }
+        public double AdditionalLossProgress { get; init; }
     }
 
     int current;
     double? advancedAt, activityAt, hitGainAt;
-    double lossProgress;
+    double lossProgress, additionalLossProgress;
     double regenProgress;
     double nonDelayingRegenProgress;
+    double pendingActiveDrain, activeDrainCarry;
+    public bool HasActiveDrain => pendingActiveDrain > 0 || previous.ActiveDrainFractionPerUnitPerSecond > 0;
     Inputs previous;
 
     /// <summary>A gain, payment, enemy hit or clear changed the bar or when it next changes (the stat steps that read it run again).</summary>
     public Action? Changed;
+
+    /// <summary>When assigned, reaching the cap through a gain spends the bar and reports the amount and game time.</summary>
+    public Action<int, double>? SpentAtMaximum;
 
     /// <summary>When the bar next changes by itself (a point lost or regenerated), as of the last advance; null when it
     /// holds.</summary>
@@ -66,6 +76,11 @@ public sealed class RageState
         double? next = null;
         if (!previous.NoInherentLoss && current > 0 && previous.LossPerSecond > 0)
             next = LossStarts(last) + Math.Max(0, 1 - lossProgress) / previous.LossPerSecond;
+        if (current > 0 && previous.AdditionalLossPerMinute > 0)
+        {
+            double loss = last + Math.Max(0, 1 - additionalLossProgress) * 60 / previous.AdditionalLossPerMinute;
+            next = next is double n ? Math.Min(n, loss) : loss;
+        }
         if (previous.RegenerationPerMinute > 0 && !previous.CannotGain && current < previous.Maximum)
         {
             double regen = last + Math.Max(0, 1 - regenProgress) * 60 / previous.RegenerationPerMinute;
@@ -80,6 +95,16 @@ public sealed class RageState
     }
 
     double LossStarts(double last) => activityAt is double active ? Math.Max(last, active + previous.LossDelaySeconds) : last;
+
+    public uint TakeActiveDrain(double now, Inputs inputs, uint maximumPool)
+    {
+        Advance(now, inputs);
+        double total = pendingActiveDrain * maximumPool + activeDrainCarry;
+        double whole = Math.Floor(total);
+        pendingActiveDrain = 0;
+        activeDrainCarry = total - whole;
+        return (uint)Math.Min(maximumPool, whole);
+    }
 
     public Value Read(double now, Inputs inputs)
     {
@@ -99,6 +124,7 @@ public sealed class RageState
         if (added <= 0) return false;
         current += added;
         Activity(now);
+        SpendAtMaximum(now, inputs);
         Changed?.Invoke();
         return true;
     }
@@ -164,12 +190,28 @@ public sealed class RageState
 
     void Activity(double now) { activityAt = now; lossProgress = 0; }
 
+    bool SpendAtMaximum(double now, Inputs inputs)
+    {
+        if (current <= 0 || current != inputs.Maximum || SpentAtMaximum is not { } onSpent) return false;
+        int spent = current;
+        current = 0;
+        onSpent(spent, now);
+        return true;
+    }
+
     double Advance(double now, Inputs inputs)
     {
         if (!double.IsFinite(now)) throw new ArgumentOutOfRangeException(nameof(now));
+        bool regenerated = false;
         if (advancedAt is double last)
         {
             now = Math.Max(last, now);
+            if (previous.ActiveDrainFractionPerUnitPerSecond > 0 && current > 0)
+            {
+                double ends = previous.NoInherentLoss || previous.LossPerSecond <= 0
+                    ? now : Math.Min(now, LossStarts(last));
+                pendingActiveDrain += (ends - last) * current * previous.ActiveDrainFractionPerUnitPerSecond;
+            }
             if (!previous.NoInherentLoss && current > 0)
             {
                 double from = LossStarts(last);
@@ -181,6 +223,14 @@ public sealed class RageState
                     lossProgress = current > 0 ? units - lost : 0;
                 }
             }
+            if (current > 0 && previous.AdditionalLossPerMinute > 0)
+            {
+                double units = additionalLossProgress + (now - last) * previous.AdditionalLossPerMinute / 60d;
+                int lost = (int)Math.Min(current, Math.Floor(units + 1e-9));
+                current -= lost;
+                additionalLossProgress = units - lost;
+            }
+            if (current == 0 || inputs.AdditionalLossPerMinute <= 0) additionalLossProgress = 0;
             // Rage regeneration per minute (Akoya's Leadership) is a continuous gain, independent of the loss delay:
             // it fills toward the maximum while the stat lasts, at the rate the inputs had for this interval (like the
             // loss above). "Cannot gain Rage" blocks it; a soul-gain prevention window is not part of Inputs, so this
@@ -193,6 +243,7 @@ public sealed class RageState
                 int whole = (int)Math.Floor(gain + 1e-9);
                 int added = Math.Min(whole, Math.Max(0, inputs.Maximum - current));
                 current += added;
+                regenerated = added > 0;
                 regenProgress = current >= inputs.Maximum ? 0 : gain - whole;
                 // A full bar stays full while regeneration is active, whatever the call cadence: a fraction below one
                 // whole point would otherwise let the loss start between two advances (live connections advance Rage
@@ -203,13 +254,16 @@ public sealed class RageState
             {
                 double gain = nonDelayingRegenProgress + (now - last) * previous.NonDelayingRegenerationPerMinute / 60;
                 double whole = Math.Floor(gain + 1e-9);
-                current += (int)Math.Min(whole, Math.Max(0, inputs.Maximum - current));
+                int added = (int)Math.Min(whole, Math.Max(0, inputs.Maximum - current));
+                current += added;
+                regenerated |= added > 0;
                 nonDelayingRegenProgress = current >= inputs.Maximum ? 0 : gain - whole;
             }
         }
         current = Math.Min(current, inputs.Maximum);
         previous = inputs;
         advancedAt = now;
+        if (regenerated && SpendAtMaximum(now, inputs)) Changed?.Invoke();
         return now;
     }
 
@@ -218,8 +272,9 @@ public sealed class RageState
         bool had = current != 0 || activityAt is not null;
         current = 0;
         advancedAt = activityAt = hitGainAt = null;
-        lossProgress = 0;
+        lossProgress = additionalLossProgress = 0;
         regenProgress = nonDelayingRegenProgress = 0;
+        pendingActiveDrain = activeDrainCarry = 0;
         previous = default;
         if (had) Changed?.Invoke();
     }
@@ -229,7 +284,12 @@ public sealed class RageState
         now = Advance(now, inputs);
         var carried = new Carried(current, activityAt is double activity ? now - activity : null,
             hitGainAt is double hit ? now - hit : null, lossProgress, previous, regenProgress)
-        { NonDelayingRegenProgress = nonDelayingRegenProgress };
+        {
+            NonDelayingRegenProgress = nonDelayingRegenProgress,
+            PendingActiveDrain = pendingActiveDrain,
+            ActiveDrainCarry = activeDrainCarry,
+            AdditionalLossProgress = additionalLossProgress,
+        };
         Clear();
         return carried;
     }
@@ -243,6 +303,9 @@ public sealed class RageState
         lossProgress = carried.LossProgress;
         regenProgress = carried.RegenProgress;
         nonDelayingRegenProgress = carried.NonDelayingRegenProgress;
+        pendingActiveDrain = carried.PendingActiveDrain;
+        activeDrainCarry = carried.ActiveDrainCarry;
+        additionalLossProgress = carried.AdditionalLossProgress;
         previous = carried.Previous;
         advancedAt = now;
         Changed?.Invoke();

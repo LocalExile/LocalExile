@@ -1,0 +1,539 @@
+using GameServer.Core;
+using GameServer.Core.Projectiles;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+using DamageModel = GameServer.Core.World.DamageModel;
+using DamagePacket = GameServer.Core.World.DamagePacket;
+using DamageType = GameServer.Core.World.DamageType;
+
+public static partial class Game
+{
+    public const string SummonMirageChieftainEffect = "SummonMirageChieftain";
+
+    // MonsterVarieties[8761] in data/client.db (3.29.3c/d): Metadata/Monsters/MirageChieftain/MirageChieftain.
+    public const string MirageChieftainVariety = "Metadata/Monsters/MirageChieftain/MirageChieftain";
+
+    // ActiveSkillType[91] = Slam in data/client.db.
+    const int SlamActiveSkillType = 91;
+
+    // "near an Enemy" radius for triggering Tawhoa's Chosen (60 cells = 6 m).
+    const double TawhoaEnemyNearRadius = 60.0;
+
+    sealed class MirageChieftainActor
+    {
+        public uint Id;
+        public SpawnedMonster Monster = null!;
+        public ushort SkillId;
+        public (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) SkillEffect;
+        public SupportedGem SkillGem = null!;
+        public (int X, int Y) Aim;
+        public uint TargetId;
+        public double DamageFactor = 1.0;
+        public double ContactAt;
+        public double FinishAt;
+        public double ExpiresAt;
+        public bool Struck;
+        public bool Done;
+    }
+
+    readonly record struct TawhoaGrant(int Effect, int Level);
+
+    sealed class TawhoaState
+    {
+        public readonly List<MirageChieftainActor> Active = [];
+        public readonly Queue<(ushort SkillId, (int X, int Y) From, (int X, int Y) To, uint TargetId, TawhoaGrant Grant)> Pending = [];
+        public int PassivesCount = -1;
+        public int AscendancyCount = -1;
+        public int NodeHash;
+        public bool HardMode;
+        public PassiveGrantedSkills.Grant? Grant;
+    }
+
+    static readonly RuleTable<Player, TawhoaState> TawhoaStates = new();
+
+    static PassiveGrantedSkills.Grant? TawhoaPassiveGrantOf(Player player, TawhoaState state)
+    {
+        var passives = player.Character.Passives;
+        var ascendancy = player.Character.MainAscendancy.Allocated;
+        bool hardMode = LeagueFor(player).HardMode;
+        int hash = PassiveNodesHash(passives, ascendancy);
+        if (state.PassivesCount == passives.Count && state.AscendancyCount == ascendancy.Count
+            && state.NodeHash == hash && state.HardMode == hardMode)
+            return state.Grant;
+
+        state.PassivesCount = passives.Count;
+        state.AscendancyCount = ascendancy.Count;
+        state.NodeHash = hash;
+        state.HardMode = hardMode;
+        ushort[] nodes = [.. passives, .. ascendancy];
+        var grant = (hardMode ? RuthlessGrantedSkills : GrantedSkills).For(nodes)
+            .FirstOrDefault(g => g.EffectId == SummonMirageChieftainEffect);
+        state.Grant = grant.Node != 0 && LeagueFor(player).Rules.AllowsGemEffect(grant.EffectId) ? grant : null;
+        return state.Grant;
+    }
+
+    static TawhoaGrant? TawhoaGrantOf(Player player, TawhoaState state)
+    {
+        if (TawhoaPassiveGrantOf(player, state) is { } passive)
+            return new(passive.Effect, passive.Level);
+        if (!LeagueFor(player).Rules.AllowsGemEffect(SummonMirageChieftainEffect)) return null;
+
+        foreach (var worn in AllWornGrantedSkillsOf(player))
+            if (worn.EffectId == SummonMirageChieftainEffect && !worn.Support && !IsInactive(player, worn.Host))
+                return new(worn.Effect, worn.Level);
+        return null;
+    }
+
+    /// <summary>True when <paramref name="effect"/> is a non-Vaal melee Slam or Strike attack eligible for Tawhoa's Chosen.</summary>
+    public static bool IsTawhoaEligibleSkill(Player player, int effect)
+    {
+        var catalog = SkillsFor(player);
+        if (!catalog.IsAttack(effect) || catalog.IsVaal(effect)) return false;
+        if (catalog.IsStrike(effect)) return true;
+        return Supports.Of(effect)?.Types.Contains(SlamActiveSkillType) == true;
+    }
+
+    /// <summary>
+    /// Computes the Mirage Chieftain damage factor from <c>skill_used_by_mirage_chieftain_damage_+%_final</c>
+    /// (0% in 3.29 -> 1.0x full player attack damage; honours any positive/negative modifier if present).
+    /// </summary>
+    public static double TawhoaDamageFactor(IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> ownStats)
+    {
+        int pct = playerStats.GetValueOrDefault(Stat.SkillUsedByMirageChieftainDamagePlusPctFinal)
+            + ownStats.GetValueOrDefault(Stat.SkillUsedByMirageChieftainDamagePlusPctFinal);
+        return Math.Max(0, 1.0 + pct / 100.0);
+    }
+
+    /// <summary>
+    /// Combat hook (called in <c>Combat.cs</c> when the player executes a non-Vaal melee Slam or Strike attack):
+    /// checks the passive or worn <c>SummonMirageChieftain</c> grant, nearby-enemy condition, trigger chance,
+    /// and 1.0 s cooldown (with player CDR), spending the cooldown and queuing a Mirage Chieftain repeat at
+    /// (<paramref name="from"/> -> <paramref name="to"/>). Returns true when triggered.
+    /// </summary>
+    public static bool TryTriggerTawhoasChosenLocked(Player player, ushort skillId, (int X, int Y) from,
+        (int X, int Y) to, uint targetId, double now)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InTown(player))
+            return false;
+        var state = TawhoaStates.GetOrCreateValue(player);
+        if (TawhoaGrantOf(player, state) is not { } grant) return false;
+
+        var gem = SupportedSkill(player, skillId);
+        if (gem.Effect < 0 || !IsTawhoaEligibleSkill(player, gem.Effect)) return false;
+
+        // "Trigger Level 20 Tawhoa's Chosen when you Attack with a Non-Vaal Slam or Strike Skill near an Enemy"
+        bool enemyNear = targetId != 0
+            && player.Area.Monsters.TryGetValue(targetId, out var targeted)
+            && targeted is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
+            && Dist(targeted.Walk.Position(now), from) <= TawhoaEnemyNearRadius;
+        if (!enemyNear)
+        {
+            enemyNear = player.Area.MonstersNear(from, (int)TawhoaEnemyNearRadius)
+                .Any(e => e.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
+                    && Dist(e.Value.Walk.Position(now), from) <= TawhoaEnemyNearRadius);
+        }
+        if (!enemyNear) return false;
+
+        if (now < player.SkillReadyAt.GetValueOrDefault(grant.Effect) - 1e-9) return false;
+
+        var skills = SkillsFor(player);
+        var own = skills.EffectStats(grant.Effect, grant.Level).ToDictionary(s => s.Item1, s => s.Item2);
+        int chance = own.GetValueOrDefault(Stat.TriggerOnSlamOrStrikePctChance);
+        if (chance <= 0) chance = 100;
+        if (!RandomRolls.Chance(chance, 100, AreaRng(player))) return false;
+
+        var playerStats = CharacterPlayerStats(player);
+        if (SingleUseCooldown.ForSkill(skills, Stats, grant.Effect, grant.Level, playerStats, own) is { } plan)
+        {
+            var cd = CooldownStateLocked(player, grant.Effect, plan, now);
+            if (!cd.TryUse(now, plan)) return false;
+            player.SkillReadyAt[grant.Effect] = now + cd.RemainingSeconds;
+        }
+        else
+        {
+            int cdMs = skills.CooldownMs(grant.Effect, grant.Level);
+            if (cdMs <= 0) cdMs = 1000;
+            player.SkillReadyAt[grant.Effect] = now + cdMs / 1000.0;
+        }
+
+        state.Pending.Enqueue((skillId, from, to, targetId, grant));
+        return true;
+    }
+
+    static async Task TickTawhoasChosen(Player player, double now)
+    {
+        if (!TawhoaStates.TryGetValue(player, out var state)) return;
+
+        List<(ushort SkillId, (int X, int Y) From, (int X, int Y) To, uint TargetId, TawhoaGrant Grant)>? pending = null;
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+            if (state.Pending.Count > 0)
+            {
+                pending = new(state.Pending.Count);
+                while (state.Pending.Count > 0) pending.Add(state.Pending.Dequeue());
+            }
+        }
+
+        if (pending is not null)
+            foreach (var req in pending)
+                await SpawnMirageChieftainAsync(player, state, req.SkillId, req.From, req.To, req.TargetId, req.Grant);
+
+        if (state.Active.Count == 0) return;
+
+        List<uint> toDespawn = [];
+        List<(uint Id, byte[] Packet)> packets = [];
+        List<MirageChieftainActor> toStrike = [];
+        bool retireAll = false;
+
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                retireAll = true;
+            else if (player.Paused) return;
+            else
+            {
+                for (int i = state.Active.Count - 1; i >= 0; i--)
+                {
+                    var m = state.Active[i];
+                    if (m.Done || now >= m.ExpiresAt
+                        || !player.Area.Monsters.TryGetValue(m.Id, out var held) || !ReferenceEquals(held, m.Monster))
+                    {
+                        player.Area.Monsters.Remove(m.Id);
+                        player.MinionOrigins.TryRemove(m.Id, out _);
+                        toDespawn.Add(m.Id);
+                        state.Active.RemoveAt(i);
+                        continue;
+                    }
+                    if (!m.Struck && now >= m.ContactAt)
+                    {
+                        m.Struck = true;
+                        toStrike.Add(m);
+                    }
+                    if (m.Struck && now >= m.FinishAt)
+                    {
+                        m.Done = true;
+                        packets.Add((m.Id, InstanceProtocol.ActionEnded(m.Id)));
+                    }
+                }
+            }
+        }
+
+        if (retireAll) { ClearTawhoasChosen(player); return; }
+
+        foreach (var (id, pkt) in packets)
+            await SendWorldRecord(player, id, pkt, null);
+
+        foreach (var chieftain in toStrike)
+            await ExecuteMirageChieftainStrikeAsync(player, chieftain);
+
+        foreach (uint id in toDespawn)
+            await SendWorldRemoval(player, id, $"0x02bd mirage chieftain 0x{id:x} dissipated");
+    }
+
+    static async Task SpawnMirageChieftainAsync(Player player, TawhoaState state, ushort skillId,
+        (int X, int Y) from, (int X, int Y) to, uint targetId, TawhoaGrant grant)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InTown(player))
+            return;
+        if (Monsters.Find(MirageChieftainVariety) is not { Supported: true } variety) return;
+        var gemEffect = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);
+        if (gemEffect.Name is null) return;
+        var gem = SupportedSkill(player, skillId);
+        if (gem.Effect != gemEffect.Effect) return;
+
+        var rules = CombatLifetime;
+        bool Current() => CurrentGameWork && ReferenceEquals(CombatLifetime, rules)
+            && !player.Closed && !player.LeavingArea && player.PlayerLife > 0;
+
+        var own = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(s => s.Item1, s => s.Item2);
+        var playerStats = CharacterPlayerStats(player);
+        int durationMs = own.GetValueOrDefault(Stat.BaseSkillEffectDuration);
+        if (durationMs <= 0) durationMs = 3000;
+        double duration = Math.Max(0.5, durationMs / 1000.0);
+        double damageFactor = TawhoaDamageFactor(playerStats, own);
+        double attackSeconds = Math.Max(0.15, SupportedAttackSeconds(player, skillId));
+        double contact = GemAttackContactDelay(player, gem.Effect, attackSeconds, out _, out _);
+
+        var spawnAt = player.Layout.WalkableFor(from.X, from.Y, 0) ? from : player.Walk.Position(AreaTime(player));
+        var actorSkill = BuildMirageWarriorSkill(player, skillId, gem);
+        var looks = Looks(player, ItemsOf(player));
+        byte level = (byte)Math.Clamp(player.Pools.Level, 1, 100);
+
+        MirageChieftainActor? actor = null;
+        uint id = await SpawnMonster(player, variety, level, MonsterRarity.Normal,
+            spawnAt.X, spawnAt.Y, friendly: true, log: false, scripted: true, nonBlocking: true,
+            placement: MonsterPlacement.Established,
+            extraStats: [(Stat.HideMiniLifeBar, 1)],
+            ownedLooks: looks,
+            ownedSkills: actorSkill is null ? [] : [actorSkill],
+            ownedCurrent: Current,
+            owned: (actorId, monster) =>
+            {
+                double now = AreaTime(player);
+                monster.NoRewards = true;
+                monster.EntranceGrace = true;
+                monster.Attack = null;
+                actor = new MirageChieftainActor
+                {
+                    Id = actorId,
+                    Monster = monster,
+                    SkillId = skillId,
+                    SkillEffect = gemEffect,
+                    SkillGem = gem,
+                    Aim = to,
+                    TargetId = targetId,
+                    DamageFactor = damageFactor,
+                    ContactAt = now + contact,
+                    FinishAt = now + Math.Max(attackSeconds, contact + 0.05),
+                    ExpiresAt = now + duration,
+                };
+                state.Active.Add(actor);
+            });
+
+        if (id == 0 || actor is null) return;
+        await SendWorldRecord(player, id, MirageWarriorDisplay(id),
+            $"0x01c1 mirage chieftain 0x{id:x} visual", still: Current);
+        await SendWorldRecord(player, id,
+            InstanceProtocol.ActionStarted(id, spawnAt.X, spawnAt.Y, to.X, to.Y, skillId, 0xffff,
+                player.MonsterOrderFlags, targetObjectId: targetId),
+            $"0x01ab mirage chieftain 0x{id:x} uses {gemEffect.Name}", still: Current);
+    }
+
+    static async Task ExecuteMirageChieftainStrikeAsync(Player player, MirageChieftainActor chieftain)
+    {
+        ushort skillId = chieftain.SkillId;
+        var gem = chieftain.SkillEffect;
+        var hits = new List<(uint Id, SpawnedMonster Monster, MonsterHit Hit, int Damage, byte HitCode, (int X, int Y) TargetAt, bool Critical, StunHit Stun)>();
+        var dotPackets = new List<byte[]>();
+        (int X, int Y) origin = default;
+
+        var session = ProjectilesFor(player);
+        using (ProjectileMutation(player))
+        {
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0
+                || !player.Area.Monsters.TryGetValue(chieftain.Id, out var actor) || !ReferenceEquals(actor, chieftain.Monster))
+                return;
+            double now = ProjectileWorldTime(player);
+            origin = chieftain.Monster.Walk.Position(now);
+
+            var targetMonster = chieftain.TargetId != 0 && player.Area.Monsters.TryGetValue(chieftain.TargetId, out var tm)
+                && tm.Hostile && !tm.Dead && tm.Life > 0 ? tm : null;
+            var aim = targetMonster?.Walk.Position(now) ?? chieftain.Aim;
+
+            using var scope = new PlayerStatScope(player, fresh: true);
+            var playerStats = new Dictionary<uint, int>(CharacterPlayerStats(player));
+            playerStats.Remove(Stat.KeystoneAncestralBond);
+            playerStats.Remove(Stat.DealNoDamageYourself);
+
+            var admittedGem = SupportedSkill(player, skillId);
+            if (admittedGem.Effect != gem.Effect) return;
+            var skillStats = admittedGem.Stats;
+            var weapon = WeaponFor(player);
+            var local = weapon.LocalSources;
+            var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
+            double factor = chieftain.DamageFactor;
+
+            bool hasProjectiles = UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null;
+            uint meleeExcludedId = 0;
+
+            if (SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
+                area: IsSmite(gem.Effect) ? true : null) is { } capturedInputs)
+            {
+                var hitPacket = SupportedHitFrom(capturedInputs, suppress: false).Scale(factor);
+                var ignite = ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, capturedInputs), factor);
+                var bleed = ScaleSnipeIgnite(SupportedBleed(player, skillId, false, playerStats, null, melee: true, 0, capturedInputs), factor);
+                var poison = ScaleSnipePoison(SupportedPoison(player, skillId, false, playerStats, null, 0, capturedInputs), factor);
+                var accuracy = SupportedAccuracy(player, skillId, AttackHand.Main);
+                var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);
+                var ailmentStats = WithWeaponAilmentStats(skillStats, local);
+                var resMods = HitResistMods(playerStats, skillStats);
+                int critMult = SupportedCriticalMultiplier(player, skillId);
+                var impale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon);
+                var critImpale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon, critical: true);
+                bool isArea = Supports.Of(gem.Effect)?.Types.Contains(7) == true
+                    || Supports.Of(gem.Effect)?.Types.Contains(SlamActiveSkillType) == true;
+                int radius = isArea
+                    ? SkillRadius(player, skillStats, spell: false, gem.Effect)
+                    : Math.Max(MeleeSkillReach(player, weapon, gem.Effect, skillStats) + 2, 8);
+                var centre = isArea
+                    ? MeleeAreaCentre.Of(SkillsFor(player).ActionHash(gem.Effect), origin, aim, radius + weapon.Range)
+                    : aim;
+                var splashMore = new Dictionary<uint, double>();
+                (int Radius, double More)? splash = !isArea && SkillsFor(player).IsStrike(gem.Effect) && MeleeAttack(player, gem.Effect)
+                    ? MeleeSplash.Settings(SkillAreaStats(player, skillStats, gem.Effect, playerStats).GetValueOrDefault)
+                    : null;
+
+                List<(uint Id, SpawnedMonster Monster, (int X, int Y) At)> victims;
+                if (isArea)
+                {
+                    victims = [.. player.Area.Monsters
+                        .Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null && !e.Value.WorldHidden)
+                        .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
+                        .Where(e => Dist(e.At, centre) <= radius + Math.Max(0, LivingCollision.Size(e.Value)))];
+                }
+                else
+                {
+                    victims = [];
+                    if (targetMonster is not null && Dist(origin, aim) <= radius + Math.Max(0, LivingCollision.Size(targetMonster)) + 2)
+                        victims.Add((chieftain.TargetId, targetMonster, aim));
+                    else
+                    {
+                        var fallback = player.Area.Monsters
+                            .Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && e.Value.OwnerId is null && !e.Value.WorldHidden)
+                            .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
+                            .Where(e => Dist(origin, e.At) <= radius + Math.Max(0, LivingCollision.Size(e.Value)) + 2)
+                            .OrderBy(e => Dist(origin, e.At)).FirstOrDefault();
+                        if (fallback.Value is not null) victims.Add(fallback);
+                    }
+                }
+                if (splash is { } splashSettings && victims.Count > 0)
+                {
+                    var struck = victims.Select(v => v.Id).ToHashSet();
+                    foreach (var (_, _, primaryAt) in victims.ToArray())
+                        foreach (var (id, m) in player.Area.MonstersNear(primaryAt, splashSettings.Radius))
+                        {
+                            if (!m.Hostile || m.Dead || m.Life == 0 || m.OwnerId is not null || m.WorldHidden) continue;
+                            var mAt = m.Walk.Position(now);
+                            if (Dist(mAt, primaryAt) <= splashSettings.Radius && struck.Add(id))
+                            {
+                                victims.Add((id, m, mAt));
+                                splashMore[id] = splashSettings.More;
+                            }
+                        }
+                }
+
+                var hitRolls = HitRollsFor(playerStats);
+                int SkillStat(uint k) => skillStats.GetValueOrDefault(k);
+                var damageRoll = (hitRolls with { DamageMorePct = 0 }).ForSkill(SkillStat, spell: false).ForWeapon(local);
+                long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
+                var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
+                foreach (var (id, m, targetAt) in victims)
+                {
+                    if (m.Dead || m.Life == 0) continue;
+                    int hitChance = AttackHitChanceAt(player, id, m, now, accuracy, playerStats);
+                    if (!accuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) continue;
+                    if (MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, playerStats)) continue;
+                    var fullLifeStrike = dualStrikeBonuses.Against(m);
+                    double damageMore = fullLifeStrike.DamageMore;
+                    var addedPhysical = PoachersAddedPhysical(m, now);
+                    var hitInputs = ResolveRandomElementInputs(capturedInputs, AreaRng(player));
+                    var contactHit = addedPhysical.IsZero && ReferenceEquals(hitInputs, capturedInputs)
+                        ? hitPacket : SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical).Scale(factor);
+                    if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
+                    var targetRoll = damageRoll.Against(m, now);
+                    var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
+                        GameEvents.WithOutgoingDamage(player, playerStats, m,
+                            targetRoll.RollBeforeCritical(contactHit, AreaRng(player), criticalDoubleDamage)), now);
+                    int critChance = CriticalChanceOn(player, id, SupportedCriticalChance(player, skillId),
+                        SupportedCriticalChanceVsBlinded(player, skillId, release: false, null),
+                        SupportedCriticalChanceVsGround(player, skillId, release: false, null));
+                    bool critical = RollCriticalStrike(player, fullLifeStrike.CriticalChance(critChance), skillStats,
+                        attack: true, skillRoll: criticalRoll, playerStats: playerStats)
+                        && EvasionEntropy.ConfirmsCritical(hitChance, player.AttackAccuracyRandom);
+                    rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
+                    int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
+                    int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
+                    var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods, pen,
+                        targetRoll.InvertsResistance(AreaRng(player)), AreaRng(player));
+                    if (critical) damage = DamageModel.CriticalDamage(damage, multiplier);
+                    double splashScale = splashMore.GetValueOrDefault(id, 1);
+                    if (splashScale != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashScale));
+                    int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: false, now, damage, takenRules);
+                    damage = WithImpaleHitLocked(player, m, damage, rolled, critical,
+                        sourceMultiplier + LifeCriticalMultiplier(m, playerStats, skillStats), critical ? critImpale : impale, splashScale).Damage;
+                    var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats);
+                    if (ApplyMonsterHitLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: origin,
+                        cull: Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local), cullPlayer: playerStats,
+                        chaosDamage: chaosDamage) is not { } applied) continue;
+                    if (applied.StageStarts)
+                    {
+                        CommitBossStage(player, id, m, now);
+                        applied = applied with { StageStarts = false };
+                    }
+                    if (!m.Invulnerable)
+                    {
+                        AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
+                            AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
+                            sourceEffect: gem.Effect, poison: damageMore == 1 ? poison : RepeatAilment(poison, damageMore),
+                            sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
+                            ownHit: false, playerAilmentOwned: false,
+                            weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
+                        var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite
+                            : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
+                        if (applied.Life > 0 && hitIgnite.CanIgnite(rolled)
+                            && IgniteOnHitLocked(player, id, m, damageMore == 1 ? hitIgnite : RepeatAilment(hitIgnite, damageMore),
+                                critical, now, playerIgnite: false) is { } ign)
+                            dotPackets.AddRange(ign);
+                        if (applied.Life > 0 && rolled[DamageType.Physical].Max > 0
+                            && BleedOnHitLocked(player, id, m, damageMore == 1 ? bleed : RepeatAilment(bleed, damageMore),
+                                critical, now, reflect: false, playerOwned: false) is { } bld)
+                            dotPackets.AddRange(bld);
+                    }
+                    if (meleeExcludedId == 0 && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
+                    hits.Add((id, m, applied, damage, HitCode(mitigated), targetAt, critical, stun));
+                }
+            }
+
+            if (hasProjectiles && session.Active)
+            {
+                var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, from: origin);
+                var shot = (ProjectileOffense)use.Payload!;
+                ProjectileActorKey? excluded = meleeExcludedId != 0 && player.Area.Monsters.TryGetValue(meleeExcludedId, out var exM)
+                    ? session.ActorKey(meleeExcludedId, exM) : null;
+                var mirageShot = shot with
+                {
+                    MirageSource = null,
+                    Mirage = true,
+                    CriticalTrigger = null,
+                    ClientPredicted = false,
+                    ActualCaster = playerStats,
+                    ExcludedTarget = excluded,
+                    Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),
+                    Hit = shot.Hit.Scale(factor),
+                    AreaHit = shot.AreaHit?.Scale(factor),
+                    HitProfileMore = shot.HitProfileMore * factor,
+                    AilmentProfileMore = shot.AilmentProfileMore * factor,
+                    Ignite = ScaleSnipeIgnite(shot.Ignite, factor),
+                    Bleed = ScaleSnipeIgnite(shot.Bleed, factor),
+                    Poison = ScaleSnipePoison(shot.Poison, factor),
+                };
+                session.ReleaseNow(use with { Payload = mirageShot });
+            }
+        }
+
+        foreach (var pkt in dotPackets)
+            await Send(player, pkt, null);
+
+        var deaths = new List<(uint Id, SpawnedMonster Monster)>();
+        foreach (var (id, m, hit, damage, hitCode, targetAt, critical, _) in hits)
+        {
+            await SendWorldRecord(player, chieftain.Id,
+                InstanceProtocol.ActionHit(chieftain.Id, 0xffff, id,
+                    flags: MonsterHitFlags(blocked: false, critical: critical),
+                    kind: 0x03, code: hitCode, angle: HitAngle(targetAt.X - origin.X, targetAt.Y - origin.Y)),
+                null);
+            await NotifyMonsterHit(player, id, m, hit, damage,
+                $"Tawhoa's Chosen ({gem.Name})", deaths: deaths);
+        }
+        foreach (var (id, m) in deaths)
+            await MonsterKilled(player, id, m);
+    }
+
+    static void ClearTawhoasChosen(Player player)
+    {
+        if (!TawhoaStates.TryGetValue(player, out var state)) return;
+        if (player.Area is not null)
+        {
+            foreach (var m in state.Active)
+            {
+                player.Area.Monsters.Remove(m.Id);
+                player.MinionOrigins.TryRemove(m.Id, out _);
+                player.RetiredCombatObjects.Add(m.Id);
+            }
+        }
+        state.Active.Clear();
+        state.Pending.Clear();
+        TawhoaStates.Remove(player);
+    }
+}

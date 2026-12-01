@@ -211,16 +211,34 @@ public static class PetrifiedBlood
         return (immediate, deferred);
     }
 
-    /// <summary>Applies the buff to a hit's life loss and records the deferred amount. Returns the life loss the
-    /// caller takes at once.</summary>
-    public static int PreventHitLifeLoss(Player player, int lifeLoss, double now)
+    /// <summary>Applies the buff and/or flask deferral (Progenesis) to a hit's life loss and records the deferred
+    /// amount. Returns the life loss the caller takes at once.</summary>
+    public static int PreventHitLifeLoss(Player player, int lifeLoss, double now) =>
+        PreventHitLifeLoss(player, lifeLoss, now, flaskPreventPct: 0);
+
+    public static int PreventHitLifeLoss(Player player, int lifeLoss, double now, int flaskPreventPct)
     {
         var state = player.PetrifiedBlood;
-        if (!state.Active || lifeLoss <= 0) return lifeLoss;
-        var (immediate, deferred) = SplitHitLoss(player.PlayerLife, player.PlayerMaxLife, lifeLoss,
-            state.PreventPct, state.LoseOverTimePct);
-        state.AddDeferred(now, deferred);
-        return immediate;
+        if (lifeLoss <= 0) return lifeLoss;
+        int remaining = lifeLoss;
+        double totalDeferred = 0;
+        int clampedFlaskPct = Math.Clamp(flaskPreventPct, 0, 100);
+        if (clampedFlaskPct > 0)
+        {
+            double prevented = remaining * clampedFlaskPct / 100.0;
+            int immediate = (int)Math.Round(remaining - prevented, MidpointRounding.AwayFromZero);
+            totalDeferred += Math.Max(0, remaining - immediate);
+            remaining = immediate;
+        }
+        if (state.Active && remaining > 0)
+        {
+            var (immediate, deferred) = SplitHitLoss(player.PlayerLife, player.PlayerMaxLife, remaining,
+                state.PreventPct, state.LoseOverTimePct);
+            remaining = immediate;
+            totalDeferred += deferred;
+        }
+        if (totalDeferred > 0) state.AddDeferred(now, totalDeferred);
+        return remaining;
     }
 
     /// <summary>

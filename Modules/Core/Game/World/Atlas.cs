@@ -1,6 +1,8 @@
 using System.Net.Sockets;
+using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using GameServer.Modding;
 
 public static partial class Game
 {
@@ -8,25 +10,32 @@ public static partial class Game
     /// maps here so the client's HUD is not up yet and does not announce them.</summary>
     public static Func<Player, IEnumerable<(string Log, byte[] Message)>>? ExtraPlayerMessages;
 
-    /// <summary>Module data keys: the active Atlas preset (0..2), respec points, one-off free reset flag, and preset names.</summary>
+    /// <summary>Module data keys: active Atlas preset (0..2), respec points, one-off free reset flag, preset names,
+    /// serialized presets/points, selected map layout, and legacy per-character migration markers.</summary>
     public const string AtlasActiveKey = "atlas.active", AtlasRespecKey = "atlas.respec",
-        AtlasFreeResetKey = "atlas.free_reset";
+        AtlasFreeResetKey = "atlas.free_reset", AtlasPassivesKey = "atlas.passives.v1",
+        AtlasSelectedLayoutKey = "atlas.selected_layout", AtlasMigratedCharsKey = "atlas.migrated.v1";
+
+    public sealed record SavedAccountAtlasPassives(List<List<ushort>> Presets, ushort Points);
 
     public static string AtlasTreeNameKey(int preset) => $"atlas.name.{preset}";
 
+    public static ISavedData AtlasDataOf(IPlayer player) => WorldOf(player).AccountData;
+    public static ISavedData AtlasDataOf(Player player) => WorldOf(PlayerOf(player)).AccountData;
+
     public static string[] AtlasTreeNames(Player player)
     {
-        string character = CharacterName(player);
+        var stash = PersonalStashOf(player);
         return
         [
-            CharacterSaves.ModuleData(character, AtlasTreeNameKey(0)) ?? "",
-            CharacterSaves.ModuleData(character, AtlasTreeNameKey(1)) ?? "",
-            CharacterSaves.ModuleData(character, AtlasTreeNameKey(2)) ?? "",
+            stash.ModuleData(AtlasTreeNameKey(0)) ?? "",
+            stash.ModuleData(AtlasTreeNameKey(1)) ?? "",
+            stash.ModuleData(AtlasTreeNameKey(2)) ?? "",
         ];
     }
 
     public static void SetAtlasTreeName(Player player, int preset, string name) =>
-        CharacterSaves.ChangeModuleData(CharacterName(player), AtlasTreeNameKey(preset), _ => name);
+        PersonalStashOf(player).ChangeModuleData(AtlasTreeNameKey(preset), _ => name);
 
     public static byte[] AtlasTreeNamesMessage(Player player)
     {
@@ -35,20 +44,27 @@ public static partial class Game
     }
 
     public static bool HasAtlasFreeReset(Player player) =>
-        CharacterSaves.ModuleData(CharacterName(player), AtlasFreeResetKey) == "1";
+        PersonalStashOf(player).ModuleData(AtlasFreeResetKey) == "1";
 
     public static void SetAtlasFreeReset(Player player, bool available) =>
-        CharacterSaves.ChangeModuleData(CharacterName(player), AtlasFreeResetKey, _ => available ? "1" : "");
+        PersonalStashOf(player).ChangeModuleData(AtlasFreeResetKey, _ => available ? "1" : "");
 
     /// <summary>The preset the client's tree shows and allocates into (C→S 0x2a8 picks it).</summary>
-    public static int AtlasActivePreset(Player player) => AtlasActivePreset(CharacterName(player), player.Character.AtlasPassives);
+    public static int AtlasActivePreset(Player player) => AtlasActivePreset(PersonalStashOf(player), player.Character.AtlasPassives);
 
-    /// <summary>A character's active preset of <paramref name="presets"/>, -1 when it has none. Without a saved one it is the
-    /// first preset with nodes (older saves hold their nodes in preset 2), else 0.</summary>
-    public static int AtlasActivePreset(string character, IReadOnlyList<IReadOnlyCollection<ushort>> presets)
+    /// <summary>Active preset index in an account+league stash, -1 when <paramref name="presets"/> is empty.</summary>
+    public static int AtlasActivePreset(AccountStash stash, IReadOnlyList<IReadOnlyCollection<ushort>> presets) =>
+        ResolveActivePreset(stash.ModuleData(AtlasActiveKey), presets);
+
+    /// <summary>A character's (or legacy save's) active preset of <paramref name="presets"/>, -1 when it has none.
+    /// Without a saved one it is the first preset with nodes, else 0.</summary>
+    public static int AtlasActivePreset(string character, IReadOnlyList<IReadOnlyCollection<ushort>> presets) =>
+        ResolveActivePreset(CharacterSaves.ModuleData(character, AtlasActiveKey), presets);
+
+    static int ResolveActivePreset(string? saved, IReadOnlyList<IReadOnlyCollection<ushort>> presets)
     {
         if (presets.Count == 0) return -1;
-        if (int.TryParse(CharacterSaves.ModuleData(character, AtlasActiveKey), out int preset) && preset >= 0 && preset < presets.Count)
+        if (int.TryParse(saved, out int preset) && preset >= 0 && preset < presets.Count)
             return preset;
         for (int i = 0; i < presets.Count; i++)
             if (presets[i].Count > 0) return i;
@@ -56,14 +72,221 @@ public static partial class Game
     }
 
     public static void SetAtlasActivePreset(Player player, int preset) =>
-        CharacterSaves.ChangeModuleData(CharacterName(player), AtlasActiveKey, _ => preset.ToString());
+        PersonalStashOf(player).ChangeModuleData(AtlasActiveKey, _ => preset.ToString());
 
     /// <summary>Atlas passive respec points: a refund (C→S 0x3f) spends one, an Orb of Unmaking grants one.</summary>
     public static ushort AtlasRespecPoints(Player player) =>
-        ushort.TryParse(CharacterSaves.ModuleData(CharacterName(player), AtlasRespecKey), out ushort points) ? points : (ushort)0;
+        ushort.TryParse(PersonalStashOf(player).ModuleData(AtlasRespecKey), out ushort points) ? points : (ushort)0;
 
     public static void SetAtlasRespecPoints(Player player, ushort points) =>
-        CharacterSaves.ChangeModuleData(CharacterName(player), AtlasRespecKey, _ => points.ToString());
+        PersonalStashOf(player).ChangeModuleData(AtlasRespecKey, _ => points.ToString());
+
+    public static SavedAccountAtlasPassives? LoadAccountAtlasPassives(AccountStash stash)
+    {
+        string? json = stash.ModuleData(AtlasPassivesKey);
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return JsonSerializer.Deserialize<SavedAccountAtlasPassives>(json); }
+        catch (JsonException) { return null; }
+    }
+
+    public static void SaveAccountAtlasPassives(Player player, IReadOnlyList<IReadOnlyList<ushort>> presets, ushort points)
+    {
+        var saved = new SavedAccountAtlasPassives([.. presets.Select(p => p.ToList())], points);
+        string json = JsonSerializer.Serialize(saved);
+        PersonalStashOf(player).ChangeModuleData(AtlasPassivesKey, _ => json);
+    }
+
+    public static string? SelectedAtlasLayout(Player player) =>
+        PersonalStashOf(player).ModuleData(AtlasSelectedLayoutKey) is { Length: > 0 } id ? id : null;
+
+    public static void SetSelectedAtlasLayout(Player player, string layoutId) =>
+        PersonalStashOf(player).ChangeModuleData(AtlasSelectedLayoutKey, _ => layoutId);
+
+    /// <summary>One-way idempotent migration from legacy per-character Atlas maps/passives into the shared
+    /// per-account + per-league stash (<see cref="PersonalStashOf"/>).</summary>
+    public static void EnsureAccountAtlasMigrated(Player player)
+    {
+        string? currentName = CharacterName(player);
+        var candidates = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(currentName) && seen.Add(currentName))
+            candidates.Add(currentName);
+        if (!string.IsNullOrWhiteSpace(player.Character.Account) && !string.IsNullOrWhiteSpace(player.Character.League))
+        {
+            foreach (var ch in CharacterSaves.GetLeagueCharacters(player.Character.Account, player.Character.League, includeDead: true))
+                if (seen.Add(ch.Name)) candidates.Add(ch.Name);
+        }
+        if (candidates.Count == 0) return;
+
+        var stash = PersonalStashOf(player);
+        var migratedAlready = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), StringComparer.OrdinalIgnoreCase);
+        var pending = candidates.Where(c => !migratedAlready.Contains(c)).ToList();
+        if (pending.Count == 0) return;
+
+        Saves.Atomically(() =>
+        {
+            var migrated = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), StringComparer.OrdinalIgnoreCase);
+            var todo = pending.Where(c => !migrated.Contains(c)).ToList();
+            if (todo.Count == 0) return;
+
+            var completed = ReadCsvSet(stash.ModuleData("completed"), StringComparer.Ordinal);
+            bool hasAccountBonus = stash.ModuleData("atlas.bonusCompleted") is not null;
+            var bonus = ReadCsvSet(stash.ModuleData("atlas.bonusCompleted") ?? stash.ModuleData("completed"), StringComparer.Ordinal);
+            var witnessed = ReadCsvSet(stash.ModuleData("atlas.mavenWitnessed"), StringComparer.OrdinalIgnoreCase);
+
+            var currentPassives = LoadAccountAtlasPassives(stash);
+            var adoptedPresets = currentPassives?.Presets ?? [[], [], []];
+            while (adoptedPresets.Count < 3) adoptedPresets.Add([]);
+            ushort maxPoints = currentPassives?.Points ?? 0;
+            bool hasAccountNodes = adoptedPresets.Any(p => p.Count > 0);
+            int bestNodeCount = 0;
+            ushort bestNodePoints = 0;
+            string? bestCharForMeta = null;
+
+            long respecSum = ushort.TryParse(stash.ModuleData(AtlasRespecKey), out ushort curRespec) ? curRespec : 0;
+            byte maxTangle = byte.TryParse(stash.ModuleData("atlas.tangleProgress"), out byte curTangle) ? curTangle : (byte)0;
+            byte maxCleansing = byte.TryParse(stash.ModuleData("atlas.cleansingProgress"), out byte curCleansing) ? curCleansing : (byte)0;
+            bool anyCompletedChanged = false, anyBonusChanged = false, anyWitnessedChanged = false;
+            bool anyPassivesChanged = false, anyRespecChanged = false;
+            byte nextTangle = maxTangle, nextCleansing = maxCleansing;
+            string? layout = stash.ModuleData(AtlasSelectedLayoutKey);
+
+            Dictionary<string, string>? mergedScry = null;
+            string? scryJson = stash.ModuleData("atlas.scryLinks");
+            if (!string.IsNullOrWhiteSpace(scryJson))
+                try { mergedScry = JsonSerializer.Deserialize<Dictionary<string, string>>(scryJson); } catch (JsonException) { }
+
+            string? memoryLines = stash.ModuleData("atlas.memoryLines");
+            string? nextMemoryId = stash.ModuleData("atlas.nextMemoryLineId");
+            string? shapedRegions = stash.ModuleData("atlas.shapedRegions");
+            string? vaultCursor = stash.ModuleData("atlas.vaultCursor");
+            string? selectedTarget = stash.ModuleData("atlas.selectedTarget");
+
+            foreach (string ch in todo)
+            {
+                var save = CharacterSaves.Load(ch);
+                string? chCompleted = CharacterSaves.ModuleData(ch, "completed");
+                if (!string.IsNullOrWhiteSpace(chCompleted))
+                {
+                    int before = completed.Count;
+                    completed.UnionWith(chCompleted.Split(',', StringSplitOptions.RemoveEmptyEntries));
+                    if (completed.Count != before) anyCompletedChanged = true;
+                }
+                string? chBonus = CharacterSaves.ModuleData(ch, "atlas.bonusCompleted") ?? chCompleted;
+                if (!string.IsNullOrWhiteSpace(chBonus))
+                {
+                    int before = bonus.Count;
+                    bonus.UnionWith(chBonus.Split(',', StringSplitOptions.RemoveEmptyEntries));
+                    if (bonus.Count != before) anyBonusChanged = true;
+                }
+                string? chWitnessed = CharacterSaves.ModuleData(ch, "atlas.mavenWitnessed");
+                if (!string.IsNullOrWhiteSpace(chWitnessed))
+                {
+                    int before = witnessed.Count;
+                    witnessed.UnionWith(chWitnessed.Split(',', StringSplitOptions.RemoveEmptyEntries));
+                    if (witnessed.Count != before) anyWitnessedChanged = true;
+                }
+                if (byte.TryParse(CharacterSaves.ModuleData(ch, "atlas.tangleProgress"), out byte t) && t > nextTangle) nextTangle = t;
+                if (byte.TryParse(CharacterSaves.ModuleData(ch, "atlas.cleansingProgress"), out byte cl) && cl > nextCleansing) nextCleansing = cl;
+
+                if (CharacterSaves.ModuleData(ch, "atlas.scryLinks") is { Length: > 0 } chScry)
+                {
+                    try
+                    {
+                        if (JsonSerializer.Deserialize<Dictionary<string, string>>(chScry) is { Count: > 0 } parsed)
+                        {
+                            mergedScry ??= new Dictionary<string, string>(StringComparer.Ordinal);
+                            foreach (var kv in parsed)
+                                mergedScry.TryAdd(kv.Key, kv.Value);
+                        }
+                    }
+                    catch (JsonException) { }
+                }
+
+                if (string.IsNullOrWhiteSpace(memoryLines) && CharacterSaves.ModuleData(ch, "atlas.memoryLines") is { Length: > 0 } ml)
+                    memoryLines = ml;
+                if (string.IsNullOrWhiteSpace(nextMemoryId) && CharacterSaves.ModuleData(ch, "atlas.nextMemoryLineId") is { Length: > 0 } nmi)
+                    nextMemoryId = nmi;
+                if (string.IsNullOrWhiteSpace(shapedRegions) && CharacterSaves.ModuleData(ch, "atlas.shapedRegions") is { Length: > 0 } sr)
+                    shapedRegions = sr;
+                if (string.IsNullOrWhiteSpace(vaultCursor) && CharacterSaves.ModuleData(ch, "atlas.vaultCursor") is { Length: > 0 } vc)
+                    vaultCursor = vc;
+                if (string.IsNullOrWhiteSpace(selectedTarget) && CharacterSaves.ModuleData(ch, "atlas.selectedTarget") is { Length: > 0 } st)
+                    selectedTarget = st;
+
+                if (ushort.TryParse(CharacterSaves.ModuleData(ch, AtlasRespecKey), out ushort chRespec) && chRespec > 0)
+                {
+                    respecSum += chRespec;
+                    anyRespecChanged = true;
+                }
+
+                ushort chPoints = save?.AtlasPassivePoints ?? 0;
+                if (chPoints > maxPoints) { maxPoints = chPoints; anyPassivesChanged = true; }
+                if (string.IsNullOrWhiteSpace(layout) && !string.IsNullOrWhiteSpace(save?.SelectedAtlasLayout))
+                    layout = save!.SelectedAtlasLayout;
+
+                var chPresets = save?.AtlasPassivePresets;
+                int chNodes = chPresets?.Sum(p => p.Count) ?? 0;
+                if (!hasAccountNodes && chPresets is { Count: > 0 } && (chNodes > bestNodeCount || (chNodes == bestNodeCount && chPoints > bestNodePoints)))
+                {
+                    bestNodeCount = chNodes;
+                    bestNodePoints = chPoints;
+                    bestCharForMeta = ch;
+                    adoptedPresets = [[], [], []];
+                    for (int i = 0; i < 3; i++)
+                        adoptedPresets[i] = i < chPresets.Count ? [.. chPresets[i]] : [];
+                    anyPassivesChanged = true;
+                }
+                migrated.Add(ch);
+            }
+
+            if (anyCompletedChanged)
+                stash.ChangeModuleData("completed", _ => string.Join(',', completed.Order(StringComparer.Ordinal)));
+            if (anyBonusChanged || (!hasAccountBonus && bonus.Count > 0))
+                stash.ChangeModuleData("atlas.bonusCompleted", _ => string.Join(',', bonus.Order(StringComparer.Ordinal)));
+            if (anyWitnessedChanged)
+                stash.ChangeModuleData("atlas.mavenWitnessed", _ => string.Join(',', witnessed.Order(StringComparer.OrdinalIgnoreCase)));
+            if (nextTangle != maxTangle)
+                stash.ChangeModuleData("atlas.tangleProgress", _ => nextTangle.ToString());
+            if (nextCleansing != maxCleansing)
+                stash.ChangeModuleData("atlas.cleansingProgress", _ => nextCleansing.ToString());
+            if (mergedScry is { Count: > 0 } && stash.ModuleData("atlas.scryLinks") != JsonSerializer.Serialize(mergedScry))
+                stash.ChangeModuleData("atlas.scryLinks", _ => JsonSerializer.Serialize(mergedScry));
+            if (string.IsNullOrWhiteSpace(stash.ModuleData("atlas.memoryLines")) && !string.IsNullOrWhiteSpace(memoryLines))
+                stash.ChangeModuleData("atlas.memoryLines", _ => memoryLines);
+            if (string.IsNullOrWhiteSpace(stash.ModuleData("atlas.nextMemoryLineId")) && !string.IsNullOrWhiteSpace(nextMemoryId))
+                stash.ChangeModuleData("atlas.nextMemoryLineId", _ => nextMemoryId);
+            if (string.IsNullOrWhiteSpace(stash.ModuleData("atlas.shapedRegions")) && !string.IsNullOrWhiteSpace(shapedRegions))
+                stash.ChangeModuleData("atlas.shapedRegions", _ => shapedRegions);
+            if (string.IsNullOrWhiteSpace(stash.ModuleData("atlas.vaultCursor")) && !string.IsNullOrWhiteSpace(vaultCursor))
+                stash.ChangeModuleData("atlas.vaultCursor", _ => vaultCursor);
+            if (string.IsNullOrWhiteSpace(stash.ModuleData("atlas.selectedTarget")) && !string.IsNullOrWhiteSpace(selectedTarget))
+                stash.ChangeModuleData("atlas.selectedTarget", _ => selectedTarget);
+            if (string.IsNullOrWhiteSpace(stash.ModuleData(AtlasSelectedLayoutKey)) && !string.IsNullOrWhiteSpace(layout))
+                stash.ChangeModuleData(AtlasSelectedLayoutKey, _ => layout);
+            if (anyRespecChanged)
+                stash.ChangeModuleData(AtlasRespecKey, _ => ((ushort)Math.Clamp(respecSum, 0, ushort.MaxValue)).ToString());
+            if (anyPassivesChanged)
+                stash.ChangeModuleData(AtlasPassivesKey, _ => JsonSerializer.Serialize(new SavedAccountAtlasPassives(adoptedPresets, maxPoints)));
+            if (bestCharForMeta is not null)
+            {
+                if (string.IsNullOrWhiteSpace(stash.ModuleData(AtlasActiveKey))
+                    && CharacterSaves.ModuleData(bestCharForMeta, AtlasActiveKey) is { Length: > 0 } active)
+                    stash.ChangeModuleData(AtlasActiveKey, _ => active);
+                if (string.IsNullOrWhiteSpace(stash.ModuleData(AtlasFreeResetKey))
+                    && CharacterSaves.ModuleData(bestCharForMeta, AtlasFreeResetKey) is { Length: > 0 } freeReset)
+                    stash.ChangeModuleData(AtlasFreeResetKey, _ => freeReset);
+                for (int i = 0; i < 3; i++)
+                    if (string.IsNullOrWhiteSpace(stash.ModuleData(AtlasTreeNameKey(i)))
+                        && CharacterSaves.ModuleData(bestCharForMeta, AtlasTreeNameKey(i)) is { Length: > 0 } name)
+                        stash.ChangeModuleData(AtlasTreeNameKey(i), _ => name);
+            }
+            stash.ChangeModuleData(AtlasMigratedCharsKey, _ => string.Join(',', migrated.Order(StringComparer.OrdinalIgnoreCase)));
+        });
+    }
+
+    static HashSet<string> ReadCsvSet(string? raw, StringComparer comparer) =>
+        (raw ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(comparer);
 
     // One Atlas preset, sorted (the client diffs and binary-searches the list): u28 the respec points, u2a the points
     // before what allocated nodes grant. Bit 0 is set only when the character has an unused free full reset.
@@ -90,20 +313,19 @@ public static partial class Game
             await Send(player, message, log);
     }
 
-    /// <summary>The allocated Atlas passives' stats of the active preset, by stat name: what the tree adds to a map's.</summary>
+    /// <summary>The allocated Atlas passives' composed stats of the active preset (applying Small node effect scaling,
+    /// Wandering Path / Grand Design notable/small suppression, and per-notable pack size).</summary>
     public static Dictionary<uint, int> AtlasStats(Player player)
     {
-        Dictionary<uint, int> stats = [];
-        int preset = player.Character.AtlasPreset is >= 0 and < 3 ? player.Character.AtlasPreset
-            : Enumerable.Range(0, player.Character.AtlasPassives.Length).MaxBy(p => player.Character.AtlasPassives[p].Count);
-        foreach (ushort graphId in player.Character.AtlasPassives[preset])
+        int preset = AtlasActivePreset(player);
+        if (preset < 0 || preset >= player.Character.AtlasPassives.Length) return [];
+        var allocated = player.Character.AtlasPassives[preset];
+        if (allocated.Count == 0) return [];
+        List<AtlasPassives.Node> nodes = new(allocated.Count);
+        foreach (ushort graphId in allocated)
             if (AtlasPassiveNodes.Find(graphId) is { } node)
-                foreach (var (key, value) in node.Stats)
-                {
-                    uint name = key;
-                    stats[name] = stats.GetValueOrDefault(name) + value;
-                }
-        return stats;
+                nodes.Add(node);
+        return global::AtlasStats.Compose(nodes);
     }
 
     /// <summary>The stats of the area the player is in that league mechanics read: a map's own (its affixes, scarabs and
@@ -113,7 +335,7 @@ public static partial class Game
         Dictionary<uint, int> stats = [];
         if (MapModsOf(player) is { } mods)
             foreach (var (name, value) in mods.Stats) stats[name] = stats.GetValueOrDefault(name) + value;
-        if (MapDevices.IsMapArea(player.Layout.Hash))
+        if (MapRunOf(player) is not { Atlas: false } && MapDevices.IsRandomLeagueMapArea(player.Layout.Hash))
             foreach (var (name, value) in AtlasStats(player)) stats[name] = stats.GetValueOrDefault(name) + value;
         return stats;
     }

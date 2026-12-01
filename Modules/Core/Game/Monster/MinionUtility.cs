@@ -2,8 +2,30 @@ using GameServer.Core.Protocol.Instance;
 
 static partial class Game
 {
-    internal static bool MinionUtility(string? effect) => effect is "ConvocationOld" or "Convocation"
-        or "FleshOffering" or "BoneOffering" or "SpiritOffering" or "SignalPrey";
+    const string BloodOfferingEffect = "BloodOffering";
+
+    internal static bool IsOfferingEffect(string? effect) =>
+        effect is "FleshOffering" or "BoneOffering" or "SpiritOffering" or BloodOfferingEffect;
+
+    internal static bool MinionUtility(string? effect) => effect is "ConvocationOld" or "Convocation" or "SignalPrey"
+        || IsOfferingEffect(effect);
+
+    internal static int OfferingRadius(Player player, SupportedGem gem) =>
+        SkillRadius(player, 15, gem.Stats, spell: true, gem.Effect);
+
+    internal static bool CanTriggerOfferingLocked(Player player, SupportedGem gem, (int X, int Y) aim, uint target, double now)
+    {
+        var playerStats = PlayerStatValues(player);
+        if (GolemStat(playerStats, Stat.OfferingSkillsDoNotRequireCorpses) != 0) return true;
+        bool livingZombies = GolemStat(playerStats, Stat.RaisedZombiesAreUsableAsCorpsesWhenAlive) > 0;
+        bool minionSkill = SkillsFor(player).HasType(gem.Effect, "Minion");
+        bool cannotUseSpectreCorpses = GolemStat(gem.Stats, Stat.CannotUseSpectreCorpses) != 0;
+        var first = player.Area.Monsters.GetValueOrDefault(target);
+        if (first is not null && OfferingCorpseUsable(player, first, livingZombies, minionSkill, cannotUseSpectreCorpses))
+            return true;
+        return FindOfferingCorpse(player, aim, now, OfferingRadius(player, gem),
+            livingZombies, minionSkill, cannotUseSpectreCorpses) is not null;
+    }
 
     static IEnumerable<GolemState.Golem> UtilityFighters(Player player) =>
         player.Golems.All.Values.Concat(player.Summons.Fighters.Values).Concat(player.Reservations.Fighters.Values)
@@ -25,17 +47,26 @@ static partial class Game
                 || !SameTriggerSource(gem, SupportedSkill(player, source))) return false;
             if (!player.Paused && AreaTime(player) >= release)
             {
-                if (effect == "SignalPrey") return SignalPreyLocked(player, source, gem, aim, target, release);
-                if (!recall) return StartOfferingLocked(player, source, gem, effect!, aim, target, release);
-                RecallMinionsLocked(player, gem, release);
-                return true;
+                bool completed;
+                using (ProjectileMutation(player, advance: false, phase: "minion utility"))
+                {
+                    if (effect == "SignalPrey") completed = SignalPreyLocked(player, source, gem, aim, target, release);
+                    else if (!recall) completed = StartOfferingLocked(player, source, gem, effect!, aim, target, release, selfCast: true);
+                    else
+                    {
+                        RecallMinionsLocked(player, gem, release);
+                        completed = true;
+                    }
+                }
+                if (completed) await PublishMinionOutcomes(player);
+                return completed;
             }
             await AreaWait(PlayerUpdateRole.Minions, 25);
         }
     }
 
     static void QueueUtilityEffect(Player player, (int X, int Y) at, string art, double seconds, string log,
-        uint parent = 0, byte flags0 = EffectObject.FixedRotation)
+        uint parent = 0, byte flags0 = EffectObject.FixedRotation, float scale = 1)
     {
         uint effectId = player.TakeObjectId();
         var obj = new EffectObject(at.X, at.Y, art)
@@ -43,6 +74,7 @@ static partial class Game
             AnimatedFlags = 9,
             Flags0 = flags0,
             Parent = parent,
+            Scale = scale,
         };
         AddTemporarySkillEffect(player, effectId, seconds);
         player.Minions.OutputQueue.Add(new(InstanceEntities.CreateObject(effectId,
@@ -77,32 +109,60 @@ static partial class Game
                 fighter.Pulses.RemoveAll(p => p.Follows);
                 fighter.RecallUntil = now + duration; fighter.RecallRate = rate;
             }
-            player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(minion.Id, at.X, at.Y), "Convocation recall", minion.Id, m));
+            player.Minions.OutputQueue.Add(new(InstanceProtocol.Teleport(minion.Id, at.X, at.Y), "Convocation recall", minion.Id, m, WorldId: minion.Id));
         }
     }
 
+    static GolemState.Golem? LivingOfferingZombie(Player player, SpawnedMonster corpse, bool livingZombies) =>
+        livingZombies && !corpse.Dead && corpse.Life > 0
+        && player.Summons.Fighters.GetValueOrDefault(corpse.ObjectId) is { Definition.Kind: "Zombie" } zombie
+        && ReferenceEquals(zombie.Monster, corpse) && GolemCurrent(player, zombie) ? zombie : null;
+
+    static bool OfferingCorpseUsable(Player player, SpawnedMonster corpse, bool livingZombies, bool minionSkill,
+        bool cannotUseSpectreCorpses) => !corpse.CorpseConsumed && !corpse.Ailments.Shattered
+        && (LivingOfferingZombie(player, corpse, livingZombies) is not null || corpse.Hostile && corpse.Dead
+            && CorpseTypeAllowsUse(corpse, minionSkill, cannotUseSpectreCorpses));
+
+    static SpawnedMonster? FindOfferingCorpse(Player player, (int X, int Y) aim, double now,
+        double radius, bool livingZombies, bool minionSkill, bool cannotUseSpectreCorpses) =>
+        player.Area.Monsters.Values.Where(m => OfferingCorpseUsable(player, m, livingZombies, minionSkill, cannotUseSpectreCorpses)
+            && Dist(m.Walk.Position(now), aim) <= radius)
+            .MinBy(m => Dist(m.Walk.Position(now), aim));
+
     internal static bool StartOfferingLocked(Player player, ushort source, SupportedGem gem, string effect,
-        (int X, int Y) aim, uint target, double now)
+        (int X, int Y) aim, uint target, double now, bool selfCast = false, bool fromPlacement = false,
+        TotemState.Totem? totem = null)
     {
         var playerStats = CharacterPlayerStats(player);
         bool livingZombies = GolemStat(playerStats, Stat.RaisedZombiesAreUsableAsCorpsesWhenAlive) > 0;
-        GolemState.Golem? LivingZombie(SpawnedMonster corpse) => livingZombies && !corpse.Dead && corpse.Life > 0
-            && player.Summons.Fighters.GetValueOrDefault(corpse.ObjectId) is { Definition.Kind: "Zombie" } zombie
-            && ReferenceEquals(zombie.Monster, corpse) && GolemCurrent(player, zombie) ? zombie : null;
-        bool Usable(SpawnedMonster m) => !m.CorpseConsumed && !m.Ailments.Shattered
-            && (LivingZombie(m) is not null || m.Hostile && m.Dead
-                && CorpseTypeAllowsUse(m, minionSkill: SkillsFor(player).HasType(gem.Effect, "Minion"),
-                    cannotUseSpectreCorpses: GolemStat(gem.Stats, Stat.CannotUseSpectreCorpses) != 0));
+        bool minionSkill = SkillsFor(player).HasType(gem.Effect, "Minion");
+        bool cannotUseSpectreCorpses = GolemStat(gem.Stats, Stat.CannotUseSpectreCorpses) != 0;
+        bool Usable(SpawnedMonster corpse) => OfferingCorpseUsable(player, corpse, livingZombies, minionSkill, cannotUseSpectreCorpses);
+        int radius = OfferingRadius(player, gem);
         var first = player.Area.Monsters.GetValueOrDefault(target);
-        if (first is null || !Usable(first)) first = player.Area.Monsters.Values.Where(Usable)
-            .Where(m => Dist(m.Walk.Position(now), aim) <= 15).MinBy(m => Dist(m.Walk.Position(now), aim));
+        if (first is null || !Usable(first)) first = FindOfferingCorpse(player, aim, now, radius, livingZombies,
+            minionSkill, cannotUseSpectreCorpses);
         if (first is null && GolemStat(playerStats, Stat.OfferingSkillsDoNotRequireCorpses) == 0) return false;
+        bool blood = effect == BloodOfferingEffect;
         var centre = first?.Walk.Position(now) ?? aim;
-        var corpses = player.Area.Monsters.Where(p => Usable(p.Value) && Dist(p.Value.Walk.Position(now), centre) <= 15)
-            .OrderBy(p => ReferenceEquals(p.Value, first) ? 0 : 1).ThenBy(p => Dist(p.Value.Walk.Position(now), centre)).Take(5).ToArray();
-        string dir = effect == "FleshOffering" ? "offering_offensive" : effect == "BoneOffering" ? "offering_defensive" : "offering_spirit";
-        string burstAo = $"Metadata/Effects/Spells/{dir}/goresplosion.ao";
-        string castAo = $"Metadata/Effects/Spells/{dir}/offering_offensive_souls.ao";
+        var corpses = player.Area.Monsters.Where(p => Usable(p.Value) && Dist(p.Value.Walk.Position(now), centre) <= radius)
+            .OrderBy(p => ReferenceEquals(p.Value, first) ? 0 : 1).ThenBy(p => Dist(p.Value.Walk.Position(now), centre))
+            .Take(blood ? 4 : 5).ToArray();
+        string kind = effect switch
+        {
+            "FleshOffering" => "flesh",
+            "BoneOffering" => "bone",
+            BloodOfferingEffect => "blood",
+            _ => "spirit",
+        };
+        string dir = kind switch
+        {
+            "flesh" => "offering_offensive",
+            "bone" => "offering_defensive",
+            _ => "offering_" + kind,
+        };
+        string burstAo = $"Metadata/Effects/Spells/{dir}/Goresplosion.ao";
+        string castAo = $"Metadata/Effects/Spells/{dir}/{(blood ? "rig_base" : "offering_offensive_souls")}.ao";
         string auraAo = effect == "FleshOffering"
             ? $"Metadata/Effects/Spells/{dir}/offering_offensive_effect.ao"
             : $"Metadata/Effects/Spells/{dir}/rig.ao";
@@ -110,21 +170,27 @@ static partial class Game
         {
             var corpseAt = corpse.Walk.Position(now);
             corpse.CorpseConsumed = true;
-            NoteCorpseConsumedLocked(player, corpse);
-            player.RecentEvents.Record(StatConditions.ConsumedCorpse, now);
-            if (LivingZombie(corpse) is { } zombie)
+            if (totem is null)
+            {
+                NoteCorpseConsumedLocked(player, corpse);
+                player.RecentEvents.Record(StatConditions.ConsumedCorpse, now);
+            }
+            if (LivingOfferingZombie(player, corpse, livingZombies) is { } zombie)
             {
                 GolemDieLocked(player, zombie, now, emitLife: false);
                 RemoveSummonLocked(player, zombie, now);
             }
-            else if (!corpse.CreatedAsCorpse)
-                player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(id), "Offering corpse consumed"));
+            else
+            {
+                player.Area.Monsters.Remove(id);
+                player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(id), "Offering corpse consumed", WorldId: id, RemovesObject: true));
+            }
             QueueUtilityEffect(player, corpseAt, burstAo, 1.5, "Offering corpse burst");
         }
         QueueUtilityEffect(player, centre, castAo, 1.5, "Offering souls effect");
         QueueUtilityEffect(player, centre, auraAo, 1.5, "Offering area effect");
         int extra = Math.Max(0, corpses.Length - 1);
-        string kind = effect == "FleshOffering" ? "flesh" : effect == "BoneOffering" ? "bone" : "spirit";
         double duration = SkillDurationModifiers.Seconds(GolemStat(gem.Stats, Stat.BaseSkillEffectDuration)
                 + extra * GolemStat(gem.Stats, Stat.OfferingSkillEffectDurationPerCorpse),
             n => GolemStat(playerStats, n) + (n == Stat.SkillEffectDurationPlusPct ? GolemStat(playerStats, Stat.OfferingDurationPlusPct)
@@ -152,6 +218,25 @@ static partial class Game
             Add(Stat.BaseSpellBlockPct, Stat.BaseSpellBlockPct);
             Add(Stat.LifeRegenerationRatePerMinutePctIfBlockedRecently, Stat.MinionLifeRegenerationRatePerMinutePctIfBlockedRecently);
         }
+        else if (blood)
+        {
+            buff = 850;
+            int percent = GolemStat(gem.Stats, Stat.BloodOfferingPctOfLifeToLose);
+            // Traps and mines have one life. A totem sacrifices its own life pool.
+            uint casterLife = totem?.Life ?? (fromPlacement ? 1u : player.PlayerLife);
+            uint sacrificed = (uint)Math.Min(Math.Max(0L, (long)casterLife - 1), (long)casterLife * percent / 100);
+            if (totem is not null && sacrificed > 0)
+            {
+                totem.Life -= sacrificed;
+                player.Area.Life.Set(totem.Id, AreaLife.LifePool, totem.Life);
+            }
+            else if (!fromPlacement && totem is null) player.PlayerLife -= sacrificed;
+            double regenPerMinute = sacrificed * GolemStat(gem.Stats, Stat.BloodOfferingPctOfLostLifeToRegenerateAsLifePerSecond)
+                * .6 * (1 + corpses.Length * GolemStat(gem.Stats, Stat.BloodOfferingLifeRegeneratedPlusPctFinalPerCorpse) / 100d);
+            Add(Stat.BaseLifeRegenerationRatePerMinute, Stat.BaseLifeRegenerationRatePerMinute,
+                ActorScale.Saturate((long)Math.Floor(regenPerMinute)));
+            Add(Stat.DamagePlusPct, Stat.DamagePlusPct);
+        }
         else
         {
             buff = 663;
@@ -164,8 +249,13 @@ static partial class Game
         all.RemoveAll(o => o.Effect == effect || now >= o.Until);
         int limit = GolemStat(playerStats, Stat.AllowMultipleOfferings) != 0 ? 3 : GolemStat(playerStats, Stat.Allow2Offerings) != 0 ? 2 : 1;
         while (all.Count >= limit) all.RemoveAt(0);
-        all.Add(new(effect, now + duration, buff, source, stats, baseStats, increase));
+        all.Add(new(effect, now + duration, buff, source, stats, baseStats, increase)
+        {
+            AlsoAffectsOwner = GolemStat(gem.Stats, Stat.OfferingsAlsoBuffYou) != 0,
+        });
         MinionUtilityTick(player, now);
+        if (selfCast && GolemStat(gem.Stats, Stat.SupportTriggerGreatAvalancheOnOfferingChancePct) > 0)
+            TriggerHivebornLocked(player, gem, centre, now);
         return true;
     }
 
@@ -224,22 +314,24 @@ static partial class Game
         var state = player.Summons;
         if (state.Offerings.Count == 0 && state.PlayerOfferingBuffs.Count == 0 && state.PlayerOfferingStats.Count == 0) return;
         var playerStats = stats();
-        var active = GolemStat(playerStats, Stat.OfferingsAlsoBuffYou) != 0 ? state.Offerings.ToArray() : [];
+        bool allAffectOwner = GolemStat(playerStats, Stat.OfferingsAlsoBuffYou) != 0;
+        bool AffectsOwner(SummonedMinions.Offering offering) => allAffectOwner || offering.AlsoAffectsOwner;
         foreach (var (row, sent) in state.PlayerOfferingBuffs.ToArray())
-            if (!active.Any(o => ReferenceEquals(o, sent.Offering)))
+            if (!AffectsOwner(sent.Offering) || !state.Offerings.Contains(sent.Offering))
             {
                 player.Area.Buffs.Clear(player.Id, row, player.Id);
                 state.PlayerOfferingBuffs.Remove(row);
             }
-        foreach (var offering in active)
-            if (!state.PlayerOfferingBuffs.ContainsKey(offering.Buff))
+        foreach (var offering in state.Offerings)
+            if (AffectsOwner(offering) && !state.PlayerOfferingBuffs.ContainsKey(offering.Buff))
             {
                 state.PlayerOfferingBuffs[offering.Buff] = (offering, 1);
                 player.Area.Buffs.Set(player.Id, new(offering.Buff, player.Id, offering.Source, U68: Buff.Seconds(offering.Until - now)));
             }
         Dictionary<uint, int> next = [];
-        foreach (var offering in active)
+        foreach (var offering in state.Offerings)
         {
+            if (!AffectsOwner(offering)) continue;
             double scale = Math.Max(0, 1 + (offering.EffectIncrease + GolemStat(playerStats, Stat.SelfOfferingEffectPlusPct)) / 100d);
             foreach (var (name, value) in offering.BaseStats)
             {

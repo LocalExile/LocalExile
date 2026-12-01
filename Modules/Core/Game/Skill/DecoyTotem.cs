@@ -140,7 +140,7 @@ public static partial class Game
                     || MonsterSwingOrderLocked(player, attacker, attack, action, true, attack.Seconds, now) is not { } order) return null;
                 sequence = player.Connection.LockstepClient ? order.Sequence : attacker.NextSequence();
                 // The clip, and so the release, the action's sequence picks (the Sand Spitter's attack1 or attack2).
-                attack = MonsterAttackForSequence(player, attacker, attack, sequence);
+                attack = MonsterFrenzyAttackDamage(attacker, MonsterAttackForSequence(player, attacker, attack, sequence));
                 (startedAt, contact) = (order.StartedAt, MonsterLaunchDelay(attack, attack.Release?.Fraction ?? .5, order.Seconds));
                 var from = order.From;
                 // An in-place attack leaves a walk going under it, as the client does; a melee one stands to swing and
@@ -189,13 +189,17 @@ public static partial class Game
         double clock = AreaTime(player);
         if (!totem.Alive(clock)) return false;
         var random = player.IncomingHitRandom;
-        var rolled = MonsterModHit(attacker, attack.Damage.Roll(random), totem.Life, totem.MaxLife, random,
-            out _, now: now, cannotCrit: VaalOversoul.CannotCrit(attacker, attack)).Scale(multiplier * SappedDamageFactor(attacker, now));
+        var rolled = MonsterModHit(attacker, attack.Damage.Roll(random, BoneFeederHitUnlucky(attacker, now) ? -1 : 0),
+            totem.Life, totem.MaxLife, random,
+            out _, now: now, cannotCrit: MonsterAttackCannotCrit(player, attacker, attack)).Scale(multiplier * SappedDamageFactor(attacker, now));
         // Totems/Totem.ot (the variety's base type) has -80% inherent damage taken. Its elemental and chaos resistances
         // are from MonsterTypes.
         var variety = Monsters.Find(totem.VarietyId);
-        var resisted = variety is null ? rolled : rolled.Select((type, range) =>
-            range.Scale(1 - DamageModel.Capped(Monsters.BaseResistance(variety, totem.Level, type) ?? 0) / 100.0));
+        int eleResBonus = TotemElementalResistanceBonus(CharacterPlayerStats(player));
+        var resisted = rolled.Select((type, range) => range.Scale(type == DamageType.Physical
+            ? 1 - Math.Clamp(totem.PhysicalDamageReductionPct, 0, 90) / 100d
+            : 1 - DamageModel.Capped((variety is null ? 0 : Monsters.BaseResistance(variety, totem.Level, type) ?? 0)
+                + (DamageTypes.IsElemental(type) ? eleResBonus : 0)) / 100d));
         long damage = Math.Max(0, (long)Math.Round(resisted.AverageTotal * .2));
         uint before = totem.Life;
         totem.Life = (uint)Math.Max(0, before - damage);

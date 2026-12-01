@@ -38,7 +38,8 @@ public sealed partial class Player
     // death was written before (its body has come and gone). In the area's frame.
     public bool RetainCorpseBody(uint id, SpawnedMonster monster, int ticks)
     {
-        if (!Connection.LockstepClient || LivingCollision.Size(monster) < 0 || monster.NonBlocking || monster.Variety?.PositionedBlocking == false) return false;
+        if (monster.CorpseConsumed || !Connection.LockstepClient || LivingCollision.Size(monster) < 0
+            || monster.NonBlocking || monster.Variety?.PositionedBlocking == false) return false;
         if (CorpseWalks(id, monster)) return true;
         if (DeathWritten(id, monster)) return false;
         ReleaseCorpseBody(id);
@@ -116,7 +117,7 @@ public sealed partial class Player
 
     public IReadOnlyList<ClientPathfinder.Blocker> CorrectionBlockers()
     {
-        var result = new List<ClientPathfinder.Blocker>(StationaryBlockers);
+        var result = new List<ClientPathfinder.Blocker>(PlayerStationaryBlockers);
         // A lockstep client moves nobody out of another player's body, so neither does its estimate.
         if (IsPhasing || Connection.LockstepClient) return result;
         // Deterministic arrival arbitration: the later actor moves, instead of both choosing the same exit.

@@ -12,9 +12,7 @@ public static class AreaSetup
     {
         var source = module.Lifetime;
         GameEvents.AreaStarted.Add(module.Manifest.Id, (area, player) => Start(area, player, source));
-        // Areas already running get this generation's systems at their next frame.
-        foreach (var (area, view) in AreaFrames.LiveAreas())
-            area.Defer(a => AreaFrames.StartRules(a, view));
+        AreaFrames.RefreshModuleRules(module.Manifest.Id);
         module.Lifetime.Own(new Removal(source));
     }
 
@@ -22,9 +20,15 @@ public static class AreaSetup
     {
         // A reload reaches an area that already has this module's systems from an earlier start.
         if (area.Systems.All.Any(s => ReferenceEquals(s.Source, source))) return;
-        Running.AddOrUpdate(area, source);
+        // Unload either sees this area and schedules its removal, or stops this generation before it installs.
+        lock (Running)
+        {
+            if (!source.IsActive) return;
+            Running.AddOrUpdate(area, source);
+        }
         MonsterRegeneration.Start(area, player, source);
         Game.StartMonsterDamageOverTime(area, player, source);
+        area.Systems.Add("Scorching Ray beams", AreaPhase.Hits, Game.AdvanceScorchingRays, source: source);
         area.Systems.Add("projectile damage grounds", AreaPhase.Ailments, Game.ProjectileSession.AdvanceAreaDamageGrounds, source: source);
         Game.StartMonsterAilments(area, player, source);
         Game.StartMonsterAi(area, player, source);
@@ -40,6 +44,7 @@ public static class AreaSetup
             bool moved;
             if (Game.AreaSteps(players[0])) Game.StepAreaWalkers(players[0], a.Time);
             moved = Game.PlaceWalkers(players, a.Time, a.Grid);
+            Game.AdvanceBrineGround(a, players);
             // Who is inside each zone (auras, grounds, burning radii) follows the walkers' moves.
             a.Zones.Update(moved);
             if (moved) foreach (var p in players) Game.PresentNearby(p);
@@ -65,7 +70,13 @@ public static class AreaSetup
     {
         public void Dispose()
         {
-            foreach (var (area, _) in AreaFrames.LiveAreas()) area.Defer(a => a.Drop(source));
+            lock (Running)
+                foreach (var (area, installed) in Running)
+                    if (ReferenceEquals(installed, source))
+                    {
+                        Running.Remove(area);
+                        area.Defer(a => a.Drop(source));
+                    }
         }
     }
 }

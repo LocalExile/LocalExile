@@ -37,8 +37,9 @@ public static class ExpeditionTables
     public static (int Chests, int Explosives, int Remnants) Balance(int level) =>
         BalanceRows.TryGetValue(Math.Clamp(level, 1, 100), out var row) ? row : (Chests, Explosives, Remnants);
 
-    // [capture] 27 chests, 6 of them Mid and none High.
+    // [capture] 27 chests, 6 of them Mid and none High; High chests remain rare (~8%) so LeagueFaction<N>High can appear.
     public const double ChestMidChance = 0.22;
+    public const double ChestHighChance = 0.08;
     // [capture] 15 magic and 2 rare of the 197 dug-up monsters.
     public const double MagicChance = 0.076;
     public const double RareChance = 0.01;
@@ -150,27 +151,77 @@ public static class ExpeditionTables
     /// stats.
     /// </summary>
     public sealed record RelicMod(string Id, ushort Hash, int Category, IReadOnlyList<int> Values,
-        IReadOnlyList<(uint Stat, int Value)> Stats);
+        IReadOnlyList<(uint Stat, int Value)> Stats)
+    {
+        public int GenerationType { get; init; }
+        public IReadOnlyList<int> Families { get; init; } = [];
+        public int MinimumLevel { get; init; }
+        public int MaximumLevel { get; init; } = 100;
+        public int GameMode { get; init; }
+        internal ModCatalog.Mod? NativeMod { get; init; }
+    }
 
     /// <summary>The modifiers a remnant can roll [data: <c>ExpeditionRelicMods</c>, 141 rows, each naming a <c>Mods</c>
     /// row]. Every one of those mods has a single value (Min = Max), so a remnant's values are the row's own.</summary>
     public static IReadOnlyList<RelicMod> RelicModPool { get; private set; } = [];
 
     /// <summary>
-    /// A remnant's modifiers: one from category 0 and one from the whole pool [capture: all 13 remnant creates carry
-    /// exactly two explicit mods, and each pair has at least one category-0 mod; the other is category 2 five times, 1
-    /// five times, 0 twice and 3 once]. [estimate] the pool is drawn uniformly.
+    /// A remnant's modifiers: one prefix and one suffix before scarab additions, without duplicate modifier families.
+    /// Each generation uses the native mod weights for the expedition area tags.
     /// </summary>
-    public static IReadOnlyList<RelicMod> RollRelicMods(Random rng)
+    public static IReadOnlyList<RelicMod> RollRelicMods(Random rng) => RollRelicMods(rng, 0, 0);
+
+    public static IReadOnlyList<RelicMod> RollRelicMods(Random rng, int extraPrefixes, int extraSuffixes) =>
+        RollRelicMods(rng, extraPrefixes, extraSuffixes, 68, hardMode: false);
+
+    static readonly IReadOnlySet<string> DefaultRelicTags = new HashSet<string>(StringComparer.Ordinal) { "default" };
+
+    internal static IReadOnlySet<string> RelicTags(string areaId)
     {
-        var pool = RelicModPool;
-        if (pool.Count == 0) return [];
-        var monster = pool.Where(m => m.Category == 0).ToList();
-        IReadOnlyList<RelicMod> firstPool = monster.Count > 0 ? monster : pool;
-        var first = firstPool[rng.Next(firstPool.Count)];
-        // A second, different one: a duplicate draw is drawn again (every remnant carries two).
-        var others = pool.Where(m => m.Hash != first.Hash).ToList();
-        return others.Count == 0 ? [first] : [first, others[rng.Next(others.Count)]];
+        var areas = ClientTables.TableOrEmpty("WorldAreas");
+        var tags = ClientTables.TableOrEmpty("Tags");
+        var expeditionAreas = ClientTables.TableOrEmpty("ExpeditionAreas");
+        ClientRow? selected = null;
+        foreach (var row in expeditionAreas)
+        {
+            if (row.IntOrNull("Area") is not int index || index < 0 || index >= areas.Count) continue;
+            if (index == 0) selected = row;
+            if (areas[index].TextOrNull("Id") != areaId) continue;
+            selected = row;
+            break;
+        }
+        if (selected is not { } relicArea) return DefaultRelicTags;
+
+        var result = new HashSet<string>(DefaultRelicTags, StringComparer.Ordinal);
+        foreach (int index in relicArea.Ints("Tags"))
+            if (index >= 0 && index < tags.Count && tags[index].TextOrNull("Id") is { Length: > 0 } id)
+                result.Add(id);
+        return result;
+    }
+
+    public static IReadOnlyList<RelicMod> RollRelicMods(Random rng, int extraPrefixes, int extraSuffixes,
+        int level, bool hardMode, IReadOnlySet<string>? tags = null)
+    {
+        tags ??= DefaultRelicTags;
+        var chosen = new List<RelicMod>();
+        var families = new HashSet<int>();
+        foreach (var (generation, count) in new[] { (1, 1 + Math.Max(0, extraPrefixes)), (2, 1 + Math.Max(0, extraSuffixes)) })
+            for (int i = 0; i < count; i++)
+            {
+                var available = RelicModPool.Where(m => m.GenerationType == generation
+                    && (m.GameMode == 0 || m.GameMode == (hardMode ? 2 : 1))
+                    && level >= m.MinimumLevel && level <= m.MaximumLevel && !chosen.Any(c => c.Hash == m.Hash)
+                    && !m.Families.Any(families.Contains))
+                    .Select(m => (Mod: m, Weight: m.NativeMod?.WeightFor(tags) ?? 0))
+                    .Where(m => m.Weight > 0).ToArray();
+                int total = available.Sum(m => m.Weight);
+                if (total == 0) break;
+                int roll = rng.Next(total);
+                var mod = available.First(m => (roll -= m.Weight) < 0).Mod;
+                chosen.Add(mod);
+                families.UnionWith(mod.Families);
+            }
+        return chosen;
     }
 
     /// <summary>The stat pairs of these mods, summed by stat: what the <c>0x74 03</c> summary carries for the covered
@@ -209,12 +260,12 @@ public static class ExpeditionTables
     public const int ChestReadyFrames = 16;
     public const double FramesPerSecond = 30;
 
-    /// <summary>[estimate] a chest's item count: Low 1-2, Mid 2-3, High 3-4.</summary>
+    /// <summary>An excavated chest's base container drop count by tier: Low 3-5, Mid 5-8, High 8-12.</summary>
     public static (int Min, int Max) ChestItems(ChestTier tier) => tier switch
     {
-        ChestTier.Low => (1, 2),
-        ChestTier.Mid => (2, 3),
-        _ => (3, 4),
+        ChestTier.Low => (3, 5),
+        ChestTier.Mid => (5, 8),
+        _ => (8, 12),
     };
 
     /// <summary>One cell in world units (250 / 23, the client's own).</summary>
@@ -245,6 +296,13 @@ public static class ExpeditionTables
 
     static Dictionary<string, IReadOnlyList<Pack>> ElitePackRows = [];
 
+    /// <summary>An Expedition faction leader's NPCs row and <c>NPCTextAudio</c> rows for approach, detonation, and completion.</summary>
+    public sealed record FactionVoice(ushort NpcRow, ushort[] Approach, ushort[] Detonate, ushort[] Complete);
+
+    /// <summary>Faction leader voice lines keyed by <c>ExpeditionFactions.Id</c>, resolved by Id from client tables.</summary>
+    public static IReadOnlyDictionary<string, FactionVoice> FactionVoices { get; private set; } =
+        new Dictionary<string, FactionVoice>(StringComparer.Ordinal);
+
     /// <summary>The WorldAreas Id of an area's HASH16 (what a new instance's request names), null for none.</summary>
     public static string? AreaId(ushort hash) => AreaIds.GetValueOrDefault(hash);
 
@@ -252,6 +310,118 @@ public static class ExpeditionTables
     static Dictionary<int, (int, int, int)> BalanceRows = [];
     static Dictionary<string, (IReadOnlyList<string>, StateMachineData?)> ObjectTypeRows = [];
     static HashSet<string> ChestPathRows = [];
+
+    static readonly HashSet<string> ArmourClasses = new(StringComparer.Ordinal) { "Body Armour", "Helmet", "Gloves", "Boots", "Shield" };
+    static readonly HashSet<string> JewelleryClasses = new(StringComparer.Ordinal) { "Ring", "Amulet", "Belt" };
+
+    /// <summary>Cached per-catalog reward base-type pools so chest drop rolling performs only O(1) array indexing.</summary>
+    public sealed class RewardPools
+    {
+        public ItemCatalog.BaseType?[][] Artifacts { get; }
+        public ItemCatalog.BaseType?[] Rerolls { get; }
+        public ItemCatalog.BaseType? StackedDeck { get; }
+        public ItemCatalog.BaseType? DeliriumSplinter { get; }
+        public ItemCatalog.BaseType? RitualSplinter { get; }
+        public ItemCatalog.BaseType[] Incubators { get; }
+        public ItemCatalog.BaseType[] Essences { get; }
+        public ItemCatalog.BaseType[] Fossils { get; }
+        public ItemCatalog.BaseType[] BlightOils { get; }
+        public ItemCatalog.BaseType[] BreachSplinters { get; }
+        public ItemCatalog.BaseType[] LegionSplinters { get; }
+        public ItemCatalog.BaseType[] AtziriFragments { get; }
+        public ItemCatalog.BaseType[] Catalysts { get; }
+        public ItemCatalog.BaseType[] HeistContracts { get; }
+        public ItemCatalog.BaseType[] AbyssJewels { get; }
+        public ItemCatalog.BaseType[] Talismans { get; }
+        public ItemCatalog.BaseType[] Armour { get; }
+        public ItemCatalog.BaseType[] Jewellery { get; }
+        public ItemCatalog.BaseType[] Weapons { get; }
+        public ItemCatalog.BaseType[] Equipment { get; }
+
+        public RewardPools(ItemCatalog catalog)
+        {
+            Artifacts = new ItemCatalog.BaseType?[FactionIds.Length][];
+            Rerolls = new ItemCatalog.BaseType?[FactionIds.Length];
+            for (int f = 0; f < FactionIds.Length; f++)
+                Artifacts[f] = new ItemCatalog.BaseType?[4];
+
+            var npcs = ClientTables.TableOrEmpty("ExpeditionNPCs");
+            foreach (var npc in npcs)
+                if (npc.IntOrNull("Faction") is int faction && (uint)faction < Rerolls.Length
+                    && npc.IntOrNull("RerollItem") is int baseRow && catalog.Row(baseRow) is { Supported: true } type)
+                    Rerolls[faction] = type;
+            foreach (var row in ClientTables.TableOrEmpty("ExpeditionCurrency"))
+                if (row.IntOrNull("NPC") is int npc && npcs.Row(npc)?.IntOrNull("Faction") is int faction
+                    && (uint)faction < Artifacts.Length && row.IntOrNull("Tier") is int tier && tier is >= 1 and <= 4
+                    && row.IntOrNull("BaseItemType") is int baseRow && catalog.Row(baseRow) is { Supported: true } type)
+                    Artifacts[faction][tier - 1] = type;
+            StackedDeck = catalog.Find("Metadata/Items/DivinationCards/DivinationCardDeck") is { Supported: true } sd ? sd : null;
+            DeliriumSplinter = catalog.Find("Metadata/Items/Currency/CurrencyAfflictionShard") is { Supported: true } ds ? ds : null;
+            RitualSplinter = catalog.Find("Metadata/Items/Currency/CurrencyRitualSplinter") is { Supported: true } rs ? rs : null;
+
+            var incubators = new List<ItemCatalog.BaseType>();
+            var essences = new List<ItemCatalog.BaseType>();
+            var fossils = new List<ItemCatalog.BaseType>();
+            var oils = new List<ItemCatalog.BaseType>();
+            var breach = new List<ItemCatalog.BaseType>();
+            var legion = new List<ItemCatalog.BaseType>();
+            var atziri = new List<ItemCatalog.BaseType>();
+            var catalysts = new List<ItemCatalog.BaseType>();
+            var heist = new List<ItemCatalog.BaseType>();
+            var abyss = new List<ItemCatalog.BaseType>();
+            var talismans = new List<ItemCatalog.BaseType>();
+            var armour = new List<ItemCatalog.BaseType>();
+            var jewellery = new List<ItemCatalog.BaseType>();
+            var weapons = new List<ItemCatalog.BaseType>();
+            var equipment = new List<ItemCatalog.BaseType>();
+
+            foreach (var t in catalog.All)
+            {
+                if (!t.Supported) continue;
+                if (t.Class == "IncubatorStackable") incubators.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal)
+                    && !t.Name.StartsWith("Deafening ", StringComparison.Ordinal)) essences.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyDelveCrafting", StringComparison.Ordinal)) fossils.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/Currency/Mushrune", StringComparison.Ordinal)) oils.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyBreach", StringComparison.Ordinal)
+                    && t.Id.EndsWith("Shard", StringComparison.Ordinal)) breach.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyLegion", StringComparison.Ordinal)
+                    && t.Id.EndsWith("Shard", StringComparison.Ordinal)) legion.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/MapFragments/CurrencyVaalFragment1_", StringComparison.Ordinal)) atziri.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyJewelleryQuality", StringComparison.Ordinal)) catalysts.Add(t);
+                else if (t.Class == "HeistContract" && !t.Id.Contains("QuestContracts", StringComparison.Ordinal)) heist.Add(t);
+                else if (t.Class == "AbyssJewel") abyss.Add(t);
+                else if (t.Id.StartsWith("Metadata/Items/Amulets/Talismans/Talisman", StringComparison.Ordinal)) talismans.Add(t);
+
+                if (ItemDrops.Droppable(t) && ItemDrops.EquipmentClasses.Contains(t.Class))
+                {
+                    equipment.Add(t);
+                    if (ArmourClasses.Contains(t.Class)) armour.Add(t);
+                    else if (JewelleryClasses.Contains(t.Class)) jewellery.Add(t);
+                    else if (t.Components.Contains("Weapon")) weapons.Add(t);
+                }
+            }
+
+            Incubators = [.. incubators];
+            Essences = [.. essences];
+            Fossils = [.. fossils];
+            BlightOils = [.. oils];
+            BreachSplinters = [.. breach];
+            LegionSplinters = [.. legion];
+            AtziriFragments = [.. atziri];
+            Catalysts = [.. catalysts];
+            HeistContracts = [.. heist];
+            AbyssJewels = [.. abyss];
+            Talismans = [.. talismans];
+            Armour = [.. armour];
+            Jewellery = [.. jewellery];
+            Weapons = [.. weapons];
+            Equipment = [.. equipment];
+        }
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ItemCatalog, RewardPools> RewardPoolCache = new();
+    public static RewardPools RewardsFor(ItemCatalog catalog) => RewardPoolCache.GetValue(catalog, static c => new RewardPools(c));
 
     /// <summary>Builds this module's game data (its module's LoadData).</summary>
     public static void LoadGameData()
@@ -274,6 +444,49 @@ public static class ExpeditionTables
         RegularPacks = [.. packs.Where(p => System.Text.RegularExpressions.Regex.IsMatch(p.Id, "^expedition-fodder[1-5]$"))];
         ElitePackRows = FactionIds.ToDictionary(f => f, f => (IReadOnlyList<Pack>)[.. packs.Where(p =>
             p.Id.StartsWith($"expedition-{f.ToLowerInvariant()}-elite", StringComparison.Ordinal))]);
+        FactionVoices = BuildFactionVoices();
+    }
+
+    static Dictionary<string, FactionVoice> BuildFactionVoices()
+    {
+        var npcById = new Dictionary<string, ushort>(StringComparer.Ordinal);
+        foreach (var r in ClientTables.TableOrEmpty("NPCs"))
+            if (r.TextOrNull("Id") is { Length: > 0 } id && r.Index is >= 0 and <= ushort.MaxValue)
+                npcById.TryAdd(id, (ushort)r.Index);
+        var audio = new List<(string Id, ushort Row)>();
+        foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
+            if (r.TextOrNull("Id") is { Length: > 0 } aid && r.Index is >= 0 and <= ushort.MaxValue)
+                audio.Add((aid, (ushort)r.Index));
+        ushort[] Match(params string[] prefixes) =>
+            [.. audio.Where(a => prefixes.Any(p => a.Id.StartsWith(p, StringComparison.Ordinal))).Select(a => a.Row)];
+        ushort NpcRow(params string[] ids)
+        {
+            foreach (string id in ids)
+                if (npcById.TryGetValue(id, out ushort row)) return row;
+            return 0;
+        }
+        var result = new Dictionary<string, FactionVoice>(StringComparer.Ordinal);
+        void Add(string faction, ushort npcRow, ushort[] approach, ushort[] detonate, ushort[] complete)
+        {
+            if (npcRow != 0) result[faction] = new(npcRow, approach, detonate, complete);
+        }
+        Add("Faction1", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionGwennen_", "Metadata/NPC/League/Expedition/Gambler"),
+            Match("GwennenApproachShout"),
+            Match("GwennenDetonating", "GwennenOrderHirelingDetonate"),
+            Match("GwennenEncounterComplete"));
+        Add("Faction2", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionTujen", "Metadata/NPC/League/Expedition/Haggler"),
+            Match("TujenApproachShout"),
+            Match("TujenHittingDetonator", "TujenOrderingSquire"),
+            Match("TujenEncounterComplete"));
+        Add("Faction3", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionRog", "Metadata/NPC/League/Expedition/Dealer"),
+            Match("RogFirstApproachShout", "RogSubsequentApproachShout"),
+            Match("RogHitsDetonator", "RogOrdersHirelingHitDetonator"),
+            Match("RogEncounterComplete"));
+        Add("Faction4", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionDannig", "Metadata/NPC/League/Expedition/Saga"),
+            Match("DannigApproachShout"),
+            Match("DannigDoingDetonation", "DannigOrdersSquireDetonate"),
+            Match("DannigEncounterComplete"));
+        return result;
     }
 
     static Dictionary<int, (int, int, int)> BuildBalanceRows()
@@ -316,6 +529,7 @@ public static class ExpeditionTables
     static List<RelicMod> BuildRelicModPool()
     {
         var pool = new List<RelicMod>();
+        var nativeMods = ClientTables.TableOrEmpty("Mods");
         foreach (var r in ClientTables.TableOrEmpty("ExpeditionRelicMods"))
         {
             if (r.IntOrNull("Mod") is not int row || Items.Mods.Row(row) is not { } mod) continue;
@@ -323,7 +537,15 @@ public static class ExpeditionTables
             var values = mod.Stats.Select(s => s.Min).ToList();
             var stats = new List<(uint, int)>();
             for (int i = 0; i < mod.Stats.Count; i++) stats.Add((mod.Stats[i].Id, values[i]));
-            pool.Add(new RelicMod(mod.Id, mod.Hash, categories.Length > 0 ? categories[0] : 0, values, stats));
+            pool.Add(new RelicMod(mod.Id, mod.Hash, categories.Length > 0 ? categories[0] : 0, values, stats)
+            {
+                GenerationType = mod.GenerationType,
+                Families = mod.Families,
+                MinimumLevel = mod.Level,
+                MaximumLevel = mod.MaxLevel,
+                GameMode = row >= 0 && row < nativeMods.Count ? nativeMods[row].IntOrNull("GameMode") ?? 0 : 0,
+                NativeMod = mod,
+            });
         }
         return pool;
     }

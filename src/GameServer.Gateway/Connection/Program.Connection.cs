@@ -68,7 +68,7 @@ public partial class Program
         // The area stats the instance is played with (0x1d's first list, InstanceEvents.AreaStats): the client
         // generates its level with them, so the Gateway does too. Composed by the instance's first preparation.
         var areaLeague = ServerLeagues.Resolve(leagueForm, league, LeagueCatalog.Startup);
-        var areaRequest = new AreaStatsRequest(characterName, league, areaHash, map);
+        var areaRequest = new AreaStatsRequest(characterName, league, areaHash, map) { Seed = authSeed, HardMode = areaLeague.HardMode };
         var areaStats = instance.AreaStats(() => InstanceEvents.ComposeAreaStats(areaLeague, areaRequest));
         var areaDisplayStats = instance.AreaDisplayStats(() => InstanceEvents.ComposeAreaDisplayStats(areaLeague, areaRequest));
         // The league content category (0x1d +0x28, InstanceEvents.LeagueCategory): the client picks the topology by it.
@@ -101,6 +101,7 @@ public partial class Program
         AreaFrames? attached = null;
         InstanceState? entered = null;
         bool prepared = false;
+        bool timerAcquired = false;
         (string Character, string? Account, string? League)? pinnedSession = null;
         long connectedAt = Stopwatch.GetTimestamp();
         string? reason = null;   // why the connection ended, for the DISCONNECT line
@@ -189,6 +190,8 @@ public partial class Program
                 var inbox = new ClientInbox(player.Connection.Performance);
                 using var reading = new CancellationTokenSource();
                 var frames = player.Frames;
+                WindowsTimerResolution.Acquire();
+                timerAcquired = true;
                 frames.Attach(player, inbox, reading);
                 attached = frames;
                 // A rule may end the connection this one replaces first (one connection per character, AdmittingAsync):
@@ -201,7 +204,6 @@ public partial class Program
                 player.Commands = Commands(player);
                 HotReload.Register(player);
                 InGame[player] = 0;
-                WindowsTimerResolution.Acquire();
                 player.ArriveAtWaypoint = WaypointArrivals.TryRemove(ticket, out _) || HideoutCatalog.ByArea(layout.Hash) is not null;
                 player.ArriveAt = SpotArrivals.TryRemove(ticket, out var spot) ? spot : null;
                 string pinnedName = CharacterName(player);
@@ -260,7 +262,7 @@ public partial class Program
                 var rules = GameEvents.AreaRulesets(player);
                 var area = new AreaInstance(InstanceId: (uint)instanceId, AreaHash: areaHash, Seed: seed, Level: areaLevel,
                     Text: resolved.League ?? "", LeagueStats: InstanceEvents.Merge(areaStats, Logic.AreaLeagueStats(player)),
-                    TerrainData: terrainData,
+                    TerrainData: terrainData, B20: UnownedHideout(player, areaHash) ? AreaInstance.UnownedHideoutKind : (byte)0,
                     AchievementSets: moduleHeader?.AchievementSets, B28: (byte)leagueCategory,
                     ReturnAreaHash: player.ReturnAreaHash,
                     DisplayStats: preparedArea.AreaDisplayStats, Rulesets: rules.Rows, PreloadGroups: rules.PreloadGroups);
@@ -279,6 +281,7 @@ public partial class Program
                 });
                 if (!admitted)
                 {
+                    if (timerAcquired) { timerAcquired = false; WindowsTimerResolution.Release(); }
                     player.Connection.CloseReason ??= "the game rules refused the connection";
                     Console.WriteLine($"[gateway] {remote} connection refused by the rules");
                     return;
@@ -416,14 +419,27 @@ public partial class Program
                 // The character has left the game with its save written (not an area change, whose next connection holds
                 // it already). It is still listed in game here, so a login of it waits on Ended below. Not for a
                 // connection that never loaded it (a refused login): another one may still hold the character.
-                if (saved && prepared && !left.TransferAccepted) await GameEvents.RunCharacterAtRest(left);
-                if (InGame.TryRemove(left, out _)) WindowsTimerResolution.Release();
+                if (saved && prepared && !left.TransferAccepted)
+                {
+                    await GameEvents.RunCharacterAtRest(left);
+                    string leftName = CharacterName(left);
+                    if (!InGame.Keys.Any(other => !ReferenceEquals(other, left) && !other.Closed
+                        && string.Equals(CharacterName(other), leftName, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        PlayerInventories.Invalidate(leftName);
+                        CharacterEquipmentState.Replaced(leftName);
+                    }
+                }
+                InGame.TryRemove(left, out _);
                 ForgetCommands(left);
+                Client.Release(left);
                 Instances.Leave(left.Instance);
                 CharacterBuildImports.Release(left);
             }
             finally
             {
+                HotReload.Unregister(left);
+                if (timerAcquired) { timerAcquired = false; WindowsTimerResolution.Release(); }
                 if (pinnedSession is { } pin)
                 {
                     pinnedSession = null;
@@ -493,14 +509,18 @@ public partial class Program
                     Console.WriteLine($"[move-trace] qpc={readAt} recv 0x{id:x4} {Convert.ToHexString(bytes)}");
         foreach (var bytes in inbox.Post(messages, unknown, readAt))
         {
-            if (player.Ticks++ % 50 == 0 && ServerTrace.Ticks) Console.WriteLine($"[gateway] {remote} <= 0x001b tick #{player.Ticks}: {Convert.ToHexString(bytes)} (answered with 0x001c)");
+            long tick = ++player.Ticks;
+            if ((tick - 1) % 50 == 0 && ServerTrace.Ticks) Console.WriteLine($"[gateway] {remote} <= 0x001b tick #{tick}: {Convert.ToHexString(bytes)} (answered with 0x001c)");
             // Answered after the input read before it (ClientInbox.DeferTick); the ack index and the side channel are taken
             // when it goes out, so the answers keep the ticks' order.
-            inbox.DeferTick(() => SendPong(stream, ciphers, InstanceProtocol.Pong(serverDelayMs: ClientInbox.ServerDelayMs,
-                ackIndex: inbox.NextAckIndex(), sideChannel: player.Connection.Session.Hnc!.NextIdleU32())));
-            var waited = Stopwatch.GetElapsedTime(readAt);
-            if (waited > ClientInbox.SlowAfter)
-                Console.WriteLine($"[gateway] {remote} slow tick #{player.Ticks}: 0x001c sent {waited.TotalMilliseconds:0} ms after the 0x001b was read");
+            inbox.DeferTick(async () =>
+            {
+                await SendPong(stream, ciphers, InstanceProtocol.Pong(serverDelayMs: ClientInbox.ServerDelayMs,
+                    ackIndex: inbox.NextAckIndex(), sideChannel: player.Connection.Session.Hnc!.NextIdleU32()));
+                var waited = Stopwatch.GetElapsedTime(readAt);
+                if (waited > ClientInbox.SlowAfter)
+                    Console.WriteLine($"[gateway] {remote} slow tick #{tick}: 0x001c sent {waited.TotalMilliseconds:0} ms after the 0x001b was read");
+            });
         }
     }
 
@@ -567,27 +587,50 @@ public partial class Program
         Func<bool>? still = null, Func<byte[]?>? atGate = null, string? sync = null)
     {
         // In the area's frame a message about an entity goes to every client in the area, the sender's too, at the frame's end.
-        if (player.Area.Owned && player.Connection.WorldOutput.Started && EntityMessage(atGate is null ? bytes : null) is not false)
+        // Player-private world messages (such as S→C 0x0084 NPC Talk) also go into the frame (only: player) so they stay
+        // strictly ordered behind queued 0x02bc quest/league-flag updates instead of overtaking them on the socket.
+        if (player.Area.Owned && player.Connection.WorldOutput.Started
+            && (EntityMessage(atGate is null ? bytes : null) is not false || PlayerWorldMessage(atGate is null ? bytes : null) is not false))
         {
-            if (sync is not null && !MetricsFor(player.Connection.Session.Ciphers).SyncDue(sync, SyncPublishMilliseconds)) return Task.CompletedTask;
+            var performance = sync is not null ? MetricsFor(player.Connection.Session.Ciphers) : null;
+            if (performance is not null && !performance.SyncReady(sync!, SyncPublishMilliseconds)) return Task.CompletedTask;
             if (still is not null && !still()) return Task.CompletedTask;
             if (atGate is not null) bytes = atGate() ?? [];
             if (bytes.Length == 0) return Task.CompletedTask;
+            if (PlayerWorldMessage(bytes) is true)
+            {
+                performance?.SyncPublished(sync!);
+                player.Connection.QueueTalk(bytes);
+                player.Area.Delta.Add(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)),
+                    bytes, log, AreaDelta.Kind.NpcTalk, only: player);
+                return Task.CompletedTask;
+            }
             if (EntityMessage(bytes) is true)
             {
+                performance?.SyncPublished(sync!);
                 ToArea(player, bytes, log, only: ViewOf.Value ?? player.Area.Delta.ViewerOf(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)), player));
                 return Task.CompletedTask;
             }
-            still = null; atGate = null; sync = null;
+            still = null; atGate = null;
         }
         return player.Connection.Session.Connected ? Send(player.Connection.Session.Remote, player.Connection.Session.Stream, player.Connection.Session.Ciphers, bytes, log, still, atGate, sync)
             : Task.CompletedTask;
     }
 
+    /// <summary>Whether a message is a player-private world-group message that must preserve order with <see cref="AreaDelta"/>
+    /// world records (such as <c>0x02bc</c> quest/league flags) without broadcasting to other players in the area.
+    /// Excludes <c>Talk(0)</c> (objectId == 0) because <c>Talk(0)</c> closes NPC/shipping/vendor panels on the client
+    /// (<c>0x140dca380</c>) and must never be delayed behind immediate <c>0x007b OpenUi</c> or <c>0x02b4 ChangeArea</c>.</summary>
+    static bool? PlayerWorldMessage(byte[]? bytes) => bytes is null ? null
+        : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is InstanceNpcs.TalkId
+            && System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) != 0;
+
     /// <summary>Whether a message is about one entity (null: not known yet, its bytes are made at the gate).</summary>
     static bool? EntityMessage(byte[]? bytes) => bytes is null ? null : bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) is
         InstanceProtocol.ActionStartedId or 0x1ac or InstanceProtocol.ActionTargetId or InstanceProtocol.ActionHitId
         or InstanceProtocol.InstantActionId or InstanceProtocol.AnimationUpdateId or InstanceProtocol.ActorAnimationId
+        or InstanceProtocol.AnimatedSwapRowId or InstanceProtocol.AnimatedSwapPathId or InstanceProtocol.AnimatedSpeedId
+        or InstanceNpcs.ConversationId
         or InstanceEntities.AddBuffId or InstanceEntities.RemoveBuffId or InstanceEntities.StatsUpdateId or InstanceProtocol.TeleportId or InstanceProtocol.MoveToId
         or InstanceProtocol.EnterWakeZoneId or InstanceProtocol.LeaveWakeZoneId
         or InstanceEntities.CreateObjectId or InstanceProtocol.RemoveObjectId;
@@ -612,11 +655,11 @@ public partial class Program
         var performance = MetricsFor(ciphers);
         // A state sync the loops offer many times a second: unless its window is up, do not take the gate or the lock at
         // all. See ConnectionPerformance.SyncDue: the queue behind these is what the input handlers waited in.
-        if (sync is not null && !performance.SyncDue(sync, SyncPublishMilliseconds)) return;
+        if (sync is not null && !performance.SyncReady(sync, SyncPublishMilliseconds)) return;
         // Inside a batch (SendBatched) the send waits for the batch's one turn at the gate.
         if (CurrentSendBatch.Value is { } batch && ReferenceEquals(batch.Ciphers, ciphers))
         {
-            batch.Items.Add(new(bytes, log, still, atGate, ProjectileOutputGuard.Value));
+            batch.Items.Add(new(bytes, log, still, atGate, ProjectileOutputGuard.Value, sync));
             return;
         }
         long waitingAt = Stopwatch.GetTimestamp();
@@ -626,6 +669,7 @@ public partial class Program
         ushort? sentId = null;
         try
         {
+            if (sync is not null && !performance.SyncReady(sync, SyncPublishMilliseconds)) return;
             if (ProjectileOutputGuard.Value is { } projectileGuard && !projectileGuard()) return;
             if (still is not null && !still()) return;
             if (atGate is not null)
@@ -635,6 +679,7 @@ public partial class Program
             }
             // Nothing to send (a sync with no change): nothing written, nothing in the history.
             if (bytes.Length == 0) return;
+            if (sync is not null) performance.SyncPublished(sync);
             sentId = (ushort)(bytes[0] << 8 | bytes[1]);
             await WritePacket(remote, stream, ciphers, bytes, log).ConfigureAwait(false);
         }
@@ -670,6 +715,7 @@ public partial class Program
     public static async Task WritePacket(string remote, NetworkStream stream, ConnectionCiphers ciphers,
         byte[] bytes, string? log, WorldOutput.Packet? record = null)
     {
+        SupersedeQueuedTalks(ciphers, bytes);
         string? trace = Written(remote, ciphers, bytes, log, record);
         await Write(stream, ciphers, bytes).ConfigureAwait(false);
         if (trace is not null) Console.WriteLine($"[move-trace] qpc={Stopwatch.GetTimestamp()} send {trace}");
@@ -677,22 +723,57 @@ public partial class Program
 
     /// <summary>Writes a run of packets (a frame's) in one write, each logged, kept and mirrored as on its own. Under the
     /// send gate.</summary>
-    public static Task WritePackets(string remote, NetworkStream stream, ConnectionCiphers ciphers,
+    public static async Task WritePackets(string remote, NetworkStream stream, ConnectionCiphers ciphers,
         IReadOnlyList<(byte[] Bytes, string? Log, WorldOutput.Packet? Record)> packets)
     {
         int length = 0;
-        foreach (var packet in packets) length += packet.Bytes.Length;
-        if (length == 0) return Task.CompletedTask;
-        var all = new byte[length];
-        int at = 0;
-        foreach (var (bytes, log, record) in packets)
+        for (int i = 0; i < packets.Count; i++) length += packets[i].Bytes.Length;
+        if (length == 0) return;
+        if (HasNoWire(ciphers))
         {
-            if (Written(remote, ciphers, bytes, log, record) is { } trace)
-                Console.WriteLine($"[move-trace] qpc={Stopwatch.GetTimestamp()} send {trace}");
-            bytes.CopyTo(all, at);
-            at += bytes.Length;
+            for (int i = 0; i < packets.Count; i++)
+            {
+                var (bytes, log, record) = packets[i];
+                if (Written(remote, ciphers, bytes, log, record) is { } trace)
+                    Console.WriteLine($"[move-trace] qpc={Stopwatch.GetTimestamp()} send {trace}");
+            }
+            return;
         }
-        return Write(stream, ciphers, all);
+        byte[] rented = System.Buffers.ArrayPool<byte>.Shared.Rent(length);
+        try
+        {
+            int at = 0;
+            for (int i = 0; i < packets.Count; i++)
+            {
+                var (bytes, log, record) = packets[i];
+                if (Written(remote, ciphers, bytes, log, record) is { } trace)
+                    Console.WriteLine($"[move-trace] qpc={Stopwatch.GetTimestamp()} send {trace}");
+                Buffer.BlockCopy(bytes, 0, rented, at, bytes.Length);
+                at += bytes.Length;
+            }
+            var wire = WireGates.GetValue(ciphers, _ => new SemaphoreSlim(1, 1));
+            var performance = MetricsFor(ciphers);
+            long waitingAt = Stopwatch.GetTimestamp();
+            await wire.WaitAsync().ConfigureAwait(false);
+            performance.Elapsed(LatencyPhase.WireWait, waitingAt);
+            long heldAt = Stopwatch.GetTimestamp();
+            try
+            {
+                ciphers.Send.Process(rented.AsSpan(0, length));
+                long writeAt = Stopwatch.GetTimestamp();
+                try { await stream.WriteAsync(rented.AsMemory(0, length)).ConfigureAwait(false); }
+                finally { performance.Elapsed(LatencyPhase.SocketWrite, writeAt); }
+            }
+            finally
+            {
+                wire.Release();
+                performance.Elapsed(LatencyPhase.WireHold, heldAt);
+            }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     // What a packet's write tells the rest of the server before the wire: its log line, the history, the mirror to the
@@ -714,11 +795,19 @@ public partial class Program
                 ? Convert.ToHexString(bytes) : null;
     }
 
+    // At the send gate so an already-taken frame cannot reopen a panel after a direct close reaches the client.
+    static void SupersedeQueuedTalks(ConnectionCiphers ciphers, byte[] bytes)
+    {
+        if (bytes.Length >= 12 && (bytes[0] << 8 | bytes[1]) == InstanceNpcs.TalkId
+            && PlayersByCiphers.TryGetValue(ciphers, out var player))
+            player.Connection.SupersedeTalks();
+    }
+
     // A run of sends that each would take the send gate on their own (the player tick's eleven state publications: Antiquarian,
     // Onslaught, totems, Spirit Chieftain, recent hits, attacker slows, Lifetap, leech, Petrified Blood, enemy auras,
     // blind) queue in a batch and take the gate once, in their order, each still evaluated at the gate as on its own; the
     // packets go out in one write. The input handlers then wait behind one hold instead of eleven.
-    sealed record BatchedSend(byte[] Bytes, string? Log, Func<bool>? Still, Func<byte[]?>? AtGate, Func<bool>? Guard);
+    sealed record BatchedSend(byte[] Bytes, string? Log, Func<bool>? Still, Func<byte[]?>? AtGate, Func<bool>? Guard, string? Sync = null);
     sealed class SendBatch(ConnectionCiphers ciphers)
     {
         public readonly ConnectionCiphers Ciphers = ciphers;
@@ -752,6 +841,7 @@ public partial class Program
             var all = new List<byte>();
             foreach (var item in batch.Items)
             {
+                if (item.Sync is not null && !performance.SyncReady(item.Sync, SyncPublishMilliseconds)) continue;
                 if (item.Guard is { } guard && !guard()) continue;
                 if (item.Still is not null && !item.Still()) continue;
                 var bytes = item.Bytes;
@@ -761,6 +851,8 @@ public partial class Program
                     bytes = current;
                 }
                 if (bytes.Length == 0) continue;
+                if (item.Sync is not null) performance.SyncPublished(item.Sync);
+                SupersedeQueuedTalks(ciphers, bytes);
                 if (item.Log is not null)
                 {
                     string line = $"[gateway] {remote} => {item.Log}: {Convert.ToHexString(bytes.AsSpan(0, Math.Min(bytes.Length, 96)))}";
@@ -804,23 +896,32 @@ public partial class Program
 
     // The wire itself: the keystream must be applied and written in one order, so encryption and the write share this
     // short gate. Send's gate orders the packets and runs their state callbacks; it never holds this one while waiting.
+    // Encrypts into a pooled copy so caller buffers (shared broadcasts, retries) are never mutated in place.
     public static async Task Write(NetworkStream stream, ConnectionCiphers ciphers, byte[] bytes)
     {
-        if (HasNoWire(ciphers)) return;
+        if (HasNoWire(ciphers) || bytes.Length == 0) return;
         var wire = WireGates.GetValue(ciphers, _ => new SemaphoreSlim(1, 1));
         var performance = MetricsFor(ciphers);
         long waitingAt = Stopwatch.GetTimestamp();
         await wire.WaitAsync().ConfigureAwait(false);
         performance.Elapsed(LatencyPhase.WireWait, waitingAt);
         long heldAt = Stopwatch.GetTimestamp();
+        byte[]? rented = null;
         try
         {
-            ciphers.Send.Process(bytes);
+            rented = System.Buffers.ArrayPool<byte>.Shared.Rent(bytes.Length);
+            Buffer.BlockCopy(bytes, 0, rented, 0, bytes.Length);
+            ciphers.Send.Process(rented.AsSpan(0, bytes.Length));
             long writeAt = Stopwatch.GetTimestamp();
-            try { await stream.WriteAsync(bytes).ConfigureAwait(false); }
+            try { await stream.WriteAsync(rented.AsMemory(0, bytes.Length)).ConfigureAwait(false); }
             finally { performance.Elapsed(LatencyPhase.SocketWrite, writeAt); }
         }
-        finally { wire.Release(); performance.Elapsed(LatencyPhase.WireHold, heldAt); }
+        finally
+        {
+            if (rented is not null) System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+            wire.Release();
+            performance.Elapsed(LatencyPhase.WireHold, heldAt);
+        }
     }
 
     /// <summary>The client sent both Predictive-only and Lockstep-only messages in this area (ClientPackets), which one
@@ -841,6 +942,28 @@ public partial class Program
     public static Task SendPong(NetworkStream stream, ConnectionCiphers ciphers, byte[] bytes) => Write(stream, ciphers, bytes);
     /// <summary>A reply written at once, outside the send gate's order (the lockstep probe's AFK request).</summary>
     public static Task SendPong(Player player, byte[] bytes) => Write(player.Connection.Session.Stream, player.Connection.Session.Ciphers, bytes);
+
+    /// <summary>A hideout instance that belongs to someone else (a visit: <see cref="Player.InstanceOwner"/>): its 0x1d carries
+    /// <see cref="AreaInstance.UnownedHideoutKind"/>, so the client shows its own "Leave Hideout" button.</summary>
+    static bool UnownedHideout(Player player, ushort areaHash)
+    {
+        if (HideoutCatalog.ByArea(areaHash) is null || player.InstanceOwner is not { Length: > 0 } owner) return false;
+        if (string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)) return false;
+        if (player.Character.Account is { Length: > 0 } account)
+        {
+            if (string.Equals(owner, account, StringComparison.OrdinalIgnoreCase)) return false;
+            // InstanceOwner is a character name (InstanceDirectory), so another character on the same account owns
+            // the same account hideout (matching HideoutEditing.OwnHideout / AccountHideout.HideoutAccount).
+            if (Saves.IsOpen)
+            {
+                var store = new SqliteAccountStore(Saves.Db);
+                if (store.FindCharacter(owner) is { } ownerChar
+                    && string.Equals(store.GetAccount(ownerChar.AccountId)?.Name, account, StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+        }
+        return true;
+    }
 
     // Composes every AreaHeader subscriber so an AchievementSets-only contributor cannot shadow a later module's
     // Terrain or Level override (e.g. Delve mine terrain or Simulacrum wave level).

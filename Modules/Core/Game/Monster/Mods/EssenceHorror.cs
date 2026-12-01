@@ -178,7 +178,7 @@ public static partial class MapEssences
             var trail = MaelstromTrails.GetOrCreateValue(spiral);
             if (now < trail.NextTrail) continue;
             trail.NextTrail = now + 0.8;
-            AddGroundZone(conn, area, spiral.Walk.Position(areaTime), TrailArt, radius: 10, duration: 3.0,
+            AddGroundZone(conn, spiral, spiral.Walk.Position(areaTime), TrailArt, radius: 10, duration: 3.0,
                 DamagePacket.Empty, PlayerElementalAilments.Kind.Chill, 20, scale: 1.15f);
         }
     }

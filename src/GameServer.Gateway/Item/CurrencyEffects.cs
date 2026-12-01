@@ -18,6 +18,9 @@ public static class CurrencyEffects
     public const string OrbOfAugmentation = "Metadata/Items/Currency/CurrencyAddModToMagic";
     public const string RegalOrb = "Metadata/Items/Currency/CurrencyUpgradeMagicToRare";
     public const string ExaltedOrb = "Metadata/Items/Currency/CurrencyAddModToRare";
+    public const string FoulbornOrbOfAugmentation = "Metadata/Items/Currency/CurrencyMutatedAddModToMagic";
+    public const string FoulbornRegalOrb = "Metadata/Items/Currency/CurrencyMutatedUpgradeMagicToRare";
+    public const string FoulbornExaltedOrb = "Metadata/Items/Currency/CurrencyMutatedAddModToRare";
     public const string OrbOfAnnulment = "Metadata/Items/Currency/CurrencyRemoveMod";
     public const string AncientOrb = "Metadata/Items/Currency/CurrencyRerollUnique";
     public const string LesserEldritchIchor = "Metadata/Items/Currency/CurrencyEldritchIchor1";
@@ -63,20 +66,22 @@ public static class CurrencyEffects
     /// the local weighting. An item without both implicits, or with no valid move, is refused before the orb is spent.</summary>
     public static Item? Conflict(Item item, ItemRolls rolls, Random random) => rolls.Conflict(item, random);
 
+    /// <summary>Orb of Dominance: its rules are the Core Game module's (OrbOfDominance, through CurrencyResult).</summary>
+    public const string OrbOfDominance = "Metadata/Items/Currency/CurrencyUpgradeInfluenceMod";
+
     public const string OrbOfBinding = "Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSockets";
 
-    /// <summary>Orb of Binding, the documented LocalExile rule: a normal, uncorrupted weapon or armour piece that can hold
-    /// four sockets becomes a rare item (as Orb of Alchemy, 4-6 affixes and a rare name) with four sockets, all linked,
-    /// their colours from the base's requirements. Refused before spending when the item is not normal, cannot hold four
-    /// sockets or has a gem in one.</summary>
+    /// <summary>Orb of Binding makes a normal map rare, or upgrades eligible equipment with four linked sockets.
+    /// Existing socket colours stay. Newly added sockets are white.</summary>
     public static Item? Binding(Item item, ItemCatalog.BaseType type, ItemRolls rolls,
         (int Str, int Dex, int Int) requirements, Random random)
     {
         if (item.Rarity != ItemRarity.Normal || item.Corrupted || item.Mirrored) return null;
+        if (IsMap(item, type)) return rolls.Alchemy(item, random);
         if (!type.Components.Contains("Weapon") && !type.Components.Contains("Armour")) return null;
         if (SocketCapacity(item, type) < 4 || MaximumSockets(item, type) < 4 || item.Sockets.Any(s => s.Gem is not null))
             return null;
-        var sockets = Enumerable.Range(0, 4).Select(_ => new ItemSocket(SocketColours.Colour(requirements, random))).ToArray();
+        var sockets = item.Sockets.Take(4).Concat(Enumerable.Repeat(new ItemSocket(SocketColour.White), 4)).Take(4).ToArray();
         return rolls.Alchemy(item with { Sockets = sockets, Links = [4] }, random);
     }
 
@@ -208,7 +213,7 @@ public static class CurrencyEffects
         {
             // The new socket sits after the last ordinary one and links to neither neighbour.
             int at = last + 1;
-            sockets.Insert(at, new(SocketColour.White));
+            sockets.Insert(at, new(NewSocketColour(item, Program.Items, type, random)));
             if (at > 0 && at < count) { edges[at - 1] = false; edges.Insert(at, false); }
             else if (count > 0) edges.Insert(at == 0 ? 0 : edges.Count, false);
         }
@@ -249,6 +254,18 @@ public static class CurrencyEffects
     /// other affixes, rarity and name stay. Corrupted/mirrored/unsupported/unmodifiable bases and items without an
     /// eligible explicit are refused before the inventory handler spends an orb.</summary>
     public static Item? Annulment(Item item, ItemRolls rolls, Random random) => rolls.Annul(item, random);
+
+    /// <summary>Foulborn Orb of Augmentation (<c>mutated_add_mod_to_magic</c>): augments a magic item with a new
+    /// modifier while favoring higher-level tiers.</summary>
+    public static Item? FoulbornAugmentation(Item item, ItemRolls rolls, Random random) => rolls.FoulbornAugment(item, random);
+
+    /// <summary>Foulborn Regal Orb (<c>mutated_upgrade_magic_to_rare</c>): upgrades a magic item to rare while
+    /// favoring higher-level tiers.</summary>
+    public static Item? FoulbornRegal(Item item, ItemRolls rolls, Random random) => rolls.FoulbornRegal(item, random);
+
+    /// <summary>Foulborn Exalted Orb (<c>mutated_add_mod_to_rare</c>): augments a rare item with a new modifier while
+    /// favoring higher-level tiers.</summary>
+    public static Item? FoulbornExalted(Item item, ItemRolls rolls, Random random) => rolls.FoulbornExalted(item, random);
 
     /// <summary>Exalted Orb: a modifiable rare item keeps its affixes and name and gets one more within its rare
     /// limits (three per side, two for jewels). Flasks are magic-only; non-rare items, unknown/unmodifiable bases and
@@ -329,16 +346,18 @@ public static class CurrencyEffects
                 or "reroll_mod_values" or "reroll_implicit_mod" or "reroll_variable_defences"
                 or "remove_random_mod" or "fracture_random_mod" or "add_flask_seal" or "add_flask_injector"
                 or "conflict_orb" or "reroll_rare_eldritch" or "add_mod_to_rare_eldritch"
-                or "remove_random_mod_eldritch");
+                or "remove_random_mod_eldritch"
+                or "mutated_add_mod_to_magic" or "mutated_upgrade_magic_to_rare" or "mutated_add_mod_to_rare");
 
     public static bool Recognizes(ItemCatalog items, ItemCatalog.BaseType type, bool essence = false) =>
         essence || HandlesAction(items.CurrencyAction(type))
         || type.Id is "Metadata/Items/Currency/CurrencyIdentification" or ChromaticOrb or JewellersOrb or OrbOfFusing
             or OrbOfAlchemy or ChaosOrb or DivineOrb or BlessedOrb or OrbOfScouring or OrbOfTransmutation
             or OrbOfAlteration or OrbOfAugmentation or RegalOrb or ExaltedOrb or OrbOfAnnulment or AncientOrb
+            or FoulbornOrbOfAugmentation or FoulbornRegalOrb or FoulbornExaltedOrb
             or ArmourersScrap or SacredOrb or BlacksmithsWhetstone or OrbOfChance or VaalOrb or GlassblowersBauble
             or GemcuttersPrism or FacetorsLens or FracturingOrb or CartographersChisel or EldritchChaosOrb or EldritchExaltedOrb
-            or EldritchAnnulmentOrb or OrbOfBinding or OrbOfUnmaking or OrbOfConflict
+            or EldritchAnnulmentOrb or OrbOfBinding or OrbOfUnmaking or OrbOfConflict or OrbOfDominance
             or TaintedChaosOrb or TaintedExaltedOrb or TaintedChromaticOrb or TaintedOrbOfFusing or TaintedJewellersOrb
             or TaintedArmourersScrap or TaintedBlacksmithsWhetstone or TaintedCatalyst
             or LesserEldritchIchor or GreaterEldritchIchor or GrandEldritchIchor or ExceptionalEldritchIchor
@@ -381,6 +400,9 @@ public static class CurrencyEffects
             "convert_to_normal" => Scouring(target, rolls),
             "add_mod_to_rare" => Exalted(target, rolls, random),
             "upgrade_magic_to_rare" => Regal(target, rolls, random),
+            "mutated_add_mod_to_magic" => FoulbornAugmentation(target, rolls, random),
+            "mutated_upgrade_magic_to_rare" => FoulbornRegal(target, rolls, random),
+            "mutated_add_mod_to_rare" => FoulbornExalted(target, rolls, random),
             "reroll_socket_colours" => targetType is not null
                 ? Chromatic(target, items.Requirements(targetType), random) : null,
             "reroll_socket_links" => targetType is not null ? Fusing(target, targetType, random) : null,
@@ -511,9 +533,9 @@ public static class CurrencyEffects
     public const string OrbOfChance = "Metadata/Items/Currency/CurrencyUpgradeRandomly";
 
     /// <summary>Orb of Chance, the documented LocalExile rule (not the official unique outcome table): a modifiable
-    /// normal weapon or armour piece becomes rare (30%: 4-6 affixes and a rare name) or magic (2-4 affixes, at most
-    /// two of each kind), identified. Corrupted/mirrored/unsupported/unmodifiable targets and empty pools are refused
-    /// before the inventory handler spends an orb.</summary>
+    /// normal non-magic-only item becomes rare (30%: 4-6 affixes and a rare name) or magic (2-4 affixes, at most
+    /// two of each kind), identified. Flasks/tinctures, corrupted/mirrored/unsupported/unmodifiable targets and empty
+    /// pools are refused before the inventory handler spends an orb.</summary>
     public static Item? Chance(Item item, ItemRolls rolls, Random random) => rolls.Chance(item, random);
 
     public const string BlacksmithsWhetstone = "Metadata/Items/Currency/CurrencyWeaponQuality";
@@ -622,12 +644,17 @@ public static class CurrencyEffects
         for (int i = 0; i < count; i++)
         {
             bool isAbyss = i >= ordinaryCount;
-            sockets.Add(isAbyss ? abyss[i - ordinaryCount] : i < ordinary.Length ? ordinary[i] : new(SocketColour.White));
+            sockets.Add(isAbyss ? abyss[i - ordinaryCount] : i < ordinary.Length ? ordinary[i]
+                : new(NewSocketColour(item, Program.Items, type, random)));
         }
         var links = new List<byte>(ItemCatalog.RollSocketLinks(ordinaryCount, random));
         for (int i = 0; i < abyss.Length; i++) links.Add(1);
         return item with { Sockets = sockets, Links = links };
     }
+
+    internal static SocketColour NewSocketColour(Item item, ItemCatalog catalog, ItemCatalog.BaseType type, Random random) =>
+        item.Rarity == ItemRarity.Unique && ItemModStats.Local(item, catalog.Mods).GetValueOrDefault(Stat.LocalSocketsCannotBeWhite) > 0
+            ? SocketColours.Colour(catalog.Requirements(type), random) : SocketColour.White;
 
     /// <summary>
     /// Chromatic Orb (3.29): one socket is forced non-white, the rest roll normally (white, or a colour at the item's

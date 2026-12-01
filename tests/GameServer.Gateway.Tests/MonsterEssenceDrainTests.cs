@@ -55,8 +55,28 @@ public sealed class MonsterEssenceDrainTests
         Assert.Null(drain.TakeSpread(10.5));
     }
 
+    static async Task CheckCarnagePillarContact()
+    {
+        using var fixture = new MinionUtilityTests.Fixture();
+        var player = fixture.Player;
+        var variety = Game.Monsters.Find("Metadata/Monsters/Totems/BellyTotem8")!;
+        var id = await Game.SpawnMonster(player, variety, 73, GameServer.Core.Protocol.Instance.MonsterRarity.Normal,
+            100, 100, log: false);
+        var attack = Assert.IsType<MonsterAttack>(player.Area.Monsters[id].Attack);
+        Assert.Equal(5520, attack.ReleaseEffect);
+        var projectile = Assert.IsType<SkillCatalog.MonsterProjectileInfo>(attack.Projectile);
+        Assert.Equal("Metadata/Projectiles/Siphon", projectile.Metadata);
+        Assert.Equal(750, projectile.Speed);
+        Assert.False(projectile.Lobbed);
+        Assert.Equal(1, projectile.Count);
+
+        var debuff = Assert.Single(attack.Debuffs!, entry => entry.Row == 503);
+        Assert.Equal(2.0, debuff.Seconds);
+        Assert.True(debuff.Stats[Stat.BaseChaosDamageTakenPerMinute] > 0);
+    }
+
     [Fact]
-    public void Essence_drain_is_a_catalog_projectile()
+    public async Task Essence_drain_uses_the_catalog_projectile_and_applies_the_pillar_debuff()
     {
         var skills = new SkillCatalog();
         int effect = skills.EffectRow("EssenceDrain");
@@ -65,5 +85,7 @@ public sealed class MonsterEssenceDrainTests
         Assert.False(skills.IsAttack(effect));
         // Essence Drain keeps its old name's projectile row (Siphon), at its speed of 750.
         Assert.Equal(("Metadata/Projectiles/Siphon", 750), skills.ProjectileFor(effect));
+
+        await CheckCarnagePillarContact();
     }
 }

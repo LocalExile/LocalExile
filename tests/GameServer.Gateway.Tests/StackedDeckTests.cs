@@ -27,6 +27,7 @@ public class StackedDeckTests
             using var runtime = new PartyFollowerTests.Runtime();
             using var wire = new PartyFollowerTests.Wire();
             var player = runtime.PlayerOf(new(), wire, name);
+            player.StashOpen = true;
             stashKey = AccountStash.Key(player.Character.Account ?? name, player.Character.League);
             var items = Game.ItemsOf(player);
             const byte main = PlayerInventories.MainInventory;
@@ -89,6 +90,7 @@ public class StackedDeckTests
             using var runtime = new PartyFollowerTests.Runtime();
             using var wire = new PartyFollowerTests.Wire();
             var player = runtime.PlayerOf(new(), wire, name);
+            player.StashOpen = true;
             stashKey = AccountStash.Key(player.Character.Account ?? name, player.Character.League);
             var items = Game.ItemsOf(player);
             var stash = Game.StashOf(player);
@@ -132,6 +134,16 @@ public class StackedDeckTests
             Assert.Empty(items.Items(PlayerInventories.Cursor));
             Assert.Equal(drawnInMain.Id, Assert.Single(items.Items(PlayerInventories.MainInventory)).Id);
             Assert.Equal(2, stash.Inventory(publicTab).Items.Single(i => i.Id == pubDeck.Id).Item.StackSize);
+
+            // 4. Closed stash: right-clicking a Stacked Deck in a private stash tab is refused remotely.
+            var closedPlaced = stash.Place(tab, 0, 0,
+                new InventoryItem(stash.NewItemId(), 0, 0, ItemCatalog.Create(deckType!) with { StackSize = 1 }),
+                Game.ShapeOf, out _);
+            Assert.NotNull(closedPlaced);
+            player.StashOpen = false;
+            await Game.OnClientMessages([(InstanceItems.UseItemClickId, UseItemClickPacket(stashInvId, closedPlaced!.Value.Placed.Id))], [], player);
+            Assert.Empty(items.Items(PlayerInventories.Cursor));
+            Assert.Single(stash.Inventory(tab).Items, i => i.Id == closedPlaced.Value.Placed.Id);
         }
         finally
         {

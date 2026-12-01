@@ -47,6 +47,8 @@ public static class CharacterVoiceLines
         ["Metadata/Monsters/Totems/TotemBossSpark"] = [("1_1_5", "AudioEventKilledKuduku")],
         ["Metadata/Monsters/Brute/BossBrute"] = [("1_1_7_2", "AudioEventKilledBrutus")],
         ["Metadata/Monsters/Skeletons/SkeletonBossFairgraves"] = [("1_1_9", "AudioEventKilledFairgraves")],
+        // The Allflame league's Fairgraves in the same area (Deepwater module): the same kill line.
+        ["Metadata/Monsters/Skeletons/SkeletonBossFairgravesDeepwater"] = [("1_1_9", "AudioEventKilledFairgraves")],
         ["Metadata/Monsters/Seawitch/SeaWitchBossSpark"] = [("1_1_11_1", "AudioEventKilledMerveilDaughter")],
         ["Metadata/Monsters/Seawitch/SeaWitchBossFirestorm"] = [("1_1_11_2", "AudioEventKilledMerveilDaughter")],
         ["Metadata/Monsters/Seawitch/BossMerveil2"] = [("1_1_11_2", "AudioEventKilledMerveil")],
@@ -156,8 +158,6 @@ public static class CharacterVoiceLines
         if (areaId == TutorialObjects.Strand && !Game.LyingOnBeach(player))
             await GrantAudioFlag(player, WashedUpFlag);
         bool isMap = Game.MapDevices.IsMapArea(player.Layout.Hash);
-        if (isMap && !player.Character.HasQuestFlag("InMapArea"))
-            await Game.SetQuestFlags(player, ["InMapArea"]);
         if (FlagForAreaEntry(areaId, isMap) is { } flag)
             await GrantAudioFlag(player, flag);
     }

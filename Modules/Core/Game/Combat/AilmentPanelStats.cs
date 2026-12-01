@@ -25,11 +25,21 @@ using GameServer.Core.World;
 public static class AilmentPanelStats
 {
     /// <summary>The hit's context: which rows it fills (<paramref name="Hand"/>: main_hand, off_hand, spell,
-    /// secondary), whether it is a spell and whether it is a melee hit.</summary>
-    public readonly record struct Context(string Hand, bool Spell, bool Melee = false)
+    /// secondary), whether it is a spell and whether it is a melee hit. <paramref name="Skill"/> is the hit
+    /// ActiveSkills Id (<c>artillery_ballista</c>) for the stats a Crucible tree names after one skill
+    /// (<see cref="SkillPoisonStats"/>); null leaves them out, as they name no skill then.</summary>
+    public readonly record struct Context(string Hand, bool Spell, bool Melee = false, string? Skill = null)
     {
+        public long PoisonOnlyIncrease { get; init; }
         public bool Attack => Hand is "main_hand" or "off_hand";
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
+        public bool Dead { get; init; }
+        internal bool AllDamageWithTriggeredSpell { get; init; }
+        public HitIncreases TargetIncreases { get; init; }
+        public int BleedIncreased { get; init; }
+        public int BleedMorePct { get; init; }
+        public int BleedDotMultiplierPlus { get; init; }
+        public int IgniteIncreased { get; init; }
     }
 
     public const int BleedPercent = 70, IgnitePercent = 90, PoisonPercent = 30;
@@ -44,26 +54,33 @@ public static class AilmentPanelStats
     // (GemSupportDamage applies those to the hit, with the generic and typed ones here).
     static readonly More[] SupportMore =
     [
+        new(Stat.UniqueReplicaTheStampedeTravelSocketedSkillDamagePlusPctFinal),
+        new(Stat.ActiveSkillAilmentDamagePlusPctFinal), new(Stat.UniqueRingSupportEffectDamagePlusPctFinal),
         new(Stat.DoedreAuraDamagePlusPctFinal), new(Stat.CastOnDamageTakenDamagePlusPctFinal),
         new(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal),
+        new(Stat.SupportDivineCryDamagePlusPctFinal),
         new(Stat.SupportManaforgedArrowsDamagePlusPctFinal),
         new(Stat.SupportEchoDamagePlusPctFinal), new(Stat.SupportReducedDurationDamagePlusPctFinal),
         new(Stat.SupportSpiritStrikeDamagePlusPctFinal), new(Stat.SupportStormBarrierDamagePlusPctFinal),
         new(Stat.SupportPureShockDamagePlusPctFinal), new(Stat.SupportBloodThirstDamagePlusPctFinal),
         new(Stat.SupportSpellCascadeDamagePlusPctFinal), new(Stat.SupportBarrageDamagePlusPctFinal),
+        new(Stat.SupportRainProjectileDamagePlusPctFinal),
         new(Stat.SupportTrapDamagePlusPctFinal), new(Stat.SupportTrapAndMineDamagePlusPctFinal),
         new(Stat.SupportClustertrapDamagePlusPctFinal), new(Stat.SupportMultithrowDamagePlusPctFinal),
         new(Stat.SupportGemMineDamagePlusPctFinal), new(Stat.SupportRemoteMine2DamagePlusPctFinal),
         new(Stat.SupportLocusMineDamagePlusPctFinal), new(Stat.SupportAdditionalTotemDamagePlusPctFinal),
-        new(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal),
+        new(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal), new(Stat.SupportCrabTotemDamagePlusPctFinal),
         new(Stat.SupportBetterAilmentsAilmentDamagePlusPctFinal), new(Stat.SupportUnboundAilmentsAilmentDamagePlusPctFinal),
         new(Stat.SupportEfficacyDamageOverTimePlusPctFinal), new(Stat.SupportRapidDecayDamageOverTimePlusPctFinal),
+        new(Stat.EssenceSupportDamageOverTimePlusPctFinal),
+        new(Stat.DebilitateDamagePlusPctFinal), new(Stat.SappedDamagePlusPctFinal),
         new(Stat.SupportBrutalityPhysicalDamagePlusPctFinal, DamageTypeHistory.Physical),
         new(Stat.SupportMaimChancePhysicalDamagePlusPctFinal, DamageTypeHistory.Physical),
         new(Stat.SupportVoidManipulationChaosDamagePlusPctFinal, DamageTypeHistory.Chaos),
         new(Stat.SupportBonechillColdDamagePlusPctFinal, DamageTypeHistory.Cold),
         new(Stat.SupportChanceToIgniteFireDamagePlusPctFinal, DamageTypeHistory.Fire),
         new(Stat.SupportGemElementalDamagePlusPctFinal, DamageTypeHistory.Elemental),
+        new(Stat.EssenceSupportElementalDamagePlusPctFinal, DamageTypeHistory.Elemental),
         new(Stat.SupportAttackSkillsElementalDamagePlusPctFinal, DamageTypeHistory.Elemental, Attack: true),
         new(Stat.SupportChanceToBleedBleedingDamagePlusPctFinal, Only: ["bleeding"]),
         new(Stat.SupportPhysChaosProjectilePhysicalDamageOverTimePlusPctFinal, Only: ["bleeding"]),
@@ -93,16 +110,18 @@ public static class AilmentPanelStats
             get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType)), get);
         var rows = new List<(uint, int)>();
         var paths = conversion.Trace(raw).ToList();
-        double charges = ChargeEffects.DamageMore(get, context.Spell, ailment: true);
+        double more = ChargeEffects.DamageMore(get, context.Spell, ailment: true)
+            * DamageStats.ElementalMore(get(Stat.EnfeebleDamagePlusPctFinal));
         void Add(string ailment, DamageType ailmentType, DamageType[] sources, int percent, bool chaosOnly = false)
         {
             foreach (bool critical in new[] { false, true })
             {
-                var (min, max) = Range(paths, ailment, sources, ailmentType, context, get, critical, additionalIncreased);
+                long increased = additionalIncreased + (ailment == "poison" ? context.PoisonOnlyIncrease : 0);
+                var (min, max) = Range(paths, ailment, sources, ailmentType, context, get, critical, increased);
                 string kind = critical ? "critical" : "non_critical";
                 string name = $"{ailment}_damage_to_{(chaosOnly ? "always_" : "")}deal_per_minute_from_{kind}_{context.Hand}_damage";
-                rows.Add((Stat.Of($"minimum_{name}"), PerMinute(min * percent / 100.0 * charges)));
-                rows.Add((Stat.Of($"maximum_{name}"), PerMinute(max * percent / 100.0 * charges)));
+                rows.Add((Stat.Of($"minimum_{name}"), PerMinute(min * percent / 100.0 * more)));
+                rows.Add((Stat.Of($"maximum_{name}"), PerMinute(max * percent / 100.0 * more)));
             }
         }
         bool tinctureWeapon = context.Attack && !context.Spell && get(Stat.TinctureApplied) != 0;
@@ -115,6 +134,8 @@ public static class AilmentPanelStats
         Add("ignite", DamageType.Fire, ignite, IgnitePercent);
         if (igniteOnly) return rows;
         Add("poison", DamageType.Chaos, get(Stat.AllDamageCanPoison) != 0
+            || context.AllDamageWithTriggeredSpell
+            || context.Skill is not null && SkillPoisonStats.Of(context.Skill, get).AllDamage
             || context.Attack && (context.WeaponStats?.GetValueOrDefault(Stat.LocalAllDamageCanPoison) ?? 0) != 0
             || tinctureWeapon && get(Stat.AllDamageWithTincturedWeaponsCanPoison) != 0
             ? DamageTypes.ConversionOrder : [DamageType.Physical, DamageType.Chaos], PoisonPercent);
@@ -134,13 +155,14 @@ public static class AilmentPanelStats
         if (get(Stat.NeverDamagingAilments) != 0 || DamageStats.Prohibited(ailmentType, get, context.Attack))
             return (0, 0);
         bool tinctureWeapon = context.Attack && !context.Spell && get(Stat.TinctureApplied) != 0;
-        double common = (double)get(Stat.DamagePlusPct) + get(Stat.DamageOverTimePlusPct) + get(Stat.BaseAilmentDamagePlusPct)
+        double common = DamageStats.GlobalDamageIncrease(get) + get(Stat.DamageOverTimePlusPct) + get(Stat.BaseAilmentDamagePlusPct)
             + get(Stat.Of(Slug(ailmentType) + "_damage_+%")) + get(Stat.Of(Slug(ailmentType) + "_damage_over_time_+%"))
             + additionalIncreased
             + ailmentType switch
             {
-                DamageType.Physical => get(Stat.BleedingDamagePlusPct),
+                DamageType.Physical => get(Stat.BleedingDamagePlusPct) + context.BleedIncreased,
                 DamageType.Fire => get(Stat.BurnDamagePlusPct) + get(Stat.IgniteDamagePlusPct) + get(Stat.ElementalDamagePlusPct)
+                    + context.IgniteIncreased
                     + (tinctureWeapon ? get(Stat.IgniteDamagePlusPctWithTincturedWeapons) : 0),
                 _ => get(Stat.BasePoisonDamagePlusPct)
                     + (get(Stat.Dexterity) >= 300 ? get(Stat.PoisonDamagePlusPctWithOver300Dexterity) : 0)
@@ -151,20 +173,31 @@ public static class AilmentPanelStats
             && get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType) == WeaponTypeStats.Bow;
         if (attack) common += get(Stat.AttackAilmentDamagePlusPct);
         if (bowAttack) common += (double)get(Stat.BowDamagePlusPct) + get(Stat.BowAilmentDamagePlusPct)
-            + get(Stat.BowHitAndAilmentDamagePlusPct) + get(Stat.DamageOverTimePlusPctWithBowSkills);
+            + get(Stat.BowHitAndAilmentDamagePlusPct) + get(Stat.DamageOverTimePlusPctWithBowSkills)
+            + get(Stat.DamagePlusPctWithBowSkills);
         // The tree's "with <weapon type>" rows reach an ailment as they reach the hit (issue #1102): the plain and
         // hit-and-ailment rows, the family's own ailment row, and the two families' shared ailment rows.
+        bool offHand = context.Hand == "off_hand";
         (int weaponAny, HitIncreases weaponExtra) = context.Attack && !context.Spell
-            ? WeaponTypeDamage.Ailment(get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType), get)
+            ? WeaponTypeDamage.Ailment(get(offHand ? Stat.OffHandWeaponType : Stat.MainHandWeaponType), get, offHand)
             : (0, default);
         if (attack && context.WeaponStats?.GetValueOrDefault(Stat.LocalAttacksWithThisWeaponElementalDamagePlusPct) is not (null or 0) and int localElemental)
             weaponExtra = weaponExtra with { Elemental = ActorScale.Saturate((long)weaponExtra.Elemental + localElemental) };
         common += weaponAny;
         var more = SupportMore.Where(m => (m.Only is null || m.Only.Contains(ailment)) && (!m.MeleeHit || context.Melee)
             && (!m.Attack || context.Attack) && get(m.Stat) != 0).ToList();
+        if (context.Dead) more.Add(new(Stat.CastOnDeathDamagePlusPctFinalWhileDead));
         more.Add(new(Stat.DeliriumAuraDamageOverTimePlusPctFinal));
-        if (ailment == "poison") more.Add(new(Stat.HeraldOfAgonyPoisonDamagePlusPctFinal));
+        if (ailment == "poison")
+        {
+            more.Add(new(Stat.HeraldOfAgonyPoisonDamagePlusPctFinal));
+            more.Add(new(Stat.CorrosiveShroudPoisonDamagePlusPctFinalWhileAccumulatingPoison));
+        }
         if (ailmentType == DamageType.Physical) more.Add(new(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
+        if (get(Stat.OccultistColdDamagePlusPctFinal) != 0)
+            more.Add(new(Stat.OccultistColdDamagePlusPctFinal, DamageTypeHistory.Cold));
+        if (get(Stat.OccultistChaosDamagePlusPctFinal) != 0)
+            more.Add(new(Stat.OccultistChaosDamagePlusPctFinal, DamageTypeHistory.Chaos));
         // Elemental Overload: "Ailments never count as being from Critical Strikes" for as long as the keystone is
         // allocated, so the critical rows lose the critical ailment multipliers (the application side rolls the hit's
         // chance instead of a critical strike's guaranteed one, MonsterIgnites.Settings.NeverFromCrit).
@@ -181,31 +214,55 @@ public static class AilmentPanelStats
             "poison" => local.GetValueOrDefault(Stat.LocalPoisonDotMultiplierPlus),
             _ => 0,
         } : 0;
+        int attackDotMultiplier = attack ? ailmentType switch
+        {
+            DamageType.Physical => get(Stat.PhysicalDamageOverTimeMultiplierPlusWithAttacks),
+            DamageType.Fire => get(Stat.FireDamageOverTimeMultiplierPlusWithAttacks),
+            DamageType.Chaos => get(Stat.ChaosDamageOverTimeMultiplierPlusWithAttacks),
+            _ => 0,
+        } : 0;
         double dotMultiplier = perfectAgony
             ? Math.Max(0, (150 + get(Stat.BaseCriticalStrikeMultiplierPlus)
                 + (tinctureWeapon ? get(Stat.CriticalStrikeMultiplierPlusWithTincturedWeapons) : 0)) / 100.0)
             : Math.Max(0, 1 + ((double)get(Stat.DotMultiplierPlus) + get(Stat.Of(Slug(ailmentType) + "_dot_multiplier_+"))
                 + get(Stat.AilmentDotMultiplierPlus) + get(Stat.Of(ailment + "_dot_multiplier_+")) + localDotMultiplier
-                + (ailmentType == DamageType.Fire && context.Attack ? get(Stat.FireDamageOverTimeMultiplierPlusWithAttacks) : 0)
+                + (ailment == "bleeding" ? context.BleedDotMultiplierPlus : 0)
+                + attackDotMultiplier
                 + (context.Spell && ailment == "poison" ? get(Stat.PoisonDotMultiplierPlusWithSpells) : 0)
                 + (bowAttack ? get(Stat.DotMultiplierPlusWithBowSkills) : 0)
                 + (tinctureWeapon ? get(Stat.DamageOverTimeMultiplierPlusWithTincturedWeapons) : 0)
                 + (critical && !neverFromCrit ? get(Stat.CriticalAilmentDotMultiplierPlus) + get(Stat.Of("critical_" + ailment + "_dot_multiplier_+")) : 0)) / 100);
         int localIgniteMore = attack && ailment == "ignite"
             ? context.WeaponStats?.GetValueOrDefault(Stat.LocalIgniteDamagePlusPctFinalWithThisWeapon) ?? 0 : 0;
-        double multiplier = dotMultiplier * Math.Max(0, 1 + localIgniteMore / 100d)
+        double multiplier = dotMultiplier * Math.Max(0, 1 + localIgniteMore / 100d) * DamageStats.EssenceLowLifeMore(get)
+            * (ailment == "poison" && critical && !neverFromCrit
+                ? Math.Max(0, 1 + get(Stat.PoisonFromCriticalStrikesDamagePlusPctFinal) / 100d) : 1)
             // Burning Arrow's quality: 1% more ignite damage per quality (GrantedEffectQualityStats).
-            * (ailmentType == DamageType.Fire ? Math.Max(0, 1 + get(Stat.ActiveSkillIgniteDamagePlusPctFinal) / 100.0) : 1)
+            * (ailmentType == DamageType.Fire ? Math.Max(0, 1 + get(Stat.ActiveSkillIgniteDamagePlusPctFinal) / 100.0)
+                * Game.RingBurningDamageFactor(get(Game.RingBurningDamageFactorDelta)) : 1)
             // Puncture's "49% more Damage with Bleeding".
             * (ailment == "bleeding" ? Math.Max(0, 1 + get(Stat.ActiveSkillBleedingDamagePlusPctFinal) / 100.0)
-                * Math.Max(0, 1 + get(Stat.PunctureBleedingDamagePlusPctFinal) / 100.0) : 1)
+                * Math.Max(0, 1 + get(Stat.PunctureBleedingDamagePlusPctFinal) / 100.0)
+                * Math.Max(0, 1 + get(Stat.VampiricIconBleedingDamagePlusPctFinal) / 100.0)
+                * (context.BleedMorePct != 0 ? Math.Max(0, 1 + context.BleedMorePct / 100.0) : 1) : 1)
             // Crimson Dance: "50% less Damage with Bleeding" (ReminderTextKeystoneCrimsonDance).
-            * (ailment == "bleeding" && get(Stat.KeystoneCrimsonDance) != 0 ? .5 : 1);
+            * (ailment == "bleeding" && get(Stat.KeystoneCrimsonDance) != 0 ? .5 : 1)
+            // Aspect of Carnage (Berserker 40% / Ascendant 15%): "X% more Damage".
+            * DamageStats.HeraldOfTheHiveMore(get)
+            * (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0
+                ? Math.Max(0, 1 + berserkerMore / 100.0) : 1)
+            * DamageStats.QuillRainMore(get)
+            // Trickster Polymath: "X% more Damage for each different type of Mastery you have Allocated".
+            * (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0
+                ? Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100) : 1);
         var typed = DamageTypes.ConversionOrder.Select(type => (History: DamageTypes.HistoryOf(type), Increased: get(Stat.Of(Slug(type) + "_damage_+%")))).ToArray();
         int elemental = get(Stat.ElementalDamagePlusPct);
+        int attackElemental = attack ? get(Stat.ElementalDamageWithAttackSkillsPlusPct) : 0;
         int attackFire = attack ? get(Stat.FireDamageWithAttackSkillsPlusPct) : 0,
             attackCold = attack ? get(Stat.ColdDamageWithAttackSkillsPlusPct) : 0,
             attackLightning = attack ? get(Stat.LightningDamageWithAttackSkillsPlusPct) : 0;
+        int ryslathaMin = context.Attack ? get(Stat.UniqueRyuslathasClutchesMinimumPhysicalAttackDamagePlusPctFinal) : 0;
+        int ryslathaMax = context.Attack ? get(Stat.UniqueRyuslathasClutchesMaximumPhysicalAttackDamagePlusPctFinal) : 0;
         double min = 0, max = 0;
         foreach (var path in paths)
         {
@@ -216,9 +273,10 @@ public static class AilmentPanelStats
             if (bowAttack && (path.History & DamageTypeHistory.Physical) != 0) increased += get(Stat.PhysicalBowDamagePlusPct);
             if (bowAttack && ((path.History | DamageTypes.HistoryOf(ailmentType)) & DamageTypeHistory.Elemental) != 0)
                 increased += get(Stat.BowElementalDamagePlusPct);
-            if ((path.History & DamageTypeHistory.Physical) != 0) increased += weaponExtra.Physical;
+            if ((path.History & DamageTypeHistory.Physical) != 0)
+                increased += weaponExtra.Physical + context.TargetIncreases.Physical;
             if (((path.History | DamageTypes.HistoryOf(ailmentType)) & DamageTypeHistory.Elemental) != 0)
-                increased += weaponExtra.Elemental;
+                increased += weaponExtra.Elemental + context.TargetIncreases.Elemental;
             if (weaponExtra.Typed is { } weaponTyped)
                 foreach (var source in weaponTyped)
                     if ((path.History & source.History) != 0) increased += source.Increased;
@@ -228,6 +286,7 @@ public static class AilmentPanelStats
             if ((path.History & DamageTypeHistory.Elemental) != 0 && ailmentType != DamageType.Fire) increased += elemental;
             // A typed support counts the portion's visited types and the ailment's own (PoB's typeFlags).
             var types = path.History | DamageTypes.HistoryOf(ailmentType);
+            if (attackElemental != 0 && (types & DamageTypeHistory.Elemental) != 0) increased += attackElemental;
             if (attackFire != 0 && (types & DamageTypeHistory.Fire) != 0) increased += attackFire;
             if (attackCold != 0 && (types & DamageTypeHistory.Cold) != 0) increased += attackCold;
             if (attackLightning != 0 && (types & DamageTypeHistory.Lightning) != 0) increased += attackLightning;
@@ -239,8 +298,17 @@ public static class AilmentPanelStats
             if ((DamageTypes.HistoryOf(ailmentType) & DamageTypeHistory.Elemental) != 0)
                 factor *= DamageStats.ElementalMore(get(Stat.CombinedElementalDamagePlusPctFinal))
                     * Math.Max(0, 1 + get(Stat.KeystoneElementalOverloadDamagePlusPctFinal) / 100.0);
-            min += path.Range.Min * factor;
-            max += path.Range.Max * factor;
+            if ((types & DamageTypeHistory.Chaos) != 0 && context.TargetIncreases.ChaosMorePct != 0)
+                factor *= Math.Max(0, 1 + context.TargetIncreases.ChaosMorePct / 100.0);
+            double pathMin = path.Range.Min, pathMax = path.Range.Max;
+            if ((ryslathaMin != 0 || ryslathaMax != 0) && (path.History & DamageTypeHistory.Physical) != 0)
+            {
+                pathMin *= Math.Max(0, 100d + ryslathaMin) / 100d;
+                pathMax *= Math.Max(0, 100d + ryslathaMax) / 100d;
+                pathMax = Math.Max(pathMin, pathMax);
+            }
+            min += pathMin * factor;
+            max += pathMax * factor;
         }
         return (min, max);
     }

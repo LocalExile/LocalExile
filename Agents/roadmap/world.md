@@ -19,6 +19,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Queue/lock/send timings and shared per-pass blocker indexes are implemented; there is no unified instance loop yet.
 - **Done when:** one 30 Hz loop per instance drives movement estimates, AI and combat.
 
+### Client-unprovable retail polish trigger tables
+
+- **Known:** `scripts/re/polish_audit.py --fail-on-unclassified` classifies all 121 audio/VFX/animation/transition/dialogue tables in `data/client.db` against `Client/Game.exe` 3.29.3d.
+  Six tables (`SoundEffects` remaining unscripted rows via `0x01c9`, `ItemPickupEffect`, `ItemClassPickupEffect`, `MicrotransactionAfkEffects`, `PortalAudio`, `PortalAudioEvents`) have no static client trigger mapping ([31](../docs/protocol/31-presentation-audio-and-polish.md) §4).
+- **Start:** capture live retail S→C packets or audio/video traces for the six tables above and verify exact trigger conditions and cooldowns before wiring additional rows.
+- **Done when:** verified retail triggers are wired and moved from `CLIENT-UNPROVABLE / SERVER-ONLY-TRIGGER` to `SERVER-DRIVEN: IMPLEMENTED` in `scripts/re/polish_audit.py`.
+
 ### Remaining client-message layouts
 
 - **Known:** fixed 0x020a and 0x0059 messages retain every partial prefix using their primary client writers.
@@ -87,11 +94,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Done when** (low priority: the start and the gate work, these are visual): the Strand's gate plays its opening
   animation when Hillock dies ([12](../docs/protocol/12-quests.md) §6, "The gate's animation");
   "Resurrect at Checkpoint" goes to the last activated checkpoint of the area, with no loading screen.
-  Waypoints are checkpoints, and the activated waypoint is done;
+  Waypoints are checkpoints, and the activated waypoint and intra-area boss-room entrance checkpoints are done;
   the separate `Metadata/MiscellaneousObjects/Checkpoint` objects are not placed yet, so "last activated" across
-  several checkpoints is open.
-  Dying in a boss arena revives just outside the arena's door, even with a checkpoint activated;
-  dying in a map revives in the hideout (hideouts exist, [21](../docs/protocol/21-hideouts.md); maps do not).
+  standalone checkpoint objects is open.
+  Dying in a map revives in the hideout / map device's area (done).
 - **One-way entries:** the arrival next to the exit back needs an exit back.
   Lioneye's Watch from The Twilight Strand uses the town's named point `entrance1` (`AreaLayout.OneWayArrivals`,
   [08](../docs/protocol/08-area-transitions.md) §3): in the real game the player comes out on the town side of the
@@ -123,10 +129,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Start** (remaining polish and follow-ups):
   1. Encounter levels: run the levelgen gate on the seed-1 traces of `DeepwaterEncounter` and `DeepwaterEncounterVoyage`
      ([server-side level generation](#server-side-level-generation)).
-  2. Chart & Voyage polish: the Active Voyage window (0x72), Valerie's lantern callout lines (no trigger found), the six
+  2. Chart & Voyage polish: the six
      unsupported chart stats (Wildwood Wisps, Pantheon rare mods, rare fracture-on-death, Friendly Jellyfish AI, wealthy
-     barrel clusters, highly fishy), the Pointer arrow, and account+league shared Chart Locker / charted storage
-     (`Inventories.__col6` = 1) once an account-wide inventory store exists.
+     barrel clusters, highly fishy), and account+league shared Chart
+     Locker / charted storage (`Inventories.__col6` = 1) once an account-wide inventory store exists.
+     Presentation left: dynamic placement weights for barnacle/sea-mine traps, altars, shrines, and brine coral
+     (server-only spawn weights), miniboss burrow states, rowboat animation, encounter chest open-clip loot waits,
+     and live checks of Cressie's pool leap and the party cases.
   3. Deferred niche crafting orbs: Resonators, Veiled, Conflict/Dominance, Tempering/Tailoring, Memory orbs.
   4. Global `NPCTalk` league-flag enforcement for the other 139 non-Deepwater NPCs (currently opt-in via
      `GameEvents.NpcUsesLeagueFlags` for NPCs 789–795).
@@ -141,7 +150,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   the campaign have no campaign hook yet:
   - **Vaal Side Areas** (Acts 1–10 corruption side areas and Vaal Vessel bosses).
   - **Bestiary / Einhar** (Act 2+ campaign beast spawns, Einhar appearances and capture encounters).
-  - **Blight / Cassia** (campaign Blight encounters, lanes and tower defence).
+  - **Blight / Cassia** (live-verified on 3.29.3d for maps/Blighted/Blight-ravaged; HUD packets `0x0266`–`0x0269` and campaign live check pending).
   - **Delirium Mirrors** (Act 5+ campaign Delirium Mirror spawns and fog scaling).
 - **Done when:** each league module is implemented and wired into campaign area generation at its retail act threshold.
 

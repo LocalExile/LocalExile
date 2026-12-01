@@ -24,10 +24,21 @@ public sealed class SaveDatabase : IDisposable
     // writes in between. Reentrant, so a transaction can run inside another (it joins it).
     readonly Lock _gate = new();
     bool _inAtomic;
+    int _txStartChanges;
     SqliteTransaction? _tx;
     List<Action>? _undo;
     long _ended;
     SqliteCommand? _dataVersion;
+    SqliteCommand? _preparedRead;
+
+    /// <summary>Called under the connection lock before commit, with whether SQLite has already changed rows.</summary>
+    public Action<SaveDatabase, bool>? BeforeCommit { get; set; }
+
+    /// <summary>Optional hook called under the connection lock after an outermost transaction finishes (commit or rollback).</summary>
+    public Action<SaveDatabase>? AfterAtomic { get; set; }
+
+    bool HasTransactionWrites => _tx is not null && _db.Handle is { } handle
+        && SQLitePCL.raw.sqlite3_total_changes(handle) != _txStartChanges;
 
     /// <summary>The characters database.</summary>
     public string Path { get; }
@@ -87,10 +98,10 @@ public sealed class SaveDatabase : IDisposable
         {
             if (_inAtomic) return work();
             _inAtomic = true;
-            _undo = [];
             try
             {
                 T result = work();
+                BeforeCommit?.Invoke(this, HasTransactionWrites);
                 if (_tx is not null) _tx.Commit();
                 return result;
             }
@@ -104,8 +115,11 @@ public sealed class SaveDatabase : IDisposable
                 bool hadTx = _tx is not null;
                 _tx?.Dispose();
                 _tx = null;
-                _undo = null;
+                // Reuse the small rollback list on normal saves without retaining a bulk transaction's buffer.
+                if (_undo is { Capacity: > 64 }) _undo = null;
+                else _undo?.Clear();
                 _inAtomic = false;
+                AfterAtomic?.Invoke(this);
                 if (hadTx) _ended++;
             }
         }
@@ -138,7 +152,7 @@ public sealed class SaveDatabase : IDisposable
         {
             lock (_gate)
             {
-                if (_inAtomic && _tx is null) _tx = _db.BeginTransaction();
+                EnsureTransaction();
                 if (_dataVersion is null)
                 {
                     _dataVersion = _db.CreateCommand();
@@ -156,7 +170,11 @@ public sealed class SaveDatabase : IDisposable
     /// with the rows can be put back (or dropped, to be loaded again).</summary>
     public void OnRollback(Action undo)
     {
-        lock (_gate) (_undo ?? throw new InvalidOperationException("OnRollback outside a transaction")).Add(undo);
+        lock (_gate)
+        {
+            if (!_inAtomic) throw new InvalidOperationException("OnRollback outside a transaction");
+            (_undo ??= []).Add(undo);
+        }
     }
 
     void Undo()
@@ -164,8 +182,8 @@ public sealed class SaveDatabase : IDisposable
         // A commit that failed may already have rolled back on its own.
         if (_tx is not null)
             try { _tx.Rollback(); } catch (Exception e) when (e is SqliteException or InvalidOperationException) { }
-        foreach (var undo in Enumerable.Reverse(_undo!))
-            try { undo(); }
+        for (int i = (_undo?.Count ?? 0) - 1; i >= 0; i--)
+            try { _undo![i](); }
             catch (Exception e) { Console.WriteLine($"[saves] undoing a failed save: {ServerLog.Describe(e)}"); }
     }
 
@@ -322,16 +340,58 @@ public sealed class SaveDatabase : IDisposable
         lock (_gate) return read();
     }
 
+    /// <summary>Runs a read under the connection lock and retains one prepared statement batch for repeated queries.</summary>
+    public T ReadPrepared<T>(string sql, Func<SqliteDataReader, T> read, params (string Name, object Value)[] parameters)
+    {
+        lock (_gate)
+        {
+            EnsureTransaction();
+            var command = _preparedRead ?? _db.CreateCommand();
+            _preparedRead = null; // A nested read needs its own command while this reader is open.
+            try
+            {
+                command.Transaction = _tx;
+                bool prepare = command.CommandText != sql;
+                if (prepare) command.CommandText = sql;
+                foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
+                if (prepare) command.Prepare();
+
+                T result;
+                using (var reader = command.ExecuteReader()) result = read(reader);
+                command.Parameters.Clear();
+                command.Transaction = null;
+                _preparedRead?.Dispose();
+                _preparedRead = command;
+                return result;
+            }
+            catch
+            {
+                command.Dispose();
+                throw;
+            }
+        }
+    }
+
     /// <summary>A command on the connection, in the current transaction. Use it under <see cref="Read{T}"/> or
     /// <see cref="Atomically{T}"/>, which hold the connection's lock.</summary>
     public SqliteCommand Command(string sql, params (string Name, object Value)[] parameters)
     {
-        if (_inAtomic && _tx is null) _tx = _db.BeginTransaction();
+        EnsureTransaction();
         var c = _db.CreateCommand();
         c.CommandText = sql;
         c.Transaction = _tx;
         foreach (var (name, value) in parameters) c.Parameters.AddWithValue(name, value);
         return c;
+    }
+
+    // A pinned session can complete an entire logical transaction in memory.
+    // Sample the change counter only when the first SQLite command actually needs a transaction.
+    void EnsureTransaction()
+    {
+        if (!_inAtomic || _tx is not null) return;
+        _tx = _db.BeginTransaction();
+        if (BeforeCommit is not null && _db.Handle is { } handle)
+            _txStartChanges = SQLitePCL.raw.sqlite3_total_changes(handle);
     }
 
     void Execute(string sql) { using var c = Command(sql); c.ExecuteNonQuery(); }
@@ -343,6 +403,7 @@ public sealed class SaveDatabase : IDisposable
         lock (_gate)
         {
             _dataVersion?.Dispose();
+            _preparedRead?.Dispose();
             _db.Dispose();
         }
     }

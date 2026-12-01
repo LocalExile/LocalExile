@@ -1,7 +1,9 @@
+using System.Buffers.Binary;
 using System.Reflection;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using GameServer.Data.Terrain.Generation;
 using GameServer.Modding;
 using GameServer.Modules.Deepwater;
 
@@ -219,6 +221,27 @@ public sealed class DeepwaterLeagueTests
         var bindingRow = DeepwaterCrafting.ResolveCurrency(bindingType.Hash, _ => false);
         Assert.NotNull(bindingRow);
         Assert.True(bindingRow.DisabledInRuthless);
+
+        // Regression: Orb of Chance applies to Normal jewellery (Iron Ring) and still refuses magic-only Flasks.
+        var ironRingType = catalog.Find("Metadata/Items/Rings/Ring1")!;
+        var ironRing = ItemCatalog.Create(ironRingType) with { ItemLevel = 3 };
+        var chanceType = catalog.Find(CurrencyEffects.OrbOfChance)!;
+        var chancedRing = DeepwaterCrafting.ApplyCraftCurrency(catalog, rolls, new EssenceCrafting(catalog, rolls),
+            new UniqueCatalog(catalog), new ItemDrops(catalog, rolls, "data"), chanceType, ironRing, ironRingType, rng);
+        Assert.NotNull(chancedRing);
+        Assert.True(chancedRing.Rarity is ItemRarity.Magic or ItemRarity.Rare);
+        Assert.Contains(chancedRing.Mods, m => m.Section == ModSection.Explicit);
+        var lifeFlaskType = catalog.Find("Metadata/Items/Flasks/FlaskLife1")!;
+        Assert.Null(rolls.Chance(ItemCatalog.Create(lifeFlaskType) with { ItemLevel = 3 }, rng));
+
+        // Regression: every Valerie variant resolves an explicit looping idle clip (Coast vs Hub/PseudoHub).
+        Assert.Equal(2u, DeepwaterProgression.ValerieIdleClip(DeepwaterProgression.ValerieTutorial, "1_1_2"));
+        Assert.Equal(5u, DeepwaterProgression.ValerieIdleClip(DeepwaterProgression.ValerieTutorial, DeepwaterModule.HubId));
+        Assert.Equal(1u, DeepwaterProgression.ValerieIdleClip(DeepwaterProgression.Valerie, DeepwaterModule.HubId));
+        Assert.Equal(3u, DeepwaterProgression.ValerieIdleClip(DeepwaterProgression.ValeriePostStory, DeepwaterModule.HubId));
+        Assert.Equal(0u, DeepwaterProgression.ValerieIdleClip(DeepwaterProgression.ValerieCraftingTutorial, DeepwaterModule.HubId));
+        Assert.Equal(0u, DeepwaterProgression.ValerieIdleClip(DeepwaterProgression.ValerieAfterFairgraves, DeepwaterModule.HubId));
+        Assert.Equal(0u, DeepwaterProgression.ValerieIdleClip(DeepwaterProgression.ValerieVesperRevive, DeepwaterModule.HubId));
 
         // Phase 6: All 11 Ducats smoke check.
         var changelingOut = DeepwaterDucats.Apply(catalog, rolls, DeepwaterDucats.ChangelingHash, null, null, rng);
@@ -594,6 +617,253 @@ public sealed class DeepwaterLeagueTests
         Assert.True(mutateDrops[6].Item.Corrupted);
     }
 
+    // TriggerableBlockage QuestObjects (FlameBarrier1, VelkaFlameBarrier) must serialize Positioned with dynamic +
+    // blocksNoWalker (flags1 = 0x28) so the client never permanently stamps their .ao Hull when opened, and non-playerKill
+    // deaths (minions, totems, traps, mines) must still advance Deepwater Fairgraves, drop the Allflame, and open the wall.
+    [Fact]
+    public async Task Deepwater_Fairgraves_barrier_uses_dynamic_positioned_and_opens_on_non_player_kills()
+    {
+        // 1) Wire check: FlameBarrier1 carries dynamic + blocksNoWalker (flags1 0x28) and room-line scale (flags0 0x20).
+        byte[] closedBlob = DeepwaterFairgraves.BuildBarrierObject(111, 142, 0f, -260f, null, open: false, scale: 1.2f).Blob();
+        byte[] openBlob = DeepwaterFairgraves.BuildBarrierObject(111, 142, 0f, -260f, null, open: true, scale: 1.2f).Blob();
+        Assert.Equal((byte)0x24, closedBlob[16]); // flags0: 0x20 (scale) | 0x04 (fixedHeight)
+        Assert.Equal((byte)0x28, closedBlob[17]); // flags1: 0x20 (dynamic) | 0x08 (blocksNoWalker)
+        Assert.Equal(1.2f, BinaryPrimitives.ReadSingleLittleEndian(closedBlob.AsSpan(18, 4)));
+        Assert.Equal((byte)0x24, openBlob[16]);
+        Assert.Equal((byte)0x28, openBlob[17]);
+
+        // Plain QuestObjects without TriggerableBlockage keep flags1 = 0 unchanged.
+        byte[] plainBlob = new QuestObject(10, 20, ["Positioned", "Stats"]).Blob();
+        Assert.Equal((byte)0x00, plainBlob[16]);
+        Assert.Equal((byte)0x00, plainBlob[17]);
+
+        // 2) End-to-end Deepwater Fairgraves encounter killed by a non-playerKill (minion/totem/trap/mine).
+        using var fixture = new MinionUtilityTests.Fixture();
+        var deepwaterLifetime = new ModuleLifetime("Deepwater");
+        Player? player = null;
+        try
+        {
+            var deepwaterCtx = Context(deepwaterLifetime);
+            new DeepwaterModule().Load(deepwaterCtx);
+
+            var level = new ServerLevels.Level(400, 400, [], [], [], [], [], [], [])
+            {
+                RoomObjects =
+                [
+                    new PlacedTileObject(DeepwaterFairgraves.FairgravesVariety, "", 114, 109, 0f, float.NaN, 0),
+                    new PlacedTileObject(DeepwaterFairgraves.FlameBarrierType, DeepwaterFairgraves.FlameBarrierModel, 111, 142, 0f, -260f, 0, Scale: 1.2f),
+                ],
+            };
+            var layout = new AreaLayout(0xd801, DeepwaterFairgraves.ShipGraveyard, 400, 400, 100, 100, (_, _) => true, []) { Level = level };
+            var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Allflame", "Allflame", false, false), new HashSet<string>(["Game", "Deepwater"]));
+            var instance = new InstanceState();
+            using var wire = new CaptureWire();
+            string charName = "DwFg" + Guid.NewGuid().ToString("N")[..8];
+            player = new Player(layout, 1, 1)
+            {
+                Character = { Account = "dw-fg-acct", Name = charName, League = "Allflame" },
+                Instance = instance,
+                PlayerLife = 1000,
+                Pools = new(12, 1000, 100, 2, 0),
+                Connection =
+                {
+                    LockstepClient = false,
+                    PlayerSent = true,
+                    Session = new(charName, wire.Stream, wire.ServerCiphers),
+                },
+                LeagueModule = league,
+            };
+            player.Clock.Start();
+            Program.InGame.TryAdd(player, 0);
+
+            await DeepwaterFairgraves.Enter(deepwaterCtx, player);
+
+            // Fairgraves spawned and barrier is active before kill.
+            var bossEntry = Assert.Single(player.Area.Monsters, kv => kv.Value.Variety?.Id == DeepwaterFairgraves.FairgravesVariety);
+            Assert.True(player.Barrier.Count > 0 || player.StationaryBlockers.Count > 0);
+            Assert.False(player.Character.HasQuestFlag(DeepwaterFairgraves.KilledFairgravesFlag));
+
+            // Simulate a minion / totem / trap / mine kill (PlayerKill = false, which emits GameEvents.Kill without MonsterKilled).
+            var kill = new KillContext(player, bossEntry.Value, DeepwaterFairgraves.FairgravesVariety, (114, 109))
+            {
+                PlayerKill = false,
+            };
+            foreach (var run in GameEvents.Kill.For(player)) run(kill);
+            foreach (var after in kill.Afterwards) await after();
+
+            Assert.True(player.Character.HasQuestFlag(DeepwaterFairgraves.KilledFairgravesFlag));
+            Assert.Contains(DeepwaterFairgraves.FairgravesSeenLeagueFlag, player.Character.LeagueQuestFlags);
+            Assert.Empty(player.DoorBarriers);
+            Assert.Empty(player.SightDoorBarriers);
+            Assert.Empty(player.Barrier);
+            Assert.Empty(player.StationaryBlockers);
+            Assert.Contains(instance.Ground.All(), g => g.Item.Item.TypeHash == DeepwaterFairgraves.AllflameItemHash);
+
+            // Verify both 0x02bc Transitionable -> state 2 and 0x01c6 BlockageUpdate(false) were sent on the wire.
+            byte[] sent = wire.FinishAndDecrypt();
+            byte transIndex = (byte)QuestObject.TransitionableIndex(DeepwaterFairgraves.BarrierComponents());
+            Assert.Contains(Enumerable.Range(0, Math.Max(0, sent.Length - 15)),
+                i => BinaryPrimitives.ReadUInt16BigEndian(sent.AsSpan(i, 2)) == InstanceEntities.ComponentUpdateId
+                    && sent[i + 14] == transIndex
+                    && sent[i + 15] == DeepwaterFairgraves.BarrierOpenState);
+            Assert.Contains(Enumerable.Range(0, Math.Max(0, sent.Length - 12)),
+                i => BinaryPrimitives.ReadUInt16BigEndian(sent.AsSpan(i, 2)) == InstanceEntities.BlockageUpdateId
+                    && sent[i + 12] == 0);
+        }
+        finally
+        {
+            if (player is not null) { player.Closed = true; Program.InGame.TryRemove(player, out _); }
+            deepwaterLifetime.Stop(ex => throw ex);
+            GameEventOwners.Release("Deepwater", GameEventOwners.ModuleRank);
+        }
+    }
+
+    // Committing a Bathysphere extraction starts the hatch-close clip with the outcome locked and BaseCannotBeDamaged
+    // active: neither a death tick nor a party member leaving during HatchSeconds fails the run, and the scheduled
+    // ride-up removes the protection and delivers remaining live riders to the deck.
+    [Fact]
+    public async Task Deepwater_Bathysphere_hatch_close_commits_extraction_and_protects_riders()
+    {
+        using var fixture = new MinionUtilityTests.Fixture();
+        var deepwaterLifetime = new ModuleLifetime("Deepwater");
+        Player? owner = null;
+        Player? guest = null;
+        try
+        {
+            var ctx = Context(deepwaterLifetime);
+            DeepwaterModule.LoadData();
+
+            var dwAsm = typeof(DeepwaterModule).Assembly;
+            var extractionType = dwAsm.GetType("GameServer.Modules.Deepwater.DeepwaterExtraction", throwOnError: true)!;
+            var deviceType = extractionType.GetNestedType("Device", BindingFlags.Public | BindingFlags.NonPublic)!;
+            var kindEnum = extractionType.GetNestedType("Kind", BindingFlags.Public | BindingFlags.NonPublic)!;
+            var runType = dwAsm.GetType("GameServer.Modules.Deepwater.DeepwaterRun", throwOnError: true)!;
+            var phaseEnum = runType.GetNestedType("RunPhase", BindingFlags.Public | BindingFlags.NonPublic)!;
+            var boardType = dwAsm.GetType("GameServer.Modules.Deepwater.DeepwaterBoard", throwOnError: true)!;
+            var cellType = boardType.GetNestedType("Cell", BindingFlags.Public | BindingFlags.NonPublic)!;
+            var constantsType = dwAsm.GetType("GameServer.Modules.Deepwater.DeepwaterConstants", throwOnError: true)!;
+
+            string chartArea = (string)constantsType.GetField("ChartArea", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+            string inPseudoHub = (string)constantsType.GetField("InPseudoHub", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+            double hatchSeconds = (double)extractionType.GetField("HatchSeconds", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+            object protectionOwner = extractionType.GetField("ExtractionProtectionOwner", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+
+            var layout = new AreaLayout(0x9001, chartArea, 400, 400, 100, 100, (_, _) => true, []);
+            var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Allflame", "Allflame", false, false), new HashSet<string>(["Game", "Deepwater"]));
+            var instance = new InstanceState();
+            using var ownerWire = new CaptureWire();
+            using var guestWire = new CaptureWire();
+            string ownerName = "DwExO" + Guid.NewGuid().ToString("N")[..6];
+            string guestName = "DwExG" + Guid.NewGuid().ToString("N")[..6];
+
+            owner = new Player(layout, 1, 1)
+            {
+                Character = { Account = "dw-ex-o", Name = ownerName, League = "Allflame" },
+                Instance = instance,
+                PlayerLife = 1000,
+                Pools = new(20, 1000, 100, 2, 0),
+                Connection = { LockstepClient = false, PlayerSent = true, Session = new(ownerName, ownerWire.Stream, ownerWire.ServerCiphers) },
+                LeagueModule = league,
+            };
+            guest = new Player(layout, 1, 1)
+            {
+                Character = { Account = "dw-ex-g", Name = guestName, League = "Allflame" },
+                Instance = instance,
+                PlayerLife = 1000,
+                Pools = new(20, 1000, 100, 2, 0),
+                Connection = { LockstepClient = false, PlayerSent = true, Session = new(guestName, guestWire.Stream, guestWire.ServerCiphers) },
+                LeagueModule = league,
+            };
+            owner.Clock.Start();
+            guest.Clock.Start();
+            instance.AddPlayer(owner);
+            instance.AddPlayer(guest);
+            Program.InGame.TryAdd(owner, 0);
+            Program.InGame.TryAdd(guest, 0);
+
+            var board = Activator.CreateInstance(boardType)!;
+            boardType.GetProperty("Size")!.SetValue(board, 1);
+            boardType.GetProperty("Cells")!.SetValue(board, Array.CreateInstance(cellType, 0));
+            boardType.GetProperty("Deck")!.SetValue(board, ((int, int, int, int)?)(200, 200, 320, 320));
+            boardType.GetProperty("DeckDefault")!.SetValue(board, ((int, int)?)(260, 260));
+
+            bool? onEndSuccess = null;
+            int onEndCount = 0;
+            var deckArrivals = new List<string>();
+            var bathysphere = Activator.CreateInstance(deviceType)!;
+            deviceType.GetProperty("Kind")!.SetValue(bathysphere, Enum.Parse(kindEnum, "Bathysphere"));
+            deviceType.GetProperty("Id")!.SetValue(bathysphere, owner.TakeObjectId());
+            deviceType.GetProperty("X")!.SetValue(bathysphere, 110);
+            deviceType.GetProperty("Y")!.SetValue(bathysphere, 110);
+            deviceType.GetProperty("Landed")!.SetValue(bathysphere, 2);
+            deviceType.GetField("HatchOpen")!.SetValue(bathysphere, true);
+
+            var run = Activator.CreateInstance(runType)!;
+            runType.GetProperty("Voyage")!.SetValue(run, false);
+            runType.GetProperty("Board")!.SetValue(run, board);
+            runType.GetProperty("Controller")!.SetValue(run, ownerName);
+            runType.GetProperty("Level")!.SetValue(run, 20);
+            runType.GetProperty("Phase")!.SetValue(run, Enum.Parse(phaseEnum, "Collapsing"));
+            runType.GetProperty("Sulphur")!.SetValue(run, 50);
+            runType.GetProperty("SulphurCap")!.SetValue(run, 100);
+            runType.GetProperty("OnEnd")!.SetValue(run, new Func<IReadOnlyList<Player>, bool, Task>((_, success) => { onEndCount++; onEndSuccess = success; return Task.CompletedTask; }));
+            runType.GetProperty("OnDeckArrival")!.SetValue(run, new Func<Player, Task>(p => { deckArrivals.Add(p.Character.Name ?? ""); return Task.CompletedTask; }));
+            var devicesList = runType.GetField("Devices")!.GetValue(run)!;
+            devicesList.GetType().GetMethod("Add")!.Invoke(devicesList, [bathysphere]);
+
+            var beginMethod = extractionType.GetMethod("BeginBathysphereExtraction", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
+            var tickMethod = extractionType.GetMethod("Tick", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
+            var failMethod = extractionType.GetMethod("Fail", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
+            var takeDueMethod = runType.GetMethod("TakeDue", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            // 1) Begin Bathysphere hatch close at t = 10.0: outcome commits immediately and BaseCannotBeDamaged is granted.
+            Assert.True(await (Task<bool>)beginMethod.Invoke(null, [ctx, owner, run, bathysphere, 10.0])!);
+            Assert.False(await (Task<bool>)beginMethod.Invoke(null, [ctx, guest, run, bathysphere, 10.1])!);
+            Assert.True((bool)deviceType.GetField("Closing")!.GetValue(bathysphere)!);
+            Assert.Equal(Enum.Parse(phaseEnum, "Ended"), runType.GetProperty("Phase")!.GetValue(run));
+            Assert.Equal("success", (string?)runType.GetProperty("Outcome")!.GetValue(run));
+            Assert.False((bool)runType.GetProperty("Failed")!.GetValue(run)!);
+            Assert.Equal(1, onEndCount);
+            Assert.True(onEndSuccess);
+
+            owner.Area.Step(1, 10.0);
+            Assert.Equal(1, owner.Area.StatBuff(new EntityId(owner.Id), protectionOwner)?.GetValueOrDefault(Stat.BaseCannotBeDamaged));
+            Assert.Equal(1, guest.Area.StatBuff(new EntityId(guest.Id), protectionOwner)?.GetValueOrDefault(Stat.BaseCannotBeDamaged));
+
+            // 2) Death or disconnect during the 1.666s hatch-close hold cannot fail the run.
+            bool failedCalled = false;
+            guest.PlayerLife = 0;
+            await (Task)tickMethod.Invoke(null, [ctx, guest, run, new Func<Player, string, Task>((_, _) => { failedCalled = true; return Task.CompletedTask; })])!;
+            Assert.False(failedCalled);
+            Assert.False((bool)runType.GetProperty("Failed")!.GetValue(run)!);
+
+            owner.Closed = true; // owner disconnects mid-clip; guest remains in instance
+            var failedPlayers = await (Task<IReadOnlyList<Player>>)failMethod.Invoke(null, [ctx, owner, run, "left (disconnect)"])!;
+            Assert.Empty(failedPlayers);
+            Assert.False((bool)runType.GetProperty("Failed")!.GetValue(run)!);
+            Assert.Equal(1, onEndCount);
+
+            // 3) Scheduled ride-up at 10.0 + HatchSeconds completes via the remaining live member and clears protection.
+            Assert.Null(takeDueMethod.Invoke(run, [10.0 + hatchSeconds - 0.01]));
+            var due = (List<Func<Player, Task>>?)takeDueMethod.Invoke(run, [10.0 + hatchSeconds + 0.01]);
+            Assert.NotNull(due);
+            foreach (var step in due!) await step(guest);
+
+            owner.Area.Step(2, 12.0);
+            Assert.Null(owner.Area.StatBuff(new EntityId(owner.Id), protectionOwner));
+            Assert.Null(guest.Area.StatBuff(new EntityId(guest.Id), protectionOwner));
+            Assert.Equal([guestName], deckArrivals);
+            Assert.True(guest.Character.HasQuestFlag(inPseudoHub));
+        }
+        finally
+        {
+            if (owner is not null) { owner.Closed = true; Program.InGame.TryRemove(owner, out _); }
+            if (guest is not null) { guest.Closed = true; Program.InGame.TryRemove(guest, out _); }
+            deepwaterLifetime.Stop(ex => throw ex);
+            GameEventOwners.Release("Deepwater", GameEventOwners.ModuleRank);
+        }
+    }
+
     static byte[] Tick()
     {
         byte[] tick = new byte[InstanceProtocol.KnownClientLength(0x1b) ?? throw new InvalidOperationException("0x1b has no fixed length")];
@@ -603,8 +873,20 @@ public sealed class DeepwaterLeagueTests
 
     static IModuleContext Context(IModuleLifetime lifetime)
     {
-        var context = DispatchProxy.Create<IModuleContext, DivinationCardTests.HookContext>();
-        ((DivinationCardTests.HookContext)(object)context).Lifetime = lifetime;
+        var context = DispatchProxy.Create<IModuleContext, LoggingContext>();
+        ((LoggingContext)(object)context).Lifetime = lifetime;
         return context;
+    }
+
+    public class LoggingContext : DispatchProxy
+    {
+        public IModuleLifetime Lifetime = null!;
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
+        {
+            "get_Lifetime" => Lifetime,
+            "get_Manifest" => new ModManifest(Lifetime.Id, "0", ModKind.Feature, [], Lifetime.Id + ".dll"),
+            "Log" => null,
+            _ => throw new NotSupportedException(method.Name),
+        };
     }
 }

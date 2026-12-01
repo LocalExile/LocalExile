@@ -16,26 +16,93 @@ public static partial class Game
     }
     static readonly RuleTable<Player, DecayState> Decays = new();
 
+    enum DecayActor { Player, Totem, Trap, Mine }
+
+    readonly record struct DecayContact(DecayActor Actor, uint Source = 0, double? More = null);
+
+    static readonly uint[] DecayMoreStats =
+    [
+        Stat.ActiveSkillDamagePlusPctFinal, Stat.SupportVoidManipulationChaosDamagePlusPctFinal,
+        Stat.SupportEfficacyDamageOverTimePlusPctFinal, Stat.SupportRapidDecayDamageOverTimePlusPctFinal,
+        Stat.CrueltyDamageOverTimePlusPctFinal, Stat.SupportReducedDurationDamagePlusPctFinal,
+        Stat.CastOnDamageTakenDamagePlusPctFinal, Stat.CastOnWardBreakDamagePlusPctFinal, Stat.SupportCastOnCritSpellDamagePlusPctFinal,
+        Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal, Stat.SupportSpellslingerDamagePlusPctFinal,
+        Stat.SupportDivineCryDamagePlusPctFinal, Stat.SupportBrandDamagePlusPctFinal,
+        Stat.UniqueRingSupportEffectDamagePlusPctFinal,
+    ];
+
+    static void ApplySkillDecayLocked(Player player, uint id, SpawnedMonster target,
+        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int>? skill, bool spell, double now,
+        DecayContact contact)
+    {
+        long basis = (long)caster.GetValueOrDefault(DecayOnHit) + (skill?.GetValueOrDefault(DecayOnHit) ?? 0);
+        if (basis <= 0 || target is not { Hostile: true, Dead: false, Invulnerable: false, EntranceGrace: false }) return;
+
+        int Get(uint key) => ActorScale.Saturate((long)caster.GetValueOrDefault(key) + (skill?.GetValueOrDefault(key) ?? 0));
+        if (DamageStats.Prohibited(DamageType.Chaos, Get)
+            || Get(Stat.DealNoChaosDamageOverTime) != 0 || Get(Stat.DealNoDamageOverTime) != 0
+            || Get(Stat.BaseDealNoDamageOverTime) != 0
+            || spell && Get(Stat.SpellSkillsDealNoDamage) != 0
+            || contact.Actor == DecayActor.Player && (Get(Stat.DealNoDamageYourself) != 0 || Get(Stat.KeystoneAncestralBond) != 0))
+            return;
+
+        // Decay is a non-ailment debuff. It uses the hit skill's applicable modifiers and its own fixed
+        // base duration. Spell, attack, projectile, area and ailment modifiers cannot scale the debuff itself.
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct)
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct);
+        double multiplier = (double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus);
+        double More(uint key) => Math.Max(0, 1 + Get(key) / 100.0);
+        double more = contact.More ?? 1;
+        foreach (uint key in DecayMoreStats) more *= More(key);
+        if (player.PlayerLife == 0) more *= More(Stat.CastOnDeathDamagePlusPctFinalWhileDead);
+        if (contact.Actor == DecayActor.Totem)
+        {
+            increased += Get(Stat.TotemDamagePlusPct);
+            more *= More(Stat.SupportTotemDamagePlusPctFinal) * More(Stat.SupportAdditionalTotemDamagePlusPctFinal)
+                * More(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal) * More(Stat.SupportCrabTotemDamagePlusPctFinal);
+        }
+        if (contact.Actor is DecayActor.Trap or DecayActor.Mine)
+        {
+            bool mine = contact.Actor == DecayActor.Mine;
+            increased += (double)Get(Stat.TrapOrMineDamagePlusPct) + Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct);
+            foreach (uint key in PlacedChaosGroundMoreStats) more *= More(key);
+            more *= More(Stat.SkitterbotsTrapMineDamagePlusPctFinal);
+        }
+        double dps = basis * Math.Max(0, 1 + increased / 100) * Math.Max(0, 1 + multiplier / 100) * more
+            * HitRollsFor(caster).DamageFactor * DamageStats.SkillDotMore(DamageType.Chaos, Get);
+        ApplyDecayToMonsterLocked(player, id, target, dps, now, contact.Source == 0 ? player.Id : contact.Source,
+            KillLootSupport.Read(skill));
+    }
+
     static void ApplyMinionDecayLocked(Player player, GolemState.Golem fighter, GolemState.Ability ability,
-        uint id, SpawnedMonster target, double now)
+        uint id, SpawnedMonster target, double now, bool beastCompanion = false)
     {
         var effects = fighter.Monster.Effects;
         int basis = effects[DecayOnHit] + GolemStat(ability.Stats, DecayOnHit);
         if (basis <= 0 || DamageStats.Prohibited(DamageType.Chaos, key => effects[key])) return;
-        var (_, supportedDps, _) = GolemHazardDamage(player, fighter, now, basis, area: false);
+        // The beast contact carries temporary combat inputs and does not own the minion lifecycle.
+        var (_, supportedDps, _) = beastCompanion
+            ? MinionHazardDamage(player, fighter, now, basis, area: false, ownerStats: CharacterPlayerStats(player))
+            : GolemHazardDamage(player, fighter, now, basis, area: false);
         double dps = effects.OverTime(supportedDps, DamageType.Chaos)
             * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
-        var decay = target.Decay;
-        decay.SetExpiryRate(now, target.RecipientDebuffRate);
-        if (!decay.Add(now, dps, MonsterDecaySeconds)) return;
-        player.Area.ActiveDecayMonsters.Add(id);
-        ShowDot(player, id, ref decay.Buff, ref decay.BuffSource,
-            new(DecayBuffRow, fighter.Id, U68: Buff.Seconds(decay.RemainingBase(now))));
+        ApplyDecayToMonsterLocked(player, id, target, dps, now, fighter.Id, KillLootSupport.Read(ability.Stats));
     }
 
-    internal static Task TickMinionDecays(Player player) =>
+    static void ApplyDecayToMonsterLocked(Player player, uint id, SpawnedMonster target, double dps, double now, uint source,
+        KillLootSupport loot)
+    {
+        var decay = target.Decay;
+        decay.SetExpiryRate(now, target.RecipientDebuffRate);
+        if (!decay.Add(now, dps, MonsterDecaySeconds, loot)) return;
+        player.Area.ActiveDecayMonsters.Add(id);
+        ShowDot(player, id, ref decay.Buff, ref decay.BuffSource,
+            new(DecayBuffRow, source, U68: Buff.Seconds(decay.RemainingBase(now))));
+    }
+
+    internal static Task TickMonsterDecays(Player player) =>
         TickStrongestDots(player, player.Area.ActiveDecayMonsters, m => m.Decay,
-            (m, now) => MonsterDotTaken(m, DamageType.Chaos, now), "dies from minion Decay");
+            (m, now) => MonsterDotTaken(m, DamageType.Chaos, now), "dies from Decay", chaos: true);
 
     public static void ApplyMonsterDecayLocked(Player player, uint source, SpawnedMonster monster, bool blocked,
         double now, IReadOnlyDictionary<uint, int> playerStats)
@@ -97,10 +164,10 @@ public static partial class Game
         bool immune = player.Immune || chaosImmune || Get(Stat.BaseCannotBeDamaged) != 0;
         if (immune) { state.Damage.DiscardDamageCarry(); state.TakenCarry = 0; }
         double factor = immune ? 0 : DamageModel.Mitigate(1d, Resistance(player, DamageType.Chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct), MaxResistance(player, DamageType.Chaos))
-            * player.ElementalAilments.DamageTakenFactor(now, 0) * dotTakenFactor;
+            * PlayerAilmentDamageTakenFactor(player, now, 0) * dotTakenFactor;
         int damage = state.Damage.Advance(now, factor);
         if (!state.Damage.Burning) DecayIcon(player, state, now);
-        damage = IncomingResourceDefences.TakenOverTime(damage, Get, ref state.TakenCarry,
+        damage = PlayerTakenOverTime(player, damage, Get, ref state.TakenCarry,
             IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct)
                 + (player.InCausticCloud ? Get(Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) : 0),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));

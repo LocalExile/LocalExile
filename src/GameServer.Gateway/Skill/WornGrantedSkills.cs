@@ -6,9 +6,13 @@ using GameServer.Core.Protocol.Instance;
 /// resolver, while <see cref="For"/> exposes every grant so later trigger, minion, aspect and temporary-state owners
 /// can use the same source identity without placing a non-executable skill in the player's Actor.
 /// </summary>
-public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool ruthless = false, string folder = "data",
-    IReadOnlyDictionary<string, string>? legacyGrantMods = null)
+public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool ruthless, string folder,
+    IReadOnlyDictionary<string, string>? legacyGrantMods, IReadOnlyDictionary<uint, int>? statGrantRows)
 {
+    public WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool ruthless = false, string folder = "data",
+        IReadOnlyDictionary<string, string>? legacyGrantMods = null)
+        : this(skills, mods, ruthless, folder, legacyGrantMods, statGrantRows: null) { }
+
     /// <summary>
     /// One item-granted effect source. <paramref name="Socket"/> is a negative synthetic host slot, so an active gem
     /// in the same item, another grant on the item and the same effect on another host cannot collide. It remains
@@ -21,9 +25,28 @@ public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool
     }
 
     readonly record struct Template(int ModRow, string ModId, int EffectsPerLevelRow, int Effect,
-        string EffectId, int Level, bool ManuallyCast, bool Support, ushort? PreferredMod = null);
+        string EffectId, int Level, bool ManuallyCast, bool Support, ushort? PreferredMod = null, int StatIndex = -1);
 
-    readonly Dictionary<ushort, Template[]> _byHash = Load(skills, mods, ruthless, folder, legacyGrantMods);
+    readonly Dictionary<ushort, Template[]> _byHash = Load(skills, mods, ruthless, folder, legacyGrantMods, statGrantRows);
+
+    /// <summary>Adds linked native grants for items whose persisted modifier only names the first effect.
+    /// Each linked grant still uses its native level and source modifier. An explicitly present modifier wins.</summary>
+    public WornGrantedSkills(SkillCatalog skills, ModCatalog mods, IReadOnlyDictionary<string, string[]> linkedGrantMods,
+        bool ruthless = false, string folder = "data", IReadOnlyDictionary<string, string>? legacyGrantMods = null,
+        IReadOnlyDictionary<uint, int>? statGrantRows = null)
+        : this(skills, mods, ruthless, folder, legacyGrantMods, statGrantRows)
+    {
+        foreach (var (id, linkedIds) in linkedGrantMods)
+        {
+            if (mods.ById(id) is not { } parent || !_byHash.TryGetValue(parent.Hash, out var originals)) continue;
+            var grants = new List<Template>(originals);
+            foreach (string linkedId in linkedIds)
+                if (mods.ById(linkedId) is { } linked && _byHash.TryGetValue(linked.Hash, out var templates))
+                    foreach (var template in templates)
+                        grants.Add(template with { PreferredMod = linked.Hash });
+            _byHash[parent.Hash] = [.. grants];
+        }
+    }
 
     /// <summary>
     /// Every active and support grant on these equipped hosts, in equipment then mod order. The caller decides which
@@ -35,12 +58,21 @@ public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool
         foreach (var (_, item) in equipment.OrderBy(e => e.Row))
         {
             int sourceSlot = 0;
-            for (int modIndex = 0; modIndex < item.Item.Mods.Count; modIndex++)
+            var allMods = ItemModStats.AllMods(item.Item);
+            for (int modIndex = 0; modIndex < allMods.Count; modIndex++)
             {
-                if (!_byHash.TryGetValue(item.Item.Mods[modIndex].Hash, out var templates)) continue;
+                if (!_byHash.TryGetValue(allMods[modIndex].Hash, out var templates)) continue;
                 foreach (var template in templates)
                 {
-                    if (template.PreferredMod is ushort preferred && item.Item.Mods.Any(mod => mod.Hash == preferred)) continue;
+                    if (template.StatIndex >= 0 && (template.StatIndex >= allMods[modIndex].Values.Count
+                        || allMods[modIndex].Values[template.StatIndex] <= 0)) continue;
+                    if (template.PreferredMod is ushort preferred)
+                    {
+                        bool hasPreferred = false;
+                        for (int j = 0; j < allMods.Count; j++)
+                            if (allMods[j].Hash == preferred) { hasPreferred = true; break; }
+                        if (hasPreferred) continue;
+                    }
                     // One synthetic socket per host/GEPL occurrence. It is unaffected by another host, active gem
                     // socket or passive node and is unique even if an item carries the same mod twice.
                     int socket = -1 - sourceSlot++;
@@ -58,25 +90,33 @@ public sealed class WornGrantedSkills(SkillCatalog skills, ModCatalog mods, bool
             && current.EffectsPerLevelRow == grant.EffectsPerLevelRow);
 
     static Dictionary<ushort, Template[]> Load(SkillCatalog skills, ModCatalog mods, bool ruthless, string folder,
-        IReadOnlyDictionary<string, string>? legacyGrantMods)
+        IReadOnlyDictionary<string, string>? legacyGrantMods, IReadOnlyDictionary<uint, int>? statGrantRows)
     {
         var result = new Dictionary<ushort, Template[]>();
         foreach (var mod in mods.All)
         {
             var rows = ruthless && mod.RuthlessGrantedEffectLevels.Count > 0
                 ? mod.RuthlessGrantedEffectLevels : mod.GrantedEffectLevels;
-            if (rows.Count == 0) continue;
-            var grants = new List<Template>();
+            List<Template>? grants = null;
             foreach (int row in rows)
             {
                 // Mods reference exact GEPL rows. HardMode uses GrantedEffectRuthless when it is nonempty and otherwise
                 // preserves the normal rows; GemEffects' regular-to-HardMode map resolves gem names, not item mods.
                 if (skills.EffectsPerLevel(row) is not { } level || skills.EffectId(level.Effect) is not { } effectId)
                     continue;
-                grants.Add(new(mod.Row, mod.Id, row, level.Effect, effectId, level.Level,
+                (grants ??= []).Add(new(mod.Row, mod.Id, row, level.Effect, effectId, level.Level,
                     skills.IsManuallyCasted(level.Effect), skills.IsSupportEffect(level.Effect)));
             }
-            if (grants.Count > 0) result.TryAdd(mod.Hash, [.. grants]);
+            if (statGrantRows is { Count: > 0 })
+                for (int i = 0; i < mod.Stats.Count; i++)
+                {
+                    if (!statGrantRows.TryGetValue(mod.Stats[i].Id, out int row) || rows.Contains(row)
+                        || skills.EffectsPerLevel(row) is not { } level || skills.EffectId(level.Effect) is not { } effectId)
+                        continue;
+                    (grants ??= []).Add(new(mod.Row, mod.Id, row, level.Effect, effectId, level.Level,
+                        skills.IsManuallyCasted(level.Effect), skills.IsSupportEffect(level.Effect), StatIndex: i));
+                }
+            if (grants is not null) result.TryAdd(mod.Hash, [.. grants]);
         }
         if (legacyGrantMods is not null)
             foreach (var (legacyId, nativeId) in legacyGrantMods)

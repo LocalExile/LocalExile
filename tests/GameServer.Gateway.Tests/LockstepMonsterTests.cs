@@ -222,6 +222,16 @@ public class LockstepMonsterTests : IDisposable
         Assert.NotNull(Game.RampageStunPacket(hurtConn, new(0x3001, stunned, 1, stunned.ActionGeneration, 0, 0, 0, 10.35), 10.001));
         Assert.Equal(9.990 + 12 * 0.033, stunned.FlinchUntil, 9);
         Assert.Equal(stunned.FlinchUntil, stunned.BusyUntil);
+        // A trial choice can pause the area between an accepted hit and its recovery presentation.
+        hurtConn.Clock.Stop();
+        var stillAlive = new SpawnedMonster("Drowned", new PlayerWalk(93, 102, 8), 60, 2, 23)
+            { HitAnimations = [new(0, 1.0)] };
+        hurtConn.Area.Monsters[0x3003] = stillAlive;
+        var pausedHit = Game.CaptureQuestWorldOutput(hurtConn, new WorldAdmission(hurtConn.Connection.WorldOutput, []),
+            () => Game.SendMonsterFlinch(hurtConn, 0x3003, stillAlive, new(100), log: false));
+        Assert.Equal(GameServer.Core.Protocol.Instance.InstanceProtocol.ActorAnimationId,
+            BinaryPrimitives.ReadUInt16BigEndian(Assert.Single(pausedHit.Records).CopyBytes()));
+        Assert.True(hurtConn.Paused);
         // A frame end overtakes the next chase (the AI pass and the frame loop are separate tasks): in that frame the
         // client still runs the walk-up, which steps into reach at 0.25 and swings. The chase is not sent into the swing,
         // and the next pass takes it from that frame's start.

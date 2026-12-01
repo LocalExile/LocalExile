@@ -100,7 +100,7 @@ public static partial class MapEssences
             state.NextPatch = now + 2.5;
             var dot = EssenceSkillDot(conn, effect, src.Level);
             if (dot.IsZero) continue;
-            AddGroundZone(conn, area, src.Walk.Position(areaTime), HysteriaBurningGroundArt, radius: 10, duration: 4.5, dot);
+            AddGroundZone(conn, src, src.Walk.Position(areaTime), HysteriaBurningGroundArt, radius: 10, duration: 4.5, dot);
         }
     }
 }

@@ -2,6 +2,11 @@
 /// Character.ot supplies 2000%/minute recharge (one third of maximum per second). Caller supplies game time.</summary>
 public sealed class EnergyShield
 {
+    static readonly FinalStatMultipliers RechargeMultipliers = new();
+
+    /// <summary>Registers a stat that applies a final multiplier to the recharge rate.</summary>
+    public static IDisposable HandOverRechargeMoreStat(uint stat) => RechargeMultipliers.Register(stat);
+
     public readonly record struct Snapshot(uint Current, double Fraction, double? InterruptedSecondsAgo);
 
     public uint Current { get => current; private set { bool was = Full; if (current != value) { current = value; Changed?.Invoke(); } if (Full != was) ConditionsChanged?.Invoke(); } }
@@ -12,6 +17,8 @@ public sealed class EnergyShield
     bool recharging;
     /// <summary>Full or Recharging changed (what stat conditions read).</summary>
     public Action? ConditionsChanged;
+    /// <summary>Energy Shield recharge transitioned from inactive to active at the supplied game time.</summary>
+    public Action<double>? RechargeStarted;
     /// <summary>Current changed (the Life component writes it: AreaLife).</summary>
     public Action? Changed;
     double interruptedAt = double.NegativeInfinity, fraction;
@@ -27,8 +34,13 @@ public sealed class EnergyShield
 
     public void SetMaximum(uint maximum, bool refill = false)
     {
+        uint previous = Maximum;
         Maximum = maximum;
-        Current = refill ? maximum : Math.Min(Current, maximum);
+        // A change between two non-zero maximums keeps the same percentage of maximum energy shield.
+        Current = refill ? maximum
+            : previous > 0 && maximum > 0 && maximum != previous
+                ? (uint)Math.Min(maximum, Math.Round((double)Current * maximum / previous))
+                : Math.Min(Current, maximum);
         if (Current == Maximum) { fraction = 0; StopRecharge(); }
     }
     public void Interrupt(double now)
@@ -45,6 +57,7 @@ public sealed class EnergyShield
         interruptedAt = double.NegativeInfinity;
         rechargeStartedAt = now;
         Recharging = true;
+        RechargeStarted?.Invoke(now);
     }
 
     public int Damage(int amount, bool bypass, double now)
@@ -130,22 +143,33 @@ public sealed class EnergyShield
 
     public static double BaseRechargePerMinute(uint max, Func<uint, int> get) =>
         max * 20.0 * Math.Max(0, 1 + get(Stat.EnergyShieldRechargeRatePlusPct) / 100.0)
+        * RechargeMultipliers.Factor(get)
         // Wicked Ward: "40% less Energy Shield Recharge Rate".
         * (get(Stat.KeystoneWickedWard) != 0 ? 0.6 : 1)
         // Eldritch Battery: "50% less Energy Shield Recharge Rate".
         * (get(Stat.KeystoneEldritchBattery) != 0 ? 0.5 : 1);
-    public static double RegenPerMinute(uint max, Func<uint, int> get) =>
-        get(Stat.MapPlayersNoRegenerationIncludingEs) != 0 || get(Stat.NoEnergyShieldRechargeOrRegeneration) != 0 ? 0 :
-        Math.Max(0, get(Stat.BaseEnergyShieldRegenerationRatePerMinute) + max * get(Stat.BaseEnergyShieldRegenerationRatePerMinutePct) / 100.0)
-        * Math.Max(0, 1 + get(Stat.EnergyShieldRegenerationRatePlusPct) / 100.0)
+    /// <summary>Whether Energy Shield regeneration (native, Zealot's Oath, or Pious Path) is blocked.</summary>
+    public static bool RegenerationBlocked(Func<uint, int> get) =>
+        get(Stat.MapPlayersNoRegenerationIncludingEs) != 0
+        || get(Stat.NoEnergyShieldRechargeOrRegeneration) != 0
+        || get(Stat.CannotRegenerateEnergyShield) != 0
+        || get(Stat.CannotRecoverEnergyShield) != 0
+        || get(Stat.NoEnergyShieldRecovery) != 0;
+
+    /// <summary>Combined multiplier for Energy Shield regeneration (and Zealot's Oath converted life regeneration).</summary>
+    public static double RegenerationMultiplier(Func<uint, int> get) =>
+        RegenerationBlocked(get) ? 0 :
+        Math.Max(0, 1 + get(Stat.EnergyShieldRegenerationRatePlusPct) / 100.0)
         * Math.Max(0, 1 + get(Stat.EnergyShieldRecoveryRatePlusPct) / 100.0) * PanelStats.MapRecoveryMultiplier(get);
 
-    /// <summary>Whether life regeneration converted to Energy Shield by Zealot's Oath may run. The native ES
-    /// regeneration prohibitions apply to the converted amount as well.</summary>
-    public static bool ConversionAllowed(Func<uint, int> get) =>
-        get(Stat.MapPlayersNoRegenerationIncludingEs) == 0 && get(Stat.NoEnergyShieldRechargeOrRegeneration) == 0 &&
-        get(Stat.CannotRecoverEnergyShield) == 0 &&
-        get(Stat.NoEnergyShieldRecovery) == 0;
+    public static double RegenPerMinute(uint max, Func<uint, int> get) =>
+        Math.Max(0, get(Stat.BaseEnergyShieldRegenerationRatePerMinute)
+            + 60d * get(Stat.EnergyShieldRegenerationRatePerSecond)
+            + max * get(Stat.BaseEnergyShieldRegenerationRatePerMinutePct) / 100.0)
+        * RegenerationMultiplier(get);
+
+    /// <summary>Whether life regeneration converted or mirrored to Energy Shield (Zealot's Oath / Pious Path) may run.</summary>
+    public static bool ConversionAllowed(Func<uint, int> get) => !RegenerationBlocked(get);
     // The ordinary 0x1b3 virtual recharge-active stat does not start the client's recharge predictor. Feed its
     // verified native recovery input during the recharge phase instead; keep the recharge-rate stat for the panel.
     public static double PredictionPerMinute(uint max, Func<uint, int> get, bool recharging) =>
@@ -162,8 +186,10 @@ public sealed class EnergyShield
         double recharge = RechargePerMinute(Maximum, get);
         if (to >= start && recharge > 0)
         {
-            if (!Recharging) rechargeStartedAt = Math.Max(from, start);
+            bool started = !Recharging;
+            if (started) rechargeStartedAt = Math.Max(from, start);
             Recharging = true;
+            if (started) RechargeStarted?.Invoke(rechargeStartedAt);
         }
         else StopRecharge();
         double rechargeSeconds = Math.Max(0, to - Math.Max(from, start));

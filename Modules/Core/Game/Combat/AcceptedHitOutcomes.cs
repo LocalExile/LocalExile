@@ -22,10 +22,13 @@ public static partial class Game
             return skill is null ? null : name => name is var key ? skill.GetValueOrDefault(key) : 0;
         }
         var events = accepted.Select(e => e.KillEvent
-            ? (ChargeEvent)new ChargeEvent.Kill(e.Rarity, e.Frozen, Skill: SkillLookup(e))
-            : new ChargeEvent.Hit(e.Critical, true, null, e.Rarity, e.Effect, SkillLookup(e), e.Killed, e.Primary));
-        var step = session.Admit(accepted.Max(e => e.At), events, Get, () => WeaponProfileFor(player), player.PlayerLife > 0, AreaRng(player));
+            ? (ChargeEvent)new ChargeEvent.Kill(e.Rarity, e.Frozen, e.Poisons, SkillLookup(e))
+            : new ChargeEvent.Hit(e.Critical, true, null, e.Rarity, e.Effect, SkillLookup(e), e.Killed, e.Primary, e.Frozen,
+                e.Bleeding, e.Marked, e.SelfBleeding, e.SelfPoisoned) { NoArmour = e.NoArmour, NoEvasion = e.NoEvasion });
+        var at = accepted.Max(e => e.At);
+        var step = session.Admit(at, events, Get, () => WeaponProfileFor(player), player.PlayerLife > 0, AreaRng(player));
         foreach (string line in step.Log) Console.WriteLine($"[gateway] {player.Connection.Remote} {line} (accepted contact)");
+        ChargeSideEffectsLocked(player, session, at);
         // Charge counts change on almost every hit; the charge ticker publishes the stats once per step instead of
         // rebuilding the full skill list per hit (the 2026-11-05 log: 4 PlayerSkills builds in 80 ms, each inside the
         // send gate, and 0x0025 handlers at 50-200 ms).
@@ -68,9 +71,8 @@ public static partial class Game
         if (!player.FlaskChargeCarry.CritReady(at)) return;
         var bar = CritFlaskBar(player);
         if (bar.All(f => f.Full)) return;
-        int Get(uint key) => playerStats.GetValueOrDefault(key);
         bool precision = AffectingAuras(player).Any(a => a.EffectId == "Precision");
-        var gains = FlaskCharges.OnCrit(bar, FlaskCharges.CritSources(Get, precision), player.FlaskChargeCarry, at, AreaRng(player).Next);
+        var gains = FlaskCharges.OnCrit(bar, PlayerFlaskCritSources(player, playerStats, precision), player.FlaskChargeCarry, at, AreaRng(player).Next);
         if (gains.Count > 0) player.Minions.FlaskRewards.Add(new(MonsterRarity.Normal, gains));
     }
 

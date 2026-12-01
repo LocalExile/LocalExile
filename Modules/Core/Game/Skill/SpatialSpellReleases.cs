@@ -28,9 +28,11 @@ public static partial class Game
 
     static bool SpatialSpellEffect(string? effect) =>
         IsPurifyingFlame(effect) || IsWaveOfConviction(effect) || IsGroundBladeBlast(effect) || IsBladeBlastOfUnloading(effect)
-            || IsCracklingLance(effect) || effect is "LightningConduitAltX" or ManabondEffect or "VortexAltX"
-            or "FlameSurge" or "FlameSurgeAltX" or ArcSurgingEffect or TrarthanBargain
-            || ShockNovaEffect(effect) || GlacialCascadeEffect(effect) || effect == DivineRetributionEffect;
+            || IsCracklingLance(effect) || effect is ConduitOfTheHeavens or ManabondEffect || IsVortex(effect)
+            || effect is "FlameSurge" or "FlameSurgeAltX" or ArcSurgingEffect or TrarthanBargain
+            || ShockNovaEffect(effect) || GlacialCascadeEffect(effect)
+            || effect is DivineRetributionEffect or StormCascadeEffect
+            || IsVoltaxicBurst(effect);
 
     static DamagePacket BladeBlastDaggerDamage(Player player, int gain)
     {
@@ -54,7 +56,7 @@ public static partial class Game
         internal void ScheduleSpatialSpell((ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
             (int X, int Y) from, (int X, int Y) aim, double windup, Func<bool> current, SacrificeUse sacrifice,
             SkillCriticalRoll? critical, ushort sequence = 0, int repeat = 0, double damageMore = 1,
-            SpawnedMonster? brandedTarget = null, uint targetId = 0)
+            SpawnedMonster? brandedTarget = null, uint targetId = 0, bool allowDead = false)
         {
             if (!Active || !current()) return;
             var source = SupportedSkill(Player, gem.Id);
@@ -106,16 +108,10 @@ public static partial class Game
                             repeat: repeat, damageMore: damageMore, radiusOverride: radius, criticalRoll: critical,
                             sacrifice: sacrifice, triggeredCurrent: CurrentSource, brandedTarget: brandedTarget,
                             hitAndAilmentMore: scale * beidatMore)), repeat);
-                else if (effect == "LightningConduitAltX")
+                else if (effect == ConduitOfTheHeavens)
                 {
                     int radius = Radius(Own(Stat.ActiveSkillBaseAreaOfEffectRadius));
-                    double now = ProjectileWorldTime(Player);
-                    var selected = Player.Area.MonstersNear(aim, radius)
-                        .Where(p => p.Value is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, Invulnerable: false,
-                            Asleep: false, WorldHidden: false } && !MonsterAsleep(Player, p.Key))
-                        .Select(p => (Id: p.Key, Distance: Dist(p.Value.Walk.Position(now), aim)))
-                        .Where(p => p.Distance <= radius).OrderBy(p => p.Distance).ThenBy(p => p.Id)
-                        .Take(Math.Max(0, Own(Stat.LightningConduitMaxNumTargets))).Select(p => p.Id).ToHashSet();
+                    var selected = HeavensTargets(Player, aim, radius, Own(Stat.LightningConduitMaxNumTargets), ProjectileWorldTime(Player));
                     if (selected.Count > 0) Hit(aim, radius, targetFilter: (id, _) => selected.Contains(id));
                 }
                 else if (effect == ManabondEffect)
@@ -129,7 +125,7 @@ public static partial class Game
                             sacrifice: sacrifice, triggeredCurrent: CurrentSource, brandedTarget: brandedTarget, targetFilter: area.Covers,
                             hitAndAilmentMore: beidatMore);
                     });
-                else if (effect == "VortexAltX")
+                else if (IsVortex(effect))
                     ReleaseVortexProjection(gem, from, aim, source.Stats, caster, critical, sacrifice, CurrentSource,
                         sequence, repeat, damageMore, brandedTarget, dotMore);
                 else if (effect == TrarthanBargain)
@@ -146,8 +142,14 @@ public static partial class Game
                 }
                 else if (ShockNovaEffect(effect))
                     ScheduleShockNova(gem.Effect, gem.Level, gem.Quality, SpellCentre(Player, gem.Effect, from, aim), aim, source.Stats, caster, CurrentSource,
-                        pulse => Hit(pulse.Centre, pulse.Radius, pulse.DamageMore,
-                            targetFilter: (_, at) => pulse.OutsideInnerRadius(at), centred: true, extraShockChance: pulse.ExtraShockChance));
+                        pulse =>
+                        {
+                            Hit(pulse.Centre, pulse.Radius, pulse.DamageMore,
+                                targetFilter: (_, at) => pulse.OutsideInnerRadius(at), centred: true, extraShockChance: pulse.ExtraShockChance);
+                            // Triggered Shock Nova has no cast clip; draw circle + donut once on the full nova pulse (not the ring contact or hand-casts).
+                            if (sacrifice.Triggered && pulse.InnerRadius == 0)
+                                Enqueue(() => CurrentSource() ? ShowTriggeredShockNova(Player, gem.Gem, pulse.Centre, pulse.Radius) : Task.CompletedTask);
+                        });
                 else if (effect == ArcSurgingEffect)
                 {
                     int distance = Own(Stat.ArcChainDistance);
@@ -199,9 +201,15 @@ public static partial class Game
                     ScheduleGlacialCascade(effect, from, aim, source.Stats,
                         () => SkillRadius(Player, source.Stats, spell: true, gem.Effect), CurrentSource,
                         pulse => Hit(pulse.Centre, pulse.Radius, burstMore: pulse.DamageMore, cascadeBurst: pulse.Burst));
+                else if (effect == StormCascadeEffect)
+                    ScheduleStormCascade(from, aim, Math.Clamp(Own(Stat.UpheavalNumberOfSpikes), 0, 32), Radius(12),
+                        CurrentSource, (centre, radius) => Hit(centre, radius, centred: true));
+                else if (IsVoltaxicBurst(effect))
+                    ScheduleVoltaxicBurst(gem, aim, source.Stats, caster, critical, sacrifice, CurrentSource,
+                        sequence, repeat, damageMore, brandedTarget, beidatMore);
             });
 
-            bool CurrentSource() => Active && !Player.Paused && Player.PlayerLife > 0 && sacrifice.Current
+            bool CurrentSource() => Active && !Player.Paused && (allowDead || Player.PlayerLife > 0) && sacrifice.Current
                 && (!sacrifice.Triggered || current())
                 && SameTriggerSource(source, SupportedSkill(Player, gem.Id));
         }

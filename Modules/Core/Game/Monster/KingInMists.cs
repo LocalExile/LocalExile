@@ -17,6 +17,25 @@ using static Game;
 /// </summary>
 public static class KingInMists
 {
+    public static ItemDrops.Drop? RollRitualCorpse(byte level, Random random)
+    {
+        if (random.Next(2) != 0) return null;
+        int tierRoll = random.Next(100);
+        var candidates = Items.All
+            .Where(type => type is { Supported: true, Class: "ItemisedCorpse" }
+                && type.DropLevel <= level && CorpseMatchesTier(type.Name, tierRoll))
+            .ToArray();
+        if (candidates.Length == 0) return null;
+        var corpse = candidates[random.Next(candidates.Length)];
+        return new(ItemCatalog.Create(corpse) with { ItemLevel = (byte)Math.Clamp((int)level, 1, 100) }, corpse);
+    }
+
+    static bool CorpseMatchesTier(string name, int roll)
+    {
+        bool perfect = name.StartsWith("Perfect ", StringComparison.Ordinal);
+        bool imperfect = name.StartsWith("Imperfect ", StringComparison.Ordinal);
+        return roll < 20 ? perfect : roll < 50 ? !perfect && !imperfect : imperfect;
+    }
     // Actor handler 0x14219aa10 stores the received sequence on the action (+0x11a), which later hits identify.
     // Scripted actions share the actor's counter with ordinary swings; those allocate only at the send gate.
     public static ushort? SequenceForAction(Player player, SpawnedMonster boss, bool swing) =>
@@ -40,6 +59,9 @@ public static class KingInMists
     public const string MysticFetish = "Metadata/Monsters/LeagueAzmeri/VoodooKingBoss/VoodooKingBoss2RitualPillar";
     public const string CentralShrine = "Metadata/Monsters/LeagueAzmeri/VoodooKingBoss/RitualPillar2";
     public const string CentralShrineModel = "Metadata/Terrain/Doodads/Leagues/Azmeri/HugeRitualShrine01_01.ao";
+    const string UnlightAltar = "Metadata/MiscellaneousObjects/Descendancy/RitualDescensionObject";
+    static readonly Store<InstanceState, Altar> Altars = new();
+    sealed record Altar(uint Id, int X, int Y, int Reach);
 
     // The official fetish create blobs at the arena's mapboss point (162, 174): (232, 490), (368, 491) and (298, 606),
     // i.e. the offsets below, with their Positioned rotations 5.23599, 1.0472 and 3.14159 rad. The cells are blocked
@@ -240,6 +262,73 @@ public static class KingInMists
         _ = new Fight(player, id, m).Run();
     }
 
+    public static void CommitKill(KillContext kill)
+    {
+        if (kill.VarietyId != Boss3 || kill.Player.Layout.Id != "AzmeriLeagueBoss") return;
+        var instance = kill.Player.Instance;
+        kill.Later(() => RevealAltar(kill.Player, instance));
+    }
+
+    static async Task RevealAltar(Player player, InstanceState instance)
+    {
+        if (!ReferenceEquals(player.Instance, instance) || player.LeavingArea || player.Closed)
+        {
+            if (instance.World.Runner is not { Closed: false, LeavingArea: false } runner
+                || !ReferenceEquals(runner.Instance, instance)) return;
+            player = runner;
+        }
+        if (player.Layout.Id != "AzmeriLeagueBoss" || Altars.TryGetValue(instance, out _)
+            || QuestObjectTypes.Find(UnlightAltar) is not { } type
+            || !QuestObject.CanSerialize(type.Components, haveStateMachine: true)) return;
+
+        var origin = player.KingOrigin ?? instance.World.Runner?.KingOrigin;
+        if (origin is null
+            && AreaPopulation.FitRooms(player.Layout.Id, player.Seed, [], "data").Points
+                .FirstOrDefault(p => p.Name == "mapboss") is { } mapboss)
+            origin = (mapboss.X, mapboss.Y);
+        if (origin is not { } at) return;
+
+        bool reserved = false;
+        var altar = Altars.GetValue(instance, _ =>
+        {
+            reserved = true;
+            return new Altar(instance.World.TakeObjectId(), at.X - 1, at.Y + 45, type.Size);
+        });
+        if (!reserved) return;
+        var obj = new QuestObject(altar.X, altar.Y, type.Components)
+        {
+            StateMachine = new StateMachineData([1, 1], 0, ["enabled", "visible"]),
+        };
+        bool created = await SendWorldCreate(player, altar.Id,
+            () => InstanceEntities.CreateObject(altar.Id, InstanceEntities.ObjectTypeHash(UnlightAltar), obj.Blob()),
+            "Reveal the Unlight Altar after the King in the Mists dies",
+            still: () => ReferenceEquals(player.Instance, instance) && !player.LeavingArea,
+            wake: true, awaitBirth: false);
+        if (created) await RegisterStationaryCollision(player, altar.Id, UnlightAltar, altar.X, altar.Y, 0);
+        else Altars.Remove(instance);
+    }
+
+    public static async Task<bool> UseAltar(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        if (!Altars.TryGetValue(player.Instance, out var altar) || altar.Id != use.TargetId) return false;
+        if (player.LeavingArea || !TryBeginObjectWalk(player, requestedAt, altar.X, altar.Y, altar.Reach, out var walk))
+            return true;
+
+        var (action, now, here, stop, arrive) = walk;
+        if (!use.Started)
+            await SendWorldRecord(player, player.Id,
+                InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, altar.X, altar.Y, use.SkillId, use.Sequence, use.Flags,
+                    targetObjectId: altar.Id), null, still: () => PlayerActionCurrent(player, action));
+        if (arrive > now) await AreaDelay(player, arrive - now);
+        if (!PlayerActionCurrent(player, action)) return true;
+        if (PlayerWalk.InWalkUpRange(stop, (altar.X, altar.Y), altar.Reach)
+            && Descendancies.Find("KingInTheMists") is { } bloodline)
+            await OpenDescendancySelector(player, bloodline.Index);
+        await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+            still: () => PlayerActionCurrent(player, action));
+        return true;
+    }
+
     static MonsterAttack Slam(MonsterAttack attack, ushort skill) => With(attack, skill, 1.0, 22,
         ConvertPhysical(attack.Damage.Scale(1.9), 30));
 
@@ -272,7 +361,7 @@ public static class KingInMists
         with { Projectile = new SkillCatalog.MonsterProjectileInfo("Metadata/Projectiles/BugSoulrend", 200, Lobbed: false, 3), Spell = true };
 
     static MonsterAttack Punishment(MonsterAttack attack, ushort skill) => With(attack, skill, 1.0, 40,
-        attack.Damage.Scale(0.9)) with { Spell = true };
+        attack.Damage.Scale(0.9)) with { Spell = true, CannotBeBlockedDodgedOrSuppressed = true };
 
     static MonsterAttack NoDamage(MonsterAttack attack, ushort skill, double seconds) =>
         With(attack, skill, seconds, 0, DamagePacket.Empty) with { Spell = true };
@@ -1284,7 +1373,7 @@ public static class KingInMists
         }
 
         // The arena's room doodads are server objects, not terrain: the official trace creates the platform shield,
-        // the descension object and the RitualBossPortal at 44.236 s, before CTS1BossFightStart. Without them the arena
+        // the RitualBossPortal at 44.236 s, before CTS1BossFightStart. Without them the arena
         // looks empty and the intro has no presentation. Positions are arena.arm's room points relative to mapboss
         // (162,174); (0,0) is the room origin for the platform shield.
         async Task SpawnArenaDoodads()
@@ -1299,13 +1388,11 @@ public static class KingInMists
                     $"0x02bb create arena object 0x{id:x} {type} at ({ox + roomX}, {oy + roomY})");
                 await Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id),
                     $"0x01a9 arena object 0x{id:x} enters wake zone");
-                // A body on the server where its type makes one on the client (RitualDescensionObject's blocks).
+                // A body on the server where its type makes one on the client.
                 await Game.RegisterStationaryCollision(player, id, type, ox + roomX, oy + roomY, 0);
             }
             await Add(0, 0, "Metadata/Terrain/Leagues/Azmeri/Objects/Boss/FinalBoss/PlatformVisualBlocker",
                 "Metadata/Effects/Spells/monsters_effects/League_Azmeri/monster_fx/vodoo_king_boss/arenaShields.ao");
-            await Add(161, 219, "Metadata/MiscellaneousObjects/Descendancy/RitualDescensionObject",
-                "Metadata/Terrain/Doodads/Leagues/DualAscendancy/RitualAscendancyObject/RitualAscendancy_Object_01.ao");
             await Add(162, 66, "Metadata/MiscellaneousObjects/RitualBossPortal",
                 "Metadata/Effects/Microtransactions/Town_Portals/AzmeriVoodooPortal/AzmeriVoodooPortal.ao");
         }
@@ -1523,14 +1610,8 @@ public static class KingInMists
 
         async Task TeleportPlayer(int x, int y)
         {
-            double at = AreaTime(player);
-            using (ProjectileMutation(player))
-            {
-                Interlocked.Increment(ref player.ActionCount);
-                player.Walk.Teleport(x, y, at);
-            }
-            await Game.SendWorldRecord(player, player.Id, InstanceProtocol.Teleport(player.Id, x, y),
-                $"0x01b7 player to ({x}, {y})");
+            Interlocked.Increment(ref player.ActionCount);
+            await Game.FadeTeleportPlayer(player, (x, y), "King in the Mists maze", freeze: false);
         }
 
         async Task<uint> SpawnEffect(int x, int y, string ao, float scale)

@@ -7,6 +7,7 @@ public static partial class Game
     public static async Task SpawnHideoutDevice(Player player)
     {
         lock (ButtonsOf(player)) ButtonsOf(player).Clear();
+        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedMapDevice)) return;
         if (HideoutFurniture(player) is not { } scene) return;
         var d = scene.Device;
         if (HideoutCatalog.TypeOf(d.Type!) is not var (components, states) || !HideoutObject.CanSerialize(components))

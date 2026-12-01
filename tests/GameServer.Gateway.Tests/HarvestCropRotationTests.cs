@@ -107,6 +107,7 @@ public sealed class HarvestCropRotationTests
     [Fact]
     public async Task Sacred_grove_completion_upgrades_idle_other_colours_persists_and_re_presents_changed_objects()
     {
+        using var game = new HarvestGameRules();
         var tables = HarvestTables.Current;
         var level = SyntheticGroveLevel(siteCount: 4);
         var layout = new AreaLayout(1, "MapWorldsStrand", 300, 300, 10, 10, (x, y) => x is >= 0 and < 300 && y is >= 0 and < 300, [])
@@ -141,7 +142,8 @@ public sealed class HarvestCropRotationTests
         await SacredGrove.Enter(player);
         enterWire.CloseWriter();
         var enterPackets = ParsePackets(await enterWire.ReadAllAsync());
-        Assert.Contains(enterPackets, p => p.Id == InstanceProtocol.AddRulesetId);
+        Assert.Contains(enterPackets, p => p.Id == InstanceRulesets.DataId && p.EntityId == InstanceHarvest.HarvestRulesetRow);
+        Assert.DoesNotContain(enterPackets, p => p.Id == InstanceProtocol.AddRulesetId);
 
         var initial = ReadGrove(instance);
         Assert.Equal(8, initial.Crops.Count);
@@ -170,6 +172,7 @@ public sealed class HarvestCropRotationTests
         var otherColourIdle = running.Crops.Where(c => c.Phase == SacredGrove.Phase.Idle && c.Colour != startedCrop.Colour).ToList();
         Assert.NotEmpty(sameColourIdle);
         Assert.NotEmpty(otherColourIdle);
+        Assert.NotEmpty(startedCrop.Monsters);
         Assert.All(startedCrop.SeedObjects, id => Assert.False(running.Objects.ContainsKey(id)));
         foreach (var idle in sameColourIdle.Concat(otherColourIdle))
         {
@@ -211,8 +214,8 @@ public sealed class HarvestCropRotationTests
             Assert.Contains(up.Seeds, s => tables.Seeds[s.Row].Tier == 2);
             Assert.Equal(up.Seeds, after.Objects[up.Extractor].Seeds);
             Assert.Equal(up.Seeds, after.Objects[up.Irrigator].Seeds);
-            Assert.Equal(0, after.Objects[up.Extractor].States["in_combat"]);
-            Assert.Equal(0, after.Objects[up.Irrigator].States["in_combat"]);
+            Assert.False(after.Objects[up.Extractor].States.ContainsKey("in_combat"));
+            Assert.False(after.Objects[up.Irrigator].States.ContainsKey("in_combat"));
             var rows = up.SeedObjects.Select(id => after.Objects[id].Seeds.Single().Row).ToList();
             Assert.Equal(up.Seeds.SelectMany(s => Enumerable.Repeat(s.Row, s.Count)).Order(), rows.Order());
             Assert.All(up.SeedObjects, id => Assert.Equal(tables.Seeds[after.Objects[id].Seeds.Single().Row].Model, after.Objects[id].Model));
@@ -262,7 +265,8 @@ public sealed class HarvestCropRotationTests
             await GameEvents.RunPlayerEntered(returning);
             reentryWire.CloseWriter();
             var reentryPackets = ParsePackets(await reentryWire.ReadAllAsync());
-            Assert.Contains(reentryPackets, p => p.Id == InstanceProtocol.AddRulesetId);
+            Assert.Contains(reentryPackets, p => p.Id == InstanceRulesets.DataId && p.EntityId == InstanceHarvest.HarvestRulesetRow);
+            Assert.DoesNotContain(reentryPackets, p => p.Id == InstanceProtocol.AddRulesetId);
             Assert.Contains(reentryPackets, p => p.Id == InstanceEntities.CreateObjectId && p.EntityId == sampleUp.Extractor);
         }
         finally
@@ -307,7 +311,7 @@ public sealed class HarvestCropRotationTests
             Assert.NotEmpty(grove.Objects);
             wire1.CloseWriter();
             var firstEntry = ParsePackets(await wire1.ReadAllAsync());
-            int rules = firstEntry.FindIndex(p => p.Id == InstanceProtocol.AddRulesetId);
+            int rules = firstEntry.FindIndex(p => p.Id == InstanceRulesets.DataId && p.EntityId == InstanceHarvest.HarvestRulesetRow);
             Assert.True(rules >= 0 && firstEntry.FindIndex(p => p.Id == InstanceEntities.CreateObjectId) > rules);
 
             instance.AddPlayer(player2);
@@ -329,7 +333,9 @@ public sealed class HarvestCropRotationTests
             await entered;
 
             wire2.CloseWriter();
-            Assert.Contains(ParsePackets(await wire2.ReadAllAsync()), p => p.Id == InstanceProtocol.AddRulesetId);
+            var secondEntry = ParsePackets(await wire2.ReadAllAsync());
+            Assert.Contains(secondEntry, p => p.Id == InstanceRulesets.DataId && p.EntityId == InstanceHarvest.HarvestRulesetRow);
+            Assert.DoesNotContain(secondEntry, p => p.Id == InstanceProtocol.AddRulesetId);
             var creates = area.Delta.Take().Where(r => r.Kind == AreaDelta.Kind.Create).ToList();
             Assert.Equal(grove.Objects.Count, creates.Count);
             Assert.Equal(grove.Objects.Keys.ToHashSet(), creates.Select(r => r.Entity).ToHashSet());
@@ -366,7 +372,13 @@ public sealed class HarvestCropRotationTests
     [Fact]
     public async Task Crop_label_button_0x0275_decodes_and_activates_plot_via_irrigator_id()
     {
-        var tables = HarvestTables.Current;
+        using var game = new HarvestGameRules();
+        SacredGrove.LoadGameData();
+        Assert.Equal((byte[])[0x02, 0xc9, 105, 3, 0, 0, 0], InstanceHarvest.HarvestRulesSnapshot(false));
+        Assert.Equal((byte[])[0x02, 0xc9, 105, 3, 0, 1, 0], InstanceHarvest.HarvestRulesSnapshot(true));
+        Assert.Equal((byte[])[0x02, 0xc9, 105, 7, 1, 1, 0, 0, 0, 0, 0], InstanceHarvest.HarvestRulesUpdate(true));
+        Assert.Equal((byte[])[0x02, 0xc9, 105, 7, 1, 0, 0, 0, 0, 0, 0], InstanceHarvest.HarvestRulesUpdate(false));
+
         var level = SyntheticGroveLevel(siteCount: 2);
         var layout = new AreaLayout(1, "MapWorldsStrand", 300, 300, 10, 10, (x, y) => x is >= 0 and < 300 && y is >= 0 and < 300, [])
         {
@@ -375,11 +387,17 @@ public sealed class HarvestCropRotationTests
         var instance = new InstanceState();
         instance.OpenedWith(new("CropOwner", new(layout.Hash, layout.Id, "Strand", 16) { Level = 83 }, new MapMods(new Dictionary<uint, int>())));
 
+        // Entering an idle grove sends the mode 0 snapshot with inProgress=0; the area header lists the ruleset.
         await using var enterWire = new CaptureWire();
         var player = NewConn(layout, instance, seed: 7, enterWire);
+        Assert.Equal(InstanceHarvest.HarvestRulesetRow, SacredGrove.HeaderRuleset(player)?.Row);
         await SacredGrove.Enter(player);
         enterWire.CloseWriter();
-        await enterWire.ReadAllAsync();
+        var enterPackets = ParsePackets(await enterWire.ReadAllAsync());
+        int rulesIdx = enterPackets.FindIndex(p => p.Id == InstanceProtocol.AddRulesetId);
+        int snapIdx = enterPackets.FindIndex(p => p.Id == InstanceRulesets.DataId && p.EntityId == InstanceHarvest.HarvestRulesetRow);
+        Assert.True(rulesIdx < 0 && snapIdx >= 0);
+        Assert.Equal((byte[])[0, 0, 0], enterPackets[snapIdx].Blob);
 
         var initial = ReadGrove(instance);
         var chosen = initial.Crops[0];
@@ -400,15 +418,39 @@ public sealed class HarvestCropRotationTests
         var chosenIrrigator = initial.Objects[chosen.Irrigator];
         player.Walk.Teleport(chosenIrrigator.X, chosenIrrigator.Y, 0);
 
+        // Starting a crop broadcasts mode 1 inProgress=1 (exact 7 bytes).
         await using var startWire = new CaptureWire();
         player.Connection.Session = new("harvest-label-start", startWire.Stream, startWire.Ciphers);
         Assert.True(await SacredGrove.ActivateFromLabel(player, decoded));
         startWire.CloseWriter();
-        await startWire.ReadAllAsync();
+        var startPackets = ParsePackets(await startWire.ReadAllAsync());
+        Assert.Contains(startPackets, p => p.Id == InstanceEntities.MonsterTypesId);
+        var startRules = Assert.Single(startPackets, p => p.Id == InstanceRulesets.DataId);
+        Assert.Equal((byte[])[1, 1, 0, 0, 0, 0, 0], startRules.Blob);
 
         var after = ReadGrove(instance);
-        Assert.Equal(SacredGrove.Phase.Running, after.Crops.Single(c => c.Irrigator == chosen.Irrigator).Phase);
+        var runningCrop = after.Crops.Single(c => c.Irrigator == chosen.Irrigator);
+        Assert.Equal(SacredGrove.Phase.Running, runningCrop.Phase);
+        Assert.NotEmpty(runningCrop.Monsters);
         Assert.Equal(SacredGrove.Phase.Withered, after.Crops.Single(c => c.Site == chosen.Site && c.Slot != chosen.Slot).Phase);
+
+        // Re-entering while a crop is running sends mode 0 snapshot with inProgress=1.
+        await using var reentryWire = new CaptureWire();
+        var peer = NewConn(layout, instance, seed: 7, reentryWire);
+        await SacredGrove.Enter(peer);
+        reentryWire.CloseWriter();
+        var reentrySnap = Assert.Single(ParsePackets(await reentryWire.ReadAllAsync()), p => p.Id == InstanceRulesets.DataId);
+        Assert.Equal((byte[])[0, 1, 0], reentrySnap.Blob);
+
+        // Completing the crop broadcasts mode 1 inProgress=0 (exact 7 bytes).
+        foreach (uint mid in runningCrop.Monsters)
+            if (player.Area.Monsters.TryGetValue(mid, out var m)) { m.Dead = true; m.Life = 0; }
+        await using var tickWire = new CaptureWire();
+        player.Connection.Session = new("harvest-rules-complete", tickWire.Stream, tickWire.Ciphers);
+        await SacredGrove.Tick(player);
+        tickWire.CloseWriter();
+        var completeRules = Assert.Single(ParsePackets(await tickWire.ReadAllAsync()), p => p.Id == InstanceRulesets.DataId);
+        Assert.Equal((byte[])[1, 0, 0, 0, 0, 0, 0], completeRules.Blob);
     }
 
     static byte[] BlobOf(SacredGrove.GroveObject o)
@@ -421,6 +463,29 @@ public sealed class HarvestCropRotationTests
             StateMachine = states,
             HarvestSeeds = [.. o.Seeds.Select(s => ((byte)s.Row, (byte)s.Count))],
         }.Blob();
+    }
+
+    sealed class HarvestGameRules : IDisposable
+    {
+        readonly ModuleLifetime lifetime = new("Game");
+        readonly IModuleLifetime? previousLifetime = Game.CombatLifetime;
+        readonly IGameLogic? previousLogic = Program.GameLogicOrNull;
+
+        public HarvestGameRules()
+        {
+            Game.CombatLifetime = lifetime;
+            Program.SetGameLogic(new GameServer.Modules.Game.GameLogic(lifetime));
+        }
+
+        public void Dispose()
+        {
+            try { lifetime.Stop(e => throw e); }
+            finally
+            {
+                Program.SetGameLogic(previousLogic!);
+                Game.CombatLifetime = previousLifetime;
+            }
+        }
     }
 
     static SacredGrove.Grove ReadGrove(InstanceState instance) =>
@@ -468,10 +533,33 @@ public sealed class HarvestCropRotationTests
                     p += 5;
                     list.Add(new(id, 0, []));
                     break;
+                case InstanceRulesets.DataId:
+                {
+                    byte row = raw[p++];
+                    int len = raw[p++];
+                    byte[] blob = raw[p..(p + len)];
+                    p += len;
+                    list.Add(new(id, row, blob));
+                    break;
+                }
+                case InstanceEntities.MonsterTypesId:
+                {
+                    int count = BinaryPrimitives.ReadUInt16BigEndian(raw.AsSpan(p));
+                    p += 4 + 3 * count;
+                    list.Add(new(id, 0, []));
+                    break;
+                }
                 case InstanceProtocol.MonstersRemainingId:
                     p += 1;
                     list.Add(new(id, 0, []));
                     break;
+                case InstanceNpcs.TextAudioId:
+                {
+                    uint entity = BinaryPrimitives.ReadUInt32BigEndian(raw.AsSpan(p));
+                    p += 20;
+                    list.Add(new(id, entity, []));
+                    break;
+                }
                 case InstanceProtocol.EnterWakeZoneId:
                 case InstanceProtocol.RemoveObjectId:
                 {

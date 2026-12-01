@@ -6,48 +6,131 @@ public static partial class Game
 {
     const int ImpalerRadius = 30;
 
+    internal readonly record struct ImpaleRules(
+        ImpaleStats.Settings Base,
+        int NonImpaledEffectPercent = 0,
+        int ConsumeAllChance = 0,
+        int DoNotConsumeHitChance = 0,
+        int AdditionalImpaleChance = 0,
+        int IgnorePhysReductionChance = 0,
+        int OverwhelmPhysReductionPct = 0)
+    {
+        public static implicit operator ImpaleRules(ImpaleStats.Settings baseSettings) => new(baseSettings);
+    }
+
+    [ThreadStatic]
+    static List<ImpaleState.ReflectedStack>? s_triggeredImpales;
+
     // Reflected physical damage receives target physical reduction and generic damage taken once. It is neither
     // attack nor spell damage and cannot crit, penetrate, or separately grant on-hit effects/Fortification/leech.
     public static int MonsterImpaleDamage(SpawnedMonster target, double stored, double now = double.NaN) =>
         MonsterTakesMitigated(target, DamagePacket.Of(DamageType.Physical, stored, stored), spell: false, now);
 
-    public static (int Damage, double Reflected, bool Applied) WithImpaleHitLocked(Player player, SpawnedMonster target,
+    public static int MonsterImpaleDamage(SpawnedMonster target, double stored, double now,
+        bool ignorePhysicalReduction, int overwhelmPhysicalReduction = 0) =>
+        MonsterTakesMitigated(target, DamagePacket.Of(DamageType.Physical, stored, stored), spell: false, now,
+            ignorePhysicalReduction: ignorePhysicalReduction, overwhelmPhysicalReduction: overwhelmPhysicalReduction);
+
+    static int MonsterImpaleDamage(SpawnedMonster target, List<ImpaleState.ReflectedStack> triggered, double now, Random random)
+    {
+        if (triggered.Count == 0) return 0;
+        double stored = 0;
+        bool hasCreatorModifiers = false;
+        foreach (var stack in triggered)
+        {
+            stored += stack.Stored;
+            hasCreatorModifiers |= stack.IgnorePhysicalReductionChance > 0 || stack.OverwhelmPhysicalReductionPct > 0;
+        }
+        if (!hasCreatorModifiers) return MonsterImpaleDamage(target, stored, now);
+
+        // Armour sees one reflected hit. Each creator's ignore or overwhelm applies only to that creator's share.
+        double reduction = MonsterPhysicalReduction(target, stored, now);
+        double afterReduction = 0;
+        foreach (var stack in triggered)
+        {
+            bool ignore = stack.IgnorePhysicalReductionChance > 0 && RandomRolls.Chance(stack.IgnorePhysicalReductionChance, 100, random);
+            afterReduction += PhysicalAfterReduction(stack.Stored, reduction, ignore, stack.OverwhelmPhysicalReductionPct);
+        }
+        return MonsterTakesMitigatedCore(target, DamagePacket.Of(DamageType.Physical, stored, stored), spell: false, now,
+            additionalTakenPct: 0, ignorePhysicalReduction: false, random: null, physicalAfterReduction: afterReduction);
+    }
+
+    static void NotifyMonsterImpaleChanged(Player player, SpawnedMonster target)
+    {
+        if (target.PresentationChanged is { } notify) notify();
+        else MonsterDebuffsChanged(player, target.ObjectId);
+    }
+
+    internal static (int Damage, double Reflected, bool Applied) WithImpaleHitLocked(Player player, SpawnedMonster target,
         int directDamage, DamagePacket rolled, bool critical, int sourceCriticalMultiplier,
-        ImpaleStats.Settings settings, double hitMore = 1)
+        ImpaleRules rules, double hitMore = 1)
     {
         if (target.Invulnerable) return (directDamage, 0, false);
         double physical = rolled[DamageType.Physical].Min
             * (critical ? Math.Max(0, sourceCriticalMultiplier) / 100.0 : 1) * Math.Max(0, hitMore);
         return ApplyPlayerImpaleContact(player, target, directDamage, physical, AreaTime(player), ProjectileWorldTime(player),
-            settings, AreaRng(player));
+            rules, AreaRng(player));
     }
 
     static (int Damage, double Reflected, bool Applied) ApplyPlayerImpaleContact(Player player, SpawnedMonster target,
-        int directDamage, double physical, double at, double mitigationAt, ImpaleStats.Settings settings, Random random)
+        int directDamage, double physical, double at, double mitigationAt, ImpaleRules rules, Random random)
     {
-        if (settings.Chance > 0 && player.Pools.ImpalesNearbyEnemies)
-            settings = settings with { Applications = 6, ReapplicationDelay = 5 };
-        var result = ApplyImpaleContact(target, directDamage, physical, at, mitigationAt, settings, random);
-        if (result.Applied && settings.ReapplicationDelay > 0)
+        if (rules.Base.Chance > 0 && player.Pools.ImpalesNearbyEnemies)
+            rules = rules with { Base = rules.Base with { Applications = 6, ReapplicationDelay = 5 } };
+        int beforeStacks = target.Impale.Stacks;
+        var result = ApplyImpaleContact(target, directDamage, physical, at, mitigationAt, rules, random);
+        if (result.Applied || target.Impale.Stacks != beforeStacks)
+            NotifyMonsterImpaleChanged(player, target);
+        if (result.Applied && rules.Base.ReapplicationDelay > 0)
         {
             var centre = target.Walk.Position(at);
             foreach (var (_, enemy) in player.Area.MonstersNear(centre, ImpalerRadius))
                 if (!ReferenceEquals(enemy, target) && enemy is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
-                    && Dist(centre, enemy.Walk.Position(at)) <= ImpalerRadius)
-                    enemy.Impale.Spread(physical, at, settings, random, enemy.Effects[Stat.AvoidImpalePct]);
+                    && Dist(centre, enemy.Walk.Position(at)) <= ImpalerRadius
+                    && InflictImpaleLocked(enemy, physical, at, rules, random))
+                    NotifyMonsterImpaleChanged(player, enemy);
         }
         return result;
     }
 
-    static (int Damage, double Reflected, bool Applied) ApplyImpaleContact(SpawnedMonster target, int directDamage,
-        double physical, double at, double mitigationAt, ImpaleStats.Settings settings, Random random)
+    static bool InflictImpaleLocked(SpawnedMonster recipient, double physical, double at, ImpaleRules rules, Random random,
+        bool? wasNonImpaledOverride = null)
     {
-        var (stored, applied) = target.Impale.OnHit(physical, at, settings, random, target.Effects[Stat.AvoidImpalePct]);
-        return (ImpaleStats.AddReflected(directDamage, MonsterImpaleDamage(target, stored, mitigationAt)), stored, applied);
+        if (physical <= 0 || rules.Base.Chance <= 0) return false;
+        bool wasNonImpaled = wasNonImpaledOverride ?? recipient.Impale.LiveStacks(at) == 0;
+        int effect = ActorScale.Saturate((long)rules.Base.EffectPercent + (wasNonImpaled ? rules.NonImpaledEffectPercent : 0));
+        int applications = Math.Max(1, rules.Base.Applications);
+        if (rules.Base.ReapplicationDelay <= 0 && rules.AdditionalImpaleChance > 0
+            && RandomRolls.Chance(rules.AdditionalImpaleChance, 100, random))
+            applications++;
+        return recipient.Impale.TryInflict(physical, at, effect, rules.Base.Hits, rules.Base.Duration,
+            applications, rules.Base.ReapplicationDelay, random, recipient.Effects[Stat.AvoidImpalePct],
+            rules.IgnorePhysReductionChance, rules.OverwhelmPhysReductionPct);
+    }
+
+    static (int Damage, double Reflected, bool Applied) ApplyImpaleContact(SpawnedMonster target, int directDamage,
+        double physical, double at, double mitigationAt, ImpaleRules rules, Random random)
+    {
+        bool wasNonImpaled = target.Impale.LiveStacks(at) == 0;
+        var triggered = s_triggeredImpales ??= [];
+        bool consumeAll = rules.ConsumeAllChance > 0 && RandomRolls.Chance(rules.ConsumeAllChance, 100, random);
+        bool consumeHit = !consumeAll && (rules.DoNotConsumeHitChance <= 0 || !RandomRolls.Chance(rules.DoNotConsumeHitChance, 100, random));
+        target.Impale.Trigger(at, consumeAll, consumeHit, triggered);
+        int reflected = MonsterImpaleDamage(target, triggered, mitigationAt, random);
+        bool applied = physical > 0 && rules.Base.Chance > 0
+            && RandomRolls.Chance(rules.Base.Chance, 100, random)
+            && InflictImpaleLocked(target, physical, at, rules, random, wasNonImpaled);
+        return (ImpaleStats.AddReflected(directDamage, reflected), reflected, applied);
     }
 
     internal static ImpaleStats.Settings WeaponImpaleSettings(IReadOnlyDictionary<uint, int> stats, StatCatalog catalog,
-        bool attack, IReadOnlyDictionary<uint, int>? own, SkillCatalog.Unarmed? weapon, bool critical = false)
+        bool attack, IReadOnlyDictionary<uint, int>? own, SkillCatalog.Unarmed? weapon, bool critical = false,
+        bool melee = false) =>
+        WeaponImpaleRules(stats, catalog, attack, own, weapon, critical, melee).Base;
+
+    internal static ImpaleRules WeaponImpaleRules(IReadOnlyDictionary<uint, int> stats, StatCatalog catalog,
+        bool attack, IReadOnlyDictionary<uint, int>? own, SkillCatalog.Unarmed? weapon, bool critical = false,
+        bool melee = false)
     {
         string? itemClass = weapon?.ItemClass;
         var local = weapon?.LocalSources;
@@ -56,11 +139,44 @@ public static partial class Game
         long Get(uint id) => (long)stats.GetValueOrDefault(id) + (own?.GetValueOrDefault(id) ?? 0);
         long additionalChance = (twoHanded ? Get(Stat.AttacksWithTwoHandedWeaponsImpaleOnHitPctChance) : 0)
             + (axeOrSword ? Get(Stat.ImpaleOnHitPctChanceWithAxesSwords) : 0);
-        return ImpaleStats.From(stats, catalog, attack, own, local, critical, additionalChance);
+        var resolved = WithRingImpaleDuration(ImpaleStats.From(stats, catalog, attack, own, local, critical, additionalChance), stats);
+        long effect = (long)resolved.EffectPercent
+            + (twoHanded ? Get(Stat.ImpaleInflictedByTwoHandedWeaponsDebuffEffectPlusPct) : 0);
+        long nonImpaled = Get(Stat.ImpaleEffectPlusPctForImpalesInflictedOnNonImpaledEnemies)
+            + (twoHanded ? Get(Stat.ImpaleEffectPlusPctForImpalesInflictedByTwoHandedWeaponsOnNonImpaledEnemies) : 0);
+        long doNotConsume = Get(Stat.ImpalesDoNotConsumeHitOnHitPctChance)
+            + (melee ? Get(Stat.ImpalesDoNotConsumeHitOnMeleeHitPctChance) : 0);
+        return new ImpaleRules(
+            resolved with { EffectPercent = (int)Math.Clamp(effect, int.MinValue, int.MaxValue) },
+            NonImpaledEffectPercent: (int)Math.Clamp(nonImpaled, int.MinValue, int.MaxValue),
+            ConsumeAllChance: (int)Math.Clamp(Get(Stat.ConsumeAllImpalesRemainingHitsOnHitPctChance), 0, 100),
+            DoNotConsumeHitChance: (int)Math.Clamp(doNotConsume, 0, 100),
+            AdditionalImpaleChance: (int)Math.Clamp(Get(Stat.ChanceToInflictAdditionalImpalePct), 0, 100),
+            IgnorePhysReductionChance: (int)Math.Clamp(Get(Stat.ImpaleHitsIgnoreEnemyMonsterPhysicalDamageReductionPctChance), 0, 100),
+            OverwhelmPhysReductionPct: (int)Math.Clamp(Get(Stat.ImpalePhysReductionPctPenalty), 0, 100));
     }
+
+    static ImpaleStats.Settings WithRingImpaleDuration(ImpaleStats.Settings settings, IReadOnlyDictionary<uint, int> stats) =>
+        settings with { Duration = settings.Duration * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.LocalRingImpaledDebuffDurationPlusPctFinal) / 100d) };
 
     // The gem's nearby effect is estimated at 2.3 m. Its stat set does not export a radius.
     const int KillingBlowImpaleRadius = 23;
+
+    static void QueueItemKillImpaleReflectionLocked(Player player, SpawnedMonster killed, double now)
+    {
+        if (!killed.Hostile || !killed.Dead || killed.Impale.Stacks == 0 || player.PlayerLife == 0) return;
+        var stats = CharacterPlayerStats(player);
+        int chance = stats.GetValueOrDefault(Stat.KilledEnemiesApplyImpaleDamageToNearbyEnemiesOnDeathPctChance);
+        if (chance <= 0) return;
+        var session = ProjectilesFor(player);
+        var area = player.Area;
+        // Reflection can kill another impaled enemy. Queue the next wave in the same area's runtime to avoid recursion.
+        session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(now)), () =>
+        {
+            if (session.Active && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area))
+                ReflectKillingBlowImpalesLocked(player, killed, chance, now, stats, playerKill: true);
+        });
+    }
 
     static void ReflectKillingBlowImpalesLocked(Player player, SpawnedMonster killed, int chance,
         double now, IReadOnlyDictionary<uint, int> stats, bool playerKill)
@@ -80,7 +196,7 @@ public static partial class Game
             if (enemy is not { Hostile: true, OwnerId: null, Dead: false, Life: > 0, Invulnerable: false, WorldHidden: false }
                 || Dist(centre, enemy.Walk.Position(now)) > KillingBlowImpaleRadius) continue;
             int damage = MonsterImpaleDamage(enemy, stored, now);
-            if (damage <= 0 || ApplyMonsterHitLocked(player, enemy, damage, playerStats: stats, allyAt: centre) is not { } hit)
+            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage, playerStats: stats, allyAt: centre) is not { } hit)
                 continue;
             if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
             session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life),
@@ -105,7 +221,8 @@ public static partial class Game
         (int X, int Y) center, IReadOnlyDictionary<uint, int> stats)
     {
         var source = monster.Effects;
-        int chance = attack ? source[Stat.MapMonstersChanceToImpalePct] : 0;
+        int chance = attack ? (int)Math.Clamp((long)source[Stat.MapMonstersChanceToImpalePct]
+            + source[Stat.AttacksImpaleOnHitPctChance], 0, 100) : 0;
         IncomingImpales.TryGetValue(player, out var state);
         if (state is not null && state.Epoch != player.IncomingHitEpoch)
         {
@@ -118,7 +235,8 @@ public static partial class Game
             state = new(player.IncomingHitEpoch);
             IncomingImpales.AddOrUpdate(player, state);
         }
-        var (reflected, applied) = state.Stacks.OnHit(physical, at, new(chance), player.IncomingHitRandom,
+        var settings = new ImpaleStats.Settings(chance, source[Stat.ImpaleDebuffEffectPlusPct]);
+        var (reflected, applied) = state.Stacks.OnHit(physical, at, settings, player.IncomingHitRandom,
             stats.GetValueOrDefault(Stat.AvoidImpalePct));
         int limit = source[Stat.MapImpalesOnPlayersDetonateWhenPlayersHaveXImpaleDebuffs];
         double burst = applied && limit > 0 && state.Stacks.Stacks >= limit ? state.Stacks.Consume(at).Reflected : 0;
@@ -174,5 +292,9 @@ public static partial class Game
         }
     }
 
-    readonly record struct ImpaleContact(double Physical, double At, ImpaleStats.Settings Settings, Random Random);
+    internal readonly record struct ImpaleContact(double Physical, double At, ImpaleRules Rules, Random Random)
+    {
+        public ImpaleContact(double physical, double at, ImpaleStats.Settings settings, Random random)
+            : this(physical, at, new ImpaleRules(settings), random) { }
+    }
 }

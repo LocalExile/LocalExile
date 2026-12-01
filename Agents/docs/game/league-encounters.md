@@ -61,6 +61,78 @@ data. Cremation's geyser (CorpseErruption, 3.29.3c 0x141adbae0) drops each proje
 of 10 to twice the skill's radius from the geyser; it does not aim at anyone. Its projectile is a child action's
 (vtable +0x540, 0x141310400), the `...Gore` row when `monster_projectile_variation` is set; the base row is unresolved.
 
+## Ultimatum
+
+The module places one instance-owned trial for `map_area_contains_ultimatum` in a map, selecting the Vaal kill,
+survival, altar defence or stone-circle row using the four objective chance stats.
+The Trialmaster, altar and runes have scoped connection views; trial progress, spawned actors and banked rewards belong to the instance.
+The NPC's native `in_area` state shows choices, hides him during combat and restores him at the result.
+Confirmed `0x016b` choices start a wave; `0x016a` takes rewards from completed rounds once.
+Leaving or dying during a started trial forfeits that challenger's rewards; survivors continue the shared trial.
+
+The native preview is a manager-1 inventory, created before its ruleset binding and altar-wake event.
+Removing an inventory before its first create throws in the client's `0x141d65a40` path.
+Modifier vectors carry raw little-endian zero-based `UltimatumModifiers` rows after big-endian counts.
+The client's `0x14232db30` bounds-checks the index and multiplies by the `0xee` row size; HASH16 entries resolve to null
+and crash the displayed modifier list at `0x1416e8d1f`. Counts alone do not verify the native list's contents.
+Retained saves use hashes and project them to rows only at the wire boundary.
+The numeric choices include wave life/damage rows; Lethal Rare Monsters adds two affixes.
+The resistance choice projects the legacy `resist_all_%` into the monster combat model's elemental resistance stat.
+Escalating Monster Speed adds five percent per second alive, capped at fifty, using each monster's retained birth time.
+
+Survival advances on the instance clock; clearing a wave does not complete it. Survival and circles refill below
+half capacity and retire living trial monsters at completion. Circles keep separate progress while unoccupied and
+through module reload. The native CaptureRune uses the pinned rig's charge/charged/end animations and rune arrows.
+Altar defence uses native actor life and damaged states. All Vaal Guard varieties choose supported kit attacks, with
+death, interruption, freeze, range, taunt and the altar-damage veto checked. Ranged contacts use the ordinary projectile
+runtime; interception and terrain can end a flight before the altar. Released shots survive their caster's death,
+and an earlier objective's shots cannot damage a later altar. The kill quota and an intact altar are both required.
+Forfeiture is committed before disconnect cleanup sends; scene views and preview inventories rebuild independently
+of the retained objective, preventing duplicate objects and stale inventory removals after reload or reentry.
+
+The first interaction enrolls up to six living nearby players. Each owns a preview, bank, vote and exit; late arrivals
+cannot enter a started trial. Confirmed votes resolve by majority, with a seeded tie break and a retained real-time
+party decision deadline. Death and seven Ruin stacks forfeit that participant; the remaining challengers can continue.
+Native votes use `0x0170`. A choice holds the instance clock and sends the client pause and Ultimatum stop-time flags;
+Escape-menu unpause cannot release the module hold. Reload restores participants and their individual entitlements.
+Several players can capture separate circles; standing together never multiplies one circle's progress.
+
+Eighteen player choices resolve `BuffTemplates` into owned area stat buffs and native buff rows: recovery, area/projectile
+speed, buff expiry, cooldown speed, unlucky critical strikes, flask charge prevention, maximum resistance, aura effect
+and block prevention. The higher recovery tier replaces the lower one. Failed or withdrawn players lose these effects.
+Stateful choices add growing vulnerability, flask Hinder, reflected curses and non-damaging ailments, paid-mana self
+lightning damage, random projectile direction, auras affecting enemies, periodic damage suppression and charge loss.
+The encounter's `ModTypes` exclude Stormcaller Runes from stone-circle offers. Impurity and Waning Spirit require
+the Faridun modifier type. A reload retains the displayed choices because native party votes address them by index.
+The four Lightning Rune tiers create native daemon actors and cast their own typed storm skill. Its duration, cadence,
+damage, area and first-impact multipliers come from the granted effect; the first bolt stays at the rune's centre.
+Daemon counts come from `DaemonSpawningData`. Leaving before arming cancels the charge. Placement within 25 cells,
+proximity reactivation and the one-second dwell (half a second at tier four) remain server calibration.
+
+The other ten daemon families have separate executors: physical and elemental charge totems, miasma, damage rings,
+quicksand, raging dead, stalking ruin, blistering cold, skulls and sawblades. Native skill rows supply damage and
+available timings. Totem buffs use `ExecuteGEAL` commands' seven-second duration and ordered stat values.
+Player and minion degeneration includes maximum-life/energy-shield percentages, typed mitigation and elemental healing.
+Reload retains hazard sources and deadlines. Ruin counts admitted, unblocked hits, including the shade's skill stat.
+Death inside a hazard tick commits forfeiture before deferred cleanup, avoiding re-entry into the trial lock.
+
+The guaranteed Trialmaster round owns its skill rotation, three life gates, frozen sequences, delayed contacts,
+physical/elemental projectiles, spear pulses, tether and hostile currency. The 75% and 25% gates stop time; the 50%
+gate places the native currency objects. `MiscBeams.TrialmasterTether` supplies the chain art.
+A paused-tick hook advances the frozen sequence independently of simulation time; combat contacts resume on area time.
+
+Reward categories include currency, catalysts, cards, equipment, gems, maps and league items. Category chance, tier and
+duplication stats apply; Inscription conversion belongs to the map owner's catalyst reward.
+`UltimatumTrial` component 159 (3.29.3d `0x142511d10` -> `0x1428f0110`) contains the area level, encounter/reward
+hashes, modifier hashes and a conditional card hash or two unique-name hashes. Character and stash SQLite saves retain
+the component in `items.ultimatum_trial`.
+
+The kill population (up to 24 actors), radius (70 cells), survival duration (15 seconds), circles (1–4, five seconds
+each, eight-cell radius), altar life (50 times a normal guard's base life), reward weights/stack growth, daemon placement
+and unexported reach, boss rotation/contact geometry and six-second frozen sequences remain local calibration.
+The retail server's complete population, targeting and reward curves are not exported by the client.
+PR evidence distinguishes retained-state fixtures from normal visible play.
+
 ## Abyss
 
 From two official captures (a level 61 and a level 45 area, 72 crack creates). The pieces stand on a lattice of 125 world
@@ -79,6 +151,27 @@ start an arm; kills of monsters created 62 to 85 cells from a piece did, one cre
 
 **Testing:** `Game_LEAGUE_CHANCES=Anarchy=100` (CoreLeagues ids, comma-separated) gives that chance in every area the
 Gateway populates. `Game_ENCOUNTERS_AT_ARRIVAL=1` places each encounter about 12 cells from where the player arrives.
+
+## Bestiary and Sulphite scarab boundaries
+
+The pinned client tables supply all twelve Bestiary scarab/lure inputs and seven Sulphite inputs, including legacy
+rows. Family lures use BestiaryCapturableMonsters, BestiaryGroups and BestiaryFamilies; Shadowed Crow selects
+AtlasMorriganBeast rather than a similarly named ordinary bird. Herd, Duplicating, Crow, Greed and Fumes modify an
+existing master encounter; they do not independently guarantee one. The base scarabs and legacy lures carry that stat.
+
+The account/league capture store retains the capturable row, variety, level, rarity, modifiers and separate copy IDs.
+Its source identity prevents repeated kills or reload from crediting the same capture twice. The mission snapshot
+keeps each red beast's separate wave and random progression. Native book, itemisation and Blood Altar protocols are
+not implemented by this store. The base mission's level/count mapping, equal red selection weights and map fallback
+pool remain estimates. The full store retains 1,000 entries and replaces the oldest; the replacement order and the
+50% nearby-party capture roll are local approximations. The official
+[3.20 party change](https://www.pathofexile.com/forum/view-thread/3323944#bestiaryparty-play) establishes per-player
+chance and guaranteed instance-owner credit, but does not publish its exact constant. Nearby non-owners use 250 cells.
+
+Sulphite retains the shipped resource curve and existing party yield formula, with owner-only scarab bonuses,
+map quantity, mined-sulphite modifiers and equipment capacity. The three deposits have a shared single-use claim.
+Fumes adds its 50% quantity once, preserving other encounter quantity and other stats, and uses a separate retained
+mark for the native enrage presentation. Its radius, guard placement and combat tuning remain local approximations.
 
 ## Ritual
 
@@ -125,3 +218,84 @@ the panel's duel choice (a 0x2ca action of ruleset 161) starts a countdown of 54
 hostile one of its variety, and its death leaves the `*Allied` mercenary. The rulesets 161 and 162 are added by 0x1f when the
 mercenary is placed or a player enters. Not built: the hire following and fighting for the player,
 the duel opponent's drops, and the header listing of the two rulesets.
+
+## Delirium scarabs
+
+The five current scarabs use the existing map Mirror encounter and composed instance stats. Only the base scarab
+guarantees a mirror. Mania scales reward-counter points and monster depth (capped at 100%); Paranoia adds two initial
+types. Neuroses places Omniphobia and Kosis through the ordinary monster path and adds a distinct reward type per
+boss killed. Their ids, spawn and reward flags survive module reload and reentry; repeated boss callbacks pay once.
+
+Delusions prepares newly generated map drops before ground publication, including containers and encounter rewards.
+The ground hook has no game rules. Player drops and restored ground objects bypass it; duplicate references to the same
+generated item share its result. Unique maps and maps already carrying Delirium layers keep their original modifiers.
+The enchant uses `AfflictionMapDeliriumStacks` and `AfflictionRewardMapMods`, with the reward formatter's one-based values.
+It applies independently of whether the map contains a mirror.
+
+Fidelity limits: the existing Mirror's fog, population, depth scaling and reward rates remain calibrated estimates.
+Neuroses uses the existing boss kits and places both bosses in the first spawned group. Found maps draw 1–5 layers and
+reward types uniformly; the client tables supply their identities and 20% layer size, not the retail distribution.
+Permanent Delirium-map gameplay is a separate engine from this scarab's found-item enchant.
+
+## Essence Adaptation
+
+The client flag `map_essence_imprisoned_monsters_enhanced_for_each_essence` enhances the released rare for every
+essence it currently holds, including transfers and corruption. One additional roll of each essence's native common
+damage/toughness and quantity/rarity rows supplies the extra scaling. This doubling of the common contributions is
+local balance, not an exported retail coefficient. Aura/daemon and display rows stay single, and guaranteed essence
+items keep their identity and count. The release snapshot retains the rolled mods through reentry and module reload;
+it does not recompute the enhancement on entry. Encased previews, magic guards and Crystal Resonance's map boss do
+not receive the scarab's enhancement.
+
+## Influence, Legion, Abyss and Mercenary scarabs
+
+The twelve Shaper/Elder/current Influence inputs use the client fragment flags, pack lists and monster drop mods.
+Interference places one supported standalone guardian beside a map boss. Influenced equipment retains its influence
+and rarity; additional rare drops receive independent item rolls. Base influence density is calibrated at ten packs;
+the retail pack total and spatial distribution are not published by the client.
+
+The nine Legion inputs compose monolith counts, generals, war hoards, sergeants, Maraketh, repeated breakouts and
+spreading Emblematic rewards. Frozen and released actors retain their encounter identity through restoration.
+Life/damage increase by 50% per repeated breakout and 100% for spreading; these difficulty values are calibration.
+The existing army population and chest/drop weights remain estimates.
+
+The nine Abyss inputs retain independent pit plans and reward claims through reload and reentry. They compose
+extra pits, pack size, guaranteed Spires, Depths entrances, Consorts and non-final pits' Abyssal Crystals. Depths has
+a return to the parent instance and uses the existing generated Lich areas, matched to its monster family. The removed
+non-Lich Depths areas cannot generate in this client. The new inputs reuse the captured crack/pit lifecycle.
+Extra-pit placement, rare-monster distribution and crystal reward count are local models; the base encounter's
+recorded capture evidence does not establish retail parity for them.
+
+The four Trarthan inputs select Infamous builds, unique equipment, wild companions and their quantity/difficulty
+modifiers. Wild mercenaries pay actual carried items through ordinary ground publication once. The ordinary hire
+panel and duel remain the base module's route. Carried item selection is uniform without replacement; build/equipment
+weights and the difficulty curve remain calibration. Following, party AI and all league gameplay beyond these scarab
+effects remain separate work.
+
+## Expedition, Incursion, Betrayal and Pandemonium scarabs
+
+The nine legacy/current Expedition inputs compose encounter admission, explosive counts and radius, runic markers,
+and remnant prefix/suffix counts. Runic increases add markers without replacing the ordinary population. Remnants
+exclude duplicate modifier families. Logbooks retain each location, faction and implicit roll through inventory and
+stash storage; Infusion prepares four implicits per location on newly generated ground items. The baseline runic
+logbook chance is calibrated at 2%. Each detonated remnant under Infusion adds 20% life, 10% damage, 20% quantity and
+20% rarity to subsequently unearthed monsters; this curve and uniform remnant selection are server calibration.
+
+The four Incursion inputs force eligible Alva missions, add the table's 12-16 map packs, increase room population and
+roll the Champions minimum rarity once per incursion. Timelines copies the final incursion's architect outcome once
+per map. Newly found temples randomize room tiers without changing the character's plan. The item retains the eleven
+room hashes and the server graph's open-edge mask. The d-client's item reader format is verified; retail door-bit
+ordering and polarity remain unverified. The past-room terrain section, temple area and its reward encounters remain
+base-module work.
+
+The four Betrayal inputs use the supported Transportation and Intervention encounters. Available unassigned targets
+can join either supported mission; all writable Syndicate targets can reinforce it. Each member owns its kneel and
+Interrogate choice. Interrogation excludes the target for three subsequent completed encounters, then releases it
+with one rank lost unless the retained scarab roll preserves it. Reinforcement odds use a calibrated 40% baseline,
+scaled by the map's increased chance. Board relationships, recruitment/Execute choices, Fortification/Research,
+safehouses and Catarina remain separate work. The Allflame scarab multiplies the client table's pack substitution
+counts; Ember-specific reward and behaviour scripts are separate from this count effect.
+
+Pandemonium rolls per non-unique population pack and replaces the entire selected pack with one supported standalone
+Atlas boss. Existing uniques remain in their packs; ordinary instance population retains the replacements and final
+map-boss modifiers apply. The selection pool is the existing supported standalone pool, not every Atlas boss script.

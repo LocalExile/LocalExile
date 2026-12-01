@@ -213,6 +213,7 @@ public static class DominusEncounter
         {
             if (ClientHasQuestFlag(player, ScionUnlockedFlag)) return;
             await SetQuestFlags(player, [ScionUnlockedFlag]);
+            UnlockAccountScion(player);
             var previousView = Program.ViewOf.Value;
             Program.ViewOf.Value = player;
             try
@@ -439,7 +440,9 @@ public static class DominusEncounter
                 if (outsideBubble && now >= exp.NextStackAt)
                 {
                     exp.NextStackAt = now + 1.0;
-                    if (exp.Stacks < 10)
+                    int stacks = exp.Stacks + CorruptedBloodStacks(p, now);
+                    bool prevented = stacks >= 5 && stats.GetValueOrDefault(Stat.CannotGainCorruptedBloodWhileYouHaveAtLeast5Stacks) != 0;
+                    if (exp.Stacks < 10 && !prevented)
                     {
                         exp.Stacks++;
                         exp.BuffShown = true;

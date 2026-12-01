@@ -30,6 +30,17 @@ public class InstanceTransferTests
         Assert.Equal("0027" + "0009" + Convert.ToHexString("127.0.0.1"u8) + "17E0" + "7F000001" + "00000000" + "7AD2" +
                      "AABBCCDD" + "00" + "00" + Convert.ToHexString(key) + "0000000000000000",
                      Convert.ToHexString(m));
+        byte[] mapPortal = InstanceTransfer.ConnectInstance("127.0.0.1", 6112, 0xAABBCCDD, 0x7ad2, key,
+            transitionType: InstanceTransfer.TransitionMapPortal);
+        Assert.Equal("0027" + "0009" + Convert.ToHexString("127.0.0.1"u8) + "17E0" + "7F000001" + "00000000" + "7AD2" +
+                     "AABBCCDD" + "00" + "05" + Convert.ToHexString(key) + "0000000000000000",
+                     Convert.ToHexString(mapPortal));
+        Assert.Equal(InstanceTransfer.TransitionTownPortal,
+            InstanceTransfer.ConnectInstance("127.0.0.1", 6112, 0xAABBCCDD, 0x7ad2, key,
+                transitionType: InstanceTransfer.TransitionTownPortal)[30]);
+        Assert.Equal(InstanceTransfer.TransitionWaypoint,
+            InstanceTransfer.ConnectInstance("127.0.0.1", 6112, 0xAABBCCDD, 0x7ad2, key,
+                transitionType: InstanceTransfer.TransitionWaypoint)[30]);
     }
 
     [Fact]

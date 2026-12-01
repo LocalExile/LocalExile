@@ -3,6 +3,9 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
+    // Above any item, gem or jewel attribute requirement.
+    const int IgnoredAttributeRequirement = 10000;
+
     // The tail of the player's stats (PlayerStatSteps.cs: TailPanels, TailOffence, TailCritical): the character panel's
     // derived rows, the default attack's hit and ailment rows, accuracy, critical and off-hand rows. Each stage reads only
     // StatSnapshotTailInputs: the stats before it and the state read into the inputs.
@@ -21,6 +24,7 @@ public static partial class Game
         public required bool[] MainInactive, OffInactive;
         public required Dictionary<uint, int> MainLocal, OffLocal;
         public required uint PlayerLife, PlayerMaxLife;
+        public int ReservedLife;
         public required bool EnergyShieldRecharging;
         /// <summary>Petrified Blood runs and Life is above Low Life: the client's own recovery step must not raise it
         /// above the Low Life boundary, so <c>life_recovery_per_minute</c> is published as 0.</summary>
@@ -32,6 +36,7 @@ public static partial class Game
         public int MapLightRadiusPct;
         public int BlindLess;
         public required int BloodChargesHeld;
+        public int BloodChargeCapacityBonus;
         public required bool BloodChargesShown;
         /// <summary>is_ignited, is_chilled, is_frozen, is_shocked, after reconciliation.</summary>
         public required int[] Ailments;
@@ -78,13 +83,14 @@ public static partial class Game
         double lifeRegenerationToEnergyShield, bool moving)
     {
         var items = ItemsOf(player);
-        var mainRow = items.Items(PlayerInventories.Weapon1);
-        var offRow = items.Items(PlayerInventories.Offhand1);
+        var mainRow = EnergyBladeRow(player, PlayerInventories.Weapon1, items.Items(PlayerInventories.Weapon1));
+        var offRow = EnergyBladeRow(player, PlayerInventories.Offhand1, items.Items(PlayerInventories.Offhand1));
         var (bloodHeld, bloodShown) = BloodChargePanelInputs(player);
+        var recoveryGet = PanelStats.WhileMoving(name => name is var key ? stats.GetValueOrDefault(key) : 0, moving);
         var (lifeRegenPerMinute, _) = PanelStats.LifeRegeneration(
-            name => name is var key ? stats.GetValueOrDefault(key) : 0, player.Pools.Life);
-        double factor = LifeRegenerationKeystoneFactor(name => stats.GetValueOrDefault(name));
-        uint recoveryMargin = PetrifiedBlood.RecoveryMargin(lifeRegenPerMinute * factor / 60);
+            recoveryGet, player.Pools.Life, player.Pools.EnergyShield,
+            LifeRegenerationKeystoneFactor(name => stats.GetValueOrDefault(name)));
+        uint recoveryMargin = PetrifiedBlood.RecoveryMargin(lifeRegenPerMinute / 60);
         return new()
         {
             Stats = stats, Pools = player.Pools with { Evasion = PlayerEvasion(player, stats) },
@@ -93,14 +99,17 @@ public static partial class Game
             MainInactive = [.. mainRow.Select(i => IsInactive(player, i.Id))], OffInactive = [.. offRow.Select(i => IsInactive(player, i.Id))],
             MainLocal = mainLocal, OffLocal = offLocal,
             PlayerLife = player.PlayerLife, PlayerMaxLife = player.PlayerMaxLife,
+            ReservedLife = stats.GetValueOrDefault(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved) == 0
+                ? 0 : LifeReservationFor(player, player.Auras.Values).Reserved,
             EnergyShieldRecharging = player.EnergyShield.Recharging,
             PetrifiedBloodRecoveryCapped = player.PetrifiedBlood.Active && player.PlayerLife > 0
                 && (long)player.PlayerLife + recoveryMargin
                     >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100),
             LifeRegenerationToEnergyShield = lifeRegenerationToEnergyShield, Moving = moving,
             IsPhasing = player.IsPhasing, MapLightRadiusPct = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0,
-            BlindLess = PlayerBlindValue(player, stats).Less,
+            BlindLess = PlayerBlindPenalty(player, stats),
             BloodChargesHeld = bloodHeld, BloodChargesShown = bloodShown,
+            BloodChargeCapacityBonus = player.BloodChargeCapacityBonus,
             Ailments = [], SuppressionChance = 0,
             AttackEffectId = SkillEffectId(player, SkillCatalog.FirstSkillId),
         };
@@ -115,11 +124,13 @@ public static partial class Game
         var offLocal = inputs.OffLocal;
         int Get(uint k) => stats.GetValueOrDefault(k);
         (Item Item, ItemCatalog.BaseType? Type)? ActiveMainHand() => ActiveHandIn(inputs.MainRow, inputs.Inactive, inputs.Items);
-        (Item Item, ItemCatalog.BaseType? Type)? ActiveOffHand() => ActiveHandIn(inputs.OffRow, inputs.Inactive, inputs.Items);
-        SkillCatalog.Unarmed WeaponFor() => WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand())
+        (Item Item, ItemCatalog.BaseType? Type)? AttackOffHand() =>
+            OffHandForAttack(ActiveMainHand(), ActiveHandIn(inputs.OffRow, inputs.Inactive, inputs.Items), inputs.Items);
+        SkillCatalog.Unarmed WeaponFor() => WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true, level: pools.Level)
             ?? inputs.Skills.UnarmedFor(inputs.ClassRow);
-        SkillCatalog.Unarmed? OffhandWeaponFor() => WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand()) is null
-            ? null : WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveOffHand());
+        SkillCatalog.Unarmed? OffhandWeaponFor() =>
+            ActiveMainHand()?.Type is { } type && inputs.Skills.WeaponBase(type.Row) is not null
+                ? WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, AttackOffHand(), offHand: true, level: pools.Level) : null;
         WeaponProfile Profile() => WeaponProfileFrom(inputs.Row, inputs.Inactive, inputs.Items, activeSet: true,
             () => throw new InvalidOperationException("the active set's profile does not look at the stored off hands"));
         bool MeleeAttack() => Profile().Melee;
@@ -132,16 +143,16 @@ public static partial class Game
         {
             bool projectileAttack = OrdinaryRangedAttack.ProjectileId(Profile()) is not null;
             foreach (var (stat, value) in PanelStats.Compute(Get, n => mainLocal.GetValueOrDefault(n), n => offLocal.GetValueOrDefault(n),
-                playerLevel: pools.Level, mainArmed: WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand()) is not null,
+                playerLevel: pools.Level, mainArmed: WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true) is not null,
                 offArmed: OffhandWeaponFor() is not null, mainProjectileAttack: projectileAttack,
-                offProjectileAttack: projectileAttack && ActiveOffHand() is { Type.Class: "Wand" })
+                offProjectileAttack: projectileAttack && AttackOffHand() is { Type.Class: "Wand" })
                 .Concat(PanelStats.FromPools(Get, pools))
                 .Concat(PanelStats.Defence(Get, pools, Monsters.BaseDamage(pools.Level), Monsters.BaseAccuracy(pools.Level)))
                 .Concat(PanelStats.Recovery(PanelStats.WhileMoving(Get, inputs.Moving), pools.Life, pools.Mana,
-                    LifeRegenerationKeystoneFactor(Get)))
+                    LifeRegenerationKeystoneFactor(Get), pools.EnergyShield))
                 // Leech limits and the client display use the full maximum pool. Petrified Blood caps only the
                 // recovery actually applied, not the instance's contribution or its displayed cap.
-                .Concat(LeechLimits.Compute(Get, pools.Life, pools.Mana, pools.EnergyShield, OnLowLife(stats)))
+                .Concat(LeechLimits.Compute(Get, pools.Life, pools.Mana, pools.EnergyShield, OnLowLife(stats), inputs.ReservedLife))
                 .Concat(FlaskCharges.GainStats(Get))
                 .Concat(new[] { (Stat.EnergyShieldRecoveryPerMinute, (int)Math.Round(EnergyShield.PredictionPerMinute(pools.EnergyShield, Get, inputs.EnergyShieldRecharging) + inputs.LifeRegenerationToEnergyShield)),
                     (Stat.TotalEnergyShieldRecoveryPerMinuteFromRegeneration, (int)Math.Round(EnergyShield.RegenPerMinute(pools.EnergyShield, Get) + inputs.LifeRegenerationToEnergyShield)),
@@ -153,7 +164,7 @@ public static partial class Game
             foreach (var (stat, value) in ChargePanelStats.MirroredMaximums(Get))
                 if (stat is var key) stats[key] = value;
             // Reap's Blood Charges: the count held, the maximum and the rows' gate (BloodChargePanelRows).
-            foreach (var (stat, value) in BloodChargePanelRows(inputs.BloodChargesHeld, inputs.BloodChargesShown, Get))
+            foreach (var (stat, value) in BloodChargePanelRows(inputs.BloodChargesHeld, inputs.BloodChargesShown, Get, inputs.BloodChargeCapacityBonus))
                 if (stat is var key) stats[key] = value;
             // Petrified Blood: the client's Life step reads life_recovery_per_minute, not the display total, and it
             // only clamps to the maximum pool. Publish 0 while the buff stops non-flask recovery at Low Life.
@@ -161,6 +172,14 @@ public static partial class Game
                 stats[lifeRecovery] = 0;
             // Requirement checks read virtual_*_for_requirements (0x3d1b-0x3d1d, 0x1421f3a40); default them to the
             // resolved attributes without clobbering pre-existing overrides.
+            // Supreme Ostentation (keystone_supreme_prodigy) ignores attribute requirements: the client checks only these
+            // stats, so publish a value no requirement reaches (the server's own checks read the keystone directly).
+            if (Get(Stat.KeystoneSupremeProdigy) != 0)
+            {
+                stats[Stat.VirtualStrengthForRequirements] = IgnoredAttributeRequirement;
+                stats[Stat.VirtualDexterityForRequirements] = IgnoredAttributeRequirement;
+                stats[Stat.VirtualIntelligenceForRequirements] = IgnoredAttributeRequirement;
+            }
             stats.TryAdd(Stat.VirtualStrengthForRequirements, Get(Stat.Strength));
             stats.TryAdd(Stat.VirtualDexterityForRequirements, Get(Stat.Dexterity));
             stats.TryAdd(Stat.VirtualIntelligenceForRequirements, Get(Stat.Intelligence));
@@ -195,7 +214,7 @@ public static partial class Game
             // 0x1421f3925) and initial player creation all share the active hands' native weapon types and dual-wield
             // flag, including after weapon swaps.
             int mainType = WeaponTypeStats.Of(ActiveMainHand()?.Type?.Class);
-            int offType = WeaponTypeStats.Of(ActiveOffHand()?.Type?.Class);
+            int offType = WeaponTypeStats.Of(AttackOffHand()?.Type?.Class);
             stats.TryAdd(Stat.MainHandWeaponType, mainType);
             stats.TryAdd(Stat.OffHandWeaponType, offType);
             stats.TryAdd(Stat.IsDualWielding, WeaponTypeStats.IsDualWielding(mainType, offType,
@@ -222,9 +241,7 @@ public static partial class Game
             foreach (var (conditional, plain, higher, lower) in AttributeAilmentConditions)
                 if (Get(conditional) != 0 && Get(higher) > Get(lower) && plain is var plainKey)
                     stats[plainKey] = 1;
-            // The Offence tab's per-hand damage rows (issue #75): the hit the default attack actually swings with, so the panel
-            // agrees with the damage the server applies. Only the main hand: the server attacks with it. Those rows are gated by
-            // skill_uses_main_hand, which nothing sent before, so the numbers alone would leave them blank.
+            // Publish the default attack's hit for each hand that can swing.
             if (Stat.SkillUsesMainHand is var usesMainHand) stats[usesMainHand] = 1;
             var mainWeapon = WeaponFor();
             var attackConversion = SupportedAttackDamage.WithWeaponGains(
@@ -245,6 +262,9 @@ public static partial class Game
                     Get(PlayerAccuracyModifiers.BootsMore), localDifference, inputs.BlindLess);
                 var offConversion = SupportedAttackDamage.WithWeaponGains(
                     DamageStats.Conversion(stats, Stats, attack: true), offWeapon, Get);
+                var offHit = AttackHitConverted(offWeapon, stats, ailmentContext.Melee, offConversion, new(offAccuracy));
+                foreach (var (stat, value) in PanelStats.HandDamage(offHit, "off_hand"))
+                    stats[stat] = value;
                 ailmentRows.AddRange(AilmentPanelStats.Compute(ailmentContext with { Hand = "off_hand", WeaponStats = offWeapon.LocalSources },
                     SupportedAttackDamage.Raw(offWeapon, Get, new(offAccuracy)), offConversion, Get));
             }
@@ -279,7 +299,7 @@ public static partial class Game
                 stats[key] = accuracy.Chance(evasion, false, false);
         // The Off Hand rows of a dual-wielded default attack; the flag clears when nothing is swung with the off hand.
         if (Stat.SkillUsesOffHand is var usesOffHand) stats[usesOffHand] = 0;
-        foreach (var (name, value) in OffHandPanelStats(OffhandWeaponFor, ActiveOffHand, () => pools, Profile, inputs.Items,
+        foreach (var (name, value) in OffHandPanelStats(OffhandWeaponFor, AttackOffHand, () => pools, Profile, inputs.Items,
             () => AttackMultiplier(stats), stats, mainLocal, offLocal, stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPct), own: null, blindLess: inputs.BlindLess) ?? [])
             if (name is var key) stats[key] = value;
         if (Stat.VirtualOnLowLife is var lowLife)

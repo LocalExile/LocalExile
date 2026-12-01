@@ -454,11 +454,18 @@ public static class DeepwaterUpgrades
         return !player.Character.HasQuestFlag(piece.QuestFlag);
     }
 
-    /// <summary>Full drop check: <see cref="NeedsPiece"/>, not currently carried in any inventory, and not already
-    /// lying on the ground in the current instance.</summary>
+    /// <summary>Vesper is awake (<c>LQF 1859 DeepwaterValVesperFlameGiven</c>): before it he is dormant (invisible and not
+    /// targetable), so no piece could be turned in. No piece drops or is granted before it (G: the real game's gate is not
+    /// in the data; a piece handed out early sat in the bags with nothing to do, as players reported). Pieces 1 and 2 are
+    /// granted on the next deck entry once he is awake (<see cref="TryGrantHubPieces"/>); pieces 3 to 5 drop again from
+    /// their sources, so nothing is owed for a drop that was gated.</summary>
+    public static bool VesperAwake(Player player) => HasLeagueFlag(player, VesperFlameGivenLeagueFlag);
+
+    /// <summary>Full drop check: Vesper awake, <see cref="NeedsPiece"/>, not currently carried in any inventory, and not
+    /// already lying on the ground in the current instance.</summary>
     public static bool CanDropPiece(Player player, int pieceIndex)
     {
-        if (PieceByIndex(pieceIndex) is not { } piece || !NeedsPiece(player, pieceIndex)) return false;
+        if (!VesperAwake(player) || PieceByIndex(pieceIndex) is not { } piece || !NeedsPiece(player, pieceIndex)) return false;
         if (CarriesPiece(player, piece)) return false;
         return !IsOnGround(player, piece.TypeHash);
     }
@@ -534,19 +541,24 @@ public static class DeepwaterUpgrades
     /// <summary>Piece 1 (<c>Deadcaller Bellows</c>) on Chart completion and Piece 2 (<c>Sulphur Purifier</c>) on Voyage
     /// completion (<c>DeepwaterStart.Finish</c>). Places the piece into <c>MainInventory</c>, <c>ExpandedInventory</c>
     /// (if granted), or the deck <c>CollectionRow (114)</c>, and sets its held quest flag (<c>QF 3563</c>/<c>3564</c>).
-    /// If bags and collection are full, Piece 2 remains reclaimable via Valerie's fallback <c>Offer#138</c>.</summary>
+    /// If bags and collection are full, Piece 2 remains reclaimable via Valerie's fallback <c>Offer#138</c>. Before Vesper
+    /// is awake nothing is granted; <see cref="TryGrantHubPieces"/> hands the piece over later.</summary>
     public static Task TryGrantRunCompletionPiece(IModuleContext module, Player player, bool voyage, bool live) =>
         TryGrantPieceToInventory(module, player, voyage ? 1 : 0, live, voyage ? "Voyage completion" : "Chart completion");
 
-    /// <summary>Hub fallback for Piece 2 (<c>Sulphur Purifier</c>) on The Sovereign after Voyage completion
-    /// (<c>LQF 1823</c>) and Spirit Flame (<c>LQF 1859</c>) if not yet held or turned in; complements Valerie's
-    /// <c>Offer#138</c> (<c>NPCTalk#3954/#3982</c>).</summary>
-    public static Task TryGrantHubSulphurPurifier(IModuleContext module, Player player)
+    /// <summary>Hub fallback for the run-completion pieces once Vesper is awake (<c>LQF 1859</c>), if not yet held or turned
+    /// in: Piece 1 (<c>Deadcaller Bellows</c>) after a Chart succeeded (<c>LQF 1821</c>) and Piece 2 (<c>Sulphur
+    /// Purifier</c>) after the first Voyage (<c>LQF 1823</c>). This hands over a completion grant that was held back while
+    /// Vesper slept (on the deck's entry and at his awakening); Piece 2 is also Valerie's <c>Offer#138</c>
+    /// (<c>NPCTalk#3954/#3982</c>).</summary>
+    public static async Task TryGrantHubPieces(IModuleContext module, Player player)
     {
-        if (!HasLeagueFlag(player, DeepwaterConstants.FirstVoyageLeagueFlag)
-            || !HasLeagueFlag(player, VesperFlameGivenLeagueFlag))
-            return Task.CompletedTask;
-        return TryGrantPieceToInventory(module, player, 1, live: !player.Closed && !player.LeavingArea, "post-Voyage hub grant");
+        if (!VesperAwake(player)) return;
+        bool live = !player.Closed && !player.LeavingArea;
+        if (HasLeagueFlag(player, DeepwaterConstants.FirstChartLeagueFlag))
+            await TryGrantPieceToInventory(module, player, 0, live, "post-Chart hub grant");
+        if (HasLeagueFlag(player, DeepwaterConstants.FirstVoyageLeagueFlag))
+            await TryGrantPieceToInventory(module, player, 1, live, "post-Voyage hub grant");
     }
 
     /// <summary>Velka first-kill helper for Piece 5 (<c>Forbidden Scripture</c>, <c>BaseItemTypes#5430</c>, NOT Dredge),
@@ -564,6 +576,11 @@ public static class DeepwaterUpgrades
         if (PieceByIndex(pieceIndex) is not { } piece || !NeedsPiece(player, pieceIndex) || CarriesPiece(player, piece))
             return;
         if (HardcoreProgressBlocked(player)) return;
+        if (!VesperAwake(player))
+        {
+            module.Log($"{CharacterName(player)}: {piece.Name} ({reason}) waits until Vesper is awake (LQF {VesperFlameGivenLeagueFlag})");
+            return;
+        }
 
         if (ItemsFor(player).Find(piece.ItemId) is not { Supported: true } type) return;
         var items = ItemsOf(player);
@@ -667,6 +684,8 @@ public static class DeepwaterUpgrades
         if (HasLeagueFlag(player, piece.TurnInLeagueFlag))
         {
             module.Log($"{modPlayer.Character} <= Vesper NPCTalk {talk.Row} \"{talk.Option}\": refused (LQF {piece.TurnInLeagueFlag} already set)");
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
             return false;
         }
 
@@ -676,6 +695,8 @@ public static class DeepwaterUpgrades
         {
             module.Log($"{modPlayer.Character} <= Vesper NPCTalk {talk.Row} \"{talk.Option}\": refused ({piece.Name} not carried)");
             await SyncHeldQuestFlags(player);
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after held-flag sync");
             return false;
         }
 
@@ -706,6 +727,8 @@ public static class DeepwaterUpgrades
         if (!committed)
         {
             module.Log($"{modPlayer.Character} <= Vesper NPCTalk {talk.Row} \"{talk.Option}\": refused ({piece.Name} unavailable or already turned in)");
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after turn-in refusal");
             return false;
         }
 
@@ -719,13 +742,18 @@ public static class DeepwaterUpgrades
         if (flagsToSet.Count > 0)
             await SetLeagueQuestFlags(player, flagsToSet, on: true);
 
-        // Reveal & animate newly unlocked below-deck bench stage prop(s) immediately (Stage2..Stage6).
+        // Reveal & animate newly unlocked below-deck bench stage prop(s) immediately (Stage2..Stage6), then reset
+        // animate back to 0 so future crafts can pulse the newly unlocked stage again.
+        int animatedMask = 0;
         for (int stage = 2; stage <= totalTurnedIn + 1 && stage <= BenchStageTypes.Length; stage++)
         {
             int lqf = TotalTurnedInLeagueFlags[stage - 2];
             bool newlyUnlocked = flagsToSet.Contains(lqf);
             await UpdateUpgradeBenchStage(player, stage, visible: true, animate: newlyUnlocked);
+            if (newlyUnlocked) animatedMask |= 1 << stage;
         }
+        if (animatedMask != 0)
+            ScheduleBenchAnimateReset(player, animatedMask);
 
         module.Log($"{modPlayer.Character} <= Vesper turn-in {piece.Name} (NPCTalk#{talk.Row}): {totalTurnedIn}/{PieceCount} upgrades turned in, LQF [{string.Join(", ", flagsToSet)}]");
         return true;
@@ -787,7 +815,7 @@ public static class DeepwaterUpgrades
     public static async Task SpawnBenchProps(IModuleContext module, Player player)
     {
         var modPlayer = PlayerOf(player);
-        if (modPlayer.AreaId != DeepwaterModule.HubId || player.Instance is not { } instance) return;
+        if (!DeepwaterModule.IsOnDeck(player) || player.Instance is not { } instance) return;
 
         var group = BenchProps.GetOrCreateValue(instance);
         BenchProp[] snapshot;
@@ -797,6 +825,9 @@ public static class DeepwaterUpgrades
             {
                 var tiles = player.Layout.Level?.TileQuestObjects ?? [];
                 var rooms = player.Layout.Level?.RoomObjects ?? [];
+                var (ox, oy) = DeepwaterGrid.IsEncounter(modPlayer.AreaId) && player.Layout.Level is { Records.Count: > 1 } lvl
+                    ? (lvl.Records[1].X * 23, lvl.Records[1].Y * 23)
+                    : (0, 0);
                 for (int stage = 1; stage <= BenchStageTypes.Length; stage++)
                 {
                     string type = BenchStageTypes[stage - 1];
@@ -812,8 +843,8 @@ public static class DeepwaterUpgrades
                         Stage = stage,
                         Type = type,
                         Id = player.TakeObjectId(),
-                        X = placed?.X ?? defX,
-                        Y = placed?.Y ?? defY,
+                        X = placed?.X ?? (defX + ox),
+                        Y = placed?.Y ?? (defY + oy),
                         Reach = size + 3,
                         Rotation = placed?.Rotation ?? 0f,
                         Z = placed?.Z,
@@ -866,10 +897,10 @@ public static class DeepwaterUpgrades
         int smIndex = IndexOfComponent(components, "StateMachine");
         if (smIndex < 0) return;
         var update = BenchStageStateMachine(1).Set("disable_targetable", disableTargetable ? 1 : 0);
-        foreach (var member in DeepwaterLoot.Members(player))
-            await global::Game.SendWorldRecord(PlayerOf(member), prop.Id,
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+            global::Game.SendWorldRecord(PlayerOf(member), prop.Id,
                 InstanceEntities.StateMachineUpdate(prop.Id, (byte)smIndex, update),
-                $"0x02bc GhostflameCraftingBenchProps_Stage1 0x{prop.Id:x} disable_targetable={(disableTargetable ? 1 : 0)}");
+                $"0x02bc GhostflameCraftingBenchProps_Stage1 0x{prop.Id:x} disable_targetable={(disableTargetable ? 1 : 0)}"));
     }
 
     /// <summary>Updates <c>GhostflameCraftingBenchProps_Stage2..6</c>'s <c>visible</c>/<c>animate</c> state live via
@@ -887,16 +918,63 @@ public static class DeepwaterUpgrades
         var update = BenchStageStateMachine(stage)
             .Set("visible", visible ? 1 : 0)
             .Set("animate", animate ? 1 : 0);
-        foreach (var member in DeepwaterLoot.Members(player))
-            await global::Game.SendWorldRecord(PlayerOf(member), prop.Id,
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+            global::Game.SendWorldRecord(PlayerOf(member), prop.Id,
                 InstanceEntities.StateMachineUpdate(prop.Id, (byte)smIndex, update),
-                $"0x02bc GhostflameCraftingBenchProps_Stage{stage} 0x{prop.Id:x} visible={(visible ? 1 : 0)}, animate={(animate ? 1 : 0)}");
+                $"0x02bc GhostflameCraftingBenchProps_Stage{stage} 0x{prop.Id:x} visible={(visible ? 1 : 0)}, animate={(animate ? 1 : 0)}"));
+    }
+
+    /// <summary>Seconds a bench stage's <c>animate</c> stays 1 before it is reset for the next craft (the props' .ao
+    /// "animate" view ends at 3000 ms).</summary>
+    const double BenchAnimateSeconds = 3.0;
+    /// <summary><c>SoundEffects</c> row 841 (<c>DeepwaterCraftDown</c>): audible craft cue for Stage 1 tutorial crafts
+    /// before any Stage 2..6 bench upgrade prop is visible.</summary>
+    const ushort Stage1CraftCueSound = 841;
+
+    /// <summary>A committed craft pulses <c>animate</c> on every visible bench stage 2..6 (on_state_animate_1 plays its
+    /// "animate": Crafting_Start, PipeFireSteam, Crafting_PipeCreak, pipeSurge.epk; ActivationGhostly on 5 and 6), and
+    /// sets it back to 0 afterwards so the next craft is a change again. On Stage 1 tutorial crafts (before any upgrade
+    /// stage 2..6 is unlocked), plays the craft cue (<see cref="Stage1CraftCueSound"/>) so the craft isn't silent.</summary>
+    public static async Task PulseBench(Player player)
+    {
+        int pulsedMask = 0;
+        for (int stage = 2; stage <= BenchStageTypes.Length; stage++)
+        {
+            if (!HasLeagueFlag(player, TotalTurnedInLeagueFlags[stage - 2])) continue;
+            await UpdateUpgradeBenchStage(player, stage, visible: true, animate: true);
+            pulsedMask |= 1 << stage;
+        }
+        if (pulsedMask == 0)
+        {
+            await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+                PlayerOf(member).Send(InstanceProtocol.PlaySoundEffect(0, Stage1CraftCueSound),
+                    "0x01c9 Deepwater Stage 1 bench craft cue"));
+            return;
+        }
+        ScheduleBenchAnimateReset(player, pulsedMask);
+    }
+
+    static void ScheduleBenchAnimateReset(Player player, int stageMask)
+    {
+        var instance = player.Instance;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await AreaDelay(player, BenchAnimateSeconds);
+                if (global::Game.LiveAreaPlayer(player, instance) is not { } live) return;
+                for (int stage = 2; stage <= BenchStageTypes.Length; stage++)
+                    if ((stageMask & (1 << stage)) != 0)
+                        await UpdateUpgradeBenchStage(live, stage, visible: true, animate: false);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+        });
     }
 
     /// <summary>Syncs all 6 below-deck bench stage props live to <paramref name="player"/>'s current league flags.</summary>
     public static async Task SyncBenchProps(Player player)
     {
-        if (PlayerOf(player).AreaId != DeepwaterModule.HubId) return;
+        if (!DeepwaterModule.IsOnDeck(player)) return;
         await UpdateStage1Bench(player, HasLeagueFlag(player, VesperFlameGivenLeagueFlag));
         for (int stage = 2; stage <= BenchStageTypes.Length; stage++)
             await UpdateUpgradeBenchStage(player, stage, visible: HasLeagueFlag(player, TotalTurnedInLeagueFlags[stage - 2]), animate: false);
@@ -909,7 +987,7 @@ public static class DeepwaterUpgrades
         InstanceTransfer.UseSkillOnObject use, double at, bool isHubOwner)
     {
         var modPlayer = PlayerOf(player);
-        if (modPlayer.AreaId != DeepwaterModule.HubId || player.Instance is not { } instance
+        if (!DeepwaterModule.IsOnDeck(player) || player.Instance is not { } instance
             || !BenchProps.TryGetValue(instance, out var group))
             return false;
 

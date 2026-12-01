@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
 namespace GameServer.Gateway.Tests;
@@ -68,15 +69,16 @@ public sealed class BossKitsTests
             Assert.False(BossKits.IsCampaignBoss(corpse));
             Assert.Empty(BossKits.Kit(player, corpse, 1, 406));
 
-            // Arakaali's arena-laser activators need the encounter's turret objects. Generic AI has none; calling
-            // the activator with an empty turret list crashes the native client, even while the boss is at full life.
+            // Arakaali's arena-laser activators and ArakaaliHide (ActionType 724, entity-targeted) need arena objects
+            // not created on the client; calling them crashes the native client, even while the boss is at full life.
             var arakaali = Assert.IsType<MonsterCatalog.Variety>(
                 Game.Monsters.Find("Metadata/Monsters/VaalSpiderGod/Arakaali"));
             var catalog = Game.SkillsFor(player);
             int[] laserDrivers = [6879, 7802, 7805];
-            Assert.All(laserDrivers, effect => Assert.Contains(effect, arakaali.GrantedEffects!));
+            int[] hideDrivers = [6885, 6886, 6887];
+            Assert.All(laserDrivers.Concat(hideDrivers), effect => Assert.Contains(effect, arakaali.GrantedEffects!));
             var arakaaliKit = BossKits.Kit(player, arakaali, 55, Game.MavenNucleus.CombatEffect(catalog, arakaali));
-            Assert.DoesNotContain(arakaaliKit, entry => laserDrivers.Contains(entry.Effect));
+            Assert.DoesNotContain(arakaaliKit, entry => laserDrivers.Contains(entry.Effect) || hideDrivers.Contains(entry.Effect));
             // Standalone mortar and melee attacks remain playable; this does not disable the encounter or its actor.
             Assert.Contains(arakaaliKit, entry => entry.Effect == 4438);
             Assert.Contains(arakaaliKit, entry => entry.Effect == 208);
@@ -87,6 +89,17 @@ public sealed class BossKitsTests
                 int slot = arakaaliKit.ToList().FindIndex(entry => entry.Effect == effect);
                 Assert.Contains((artKey, art), arakaaliSkills[slot].Stats!);
             }
+            var arakaaliPlayer = new Player(player.Layout with { Id = Arakaali.Area }, 1, 1);
+            var controllerSkills = Assert.IsAssignableFrom<IReadOnlyList<GrantedSkill>>(
+                Arakaali.SkillsFor(arakaaliPlayer, arakaali, 55));
+            int[] controllerEffects = [.. controllerSkills
+                .Select(s => catalog.EffectsPerLevel((int)s.EffectsPerLevelRow)?.Effect ?? -1)];
+            // Controller drives native ArakaaliHide[6885] using created TeleportMarkerSerialized1..4 scene objects;
+            // laser activators and Silk transition variants (6886/6887) stay out of the controller skill list.
+            Assert.DoesNotContain(controllerEffects, effect => laserDrivers.Contains(effect) || effect is 6886 or 6887);
+            Assert.Contains(6885, controllerEffects);
+            Assert.Contains(208, controllerEffects);
+            Assert.Contains(4438, controllerEffects);
 
             CheckPietyBlood(player);
 
@@ -162,6 +175,22 @@ public sealed class BossKitsTests
         Assert.Equal(3, Game.CorruptedBloodStacks(conn, 20.49));
         Assert.Equal(0, Game.CorruptedBloodStacks(conn, 20.5));
         Assert.Equal(UtilityFlasks.Support.Modelled, UtilityFlasks.SupportOf(Stat.ImmuneToCorruptedBlood));
+
+        conn.Pools = Game.PoolsFor(conn, 39) with { Life = 5000, SpellBlockChance = 0, BlockChance = 0 };
+        conn.PlayerLife = 5000;
+        var attacker = new SpawnedMonster("Piety", new(10, 10, 1), 39, 2, maxLife: 1000) { Variety = piety, Level = 39 };
+        var skills = Game.SkillsFor(conn);
+        int effect = skills.EffectRow("Pacify");
+        var pacify = new Game.SupportedGem(effect, 1, 0, [], skills.EffectStats(effect, 1).ToDictionary(s => s.Item1, s => s.Item2));
+        Assert.True(Game.ApplyCurseLocked(conn, attacker, 1, 21, false, captured: pacify));
+        var curse = Assert.Single(attacker.Curses.All.Values);
+        Assert.NotNull(curse.Delayed);
+        Game.MonsterHitOutcome BeamAt(double at) => Assert.IsType<Game.MonsterHitOutcome>(
+            Game.CommitMonsterHitLocked(conn, 200, attacker, beam, at, (10, 10), (10, 10), checkRange: false));
+        Assert.Equal(0, BeamAt(curse.Delayed.StartsAt).Damage);
+        Assert.Equal(0, Game.CorruptedBloodStacks(conn, curse.Delayed.StartsAt));
+        Assert.True(BeamAt(curse.Until).Damage > 0);
+        Assert.Equal(3, Game.CorruptedBloodStacks(conn, curse.Until));
     }
 
     [Fact]
@@ -331,6 +360,7 @@ public sealed class BossKitsTests
             Assert.NotNull(books);
             Assert.Equal("Metadata/Monsters/Totems/ShavronneTowerLightningBook", Game.Monsters.Find(books.Variety.ToString())?.Id);
             Assert.Equal(2, books.Count);
+            CheckAulenFormation(player);
         });
     }
 
@@ -391,6 +421,85 @@ public sealed class BossKitsTests
             var kit = BossKits.Kit(player, monster, 6, Game.MavenNucleus.CombatEffect(catalog, monster), unique: true);
             Assert.Contains(kit, k => catalog.EffectId(k.Effect) == "GABurningMenaceCleave");
         });
+    }
+
+    [Fact]
+    public void Entity_only_ally_only_and_unchecked_target_actions_stay_out_of_generic_boss_kits_and_markers_serialize()
+    {
+        InGame(player =>
+        {
+            var catalog = Game.SkillsFor(player);
+            var sample = Assert.IsType<MonsterCatalog.Variety>(Game.Monsters.Find("Metadata/Monsters/VaalSpiderGod/Arakaali"));
+            // Entity-only ([15] / [15,8]), ally-only ([3]), and MaligaroVanish (unchecked targetEntity->Positioned):
+            int[] blocked = [6885, 6886, 6887, 6753, 5558, 4365, 6743, 6796, 10503, 6330, 2505, 2506, 6691, 6426];
+            foreach (int effect in blocked)
+                Assert.False(BossKits.IsUsable(catalog, sample, effect), $"effect {effect} ({catalog.EffectId(effect)}) must stay out of generic kits");
+
+            var mapMaligaro = Assert.IsType<MonsterCatalog.Variety>(Game.Monsters.Find("Metadata/Monsters/Maligaro/Maligaro2Map"));
+            var maligaroKit = BossKits.Kit(player, mapMaligaro, 75, Game.MavenNucleus.CombatEffect(catalog, mapMaligaro), unique: true);
+            Assert.DoesNotContain(maligaroKit, k => k.Effect == 6426);
+            var uniqueEffects = BossKits.UniqueOrder(catalog, mapMaligaro, [.. (mapMaligaro.GrantedEffects ?? []), .. blocked]);
+            foreach (int effect in blocked)
+                Assert.DoesNotContain(effect, uniqueEffects);
+
+            // Native marker types used by ArakaaliHide and AbberathHide serialize cleanly and keep disjoint SceneObjects prefixes.
+            var placements = new[]
+            {
+                new GlyphQuest.Placement("Metadata/MiscellaneousObjects/TeleportMarkerSerialized1", "", 100, 120, 1.5f, 0f, 0),
+                new GlyphQuest.Placement("Metadata/MiscellaneousObjects/TeleportMarkerSerialized2", "", 160, 120, 3.0f, 0f, 0),
+                new GlyphQuest.Placement("Metadata/Monsters/Abberath/AbberathJumpOut", "", 200, 240, 0.5f, 0f, 0),
+            };
+            var instance = new InstanceState();
+            var arakaaliMarkers = CampaignBossHelpers.RegisterSceneMarkers(instance, Arakaali.MarkerPrefix, placements.Take(2));
+            Assert.Equal(2, arakaaliMarkers.Count);
+            Assert.All(arakaaliMarkers, m => Assert.StartsWith(Arakaali.MarkerPrefix, m.Key, StringComparison.Ordinal));
+            Assert.DoesNotContain(arakaaliMarkers, m => m.Key.StartsWith("Arakaali/", StringComparison.Ordinal));
+            // Idempotent re-registration preserves object ids and blobs serialize cleanly.
+            var again = CampaignBossHelpers.RegisterSceneMarkers(instance, Arakaali.MarkerPrefix, placements.Take(2));
+            Assert.Equal(arakaaliMarkers.Select(m => m.Id), again.Select(m => m.Id));
+            var abberathMarkers = CampaignBossHelpers.RegisterSceneMarkers(instance, AbberathEncounter.MarkerPrefix, placements.Skip(2));
+            Assert.Single(abberathMarkers);
+            foreach (var marker in arakaaliMarkers.Concat(abberathMarkers))
+            {
+                var entry = instance.World.SceneObjects[marker.Key];
+                Assert.True(QuestObject.CanSerialize(entry.Object.Components));
+                Assert.NotEmpty(entry.Object.Blob());
+            }
+        });
+    }
+
+    static void CheckAulenFormation(Player player)
+    {
+        const uint parentId = 0x500;
+        var skills = Game.SkillsFor(player);
+        var aulen = new SpawnedMonster("Aulen", new(10, 10, 0), 50, 0, 100)
+        {
+            Level = 68,
+            EncounterStats = new Dictionary<uint, int> { [Stat.NumberOfAdditionalTotemsAllowed] = 3 },
+        };
+        var formation = Assert.IsType<SkillCatalog.MonsterSummonInfo>(Game.MonsterTotemOf(skills, 5555, aulen.Level));
+        Assert.True(formation.FillTotemFormation);
+        var resolved = Game.ResolveMonsterSummon(player, aulen, formation);
+        Assert.Equal(4, resolved.Count);
+        Assert.Equal(4, resolved.Limit);
+        var variety = Assert.IsType<MonsterCatalog.Variety>(Game.Monsters.Find(resolved.Variety.ToString()));
+        var attack = new MonsterAttack(0x4000, formation.CastSeconds, 20, GameServer.Core.World.DamagePacket.Empty)
+        {
+            Summon = formation,
+        };
+        Assert.True(MonsterSkills.Usable(player, parentId, aulen, attack, 0));
+        for (uint i = 0; i < 4; i++)
+        {
+            var child = new SpawnedMonster("Ancestral Protector", new(10, 10, 0), 50, 0, 100) { Variety = variety };
+            Game.RegisterMonsterSummonLocked(child, parentId, aulen, resolved);
+            player.Area.Monsters.Add(parentId + i + 1, child);
+            Assert.Equal(i < 3, MonsterSkills.Usable(player, parentId, aulen, attack, 0));
+        }
+
+        var oak = new SpawnedMonster("Oak", new(10, 10, 0), 50, 0, 100) { Level = 68 };
+        var single = Assert.IsType<SkillCatalog.MonsterSummonInfo>(Game.MonsterTotemOf(skills, 5556, oak.Level));
+        Assert.False(single.FillTotemFormation);
+        Assert.Equal(1, Game.ResolveMonsterSummon(player, oak, single).Count);
     }
 
     /// <summary>Runs the body with the game module mounted on a connection of its own, as BossStageTests does.</summary>

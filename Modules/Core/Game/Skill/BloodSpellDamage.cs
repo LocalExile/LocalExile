@@ -1,0 +1,240 @@
+using GameServer.Core.World;
+
+public static partial class Game
+{
+    const ushort ExsanguinateDamageRow = 1794;
+    const ushort ReapDamageRow = 1823;
+    static readonly RuleTable<GameArea, Dictionary<uint, SpawnedMonster>> BloodSpellMonsters = new();
+    static readonly RuleTable<SpawnedMonster, BloodSpellEffects> BloodSpellDebuffs = new();
+
+    sealed record BloodSpellCast(Player Caster, ushort Skill, double Dps, double Seconds, bool Reap, bool BloodCharges);
+    sealed class BloodSpellEffects(double now)
+    {
+        internal readonly BloodSpellDamage Tendrils = new(now, ExsanguinateDamageRow);
+        internal readonly BloodSpellDamage Reap = new(now, ReapDamageRow);
+        internal bool Idle => Tendrils.Idle && Reap.Idle;
+    }
+
+    sealed class BloodSpellDamage(double at, ushort buffRow)
+    {
+        internal readonly record struct Application(BloodSpellCast Cast, double Ends);
+        internal readonly List<Application> Active = [];
+        internal Player? Owner;
+        internal List<Application>? ExpiredMarks;
+        internal double? LastReapDamageEnd;
+        internal bool Idle => Active.Count == 0;
+        double carry;
+        uint shownSource;
+        ushort shownSkill;
+        int shownStacks;
+        double shownUntil;
+
+        internal void Accrue(SpawnedMonster monster, double now)
+        {
+            while (at < now && Active.Count != 0)
+            {
+                double end = now, total = 0, strongest = 0;
+                foreach (var application in Active)
+                {
+                    end = Math.Min(end, application.Ends);
+                    total += application.Cast.Dps;
+                    if (application.Cast.Dps <= strongest) continue;
+                    strongest = application.Cast.Dps;
+                    Owner = application.Cast.Caster;
+                }
+                if (end > at)
+                {
+                    double damage = (end - at) * (buffRow == ReapDamageRow ? strongest : total)
+                        * MonsterDotTakenOver(monster, DamageType.Physical, at, end, at);
+                    carry += damage;
+                    if (buffRow == ReapDamageRow && damage > 0) LastReapDamageEnd = end;
+                }
+                at = Math.Max(at, end);
+                for (int i = Active.Count - 1; i >= 0; --i)
+                {
+                    if (Active[i].Ends > at) continue;
+                    if (Active[i].Cast.BloodCharges) (ExpiredMarks ??= []).Add(Active[i]);
+                    Active.RemoveAt(i);
+                }
+            }
+            at = Math.Max(at, now);
+        }
+
+        internal int TakeDamage()
+        {
+            int whole = (int)Math.Clamp(carry, 0, int.MaxValue);
+            carry -= whole;
+            return whole;
+        }
+
+        internal void Add(BloodSpellCast cast, double now, double rate)
+        {
+            double until = now + cast.Seconds / Math.Max(.25, rate);
+            if (cast.Reap)
+            {
+                // Keep weaker applications that outlast the strongest one, and marks from other casters.
+                Active.RemoveAll(a => ReferenceEquals(a.Cast.Caster, cast.Caster)
+                    && a.Cast.BloodCharges == cast.BloodCharges && a.Ends <= until && a.Cast.Dps <= cast.Dps);
+            }
+            else if (Active.Count == 3)
+            {
+                int first = 0;
+                for (int i = 1; i < Active.Count; ++i)
+                    if (Active[i].Ends < Active[first].Ends) first = i;
+                Active.RemoveAt(first);
+            }
+            Active.Add(new(cast, until));
+        }
+
+        internal void Retime(SpawnedMonster monster, double now, double from, double to)
+        {
+            Accrue(monster, now);
+            for (int i = 0; i < Active.Count; ++i)
+                Active[i] = Active[i] with { Ends = RecipientEffectTime.RetimedDeadline(Active[i].Ends, now, from, to) };
+        }
+
+        internal void Present(GameArea area, uint id, double now)
+        {
+            Application? visible = null;
+            foreach (var application in Active)
+                if (visible is null || (buffRow == ReapDamageRow
+                    ? application.Cast.Dps > visible.Value.Cast.Dps : application.Ends > visible.Value.Ends))
+                    visible = application;
+            int stacks = buffRow == ReapDamageRow ? Math.Min(1, Active.Count) : Active.Count;
+            uint source = visible?.Cast.Caster.Id ?? 0;
+            ushort skill = visible?.Cast.Skill ?? 0;
+            double until = visible?.Ends ?? 0;
+            if (stacks == shownStacks && source == shownSource && skill == shownSkill && until == shownUntil) return;
+            if (shownStacks != 0 && (stacks == 0 || source != shownSource || skill != shownSkill))
+                area.Buffs.Clear(id, buffRow, shownSource);
+            if (stacks != 0)
+                area.Buffs.Set(id, new(buffRow, source, skill, U68: Buff.Seconds(until - now),
+                    Stacks: (ushort)stacks, KeepInstance: true));
+            (shownSource, shownSkill, shownStacks, shownUntil) = (source, skill, stacks, until);
+        }
+    }
+
+    static bool IsReap(string? effect) => effect is "Reap" or "ReapAltX" or "ReapAltY" or "ReapRoyale";
+
+    static bool IsBloodSpell(string? effect) => IsReap(effect)
+        || effect is "Exsanguinate" or "ExsanguinateAltX" or "ExsanguinateAltY";
+
+    static BloodSpellCast? CaptureBloodSpell(Player player, ushort skill, bool reap,
+        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> own, double more,
+        double now, bool totem = false, bool? mine = null, SkillDurationModifiers.Kinds durationKinds = SkillDurationModifiers.Kinds.None)
+    {
+        int Caster(uint k) => caster.GetValueOrDefault(k);
+        int Own(uint k) => own.GetValueOrDefault(k);
+        int Get(uint k) => ActorScale.Saturate((long)Caster(k) + Own(k));
+        double baseDps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d;
+        double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration),
+            key => !reap && key == Stat.SkillEffectDurationPlusPct
+                ? ActorScale.Saturate((long)Caster(key) + Get(Stat.ExsanguinateDurationPlusPct)) : Caster(key), Own, durationKinds);
+        if (baseDps <= 0 || duration <= 0 || DamageStats.Prohibited(DamageType.Physical, Get)) return null;
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.PhysicalDamageOverTimePlusPct);
+        bool spellDamage = Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0;
+        if (spellDamage)
+        {
+            increased += DamageStats.SpellIncrease(Get);
+            more *= Factor(Get(Stat.SpellDamageAuraSpellDamagePlusPctFinal))
+                * Factor(Get(Stat.RighteousFireSpellDamagePlusPctFinal))
+                * Factor(Get(Stat.SpellDamagePlusPctFinalFromArcaneSurge));
+            if (Get(Stat.KeystonePainAttunement) != 0 && Get(Stat.OnLowLife) != 0) more *= 1.3;
+        }
+        if (!reap) increased += Get(Stat.ExsanguinateDamagePlusPct);
+        if (reap)
+        {
+            increased += (double)Get(Stat.AreaDamagePlusPct) + Get(Stat.BloodreapDamagePlusPct);
+            more *= Factor(Own(Stat.SupportAreaConcentrateAreaDamagePlusPctFinal))
+                * Factor(Own(Stat.IncAoePlusMoreAreaDamagePlusPctFinal));
+        }
+        if (totem)
+        {
+            increased += Get(Stat.TotemDamagePlusPct);
+            more *= Factor(Own(Stat.SupportTotemDamagePlusPctFinal)) * Factor(Own(Stat.SupportAdditionalTotemDamagePlusPctFinal));
+        }
+        if (mine.HasValue)
+        {
+            increased += Get(mine.Value ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct);
+            more *= Factor(Caster(Stat.SkitterbotsTrapMineDamagePlusPctFinal))
+                * Factor(Own(Stat.SupportTrapAndMineDamagePlusPctFinal));
+            more *= mine.Value
+                ? Factor(Own(Stat.SupportGemMineDamagePlusPctFinal)) * Factor(Own(Stat.SupportRemoteMine2DamagePlusPctFinal))
+                    * Factor(Own(Stat.SupportLocusMineDamagePlusPctFinal))
+                : Factor(Own(Stat.SupportTrapDamagePlusPctFinal)) * Factor(Own(Stat.SupportClustertrapDamagePlusPctFinal))
+                    * Factor(Own(Stat.SupportMultithrowDamagePlusPctFinal));
+        }
+        foreach (uint stat in EssenceDrainSupportMore)
+            if (stat is not (Stat.SupportVoidManipulationChaosDamagePlusPctFinal
+                or Stat.SupportPhysChaosProjectileChaosDamageOverTimePlusPctFinal))
+                more *= Factor(Own(stat));
+        more *= ChargeDamageMore(caster, spell: spellDamage) * GhorrDotMore(player, skill)
+            * Factor(Own(Stat.SupportCastOnCritSpellDamagePlusPctFinal))
+            * Factor(Own(Stat.CastOnDamageTakenDamagePlusPctFinal))
+            * Factor(Own(Stat.CastOnWardBreakDamagePlusPctFinal))
+            * Factor(player.PlayerLife == 0 ? Own(Stat.CastOnDeathDamagePlusPctFinalWhileDead) : 0)
+            * Factor(Own(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal))
+            * Factor(Own(Stat.UniqueRingSupportEffectDamagePlusPctFinal))
+            * Factor(Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal))
+            * Factor(Get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal))
+            * Factor(Get(Stat.DeliriumAuraDamageOverTimePlusPctFinal));
+        if (player.Lifetap.Until > now) more *= Factor(Own(Lifetap.DamageStat));
+        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)
+            + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d;
+        double dps = baseDps * Factor(increased) * more * Math.Max(0, multiplier)
+            * DamageStats.SkillDotMore(DamageType.Physical, Get);
+        var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Physical, dps, duration));
+        return damage.DamagePerSecond > 0 ? new(player, skill, damage.DamagePerSecond, duration, reap, reap && !totem && mine is null) : null;
+
+        static double Factor(double pct) => Math.Max(0, 1 + pct / 100d);
+    }
+
+    static void ApplyBloodSpellLocked(GameArea area, uint id, SpawnedMonster monster, BloodSpellCast cast, double now)
+    {
+        if (monster.Dead || monster.Life == 0 || monster.Invulnerable || monster.EntranceGrace) return;
+        if (!BloodSpellDebuffs.TryGetValue(monster, out var effects))
+        {
+            BloodSpellDebuffs.Add(monster, effects = new(now));
+            BloodSpellMonsters.GetOrCreateValue(area)[id] = monster;
+        }
+        var damage = cast.Reap ? effects.Reap : effects.Tendrils;
+        damage.Accrue(monster, now);
+        damage.Add(cast, now, monster.RecipientDebuffRate);
+        damage.Present(area, id, now);
+    }
+
+    static bool HasBloodSpellDamage(GameArea area) =>
+        BloodSpellMonsters.TryGetValue(area, out var monsters) && monsters.Count != 0;
+
+    static void RetimeBloodSpells(GameArea area, uint id, SpawnedMonster monster, double now, double from, double to)
+    {
+        if (!BloodSpellDebuffs.TryGetValue(monster, out var effects)) return;
+        effects.Tendrils.Retime(monster, now, from, to);
+        effects.Reap.Retime(monster, now, from, to);
+        effects.Tendrils.Present(area, id, now);
+        effects.Reap.Present(area, id, now);
+    }
+
+    static void SettleReapMarksOnDeathLocked(GameArea area, SpawnedMonster monster, Player? reapHitOwner,
+        double? reapDamageEnd)
+    {
+        if (!BloodSpellDebuffs.TryGetValue(monster, out var effects)) return;
+        // Reap's own last partial tick can kill after the mark has reached its deadline.
+        var marks = effects.Reap.Active;
+        if (reapDamageEnd.HasValue && effects.Reap.ExpiredMarks is { } expired) marks.AddRange(expired);
+        // Charge loss is once per marked caster, even when someone else deals the killing blow.
+        while (marks.Count > 0)
+        {
+            var mark = marks[^1];
+            marks.RemoveAt(marks.Count - 1);
+            var caster = mark.Cast.Caster;
+            if (!mark.Cast.BloodCharges || ReferenceEquals(caster, reapHitOwner) || caster.Area != area
+                || caster.Closed || caster.LeavingArea || caster.PlayerLife == 0 || caster.BloodCharges == 0
+                || mark.Ends <= (reapDamageEnd is { } end ? Math.BitDecrement(end) : ProjectileWorldTime(caster))) continue;
+            --caster.BloodCharges;
+            caster.KillShares.Enqueue(_ => SendBloodCharges(caster, "marked by Reap"));
+            marks.RemoveAll(mark => ReferenceEquals(mark.Cast.Caster, caster));
+        }
+    }
+}

@@ -248,15 +248,23 @@ public static partial class Game
     }
 
     public static void ApplyWarcryBuffLocked(Player player, string effectId, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyDictionary<uint, int> playerStats, (int X, int Y) at, int radius, double now, double duration, double buffEffect) =>
+        GrantWarcryBuffLocked(player, effectId, own, playerStats, at, radius, now, duration, buffEffect);
+
+    internal static int GrantWarcryBuffLocked(Player player, string effectId, IReadOnlyDictionary<uint, int> own,
         IReadOnlyDictionary<uint, int> playerStats, (int X, int Y) at, int radius, double now, double duration, double buffEffect)
     {
         if (playerStats.GetValueOrDefault(Stat.WarcriesDoNotApplyBuffsToSelfOrAllies) != 0
             || own.GetValueOrDefault(Stat.WarcriesDoNotApplyBuffsToSelfOrAllies) != 0
-            || WarcryBuffRow(effectId) is not ushort row || duration <= 0 && row != EnduringCryBuffRow) return;
+            || WarcryBuffRow(effectId) is not ushort row || duration <= 0 && row != EnduringCryBuffRow) return 0;
         bool rallying = row == RallyingCryBuffRow;
         var nearbyPlayers = (player.Instance?.PlayersExcept(player.Id) ?? [])
-            .Where(ally => ally.Area == player.Area && ally.PlayerLife > 0 && Dist(ally.Walk.Position(now), at) <= radius).ToArray();
-        int power = WarcryPowerAt(player, at, radius, now, effectId, playerStats, nearbyPlayers.Length);
+            .Where(ally => ally.Area == player.Area && !ally.Closed && !ally.LeavingArea && ally.PlayerLife > 0
+                && Dist(ally.Walk.Position(now), at) <= radius).ToArray();
+        int nearbyTotems = rallying ? NearbyRallyingTotems(player, at, radius) : 0;
+        int affectedAllies = rallying ? nearbyPlayers.Length + nearbyTotems + player.Area.Monsters.Values.Count(ally =>
+            !ally.Hostile && !ally.Dead && ally.Life > 0 && RallyingCryAlly(ally) && Dist(ally.Walk.Position(now), at) <= radius) : 0;
+        int power = WarcryPowerAt(player, at, radius, now, effectId, playerStats, nearbyPlayers.Length, nearbyTotems, own);
         bool givesSelf = playerStats.GetValueOrDefault(Stat.KeystoneCallToArms) == 0;
         if (row == EnduringCryBuffRow)
         {
@@ -271,16 +279,16 @@ public static partial class Game
             }
             buffEffect += playerStats.GetValueOrDefault(Stat.EnduringCryBuffEffectPlusPct) / 100d;
         }
-        if (duration <= 0) return;
+        if (duration <= 0) return 0;
         if (effectId == "BattlemagesCry") buffEffect += playerStats.GetValueOrDefault(Stat.BattlemagesCryBuffEffectPlusPct) / 100d;
         WarcryGrant gift;
         WarcryGrant? ownMinionGift = null;
         if (rallying)
         {
-            if (WeaponIn(player, ActiveMainHand(player)) is not { LocalDamage: { } weapon }) return;
+            if (WeaponIn(player, ActiveMainHand(player)) is not { LocalDamage: { } weapon }) return affectedAllies;
             double fraction = Math.Clamp(power, 0, 30) / 5 * own.GetValueOrDefault(Stat.RallyingCryWeaponDamagePctForAlliesPer5MonsterPower)
                 * Math.Max(0, buffEffect + playerStats.GetValueOrDefault(Stat.RallyingCryBuffEffectPlusPct) / 100d) / 100d;
-            if (fraction <= 0) return;
+            if (fraction <= 0) return affectedAllies;
             var values = RallyingCryDamage(weapon, fraction);
             gift = new(player.Area, row, player.Id, now + duration, values, values.Sum(v => (long)v.Value));
             double minionEffect = Math.Max(0, 1 + own.GetValueOrDefault(Stat.RallyingCryBuffEffectOnMinionsPlusPctFinal) / 100d);
@@ -289,7 +297,7 @@ public static partial class Game
         }
         else
         {
-            if (WarcryBuffStats(effectId, power, buffEffect, key => own.GetValueOrDefault(key)) is not { } stats) return;
+            if (WarcryBuffStats(effectId, power, buffEffect, key => own.GetValueOrDefault(key)) is not { } stats) return 0;
             gift = new(player.Area, row, player.Id, now + duration, stats);
         }
         void GrantPlayer(Player recipient)
@@ -305,28 +313,66 @@ public static partial class Game
             var ownMinions = ownMinionGift is null ? null : player.Minions.All.Select(m => m.Id).ToHashSet();
             foreach (var (id, ally) in player.Area.Monsters)
                 if (!ally.Hostile && !ally.Dead && ally.Life > 0 && Dist(ally.Walk.Position(now), at) <= radius)
+                {
+                    if (rallying)
+                    {
+                        // A mirage uses its owner's stats. It counts as an ally, but cannot use the weapon-damage grant.
+                        if (!RallyingCryAlly(ally) || RallyingCryMirage(ally)) continue;
+                    }
                     ReceiveWarcry(player.Area, id, MinionWarcryGrants.GetOrCreateValue(ally),
                         ownMinions?.Contains(id) == true ? ownMinionGift! : gift, now);
+                }
         }
         Console.WriteLine($"[gateway] {effectId}: warcry buff row {row} power={power} for {duration:0.###} s");
+        return affectedAllies;
+    }
+
+    static bool RallyingCryMirage(SpawnedMonster ally) =>
+        ally.Variety?.Id.StartsWith("Metadata/Monsters/MirageWarrior/", StringComparison.Ordinal) == true;
+
+    static bool RallyingCryAlly(SpawnedMonster ally) =>
+        !ally.WorldHidden && (!ally.NonBlocking && ally.Variety?.PositionedBlocking != false || RallyingCryMirage(ally));
+
+    internal static int RallyingCryNearbyAlliesLocked(Player player, (int X, int Y) at, int radius, double now) =>
+        (player.Instance?.PlayersExcept(player.Id) ?? [])
+            .Count(ally => ally.Area == player.Area && !ally.Closed && !ally.LeavingArea && ally.PlayerLife > 0
+                && Dist(ally.Walk.Position(now), at) <= radius)
+        + NearbyRallyingTotems(player, at, radius)
+        + player.Area.Monsters.Values.Count(ally =>
+            !ally.Hostile && !ally.Dead && ally.Life > 0 && RallyingCryAlly(ally) && Dist(ally.Walk.Position(now), at) <= radius);
+
+    static int NearbyRallyingTotems(Player player, (int X, int Y) at, int radius)
+    {
+        int count = 0;
+        foreach (var owner in (player.Instance?.PlayersExcept(player.Id) ?? []).Prepend(player))
+        {
+            if (owner.Area != player.Area || owner.Closed || owner.LeavingArea || owner.PlayerLife == 0) continue;
+            double now = AreaTime(owner);
+            foreach (var totem in owner.Totems.All)
+                if (totem.Alive(now) && Dist(totem.At, at) <= radius) count++;
+        }
+        return count;
     }
 
     static int WarcryPowerAt(Player player, (int X, int Y) at, int radius, double now, string effectId,
-        IReadOnlyDictionary<uint, int> stats, int nearbyAllies)
+        IReadOnlyDictionary<uint, int> stats, int nearbyAllies, int nearbyTotems = 0,
+        IReadOnlyDictionary<uint, int>? own = null)
     {
-        if (stats.GetValueOrDefault(Stat.WarcriesHaveInfinitePower) != 0) return InfiniteWarcryPower;
-        int minimum = stats.GetValueOrDefault(Stat.WarcriesHaveMinimum10Power) != 0 ? 10 : 0;
+        int Get(uint key) => own is null ? stats.GetValueOrDefault(key)
+            : ActorScale.Saturate((long)stats.GetValueOrDefault(key) + own.GetValueOrDefault(key));
+        if (Get(Stat.WarcriesHaveInfinitePower) != 0) return InfiniteWarcryPower;
+        int minimum = Get(Stat.WarcriesHaveMinimum10Power) != 0 ? 10 : 0;
         minimum = Math.Max(minimum, effectId switch
         {
-            "AncestralCry" => stats.GetValueOrDefault(Stat.AncestralCryMinimumPower),
-            "SeismicCry" => stats.GetValueOrDefault(Stat.SeismicCryMinimumPower),
+            "AncestralCry" => Get(Stat.AncestralCryMinimumPower),
+            "SeismicCry" => Get(Stat.SeismicCryMinimumPower),
             _ => 0
         });
         bool rallying = effectId == "RallyingCry";
         long nearby = player.Area.Monsters.Values.Where(m => !m.Dead && m.Life > 0
-            && (m.Hostile || rallying) && Dist(m.Walk.Position(now), at) <= radius).Sum(m => (long)WarcryPower(m.Rarity));
-        if (rallying) nearby += 5L * nearbyAllies;
-        return Math.Max(minimum, ActorScale.Saturate(nearby * (100L + stats.GetValueOrDefault(Stat.WarcryMonsterPowerPlusPct)) / 100));
+            && (m.Hostile || rallying && RallyingCryAlly(m)) && Dist(m.Walk.Position(now), at) <= radius).Sum(m => (long)WarcryPower(m.Rarity));
+        if (rallying) nearby += 5L * nearbyAllies + nearbyTotems;
+        return Math.Max(minimum, ActorScale.Saturate(nearby * (100L + Get(Stat.WarcryMonsterPowerPlusPct)) / 100));
     }
 
     public static Task WarcryReleased(Player player, (int X, int Y) at, int radius, int epoch) =>
@@ -344,11 +390,40 @@ public static partial class Game
             player.RecentEvents.RecordAmount(StatConditions.UsedWarcry, now);
             TriggerEarthshatterSpikesLocked(player, at, radius, now);
             stats = AreaPlayerStats(player);
+            GainValourLocked(player, stats, stats.GetValueOrDefault(Stat.BannerGainXResourcesOnWarcry));
+            // Warcry2 Mastery: "Recover 15% of Life when you use a Warcry".
+            if (stats.GetValueOrDefault(Stat.RestoreLifeOnWarcryPct) is int restoreLifePct and > 0
+                && !LifeRecovery.NonLeechBlocked(key => stats.GetValueOrDefault(key)))
+            {
+                var leech = LeechOf(player);
+                uint before = player.PlayerLife;
+                player.PlayerLife = PetrifiedBlood.RecoverLife(player, before,
+                    player.PlayerMaxLife * (double)restoreLifePct / 100d, ref leech.LifeInstantCarry, minimum: 1);
+                if (player.PlayerLife != before)
+                {
+                    leech.InstantLifeChanged = true;
+                    player.Frames.Area?.Life.Resend(player);
+                }
+            }
+            int ashMs = stats.GetValueOrDefault(Stat.WarcriesApplyCoverInAshForXMs);
+            bool debilitate = stats.GetValueOrDefault(Stat.WarcriesDebilitateEnemiesFor1Second) != 0;
+            if (ashMs > 0 || debilitate)
+                foreach (var (id, enemy) in player.Area.MonstersNear(at, radius))
+                {
+                    if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || enemy.Invulnerable
+                        || Dist(enemy.Walk.Position(now), at) > radius) continue;
+                    if (debilitate) ApplyDebilitateLocked(player, id, enemy, now, 1);
+                    double until = now + ashMs / 1000d;
+                    if (ashMs <= 0 || enemy.CoveredInAshUntil >= until) continue;
+                    enemy.CoveredInAshUntil = until;
+                    enemy.PresentationChanged?.Invoke();
+                }
             if (stats.GetValueOrDefault(Stat.WarcryPhysicalDamageReductionRatingPlusPctPer5PowerFor8Seconds) is int armour and > 0)
             {
                 int allies = effectId == "RallyingCry" ? (player.Instance?.PlayersExcept(player.Id) ?? [])
                     .Count(ally => !ally.LeavingArea && ally.PlayerLife > 0 && Dist(ally.Walk.Position(now), at) <= radius) : 0;
-                int power = WarcryPowerAt(player, at, radius, now, effectId, stats, allies);
+                int totems = effectId == "RallyingCry" ? NearbyRallyingTotems(player, at, radius) : 0;
+                int power = WarcryPowerAt(player, at, radius, now, effectId, stats, allies, totems);
                 int increase = (int)Math.Min(100L, (long)(power / 5) * armour);
                 if (increase > 0)
                 {
@@ -383,6 +458,14 @@ public static partial class Game
         int Get(uint key) => stats.GetValueOrDefault(key);
         // "Removes Bleeding when you use a Warcry": the bleed owner a flask's bleed suffix also clears, with no protection.
         if (Get(Stat.RemoveBleedingOnWarcry) != 0) player.IncomingAilments.RemoveOrProtectBleeding(AreaTime(player), 0);
+        // Warcry5 Mastery: "Remove all Damaging Ailments when you Warcry" (Bleeding, Poison and Ignite).
+        if (Get(Stat.RemoveAllDamagingAilmentsOnWarcry) != 0)
+        {
+            double ailmentNow = AreaTime(player);
+            player.IncomingAilments.RemoveOrProtectBleeding(ailmentNow, 0);
+            player.IncomingAilments.RemoveOrProtectPoison(ailmentNow, 0);
+            player.ElementalAilments.RemoveOrProtectIgnite(ailmentNow, 0);
+        }
         if (Get(CorpseExplosionStat) is int percent and > 0)
             await ExplodeCorpses(player, at, radius, epoch, percent, stats);
         bool current;
@@ -414,18 +497,24 @@ public static partial class Game
                 await DropLoot(player, monster, corpseAt);
     }
 
-    // A corpse the engine has: a monster killed in this area visit whose Life type allows corpse use, not yet consumed.
+    // A corpse the engine has: a hostile monster killed in this area visit whose Life type allows corpse use, not yet consumed.
+    // A dead summon owns its body for a while (the death clip), and owned actors are no corpses (MonsterLifeData.IsUsableAsCorpse);
+    // the rampage and Raise Zombie both agree only hostile bodies are corpses.
     static bool IsCorpse(SpawnedMonster m) =>
-        m.Dead && m.Life == 0 && !m.CorpseConsumed && CorpseTypeAllowsUse(m);
+        m.Hostile && m.Dead && m.Life == 0 && !m.CorpseConsumed && CorpseTypeAllowsUse(m);
 
     // The explosion's hit before the target's mitigation: the corpse's maximum Life x percent as physical damage, with the
     // owner's global increases and more multipliers, then his global conversion and gain as extra (poewiki Explode: global,
     // not attack or spell, stats apply). Increases apply before conversion, as for every hit on the server.
-    public static DamagePacket CorpseExplosionHit(uint corpseMaxLife, int percent, Func<uint, int> get, DamageConversion conversion)
+    public static DamagePacket CorpseExplosionHit(uint corpseMaxLife, int percent, Func<uint, int> get, DamageConversion conversion) =>
+        CorpseExplosionHit(corpseMaxLife, percent, get, conversion, default);
+
+    static DamagePacket CorpseExplosionHit(uint corpseMaxLife, int percent, Func<uint, int> get, DamageConversion conversion,
+        DamageRange addedPhysical)
     {
         double damage = corpseMaxLife * (double)percent / 100;
-        long increased = (long)get(Stat.DamagePlusPct) + get(Stat.PhysicalDamagePlusPct) + get(Stat.AreaDamagePlusPct);
-        return DamagePacket.Of(DamageType.Physical, damage, damage)
+        long increased = (long)get(Stat.DamagePlusPct) + get(Stat.OnWeaponGlobalDamagePlusPct) + get(Stat.PhysicalDamagePlusPct) + get(Stat.AreaDamagePlusPct);
+        return DamagePacket.Of(DamageType.Physical, new DamageRange(damage, damage).Add(addedPhysical))
             .Scale(Math.Max(0, 1 + increased / 100.0) * ChargeEffects.DamageMore(get)).Convert(conversion);
     }
 
@@ -462,7 +551,10 @@ public static partial class Game
                     && Dist(e.Value.Walk.Position(now), centre) <= blast).ToList())
                 {
                     var rng = AreaRng(player);
-                    var resisted = MitigateMonsterHit(m, hit.Roll(rng), now, penetration, cannotPenetrate, lowestElemental);
+                    var added = PoachersAddedPhysical(m, now);
+                    var contact = added.IsZero ? hit : CorpseExplosionHit(corpse.MaxLife, percent, Get, conversion, added);
+                    var resisted = MitigateMonsterHit(m, contact.Roll(rng), now, PenetrationAgainst(player, targetId, now, penetration),
+                        cannotPenetrate, lowestElemental);
                     int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, witherElementalPerStack);
                     int damage = MonsterTakesMitigated(m, resisted, false, now, random: rng, additionalElementalTakenPct: witheredElemental);
                     int chaosDamage = MonsterHitChaosDamage(m, resisted, false, now, damage,

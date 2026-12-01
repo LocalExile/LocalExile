@@ -23,6 +23,7 @@ sealed class MonsterAuraEffect : IShrineEffect
         if (sources.Count > 1) return Task.CompletedTask;
         var stats = buff.Stats.Where(s => s.Key >= 1 && s.Key <= Stats.Names.Count)
             .GroupBy(s => s.Key).ToDictionary(g => g.Key, g => g.Sum(s => s.Value));
+        ctx.Player.Area.Buffs.Set(monster, new(buff.BuffRow, shrine.ObjectId));
         Change(ctx.Player, monster, m, () => m.SetTemporaryStats(Key(buff.BuffRow), stats));
         return Task.CompletedTask;
     }
@@ -36,6 +37,7 @@ sealed class MonsterAuraEffect : IShrineEffect
             if (sources.Count == 0)
             {
                 owners.Remove(buff.BuffRow);
+                ctx.Player.Area.Buffs.ClearRow(monster, buff.BuffRow);
                 Change(ctx.Player, monster, m, () => m.RemoveTemporaryStats(Key(buff.BuffRow)));
             }
         }

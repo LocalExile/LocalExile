@@ -63,7 +63,7 @@ public static partial class Game
             && ReferenceEquals(rules, CombatLifetime) && !player.Paused && player.PlayerLife > 0
             && player.PendingTransfer is null && SameTriggerSource(gem, SupportedSkill(player, skill.Id));
         var release = PrepareTriggeredPayload(player, session, skill.Id, aim, Current);
-        if (release is null || !PayMana(player, skill.Id, out uint mana, out uint life)) return;
+        if (release is null || !PayMana(player, skill.Id, out uint mana, out uint life, 100, triggered: true)) return;
         ChangeSpiritCharges(player, state, held - 1, at);
         release();
         if (mana > 0 || life > 0) session.Enqueue(() => SendSkillCost(player, life, "Spirit Burst cost"));

@@ -151,6 +151,13 @@ removes its collision; **0 → 2** shows it posed at a random 30-50% of the clip
 (shards, `breaking_free`, a 3 s speed ramp); 5 ends it. The pose is made only on the change from 0: a monster created in state 2 stands unposed.
 See [Legion](../game/legion.md).
 
+`LegionRevive` (type `0xd59a`, skill `0x159a`; reader `0x1413b0920`, 0x2c8 `0x1413b0fa0`): after the animation block, `i32 state,
+u8 falling, f32 pose, f32 fall speed, f32 fall time, f32 timer, u8 revive, u8 leave` (23 bytes). The 0x2c8 payload is `i32 state` and
+then: 1 `f32 timer, u8 revive`; 3 `u8 falling, f32 pose, f32 fall speed, f32 fall time, f32 timer`; 4 `u8 revive`; 5 `f32 timer,
+u8 revive, u8 leave`. The client's StartReviveTimer (`0x141c4a600`) sets pose = 0.6..0.8 of the clip (`DAT_1436add20`, `DAT_1436ade1c`), speed =
+1.0 / (3.0 / pose) (`DAT_1436adeec`, `DAT_1436ae27c`), fall time 3.0; its FrameMove eases the speed by the remaining fall time squared
+(`DAT_1436ae17c` = 2.0). These are 3.29.3c data addresses.
+
 ## 5. Movement
 
 **C→S 0x25** "use skill at location" (sender `0x14216ccb0`, class `0x1435ca5f0`, 16 bytes): `u32 x, u32 y` (target grid
@@ -795,7 +802,16 @@ away) does not establish that every ground attack stands still. Actor `0x141e954
 swing; otherwise it starts MoveTo toward the aim. Default melee attacks and melee attack gems (e.g. `DoubleStrike`,
 vtable `0x143541c70` `+0x168 -> 0x14123fa00`) use the weapon's range minus one, tolerance -1 and precision 1
 (`0x141e81c20`): live, an aim 17 cells right and 9 up with range 10 walked 8 right and 5 up before swinging, both near
-a monster and on empty ground. The swing's hold, cost and repeat timer begin on arrival (`StartLockstepGroundMelee`).
+a monster and on empty ground. The swing's hold, cost and repeat timer begin on arrival (`StartLockstepGroundAttack`).
+
+For a projectile attack the root action supplies its maximum range and the clearance required on the projectile grid.
+Spectral Throw's 3.29.3d action (build 328228, range provider `0x141ab8a30`) uses the distance its weapon travels
+before turning, plus the 2.76-cell launch offset. With stock speed 92 and deceleration 100, the integer range is 45
+and MoveTo receives 44. A ground point inside that distance passes the initial distance test. An object target also
+tests its size and the line to it. The thrown weapon's collision radius is 2, giving clearance 4. The same approach
+rules apply in both network modes. Helix, steel skills and shield throws have fixed action ranges. Bows and wands
+use main-hand attack distance plus the action-distance modifier. A rain skill also checks the ground at its aim.
+Lightning Strike and Frost Blades take the reach of their opening melee strike.
 
 The tutorial support chest's Interaction uses MoveTo max range 6, tolerance 3, precision 1. Its blocking footprint
 is only 1; using that footprint for interaction makes the server walk four cells past the native stopping point.
@@ -899,7 +915,7 @@ reads none of them. The client reads:
   it unless the skill's row clears it). The Actor's start (`0x141e95400`) then asks MoveTo for the actor's own cell
   with ranges 0 instead of the target with the weapon's range: in goal at once at any distance, so a walk under way
   stops after the frame's steps and the swing begins in that frame. The Gateway does the same for a lockstep attack
-  on a monster (`PlaceLockstepAttack`) and on the ground (`LockstepGroundMelee`); the hit still asks the reach. Live
+  on a monster (`PlaceLockstepAttack`) and on the ground (`LockstepGroundAttack`); the hit still asks the reach. Live
   2026-11-10: requests 0x0408 and 0x0409 with u8 0, 0x0008 and 0x0009 with u8 3 in one fight; after the 0x0009 one,
   27 cells from its monster, the client's player took the frame's step and stood through the swing. 0x0800: a Player-owned action skips the `virtual_action_speed_+%` block (`0x141942130`).
   0x0100 has readers (`0x1419483b0`, `0x1419478b0`) whose effect is not traced.

@@ -78,19 +78,23 @@ public static partial class Game
                 int epoch = Player.IncomingHitEpoch;
                 Enqueue(() => PlayerDiedAtEpoch(Player, "death from Forbidden Rite", epoch));
             }
-            else if (Player.Frames.Area is null
-                && (life != Player.PlayerLife || mana != Player.PlayerMana || shield != Player.EnergyShield.Current))
+            else
             {
-                int epoch = Player.ProjectileEpoch;
-                Enqueue(async () =>
+                if (Player.Frames.Area is null
+                    && (life != Player.PlayerLife || mana != Player.PlayerMana || shield != Player.EnergyShield.Current))
                 {
-                    if (!Player.ProjectileActive(epoch)) return;
-                    if (shield != Player.EnergyShield.Current)
-                        await SendPlayerEnergyShield(Player);
-                    if (life != Player.PlayerLife)
-                        await SendWorldRecord(Player, Player.Id, PlayerLifeUpdate(Player), "life after Forbidden Rite");
-                    await SendPlayerMana(Player, "resources after Forbidden Rite");
-                });
+                    int epoch = Player.ProjectileEpoch;
+                    Enqueue(async () =>
+                    {
+                        if (!Player.ProjectileActive(epoch)) return;
+                        if (shield != Player.EnergyShield.Current)
+                            await SendPlayerEnergyShield(Player);
+                        if (life != Player.PlayerLife)
+                            await SendWorldRecord(Player, Player.Id, PlayerLifeUpdate(Player), "life after Forbidden Rite");
+                        await SendPlayerMana(Player, "resources after Forbidden Rite");
+                    });
+                }
+                if (Player.PlayerLife > 0) ReleaseDamageTakenTriggers(Player, this);
             }
         }
     }

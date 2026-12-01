@@ -83,13 +83,13 @@ The listener `0x140d57090` hides the `"Entering <area>"` banner (`InGameUI` `+0x
 | 1 | str (u16 len + bytes) | +0x10 | host (`127.0.0.1`) |
 | 2 | u16 | +0x86 | port (6112) |
 | 3 | u32 | +0x30 | IPv4, big-endian (0x7f000001) |
-| 4 | u32 | +0x34 | not passed on by the handler; 0 |
+| 4 | u32 | +0x34 | unused: read but never passed on; official servers send 0 |
 | 5 | u16 | +0x84 | area HASH16 (must exist: "Server sent area hash for area that doesn't exist") |
 | 6 | u32 | +0x38 | ticket |
-| 7 | u8 | +0x88 | unknown; 0 |
-| 8 | u8 | +0x89 | passed on like login 0x14's last u8; 0 |
+| 7 | u8 | +0x88 | unused, as +0x34; official servers send 0 |
+| 8 | u8 | +0x89 | **transition type** (details +0x84): the listener plays `PortalEnter` for 1 and 5 (`0x140d57090`). Official servers send 0 through an exit, 1 a town portal, 2 a waypoint, 5 a map-device portal (4 seen twice, back to a hideout); the Gateway sends the same (`PendingTransfer.TransitionType`) |
 | 9 | 64 bytes | +0x3c | instance key (HMAC-SHA512(secret, ticket), as for login 0x14) |
-| 10 | 8 bytes | +0x7c | unknown; zeros |
+| 10 | 8 bytes | +0x7c | `Data8`: key bytes 8..15 of the C→S 0x0E digest ([02](02-instance-connection.md)); official servers send one fixed value |
 
 The client keeps the old connection until the new one is up, then the Gateway sees it disconnect.
 
@@ -176,7 +176,7 @@ keeps the ids of the last list it sent (`ChooserList`).
 
 - Named entrance points for the other one-way entries ([Roadmap](../../roadmap/world.md) "One-way entries").
 - The Coast's own exits (back to town, to The Mud Flats) and the exits of other areas.
-- 0x2cd's layout, 0x27's u32 +0x34 and u8 +0x88, 0xae's u8 fields.
+- 0x2cd's layout, 0xae's u8 fields.
 - After 0x153 the client's log says "Abnormal disconnect: An unexpected disconnection occurred." (nothing on screen).
   The official server probably sends a disconnect message (S→C 0x26? [10](10-chat-and-commands.md)) with a code that
   has no text before it closes; not needed for the exit to work.

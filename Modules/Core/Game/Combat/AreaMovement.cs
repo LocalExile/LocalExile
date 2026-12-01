@@ -17,11 +17,13 @@ public static partial class Game
     {
         public double SteppedTo = double.NaN;
         public readonly Dictionary<uint, PlayerWalk> Walks = [];
+        public readonly Dictionary<uint, TotemState.Totem> MovingTotems = [];
         public readonly Dictionary<uint, (SpawnedMonster M, Player Target)> Chases = [];
         public readonly Dictionary<uint, (Player Player, LockstepAttack Attack)> Attacks = [];
         public readonly List<uint> Order = [];
         public readonly Dictionary<uint, int> Turn = [];
         public readonly AreaBodies Bodies = new();
+        public readonly List<(double At, (int X, int Y) Cell)> StepScratch = [];
     }
     static readonly ConditionalWeakTable<InstanceWorld, AreaWalkState> AreaWalks = new();
 
@@ -104,10 +106,18 @@ public static partial class Game
                 }
             }
         }
+        var movingTotems = state.MovingTotems;
+        movingTotems.Clear();
         for (int i = 0; i < players.Length; i++)
         {
             var p = players[i];
             if (p.Connection.PlayerSent && p.PlayerLife > 0) walks[p.Id] = p.Walk;
+            foreach (var totem in p.Totems.All)
+                if (totem.Movement is { } movement && totem.Alive(from))
+                {
+                    walks[totem.Id] = movement.Path;
+                    movingTotems[totem.Id] = totem;
+                }
         }
         StepAreaFrames(first, players, state, living, anyCorpses, from, now, Program.FrameMs / 1000d);
     }
@@ -158,7 +168,8 @@ public static partial class Game
         turn.Clear();
         for (int i = 0; i < order.Count; i++) turn[order[i]] = i;
         var bodies = state.Bodies;
-        bodies.Reset(first, players, living, anyCorpses, from);
+        bodies.Reset(first, players, living, state.MovingTotems, anyCorpses, from);
+        var stepScratch = state.StepScratch;
         var world = first.Instance.World;
         world.AreaBodies = bodies.For;
         try
@@ -173,9 +184,9 @@ public static partial class Game
                     if (attacks.TryGetValue(id, out var player) && PlayerWalkUpOpen(player.Player) == player.Attack)
                     {
                         var attack = player.Attack;
-                        bool targetFirst = attack.TargetId is var t && turn.TryGetValue(t, out int at) && at < turn[id];
+                        bool targetFirst = attack.TargetId is var t && turn.TryGetValue(t, out int at) && at < oi;
                         var (result, timer) = StepAreaWalkUp(first, bodies, id, player.Player.Walk, true, attack.Target?.Walk,
-                            targetFirst, attack.Reach, attack.Tolerance, attack.TimerFrom, attack.GroundTarget, start, end, length);
+                            targetFirst, attack.Reach, attack.Tolerance, attack.TimerFrom, attack.GroundTarget, start, end, length, stepScratch);
                         attack.TimerFrom = timer;
                         if (result == WalkUpResult.Swings) LockstepAttackSwings(player.Player, attack, start, end);
                         else if (result == WalkUpResult.Fails) attack.Fails();
@@ -184,10 +195,10 @@ public static partial class Game
                     if (chases.TryGetValue(id, out var chase) && WalkUpOpen(chase.Target, chase.M))
                     {
                         var chaser = chase.M;
-                        bool targetFirst = turn.TryGetValue(chase.Target.Id, out int at) && at < turn[id];
+                        bool targetFirst = turn.TryGetValue(chase.Target.Id, out int at) && at < oi;
                         var (result, timer) = StepAreaWalkUp(first, bodies, id, chaser.Walk, walks.ContainsKey(id),
                             walks.GetValueOrDefault(chase.Target.Id) ?? chase.Target.Walk, targetFirst,
-                            (int)(chaser.Attack!.Range - 1), LivingCollision.PlayerSize, chaser.ClientChaseTimerFrom, default, start, end, length);
+                            (int)(chaser.Attack!.Range - 1), LivingCollision.PlayerSize, chaser.ClientChaseTimerFrom, default, start, end, length, stepScratch);
                         chaser.ClientChaseTimerFrom = timer;
                         if (result != WalkUpResult.Walking) WalkUpEnds(chaser, start, result == WalkUpResult.Swings);
                         continue;
@@ -203,8 +214,12 @@ public static partial class Game
                     for (int round = 0; round < 8; round++)
                     {
                         bool stopped = false;
-                        foreach (var (stepAt, cell) in walk.Steps(start, end))
+                        walk.Steps(start, end, stepScratch);
+                        for (int si = 0; si < stepScratch.Count; si++)
+                        {
+                            var (stepAt, cell) = stepScratch[si];
                             if (!AreaStep(first, bodies, id, walk, stepAt, cell)) { stopped = true; break; }
+                        }
                         if (stopped || walk.Reached || walk.ArrivesAt > end) break;
                         walk.Repath(walk.ArrivesAt);
                     }
@@ -246,14 +261,16 @@ public static partial class Game
     // StepWalkUp for the area: the target's cell is the one its turn this frame left (it ticked first) or the frame before.
     static (WalkUpResult Result, double TimerFrom) StepAreaWalkUp(Player first, AreaBodies bodies, uint id, PlayerWalk walk,
         bool blocks, PlayerWalk? targetWalk, bool targetFirst, int reach, int tolerance, double timerFrom, (int X, int Y) ground,
-        double start, double end, double length)
+        double start, double end, double length, List<(double At, (int X, int Y) Cell)> stepScratch)
     {
         var target = targetWalk?.Position(targetFirst ? end : start) ?? ground;
         bool InGoal((int X, int Y) cell) => walk.InReachOf(cell, target, reach, tolerance);
         for (int round = 0; round < 8; round++)
         {
-            foreach (var (at, cell) in walk.Steps(start, end))
+            walk.Steps(start, end, stepScratch);
+            for (int si = 0; si < stepScratch.Count; si++)
             {
+                var (at, cell) = stepScratch[si];
                 if (blocks && !AreaStep(first, bodies, id, walk, at, cell))
                     return (InGoal(walk.Position(end)) ? WalkUpResult.Swings : WalkUpResult.Fails, timerFrom);
                 if (!blocks) ClientEntityGrid.Stepped(first, id, cell);
@@ -329,32 +346,67 @@ public static partial class Game
     sealed class AreaBodies
     {
         readonly BlockerSet current = new(), fixedSet = new();
-        readonly Dictionary<uint, int> index = [];
-        readonly Dictionary<uint, IReadOnlyList<ClientPathfinder.Blocker>> views = [];
-        readonly HashSet<uint> passThrough = [];
-        IReadOnlyList<ClientPathfinder.Blocker>? lastStationary;
-        int lastStationaryCount = -1;
+        readonly BlockerSet playerCurrent = new(), playerFixedSet = new();
+        readonly Dictionary<uint, int> index = [], playerIndex = [];
+        readonly List<IReadOnlyList<ClientPathfinder.Blocker>?> currentViews = [], playerViews = [];
+        readonly HashSet<uint> passThrough = [], playerIds = [];
+        IReadOnlyList<ClientPathfinder.Blocker>? lastStationary, lastPlayerStationary;
+        int lastStationaryCount = -1, lastPlayerStationaryCount = -1;
+        bool separatePlayerView;
 
-        public void Reset(Player first, Player[] players, List<(uint Id, SpawnedMonster Monster)> living, bool anyCorpses, double now)
+        public void Reset(Player first, Player[] players, List<(uint Id, SpawnedMonster Monster)> living,
+            IReadOnlyDictionary<uint, TotemState.Totem> movingTotems, bool anyCorpses, double now)
         {
             var stationary = first.StationaryBlockers;
+            var playerStationary = first.PlayerStationaryBlockers;
             if (!ReferenceEquals(stationary, lastStationary) || stationary.Count != lastStationaryCount)
             {
                 fixedSet.Reset(stationary);
                 lastStationary = stationary;
                 lastStationaryCount = stationary.Count;
             }
+            bool separateFixed = !ReferenceEquals(stationary, playerStationary);
+            separatePlayerView = separateFixed || movingTotems.Count > 0;
             current.Reset(stationary);
+            if (separatePlayerView)
+            {
+                if (!ReferenceEquals(playerStationary, lastPlayerStationary) || playerStationary.Count != lastPlayerStationaryCount)
+                {
+                    playerFixedSet.Reset(playerStationary);
+                    lastPlayerStationary = playerStationary;
+                    lastPlayerStationaryCount = playerStationary.Count;
+                }
+                playerCurrent.Reset(playerStationary);
+            }
             index.Clear();
-            views.Clear();
+            if (playerIndex.Count > 0) playerIndex.Clear();
+            playerIds.Clear();
             passThrough.Clear();
+
+            void PromoteToSeparatePlayerView()
+            {
+                if (separatePlayerView) return;
+                separatePlayerView = true;
+                if (!ReferenceEquals(playerStationary, lastPlayerStationary) || playerStationary.Count != lastPlayerStationaryCount)
+                {
+                    playerFixedSet.Reset(playerStationary);
+                    lastPlayerStationary = playerStationary;
+                    lastPlayerStationaryCount = playerStationary.Count;
+                }
+                playerCurrent.Reset(current);
+                foreach (var (k, v) in index) playerIndex[k] = v;
+            }
+
             for (int i = 0; i < players.Length; i++)
             {
                 var p = players[i];
                 if (!p.Connection.PlayerSent || p.PlayerLife == 0) continue;
+                playerIds.Add(p.Id);
                 if (p.IsPhasing) { passThrough.Add(p.Id); continue; }
                 var at = p.Walk.Position(now);
-                index[p.Id] = current.Add(new(at.X, at.Y, LivingCollision.PlayerSize));
+                ClientPathfinder.Blocker body = new(at.X, at.Y, LivingCollision.PlayerSize);
+                index[p.Id] = current.Add(body);
+                if (separatePlayerView) playerIndex[p.Id] = playerCurrent.Add(body);
             }
             for (int i = 0; i < living.Count; i++)
             {
@@ -363,8 +415,23 @@ public static partial class Game
                 if (LivingCollision.Blocks(m))
                 {
                     var p = m.Walk.Position(now);
-                    index[id] = current.Add(new(p.X, p.Y, LivingCollision.Size(m)));
+                    ClientPathfinder.Blocker body = new(p.X, p.Y, LivingCollision.Size(m));
+                    if (m.AlliedMinion)
+                    {
+                        PromoteToSeparatePlayerView();
+                        index[id] = current.Add(body);
+                    }
+                    else
+                    {
+                        index[id] = current.Add(body);
+                        if (separatePlayerView) playerIndex[id] = playerCurrent.Add(body);
+                    }
                 }
+            }
+            foreach (var (id, totem) in movingTotems)
+            {
+                var at = totem.Movement!.Path.Position(now);
+                index[id] = current.Add(new(at.X, at.Y, totem.BodySize));
             }
             if (anyCorpses)
             {
@@ -376,7 +443,19 @@ public static partial class Game
                     {
                         if (index.ContainsKey(id)) continue;
                         if (!first.Area.Monsters.TryGetValue(id, out var m)) continue;
-                        if (p.MonsterBody(id, m, now) is { } found) index[id] = current.Add(found);
+                        if (p.MonsterBody(id, m, now) is { } found)
+                        {
+                            if (m.AlliedMinion)
+                            {
+                                PromoteToSeparatePlayerView();
+                                index[id] = current.Add(found);
+                            }
+                            else
+                            {
+                                index[id] = current.Add(found);
+                                if (separatePlayerView) playerIndex[id] = playerCurrent.Add(found);
+                            }
+                        }
                     }
                 }
             }
@@ -386,28 +465,55 @@ public static partial class Game
                 {
                     if (LivingCollision.StepsWithBodies(m) && LivingCollision.Phases(m)) passThrough.Add(id);
                     for (int pi = 0; pi < players.Length; pi++)
-                        if (players[pi].MonsterBody(id, m, now) is { } found) { index[id] = current.Add(found); break; }
+                        if (players[pi].MonsterBody(id, m, now) is { } found)
+                        {
+                            if (m.AlliedMinion)
+                            {
+                                PromoteToSeparatePlayerView();
+                                index[id] = current.Add(found);
+                            }
+                            else
+                            {
+                                index[id] = current.Add(found);
+                                if (separatePlayerView) playerIndex[id] = playerCurrent.Add(found);
+                            }
+                            break;
+                        }
                 }
             }
         }
 
+        static IReadOnlyList<ClientPathfinder.Blocker> ViewFor(BlockerSet set, List<IReadOnlyList<ClientPathfinder.Blocker>?> cache, int slot)
+        {
+            while (cache.Count <= slot) cache.Add(null);
+            return cache[slot] ??= set.Without(slot);
+        }
+
         public IReadOnlyList<ClientPathfinder.Blocker> For(uint self)
         {
+            if (separatePlayerView && playerIds.Contains(self))
+            {
+                if (passThrough.Contains(self)) return playerFixedSet;
+                if (!playerIndex.TryGetValue(self, out int pi)) return playerCurrent;
+                return ViewFor(playerCurrent, playerViews, pi);
+            }
             if (passThrough.Contains(self)) return fixedSet;
             if (!index.TryGetValue(self, out int i)) return current;
-            if (!views.TryGetValue(self, out var view)) views[self] = view = current.Without(i);
-            return view;
+            return ViewFor(current, currentViews, i);
         }
 
         public void Move(uint id, int x, int y)
         {
-            if (!index.TryGetValue(id, out int i)) return;
-            current.Replace(i, new(x, y, current[i].Size));
+            if (index.TryGetValue(id, out int i))
+                current.Replace(i, new(x, y, current[i].Size));
+            if (separatePlayerView && playerIndex.TryGetValue(id, out int pi))
+                playerCurrent.Replace(pi, new(x, y, playerCurrent[pi].Size));
         }
 
         public void Remove(uint id)
         {
             if (index.Remove(id, out int i)) current.Remove(i);
+            if (separatePlayerView && playerIndex.Remove(id, out int pi)) playerCurrent.Remove(pi);
         }
     }
 }

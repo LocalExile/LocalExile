@@ -30,6 +30,9 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
     /// TerrainPlugins when the pack has it.</summary>
     public Func<ushort, string?>? PluginName { get; init; }
 
+    /// <summary>Resolves a WorldAreas Id (used by graph <c>subarea=...</c> tags) to its WorldAreas row index, or -1.</summary>
+    public Func<string, int>? SubAreaWorldAreaRow { get; init; }
+
     /// <summary>An area stat the server sends in 0x1d (1-based Stats ids), 0 when absent: what the generator reads through
     /// world +0x120's lookup (<c>0x142050dc0</c> and the league rolls). Without <see cref="Stats"/> every one is 0.</summary>
     public int Stat(int id) => Stats is { } s && s.TryGetValue(id, out int v) ? v : 0;
@@ -73,6 +76,7 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
             TerrainPluginId = plugins?.String(plugin, 0),
             PluginName = allPlugins is null ? null
                 : id => allPlugins.Find(r => (ushort)allPlugins.I32(r, 8) == id) is var found and >= 0 ? allPlugins.String(found, 0) : null,
+            SubAreaWorldAreaRow = id => areas.Find(r => areas.String(r, 0) == id),
         };
     }
 }
@@ -127,11 +131,31 @@ public static class LevelGenerator
     /// (<c>Metadata/Terrain/Leagues/Expedition/encounter.arm</c>). The official 0x1d of an Expedition map sends
     /// <c>04 00</c> (Faction2, the encounter row).
     /// </para>
+    /// <para>
+    /// Ported: MercenaryPlugin (3.29.3d factory <c>0x141d93140</c> → <c>0x141f51610</c>), whose state is exactly one byte,
+    /// a MercenaryClasses row (a row past the table gives none); its push (<c>0x141f517b0</c>) adds that row's
+    /// TerrainFeature (<c>+0x1c</c>), the class's camp room (<c>MercenaryEncounterWitch1</c> … <c>Duelist2</c>), once.
+    /// Without <paramref name="table"/> the row is unknown.
+    /// </para>
     /// </summary>
-    public static string? LeaguePluginFeature(string? pluginId, ReadOnlySpan<byte> state) => pluginId switch
+    public static string? LeaguePluginFeature(string? pluginId, ReadOnlySpan<byte> state, Func<string, RawDat>? table = null)
     {
-        "ExpeditionPlugin" when state.Length >= 2 && (state[0] & 0x03) == 0 && state[0] >> 2 < 4 => "ExpeditionEncounter",
-        _ => null,
+        if (!PortsLeaguePlugin(pluginId, state)) return null;
+        if (pluginId == "ExpeditionPlugin") return "ExpeditionEncounter";
+        if (table is null) return null;
+        var classes = table("MercenaryClasses");
+        if (state[0] >= classes.Count || classes.Ref(state[0], 0x1c) is not (var feature and >= 0)) return null;
+        var features = table("ExtraTerrainFeatures");
+        return feature < features.Count ? features.String(feature, 0) : null;
+    }
+
+    /// <summary>Whether a listed terrain plugin's state is one whose extra terrain feature is ported
+    /// (<see cref="LeaguePluginFeature"/>): the client and the server then build the same level from it.</summary>
+    public static bool PortsLeaguePlugin(string? pluginId, ReadOnlySpan<byte> state) => pluginId switch
+    {
+        "ExpeditionPlugin" => state.Length >= 2 && (state[0] & 0x03) == 0 && state[0] >> 2 < 4,
+        "MercenaryPlugin" => state.Length == 1,
+        _ => false,
     };
 
     // The ordinary Mirror uses the default Affliction terrain variant and leaves the underlying tiles unchanged.
@@ -154,7 +178,11 @@ public static class LevelGenerator
         foreach (var (id, state) in pluginStates ?? new Dictionary<ushort, byte[]>())
         {
             if (SupportsPluginState(id, state, area.TerrainPlugin, area.TerrainPluginId)) continue;
-            if (id != area.TerrainPlugin && LeaguePluginFeature(area.PluginName?.Invoke(id), state) is { } row) { pluginRows.Add(row); continue; }
+            if (id != area.TerrainPlugin && area.PluginName?.Invoke(id) is var name && PortsLeaguePlugin(name, state))
+            {
+                if (LeaguePluginFeature(name, state, area.Table) is { } row) pluginRows.Add(row);
+                continue;
+            }
             throw new NotSupportedException($"{area.Id}: terrain plugin {id}'s state is not ported (the area's plugin is {area.TerrainPluginId ?? "none"})");
         }
         rng ??= new LevelRandom(seed, area.RandomnessDisabled) { Log = [] };
@@ -228,32 +256,33 @@ public static class LevelGenerator
         ExtraRoomPool pool, LevelRandom rng, List<string> notes, bool delve = false, bool deepwater = false)
     {
         var graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
-        var ids = new List<string>();
-        if (delve && area.Id == "Delve_Main") ids.Add("Delve_Hub");
+        var ids = new List<(string Id, string? Tag)>();
+        if (delve && area.Id == "Delve_Main") ids.Add(("Delve_Hub", null));
         // DeepwaterPlugin's +0x20 (0x141f32870 → 0x14204d8e0): the boat, before the graph's own sub-areas.
-        if (deepwater) ids.Add(DeepwaterGeneration.Hub);
+        if (deepwater) ids.Add((DeepwaterGeneration.Hub, null));
         foreach (var n in graph.Nodes)
             foreach (var d in n.Descriptions)
             {
                 if (d.Length < 8 || !d.StartsWith("subarea=", StringComparison.OrdinalIgnoreCase)) continue;
                 string id = d[8..];
-                if (id == "hideout")
+                if (id.Equals("hideout", StringComparison.OrdinalIgnoreCase))
                 {
                     if (!hideout) break;
-                    ids.Add(area.HideoutClaim ?? throw new InvalidOperationException("Cannot find Hideout claim subarea"));
+                    ids.Add((area.HideoutClaim ?? throw new InvalidOperationException("Cannot find Hideout claim subarea"), "hideout"));
                 }
-                else ids.Add(id);
+                else ids.Add((id, id));
             }
         var result = new List<SubArea>();
-        void Add(string id, IReadOnlyList<TopologyInfo>? topologies, ExtraFeatureRow? row = null)
+        void Add(string id, IReadOnlyList<TopologyInfo>? topologies, ExtraFeatureRow? row = null, string? subAreaTag = null, int subAreaWorldArea = -1)
         {
             var choices = Choices(topologies ?? throw new InvalidOperationException($"Unknown sub world area: {id}"), variant, id);
             var topology = choices[(int)rng.Next((uint)choices.Count)];
             int orientation = LevelRandom.OrientationFromMask(LevelRandom.OrientationMask(topology.Orientations), rng.Next(840u));
             notes.Add($"sub-area {id}: {topology.Graph}, orientation {orientation}");
-            result.Add(new SubArea(topology.Graph, orientation, row?.Name, row?.WorldArea ?? -1));
+            result.Add(new SubArea(topology.Graph, orientation, row?.Name, row?.WorldArea ?? -1, subAreaTag, subAreaWorldArea));
         }
-        foreach (var id in ids) Add(id, area.SubArea?.Invoke(id));
+        foreach (var (id, tag) in ids)
+            Add(id, area.SubArea?.Invoke(id), subAreaTag: tag, subAreaWorldArea: tag is null ? -1 : area.SubAreaWorldAreaRow?.Invoke(id) ?? -1);
         // 0x14204dd90, then: each row in the extra room pool that names a world area (+0x51) adds it the same way
         // (0x14204da40; a row with rooms passes its first room as the topology, which names no Topologies row, so the
         // world area's topologies are drawn from: HarvestEncounter's HarvestLeague, MapWorldsGorge 758818886). Rows
@@ -273,7 +302,7 @@ public static class LevelGenerator
 /// border slots, the fill, <c>0x14202bc90</c> seams), then the outer ground (<c>0x1420243d0</c>).</summary>
 /// <summary>A sub-area's subgraph (graph, orientation); <paramref name="Feature"/> and <paramref name="WorldArea"/> name
 /// the ExtraTerrainFeatures row and WorldAreas row that added it (null, -1 for a "subarea=" node's).</summary>
-sealed record SubArea(string Graph, int Orientation, string? Feature = null, int WorldArea = -1);
+sealed record SubArea(string Graph, int Orientation, string? Feature = null, int WorldArea = -1, string? SubAreaTag = null, int SubAreaWorldArea = -1);
 
 sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> notes, ExtraRoomPool pool)
 {
@@ -534,6 +563,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         {
             FeatureRow = i >= 1 && i <= Secondaries.Count ? Secondaries[i - 1].Feature : null,
             FeatureWorldArea = i >= 1 && i <= Secondaries.Count ? Secondaries[i - 1].WorldArea : -1,
+            SubAreaTag = i >= 1 && i <= Secondaries.Count ? Secondaries[i - 1].SubAreaTag : null,
+            SubAreaWorldArea = i >= 1 && i <= Secondaries.Count ? Secondaries[i - 1].SubAreaWorldArea : -1,
         })];
         return grid;
     }

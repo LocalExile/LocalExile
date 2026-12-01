@@ -14,6 +14,7 @@ public static partial class Game
         player.UtilityFlaskEffects.SetExpiryRate(now, RecipientEffectTime.Rate(16, Get));
         player.EnergyShield.SetRechargeProtection(Get(Stat.KeystoneWickedWard) != 0 ? RecentlySeconds : 0);
         // A periodic charge gain's stat may have come (ChargeSession.Observe): the charges ticker runs while it has work.
+        ChargesOf(player).Observe(Get);
         WakeCharges(player);
         WakeFootsteps(player);
         // What the pools are built of (Adrenaline, Fortification, the aspects and aura reservations, conditional items):
@@ -21,6 +22,7 @@ public static partial class Game
         EnsureConditionalItemPools(player);
         EnsureWardBreakPools(player);
         EnsureOwnAuraPools(player);
+        ReconcileDeathAura(player);
         EnsureFortificationPools(player);
         ConfigureFortificationRecovery(player, player.Pools.Life, Get);
         ConfigureLeech(player, Get, CriticalOnLowLife(player, stats));
@@ -33,9 +35,9 @@ public static partial class Game
             state.Mana.Observe(RageStat(stats, ManaRecoveryRules.RagePer200),
                 Get(Stat.GainXFrenzyChargesAfterSpending200Mana), Get(Stat.LocalDisplayGainPowerChargeOnSpendingMana) > 0 ? 1 : 0);
         // A new immunity removes the ailments it rejects; the stats that read them follow.
-        var ailments = player.ElementalAilments.Snapshot(AreaTime(player));
-        player.ElementalAilments.Reconcile(Get);
-        if (player.ElementalAilments.Snapshot(AreaTime(player)) != ailments)
+        var ailments = player.ElementalAilments.Snapshot(now);
+        player.ElementalAilments.Reconcile(PlayerElementalDefencesAt(player, now, Get));
+        if (player.ElementalAilments.Snapshot(now) != ailments)
             foreach (var step in PlayerStatChangeReaders[(int)PlayerStatChange.ElementalAilments]) MarkPlayerStats(player, step);
         if (player.IncomingAilments.Reconcile(Get))
         {

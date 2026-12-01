@@ -5,6 +5,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- **Stash deposit audio and guild peer sync.** Unopened stash tabs exclude newly deposited items from `0x00c0` and preloaded currency tabs bind `0x00c8` before `0x00bf` so `InventoryView::OnItemAdded` plays `BaseItemTypes.SoundEffect`, and guild stash item/tab updates broadcast to open guild peers ([31](../docs/protocol/31-presentation-audio-and-polish.md) §1).
 - Campaign towns in Acts 2–9 have personal and guild stashes at player-confirmed positions.
 - Delve stash correction: publishes the native 41 × 4 inventory bounds;
   all fossil/resonator slots retain the 5000 limit.
@@ -93,7 +94,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - Stash affinity results (`0x00d5`), personal tab ids (`0x00d6`), and quick-moves (`0x00e2`, `0x002b`, `0x0114`).
-- Async-trade stash (`0x7b` `0x63`, mode 2, `0x01a1` flag 1, `0x02ac`–`0x02b0`, `0x008e`): offline verified.
+- Async-trade stash (`0x7b` `0x63`, mode 2, `0x01a1`, `0x01a2`, `0x02ac`–`0x02b0`, `0x008e`): offline verified.
 - Tab folders: Create New Folder, moving tabs in and out (C→S 0xd1) and Delete Folder (0xd2) are kept with the stash; a
   deleted folder stays hidden so the later tabs keep their places, and S→C 0xd3 encodes guild stash affinity updates
   (18 "C→S"). Checked offline; not yet in the real client.
@@ -107,10 +108,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Crafting cells.** Delve crafting cells accept equipment, support swaps and retain their contents after reload.
   Lioneye's Watch now creates a guild stash beside its personal stash.
   Persistence checks pass; the real client opened the city guild stash and loaded its guild tab.
-- **Blight tab:** oils in their slots, the anoint cell, the oil cells and the 60-cell map row (blighted maps only)
-  take their items and keep them after a relog; Ctrl + click on an oil (`C→S 0xf5`) moves it to the inventory, or one
-  oil to a free oil cell while the anoint cell holds an item, and Ctrl + click on a blighted map fills the map row
-  (live 2026-11-24).
+- **Blight tab:** oils in their slots, the anoint cell, oil cells (incl. Reflective Oil `UseType 2` → cell `78`), and
+  the 60-cell map row (blighted maps only) take items and persist after relog; Ctrl + click (`C→S 0xf5`) routes oils
+  and blighted maps (live 2026-11-24). Anointing from the Blight tab (`C→S 0x026b`) is wired offline (live pending).
   Delve sockets (colour 6) now accept only Fossils and reject skill gems (offline verified; live client check pending).
 
 ## Not working yet

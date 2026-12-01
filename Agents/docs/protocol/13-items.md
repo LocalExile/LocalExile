@@ -16,7 +16,10 @@ the item on the wire the hash of the new Id let it drop and stack (2026-11-20).
 
 Components come from the `.it` files, merged like `.ot` files ([04](04-player-entity.md), `scripts/re/ot_components.py`)
 with two differences: nothing is prepended (no Positioned), and most leaf rows have no `.it` of their own, so their
-chain is the row's `InheritsFrom`. `client { }` blocks (RenderItem) are never read. Generate every row's list with:
+chain is the row's `InheritsFrom`. For `QuestItems.dat` rows with a non-empty `Script` (the nine `AtlasSkillBook*`
+items and `Sentinel/Controller`), the client overrides `InheritsFrom` to `Metadata/Items/QuestItems/AbstractUsableQuestItem`
+(`Base, Quest, Usable, Stack`), adding the 2-byte `Stack` count on the wire (`ItemCatalog.cs`, `ot_components.py`).
+`client { }` blocks (RenderItem) are never read. Generate every row's list with:
 
 ```bash
 python -I scripts/re/ot_components.py --items --json data/item-types.json
@@ -573,7 +576,7 @@ The client still sends 0x71 for a refused target, so the Gateway refuses it befo
 (`Game.RefusedOnWorn`, by the CurrencyItems action), and the Hinekora preview answers with a failure.
 Sockets, Vaal, Fracturing, Hinekora's Lock and Mirror were not checked live and are refused. The official game prints "Failed to apply item: Item is currently equipped." (BackendErrors
 `FailedToApplyCurrency`); the message that carries it is not found, so the Gateway sends that line as chat (0x17).
-A mirrored target (`0x4c8` `ItemErrorItemMirrored`, "Item is mirrored.") and a corrupted one (`0x4b4`
+A mirrored target (`0x4c8` `ItemErrorItemMirrored`, "Item is mirrored.", except a Scroll of Wisdom) and a corrupted one (`0x4b4`
 `ItemErrorTargetCorrupted`, "Target is corrupted.", except a Scroll of Wisdom and Tainted currency) are refused the
 same way, after the worn check (`Game.RefusedByState`); the client's order of the three checks, and the text for a
 Mirror or Hinekora's Lock on a corrupted item, are not checked.
@@ -800,7 +803,7 @@ Scroll Fragments → a Scroll of Wisdom.
 ## 5. Items on the ground
 
 `Metadata/MiscellaneousObjects/WorldItem` (`WorldItemObject`): Positioned, BaseEvents (nothing), Animated (u8 0),
-WorldItem, InteractionAction (u8 0). WorldItem `0x141ea7950`: u32 a (non-zero → one more u32), u8 (+0x50), u32
+WorldItem, InteractionAction (u8 0). WorldItem `0x141ea7950`: u32 a, the allocation owner (the allocated player's Player +0x188, [04](04-player-entity.md) §4.6; 0 = anyone; non-zero → one more u32, the allocation time in ms, `0x141ea7e50`), u8 (+0x50), u32
 ItemVisualIdentity HASH16 override (0 = the item's), then the item data without its length prefix. Created with 0x2bb +
 wake zone 0x1a9 at the player's estimated cell, removed with 0x2bd.
 The WorldItem u8 at +0x50 marks a fresh drop: `0x141ea7e50` dispatches it through the client override
@@ -1130,11 +1133,11 @@ it): the client's crafting check refuses an item with it (`0x141d6c62b`); the to
 
 ### Hinekora's Lock (2026-10-31, server rules verified live)
 
-`CurrencyHinekorasLock`. Applying the Lock through the normal 0x71 currency path to a **rare** item sets its
+`CurrencyHinekorasLock`. Applying the Lock through the normal 0x71 currency path to an item of any rarity (uniques included) sets its
 foreseeing state: the Mods component's u16 flags **bit 8 (`0x0100`)** and a non-zero `Item.ForeseeSeed`. The client
 reads the flag at item `+0x2c0` and shows the purple glow and the Lock tooltip text
 (`ItemPopupHinekorasLockFunctionText`, ClientStrings 6976). A second Lock is refused
-(`ItemErrorAlreadyHasHinekorasLock`, 6984); normal, magic, gem, corrupted, mirrored, unmodifiable and
+(`ItemErrorAlreadyHasHinekorasLock`, 6984); gem, corrupted, mirrored, unmodifiable and
 already-foreseeing items are refused before spending. `Item.Foreseeing`/`ForeseeSeed` are saved with the item.
 
 When a currency is used on a foreseeing item the client sends an **unframed C→S 0x029d** (20 bytes):
@@ -1255,13 +1258,11 @@ frozen, chilled, shocked, ignited, bleeding, poisoned, block, savage hit, life f
 `FlaskEnchantmentInjectorOnGuardSkillExpired` (`Used when you lose a Guard Skill Buff`), has spawn weight 0 in
 3.29.3b and is excluded; the bench has fifteen matching recipes and excludes it too.
 
-Enkindling and Instilling are separate enchantments: each replaces only its own type and preserves the other. Both
-remove Harvest/bench flask enchantments (GenerationType 3, family `FlaskEnchantment`) and other enchant-list mods; a
-legacy Harvest item therefore loses that enchantment while keeping unrelated implicits. CoE's `flaskEnchant` removes
-both types, so its engine does not model the coexistence the client shows; the local replacement scope follows the
-game data, wiki, PoB and the native client. The pools, weights and target class come from CoE beta and the extracted
-tables. See [the Enkindling comparison](../re/enkindling-coe.md) and
-[the Instilling comparison](../re/instilling-coe.md).
+Either orb replaces all existing entries in the enchant section before adding one new enchantment. This follows
+the replacement instruction on both `CurrencyItems` rows (1164 and 1165). Legacy Harvest/bench flask enchantments
+are replaced as well. Unrelated implicits stay. The 3.29.3b client check recorded in the
+[Enkindling comparison](../re/enkindling-coe.md) and [Instilling comparison](../re/instilling-coe.md) describes the
+previous LocalExile implementation, in which both lines could appear on the same flask.
 
 ### Orb of Fusing (2026-10-21, verified live)
 

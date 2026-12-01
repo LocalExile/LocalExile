@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Modding;
@@ -7,7 +8,7 @@ using static Program;
 
 namespace GameServer.Modules.CraftingBench;
 
-/// <summary>The crafting bench in the hideout.</summary>
+/// <summary>The crafting bench in the hideout and clickable world recipe unlock plaques.</summary>
 public sealed class BenchModule : IModule
 {
     /// <inheritdoc/>
@@ -23,17 +24,26 @@ public sealed class BenchModule : IModule
         });
         GameEvents.PlayerEntered.Add(module.Manifest.Id, player =>
         {
-            return BenchFeature.UnlockAreaRecipes(player);
+            return BenchFeature.SpawnAreaRecipePlaques(player);
+        });
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) =>
+        {
+            BenchFeature.ClearPlaques(player);
+            return Task.CompletedTask;
         });
         GameEvents.ObjectUse.Add(module.Manifest.Id, async (player, use, at) =>
         {
-            if (player.CraftingBenchObject == 0 || use.TargetId != player.CraftingBenchObject) return false;
-            await BenchFeature.OpenCraftingBench(player, use.TargetId, at);
-            return true;
+            if (player.CraftingBenchObject != 0 && use.TargetId == player.CraftingBenchObject)
+            {
+                await BenchFeature.OpenCraftingBench(player, use.TargetId, at);
+                return true;
+            }
+            return await BenchFeature.UseRecipePlaque(player, use, at);
         });
         GameEvents.Packet(InstanceBench.MoveId).Add(module.Manifest.Id, async (player, bytes) =>
         {
-            await BenchFeature.MoveToBench(player, InstanceBench.ReadMove(bytes));
+            bool fromExpanded = bytes.Length > 6 && (bytes[6] & 0x40) != 0;
+            await BenchFeature.MoveToBench(player, InstanceBench.ReadMove(bytes), fromExpanded);
             return true;
         });
         GameEvents.Packet(InstanceBench.CraftId).Add(module.Manifest.Id, async (player, bytes) =>
@@ -106,6 +116,12 @@ static class BenchFeature
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (player.Closed || !PlayerActionCurrent(player, action)
             || !PlayerWalk.InWalkUpRange(stop, player.CraftingBenchAt, player.StationaryInteractionSize(player.CraftingBenchObject))) return;
+        if (player.TalkingTo != 0)
+        {
+            player.TalkingTo = 0;
+            player.InNpcTalk = false;
+            await Send(player, InstanceNpcs.Talk(0), "0x0084 close NPC dialogue before opening crafting bench");
+        }
         player.StashOpen = false;
         player.GuildStashOpen = false;
         player.TradeStashOpen = false;
@@ -129,11 +145,12 @@ static class BenchFeature
         return true;
     }
 
-    internal static async Task MoveToBench(Player player, (uint ItemId, bool IntoBench) request)
+    internal static async Task MoveToBench(Player player, (uint ItemId, bool IntoBench) request, bool fromExpanded = false)
     {
         if (!LeagueFor(player).Rules.CraftingBench || !player.BenchOpen) return;
         var items = ItemsOf(player);
-        if (ItemMoves.MoveToBench(items, request.ItemId, request.IntoBench, ShapeOf) is not { } move)
+        if (ItemMoves.MoveToBench(items, request.ItemId, request.IntoBench, ShapeOf,
+                fromExpanded, global::Game.ExpandedInventoryGranted(player)) is not { } move)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e9 Ctrl + click item {request.ItemId} {(request.IntoBench ? "onto" : "off")} the crafting bench: refused (not there, slot taken or no room)");
             return;
@@ -147,6 +164,14 @@ static class BenchFeature
     internal static async Task CraftBench(Player player, (int Recipe, bool Bound) request)
     {
         if (!LeagueFor(player).Rules.CraftingBench || !player.BenchOpen || player.CraftingBenchObject == 0) return;
+        if (Bench.Find(request.Recipe) is { Unlocks.Count: > 0 } chosen
+            && !chosen.Unlocks.All(id => player.Character.LeagueQuestFlags.Contains(id)))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x015d bench recipe {request.Recipe} ({chosen.Name}) refused: recipe not unlocked");
+            await RefreshBenchBalance(player);
+            await Send(player, InstanceChat.ChatLine("You have not unlocked this crafting recipe."), "bench craft locked");
+            return;
+        }
         var items = ItemsOf(player);
         var stash = PersonalStashOf(player);
         var result = ItemMoves.CraftAtBench(items, stash, Bench, request.Recipe, AreaRng(player));
@@ -177,9 +202,211 @@ static class BenchFeature
         }
     }
 
-    /// <summary>Records and broadcasts matching RecipeUnlockDisplay league quest flags when entering a recipe's
-    /// unlock area. Setting a RecipeUnlockDisplay.RecipeId bit from 0→1 triggers the client's native recipe unlock
-    /// notification (0x140d6d030 → 0x1402a7210).</summary>
+    sealed class SpawnedPlaque
+    {
+        public required uint Id;
+        public required int RecipeId;
+        public required string ObjectType;
+        public required string Description;
+        public required int X;
+        public required int Y;
+        public required int Reach;
+        public required int TransitionableIndex;
+        public bool Unlocked;
+    }
+
+    static readonly ConditionalWeakTable<Player, Dictionary<uint, SpawnedPlaque>> PlayerPlaques = new();
+
+    internal static void ClearPlaques(Player player) => PlayerPlaques.Remove(player);
+
+    const string CraftingUnlockPrefix = "Metadata/Terrain/Missions/CraftingUnlocks/";
+    const string CraftRecipeUnlockMarker = "Metadata/MiscellaneousObjects/CraftRecipeUnlockMarker";
+
+    internal static (int X, int Y, float Rotation) ResolvePlaquePlacement(
+        AreaLayout layout, bool[]? reachable, bool isTown, int index, string objectType, int reach,
+        IReadOnlyList<GameServer.Data.Terrain.Generation.PlacedTileObject> authored, HashSet<int> usedAuthored)
+    {
+        bool CanReachMarker(GameServer.Data.Terrain.Generation.PlacedTileObject m)
+        {
+            if (m.X < 0 || m.Y < 0 || m.X >= layout.GridW || m.Y >= layout.GridH) return false;
+            if (layout.Level?.FeatureAreas is { Count: > 0 } features)
+                foreach (var (x0, y0, x1, y1) in features)
+                    if (m.X >= x0 && m.Y >= y0 && m.X < x1 && m.Y < y1) return false;
+            if (layout.Walkable is not { } walk) return true;
+            var approach = walk(m.X, m.Y) ? (m.X, m.Y) : layout.Near((m.X, m.Y));
+            return PlayerWalk.InWalkUpRange(approach, (m.X, m.Y), reach);
+        }
+
+        int FindUnused(Func<GameServer.Data.Terrain.Generation.PlacedTileObject, bool> predicate)
+        {
+            for (int j = 0; j < authored.Count; j++)
+                if (!usedAuthored.Contains(j) && predicate(authored[j]) && CanReachMarker(authored[j]))
+                    return j;
+            return -1;
+        }
+
+        int authoredIdx = FindUnused(m => string.Equals(m.Type, objectType, StringComparison.OrdinalIgnoreCase));
+        if (authoredIdx < 0)
+            authoredIdx = FindUnused(m => m.Type.StartsWith(CraftingUnlockPrefix, StringComparison.OrdinalIgnoreCase));
+        if (authoredIdx < 0)
+            authoredIdx = FindUnused(m => string.Equals(m.Type, CraftRecipeUnlockMarker, StringComparison.OrdinalIgnoreCase));
+
+        if (authoredIdx >= 0)
+        {
+            usedAuthored.Add(authoredIdx);
+            var placed = authored[authoredIdx];
+            return (placed.X, placed.Y, placed.Rotation);
+        }
+        var fallback = PickPlaqueCell(layout, reachable, isTown, index);
+        return (fallback.X, fallback.Y, 0f);
+    }
+
+    /// <summary>Spawns this area's clickable <c>RecipeUnlockObjects</c> plaque(s) for <paramref name="player"/> (view-scoped
+    /// so each player sees their own unlocked vs glowing state). Clicking a locked plaque transitions it to state 2 and
+    /// grants the recipe's <c>RecipeId</c> LQF plus <c>S→C 0x01d6</c> toast.</summary>
+    internal static async Task SpawnAreaRecipePlaques(Player player)
+    {
+        if (!LeagueFor(player).Rules.CraftingBench || player.Closed || player.LeavingArea) return;
+        var objects = Bench.UnlockObjectsForArea(player.Layout.Id);
+        if (objects.Count == 0) return;
+
+        var layout = player.Layout;
+        var map = PlayerPlaques.GetOrCreateValue(player);
+        map.Clear();
+
+        var authored = (layout.Level?.RoomObjects ?? [])
+            .Where(o => o.Type.StartsWith(CraftingUnlockPrefix, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(o.Type, CraftRecipeUnlockMarker, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var usedAuthored = new HashSet<int>();
+        bool[]? reachable = layout.Walkable is { } walk
+            ? AreaPopulation.Reachable(layout.GridW, layout.GridH, walk, (layout.SpawnX, layout.SpawnY))
+            : null;
+        bool isTown = WaypointCatalog.Areas.Find(layout.Hash) is { IsTown: true };
+
+        var prevView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            for (int i = 0; i < objects.Count; i++)
+            {
+                var entry = objects[i];
+                if (QuestObjectTypes.Find(entry.ObjectType) is not { } info
+                    || !QuestObject.CanSerialize(info.Components))
+                    continue;
+                int trIndex = QuestObject.TransitionableIndex(info.Components);
+                bool unlocked = player.Character.LeagueQuestFlags.Contains(entry.RecipeId);
+                int reach = Math.Max(3, info.Size);
+                var (x, y, rotation) = ResolvePlaquePlacement(layout, reachable, isTown, i, entry.ObjectType, reach, authored, usedAuthored);
+
+                uint id = player.TakeObjectId();
+                var qobj = new QuestObject(x, y, info.Components, rotation,
+                    Height: layout.GroundHeight(x, y),
+                    TransitionState: unlocked ? (byte)2 : (byte)1)
+                {
+                    HideMinimapIcon = unlocked,
+                };
+                await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
+                    InstanceEntities.ObjectTypeHash(entry.ObjectType), qobj.Blob()),
+                    $"0x02bb crafting recipe plaque 0x{id:x} ({entry.ObjectType}, recipe {entry.RecipeId}, unlocked={unlocked}) at ({x}, {y})",
+                    wake: true, awaitBirth: false);
+                if (info.Blocking)
+                    player.SetObjectBlocker(id, x, y, info.Size, info.ActorOrChest);
+                map[id] = new SpawnedPlaque
+                {
+                    Id = id,
+                    RecipeId = entry.RecipeId,
+                    ObjectType = entry.ObjectType,
+                    Description = entry.Description,
+                    X = x,
+                    Y = y,
+                    Reach = reach,
+                    TransitionableIndex = trIndex,
+                    Unlocked = unlocked,
+                };
+            }
+        }
+        finally
+        {
+            Program.ViewOf.Value = prevView;
+        }
+    }
+
+    static (int X, int Y) PickPlaqueCell(AreaLayout layout, bool[]? reachable, bool isTown, int index)
+    {
+        bool IsReachable(int x, int y) =>
+            x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH
+            && layout.Walkable?.Invoke(x, y) != false
+            && (reachable is null || reachable[y * layout.GridW + x]);
+
+        // In combat areas, prefer a spot near the farthest exit transition (boss/end of zone); in towns, near spawn/waypoint.
+        (int X, int Y) anchor = (layout.SpawnX, layout.SpawnY);
+        if (!isTown && layout.AreaTransitions.Length > 0)
+        {
+            var farthest = layout.AreaTransitions
+                .Select(t => (t.Transition.GridX, t.Transition.GridY))
+                .OrderByDescending(p => double.Hypot(p.GridX - layout.SpawnX, p.GridY - layout.SpawnY))
+                .First();
+            if (double.Hypot(farthest.GridX - layout.SpawnX, farthest.GridY - layout.SpawnY) >= 20)
+                anchor = farthest;
+        }
+
+        double baseAngle = index * 1.25;
+        for (int radius = 8; radius <= 36; radius += 4)
+            for (int step = 0; step < 12; step++)
+            {
+                double a = baseAngle + step * (Math.Tau / 12);
+                int cx = (int)Math.Round(anchor.X + Math.Cos(a) * radius);
+                int cy = (int)Math.Round(anchor.Y + Math.Sin(a) * radius);
+                if (IsReachable(cx, cy)) return (cx, cy);
+            }
+
+        var near = layout.Near((layout.SpawnX + 6 + index * 4, layout.SpawnY + 6));
+        return IsReachable(near.X, near.Y) ? near : (layout.SpawnX, layout.SpawnY);
+    }
+
+    internal static async Task<bool> UseRecipePlaque(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        if (!PlayerPlaques.TryGetValue(player, out var map) || !map.TryGetValue(use.TargetId, out var plaque))
+            return false;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
+        if (plaque.Unlocked) return true;
+
+        if (!TryBeginObjectWalk(player, requestedAt, plaque.X, plaque.Y, plaque.Reach, out var walk))
+            return true;
+        var (action, now, here, stop, arrive) = walk;
+        if (!use.Started)
+            await SendWorldRecord(player, player.Id, InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, plaque.X, plaque.Y,
+                use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
+                $"0x01ab player reads recipe plaque 0x{plaque.Id:x} (recipe {plaque.RecipeId})",
+                still: () => PlayerActionCurrent(player, action));
+        if (arrive > now) await AreaDelay(player, arrive - now);
+        try
+        {
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !PlayerActionCurrent(player, action)
+                || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (plaque.X, plaque.Y), plaque.Reach))
+                return true;
+            if (plaque.Unlocked) return true;
+            plaque.Unlocked = true;
+            if (plaque.TransitionableIndex >= 0)
+                await Send(player, InstanceEntities.TransitionableUpdate(plaque.Id, (byte)plaque.TransitionableIndex, 2),
+                    $"0x02bc crafting recipe plaque 0x{plaque.Id:x} -> state 2");
+            await UnlockRecipes(player, [plaque.RecipeId]);
+            if (plaque.Description.Length > 0)
+                await Send(player, InstanceChat.ChatLine($"Unlocked crafting recipe: {plaque.Description}."),
+                    $"0x0017 unlocked crafting recipe {plaque.RecipeId}");
+        }
+        finally
+        {
+            await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+                still: () => PlayerActionCurrent(player, action));
+        }
+        return true;
+    }
+
+    /// <summary>Records and broadcasts matching RecipeUnlockDisplay league quest flags for explicit unlocks (e.g. clicking
+    /// a <c>RecipeUnlockObjects</c> plaque). Setting a <c>RecipeId</c> bit from 0→1 triggers the client's native recipe
+    /// unlock notification (<c>0x140d6d030 → 0x1402a7210</c>).</summary>
     internal static Task<IReadOnlyList<int>> UnlockAreaRecipes(Player player)
     {
         if (!LeagueFor(player).Rules.CraftingBench || HardcoreProgressBlocked(player))

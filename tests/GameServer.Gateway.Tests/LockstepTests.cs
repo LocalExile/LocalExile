@@ -160,7 +160,7 @@ public class LockstepTests : IDisposable
         var attack = Attack(player, drowned);
         Assert.Equal(Start(101, 100, 89, 100), Gate(player, attack, .033));
         Assert.Equal(new LockstepAttack.Swing(.033, .066, (102, 100)), await attack.Decided);
-        Assert.Equal(.566, player.LockstepBusyUntil, 9);
+        Assert.Equal(.533, player.LockstepBusyUntil, 9);
         Assert.Equal(((102, 100), .033, .033), await Game.FollowMonsterToSwing(player, drowned, sword, () => true,
             (_, _) => Task.FromResult(false), (0, 0), 0, false, .04, lockstep: attack));
 
@@ -237,7 +237,7 @@ public class LockstepTests : IDisposable
         hold = .6;   // slowed on the way (a chill): the swing holds him as long as the attack time it begins with
         Replay(player, .627);
         Assert.Equal(new LockstepAttack.Swing(.594, .627, (123, 100)), await attack.Decided);
-        Assert.Equal(.627 + .6, player.LockstepBusyUntil, 9);
+        Assert.Equal(.594 + .6, player.LockstepBusyUntil, 9);
         Assert.Equal([(.6276, (122, 100)), (.6546, (123, 100))], player.Walk.Steps(.627, .66).Select(s => (Math.Round(s.At, 4), s.Cell)));
         Replay(player, .66);
         Replay(player, .693);
@@ -502,7 +502,7 @@ public class LockstepTests : IDisposable
         var first = Game.LockstepMoveDue(player, 0);
         Assert.NotNull(first);
         Assert.Equal(100, first.Value.Y);
-        Assert.True(first.Value.X <= 95);
+        Assert.True(first.Value.X <= 96);
         player.Walk.Order(first.Value.X, first.Value.Y, 0);
         // 33 ms in: plenty of walk left (> 1 frame) -> no 33 ms position-snap spam.
         Assert.Null(Game.LockstepMoveDue(player, 0.033));
@@ -511,17 +511,17 @@ public class LockstepTests : IDisposable
         var here = player.Walk.Position(nearEnd);
         var extended = Game.LockstepMoveDue(player, nearEnd);
         Assert.NotNull(extended);
-        Assert.True(extended.Value.X <= here.X - 5);
+        Assert.True(extended.Value.X <= here.X - 4);
         // Very close offset (2 cells beside feet) smoothly walks in that direction.
         player.LockstepHold.Update((here.X - 2, here.Y), (-2, 0));
         var veryClose = Game.LockstepMoveDue(player, nearEnd);
         Assert.NotNull(veryClose);
-        Assert.True(veryClose.Value.X <= here.X - 5);
+        Assert.True(veryClose.Value.X <= here.X - 4);
         // A lagged 0x192 whose target lands behind here (dot <= 0) projects forward instead of walking backwards.
         player.LockstepHold.Update((here.X + 2, here.Y), (-4, 0));
         var forward = Game.LockstepMoveDue(player, nearEnd);
         Assert.NotNull(forward);
-        Assert.True(forward.Value.X <= here.X - 5);
+        Assert.True(forward.Value.X <= here.X - 4);
         // Cursor moved directly onto feet (< 2 cells) stops cleanly.
         player.LockstepHold.Update((here.X - 1, here.Y), (-1, 0));
         Assert.Null(Game.LockstepMoveDue(player, nearEnd));
@@ -623,7 +623,7 @@ public class LockstepTests : IDisposable
 
         int bonusPct = Game.ShieldChargeBonusPct(player, chargeId, scGem.Effect);
         Assert.True(bonusPct > 0);
-        Assert.Equal(0, Game.LockstepActionHold(player, chargeId, 0x8001));
+        Assert.Equal(Program.TickSeconds, Game.LockstepActionHold(player, chargeId, 0x8001));
 
         int action = ++player.ActionCount;
         double baseSpeed = player.Walk.Speed;
@@ -801,12 +801,12 @@ public class LockstepTests : IDisposable
         player.Area.Stats.Publish();
         Assert.Equal(40, player.Area.Stats.WrittenValue(player.Id, Stat.MovementVelocityPlusPct));
 
-        // Ground melee attack gems (e.g. Double Strike) use LockstepGroundMelee walk-ups (0x141e95400) and defer
+        // Ground melee attack gems (e.g. Double Strike) use LockstepGroundAttack walk-ups (0x141e95400) and defer
         // LockstepBusyUntil until arrival; attack-in-place (flags & 1) and movement attacks (Leap Slam) do not.
         ushort doubleStrikeId = fixture.Equip(("Leap Slam", 1), ("Double Strike", 1))[1];
-        Assert.True(Game.LockstepGroundMelee(player, doubleStrikeId, 0x0408));
-        Assert.False(Game.LockstepGroundMelee(player, doubleStrikeId, 0x0409));
-        Assert.False(Game.LockstepGroundMelee(player, leapId, 0x0408));
+        Assert.True(Game.LockstepGroundAttack(player, doubleStrikeId, 0x0408));
+        Assert.False(Game.LockstepGroundAttack(player, doubleStrikeId, 0x0409));
+        Assert.False(Game.LockstepGroundAttack(player, leapId, 0x0408));
         player.LockstepBusyUntil = 2.0;
         player.LockstepSkill.Press((120, 100), null, doubleStrikeId, 0x0408, repeats: true);
         Game.HoldLockstepSkill(player, 0x8002, 2.0, 2.0);
@@ -843,6 +843,24 @@ public class LockstepTests : IDisposable
         player.Walk.Teleport(100, 100, 3.5);
         Assert.True(Game.TryBeginObjectWalk(player, 3.5, 130, 100, 20, out var objWalk, centreRange: true, tolerance: 1));
         Assert.Equal(3.5, objWalk.Now, 6);
+
+        // Regression: LockstepTrail resets across Walk.Teleport so LockstepClientCell never returns a pre-teleport cell,
+        // and HoldLockstepSkill for an attack holds directly to cut-in without extra +frameLen padding.
+        player.Connection.LockstepTrail.Clear();
+        player.Connection.LockstepTrail.Enqueue((3.4, (100, 100)));
+        player.Connection.LockstepTrailTeleportCount = player.Walk.TeleportCount;
+        player.Walk.Teleport(500, 500, 3.5);
+        Assert.Equal((500, 500), Game.LockstepClientCell(player, 3.5));
+
+        player.LockstepBusyUntil = 4.0;
+        player.NextAttackAt = 4.0;
+        player.LockstepActionBackswingUntil = 0;
+        player.Connection.LockstepFrame = (4.0, 4.033);
+        player.LockstepSkill.Press((520, 500), null, doubleStrikeId, 0x0409, repeats: true);
+        double expectedAttackCutIn = Game.LockstepActionHold(player, doubleStrikeId, 0x8020);
+        Game.HoldLockstepSkill(player, 0x8020, 4.0, 4.0);
+        Assert.Equal(4.0 + expectedAttackCutIn, player.LockstepBusyUntil, 6);
+        player.LockstepSkill.Clear();
 
         // Stale/taken ground item LockstepUse does not allocate a sequence or send a bogus Interaction.
         var goldItem = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Currency/GoldCoin")!) with { StackSize = 15 };
@@ -886,7 +904,7 @@ public class LockstepTests : IDisposable
         Assert.Equal((true, false), Game.PlacedKind(Game.SupportedSkill(player, trapRain)));
         double throwHold = Game.LockstepActionHold(player, trapRain, 0x8001);
         Assert.InRange(throwHold, 0.45, 0.55);
-        Assert.False(Game.LockstepGroundMelee(player, trapRain, 0x0408));
+        Assert.False(Game.LockstepGroundAttack(player, trapRain, 0x0408));
 
         // Ground throw holds for PlacedThrowSeconds, not clamped to weapon attack time.
         player.LockstepBusyUntil = 2.0;

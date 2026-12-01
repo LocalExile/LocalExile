@@ -286,6 +286,20 @@ A row's `Script` / `Script2` (NPCTalk columns) can do more than set flags. The G
 
 Not implemented: `UnlockPantheonPowerFromItem`, `RemoveQuestItem`, `DispatchRulesetEvent`, `EnableScion`.
 
+`Script2` is the client's (3.29.3d): the dialogue window compiles and runs it with `triggerer` = the local player and
+`this` = the NPC (variable hashes `0x740a1e11`, `0x806efcfb`). A row without NPCTextAudio runs it on the click, right
+after C→S 0x82 (`0x140723fa0`); a row with audio runs it when its talk is left (`0x140722010`: Continue, close, or the
+next row replacing it, also from `0x140720d10` when a new row starts). So `PlayTextAudio`, `PlayInterlude`,
+`SetGlobalAudioParam`, `MakeBeam`, `FadeToBlack` in Script2 need nothing from the server beyond the row playing
+normally (0x84 with its index, then the usual end). `Script` holds the server's half (`FinishNPCChat`,
+`DispatchRulesetEvent`, `DirtyStateMachine` = send the StateMachine again, `CallOnClient`).
+
+`CallOnClient(<function>[, args])` runs an entry of the object's `client { Functions { … } }`: S→C 0x285
+(`InstanceEntities.CallFunction`, reader `0x141fe69f0`, handler `0x141e1cbc0`). The function is named by
+`FunctionHash` (FNV-1, basis 0, folded to 16 bits); its arguments arrive as `arg1`…`arg8` (Murmur2 of the UTF-16 names
+in the table at `0x142fc9318`), e.g. Valerie's `FirstWildCallout` compares `arg1` with `GetLocalPlayer()`. The
+Mercenaries' 0x285 marks are such calls (`0x61ad` = `merc_enemyinspect_dialogue`, `0x2d50` = `merc_leaving_dialogue`).
+
 ## 5. Shops
 
 - **S→C 0x8c** (read `0x1421a88d0`): u32 BE NPC, u16 BE window kind (0 = buy), u8, u16 n + n × u32 BE inventory ids (one tab

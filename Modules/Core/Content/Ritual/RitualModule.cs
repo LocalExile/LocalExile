@@ -27,6 +27,7 @@ public sealed class RitualModule : IModule
             RitualFavours.Clear();
             RitualOmens.Clear();
         }));
+        module.Lifetime.Own(RegisterDeliriumPauseSource(_encounter.IsActivePause));
 
         // Encounter lifecycle & area integration (campaign + maps).
         GameEvents.AreaPopulated.Add(id, async area =>
@@ -36,6 +37,7 @@ public sealed class RitualModule : IModule
         });
         GameEvents.EnterMessages.Add(id, _encounter.EnterMessages);
         GameEvents.PlayerEntered.Add(id, _encounter.Entered);
+        GameEvents.PlayerLeaving.Add(id, (player, _) => { _encounter.Leaving(player); return Task.CompletedTask; });
         GameEvents.AreaQuestFlags.Add(id, _encounter.QuestFlags);
         GameEvents.AreaTick.Add(id, start => !InTown(start) && HideoutCatalog.ByArea(start.Layout.Hash) is null
             ? async (player, seconds) =>

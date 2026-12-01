@@ -65,6 +65,7 @@ public static partial class Game
         {
             double prior = player.Lifetap.Until;
             Lifetap.Spend(player, own, life, lifePaidAt ?? now);
+            TransfusionOnLifePaidLocked(player, own, life, now);
             if (prior != player.Lifetap.Until && player.RighteousFire is { ConditionalSupportMore.Lifetap: not 0 } rf)
                 RecordRighteousFireSupportChangeLocked(player, rf, now);
         }
@@ -144,7 +145,9 @@ public static partial class Game
     {
         stats = WithSelfBuffs(player, WithTriggeredGuard(player, stats));
         stats = WithVaalArcticArmour(player, stats);
+        AddVaalRighteousFireStats(player, stats);
         AddMomentumStats(player, stats);
+        AddTraumaStats(player, stats);
         double now = AreaTime(player);
         bool timed = player.SupportGems.ArcaneSurgeActiveAt(now);
         bool fromFlask = stats.GetValueOrDefault(Stat.ArcaneSurgeDuringManaFlaskEffect) != 0 && player.FlaskEffects.AnyMana;
@@ -156,12 +159,21 @@ public static partial class Game
             if (value != 0 && name is var key)
                 stats[key] = (int)Math.Clamp(stats.GetValueOrDefault(key) + value, int.MinValue, int.MaxValue);
         }
-        long effect = Math.Max(0, 100L + Get(Stat.ArcaneSurgeEffectPlusPct));
+        long flaskEffect = 0;
+        int flaskShare = Get(Stat.AdditiveFlaskEffectModifiersApplyToArcaneSurgeAtPctValue);
+        if (flaskShare != 0)
+        {
+            long increase = FlaskEffectScaling.GlobalIncrease(Get, player.Pools.Level) + Get(Stat.FlaskEffectOnSelfPlusPct);
+            flaskEffect = (long)Math.Clamp((decimal)increase * flaskShare / 100, int.MinValue, int.MaxValue);
+        }
+        long effect = Math.Clamp(100L + Get(Stat.ArcaneSurgeEffectPlusPct) + flaskEffect, 0, int.MaxValue);
         long Buff(int value) => value * effect / 100;
         Add(Stat.HasArcaneSurge, 1);
         int castSpeed = Math.Max(timed ? player.SupportGems.ArcaneSurgeCastSpeedPct : 0, fromFlask ? ArcaneSurgeCastSpeed : 0);
         int manaRegen = Math.Max(timed ? player.SupportGems.ArcaneSurgeManaRegenPct : 0, fromFlask ? ArcaneSurgeManaRegen : 0);
         Add(Stat.ArcaneSurgeCastSpeedPlusPct, Buff(castSpeed));
+        if (Get(Stat.CastSpeedIncreaseFromArcaneSurgeAlsoAppliesToMoveSpeed) > 0)
+            Add(Stat.BaseMovementVelocityPlusPct, Buff(castSpeed));
         Add(Stat.ManaRegenerationRatePlusPct, Buff(manaRegen));
         Add(ArcaneSurgeSpellMore, Buff(Get(Stat.ArcaneSurgeOnYouSpellDamagePlusPctFinalFromHierophant)));
         Add(SkillArea.BaseIncreased, Get(Stat.AreaOfEffectPlusPctWhileYouHaveArcaneSurge));
@@ -310,6 +322,11 @@ public static partial class Game
         stats = player.SupportGems.PendingStats;
         player.SupportGems.PendingStats = false;
         foreach (var packet in packets) await Send(player, packet, null);
-        if (stats) await SendCharacterStats(player, PlayerStatChange.Sources);
+        if (stats)
+        {
+            if (PlayerStatValues(player).GetValueOrDefault(Stat.CastSpeedIncreaseFromArcaneSurgeAlsoAppliesToMoveSpeed) > 0)
+                RecomputePoolsAndSpeed(player);
+            await SendCharacterStats(player, PlayerStatChange.Sources);
+        }
     }
 }

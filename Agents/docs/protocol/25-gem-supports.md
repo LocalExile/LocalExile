@@ -168,9 +168,10 @@ hit and attack rate. Invoking those calculators with a fixed 100-damage hit at t
 100 average damage and 200 DPS with zero, two or three repeats and their 22/44/66% bonuses. The server's
 panel preserves that per-hit convention for both hands.
 
-Melee Splash hits the enemies around each struck one for the
-support's less damage; its radius is the 14-unit base (poewiki) grown by the area modifier and
-`melee_splash_area_of_effect_+%_final` (`MeleeSplash`).
+Melee Splash hits the enemies around each struck one of a Melee Strike skill (from `melee_splash` such as Tribal Fury,
+a support gem, an item/enchant, or a tincture), applying any splash damage multiplier (`support_melee_splash_damage_+%_final_for_splash`,
+none for Tribal Fury); its radius is the 14-unit base (poewiki) grown by increased area (including
+`melee_splash_area_of_effect_+%`) and more area multipliers (including `melee_splash_area_of_effect_+%_final`) (`MeleeSplash`).
 
 Spell Cascade repeats a supported area spell in a line: one extra area per side along the caster-to-target
 direction (`support_spell_cascade_number_of_cascades_per_side`, 1) and, with `support_spell_cascade_sideways`
@@ -279,25 +280,20 @@ Microtransaction variants and independent Occupying Force archers remain unverif
 
 ## Remaining execution gaps
 
-A native compatibility match and a displayed support letter do not prove that its special mechanic is implemented.
-Spell Echo's repeats are modelled ([11](11-skills.md) "Spell repeats"), except Ice Nova's and the final-repeat stats.
-Other trigger payloads, totems, mines, minion behaviour, attack repeats, projectile branching, leech and conditional effects
-still require their own execution paths.
+A native compatibility match and a displayed support letter do not prove that every specialised support mechanic is
+implemented.
 Second Wind uses the supported skill's cooldown/recovery inputs: non-instant skills gain its extra stored use,
 instant skills retain their original count, and spent uses recover in sequence on game time. Active recovery-rate
 changes preserve progress; removing the support changes capacity without refunding spent uses. Native Actor cooldown
-updates replace the complete spent-use queue. Duplicate same-effect gems and the special cooldown exclusions in
-`SingleUseCooldown` retain their existing limitations. Momentum's stacks need a skill-use and movement signal;
-Barrage's attack-time penalty uses the resolved projectile count, including additional arrows, before final-speed rounding.
-In the 3.29.3c release, `0x142706610` reads the count (`0x2d5`, or bow alias `0x2d6`) and
+updates replace the complete spent-use queue; duplicate same-effect cooldown gems remain limited.
+Barrage's attack-time penalty uses the resolved projectile count, including additional arrows, before final-speed
+rounding: in 3.29.3c, `0x142706610` reads the count (`0x2d5`, or bow alias `0x2d6`) and
 `support_barrage_attack_time_+%_per_projectile_fired` (`0x2a28`), multiplying final speed by
 `100 / (100 + count * penalty)` at `0x142708769..0x1427087fd` before rounding to an integer percent.
-This does not establish individual release times: Barrage still needs its sequential release, cancellation and hit admission.
-Unleash's seals, minion damage on summoned minions and the curses that Blasphemy and Hextouch would apply still need
-their own mechanics or client-side geometry. The blessing supports need a temporary aura lifecycle; Overexertion
-needs warcry exertion.
+Generic trigger supports outside CWDT, CoC, CwC, Cast on Melee Kill, Cast when Stunned, Manaforged Arrows, Hextouch
+and Mark on Hit remain open, as do unmodelled specialised supports.
 Persistent damage effects, including Righteous Fire, do not yet refresh every derived parameter on link changes.
-Only the unconditional damage keys listed by GemSupportDamage and the five target conditions above receive
+Only the unconditional damage keys listed by `GemSupportDamage` and the conditional support hooks receive
 multiplicative processing.
 Lifetap's spent-Life counter and buff are server state: the hidden `lifetap_life_spent` buff is not sent, minions do
 not gain the buff, and its more damage does not reach damage over time.

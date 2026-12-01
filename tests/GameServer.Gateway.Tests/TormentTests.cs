@@ -34,6 +34,12 @@ public sealed class TormentTests
         MapTorment.Opening(opening);
         Assert.Contains("Torment", opening.HandledContent);
         Assert.Empty(opening.UnhandledContent);
+        opening.Opening = opening.Opening! with
+        {
+            Mods = mods.WithFragmentStats(new Dictionary<uint, int> { [Stat.MapTormentScarabMoreLikelyPct] = 100 }),
+        };
+        MapTorment.Opening(opening);
+        Assert.Empty(opening.UnhandledContent); // ItemDrops consumes ScarabTypes.MoreLikely for this type.
 
         var instance = new InstanceState();
         var stats = instance.AreaStats(() => Game.ComposeMapAreaStats(mods, 3, new Dictionary<uint, int>(), new HashSet<string>(), -1));
@@ -175,6 +181,7 @@ public sealed class TormentTests
         Program.SetGameLogic(new GameServer.Modules.Game.GameLogic(lifetime));
         using var life = MonsterModEffects.HandOverMore([MapTorment.LifeStat], [], [MapTorment.TaperStat]);
         await using var owner = await ScarabEncounterTests.Wire.Open(instance, layout, seed);
+        owner.Player.Clock.Start();
         instance.World.Runner = owner.Player;
         try
         {
@@ -190,17 +197,22 @@ public sealed class TormentTests
                 .First(v => v is { Supported: true })!;
             var bossVariety = packs.Bosses.Select(row => Game.Monsters.Find(row.ToString())).First(v => v is { Supported: true })!;
             var far = layout.Near((spirit.X > layout.GridW / 2 ? spirit.X - 150 : spirit.X + 150, spirit.Y));
-            uint minion = await Game.SpawnMonster(owner.Player, member, 70, MonsterRarity.Normal,
-                far.X + 3, far.Y, unrisen: false);
             uint rare = await Game.SpawnMonster(owner.Player, member, 70, MonsterRarity.Rare,
                 far.X, far.Y, unrisen: false);
+            uint minion = await Game.SpawnMonster(owner.Player, member, 70, MonsterRarity.Normal,
+                far.X + 3, far.Y, unrisen: false, owned: (_, monster) => monster.SummonerId = rare);
+            uint neighbour = await Game.SpawnMonster(owner.Player, member, 70, MonsterRarity.Normal,
+                far.X + 4, far.Y, unrisen: false);
             uint boss = await Game.SpawnMonster(owner.Player, bossVariety, 70, MonsterRarity.Unique,
                 far.X, far.Y + 20, unrisen: false);
             owner.Player.Walk.Teleport(spirit.X, spirit.Y, 0);
+            // An active spirit walks: a monster's order waits for a client that is not paused.
+            owner.Player.Clock.Start();
             await MapTorment.Tick(owner.Player, 0.25);
             Assert.True(TormentCatalog.Has(owner.Player.Area.Monsters[rare].Mods, grip: true));
             Assert.True(owner.Player.Area.Monsters[rare].Effects[Stat.BaseDamageTakenPlusPct] >= 20);
             Assert.True(TormentCatalog.Has(owner.Player.Area.Monsters[minion].Mods, grip: false));
+            Assert.False(TormentCatalog.Has(owner.Player.Area.Monsters[neighbour].Mods, grip: false));
             Assert.True(TormentCatalog.Has(owner.Player.Area.Monsters[boss].Mods, grip: true));
             Assert.Equal("0", instance.ContentState["Torment/seance"]);
 
@@ -219,8 +231,7 @@ public sealed class TormentTests
             var possessed = owner.Player.Area.Monsters[rare];
             possessed.Dead = true;
             MapTorment.Kill(new(owner.Player, possessed, possessed.Variety!.Id, (far.X, far.Y)));
-            // The freed spirit is active and walks: a monster's order waits for a client that is not paused.
-            owner.Player.Clock.Start();
+            // The test client is already running so the freed spirit can walk without waiting on a paused clock.
             await MapTorment.Tick(owner.Player, 0.25);
             Assert.Equal(spirits + 1, JsonSerializer.Deserialize<MapTorment.Spirit[]>(instance.ContentState["Torment/spirits"])!.Length);
             Assert.Contains(owner.Player.Area.Monsters, p => p.Key > boss && !p.Value.Dead && p.Value.Rarity == MonsterRarity.Rare

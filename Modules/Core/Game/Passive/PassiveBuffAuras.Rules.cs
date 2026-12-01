@@ -4,8 +4,32 @@ using DamageConversion = GameServer.Core.World.DamageConversion;
 
 public static partial class Game
 {
+    internal const string TricksterActionSpeedCapTemplate = "TricksterNearbyEnemyActionSpeedCap";
+    internal const string OccultistNearbyChilledTemplate = "OccultistNearbyEnemiesChilled";
+    internal const string ChampionNearbyTauntedTemplate = "ChampionNearbyEnemiesTaunted";
+
+    // Standard Ascendancy enemy auras whose runtime consumers are implemented in EnemyDebuffs.Rules, MonsterMods,
+    // BossKits, MonsterAilments, and Monsters.
+    static readonly HashSet<string> StandardEnemyAuraTemplates =
+    [
+        "OccultistNearbyEnemiesColdChaosResistLifeRegen",
+        "OccultistNearbyEnemiesColdChaosResistLifeRegenHardMode",
+        "OccultistNearbyChilledEnemiesReducedHitDamage",
+        OccultistNearbyChilledTemplate,
+        "OccultistNearbyHinderedEnemiesReducedDotDamage",
+        "AuguryOfPenitence",
+        "AuguryOfPenitenceHardMode",
+        "ScionAuguryOfPenitence",
+        "ScionAuguryOfPenitenceHardMode",
+        TricksterActionSpeedCapTemplate,
+        "NearbyEnemiesHaveReducedCooldownRecovery",
+        "AscedancyEnemyPhysicalDamageConvertedToFire",
+        ChampionNearbyTauntedTemplate,
+    ];
+
     // The conversion the player's passive enemy auras give this monster's hit when it stands within their radius of the
-    // player at contact (an applied aura's base_physical_damage_%_to_convert_to_fire), by the player's own conversion rules
+    // player at contact (an applied aura's base_physical_damage_%_to_convert_to_fire or Reliquarian Kaom's Binding's
+    // base_from_enemy_physical_damage_%_to_convert_to_fire), by the player's own conversion rules
     // (DamageStats.Conversion); null when none applies. Shaper of Flames' "Enemies Ignited by you have 40% of Physical
     // Damage converted to Fire Damage" joins it while the monster burns with the player's ignite (<paramref name="stat"/>:
     // the player's merged stats). Call in the area's frame.
@@ -15,9 +39,14 @@ public static partial class Game
         if (!m.Hostile || player.PlayerLife == 0) return null;
         var at = m.Walk.Position(now);
         var stats = new Dictionary<uint, int>();
-        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated], LeagueFor(player).HardMode, EnemyAuraActs))
+        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)], LeagueFor(player).HardMode, EnemyAuraActs))
             if (aura.Stats.Count > 0 && Dist(at, playerAt) <= aura.Radius)
-                foreach (var (key, value) in aura.Stats) stats[key] = stats.GetValueOrDefault(key) + value;
+                foreach (var (key, value) in aura.Stats)
+                {
+                    uint target = key == Stat.BaseFromEnemyPhysicalDamagePctToConvertToFire
+                        ? Stat.BasePhysicalDamagePctToConvertToFire : key;
+                    stats[target] = stats.GetValueOrDefault(target) + value;
+                }
         int ignited = stat?.Invoke(Stat.EnemiesIgnitedByYouHavePhysicalDamagePctConvertedToFire) ?? 0;
         if (ignited > 0 && m.Ignites.Burning && Stat.BasePhysicalDamagePctToConvertToFire is var fireKey)
         {
@@ -35,14 +64,55 @@ public static partial class Game
         if (!m.Hostile || player.PlayerLife == 0 || !(stat is var key)) return 0;
         var at = m.Walk.Position(now);
         long sum = 0;
-        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated], LeagueFor(player).HardMode, EnemyAuraActs))
+        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. AnointPassives.GrantedFor(player)], LeagueFor(player).HardMode, EnemyAuraActs))
             if (Dist(at, playerAt) <= aura.Radius)
                 foreach (var (s, value) in aura.Stats) if (s == key) sum += value;
         return (int)Math.Clamp(sum, int.MinValue, int.MaxValue);
     }
 
-    // Whether the server applies this enemy aura: by name (Overwhelm, the blind, a module's own). The others' buffs would
-    // show effects that do not happen, so they are not sent until their stats have consumers.
+    // Strongest (most negative) non-stacking reduction for one stat across this monster's applied passive enemy auras
+    // (m.Effects from EnemyDebuffsTick) and this player's live aura radius at contact.
+    static int EnemyAuraReductionLocked(Player player, SpawnedMonster m, (int X, int Y) playerAt, double now, uint stat)
+    {
+        int value = Math.Min(0, m.Effects[stat]);
+        if (!m.Hostile || player.PlayerLife == 0) return value;
+        var at = m.Walk.Position(now);
+        foreach (var aura in PassiveBuffAuras.EnemyAurasFor([.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated], LeagueFor(player).HardMode, EnemyAuraActs))
+            if (Dist(at, playerAt) <= aura.Radius)
+                foreach (var (s, v) in aura.Stats) if (s == stat && v < value) value = v;
+        return value;
+    }
+
+    /// <summary>Occultist Frigid Wake: nearby chilled enemies deal 10% reduced damage with hits.</summary>
+    public static double EnemyAuraHitDamageFactorLocked(Player player, SpawnedMonster m, (int X, int Y) playerAt, double now)
+    {
+        if (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0) return 1;
+        int pct = EnemyAuraReductionLocked(player, m, playerAt, now, Stat.HitDamagePlusPctWhileChilled);
+        return pct == 0 ? 1 : Math.Max(0, 1 + pct / 100.0);
+    }
+
+    /// <summary>Inquisitor Augury of Penitence: nearby enemies deal 8% less elemental damage.</summary>
+    public static double EnemyAuraElementalDamageFactorLocked(Player player, SpawnedMonster m, (int X, int Y) playerAt, double now)
+    {
+        int pct = EnemyAuraReductionLocked(player, m, playerAt, now, Stat.InquisitorAuraElementalDamagePlusPctFinal);
+        return pct == 0 ? 1 : Math.Max(0, 1 + pct / 100.0);
+    }
+
+    /// <summary>Occultist Withering Presence: nearby hindered enemies deal 15% reduced damage over time.</summary>
+    public static double EnemyAuraDotDamageFactorLocked(Player player, SpawnedMonster m, (int X, int Y) playerAt, double now)
+    {
+        if (!IsMonsterHindered(player.Area, m, now)) return 1;
+        int pct = EnemyAuraReductionLocked(player, m, playerAt, now, Stat.DamageOverTimePlusPctWhileHindered);
+        return pct == 0 ? 1 : Math.Max(0, 1 + pct / 100.0);
+    }
+
+    public static bool IsMonsterHindered(GameArea area, SpawnedMonster target, double at) =>
+        target.HinderedUntil > at || target.TotemHinderedUntil > at
+        || target.Effects[Stat.IsHindered] != 0 || SpiderHinder(target, at) > 0 || StormbindHinder(area, target, at) > 0
+        || WitherHinder(target, at) > 0 || BlightHinder(target, at).Slow > 0
+        || VoidSphereHinder(area, target, at) > 0 || TornadoHinder(area, target, at) > 0;
+
+    // Whether the server applies this enemy aura: Overwhelm, blind, standard Ascendancy enemy auras, or a module's own.
     public static bool EnemyAuraActs(PassiveBuffAuras.Aura aura) => aura.Enemies && aura.Radius > 0
-        && PassiveBuffAuras.AppliedByName(aura);
+        && (PassiveBuffAuras.AppliedByName(aura) || StandardEnemyAuraTemplates.Contains(aura.Template));
 }

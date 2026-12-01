@@ -12,11 +12,11 @@ public static partial class Game
         area.Systems.Add("monster ailments", AreaPhase.Ai, a =>
         {
             if (!CurrentGameWork || frames.View is not { } view || view.Paused || view.Closed || !view.Connection.PlayerSent) return;
-            List<(byte[] Packet, string Log)> changes;
+            IReadOnlyList<(byte[] Packet, string Log)> changes;
             // The mutation takes the experience gate, then the area's frame: taking Monsters first here deadlocked against a
             // monster spawn holding the gate (live 2026-11-20, the Prison's held-back monsters revealed).
             using (ProjectileMutation(view, phase: "ailments"))
-                changes = AreaAilmentChangesLocked(view, Math.Max(ProjectileWorldTime(view), a.Time));
+                changes = AreaAilmentChangesReadOnlyLocked(view, Math.Max(ProjectileWorldTime(view), a.Time));
             if (changes.Count == 0) return;
             // Once, for every client in the area.
             foreach (var (packet, log) in changes)

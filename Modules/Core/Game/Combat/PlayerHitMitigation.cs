@@ -16,8 +16,9 @@ public static class PlayerHitMitigation
     /// Hits" (Kahuturoa's Leadership).</summary>
     public static int ArmourPercent(CharacterStats.Pools pools, DamageType type, Func<uint, int> get) => type switch
     {
-        DamageType.Physical => get(Stat.KeystonePrismaticBulwark) == 0 ? 100 : 0,
+        DamageType.Physical => get(Stat.KeystonePrismaticBulwark) == 0 && get(Stat.NoPhysicalDamageReduction) == 0 ? 100 : 0,
         DamageType.Chaos => pools.ArmourAppliesToChaosDamage ? 100 : Math.Clamp(get(ArmourPercentToChaos), 0, 100),
+        DamageType.Lightning when get(Stat.BaseArmourAppliesToLightningDamage) != 0 => 100,
         _ when DamageTypes.IsElemental(type) => get(Stat.KeystonePrismaticBulwark) != 0
             ? 100 : Math.Clamp(get(ArmourPercentToElemental), 0, 100),
         _ => 0,

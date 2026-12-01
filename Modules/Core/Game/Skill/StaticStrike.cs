@@ -30,7 +30,15 @@ static partial class Game
         ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint targetId, int recoveryGeneration,
         CooldownUseTicket? ticket, SkillCriticalRoll criticalRoll, ushort sequence, double? swingAt,
-        bool cryExerted = false, int ancestralTargets = 0)
+        bool cryExerted = false, int ancestralTargets = 0, int? rallyingDamage = null) =>
+        ScheduleStaticStrike(player, skillId, gem, from, aim, targetId, recoveryGeneration, ticket, criticalRoll,
+            sequence, swingAt, cryExerted, ancestralTargets, rallyingDamage, traumaUse: null);
+
+    internal static Task ScheduleStaticStrike(Player player,
+        ushort skillId, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        (int X, int Y) from, (int X, int Y) aim, uint targetId, int recoveryGeneration,
+        CooldownUseTicket? ticket, SkillCriticalRoll criticalRoll, ushort sequence, double? swingAt,
+        bool cryExerted, int ancestralTargets, int? rallyingDamage, TraumaUse? traumaUse)
     {
         var session = ProjectilesFor(player);
         session.Advance();
@@ -40,7 +48,8 @@ static partial class Game
         int repeats = MeleeAttackRepeats(player, skillId);
         int action = player.ActionCount;
         var source = SupportedSkill(player, skillId);
-        double ruthless = RuthlessBlowMore(player, skillId, name => source.Stats.GetValueOrDefault(name));
+        var repeatTargets = CaptureMeleeRepeatTargets(player, skillId, source, repeats, sequence, targetId, aim);
+        var ruthless = CaptureRuthlessUse(player, skillId, source.Stats.GetValueOrDefault);
         bool Valid() => session.Active && player.ActionInterruptionGeneration == recoveryGeneration
             && (ticket?.Current(player) ?? PlayerStateAllowsAction(player))
             && SameTriggerSource(source, SupportedSkill(player, skillId))
@@ -48,12 +57,17 @@ static partial class Game
         for (int repeat = 0; repeat <= repeats; repeat++)
         {
             int index = repeat;
-            session.Runtime.Schedule(ProjectileRuntime.Time(acceptedAt + contact + repeat * duration),
+            double start = acceptedAt + repeat * duration;
+            bool RepeatValid() => Valid() && (index == 0 || player.ActionCount == action);
+            ScheduleMeleeRepeatTarget(session, repeatTargets, index, start, RepeatValid);
+            session.Runtime.Schedule(ProjectileRuntime.Time(start + contact),
                 () =>
                 {
-                    if (Valid() && (index == 0 || player.ActionCount == action))
-                        ReleaseStaticStrike(player, session, skillId, gem, from, aim, targetId,
-                            criticalRoll, sequence, index, cryExerted, ruthless, ancestralTargets);
+                    if (!RepeatValid()) return;
+                    var hit = index > 0 && repeatTargets is not null
+                        ? repeatTargets.Select(index, ProjectileWorldTime(player)) : new(targetId, aim);
+                    ReleaseStaticStrike(player, session, skillId, gem, from, hit.At, hit.Target,
+                        criticalRoll, sequence, index, cryExerted, ruthless, ancestralTargets, rallyingDamage, traumaUse);
                 });
         }
         return Task.CompletedTask;
@@ -62,19 +76,28 @@ static partial class Game
     public static void ReleaseStaticStrike(Player player, ProjectileSession session, ushort skillId,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) from, (int X, int Y) aim, uint targetId, SkillCriticalRoll criticalRoll,
-        ushort sequence, int repeat = 0, bool cryExerted = false, double? ruthlessMore = null, int ancestralTargets = 0)
+        ushort sequence, int repeat = 0, bool cryExerted = false, double? ruthlessMore = null, int ancestralTargets = 0, int? rallyingDamage = null) =>
+        ReleaseStaticStrike(player, session, skillId, gem, from, aim, targetId, criticalRoll, sequence, repeat,
+            cryExerted, ruthlessMore is double more ? new RuthlessUse(more, 1, 0) : null, ancestralTargets, rallyingDamage, traumaUse: null);
+
+    internal static void ReleaseStaticStrike(Player player, ProjectileSession session, ushort skillId,
+        (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
+        (int X, int Y) from, (int X, int Y) aim, uint targetId, SkillCriticalRoll criticalRoll,
+        ushort sequence, int repeat, bool cryExerted, RuthlessUse? ruthlessUse, int ancestralTargets, int? rallyingDamage,
+        TraumaUse? traumaUse)
     {
         if (IsGatheringLightning(gem.Effect))
         {
             ReleaseGatheringLightning(player, session, skillId, gem, from, aim, targetId, criticalRoll, sequence,
-                repeat, cryExerted, ruthlessMore, ancestralTargets);
+                repeat, cryExerted, ruthlessUse, ancestralTargets, rallyingDamage, traumaUse);
             return;
         }
         bool hit = false;
         var source = SupportedSkill(player, skillId);
-        var melee = AreaSkillHitForUse(ruthlessMore, player, skillId, gem, from, aim,
+        var melee = AreaSkillHitForUse(ruthlessUse, player, skillId, gem, from, aim,
             immediate: true, sequence: sequence, criticalRoll: criticalRoll, targetId: targetId,
-            onHit: _ => hit = true, scheduledSession: session, cryExerted: cryExerted, repeat: repeat, ancestralTargets: ancestralTargets);
+            onHit: _ => hit = true, scheduledSession: session, cryExerted: cryExerted, repeat: repeat, ancestralTargets: ancestralTargets,
+            rallyingDamage: rallyingDamage, traumaUse: traumaUse);
         if (!melee.IsCompleted) throw new InvalidOperationException("Scheduled Static Strike contact must not yield.");
         melee.GetAwaiter().GetResult();
         if (hit) StartStaticStrike(player, skillId, gem, sequence, source);
@@ -182,7 +205,7 @@ static partial class Game
         foreach (var target in targets)
         {
             int reach = Math.Max(radius, (int)Math.Ceiling(Dist(from, target.Position)) + 1);
-            var task = AreaSkillHitForUse(1, player, state.SkillId, state.Gem,
+            var task = AreaSkillHitForUse(RuthlessUse.None, player, state.SkillId, state.Gem,
                 from, target.Position, immediate: true, sequence: state.Sequence, melee: false, criticalRoll: null,
                 damageMore: more, radiusOverride: reach, singleStrikeTarget: target.Id,
                 scheduledSession: session, cryExerted: false);

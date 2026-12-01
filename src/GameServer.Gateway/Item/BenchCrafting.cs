@@ -16,6 +16,7 @@ public sealed class BenchCrafting
         this.folder = folder;
         _all = Load(catalog, folder);
         _recipeUnlocks = LoadRecipeUnlocks();
+        _unlockObjects = LoadUnlockObjects(_recipeUnlocks);
     }
 
     public sealed record Recipe(int Row, string Name, ModCatalog.Mod? Mod, ModCatalog.Mod? Enchant,
@@ -23,14 +24,20 @@ public sealed class BenchCrafting
         IReadOnlyList<(uint Currency, int Amount)> Costs, IReadOnlyList<int> Unlocks);
     public sealed record Result(Item Item, IReadOnlyList<(uint Currency, int Amount)> Costs);
     public sealed record RecipeUnlock(int Row, int RecipeId, string Description, int? UnlockAreaRow, string? UnlockAreaId);
+    public sealed record RecipeUnlockObject(int Row, int WorldAreaRow, string AreaId, string ObjectType, int RecipeId, string Description);
     readonly IReadOnlyList<Recipe> _all;
     readonly IReadOnlyList<RecipeUnlock> _recipeUnlocks;
+    readonly IReadOnlyList<RecipeUnlockObject> _unlockObjects;
     public IReadOnlyList<Recipe> All => _all;
     public IReadOnlyList<RecipeUnlock> RecipeUnlocks => _recipeUnlocks;
+    public IReadOnlyList<RecipeUnlockObject> UnlockObjects => _unlockObjects;
     public IEnumerable<int> UnlockFlags => All.SelectMany(r => r.Unlocks).Where(i => i > 0).Distinct();
+    public IReadOnlyList<RecipeUnlockObject> UnlockObjectsForArea(string areaId) =>
+        [.. UnlockObjects.Where(u => u.RecipeId > 0 && string.Equals(u.AreaId, areaId, StringComparison.OrdinalIgnoreCase))];
     public IReadOnlyList<int> UnlocksForArea(string areaId) =>
-        [.. RecipeUnlocks.Where(u => u.RecipeId > 0 && string.Equals(u.UnlockAreaId, areaId, StringComparison.OrdinalIgnoreCase))
-            .Select(u => u.RecipeId).Distinct()];
+        [.. UnlockObjectsForArea(areaId).Select(u => u.RecipeId)
+            .Concat(RecipeUnlocks.Where(u => u.RecipeId > 0 && string.Equals(u.UnlockAreaId, areaId, StringComparison.OrdinalIgnoreCase)).Select(u => u.RecipeId))
+            .Distinct()];
     public RecipeUnlock? UnlockByRecipeId(int recipeId) => RecipeUnlocks.FirstOrDefault(u => u.RecipeId == recipeId);
     public Recipe? Find(int row) => All.FirstOrDefault(r => r.Row == row);
     public bool IsCrafted(ItemMod mod) => mod.Section == ModSection.Explicit && catalog.Mods.ByHash(mod.Hash)?.Domain == 9;
@@ -48,13 +55,15 @@ public sealed class BenchCrafting
         {
             int capacity = CurrencyEffects.SocketCapacity(item, type);
             var requirements = catalog.Requirements(type);
+            if ((recipe.Sockets > 0 || recipe.Links > 0) && item.Rarity == ItemRarity.Unique
+                && ItemModStats.Local(item, catalog.Mods).GetValueOrDefault(Stat.LocalSixLinkedRandomSockets) > 0) return null;
             if (recipe.Sockets > 0)
             {
                 int count = recipe.Sockets;
                 if (count > capacity || count == item.Sockets.Count || item.Sockets.Any(s => s.Gem is not null)) return null;
                 var sockets = item.Sockets.Take(count).ToList();
                 // 3.29: sockets the bench adds are white; the sockets that stay keep their colours.
-                while (sockets.Count < count) sockets.Add(new(SocketColour.White));
+                while (sockets.Count < count) sockets.Add(new(CurrencyEffects.NewSocketColour(item, catalog, type, rng)));
                 // Preserve links between retained sockets; added sockets begin unlinked.
                 var links = new List<byte>();
                 int left = count;
@@ -76,17 +85,21 @@ public sealed class BenchCrafting
                 // 3.29 replaced the single-colour crafts with "At Least N Non-White Sockets" ("NN"/"NNN"/"NNNN" in
                 // CraftingBenchOptions SocketColours): the colours are rerolled and the result keeps at least N coloured.
                 int need = recipe.Colours.Length;
-                if (need == 0 || item.Sockets.Count < need || capacity == 0) return null;
+                var ordinary = Enumerable.Range(0, item.Sockets.Count).Where(i => item.Sockets[i].Colour != SocketColour.Abyss).ToArray();
+                if (need == 0 || ordinary.Length < need || capacity == 0) return null;
                 var sockets = item.Sockets.ToArray();
-                for (int attempt = 0; attempt < 25 && sockets.Count(s => SocketColours.IsColoured(s.Colour)) < need; attempt++)
-                    for (int i = 0; i < sockets.Length; i++)
+                for (int attempt = 0; attempt < 25 && (attempt == 0 || sockets.Count(s => SocketColours.IsColoured(s.Colour)) < need); attempt++)
+                    foreach (int i in ordinary)
                         sockets[i] = sockets[i] with
                         {
                             Colour = SocketColours.Roll(requirements, item.ItemLevel, item.Quality, rng, chromatic: true),
                         };
-                for (int i = 0; i < sockets.Length && sockets.Count(s => SocketColours.IsColoured(s.Colour)) < need; i++)
+                foreach (int i in ordinary)
+                {
+                    if (sockets.Count(s => SocketColours.IsColoured(s.Colour)) >= need) break;
                     if (sockets[i].Colour == SocketColour.White)
                         sockets[i] = sockets[i] with { Colour = SocketColours.Colour(requirements, rng) };
+                }
                 result = item with { Sockets = sockets };
             }
             if (item.Corrupted)
@@ -166,12 +179,13 @@ public sealed class BenchCrafting
         var removed = candidates.Take(count).ToHashSet();
         var mods = item.Mods.Where((_, i) => !removed.Contains(i)).ToList();
         var present = mods.Where(m => m.Section == ModSection.Explicit).Select(m => catalog.Mods.ByHash(m.Hash)).OfType<ModCatalog.Mod>().ToList();
-        int maxEach = type.Class is "Jewel" or "AbyssJewel" ? 2 : 3;
+        var (maxPrefix, maxSuffix) = rolls.RareMaxAffixes(item);
         for (int n = 0; n < count; n++)
         {
             var pool = rolls.Pool(type, item).Where(p =>
                 rules.Allows(p.Mod) &&
-                present.Count(m => m.GenerationType == p.Mod.GenerationType) < maxEach &&
+                present.Count(m => m.GenerationType == p.Mod.GenerationType)
+                    < (p.Mod.GenerationType == ItemRolls.Prefix ? maxPrefix : maxSuffix) &&
                 !present.Any(m => m.Hash == p.Mod.Hash || m.Families.Intersect(p.Mod.Families).Any())).ToList();
             if (pool.Count == 0) return null;
             long value = rng.NextInt64(pool.Sum(p => (long)p.Weight));
@@ -220,6 +234,26 @@ public sealed class BenchCrafting
             int? areaRow = r.IntOrNull("UnlockArea");
             string? areaId = areaRow is >= 0 and int row && areas is not null && row < areas.Count ? areas[row].Text("Id") : null;
             result.Add(new(r.Index, recipeId, r.Text("Description") ?? "", areaRow, areaId));
+        }
+        return result;
+    }
+
+    static IReadOnlyList<RecipeUnlockObject> LoadUnlockObjects(IReadOnlyList<RecipeUnlock> displays)
+    {
+        if (!ClientTables.Has("RecipeUnlockObjects") || !ClientTables.Has("WorldAreas")) return [];
+        var areas = ClientTables.Table("WorldAreas");
+        var descById = displays.GroupBy(d => d.RecipeId).ToDictionary(g => g.Key, g => g.First().Description);
+        var result = new List<RecipeUnlockObject>();
+        foreach (var r in ClientTables.Table("RecipeUnlockObjects"))
+        {
+            int recipeId = r.Int("RecipeId");
+            int? areaRow = r.IntOrNull("WorldAreasKey");
+            string? objectType = r.TextOrNull("InheritsFrom");
+            if (recipeId <= 0 || areaRow is not (>= 0 and int row) || row >= areas.Count
+                || string.IsNullOrEmpty(objectType))
+                continue;
+            if (areas[row].TextOrNull("Id") is not { Length: > 0 } areaId) continue;
+            result.Add(new(r.Index, row, areaId, objectType, recipeId, descById.GetValueOrDefault(recipeId, "")));
         }
         return result;
     }

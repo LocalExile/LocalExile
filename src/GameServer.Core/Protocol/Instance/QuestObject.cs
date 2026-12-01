@@ -28,6 +28,8 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
     string? Model = null, byte TransitionState = 1, bool Opened = false, bool Blocked = false, ushort Team = 0)
 {
     public bool Awake { get; init; }
+    /// <summary>Uniform Positioned scale (default 1; e.g. 1.2 for Deepwater flame barriers from their room .arm lines).</summary>
+    public float Scale { get; init; } = 1;
     public IReadOnlyList<string> Components { get; init => field = Owned.List(value); } = Owned.List(Components);
     /// <summary>The Chest component's other flag bits (bit 0 is <see cref="Opened"/>): bit 1 makes the client play the
     /// object's warning sound, its own stat checks deciding (a strongbox's <c>chest_play_warning_sound</c>).</summary>
@@ -58,6 +60,8 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
         InstanceEntities.Murmur2(System.Runtime.InteropServices.MemoryMarshal.AsBytes(name.AsSpan()));
     /// <summary>The HeistRewardDisplay component's displayed items and open-attempt count.</summary>
     public RewardDisplayData? RewardDisplay { get; init; }
+    /// <summary>The Pointer component's owner entity id (and targets when not <c>client_driven</c>).</summary>
+    public PointerData? Pointer { get; init; }
     /// <summary>HarvestWorldObject's seed list: HarvestSeeds rows and their counts.</summary>
     public IReadOnlyList<(byte SeedRow, byte Count)> HarvestSeeds { get; init => field = Owned.List(value); } = [];
     /// <summary>The object's running tasks: GameObjectTasks HASH16 and the task's data. Empty by default.</summary>
@@ -65,7 +69,7 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
 
     static readonly HashSet<string> Supported = ["Positioned", "BaseEvents", "Animated", "Transitionable", "InteractionAction", "MinimapIcon",
         "TriggerableBlockage", "Chest", "Stats", "ObjectMagicProperties", "NPC", "Movement", "StateMachine", "HarvestWorldObject",
-        "HeistRewardDisplay", "Buffs", "Functions", "ControlZone"];
+        "HeistRewardDisplay", "Pointer", "Buffs", "Functions", "ControlZone"];
 
     /// <summary>Whether <see cref="Blob"/> can write a type with these deserialized components.</summary>
     public static bool CanSerialize(IReadOnlyList<string> components) =>
@@ -95,13 +99,20 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
             w.U32(hash).U8(0).U8(1).U8((byte)EntityVariableType.Float).F32(value);
         foreach (var variable in Variables)
             variable.Write(w);
+        bool hasBlockage = Components.Contains("TriggerableBlockage");
         foreach (string c in Components)
         {
             switch (c)
             {
                 // A placement without a fixed height (AreaObjects' NaN) has none: a NaN height hides the object
                 // (live 2026-11-19: The Sovereign's ChartLocker was neither drawn nor targetable).
-                case "Positioned": w.Positioned(GridX, GridY, Rotation, Team, fixedHeight: Height is float z && !float.IsNaN(z) ? BlobWriter.FixedHeight(z) : null); break;
+                // Objects with TriggerableBlockage must use dynamic Positioned + blocksNoWalker so the client's
+                // static object pass (0x141d8bd20) never permanently stamps their Hull when opened or unblocked.
+                case "Positioned":
+                    w.Positioned(GridX, GridY, Rotation, Team, scale: Scale,
+                        fixedHeight: Height is float z && !float.IsNaN(z) ? BlobWriter.FixedHeight(z) : null,
+                        dynamic: hasBlockage, blocksNoWalker: hasBlockage);
+                    break;
                 case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
                 case "Transitionable": w.U8((byte)(Math.Max((byte)1, TransitionState) & 0x7f)); break;
                 case "Chest": w.U8((byte)((Opened ? 1 : 0) | (ChestFlags & 0xfe))).U8(0).U8(0); break;
@@ -123,14 +134,8 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
                     w.U8((byte)HarvestSeeds.Count);
                     foreach (var (row, count) in HarvestSeeds) w.U8(row).U8(count);
                     break;
-                case "HeistRewardDisplay":
-                    var display = RewardDisplay;
-                    w.U8((byte)(display?.Primary is not null ? 1 : 0))
-                     .U8((byte)(display?.Secondary is not null ? 1 : 0));
-                    if (display?.Primary is { } primary) w.Bytes(primary.Payload());
-                    if (display?.Secondary is { } secondary) w.Bytes(secondary.Payload());
-                    w.I32(Math.Max(0, display?.OpenAttempts ?? 0));
-                    break;
+                case "HeistRewardDisplay": (RewardDisplay ?? RewardDisplayData.Empty).Write(w); break;
+                case "Pointer": (Pointer ?? PointerData.Empty).Write(w); break;
                 case "Buffs": w.U16(0); break;
                 // BaseEvents, Functions, ControlZone: no data.
             }
@@ -144,7 +149,45 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
 
 /// <summary>The HeistRewardDisplay component (reader 0x141eb4120, writer 0x141eb4070): u8 hasPrimary, u8 hasSecondary,
 /// raw <see cref="Item.Payload"/> for each present item (no u16 length prefix), then i32 LE openAttempts (clamped &gt;= 0).</summary>
-public sealed record RewardDisplayData(Item? Primary, Item? Secondary = null, int OpenAttempts = 0);
+public sealed record RewardDisplayData(Item? Primary, Item? Secondary = null, int OpenAttempts = 0)
+{
+    /// <summary>No items, openAttempts 0.</summary>
+    public static RewardDisplayData Empty { get; } = new(Primary: null);
+
+    /// <summary>The component's data, the same in the creation blob and in a 0x2bc update
+    /// (<see cref="InstanceEntities.RewardDisplayUpdate"/>).</summary>
+    public void Write(BlobWriter w)
+    {
+        w.U8((byte)(Primary is not null ? 1 : 0)).U8((byte)(Secondary is not null ? 1 : 0));
+        if (Primary is not null) w.Bytes(Primary.Payload());
+        if (Secondary is not null) w.Bytes(Secondary.Payload());
+        w.I32(Math.Max(0, OpenAttempts));
+    }
+}
+
+/// <summary>The Pointer component (vtable 0x1435aa878, slot 17 0x1415daf60 → slot 20 0x141e2fa00): u32 LE owner
+/// object id (looked up via 0x141ec5880 and bound via +0xb0); when the .ot sets <c>client_driven = true</c>
+/// (type +0x40), no further bytes follow. Otherwise u8 active, u32 LE target count, and (i32 LE x, i32 LE y) pairs.</summary>
+public sealed record PointerData(uint OwnerObjectId = 0, bool ClientDriven = true, bool Active = false,
+    IReadOnlyList<(int X, int Y)>? Targets = null)
+{
+    /// <summary>Unbound client-driven pointer (owner 0, 4 bytes).</summary>
+    public static PointerData Empty { get; } = new();
+    public IReadOnlyList<(int X, int Y)>? Targets { get; init => field = Owned.List(value); } = Owned.List(Targets);
+
+    /// <summary>The component's data, the same in the creation blob and in a 0x2bc update
+    /// (<see cref="InstanceEntities.PointerUpdate"/>).</summary>
+    public void Write(BlobWriter w)
+    {
+        w.U32(OwnerObjectId);
+        if (ClientDriven) return;
+        w.U8((byte)(Active ? 1 : 0));
+        int count = Targets?.Count ?? 0;
+        w.U32((uint)count);
+        if (Targets is not null)
+            foreach (var (x, y) in Targets) w.I32(x).I32(y);
+    }
+}
 
 /// <summary>Entity base-data KV value types read by 0x141dfe5a0 via dispatch table 0x1435a2110 (3.29.3c).</summary>
 public enum EntityVariableType : byte

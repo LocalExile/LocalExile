@@ -3,6 +3,7 @@ using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Diagnostics;
+using GameServer.Core.World;
 using GameServer.Data.Terrain.Generation;
 
 static partial class QuestobjectsRules
@@ -46,7 +47,7 @@ static partial class QuestobjectsRules
     internal static async Task UsePlazaReturnPortal(Player player)
     {
         ushort town = player.Character.LastTown != 0 ? player.Character.LastTown : AreaTransitionCatalog.HashOf(Act3Areas.SarnEncampment) ?? 0;
-        if (town != 0) await ChangeArea(player, new PendingTransfer(town, 0, false), "the plaza's portal back to town");
+        if (town != 0) await ChangeArea(player, new PendingTransfer(town, 0, false) { TransitionType = InstanceTransfer.TransitionTownPortal }, "the plaza's portal back to town");
     }
 
     // The Sarn Encampment's Ascendancy plaque (Act3Objects.LabyrinthPlaque), once the player is at it: with the six Normal
@@ -470,7 +471,7 @@ static partial class QuestobjectsRules
                     perSecond = GameServer.Core.World.DamageModel.Mitigate(player.PlayerMaxLife * lifeShare + player.EnergyShield.Maximum * shieldShare,
                         Resistance(player, fire), MaxResistance(player, fire));
                 }
-                await degen.Set(player, perSecond, burns ? LabyrinthTrials.LavaBuffRow : null, "on a trial hot plate");
+                await degen.Set(player, perSecond, burns ? LabyrinthTrials.LavaBuffRow : null, "on a trial hot plate", DamageType.Fire);
                 await AreaDelay(player, SpikeTickMilliseconds / 1000.0);
             }
         }
@@ -1231,11 +1232,13 @@ static partial class QuestobjectsRules
     // on the trap for as long as it plays.
     static async Task PressureClick(Player player, AreaPopulation.RoomObject trap)
     {
+        var instance = player.Instance;
         uint id = player.TakeObjectId();
         await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
             new EffectObject(trap.X, trap.Y, LabyrinthTrials.PressureSpikeClick).Blob()), null, wake: true, awaitBirth: false);
         await AreaDelay(player, LabyrinthTrials.PressureSpikeDelaySeconds);
-        if (!player.Closed) await global::Game.SendWorldRemoval(player, id, null);
+        if (instance is not null && global::Game.LiveAreaPlayer(player, instance) is { } live)
+            await global::Game.SendWorldRemoval(live, id, null);
     }
 
     // Risen spikes are impassable (wiki: "Spike traps are impassable and block movement while they are out"): the trap's
@@ -1323,6 +1326,7 @@ static partial class QuestobjectsRules
     internal static uint? TrapHitLocked(Player player, int damage, double now)
     {
         if (player.PlayerLife == 0 || HardcoreProgressBlocked(player)) return null;
+        damage = (int)Math.Round(damage * InfusedChannellingHitFactor(player, now));
         long before = player.PlayerLife, lifeDamage = DamagePlayerHitTyped(player, damage, 0, 0, now, CharacterPlayerStats(player),
             GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, damage, damage));
         player.PlayerLife = (uint)Math.Max(0, before - lifeDamage);
@@ -1817,13 +1821,13 @@ static partial class QuestobjectsRules
         // This tick's degeneration (0 out of the trap) and buff row: the buff swapped as the row changes, and the client's
         // recovery rates sent again on entering and leaving (PlayerStatsUpdateAtGate).
         public async Task Set(Player player, double perSecond, ushort? row,
-            string where)
+            string where, DamageType type = DamageType.Physical)
         {
             bool was, degen;
             ushort instance = 0;
             was = mine > 0;
             if (player.PlayerLife == 0) perSecond = 0;
-            player.Degens[this] = perSecond;
+            player.Degens.Set(this, type, perSecond);
             mine = perSecond;
             degen = mine > 0;
             if (!degen) row = null;

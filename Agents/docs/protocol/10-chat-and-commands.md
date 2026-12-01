@@ -392,8 +392,13 @@ Sent, in order: **0x20** (once per variety and level on a connection), **0x2bb**
   ```
   u8 shared-state count, u8 shared-timer count       (the client throws unless both match the type)
   per shared state, in definition order:  compact int value (0x141e4c7e0), u8 flags (0x02 keeps the sent value)
-  per shared timer:                       u32, u8
+  per shared timer:                       f32 seconds left (0 = idle), u8 paused
   ```
+  Timers (3.29.3d): both readers copy the pair to component `+0x178`; the per-frame tick (`0x141e416c0`, component slot 8)
+  counts every unpaused non-zero timer down by the frame time and at 0 runs the type's `on_timer_<name>` itself (a
+  restart inside it keeps the overshoot, floor 0.001 s), the same path as the client's own `StartStateTimer` (`0x141e417f0`).
+  So the server starts a timer once (`StateMachineData.SetTimer`) and looping scripts re-arm themselves. A 0x2bc
+  rewrites every timer, so it stops a running one unless it carries it again.
   Only states declared with `define_shared_state` and timers with `define_shared_timer` in the type's .ot chain
   (top-level StateMachine sections, parents first; a string is a `;` list of `name` or `name = default`; a
   redefinition keeps the first position and takes the later default) are networked; `define_state` / `define_timer`
@@ -430,6 +435,8 @@ Sent, in order: **0x20** (once per variety and level on a connection), **0x2bb**
   the .ot `team` values are only defaults. The player is sent team 0. Monsters sent with 0 had a **green** (friendly)
   hover outline; with 1 the outline is **red** and on The Coast a life bar shows over the head (towns hide hostile life
   bars). The Gateway sends 1, or 0 with `/spawn_mob … friendly` (both verified live: red and green outlines).
+  Only the low 15 bits are the team; bit 15 (0x8000) is Is Minion (0x141e36650). A walker without the bit passes a
+  same-team body with it (0x141e65ae0), so players walk through their totems and minions and monsters do not.
 - **Combat** (live 2026-10-17, [11](11-skills.md)). The player has the default attack (skill 0x0102); a click on a
   monster sends C→S 0x24 with it, which is answered with 0x1ab aimed at it (flags | 0x80 + u32 target id after the flags, write
   `0x141fe41b0`), then **S→C 0x1b1** lowers its life: `header, u32 current, u32 reserved, u8 pool (0 life, 1 mana,

@@ -200,7 +200,8 @@ public sealed class PlacedSupportsTests(ITestOutputHelper output)
                     .GetValueOrDefault(Stat.SupportInventionTrapAndMineDamagePlusPctFinalPerSecondPlacedUpTo100));
                 var (fresh, age) = await Contact(0);
                 var (aged, laterAge) = await Contact(3);
-                double expected = fresh * (1 + Math.Min(100, laterAge * 14) / 100) / (1 + Math.Min(100, age * 14) / 100);
+                static double More(double age) => 1 + Math.Min(100, Math.Floor(age) * 14) / 100;
+                double expected = fresh * More(laterAge) / More(age);
                 output.WriteLine($"{placement}: age {age:F3}s {fresh} damage; age {laterAge:F3}s {aged} damage; expected about {expected:F0}.");
                 // The spells retain their small native damage range on top of the fixed added damage.
                 Assert.InRange(aged, expected * .9995, expected * 1.0005);
@@ -212,7 +213,7 @@ public sealed class PlacedSupportsTests(ITestOutputHelper output)
                 Game.MarkPlayerStats(player, PlayerStatStep.Auras);
                 double bonus = Program.Skills.EffectStats(skitter.Effect, 1)
                     .Single(p => p.Item1 == Stat.SkitterbotsTrapMineDamagePlusPctFinal).Item2 / 100d;
-                double withSkitterbots = fresh * (1 + bonus) * (1 + buffedAge * .14) / (1 + age * .14);
+                double withSkitterbots = fresh * (1 + bonus) * More(buffedAge) / More(age);
                 output.WriteLine($"{placement}: plain {fresh}, Skitterbots {buffed}, expected {withSkitterbots:F0}.");
                 Assert.InRange(buffed, withSkitterbots * .9995, withSkitterbots * 1.0005);
 

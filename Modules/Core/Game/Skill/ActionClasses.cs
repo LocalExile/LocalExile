@@ -58,14 +58,22 @@ public static class ActionClasses
 
     // The classes on the projectile spell base (their +0x160 is FUN_141ba6f90).
     static readonly string[] ProjectileSpellClasses =
-        ["BallLightning", "Fireball", "FrostBolt", "IceSpear", "LightningProjectileTrap", "Siphon", "Spark"];
+        ["BallLightning", "Fireball", "FrostBolt", "IceSpear", "LightningProjectileTrap", "Spark"];
 
     static readonly Dictionary<string, ActionClass> Table = new ActionClass[]
     {
         new("ColdSnap") { BaseRadius = 15 },
+        new("Siphon") { ActionDistance = get => SpellDistance(128, get),
+            Debuffs = [new("siphon_damage", Stat.BaseSkillEffectDuration)] },
+        new("Contagion") { BaseRadius = 20, Debuffs = [new("contagion", Stat.BaseSkillEffectDuration)] },
+        new("SeawitchScreech") { Debuffs = [new("sea_witch_screech_debuff", Stat.BaseSkillEffectDuration)] },
+        new("GroundEffectSlam") { Ground = new("Maelstorm", Stat.GroundMaelstromArtVariation, GroundAt.Landing) },
+        new("Flamebreath") { Ground = new("Fire", Stat.GroundFireArtVariation, GroundAt.ProjectileEnd) },
+        new("MinerThrowFire") { Ground = new("Fire", Stat.GroundFireArtVariation, GroundAt.ProjectileEnd) },
         // Molten Shell: the Guard skill's shield is molten_shell_shield; the older threshold form (a Rogue Exile's
         // molten_shell_monster, fire_shield_damage_threshold) is fire_shield. Both grant the skill's armour stats.
         new("FireShield") { SelfBuff = (skills, effect) => skills.HasType(effect, "Guard") ? "molten_shell_shield" : "fire_shield" },
+        new("RalakeshBlessing") { SelfBuff = (_, _) => "ralakesh_buff" },
         new("CorpseErruption") { BaseRadius = 15 },
         new("StormCall") { BaseRadius = 20 },
         new("LightningWarp") { BaseRadius = 16 },
@@ -73,6 +81,9 @@ public static class ActionClasses
         new("BlastRain") { BaseRadius = 24 },
         new("VaalColdSnap") { BaseRadius = 60 },
         new("TrapGroundFire") { BaseRadius = 16, Ground = new("Fire", null, GroundAt.Trap) },
+        new("TrapGroundCausticCloud") { BaseRadius = 16, Ground = new("CausticCloud", Stat.GroundCausticArtVariation, GroundAt.Trap) },
+        new("TrapGroundIce") { BaseRadius = 16, Ground = new("Ice", Stat.GroundIceArtVariation, GroundAt.Trap) },
+        new("TrapGroundSmoke") { BaseRadius = 16, Ground = new("Smoke", null, GroundAt.Trap) },
         new("TrapBeartrap") { Debuffs = [new("beartrap_debuff", Stat.BaseSkillEffectDuration)] },
         new("Wither")
         {

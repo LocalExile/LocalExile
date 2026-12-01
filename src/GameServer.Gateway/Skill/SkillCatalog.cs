@@ -53,11 +53,23 @@ public sealed class SkillCatalog
 
     private readonly Tables? _tables;
     private readonly StatCatalog _stats = new();
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, bool> _castsOnDeath = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, (bool OnDeath, bool OverContacts)> _monsterActionStats = new();
 
-    public bool CastsOnDeath(int effect) => _castsOnDeath.GetOrAdd(effect, row =>
-        EffectStats(row, 1).Any(stat => (stat.Item1 == Stat.CastOnDeathPct || stat.Item1 == Stat.AttackOnDeathPct) && stat.Item2 > 0));
+    public bool CastsOnDeath(int effect) => MonsterActionStats(effect).OnDeath;
 
+    public bool DistributesProjectilesOverContactPoints(int effect) => MonsterActionStats(effect).OverContacts;
+
+    private (bool OnDeath, bool OverContacts) MonsterActionStats(int effect) =>
+        _monsterActionStats.GetOrAdd(effect, static (row, catalog) =>
+        {
+            bool onDeath = false, overContacts = false;
+            foreach (var (stat, value) in catalog.EffectStats(row, 1))
+            {
+                onDeath |= (stat == Stat.CastOnDeathPct || stat == Stat.AttackOnDeathPct) && value > 0;
+                overContacts |= stat == Stat.DistributeProjectilesOverContactPoints && value != 0;
+            }
+            return (onDeath, overContacts);
+        }, this);
 
     // Both sets of effects already have their own native rows and per-level stat sets. Only name-based lookups
     // require resolution; explicit row-based calls retain their exact identity (including monster effects).
@@ -184,8 +196,11 @@ public sealed class SkillCatalog
             Put(Stat.VirtualAdditionalProjectilesFireParallelXDist, parallelDist);
         if (gepl >= 0 && t.RageCost[gepl] > 0) { Put(Stat.BaseRageCost, t.RageCost[gepl]); Put(Stat.TotalBaseRageCost, t.RageCost[gepl]); }
         if (gepl >= 0 && t.ManaCost[gepl] > 0) { Put(Stat.BaseManaCost, t.ManaCost[gepl]); Put(Stat.ManaCost, t.ManaCost[gepl]); }
-        // Manabond uses CostTypes 4, a percent of maximum Mana, with the same support and skill cost modifiers.
-        if (gepl >= 0 && t.ManaPercentCost[gepl] > 0) Put(Stat.BaseManaCostPct, t.ManaPercentCost[gepl]);
+        if (gepl >= 0 && t.PercentCosts.TryGetValue(gepl, out var percentCost))
+        {
+            if (percentCost.Mana > 0) Put(Stat.BaseManaCostPct, percentCost.Mana);
+            if (percentCost.Life > 0) Put(Stat.BaseLifeCostPct, percentCost.Life);
+        }
         if (gepl >= 0 && t.LifeCost[gepl] > 0) { Put(Stat.BaseLifeCost, t.LifeCost[gepl]); Put(Stat.LifeCost, t.LifeCost[gepl]); }
         // An Energy Shield cost (CostTypes 2: Energy Blade, Wild Strike of Extremes).
         if (gepl >= 0 && t.EsCost[gepl] > 0) { Put(Stat.BaseEsCost, t.EsCost[gepl]); Put(Stat.EsCost, t.EsCost[gepl]); }
@@ -404,6 +419,31 @@ public sealed class SkillCatalog
         return ClientTables.TableOrNull("ActionTypes")?.Row(action)?.Text("Id");
     }
 
+    /// <summary>True when <paramref name="effectRow"/> uses one of the <c>EmptyAction*</c> action classes
+    /// (<c>EmptyActionSpell[2..5]</c>, <c>EmptyActionAttack[2..5]</c>, <c>EmptyActionSpellLoop</c>,
+    /// <c>EmptyActionAttackLoop</c> — 3.29.3c RE: <c>0x1434bbf28</c> / <c>0x1434b64b0</c>).</summary>
+    public static bool IsEmptyAction(int effectRow) =>
+        ActionTypeId(effectRow)?.StartsWith("EmptyAction", StringComparison.Ordinal) == true;
+
+    /// <summary>The <c>Animation.dat</c> key assigned directly on <c>GrantedEffects.Animation</c>, or null when
+    /// <c>Animation</c> is NULL.</summary>
+    public static string? EffectAnimationName(int effectRow)
+    {
+        if (ClientTables.TableOrNull("GrantedEffects")?.Row(effectRow)?.IntOrNull("Animation") is not int animRow)
+            return null;
+        return ClientTables.TableOrNull("Animation")?.Row(animRow)?.Text("Id");
+    }
+
+    /// <summary>Fallback <c>Animation.dat</c> key an <c>EmptyAction*</c> class plays when <c>GrantedEffects.Animation</c>
+    /// is NULL: <c>SpellAreaOfEffect</c> (row 0x16, <c>0x141242690</c>) for spell variants, <c>Melee</c> (row 1,
+    /// <c>0x1400ed220</c>) for attack variants.</summary>
+    public static string? EmptyActionFallbackAnimation(int effectRow) => ActionTypeId(effectRow) switch
+    {
+        string at when at.StartsWith("EmptyActionSpell", StringComparison.Ordinal) => "SpellAreaOfEffect",
+        string at when at.StartsWith("EmptyActionAttack", StringComparison.Ordinal) => "Melee",
+        _ => null,
+    };
+
     /// <summary>
     /// A GrantedEffects row's SkillID, 0 for none: the value the client's own skill-stat builder adds as
     /// <c>skill_behaviour_variation</c> (0x1921; 0x141eefbe3 loads the row's +0xbe). An action takes its data row from it:
@@ -541,6 +581,16 @@ public sealed class SkillCatalog
         _tables is { } t && t.EffectRows.TryGetValue(effectId, out var effect)
             ? _modeEffects.GetValueOrDefault(effect.Row, effect.Row) : -1;
 
+    /// <summary>Whether a GrantedEffects row's skill is the named base ActiveSkill, or a variant of it:
+    /// its ActiveSkills row is the base row, or its TransfigureBase points at the base row. A Royale
+    /// effect has no ActiveSkills row of its own and points at the base's row, so it answers yes too.
+    /// This answers "is a variant of", never "behaves identically": a variant may lack (or add) an
+    /// ActiveSkillType its base has, so a grouping whose behaviour depends on such a type must not be
+    /// widened on this alone. False when the tables are missing or the rows do not resolve.</summary>
+    public bool IsVariantOf(int effectRow, string baseActiveSkillId) =>
+        effectRow >= 0 && _activeSkillRows.TryGetValue(baseActiveSkillId, out int baseRow)
+        && _baseActiveSkillOfEffect.GetValueOrDefault(effectRow, -1) == baseRow;
+
     /// <summary>
     /// The resources a skill reserves at a level: GrantedEffectsPerLevel's mana and life flat/percent fields
     /// (permyriad: 5000 = 50%). Null when the row reserves neither resource.
@@ -555,9 +605,20 @@ public sealed class SkillCatalog
             ? null : new(r.ManaFlat, r.ManaPercent, r.LifeFlat, r.LifePercent);
     }
 
+    // Unmodified mana and life costs from GrantedEffectsPerLevel. Percentage costs use whole percentage points.
+    public (int ManaFlat, int ManaPercent, int LifeFlat, int LifePercent) BaseResourceCosts(int effectRow, int level)
+    {
+        if (_tables is not { } t) return default;
+        int row = PickLevel(t.PerLevel, effectRow, level);
+        if (row < 0) return default;
+        var percent = t.PercentCosts.GetValueOrDefault(row);
+        return (t.ManaCost[row], percent.Mana, t.LifeCost[row], percent.Life);
+    }
+
     public readonly record struct ReservationCost(int ManaFlat, int ManaPercent, int LifeFlat, int LifePercent)
     {
         public bool FixedMana { get; init; }
+        public bool FixedLife { get; init; }
         // The legacy one-pool contract exposes Mana when present, otherwise Life. Raw-pool callers use the
         // Mana*/Life* fields so they never have to infer the resource from a zero value.
         public bool IsLife => ManaFlat == 0 && ManaPercent == 0;
@@ -664,6 +725,8 @@ public sealed class SkillCatalog
 
     public bool GemHasTag(int gemRow, int variantIndex, string tag) => _families.HasTag(gemRow, variantIndex, tag);
 
+    public bool IndexableGemMatches(int index, int gemRow) => _families.IndexableMatches(index, gemRow);
+
     readonly SkillGemFamilies _families;
 
     /// <summary>The ItemClasses rows a GrantedEffects row's skill can be used with (its ActiveSkill's
@@ -674,6 +737,9 @@ public sealed class SkillCatalog
 
     private readonly Dictionary<int, IReadOnlySet<int>> _weaponRestrictions;
 
+    // ItemClasses rows for Staff (14) and Warstaff (57), enforced by ActiveSkillType RequiresStaff (e.g. Mana-Infused Staff).
+    static readonly FrozenSet<int> StaffItemClasses = [14, 57];
+
     Dictionary<int, IReadOnlySet<int>> LoadWeaponRestrictions()
     {
         if (!ClientTables.Has("GrantedEffects") || !ClientTables.Has("ActiveSkills")) return [];
@@ -683,8 +749,14 @@ public sealed class SkillCatalog
         var effects = ClientTables.Table("GrantedEffects");
         var result = new Dictionary<int, IReadOnlySet<int>>();
         foreach (var (r, i) in effects.Select((r, i) => (r, i)))
-            if (r.IntOrNull("ActiveSkill") is int row && row >= 0 && row < restricted.Count && restricted[row].Count > 0)
-                result[i] = restricted[row];
+        {
+            var rows = r.IntOrNull("ActiveSkill") is int row && row >= 0 && row < restricted.Count
+                ? restricted[row]
+                : FrozenSet<int>.Empty;
+            if (_skillTypes.HasType(i, "RequiresStaff"))
+                rows = rows.Count == 0 ? StaffItemClasses : rows.Union(StaffItemClasses).ToFrozenSet();
+            if (rows.Count > 0) result[i] = rows;
+        }
         return result;
     }
 
@@ -853,26 +925,34 @@ public sealed class SkillCatalog
     /// projectile is not known yet; the Gateway matches the Id, and <see cref="ProjectileFallbacks"/> covers the gems
     /// whose row is not named after their effect. Kinetic Blast (ClusterBurst) fires the wand attack's own projectile
     /// (3.29 has no ClusterBurst row); its explosion is a separate impact art (Program.Combat).</summary>
-    /// <summary>The projectile the client flies for an effect, as its resolver picks it (RE 012 resource-selection §1–3:
-    /// 0x1419417c0 → 0x141f67770): the SkillArtVariations rows associated with the GrantedEffects row, then those
+    /// <summary>The projectile the client flies for an effect, as its resolver picks it (RE 012 resource-selection §1–3,
+    /// 3.29.3b 0x1419417c0 → 0x141f67770): the SkillArtVariations rows associated with the GrantedEffects row, then those
     /// associated with its ActiveSkills row, each in row order; the first whose ProjectileArt has the slot and whose
     /// ProjectilesArtVariations Id has a row at the variant gives that row's Projectiles (the first, when there are several:
-    /// none of the rows this is used for has more). Variant 0: a monster carries no art-variation stat. Null when no
-    /// candidate has one: the client then flies nothing from this path.</summary>
-    public (string Id, int Speed, int CollisionRadius)? SkillArtProjectile(int effectRow, int slot = 0, int variant = 0)
+    /// none of the rows this is used for has more). When <paramref name="variant"/> is negative (automatic resolution),
+    /// it uses the effect's <c>skill_art_variation</c> (<see cref="ArtVariation"/>) and falls back to variant 0 when
+    /// ProjectilesArtVariations has no row at that higher index (e.g. FairgravesVaalThrownWeapon, HandFingerVaalThrownWeaponBoss,
+    /// AncestralIkiahoArcticBreath). Explicit <paramref name="variant"/> &gt;= 0 stays exact-only. Null when no candidate has one.</summary>
+    public (string Id, int Speed, int CollisionRadius)? SkillArtProjectile(int effectRow, int slot = 0, int variant = -1)
     {
+        bool autoVariant = variant < 0;
+        if (autoVariant) variant = ArtVariation(effectRow);
         var art = _skillArt;
         IEnumerable<int> candidates = art.ByEffect.GetValueOrDefault(effectRow, []);
         if (_activeSkillOfEffect.GetValueOrDefault(effectRow, -1) is >= 0 and var active)
             candidates = candidates.Concat(art.ByActive.GetValueOrDefault(active, []));
-        foreach (int row in candidates)
+        (string Id, int Speed, int CollisionRadius)? Find(int v)
         {
-            var slots = art.ProjectileArt[row];
-            if (slot >= slots.Count || !art.ArtIds.TryGetValue(slots[slot], out string? id)
-                || !art.Directory.TryGetValue((id, variant), out var projectiles) || projectiles.Count == 0) continue;
-            return projectiles[0];
+            foreach (int row in candidates)
+            {
+                var slots = art.ProjectileArt[row];
+                if (slot >= slots.Count || !art.ArtIds.TryGetValue(slots[slot], out string? id)
+                    || !art.Directory.TryGetValue((id, v), out var projectiles) || projectiles.Count == 0) continue;
+                return projectiles[0];
+            }
+            return null;
         }
-        return null;
+        return Find(variant) ?? (autoVariant && variant != 0 ? Find(0) : null);
     }
 
     /// <summary>The Projectiles row an effect's action class creates when its art names none: the row of another effect on
@@ -880,7 +960,8 @@ public sealed class SkillCatalog
     /// EtherealKnivesProjectile, Spectral Throw's ThrownWeapon, Essence Drain's Siphon, all live-verified for the player's
     /// gem). A monster's ExileEtherealKnives shares ethereal_knives with the gem's EtherealKnives. Its own row first, then
     /// the others' in table order; null when none of them names one (a bow's arrow comes from the equipped item:
-    /// projectiles/bow-wand-and-burning-arrow.md, its priority still open).</summary>
+    /// projectiles/bow-wand-and-burning-arrow.md, its priority still open). A weapon attack's own variation row
+    /// (<see cref="VariationProjectileInfo"/>) goes before this borrow.</summary>
     public (string Id, int Speed, int CollisionRadius)? SharedProjectile(int effectRow)
     {
         foreach (int row in SameActionEffects(effectRow))
@@ -891,6 +972,23 @@ public sealed class SkillCatalog
             }
         return null;
     }
+
+    /// <summary>The projectile the client's own path gives a weapon-attack effect: its <c>monster_projectile_variation</c>
+    /// names a MonsterProjectileAttack row, which names the Projectiles row (Roc Sentinel's dash 76 LegionMarakethRangedDash,
+    /// Lioneye's snipe 78 LegionLioneyeSnipeMedium). Resolved when the catalog loads. Null for an effect without a variation.
+    /// The server still publishes the object itself (Variation 0), as for a spell projectile.</summary>
+    public (string Id, int Speed, int CollisionRadius)? VariationProjectile(int effectRow) =>
+        _weaponMonsterProjectiles.TryGetValue(effectRow, out var p) && !_monsterProjectiles.ContainsKey(effectRow)
+            ? (p.Metadata, p.Speed, (int)Math.Max(1, p.CollisionRadius)) : null;
+
+    /// <summary>Full variation-row projectile metadata (preserving <see cref="MonsterProjectileInfo.AnimationKey"/>,
+    /// <see cref="MonsterProjectileInfo.MinimumRange"/>, <see cref="MonsterProjectileInfo.SpreadRadius"/> and spiral fields)
+    /// for weapon-attack effects resolved from MonsterProjectileAttack, with <c>Variation = 0</c> so the server publishes the
+    /// projectile object itself. Null when the effect has no weapon variation row.</summary>
+    public MonsterProjectileInfo? VariationProjectileInfo(int effectRow) =>
+        _weaponMonsterProjectiles.ContainsKey(effectRow) && !_monsterProjectiles.ContainsKey(effectRow)
+            && MonsterProjectile(effectRow, includeWeaponAttacks: true) is { } p
+            ? p with { Variation = 0 } : null;
 
     /// <summary>The effect itself, then every other GrantedEffects row on its ActiveSkills row in table order: the effects
     /// whose action the client runs alike (a monster's ExileStormCall and the gem's StormCall are both storm_call). What
@@ -948,6 +1046,45 @@ public sealed class SkillCatalog
         foreach (var e in ClientTables.Table("GrantedEffects"))
         {
             if (e.IntOrNull("ActiveSkill") is int a) result[row] = a;
+            row++;
+        }
+        return result;
+    }
+
+    /// <summary>An ActiveSkills row by its Id, or nothing when the tables are missing.</summary>
+    private readonly Dictionary<string, int> _activeSkillRows = LoadActiveSkillRows();
+
+    static Dictionary<string, int> LoadActiveSkillRows()
+    {
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (ClientTables.TableOrNull("ActiveSkills") is not { } active) return result;
+        int row = 0;
+        foreach (var r in active)
+        {
+            if (r.Text("Id") is { } id) result.TryAdd(id, row);
+            row++;
+        }
+        return result;
+    }
+
+    /// <summary>Each GrantedEffects row's base ActiveSkills row: its own ActiveSkills row, or the row its
+    /// TransfigureBase points at (-1 when the row does not resolve).</summary>
+    private readonly Dictionary<int, int> _baseActiveSkillOfEffect = LoadBaseActiveSkillOfEffect();
+
+    static Dictionary<int, int> LoadBaseActiveSkillOfEffect()
+    {
+        Dictionary<int, int> result = [];
+        if (ClientTables.TableOrNull("GrantedEffects") is not { } effects
+            || ClientTables.TableOrNull("ActiveSkills") is not { } active) return result;
+        int[] transfigure = [.. active.Select(r => r.IntOrNull("TransfigureBase") ?? -1)];
+        int row = 0;
+        foreach (var e in effects)
+        {
+            if (e.IntOrNull("ActiveSkill") is int a && a >= 0 && a < transfigure.Length)
+            {
+                int b = transfigure[a];
+                result[row] = b >= 0 && b < transfigure.Length ? b : a;
+            }
             row++;
         }
         return result;
@@ -1153,9 +1290,12 @@ public sealed class SkillCatalog
         /// <summary>How many projectiles one release creates (VoodooKingBugRend's six BugSoulrends; a mortar's from its
         /// skill, MonsterProjectile; one otherwise).</summary>
         public int Count { get; init; } = 1;
-        /// <summary>The Animation.dat Id of the clips the client plays for the skill (MonsterMortar.Animation: the Sand
-        /// Spitter mortar's <c>SpellProjectile</c>, row 20), the key of the variety's ACT pool; null when the row names none.</summary>
+        /// <summary>The Animation.dat Id of the clips the client plays for the skill (GrantedEffects.Animation, else the
+        /// action class or table row such as MonsterMortar.Animation), the key of the variety's ACT pool; null when none.</summary>
         public string? AnimationKey { get; init; }
+        /// <summary>Secondary Animation.dat Id tried when <see cref="AnimationKey"/> is absent from the variety's ACT
+        /// (e.g. table/class fallback when GrantedEffects.Animation is not defined on that monster's ACT).</summary>
+        public string? FallbackAnimationKey { get; init; }
         /// <summary>The MonsterMortar row the client draws for a <c>monster_mortar_attack</c> skill (its GrantedEffects
         /// SkillID: 183 for the Sand Spitter's, 55 for a Cannibal's ThrowFire); 0 for any other projectile, for the spell
         /// forms (<c>monster_mortar</c>, not traced) and for the skills whose SkillID is row 0.</summary>
@@ -1174,6 +1314,14 @@ public sealed class SkillCatalog
         public int SpiralStartAngle { get; init; }
     }
 
+    /// <summary>One named animation event merged from the rig .amd and the .ao AnimationController chain
+    /// (client.db's monster_contact_clip_events, from scripts/re/monster_contacts.py v9).</summary>
+    public sealed record ClipNamedEvent(string Name, int Ms, ContactPoint? Point, string? ArgsJson = null)
+    {
+        /// <summary>Event time as a fraction of the clip length, clamped to [0, 1].</summary>
+        public double Fraction(int lengthMs) => lengthMs > 0 ? Math.Clamp((double)Ms / lengthMs, 0, 1) : 0;
+    }
+
     /// <summary>One clip of a monster's attack pool (client.db's monster_contact_clips, from scripts/re/monster_contacts.py): its name,
     /// its index in the rig's animation list, its length, and its contact keyframe's time and position when it has one
     /// (the Sand Spitter's attack1: 375 of 1000 ms, 45.9 units behind the model and 71.6 up).</summary>
@@ -1182,6 +1330,13 @@ public sealed class SkillCatalog
         /// <summary>Every contact of a clip with several (monster_contact_clip_frames: the Iguana's five spines), in time
         /// order; null for a clip with one or none.</summary>
         public IReadOnlyList<(int Ms, ContactPoint? Point)>? Contacts { get; init; }
+
+        /// <summary>All merged named clip events in time order (monster_contact_clip_events: contact, trigger_proj, slam,
+        /// hit_ground, move, start_face, end_face, etc.). Empty when none.</summary>
+        public IReadOnlyList<ClipNamedEvent> Events { get; init; } = [];
+
+        /// <summary>ACT clip selection weight (<c>:weight=N</c>); 1 when unspecified.</summary>
+        public int Weight { get; init; } = 1;
 
         /// <summary>The merged AO/rig clock was extracted completely. False for legacy data or an unsupported span;
         /// true with null slow bounds means the clip has no slow span.</summary>
@@ -1201,6 +1356,21 @@ public sealed class SkillCatalog
         /// <summary>The clip's contact at <paramref name="index"/> as a fraction of the clip; null past its last.</summary>
         public double? ContactFractionAt(int index) =>
             index < ContactsMs.Count && LengthMs > 0 ? Math.Clamp((double)ContactsMs[index] / LengthMs, 0, 1) : null;
+
+        /// <summary>Earliest named event matching <paramref name="name"/>, or null.</summary>
+        public ClipNamedEvent? FirstEvent(string name)
+        {
+            for (int i = 0; i < Events.Count; i++)
+                if (string.Equals(Events[i].Name, name, StringComparison.Ordinal)) return Events[i];
+            return null;
+        }
+
+        /// <summary>All named events matching <paramref name="name"/>, in time order.</summary>
+        public IEnumerable<ClipNamedEvent> EventsNamed(string name)
+        {
+            for (int i = 0; i < Events.Count; i++)
+                if (string.Equals(Events[i].Name, name, StringComparison.Ordinal)) yield return Events[i];
+        }
     }
 
     /// <summary>The clip the client plays for a monster's action: the variety's ACT pool for the skill's animation key
@@ -1210,11 +1380,19 @@ public sealed class SkillCatalog
     {
         if (!_monsterContacts.TryGetValue(varietyId, out var pools) || !pools.TryGetValue(animationKey, out var pool)
             || pool.Length == 0) return null;
-        // Equal weights for every clip; the pool's size comes from a data file, so only a small one lives on the stack.
         Span<uint> weights = pool.Length <= 32 ? stackalloc uint[pool.Length] : new uint[pool.Length];
-        weights.Fill(1);
+        for (int i = 0; i < pool.Length; i++) weights[i] = (uint)Math.Max(1, pool[i].Weight);
         return pool[AnimationVariantSelector.Select(sequence, weights)];
     }
+
+    /// <summary>Tries <paramref name="animationKey"/> first, then <paramref name="fallbackAnimationKey"/> if absent.</summary>
+    public MonsterClipContact? MonsterContact(string varietyId, string animationKey, ushort sequence, string? fallbackAnimationKey) =>
+        MonsterContact(varietyId, animationKey, sequence)
+        ?? (fallbackAnimationKey is not null && !string.Equals(fallbackAnimationKey, animationKey, StringComparison.Ordinal)
+            ? MonsterContact(varietyId, fallbackAnimationKey, sequence) : null);
+
+    /// <summary>Whether <c>monster_contact_clips</c> has extracted animation pools for <paramref name="varietyId"/>.</summary>
+    public bool HasMonsterContacts(string varietyId) => _monsterContacts.ContainsKey(varietyId);
 
     /// <summary>A variety's whole pool for an animation key (every clip the selector may pick), or null.</summary>
     public MonsterClipContact[]? MonsterContactPool(string varietyId, string animationKey) =>
@@ -1266,18 +1444,55 @@ public sealed class SkillCatalog
     {
         var result = new Dictionary<string, Dictionary<string, MonsterClipContact[]>>(StringComparer.Ordinal);
         if (ClientTables.TableOrNull("monster_contacts") is not { } varieties) return result;
-        var clipsByVariety = ClientTables.Table("monster_contact_clips").By("monster");
+        var clipsTable = ClientTables.Table("monster_contact_clips");
         var framesByClip = ClientTables.TableOrNull("monster_contact_clip_frames")?.By("clip");
+        var eventsByClip = ClientTables.TableOrNull("monster_contact_clip_events")?.By("clip");
         IReadOnlyList<(int, ContactPoint?)>? Frames(int clip) => framesByClip is null ? null
             : framesByClip[clip].OrderBy(f => f.Int("ord")).Select(f => (f.Int("ms"), AnimationContacts.Point(f, "position"))).ToArray() is { Length: > 1 } all
                 ? all : null;
+        IReadOnlyList<ClipNamedEvent> Events(int clip) => eventsByClip is null ? []
+            : eventsByClip[clip].OrderBy(e => e.Int("ord"))
+                .Select(e => new ClipNamedEvent(e.Text("name")!, e.Int("ms"), AnimationContacts.Point(e, "position"), e.TextOrNull("args")))
+                .ToArray();
+        MonsterClipContact BuildClip(ClientRow c) => new(c.Text("animation")!, c.UInt("index"),
+            c.Int("length"), c.IntOrNull("contact"), AnimationContacts.Point(c, "position"))
+        {
+            Contacts = Frames(c.Index),
+            Events = Events(c.Index),
+            BudgetSeconds = clipsTable.HasColumn("budget") ? c.RealOrNull("budget") : null,
+            Weight = clipsTable.HasColumn("weight") ? Math.Max(1, c.IntOrNull("weight") ?? 1) : 1,
+        };
+
+        // v9 Option B: clips are deduplicated by unique (act, ao, amd) profile; share pool dictionaries across varieties.
+        if (varieties.HasColumn("profile") && clipsTable.HasColumn("profile"))
+        {
+            var clipsByProfile = clipsTable.By("profile");
+            var profilePools = new Dictionary<int, Dictionary<string, MonsterClipContact[]>>();
+            foreach (var variety in varieties)
+            {
+                if (variety.IntOrNull("profile") is not int pid) continue;
+                if (!profilePools.TryGetValue(pid, out var byKey))
+                {
+                    byKey = clipsByProfile[pid]
+                        .Where(c => c.TextOrNull("animation") is not null && !c.IsNull("index") && c.IntOrNull("length") is > 0)
+                        .GroupBy(c => c.Text("pool")!, StringComparer.Ordinal)
+                        .ToDictionary(pool => pool.Key, pool => pool.OrderBy(c => c.Int("ord")).Select(BuildClip).ToArray(),
+                            StringComparer.Ordinal);
+                    profilePools[pid] = byKey;
+                }
+                if (byKey.Count > 0) result[variety.Text("variety")!] = byKey;
+            }
+            return result;
+        }
+
+        // Legacy v8 schema fallback (keyed directly by monster row index).
+        var clipsByVariety = clipsTable.By("monster");
         foreach (var variety in varieties)
         {
             var byKey = clipsByVariety[variety.Index]
                 .Where(c => c.TextOrNull("animation") is not null && !c.IsNull("index") && c.IntOrNull("length") is > 0)
                 .GroupBy(c => c.Text("pool")!, StringComparer.Ordinal)
-                .ToDictionary(pool => pool.Key, pool => pool.Select(c => new MonsterClipContact(c.Text("animation")!, c.UInt("index"),
-                    c.Int("length"), c.IntOrNull("contact"), AnimationContacts.Point(c, "position")) { Contacts = Frames(c.Index) }).ToArray(),
+                .ToDictionary(pool => pool.Key, pool => pool.OrderBy(c => c.Int("ord")).Select(BuildClip).ToArray(),
                     StringComparer.Ordinal);
             if (byKey.Count > 0) result[variety.Text("variety")!] = byKey;
         }
@@ -1344,8 +1559,12 @@ public sealed class SkillCatalog
         /// <summary>The GrantedEffects row the summoned body acts with (a totem's totemified skill); -1 for a minion that
         /// fights with its own.</summary>
         public int Effect { get; init; } = -1;
+        public bool FillTotemFormation { get; init; }
+        public int ParentActivationRange { get; init; }
         public bool DiesWithParent { get; init; }
         public bool DiesWhenParentDeleted { get; init; }
+        /// <summary>The summon is an additional effect of a normal attack, which still performs its contact.</summary>
+        public bool KeepsAttack { get; init; }
     }
 
     public MonsterSummonInfo? MonsterSummon(int effectRow, int level)
@@ -1382,9 +1601,11 @@ public sealed class SkillCatalog
         if (ActionTypeId(effectRow)?.StartsWith("SummonSpecificMonsters", StringComparison.Ordinal) != true) return null;
         if (Get(Stat.AlternateMinion) is not (> 0 and var minion) || !_summonedMonsters.TryGetValue(minion, out int variety)) return null;
         return new(variety, Math.Max(1, Get(Stat.NumberOfMonstersToSummon)), Get(Stat.SummonSpecificMonstersInFrontOffset),
-            Get(Stat.SummonedMonstersNoDropsOrExperience) != 0, CastMs(effectRow) / 1000.0, CooldownMs(effectRow, level) / 1000.0)
+            Get(Stat.SummonedMonstersNoDropsOrExperience) != 0 || Get(Stat.MonsterNoDropsOrExperience) != 0,
+            CastMs(effectRow) / 1000.0, CooldownMs(effectRow, level) / 1000.0)
         {
             DiesWithParent = Get(Stat.MinionDiesWhenParentDies) != 0,
+            AtTarget = ActionTypeId(effectRow) == "SummonSpecificMonstersOnTarget",
             DiesWhenParentDeleted = Get(Stat.MinionDiesWhenParentDeleted) != 0,
         };
     }
@@ -1397,12 +1618,17 @@ public sealed class SkillCatalog
     /// 5-cell drop area.</summary>
     public sealed record StormInfo(int DurationMs, int DelayMs, double Radius, DamagePacket Damage)
     {
+        public double FirstDamageFactor { get; init; } = 1;
+        public double FirstAreaFactor { get; init; } = 1;
+        public double FirstPlacementFactor { get; init; } = 1;
         /// <summary>Each individual fall's explosion radius in cells. Kept separate from <see cref="Radius"/> (the drop
         /// scatter zone) so large-spread storms like Gravicius's (+600% storm area) do not inflate each fireball's blast
         /// to the whole arena, and zero-spread storms (-100% storm area) keep their base blast radius.</summary>
         public double ImpactRadius { get; init; }
+        /// <summary>Ordered falls in a directed cascade. Zero uses the ordinary random storm placement.</summary>
+        public int CascadeCount { get; init; }
         /// <summary>The falls one cast brings: the duration over the delay (30 for Fire Fury's 3000 ms / 100 ms).</summary>
-        public int Falls => Math.Clamp(DurationMs / DelayMs, 1, MaxFalls);
+        public int Falls => Math.Clamp(CascadeCount > 0 ? CascadeCount : DurationMs / DelayMs, 1, MaxFalls);
         public double IntervalSeconds => DelayMs / 1000.0;
         /// <summary>The most falls one cast schedules: a guard on a mis-typed row, above the longest fire storm the
         /// tables ship (FireWitchFirestorm and GladiatorBossFirestorm, 15000/125 and 12000/100, are 120).</summary>
@@ -1410,21 +1636,32 @@ public sealed class SkillCatalog
     }
 
     /// <summary>A downpour spell's falls for a monster at <paramref name="level"/>, or null for every other skill. The
-    /// gate is ActionTypes <c>FireStorm</c> with <c>fire_storm_fireball_delay_ms</c>, a duration, a base radius and fire
-    /// damage: the ice and chaos storms (an Icestorm's cold, a Chaosstorm's chaos, all sharing ActiveSkills row 206 with
-    /// Firestorm) and non-FireStorm cascades drop nothing extra here.</summary>
-    public StormInfo? MonsterStorm(int effectRow, int level)
+    /// gate is ActionTypes <c>FireStorm</c> with <c>fire_storm_fireball_delay_ms</c>, a duration, a base radius and a
+    /// native hit damage range. All damage types use the same fall timing.</summary>
+    public StormInfo? MonsterStorm(int effectRow, int level) => MonsterStorm(effectRow, level, cascadeBaseRadius: null);
+
+    /// <summary>Reads a directed cascade when the caller provides its fallback radius.</summary>
+    public StormInfo? MonsterStorm(int effectRow, int level, int? cascadeBaseRadius)
     {
-        if (ActionTypeId(effectRow) != "FireStorm") return null;
+        var action = ActionTypeId(effectRow);
+        bool directedCascade = action == "FireStormCascade" && cascadeBaseRadius.HasValue;
+        if (action != "FireStorm" && !directedCascade) return null;
         int effectLevel = MonsterEffectLevel(effectRow, level);
         var stats = EffectStats(effectRow, effectLevel);
         int Get(uint key) => stats.FirstOrDefault(s => s.Item1 == key).Item2;
         int delay = Get(Stat.FireStormFireballDelayMs), duration = Get(Stat.BaseSkillEffectDuration);
         if (delay <= 0 || duration <= 0) return null;
         int baseRadius = Get(Stat.ActiveSkillBaseAreaOfEffectRadius);
+        if (directedCascade && baseRadius <= 0) baseRadius = cascadeBaseRadius.GetValueOrDefault();
         if (baseRadius <= 0) return null;
         var damage = HitDamage(effectRow, effectLevel);
-        if (damage[DamageType.Fire].Max <= 0) return null;
+        if (damage.IsZero) return null;
+        if (directedCascade)
+        {
+            int count = Get(Stat.UpheavalNumberOfSpikes);
+            double radius = baseRadius * Math.Max(0, 1 + Get(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
+            return count > 0 && radius > 0 ? new(duration, delay, radius, damage) { ImpactRadius = radius, CascadeCount = count } : null;
+        }
         // SkillArea.Radius's rule, over the storm's own base area stat: the radius times the square root of its area.
         double area = Math.Max(0, 1 + Get(Stat.FirestormBaseAreaOfEffectPlusPct) / 100.0);
         double dropRadius = baseRadius * Math.Sqrt(area);
@@ -1547,7 +1784,8 @@ public sealed class SkillCatalog
                 && name.StartsWith("monster_mortar", StringComparison.Ordinal))
             .ToDictionary(a => a.i, a => a.r.Text("Id") == "monster_mortar_attack");
         var spellProjectileSkills = active.Select((r, i) => (r, i))
-            .Where(a => a.r.TextOrNull("Id") == "monster_projectile_spell")
+            .Where(a => a.r.TextOrNull("Id") is "monster_projectile_spell" or "monster_projectile_spell_self"
+                or "monster_projectile_spell_lightning" or "monster_projectile_spell_ally")
             .Select(a => a.i).ToHashSet();
         var rollingMagmaSkills = active.Select((r, i) => (r, i))
             .Where(a => a.r.TextOrNull("Id") == "rolling_magma")
@@ -1562,7 +1800,7 @@ public sealed class SkillCatalog
             .Select(a => a.i).ToHashSet();
         int fairgravesThrowRow = rows.FindIndex(p => p.Id == "Metadata/Projectiles/SpectralThrowFairgraves");
         var equipmentProjectileSkills = active.Select((r, i) => (r, i))
-            .Where(a => a.r.TextOrNull("Id") == "monster_projectile_weapon")
+            .Where(a => a.r.TextOrNull("Id") is "monster_projectile_weapon" or "monster_projectile_weapon_cast_triggerable")
             .Select(a => a.i).ToHashSet();
         var effects = ClientTables.Table("GrantedEffects");
         uint? variationKey = Stat.MonsterProjectileVariation;
@@ -1572,14 +1810,16 @@ public sealed class SkillCatalog
             row++;
             if (e.IntOrNull("ActiveSkill") is not int activeRow) continue;
             int projectileRow;
-            string? animationKey;
+            string? classAnimationKey;
             bool lobbed;
             int variation;
+            string? effectAnim = e.IntOrNull("Animation") is int ea && ea >= 0 && ea < animationIds.Count && animationIds[ea].Length > 0
+                ? animationIds[ea] : null;
             if (mortarSkills.TryGetValue(activeRow, out bool attackForm))
             {
                 if (e.IntOrNull("SkillID") is not int skill
                     || !mortarRows.TryGetValue(skill, out var mortar)) continue;
-                (projectileRow, animationKey, lobbed) = (mortar.Projectile, mortar.AnimationKey, true);
+                (projectileRow, classAnimationKey, lobbed) = (mortar.Projectile, mortar.AnimationKey ?? (attackForm ? "Melee" : "SpellProjectile"), true);
                 variation = attackForm ? skill : 0;
             }
             else if (spellProjectileSkills.Contains(activeRow))
@@ -1590,30 +1830,33 @@ public sealed class SkillCatalog
                     ? EffectStats(row, 1).Where(s => s.Item1 == key).Select(s => (int?)s.Item2).FirstOrDefault() ?? 0
                     : 0;
                 if (!spellRows.TryGetValue(variationRow, out var spell)) continue;
-                (projectileRow, animationKey, lobbed, variation) = (spell.Projectile, spell.AnimationKey ?? "SpellProjectile", false, 0);
+                (projectileRow, classAnimationKey, lobbed, variation) = (spell.Projectile, spell.AnimationKey ?? "SpellProjectile", false, 0);
             }
             else if (rollingMagmaSkills.Contains(activeRow) && magmaOrbRow >= 0)
             {
                 // Rolling Magma (Flame Mother): Frida-verified MagmaOrbShort lobbed projectile, server-published.
-                (projectileRow, animationKey, lobbed, variation) = (magmaOrbRow, "SpellProjectile", true, 0);
+                (projectileRow, classAnimationKey, lobbed, variation) = (magmaOrbRow, "SpellProjectile", true, 0);
             }
             else if (merveilIceSpearSkills.Contains(activeRow) && iceSpearRow >= 0)
             {
-                (projectileRow, animationKey, lobbed, variation) = (iceSpearRow, "SpellProjectile", false, 0);
+                (projectileRow, classAnimationKey, lobbed, variation) = (iceSpearRow, "SpellProjectile", false, 0);
             }
             else if (spectralThrowSkills.Contains(activeRow) && fairgravesThrowRow >= 0
                 && e.TextOrNull("Id") == "FairgravesThrownWeapon")
             {
-                (projectileRow, animationKey, lobbed, variation) = (fairgravesThrowRow, "Attack", false, 0);
+                // ThrownWeaponProjectile plays Melee (Animation.dat has no "Attack" row).
+                (projectileRow, classAnimationKey, lobbed, variation) = (fairgravesThrowRow, "Melee", false, 0);
             }
             else if (includeWeaponAttacks && equipmentProjectileSkills.Contains(activeRow) && variationKey is uint key)
             {
                 int? configuredVariation = EffectStats(row, 1).Where(s => s.Item1 == key)
                     .Select(s => (int?)s.Item2).FirstOrDefault();
+                if (configuredVariation is null && e.TextOrNull("Id") == "ScavengerThrow")
+                    configuredVariation = 0;
                 if (configuredVariation is not int variationRow || !attackRows.TryGetValue(variationRow, out projectileRow))
                     continue;
-                // The weapon projectile's ACT pool is the existing SpellProjectile contact for these varieties.
-                animationKey = "SpellProjectile";
+                // Weapon attacks default to Melee (bow/thrown 0x141b720e0), with SpellProjectile as secondary fallback.
+                classAnimationKey = "Melee";
                 lobbed = false;
                 variation = variationRow;
             }
@@ -1621,8 +1864,14 @@ public sealed class SkillCatalog
             if (projectileRow < 0 || projectileRow >= rows.Count) continue;
             var p = rows[projectileRow];
             if (p.Id.Length == 0 || p.Speed <= 0) continue;
+            // S2 key priority: GrantedEffects.Animation first, falling back to the action class / variation table row.
+            string? animationKey = effectAnim ?? classAnimationKey;
+            string? fallbackKey = effectAnim is not null && !string.Equals(effectAnim, classAnimationKey, StringComparison.Ordinal)
+                ? classAnimationKey
+                : (includeWeaponAttacks && equipmentProjectileSkills.Contains(activeRow) && !string.Equals(animationKey, "SpellProjectile", StringComparison.Ordinal)
+                    ? "SpellProjectile" : null);
             result[row] = new(p.Id, p.Speed, lobbed, Math.Max(1, p.Radius))
-                { AnimationKey = animationKey, Variation = variation };
+                { AnimationKey = animationKey, FallbackAnimationKey = fallbackKey, Variation = variation };
         }
         return result;
     }
@@ -1654,6 +1903,10 @@ public sealed class SkillCatalog
     /// <summary>A GrantedEffects row's cast time in ms (CastTime; 0 unknown).</summary>
     public int CastTimeMs(int effectRow) =>
         _tables is { } t && effectRow >= 0 && effectRow < t.Effects.Count ? t.Effects[effectRow].CastTime : 0;
+
+    /// <summary>A GrantedEffects row's primary attribute enum (Attribute: 1 = Str, 2 = Dex, 3 = Int; 0 unknown).</summary>
+    public int EffectAttribute(int effectRow) =>
+        _tables is { } t && effectRow >= 0 && effectRow < t.Effects.Count ? t.Effects[effectRow].Attribute : 0;
 
     public GrantedSkill? Find(ushort id, string effect, int level, IReadOnlyList<(uint, int)>? stats = null)
     {
@@ -1723,7 +1976,7 @@ public sealed class SkillCatalog
         /// local_attack_speed_+%, which the final main-hand value carries (<see cref="OffHandAttackSpeedPct"/>).
         /// </summary>
         public IReadOnlyList<(uint, int)> OffStats(IReadOnlyDictionary<uint, int>? player, DamagePacket? totalHit = null,
-            int mainHandLocalAttackSpeedPct = 0)
+            int mainHandLocalAttackSpeedPct = 0, int? offHandAttackSpeedPct = null)
         {
             var physical = (totalHit ?? HitDamage(player))[DamageType.Physical];
             var (min, max) = ((int)Math.Floor(physical.Min), (int)Math.Floor(physical.Max));
@@ -1733,7 +1986,7 @@ public sealed class SkillCatalog
                 (Stat.OffHandMinimumTotalDamage, totalHit is null ? min : (int)Math.Floor(totalHit.MinTotal)),
                 (Stat.OffHandMaximumTotalDamage, totalHit is null ? max : (int)Math.Floor(totalHit.MaxTotal)),
                 (Stat.OffHandBaseWeaponAttackDurationMs, AttackMs), (Stat.OffHandTotalBaseWeaponAttackDurationMs, AttackMs),
-                (Stat.OffHandAttackSpeedPlusPct, OffHandAttackSpeedPct(IncreasedAttackSpeed(player), mainHandLocalAttackSpeedPct)),
+                (Stat.OffHandAttackSpeedPlusPct, offHandAttackSpeedPct ?? OffHandAttackSpeedPct(IncreasedAttackSpeed(player), mainHandLocalAttackSpeedPct)),
                 (Stat.OffHandBaseMaximumAttackDistance, Range), (Stat.OffHandMaximumAttackDistance, Range),
             ];
         }
@@ -1763,7 +2016,7 @@ public sealed class SkillCatalog
         public long IncreasedDamage(IReadOnlyDictionary<uint, int>? player)
         {
             long increased = 0;
-            foreach (uint k in (uint[])[Stat.DamagePlusPct, Stat.AttackDamagePlusPct, Stat.PhysicalDamagePlusPct])
+            foreach (uint k in (uint[])[Stat.DamagePlusPct, Stat.OnWeaponGlobalDamagePlusPct, Stat.AttackDamagePlusPct, Stat.PhysicalDamagePlusPct])
                 increased += player?.GetValueOrDefault(k) ?? 0;
             if (Melee) increased += (long)(player?.GetValueOrDefault(Stat.MeleeDamagePlusPct) ?? 0)
                 + (player?.GetValueOrDefault(Stat.MeleePhysicalDamagePlusPct) ?? 0);
@@ -1886,19 +2139,20 @@ public sealed class SkillCatalog
     // StatSetLevelStats: per GESSPL row its (FloatStats, BaseResolvedValues) and (AdditionalStats, AdditionalStatsValues).
     // Effectiveness: resolved permyriad, 10000 + the GESSPL DamageEffectiveness offset; 0 for missing data.
     // ManaCost: per GEPL row the CostAmounts entry of CostTypes 0 (mana), else 0; LifeCost of CostTypes 1, EsCost of
-    // CostTypes 2, ManaPercentCost of CostTypes 4, ManaPerMinute of CostTypes 7, ManaPercentPerMinute of CostTypes 9.
+    // CostTypes 2, PercentCosts of CostTypes 4 and 5, ManaPerMinute of CostTypes 7,
+    // ManaPercentPerMinute of CostTypes 9.
     // Reservations: per GEPL row the Mana/LifeReservationFlat and -Percent (permyriad), parallel to PerLevel.
     // Cooldowns: per GEPL row its Cooldown (ms), StoredUses, CooldownBypassType and Group, parallel to PerLevel. VaalSouls: per GEPL row its VaalSouls.
     // Quality: per GrantedEffects row its (quality stat, permille).
     private sealed record Tables(Dictionary<string, (int Row, int StatSet)> EffectRows, List<int> StatSets,
         List<(int Effect, int Level)> PerLevel, List<(int StatSet, int Level)> StatSetsPerLevel,
-        List<(int StatSet, int CastTime, bool CooldownPauses)> Effects, List<(int[] Implicit, (int, int)[] Constant)> StatSetBase,
+        List<(int StatSet, int CastTime, bool CooldownPauses, int Attribute)> Effects, List<(int[] Implicit, (int, int)[] Constant)> StatSetBase,
         List<(int, int)[]> StatSetLevelStats, List<(int StatSet, int GemLevel, int PlayerLevelReq)> GemLevelReqs, List<int> ManaCost, List<int> LifeCost,
         List<(int ManaFlat, int ManaPercent, int LifeFlat, int LifePercent)> Reservations, List<(int Ms, int Uses, int Bypass, int Group)> Cooldowns,
         List<int> VaalSouls, List<int> VaalStoredUses, List<int?> ActiveSkills, List<int> SoulPrevention, List<int> RageCost,
         Dictionary<int, (int, int)[]> Quality, List<int> Effectiveness, List<(int? Spell, int? Attack)> CriticalChances, List<int> AttackSpeedMultipliers,
         List<int> ManaPerMinute, List<int> ManaPercentPerMinute, List<(int Base, int Added)> DamageCoefficients,
-        List<int> EsCost, List<int> ManaPercentCost)
+        List<int> EsCost, Dictionary<int, (int Mana, int Life)> PercentCosts)
     {
         public FrozenDictionary<int, string> EffectIds { get; } = EffectRows
             .GroupBy(p => p.Value.Row).ToFrozenDictionary(g => g.Key, g => g.First().Key);
@@ -1921,7 +2175,7 @@ public sealed class SkillCatalog
             static (int, int)[] Pairs(int[] keys, int[] values) => [.. keys.Zip(values).Where(kv => kv.First >= 0)];
             var effects = new Dictionary<string, (int, int)>();
             var statSets = new List<int>();
-            var effectInfo = new List<(int, int, bool)>();
+            var effectInfo = new List<(int, int, bool, int)>();
             int activeCount = 0;
             if (ClientTables.Has("ActiveSkills"))
             {
@@ -1938,7 +2192,7 @@ public sealed class SkillCatalog
                 if (id is not null) effects.TryAdd(id, (row, statSet));
                 statSets.Add(statSet);
                 effectInfo.Add((statSet, Math.Max(0, Int(r, "CastTime")),
-                    r.BoolOrNull("CooldownNotRecoverDuringActive") == true));
+                    r.BoolOrNull("CooldownNotRecoverDuringActive") == true, Math.Max(0, Int(r, "Attribute"))));
                 row++;
             }
             var baseStats = new List<(int[], (int, int)[])>();
@@ -1951,7 +2205,7 @@ public sealed class SkillCatalog
             var mana = new List<int>();
             var life = new List<int>();
             var es = new List<int>();
-            var manaPercent = new List<int>();
+            var percentCosts = new Dictionary<int, (int Mana, int Life)>();
             var manaPerMinute = new List<int>();
             var manaPercentPerMinute = new List<int>();
             var reservations = new List<(int ManaFlat, int ManaPercent, int LifeFlat, int LifePercent)>();
@@ -1972,7 +2226,10 @@ public sealed class SkillCatalog
                 int esIndex = Array.IndexOf(types, 2);
                 es.Add(esIndex >= 0 && esIndex < amounts.Length ? amounts[esIndex] : 0);
                 int percentIndex = Array.IndexOf(types, 4);
-                manaPercent.Add(percentIndex >= 0 && percentIndex < amounts.Length ? amounts[percentIndex] : 0);
+                int lifePercentIndex = Array.IndexOf(types, 5);
+                int manaPct = percentIndex >= 0 && percentIndex < amounts.Length ? amounts[percentIndex] : 0;
+                int lifePct = lifePercentIndex >= 0 && lifePercentIndex < amounts.Length ? amounts[lifePercentIndex] : 0;
+                if (manaPct > 0 || lifePct > 0) percentCosts.Add(r.Index, (manaPct, lifePct));
                 int m = Array.IndexOf(types, 7);
                 manaPerMinute.Add(m >= 0 && m < amounts.Length ? amounts[m] : 0);
                 int mp = Array.IndexOf(types, 9);
@@ -2014,7 +2271,7 @@ public sealed class SkillCatalog
             }
             return new Tables(effects, statSets, perLevel, setLevels, effectInfo, baseStats, levelStats, levelReqs, mana, life, reservations, cooldowns,
                 vaalSouls, vaalStoredUses, activeSkills, soulPrevention, rageCost, quality, effectiveness, criticalChances, attackSpeedMultipliers, manaPerMinute,
-                manaPercentPerMinute, damageCoefficients, es, manaPercent);
+                manaPercentPerMinute, damageCoefficients, es, percentCosts);
 
             static int Coefficient(int? offset) => offset is int value
                 ? (int)Math.Clamp(10_000L + value, 0, int.MaxValue) : 10_000;

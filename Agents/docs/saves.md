@@ -47,8 +47,10 @@ when it expires or the Gateway restarts.
 
 ## How a change is saved
 
-Every change to items, the stash, gold, passives, quest flags or waypoints is saved at once, in a transaction
-(`Saves.Atomically`, over `SaveDatabase.Atomically`). The database runs with a write-ahead log and `synchronous=FULL`: a
+During an area session, the Gateway buffers changes to the character and personal stash until a session save.
+A trade involving another player or a shared stash commits the affected accounts' earlier buffered changes in the same
+SQLite transaction. Recording a Hardcore death also commits the character and personal stash before the death screen.
+The database runs with a write-ahead log and `synchronous=FULL`: a
 committed transaction survives a crash or a power cut, and one that did not commit leaves nothing behind. A commit costs
 about 0.04 ms for a 20 KB save and 0.5 ms for 400 KB on an NVMe drive (2026-10-20); these changes come at the speed of
 the player's clicks.

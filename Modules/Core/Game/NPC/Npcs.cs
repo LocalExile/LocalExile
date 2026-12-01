@@ -15,7 +15,7 @@ public static partial class Game
         // An NPC is the player's quest view: their quest state chose it, so it is theirs alone to see (AreaDelta's private entities).
         if (InAreaFrame(player))
         {
-            player.Area.Delta.Add(id, InstanceEntities.CreateObject(id, type, obj.Blob()), log, AreaDelta.Kind.Create, only: player);
+            player.Area.Delta.Add(id, InstanceEntities.CreateObject(id, type, obj.Blob(), headerU32: uint.MaxValue), log, AreaDelta.Kind.Create, only: player);
             player.Area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), null, only: player);
         }
         else
@@ -40,7 +40,7 @@ public static partial class Game
     {
         var notes = new List<string>();
         var furniture = HideoutFurniture(player);
-        var placements = furniture?.Npcs ?? NpcCatalog.In(player.Layout.Hash, player.Seed, notes);
+        var placements = furniture?.Npcs ?? NpcCatalog.In(player.Layout.Hash, player.Seed, notes, player.Layout.Level?.Rooms);
         if (player.Layout.Id == "1_4_town")
             placements = [.. placements, new("Metadata/NPC/League/Delve/DelveMiner", 352, 618, 280 * MathF.PI / 180)];
         foreach (var note in notes) Console.WriteLine($"[gateway] {player.Connection.Remote} npcs: {note}");
@@ -49,10 +49,26 @@ public static partial class Game
         if (StashCatalog.FromArrival(player.Layout.Hash))
             placements = [.. placements.Select(p => p with { X = player.Layout.SpawnX + p.X, Y = player.Layout.SpawnY + p.Y })];
         var quests = QuestsOf(player);
+        AccountStash? hideoutOwnerStash = null;
+        if (furniture is not null)
+        {
+            hideoutOwnerStash = !OwnHideout(player) && HideoutAccount(player, instanceOwner: true) is { } ownerAccount
+                ? AccountStash.For(AccountStash.Key(ownerAccount, player.Character.League), ItemsFor(player))
+                : PersonalStashOf(player);
+        }
         foreach (var p in placements)
         {
             // A town NPC a quest stages (DiallaTown / DiallaTownWithered, Lilly shipside / sitting …) comes with the quest NPCs (World/Quest/QuestNpcs.cs).
             if (quests.ManagesNpc(player.Layout.Id, p.Id) || p.ShownBy is not null || p.GoneWith is not null) continue;
+            bool invited = hideoutOwnerStash is not null && hideoutOwnerStash.IsHideoutNpcInvited(p.Id);
+            if (p.RequiresInvite && !invited) continue;
+            if (p.RequiredLeagueFlag is int reqLqf && !invited)
+            {
+                bool hasFlag = hideoutOwnerStash is not null && !OwnHideout(player)
+                    ? hideoutOwnerStash.LeagueQuestFlags.Contains(reqLqf)
+                    : player.Character.LeagueQuestFlags.Contains(reqLqf);
+                if (!hasFlag) continue;
+            }
             if (Npcs.Place(p) is not { Supported: true } npc) { Console.WriteLine($"[gateway] {player.Connection.Remote} npc {p.Id}: unknown or unsupported components"); continue; }
             var at = furniture is null ? TownNpcCell(player.Layout, p) : (p.X, p.Y);
             if (at != (p.X, p.Y))
@@ -78,6 +94,12 @@ public static partial class Game
         // Only a fresh click opens/reopens NPC dialogue; held-LMB repeats (~100 ms later, 0x0400 clear) must not wipe
         // an open quest reward offer and send 0x0084 over it.
         if (!use.InitialPress) return;
+        uint id;
+        lock (player.Npcs)
+        {
+            id = player.Npcs.FirstOrDefault(n => ReferenceEquals(n.Value, npc)).Key;
+            if (id == 0 && use.TargetId != 0 && player.Npcs.ContainsKey(use.TargetId)) id = use.TargetId;
+        }
         if (!TryBeginObjectWalk(player, requestedAt, npc.X, npc.Y, NpcInteractionSize(npc), out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 npc {npc.Npc} ({use}) from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s");
@@ -93,8 +115,20 @@ public static partial class Game
             Note("vendor restores life");
             await SendPlayerMana(player, "vendor restores mana");
         }
-        uint id;
-        lock (player.Npcs) id = player.Npcs.FirstOrDefault(n => ReferenceEquals(n.Value, npc)).Key;
+        lock (player.Npcs)
+        {
+            if (id != 0 && player.Npcs.TryGetValue(id, out var latest)) npc = latest;
+            else
+            {
+                uint resolved = player.Npcs.FirstOrDefault(n => ReferenceEquals(n.Value, npc)).Key;
+                if (resolved != 0) id = resolved;
+                else if (use.TargetId != 0 && player.Npcs.TryGetValue(use.TargetId, out var byTarget))
+                {
+                    id = use.TargetId;
+                    npc = byTarget;
+                }
+            }
+        }
         player.StashOpen = false;
         player.GuildStashOpen = false;
         player.TradeStashOpen = false;
@@ -115,10 +149,17 @@ public static partial class Game
         // was picked from the list: Nessa's Sell Items, Purchase Items and Identify Items, Faustus' Currency Exchange.
         // A talk the NPC still has for the player came first, above. An NPC without that shortcut, or an option nothing
         // answers (a league without its module), lists the options as a plain click does.
-        if (Npcs.ShortcutOf(npc.Npc, NpcCatalog.ShortcutFor(use.Ctrl, use.Alt), Quests.Names(PlayerQuestFlags(player))) is { } shortcut)
+        var keys = NpcCatalog.ShortcutFor(use.Ctrl, use.Alt);
+        if (keys != NpcCatalog.Shortcut.None)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} {(use.Ctrl ? "Ctrl + " : "")}{(use.Alt ? "Alt + " : "")}click: NPCTalk row {shortcut.Row} \"{shortcut.Option}\" ({shortcut.Category})");
-            if (await RunNpcOption(player, id, npc, shortcut, onClick: true)) return;
+            bool usesLeagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc);
+            var shortcut = Npcs.ShortcutOf(npc.Npc, keys, Quests.Names(PlayerQuestFlags(player)),
+                usesLeagueFlags ? new HashSet<int>(player.Character.LeagueQuestFlags) : null);
+            if (shortcut is not null)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} {(use.Ctrl ? "Ctrl + " : "")}{(use.Alt ? "Alt + " : "")}click: NPCTalk row {shortcut.Row} \"{shortcut.Option}\" ({shortcut.Category})");
+                if (await RunNpcOption(player, id, npc, shortcut, usesLeagueFlags, onClick: true)) return;
+            }
         }
         await Send(player, InstanceNpcs.Talk(id), $"0x0084 talk to npc 0x{id:x} {npc.Npc.Name}",
             still: () => PlayerActionCurrent(player, action));
@@ -154,8 +195,19 @@ public static partial class Game
                 if (speaker is not null && await EndTalkScript(player, id, speaker, script)) return;
             }
             if (await ContinueQuestConversation(player, id)) return;
-            await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (0x85 after a talk)");
+            if (player.TalkingTo == id)
+                await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (0x85 after a talk)");
             return;
+        }
+        if (player.NpcFinishFlag is { } pendingFinish)
+        {
+            player.NpcFinishFlag = null;
+            await SetQuestFlags(player, [pendingFinish]);
+        }
+        if (player.NpcFinishLeagueFlag is int pendingFinishLeague)
+        {
+            player.NpcFinishLeagueFlag = null;
+            if (!player.Character.LeagueQuestFlags.Contains(pendingFinishLeague)) await SetLeagueQuestFlags(player, [pendingFinishLeague]);
         }
         player.TalkingTo = 0;
         player.InNpcTalk = false;
@@ -205,22 +257,20 @@ public static partial class Game
 
     public static async Task ExecuteQuestConversation(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk)
     {
-        if (!await BanditChoices.ChooseDialogue(player, id, npc, talk))
-            await RunNpcOption(player, id, npc, talk);
-    }
-
-    // An NPCTalk row takes effect: picked from the list (0x82), next in a quest's talk, or the click's shortcut
-    // (onClick: no talk is open). False when the row is not for this character now, or nothing answers it.
-    static async Task<bool> RunNpcOption(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk, bool onClick = false)
-    {
+        if (await BanditChoices.ChooseDialogue(player, id, npc, talk)) return;
         var flags = Quests.Names(PlayerQuestFlags(player));
         bool usesLeagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc);
-        if (usesLeagueFlags)
-        {
-            if (!talk.Available(flags, new HashSet<int>(player.Character.LeagueQuestFlags))) return false;
-        }
-        else if (!talk.Available(flags)) return false;
-        if (!await GameEvents.AllowNpcOption(player, talk)) return false;
+        if (usesLeagueFlags ? talk.Available(flags, new HashSet<int>(player.Character.LeagueQuestFlags)) : talk.Available(flags))
+            await RunNpcOption(player, id, npc, talk, usesLeagueFlags);
+    }
+
+    // An available NPCTalk row takes effect: picked from the list (0x82), next in a quest's talk, or the click's
+    // shortcut (onClick: no talk is open). False when the option is refused or nothing answers it.
+    static async Task<bool> RunNpcOption(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk,
+        bool usesLeagueFlags, bool onClick = false)
+    {
+        // A module can veto the generic script after handling the shortcut itself (Valerie opens the chart device).
+        if (!await GameEvents.AllowNpcOption(player, talk)) return player.TalkingTo != id || player.InNpcTalk;
         // A row that sets a quest item's remove_flag takes the item (Nessa's Medicine Chest, Fairgraves' Allflame).
         if (!await HandInQuestItems(player, talk, npc.Npc.Id)) return false;
         if (usesLeagueFlags)
@@ -229,15 +279,22 @@ public static partial class Game
             if (talk.StartLeagueFlag is int slf && !toSet.Contains(slf)) toSet.Add(slf);
             if (toSet.Count > 0) await SetLeagueQuestFlags(player, toSet);
         }
+        if (talk.RewardOffer is null && talk.Category != "QuestReward")
+        {
+            var heardQuest = talk.HeardFlags.Where(f => !string.IsNullOrEmpty(f) && f != "NEVER_SET" && !ClientHasQuestFlag(player, f)).ToList();
+            if (heardQuest.Count > 0) await SetQuestFlags(player, heardQuest);
+        }
         await ApplyQuestConversationStart(player, id, npc, talk, applyRowRules: true);
         player.NpcFinishFlag = talk.FinishFlag;
         player.NpcFinishLeagueFlag = usesLeagueFlags ? talk.FinishLeagueFlag : null;
         player.NpcTalkScript = null;
         var option = new NpcOption(player, npc.Npc.Name, talk.Category, talk.Option,
             talk.Script, talk.TextAudio.Count > 0, talk.Index, talk.Row, talk.OpensGuildHideouts, talk.RewardOffer);
-        bool offeredScript = false;
         // A scripted row's end (FinishNPCChat, DoNPCChat, a screen, a move): after its talk, or now when it has none.
-        if (EndsWithScript(talk) && talk.Category is "Gossip" or "Quests" or "QuestReward" && talk.RewardOffer is null)
+        if (EndsWithScript(talk)
+            && (talk.Category is "Gossip" or "Quests" or "QuestReward"
+                || (talk.OpensScreen is { } openScreen && ScriptScreens.ContainsKey(openScreen)))
+            && talk.RewardOffer is null)
         {
             if (talk.TextAudio.Count > 0) player.NpcTalkScript = talk;
             else
@@ -249,22 +306,26 @@ public static partial class Game
                     if (!player.Character.LeagueQuestFlags.Contains(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
                 }
                 // Let the owning module execute its no-audio script before generic FinishNPCChat consumes it.
-                offeredScript = true;
                 if (await GameEvents.AnyNpcOption(option)) return true;
-                // On the click itself a script that only ends the talk shows nothing: FinishNPCChat with a screen or an
-                // event of a system the server does not have (Einhar's BestiaryScreen). The caller lists the options.
-                if (onClick && talk.NextChat is null && talk.AreaTransition is null
-                    && !(talk.OpensScreen is { } screen && ScriptScreens.ContainsKey(screen)))
+                if (onClick && talk.NextChat is null && talk.AreaTransition is null && !talk.GoToKingsmarch
+                    && !(talk.OpensScreen is { } screen && ScriptScreens.ContainsKey(screen))
+                    && talk.ScriptTextAudios.Count == 0 && talk.PlayAnimations.Count == 0)
                 {
-                    Console.WriteLine($"[gateway] {player.Connection.Remote} npc option {talk.Category} \"{talk.Option}\": its script shows nothing here ({talk.Script.Trim()})");
-                    return false;
+                    var events = talk.RulesetEvents;
+                    var dialogs = talk.MavenDialogs;
+                    if (events.Count == 0 && dialogs.Count == 0)
+                    {
+                        Console.WriteLine($"[gateway] {player.Connection.Remote} npc option {talk.Category} \"{talk.Option}\": its script shows nothing here ({talk.Script.Trim()})");
+                        return false;
+                    }
+                    if (!talk.UnlocksHideout && !talk.CreatesHideout && !events.Contains("create_hideout", StringComparer.OrdinalIgnoreCase))
+                        return await RunShortcutEvents(player, id, npc, talk, events, dialogs);
                 }
-                if (await EndTalkScript(player, id, npc, talk)) return true;
+                return await EndTalkScript(player, id, npc, talk);
             }
         }
         // What an option does is a module's (Modules/Core/npcdialogue); one nothing answers does nothing.
-        if (!offeredScript && await GameEvents.AnyNpcOption(new(player, npc.Npc.Name, talk.Category, talk.Option, talk.Script, talk.TextAudio.Count > 0,
-                talk.Index, talk.Row, talk.OpensGuildHideouts, talk.RewardOffer))) return true;
+        if (await GameEvents.AnyNpcOption(option)) return true;
         Console.WriteLine($"[gateway] {player.Connection.Remote} npc option category {talk.Category}: no module answers it");
         return false;
     }
@@ -345,6 +406,8 @@ public static partial class Game
         uint inventory = PlayerInventories.InventoryId(row);
         await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [.. identified.Select(i => i.Id)], identified),
             $"0x00bf inventory {inventory}: {npc.Npc.Name} identified {identified.Count} item(s)");
+        // NPCTalk IdentifyItems scripts emit SendSoundEffect(IdentifyAll) (SoundEffects row 704) & IdentifyAllClick (705).
+        await Send(player, InstanceProtocol.PlaySoundEffect(0, 704), "0x01c9 sound IdentifyAll");
         foreach (var i in identified)
             Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} identified item {i.Id}: {string.Join("; ", i.Item.Mods.Select(Items.Mods.Describe))}");
         // ClientStrings IdentifyItemsChatMessage / IdentifyItemsChatMessageSingle, as a chat line (S→C 0x17).

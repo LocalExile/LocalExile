@@ -3,6 +3,7 @@ public sealed class MadnessState
 {
     public object? Owner;
     public WornGrantedSkills.Grant? Source;
+    public ushort PassiveNode;
     public ushort Skill;
     public bool Active;
     public double NextTouch, ReadyAt;
@@ -16,6 +17,7 @@ public sealed class MadnessState
     public void Clear()
     {
         Active = false;
+        PassiveNode = 0;
         NextTouch = 0;
         Array.Clear(Touches);
         Array.Clear(Until);

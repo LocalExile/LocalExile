@@ -24,10 +24,38 @@ public static partial class Game
 
     static double UnscaledLifeRecoup(Func<uint, int> get, DamagePacket taken, int additionalPct)
     {
-        double life = taken.MinTotal * ((long)get(Stat.DamageTakenGoesToLifeOver4SecondsPct) + additionalPct);
+        double life = taken.MinTotal * ((long)get(Stat.DamageTakenGoesToLifeOver4SecondsPct)
+            + get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct) + additionalPct);
         foreach (var (type, stat) in LifeRecoupByType) life += taken[type].Min * get(stat);
         return life / 100;
     }
+
+    static double UnscaledShieldRecoup(Func<uint, int> get, DamagePacket taken, bool suppressed)
+    {
+        double shield = taken.MinTotal * (long)get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct);
+        double elemental = taken[DamageType.Fire].Min + taken[DamageType.Cold].Min + taken[DamageType.Lightning].Min;
+        if (elemental > 0)
+        {
+            long elementalPct = get(Stat.ElementalDamagePctRecoupedAsEs);
+            int absorption = get(Stat.CurrentAbsorptionCharges);
+            if (absorption > 0)
+            {
+                int perCharge = get(Stat.ElementalDamageTakenGoesToEnergyShieldOver4SecondsPctPerAbsorptionCharge);
+                if (perCharge <= 0)
+                    perCharge = PanelStatDefaults.Default(Stat.ElementalDamageTakenGoesToEnergyShieldOver4SecondsPctPerAbsorptionCharge);
+                elementalPct += (long)absorption * perCharge;
+            }
+            shield += elemental * elementalPct;
+        }
+        if (suppressed)
+            shield += taken.MinTotal * (long)get(Stat.SuppressedSpellDamageTakenPctRecoupedAsEs);
+        return shield / 100;
+    }
+
+    /// <summary>The Energy Shield a hit's taken damage recoups natively (triple-pool recoup, elemental ES recoup,
+    /// Absorption Charges, and suppressed spell ES recoup), raised by Energy Shield recovery rate.</summary>
+    public static double EnergyShieldRecoupOf(Func<uint, int> get, DamagePacket taken, bool suppressed = false) =>
+        ShieldRecoupBlocked(get) ? 0 : UnscaledShieldRecoup(get, taken, suppressed) * RecoupRate(get, shield: true);
 
     static double RecoupRate(Func<uint, int> get, bool shield) => Math.Max(0,
         1 + get(shield ? Stat.EnergyShieldRecoveryRatePlusPct : Stat.LifeRecoveryRatePlusPct) / 100d);
@@ -35,13 +63,26 @@ public static partial class Game
     static bool ShieldRecoupBlocked(Func<uint, int> get) =>
         get(Stat.CannotRecoverEnergyShield) != 0 || get(Stat.NoEnergyShieldRecovery) != 0;
 
-    static void AddLifeRecoupLocked(Player player, Func<uint, int> get, double now, double amount)
+    static void AddShieldRecoupLocked(Player player, Func<uint, int> get, double now, double amount)
+    {
+        if (amount <= 0 || ShieldRecoupBlocked(get)) return;
+        ShieldRecoup.GetValue(player, static _ => new()).Add(now, amount * RecoupRate(get, shield: true), ShieldRecoupSeconds(get));
+    }
+
+    static void AddLifeRecoupLocked(Player player, Func<uint, int> get, double now, double amount, double mirrorAmount = -1)
     {
         if (amount <= 0) return;
-        bool shield = get(Stat.LifeRecoupAppliesToEnergyShieldInstead) != 0;
-        if (shield ? ShieldRecoupBlocked(get) : LifeRecovery.NonLeechBlocked(get)) return;
-        var recovery = shield ? ShieldRecoup.GetValue(player, static _ => new()) : player.LifeRecoup;
-        recovery.Add(now, amount * RecoupRate(get, shield), LifeRecoupSeconds(get));
+        bool shieldInstead = get(Stat.LifeRecoupAppliesToEnergyShieldInstead) != 0;
+        if (shieldInstead)
+        {
+            if (!ShieldRecoupBlocked(get))
+                ShieldRecoup.GetValue(player, static _ => new()).Add(now, amount * RecoupRate(get, shield: true), LifeRecoupSeconds(get));
+            return;
+        }
+        if (!LifeRecovery.NonLeechBlocked(get))
+            player.LifeRecoup.Add(now, amount * RecoupRate(get, shield: false), LifeRecoupSeconds(get));
+        if (get(Stat.LifeRecoupAlsoAppliesToEnergyShield) != 0)
+            AddShieldRecoupLocked(player, get, now, mirrorAmount >= 0 ? mirrorAmount : amount);
     }
 
     static void AdvanceShieldRecoupLocked(Player player, double now, Func<uint, int> get, double mapRecovery, uint esCeiling)
@@ -55,6 +96,13 @@ public static partial class Game
         get(Stat.RecoupEffectsApplyOver3SecondsInstead) != 0
             || get(Stat.RecoupLifeEffectsApplyOver3SecondsInstead) != 0 ? 3 : 4;
 
+    /// <summary>The Energy Shield recoup window: 4 seconds, shortened to 3 by "Recoup Effects instead occur over 3 seconds".</summary>
+    public static double ShieldRecoupSeconds(Func<uint, int> get) =>
+        get(Stat.RecoupEffectsApplyOver3SecondsInstead) != 0 ? 3 : 4;
+
+    /// <summary>The Mana recoup rate multiplier (<c>mana_recovery_rate_+%</c>), matching Life and Energy Shield recoup.</summary>
+    public static double ManaRecoupRate(Func<uint, int> get) => Math.Max(0, 1 + get(Stat.ManaRecoveryRatePlusPct) / 100d);
+
     /// <summary>The Mana recoup window. "Recoup Effects instead occur over 3 seconds" covers every kind of recoup; the
     /// stat has a Life-only form, which does not shorten this.</summary>
     public static double ManaRecoupSeconds(Func<uint, int> get) =>
@@ -62,13 +110,17 @@ public static partial class Game
 
     // A hit the player took (after block, mitigation and Fortification), in the area's frame: its recoup starts.
     public static void RecoupHitLocked(Player player, DamagePacket taken, double now,
-        IReadOnlyDictionary<uint, int> stats)
+        IReadOnlyDictionary<uint, int> stats, bool suppressed = false)
     {
         if (player.Immune || player.PlayerLife == 0 || taken.IsZero) return;
         int Get(uint key) => stats.GetValueOrDefault(key);
         int whileFrozen = Get(Stat.DamageTakenWhileFrozenRecoupedAsLifePct);
         if (whileFrozen != 0 && player.ElementalAilments.FreezeStatusUntil(now) <= now) whileFrozen = 0;
-        AddLifeRecoupLocked(player, Get, now, UnscaledLifeRecoup(Get, taken, whileFrozen));
+        double lifeAmount = UnscaledLifeRecoup(Get, taken, whileFrozen);
+        // Triple-pool recoup already contributes natively to Energy Shield below, so avoid mirroring it a second time.
+        double tripleShare = taken.MinTotal * (long)Get(Stat.DamageTakenGoesToLifeManaEsOver4SecondsPct) / 100d;
+        AddLifeRecoupLocked(player, Get, now, lifeAmount, Math.Max(0, lifeAmount - tripleShare));
+        AddShieldRecoupLocked(player, Get, now, UnscaledShieldRecoup(Get, taken, suppressed));
     }
 
     static void RecoupTotemHitLocked(Player owner, uint taken, double now, IReadOnlyDictionary<uint, int>? stats = null)

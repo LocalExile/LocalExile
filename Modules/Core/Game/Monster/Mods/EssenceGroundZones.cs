@@ -11,7 +11,7 @@ public static partial class MapEssences
 {
     const int MaxGroundZonesPerArea = 64;
 
-    sealed record GroundZone((int X, int Y) At, double Radius, double Until, uint Art, DamagePacket Dot,
+    sealed record GroundZone((int X, int Y) At, double Radius, double Until, uint Art, DamagePacket Dot, bool Burning,
         PlayerElementalAilments.Kind? Ailment = null, int AilmentMagnitude = 0);
 
     /// <summary>The area's shared essence ground zones, per instance: what the old area state kept, read by every
@@ -78,7 +78,7 @@ public static partial class MapEssences
                 () => CurrentGameWork && ReferenceEquals(member.Instance, instance));
     }
 
-    static void AddGroundZone(Player conn, Area area, (int X, int Y) at, string art, double radius, double duration,
+    static void AddGroundZone(Player conn, SpawnedMonster source, (int X, int Y) at, string art, double radius, double duration,
         DamagePacket dot, PlayerElementalAilments.Kind? ailment = null, int ailmentMagnitude = 0, float scale = 1f)
     {
         if (conn.Closed || conn.LeavingArea || duration <= 0) return;
@@ -96,7 +96,11 @@ public static partial class MapEssences
                 evicted = zones[0].Art;
                 zones.RemoveAt(0);
             }
-            zones.Add(new(spot, radius, AreaTime(conn) + duration, id, dot, ailment, ailmentMagnitude));
+            double now = AreaTime(conn);
+            // The burning ground remains even if the source cannot deal damage.
+            bool burning = dot[DamageType.Fire].Max > 0;
+            if (!dot.IsZero && MonsterDamageSuppressed(source, now)) dot = DamagePacket.Empty;
+            zones.Add(new(spot, radius, now + duration, id, dot, burning, ailment, ailmentMagnitude));
         }
         if (evicted != 0) RemoveEffect(conn, evicted);
     }
@@ -137,12 +141,16 @@ public static partial class MapEssences
                 (goneArts ??= []).Add(ground[i].Art);
                 ground.RemoveAt(i);
             }
-            if (ground.Count == 0 && goneArts is null) return;
+            if (ground.Count == 0 && goneArts is null && !HasGroundContact(conn, GroundContactSource.Essence)) return;
             zones = ground.Count == 0 ? [] : [.. ground];
         }
         if (goneArts is not null)
             foreach (uint art in goneArts) RemoveEffect(conn, art);
-        if (zones.Length == 0) return;
+        if (zones.Length == 0)
+        {
+            SetGroundContact(conn, GroundContactSource.Essence, GroundContact.None);
+            return;
+        }
         double at = AreaTime(conn);
         var instance = conn.Instance;
         var unaffected = UnaffectedByGround(conn);
@@ -153,25 +161,39 @@ public static partial class MapEssences
                 (pos, minion) => GroundZonesDotAt(zones, pos, burning: minion || !unaffected.Burning),
                 () => CurrentGameWork && ReferenceEquals(conn.Instance, instance));
         }
-        if (conn.Closed || conn.LeavingArea || conn.PlayerLife == 0 || conn.Paused || conn.Immune || InGracePeriod(conn)) return;
-        var here = conn.Walk.Position(at);
+        if (conn.Closed || conn.LeavingArea || !ReferenceEquals(instance, conn.Instance)) return;
+        var contact = GroundContact.None;
         int chill = 0, shock = 0;
-        foreach (var z in zones)
+        if (conn.PlayerLife > 0 && !conn.Paused && !InGracePeriod(conn))
         {
-            if (z.Ailment is null || z.AilmentMagnitude <= 0 || Dist(here, z.At) > z.Radius) continue;
-            if (z.Ailment == PlayerElementalAilments.Kind.Chill && !unaffected.Chilled) chill = Math.Max(chill, z.AilmentMagnitude);
-            else if (z.Ailment == PlayerElementalAilments.Kind.Shock && !unaffected.Shocked) shock = Math.Max(shock, z.AilmentMagnitude);
+            var here = conn.Walk.Position(at);
+            foreach (var z in zones)
+            {
+                if (Dist(here, z.At) > z.Radius) continue;
+                if (z.Burning) contact |= GroundContact.Burning;
+                if (z.Ailment == PlayerElementalAilments.Kind.Chill)
+                {
+                    contact |= GroundContact.Chilled;
+                    if (!unaffected.Chilled) chill = Math.Max(chill, z.AilmentMagnitude);
+                }
+                else if (z.Ailment == PlayerElementalAilments.Kind.Shock)
+                {
+                    contact |= GroundContact.Shocked;
+                    if (!unaffected.Shocked) shock = Math.Max(shock, z.AilmentMagnitude);
+                }
+            }
         }
-        if (chill == 0 && shock == 0) return;
+        SetGroundContact(conn, GroundContactSource.Essence, contact);
+        if (conn.Immune || chill == 0 && shock == 0) return;
         bool needChill = chill > 0 && conn.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Chill, at) < chill;
         bool needShock = shock > 0 && conn.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, at) < shock;
         if (!needChill && !needShock) return;
         var stats = CharacterPlayerStats(conn);
-        int Stat(uint key) => stats.GetValueOrDefault(key);
+        var defences = PlayerElementalDefencesAt(conn, at, stats.GetValueOrDefault);
         ApplyPlayerAilmentsLocked(conn, at, a =>
         {
-            if (needChill) a.Inflict(PlayerElementalAilments.Kind.Chill, chill, .35, at, Stat, conn.IncomingHitRandom);
-            if (needShock) a.Inflict(PlayerElementalAilments.Kind.Shock, shock, .35, at, Stat, conn.IncomingHitRandom);
+            if (needChill) a.Inflict(PlayerElementalAilments.Kind.Chill, chill, .35, at, defences, conn.IncomingHitRandom);
+            if (needShock) a.Inflict(PlayerElementalAilments.Kind.Shock, shock, .35, at, defences, conn.IncomingHitRandom);
         });
     }
 }

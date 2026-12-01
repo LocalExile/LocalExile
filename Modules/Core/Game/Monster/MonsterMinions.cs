@@ -24,6 +24,13 @@ public static partial class Game
     /// minion), so they bring nothing. A skill that raises a corpse needs one (MonsterSkills.OnCorpse).</para></summary>
     public static SkillCatalog.MonsterSummonInfo? MonsterSummonOf(SkillCatalog catalog, int effect, byte level)
     {
+        switch (catalog.EffectId(effect))
+        {
+            case "BrutusUniqueMapCloneStrike":
+                return BrutusCloneSummon(catalog, effect, level);
+            case "SummonSpawn":
+                return SeaWitchSpawnSummon(catalog, effect, level);
+        }
         if (catalog.MonsterSummon(effect, level) is { } specific) return specific;
         if (MonsterTotemOf(catalog, effect, level) is { } totem) return totem;
         if (SummonData.ForActiveSkill(effect) is not { Corpse: false } definition) return null;
@@ -38,6 +45,33 @@ public static partial class Game
             Lifetime = definition.Persistent || ms <= 0 ? double.PositiveInfinity : ms / 1000.0,
             AtTarget = true,
         };
+    }
+
+    static SkillCatalog.MonsterSummonInfo? BrutusCloneSummon(SkillCatalog catalog, int effect, byte level)
+    {
+        if (Monsters.Find("Metadata/Monsters/Brute/BossBruteUniqueMapClone") is not { } clone) return null;
+        var stats = catalog.EffectStats(effect, level);
+        int Get(uint key) => stats.FirstOrDefault(stat => stat.Item1 == key).Item2;
+        int duration = Get(Stat.BaseSkillEffectDuration);
+        if (duration <= 0) return null;
+        return new(clone.Row, Math.Max(1, Get(Stat.NumberOfMonstersToSummon)), 0,
+            NoRewards: true, catalog.CastTimeMs(effect) / 1000.0, catalog.CooldownMs(effect, level) / 1000.0)
+        {
+            Limit = Get(Stat.MaximumNumberOfSummonedDoubles),
+            Lifetime = duration / 1000.0,
+            DiesWithParent = true,
+            KeepsAttack = true,
+        };
+    }
+
+    static SkillCatalog.MonsterSummonInfo? SeaWitchSpawnSummon(SkillCatalog catalog, int effect, byte level)
+    {
+        if (Monsters.Find("Metadata/Monsters/Seawitch/SeaWitchSpawn") is not { } spawn) return null;
+        var stats = catalog.EffectStats(effect, level);
+        int Get(uint key) => stats.FirstOrDefault(stat => stat.Item1 == key).Item2;
+        return new(spawn.Row, Math.Max(1, Get(Stat.NumberOfMonstersToSummon)),
+            Get(Stat.SummonSpecificMonstersInFrontOffset), NoRewards: true,
+            catalog.CastTimeMs(effect) / 1000.0, catalog.CooldownMs(effect, level) / 1000.0);
     }
 
     /// <summary>Metadata/Monsters/Monster.ot: base_number_of_totems_allowed 1 (traps 3, remote mines 5), every monster's.</summary>
@@ -62,7 +96,10 @@ public static partial class Game
     /// Exiles' 5: ZigguratTotem, SnipeZigguratTotem). It stands base_totem_duration (with totem_duration_+%), as many
     /// come at once as number_of_totems_summoned_in_formation, and the summoner keeps Monster.ot's one plus the skill's
     /// number_of_additional_totems_allowed. It rises where the summoner stands.</para></summary>
-    public static SkillCatalog.MonsterSummonInfo? MonsterTotemOf(SkillCatalog catalog, int effect, byte level)
+    public static SkillCatalog.MonsterSummonInfo? MonsterTotemOf(SkillCatalog catalog, int effect, byte level) =>
+        MonsterTotemOf(catalog, effect, level, inheritedSkin: 0);
+
+    static SkillCatalog.MonsterSummonInfo? MonsterTotemOf(SkillCatalog catalog, int effect, byte level, int inheritedSkin)
     {
         var stats = GolemData.Skill(catalog, effect, level).Stats;
         int Get(uint key) => stats.GetValueOrDefault(key);
@@ -73,7 +110,7 @@ public static partial class Game
         if (!isTotemSkill) return null;
         int? skillKey = ClientTables.TableOrNull("GrantedEffects")?.Row(effect)?.IntOrNull("ActiveSkill") is int active
             ? ClientTables.TableOrNull("ActiveSkills")?.Row(active)?.IntOrNull("SkillTotemId") : null;
-        int skin = Get(Stat.TotemArtVariation);
+        int skin = Get(Stat.TotemArtVariation) is int ownSkin and not 0 ? ownSkin : inheritedSkin;
         // As the player's (Totems.Rules: TotemVariety): a spell totem is the intelligence one (3), a ranged attack
         // totem (is_ranged_attack_totem: Ensnaring Arrow's ballista) the dexterity one (2).
         int key = skillKey is int k && TotemSkins.ContainsKey((k, skin)) ? k
@@ -86,6 +123,8 @@ public static partial class Game
             Limit = MonsterTotemsAllowed + Get(Stat.NumberOfAdditionalTotemsAllowed),
             Lifetime = seconds > 0 ? seconds : double.PositiveInfinity,
             Effect = effect,
+            FillTotemFormation = Get(Stat.SummonYourMaximumNumberOfTotemsInFormation) != 0,
+            ParentActivationRange = Math.Max(0, Get(Stat.AncestorTotemParentActiviationRange)),
         };
     }
 
@@ -93,7 +132,20 @@ public static partial class Game
     /// object id) first, to make room for <paramref name="incoming"/> more.</summary>
     /// <summary>How many of a summon's monsters its summoner has standing. In the area's frame.</summary>
     public static int LivingSummonsLocked(Player player, uint summoner, SkillCatalog.MonsterSummonInfo summon) =>
-        player.Area.Monsters.Values.Count(m => m.SummonerId == summoner && !m.Dead && m.Life > 0 && m.Variety?.Row == summon.Variety);
+        LivingSummonsLocked(player, summoner, summon, cachedAreaLists: false);
+
+    internal static int LivingSummonsLocked(Player player, uint summoner, SkillCatalog.MonsterSummonInfo summon, bool cachedAreaLists)
+    {
+        if (!cachedAreaLists) player.Area.SyncLivingMonsters();
+        var summons = player.Area.LivingSummons;
+        int count = 0;
+        for (int i = 0; i < summons.Count; i++)
+        {
+            var m = summons[i].Monster;
+            if (m.SummonerId == summoner && !m.Dead && m.Life > 0 && m.Variety?.Row == summon.Variety) count++;
+        }
+        return count;
+    }
 
     static List<uint> SurplusMinionsLocked(Player player, uint summoner, SkillCatalog.MonsterSummonInfo summon, int incoming)
     {

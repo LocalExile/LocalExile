@@ -3,21 +3,24 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    static bool FrostBombEffect(string? effect) => effect is "FrostBomb" or "FrostBombAltX" or "FrostBombRoyale";
+    const string ForthcomingFrostBomb = "FrostBombAltY";
+    static bool FrostBombEffect(string? effect) => effect is "FrostBomb" or "FrostBombAltX" or ForthcomingFrostBomb or "FrostBombRoyale";
     const ushort FrostBombDebuffRow = 473;
     sealed record FrostBombDebuff(double Started, double Until, int Regeneration);
     static readonly RuleTable<SpawnedMonster, FrostBombDebuff> FrostBombDebuffs = new();
+    internal readonly record struct FrostBombImpact((int X, int Y) Centre, int Radius, double At, double HitMore, double AilmentMore);
 
-    static double FrostBombRegenerationFactor(SpawnedMonster monster, double from, double to)
+    /// <summary>One Frost Bomb pulse on a monster in its area: its cold exposure (a negative
+    /// <paramref name="exposure"/>) and its life regeneration debuff, for <paramref name="seconds"/>.</summary>
+    public static void FrostBombPulse(Player player, uint id, SpawnedMonster monster, int exposure, int recovery,
+        double now, double seconds)
     {
-        if (!FrostBombDebuffs.TryGetValue(monster, out var active)) return 1;
-        if (from >= active.Until)
-        {
-            FrostBombDebuffs.Remove(monster);
-            return 1;
-        }
-        double overlap = Math.Max(0, Math.Min(to, active.Until) - Math.Max(from, active.Started));
-        return 1 - overlap / (to - from) * Math.Clamp(-active.Regeneration / 100d, 0, 1);
+        if (exposure < 0 && monster.Mods.Effects[Stat.ImmuneToExposure] == 0)
+            Expose(monster, 1, exposure, now, seconds);
+        double began = FrostBombDebuffs.TryGetValue(monster, out var old) && old.Until > now ? old.Started : now;
+        FrostBombDebuffs.AddOrUpdate(monster, new(began, now + seconds, recovery));
+        player.Area.Buffs.Set(id, BuffRows.Spec(FrostBombDebuffRow, 0,
+            new Dictionary<uint, int> { [Stat.LifeRegenerationRatePlusPct] = recovery }, seconds));
     }
 
     public sealed partial class ProjectileSession
@@ -30,12 +33,12 @@ public static partial class Game
             {
                 if (Active && current())
                     ReleaseFrostBomb(mine.Effect, mine.Own, mine.At, current,
-                        (at, radius, now) => placement.Apply(Player, at, radius, now));
+                        impact => placement.Apply(Player, impact.Centre, impact.Radius, impact.At, impact.HitMore, impact.AilmentMore));
             });
         }
 
         internal void ReleaseFrostBomb(int effect, IReadOnlyDictionary<uint, int> own, (int X, int Y) centre,
-            Func<bool> current, Action<(int X, int Y), int, double> hit)
+            Func<bool> current, Action<FrostBombImpact> hit)
         {
             var caster = CharacterPlayerStats(Player);
             int Own(uint key) => own.GetValueOrDefault(key);
@@ -44,20 +47,24 @@ public static partial class Game
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Source, Own);
             double debuff = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Source, Own);
             if (duration <= 0) return;
+            double steps = Math.Floor(duration * 10 + 1e-9);
+            double More(uint key) => Math.Max(0, 1 + Own(key) * steps / 100);
+            double hitMore = More(Stat.ActiveSkillHitDamagePlusPctFinalPer100msDuration);
+            double ailmentMore = More(Stat.ActiveSkillAilmentDamagePlusPctFinalPer100msDuration);
             int radius = SkillRadius(Player, own, spell: true, effect);
             int exposure = InflictedExposure(Get, DamageType.Cold, Own(Stat.BaseColdDamageResistancePct));
             int recovery = Own(Stat.LifeRegenerationRatePlusPct);
             long end = Runtime.Now + ProjectileRuntime.Time(duration);
             Effect(centre.X, centre.Y, "Metadata/Effects/Spells/frost_bomb/ice_crystal_loop.ao",
                 ProjectileRuntime.Time(duration));
-            // The original crystal pulses, while Instability only detonates.
+            // Only crystals with a secondary debuff pulse before their explosion.
             if (debuff > 0) Pulse();
             Runtime.Schedule(end, () =>
             {
                 if (!Active || !current()) return;
                 Effect(centre.X, centre.Y, "Metadata/Effects/Spells/frost_bomb/ice_discharge.ao",
                     ProjectileRuntime.Time(1.5), radius);
-                hit(centre, radius, ProjectileWorldTime(Player));
+                hit(new(centre, radius, ProjectileWorldTime(Player), hitMore, ailmentMore));
             });
 
             void Pulse()
@@ -70,13 +77,7 @@ public static partial class Game
                 {
                     if (monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, Invulnerable: false }
                         || Dist(monster.Walk.Position(now), centre) > radius) continue;
-                    if (exposure < 0 && monster.Mods.Effects[Stat.ImmuneToExposure] == 0)
-                        Expose(monster, 1, exposure, now, debuff);
-                    double began = FrostBombDebuffs.TryGetValue(monster, out var old) && old.Until > now
-                        ? old.Started : now;
-                    FrostBombDebuffs.AddOrUpdate(monster, new(began, now + debuff, recovery));
-                    Player.Area.Buffs.Set(id, BuffRows.Spec(FrostBombDebuffRow, 0,
-                        new Dictionary<uint, int> { [Stat.LifeRegenerationRatePlusPct] = recovery }, debuff));
+                    FrostBombPulse(Player, id, monster, exposure, recovery, now, debuff);
                 }
                 long next = Runtime.Now + ProjectileRuntime.Time(.5);
                 if (next < end) Runtime.Schedule(next, Pulse);

@@ -56,10 +56,10 @@ public sealed class MinionPathRecoveryTests
         Assert.Equal(0xab, records[0][1]);
         Assert.DoesNotContain(records, r => r.Length >= 2 && r[0] == 0x01 && r[1] == 0xba);
 
-        // Fire Trap base radius matches native TrapGroundFire (16).
+        // Fire Trap uses the 15-cell radius observed in the native 3.29.3c client.
         ushort fireTrap = f.Equip(("Fire Trap", 1)).Single();
         var gem = Game.GemSkillEffects(f.Player).Single(g => g.Id == fireTrap);
-        Assert.Equal(16, Game.SkillRadius(f.Player, new Dictionary<uint, int>(), spell: true, gem.Effect));
+        Assert.Equal(15, Game.SkillRadius(f.Player, new Dictionary<uint, int>(), spell: true, gem.Effect));
 
         // A strongbox is a stationary blocker. The same held Fire Trap press after removal queues no throw.
         f.Player.SetBlocker(904, 120, 100, 1);

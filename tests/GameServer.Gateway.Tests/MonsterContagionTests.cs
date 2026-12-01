@@ -61,6 +61,26 @@ public sealed class MonsterContagionTests
     [Fact]
     public void Contagion_spreads_the_time_it_had_left_once()
     {
+        var normal = new MonsterContagion.Cast(300, 5, 20);
+        var transference = new MonsterContagion.Cast(100, 4, 24) { SpreadOnHitChance = 100 };
+        var strongerDeathSpread = new MonsterContagion();
+        strongerDeathSpread.Apply(0, transference);
+        strongerDeathSpread.Apply(0, normal);
+        Assert.Equal(300, strongerDeathSpread.Advance(1, 1));
+        Assert.Equal(transference with { Seconds = 3 }, strongerDeathSpread.ForHitSpread(1));
+        Assert.Null(strongerDeathSpread.ForHitSpread(4));
+        Assert.Equal(normal with { Seconds = 1 }, strongerDeathSpread.TakeSpread(4));
+
+        var strongerHitSpread = new MonsterContagion();
+        var strongerTransference = transference with { DamagePerSecond = 600, Seconds = 5 };
+        strongerHitSpread.Apply(0, normal);
+        strongerHitSpread.Apply(1, strongerTransference);
+        Assert.Equal(900, strongerHitSpread.Advance(2, 1));
+        Assert.Equal(strongerTransference with { Seconds = 4 }, strongerHitSpread.ForHitSpread(2));
+        strongerHitSpread.Died(1);
+        Assert.Equal(normal with { Seconds = 3 }, strongerHitSpread.TakeSpread(2));
+        Assert.Null(strongerHitSpread.TakeSpread(2));
+
         // Killed by a hit at t = 1 of a 4 s cast: 3 s left spread.
         var hit = new MonsterContagion();
         hit.Apply(0, new(100, 4, 18));

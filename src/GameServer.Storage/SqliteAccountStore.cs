@@ -141,7 +141,19 @@ public sealed class SqliteAccountStore(SaveDatabase db) : IAccountStore
     void Upsert(Character ch, bool onlyIfThere = false) => db.Atomically(() =>
     {
         if (onlyIfThere && GetCharacter(ch.Id) is { } current)
+        {
             ch = HardcoreDeathRules.PreserveCommittedDeath(ch, current);
+            // A crash may leave a marked death waiting for Gateway to move the character.
+            // Keep the source league until its death outcome is committed, including during an offline SSF migration.
+            if (ch.HardcoreDeath is null && ch.League != current.League)
+            {
+                using var marker = db.Command(
+                    "SELECT 1 FROM character_saves s JOIN character_module_data m ON m.save = s.id " +
+                    "WHERE s.name = $name AND s.deleted_utc IS NULL AND m.key = $key AND m.value <> ''",
+                    ("$name", current.Name), ("$key", HardcoreDeathRules.PendingDeathKey));
+                if (marker.ExecuteScalar() is not null) return;
+            }
+        }
         using var c = db.Command(onlyIfThere
             ? "UPDATE account_characters SET account_id = $account, name = $name, class = $class, level = $level, league = $league, " +
               "area_id = $area, created_utc = $created, last_played_utc = $played, last_town = $town, portrait = $portrait, " +

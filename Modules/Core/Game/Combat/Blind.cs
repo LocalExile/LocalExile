@@ -8,11 +8,27 @@ public readonly record struct BlindHitInput(long GlobalChance, long AttackChance
 {
     static int Saturate(long value) => (int)Math.Clamp(value, (long)int.MinValue, int.MaxValue);
     public static BlindHitInput Capture(IReadOnlyDictionary<uint, int> player,
-        IReadOnlyDictionary<uint, int>? own = null)
+        IReadOnlyDictionary<uint, int>? own = null, IReadOnlyDictionary<uint, int>? weaponLocal = null)
     {
-        long Get(uint key) => (long)player.GetValueOrDefault(key)
-            + (own?.GetValueOrDefault(key) ?? 0);
-        return Capture(Get);
+        static long Sum(IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int>? own, uint key) =>
+            (long)player.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0);
+        int durationPct = Saturate(Sum(player, own, Stat.BlindDurationPlusPct));
+        return new BlindHitInput(
+            Sum(player, own, Stat.GlobalChanceToBlindOnHitPct),
+            Sum(player, own, Stat.AttacksChanceToBlindOnHitPct),
+            Sum(player, own, Stat.PctChanceToBlindOnCriticalStrike),
+            Saturate(Sum(player, own, Stat.BlindEffectPlusPct)),
+            Game.HitDebuffSeconds * Math.Max(0, 1 + durationPct / 100.0))
+        {
+            GlobalVsBleedingChance = Sum(player, own, Stat.GlobalChanceToBlindOnHitPctVsBleedingEnemies),
+            AttackVsBleedingChance = Sum(player, own, Stat.AttackChanceToBlindOnHitPctVsBleedingEnemies),
+        }.WithWeapon(weaponLocal);
+    }
+
+    public BlindHitInput WithWeapon(IReadOnlyDictionary<uint, int>? weaponLocal)
+    {
+        int local = weaponLocal?.GetValueOrDefault(Stat.LocalChanceToBlindOnHitPct) ?? 0;
+        return local == 0 ? this : this with { AttackChance = AttackChance + local };
     }
     public static BlindHitInput Capture(Func<uint, int> get) => new(
         get(Stat.GlobalChanceToBlindOnHitPct), get(Stat.AttacksChanceToBlindOnHitPct),
@@ -51,28 +67,40 @@ public static partial class Game
         double now = ResourceEffectsTime(player);
         var value = state.PlayerBlind.Read(now, player.PlayerLife == 0);
         if (state.PlayerBlind.NextEnd is double end) StatsChangeAt(end, () => ResourceEffectsTime(player));
+        if (player.PlayerLife == 0 && playerStats is null) return value;
         var stats = playerStats ?? StatSourceValues(player);
-        bool selfBlinded = player.PlayerLife > 0 && stats.GetValueOrDefault(Stat.KeystoneBlindMonk) != 0;
+        bool selfBlinded = player.PlayerLife > 0 && (stats.GetValueOrDefault(Stat.KeystoneBlindMonk) != 0
+            || stats.GetValueOrDefault(Stat.YouAreBlind) != 0);
         if ((value.Less > 0 || selfBlinded) && BlindImmune(player, stats))
             return state.PlayerBlind.Read(now, true);
         return selfBlinded && value.Less < 20 ? (20, double.PositiveInfinity) : value;
     }
+    static int PlayerBlindPenalty(Player player, IReadOnlyDictionary<uint, int>? playerStats = null)
+    {
+        var stats = playerStats ?? (player.PlayerLife > 0 ? StatSourceValues(player) : null);
+        int less = PlayerBlindValue(player, stats).Less;
+        return less != 0 && stats is not null && stats.GetValueOrDefault(Stat.UnaffectedByBlind) != 0
+            ? 0 : less;
+    }
+
     public static int PlayerBlindAccuracy(Player player, int rating, IReadOnlyDictionary<uint, int>? playerStats = null) =>
-        TimedBlind.Apply(rating, PlayerBlindValue(player, playerStats).Less);
+        TimedBlind.Apply(rating, PlayerBlindPenalty(player, playerStats));
     public static int PlayerAccuracy(Player player, IReadOnlyDictionary<uint, int>? playerStats = null)
     {
-        int blindLess = PlayerBlindValue(player, playerStats).Less;
+        var stats = playerStats ?? (player.PlayerLife > 0 ? StatSourceValues(player) : null);
+        int blindLess = PlayerBlindPenalty(player, stats);
         if (blindLess == 0) return player.Pools.Accuracy;
         // BaseStats calls this while building the final dictionary; read raw sources when that dictionary is absent.
         uint moreKey = PlayerAccuracyModifiers.BootsMore;
-        int more = playerStats is not null ? playerStats.GetValueOrDefault(moreKey)
+        int more = stats is not null ? stats.GetValueOrDefault(moreKey)
             : StatSourceValues(player).GetValueOrDefault(moreKey);
         return PlayerAccuracyModifiers.Unselected(player.Pools, more, blindLess);
     }
     public static int PlayerEvasion(Player player, IReadOnlyDictionary<uint, int>? playerStats = null) =>
-        TimedBlind.Apply(PlayerEvasionBase(player, ResourceEffectsTime(player)), PlayerBlindValue(player, playerStats).Less);
-    public static int PlayerEvasion(Player player, double now) =>
-        TimedBlind.Apply(PlayerEvasionBase(player, now), PlayerBlindValue(player).Less);
+        TimedBlind.Apply(PlayerEvasionBase(player, ResourceEffectsTime(player)), PlayerBlindPenalty(player, playerStats));
+    public static int PlayerEvasion(Player player, double now) => PlayerEvasion(player, now, null);
+    static int PlayerEvasion(Player player, double now, IReadOnlyDictionary<uint, int>? playerStats) =>
+        TimedBlind.Apply(PlayerEvasionBase(player, now), PlayerBlindPenalty(player, playerStats));
     // The steps that read the player's blind.
     internal static void MarkPlayerBlind(Player player)
     {
@@ -84,20 +112,29 @@ public static partial class Game
     {
         var blind = PlayerBlindValue(player, stats);
         if (blind.Less > 0 || player.ResourceEffectsState is ResourceEffectsState state && state.PlayerBlind.Sent.Less > 0)
-        { stats[973] = blind.Less > 0 ? 1 : 0; stats[15023] = stats[15024] = -blind.Less; }
+        {
+            stats[973] = blind.Less > 0 ? 1 : 0;
+            stats[15023] = stats[15024] = stats.GetValueOrDefault(Stat.UnaffectedByBlind) != 0 ? 0 : -blind.Less;
+        }
     }
     public static bool InflictPlayerBlind(Player player, double seconds, int effect = 0,
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         var state = ResourceEffectsOf(player);
-        if (!(ResourceEffectsCurrent(player, state) && player.PlayerLife > 0 && !player.LeavingArea && !player.Paused
-            && state.PlayerBlind.Inflict(ResourceEffectsTime(player), seconds, effect, BlindImmune(player, playerStats)))) return false;
+        if (!ResourceEffectsCurrent(player, state) || player.PlayerLife == 0 || player.LeavingArea || player.Paused) return false;
+        playerStats ??= CharacterPlayerStats(player);
+        if (BlindImmune(player, playerStats)
+            || RandomRolls.Chance(playerStats.GetValueOrDefault(Stat.AvoidBlindPct), 100, player.IncomingHitRandom)
+            || !state.PlayerBlind.Inflict(ResourceEffectsTime(player), seconds, effect, immune: false)) return false;
         MarkPlayerBlind(player);
         PresentNearby(player);
         return true;
     }
     static int BlindEffectLess(IReadOnlyDictionary<uint, int> stats) =>
         (int)Math.Clamp(20L * Math.Max(0L, 100L + (Stat.BlindEffectPlusPct is var key ? stats.GetValueOrDefault(key) : 0)), 0, 10000) / 100;
+    static bool HasAreaBlind(Player player, uint id) =>
+        player.FlaskGrounds.Blinded(id) || player.BlindAura.Blinded(id) || PhysicalAegisBlinds(player, id);
+
     static (int Less, double Until) MonsterBlindValue(Player player, uint id, SpawnedMonster target, double at, int smokeLess,
         bool? auraBlinded = null)
     {
@@ -113,14 +150,15 @@ public static partial class Game
         var value = owner.Targets.TryGetValue(id, out var entry) && ReferenceEquals(entry.Target, target)
             ? entry.Blind.Read(at, false) : (0, 0);
         if (target.RampageBlindUntil > at && value.Less < 20) value = (20, target.RampageBlindUntil);
-        bool external = auraBlinded ?? (player.FlaskGrounds.Blinded(id) || player.BlindAura.Blinded(id) || PhysicalAegisBlinds(player, id));
-        return external && smokeLess > value.Less ? (smokeLess, 0) : value;
+        bool external = auraBlinded ?? HasAreaBlind(player, id);
+        int areaLess = Math.Max(external ? smokeLess : 0, SandstormBlindLess(target));
+        return areaLess > value.Less ? (areaLess, 0) : value;
     }
     public static int MonsterBlindRating(Player player, uint id, SpawnedMonster target, int rating, double at,
         IReadOnlyDictionary<uint, int>? playerStats = null)
     {
         // The synchronous caller reuses its captured sources. Never build a full player panel for each target.
-        bool auraBlinded = player.FlaskGrounds.Blinded(id) || player.BlindAura.Blinded(id) || PhysicalAegisBlinds(player, id);
+        bool auraBlinded = HasAreaBlind(player, id);
         int smoke = !auraBlinded ? 0 : BlindEffectLess(playerStats ?? StatSourceValues(player));
         return TimedBlind.Apply(rating, MonsterBlindValue(player, id, target, at, smoke, auraBlinded).Less);
     }
@@ -187,7 +225,7 @@ public static partial class Game
         double now = ResourceEffectsTime(player);
         state.CollectRetiredTargets(player);
         bool hasFlaskBlind = player.FlaskGrounds.HasBlindedMonsters;
-        bool hasAuraBlind = player.BlindAura.Any;
+        bool hasAuraBlind = player.BlindAura.Any || player.ProjectileRuntime is ProjectileSession { HasBladestormBlind: true };
         bool hasAegisBlind = player.PhysicalAegis.Blind.Any;
         bool hasRampageBlind = player.StandingRampageWorld is { Blinds.Count: > 0 };
         // Each Blind's end shows again (a nearby presentation, PresentIn).
@@ -243,8 +281,8 @@ public static partial class Game
         {
             foreach (var (id, target) in player.Area.Monsters)
             {
-                if (!state.Targets.ContainsKey(id) && target.RampageBlindUntil <= now && !player.FlaskGrounds.Blinded(id)
-                    && !player.BlindAura.Blinded(id) && !player.PhysicalAegis.Blind.Blinded(id)) continue;
+                if (!state.Targets.ContainsKey(id) && target.RampageBlindUntil <= now
+                    && SandstormBlindLess(target) == 0 && !HasAreaBlind(player, id)) continue;
                 var value = MonsterBlindValue(player, id, target, now, smoke);
                 Present(id, state.TargetBlind(id, target), value,
                     target.Dead || target.Life == 0 || target.Mods.Effects[Stat.CannotBeBlinded] != 0, false);
@@ -263,10 +301,18 @@ public static partial class Game
     public static bool Blinded(Player player, uint monster, double at) =>
         player.Area.Monsters.TryGetValue(monster, out var target)
         && !target.Dead && target.Life > 0 && target.Mods.Effects[Stat.CannotBeBlinded] == 0
-        && (player.FlaskGrounds.Blinded(monster) || player.BlindAura.Blinded(monster) || PhysicalAegisBlinds(player, monster)
+        && (SandstormBlindLess(target) > 0 || HasAreaBlind(player, monster)
             || target.RampageBlindUntil > at
             || player.ResourceEffectsState is ResourceEffectsState owner && owner.Targets.TryGetValue(monster, out var value)
                 && ReferenceEquals(value.Target, target) && value.Blind.Read(at).Less > 0);
+
+    static AttackAccuracyProfile AccuracyAgainst(Player player, uint target, double now, AttackAccuracyProfile profile) =>
+        !profile.CannotBeEvaded && profile.CannotBeEvadedVsBlinded && Blinded(player, target, now)
+            ? profile with { CannotBeEvaded = true } : profile;
+
+    static Penetration.PerType PenetrationAgainst(Player player, uint target, double now, Penetration.PerType pen) =>
+        pen.FireVsBlinded != 0 && Blinded(player, target, now)
+            ? pen with { Fire = ActorScale.Saturate((long)pen.Fire + pen.FireVsBlinded) } : pen;
 
     public static int UnderBlind(Player player, uint monster, int value) =>
         player.Area.Monsters.TryGetValue(monster, out var target) ? MonsterBlindRating(player, monster, target, value, ResourceEffectsTime(player)) : value;
@@ -277,12 +323,37 @@ public static partial class Game
     // critical_strike_chance_+%_vs_blinded_enemies (PoB "against Blinded Enemies": ActorCondition enemy Blinded) is an
     // increase: a hit's chance against a Blinded target is recomputed from its base with it in the increased sum, never
     // the final chance scaled. Each site computes that second chance once (null without the stat) and picks it here.
-    public static int CriticalChanceOn(Player player, uint target, int chance, int? vsBlinded, GroundCritical? vsGround = null) =>
-        Math.Clamp((GroundCriticalOn(player, target, vsGround) is int ground ? ground
-        : vsBlinded is int blinded && Blinded(player, target) ? blinded : chance)
-        + (player.Area.Monsters.GetValueOrDefault(target) is { } m
-            ? m.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf] + BrittleCriticalChance(m, ProjectileWorldTime(player)) : 0),
-        0, 10000);
+    public static int CriticalChanceOn(Player player, uint target, int chance, int? vsBlinded, GroundCritical? vsGround = null,
+        bool applyTargetStateFactors = true)
+    {
+        var monster = player.Area.Monsters.GetValueOrDefault(target);
+        double now = ProjectileWorldTime(player);
+        var state = vsGround;
+        if (vsGround?.Poisoned is { } poisoned && monster is not null && monster.Poisons.Stacks(now) > 0)
+        {
+            chance = poisoned.Chance ?? chance;
+            vsBlinded = poisoned.Blinded ?? vsBlinded;
+            vsGround = poisoned.Ground;
+        }
+        if (applyTargetStateFactors && vsGround?.Chilled is { } chilled && monster is not null
+            && AilmentOn(monster, AilmentType.Chill, now))
+        {
+            chance = chilled.Base ?? chance;
+            vsBlinded = chilled.Blinded ?? vsBlinded;
+            vsGround = chilled.Ground;
+        }
+        bool blinded = (vsBlinded is not null || vsGround is not null) && Blinded(player, target);
+        int baseChance = GroundCriticalOn(player, target, vsGround, blinded) ?? (blinded ? vsBlinded : null) ?? chance;
+        int additional = monster is null ? 0 : monster.Curses[Stat.EnemyAdditionalCriticalStrikeChanceAgainstSelf]
+            + BrittleCriticalChance(monster, now);
+        long result = (long)baseChance + additional;
+        if (applyTargetStateFactors && monster is not null && state is { } lifeState)
+        {
+            long more = EnemyOnLowLife(monster) ? lifeState.MoreVsLowLife : lifeState.MoreVsOtherLife;
+            if (more != 0) result = (long)(result * Math.Max(0, 1 + more / 100d));
+        }
+        return (int)Math.Clamp(result, 0, 10000);
+    }
 
     // The default attack's (and an ordinary bow's) chance against a Blinded target: the main hand's base with the pooled
     // attack increases and the vs-Blinded one, as Pools.AttackCriticalStrikeChance is built. A release keeps the
@@ -290,8 +361,12 @@ public static partial class Game
     // hand: the swinging hand of a dual-wielded use (AttackHands), whose weapon base replaces the main hand's.
     public static int? AttackCriticalChanceVsBlinded(Player player, IReadOnlyDictionary<uint, int> playerStats, bool release = false,
         AttackHand hand = AttackHand.Main) =>
+        AttackCriticalChanceVsBlinded(player, playerStats, release, hand, extraBaseCrit: 0);
+
+    internal static int? AttackCriticalChanceVsBlinded(Player player, IReadOnlyDictionary<uint, int> playerStats, bool release,
+        AttackHand hand, int extraBaseCrit, long extraIncreasedCrit = 0) =>
         StatOf(playerStats, VsBlindedCriticalStat) is not (not 0 and var extra)
-            ? null : AttackCriticalChanceWith(player, playerStats, extra, release, hand);
+            ? null : AttackCriticalChanceWith(player, playerStats, extra + extraIncreasedCrit, release, hand, extraBaseCrit);
 
     /// <summary>A hit's chances against a target on ground effects, worked out once from the chance's base: on
     /// profane ground (+100% increased, PoB's SelfCritChance INC for enemies on Profane Ground), on consecrated ground with
@@ -299,27 +374,54 @@ public static partial class Game
     public readonly record struct GroundCritical(int? Profane, int? Consecrated, int? Both,
         int? BlindedProfane, int? BlindedConsecrated, int? BlindedBoth)
     {
+        internal ChilledCritical? Chilled { get; init; }
+        internal long MoreVsLowLife { get; init; }
+        internal long MoreVsOtherLife { get; init; }
+        public PoisonedCritical? Poisoned { get; init; }
         public GroundCritical(int? profane, int? consecrated, int? both) : this(profane, consecrated, both, null, null, null) { }
         public void Deconstruct(out int? profane, out int? consecrated, out int? both) =>
             (profane, consecrated, both) = (Profane, Consecrated, Both);
     }
 
-    static GroundCritical GroundCriticalWith(Player player, Func<long, int?> with, int blinded)
+    internal sealed record ChilledCritical(int? Base, int? Blinded, GroundCritical Ground);
+
+    public sealed record PoisonedCritical(int? Chance, int? Blinded, GroundCritical Ground);
+
+    static GroundCritical GroundCriticalWith(Player player, Func<long, int?> with, int blinded, int poisoned,
+        IReadOnlyDictionary<uint, int>? stats = null)
     {
         int consecrated = UtilityFlaskStat(player, FlaskGrounds.VsConsecratedCriticalStat);
-        return new(with(FlaskGrounds.ProfaneCritIncrease), consecrated > 0 ? with(consecrated) : null,
-            consecrated > 0 ? with(FlaskGrounds.ProfaneCritIncrease + (long)consecrated) : null,
-            blinded != 0 ? with(FlaskGrounds.ProfaneCritIncrease + (long)blinded) : null,
-            blinded != 0 && consecrated > 0 ? with(consecrated + (long)blinded) : null,
-            blinded != 0 && consecrated > 0 ? with(FlaskGrounds.ProfaneCritIncrease + (long)consecrated + blinded) : null);
+        GroundCritical Chances(long increase)
+        {
+            long profane = FlaskGrounds.ProfaneCritIncrease;
+            return new(with(increase + profane), consecrated > 0 ? with(increase + consecrated) : null,
+                consecrated > 0 ? with(increase + profane + consecrated) : null,
+                blinded != 0 ? with(increase + profane + blinded) : null,
+                blinded != 0 && consecrated > 0 ? with(increase + consecrated + blinded) : null,
+                blinded != 0 && consecrated > 0 ? with(increase + profane + consecrated + blinded) : null);
+        }
+        stats ??= CharacterPlayerStats(player);
+        int chilled = StatOf(stats, Stat.GlobalCriticalStrikeChancePlusPctVsChilledEnemies);
+        GroundCritical WithChill(long increase) => Chances(increase) with
+        {
+            Chilled = chilled == 0 ? null : new(with(increase + chilled),
+                blinded == 0 ? null : with(increase + chilled + blinded), Chances(increase + chilled)),
+        };
+        return WithChill(0) with
+        {
+            Poisoned = poisoned == 0 ? null : new(with(poisoned),
+                blinded == 0 ? null : with((long)poisoned + blinded), WithChill(poisoned)),
+            MoreVsLowLife = StatOf(stats, Stat.AssassinatePassiveCriticalStrikeChanceVsEnemiesOnLowLifePlusPctFinal),
+            MoreVsOtherLife = StatOf(stats, Stat.AssassinCriticalStrikeChancePlusPctFinalVsEnemiesNotOnLowLife),
+        };
     }
 
-    static int? GroundCriticalOn(Player player, uint target, GroundCritical? vsGround)
+    static int? GroundCriticalOn(Player player, uint target, GroundCritical? vsGround, bool blinded)
     {
         if (vsGround is not { } g) return null;
         bool profane = player.FlaskGrounds.Profane(target);
         bool consecrated = g.Consecrated is not null && EnemyOnConsecratedGround(player, target);
-        if (Blinded(player, target))
+        if (blinded)
             return profane && consecrated ? g.BlindedBoth ?? g.Both
                 : profane ? g.BlindedProfane ?? g.Profane : consecrated ? g.BlindedConsecrated ?? g.Consecrated : null;
         return profane && consecrated ? g.Both : profane ? g.Profane : consecrated ? g.Consecrated : null;
@@ -328,41 +430,50 @@ public static partial class Game
     // The default attack's (and an ordinary bow's) chances against a target on the player's grounds (GroundCritical).
     public static GroundCritical AttackCriticalChanceVsGround(Player player, IReadOnlyDictionary<uint, int> playerStats, bool release = false,
         AttackHand hand = AttackHand.Main) =>
-        GroundCriticalWith(player, extra => AttackCriticalChanceWith(player, playerStats, extra, release, hand), StatOf(playerStats, VsBlindedCriticalStat));
+        AttackCriticalChanceVsGround(player, playerStats, release, hand, extraBaseCrit: 0);
+
+    internal static GroundCritical AttackCriticalChanceVsGround(Player player, IReadOnlyDictionary<uint, int> playerStats, bool release,
+        AttackHand hand, int extraBaseCrit, long extraIncreasedCrit = 0) =>
+        GroundCriticalWith(player, extra => AttackCriticalChanceWith(player, playerStats, extra + extraIncreasedCrit, release, hand, extraBaseCrit), StatOf(playerStats, VsBlindedCriticalStat), StatOf(playerStats, Stat.CriticalStrikeChancePlusPctVsPoisonedEnemies), playerStats);
 
     static int? AttackCriticalChanceWith(Player player, IReadOnlyDictionary<uint, int> playerStats, long extra, bool release,
-        AttackHand hand)
+        AttackHand hand, int extraBaseCrit = 0)
     {
         var weapon = WeaponProfileFor(player, activeSet: true);
-        return AttackBaseCriticalStrike.Chance(!weapon.Unarmed, hand == AttackHand.Main ? weapon.Critical : HandWeaponCritical(player, hand),
-            player.Pools.CriticalStrikeChancePct + extra,
-            name => release && IsCriticalProhibition(name) ? 0 : StatOf(playerStats, name));
+        int Get(uint name) => release && IsCriticalProhibition(name) ? 0 : StatOf(playerStats, name);
+        if ((hand != AttackHand.Off || OffhandWeaponFor(player) is null) && Get(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) != 0)
+            return Get(Stat.OverrideMainHandCriticalStrikeChancePctFromCriticalLink);
+        int weaponBase = hand == AttackHand.Main ? weapon.Critical : HandWeaponCritical(player, hand, playerStats);
+        if (extraBaseCrit == 0)
+            return AttackBaseCriticalStrike.Chance(!weapon.Unarmed, weaponBase, player.Pools.CriticalStrikeChancePct + extra, Get);
+        int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, Get) + extraBaseCrit);
+        return AttackBaseCriticalStrike.ChanceOfBase(basis, player.Pools.CriticalStrikeChancePct + extra, Get);
     }
 
     // A supported gem's chance against a Blinded target (its attack or spell base, the pooled and own increases).
     public static int? SupportedCriticalChanceVsBlinded(Player player, ushort skillId, bool release, int? weaponCritical = null) =>
-        SupportedCriticalChanceVsBlinded(player, skillId, release, weaponCritical, 0);
+        SupportedCriticalChanceVsBlinded(player, skillId, release, weaponCritical, 0, extraBaseCrit: 0);
 
     static int? SupportedCriticalChanceVsBlinded(Player player, ushort skillId, bool release,
-        int? weaponCritical, long extraIncrease) =>
+        int? weaponCritical, long extraIncrease, int extraBaseCrit = 0) =>
         player.Pools.VsBlindedCriticalPct is not 0 and var extra
-            ? SupportedCriticalChanceFor(player, skillId, release, extra + extraIncrease, weaponCritical) : null;
+            ? SupportedCriticalChanceFor(player, skillId, release, extra + extraIncrease, weaponCritical, extraBaseCrit) : null;
 
     // A passive-granted spell's chances against a target on the player's grounds, from its own chance function.
     public static GroundCritical SpellCriticalChanceVsGround(Player player, Func<long, int> with) =>
         SpellCriticalChanceVsGround(player, with, 0);
 
     public static GroundCritical SpellCriticalChanceVsGround(Player player, Func<long, int> with, int blinded) =>
-        GroundCriticalWith(player, extra => with(extra), blinded);
+        GroundCriticalWith(player, extra => with(extra), blinded, player.Pools.VsPoisonedCriticalPct);
 
     // A supported gem's chances against a target on the player's grounds (GroundCritical).
     public static GroundCritical SupportedCriticalChanceVsGround(Player player, ushort skillId, bool release, int? weaponCritical = null) =>
-        SupportedCriticalChanceVsGround(player, skillId, release, weaponCritical, 0);
+        SupportedCriticalChanceVsGround(player, skillId, release, weaponCritical, 0, extraBaseCrit: 0);
 
     static GroundCritical SupportedCriticalChanceVsGround(Player player, ushort skillId, bool release,
-        int? weaponCritical, long extraIncrease) =>
-        GroundCriticalWith(player, extra => SupportedCriticalChanceFor(player, skillId, release, extra + extraIncrease, weaponCritical),
-            player.Pools.VsBlindedCriticalPct);
+        int? weaponCritical, long extraIncrease, int extraBaseCrit = 0, IReadOnlyDictionary<uint, int>? stats = null) =>
+        GroundCriticalWith(player, extra => SupportedCriticalChanceFor(player, skillId, release, extra + extraIncrease, weaponCritical, extraBaseCrit),
+            player.Pools.VsBlindedCriticalPct, player.Pools.VsPoisonedCriticalPct, stats);
 
     // damage_taken_+%_from_blinded_enemies (PoB DamageTaken INC, "from Blinded Enemies") for a Blinded monster's hits, where
     // it joins the other increased damage taken (shock), and the ticks of the ignite its hit inflicted (Advance's takenFrom).

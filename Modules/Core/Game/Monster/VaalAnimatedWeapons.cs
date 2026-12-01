@@ -4,13 +4,16 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
-    static bool ConsumeAnimatedSourceLocked(Player player, AnimatedSource? source)
+    static bool ConsumeAnimatedSourceLocked(Player player, AnimatedSource? source, Func<bool>? admit = null)
     {
-        if (source?.Ground is { } ground) return player.Instance.Ground.Take(source.Id, ground) is not null;
-        if (source?.BladeSource is not { } blades) return true;
+        if (source?.Ground is { } ground) return player.Instance.Ground.Take(source.Id, ground, admit) is not null;
+        if (source?.BladeSource is not { } blades) return admit is null;
         if (!player.LingeringBladeSources.Contains(blades)) return false;
         double now = AreaTime(player);
-        return blades.Blades.RemoveAll(b => b.Id == source.Id && b.Landed == 0 && b.Gone > now) == 1;
+        int blade = blades.Blades.FindIndex(b => b.Id == source.Id && b.Landed == 0 && b.Gone > now);
+        if (blade < 0 || admit is not null && !admit()) return false;
+        blades.Blades.RemoveAt(blade);
+        return true;
     }
 
     static IEnumerable<Item> RollVaalWeapons(Player player, int minimum, int maximum)
@@ -30,7 +33,7 @@ public static partial class Game
         }
     }
 
-    internal static async Task<bool> ReleaseVaalWeapons(Player player, ushort source, SupportedGem gem, (int X, int Y) aim, double duration, Func<bool> current)
+    static async Task<bool> ReleaseVaalWeapons(Player player, ushort source, SupportedGem gem, (int X, int Y) aim, Func<bool> current)
     {
         // The client supplies no radius for its ground search. Use the ordinary animated-item pickup radius.
         const double searchRadius = 15;
@@ -54,6 +57,7 @@ public static partial class Game
                         candidates.Add((blade.Id, blade.At, null, state));
         }
         if (candidates.Count == 0) return true;
+        double duration = SummonDuration(player, definition, gem);
         int minimum = GolemStat(gem.Stats, Stat.VaalAnimateWeaponMinimumLevelRequirement);
         int maximum = GolemStat(gem.Stats, Stat.AnimateItemMaximumLevelRequirement);
         using var weapons = RollVaalWeapons(player, minimum, maximum).GetEnumerator();

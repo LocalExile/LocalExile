@@ -21,7 +21,7 @@ public sealed class LoginServerSession(AccountService accounts)
     public bool Failed { get; private set; }
 
     /// <summary>0x04 Flags0 bits (0x142145ae0 case 4).</summary>
-    public const byte FlagVerified = 0x20;
+    public const byte FlagScionUnlocked = 0x01, FlagVerified = 0x20;
 
     /// <summary>The leagues sent in 0x1b after login: the create screen offers them (with none its Create button stays
     /// disabled).</summary>
@@ -60,6 +60,14 @@ public sealed class LoginServerSession(AccountService accounts)
         _ => [],
     };
 
+    /// <summary>Asynchronous message dispatch: awaits <see cref="CharacterCreatedAsync"/> on character creation before
+    /// sending S→C 0x15 / 0x13 so initial town and level overrides take effect before the client enters the game.</summary>
+    public async Task<IReadOnlyList<ILoginMessage>> HandleAsync(ILoginMessage message) => message switch
+    {
+        CreateCharacter m => await CreateAsync(m),
+        _ => Handle(message),
+    };
+
     /// <summary>Where 0x14 sends the client: the instance (game) server, GameServer.Gateway.</summary>
     public string InstanceHost { get; init; } = "127.0.0.1";
     public ushort InstancePort { get; init; } = 6112;
@@ -79,15 +87,19 @@ public sealed class LoginServerSession(AccountService accounts)
         if (Session is null) return [];
         var characters = accounts.Characters(Session.AccountId);
         if (characters.Count == 0) return [];
-        // The u32 is probably the character's index on the character screen (0 for the first, the only one tested).
-        var chosen = characters[(int)Math.Min(play.Value, (uint)characters.Count - 1)];
+        // The u32 is the character's index in the 0x15 list (official servers: the character that enters is that entry).
+        var chosen = characters[(int)Math.Min(play.CharacterIndex, (uint)characters.Count - 1)];
         // Void characters are listed and cannot be entered, nor can those of a league that has ended or is not loaded.
         if (!HardcoreDeathRules.CanEnter(chosen) || !Leagues.CanEnter(chosen.League))
             return [CharacterList(), new U16Message(0x0f, ResultLeagueDoesNotExist)];
-        // Last played now: the character screen selects it next time (CharacterList's B28).
+        // Last played now: the character screen selects it next time (CharacterList's LastPlayed).
         accounts.Touch(Session.AccountId, chosen.Id, chosen.AreaId);
-        CharacterName = chosen.Name;
-        CharacterId = chosen.Id;
+        lock (_activeCharacterLock)
+        {
+            _characterName = chosen.Name;
+            _characterId = chosen.Id;
+            _selectionVersion++;
+        }
         CharacterLeague = Leagues.ResolveSavedLeague(chosen.League);
         CharacterClass = chosen.Class;
         CharacterLevel = chosen.Level;
@@ -101,9 +113,30 @@ public sealed class LoginServerSession(AccountService accounts)
         return [InstanceAssignment(0x235c, Keyring.NewTicket())];
     }
 
+    private readonly Lock _activeCharacterLock = new();
+    private string? _characterName;
+    private Guid? _characterId;
+    private long _selectionVersion;
+
     /// <summary>The character chosen with Play (0x0e), once in game.</summary>
-    public string? CharacterName { get; private set; }
-    public Guid? CharacterId { get; private set; }
+    public string? CharacterName { get { lock (_activeCharacterLock) return _characterName; } }
+    public Guid? CharacterId { get { lock (_activeCharacterLock) return _characterId; } }
+    public long SelectionVersion { get { lock (_activeCharacterLock) return _selectionVersion; } }
+
+    /// <summary>Clears the active character once Auth confirms its latest instance connection left.</summary>
+    public void ClearActiveCharacter(string name) => ClearActiveCharacter(name, null);
+
+    /// <summary>A delayed disconnect or expiry only clears the Play selection it belonged to.</summary>
+    public void ClearActiveCharacter(string name, long? selectionVersion)
+    {
+        lock (_activeCharacterLock)
+        {
+            if (selectionVersion is { } version && version != _selectionVersion
+                || !string.Equals(_characterName, name, StringComparison.OrdinalIgnoreCase)) return;
+            _characterName = null;
+            _characterId = null;
+        }
+    }
 
     /// <summary>The chosen character's offered or historical league (null if neither catalog knows it).</summary>
     public League? CharacterLeague { get; private set; }
@@ -157,12 +190,13 @@ public sealed class LoginServerSession(AccountService accounts)
         // Data (login+0xe30) is the account name in UTF-8: listener 0x140d0fd50 hands it to the item filter manager, which
         // needs it to fetch the online filter list when Options opens; that fetch is what rescans the local filter folder.
         byte[] accountName = System.Text.Encoding.UTF8.GetBytes(Account?.Name ?? m.Account);
-        return [new LoginResult(ResultOk, "", remembered, FlagVerified, 0, accountName),
+        byte flags0 = (byte)(FlagVerified | (accounts.IsScionUnlocked(Session.AccountId) ? FlagScionUnlocked : 0));
+        return [new LoginResult(ResultOk, "", remembered, flags0, 0, accountName),
                 new LeagueList(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Leagues.Entries(), false, false)];
     }
 
-    /// <summary>0x15: the characters, then B28 (→ character screen +0x280: the index of the character it selects, the
-    /// last played one here; verified live 2026-10-22) and B29, the character slots (login+0xe81 → character screen
+    /// <summary>0x15: the characters, then LastPlayed (→ character screen +0x280: the index of the character it selects, the
+    /// last played one here; verified live 2026-10-22) and CharacterSlots, the character slots (login+0xe81 → character screen
     /// +0x281): its Create Character button is enabled only while the account has fewer characters than that
     /// (0x140d17cf0; 0 kept it greyed out, live 2026-10-18).</summary>
     private List15 CharacterList() => new(CharacterEntries(), LastPlayedIndex(), (byte)Math.Clamp(accounts.MaxCharacters, 0, 255), []);
@@ -202,7 +236,7 @@ public sealed class LoginServerSession(AccountService accounts)
     /// <summary>Called with the deleted character's name (GameServer.Auth: sets its save aside).</summary>
     public Action<string>? CharacterDeleted { get; init; }
 
-    /// <summary>True when the named character currently has an active login link, ticket or instance and cannot be renamed.</summary>
+    /// <summary>True when the named character currently has an active login link, ticket or instance and cannot be renamed, deleted or migrated.</summary>
     public Func<string, bool>? IsCharacterActive { get; init; }
 
     /// <summary>Called with (oldName, newName) after a character rename commits (GameServer.Auth: migrates any legacy JSON save).</summary>
@@ -210,6 +244,15 @@ public sealed class LoginServerSession(AccountService accounts)
 
     /// <summary>Called with (characterName, sourceLeague, targetLeague) after a character league migration commits.</summary>
     public Action<string, string, string>? CharacterMigrated { get; init; }
+
+    /// <summary>Optional overrides returned by the instance server after a character is created, applied before S→C 0x15 / 0x13.</summary>
+    public sealed record CharacterCreatedEffects(string? StartingAreaId = null, int? StartingLevel = null, bool SuppressStartKit = false);
+
+    /// <summary>Called after a new character commits to the account store and before S→C 0x15 / 0x13 are built.</summary>
+    public Func<Character, League, IReadOnlyDictionary<string, string>, Task<CharacterCreatedEffects?>>? CharacterCreatedAsync { get; init; }
+
+    /// <summary>Whether a <see cref="CharacterCreatedEffects.StartingAreaId"/> is a valid login town for <see cref="AccountService.SetLastTown"/>.</summary>
+    public Func<string, bool>? IsValidStartingArea { get; init; }
 
     /// <summary>Change password (0x0a) → 0x0b result 0 (ChangePasswordScreen 0x140cf3650 clears saved password and
     /// succeeds), or BackendErrors code on invalid old password.</summary>
@@ -256,7 +299,12 @@ public sealed class LoginServerSession(AccountService accounts)
     {
         if (Session is null) return [];
         var c = accounts.Characters(Session.AccountId).FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
-        if (c is null || !accounts.DeleteCharacter(Session.AccountId, c.Id).Ok)
+        if (c is null)
+            return [new U16Message(DeleteCharacterResultId, ResultCharacterDoesNotExist)];
+        if (string.Equals(CharacterName, c.Name, StringComparison.OrdinalIgnoreCase)
+            || IsCharacterActive?.Invoke(c.Name) == true)
+            return [new U16Message(DeleteCharacterResultId, ResultCharacterNameInvalid)];
+        if (!accounts.DeleteCharacter(Session.AccountId, c.Id).Ok)
             return [new U16Message(DeleteCharacterResultId, ResultCharacterDoesNotExist)];
         CharacterDeleted?.Invoke(c.Name);
         return [CharacterList(), new U16Message(DeleteCharacterResultId, ResultOk)];
@@ -272,28 +320,99 @@ public sealed class LoginServerSession(AccountService accounts)
     /// </summary>
     private ILoginMessage[] Create(CreateCharacter m)
     {
-        if (Session is null) return [];
+        if (CreateCore(m) is not var (reply, _, _, _)) return [];
+        return reply;
+    }
+
+    private async Task<ILoginMessage[]> CreateAsync(CreateCharacter m)
+    {
+        if (CreateCore(m) is not var (earlyReply, created, league, options)) return [];
+        if (created is null || league is null) return earlyReply;
+        if (CharacterCreatedAsync is not null)
+        {
+            var effects = await CharacterCreatedAsync(created, league, options);
+            ApplyCreationEffects(created, effects);
+        }
+        // The list first: on 0 the create screen (0x140cf7fb0) looks the new character up by name in the character list
+        // and sends Play (0x0e) with its index; with the list sent after 0x13 it was not there yet and the client waited
+        // on "Contacting Server..." (live 2026-10-18).
+        return [CharacterList(), new CreateCharacterResult(ResultOk, false)];
+    }
+
+    private (ILoginMessage[] Reply, Character? Created, League? League, IReadOnlyDictionary<string, string> Options)? CreateCore(CreateCharacter m)
+    {
+        if (Session is null) return null;
         var league = Leagues.Find(m.League);
-        if (league is null) return [new CreateCharacterResult(ResultLeagueDoesNotExist, false)];
+        if (league is null) return ([new CreateCharacterResult(ResultLeagueDoesNotExist, false)], null, null, EmptyOptions);
         if (league.Private && !league.PasswordMatches(m.PasswordDigest))
-            return [new CreateCharacterResult(ResultInvalidPassword, false)];
-        if (ClassOf(m) is not { } cls) return [new CreateCharacterResult(ResultInvalidClass, false)];
+            return ([new CreateCharacterResult(ResultInvalidPassword, false)], null, null, EmptyOptions);
+        var (_, options) = ParseStartState(m.S78);
+        if (ClassOf(m) is not { } cls) return ([new CreateCharacterResult(ResultInvalidClass, false)], null, null, options);
         string name = m.Name.Trim();
-        if (name.Length < 3) return [new CreateCharacterResult(ResultCharacterNameTooShort, false)];
-        if (name.Length > 23) return [new CreateCharacterResult(ResultCharacterNameTooLong, false)];
+        if (name.Length < 3) return ([new CreateCharacterResult(ResultCharacterNameTooShort, false)], null, null, options);
+        if (name.Length > 23) return ([new CreateCharacterResult(ResultCharacterNameTooLong, false)], null, null, options);
         var r = accounts.CreateCharacter(Session.AccountId, name, cls, league.Name);
         if (!r.Ok)
-            return [new CreateCharacterResult(r.Error switch
+            return ([new CreateCharacterResult(r.Error switch
             {
                 AuthError.CharacterNameTaken => ResultCharacterNameTaken,
                 AuthError.LimitReached => ResultTooManyCharacters,
                 AuthError.InvalidClass => ResultInvalidClass,
                 _ => ResultCharacterNameInvalid,
-            }, false)];
-        // The list first: on 0 the create screen (0x140cf7fb0) looks the new character up by name in the character list
-        // and sends Play (0x0e) with its index; with the list sent after 0x13 it was not there yet and the client waited
-        // on "Contacting Server..." (live 2026-10-18).
-        return [CharacterList(), new CreateCharacterResult(ResultOk, false)];
+            }, false)], null, null, options);
+        return ([CharacterList(), new CreateCharacterResult(ResultOk, false)], r.Value, league, options);
+    }
+
+    private void ApplyCreationEffects(Character created, CharacterCreatedEffects? effects)
+    {
+        if (effects is null) return;
+        if (effects.StartingLevel is int level and >= 1 and <= 100 && level != created.Level)
+            accounts.SetLevel(created.Name, level);
+        if (effects.StartingAreaId is { Length: > 0 } rawArea)
+        {
+            string areaId = rawArea.Trim();
+            if (areaId.Length > 0 && (IsValidStartingArea is null || IsValidStartingArea(areaId)))
+                accounts.SetLastTown(created.Name, areaId);
+        }
+    }
+
+    private const string OptionDelimiter = "|nm:";
+    private const int MaxOptionChars = 1024;
+    private const int MaxOptionCount = 32;
+    private static readonly IReadOnlyDictionary<string, string> EmptyOptions =
+        new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Splits an optional <c>|nm:k=v&amp;...</c> suffix off <see cref="CreateCharacter.S78"/> into the base
+    /// start-state identifier and structured key/value options. Returns an empty dictionary when no suffix is present.</summary>
+    public static (string BaseState, IReadOnlyDictionary<string, string> Options) ParseStartState(string? s78)
+    {
+        if (string.IsNullOrEmpty(s78)) return ("", EmptyOptions);
+        int idx = s78.IndexOf(OptionDelimiter, StringComparison.Ordinal);
+        if (idx < 0) return (s78, EmptyOptions);
+        string baseState = s78[..idx];
+        string tail = s78[(idx + OptionDelimiter.Length)..];
+        if (tail.Length == 0) return (baseState, EmptyOptions);
+        if (tail.Length > MaxOptionChars) tail = tail[..MaxOptionChars];
+        var parsed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string part in tail.Split('&', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (parsed.Count >= MaxOptionCount) break;
+            int eq = part.IndexOf('=');
+            string rawKey = eq >= 0 ? part[..eq].Trim() : part;
+            if (rawKey.Length == 0) continue;
+            string rawVal = eq >= 0 ? part[(eq + 1)..].Trim() : "";
+            string key = SafeUnescape(rawKey);
+            if (key.Length == 0) continue;
+            parsed[key] = SafeUnescape(rawVal);
+        }
+        return (baseState, parsed.Count == 0 ? EmptyOptions : new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(parsed));
+    }
+
+    private static string SafeUnescape(string value)
+    {
+        if (!value.Contains('%')) return value;
+        try { return Uri.UnescapeDataString(value); }
+        catch (UriFormatException) { return value; }
     }
 
     /// <summary>Characters.dat Id → class (CharacterClass is Characters.dat IntegerId).</summary>
@@ -313,13 +432,15 @@ public sealed class LoginServerSession(AccountService accounts)
     ];
 
     /// <summary>The class of a 0x12 request. S78 is the chosen CharacterStartStates.dat Id ("DexDefault" for a Ranger,
-    /// live 2026-10-18; the u32s were 0); a Characters.dat Id or class name is accepted too, then a class number.</summary>
+    /// live 2026-10-18; the u32s were 0), optionally followed by a <c>|nm:k=v&amp;...</c> suffix; a Characters.dat Id or
+    /// class name is accepted too, then a class number.</summary>
     public static CharacterClass? ClassOf(CreateCharacter m)
     {
-        if (ClassIds.TryGetValue(m.S78, out var c)) return c;
-        if (Enum.TryParse<CharacterClass>(m.S78, true, out c) && Enum.IsDefined(c)) return c;
+        var (baseState, _) = ParseStartState(m.S78);
+        if (ClassIds.TryGetValue(baseState, out var c)) return c;
+        if (Enum.TryParse<CharacterClass>(baseState, true, out c) && Enum.IsDefined(c)) return c;
         foreach (var (prefix, cls) in StartStatePrefixes)
-            if (m.S78.StartsWith(prefix, StringComparison.Ordinal)) return cls;
+            if (baseState.StartsWith(prefix, StringComparison.Ordinal)) return cls;
         foreach (uint v in (ReadOnlySpan<uint>)[m.U50, m.U54])
             if (v <= (uint)CharacterClass.Shadow) return (CharacterClass)v;
         return null;
@@ -348,6 +469,8 @@ public sealed class LoginServerSession(AccountService accounts)
             || !SupportsManualProgressMigration(source, parent))
             return [new U16Message(MigrateResultId, ResultLeagueDoesNotExist)];
         var r = accounts.MigrateCharacterLeague(Session.AccountId, c.Id, parent.Name);
+        if (r.Error == AuthError.MigrationUnavailable)
+            return [new U16Message(MigrateResultId, ResultActionTemporarilyDisabled)];
         if (!r.Ok) return [new U16Message(MigrateResultId, ResultCharacterDoesNotExist)];
         CharacterMigrated?.Invoke(c.Name, source.Name, parent.Name);
         return [CharacterList(), new U16Message(MigrateResultId, ResultOk)];

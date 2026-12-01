@@ -45,7 +45,7 @@ public static partial class Game
         foreach (var source in state.Sources)
         {
             var m = source.Monster;
-            if (m.Dead || m.Life == 0 || m.WorldHidden || !m.Hostile
+            if (m.Dead || m.Life == 0 || m.WorldHidden || !m.Hostile || MonsterDamageSuppressed(m, now)
                 || !player.Area.Monsters.TryGetValue(source.Id, out var held) || !ReferenceEquals(m, held)) continue;
             var from = m.Walk.Position(now);
             double dx = (double)from.X - at.X, dy = (double)from.Y - at.Y;
@@ -108,10 +108,10 @@ public static partial class Game
         double raw = player.PlayerMaxLife * source.Aura.ChaosLifePerMinute / 6000d;
         double amount = raw * Math.Max(0, until - from)
             * DamageModel.Mitigate(1d, Resistance(player, DamageType.Chaos) + Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct), MaxResistance(player, DamageType.Chaos))
-            * player.ElementalAilments.DamageTakenFactor(until, 0) * lethe + state.Carry;
+            * PlayerAilmentDamageTakenFactor(player, until, 0) * lethe + state.Carry;
         int damage = (int)Math.Min(int.MaxValue, Math.Floor(amount));
         state.Carry = amount - damage;
-        damage = IncomingResourceDefences.TakenOverTime(damage, Get, ref state.TakenCarry,
+        damage = PlayerTakenOverTime(player, damage, Get, ref state.TakenCarry,
             IncomingResourceDefences.LessTakenPct(player.Pools, Get), typedIncreasedPct: Get(Stat.ChaosDamageTakenPlusPct),
             finalTakenPct: Get(IncomingResourceDefences.UnhingedSaneDamageFinal));
         return DamagePlayerChaosOverTime(player, damage, until, playerStats);

@@ -35,13 +35,13 @@ static partial class QuestobjectsRules
         if (arena.GoddessMonster is not { } goddess) return;
         uint id = arena.Goddess;
         var layout = player.Layout;
-        await Send(player, [.. InstanceProtocol.ActionEnded(id), .. InstanceProtocol.AnimationUpdate(id, 0, IzaroGoddess.DeathClip, 1)],
+        await BroadcastIzaro(player, [.. InstanceProtocol.ActionEnded(id), .. InstanceProtocol.AnimationUpdate(id, 0, IzaroGoddess.DeathClip, 1)],
             $"0x02bc the Goddess of Justice 0x{id:x} flies up");
         await AreaDelay(player, IzaroGoddess.DeathSeconds);
         // She leaves the instance's monsters also when the player has gone, or a later entry would find her still here.
         byte[] gone = IzaroGoddessGone(player, arena);
         if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Layout, layout)) return;
-        await Send(player, gone, $"0x02bd the Goddess of Justice 0x{id:x} is gone");
+        await BroadcastIzaro(player, gone, $"0x02bd the Goddess of Justice 0x{id:x} is gone");
     }
 
     // Her removal, with Izaro's when he leaves (she rides down on him).
@@ -118,7 +118,7 @@ static partial class QuestobjectsRules
             if (after > 0) await AreaDelay(player, after);
             if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Layout, layout)) return;
             uint effect = player.TakeObjectId();
-            await Send(player, [.. InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+            await BroadcastIzaro(player, [.. InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                 new EffectObject(spot.X, spot.Y, IzaroGoddess.Impact).Blob()), .. InstanceProtocol.EnterWakeZone(effect)], null);
             _ = RemoveIzaroCircle(player, layout, effect);
             for (int k = 0; k < IzaroGoddess.GuardiansInACircle; k++)
@@ -136,7 +136,7 @@ static partial class QuestobjectsRules
     {
         await AreaDelay(player, IzaroGoddess.ImpactSeconds);
         if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Layout, layout)) return;
-        try { await Send(player, InstanceProtocol.RemoveObject(effect), null); }
+        try { await BroadcastIzaro(player, InstanceProtocol.RemoveObject(effect), null); }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
     }
 
@@ -149,7 +149,7 @@ static partial class QuestobjectsRules
         if (player.Area.Monsters.GetValueOrDefault(id) is not { } m) return;
         (m.Life, m.Dead) = (0, true);
         player.Area.Monsters.Remove(id);
-        try { await Send(player, InstanceProtocol.RemoveObject(id), null); }
+        try { await BroadcastIzaro(player, InstanceProtocol.RemoveObject(id), null); }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
     }
 }

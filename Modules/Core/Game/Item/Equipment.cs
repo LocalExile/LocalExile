@@ -82,28 +82,53 @@ public static partial class Game
     // (SwapWeaponSets), so Offhand2 always holds the inactive set's off hand, which is never swung.
     public static (Item Item, ItemCatalog.BaseType? Type)? ActiveOffHand(Player player) => ActiveHand(player, PlayerInventories.Offhand1);
 
+    // Wings of Entropy occupies one equipment row but supplies a weapon to each attack hand.
+    static bool CountsAsDualWielding(Item? item, ModCatalog mods) =>
+        item is not null && ItemModStats.LocalValue(item, mods, Stat.LocalUniqueCountsAsDualWielding) != 0;
+
+    static (Item Item, ItemCatalog.BaseType? Type)? OffHandForAttack(
+        (Item Item, ItemCatalog.BaseType? Type)? main, (Item Item, ItemCatalog.BaseType? Type)? off, ItemCatalog catalog) =>
+        off ?? (CountsAsDualWielding(main?.Item, catalog.Mods) ? main : null);
+
+    static (Item Item, ItemCatalog.BaseType? Type)? OffHandForAttack(Player player) =>
+        OffHandForAttack(ActiveMainHand(player), ActiveOffHand(player), ItemsFor(player));
+
     public static (Item Item, ItemCatalog.BaseType? Type)? ActiveHand(Player player, byte row) =>
-        ActiveHandIn(ItemsOf(player).Items(row), id => IsInactive(player, id), ItemsFor(player));
+        DancingDervishManifested(player) && row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1 ? null
+            : ActiveHandIn(EnergyBladeRow(player, row, ItemsOf(player).Items(row)), id => IsInactive(player, id), ItemsFor(player));
 
     // ActiveHand from a row read once, with the items whose requirements are not met (the stat snapshot's tail inputs).
     public static (Item Item, ItemCatalog.BaseType? Type)? ActiveHandIn(IEnumerable<InventoryItem> row, Func<uint, bool> inactive,
-        ItemCatalog catalog) =>
-        row.Where(i => !inactive(i.Id))
-            .Select(i => ((Item, ItemCatalog.BaseType?)?)(i.Item, catalog.ByHash(i.Item.TypeHash))).FirstOrDefault();
+        ItemCatalog catalog)
+    {
+        foreach (var held in row)
+            if (!inactive(held.Id)) return (held.Item, catalog.ByHash(held.Item.TypeHash));
+        return null;
+    }
 
     // The active weapon's local typed damage, quality and duration; no weapon uses the class's unarmed attack.
     public static SkillCatalog.Unarmed WeaponFor(Player player) => WeaponOf(player, ActiveMainHand(player));
 
     public static SkillCatalog.Unarmed WeaponOf(Player player, (Item Item, ItemCatalog.BaseType? Type)? mainHand) =>
-        WeaponIn(player, mainHand) ?? SkillsFor(player).UnarmedFor(player.Character.ClassRow);
+        WeaponIn(player, mainHand, isMain: true, isOff: false) ?? SkillsFor(player).UnarmedFor(player.Character.ClassRow);
 
     // A hand's weapon attack (WeaponOf); null when the hand holds no weapon (empty, a shield, a quiver).
-    public static SkillCatalog.Unarmed? WeaponIn(Player player, (Item Item, ItemCatalog.BaseType? Type)? hand) =>
-        WeaponIn(SkillsFor(player), ItemsFor(player), player.Character.ClassRow, hand) is { } weapon && hand is { } active
-            ? weapon with { LocalSources = QualifiedHandLocalStats(player, active.Item, weapon.LocalSources!).ToFrozenDictionary() } : null;
+    public static SkillCatalog.Unarmed? WeaponIn(Player player, (Item Item, ItemCatalog.BaseType? Type)? hand)
+    {
+        if (hand is not { } held) return null;
+        bool main = ReferenceEquals(held.Item, ActiveMainHand(player)?.Item);
+        return WeaponIn(player, held, main, !main && ReferenceEquals(held.Item, ActiveOffHand(player)?.Item));
+    }
+
+    static SkillCatalog.Unarmed? WeaponIn(Player player, (Item Item, ItemCatalog.BaseType? Type)? hand, bool isMain, bool isOff) =>
+        WeaponIn(SkillsFor(player), ItemsFor(player), player.Character.ClassRow, hand, isMain, isOff, player.Pools.Level) is { } weapon && hand is { } active
+            ? weapon with { LocalSources = QualifiedHandLocalStats(player, active.Item, weapon.LocalSources!, isMain, isOff).ToFrozenDictionary() } : null;
+
+    static readonly Func<string, int?> MainHandCondition = key => key switch { "in_main_hand" => 1, "in_off_hand" => 0, _ => null };
+    static readonly Func<string, int?> OffHandCondition = key => key switch { "in_main_hand" => 0, "in_off_hand" => 1, _ => null };
 
     static Dictionary<uint, int> QualifiedHandLocalStats(Player player, Item item,
-        IReadOnlyDictionary<uint, int>? weaponSources = null)
+        IReadOnlyDictionary<uint, int>? weaponSources = null, bool isMain = false, bool isOff = false)
     {
         var result = new Dictionary<uint, int>(weaponSources ?? SupportedAttackDamage.WeaponSources(item, ItemsFor(player).Mods));
         var local = ItemModStats.Local(item, ItemsFor(player).Mods);
@@ -113,17 +138,20 @@ public static partial class Game
         // a conditional local mod always answers from the flag as it is now.
         var flags = ItemConditionFlags(player, ResourceEffectsTime(player));
         foreach (uint name in local.Keys) result.Remove(name);
-        foreach (var (name, value) in ItemModStats.Local(item, ItemsFor(player).Mods, new(Flags: flags), Stats.Has))
+        var subject = new StatConditions.Subject(Flags: flags, Value: isMain ? MainHandCondition : isOff ? OffHandCondition : null);
+        foreach (var (name, value) in ItemModStats.Local(item, ItemsFor(player).Mods, subject, Stats.Has))
             result[name] = value;
         return result;
     }
 
     public static SkillCatalog.Unarmed? WeaponIn(SkillCatalog skills, ItemCatalog catalog, int classRow,
-        (Item Item, ItemCatalog.BaseType? Type)? hand)
+        (Item Item, ItemCatalog.BaseType? Type)? hand, bool mainHand = false, bool offHand = false, int level = 0)
     {
         var unarmed = skills.UnarmedFor(classRow);
         if (hand is not var (item, type) || type is null || skills.WeaponBase(type.Row) is not var (ms, min, max, range)) return null;
-        var local = ItemWeaponStats.Calculate(item, (ms, min, max, range), catalog.Mods);
+        var handSubject = new StatConditions.Subject(Value: mainHand ? MainHandCondition : offHand ? OffHandCondition : null);
+        var local = ItemWeaponStats.Calculate(item, (ms, min, max, range), catalog.Mods, handSubject,
+            mainHand || offHand ? Stats.Has : null, level);
         var physical = local.Damage[GameServer.Core.World.DamageType.Physical];
         var sources = SupportedAttackDamage.WeaponSources(item, catalog.Mods);
         // "+# to Weapon Range" is in the same tenths of a metre as WeaponTypes' range.
@@ -131,7 +159,7 @@ public static partial class Game
         // The weapon's class decides Arcane Might's wand-only grant and the melee context of its own components.
         return new SkillCatalog.Unarmed(local.AttackMs, (int)physical.Min, (int)physical.Max, Math.Max(range, unarmed.Range))
         {
-            LocalDamage = local.Damage, LocalSources = sources,
+            LocalDamage = local.Damage, LocalSources = sources, OffHand = offHand,
             ItemClass = type.Class,
             WieldingWand = type.Class == "Wand", Bow = type.Class == "Bow", Melee = type.Class is not ("Wand" or "Bow"),
         };
@@ -139,16 +167,21 @@ public static partial class Game
 
     // The off-hand weapon of a dual-wielded attack (the active set's Offhand1), with the same values WeaponIn gives the main
     // hand. Null when there is nothing to swing with there (empty, a shield, a quiver) or the main hand holds no weapon.
-    public static SkillCatalog.Unarmed? OffhandWeaponFor(Player player) =>
-        WeaponIn(player, ActiveMainHand(player)) is not null && WeaponIn(player, ActiveOffHand(player)) is { } off
-            ? off with { OffHand = true } : null;
+    public static SkillCatalog.Unarmed? OffhandWeaponFor(Player player)
+    {
+        var main = ActiveMainHand(player);
+        if (main?.Type is not { } type || SkillsFor(player).WeaponBase(type.Row) is null) return null;
+        var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
+        return WeaponIn(player, off, isMain: false, isOff: true);
+    }
 
     public static (Dictionary<uint, int> Main, Dictionary<uint, int> Off) HandLocalStats(Player player)
     {
-        Dictionary<uint, int> Local((Item Item, ItemCatalog.BaseType? Type)? hand) => hand is { } active
-            ? QualifiedHandLocalStats(player, active.Item) : [];
+        Dictionary<uint, int> Local((Item Item, ItemCatalog.BaseType? Type)? hand, bool mainHand) => hand is { } active
+            ? QualifiedHandLocalStats(player, active.Item, isMain: mainHand, isOff: !mainHand) : [];
         // Weapon swaps exchange the equipment rows; rows 14/15 remain inactive even when an active hand is empty.
-        return (Local(ActiveMainHand(player)), Local(ActiveOffHand(player)));
+        var main = ActiveMainHand(player);
+        return (Local(main, true), Local(OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player)), false));
     }
 
     // Current attack executors use the main hand. Read only its qualified active item; a shield, an inactive
@@ -163,15 +196,16 @@ public static partial class Game
     public static WeaponProfile WeaponProfileFor(Player player, bool activeSet = true)
     {
         var items = ItemsOf(player);
-        return WeaponProfileFrom(row => items.Items(row), id => IsInactive(player, id), ItemsFor(player), activeSet, () => HasShield(player));
+        return WeaponProfileFrom(row => EnergyBladeRow(player, row, items.Items(row)),
+            id => IsInactive(player, id), ItemsFor(player), activeSet, () => HasShield(player));
     }
 
     // Animation suffixes and contact geometry use the physical weapon, not its additional gameplay identities.
     public static WeaponProfile AnimationWeaponProfileFor(Player player)
     {
         var items = ItemsOf(player);
-        return WeaponProfileFrom(row => items.Items(row), id => IsInactive(player, id), ItemsFor(player),
-            activeSet: true, () => HasShield(player), expandedIdentities: false);
+        return WeaponProfileFrom(row => EnergyBladeRow(player, row, items.Items(row)),
+            id => IsInactive(player, id), ItemsFor(player), activeSet: true, () => HasShield(player), expandedIdentities: false);
     }
 
     // WeaponProfileFor from rows read once (the stat snapshot's tail inputs hold rows 2 and 3, the active set's hands).
@@ -184,16 +218,24 @@ public static partial class Game
     {
         // An inactive weapon (requirements not met) is not there at all: the class is unarmed, as the default attack's
         // unarmed fallback (WeaponFor) is.
-        ItemCatalog.BaseType? At(byte row) => rowItems(row).Where(i => !inactive(i.Id))
-            .Select(i => catalog.ByHash(i.Item.TypeHash)).FirstOrDefault(t => t is not null);
+        (Item Item, ItemCatalog.BaseType? Type)? At(byte row)
+        {
+            var items = rowItems(row);
+            for (int i = 0; i < items.Count; i++)
+                if (!inactive(items[i].Id) && catalog.ByHash(items[i].Item.TypeHash) is { } type)
+                    return (items[i].Item, type);
+            return null;
+        }
         static bool OneHand(ItemCatalog.BaseType t) => OneHandMelee(t) || t.Class == "Wand";
         static bool TwoHandMelee(ItemCatalog.BaseType t) => IsTwoHandMeleeClass(t.Class);
         static bool Pair(ItemCatalog.BaseType? main, ItemCatalog.BaseType? off) =>
             main is { } m && off is { } o && OneHand(m) && OneHand(o);
-        var main1 = At(2);
-        var off1 = At(3);
-        var main2 = activeSet ? null : At(14);
-        var off2 = activeSet ? null : At(15);
+        var first = At(PlayerInventories.Weapon1);
+        var second = activeSet ? null : At(PlayerInventories.Weapon2);
+        var main1 = first?.Type;
+        var main2 = second?.Type;
+        var off1 = At(PlayerInventories.Offhand1)?.Type;
+        var off2 = activeSet ? null : At(PlayerInventories.Offhand2)?.Type;
         // A loop, not LINQ: every stat-sources lookup reaches this through ItemConditionFlags.
         bool AllTypes(byte row)
         {
@@ -207,11 +249,12 @@ public static partial class Game
             mainAll2 = !activeSet && AllTypes(14), offAll2 = !activeSet && AllTypes(15);
         bool allTypes = mainAll1 || offAll1 || mainAll2 || offAll2;
         var all = new[] { main1, off1, main2, off2 }.OfType<ItemCatalog.BaseType>().ToList();
-        var dual = Pair(main1, off1) || Pair(main2, off2);
+        var dual = Pair(main1, off1) || Pair(main2, off2)
+            || CountsAsDualWielding(first?.Item, catalog.Mods) || CountsAsDualWielding(second?.Item, catalog.Mods);
         var claws = ((main1?.Class == "Claw" || mainAll1) && (off1?.Class == "Claw" || offAll1))
             || ((main2?.Class == "Claw" || mainAll2) && (off2?.Class == "Claw" || offAll2));
         var unarmed = main1 is null && main2 is null;
-        var mainItem = rowItems(2).Concat(activeSet ? [] : rowItems(14)).Where(i => !inactive(i.Id)).Select(i => i.Item).FirstOrDefault();
+        var mainItem = (first ?? second)?.Item;
         var local = mainItem is null ? [] : ItemModStats.Local(mainItem, catalog.Mods);
         return new WeaponProfile(
             Shield: activeSet ? off1?.Class == "Shield" : hasShield(),
@@ -227,14 +270,15 @@ public static partial class Game
             TwoHandMelee: all.Any(TwoHandMelee),
             Axe: allTypes || all.Any(t => t.Class is "One Hand Axe" or "Two Hand Axe"),
             Sword: allTypes || all.Any(t => t.Class is "One Hand Sword" or "Thrusting One Hand Sword" or "Two Hand Sword"),
-            Mace: allTypes || all.Any(t => t.Class is "One Hand Mace" or "Two Hand Mace"),
+            Mace: allTypes || all.Any(t => t.Class is "One Hand Mace" or "Two Hand Mace" or "Sceptre"),
             Claw: allTypes || all.Any(t => t.Class == "Claw"),
             Dagger: allTypes || all.Any(t => t.Class is "Dagger" or "Rune Dagger"),
             Wand: all.Any(t => t.Class == "Wand"),
             // The main hand's local critical chance and accuracy feed its character calculations. Local attack speed
             // is item metadata here; ItemWeaponStats already includes it in that hand's duration.
             Critical: (main1 ?? main2) is { } main ? AddedBaseCriticalStrike.LocalWeaponChance(catalog.WeaponCritical(main),
-                local.GetValueOrDefault(Stat.LocalCriticalStrikeChance), local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct)) : 0,
+                local.GetValueOrDefault(Stat.LocalCriticalStrikeChance), local.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct),
+                local.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) != 0) : 0,
             LocalAttackSpeedPct: local.GetValueOrDefault(Stat.LocalAttackSpeedPlusPct),
             LocalAccuracy: local.GetValueOrDefault(Stat.LocalAccuracyRating));
     }
@@ -258,7 +302,18 @@ public static partial class Game
         ? new PlayerInventories.Shape(t.Width, t.Height, t.Class, t.MaxStack,
             t.BecomesWhenFull && Items.Row(t.FullStackRow) is { Supported: true } full ? () => ItemCatalog.Create(full) : null,
             t.IsFossil)
+        {
+            UsesBothHands = UsesBothHandSlots(i, Items.Mods),
+        }
         : null;
+
+    static bool UsesBothHandSlots(Item item, ModCatalog mods)
+    {
+        // Energy Blade retains the original weapon's equipment requirements.
+        var original = item.OriginalItem ?? item;
+        return original.Rarity == ItemRarity.Unique && original.Components.Contains("Weapon")
+            && ItemModStats.LocalValue(original, mods, Stat.LocalWeaponUsesBothHands) != 0;
+    }
 
     // The weapon type of an equipment row's item (its BaseItemTypes row), or null: the active (not inactive) item.
     public static ItemCatalog.BaseType? HandType(Player player, byte row) =>
@@ -280,8 +335,12 @@ public static partial class Game
         // and its slot goes out empty, so the client greys out the skills that need it (11-skills.md §10a) and the default
         // attack punches, while the inventory still shows the item where it is.
         foreach (var (row, slot) in new[] { (PlayerInventories.Weapon1, (byte)0), (PlayerInventories.Offhand1, (byte)1) })
-            if (items.Items(row) is [var held, ..] && IsInactive(player, held.Id) && looks.FindIndex(l => l.Slot == slot) is int hand and >= 0)
-                looks[hand] = VisibleItem.Empty(slot);
+        {
+            int hand = looks.FindIndex(l => l.Slot == slot);
+            if (hand < 0 || EnergyBladeRow(player, row, items.Items(row)) is not [var held, ..]) continue;
+            looks[hand] = IsInactive(player, held.Id) ? VisibleItem.Empty(slot) : LookOf(held.Item) is { } look
+                ? look with { Slot = slot } : looks[hand];
+        }
         // A bow is held in the left hand, and its model slot is not the main hand's: BowSetup holds the record the live server
         // sends (the bow's art in slot 1, an arrow in slot 0 with the weapon type and stance, the quiver on the back in 7).
         var weapon = HandType(player, PlayerInventories.Weapon1);
@@ -351,12 +410,15 @@ public static partial class Game
         RefreshVaalSouls(player);
         // Refresh the canonical inactive qualification before reconciling grants: a swapped item may change another
         // worn item's requirements. Keep the same mutation lock as owned spawn commits.
+        bool bladeEnded;
         using (ProjectileMutation(player, advance: false, phase: "equipment output"))
         {
+            bladeEnded = ReconcileEnergyBlade(player);
             RecomputePoolsAndSpeed(player);
             ReconcileBeastCompanionsLocked(player);
             player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
         }
+        if (bladeEnded) await SendEnergyBladeInventories(player);
         await SendModel(player, Looks(player, items), "equipment");
         // The socketed gems may have changed: the Cosmetics tab's skill slots follow them.
         if (refreshCosmetics) await SendWornCosmetics(player, "equipment changed");
@@ -365,6 +427,7 @@ public static partial class Game
             () => PlayerStatsOffFrames(player),
             "0x01b3 player stats (equipment)");
         await SendPlayerMana(player, $"0x01b1 player mana {player.PlayerMana} (equipment)");
+        await RunMinionDeathHits(player);
         await CheckEquipmentAchievements(player, items);
     }
 

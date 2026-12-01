@@ -65,8 +65,22 @@ public sealed partial class DeepwaterModule : IModule
         DeepwaterCrafting.LoadGameData();
         DeepwaterCursedDucats.LoadGameData();
         DeepwaterProgression.LoadGameData();
+        DeepwaterSpeech.LoadGameData();
         DeepwaterUpgrades.LoadGameData();
         DeepwaterVelka.LoadGameData();
+        DeepwaterClientCalls.LoadGameData();
+    }
+
+    /// <summary>True for The Sovereign hub and the encounter areas that embed The Sovereign as record 1.</summary>
+    internal static bool IsDeckArea(string areaId) =>
+        areaId == HubId || DeepwaterGrid.IsEncounter(areaId);
+
+    /// <summary>True when <paramref name="player"/> is on The Sovereign hub or on the encounter's PseudoHub deck
+    /// (<c>QF 3625 InMyDeepwaterPseudoHub</c>).</summary>
+    internal static bool IsOnDeck(Player player)
+    {
+        string area = PlayerOf(player).AreaId;
+        return area == HubId || (DeepwaterGrid.IsEncounter(area) && ClientHasQuestFlag(player, DeepwaterConstants.InPseudoHub));
     }
 
     // Rulesets row (S→C 0x1f) DeepwaterHubRules (ClientDeepwaterHub; the hub's windows look it up by row and use it without
@@ -85,11 +99,22 @@ public sealed partial class DeepwaterModule : IModule
         public uint Boat;
         public (int X, int Y) BoatAt;
         public int BoatReach;
-        // The deck's Chart Locker and Bathysphere (DeepwaterHub).
+        public uint CoastValerie;
+        public bool CoastIntroPlayed;
+        /// <summary>Area time until which the Coast's Valerie is looked for again: the quest engine (QuestObjects, whose
+        /// PlayerEntered runs after this module's) creates her after this module's entry handler has run.</summary>
+        public double CoastLookupUntil;
+        // The deck's Chart Locker and Bathysphere (DeepwaterHub / PseudoHub).
         public uint Locker, Portal;
+        /// <summary>The Bathysphere's minimap locator (ChartPortalLocator), mirroring the portal's <c>ready</c>.</summary>
+        public uint Locator;
+        /// <summary>The standalone Sovereign's CollectionChest (the run's deck has its own, DeepwaterExtraction).</summary>
+        public uint Chest;
+        public (int X, int Y) ChestAt;
+        public int ChestReach;
         public (int X, int Y) LockerAt, PortalAt;
         public int LockerReach, PortalReach;
-        public bool LockerOpen;
+        public bool LockerOpen, DeckSpawned;
         // Valerie's "Take Chart": the chart device opens with its reward window, and again once the reward is taken.
         public bool DeviceAfterReward, DeviceWithReward;
         // A started Chart or Voyage waiting at the deck's Bathysphere (DeepwaterStart), when its opening ends (instance
@@ -115,10 +140,13 @@ public sealed partial class DeepwaterModule : IModule
     public void Load(IModuleContext module)
     {
         LoadData();
+        DeepwaterClientCalls.Log = module.Log;
         string id = module.Manifest.Id;
         module.Lifetime.Own(Quests.Register(id, [new DeepwaterQuests()]));
         // The league monsters' more life (DeepwaterLifeScalingPerLevel) and Cursed Ducat toughness more life, as Harvest's grove monsters.
         module.Lifetime.Own(MonsterModEffects.HandOverMore([DeepwaterMonsters.LevelMoreLife, DeepwaterCursedDucats.CursedMoreLife], []));
+        // Velka's and Cressie's kit filter (staged sub-steps) and their combat barks (DeepwaterVelka.Speech.cs).
+        module.Lifetime.Own(DeepwaterVelka.RegisterHooks());
         // Clear weak tables on hot-reload so live Gateway objects never pin this collectible ALC.
         module.Lifetime.Own(new UnloadCleanup(() =>
         {
@@ -130,6 +158,7 @@ public sealed partial class DeepwaterModule : IModule
             DeepwaterBuffs.ClearCache();
             DeepwaterDredge.ClearCache();
             DeepwaterLanterns.ClearCache();
+            DeepwaterClientCalls.Log = static _ => { };
         }));
         Func<Player, string, Task> failRun = (c, why) => RunFailed(module, c, why);
         LoadHub(module);
@@ -165,7 +194,7 @@ public sealed partial class DeepwaterModule : IModule
             // The u8 (1 with Ctrl held, which skips the client's "already there" test) is ignored, as for the other hub pins:
             // TravelTo opens no new instance, so on The Sovereign itself the click does nothing.
             if (!Unlocked(player) || PlayerOf(player).AreaId == HubId) return true;
-            await WorldOf(player).TravelTo(HubId, "World panel Deepwater pin");
+            await TravelToHub(player, "World panel Deepwater pin");
             return true;
         });
         // /boat (Commands WarpToDeepwaterHub): every other command goes on to the Game module.
@@ -173,7 +202,7 @@ public sealed partial class DeepwaterModule : IModule
         {
             if (InstanceItems.ReadCommand(bytes).Id != InstanceItems.WarpToDeepwaterHubCommand) return false;
             if (!Unlocked(player) || PlayerOf(player).AreaId == HubId) return true;
-            await WorldOf(player).TravelTo(HubId, "/boat");
+            await TravelToHub(player, "/boat");
             return true;
         });
         GameEvents.Command(id, "deepwater_voyage", "/deepwater_voyage (opens the active Deepwater Voyage panel)", async (player, _) =>
@@ -193,6 +222,12 @@ public sealed partial class DeepwaterModule : IModule
             try
             {
                 await SpawnRowboat(module, player);
+                await SpawnCoastBathysphere(module, player);
+                var modPlayer = PlayerOf(player);
+                var enterState = _states.GetOrCreateValue(modPlayer);
+                enterState.CoastValerie = await DeepwaterProgression.AnimateCoastValerie(player);
+                enterState.CoastIntroPlayed = ClientHasQuestFlag(player, "DeepwaterNPCSeen");
+                enterState.CoastLookupUntil = enterState.CoastValerie == 0 && modPlayer.AreaId == Coast ? AreaTime(player) + 10 : 0;
                 await SpawnDeck(module, player);
                 await StartRun(module, player);
                 await DeepwaterFairgraves.Enter(module, player);
@@ -229,12 +264,24 @@ public sealed partial class DeepwaterModule : IModule
             await DeepwaterProgression.TickQuestPickups(player);
             await DeepwaterFairgraves.Tick(module, player);
             await DeepwaterEncounters.Tick(module, player);
+            if (_states.TryGetValue(PlayerOf(player), out var coastState) && coastState.CoastLookupUntil > 0)
+            {
+                if (AreaTime(player) > coastState.CoastLookupUntil) coastState.CoastLookupUntil = 0;
+                else if ((coastState.CoastValerie = await DeepwaterProgression.AnimateCoastValerie(player)) != 0) coastState.CoastLookupUntil = 0;
+            }
+            if (coastState is not null && coastState.CoastValerie != 0
+                && !coastState.CoastIntroPlayed && ClientHasQuestFlag(player, "DeepwaterNPCSeen"))
+            {
+                coastState.CoastIntroPlayed = true;
+                await DeepwaterSpeech.CoastIntro(player, coastState.CoastValerie);
+            }
             await TickDeck(player);
             if (RunOf(player) is not { } run) return;
             await _light.Tick(module, player, run);
             await DeepwaterCollapse.Tick(module, player, run);
             await DeepwaterExtraction.Tick(module, player, run, failRun);
             await DeepwaterVelka.Tick(module, player, run);
+            await DeepwaterSpawners.Tick(module, player, run);
             await TickAutoLantern(module, player, run);
             await DeepwaterDredge.Tick(module, player);
         }));
@@ -251,7 +298,7 @@ public sealed partial class DeepwaterModule : IModule
                 || ground.Item.TypeHash == DeepwaterFairgraves.AllflameItemHash;
             if (!questPickup && RunOf(player) is { } run && (run.Phase != DeepwaterRun.RunPhase.Ended || run.Failed))
                 DeepwaterDredge.Noted(player, groundId, ground);
-            if (questPickup) DeepwaterProgression.NoteQuestPickup(player, groundId);
+            if (questPickup) DeepwaterProgression.NoteQuestPickup(player, groundId, ground.Item.TypeHash);
             if (!player.Character.HasQuestFlag(DeepwaterCharts.ChartFound) && DeepwaterCharts.IsChart(catalog, ground.Item))
             {
                 await SetQuestFlags(player, [DeepwaterCharts.ChartFound]);
@@ -267,7 +314,7 @@ public sealed partial class DeepwaterModule : IModule
         GameEvents.Resurrected.Add(id, async player =>
         {
             if (RunOf(player) is { Failed: true } && PlayerOf(player).AreaId != HubId)
-                await WorldOf(player).TravelTo(HubId, "resurrect after a failed Allflame run (G)");
+                await TravelToHub(player, "resurrect after a failed Allflame run (G)");
         });
         GameEvents.PlayerLeaving.Add(id, async (player, reason) =>
         {
@@ -276,7 +323,14 @@ public sealed partial class DeepwaterModule : IModule
             DeepwaterUpgrades.ForgetAdrenaline(player);
             DeepwaterProgression.ForgetQuestPickups(player);
             DeepwaterLanterns.ForgetAuto(player);
+            if (RunOf(player) is { } leavingRun) await DeepwaterLoot.RemovePointer(player, leavingRun);
             var state = _states.GetOrCreateValue(PlayerOf(player));
+            // The owner left with a run armed: the others' Bathysphere closes (the chart comes back at the next entry).
+            if (state.Armed is not null)
+            {
+                (state.Armed, state.ArmedPlan, state.PortalOpenAt) = (null, null, 0);
+                await SetPortalReady(player, 0);
+            }
             if (player.PendingTransfer is { } transfer)
                 state.SameInstanceReload = !transfer.New
                     && transfer.Area == player.Layout.Hash
@@ -315,6 +369,25 @@ public sealed partial class DeepwaterModule : IModule
                     if ((uint)cell < (uint)rules.Length && rules[cell].RareDropSulphur)
                         await DeepwaterLoot.AwardRareSulphur(module, kill.Player, run, cell);
                 }
+            }
+        });
+        // Minion, totem, trap, mine, and non-playerKill deaths emit GameEvents.Kill without MonsterKilled.
+        GameEvents.Kill.Add(id, kill =>
+        {
+            if (kill.PlayerKill || kill.Monster.Rarity < MonsterRarity.Rare) return;
+            var modMonster = global::Game.ModMonster(kill.Monster, kill.At);
+            var payload = new MonsterKill(kill.Player, modMonster);
+            if (kill.Monster.Rarity == MonsterRarity.Unique)
+            {
+                kill.Later(() => DeepwaterFairgraves.OnMonsterKilled(module, payload));
+                if (RunOf(kill.Player) is { } bossRun)
+                    kill.Later(() => DeepwaterVelka.OnMonsterKilled(module, payload, bossRun));
+            }
+            if (RunOf(kill.Player) is { HasAnyRareSulphur: true, CellRules: { } rules } run)
+            {
+                int cell = run.CellIndex(modMonster.X, modMonster.Y);
+                if ((uint)cell < (uint)rules.Length && rules[cell].RareDropSulphur)
+                    kill.Later(() => DeepwaterLoot.AwardRareSulphur(module, kill.Player, run, cell));
             }
         });
         // Per-cell map_experience_gain_+% on Charts and Voyages (0-alloc when inactive).
@@ -356,7 +429,7 @@ public sealed partial class DeepwaterModule : IModule
         // the run's chests, interactables, capsules, ArenaTeleporter & VelkaDescensionObject; encounters; deck; rowboat.
         GameEvents.ObjectUse.Add(id, async (player, use, at) =>
         {
-            if (PlayerOf(player).AreaId == HubId && DeepwaterProgression.PickHubStash(player, use.TargetId)) return false;
+            if (IsOnDeck(player) && DeepwaterProgression.PickHubStash(player, use.TargetId)) return false;
             if (RunOf(player) is { } run && (await DeepwaterLoot.Use(module, player, run, use, at)
                 || await DeepwaterExtraction.Use(module, player, run, use, at)
                 || await DeepwaterVelka.Use(module, player, run, use, at))) return true;
@@ -367,9 +440,18 @@ public sealed partial class DeepwaterModule : IModule
             if (!ClientHasQuestFlag(player, IntroductionSeen)) return true;
             var world = WorldOf(player);
             if (await world.WalkUpTo(state.BoatAt.X, state.BoatAt.Y, state.BoatReach, at))
-                await world.TravelTo(HubId, "The Coast's rowboat");
+                await TravelToHub(player, "The Coast's rowboat");
             return true;
         });
+    }
+
+    static async Task TravelToHub(Player player, string reason)
+    {
+        if (AreaTransitionCatalog.HashOf(HubId) is not { } hash) return;
+        await ChangeArea(player, new PendingTransfer(hash, 0, false, AtSpawn: true)
+        {
+            TransitionType = InstanceTransfer.TransitionWaypoint,
+        }, reason);
     }
 
     // The rowboat where the Deepwater Coast's toisland.arm places it, as the real server's object (Transitionable state 1;

@@ -7,13 +7,14 @@ using GameServer.Modules.Atlas;
 
 namespace GameServer.Gateway.Tests;
 
+[Collection("Gateway")]
 public sealed class BatchEndgameAtlasDelveHudTests
 {
     [Fact]
     public async Task Atlas_scry_voidstone_delta_uncomplete_and_divine_font_crafting_work()
     {
         using var fixture = new TriggeredSummonTests.Fixture();
-        var data = Program.WorldOf(fixture.Player).CharacterData;
+        var data = Program.WorldOf(fixture.Player).AccountData;
         var chateau = AtlasProgress.Find("Chateau")!;
         var alleyways = AtlasProgress.Find("Alleyways")!;
 
@@ -162,27 +163,8 @@ public sealed class BatchEndgameAtlasDelveHudTests
         byte[] repeatedList = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftResultOptionsListId);
         Assert.Equal(resultList, repeatedList);
 
-        // Swapping the gem in CraftingBench before 0x02a3 must be refused without spending a use.
-        var removedOriginal = items.Remove(PlayerInventories.CraftingBench, gem.Id)!;
-        var decoy = items.Put(PlayerInventories.CraftingBench, new InventoryItem(items.NewItemId(), 0, 0, ItemCatalog.Create(fireballType)));
-        outbox.Clear();
-        await QuestobjectsRules.PickDivineFontResult(labPlayer, 0);
-        Assert.DoesNotContain(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceItems.InventoryChangeId);
-        byte[] refusedClear = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftResultOptionsListId);
-        Assert.Equal(0UL, BinaryPrimitives.ReadUInt64LittleEndian(refusedClear.AsSpan(2, 8)));
-
-        // Restoring the exact source gem allows 0x02a3 to swap and spend 1 use.
-        items.Remove(PlayerInventories.CraftingBench, decoy.Id);
-        items.Put(PlayerInventories.CraftingBench, removedOriginal);
-        outbox.Clear();
-        await QuestobjectsRules.PickDivineFontResult(labPlayer, 0);
-        Assert.Contains(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceItems.InventoryChangeId);
-        byte[] afterPick = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftOptionsId);
-        Assert.Equal((byte)1, afterPick[^1]);
-        var swapped = Assert.Single(items.Items(PlayerInventories.CraftingBench));
-        Assert.NotEqual(gem.Item, swapped.Item);
-
-        // Quality option (use_x_gemcutter) parses single-quoted ScriptArgument (e.g. '8'/'15'), boosts quality, and spends the final use.
+        // Swapping the gem in CraftingBench before 0x02a3 must be refused without spending a use,
+        // and must not allow rolling a fresh transfigure pool or switching to another recipe on a second gem.
         ushort qualityHash = 0;
         int expectedQualityAdd = 0;
         if (ClientTables.Has("LabyrinthCraftOptions"))
@@ -201,6 +183,42 @@ public sealed class BatchEndgameAtlasDelveHudTests
         }
         Assert.NotEqual((ushort)0, qualityHash);
         Assert.True(expectedQualityAdd > 2);
+
+        var removedOriginal = items.Remove(PlayerInventories.CraftingBench, gem.Id)!;
+        var decoy = items.Put(PlayerInventories.CraftingBench, new InventoryItem(items.NewItemId(), 0, 0, ItemCatalog.Create(fireballType)));
+        outbox.Clear();
+        await QuestobjectsRules.PickDivineFontResult(labPlayer, 0);
+        Assert.DoesNotContain(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceItems.InventoryChangeId);
+        byte[] refusedClear = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftResultOptionsListId);
+        Assert.Equal(0UL, BinaryPrimitives.ReadUInt64LittleEndian(refusedClear.AsSpan(2, 8)));
+
+        outbox.Clear();
+        await QuestobjectsRules.UseDivineFontOption(labPlayer, firstHash);
+        byte[] refusedDecoyRoll = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftResultOptionsListId);
+        Assert.Equal(0UL, BinaryPrimitives.ReadUInt64LittleEndian(refusedDecoyRoll.AsSpan(2, 8)));
+
+        outbox.Clear();
+        await QuestobjectsRules.UseDivineFontOption(labPlayer, qualityHash);
+        Assert.DoesNotContain(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceItems.InventoryChangeId);
+        Assert.Equal((byte)0, Assert.Single(items.Items(PlayerInventories.CraftingBench)).Item.Quality);
+
+        // Restoring the exact source gem keeps its original pending roll and allows 0x02a3 to swap and spend 1 use.
+        items.Remove(PlayerInventories.CraftingBench, decoy.Id);
+        items.Put(PlayerInventories.CraftingBench, removedOriginal);
+        outbox.Clear();
+        await QuestobjectsRules.UseDivineFontOption(labPlayer, firstHash);
+        byte[] restoredList = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftResultOptionsListId);
+        Assert.Equal(resultList, restoredList);
+
+        outbox.Clear();
+        await QuestobjectsRules.PickDivineFontResult(labPlayer, 0);
+        Assert.Contains(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceItems.InventoryChangeId);
+        byte[] afterPick = Assert.Single(outbox, p => BinaryPrimitives.ReadUInt16BigEndian(p) == InstanceLabyrinth.CraftOptionsId);
+        Assert.Equal((byte)1, afterPick[^1]);
+        var swapped = Assert.Single(items.Items(PlayerInventories.CraftingBench));
+        Assert.NotEqual(gem.Item, swapped.Item);
+
+        // Quality option (use_x_gemcutter) parses single-quoted ScriptArgument (e.g. '8'/'15'), boosts quality, and spends the final use.
         byte qualityBefore = swapped.Item.Quality;
         outbox.Clear();
         await QuestobjectsRules.UseDivineFontOption(labPlayer, qualityHash);
@@ -281,6 +299,128 @@ public sealed class BatchEndgameAtlasDelveHudTests
         finally
         {
             Game.ResetAchievementCache();
+        }
+    }
+
+    [Fact]
+    public async Task Atlas_voidstones_and_unlocks_are_shared_across_account_and_league()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"atlas-shared-{Guid.NewGuid():N}.db");
+        string account = "void-acct-" + Guid.NewGuid().ToString("N")[..8];
+        string charA = "AtlasA" + Guid.NewGuid().ToString("N")[..6];
+        string charB = "AtlasB" + Guid.NewGuid().ToString("N")[..6];
+        string charC = "AtlasC" + Guid.NewGuid().ToString("N")[..6];
+        try
+        {
+            Saves.Open(dbPath);
+            using var fixture = new TriggeredSummonTests.Fixture();
+            using var host = new ModHost("Modules", _ => { }, modules: true) { Wanted = () => new HashSet<string>(["Game", "Atlas"]) };
+            host.Start(watch: false);
+            var std = new LeagueRuntime(new League("Standard", "Standard", false, false), new HashSet<string>(["Game", "Atlas"]));
+            var other = new LeagueRuntime(new League("Other", "Other", false, false), new HashSet<string>(["Game", "Atlas"]));
+
+            using var listenerB = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listenerB.Start();
+            using var clientB = new System.Net.Sockets.TcpClient();
+            var connectB = clientB.ConnectAsync(System.Net.IPAddress.Loopback, ((System.Net.IPEndPoint)listenerB.LocalEndpoint).Port);
+            using var serverB = await listenerB.AcceptTcpClientAsync();
+            await connectB;
+
+            Player MakePlayer(string name, string leagueName, LeagueRuntime league, System.Net.Sockets.NetworkStream stream)
+            {
+                var p = new Player(fixture.Player.Layout, 1, 1)
+                {
+                    Character = { Account = account, Name = name, League = leagueName },
+                    Instance = new(),
+                    PlayerLife = 1000,
+                    Connection =
+                    {
+                        PlayerSent = true,
+                        Session = new(name, stream, new ConnectionCiphers(new byte[64], false)),
+                    },
+                    LeagueModule = league,
+                };
+                p.Clock.Start();
+                return p;
+            }
+
+            var playerA = MakePlayer(charA, "Standard", std, fixture.Stream);
+            var playerB = MakePlayer(charB, "Standard", std, clientB.GetStream());
+            var playerC = MakePlayer(charC, "Other", other, fixture.Stream);
+            var mavenStone = MapBossFights.Current.Stones[0];
+            var elderStone = MapBossFights.Current.Stones[2];
+            var bagStone = Game.ItemsOf(playerA).Add(PlayerInventories.MainInventory, 0, 0,
+                ItemCatalog.Create(Program.Items.ById(mavenStone.ItemId)!));
+            // Simulate legacy per-character row-39 Voidstone on Char A as well.
+            Game.ItemsOf(playerA).Add(PlayerInventories.AtlasUpgrades, (byte)elderStone.Slot, 0,
+                ItemCatalog.Create(Program.Items.ById(elderStone.ItemId)!));
+
+            // Simulate colliding legacy row-39 Voidstone on Char B for the same slot as Char A's elderStone.
+            Game.ItemsOf(playerB).Add(PlayerInventories.AtlasUpgrades, (byte)elderStone.Slot, 0,
+                ItemCatalog.Create(Program.Items.ById(elderStone.ItemId)!));
+
+            Assert.True(await AtlasFeature.SocketVoidstone(playerA, bagStone.Id));
+            Assert.Empty(Game.ItemsOf(playerA).Items(PlayerInventories.AtlasUpgrades));
+            // GrantAtlasUpgrade1 quest flag is persisted live on socket.
+            Assert.True(playerA.Character.HasQuestFlag(mavenStone.Flag));
+
+            // Char B sees both shared stones via InventoryItems (0x00c0), redundant legacy slot is deduplicated, and
+            // VoidstoneAreaQuestFlags returns the cached zero-alloc array.
+            var resolvedB = GameEvents.ResolveInventoryItems(playerB, PlayerInventories.AtlasUpgrades);
+            Assert.NotNull(resolvedB);
+            Assert.Equal(2, resolvedB!.Count);
+            Assert.Empty(Game.ItemsOf(playerB).Items(PlayerInventories.AtlasUpgrades));
+            var slotsB = AtlasFeature.SlotsOf(Program.PlayerOf(playerB));
+            Assert.Equal([mavenStone.Slot, elderStone.Slot], slotsB.OrderBy(s => s).ToArray());
+            var flags1 = AtlasFeature.VoidstoneAreaQuestFlags(playerB);
+            var flags2 = AtlasFeature.VoidstoneAreaQuestFlags(playerB);
+            Assert.Same(flags1, flags2);
+            Assert.Contains(mavenStone.Flag, flags1);
+            Assert.Equal(AtlasProgress.VoidstoneMask(slotsB), AtlasFeature.MaskOf(Program.PlayerOf(playerB)));
+            int bothStones = (1 << mavenStone.Slot) | (1 << elderStone.Slot);
+            Assert.Equal(bothStones, Game.SocketedVoidstoneMask(playerA));
+            Assert.Equal(bothStones, Game.SocketedVoidstoneMask(playerB));
+            // Unsocketing emits 0x00bf REMOVE from AtlasUpgrades1 BEFORE ADD to MainInventory, and does not duplicate.
+            var readerB = serverB.GetStream();
+            while (readerB.DataAvailable) _ = readerB.ReadByte();
+            var sharedMaven = MapBossFights.VoidstoneItems(Game.ItemsOf(playerB), Game.PersonalStashOf(playerB), Program.Items, charB)
+                .Single(i => i.X == mavenStone.Slot);
+            Assert.True(await AtlasFeature.SocketVoidstone(playerB, sharedMaven.Id));
+            Assert.Contains(Game.ItemsOf(playerB).Items(PlayerInventories.MainInventory), i => i.Id == sharedMaven.Id);
+            Assert.Single(AtlasFeature.SlotsOf(Program.PlayerOf(playerA)));
+            Assert.Equal(1 << elderStone.Slot, Game.SocketedVoidstoneMask(playerA));
+            Assert.Equal(1 << elderStone.Slot, Game.SocketedVoidstoneMask(playerB));
+            clientB.Client.Shutdown(System.Net.Sockets.SocketShutdown.Send);
+            using var wireBuf = new MemoryStream();
+            await readerB.CopyToAsync(wireBuf);
+            var wireB = wireBuf.ToArray();
+            new ConnectionCiphers(new byte[64], false).Send.Process(wireB);
+            byte[] removeHeader = [0x00, 0xBF, 0x00, 0x00, 0x00, 0x00, (byte)PlayerInventories.InventoryId(PlayerInventories.AtlasUpgrades)];
+            byte[] addHeader = [0x00, 0xBF, 0x00, 0x00, 0x00, 0x00, (byte)PlayerInventories.InventoryId(PlayerInventories.MainInventory)];
+            int removeIdx = wireB.AsSpan().IndexOf(removeHeader);
+            int addIdx = wireB.AsSpan().IndexOf(addHeader);
+            Assert.True(removeIdx >= 0 && addIdx > removeIdx, $"Expected 0x00bf REMOVE (AtlasUpgrades) before ADD (MainInventory), got remove={removeIdx}, add={addIdx}");
+            // Shared multi-boss unlock tracking across characters in the same account+league.
+            Assert.Null(MapBossFights.Current.Unlock(Game.PersonalStashOf(playerA), "Metadata/Monsters/AtlasBosses/TheShaperBoss", charA));
+            Assert.NotNull(MapBossFights.Current.Unlock(Game.PersonalStashOf(playerB), "Metadata/Monsters/AtlasBosses/TheElder/TheElder", charB));
+
+            // Legacy per-character unlock flags migrate on enter (EnsureVoidstonesMigrated) and do not resurrect after being cleared.
+            string legacySolo = "AtlasSolo" + Guid.NewGuid().ToString("N")[..6];
+            CharacterSaves.ChangeModuleData(legacySolo, "voidstones", _ => "0");
+            MapBossFights.EnsureVoidstonesMigrated(Game.ItemsOf(playerA), Game.PersonalStashOf(playerA), Program.Items, legacySolo);
+            Assert.Contains(0, MapBossFights.Socketed(Game.PersonalStashOf(playerA)));
+            Assert.True(MapBossFights.Current.SetSocketed(Game.PersonalStashOf(playerA), 0, false, legacySolo));
+            Assert.DoesNotContain(0, MapBossFights.Socketed(Game.PersonalStashOf(playerA), legacySolo));
+            Assert.Empty(AtlasFeature.SlotsOf(Program.PlayerOf(playerC)));
+        }
+        finally
+        {
+            PlayerInventories.Forget(charA);
+            PlayerInventories.Forget(charB);
+            PlayerInventories.Forget(charC);
+            AccountStash.Forget(AccountStash.Key(account, "Standard"));
+            AccountStash.Forget(AccountStash.Key(account, "Other"));
+            TestEnvironment.ReleaseSaves(dbPath);
         }
     }
 }

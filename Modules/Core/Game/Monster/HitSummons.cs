@@ -6,6 +6,26 @@ public static partial class Game
 {
     sealed record HolyArmamentTarget(uint Id, SpawnedMonster Monster);
     static readonly RuleTable<Player, Dictionary<ushort, HolyArmamentTarget>> HolyArmamentTargets = new();
+    static readonly RuleTable<SpawnedMonster, object> HitMarkedMonsters = new();
+    static readonly RuleTable<GameArea, object> IndexedHitMarkAreas = new();
+    static readonly object HitMarkPresent = new();
+
+    // The marks are connection state and can survive a Game module reload. Rebuild the weak lookups
+    // once in the area's frame when the new module first touches the area.
+    static void IndexExistingHitMarksLocked(Player player)
+    {
+        if (IndexedHitMarkAreas.TryGetValue(player.Area, out _)) return;
+        Index(player);
+        foreach (var peer in player.Frames.Players())
+            if (!ReferenceEquals(peer, player) && ReferenceEquals(peer.Area, player.Area)) Index(peer);
+        IndexedHitMarkAreas.AddOrUpdate(player.Area, HitMarkPresent);
+
+        static void Index(Player owner)
+        {
+            foreach (var mark in owner.Summons.HitMarks.Values)
+                HitMarkedMonsters.AddOrUpdate(mark.Monster, HitMarkPresent);
+        }
+    }
 
     static bool IsAbsolutionHitSpell(Player player, int effect) =>
         SkillsFor(player).EffectId(effect) is "Absolution" or "AbsolutionAltX";
@@ -47,8 +67,10 @@ public static partial class Game
             && (monster.Effects[Stat.CannotBeDominated] > 0 || monster.Effects[Stat.CannotBeConvertedOrDominated] > 0)) return;
         var pair = player.Area.Monsters.FirstOrDefault(p => ReferenceEquals(p.Value, monster));
         if (pair.Value is null) return;
-        if (monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique && random.Next(100)
-            < GolemStat(skill, definition.Family == "Absolution" ? Stat.AbsolutionBlastChanceToSummonOnHittingRareOrUniquePct : Stat.DominatingBlowChanceToSummonOnHittingUnqiuePct))
+        bool absolution = definition.Family == "Absolution";
+        bool rarityQualifies = monster.Rarity == MonsterRarity.Unique || absolution && monster.Rarity == MonsterRarity.Rare;
+        if (rarityQualifies && random.Next(100) < GolemStat(skill,
+                absolution ? Stat.AbsolutionBlastChanceToSummonOnHittingRareOrUniquePct : Stat.DominatingBlowChanceToSummonOnHittingUnqiuePct))
             player.Summons.HitSummons.Add(new(pair.Key, monster, source, gem.Effect, gem.SourceGem, false));
         if (monster.Rarity == MonsterRarity.Unique) return;
         var playerStats = PlayerStatValues(player);
@@ -56,11 +78,15 @@ public static partial class Game
             playerStats.GetValueOrDefault, n => GolemStat(skill, n));
         player.Summons.HitMarks[(pair.Key, source)] = new(monster, source, gem.Effect, gem.SourceGem, now + duration)
             { PlayerConsumesCorpse = playerConsumesCorpse };
+        player.Area.Buffs.Set(pair.Key, new(absolution ? (ushort)1868 : (ushort)107, player.Id, source,
+            U68: Buff.Seconds(duration)));
+        HitMarkedMonsters.AddOrUpdate(monster, HitMarkPresent);
         if (monster.Dead || monster.Life == 0) HitSummonsOnDeathLocked(player, pair.Key, monster, now);
     }
 
     static void HitSummonsOnDeathLocked(Player player, uint id, SpawnedMonster monster, double now)
     {
+        HitMarkedMonsters.Remove(monster);
         QueueMarkedDeath(player, id, monster, now);
         foreach (var peer in player.Instance.PlayersExcept(player.Id))
             if (peer is { Closed: false, LeavingArea: false } other && ReferenceEquals(other.Instance, player.Instance))
@@ -69,6 +95,7 @@ public static partial class Game
 
     static void QueueMarkedDeath(Player player, uint id, SpawnedMonster monster, double now)
     {
+        if (player.Summons.HitMarks.Count == 0) return;
         foreach (var (key, mark) in player.Summons.HitMarks.Where(p => p.Key.Id == id).ToArray())
         {
             player.Summons.HitMarks.Remove(key);
@@ -78,15 +105,26 @@ public static partial class Game
         }
     }
 
-    internal static async Task HitSummonsTick(Player player, double now)
+    internal static Task HitSummonsTick(Player player, double now)
     {
-        SummonedMinions.HitSummon[] pending;
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
-        if (player.Summons.HitMarks.Count == 0 && player.Summons.HitSummons.Count == 0) return;
-        foreach (var (key, mark) in player.Summons.HitMarks.ToArray())
-            if (now >= mark.Until || player.Area.Monsters.GetValueOrDefault(key.Id) != mark.Monster || player.PlayerLife == 0)
-                player.Summons.HitMarks.Remove(key);
-        pending = [.. player.Summons.HitSummons]; player.Summons.HitSummons.Clear();
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return Task.CompletedTask;
+        IndexExistingHitMarksLocked(player);
+        if (player.Summons.HitMarks.Count != 0)
+            foreach (var (key, mark) in player.Summons.HitMarks.ToArray())
+                if (now >= mark.Until || player.Area.Monsters.GetValueOrDefault(key.Id) != mark.Monster || player.PlayerLife == 0)
+                {
+                    player.Summons.HitMarks.Remove(key);
+                    if (player.PlayerLife == 0 && player.Area.Monsters.GetValueOrDefault(key.Id) == mark.Monster && !mark.Monster.Dead)
+                        player.Area.Buffs.Clear(key.Id, IsAbsolutionHitSpell(player, mark.Effect) ? (ushort)1868 : (ushort)107, player.Id);
+                }
+        if (player.Summons.HitSummons.Count == 0) return Task.CompletedTask;
+        SummonedMinions.HitSummon[] pending = [.. player.Summons.HitSummons];
+        player.Summons.HitSummons.Clear();
+        return ApplyHitSummons(player, now, pending);
+    }
+
+    static async Task ApplyHitSummons(Player player, double now, SummonedMinions.HitSummon[] pending)
+    {
         foreach (var request in pending)
         {
             var gem = SupportedSkill(player, request.Source);
@@ -121,13 +159,17 @@ public static partial class Game
             var alive = player.Summons.Fighters.Values.Where(g => g.Definition.Kind == definition.Family && !g.Monster.Dead && g.Monster.Life > 0).ToArray();
             if (alive.Length >= limit && definition.Family == "Absolution")
             {
-                var refresh = alive.MinBy(g => player.Summons.Until[g.Id])!;
-                player.Summons.Until[refresh.Id] = now + SummonDuration(player, definition, gem);
-                foreach (var minion in player.Minions.All.Where(m => m.Id == refresh.Id)) minion.Until = player.Summons.Until[refresh.Id];
-                refresh.Monster.Life = refresh.Monster.MaxLife;
-                player.Minions.OutputQueue.Add(new([], "Sentinel refreshed", refresh.Id, refresh.Monster, PlayerMinions.OutputKind.Life));
-                if (request.ConsumeCorpse) ConsumeHitSummonCorpseLocked(player, request);
-                continue;
+                var sameSource = alive.Where(g => g.Definition.Effect == gem.Effect && g.Source == request.Source).ToArray();
+                if (sameSource.Length > 0)
+                {
+                    var refresh = sameSource.MinBy(g => player.Summons.Until[g.Id])!;
+                    player.Summons.Until[refresh.Id] = now + SummonDuration(player, definition, gem);
+                    foreach (var minion in player.Minions.All.Where(m => m.Id == refresh.Id)) minion.Until = player.Summons.Until[refresh.Id];
+                    refresh.Monster.Life = refresh.Monster.MaxLife;
+                    player.Minions.OutputQueue.Add(new([], "Sentinel refreshed", refresh.Id, refresh.Monster, PlayerMinions.OutputKind.Life));
+                    if (request.ConsumeCorpse) ConsumeHitSummonCorpseLocked(player, request);
+                    continue;
+                }
             }
             uint id = await SummonFighterCore(player, request.Source, definition,
                 request.Monster.Walk.Position(now), current: Current, triggered: true,

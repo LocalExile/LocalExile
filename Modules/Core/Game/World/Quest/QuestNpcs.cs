@@ -17,7 +17,7 @@ public static partial class Game
         if (Npcs.Error is not null) return found;
         if (TownNpcs.Of(player.Layout.Hash) is not null)
         {
-            foreach (var p in NpcCatalog.In(player.Layout.Hash, player.Seed))
+            foreach (var p in NpcCatalog.In(player.Layout.Hash, player.Seed, rooms: player.Layout.Level?.Rooms))
                 if ((QuestsOf(player).ManagesNpc(area, p.Id) || p.ShownBy is not null || p.GoneWith is not null) && Npcs.Place(p) is { Supported: true } npc)
                     found.Add(new(npc, p.X, p.Y, p.Rotation, area, p.Id, null, roomState: false, p.ShownBy, p.GoneWith));
             return found;
@@ -79,10 +79,11 @@ public static partial class Game
         lock (player.QuestNpcs) candidates = [.. player.QuestNpcs];
         string area = player.Layout.Id;
         bool Has(string f) => ClientHasQuestFlag(player, f);
+        bool HasLeague(int f) => player.Character.LeagueQuestFlags.Contains(f);
         var quests = QuestsOf(player);
         foreach (var c in candidates)
         {
-            bool want = c.Present(quests, Has) && KitavaActTen.PreFightNpcShown(player, c.Npc.Id);
+            bool want = c.Present(quests, Has, HasLeague) && KitavaActTen.PreFightNpcShown(player, c.Npc.Id);
             bool transitioned;
             byte transitionState;
             lock (player.QuestNpcs)
@@ -114,7 +115,12 @@ public static partial class Game
                 c.Id = 0;
                 lock (player.Npcs) player.Npcs.Remove(id);
                 player.RemoveBlocker(id);
-                if (player.TalkingTo == id) { player.TalkingTo = 0; player.InNpcTalk = false; }
+                if (player.TalkingTo == id)
+                {
+                    player.TalkingTo = 0;
+                    player.InNpcTalk = false;
+                    await Send(player, InstanceNpcs.Talk(0), $"0x0084 close dialogue for despawning quest npc 0x{id:x} {c.Npc.Name}");
+                }
                 await Game.SendWorldRemoval(player, id, $"0x02bd quest npc 0x{id:x} {c.Npc.Name} goes: {why}");
             }
             else if (want && transitioned && transitionable)

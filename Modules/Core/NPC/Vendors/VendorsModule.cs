@@ -35,14 +35,6 @@ public sealed class VendorsModule : IModule
         });
         GameEvents.Command(module.Manifest.Id, "vendor_refresh", "/vendor_refresh (refresh the open Kirac shop for its progression-based Gold cost)",
             (player, args) => RefreshKirac(player));
-        GameEvents.MonsterKilled.Add(module.Manifest.Id, kill =>
-        {
-            var player = kill.Player;
-            if (kill.Monster.Rarity == GameServer.Core.Protocol.Instance.MonsterRarity.Unique
-                && global::Game.MapRunOf(player) is { Atlas: true } map && map.Owner.Equals(CharacterName(player), StringComparison.OrdinalIgnoreCase))
-                KiracProgress.Complete(PersonalStashOf(player),map.Area.Id,map.Area.Tier);
-            return Task.CompletedTask;
-        });
         GameEvents.NpcOption.Add(module.Manifest.Id, async talk =>
         {
             var player = talk.Player;
@@ -176,6 +168,19 @@ public sealed class VendorsModule : IModule
         {
             await ClaimAllNpcRewards(player);
             return true;
+        });
+        GameEvents.VendorQuote.Add(module.Manifest.Id, (player, offered) =>
+        {
+            try
+            {
+                var quote = VendorsRules.VendorSales.Evaluate(offered, global::Game.AreaRng(player),
+                    basicSaleMultiplier: LeagueFor(player).Rules.VendorRewardMultiplier, player: player);
+                return new VendorQuoteResult(quote.Rewards, quote.Recipes);
+            }
+            catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or ArgumentException)
+            {
+                return new VendorQuoteResult([], [], ex.Message);
+            }
         });
     }
 }

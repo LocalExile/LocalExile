@@ -34,16 +34,17 @@ const specs = {
   poolUpdate: ['0x141e70550', '405341574883ec288b42204c8bfa448b'],
   // C->S 0x12 sender (login, name view, league view, unused r9, password view, start-state view); called by the
   // create screen's 0x140cf5e60 after it pushes state 11. Needs only the login object and its socket +0xdd0.
-  createCharacter: ['0x142146de0', '48895c240848897c241044894c242055'],
+  // Check past the 16-byte prologue (+0x10) so an inline detour at entry (e.g. NativeMods) does not trip the guard.
+  createCharacter: ['0x142146de0', '488d6c24b94881ece0000000498bc048', 0x10],
   // C->S 0x0c class 0x1435ca710 vtable slot 1 (message, socket): u16 id (+8), wstr (+0x10), u8 (+0x30); no flush.
   deleteWriter: ['0x141f9baf0', '48895c2410574883ec20488bf9488bda'],
   // The client's own instance send: guards the socket offsets lockedWrite copies from it (+0x240, +0x242, +0x248).
   instanceSend: ['0x1421752b0', '48895c241048896c2418488974242057'],
 };
 const addresses = {};
-for (const [name, [va, expected]] of Object.entries(specs)) {
+for (const [name, [va, expected, offset = 0]] of Object.entries(specs)) {
   const p = at(va);
-  const actual = Array.from(new Uint8Array(p.readByteArray(expected.length / 2)))
+  const actual = Array.from(new Uint8Array(p.add(offset).readByteArray(expected.length / 2)))
     .map(x => x.toString(16).padStart(2, '0')).join('');
   if (actual !== expected) throw new Error(`Unsupported client: ${name} code differs from 3.29.3c`);
   addresses[name] = p;
@@ -77,11 +78,12 @@ function lockedWrite(socket, writeIt) {
 // mov rax, [app] and mov rax, [state stack]: 0x1445d6fd8 and 0x1445d6fb0 in 3.29.3c, 0x10 higher in 3.29.3d.
 const appGlobal = globalAt('application global', '0x1400f3b30', '488b05????????488907488b05');
 const stackGlobal = globalAt('state stack global', '0x1400f29e3', '488b05????????488906488b05');
+const deleteVtable = globalAt('delete message vtable', '0x140cfaff9', '488d05????????488945170f57c00f114527');
 const app = () => appGlobal.readPointer();
 const stack = () => stackGlobal.readPointer();
 const loginObject = () => app().add(0x358).readPointer();
 const instance = () => app().add(0x348).readPointer();
-rpc.exports.identity = () => ({pid: Process.id, path: module.path, build: '3.29.3c'});
+rpc.exports.identity = () => ({pid: Process.id, path: module.path, build: BUILD});
 let lastLoginResult = null, lastCreateResult = null, lastDeleteResult = null;
 // The bridge's own create is waiting for its 0x13 result (createSent), then for the Play its successful create needs
 // (createdAwaitingPlay): only that loading state is the one after a create.
@@ -258,7 +260,7 @@ function execute(request) {
         throw new Error('Delete requires character selection');
       const name = loginText(request.name, 'character name'), socket = loginSocket();
       const message = Memory.alloc(0x38); keep.push(message);
-      message.writePointer(at('0x1435ca710')); message.add(8).writeU16(0x0c);
+      message.writePointer(deleteVtable); message.add(8).writeU16(0x0c);
       Memory.copy(message.add(0x10), string(name, true, keep), 0x20); message.add(0x30).writeU8(0);
       lastDeleteResult = null;
       lockedWrite(socket, () => deleteWriter(message, socket)); flush(socket, 0x15180, 0);  // as the delete screen's sender flushes

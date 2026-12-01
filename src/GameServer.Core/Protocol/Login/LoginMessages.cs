@@ -117,8 +117,9 @@ public sealed record ListEntry15(string Name, string Text, byte B49, byte B4d, b
         new(r.WStr(), r.WStr(), r.U8(), r.U8(), r.U8(), r.U32(), r.U8(), r.U16(), r.U16(), r.U8(), r.U8());
 }
 
-/// <summary>S→C 0x15 (vtable 0x1435e64e8, 0x1421a1d60/0x1421a1e00): u8 count + entries, two bytes, then a blob parsed like 0x11.</summary>
-public sealed record List15(IReadOnlyList<ListEntry15> Entries, byte B28, byte B29, byte[] Data) : ILoginMessage
+/// <summary>S→C 0x15 (vtable 0x1435e64e8, 0x1421a1d60/0x1421a1e00): u8 count + entries, u8 last played (+0x28 → character
+/// screen +0x280: the entry it selects), u8 character slots (+0x29 → +0x281), then a blob parsed like 0x11.</summary>
+public sealed record List15(IReadOnlyList<ListEntry15> Entries, byte LastPlayed, byte CharacterSlots, byte[] Data) : ILoginMessage
 {
     public const ushort Id = 0x15;
     public ushort MessageId => Id;
@@ -126,7 +127,7 @@ public sealed record List15(IReadOnlyList<ListEntry15> Entries, byte B28, byte B
     {
         w.U8(checked((byte)Entries.Count));
         foreach (var e in Entries) e.Write(w);
-        w.U8(B28).U8(B29).Blob(Data);
+        w.U8(LastPlayed).U8(CharacterSlots).Blob(Data);
     }
     internal static List15 Read(ushort id, ref LoginReader r)
     {
@@ -330,12 +331,13 @@ public sealed record TwoDigests(byte[] DigestA, byte[] DigestB) : ILoginMessage
     internal static TwoDigests Read(ushort id, ref LoginReader r) => new(r.Fixed(32), r.Fixed(32));
 }
 
-/// <summary>C→S 0x0e (vtable 0x1435cb2d0, 0x141f99580/0x141f99600, sender 0x142147040): realm byte + u32.</summary>
-public sealed record U8U32(byte Realm, uint Value) : ILoginMessage
+/// <summary>C→S 0x0e (vtable 0x1435cb2d0, 0x141f99580/0x141f99600, sender 0x142147040): Play. Realm byte + u32 the
+/// selected entry's index in the last 0x15 list (the character screen's Play, 0x140d15fd0).</summary>
+public sealed record U8U32(byte Realm, uint CharacterIndex) : ILoginMessage
 {
     public const ushort Id = 0x0e;
     public ushort MessageId => Id;
-    public void WriteFields(LoginWriter w) => w.U8(Realm).U32(Value);
+    public void WriteFields(LoginWriter w) => w.U8(Realm).U32(CharacterIndex);
     internal static U8U32 Read(ushort id, ref LoginReader r) => new(r.U8(), r.U32());
 }
 

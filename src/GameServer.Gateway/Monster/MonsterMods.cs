@@ -169,7 +169,9 @@ public sealed class MonsterModEffects
     /// non-chaos part), rounded.</summary>
     public DamagePacket Hit(DamagePacket baseHit) => Hit(baseHit, 0);
 
-    public DamagePacket Hit(DamagePacket baseHit, int level)
+    public DamagePacket Hit(DamagePacket baseHit, int level) => Hit(baseHit, level, skillPhysicalToCold: 0);
+
+    public DamagePacket Hit(DamagePacket baseHit, int level, int skillPhysicalToCold)
     {
         double more = (1 + this[Stat.MonsterRarityDamagePlusPctFinal] / 100.0)
             * (1 + this[MonsterModCatalog.MapHiddenDamageStat] / 100.0) * More(_moreDamage)
@@ -177,6 +179,7 @@ public sealed class MonsterModEffects
             * Math.Max(0, 1 - this[Stat.MonsterBaseTypeAttackCastSpeedPlusPctAndDamageMinusPctFinal] / 100.0)
             * (level is > 0 and <= 33 ? Math.Max(0, 1 + this[Stat.Level33OrLowerDamagePlusPctFinal] / 100.0) : 1.0);
         var conversion = new DamageConversion()
+            .AddSkill(DamageType.Physical, DamageType.Cold, skillPhysicalToCold)
             .Add(DamageType.Physical, DamageType.Fire, this[Stat.BasePhysicalDamagePctToConvertToFire])
             .Add(DamageType.Physical, DamageType.Cold, this[Stat.BasePhysicalDamagePctToConvertToCold])
             .Add(DamageType.Physical, DamageType.Lightning, this[Stat.BasePhysicalDamagePctToConvertToLightning])
@@ -318,8 +321,10 @@ public sealed class MonsterModEffects
     /// base_self_critical_strike_multiplier_-% (the panel's extra_damage_taken_from_crit_+%), at least 100%.</summary>
     public static int CriticalMultiplierOnPlayer(int selfCriticalReduction) => Math.Max(100, CriticalMultiplier - selfCriticalReduction);
 
-    /// <summary>Life regenerated per second: life_regeneration_rate_per_minute_% of the maximum.</summary>
-    public double LifeRegenPerSecond(uint maxLife) => maxLife * this[Stat.LifeRegenerationRatePerMinutePct] / 6000.0;
+    /// <summary>Life regenerated per second: life_regeneration_rate_per_minute_% of the maximum, scaled by
+    /// life_regeneration_rate_+% (e.g. Occultist Void Beacon's -100%).</summary>
+    public double LifeRegenPerSecond(uint maxLife) => maxLife * this[Stat.LifeRegenerationRatePerMinutePct] / 6000.0
+        * Math.Max(0, 1 + this[Stat.LifeRegenerationRatePlusPct] / 100.0);
 
     /// <summary>The factor on damage the monster takes: base_damage_taken_+% with <paramref name="increasedPct"/> (its
     /// shock, Glacial Wave's chill and the player's debuffs on it, which add to it) added (increased/reduced), and for
@@ -330,10 +335,12 @@ public sealed class MonsterModEffects
         * Math.Max(0, 1 + this[Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone] / 100.0) * More(_moreTaken);
 
     /// <summary>The chance to block an attack (monster_base_block_%), capped at Monster.ot's maximum_block_%.</summary>
-    public int BlockChance => Math.Clamp(this[Stat.MonsterBaseBlockPct], 0, MaxBlock);
+    public int BlockChance => (int)Math.Clamp((long)this[Stat.MonsterBaseBlockPct] + this[Stat.ShieldBlockPct], 0,
+        Math.Clamp(MaxBlock + (long)this[Stat.MaximumBlockPct], 0, 100));
 
     /// <summary>The chance to block a spell (base_spell_block_%), capped at Monster.ot's base_maximum_spell_block_%.</summary>
-    public int SpellBlockChance => Math.Clamp(this[Stat.BaseSpellBlockPct], 0, MaxBlock);
+    public int SpellBlockChance => (int)Math.Clamp((long)this[Stat.BaseSpellBlockPct], 0,
+        Math.Clamp(MaxBlock + (long)this[Stat.BaseMaximumSpellBlockPct], 0, 100));
 
     /// <summary>Additional projectiles from species or rolled mods (number_of_additional_projectiles).</summary>
     public int AdditionalProjectiles => Math.Max(0, this[Stat.NumberOfAdditionalProjectiles]);
@@ -425,6 +432,7 @@ public sealed class MonsterModCatalog
         Stat.LifeRegenerationRatePerMinutePct, Stat.RareMonsterModSpellDamageTakenPlusPctFinal, Stat.BaseDamageTakenPlusPct,
         Stat.MonsterBaseBlockPct, Stat.BaseCannotBeStunned, Stat.HitDamagePlusPctPer10PctMissingEnemyLife,
         Stat.SelfTakeNoExtraDamageFromCriticalStrikes, Stat.AvoidImpalePct, Stat.CannotHaveLifeLeechedFrom,
+        Stat.CannotHaveManaLeechedFrom, Stat.GlobalAlwaysHit, Stat.MonsterGrantsNoFlaskCharges,
         Stat.GlobalBleedOnHit, Stat.BleedingDamagePlusPct, Stat.BaseBleedDurationPlusPct, Stat.MonsterBleedingDamagePlusPctFinal,
         Stat.GlobalPoisonOnHit, Stat.BasePoisonDamagePlusPct, Stat.BasePoisonDurationPlusPct, Stat.MonsterPoisonDamagePlusPctFinal,
         Stat.BleedOnHitWithAttacksPct, Stat.BaseAttacksPoison, Stat.ChanceToPoisonOnHitWithAttacksPct,
@@ -449,6 +457,10 @@ public sealed class MonsterModCatalog
         Stat.BaseSpellBlockPct,
         Stat.RemoveChargesOnHitPct,
         Stat.AttackAndCastSpeedPlusPct,
+        Stat.PhysicalDamagePctToAddAsRandomElement, Stat.KeystoneElementalEquilibrium,
+        Stat.NumberOfChains, Stat.ProjectileChainFromTerrainChancePct,
+        Stat.ProjectileDamagePlusPctMaxAsDistanceTravelledIncreases,
+        Stat.CyclingDamageResistancePct, Stat.BaseActorScalePlusPct,
         MapHiddenLifeStat, MapHiddenDamageStat,
     };
 
@@ -466,14 +478,23 @@ public sealed class MonsterModCatalog
         "MonsterModSpeedAura", "MonsterModPhysicalDamageAura", "MonsterModAccuracyAndCritAura",
         "MonsterModEnergyShieldAura",
         "MonsterModHinderAura", "MonsterModTemporalAura",
+        "MonsterModPreventRecoveryAura", "MonsterModRemoveFlaskChargeAura",
     ];
 
-    /// <summary>Daemon/buff-backed monster mods with empty Mods.dat stat lists whose mechanics are modelled in
-    /// MonsterAuras.cs and MonsterCharges.cs.</summary>
+    /// <summary>Daemon/buff-backed monster mods whose mechanics are modelled on monsters and/or stolen by Headhunter
+    /// (MonsterAuras.cs, MonsterCharges.cs, UniqueBeltsFeature.cs).</summary>
     static readonly HashSet<string> SupportedSpecialMods =
     [
         "MonsterModHinderAura", "MonsterModHealingAura", "MonsterModManaSiphonAura",
         "MonsterModConsecratedGround", "MonsterModGainCharges", "MonsterModFrenzied",
+        "MonsterModSoulEater", "MonsterModShroudWalker", "MonsterModBerserker",
+        "MonsterModPreventRecoveryAura", "MonsterModRemoveFlaskChargeAura", "MonsterModChilledGroundTrail",
+        "MonsterModMagmaBarrier", "MonsterModEnergyShieldStunNova", "MonsterModBenevolentGuardian",
+        "MonsterModLightningMirage", "MonsterModInfernoBolt", "MonsterModSnowBolt",
+        "MonsterModExplodingCrystals", "MonsterModGraspingVines", "MonsterModCorruptedBlood",
+        "MonsterModLunarisTouched", "MonsterModSolarisTouched", "MonsterModArakaaliTouched",
+        "MonsterModBrineKingTouched", "MonsterModTukohamaTouched", "MonsterModAbberathTouched",
+        "MonsterModShakariTouched", "MonsterModInnocenceTouched", "MonsterModKitavaTouched",
     ];
 
     /// <summary>Whether a monster mod can be honoured (the pool's filter, and the PR's table). A mod with a buff, a
@@ -482,8 +503,8 @@ public sealed class MonsterModCatalog
     /// what it never does) make it Full; with others besides, Partial; none of its stats, None.</summary>
     public static Support SupportOf(ModCatalog.Mod m)
     {
-        if (m.GrantedEffects > 0 || m.MonsterOnDeath.Length > 0) return Support.None;
         if (SupportedSpecialMods.Contains(m.Id)) return Support.Full;
+        if (m.GrantedEffects > 0 || m.MonsterOnDeath.Length > 0) return Support.None;
         if (m.Stats.Count == 0) return Support.None;
         bool aura = m.BuffTemplate is not null;
         if (aura && !SupportedAuraMods.Contains(m.Id)) return Support.None;

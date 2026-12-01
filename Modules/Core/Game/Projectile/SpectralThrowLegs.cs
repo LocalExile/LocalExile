@@ -1,5 +1,64 @@
 using GameServer.Core.Projectiles;
 
+// ThrownWeaponProjectile 3.29.3d (0x141ab83d0): the weapon slows to a stop, then accelerates
+// back toward the thrower. The observed stationary cells around the turn are grid rounding.
+sealed class SelfThrownWeapon(double speed, double variationFactor, float deceleration, bool returnAtWall) : IProjectileLegs
+{
+    const float MaxTravel = 130;
+    const int OutboundSegments = 10;
+    ProjectileVector start, direction;
+    float launch, outwardTime;
+    int segment;
+    bool returning;
+
+    public static float DistanceAt(float speed, float deceleration, float seconds) =>
+        speed * seconds - .5f * deceleration * seconds * seconds;
+
+    public double Lifetime => outwardTime + MaxTravel / SpectralThrowLegs.ReturnSpeed + 2;
+    public bool EndsAfterLegs => true;
+    public ProjectileLeg First(ProjectileVector from, ProjectileVector aim) => First(from, aim, speed);
+    public ProjectileLeg First(ProjectileVector from, ProjectileVector aim, double launchSpeed)
+    {
+        start = from;
+        direction = (aim - from).Unit;
+        launch = (float)(launchSpeed * variationFactor);
+        // When travelled distance hits 130, 0x141ab862c starts the return early. Solve for the
+        // time the outbound parabola first crosses that distance, including a straight flight.
+        float discriminant = launch * launch - 2 * deceleration * MaxTravel;
+        outwardTime = discriminant >= 0 ? 2 * MaxTravel / (launch + MathF.Sqrt(discriminant)) : launch / deceleration;
+        return Next(from, false);
+    }
+
+    public ProjectileLeg Next(ProjectileVector from, bool blocked)
+    {
+        segment++;
+        float t = outwardTime * segment / OutboundSegments;
+        var target = start + direction * Math.Min(MaxTravel, DistanceAt(launch, deceleration, t));
+        double length = (target - from).Length;
+        return new(target, length > 0 ? length / (outwardTime / OutboundSegments) : 1);
+    }
+
+    public ProjectileLegTurn? NextTurn(ProjectileVector from, bool blocked)
+    {
+        if (returning) return null;
+        if (blocked && !returnAtWall && segment <= OutboundSegments)
+        {
+            // The native elapsed clock keeps running against terrain (0x141ab8533). Hold the same
+            // cell for the rest of the outbound time. A sub-cell leg back into the last clear
+            // segment supplies that wait without repeatedly colliding against the same wall.
+            segment = OutboundSegments + 1;
+            double travelled = Math.Max(0, (from - start).Dot(direction));
+            double elapsed = 2 * travelled / (launch + Math.Sqrt(Math.Max(0, launch * launch - 2 * deceleration * travelled)));
+            double wait = outwardTime - elapsed;
+            if (wait > 0) return new(new(from - direction * .001, .001 / wait));
+        }
+        if (!blocked && segment < OutboundSegments) return new(Next(from, false));
+        // A zero-length leg hands the turn to the existing return speed and hit handling.
+        returning = true;
+        return new(new(from, 1));
+    }
+}
+
 /// <summary>
 /// Spectral Throw's outbound flight as the client draws its own weapon (Frida 2026-11-02, trace-projectile-path.js): it
 /// leaves at the row's speed, slows evenly to a stop 42 cells out over 0.85 s whatever the aim distance, and rests

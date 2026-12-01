@@ -33,6 +33,7 @@ public static partial class Game
         public object? Rules;
         public int Stages;
         public bool Channelling;
+        public bool ReleasedByInput;
         public (int X, int Y) Aim;
         public ushort PresentedBuff;
         public int PresentedStages = -1;
@@ -212,30 +213,40 @@ public static partial class Game
         return result;
     }
 
-    /// <summary>
-    /// Called when Snipe's channel ends. Removes the stage buff and, if released normally while alive with a bow
-    /// equipped, fires linked bow skills (up to one per stage) or Snipe's own default arrow with per-stage damage
-    /// and ailment multipliers.
-    /// </summary>
-    internal static async Task SnipeRelease(Player player, int generation, int action)
+    // Called under the area gate while the input's channel still owns the action.
+    static void SnipeReleasedByInput(Player player, double at)
     {
-        if (!SnipeRuntimes.TryGetValue(player, out var current)
-            || current.ChannelGeneration != generation || current.Action != action) return;
-        ushort buff = current.PresentedBuff;
-        current.PresentedBuff = 0;
-        current.PresentedStages = -1;
-        current.Channelling = false;
-        var cts = current.WaitCancel;
-        current.WaitCancel = null;
-        SnipeRuntimes.Remove(player);
-        bool shouldFire = CurrentGameRules && ReferenceEquals(current.Rules, CombatLifetime)
-            && current.Epoch == player.ProjectileEpoch && !player.Closed && !player.LeavingArea
-            && !player.RageRetired && player.PlayerLife > 0 && !InTown(player) && current.Stages > 0;
-        try { cts?.Dispose(); } catch (ObjectDisposedException) { }
-        if (buff != 0 && !player.Closed && !player.LeavingArea)
-            player.Area.Buffs.Clear(player.Id, SnipeStagesBuffRow, player.Id);
-        if (!shouldFire) return;
-        await ReleaseSnipeStages(player, current.SkillId, current.Gem, current.Stages, current.Aim);
+        if (SnipeRuntimes.TryGetValue(player, out var current)
+            && ChannelCurrent(player, current.SkillId, current.Action, current.ChannelGeneration)
+            && !PlayerActionBlocked(player, at, AreaTime(player)))
+            current.ReleasedByInput = true;
+    }
+
+    /// <summary>Clears the ended channel's stages and fires the payload only for an accepted input release.</summary>
+    internal static async Task FinishSnipe(Player player, int generation, int action)
+    {
+        SnipeRuntime current;
+        bool shouldFire;
+        lock (LevelUpdatesFor(player).Gate)
+        {
+            if (!SnipeRuntimes.TryGetValue(player, out var found)
+                || found.ChannelGeneration != generation || found.Action != action) return;
+            current = found;
+            ushort buff = current.PresentedBuff;
+            current.PresentedBuff = 0;
+            current.PresentedStages = -1;
+            current.Channelling = false;
+            var cts = current.WaitCancel;
+            current.WaitCancel = null;
+            SnipeRuntimes.Remove(player);
+            shouldFire = current.ReleasedByInput && CurrentGameRules && ReferenceEquals(current.Rules, CombatLifetime)
+                && current.Epoch == player.ProjectileEpoch && !player.Closed && !player.LeavingArea
+                && !player.RageRetired && player.PlayerLife > 0 && !InTown(player) && current.Stages > 0;
+            try { cts?.Dispose(); } catch (ObjectDisposedException) { }
+            if (buff != 0 && !player.Closed && !player.LeavingArea)
+                player.Area.Buffs.Clear(player.Id, SnipeStagesBuffRow, player.Id);
+        }
+        if (shouldFire) await ReleaseSnipeStages(player, current.SkillId, current.Gem, current.Stages, current.Aim);
     }
 
     /// <summary>
@@ -260,6 +271,7 @@ public static partial class Game
             int toTrigger = Math.Min(stages, linked.Count);
             uint totalLifeCost = 0;
             bool paidAnyCost = false;
+            using (ProjectileMutation(player, advance: false))
             {
                 if (!session.Active || player.PlayerLife == 0) return 0;
                 double now = ProjectileWorldTime(player);
@@ -269,7 +281,7 @@ public static partial class Game
                     var (linkedId, linkedGem, linkedEffect) = linked[i];
                     if (now < triggers.ReadyAt.GetValueOrDefault(linkedGem.Effect)) continue;
                     if (GemSkillInstanceDisabled(player, linkedGem.Effect, linkedId, triggered: true) is not null) continue;
-                    if (!PayMana(player, linkedId, out uint mana, out uint life)) continue;
+                    if (!PayMana(player, linkedId, out uint mana, out uint life, 100, triggered: true)) continue;
                     if (mana > 0 || life > 0) { paidAnyCost = true; totalLifeCost += life; }
 
                     // ChannelledSnipeSupport's native 50 ms cooldown prevents the same skill firing twice in one release.
@@ -286,15 +298,16 @@ public static partial class Game
                         double podFactor = Math.Max(0, 1 + GolemStat(linkedGem.Stats, Stat.SnipeTriggeredSkillDamagePlusPctFinal) / 100.0);
                         ReleaseArrowRain(session, linkedId, linkedEffect, aim, critical, 0,
                             transform: shot => ScaleSnipeOffense(shot, hitFactor, ailmentFactor), podDamageFactor: podFactor);
-                        fired++;
                     }
                     else if (ResolveProjectileDefinition(linkedGem.Effect) is not null)
                     {
                         var use = CaptureGemProjectile(player, session, linkedId, linkedEffect, aim, critical);
                         var scaled = ScaleSnipeOffense((ProjectileOffense)use.Payload!, hitFactor, ailmentFactor);
                         session.ReleaseNow(use with { Payload = scaled });
-                        fired++;
                     }
+                    else continue;
+                    fired++;
+                    RecordPaidBowAttackLocked(player, linkedId, linkedGem, mana, aim);
                 }
             }
             if (paidAnyCost)

@@ -13,6 +13,40 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, MapThornsWindow> MapThornsActivated = new();
     static readonly RuleTable<SpawnedMonster, MapThornsWindow> MapThornsReceived = new();
 
+    static DamageType? MapThornsElement(DamagePacket hit)
+    {
+        DamageType? strongest = null;
+        double highest = 0;
+        foreach (var type in DamageTypes.ConversionOrder)
+        {
+            if (!DamageTypes.IsElemental(type) || hit[type].Min <= highest) continue;
+            strongest = type;
+            highest = hit[type].Min;
+        }
+        return strongest;
+    }
+
+    static bool MapThornsActiveLocked(Player player, uint enemy, SpawnedMonster monster, ushort row,
+        double now, ref double activatedAt, double receivedAt)
+    {
+        if (now >= activatedAt + MapThornsCooldown && !monster.Dead)
+        {
+            activatedAt = now;
+            ArmMapThorns(player.Area, enemy, monster, row);
+        }
+        return now < activatedAt + MapThornsDuration && now >= receivedAt + MapThornsHitInterval;
+    }
+
+    static void ArmMapThorns(GameArea area, uint enemy, SpawnedMonster monster, ushort row)
+    {
+        area.Buffs.Set(enemy, new(row, enemy, U68: Buff.Seconds(MapThornsDuration)));
+        long frames = (long)Math.Ceiling(MapThornsDuration / FrameSeconds);
+        area.Timers.After(area.Frame, frames, _ =>
+        {
+            if (ReferenceEquals(area.Monsters.GetValueOrDefault(enemy), monster)) area.Buffs.Clear(enemy, row, enemy);
+        }, source: CombatLifetime);
+    }
+
     static void MinionMapThornsOnHitLocked(Player player, GolemState.Golem minion, GolemState.Ability action,
         uint enemy, SpawnedMonster monster, DamagePacket hit, bool critical, double now)
     {
@@ -24,34 +58,18 @@ public static partial class Game
         var received = MapThornsReceived.GetOrCreateValue(minion.Monster);
         if (physical > 0 && hit[DamageType.Physical].Min > 0)
             Reflect(DamageType.Physical, physical, 2759, ref activation.PhysicalAt, ref received.PhysicalAt);
-        if (elemental > 0)
-        {
-            var strongest = hit.Components.Where(component => DamageTypes.IsElemental(component.Type))
-                .OrderByDescending(component => component.Range.Min).FirstOrDefault();
-            if (DamageTypes.IsElemental(strongest.Type) && strongest.Range.Min > 0)
-                Reflect(strongest.Type, elemental, 2760, ref activation.ElementalAt, ref received.ElementalAt);
-        }
+        if (elemental > 0 && MapThornsElement(hit) is { } type)
+            Reflect(type, elemental, 2760, ref activation.ElementalAt, ref received.ElementalAt);
 
         void Reflect(DamageType type, int basis, ushort row, ref double at, ref double receivedAt)
         {
-            var area = player.Area;
-            if (now >= at + MapThornsCooldown && !monster.Dead)
-            {
-                at = now;
-                area.Buffs.Set(enemy, new(row, enemy, U68: Buff.Seconds(MapThornsDuration)));
-                long frames = (long)Math.Ceiling(MapThornsDuration / FrameSeconds);
-                area.Timers.After(area.Frame, frames, _ =>
-                {
-                    if (ReferenceEquals(area.Monsters.GetValueOrDefault(enemy), monster)) area.Buffs.Clear(enemy, row, enemy);
-                }, source: CombatLifetime);
-            }
-            if (now >= at + MapThornsDuration || now < receivedAt + MapThornsHitInterval
+            if (!MapThornsActiveLocked(player, enemy, monster, row, now, ref at, receivedAt)
                 || !GolemCurrent(player, minion) || minion.Monster.Dead || minion.Monster.Life == 0) return;
             var body = minion.Monster;
             var effects = body.Effects;
             int Skill(uint key) => GolemStat(action.Stats, key);
             int Owner(uint key) => GolemStat(minion.Player, key);
-            if (GolemIgnoresDots(minion) || effects[Stat.BaseCannotBeDamaged] != 0
+            if (GolemIgnoresDots(minion) || MinionRecentlySummonedImmune(minion, now) || effects[Stat.BaseCannotBeDamaged] != 0
                 || effects[Stat.DamageCannotBeReflected] != 0 || Skill(Stat.DamageCannotBeReflected) != 0
                 || Owner(Stat.MinionsDamageCannotBeReflected) != 0
                 || critical && (effects[Stat.CriticalStrikeDamageCannotBeReflected] != 0 || Skill(Stat.CriticalStrikeDamageCannotBeReflected) != 0)
@@ -65,6 +83,8 @@ public static partial class Game
                 + Owner(Stat.MinionsReflectedDamageTakenPlusPct) + Owner(Stat.ReflectDamageTakenAndMinionReflectDamageTakenPlusPct)) / 100d);
             double reflectable = Math.Max(0, 1 - (Owner(Stat.MinionsHaveMinusPctOfThierDamageCannotBeReflected)
                 + Owner(Stat.PctOfYourAndYourMinionsDamageCannotBeReflected)
+                + Owner(phys ? Stat.PctOfYourAndYourMinionsPhysicalDamageCannotBeReflected
+                    : Stat.PctOfYourAndYourMinionsElementalDamageCannotBeReflected)
                 + (double)Skill(Stat.MinusPctOfYourDamageCannotBeReflected)) / 100d);
             double mitigated = basis;
             if (phys)

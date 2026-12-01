@@ -6,7 +6,7 @@ namespace GameServer.Modules.Bestiary;
 /// The client tables a Bestiary mission reads, loaded once with the module (<see cref="LoadGameData"/>) and looked up by Id,
 /// never by a row number.
 /// </summary>
-public static class BestiaryTables
+public static partial class BestiaryTables
 {
     /// <summary>One EinharMissions row. The table names none of its columns, so the meaning of each is read from its values
     /// over all 12 rows: <c>__col1</c>/<c>__col2</c> are the area levels the row holds (the rows tile 10 to 100 with no gap or
@@ -18,7 +18,12 @@ public static class BestiaryTables
 
     /// <summary>A red beast kind: its variety and the minions of its pack (BestiaryEncounters.MonsterPacksKey →
     /// MonsterPackEntries rows whose Flag is 1; the Flag 0 row is the beast itself).</summary>
-    public sealed record RedKind(string Id, ushort Row, IReadOnlyList<(ushort Row, int Weight)> Minions);
+    public sealed record RedKind(string Id, ushort Row, IReadOnlyList<(ushort Row, int Weight)> Minions)
+    {
+        public string Family { get; init; } = "";
+        public int CapturableRow { get; init; } = -1;
+        public bool Unique { get; init; }
+    }
 
     /// <summary>What an area's mission holds: the EinharMissions row, the red beast kinds drawn, and the yellow beasts' count
     /// with the varieties they are drawn from.</summary>
@@ -30,6 +35,14 @@ public static class BestiaryTables
     static HashSet<ushort> capturable = [];
     static IReadOnlyList<(ushort Row, int Weight)> fallback = [];
 
+    /// <summary>Wild Einhar's NPCs row (<c>Metadata/Monsters/Masters/Einhar</c>, row 173), resolved by Id.</summary>
+    public static ushort EinharNpcRow { get; private set; }
+    /// <summary>Einhar's <c>NPCTextAudio</c> rows for arrival, beast capture, red-beast capture, and mission completion.</summary>
+    public static IReadOnlyList<ushort> EinharArriveVoices { get; private set; } = [];
+    public static IReadOnlyList<ushort> EinharCaptureVoices { get; private set; } = [];
+    public static IReadOnlyList<ushort> EinharRedCaptureVoices { get; private set; } = [];
+    public static IReadOnlyList<ushort> EinharMissionEndVoices { get; private set; } = [];
+    public static ushort? EinharFirstMissionCompleteVoice { get; private set; }
     /// <summary>The tag whose EinharPackFallback row is the maps' own (3.29.3c Tags: einharmaps; its packs are the
     /// chaos-goatmen ones).</summary>
     public const string FallbackTag = "einharmaps";
@@ -53,19 +66,21 @@ public static class BestiaryTables
                 if (!entries.TryGetValue(pack, out var list)) entries[pack] = list = [];
                 list.Add((e.IntOrNull("Flag") ?? 0, (ushort)variety, e.IntOrNull("Weight") ?? 0));
             }
-        // The red beast is one of the Menagerie's own beasts: BestiaryEncounters also lists the four spirit bosses, the
-        // Harvest beasts and the Azmeri gull, none of which a mission spawns. The table has no weights, so each is as likely.
+        capturable = [.. ClientTables.TableOrEmpty("BestiaryCapturableMonsters")
+            .Where(r => (r.IntOrNull("IsDisabled") ?? 0) == 0 && Writable(r.IntOrNull("MonsterVarietiesKey")))
+            .Select(r => (ushort)r.Int("MonsterVarietiesKey"))];
+        // The red beast is one of the Menagerie's own capturable beasts: BestiaryEncounters also lists the four spirit
+        // bosses, Harvest beasts, Azmeri gull, and uncapturable leftovers (e.g. PurgeHound), none of which a mission
+        // spawns. The table has no weights, so each is as likely.
         redPool = [.. ClientTables.TableOrEmpty("BestiaryEncounters")
             .Where(r => (r.TextOrNull("MonsterSpawnerId") ?? "").StartsWith("Metadata/Monsters/LeagueBestiary/MenagerieSpawners/", StringComparison.Ordinal)
                 && !(r.TextOrNull("Id") ?? "").EndsWith("SpiritBoss", StringComparison.Ordinal)
-                && Writable(r.IntOrNull("MonsterVarietiesKey")))
+                && Writable(r.IntOrNull("MonsterVarietiesKey"))
+                && capturable.Contains((ushort)r.Int("MonsterVarietiesKey")))
             .Select(r => new RedKind(all[r.Int("MonsterVarietiesKey")].Id, (ushort)r.Int("MonsterVarietiesKey"),
                 r.IntOrNull("MonsterPacksKey") is int pack && entries.TryGetValue(pack, out var members)
                     ? [.. members.Where(m => m.Flag == 1 && m.Weight > 0).Select(m => (m.Row, m.Weight))] : []))
             .DistinctBy(k => k.Row)];
-        capturable = [.. ClientTables.TableOrEmpty("BestiaryCapturableMonsters")
-            .Where(r => (r.IntOrNull("IsDisabled") ?? 0) == 0 && Writable(r.IntOrNull("MonsterVarietiesKey")))
-            .Select(r => (ushort)r.Int("MonsterVarietiesKey"))];
         // EinharPackFallback: per Tags row the MonsterPacks Einhar uses when an area's own packs hold no beast. Which tag an
         // area takes is not in the tables; every map area takes the maps' own row [ESTIMATE].
         var tags = ClientTables.TableOrEmpty("Tags");
@@ -75,6 +90,35 @@ public static class BestiaryTables
             .SelectMany(pack => entries.GetValueOrDefault(pack) ?? [])
             .Where(m => m.Flag == 1 && m.Weight > 0 && capturable.Contains(m.Row))
             .GroupBy(m => m.Row).Select(g => (g.Key, g.Sum(m => m.Weight)))];
+        LoadVoices();
+        LoadScarabData();
+    }
+
+    static void LoadVoices()
+    {
+        EinharNpcRow = 0;
+        foreach (var r in ClientTables.TableOrEmpty("NPCs"))
+            if (r.TextOrNull("Id") == BestiaryEncounter.EinharType && r.Index is >= 0 and <= ushort.MaxValue)
+            {
+                EinharNpcRow = (ushort)r.Index;
+                break;
+            }
+        var audioById = new Dictionary<string, ushort>(StringComparer.Ordinal);
+        foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
+            if (r.TextOrNull("Id") is { Length: > 0 } aid && r.Index is >= 0 and <= ushort.MaxValue)
+                audioById.TryAdd(aid, (ushort)r.Index);
+        ushort[] Pick(params string[] ids) => [.. ids.Where(audioById.ContainsKey).Select(i => audioById[i])];
+        EinharArriveVoices = Pick("EinharArrives", "EinharArrives2", "EinharArrives3", "EinharArrives4");
+        EinharCaptureVoices = Pick(
+            "EinharBeastCapture1", "EinharBeastCapture2", "EinharBeastCapture3",
+            "BetrayalEinharOnCapture1", "BetrayalEinharOnCapture2", "BetrayalEinharOnCapture3", "BetrayalEinharOnCapture4");
+        EinharRedCaptureVoices = Pick(
+            "EinharSpecialBeastCapture1", "EinharSpecialBeastCapture2", "EinharSpecialBeastCapture3",
+            "BetrayalEinharOnCaptureSpecial");
+        EinharMissionEndVoices = Pick(
+            "BetrayalEinharMissionEndsOne", "BetrayalEinharMissionEndsTwo",
+            "BetrayalEinharMissionEndsThree", "BetrayalEinharMissionEndsFour");
+        EinharFirstMissionCompleteVoice = audioById.TryGetValue("EinharFirstMissionComplete", out ushort first) ? first : null;
     }
 
     /// <summary>The EinharMissions row whose level range holds the area level, or null.</summary>

@@ -161,7 +161,7 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
         Assert.True(sawFullStackCurrency, "MapCurrencyDropsFullStackPermillageChance=1000 must drop full currency stacks");
         Assert.True(sawMaxQualityFlask, "MapFlasksDropWithMaxQualityChancePct=100 must drop 20% quality flasks");
         Assert.True(sawMaxQualityWeapon, "MapWeaponsDrop20PctQualityPctChance=100 must drop 20% quality weapons");
-        var nightmare = drops.Map(83, MonsterRarity.Unique, 16, rng, voidstones: 4, chanceFactor: 100, nightmareMapPermyriad: 10000);
+        var nightmare = drops.Map(83, MonsterRarity.Unique, 16, rng, voidstones: 4, chanceFactor: 100, nightmareChancePermyriad: 10000);
         Assert.NotNull(nightmare);
         Assert.Equal("Metadata/Items/Maps/MapKeyNightmareBoss", nightmare.Type.Id);
 
@@ -290,9 +290,9 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
                 if (d.Type.Id == catalog.Find(uniques.Find("Watcher's Eye")!.BaseTypeId)!.Id && d.Item.Rarity == ItemRarity.Unique) elderWatcher++;
             foreach (var d in drops.BossDrops("Metadata/Monsters/AtlasExiles/AtlasExile5", 84, rng, isUber: false))
                 if (d.Type.Name == "Awakener's Orb") sirusAwakener++;
-            foreach (var d in drops.BossDrops("Metadata/Monsters/MavenBoss/TheMaven", 84, rng, isUber: false))
+            foreach (var d in drops.BossDrops("Metadata/Monsters/MavenBoss/MavenBrainBoss", 84, rng, isUber: false))
                 if (d.Type.Id == catalog.Find(uniques.Find("Progenesis")!.BaseTypeId)!.Id && d.Item.Rarity == ItemRarity.Unique) mavenProgenesisNormal++;
-            foreach (var d in drops.BossDrops("Metadata/Monsters/MavenBoss/TheMaven", 85, rng, isUber: true))
+            foreach (var d in drops.BossDrops("Metadata/Monsters/MavenBoss/MavenBrainBoss", 85, rng, isUber: true))
                 if (d.Type.Id == catalog.Find(uniques.Find("Progenesis")!.BaseTypeId)!.Id && d.Item.Rarity == ItemRarity.Unique) mavenProgenesisUber++;
             foreach (var d in drops.BossDrops("Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss", 84, rng, isUber: false))
                 if (d.Type.Id == catalog.Find(uniques.Find("Crystallised Omniscience")!.BaseTypeId)!.Id && d.Item.Rarity == ItemRarity.Unique) exarchOmniNormal++;
@@ -430,7 +430,7 @@ public sealed class LootSystemParityTests(ITestOutputHelper output) : IDisposabl
             var simMaps = DeliriumModule.RollMirrorRewards(f.Player, 83, [3], [50], 0);
             Assert.True(simMaps.Count >= 45, $"Simulacrum Map rewards should drop reliably, got {simMaps.Count}/50");
             var simLegion = DeliriumModule.RollMirrorRewards(f.Player, 83, [22], [100], 0);
-            Assert.All(simLegion, item => Assert.DoesNotContain("Incubator", Program.Items.ByHash(item.TypeHash)!.Class));
+            Assert.All(simLegion, item => Assert.NotEqual("Incubator", Program.Items.ByHash(item.TypeHash)!.Class));
             var simCur = DeliriumModule.RollMirrorRewards(f.Player, 83, [0], [400], 0);
             foreach (var c in simCur)
             {
