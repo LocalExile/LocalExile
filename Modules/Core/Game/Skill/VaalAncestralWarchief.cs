@@ -79,6 +79,7 @@ public static partial class Game
             {
                 totem.Relocate(landing);
                 player.SetObjectBlocker(totem.Id, landing.X, landing.Y, totem.BodySize, true, null, blocksPlayer: false);
+                PresentNearby(player);
                 session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, landing.X, landing.Y));
             }
         }

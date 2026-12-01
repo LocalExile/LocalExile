@@ -29,7 +29,10 @@ public sealed class BestiaryModule : IModule
             return;
         }
         if (AreaTransitionCatalog.HashOf(WaypointCatalog.MenagerieHub) is { } menagerie && player.Layout.Hash != menagerie)
-            await ChangeArea(player, new PendingTransfer(menagerie, 0, false, AtSpawn: true), why);
+            await ChangeArea(player, new PendingTransfer(menagerie, 0, false, AtSpawn: true)
+            {
+                TransitionType = InstanceTransfer.TransitionWaypoint,
+            }, why);
     }
 
     /// <inheritdoc/>
@@ -38,7 +41,8 @@ public sealed class BestiaryModule : IModule
         LoadData();
         string id = module.Manifest.Id;
         module.Lifetime.Own(new Cleanup(encounter.Clear));
-        GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => npc.Id.StartsWith(NpcPrefix, StringComparison.Ordinal));
+        module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
+            npc.Id.StartsWith(NpcPrefix, StringComparison.Ordinal) || npc.Id == BestiaryEncounter.EinharType));
         GameEvents.Packet(InstanceWaypoints.VisitMenagerieId).Add(id, async (player, bytes) =>
         {
             var visit = InstanceWaypoints.ReadVisitHideout(bytes);

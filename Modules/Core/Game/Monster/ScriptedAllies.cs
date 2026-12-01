@@ -24,7 +24,7 @@ public static partial class Game
             || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(targetId), target)) return false;
         if (projectile && MonsterAvoidsProjectile(target, random)) return false;
         if (!attack.Spell && !ignoreEvasion && !DamageModel.Hits(MonsterAdditionalEvasion(target, DamageModel.AccuracyHitChance(
-            target.Effects.Evasion(Monsters.BaseEvasion(target.Level) ?? 0),
+            EnemyEvasionAt(target, target.Effects, Monsters.BaseEvasion(target.Level) ?? 0, now),
             source.Effects.Accuracy(Monsters.BaseAccuracy(source.Level) ?? 0))), random.Next(100))) return false;
         if (MonsterBlocks(target, random, attack.Spell)) return false;
         int crit = baseCritPermyriad >= 0 ? baseCritPermyriad

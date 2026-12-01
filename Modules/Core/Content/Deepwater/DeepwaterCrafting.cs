@@ -311,6 +311,8 @@ public static class DeepwaterCrafting
         {
             string why = !isHubOwner ? "not the hub owner" : "unclaimed Ghostly Copies are waiting in the display cases";
             module.Log($"{modPlayer.Character} <= Vesper NPCTalk {talk.Row} \"{talk.Option}\": refused ({why})");
+            if (player.TalkingTo != 0)
+                await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
             return false;
         }
         player.TalkingTo = 0;
@@ -839,9 +841,9 @@ public static class DeepwaterCrafting
     {
         if (VatDisplayIndex < 0) return;
         var display = new RewardDisplayData(vat.Copy, vat.Original, vat.OpenAttempts);
-        foreach (var member in DeepwaterLoot.Members(player))
-            await global::Game.SendWorldRecord(PlayerOf(member), vat.Id, InstanceEntities.RewardDisplayUpdate(vat.Id, (byte)VatDisplayIndex, display),
-                $"0x02bc GhostflameCraftingOutput 0x{vat.Id:x} display: {what}, open {vat.OpenAttempts}");
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+            global::Game.SendWorldRecord(PlayerOf(member), vat.Id, InstanceEntities.RewardDisplayUpdate(vat.Id, (byte)VatDisplayIndex, display),
+                $"0x02bc GhostflameCraftingOutput 0x{vat.Id:x} display: {what}, open {vat.OpenAttempts}"));
     }
 
     /// <summary>A live change of one vat's state for every member (0x2bc), keeping its id.</summary>
@@ -851,9 +853,9 @@ public static class DeepwaterCrafting
         int index = info.Components.ToList().IndexOf("StateMachine");
         if (index < 0) return;
         var update = states.Set("has_item", vat.Copy is not null && vat.Revealed ? 1 : 0).Set("take", take ?? vat.TakeState).Set(name, value);
-        foreach (var member in DeepwaterLoot.Members(player))
-            await global::Game.SendWorldRecord(PlayerOf(member), vat.Id, InstanceEntities.StateMachineUpdate(vat.Id, (byte)index, update),
-                $"0x02bc GhostflameCraftingOutput 0x{vat.Id:x} {name} = {value}");
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+            global::Game.SendWorldRecord(PlayerOf(member), vat.Id, InstanceEntities.StateMachineUpdate(vat.Id, (byte)index, update),
+                $"0x02bc GhostflameCraftingOutput 0x{vat.Id:x} {name} = {value}"));
     }
 
     /// <summary>C→S 0x0024 (<c>Interact</c>) on one of the 4 <c>GhostflameCraftingOutput</c> vats: click 1 cracks the glass
@@ -1008,7 +1010,7 @@ public static class DeepwaterCrafting
             try
             {
                 await AreaDelay(player, ClaimSoundSeconds);
-                if (player.Closed || player.LeavingArea || player.Instance != instanceNow) return;
+                if (global::Game.LiveAreaPlayer(player, instanceNow) is not { } live) return;
                 bool inPlace = VatsInPlace;
                 var again = new List<(Vat Vat, uint OldId)>();
                 lock (group.Gate)
@@ -1017,14 +1019,14 @@ public static class DeepwaterCrafting
                         // A new craft filled it meanwhile (ShowCopies changed it).
                         if (v.Generation != generation || v.Copy is not null) continue;
                         uint oldId = v.Id;
-                        if (!inPlace) v.Id = player.TakeObjectId();
+                        if (!inPlace) v.Id = live.TakeObjectId();
                         again.Add((v, oldId));
                     }
                 foreach (var (vat, oldId) in again)
                 {
-                    if (!inPlace) { await RecreateVat(player, vat, oldId); continue; }
-                    await SendVatDisplay(player, vat, "emptied");
-                    if (vat == clicked) await SendVatState(player, vat, "take", 0);
+                    if (!inPlace) { await RecreateVat(live, vat, oldId); continue; }
+                    await SendVatDisplay(live, vat, "emptied");
+                    if (vat == clicked) await SendVatState(live, vat, "take", 0);
                 }
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
@@ -1058,11 +1060,16 @@ public static class DeepwaterCrafting
 
     static async Task RecreateVat(Player player, Vat vat, uint oldId)
     {
-        foreach (var member in DeepwaterLoot.Members(player))
-        {
+        var members = DeepwaterLoot.Members(player).ToList();
+        foreach (var member in members)
             member.RemoveBlocker(oldId);
+        await global::Game.SendToAreaMembers(members, async member =>
+        {
             await global::Game.SendWorldRemoval(PlayerOf(member), oldId, $"0x02bc remove GhostflameCraftingOutput 0x{oldId:x}");
             await CreateVat(member, vat);
-        }
+        });
+        if (VatInfo is { Blocking: true } info)
+            foreach (var member in members)
+                member.SetObjectBlocker(vat.Id, vat.X, vat.Y, Math.Max(1, info.Size), info.ActorOrChest);
     }
 }

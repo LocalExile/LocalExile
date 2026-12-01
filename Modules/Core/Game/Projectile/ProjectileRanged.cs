@@ -102,6 +102,7 @@ public static partial class Game
             : AilmentPanelStats.Compute(ailmentContext, raw, conversion, Get, additionalBlindedIncreased);
         int damagePerChain = Get(Stat.ProjectileDamagePlusPctPerChain);
         int damagePerPierce = Get(Stat.ProjectileDamagePlusPctPerPiercedEnemy);
+        int damagePerRemainingChain = Get(Stat.ProjectileDamagePlusPctPerRemainingChain);
         var shot = new ProjectileOffense(captured.Hit, false, captured.Accuracy, captured.CriticalChance,
             captured.CriticalMultiplier, wand ? "ordinary wand" : "ordinary bow")
         {
@@ -109,10 +110,13 @@ public static partial class Game
             WeaponClass = sourceWeapon.ItemClass,
             BowKillTrigger = CaptureBowKillTrigger(player, sourceWeapon, character),
             DirectAttackContact = true,
+            FreezingBowTrigger = !wand && hand == AttackHand.Main ? CaptureFreezingBowTrigger(player,
+                SkillCatalog.FirstSkillId, Get(Stat.MainHandTriggerSocketedSpellOnFreezingHit)) : null,
             TinctureKill = TinctureKillBonusFor(player, character, hand),
             NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(character),
             TargetCritical = TargetCriticalBonuses.From(character, null),
             DamageIncreasePerChain = damagePerChain,
+            DamageIncreasePerRemainingChain = damagePerRemainingChain,
             DamageIncreasePerPierce = damagePerPierce,
             Spider = new(raw, conversion, character, character, true, false, false, true, [], OrdinaryRangedSkillTypes, 1,
                 WieldingWand: sourceWeapon.WieldingWand, Volatile: false,
@@ -121,10 +125,11 @@ public static partial class Game
                 WeaponTypedIncreases: WeaponTypeDamage.Of(sourceWeapon, Get))
             {
                 Armed = WeaponAttributeDamage.Armed(sourceWeapon), OffHand = hand == AttackHand.Off,
-                HasTargetConditions = damagePerChain != 0 || damagePerPierce != 0
+                HasTargetConditions = conversion.HasRandomElementGain || damagePerChain != 0 || damagePerPierce != 0
                     || HasSpiderDamage(Get) || HasLowLifeDamage(Get) || HasTypedTargetDamage(Get)
                     || HasContactDamage(Get) || HasLocalTargetDamage(sourceWeapon.LocalSources)
-                    || Get(Stat.AttackDamagePlusPctVsMaimedEnemies) != 0,
+                    || Get(Stat.AttackDamagePlusPctVsMaimedEnemies) != 0
+                    || TargetStateModifiers.HasAnyHitModifier(Get, sourceWeapon.LocalSources),
                 ProjectileAttackHitIncrease = (long)SupportedAttackDamage.HitModifiers(sourceWeapon, Get, handAccuracy)(Stat.ProjectileDamagePlusPct)
                     - Get(Stat.ProjectileDamagePlusPct),
             },
@@ -135,18 +140,19 @@ public static partial class Game
             ImpaleSettings = captured.ImpaleSettings,
             ImpaleMasteries = new(impale),
             AccuracyProfile = captured.AccuracyProfile,
-            Ignite = VoraciousFlame(IgniteWithTargetCondition(ailmentRows, ailmentContext, raw, conversion, Get, Get, 0), Get),
+            Ignite = VoraciousFlame(IgniteWithTargetCondition(ailmentRows, ailmentContext, raw, conversion, Get, Get, 0, player: player), Get),
             Poison = PoisonSettingsFrom(ailmentRows, "main_hand", Get, sourceWeapon.LocalSources,
-                projectileAttack: true),
+                projectileAttack: true, player: player),
             Bleed = BleedSettings(ailmentRows, "main_hand", Get, sourceWeapon.LocalSources, melee: false, bow: !wand,
-                projectileAttack: true),
+                projectileAttack: true, player: player),
             VsBlinded = blindedCapture is null || blindedRows is null ? null : new(blindedCapture.Hit, null,
-                VoraciousFlame(IgniteWithTargetCondition(blindedRows, ailmentContext, raw, conversion, Get, Get, additionalBlindedIncreased), Get),
+                VoraciousFlame(IgniteWithTargetCondition(blindedRows, ailmentContext, raw, conversion, Get, Get, additionalBlindedIncreased, player: player), Get),
                 BleedSettings(blindedRows, "main_hand", Get, sourceWeapon.LocalSources, melee: false, bow: !wand,
-                    projectileAttack: true),
+                    projectileAttack: true, player: player),
                 PoisonSettingsFrom(blindedRows, "main_hand", Get, sourceWeapon.LocalSources,
-                    projectileAttack: true)),
-            MaimChance = Get(Stat.ProjectileAttacksChanceToMaimOnHitPctIfYouHaveBeastMinion),
+                    projectileAttack: true, player: player)),
+            MaimChance = ActorScale.Saturate((long)Get(Stat.ProjectileAttacksChanceToMaimOnHitPctIfYouHaveBeastMinion)
+                + (Get(Stat.KeystoneBarbedTips) != 0 ? 100 : 0)),
             CriticalRoll = criticalRoll, Leech = captured.Leech, WeaponLocal = sourceWeapon.LocalSources,
             OffHandWeapon = hand == AttackHand.Off,
             AccuracyMoreUnique = player.Pools.AccuracyMoreVsUniquePct, AccuracyMoreClose = player.Pools.AccuracyMoreInCloseRangePct,

@@ -211,6 +211,10 @@ public static partial class MapStrongboxes
         void Set(string name, int value) { if (Stats.Key(name) is uint key) stats[key] = value; }
         Set("active_skill_area_of_effect_radius", radius);
         Set("total_skill_area_of_effect_radius_+%_including_final", SkillArea.RadiusPercent(GetKey, true));
+        // Actions::FireStorm::StartStorm (0x141d34a85) reads skill_effect_duration (stat 0x168), not
+        // base_skill_effect_duration; without it the meteor/bolt loop exits after the first impact at t = 0.
+        int baseDuration = GetStat("base_skill_effect_duration");
+        if (baseDuration > 0) Set("skill_effect_duration", baseDuration);
         // GrantedEffects SkillID: the client's own skill-stat builder adds it as skill_behaviour_variation, and an action
         // takes its data row from it (ChestExplode's is 30: its geometry; without it the box's Explodes drew nothing).
         Set("skill_behaviour_variation", catalog.BehaviourVariation(effect));
@@ -298,14 +302,11 @@ public static partial class MapStrongboxes
         foreach (var player in PlayersNear(source, at, radius).ToArray())
         {
             if (player.Immune || InGracePeriod(player)) continue;
-            var defence = PlayerStatValues(player);
-            double effect = Math.Max(0, 1 + defence.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct) / 100d)
-                * Math.Max(0, 1 + defence.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal) / 100d)
-                * Math.Max(0, 1 + skillStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
+            double casterMore = Math.Max(0, 1 + skillStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
             var stats = skillStats.Where(p => CurseOnPlayerStats.Contains(Stats.Name(p.Key) ?? ""))
-                .ToDictionary(p => p.Key, p => (int)(p.Value * effect));
+                .ToDictionary(p => p.Key, p => p.Value);
             if (Stats.Key("you_are_cursed_with_" + curse.Name) is uint flag) stats[flag] = 1;
-            await AddPlayerDebuff(player, curse.Buff, 0, stats, seconds);
+            await AddPlayerDebuff(player, curse.Buff, 0, stats, seconds, endsOnDeath: false, casterMore: casterMore);
         }
     }
 
@@ -466,6 +467,14 @@ public static partial class MapStrongboxes
         var here = player.Walk.Position(at);
         bool alive = player.PlayerLife > 0 && !player.Paused && !InGracePeriod(player);
         var inside = alive ? zones.Where(z => Distance(here, z.At) <= z.Radius).ToArray() : [];
+        var contact = GroundContact.None;
+        foreach (var zone in inside)
+        {
+            if (zone.Type == DamageType.Fire && zone.Dps > 0) contact |= GroundContact.Burning;
+            if (zone.Ailment == "chill") contact |= GroundContact.Chilled;
+            if (zone.Ailment == "shock") contact |= GroundContact.Shocked;
+        }
+        SetGroundContact(player, GroundContactSource.Strongbox, contact);
         if (inside.Length > 0 && UnaffectedByGround(player) is var unaffected)
             inside = [.. inside.Where(z => !(unaffected.Burning && z.Type == DamageType.Fire && z.Dps > 0
                 || unaffected.Chilled && z.Ailment == "chill" || unaffected.Shocked && z.Ailment == "shock"))];
@@ -475,7 +484,7 @@ public static partial class MapStrongboxes
         {
             if (zone.Dps <= 0 || immune.Contains(zone.Type)) continue;
             if (zone.Type == DamageType.Physical) { physical += zone.Dps; continue; }
-            double resisted = zone.Dps * (1 - Math.Min(MaxResistance(player, zone.Type), Resistance(player, zone.Type)) / 100.0);
+            double resisted = zone.Dps * (1 - Math.Min(MaxResistance(player, zone.Type), DamageTakenResistance(player, zone.Type)) / 100.0);
             if (zone.Type == DamageType.Chaos) chaos += resisted;
             else elemental += resisted;
         }
@@ -498,6 +507,7 @@ public static partial class MapStrongboxes
     /// <summary>The zones' share of a leaving player's degen goes with them.</summary>
     static void LeaveZones(Player player)
     {
+        SetGroundContact(player, GroundContactSource.Strongbox, GroundContact.None);
         if (!ZoneShare.TryGetValue(player, out var share)) return;
         player.Degens[share] = 0;
         share.Dps = 0;

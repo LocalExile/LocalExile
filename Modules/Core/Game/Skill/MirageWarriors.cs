@@ -591,21 +591,23 @@ public static partial class Game
 
                 var hitRolls = HitRollsFor(playerStats);
                 int SkillStat(uint k) => skillStats.GetValueOrDefault(k);
-                var damageRoll = (hitRolls with { DamageMorePct = 0 }).ForSkill(SkillStat, spell: false,
+                var damageRoll = hitRolls.WithoutDamageScaling().ForSkill(SkillStat, spell: false,
                     elementalSkill: IsElementalSkill(player, gem.Effect)).ForWeapon(local);
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
                 foreach (var (id, m, targetAt) in victims)
                 {
                     if (m.Dead || m.Life == 0) continue;
-                    int hitChance = AttackHitChanceAt(player, id, m, now, accuracy, playerStats);
-                    if (!accuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) continue;
+                    var effectiveAccuracy = AccuracyAgainst(player, id, now, accuracy);
+                    int hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, playerStats, ownerAttack: false);
+                    if (!effectiveAccuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) continue;
                     if (MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, playerStats)) continue;
                     var fullLifeStrike = dualStrikeBonuses.Against(m);
                     double damageMore = fullLifeStrike.DamageMore;
                     var addedPhysical = PoachersAddedPhysical(m, now);
-                    var contactHit = addedPhysical.IsZero ? hitPacket : SupportedHitFrom(capturedInputs, suppress: false,
-                        addedPhysical: addedPhysical).Scale(factor);
+                    var hitInputs = ResolveRandomElementInputs(capturedInputs, AreaRng(player));
+                    var contactHit = addedPhysical.IsZero && ReferenceEquals(hitInputs, capturedInputs)
+                        ? hitPacket : SupportedHitFrom(hitInputs, suppress: false, addedPhysical: addedPhysical).Scale(factor);
                     if (damageMore != 1) contactHit = contactHit.Scale(damageMore);
                     var targetRoll = damageRoll.Against(m, now);
                     var rolled = WithConditionalSupportDamageLocked(player, skillStats, attack: true, m,
@@ -620,8 +622,9 @@ public static partial class Game
                     rolled = targetRoll.CompleteCriticalMultiplier(rolled, AreaRng(player), critical, criticalDoubleDamage);
                     int sourceMultiplier = CriticalMultiplierWithWeapon(critMult, m, local);
                     int multiplier = CriticalMultiplierOn(m, sourceMultiplier, now, playerStats, skillStats);
-                    var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods, pen,
-                        hitRolls.InvertsResistance(AreaRng(player)), AreaRng(player));
+                    var (damage, _, mitigated, takenRules) = ResolveMonsterHit(m, rolled, critical, attack: true, now, resMods,
+                        PenetrationAgainst(player, id, now, pen),
+                        targetRoll.InvertsResistance(AreaRng(player)), AreaRng(player));
                     if (critical) damage = DamageModel.CriticalDamage(damage, multiplier);
                     double splashScale = splashMore.GetValueOrDefault(id, 1);
                     if (splashScale != 1) damage = (int)Math.Floor(damage * Math.Max(0, splashScale));
@@ -645,8 +648,10 @@ public static partial class Game
                             sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
                             ownHit: false, playerAilmentOwned: false,
                             weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0);
-                        if (applied.Life > 0 && ignite.CanIgnite(rolled)
-                            && IgniteOnHitLocked(player, id, m, damageMore == 1 ? ignite : RepeatAilment(ignite, damageMore),
+                        var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite
+                            : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
+                        if (applied.Life > 0 && hitIgnite.CanIgnite(rolled)
+                            && IgniteOnHitLocked(player, id, m, damageMore == 1 ? hitIgnite : RepeatAilment(hitIgnite, damageMore),
                                 critical, now, playerIgnite: false) is { } ign)
                             dotPackets.AddRange(ign);
                         if (applied.Life > 0 && rolled[DamageType.Physical].Max > 0

@@ -206,7 +206,7 @@ public static partial class Game
         int Get(uint key) => ActorScale.Saturate((long)Player(key) + Own(key));
         if (damagePerMinute <= 0 || DamageStats.Prohibited(DamageType.Physical, Get)) return 0;
 
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.PhysicalDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct) + specificIncreased;
         double more = ChargeDamageMore(playerStats)
             * Math.Max(0, 1 + Player(Stat.DeliriumAuraDamageOverTimePlusPctFinal) / 100d)

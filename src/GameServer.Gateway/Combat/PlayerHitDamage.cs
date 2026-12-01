@@ -31,7 +31,7 @@ public static class PlayerHitDamage
         supportTypes.Remove(19);
         if (!secondary) supportTypes.Add(spell ? 1 : 0);
         if (melee) supportTypes.Add(19);
-        double common = (double)get(Stat.DamagePlusPct)
+        double common = DamageStats.GlobalDamageIncrease(get)
             + (secondary ? 0 : spell ? DamageStats.SpellIncrease(get)
                 : get(Stat.AttackDamagePlusPct) + DamageStats.SpellAttackIncrease(get, wieldingWand, retaliation, includeIronWill: false))
             + (melee ? get(Stat.MeleeDamagePlusPct) : 0) + (area ? get(Stat.AreaDamagePlusPct) : 0)
@@ -83,6 +83,10 @@ public static class PlayerHitDamage
             if (physicalHistory)
                 increased += (double)physicalAttack + meleePhysical + additional.Physical
                     + (lifeLeech ? (double)get(Stat.PhysicalDamagePlusPctWhileLifeLeeching) : 0);
+            if (additional.Fire != 0 && (path.History & DamageTypeHistory.Fire) != 0) increased += additional.Fire;
+            if (additional.Cold != 0 && (path.History & DamageTypeHistory.Cold) != 0) increased += additional.Cold;
+            if (additional.Lightning != 0 && (path.History & DamageTypeHistory.Lightning) != 0) increased += additional.Lightning;
+            if (additional.Chaos != 0 && (path.History & DamageTypeHistory.Chaos) != 0) increased += additional.Chaos;
             if (!spell && !secondary)
                 increased += DamageStats.AttackStrengthBonus(get, melee, projectile, physicalHistory, wieldingWand, retaliation);
             if (additional.Typed is { } extra)
@@ -99,7 +103,18 @@ public static class PlayerHitDamage
             if ((path.History & DamageTypeHistory.Physical) != 0)
             {
                 range = range.Scale(Math.Max(0, 1 + get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100.0));
-                if (attack) range = range.Scale(Math.Max(0, 1 + get(Stat.CombinedAttackPhysicalDamagePlusPctFinal) / 100.0));
+                if (attack)
+                {
+                    range = range.Scale(Math.Max(0, 1 + get(Stat.CombinedAttackPhysicalDamagePlusPctFinal) / 100.0));
+                    int ryslathaMin = get(Stat.UniqueRyuslathasClutchesMinimumPhysicalAttackDamagePlusPctFinal);
+                    int ryslathaMax = get(Stat.UniqueRyuslathasClutchesMaximumPhysicalAttackDamagePlusPctFinal);
+                    if (ryslathaMin != 0 || ryslathaMax != 0)
+                    {
+                        double min = range.Min * Math.Max(0, 100d + ryslathaMin) / 100d;
+                        double max = range.Max * Math.Max(0, 100d + ryslathaMax) / 100d;
+                        range = new(min, Math.Max(min, max));
+                    }
+                }
                 if (melee && additional.AdditionalMeleePhysicalMorePct != 0)
                     range = range.Scale(Math.Max(0, 1 + additional.AdditionalMeleePhysicalMorePct / 100d));
                 if (melee && additional.MeleePhysicalMorePct != 0)
@@ -121,6 +136,8 @@ public static class PlayerHitDamage
             if ((path.History & DamageTypeHistory.Chaos) != 0
                 && get(Stat.OccultistChaosDamagePlusPctFinal) is var occultistChaos and not 0)
                 range = range.Scale(Math.Max(0, 1 + occultistChaos / 100.0));
+            if ((path.History & DamageTypeHistory.Chaos) != 0 && additional.ChaosMorePct != 0)
+                range = range.Scale(Math.Max(0, 1 + additional.ChaosMorePct / 100.0));
             if ((path.History & additional.MaximumMore.History) != 0 && additional.MaximumMore.Percent != 0)
                 range = range with { Max = Math.Max(range.Min,
                     range.Max * Math.Max(0, 100d + additional.MaximumMore.Percent) / 100d) };
@@ -139,6 +156,8 @@ public static class PlayerHitDamage
         if (DamageStats.HeraldOfTheHiveMore(get) is var hiveMore and not 1) result = result.Scale(hiveMore);
         if (get(Stat.BerserkerDamagePlusPctFinal) is var berserkerMore and not 0)
             result = result.Scale(Math.Max(0, 1 + berserkerMore / 100.0));
+        // Quill Rain: "30% less Damage" (unique_quill_rain_damage_+%_final).
+        if (DamageStats.QuillRainMore(get) is var quillRainMore and not 1) result = result.Scale(quillRainMore);
         // Trickster Polymath: "3% more Damage for each different type of Mastery you have Allocated" (1% Ascendant).
         if (get(Stat.TricksterDamagePlusPctFinalPerDifferentMastery) is var perMastery and not 0)
             result = result.Scale(Math.Max(0, 1 + (double)perMastery * get(Stat.NumberOfDifferentMasteries) / 100));
@@ -189,4 +208,9 @@ public readonly record struct HitIncreases(int Physical = 0, int Elemental = 0,
     public int AdditionalMeleePhysicalMorePct { get; init; }
     public (DamageTypeHistory History, int Percent) MaximumMore { get; init; }
     public int AttackMorePct { get; init; }
+    public int Fire { get; init; }
+    public int Cold { get; init; }
+    public int Lightning { get; init; }
+    public int Chaos { get; init; }
+    public int ChaosMorePct { get; init; }
 }

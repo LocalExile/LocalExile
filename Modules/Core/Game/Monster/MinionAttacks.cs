@@ -104,7 +104,7 @@ public static partial class Game
         if (!a.Spell && !a.Secondary && !TauntPreventsAttackEvasion(player, t, now))
         {
             int hitAccuracy = accuracy ?? m.Mods.Effects.Accuracy(Monsters.BaseAccuracy(m.Level) ?? 0);
-            int evasion = UnderBlind(player, targetId, t.Effects.Evasion(Monsters.BaseEvasion(t.Level) ?? 0));
+            int evasion = UnderBlind(player, targetId, EnemyEvasionAt(t, t.Effects, Monsters.BaseEvasion(t.Variety, t.Level) ?? 0, now));
             if (!DamageModel.Hits(MonsterAdditionalEvasion(t, DamageModel.AccuracyHitChance(evasion, hitAccuracy)), random.Next(100))) return null;
         }
         if (!a.Secondary && MonsterBlocks(t, random, spell: a.Spell)) return null;

@@ -11,11 +11,13 @@ public readonly record struct StunHit(double Damage, int ThresholdReductionPct =
     double BaseSeconds = 0, IReadOnlyDictionary<uint, int>? Skill = null)
 {
     public int DoubleDurationChance { get; init; }
+    public string? SkillEffect { get; init; }
     public int FinalDurationPct { get; init; }
     public int LifeGainedOnStun { get; init; }
     public int AggravateBleedChance { get; init; }
     public long? AggravateBleedsUpTo { get; init; }
     public Action? OnStun { get; init; }
+    public Action<double>? OnStunAt { get; init; }
     public Action<double>? OnStunDuration { get; init; }
 }
 
@@ -65,10 +67,11 @@ public static class HitReaction
         double threshold = m.MaxLife * Math.Max(.01, 1 + m.Effects[Stat.StunThresholdPlusPct] / 100d);
         if (random.NextDouble() * 100 >= Chance(hit, threshold)) return false;
         hit.OnStun?.Invoke();
+        hit.OnStunAt?.Invoke(now);
         if (hit.Owner is { } owner)
         {
             Func<uint, int>? own = hit.Skill is { } skill ? key => skill.GetValueOrDefault(key) : null;
-            Game.ChargesOf(owner).Enqueue(new ChargeEvent.Stun(hit.Melee, own));
+            Game.ChargesOf(owner).Enqueue(new ChargeEvent.Stun(hit.Melee, own) { SkillEffect = hit.SkillEffect });
             if (hit.LifeGainedOnStun > 0) Game.GainLifeOnStunLocked(owner, hit.LifeGainedOnStun);
             if (m.Effects[Stat.EnemyGrantXRageOnStun] is > 0 and var rage)
                 Game.RageOnMarkedStunLocked(owner, rage, now);
@@ -194,11 +197,30 @@ public static partial class Game
         bool attack = !spell && (effect < 0 || SkillsFor(player).IsAttack(effect));
         int aggravateBleedChance = attack && Get(Stat.KeystoneCrimsonDance) == 0
             ? Math.Clamp(Get(Stat.AggravateBleedingOnAttackStunChancePct), 0, 100) : 0;
+        Action<double>? chillOnStun = null;
+        if (attack && stunning > 0 && Get(Stat.AttackDamageThatStunsAlsoChills) != 0)
+        {
+            var attackDamage = taken.Scale(damage / total);
+            int Player(uint stat) => playerStats.GetValueOrDefault(stat);
+            int Skill(uint stat) => own?.GetValueOrDefault(stat) ?? 0;
+            int Attacker(uint stat) => Player(stat) + PanelStats.Of(stat, Skill);
+            double area = AilmentArea(Player, Skill, spell: false);
+            chillOnStun = now =>
+            {
+                if (!m.Dead && m.Life > 0 && !m.Invulnerable)
+                    InflictedLocked(player, m, m.Ailments.ChillFromHit(attackDamage, critical, AilmentThresholdOf(m),
+                        now, Attacker, stat => m.Effects[stat], area, Player(Stat.KeystoneColdPurist) != 0
+                            || Attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0,
+                        includeAllDamage: true, source: player.Id));
+            };
+        }
         return new(stunning, ActorScale.Saturate(thresholdReduction), ActorScale.Saturate(duration), melee, player,
             Guaranteed: guaranteed, Skill: own)
         {
             DoubleDurationChance = Get(Stat.ChanceToDoubleStunDurationPct),
+            SkillEffect = effect >= 0 ? SkillsFor(player).EffectId(effect) : null,
             FinalDurationPct = finalDuration,
+            OnStunAt = chillOnStun,
             LifeGainedOnStun = Get(Stat.GainXLifeOnStun),
             AggravateBleedChance = aggravateBleedChance,
             AggravateBleedsUpTo = aggravateBleedChance > 0 ? m.Bleeds.LatestAppliedId : null,

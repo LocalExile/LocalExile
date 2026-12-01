@@ -487,7 +487,7 @@ public sealed class BatchProtocolHudHarvestTests
             Assert.NotNull(harvest.ApplyHarvest(essenceRecipe.Hash, insanity, rng)?.Item);
 
             // ExchangeSet: Timeless Emblem 100x basetype cost scaling, Timeless Splinter stack scaling (25x), Tainted Oil/Catalyst refused,
-            // and RerollFossils accepts the input type's full stack, capping the result to its own stack size.
+            // and RerollFossils requires a stack that fits every possible result.
             var timelessRecipe = RecipeById(harvest, "RerollTimelessSplinters");
             var karuiEmblem = ItemCatalog.Create(catalog.Find("Timeless Karui Emblem")!);
             var swappedEmblem = harvest.ApplyHarvest(timelessRecipe.Hash, karuiEmblem, rng);
@@ -508,12 +508,8 @@ public sealed class BatchProtocolHudHarvestTests
             Assert.NotNull(harvest.ApplyHarvest(RecipeById(harvest, "RerollCatalysts").Hash, ItemCatalog.Create(catalog.Find("Turbulent Catalyst")!), rng)?.Item);
             var fossilRecipe = RecipeById(harvest, "RerollFossils");
             var dense20 = ItemCatalog.Create(catalog.Find("Dense Fossil")!) with { StackSize = 20 };
-            var swappedFullStack = harvest.ApplyHarvest(fossilRecipe.Hash, dense20, rng);
-            Assert.NotNull(swappedFullStack?.Item);
-            var convertedFossil = catalog.ByHash(swappedFullStack!.Item!.TypeHash)!;
-            Assert.Equal((ushort)Math.Min(20, (int)convertedFossil.MaxStack), swappedFullStack.Item.StackSize);
-            Assert.Equal(fossilRecipe.Costs[0].Amount * 20, swappedFullStack.Costs[0].Amount);
-            Assert.Null(harvest.RefusalHint(fossilRecipe.Hash, dense20));
+            Assert.Null(harvest.ApplyHarvest(fossilRecipe.Hash, dense20, rng));
+            Assert.Equal("Split this stack to 10 or fewer before changing its type.", harvest.RefusalHint(fossilRecipe.Hash, dense20));
             var dense10 = dense20 with { StackSize = 10 };
             var swappedFossil = harvest.ApplyHarvest(fossilRecipe.Hash, dense10, rng);
             Assert.NotNull(swappedFossil?.Item);

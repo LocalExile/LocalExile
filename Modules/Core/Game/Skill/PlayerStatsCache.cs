@@ -341,6 +341,11 @@ public static partial class Game
             if (frame.PlayerStatSourcesEventRevision >= 0) graph.MarkRule((int)PlayerStatStep.Sources);
             frame.PlayerStatSourcesEventRevision = sourcesRev;
         }
+        // A moving or newly spawned enemy can cross the radius while the player stands still.
+        if (player.StatSourcesCache?.Key.Flags is ReadFlags watched
+            && watched.TryGetValueUnrecorded(NearbyRareOrUniqueFlag, out bool wasNearby)
+            && wasNearby != (player.PlayerLife > 0 && RareOrUniqueForStatSnapshot(player, clock)))
+            graph.MarkRule((int)PlayerStatStep.Sources);
         runningFrame = frame;
         bool built;
         long statProbe = ConnectionPerformance.ProbeStart();

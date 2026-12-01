@@ -3,6 +3,96 @@ public static partial class Game
     const string TakenProjectileDamage = "have_taken_projectile_damage_recently";
     const string EnemyAttackHit = "have_been_hit_by_an_attack_recently";
 
+    sealed class OnHitMovementRoll
+    {
+        public int Minimum, Maximum, Roll, Epoch;
+    }
+    static readonly RuleTable<Player, OnHitMovementRoll> OnHitMovementRolls = new();
+
+    static void AddOnHitMovementStats(Player player, Dictionary<uint, int> stats)
+    {
+        int minimum = stats.GetValueOrDefault(Stat.MinimumRandomMovementVelocityPlusPctWhenHit);
+        int maximum = stats.GetValueOrDefault(Stat.MaximumRandomMovementVelocityPlusPctWhenHit);
+        if (player.PlayerLife == 0 || minimum > maximum || minimum == 0 && maximum == 0)
+        {
+            if (OnHitMovementRolls.TryGetValue(player, out _)) OnHitMovementRolls.Remove(player);
+            return;
+        }
+        var state = OnHitMovementRolls.GetOrCreateValue(player);
+        if (state.Minimum != minimum || state.Maximum != maximum || state.Epoch != player.IncomingHitEpoch)
+        {
+            state.Minimum = minimum;
+            state.Maximum = maximum;
+            state.Epoch = player.IncomingHitEpoch;
+            state.Roll = 0;
+        }
+        uint speed = Stat.BaseMovementVelocityPlusPct;
+        if (state.Roll != 0) stats[speed] = ActorScale.Saturate((long)stats.GetValueOrDefault(speed) + state.Roll);
+    }
+
+    static void RollMovementOnHitLocked(Player player)
+    {
+        if (player.PlayerLife == 0 || !OnHitMovementRolls.TryGetValue(player, out var state)
+            || state.Epoch != player.IncomingHitEpoch) return;
+        int roll = (int)AreaRng(player).NextInt64(state.Minimum, (long)state.Maximum + 1);
+        if (roll == state.Roll) return;
+        state.Roll = roll;
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+        RecomputePoolsAndSpeed(player);
+    }
+
+    sealed class FragileRegrowth
+    {
+        public double Started;
+        public int Epoch, Count;
+        public bool ResetOnHit;
+    }
+    static readonly RuleTable<Player, FragileRegrowth> FragileRegrowths = new();
+    const ushort FragileRegrowthBuffRow = 1554;
+
+    static void AddFragileRegrowthStats(Player player, Dictionary<uint, int> stats)
+    {
+        int maximum = stats.GetValueOrDefault(Stat.BaseMaximumFragileRegrowth);
+        int perSecond = stats.GetValueOrDefault(Stat.GainXFragileRegrowthPerSecond);
+        if (player.PlayerLife == 0 || maximum <= 0 || perSecond <= 0)
+        {
+            if (FragileRegrowths.TryGetValue(player, out _)) FragileRegrowths.Remove(player);
+            return;
+        }
+        double now = AreaTime(player);
+        var state = FragileRegrowths.GetValue(player, _ => new() { Started = now, Epoch = player.IncomingHitEpoch });
+        if (state.Epoch != player.IncomingHitEpoch)
+        {
+            state.Epoch = player.IncomingHitEpoch;
+            state.Started = now;
+        }
+        state.ResetOnHit = stats.GetValueOrDefault(Stat.LoseAllFragileRegrowthWhenHit) != 0;
+        double seconds = Math.Floor(Math.Max(0, now - state.Started));
+        state.Count = (int)Math.Min(maximum, seconds * perSecond);
+        if (state.Count < maximum) StatsChangeAt(state.Started + seconds + 1, () => AreaTime(player));
+        stats[Stat.VirtualMaximumFragileRegrowth] = maximum;
+        stats[Stat.CurrentFragileRegrowth] = state.Count;
+        uint regeneration = Stat.LifeRegenerationRatePerMinutePct;
+        stats[regeneration] = ActorScale.Saturate(stats.GetValueOrDefault(regeneration)
+            + (long)state.Count * stats.GetValueOrDefault(Stat.LifeRegenerationRatePerMinutePctPerFragileRegrowth));
+    }
+
+    static void ResetFragileRegrowthOnHitLocked(Player player, double now)
+    {
+        if (!FragileRegrowths.TryGetValue(player, out var state) || !state.ResetOnHit) return;
+        state.Count = 0;
+        state.Started = now;
+        player.Area.Buffs.Clear(player.Id, FragileRegrowthBuffRow, player.Id);
+        MarkPlayerStats(player, PlayerStatStep.Sources);
+    }
+
+    static void PresentFragileRegrowth(Player player)
+    {
+        if (FragileRegrowths.TryGetValue(player, out var state) && state.Count > 0 && player.PlayerLife > 0)
+            player.Area.Buffs.Keep(player.Id, new(FragileRegrowthBuffRow, player.Id));
+        else player.Area.Buffs.Clear(player.Id, FragileRegrowthBuffRow, player.Id);
+    }
+
     static double WindDancerHitFactor(Player player, bool attack, double now, IReadOnlyDictionary<uint, int> stats)
         => !attack || stats.GetValueOrDefault(Stat.KeystoneWindDancer) == 0 ? 1
             : player.RecentEvents.Happened(EnemyAttackHit, now) ? 1.2 : .8;
@@ -42,7 +132,7 @@ public static partial class Game
     // Call in the area's frame after applying damage. Presentation must not create gameplay events a second time.
     static void RecordIncomingHitLocked(Player player, double now, bool spell, bool blocked, bool suppressed,
         long lifeDamage, bool damaged, bool critical = false, bool enemy = true, bool projectile = false, bool attack = false,
-        SpawnedMonster? attacker = null)
+        SpawnedMonster? attacker = null, int fireDamage = 0)
     {
         if (enemy)
         {
@@ -51,10 +141,18 @@ public static partial class Game
             if (damaged)
             {
                 player.RecentEvents.Record(DamagedByHitEvent, now);
+                if (spell) player.RecentEvents.Record(StatConditions.TakenSpellDamage, now);
+                if (fireDamage > 0) player.RecentEvents.RecordAmount(StatConditions.TakenFireHitDamage, now, fireDamage);
                 if (projectile) player.RecentEvents.Record(TakenProjectileDamage, now);
             }
         }
+        bool losesKintsugiProtection = !player.RecentEvents.Happened(StatConditions.BeenHit, now)
+            && PlayerStatValues(player).GetValueOrDefault(Stat.DamageTakenPlusPctIfNotHitRecentlyFinal) != 0;
         player.RecentEvents.Record(StatConditions.BeenHit, now);
+        if (losesKintsugiProtection)
+            MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
+        ResetFragileRegrowthOnHitLocked(player, now);
+        RollMovementOnHitLocked(player);
         if (critical) player.LastCritTakenAt = now;
         if (blocked)
         {

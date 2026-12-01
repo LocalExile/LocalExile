@@ -68,6 +68,11 @@ public static class CharacterStats
         public bool ImpalesNearbyEnemies { get; init; }
         public bool HalveColdAndLightningResistance { get; init; }
         public bool ZeroElementalResistance { get; init; }
+        public bool ZeroChaosResistance { get; init; }
+        public bool IgnoreLightningResistance { get; init; }
+        public int ChaosResistancePerLightningResistance { get; init; }
+        public bool ImmuneToAllyBuffAuras { get; init; }
+        public bool BuffAurasDoNotReachAllies { get; init; }
         public int? AttackSpeedIncreasedPct { get; init; }
         public int AttackSpeedMorePct { get; init; }
 
@@ -79,9 +84,12 @@ public static class CharacterStats
         public int MapTemporalChainsActionSpeedPct { get; init; }
         public int AttackerSlowPct { get; init; }
         public int EnemyRegenerationOnHitPct { get; init; }
+        public int RecentlyHitEnemyEvasionPct { get; init; }
         public int ArmourPctPer50ReservedMana { get; init; }
         public int ArmourPctFromReservedMana { get; init; }
         public int VsBlindedCriticalPct { get; init; }
+        public int VsPoisonedCriticalPct { get; init; }
+        public bool ChillsUnchilledEnemiesOnBleed { get; init; }
         public bool WhileMovingStats { get; init; }
         public bool ConvertSuppressionToSpellDodge { get; init; }
         public int BaseSpellDodgeChance { get; init; }
@@ -133,7 +141,7 @@ public static class CharacterStats
         int SharedShieldDefencesPct = 0, bool NoShieldDefences = false,
         // Body values are likewise local subsets of the flat totals, before slot-specific global operators.
         decimal BodyArmour = 0, decimal BodyEvasion = 0, int BodyEnergyShield = 0, int BodyEnergyShieldPct = 0,
-        bool DoubleBodyArmour = false, bool NoBodyArmour = false,
+        bool DoubleBodyArmour = false, bool DoubleBodyDefences = false, bool NoBodyArmour = false, decimal BodyWard = 0,
         int BodyArmourPct = 0, int BodyEvasionPct = 0,
         // The helmet's local ES and the gloves' and boots' local armour and evasion, for the masteries' slot increases.
         int HelmetEnergyShield = 0, int HelmetEnergyShieldPct = 0,
@@ -224,7 +232,7 @@ public static class CharacterStats
         return (int)Math.Clamp(chance, 0L, DamageModel.SpellDodgeChanceCap);
     }
 
-    static long UncappedSuppressionChance(Pools p, bool fullLife, bool moving, bool hitRecently, bool fullEnergyShield) =>
+    public static long UncappedSuppressionChance(Pools p, bool fullLife, bool moving, bool hitRecently, bool fullEnergyShield) =>
         (long)(p.SpellSuppressionChanceUncapped ?? p.SpellSuppressionChance)
             + (fullLife ? p.SpellSuppressionWhileFullLife : 0)
             + (moving ? p.SpellSuppressionWhileMoving : 0)
@@ -286,7 +294,9 @@ public static class CharacterStats
         {
             // Keep each known local source even if the aggregate was saturated while merging equipment.
             decimal fromShield = Math.Max(0m, shield), fromBody = Math.Max(0m, body), fromSlot = Math.Max(0m, slot);
-            decimal bodyFactor = bodyAsArmour ? b.NoBodyArmour ? 0m : b.DoubleBodyArmour ? 2m : 1m : 1m;
+            decimal bodyFactor = bodyAsArmour
+                ? b.NoBodyArmour ? 0m : (b.DoubleBodyArmour || b.DoubleBodyDefences) ? 2m : 1m
+                : b.DoubleBodyDefences ? 2m : 1m;
             decimal fromExtra = Math.Max(0m, extraSlot);
             decimal fromBoth = Math.Clamp(overlap, 0m, Math.Min(fromSlot, fromExtra));
             decimal Scale(decimal basis, long added = 0) => basis * Math.Max(0m, 100m + increase + added) / 100m;
@@ -420,7 +430,8 @@ public static class CharacterStats
             LifeReservationEfficiencyPct: b.LifeReservationEfficiencyPct,
             AuraEffectPct: b.AuraEffectPct, AuraAreaPct: b.AuraAreaPct,
             ColdOvercapEvasionPct: b.ColdOvercapEvasionPct, LightningOvercapCritPct: b.LightningOvercapCritPct,
-            ArmourAppliesToChaosDamage: b.ArmourAppliesToChaosDamage, Ward: WardState.Max(b.Ward, b.WardPct, b.EquipmentWard, b.EquipmentWardPct, b.WardMorePct),
+            ArmourAppliesToChaosDamage: b.ArmourAppliesToChaosDamage,
+            Ward: WardState.Max(b.Ward, b.WardPct, b.EquipmentWard + (b.DoubleBodyDefences ? b.BodyWard : 0m), b.EquipmentWardPct, b.WardMorePct),
             EvasionWhileMoving: evasionWhileMoving)
             {
                 AttributesResolved = true, AccuracyBase = accuracyBase,

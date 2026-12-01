@@ -30,11 +30,16 @@ public static class TargetAccuracy
     /// the product cannot drift below the mathematical value, and floors to a whole rating like CharacterStats.For's
     /// floor of the increased result. Spell accuracy is untouched: spells do not roll.</summary>
     public static int AgainstTarget(int accuracy, int moreVsUniquePct, int moreInCloseRangePct,
-        bool targetIsUnique, bool targetInCloseRange)
+        bool targetIsUnique, bool targetInCloseRange) =>
+        AgainstTarget(accuracy, moreVsUniquePct, moreInCloseRangePct, targetIsUnique, targetInCloseRange, 0);
+
+    public static int AgainstTarget(int accuracy, int moreVsUniquePct, int moreInCloseRangePct,
+        bool targetIsUnique, bool targetInCloseRange, int moreVsMarkedPct)
     {
         decimal result = Math.Max(0, accuracy);
         if (targetIsUnique) result *= Math.Max(0m, 100m + moreVsUniquePct) / 100m;
         if (targetInCloseRange) result *= Math.Max(0m, 100m + moreInCloseRangePct) / 100m;
+        if (moreVsMarkedPct != 0) result *= Math.Max(0m, 100m + moreVsMarkedPct) / 100m;
         return (int)Math.Clamp(decimal.Floor(result), 0m, int.MaxValue);
     }
 }

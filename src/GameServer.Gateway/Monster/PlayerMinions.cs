@@ -72,6 +72,7 @@ public sealed class PlayerMinions
         int Poisons = 0, bool Bleeding = false, bool Marked = false, bool SelfBleeding = false, bool SelfPoisoned = false)
     {
         public bool NoArmour { get; init; }
+        public bool NoEvasion { get; init; }
     }
     public sealed record FlaskReward(MonsterRarity Rarity, IReadOnlyDictionary<uint, double>? CritGains = null)
     {

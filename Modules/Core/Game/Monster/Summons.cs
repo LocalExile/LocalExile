@@ -713,7 +713,8 @@ public static partial class Game
 
     internal static Task<bool> CastSummon(Player player,
         ushort source, SummonCatalog.Definition definition, (int X, int Y) aim, uint target, int recovery, Func<bool> current,
-        bool triggered = false, bool playerConsumesCorpse = true, SpawnedMonster? plannedCorpse = null) =>
+        bool triggered = false, bool playerConsumesCorpse = true, SpawnedMonster? plannedCorpse = null,
+        Func<bool>? payForAnimatedSource = null) =>
         RepeatSummonCast(player, source, recovery, current, triggered, async () =>
         {
             var gem = SupportedSkill(player, source);
@@ -759,7 +760,8 @@ public static partial class Game
                 else
                 {
                     uint summoned = await SummonFighterCore(player, source, definition, aim, target,
-                        current: current, triggered: triggered, playerConsumesCorpse: playerConsumesCorpse, plannedCorpse: plannedCorpse);
+                        current: current, triggered: triggered, playerConsumesCorpse: playerConsumesCorpse, plannedCorpse: plannedCorpse,
+                        payForAnimatedSource: payForAnimatedSource);
                     if (summoned == 0) continue;
                     released = true;
                     if (definition.Family == "AnimatedWeapon" && current()
@@ -798,7 +800,8 @@ public static partial class Game
         GolemState.Golem? replacingOld = null, bool triggered = false, SpawnedMonster? consumedCorpse = null, bool playerConsumesCorpse = true, MonsterModSet? inheritedMods = null,
         MonsterRarity rarity = MonsterRarity.Normal, IReadOnlyDictionary<uint, int>? retainedStats = null,
         AnimatedSource? preparedEquipment = null, GolemState.Golem? reformingSpectre = null,
-        SpectreChildSummon? spectreChild = null, bool arrival = false, SpawnedMonster? plannedCorpse = null)
+        SpectreChildSummon? spectreChild = null, bool arrival = false, SpawnedMonster? plannedCorpse = null,
+        Func<bool>? payForAnimatedSource = null)
     {
         int mageVariant = definition.Id == "SummonSkeletonsAltY" ? AreaRng(player).Next(1, 4) : 1;
         if (replacingOld is null)
@@ -881,6 +884,7 @@ public static partial class Game
             animated = preparedEquipment ?? AnimatedItems(player, definition, gem, aim, target, restoredEquipment);
             if (animated is null) return 0;
             if (animated.Ground is { } item) aim = (item.GridX, item.GridY);
+            else if (animated.BladeAt is { } bladeAt) aim = bladeAt;
         }
         if (definition.Id == "SummonSkeletonsAltY" && restoredVariety is null)
             path = ResolveSummonCosmeticVariety(player, source, definition, mageVariant)
@@ -951,6 +955,12 @@ public static partial class Game
             }
             if (fighter.Equipment.GetValueOrDefault((byte)2) is { } item) fighter.Weapon = WeaponIn(player, (item, ItemsFor(player).ByHash(item.TypeHash)));
         }
+        bool spiritGuards = SpiritGuardsAnimatedWeapon(fighter);
+        if (spiritGuards)
+        {
+            fighter.Limit = limit = RangedAnimatedWeaponLimit(playerStats);
+            if (limit == 0) return 0;
+        }
         CopySkeletonWeapon(player, fighter, variety);
         fighter.Utility = MinionOfferingStats(player, AreaTime(player));
         ApplyMinionRadiantFaith(player, fighter, AreaTime(player));
@@ -980,9 +990,19 @@ public static partial class Game
         if (!player.Layout.WalkableFor(aim.X, aim.Y, bodySize) || player.Barrier.Contains(aim)) aim = NextToPlayer(player, bodySize);
         var consumed = corpse;
         bool SameLimit(GolemState.Golem g) => g.Definition.Kind == definition.Family
+            && SpiritGuardsAnimatedWeapon(g) == spiritGuards
             && (!g.Monster.Dead || double.IsFinite(g.ReviveAt))
             && (spectreChild is null || g.Monster.SummonerId == spectreChild.Parent.Id)
             && (definition.Family != "Clone" || player.Summons.Definitions[g.Id].LimitStat == definition.LimitStat);
+        bool AdmitAnimatedSource()
+        {
+            if (spiritGuards)
+            {
+                fighter.Limit = limit = RangedAnimatedWeaponLimit(PlayerStatValues(player));
+                if (limit == 0) return false;
+            }
+            return ConsumeAnimatedSourceLocked(player, animated, payForAnimatedSource);
+        }
         bool damageImmune = definition.Family is "HolyArmament" or "Spider" or LivingLightningFamily or SpectralSpiritFamily;
         // Official creates of these families carry flag 0x02 and base data: owner, the corpse it rose from (if any), itself.
         // The others (spectres, animated weapons, ...) are sent differently and keep the plain create.
@@ -1004,7 +1024,7 @@ public static partial class Game
             ownedBaseData: baseData,
             ownedAdmission: () => (replacement is null || SummonReplacementCurrentLocked(player, replacement))
                 && (animated?.GuardianGear is not { } guardian || AnimatedGuardianGearCurrentLocked(player, guardian))
-                && ConsumeAnimatedSourceLocked(player, animated),
+                && AdmitAnimatedSource(),
             ownedCurrent: () => player.PlayerLife > 0 && (current?.Invoke() ?? true) && (consumed is null || !consumed.CorpseConsumed)
                 && (reformingSpectre is null || CanReformSpectreLocked(player, reformingSpectre, AreaTime(player)))
                 && (replacement is { } admission
@@ -1207,11 +1227,12 @@ public static partial class Game
             return false;
         var families = state.Fighters.Values.Where(fighter => !fighter.Monster.Dead
                 && now < state.Until[fighter.Id] && fighter.Definition.Kind != "Spectre")
-            .GroupBy(fighter => fighter.Definition.Kind);
+            .GroupBy(fighter => (Kind: fighter.Definition.Kind, RangedBonus: SpiritGuardsAnimatedWeapon(fighter)));
         bool changed = false;
         foreach (var family in families)
         {
-            string type = CanonicalMinionFamily(family.Key);
+            if (family.Key.RangedBonus) continue; // Reconciled with the separate jewel cap below.
+            string type = CanonicalMinionFamily(family.Key.Kind);
             bool doubledFamily = type == current || family.Any(fighter => type == DarkMonarchSelection(fighter.Player));
             if (!doubledFamily && !family.Any(HadSupportedLimit)) continue;
             foreach (var fighter in family)
@@ -1430,8 +1451,10 @@ public static partial class Game
                     || SkillsFor(player).EffectId(gem.Effect) != fighter.Definition.Id || !gem.RequirementsMet)
                 { RetireSummonWithDeathEffectsLocked(player, fighter, now); changed = true; continue; }
                 gem = gem with { Stats = MergeSummonStats(gem.Stats, fighter.RetainedSkillStats) };
-                int liveLimit = SummonLimit(player, state.Definitions[fighter.Id], gem);
-                if (liveLimit <= 0 || state.Fighters.Values.Count(g => g.Definition.Kind == fighter.Definition.Kind && !g.Monster.Dead) > liveLimit)
+                bool spiritGuards = SpiritGuardsAnimatedWeapon(fighter);
+                int liveLimit = spiritGuards ? RangedAnimatedWeaponLimit(playerStats) : SummonLimit(player, state.Definitions[fighter.Id], gem);
+                if (liveLimit <= 0 || state.Fighters.Values.Count(g => g.Definition.Kind == fighter.Definition.Kind && !g.Monster.Dead
+                    && SpiritGuardsAnimatedWeapon(g) == spiritGuards) > liveLimit)
                 { RetireSummonWithDeathEffectsLocked(player, fighter, now); changed = true; continue; }
                 int actorLevel = GolemStat(gem.Stats, fighter.Definition.Kind == "Spectre" ? Stat.RaisedSpectreLevel : Stat.BaseDisplayMinionActorLevel);
                 if (actorLevel <= 0 && (fighter.Definition.Kind.StartsWith("Dominating", StringComparison.Ordinal) || fighter.Definition.Kind == "VaalDomination"))

@@ -235,6 +235,7 @@ public sealed class DeliriumMirrorEncounter
     {
         if (AfflictionRuleset.EncounterRow is null || AfflictionRuleset.TerrainPlugin is not { } plugin
             || request.AreaStats is not { } stats || !MapDevices.IsMapArea(request.Area)
+            || MapDevices.IsUniqueMapArea(request.Area) || request.Map?.Mods.MapRarity == ItemRarity.Unique
             || AreaTransitionCatalog.IdOf(request.Area) is not { } id || SimulacrumRules.IsArena(id)
             || WaypointCatalog.Areas.Find(request.Area) is { IsTown: true } || HideoutCatalog.ByArea(request.Area) is not null
             || LabyrinthTrials.InLabyrinth(id)) return null;
@@ -634,7 +635,13 @@ public sealed class DeliriumMirrorEncounter
         }
         if (entityId == 0 || use.TargetId != entityId) return false;
         if (!Current(player) || player.PlayerLife == 0) return true;
-        if (stage == MirrorStage.Ready && await WorldOf(player).WalkUpTo(mirrorX, mirrorY, ActivationRadius, requestedAt))
+        if (stage != MirrorStage.Ready)
+        {
+            await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id),
+                $"0x01b1 end action on non-ready Delirium Mirror 0x{entityId:x}");
+            return true;
+        }
+        if (await WorldOf(player).WalkUpTo(mirrorX, mirrorY, ActivationRadius, requestedAt))
             await Activate(player, state);
         return true;
     }
@@ -679,9 +686,14 @@ public sealed class DeliriumMirrorEncounter
         }
         finally { state.Gate.Release(); }
 
+        byte[]? startAudio = AfflictionRuleset.StrangeVoiceNpcRow is { } voiceNpc
+            && AfflictionRuleset.StartDialogueRow(player.Layout.Id, AreaRng(player)) is { } audioRow
+            ? InstanceNpcs.TextAudio(0, voiceNpc, audioRow) : null;
         foreach (var peer in Clients(player))
         {
             await WorldOf(peer).RefreshStats();
+            if (startAudio is not null)
+                await PlayerOf(peer).Send((byte[])startAudio.Clone(), "0x01c7 Strange Voice Delirium start dialogue");
             await PlayerOf(peer).Tell("The Delirium fog rolls across the map.");
         }
         await SpawnPack(player, state);

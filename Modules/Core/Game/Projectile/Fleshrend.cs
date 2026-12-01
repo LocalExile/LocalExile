@@ -97,7 +97,7 @@ public static partial class Game
         int Own(uint stat) => skillStats.GetValueOrDefault(stat);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
 
-        double increased = (double)Get(Stat.DamagePlusPct) + Get(Stat.PhysicalDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         double more = Math.Max(0, 1 + Own(Stat.SupportBrutalityPhysicalDamagePlusPctFinal) / 100d)
@@ -124,6 +124,7 @@ public static partial class Game
                 : baseCount + Get(Stat.NumberOfAdditionalProjectiles) + Get(Stat.SpellsNumberOfAdditionalProjectiles);
         }
         if (Get(Stat.MaximumNumberOfProjectilesToFireIs1) != 0) count = Math.Min(1, count);
+        if (Get(Stat.MinimumNumberOfProjectilesToFireIs1) != 0) count = Math.Max(1, count);
 
         int baseSpeed = SkillsFor(player).Projectile("Metadata/Projectiles/Fleshrend")?.Speed ?? 500;
         double speed = ProjectileSpeed.CellsPerSecond(baseSpeed, Character, Own);

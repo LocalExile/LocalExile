@@ -53,9 +53,9 @@ public static partial class Game
         || get(Stat.TinctureApplied) != 0 && get(TinctureDamageVsLowLife) != 0;
 
     internal static bool ProjectileTargetChangesDamage(SpiderDamageSource source, bool blinded, int webs, bool ignited,
-        bool bleeding, bool lowLife, bool maimed, TargetContact contact)
+        bool bleeding, bool lowLife, bool maimed, TargetContact contact, TargetStateEffects targetEffects = default)
     {
-        if (contact != default) return true;
+        if (contact != default || targetEffects.HasDamageModifiers || source.Conversion.HasRandomElementGain) return true;
         if (!source.HasTargetConditions) return false;
         int Get(uint key) => source.Stats.GetValueOrDefault(key);
         bool attack = source.Attack && !source.Secondary;
@@ -77,7 +77,15 @@ public static partial class Game
     static bool HasConditionalHitDamage(SupportedHitInputs inputs) => HasLowLifeDamage(inputs.Get)
         || inputs.Melee && inputs.Get(Stat.MeleeDamagePlusPctAtCloseRange) != 0
         || inputs.Attack && !inputs.Secondary && inputs.Get(Stat.AttackDamagePlusPctVsMaimedEnemies) != 0
-        || HasContactDamage(inputs.Get);
+        || HasContactDamage(inputs.Get)
+        || TargetStateModifiers.HasAnyHitModifier(inputs.Get, inputs.WeaponStats);
+
+    internal static TargetStateSnapshot TargetStateSnapshotLocked(Player player, uint targetId, SpawnedMonster target,
+        double at, bool blinded, bool nearby = false) =>
+        TargetStateSnapshot.From(target, at, player.Id, blinded: blinded,
+            burning: BurningTarget(player, target, at),
+            nearby: nearby,
+            onConsecratedGround: EnemyOnConsecratedGround(player, targetId));
 
     static bool InCloseRange(Player player, SpawnedMonster target, double at) =>
         TargetAccuracy.InCloseRange(Dist(player.Walk.Position(at), target.Walk.Position(at)));
@@ -87,7 +95,11 @@ public static partial class Game
             || local.GetValueOrDefault(Stat.LocalHitDamagePlusPctVsFrozenEnemies) != 0
             || local.GetValueOrDefault(Stat.LocalHitDamagePlusPctVsShockedEnemies) != 0);
 
-    static bool HasContactDamage(Func<uint, int> get) => get(Stat.DamagePlusPctToRareAndUniqueEnemies) != 0
+    static bool HasContactDamage(Func<uint, int> get) => HasAilmentTargetFlatDamage(get)
+        || get(Stat.ColdDamagePctToAddAsFirePer1PctChillEffectOnEnemy) != 0
+        || get(Stat.ColdDamagePctToAddAsFireVsFrozenEnemies) != 0
+        || ShieldedEnemyChaosMore(get) != 0
+        || get(Stat.DamagePlusPctToRareAndUniqueEnemies) != 0
         || get(Stat.DamagePlusPctVsRareMonsters) != 0 || get(Stat.DamagePlusPctVsMagicMonsters) != 0
         || get(Stat.DamagePlusPctVsIgnitedEnemies) != 0 || get(Stat.DamagePlusPctVsFrozenEnemies) != 0
         || get(Stat.DamageVsShockedEnemiesPlusPct) != 0 || get(Stat.DamagePlusPctVsHinderedEnemies) != 0
@@ -99,11 +111,29 @@ public static partial class Game
         || get(Stat.DamagePlusPctAgainstEnemiesMarkedByYou) != 0
         || get(Stat.LeechMasteryHitDamagePlusPctFinalVsLeechImmune) != 0
         || get(Stat.PassiveMasteryHitAilmentDamagePlusPctFinalVsEnemiesWith5PlusPoisons) != 0
+        || get(Stat.ViperStrikeAttackDamagePerPoisonOnEnemyPlusPct) != 0
         || get(Stat.MaximumAddedPhysicalDamagePerImpaledOnEnemy) > 0;
+
+
+    static int ShieldedEnemyChaosMore(Func<uint, int> get) =>
+        get(Stat.PassiveMasteryChaosDamagePlusPctFinalAgainstEnemiesWithEnergyShield) is int mastery and not 0
+            ? mastery : get(Stat.ChaosDamagePlusPctFinalAgainstEnemiesWithEnergyShieldFromPassiveMastery);
 
     internal readonly record struct TargetContact(long HitIncrease, long AilmentIncrease, int ColdHitIncrease,
         int LightningHitIncrease, int OpportunisticMore, int PoisonMore, int LeechImmuneMore)
     {
+        internal long PoisonOnlyIncrease { get; init; }
+        internal int ChaosMore { get; init; }
+        internal int ColdAsFire { get; init; }
+        internal double ChaosFactor => DamageFactor(ChaosMore);
+
+        internal DamagePacket ApplyTypedMore(DamagePacket hit)
+        {
+            if (ChaosMore == 0) return hit;
+            double factor = ChaosFactor;
+            return hit.Select((type, range) => type == DamageType.Chaos ? range.Scale(factor) : range);
+        }
+        internal DamagePacket? AilmentTargetFlatDamage { get; init; }
         internal DamageRange AddedPhysical { get; init; }
         internal DamageRange AddedFire { get; init; }
         internal double AilmentMore => DamageFactor(OpportunisticMore) * DamageFactor(PoisonMore);
@@ -112,7 +142,7 @@ public static partial class Game
 
     // A release keeps the source stats. Each contact reads the target before the hit can inflict anything.
     internal static TargetContact ContactDamage(Player player, SpawnedMonster target, double at,
-        IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? local = null)
+        IReadOnlyDictionary<uint, int> stats, IReadOnlyDictionary<uint, int>? local = null, bool viperStrike = false)
     {
         int Get(uint name) => GolemStat(stats, name);
         int Local(uint name) => local?.GetValueOrDefault(name) ?? 0;
@@ -162,7 +192,74 @@ public static partial class Game
         if (poison != 0 && target.Poisons.Stacks(at) < 5) poison = 0;
         int leechImmune = Get(Stat.LeechMasteryHitDamagePlusPctFinalVsLeechImmune);
         if (leechImmune != 0 && target.Effects[Stat.CannotHaveLifeLeechedFrom] == 0) leechImmune = 0;
-        return new(hit + ailment, ailment, coldHit, lightningHit, opportunistic, poison, leechImmune);
+        long viper = viperStrike && Get(Stat.ViperStrikeAttackDamagePerPoisonOnEnemyPlusPct) is int perPoison and not 0
+            ? (long)perPoison * target.Poisons.Stacks(at) : 0;
+        int chaosMore = ShieldedEnemyChaosMore(Get);
+        if (chaosMore != 0 && !HasMonsterEnergyShield(target)) chaosMore = 0;
+        int chillGain = Get(Stat.ColdDamagePctToAddAsFirePer1PctChillEffectOnEnemy);
+        int frozenGain = Get(Stat.ColdDamagePctToAddAsFireVsFrozenEnemies);
+        int coldAsFire = ActorScale.Saturate((chillGain == 0 ? 0L : (long)Math.Floor(target.Ailments.Magnitude(
+            MonsterElementalAilments.Kind.Chill, at)) * chillGain)
+            + (frozenGain != 0 && AilmentOn(target, AilmentType.Freeze, at) ? frozenGain : 0));
+        return new(hit + ailment + viper, ailment, coldHit, lightningHit, opportunistic, poison, leechImmune)
+        {
+            PoisonOnlyIncrease = viper, AilmentTargetFlatDamage = AilmentTargetFlatDamage(Get, target, at),
+            ChaosMore = chaosMore, ColdAsFire = coldAsFire,
+        };
+    }
+
+    static readonly (DamageType Type, uint ConditionalMin, uint ConditionalMax, uint GlobalMin, uint GlobalMax)[] AilmentTargetDamageStats =
+    [
+        (DamageType.Fire, Stat.GlobalMinimumAddedFireDamageVsIgnitedEnemies, Stat.GlobalMaximumAddedFireDamageVsIgnitedEnemies,
+            Stat.GlobalMinimumAddedFireDamage, Stat.GlobalMaximumAddedFireDamage),
+        (DamageType.Cold, Stat.GlobalMinimumAddedColdDamageVsChilledOrFrozenEnemies, Stat.GlobalMaximumAddedColdDamageVsChilledOrFrozenEnemies,
+            Stat.GlobalMinimumAddedColdDamage, Stat.GlobalMaximumAddedColdDamage),
+        (DamageType.Lightning, Stat.GlobalMinimumAddedLightningDamageVsShockedEnemies, Stat.GlobalMaximumAddedLightningDamageVsShockedEnemies,
+            Stat.GlobalMinimumAddedLightningDamage, Stat.GlobalMaximumAddedLightningDamage),
+        (DamageType.Chaos, Stat.MinimumAddedChaosDamagePerCurseOnEnemy, Stat.MaximumAddedChaosDamagePerCurseOnEnemy,
+            Stat.GlobalMinimumAddedChaosDamage, Stat.GlobalMaximumAddedChaosDamage),
+    ];
+
+    static bool HasAilmentTargetFlatDamage(Func<uint, int> get)
+    {
+        foreach (var (_, minimum, maximum, _, _) in AilmentTargetDamageStats)
+            if (get(minimum) != 0 || get(maximum) != 0) return true;
+        return false;
+    }
+
+    static DamagePacket? AilmentTargetFlatDamage(Func<uint, int> get, SpawnedMonster target, double now)
+    {
+        DamagePacket? flat = null;
+        foreach (var (type, min, max, _, _) in AilmentTargetDamageStats)
+        {
+            var range = new DamageRange(get(min), get(max));
+            if (range.IsZero) continue;
+            int count = type switch
+            {
+                DamageType.Fire when AilmentOn(target, AilmentType.Ignite, now) => 1,
+                DamageType.Cold when AilmentOn(target, AilmentType.Chill, now) || AilmentOn(target, AilmentType.Freeze, now) => 1,
+                DamageType.Lightning when AilmentOn(target, AilmentType.Shock, now) => 1,
+                DamageType.Chaos when target.HasCurses => target.Curses.All.Values.Where(curse => curse.Until > now)
+                    .Select(curse => curse.Effect).Distinct(StringComparer.Ordinal).Count(),
+                _ => 0,
+            };
+            if (count > 0) flat = (flat ?? DamagePacket.Empty).Add(type, range.Scale(count));
+        }
+        return flat;
+    }
+
+    static IReadOnlyDictionary<uint, int> WithAilmentTargetAddedStats(IReadOnlyDictionary<uint, int> stats, TargetContact contact)
+    {
+        if (contact.AilmentTargetFlatDamage is not { } flat) return stats;
+        var result = new Dictionary<uint, int>(stats);
+        foreach (var (type, _, _, min, max) in AilmentTargetDamageStats)
+        {
+            var range = flat[type];
+            if (range.IsZero) continue;
+            result[min] = ActorScale.Saturate((long)result.GetValueOrDefault(min) + (long)range.Min);
+            result[max] = ActorScale.Saturate((long)result.GetValueOrDefault(max) + (long)range.Max);
+        }
+        return result;
     }
 
     static bool HasDamageAilment(SpawnedMonster target, double at)

@@ -36,21 +36,25 @@ static partial class QuestobjectsRules
     // alcoves (by the trial that left it: the first alcove from the top of the map for the first trial) and on the ledges
     // of the room before it (the right one, largest x, for the first trial: the original, live).
     static async Task<IzaroArena> PlaceIzaroMechanics(Player player,
-        IzaroFights.Trial trial, List<AreaPopulation.RoomObject> all, List<(uint Id, AreaPopulation.RoomObject At)> railings, bool beaten)
+        IzaroFights.Trial trial, List<AreaPopulation.RoomObject> all, List<(uint Id, AreaPopulation.RoomObject At)> railings, bool beaten,
+        IzaroInstanceObjects shared)
     {
         var arena = new IzaroArena(trial);
         arena.Railings.AddRange(railings);
         arena.Centre = all.FirstOrDefault(o => o.Type == IzaroFights.Elevator);
         IzaroArenas.AddOrUpdate(player, arena);
-        foreach (var at in all.Where(o => o.Type == IzaroStatues.SmallElevator))
+        var smallLifts = all.Where(o => o.Type == IzaroStatues.SmallElevator).ToList();
+        for (int i = 0; i < smallLifts.Count; i++)
         {
-            uint lift = player.TakeObjectId();
+            var at = smallLifts[i];
+            uint lift;
+            lock (shared.Sync) lift = SharedIzaroId(shared.SmallLifts, i, player);
             await Send(player, [.. InstanceEntities.CreateObject(lift, InstanceEntities.ObjectTypeHash(at.Type),
                 IzaroFights.Blob(at.Type, at.Model, at.X, at.Y, at.Angle, IzaroFights.Lowered)), .. InstanceProtocol.EnterWakeZone(lift)],
                 $"0x02bb small elevator 0x{lift:x} at ({at.X}, {at.Y})");
             arena.Lifts.Add((lift, at));
         }
-        if (!beaten && IzaroEffects.InArena(trial, IzaroStatues.Mechanic)) await PlaceIzaroStatues(player, arena);
+        if (!beaten && IzaroEffects.InArena(trial, IzaroStatues.Mechanic)) await PlaceIzaroStatues(player, arena, shared);
         if (!beaten && IzaroEffects.InArena(trial, IzaroGargoyles.Mechanic)) await PlaceIzaroGargoyles(player, arena);
         if (!beaten && IzaroEffects.InArena(trial, IzaroPortals.Mechanic)) await PlaceIzaroPortals(player, arena);
         if (!beaten && IzaroEffects.InArena(trial, IzaroChronos.Mechanic)) await PlaceIzaroIdols(player, arena);

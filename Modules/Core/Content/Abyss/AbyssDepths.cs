@@ -38,12 +38,26 @@ public sealed partial class AbyssEncounter
         bool returning = player.Instance.ContentState.TryGetValue(ReturnKey, out var value) && uint.TryParse(value, out uint id) && id == use.TargetId;
         if (state is null && !returning) return false;
         var shown = player.Layout.AreaTransitions.FirstOrDefault(t => t.Id == use.TargetId).Transition;
+        if (state is null && shown is null)
+        {
+            int current = player.ActionCount;
+            await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null, still: () => PlayerActionCurrent(player, current));
+            return true;
+        }
         var at = state?.PitCell ?? (shown!.GridX, shown.GridY);
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || !TryBeginObjectWalk(player, requestedAt, at.X, at.Y, 3, out var walk)) return true;
         if (walk.Arrive > walk.Now) await AreaDelay(player, walk.Arrive - walk.Now);
         if (!PlayerActionCurrent(player, walk.Action)) return true;
-        if (returning && MapRunOf(player)?.ReturnTo is { } parent)
-            await ChangeArea(player, new PendingTransfer(parent.Area, parent.Instance, false, ArriveAt: (parent.X, parent.Y)), "Abyssal Depths return");
+        if (returning)
+        {
+            if (MapRunOf(player)?.ReturnTo is { } parent)
+                await ChangeArea(player, new PendingTransfer(parent.Area, parent.Instance, false, ArriveAt: (parent.X, parent.Y))
+                {
+                    TransitionType = InstanceTransfer.TransitionMapPortal,
+                }, "Abyssal Depths return");
+            else
+                await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null, still: () => PlayerActionCurrent(player, walk.Action));
+        }
         else if (state is not null)
         {
             await state.Gate.WaitAsync();
@@ -55,6 +69,7 @@ public sealed partial class AbyssEncounter
             var run = new MapDevice.Run(player.Character.Name!, area, MapMods.None, ReturnTo: new(player.Layout.Hash, player.InstanceNumber, at.X, at.Y)) { Atlas = false };
             await ChangeArea(player, new PendingTransfer(area.Hash16, state.DepthInstance, state.DepthInstance == 0, AtSpawn: true)
             {
+                TransitionType = InstanceTransfer.TransitionMapPortal,
                 Map = run,
                 Done = response => { if (response.Ok) { state.DepthInstance = response.Instance; SaveSnapshot(origin, pits, state); } },
             }, "Abyssal Depths entrance");

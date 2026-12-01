@@ -220,7 +220,7 @@ public sealed class HarvestCrafting
         {
             Operation.ExchangeEssence when _data.EssenceTiers.TryGetValue(item.TypeHash, out var tier) && tier.Count >= 2 =>
                 MinMaxStack(tier),
-            Operation.ExchangeSet => ExchangeSetFor(recipe, item.TypeHash) is { } set ? ExchangeStackLimit(recipe, set, item.TypeHash) : null,
+            Operation.ExchangeSet => ExchangeSetFor(recipe, item.TypeHash) is { } set ? MinMaxStack(set) : null,
             _ => null,
         };
         return maxAllowed is int limit && item.StackSize > limit
@@ -303,17 +303,14 @@ public sealed class HarvestCrafting
     {
         if (item.Corrupted || item.Mirrored || item.StackSize < 1) return null;
         var set = ExchangeSetFor(recipe, item.TypeHash);
-        if (set is null || item.StackSize > ExchangeStackLimit(recipe, set, item.TypeHash)) return null;
+        if (set is null || item.StackSize > MinMaxStack(set)) return null;
         var target = PickOther(set, item.TypeHash, rng);
         if (target is null) return null;
         return ItemCatalog.Create(target, random: rng) with
         {
-            StackSize = (ushort)Math.Min(item.StackSize, target.MaxStack),
+            StackSize = item.StackSize,
         };
     }
-
-    static int ExchangeStackLimit(Recipe recipe, IReadOnlyList<ItemCatalog.BaseType> set, uint input) =>
-        recipe.Id == "RerollFossils" ? set.First(t => t.Hash == input).MaxStack : MinMaxStack(set);
 
     static IReadOnlyList<ItemCatalog.BaseType>? ExchangeSetFor(Recipe recipe, uint typeHash)
     {

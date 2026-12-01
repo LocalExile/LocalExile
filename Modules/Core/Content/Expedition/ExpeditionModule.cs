@@ -23,8 +23,10 @@ public sealed class ExpeditionModule : IModule
         module.Lifetime.Own(encounter);
         module.Lifetime.Own(RegisterDeliriumPauseSource(encounter.IsActivePause));
         string id = module.Manifest.Id;
+        module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) =>
+            npc.Id.StartsWith("Metadata/NPC/League/Expedition/", StringComparison.Ordinal)
+            || npc.Id.StartsWith("Metadata/Monsters/LeagueExpedition/NPC/", StringComparison.Ordinal)));
         GameEvents.MapOpening.Add(id, Opening);
-        // The roll, once per instance and before its seed: the plugin state is a generation input of both sides.
         InstanceEvents.TerrainPluginStates.Add(id, PlanTerrain);
         // ExpeditionRules in the area header (0x1d), as the official lists it, so the client has it on area entry.
         GameEvents.AreaRuleset.Add(id, encounter.HeaderRuleset);

@@ -1096,6 +1096,11 @@ public static class BossKits
             IsDischarge = isDischarge,
             DualWielding = HasOffHandWeapon(variety),
             CorruptedBlood = CorruptedBloodFor(Raw),
+            HitDebuffs = MonsterSkillHitDebuffs(Raw),
+            PoisonChance = (int)Math.Clamp((long)Raw(Stat.BaseChanceToPoisonOnHitPct)
+                + Raw(spell ? Stat.SpellsChanceToPoisonOnHitPct : Stat.ChanceToPoisonOnHitWithAttacksPct), 0, 100),
+            PoisonSeconds = Raw(Stat.PoisonDurationIsSkillDuration) != 0
+                ? Math.Max(0, Raw(Stat.BaseSkillEffectDuration)) / 1000d : 0,
             Ranged = ranged,
             Projectile = projectile,
             Summon = summon,

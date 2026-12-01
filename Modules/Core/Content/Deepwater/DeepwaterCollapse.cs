@@ -75,6 +75,9 @@ internal static class DeepwaterCollapse
                 await PlayerOf(member).Send(InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Deepwater, timerSeconds),
                     $"0x0163 mission timer Deepwater: {timerSeconds} s");
         }
+        await AreaEnvironments.Set(player, DeepwaterConstants.EnvKey,
+            run.Voyage ? DeepwaterConstants.EnvVoyageEscape : DeepwaterConstants.EnvChartEscape,
+            DeepwaterConstants.EnvTransitionSeconds, "0x00df Deepwater collapse escape environment");
         await Tick(module, player, run);
         return true;
     }

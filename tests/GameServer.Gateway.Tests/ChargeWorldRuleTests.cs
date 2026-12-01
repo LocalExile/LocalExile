@@ -326,7 +326,8 @@ public sealed class ChargeWorldRuleTests
                 Coin(), Coin(), Coin(), Coin(), Coin()) { NoArmour = Coin() },
             2 => new ChargeEvent.WhenHit(Coin()),
             3 => new ChargeEvent.Block(Coin()),
-            4 => new ChargeEvent.Stun(Coin(), Skill()),
+            4 => new ChargeEvent.Stun(Coin(), Skill())
+                { SkillEffect = One<string?>([null, "Sweep", "GroundSlam", "VaalGroundSlam"]) },
             _ => new ChargeEvent.SkillUse(Coin(), Coin(), Coin()),
         };
         var rules = ItemEffectRules.Current;

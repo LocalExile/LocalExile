@@ -110,8 +110,8 @@ public static partial class Game
         var area = player.Area;
         HostileGrounds.TryGetValue(area, out var grounds);
         var holders = GroundHolders.GetValue(player, _ => []);
-        if ((grounds is null || grounds.IsEmpty) && holders.Count == 0
-            && !player.OnBurningGround && !player.InCausticCloud && player.ElementalAilments.GroundShockPct == 0) return;
+        if ((grounds is null || grounds.IsEmpty) && holders.Count == 0 && !player.InCausticCloud
+            && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
         Dictionary<ushort, MonsterPlacedObjects.Ground?> standing = [];
         await SendWorldBatch(player, [], admission =>
         {
@@ -132,29 +132,35 @@ public static partial class Game
             ushort fireRow = GroundTypes.GetValueOrDefault("Fire").Buff;
             ushort causticRow = GroundTypes.GetValueOrDefault("CausticCloud").Buff;
             ushort fireBuff = unaffected.Burning ? fireRow : (ushort)0;
-            ushort iceBuff = unaffected.Chilled ? GroundTypes.GetValueOrDefault("Ice").Buff : (ushort)0;
+            ushort iceRow = GroundTypes.GetValueOrDefault("Ice").Buff;
             ushort lightningRow = GroundTypes.GetValueOrDefault("Lightning").Buff;
+            ushort iceBuff = unaffected.Chilled ? iceRow : (ushort)0;
             ushort lightningBuff = unaffected.Shocked ? lightningRow : (ushort)0;
-            bool onBurning = false, inCaustic = false;
+            var contact = GroundContact.None;
+            bool inCaustic = false;
             foreach (ushort row in holders.Keys) standing[row] = null;
             if (exposed && grounds is not null)
-                foreach (var (_, ground) in grounds)
+            foreach (var ground in grounds.Values)
+            {
+                if (now >= ground.Until || Dist(playerAt, ground.At) > ground.Radius) continue;
+                if (fireRow != 0 && ground.BuffRow == fireRow) contact |= GroundContact.Burning;
+                if (iceRow != 0 && ground.BuffRow == iceRow) contact |= GroundContact.Chilled;
+                if (lightningRow != 0 && ground.BuffRow == lightningRow) contact |= GroundContact.Shocked;
+                if (causticRow != 0 && ground.BuffRow == causticRow) inCaustic = true;
+                if (fireBuff != 0 && ground.BuffRow == fireBuff
+                    || iceBuff != 0 && ground.BuffRow == iceBuff
+                    || lightningBuff != 0 && ground.BuffRow == lightningBuff) continue;
+                if (standing.GetValueOrDefault(ground.BuffRow) is { } best)
                 {
-                    if (now >= ground.Until || Dist(playerAt, ground.At) > ground.Radius) continue;
-                    if (fireRow != 0 && ground.BuffRow == fireRow) onBurning = true;
-                    if (causticRow != 0 && ground.BuffRow == causticRow) inCaustic = true;
-                    if (fireBuff != 0 && ground.BuffRow == fireBuff
-                        || iceBuff != 0 && ground.BuffRow == iceBuff
-                        || lightningBuff != 0 && ground.BuffRow == lightningBuff) continue;
-                    if (standing.GetValueOrDefault(ground.BuffRow) is { } best)
-                    {
-                        long strength = Strength(ground), strongest = Strength(best);
-                        if (strength < strongest || strength == strongest && ground.Id > best.Id) continue;
-                    }
-                    standing[ground.BuffRow] = ground;
+                    long strength = Strength(ground), strongest = Strength(best);
+                    if (strength < strongest || strength == strongest && ground.Id > best.Id) continue;
                 }
+                standing[ground.BuffRow] = ground;
+            }
+            bool onBurning = (contact & GroundContact.Burning) != 0;
             bool burningChanged = player.OnBurningGround != onBurning;
             player.OnBurningGround = onBurning;
+            SetGroundContact(player, GroundContactSource.MonsterSkill, contact);
             player.InCausticCloud = inCaustic;
             player.ElementalAilments.GroundShockPct = standing.GetValueOrDefault(lightningRow) is { } shock
                 ? (int)Math.Truncate(shock.Stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPctFromShock)

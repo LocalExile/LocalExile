@@ -40,7 +40,7 @@ public static partial class Game
     {
         var notes = new List<string>();
         var furniture = HideoutFurniture(player);
-        var placements = furniture?.Npcs ?? NpcCatalog.In(player.Layout.Hash, player.Seed, notes);
+        var placements = furniture?.Npcs ?? NpcCatalog.In(player.Layout.Hash, player.Seed, notes, player.Layout.Level?.Rooms);
         if (player.Layout.Id == "1_4_town")
             placements = [.. placements, new("Metadata/NPC/League/Delve/DelveMiner", 352, 618, 280 * MathF.PI / 180)];
         foreach (var note in notes) Console.WriteLine($"[gateway] {player.Connection.Remote} npcs: {note}");
@@ -180,7 +180,8 @@ public static partial class Game
                 if (speaker is not null && await EndTalkScript(player, id, speaker, script)) return;
             }
             if (await ContinueQuestConversation(player, id)) return;
-            await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (0x85 after a talk)");
+            if (player.TalkingTo == id)
+                await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (0x85 after a talk)");
             return;
         }
         player.TalkingTo = 0;
@@ -375,6 +376,8 @@ public static partial class Game
         uint inventory = PlayerInventories.InventoryId(row);
         await Send(player, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [.. identified.Select(i => i.Id)], identified),
             $"0x00bf inventory {inventory}: {npc.Npc.Name} identified {identified.Count} item(s)");
+        // NPCTalk IdentifyItems scripts emit SendSoundEffect(IdentifyAll) (SoundEffects row 704) & IdentifyAllClick (705).
+        await Send(player, InstanceProtocol.PlaySoundEffect(0, 704), "0x01c9 sound IdentifyAll");
         foreach (var i in identified)
             Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} identified item {i.Id}: {string.Join("; ", i.Item.Mods.Select(Items.Mods.Describe))}");
         // ClientStrings IdentifyItemsChatMessage / IdentifyItemsChatMessageSingle, as a chat line (S→C 0x17).

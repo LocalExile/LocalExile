@@ -468,7 +468,10 @@ public static partial class BreachGenesisTree
             return ($"inventory row {row} cannot feed the Genesis Tree", []);
 
         var items = ItemsOf(player);
-        var invItem = items.Items(row).FirstOrDefault(i => i.Id == itemId);
+        bool fromSharedLocker = row == BreachLocker.LockerRow;
+        var invItem = fromSharedLocker
+            ? BreachLocker.Items(player).FirstOrDefault(i => i.Id == itemId)
+            : items.Items(row).FirstOrDefault(i => i.Id == itemId);
         if (invItem is null)
             return ($"Wombgift {itemId} not found in row {row}", []);
         if (FindFruit(invItem.Item.TypeHash) is not { } fruit)
@@ -484,32 +487,47 @@ public static partial class BreachGenesisTree
             return ($"insufficient Hiveblood (need {cost}, have {BreachHiveblood.Balance(player)})", []);
 
         // Remove the Wombgift atomically before deducting Hiveblood.
-        InventoryItem? removed = null;
-        Saves.Atomically(() => removed = items.Remove(row, itemId));
+        InventoryItem? removed = fromSharedLocker
+            ? BreachLocker.TryConsumeSharedWombgift(player, itemId)
+            : null;
+        if (!fromSharedLocker)
+            Saves.Atomically(() => removed = items.Remove(row, itemId));
         if (removed is null)
             return ("Wombgift moved before fertilising", []);
 
         if (!await BreachHiveblood.TrySpendAsync(player, cost, countTowardTreeQuests: true, reason: $"fertilise {fruit.BaseItemId}"))
         {
             // Roll back item removal if concurrent Hiveblood spend failed.
-            Saves.Atomically(() => items.Put(row, removed));
+            if (fromSharedLocker) await BreachLocker.RestoreSharedWombgiftAsync(player, removed);
+            else Saves.Atomically(() => items.Put(row, removed));
             return ("insufficient Hiveblood", []);
         }
 
-        await PlayerOf(player).Send(
-            InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [itemId], []),
-            $"0x00bf inventory {inventoryId}: consumed Wombgift {itemId} on Genesis Tree");
+        if (fromSharedLocker)
+        {
+            await BreachLocker.BroadcastLockerChangeAsync(player, [itemId], [],
+                $"0x00bf inventory {inventoryId}: consumed Wombgift {itemId} on Genesis Tree");
+        }
+        else
+        {
+            await PlayerOf(player).Send(
+                InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [itemId], []),
+                $"0x00bf inventory {inventoryId}: consumed Wombgift {itemId} on Genesis Tree");
+        }
 
         var stats = CollectSubTreeStats(state, fruit.SubTree);
         var rewards = await RollRewardsAsync(player, fruit.SubTree, Math.Clamp(level, 1, 86), stats, rng);
 
-        MutateState(player, s => { s.TotalHarvested++; return true; }, out _);
+        int harvested = 0;
+        MutateState(player, s => { harvested = ++s.TotalHarvested; return true; }, out _);
 
-        await DeliverRewardsAsync(player, rewards, dropAtTree: PlayerOf(player).AreaId == BreachHub.HubAreaId);
+        bool inMonastery = PlayerOf(player).AreaId == BreachHub.HubAreaId;
+        await DeliverRewardsAsync(player, rewards, dropAtTree: inMonastery);
+        if (inMonastery)
+            await BreachHub.NotifyFruitGrownAsync(player, harvested);
 
         if (!player.Character.LeagueQuestFlags.Contains(BreachHub.LqfFirstFruitGrown))
             await SetLeagueQuestFlags(player, [BreachHub.LqfFirstFruitGrown]);
-
         return (null, rewards);
     }
 

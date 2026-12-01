@@ -35,6 +35,8 @@ public sealed class HarvestTables
     /// <summary>HarvestSeedItems: colour → (BaseItemTypes row, the drop stat's Stats id).</summary>
     public IReadOnlyDictionary<int, (int BaseItem, int DropStat)> SeedItems { get; }
     public IReadOnlyDictionary<string, ObjectType> Objects { get; }
+    public (ushort NpcRow, ushort AudioRow)? OshabiIntroAudio { get; }
+    public (ushort NpcRow, ushort AudioRow)? OshabiBossIntroAudio { get; }
 
     static HarvestTables? Loaded;
     public static void LoadGameData() => Loaded = new HarvestTables();
@@ -70,6 +72,16 @@ public sealed class HarvestTables
         Objects = ObjectTypes.All().Where(t => t.Type.StartsWith(SacredGrove.ObjectRoot, StringComparison.Ordinal) || OshabiEncounter.Types.Contains(t.Type))
             .ToDictionary(t => t.Type, t => new ObjectType(t.Type, ObjectTypes.Components(t.Row), ObjectTypes.StateMachine(t.Row, shared),
                 int.TryParse(t.Row.Text("positioned_object_size"), out int size) ? size : 1));
+        foreach (var row in ClientTables.TableOrEmpty("NPCTextAudio"))
+        {
+            string? id = row.TextOrNull("Id");
+            if (id is not ("OshabiIntroduction" or "HarvestBossIntroOne")) continue;
+            int[] npcs = row.Ints("NPCs");
+            if (npcs.Length == 0 || npcs[0] is < 0 or > ushort.MaxValue || row.Index is < 0 or > ushort.MaxValue) continue;
+            var entry = ((ushort)npcs[0], (ushort)row.Index);
+            if (id == "OshabiIntroduction") OshabiIntroAudio = entry;
+            else OshabiBossIntroAudio = entry;
+        }
     }
 
     static List<Seed> LoadSeeds() => [.. ClientTables.TableOrEmpty("HarvestSeeds").Select(r => new Seed(r.Index, r.Text("Id") ?? "",

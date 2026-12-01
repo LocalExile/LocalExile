@@ -603,39 +603,46 @@ static class HideoutEditingFeature
                     global::Game.SetAccountHideoutPlacement(player, player.Layout.Id, key, position);
             }, out var entry)) return;
         var p = entry!.Position;
-        if (entry.BlockerSize >= 0) player.SetBlocker(move.ObjectId, p.X, p.Y, entry.BlockerSize, entry.CollisionRadius);
-        if (move.ObjectId == player.StashObject) player.StashAt = (p.X, p.Y);
-        if (move.ObjectId == player.GuildStashObject) player.GuildStashAt = (p.X, p.Y);
-        if (move.ObjectId == player.CraftingBenchObject) player.CraftingBenchAt = (p.X, p.Y);
-        lock (player.Npcs)
-            if (player.Npcs.TryGetValue(move.ObjectId, out var npc))
-                player.Npcs[move.ObjectId] = npc with { X = p.X, Y = p.Y };
         lock (areaDecorations)
             if (areaDecorations.TryGetValue(move.ObjectId, out var areaDoodad))
                 areaDecorations[move.ObjectId] = areaDoodad with { X = p.X, Y = p.Y, Rotation = p.Rotation };
         foreach (var member in AreaPlayers(player))
+        {
+            if (!ReferenceEquals(member, player))
+                member.HideoutEditor.Register(move.ObjectId, entry.Key, p.X, p.Y, p.Rotation, entry.BlockerSize, entry.CollisionRadius);
+            if (entry.BlockerSize >= 0) member.SetBlocker(move.ObjectId, p.X, p.Y, entry.BlockerSize, entry.CollisionRadius);
+            if (move.ObjectId == member.StashObject) member.StashAt = (p.X, p.Y);
+            if (move.ObjectId == member.GuildStashObject) member.GuildStashAt = (p.X, p.Y);
+            if (move.ObjectId == member.CraftingBenchObject) member.CraftingBenchAt = (p.X, p.Y);
+            lock (member.Npcs)
+                if (member.Npcs.TryGetValue(move.ObjectId, out var npc))
+                    member.Npcs[move.ObjectId] = npc with { X = p.X, Y = p.Y };
             lock (member.HideoutDoodads)
                 if (member.HideoutDoodads.TryGetValue(move.ObjectId, out var doodad))
                     member.HideoutDoodads[move.ObjectId] = doodad with { X = p.X, Y = p.Y, Rotation = p.Rotation };
+            if (move.ObjectId == WaypointCatalog.ObjectId && member.Layout.Waypoint is { } waypoint)
+                member.MoveWaypoint(waypoint with { GridX = p.X, GridY = p.Y, Rotation = p.Rotation });
+            member.Furniture = null;
+        }
         HideoutCatalog.Doodad? device;
         lock (player.HideoutDoodads)
             device = player.HideoutDoodads.GetValueOrDefault(move.ObjectId) is { } moved && HideoutCatalog.IsPlaced(moved) ? moved : null;
-        if (move.ObjectId == WaypointCatalog.ObjectId && player.Layout.Waypoint is { } waypoint)
-            player.MoveWaypoint(waypoint with { GridX = p.X, GridY = p.Y, Rotation = p.Rotation });
-        player.Furniture = null;
         await global::Game.SendWorldRecord(player, move.ObjectId, InstanceProtocol.Teleport(move.ObjectId, p.X, p.Y, 0x7fffffff),
             $"hideout move {entry.Key} 0x{move.ObjectId:x} to ({p.X},{p.Y}), saved");
-        await Send(player, InstanceHideoutEditing.Rotation(move.ObjectId, p.Rotation),
+        await global::Game.SendWorldRecord(player, move.ObjectId, InstanceHideoutEditing.Rotation(move.ObjectId, p.Rotation),
             $"hideout rotation {p.Rotation:0.###}");
         if (device is not null) await global::Game.MoveMapDeviceButton(player, move.ObjectId, device);
         // The map portals standing at the device stand again where it now puts them.
         if (device is not null && MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber) is { PortalsLeft: > 0 } open)
         {
-            await PortalsRules.RemoveMapPortals(player);
-            var previousView = Program.ViewOf.Value;
-            Program.ViewOf.Value = player;
-            try { await PortalsRules.SpawnMapPortals(player, open, standing: true); }
-            finally { Program.ViewOf.Value = previousView; }
+            foreach (var member in AreaPlayers(player))
+            {
+                await PortalsRules.RemoveMapPortals(member);
+                var previousView = Program.ViewOf.Value;
+                Program.ViewOf.Value = member;
+                try { await PortalsRules.SpawnMapPortals(member, open, standing: true); }
+                finally { Program.ViewOf.Value = previousView; }
+            }
         }
         await BroadcastRebuildCollision(player, "rebuild hideout model collision from current placements");
         await PushOutOfCollision(player);

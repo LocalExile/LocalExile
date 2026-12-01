@@ -61,7 +61,7 @@ static partial class Game
 
         double perSecond = Get(Stat.BaseChaosDamageToDealPerMinute) / 60.0;
         if (!(perSecond > 0) || DamageStats.Prohibited(DamageType.Chaos, Get)) return null;
-        double increased = (double)Get(Stat.DamagePlusPct) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
+        double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.AreaDamagePlusPct) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct);
         var placed = PlacedKind(gem);
         if (placed.Trap || placed.Mine)
@@ -476,7 +476,8 @@ static partial class Game
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos, AreaTime(player));
                 bool stageStarts = false;
                 if (lifeDamage > 0)
-                    (m.Life, stageStarts) = owner is null ? TakeDamageLocked(m, lifeDamage, player.Area) : TakeOwnerDamageLocked(owner, m, lifeDamage);
+                    (m.Life, stageStarts) = owner is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
+                        : TakeOwnerDamageLocked(owner, m, lifeDamage);
                 m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {

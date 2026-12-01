@@ -113,11 +113,16 @@ public static partial class Game
             || CatOnslaughtActiveLocked(player);
     }
 
-    /// <summary>Whether Mageblood forbids using this flask: magic utility flasks cannot be used while it is worn (normal and
-    /// unique ones still can).</summary>
+    /// <summary>Whether Mageblood or <c>magic_utility_flasks_cannot_be_used</c> forbids using this flask: magic utility
+    /// flasks cannot be used (normal and unique ones still can).</summary>
     public static bool MagebloodBlocksFlaskUse(Player player, Item flask) =>
-        MagebloodBelt(player) is not null && IsMagicUtilityFlask(flask, ItemsFor(player));
+        IsMagicUtilityFlask(flask, ItemsFor(player))
+        && (MagebloodBelt(player) is not null
+            || StatSourceValues(player).GetValueOrDefault(Stat.MagicUtilityFlasksCannotBeUsed) != 0);
 
+    public static bool MagebloodBlocksFlaskUse(Player player, Item flask, Func<uint, int> stats) =>
+        IsMagicUtilityFlask(flask, ItemsFor(player))
+        && (MagebloodBelt(player) is not null || stats(Stat.MagicUtilityFlasksCannotBeUsed) != 0);
     /// <summary>After the flask bar changed while Mageblood is worn: apply the new permanent flask stats now (the pools, the
     /// walk speed and the client's stats), instead of waiting for an equipment change or a relogin.</summary>
     public static async Task RefreshMagebloodFlasks(Player player)

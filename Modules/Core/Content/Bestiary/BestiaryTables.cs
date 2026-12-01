@@ -35,6 +35,14 @@ public static partial class BestiaryTables
     static HashSet<ushort> capturable = [];
     static IReadOnlyList<(ushort Row, int Weight)> fallback = [];
 
+    /// <summary>Wild Einhar's NPCs row (<c>Metadata/Monsters/Masters/Einhar</c>, row 173), resolved by Id.</summary>
+    public static ushort EinharNpcRow { get; private set; }
+    /// <summary>Einhar's <c>NPCTextAudio</c> rows for arrival, beast capture, red-beast capture, and mission completion.</summary>
+    public static IReadOnlyList<ushort> EinharArriveVoices { get; private set; } = [];
+    public static IReadOnlyList<ushort> EinharCaptureVoices { get; private set; } = [];
+    public static IReadOnlyList<ushort> EinharRedCaptureVoices { get; private set; } = [];
+    public static IReadOnlyList<ushort> EinharMissionEndVoices { get; private set; } = [];
+    public static ushort? EinharFirstMissionCompleteVoice { get; private set; }
     /// <summary>The tag whose EinharPackFallback row is the maps' own (3.29.3c Tags: einharmaps; its packs are the
     /// chaos-goatmen ones).</summary>
     public const string FallbackTag = "einharmaps";
@@ -82,7 +90,35 @@ public static partial class BestiaryTables
             .SelectMany(pack => entries.GetValueOrDefault(pack) ?? [])
             .Where(m => m.Flag == 1 && m.Weight > 0 && capturable.Contains(m.Row))
             .GroupBy(m => m.Row).Select(g => (g.Key, g.Sum(m => m.Weight)))];
+        LoadVoices();
         LoadScarabData();
+    }
+
+    static void LoadVoices()
+    {
+        EinharNpcRow = 0;
+        foreach (var r in ClientTables.TableOrEmpty("NPCs"))
+            if (r.TextOrNull("Id") == BestiaryEncounter.EinharType && r.Index is >= 0 and <= ushort.MaxValue)
+            {
+                EinharNpcRow = (ushort)r.Index;
+                break;
+            }
+        var audioById = new Dictionary<string, ushort>(StringComparer.Ordinal);
+        foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
+            if (r.TextOrNull("Id") is { Length: > 0 } aid && r.Index is >= 0 and <= ushort.MaxValue)
+                audioById.TryAdd(aid, (ushort)r.Index);
+        ushort[] Pick(params string[] ids) => [.. ids.Where(audioById.ContainsKey).Select(i => audioById[i])];
+        EinharArriveVoices = Pick("EinharArrives", "EinharArrives2", "EinharArrives3", "EinharArrives4");
+        EinharCaptureVoices = Pick(
+            "EinharBeastCapture1", "EinharBeastCapture2", "EinharBeastCapture3",
+            "BetrayalEinharOnCapture1", "BetrayalEinharOnCapture2", "BetrayalEinharOnCapture3", "BetrayalEinharOnCapture4");
+        EinharRedCaptureVoices = Pick(
+            "EinharSpecialBeastCapture1", "EinharSpecialBeastCapture2", "EinharSpecialBeastCapture3",
+            "BetrayalEinharOnCaptureSpecial");
+        EinharMissionEndVoices = Pick(
+            "BetrayalEinharMissionEndsOne", "BetrayalEinharMissionEndsTwo",
+            "BetrayalEinharMissionEndsThree", "BetrayalEinharMissionEndsFour");
+        EinharFirstMissionCompleteVoice = audioById.TryGetValue("EinharFirstMissionComplete", out ushort first) ? first : null;
     }
 
     /// <summary>The EinharMissions row whose level range holds the area level, or null.</summary>

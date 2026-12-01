@@ -23,7 +23,7 @@ public sealed class BestiaryRun
 
     readonly object gate = new();
     readonly List<Beast> beasts = [];
-    bool einharCame, completed;
+    bool einharCame, completed, failed;
 
     public string MissionId { get; init; } = "";
     public string Key { get; init; } = Guid.NewGuid().ToString("N");
@@ -40,6 +40,9 @@ public sealed class BestiaryRun
 
     /// <summary>EinharMission-Complete: every beast is captured.</summary>
     public bool Complete { get { lock (gate) return completed; } }
+
+    /// <summary>EinharMission-Failed: a mission beast was lost before it could be captured.</summary>
+    public bool Failed { get { lock (gate) return failed; } }
 
     public Beast Add(uint id, object body, bool red)
     {
@@ -58,12 +61,23 @@ public sealed class BestiaryRun
             }
     }
 
-    internal void RestoreProgress(bool received, bool complete)
+    internal void RestoreProgress(bool received, bool complete, bool wasFailed = false)
     {
         lock (gate)
         {
             einharCame = received;
             completed = complete && beasts.All(b => b.Captured);
+            failed = wasFailed && !completed;
+        }
+    }
+
+    /// <summary>Marks the mission failed when an uncaptured beast is no longer present; true on transition.</summary>
+    public bool MarkFailed()
+    {
+        lock (gate)
+        {
+            if (completed || failed) return false;
+            return failed = true;
         }
     }
 

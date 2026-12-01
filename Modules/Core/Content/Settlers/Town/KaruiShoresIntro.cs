@@ -99,7 +99,13 @@ public static class KaruiShoresIntro
     static readonly string[] KingsmarchAreaFlags = [QfIsKingsmarchArea, QfIsMapOwner];
     static readonly string[] NoAreaFlags = [];
 
-    sealed class TickAccumulator { public double Seconds; }
+    sealed class TickAccumulator
+    {
+        public double Seconds;
+        public double Elapsed;
+        public double NextHubCalloutAt;
+        public bool FaustusNearbyPlayed;
+    }
     static readonly ConditionalWeakTable<Player, TickAccumulator> TickAccumulators = new();
 
     public static bool NeedsVillageRuleset(Player player) =>
@@ -126,6 +132,7 @@ public static class KaruiShoresIntro
         {
             await EnsureKingsmarchUnlockedFlagsAsync(player);
             await KingsmarchHubWorld.OnPlayerEnteredAsync(player);
+            await KingsmarchHubWorld.SyncKingsmarchNpcsAsync(player);
             var state = VillageTownService.GetState(player);
             lock (state.Gate)
             {
@@ -259,7 +266,21 @@ public static class KaruiShoresIntro
             await VillageTownService.TickPlayerAsync(player);
             await Operations.OperationsSubsystem.TickOperationsAsync(player, 0.0);
             await VillageTownService.SyncStateAsync(player);
+            if (option.Row is 3610 or 3611 && KingsmarchHubWorld.IsKingsmarch(player))
+            {
+                await KingsmarchHubWorld.SyncWorldVisualsAsync(player, VillageTownService.GetState(player));
+                await KingsmarchHubWorld.SyncKingsmarchNpcsAsync(player);
+            }
             return false; // Let NpcScripts.EndTalkScript send 0x007b for the exact screen!
+        }
+
+        // Kingsmarch DirtyStateMachine() NPCTalk rows (no FinishNPCChat/OpenScreen, so they run on option pick).
+        if (option.Row is 3555 or 3564 or 3565 or 3592 or 3593 or 3601 or 3608
+            && KingsmarchHubWorld.IsKingsmarch(player))
+        {
+            await KingsmarchHubWorld.SyncWorldVisualsAsync(player, VillageTownService.GetState(player));
+            if (option.Row is 3555 or 3608)
+                await KingsmarchHubWorld.SyncKingsmarchNpcsAsync(player);
         }
 
         return false;
@@ -279,7 +300,8 @@ public static class KaruiShoresIntro
                 VillageTownService.SaveLocked(state);
             }
             if (AreaTransitionCatalog.HashOf(WaypointCatalog.Kingsmarch) is { } kingsmarch && player.Layout.Hash != kingsmarch)
-                await G.ChangeArea(player, new PendingTransfer(kingsmarch, 0, false, AtSpawn: true), $"{npc.Npc.Name}: GoToKingsmarch");
+                await G.ChangeArea(player, new PendingTransfer(kingsmarch, 0, false, AtSpawn: true)
+                    { TransitionType = InstanceTransfer.TransitionWaypoint }, $"{npc.Npc.Name}: GoToKingsmarch");
             return true;
         }
         return false;
@@ -294,7 +316,8 @@ public static class KaruiShoresIntro
             return;
         }
         if (AreaTransitionCatalog.HashOf(WaypointCatalog.Kingsmarch) is { } kingsmarch && player.Layout.Hash != kingsmarch)
-            await G.ChangeArea(player, new PendingTransfer(kingsmarch, 0, false, AtSpawn: true), why);
+            await G.ChangeArea(player, new PendingTransfer(kingsmarch, 0, false, AtSpawn: true)
+                { TransitionType = InstanceTransfer.TransitionWaypoint }, why);
     }
 
     public static Func<Player, double, Task>? TickFor(Player player)
@@ -306,8 +329,53 @@ public static class KaruiShoresIntro
             acc.Seconds += dt;
             if (acc.Seconds < 1.0) return;
             acc.Seconds = 0.0;
+            acc.Elapsed += 1.0;
             await VillageTownService.TickPlayerAsync(p);
+            if (KingsmarchHubWorld.IsKingsmarch(p) && acc.Elapsed >= acc.NextHubCalloutAt)
+                await TryTriggerHubNpcCalloutAsync(p, acc);
         };
+    }
+
+    static async Task TryTriggerHubNpcCalloutAsync(Player player, TickAccumulator acc)
+    {
+        var pos = player.Walk.Position(G.AreaTime(player));
+        uint faustusId = 0, recruiterId = 0;
+        lock (player.Npcs)
+        {
+            foreach (var (id, npc) in player.Npcs)
+            {
+                if (npc.Npc.Id == NpcFaustusKingsmarch)
+                {
+                    int dx = npc.X - pos.X, dy = npc.Y - pos.Y;
+                    if (dx * dx + dy * dy <= 40 * 40) faustusId = id;
+                }
+                else if (npc.Npc.Id == NpcPrefix + "VillageRecruiter")
+                {
+                    int dx = npc.X - pos.X, dy = npc.Y - pos.Y;
+                    if (dx * dx + dy * dy <= 40 * 40) recruiterId = id;
+                }
+            }
+        }
+        if (faustusId != 0)
+        {
+            string fn = acc.FaustusNearbyPlayed ? "PlayWildAudio" : "TriggerNearbyAudio";
+            acc.FaustusNearbyPlayed = true;
+            acc.NextHubCalloutAt = acc.Elapsed + 45.0;
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = player;
+            try { await G.SendWorldRecord(player, faustusId, InstanceEntities.CallFunction(faustusId, fn), $"0x0285 VillageFaustus {fn}"); }
+            catch { }
+            finally { Program.ViewOf.Value = previousView; }
+        }
+        else if (recruiterId != 0)
+        {
+            acc.NextHubCalloutAt = acc.Elapsed + 45.0;
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = player;
+            try { await G.SendWorldRecord(player, recruiterId, InstanceEntities.CallFunction(recruiterId, "PlayWildAudio"), "0x0285 VillageRecruiter PlayWildAudio"); }
+            catch { }
+            finally { Program.ViewOf.Value = previousView; }
+        }
     }
 
     public static Task OnPlayerLeavingAsync(Player player, string why)

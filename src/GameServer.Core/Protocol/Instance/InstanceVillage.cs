@@ -54,6 +54,17 @@ public static class InstanceVillage
     public const ushort RecombinateId = 0x028f;
     public const ushort RecombinationResultId = 0x0291;
     public const ushort RecombinationChanceId = 0x0293;
+    public const ushort RunesmithCraftCueId = 0x0175;
+
+    /// <summary>S→C 0x0175 (instance group, vtable 0x1435cb160, read 0x141fa2c10, handler 0x1421550ea → 0x141628f50):
+    /// triggers Dannig's Runesmith craft voice cue (<c>u32 LE eventId</c>; 0x2b = 43 plays <c>DannigSettlersRunesmithCraft_Random</c>).</summary>
+    public static byte[] RunesmithCraftCue(uint eventId = 0x2b)
+    {
+        var buf = new byte[6];
+        BinaryPrimitives.WriteUInt16BigEndian(buf.AsSpan(0, 2), RunesmithCraftCueId);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(2, 4), eventId);
+        return buf;
+    }
 
     /// <summary>S→C 0x001f attaching <c>VillageRules</c> (<c>0x9b</c>).</summary>
     public static byte[] AttachRuleset() => InstanceRulesets.Attach(RulesetRow);

@@ -18,4 +18,5 @@ public sealed record SpiderDamageSource(DamagePacket Raw, DamageConversion Conve
     public long ExtraIncreased { get; init; }
     public bool HasTargetConditions { get; init; } = true;
     public double AddedDamageEffectiveness { get; init; } = 1;
+    public Player? Owner { get; init; }
 }

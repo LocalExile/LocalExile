@@ -23,10 +23,10 @@ public sealed partial class DelveModule
         var world = WorldOf(modPlayer);
         var mine = Mine(module, modPlayer);
         var plan = mine.Select(route, Price, out string why);
-        if (plan is null) { await modPlayer.Tell(why); return; }
+        if (plan is null) { await PublishChart(module, modPlayer); await modPlayer.Tell(why); return; }
         if (mine.Pending?.Id == plan.Id) return;
         if (Sulphite(player, world) < plan.Cost)
-        { await modPlayer.Tell($"This trip requires {plan.Cost} sulphite."); return; }
+        { await PublishChart(module, modPlayer); await modPlayer.Tell($"This trip requires {plan.Cost} sulphite."); return; }
         // Validate the generated layout and rails before transferring, including the first trip.
         IEnumerable<string> previousShapes = mine.SeenRoutes ?? [];
         if (mine.LastScene is { SceneSeed: > 0 } last && last.RailShape?.StartsWith("v1:", StringComparison.Ordinal) != true
@@ -38,7 +38,7 @@ public sealed partial class DelveModule
         {
             DelveMine.Plan candidate;
             try { candidate = DelveTerrain.Procedural(mine, plan, AreaRng(player)); }
-            catch (ArgumentException ex) { await modPlayer.Tell(ex.Message); return; }
+            catch (ArgumentException ex) { await PublishChart(module, modPlayer); await modPlayer.Tell(ex.Message); return; }
             if (ServerLevels.PrepareDelve(candidate.SceneSeed, DelveMine.MonsterLevel(plan.Depth), candidate.Terrain!) is not { } scene) continue;
             var rails = DelveRailRoute.Load("Delve_Main", candidate.SceneSeed);
             if (rails is null || (mine.SeenTerrain ?? []).Contains(scene.TileHash))
@@ -48,13 +48,13 @@ public sealed partial class DelveModule
             prepared = candidate with { TerrainHash = scene.TileHash, RailShape = shape };
             break;
         }
-        if (prepared is null) { await modPlayer.Tell("A new connected mine route could not be generated. No sulphite was spent."); return; }
+        if (prepared is null) { await PublishChart(module, modPlayer); await modPlayer.Tell("A new connected mine route could not be generated. No sulphite was spent."); return; }
         plan = prepared;
         var attempt = new Attempt(plan, world.AccountData) { Player = modPlayer, Owner = CharacterName(player) };
         _attempts[plan.Id] = attempt;
         if (!DelveMine.Change(world.AccountData, m => m.Pending is null && m.Current == plan.From
             ? m with { Pending = plan, SceneSeeds = plan.SceneSeed == 0 ? m.SceneSeeds : [.. (m.SceneSeeds ?? []).Append(plan.SceneSeed)] } : null))
-        { _attempts.TryRemove(plan.Id, out _); return; }
+        { _attempts.TryRemove(plan.Id, out _); await PublishChart(module, modPlayer); return; }
         await modPlayer.Send(InstanceDelve.RouteConfirmed([.. plan.Route.Select(p => p.Wire)]),
             $"0x0242 Delve route confirmed ({plan.Route.Count} point(s), depth {plan.Depth})");
         try { await TransferChunk(module, modPlayer, attempt); }
@@ -83,7 +83,8 @@ public sealed partial class DelveModule
             await AbortTrip(module, modPlayer, attempt, "native rail geometry unavailable");
             await modPlayer.Tell("The mine geometry is unavailable. The trip was reset; no additional sulphite was spent.");
             if (!player.Closed && !player.LeavingArea)
-                await ChangeArea(player, new PendingTransfer(Hub, 0, false, AtWaypoint: true), "Return to camp: mine rails unavailable");
+                await ChangeArea(player, new PendingTransfer(Hub, 0, false, AtWaypoint: true)
+                    { TransitionType = InstanceTransfer.TransitionWaypoint }, "Return to camp: mine rails unavailable");
             return;
         }
         int depth = attempt.Plan.Depth, cost = attempt.Plan.Cost;
@@ -169,6 +170,8 @@ public sealed partial class DelveModule
                     if (!trip.TryStart(position)) continue;
                     await RemoveStartBoundary(modPlayer, state);
                     module.Log($"Delve trip started: player left the {DelveJourney.StartRadius}-cell starting circle");
+                    if (!ClientHasQuestFlag(player, DelveInProgressFlag))
+                        await SetQuestFlags(player, [DelveInProgressFlag]);
                 }
                 double step = trip.EscortStep(position, seconds, moving);
                 bool advance = step > .001;
@@ -261,6 +264,10 @@ public sealed partial class DelveModule
                     Console.WriteLine($"[gateway] {player.Connection.Remote} Delve trip finished at {target}, sulphite {trip.Charged}/{trip.Cost}");
                     await BlockCrawler(module, modPlayer, state, target.X, target.Y, heading);
                     if (questPacks.Length == 0) throw new InvalidOperationException("The Delve route has no supported encounter packs for its final waves.");
+                    if (ClientHasQuestFlag(player, DelveInProgressFlag))
+                        await SetQuestFlags(player, [DelveInProgressFlag], on: false);
+                    if (!ClientHasQuestFlag(player, DelvePathCompleteFlag))
+                        await SetQuestFlags(player, [DelvePathCompleteFlag]);
                     int queuedWaves = 0;
                     previous = AreaTime(player);
                     // Arrival starts a timed defence, not a save. All three waves must finish spawning before any
@@ -286,6 +293,8 @@ public sealed partial class DelveModule
                                     if (created == 0) throw new InvalidOperationException("A Delve final wave spawned no monsters; the checkpoint cannot be saved.");
                                     trip.WaveSpawned();
                                     module.Log($"Delve final wave {trip.WavesSpawned}/{DelveJourney.FinaleWaveCount}, depth {trip.Depth}, level {level}");
+                                    if (trip.WavesSpawned == 1 && !ClientHasQuestFlag(player, DelveEncounterStartedFlag))
+                                        await SetQuestFlags(player, [DelveEncounterStartedFlag]);
                                 }
                             }
                         }
@@ -362,6 +371,11 @@ public sealed partial class DelveModule
             await SetQuestFlags(player, ["NikoHaveEnoughAzurite"]);
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete))
             await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
+        List<string>? clearSession = null;
+        if (ClientHasQuestFlag(player, DelveInProgressFlag)) (clearSession ??= []).Add(DelveInProgressFlag);
+        if (ClientHasQuestFlag(player, DelvePathCompleteFlag)) (clearSession ??= []).Add(DelvePathCompleteFlag);
+        if (ClientHasQuestFlag(player, DelveEncounterStartedFlag)) (clearSession ??= []).Add(DelveEncounterStartedFlag);
+        if (clearSession is not null) await SetQuestFlags(player, clearSession, on: false);
         if (azuriteBalance is uint azuriteTotal)
             await modPlayer.Send(InstanceDelve.AzuriteChanged(azuriteTotal), $"0x0227 Delve azurite: {azuriteTotal}");
         await modPlayer.Send(InstanceDelve.ChartDelta([attempt.Plan.To.Wire]),

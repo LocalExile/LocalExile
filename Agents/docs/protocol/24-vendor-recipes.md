@@ -62,7 +62,7 @@ claim of audited parity for every possible affix: exact pricing of all legacy/un
 reference verification. Native special price classes for fossil extra sale rewards, Crucible and similar mechanics
 are rejected explicitly until implemented; never silently downgraded to a fragment price.
 
-A full rare set with the same single influence ([13](13-items.md) §2f) yields one Exalted Orb, or two when
+A full rare set with the same single influence ([13](13-items.md) §2f) yields two Exalted Shards, or four when
 every piece is unidentified. The three-for-one catalyst exchange samples a different ordinary catalyst
 uniformly. Native output weights are unverified.
 

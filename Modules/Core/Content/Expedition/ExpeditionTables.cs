@@ -296,6 +296,13 @@ public static class ExpeditionTables
 
     static Dictionary<string, IReadOnlyList<Pack>> ElitePackRows = [];
 
+    /// <summary>An Expedition faction leader's NPCs row and <c>NPCTextAudio</c> rows for approach, detonation, and completion.</summary>
+    public sealed record FactionVoice(ushort NpcRow, ushort[] Approach, ushort[] Detonate, ushort[] Complete);
+
+    /// <summary>Faction leader voice lines keyed by <c>ExpeditionFactions.Id</c>, resolved by Id from client tables.</summary>
+    public static IReadOnlyDictionary<string, FactionVoice> FactionVoices { get; private set; } =
+        new Dictionary<string, FactionVoice>(StringComparer.Ordinal);
+
     /// <summary>The WorldAreas Id of an area's HASH16 (what a new instance's request names), null for none.</summary>
     public static string? AreaId(ushort hash) => AreaIds.GetValueOrDefault(hash);
 
@@ -437,6 +444,49 @@ public static class ExpeditionTables
         RegularPacks = [.. packs.Where(p => System.Text.RegularExpressions.Regex.IsMatch(p.Id, "^expedition-fodder[1-5]$"))];
         ElitePackRows = FactionIds.ToDictionary(f => f, f => (IReadOnlyList<Pack>)[.. packs.Where(p =>
             p.Id.StartsWith($"expedition-{f.ToLowerInvariant()}-elite", StringComparison.Ordinal))]);
+        FactionVoices = BuildFactionVoices();
+    }
+
+    static Dictionary<string, FactionVoice> BuildFactionVoices()
+    {
+        var npcById = new Dictionary<string, ushort>(StringComparer.Ordinal);
+        foreach (var r in ClientTables.TableOrEmpty("NPCs"))
+            if (r.TextOrNull("Id") is { Length: > 0 } id && r.Index is >= 0 and <= ushort.MaxValue)
+                npcById.TryAdd(id, (ushort)r.Index);
+        var audio = new List<(string Id, ushort Row)>();
+        foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
+            if (r.TextOrNull("Id") is { Length: > 0 } aid && r.Index is >= 0 and <= ushort.MaxValue)
+                audio.Add((aid, (ushort)r.Index));
+        ushort[] Match(params string[] prefixes) =>
+            [.. audio.Where(a => prefixes.Any(p => a.Id.StartsWith(p, StringComparison.Ordinal))).Select(a => a.Row)];
+        ushort NpcRow(params string[] ids)
+        {
+            foreach (string id in ids)
+                if (npcById.TryGetValue(id, out ushort row)) return row;
+            return 0;
+        }
+        var result = new Dictionary<string, FactionVoice>(StringComparer.Ordinal);
+        void Add(string faction, ushort npcRow, ushort[] approach, ushort[] detonate, ushort[] complete)
+        {
+            if (npcRow != 0) result[faction] = new(npcRow, approach, detonate, complete);
+        }
+        Add("Faction1", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionGwennen_", "Metadata/NPC/League/Expedition/Gambler"),
+            Match("GwennenApproachShout"),
+            Match("GwennenDetonating", "GwennenOrderHirelingDetonate"),
+            Match("GwennenEncounterComplete"));
+        Add("Faction2", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionTujen", "Metadata/NPC/League/Expedition/Haggler"),
+            Match("TujenApproachShout"),
+            Match("TujenHittingDetonator", "TujenOrderingSquire"),
+            Match("TujenEncounterComplete"));
+        Add("Faction3", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionRog", "Metadata/NPC/League/Expedition/Dealer"),
+            Match("RogFirstApproachShout", "RogSubsequentApproachShout"),
+            Match("RogHitsDetonator", "RogOrdersHirelingHitDetonator"),
+            Match("RogEncounterComplete"));
+        Add("Faction4", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionDannig", "Metadata/NPC/League/Expedition/Saga"),
+            Match("DannigApproachShout"),
+            Match("DannigDoingDetonation", "DannigOrdersSquireDetonate"),
+            Match("DannigEncounterComplete"));
+        return result;
     }
 
     static Dictionary<int, (int, int, int)> BuildBalanceRows()

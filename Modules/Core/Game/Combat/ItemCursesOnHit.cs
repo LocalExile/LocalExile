@@ -19,8 +19,12 @@ public static partial class Game
     // In the area's frame, with the other on-hit curses. Each hit reapplies a hex for its full duration, at most once a
     // second so a fast attacker does not re-send the buff on every hit.
     internal static void ItemCursesOnHitLocked(Player player, SpawnedMonster target, IReadOnlyDictionary<uint, int> hitStats,
-        double now, bool mayTriggerMark = true)
+        double now, bool mayTriggerMark = true, Random? random = null)
     {
+        if ((!target.HasCurses || !target.Curses.HasActive(now))
+            && hitStats.GetValueOrDefault(Stat.CurseWithEnfeebleOnHitPctAgainstUncursedEnemies) is > 0 and var enfeebleChance
+            && GameServer.Core.World.RandomRolls.Chance(enfeebleChance, 100, random ?? AreaRng(player)))
+            ApplyItemCurseLocked(player, target, "Enfeeble", 1, now, hitStats);
         foreach (var (stat, effect) in ItemCurseOnHitStats)
             ApplyItemCurseLocked(player, target, effect, hitStats.GetValueOrDefault(stat), now, hitStats);
         if (mayTriggerMark && !ItemEffectRules.Enabled)

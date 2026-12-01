@@ -23,6 +23,7 @@ public static class ProjectileSpeed
     {
         long increased = (long)playerFinal(Stat.ProjectileSpeedPlusPct) + skillRaw(Stat.BaseProjectileSpeedPlusPct);
         return speed * Math.Max(0, 1 + increased / 100.0)
+            * Math.Max(0, 1 + playerFinal(Stat.UltimatumProjectileSpeedPlusPctFinal) / 100d)
             * Math.Max(0, 1 + skillRaw(Stat.ActiveSkillProjectileSpeedPlusPctFinal) / 100d)
             * Math.Max(0, 1 + skillRaw(Stat.SupportSlowerProjectilesProjectileSpeedPlusPctFinal) / 100d);
     }

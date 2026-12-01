@@ -16,6 +16,7 @@ public abstract record ChargeEvent
         bool Bleeding = false, bool Marked = false, bool SelfBleeding = false, bool SelfPoisoned = false) : ChargeEvent
     {
         public bool NoArmour { get; init; }
+        public bool NoEvasion { get; init; }
     }
 
     /// <summary>The player killed a hostile monster; <paramref name="Frozen"/>: it was frozen when it died, shattered
@@ -29,7 +30,10 @@ public abstract record ChargeEvent
 
     /// <summary>The player's hit stunned a monster (<see cref="HitReaction"/>): <paramref name="Melee"/> a melee hit,
     /// <paramref name="Skill"/> the stunning skill's own stats (its supports' included).</summary>
-    public sealed record Stun(bool Melee = false, Func<uint, int>? Skill = null) : ChargeEvent;
+    public sealed record Stun(bool Melee = false, Func<uint, int>? Skill = null) : ChargeEvent
+    {
+        public string? SkillEffect { get; init; }
+    }
 
     /// <summary>The player used a skill (after its cost): a Vaal skill, a curse spell or a trap throw.</summary>
     public sealed record SkillUse(bool Vaal, bool Curse, bool Trap) : ChargeEvent;
@@ -145,6 +149,7 @@ public static class ChargeGains
         new(Stat.GainPowerChargeOnHitPctChanceAgainstFrozenEnemy, ChargeType.Power, (e, _) => e is ChargeEvent.Hit { Frozen: true }),
         new(Stat.ChanceToGainEnduranceChargeOnHitPctVsBleedingEnemy, ChargeType.Endurance, (e, _) => e is ChargeEvent.Hit { Bleeding: true }),
         new(Stat.EnduranceChargeOnHitPctVsNoArmour, ChargeType.Endurance, (e, _) => e is ChargeEvent.Hit { NoArmour: true }),
+        new(Stat.FrenzyChargeOnHitPctVsNoEvasionRating, ChargeType.Frenzy, (e, _) => e is ChargeEvent.Hit { NoEvasion: true }),
         new(Stat.GainFrenzyChargeOnHittingMarkedEnemyPct, ChargeType.Frenzy, (e, _) => e is ChargeEvent.Hit { Marked: true }),
         new(Stat.GainPowerChargeOnHitWhileBleeding, ChargeType.Power, (e, _) => e is ChargeEvent.Hit { SelfBleeding: true }, Flag: true),
         new(Stat.AddPowerChargeOnHitWhilePoisonedPct, ChargeType.Power, (e, _) => e is ChargeEvent.Hit { SelfPoisoned: true }),
@@ -164,6 +169,8 @@ public static class ChargeGains
         new(Stat.ChanceToGainPowerChargeOnStunPct, ChargeType.Power, (e, _) => e is ChargeEvent.Stun),
         new(Stat.ChanceToGainFrenzyChargeOnStunPct, ChargeType.Frenzy, (e, _) => e is ChargeEvent.Stun),
         new(Stat.ChanceToGainPowerChargeOnMeleeStunPct, ChargeType.Power, (e, _) => e is ChargeEvent.Stun { Melee: true }),
+        new(Stat.GroundSlamChanceToGainEnduranceChargePctOnStun, ChargeType.Endurance,
+            (e, _) => e is ChargeEvent.Stun { SkillEffect: "GroundSlam" or "VaalGroundSlam" }),
         new(Stat.GainEnduranceChargeOnMeleeStunPct, ChargeType.Endurance, (e, _) => e is ChargeEvent.Stun { Melee: true }),
         new(Stat.GainEnduranceChargeOnMeleeStun, ChargeType.Endurance, (e, _) => e is ChargeEvent.Stun { Melee: true }, Flag: true),
         // When hit: Ambu's Charge on a critical strike taken, Daresso's Defiance and the power one's losses
@@ -267,9 +274,10 @@ public static class ChargeGains
 
     /// <summary>A charge granted over time, while its condition holds: every <c>Period</c> seconds, <c>Count</c>
     /// charges.</summary>
-    public sealed record Periodic(uint Stat, ChargeType? Type, PeriodicCondition Condition, Func<int, (double Period, int Count)> Rate);
+    public sealed record Periodic(uint Stat, ChargeType? Type, PeriodicCondition Condition, Func<int, (double Period, int Count)> Rate,
+        bool Chance = false);
 
-    public enum PeriodicCondition { Always, HitRecently, Stationary, Moving, NoMineDetonatedRecently, NotLostRecently }
+    public enum PeriodicCondition { Always, HitRecently, Stationary, Moving, NoMineDetonatedRecently, NotLostRecently, Channelling }
 
     /// <summary>
     /// The "gain a … Charge every …" stats the server can time (game clock, alive, outside towns): each second, every
@@ -296,6 +304,8 @@ public static class ChargeGains
             PeriodicCondition.NotLostRecently, v => (1, v)),
         new(Stat.LosePowerChargeEachSecondIfNotDetonatedMinesRecently, ChargeType.Power,
             PeriodicCondition.NoMineDetonatedRecently, _ => (1, -1)),
+        new(Stat.PctChanceToGainEnduranceChargeEachSecondWhileChannelling, ChargeType.Endurance,
+            PeriodicCondition.Channelling, _ => (1, 1), Chance: true),
     ];
 
     /// <summary>
@@ -318,7 +328,7 @@ public static class ChargeGains
             Advance(seconds, get, hitRecently, moving, rng, mineDetonatedRecently: false);
 
         public List<Gain> Advance(double seconds, Func<uint, int> get, bool hitRecently, bool moving, Random rng,
-            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently = null)
+            bool mineDetonatedRecently, Func<ChargeType, bool>? lostRecently = null, bool channelling = false)
         {
             var gains = new List<Gain>();
             for (int i = 0; i < Periodics.Count; i++)
@@ -333,6 +343,7 @@ public static class ChargeGains
                     PeriodicCondition.Moving => moving,
                     PeriodicCondition.NoMineDetonatedRecently => !mineDetonatedRecently,
                     PeriodicCondition.NotLostRecently => p.Type is { } lost && lostRecently?.Invoke(lost) != true,
+                    PeriodicCondition.Channelling => channelling,
                     _ => true,
                 };
                 var (period, count) = value != 0 ? p.Rate(value) : (0, 0);
@@ -343,6 +354,7 @@ public static class ChargeGains
                 while (elapsed[i] >= period)
                 {
                     elapsed[i] -= period;
+                    if (p.Chance && rng.Next(100) >= Math.Clamp(value, 0, 100)) continue;
                     if (p.Type is { } type) gains.Add(new(type, count, Stats.Name(p.Stat)));
                     else for (int n = 0; n < count; n++) gains.Add(new(Charges.Types[rng.Next(Charges.Types.Length)], 1, Stats.Name(p.Stat)));
                 }

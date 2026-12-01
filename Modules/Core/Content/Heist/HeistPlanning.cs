@@ -206,7 +206,15 @@ public static class HeistPlanning
             replaced = items.Add(HeistTables.BlueprintMissionRow, bpEntry.X, bpEntry.Y, nextBpItem);
         });
 
-        if (replaced is null) return true;
+        if (replaced is null)
+        {
+            if (items.Items(HeistTables.BlueprintMissionRow).FirstOrDefault() is { } currentBp)
+                await PlayerOf(player).Send(
+                    InstanceItems.InventoryChange(PlayerInventories.InventoryId(HeistTables.BlueprintMissionRow),
+                        items.NextRevision(HeistTables.BlueprintMissionRow), [currentBp.Id], [currentBp]),
+                    $"0x00bf resync blueprint {currentBp.Id} after wing {req.WingIndex} crew refusal");
+            return true;
+        }
 
         await PlayerOf(player).Send(
             InstanceItems.InventoryChange(PlayerInventories.InventoryId(HeistTables.BlueprintMissionRow),

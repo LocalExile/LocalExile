@@ -889,7 +889,8 @@ public static partial class MapStrongboxes
     public static async Task Tick(Player player)
     {
         if (!Areas.TryGetValue(player.Instance, out var area) || area.Boxes is not { } boxes || player.Closed || player.LeavingArea) return;
-        if (area.Zones.Count > 0 || ZoneShare.TryGetValue(player, out var share) && share.Dps > 0) TickZones(player, area);
+        if (area.Zones.Count > 0 || ZoneShare.TryGetValue(player, out var share) && share.Dps > 0
+            || Game.HasGroundContact(player, Game.GroundContactSource.Strongbox)) TickZones(player, area);
         if (!boxes.Any(b => b.Phase == 1)) return;
         await area.Gate.WaitAsync();
         try

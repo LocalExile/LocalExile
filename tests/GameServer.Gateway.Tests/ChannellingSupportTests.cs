@@ -215,8 +215,9 @@ public sealed class ChannellingSupportTests
             player.PlayerMana = (uint)orbCost;
             Assert.True(Game.CanPaySkillCost(player, winterOrb.Id));
             await Game.WinterOrbStart(player, winterOrb.Id, winterOrb, ++player.ActionCount);
-            Assert.NotSame(fresh, player.WinterOrbState);
-            Assert.Equal(0, Game.WinterOrbChannelledSeconds(Assert.IsType<Game.WinterOrbRuntime>(player.WinterOrbState), clock.At));
+            var resumed = Assert.IsType<Game.WinterOrbRuntime>(player.WinterOrbState);
+            Assert.NotSame(fresh, resumed);
+            Assert.Equal(0, Game.WinterOrbChannelledSeconds(resumed, clock.At));
             Game.WinterOrbRetire(player);
         }
         finally

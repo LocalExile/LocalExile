@@ -48,6 +48,9 @@ public static partial class Game
         return effects.MaxEnergyShield(baseEs, maxLife);
     }
 
+    static uint InitialMonsterEnergyShield(MonsterModEffects effects, uint maxEs) =>
+        effects[Stat.StartAtZeroEnergyShield] != 0 ? 0 : maxEs;
+
     /// <summary>Initializes Energy Shield state for a newly spawned hostile monster. No-op when <paramref name="maxEs"/> is 0.</summary>
     public static void InitMonsterEnergyShield(GameArea area, SpawnedMonster m, uint maxEs)
     {
@@ -59,7 +62,7 @@ public static partial class Game
             AreaMonsterEsCounts.GetValue(area, _ => new AreaMonsterEsCounter()).Count++;
         }
         state.Max = maxEs;
-        state.Current = maxEs;
+        state.Current = InitialMonsterEnergyShield(m.Effects, maxEs);
         state.LastHitAt = double.NegativeInfinity;
         state.RechargeCarry = state.RegenerationCarry = 0;
     }
@@ -214,8 +217,17 @@ public static partial class Game
         SettleReapMarksOnDeathLocked(area, m, reapHitOwner, reapDamageEnd);
         MaimDotTaken.Remove(m);
         ClearMonsterEnergyShieldLocked(area, m);
+        ClearMonsterWardLocked(area, id, m);
         ClearMonsterAuraCarrier(area, m);
         ClearMonsterChargesLocked(area, id, m);
         ClearSomaticShellLocked(m);
+        if (id == 0 || m.CorpseConsumed || m.Effects[Stat.BaseMonsterWillBeDeletedOnDeath] == 0) return;
+        // Exclude the body immediately from corpse selection, then remove its object after the lethal frame.
+        m.CorpseConsumed = true;
+        area.Defer(world =>
+        {
+            if (ReferenceEquals(world.Monsters.GetValueOrDefault(id), m) && m.Dead && m.Life == 0)
+                world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+        });
     }
 }

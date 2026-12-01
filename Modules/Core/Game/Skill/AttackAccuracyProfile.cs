@@ -7,6 +7,8 @@ public readonly record struct AttackAccuracyProfile(int Rating, int MoreVsUnique
     bool CannotBeEvaded = false)
 {
     public bool AlwaysHitsBurningEnemies { get; init; }
+    public int MoreVsMarked { get; init; }
+    public bool CannotBeEvadedVsBlinded { get; init; }
 
     public static AttackAccuracyProfile From(CharacterStats.Pools pools, IReadOnlyDictionary<uint, int> player,
         StatCatalog catalog, IReadOnlyDictionary<uint, int>? own = null,
@@ -19,10 +21,15 @@ public readonly record struct AttackAccuracyProfile(int Rating, int MoreVsUnique
             || Flag(Stat.ResoluteTechnique))
         {
             AlwaysHitsBurningEnemies = (local?.GetValueOrDefault(Stat.LocalAlwaysHitBurningEnemies) ?? 0) != 0,
+            MoreVsMarked = TargetStateModifiers.MarkedAccuracyMorePct(player, own),
+            CannotBeEvadedVsBlinded = Flag(Stat.HitsCannotBeEvadedVsBlindedEnemies),
         };
     }
 
-    public int Chance(int evasion, bool unique, bool close) => CannotBeEvaded ? 100
+    public int Chance(int evasion, bool unique, bool close) => Chance(evasion, unique, close, marked: false, blinded: false);
+
+    public int Chance(int evasion, bool unique, bool close, bool marked, bool blinded = false) =>
+        CannotBeEvaded || (CannotBeEvadedVsBlinded && blinded) ? 100
         : DamageModel.AccuracyHitChance(evasion,
-            TargetAccuracy.AgainstTarget(Rating, MoreVsUnique, MoreInCloseRange, unique, close));
+            TargetAccuracy.AgainstTarget(Rating, MoreVsUnique, MoreInCloseRange, unique, close, marked ? MoreVsMarked : 0));
 }

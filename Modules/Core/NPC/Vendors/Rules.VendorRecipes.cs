@@ -707,7 +707,7 @@ sealed partial class VendorRecipes
                 while (TakeRareSet(rares.Where(i => i.Left > 0 && i.Item.Influences == influence
                     && (!unidentified || !i.Item.Identified)).ToList()) is { } influencedSet)
                 {
-                    money("Exalted Orb", influencedSet.All(i => !i.Item.Identified) ? 2 : 1);
+                    money("Exalted Shard", unidentified ? 4 : 2);
                     use("full influenced rare set", influencedSet);
                 }
 

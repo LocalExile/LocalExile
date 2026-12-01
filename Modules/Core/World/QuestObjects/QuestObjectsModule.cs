@@ -21,6 +21,74 @@ public sealed class QuestObjectsModule : IModule
         "a3q11-HaveSewerKeys", "a3q11-UsedSewerKeys", "a3q3-DiallaIntroduced",
         "a3q5-UsedTalc", "a3q9-KilledPiety", "a3q10-KilledDominus",
     ];
+    const string WaypointTutorialFlag = "CompletedWaypointTutorial";
+
+    static async Task SyncWaypointTutorial(Player player, bool usedWaypoint = false)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+            || ClientHasQuestFlag(player, WaypointTutorialFlag)
+            || ClientHasQuestFlag(player, Quests.CompletedAllTutorials)) return;
+        bool completed = usedWaypoint || player.ArriveAtWaypoint;
+        if (!completed)
+        {
+            lock (player.Character.Waypoints)
+            {
+                if (player.Character.Waypoints.Count >= 2) completed = true;
+                else
+                    foreach (string areaId in player.Character.Waypoints)
+                        if (WaypointCatalog.Areas.Entries.Any(e => e.Id == areaId && !e.IsTown))
+                        {
+                            completed = true;
+                            break;
+                        }
+            }
+        }
+        if (completed) await SetQuestFlags(player, [WaypointTutorialFlag]);
+    }
+
+    static async Task<bool> RunAct9SinAnimation(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk)
+    {
+        if (npc.Npc.Id == Act9Objects.SinCore && (talk.Row is Act9Objects.SinCoreOpenPortalsTalkRow or Act9Objects.SinCoreDarkEmberTalkRow
+            || talk.Script.Contains("ModifyState(open_portals", StringComparison.Ordinal)
+            || talk.Script.Contains("ModifyState(dark_ember", StringComparison.Ordinal)))
+        {
+            if (npc.Npc.StateMachine is not { } baseStates
+                || npc.Npc.Components?.ToList().IndexOf("StateMachine") is not (int smIdx and >= 0))
+                return false;
+            bool openPortals = talk.Row == Act9Objects.SinCoreOpenPortalsTalkRow
+                || talk.Script.Contains("ModifyState(open_portals", StringComparison.Ordinal)
+                || ClientHasQuestFlag(player, "a9q1-PortalsOpen");
+            bool darkEmber = talk.Row == Act9Objects.SinCoreDarkEmberTalkRow
+                || talk.Script.Contains("ModifyState(dark_ember", StringComparison.Ordinal);
+            var states = baseStates.Set("open_portals", openPortals ? 1 : 0).Set("dark_ember", darkEmber ? 1 : 0);
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = player;
+            try
+            {
+                await SendWorldRecord(player, npcId, InstanceEntities.StateMachineUpdate(npcId, (byte)smIdx, states),
+                    $"0x02bc SinCore 0x{npcId:x} StateMachine (open_portals={(openPortals ? 1 : 0)}, dark_ember={(darkEmber ? 1 : 0)})");
+            }
+            finally { Program.ViewOf.Value = previousView; }
+            return false;
+        }
+        // sinquarry.ot defines open_animation in client { StateMachine } (object_types 7962, read=6, 0 shared states);
+        // only send a wire StateMachineUpdate if a future client type exposes open_animation as a wire shared state.
+        if (npc.Npc.Id == Act9Objects.SinQuarry && talk.Row == Act9Objects.SinQuarryOpenTalkRow
+            && npc.Npc.StateMachine is { } quarryStates && quarryStates.IndexOf("open_animation") >= 0
+            && npc.Npc.Components?.ToList().IndexOf("StateMachine") is int quarrySmIdx and >= 0)
+        {
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = player;
+            try
+            {
+                await SendWorldRecord(player, npcId,
+                    InstanceEntities.StateMachineUpdate(npcId, (byte)quarrySmIdx, quarryStates.Set("open_animation", 1)),
+                    $"0x02bc SinQuarry 0x{npcId:x} StateMachine (open_animation=1)");
+            }
+            finally { Program.ViewOf.Value = previousView; }
+        }
+        return false;
+    }
 
     /// <summary>Every act of this assembly (each class deriving <see cref="Quests.Act"/>, one per file in Acts/), in order.</summary>
     internal static IReadOnlyList<Quests.Act> Acts() =>
@@ -43,7 +111,8 @@ public sealed class QuestObjectsModule : IModule
             or "Metadata/NPC/Epilogue/Eagon" or "Metadata/NPC/Epilogue/EagonHideout" or "Metadata/NPC/Epilogue/EagonWild"
             or "Metadata/NPC/Epilogue/EagonMap" or "Metadata/NPC/Epilogue/EagonMemoryClaim"
             or "Metadata/NPC/Epilogue/EagonConversation" or "Metadata/NPC/Epilogue/EagonFragmentedMemory"
-            or "Metadata/NPC/Epilogue/EagonTemplarVault");
+            or "Metadata/NPC/Epilogue/EagonTemplarVault"
+            or "Metadata/NPC/Info/ShaperMemoryFragmentBook");
         var acts = Acts();
         // The tables run for the leagues that list this module (Quests.For): they are registered under its id.
         module.Lifetime.Own(Quests.Register(module.Manifest.Id, acts));
@@ -99,6 +168,9 @@ public sealed class QuestObjectsModule : IModule
                 await SpawnLoreObjects(player);
                 await SpawnTrickChests(player);
                 await TickBeacon(player);
+                await SyncWaypointTutorial(player);
+                if (player.Layout.Id == Act2Areas.VaalRuins)
+                    await AreaEnvironments.Sync(player, "0x00df sync Act 2 Ancient Seal darkness");
             }
             finally { Program.ViewOf.Value = null; }
             await BanditChoices.OnAreaGenerated(player);
@@ -135,6 +207,7 @@ public sealed class QuestObjectsModule : IModule
         {
             if (player.Connection.PlayerSent && ids.Any(QuestItems.MovesItems)) await SyncQuestItems(player, removeItems: true);
             await SyncTutorialWalls(player);
+            if (ids.Contains(InstanceWaypoints.TravelId)) await SyncWaypointTutorial(player, usedWaypoint: true);
         });
         GameEvents.Kill.Add(module.Manifest.Id, kill =>
         {
@@ -162,6 +235,7 @@ public sealed class QuestObjectsModule : IModule
             TutorialObjects.SkipDialogue(player);
             return Task.CompletedTask;
         });
+        GameEvents.NpcTalkScript.Add(module.Manifest.Id, RunAct9SinAnimation);
         // Deathrattle: a warcry opens the quest chests within its radius.
         GameEvents.ChestsOpened.Add(module.Manifest.Id, async (player, at, radius) =>
         {
@@ -181,6 +255,12 @@ public sealed class QuestObjectsModule : IModule
         });
         GameEvents.ObjectUse.Add(module.Manifest.Id, async (player, use, requestedAt) =>
         {
+            if (use.TargetId == WaypointCatalog.ObjectId && InstanceEvents.RunAreaWaypoint(player, player.Layout.Waypoint) is not null)
+            {
+                bool nonTown = WaypointCatalog.Areas.Find(player.Layout.Hash) is not { IsTown: true };
+                await SyncWaypointTutorial(player, usedWaypoint: nonTown);
+                return false;
+            }
             if (player.TutorialChestId == use.TargetId && player.TutorialChest is { } tutorialChest)
             {
                 await OpenTutorialChest(player, use, tutorialChest, requestedAt);
@@ -198,6 +278,7 @@ public sealed class QuestObjectsModule : IModule
             if (questObject is var (objectRule, objectAt, objectInfo))
             {
                 if (!CanUseBeacon(player, objectRule.ObjectType)) return true;
+                bool sealWasDark = objectRule.ObjectType == Act2Objects.AncientSeal && ClientHasQuestFlag(player, "a2q8-UnleashedDarkness");
                 await UseQuestObject(player, use, objectRule, objectAt, objectInfo, requestedAt,
                     objectRule.ObjectType switch
                     {
@@ -210,6 +291,8 @@ public sealed class QuestObjectsModule : IModule
                             InstanceWaypoints.OpenUi(InstanceWaypoints.MapDeviceUi, use.TargetId), "0x007b open the Reverie Device"),
                         _ => null,
                     });
+                if (!sealWasDark && objectRule.ObjectType == Act2Objects.AncientSeal && ClientHasQuestFlag(player, "a2q8-UnleashedDarkness"))
+                    await ActivateAncientSealDarkness(player);
                 return true;
             }
             GlyphQuest.Nest? nest;

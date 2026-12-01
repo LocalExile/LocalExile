@@ -31,9 +31,11 @@ public static partial class Game
     }
 
     static (uint Life, bool StageStarts) TakeOwnerDamageLocked(Player player, SpawnedMonster m, int damage,
-        bool? rampageSource = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false)
+        bool? rampageSource = null, IReadOnlyDictionary<uint, int>? playerStats = null, bool poisonDeath = false,
+        bool deferLifeLoss = false)
     {
-        var result = TakeDamageLocked(m, damage, player.Area);
+        var result = deferLifeLoss ? TakeDamageLocked(m, damage)
+            : TakeAreaDamageLocked(player.Area, m, damage, ProjectileWorldTime(player));
         if (result.Life > 0 && result.Life < m.Life && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
             HarvestVaalSoulsAtLifeThresholdLocked(player, m, m.Life, result.Life);
         if (m.Life > 0 && result.Life == 0)
@@ -128,6 +130,17 @@ public static partial class Game
         if (heal > 0 && player.PlayerLife > 0 && !LifeRecovery.NonLeechBlocked(Get))
             player.PlayerLife = (uint)Math.Min(player.PlayerMaxLife,
                 (long)player.PlayerLife + (long)player.PlayerMaxLife * heal / 100);
+        if (Get(Stat.GroundSmokeOnRampageThresholdMs) is int smokeMs and > 0)
+        {
+            const int radius = 16;
+            var at = player.Walk.Position(now);
+            var kind = FlaskGrounds.Kind.SmokeCloud;
+            player.FlaskGrounds.Add(new(kind, at.X, at.Y, radius, now + smokeMs / 1000d,
+                QueueGroundArtLocked(player, kind, at, radius)));
+            PresentNearby(player);
+        }
+        if (Get(Stat.GainUnholyMightOnRampageThresholdMs) is int mightMs and > 0)
+            GrantTimedUnholyMightLocked(player, now, mightMs / 1000d);
         if (Get(Stat.GainPhysicalDamageImmunityOnRampageThresholdMs) is int immuneMs and > 0)
             player.PhysicalImmunityUntil = Math.Max(player.PhysicalImmunityUntil, now + immuneMs / 1000.0);
         if (Get(Stat.PhasingOnRampageThresholdMs) is int phasingMs and > 0) GainPhasing(player, phasingMs / 1000.0);

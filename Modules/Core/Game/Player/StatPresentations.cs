@@ -184,16 +184,20 @@ public static partial class Game
         IncomingDamagingAilments.State nextIncoming;
         IncomingDamagingAilments.State presented;
         int incomingEpoch;
-        nextIncoming = player.IncomingAilments.Snapshot(AreaTime(player));
+        var actual = player.IncomingAilments.Snapshot(AreaTime(player));
+        nextIncoming = actual;
         presented = player.PresentedIncomingAilments ??
             new(false, double.NegativeInfinity, 0, double.NegativeInfinity, 0, 0);
         incomingEpoch = player.IncomingHitEpoch;
+        if (actual.Bleeding && presented.Bleeding && actual.BleedRevision == presented.BleedRevision
+            && Math.Abs(actual.BleedUntil - presented.BleedUntil) < .25)
+            nextIncoming = nextIncoming with { BleedUntil = presented.BleedUntil };
         if (nextIncoming == presented) return;
         {
             IncomingAilmentBuffs(player, presented, nextIncoming, AreaTime(player));
             await Task.CompletedTask;
             if (!player.Closed && !player.LeavingArea && player.IncomingHitEpoch == incomingEpoch
-                && player.IncomingAilments.Snapshot(AreaTime(player)) == nextIncoming)
+                && player.IncomingAilments.Snapshot(AreaTime(player)) == actual)
             {
                 player.PresentedIncomingAilments = nextIncoming;
             }

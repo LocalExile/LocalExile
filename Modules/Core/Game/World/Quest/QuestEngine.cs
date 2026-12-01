@@ -303,7 +303,7 @@ public static partial class Game
                             where.X + (i + 1) * 6, where.Y, log: true, alone: false);
             }
         }
-        if (MapBossFights.Current.Unlock(CharacterName(player), variety.Id) is { } stone)
+        if (MapBossFights.Current.Unlock(PersonalStashOf(player), variety.Id, CharacterName(player)) is { } stone)
         {
             if (stone.Flag.Length > 0) await SetQuestFlags(player, [stone.Flag]);
             var stoneType = ItemsFor(player).Find(stone.ItemId);
@@ -1032,8 +1032,8 @@ public static partial class Game
             try
             {
                 await AreaDelay(player, 5.8);
-                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance)) return;
-                await SendWorldRemoval(player, portalId, $"0x02bd Piety retreat portal 0x{portalId:x} closed");
+                if (LiveAreaPlayer(player, instance) is not { } live) return;
+                await SendWorldRemoval(live, portalId, $"0x02bd Piety retreat portal 0x{portalId:x} closed");
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         });

@@ -293,7 +293,7 @@ public static partial class Game
             long Get(uint stat) => (long)Own(stat) + Caster(stat);
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Caster, Own,
                 SkillDurationModifiers.Kinds.Secondary);
-            double increased = Get(Stat.DamagePlusPct) + Get(Stat.PhysicalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
+            double increased = Get(Stat.DamagePlusPct) + Get(Stat.OnWeaponGlobalDamagePlusPct) + Get(Stat.PhysicalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
                 + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct);
             if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
                 increased += DamageStats.SpellIncrease(s => ActorScale.Saturate(Get(s)));

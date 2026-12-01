@@ -20,6 +20,11 @@ public static partial class Game
     const ushort TemporalChainsPlayerBuffRow = 69;
     const ushort VulnerabilityPlayerBuffRow = 79;
     const ushort SilencePlayerBuffRow = 275;
+    static readonly IReadOnlyDictionary<uint, int> SilencePlayerDebuffStats = new Dictionary<uint, int>
+    {
+        [Stat.SilenceCannotUseSpellsOrWarcries] = 1,
+        [Stat.YouAreCursedWithSilence] = 1,
+    };
 
     /// <summary>One debuff on the player: its 0x1c1 instance, row, the object it came from, its stats, when it ends
     /// (connection clock seconds; infinity while held) and its holder (null for a timed one).</summary>
@@ -101,12 +106,30 @@ public static partial class Game
             || get(Stat.UnaffectedByVulnerabilityWhileAffectedByDetermination) != 0
                 && AffectingAuras(player).Any(a => AuraCatalog.Family(a.EffectId) == "Determination")))
             return true;
+        if (PlayerCurseRows.TryGetValue(row, out var curse) && curse.Key switch
+        {
+            "ElementalWeakness" => get(Stat.VirtualUnaffectedByElementalWeakness) != 0,
+            "Flammability" => get(Stat.VirtualUnaffectedByFlammability) != 0,
+            "Frostbite" => get(Stat.VirtualUnaffectedByFrostbite) != 0,
+            "Conductivity" => get(Stat.VirtualUnaffectedByConductivity) != 0,
+            "Enfeeble" => get(Stat.VirtualUnaffectedByEnfeeble) != 0,
+            _ => false,
+        })
+            return true;
         return false;
     }
 
     static bool PlayerRejectsCurse(Player player, double now, IReadOnlyDictionary<uint, int> stats) =>
         PlayerCurseImmunityAt(player, now, stats.GetValueOrDefault) || player.FlaskGrounds.CurseImmune
         || WitchbaneImmunityActive(player, now);
+
+    static void TormentSilenceOnHitLocked(Player player, SpawnedMonster target)
+    {
+        if (!target.Hostile || target.Dead || target.Life == 0 || target.ObjectId == 0) return;
+        int chance = target.Effects[Stat.CurseWhenHitPctSilence];
+        if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) return;
+        _ = AddPlayerDebuff(player, SilencePlayerBuffRow, target.ObjectId, SilencePlayerDebuffStats, 3);
+    }
 
     static IReadOnlyDictionary<uint, int> ScalePlayerCurseStats(IReadOnlyDictionary<uint, int> raw,
         int selfEffect, int selfFinalEffect, int casterIncreased = 0, double casterMore = 1)
@@ -185,7 +208,7 @@ public static partial class Game
     }
 
     static async Task ApplyPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
-        double seconds, object? holder, bool endsOnDeath = false, int casterIncreased = 0, double casterMore = 1)
+        double seconds, object? holder, bool endsOnDeath = false, int casterIncreased = 0, double casterMore = 1, bool canReflect = true)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player) || seconds <= 0) return;
         double now = AreaTime(player);
@@ -196,9 +219,9 @@ public static partial class Game
         bool isCurse = curse || row == SilencePlayerBuffRow;
         bool exposure = Array.IndexOf(ExposureBuffRows, row) >= 0;
         var defence = isCurse || exposure ? PlayerStatValues(player) : null;
-        if (holder is null && caster != 0 && caster != player.Id && curse && !definition.Value.Mark && defence is not null
-            && defence.GetValueOrDefault(Stat.ReflectHexesChancePct) is > 0 and var reflectChance
-            && RandomRolls.Chance(reflectChance, 100, AreaRng(player)))
+        if (canReflect && holder is null && caster != 0 && caster != player.Id && curse && !definition.Value.Mark && defence is not null
+            && (defence.GetValueOrDefault(Stat.ReflectCurses) != 0
+                || RandomRolls.Chance(defence.GetValueOrDefault(Stat.ReflectHexesChancePct), 100, AreaRng(player))))
         {
             var reflected = new Dictionary<uint, int>(stats);
             reflected.TryAdd(Stat.BaseSkillEffectDuration, Math.Max(1000, (int)Math.Round(seconds * 1000)));
@@ -208,12 +231,14 @@ public static partial class Game
                 if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Layout, layout)) return;
                 if (area.Monsters.TryGetValue(caster, out var casterMonster)
                     && casterMonster is { Dead: false, Life: > 0, Hostile: true })
-                    ApplyCurseDataLocked(player, casterMonster, 0, definition.Key, reflected, AreaTime(player), false, CharacterPlayerStats(player));
+                    ApplyCurseDataLocked(player, casterMonster, 0, definition.Key, reflected, AreaTime(player), false,
+                        CharacterPlayerStats(player), canReflect: false);
             }
             if (player.Frames.Running) InArea(player, Reflect);
             else Reflect(player.Area);
         }
         if (defence is not null && (exposure && defence.GetValueOrDefault(Stat.ImmuneToExposure) != 0
+            || row == SilencePlayerBuffRow && defence.GetValueOrDefault(Stat.CannotBeCursedWithSilence) != 0
             || isCurse && (PlayerRejectsCurse(player, now, defence)
                 || row == SilencePlayerBuffRow && PlayerUnaffectedByCurse(player, defence.GetValueOrDefault, row))))
             return;
@@ -305,12 +330,27 @@ public static partial class Game
     sealed record ChannelCurseRemoval(int Generation, double At);
     static readonly Store<Player, ChannelCurseRemoval> ChannelCurseRemovals = new();
 
-    static void ArmChannelCurseRemoval(Player player, int generation, double now)
+    static readonly Store<Player, ChannelCurseRemoval> ChannelArcaneSurges = new();
+
+    static void ArmPaidChannelThresholds(Player player, int generation, double now)
     {
         ChannelCurseRemovals.Remove(player);
-        if (CombatLifetime is { IsActive: true }
-            && PlayerStatValues(player).GetValueOrDefault(Stat.RemoveXCursesAfterChannellingFor2Seconds) > 0)
+        ChannelArcaneSurges.Remove(player);
+        if (CombatLifetime is not { IsActive: true }) return;
+        var stats = PlayerStatValues(player);
+        if (stats.GetValueOrDefault(Stat.RemoveXCursesAfterChannellingFor2Seconds) > 0)
             ChannelCurseRemovals.Add(player, new(generation, now + 2));
+        if (stats.GetValueOrDefault(Stat.GainArcaneSurgeFor4SecondsAfterChannellingFor1Second) != 0)
+            ChannelArcaneSurges.Add(player, new(generation, now + 1));
+    }
+
+    static void AdvanceArcaneSurgeOnChannel(Player player, double now)
+    {
+        if (!ChannelArcaneSurges.TryGetValue(player, out var pending) || now < pending.At) return;
+        ChannelArcaneSurges.Remove(player);
+        if (player.PaidChannel is { } payment && payment.Generation == pending.Generation && PaidChannelCurrent(player, payment)
+            && PlayerStatValues(player).GetValueOrDefault(Stat.GainArcaneSurgeFor4SecondsAfterChannellingFor1Second) != 0)
+            GainArcaneSurgeLocked(player, now);
     }
 
     static int DueChannelCurseRemoval(Player player, double now)
@@ -335,6 +375,7 @@ public static partial class Game
     internal static async Task PlayerDebuffsTick(Player player)
     {
         double now = AreaTime(player);
+        AdvanceArcaneSurgeOnChannel(player, now);
         int removeCurses = DueChannelCurseRemoval(player, now);
         bool selfCurseAura = HasSelfCurseAura(player);
         if (!DebuffsOf.TryGetValue(player, out var set))
@@ -572,7 +613,7 @@ public static partial class Game
             immune ??= PlayerImmunities(player);
             if (immune.Contains(type)) continue;
             int extraRes = type == DamageType.Chaos ? PlayerStat(player, Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0;
-            double resisted = type == DamageType.Physical ? 0 : Math.Min(MaxResistance(player, type), Resistance(player, type) + extraRes);
+            double resisted = type == DamageType.Physical ? 0 : Math.Min(MaxResistance(player, type), DamageTakenResistance(player, type) + extraRes);
             double rate = perMinute / 60 * (1 - resisted / 100.0);
             if (type == DamageType.Chaos && player.InCausticCloud)
                 rate *= Math.Max(0, 1 + PlayerStat(player, Stat.ChaosDamageTakenOverTimePlusPctWhileInCausticCloud) / 100.0);
@@ -588,24 +629,29 @@ public static partial class Game
     /// <summary>GameEvents.PlayerStatSources: the debuffs on the player add their stats.</summary>
     public static Dictionary<uint, int> PlayerDebuffStats(Player player, Dictionary<uint, int> sources)
     {
-        if (!DebuffsOf.TryGetValue(player, out var set) || set.Active.Count == 0 || !ReferenceEquals(set.Area, player.Layout)) return sources;
-        double now = AreaTime(player);
-        bool protectElementalResistance = sources.GetValueOrDefault(Stat.ElementalResistanceCannotBeLoweredByCurses) != 0;
-        foreach (var debuff in set.Active.Where(d => d.Until > now))
+        if (DebuffsOf.TryGetValue(player, out var set) && set.Active.Count > 0 && ReferenceEquals(set.Area, player.Layout))
         {
-            bool isCurse = IsPlayerCurseRow(debuff.Row);
-            if (isCurse && (!set.ActiveCurses.TryGetValue(debuff.Row, out var active) || !ReferenceEquals(debuff, active)))
-                continue;
-            bool unaffected = isCurse && PlayerUnaffectedByCurse(player, sources.GetValueOrDefault, debuff.Row);
-            foreach (var (name, value) in debuff.Stats)
+            double now = AreaTime(player);
+            bool protectElementalResistance = sources.GetValueOrDefault(Stat.ElementalResistanceCannotBeLoweredByCurses) != 0;
+            foreach (var debuff in set.Active.Where(d => d.Until > now))
             {
-                if (unaffected && !IsCurseFlagStat(name)) continue;
-                if (isCurse && protectElementalResistance && value < 0 && name is Stat.BaseResistAllElementsPct
-                    or Stat.BaseFireDamageResistancePct or Stat.BaseColdDamageResistancePct or Stat.BaseLightningDamageResistancePct)
+                bool isCurse = IsPlayerCurseRow(debuff.Row);
+                if (isCurse && (!set.ActiveCurses.TryGetValue(debuff.Row, out var active) || !ReferenceEquals(debuff, active)))
                     continue;
-                sources[name] = sources.GetValueOrDefault(name) + value;
+                bool unaffected = isCurse && PlayerUnaffectedByCurse(player, sources.GetValueOrDefault, debuff.Row);
+                foreach (var (name, value) in debuff.Stats)
+                {
+                    if (unaffected && !IsCurseFlagStat(name)) continue;
+                    if (isCurse && protectElementalResistance && value < 0 && name is Stat.BaseResistAllElementsPct
+                        or Stat.BaseFireDamageResistancePct or Stat.BaseColdDamageResistancePct or Stat.BaseLightningDamageResistancePct)
+                        continue;
+                    sources[name] = sources.GetValueOrDefault(name) + value;
+                }
             }
         }
+        if (sources.GetValueOrDefault(Stat.SelfDebilitated) > 0)
+            foreach (var (key, value) in DebilitateStats)
+                sources[key] = Math.Min(value, sources.GetValueOrDefault(key));
         return sources;
     }
 }

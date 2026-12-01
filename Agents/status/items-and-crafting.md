@@ -64,6 +64,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - On-kill explosions and Eater of Worlds attribute damage reduction.
   Docs: [13](../docs/protocol/13-items.md), "Kill explosions and attribute damage reduction".
 - Conditional item operators and qualified source lifetimes (#504). Docs: [13](../docs/protocol/13-items.md).
+  Doon Cuebiyari grants armour in the off hand. Wings of Entropy uses the axe's fire damage for main-hand attacks and chaos damage for off-hand attacks.
 - Influenced item mods (Shaper, Elder, conquerors) apply, curses on hit and ground immunities included.
   Item-local Assassin's Mark levels enter the wearer's accepted-hit trigger path.
   Not checked live: ground immunities, bleeding removal on warcry, Assassin's Mark after this change.

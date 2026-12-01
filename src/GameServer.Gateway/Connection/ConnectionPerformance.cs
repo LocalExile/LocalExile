@@ -336,6 +336,22 @@ public sealed class ConnectionPerformance
         }
     }
 
+    /// <summary>Read-only check whether a state sync's throttle window has elapsed; pair with <see cref="SyncPublished"/>
+    /// once bytes are actually emitted so empty polls do not burn the next real change's window.</summary>
+    public bool SyncReady(string name, double milliseconds)
+    {
+        long now = Stopwatch.GetTimestamp();
+        lock (syncs)
+            return !syncs.TryGetValue(name, out long last) || Stopwatch.GetElapsedTime(last, now).TotalMilliseconds >= milliseconds;
+    }
+
+    /// <summary>Records that a state sync actually emitted bytes, starting its next throttle window.</summary>
+    public void SyncPublished(string name)
+    {
+        long now = Stopwatch.GetTimestamp();
+        lock (syncs) syncs[name] = now;
+    }
+
     readonly Dictionary<ushort, (long Count, long Ticks, long Bytes)> sends = [];
     readonly Dictionary<string, (long Count, long Ticks)> emptySends = [];
 

@@ -138,10 +138,13 @@ public static class GameEventOwners
     }
 
     /// <inheritdoc cref="Guard(string, string, Action)"/>
-    public static async Task<bool> Guard(string owner, string name, Func<Task> run)
+    public static Task<bool> Guard(string owner, string name, Func<Task> run) =>
+        Guard(owner, name, run, static callback => callback());
+
+    internal static async Task<bool> Guard<T>(string owner, string name, T state, Func<T, Task> run)
     {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { await run(); return true; }
+        try { await run(state); return true; }
         catch (Exception ex) { Failed(owner, name, ex); return false; }
         finally
         {
@@ -465,7 +468,9 @@ public static class GameEvents
 
     public static async Task RunAreaTick(List<(string Owner, Func<Player, double, Task> Run)> work, Player player, double seconds)
     {
-        foreach (var (owner, run) in work) await GameEventOwners.Guard(owner, nameof(AreaTick), () => run(player, seconds));
+        foreach (var (owner, run) in work)
+            await GameEventOwners.Guard(owner, nameof(AreaTick), (run, player, seconds),
+                static tick => tick.run(tick.player, tick.seconds));
     }
 
     /// <summary>One player's area work, refreshed only when its subscriptions change.</summary>
@@ -699,6 +704,13 @@ public static class GameEvents
 
     public static bool AllowsLoot(Player player) => LootAllowed.For(player).All(run => run(player));
 
+    /// <summary>True from any subscriber: the cell belongs to a league encounter's own space (a sub-area built inside the
+    /// area), where other league content (altars, encounters a kill rolls) is not placed.</summary>
+    public static readonly GameEvent<Func<Player, (int X, int Y), bool>> LeagueContentBlockedAt = new();
+
+    public static bool BlocksLeagueContentAt(Player player, (int X, int Y) at) =>
+        LeagueContentBlockedAt.For(player).Any(run => run(player, at));
+
     public static async Task<bool> AnyRewardClosing(Player player)
     {
         foreach (var run in RewardClosing.For(player)) if (await run(player)) return true;
@@ -781,6 +793,7 @@ public static class GameEvents
     /// of a row, so this is where a row's kind is chosen. The first answer wins; null for no opinion. The size the
     /// server places items by stays the row's own.</summary>
     public static readonly GameEvent<Func<Player, InstanceInventories.Slot, InstanceInventories.Slot?>> InventorySlot = new();
+    public static readonly GameEvent<Func<Player, byte, IReadOnlyList<InventoryItem>?>> InventoryItems = new();
     /// <summary>Why the held item may not go into this inventory row (C→S 0x2a, 0x4a), for the log; null for no
     /// objection. The first objection wins.</summary>
     public static readonly GameEvent<Func<Player, byte, Item, string?>> InventoryRefusal = new();
@@ -1048,6 +1061,17 @@ public static class GameEvents
             if (answer is { } changed) return changed;
         }
         return slot;
+    }
+
+    public static IReadOnlyList<InventoryItem>? ResolveInventoryItems(Player player, byte row)
+    {
+        foreach (var (owner, run) in InventoryItems.Subscribers(player))
+        {
+            IReadOnlyList<InventoryItem>? answer = null;
+            GameEventOwners.Guard(owner, nameof(InventoryItems), () => answer = run(player, row));
+            if (answer is not null) return answer;
+        }
+        return null;
     }
 
     public static string? FirstInventoryRefusal(Player player, byte row, Item item) =>

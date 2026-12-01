@@ -409,8 +409,17 @@ static class KitavaActFive
             var point = p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == "Metadata/Terrain/Act5/Area8/Objects/LandingZone");
             if (point is null) return;
             var to = p.Layout.Near((point.X, point.Y));
-            Interlocked.Increment(ref p.ActionCount); p.Walk.Teleport(to.X, to.Y, now);
-            await SendWorldRecord(p, p.Id, InstanceProtocol.Teleport(p.Id, to.X, to.Y), $"[Kitava A5] rescued {CharacterName(p)} to Sin and Lilly at {to}");
+            Interlocked.Increment(ref p.ActionCount);
+            var targetArea = p.Area;
+            _ = AreaFrames.Start(async () =>
+            {
+                try
+                {
+                    await FadeTeleportPlayer(p, to, "Kitava A5 Sin rescue",
+                        still: () => CurrentGameWork && ReferenceEquals(p.Area, targetArea));
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+            });
         }
         async Task Cast(Player c, int effect, double now)
         {

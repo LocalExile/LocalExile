@@ -497,9 +497,17 @@ public static partial class Game
     public static long LinkBuffEffectPercentForCompanion(Player player, ActiveCompanion companion,
         IReadOnlyDictionary<uint, int> casterStats)
     {
+        double now = AreaTime(player);
+        return LinkBuffEffectPercentForCompanion(player, companion, casterStats, ActiveCompanionLink(player, companion.EntityId, now), now);
+    }
+
+    static long LinkBuffEffectPercentForCompanion(Player player, ActiveCompanion companion,
+        IReadOnlyDictionary<uint, int> casterStats, LinkSkills.Link? link, double now)
+    {
         long effect = 100L
             + casterStats.GetValueOrDefault(Stat.LinkSkillBuffEffectPlusPct)
             + companion.Monster.Effects[Stat.LinkBuffEffectOnSelfPlusPct];
+        if (link is not null) effect += LinkTimingEffectIncrease(player, link, casterStats, now);
         if (companion.IsPermanent
             && casterStats.GetValueOrDefault(Stat.LightRadiusAdditiveModifiersApplyToBuffEffectOfLinkSkillsIfLinkTargetIsYourPermanentMercenary) != 0)
             effect += AdditiveLightRadiusPct(player, casterStats);
@@ -529,7 +537,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> casterStats, double now)
     {
         if (ActiveCompanionLink(player, companion.EntityId, now) is not { } link) return default;
-        long effect = LinkBuffEffectPercentForCompanion(player, companion, casterStats);
+        long effect = LinkBuffEffectPercentForCompanion(player, companion, casterStats, link, now);
         if (link.EffectId == "DestructiveLink")
             return new(MainHandCrit: player.Pools.AttackCriticalStrikeChance,
                 CritMultiplier: ScaledLinkStat(link, Stat.CriticalLinkGrantsBaseCriticalStrikeMultiplierPlus, effect),
@@ -549,7 +557,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> casterStats, double now)
     {
         if (ActiveCompanionLink(player, companion.EntityId, now) is not { } link) return new();
-        long effect = LinkBuffEffectPercentForCompanion(player, companion, casterStats);
+        long effect = LinkBuffEffectPercentForCompanion(player, companion, casterStats, link, now);
         if (link.EffectId == "SoulLink")
             return new(
                 DamageTakenFactor: SoulLinkDamageTaken(link, effect),

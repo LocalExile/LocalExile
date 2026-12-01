@@ -421,6 +421,18 @@ public static partial class Game
             foreach (var updated in restamped) player.Auras[updated.SkillId] = updated;
             player.AuraStatsDirty = true;
         }
+        if (inputs.Sources.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0)
+        {
+            var extraHeralds = player.Auras.Values.Where(a => a.IsHerald).OrderBy(a => a.SkillId).Skip(1).ToArray();
+            foreach (var extra in extraHeralds)
+            {
+                player.Auras.Remove(extra.SkillId);
+                EndReservationRuntimeLocked(player, extra);
+                if (!player.Auras.Values.Any(a => a.EffectId == extra.EffectId))
+                    CharacterSaves.SetAuraActive(CharacterName(player), extra.EffectId, false);
+            }
+            if (extraHeralds.Length > 0) player.AuraStatsDirty = true;
+        }
         EnsureOwnAuraPools(player);
         // Revalidate the source skill as well as the restriction before queued activation/entry adds.
         // Dirty runtime or presented instances are owned by this lifecycle; pure unpresented pool inputs are not adds.
@@ -493,6 +505,7 @@ public static partial class Game
         PresentAvianPhaseLocked(player);
         PresentCrabLocked(player);
         PresentSelfVulnerabilityLocked(player);
+        PresentFragileRegrowth(player);
         PresentMadnessLocked(player);
         PresentCooldownTriggersLocked(player);
         // Reconciliation changes Cat phase and earned charges after the caller's validation/pricing scope was built.

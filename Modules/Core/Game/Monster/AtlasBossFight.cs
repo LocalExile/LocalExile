@@ -49,7 +49,7 @@ abstract class AtlasBossFight
     /// 1050 cells from it, so a "blink to the middle" landed him at the door. The Brine King reads the same marker.</summary>
     protected static (int X, int Y) ArenaCentre(Player player, SpawnedMonster boss)
     {
-        var placed = new QuestObjectTypes.AreaPlacements(player.Layout.Id, player.Seed, []);
+        var placed = CampaignBossHelpers.AreaPlacements(player);
         if (placed.Of("Metadata/MiscellaneousObjects/ArenaMiddle").FirstOrDefault() is { } middle) return (middle.X, middle.Y);
         double now = AreaTime(player);
         return boss.Walk.Position(now);

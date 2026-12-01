@@ -621,6 +621,8 @@ public static class EldritchAltars
         (int X, int Y) at, IReadOnlyList<Player>? peers = null, bool guaranteed = false, Random? rng = null)
     {
         rng ??= Random.Shared;
+        // Not inside another league encounter's own space (a Hive Fortress's interior).
+        if (GameEvents.BlocksLeagueContentAt(player, at)) return null;
         var areaStats = player.Instance.AreaStats(() => global::Game.AreaLeagueStats(player));
 
         lock (ctx.Gate)
@@ -669,16 +671,17 @@ public static class EldritchAltars
             InstanceEntities.ObjectTypeHash(altar.MetadataPath),
             altar.ToWireObject().Blob());
 
-        foreach (var peer in peers ?? InstanceClients(player))
-        {
-            if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
-            try
+        await global::Game.SendToAreaMembers(
+            (peers ?? InstanceClients(player)).Where(p => p.Connection.PlayerSent),
+            async peer =>
             {
-                await global::Game.SendWorldCreate(peer, altar.EntityId, createPacket,
-                    $"0x02bb spawn {ctx.Boss} Eldritch Altar 0x{altar.EntityId:x} at ({altar.X}, {altar.Y})");
-            }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
-        }
+                try
+                {
+                    await global::Game.SendWorldCreate(peer, altar.EntityId, createPacket,
+                        $"0x02bb spawn {ctx.Boss} Eldritch Altar 0x{altar.EntityId:x} at ({altar.X}, {altar.Y})");
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            });
         return altar;
     }
 
@@ -788,15 +791,22 @@ public static class EldritchAltars
             ApplyCombatStatsToMonsters(player, ctx, bossCombatSnapshot, isBoss: true);
 
         byte[] activatePacket = PrimordialAltarObject.ActivatedUpdate(altar.EntityId, doodads: true);
-        var peers = InstanceClients(player);
-        foreach (var peer in peers)
+        var livePeers = InstanceClients(player).Where(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent).ToList();
+        await global::Game.SendToAreaMembers(livePeers, async peer =>
         {
-            if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
             try
             {
                 await global::Game.SendWorldRecord(peer, altar.EntityId, activatePacket,
                     $"0x02bc Eldritch Altar 0x{altar.EntityId:x} activated (choice {req.Choice})");
-                await Send(peer, hudPacket,
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        });
+        foreach (var peer in livePeers)
+        {
+            if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
+            try
+            {
+                await Send(peer, hudPacket.ToArray(),
                     $"0x02c9 AtlasPrimordialBossInfluenceRules sub-id 0 (altar #{ctx.AltarsActivated})");
                 if (playerStatsChanged)
                 {

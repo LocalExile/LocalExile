@@ -580,11 +580,15 @@ public sealed class InstanceGround
     }
 
     /// <summary>Removes the item: only one caller gets it, so a pickup can never duplicate it.</summary>
-    public WorldItemObject? Take(uint id, WorldItemObject? expected = null)
+    public WorldItemObject? Take(uint id, WorldItemObject? expected = null) => Take(id, expected, null);
+
+    /// <summary>Removes the matching item if the admission check succeeds under the ground lock.</summary>
+    public WorldItemObject? Take(uint id, WorldItemObject? expected, Func<bool>? admit)
     {
         lock (_items)
         {
             if (expected is not null && !ReferenceEquals(_items.GetValueOrDefault(id), expected)) return null;
+            if (admit is not null && (!_items.ContainsKey(id) || !admit())) return null;
             if (!_items.Remove(id, out var item)) return null;
             _cells.Remove(new(id));
             _by.Remove(id);

@@ -43,6 +43,36 @@ public static partial class Game
             && BossMods.Has(m.Variety, BossMods.PinnacleAtlasBoss) && Dist(m.Walk.Position(now), here) <= PresenceRadius);
     }
 
+    [ThreadStatic] static List<EntityId>? nearbyRareCandidates;
+
+    static bool RareOrUniqueForStatSnapshot(Player player, double now)
+    {
+        // Only the area frame owns its grid. Readers elsewhere use its last published condition.
+        if (player.Area.Driven && !player.Area.Owned)
+            return player.StatSourcesCache?.Key.Flags is ReadFlags known
+                && known.TryGetValueUnrecorded(NearbyRareOrUniqueFlag, out bool nearby) && nearby;
+        return RareOrUniqueEnemyNearbyLocked(player, now);
+    }
+
+    /// <summary>Whether a living hostile Rare or Unique monster is within the 80-cell radius.</summary>
+    public static bool RareOrUniqueEnemyNearbyLocked(Player player, double now)
+    {
+        var area = player.Area;
+        if (area.Monsters.Count == 0) return false;
+        var here = player.Walk.Position(now);
+        var candidates = nearbyRareCandidates ??= [];
+        candidates.Clear();
+        area.Grid.Near(here, PresenceRadius + GameArea.WalkSlack, candidates);
+        foreach (var id in candidates)
+        {
+            if (area.Monsters.TryGetValue(id.Value, out var m) && m.Hostile && !m.Dead && m.Life > 0
+                && m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique
+                && Dist(m.Walk.Position(now), here) <= PresenceRadius)
+                return true;
+        }
+        return false;
+    }
+
     // The Presence-gated Loyalty triggers (maximum Rage, Travel Skill, Energy Shield Recharge, Low Life). Under the
     // Monsters lock; false without a Unique in the player's presence.
     static bool LoyaltyInPresenceTriggerLocked(Player player, uint trigger, double now)

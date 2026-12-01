@@ -495,6 +495,8 @@ static class PortalsFeature
         uint inventoryId = PlayerInventories.InventoryId(row);
         await Send(player, InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [item.Id], taken.Left is { } left ? [left] : []),
             $"0x00bf inventory {inventoryId}: {type.Name} used" + (taken.Left is { } now ? $", {now.Item.StackSize} left" : ", stack empty"));
+        await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id),
+            $"0x0263 {type.Name} used");
         var (px, py) = player.Walk.Position(AreaTime(player));
         await OpenTownPortal(player, px, py, type.Name);
     }
@@ -524,11 +526,11 @@ static class PortalsFeature
         Program.ViewOf.Value = player;
         try
         {
-            // One portal per player: the old one closes (0x8f with area 0) and goes.
+            // One portal per player: the old one closes (0x8f with area 0) and goes after its close VFX plays.
             if (player.ReturnPortal is { } old)
             {
                 await Send(player, InstanceMapDevice.Portals(0, [new(old.Id, 0)]), null);
-                await global::Game.SendWorldRemoval(player, old.Id, $"0x{InstanceProtocol.RemoveObjectId:x4} remove the old portal 0x{old.Id:x}");
+                global::Game.RemoveAfterDelay(player, old.Id, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove the old portal 0x{old.Id:x}");
                 player.ReturnPortal = null;
                 player.ReturnPortalTo = 0;
             }
@@ -619,7 +621,7 @@ static class PortalsFeature
         try
         {
             await Send(viewer, InstanceMapDevice.Portals(0, [new(stale, 0)]), null);
-            await global::Game.SendWorldRemoval(viewer, stale, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old peer portal 0x{stale:x}");
+            global::Game.RemoveAfterDelay(viewer, stale, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old peer portal 0x{stale:x}");
         }
         finally { Program.ViewOf.Value = previousView; }
     }
@@ -652,7 +654,7 @@ static class PortalsFeature
             if (oldId is uint stale)
             {
                 await Send(viewer, InstanceMapDevice.Portals(0, [new(stale, 0)]), null);
-                await global::Game.SendWorldRemoval(viewer, stale, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old peer portal 0x{stale:x}");
+                global::Game.RemoveAfterDelay(viewer, stale, 0.5, $"0x{InstanceProtocol.RemoveObjectId:x4} remove old peer portal 0x{stale:x}");
             }
             if (!replace)
                 await global::Game.ListStandingPortal(viewer, id, portal.LeadsTo, $"{owner}'s town portal", owner, variation);

@@ -47,7 +47,7 @@ static partial class QuestobjectsRules
     internal static async Task UsePlazaReturnPortal(Player player)
     {
         ushort town = player.Character.LastTown != 0 ? player.Character.LastTown : AreaTransitionCatalog.HashOf(Act3Areas.SarnEncampment) ?? 0;
-        if (town != 0) await ChangeArea(player, new PendingTransfer(town, 0, false), "the plaza's portal back to town");
+        if (town != 0) await ChangeArea(player, new PendingTransfer(town, 0, false) { TransitionType = InstanceTransfer.TransitionTownPortal }, "the plaza's portal back to town");
     }
 
     // The Sarn Encampment's Ascendancy plaque (Act3Objects.LabyrinthPlaque), once the player is at it: with the six Normal
@@ -1232,11 +1232,13 @@ static partial class QuestobjectsRules
     // on the trap for as long as it plays.
     static async Task PressureClick(Player player, AreaPopulation.RoomObject trap)
     {
+        var instance = player.Instance;
         uint id = player.TakeObjectId();
         await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
             new EffectObject(trap.X, trap.Y, LabyrinthTrials.PressureSpikeClick).Blob()), null, wake: true, awaitBirth: false);
         await AreaDelay(player, LabyrinthTrials.PressureSpikeDelaySeconds);
-        if (!player.Closed) await global::Game.SendWorldRemoval(player, id, null);
+        if (instance is not null && global::Game.LiveAreaPlayer(player, instance) is { } live)
+            await global::Game.SendWorldRemoval(live, id, null);
     }
 
     // Risen spikes are impassable (wiki: "Spike traps are impassable and block movement while they are out"): the trap's

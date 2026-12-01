@@ -271,6 +271,8 @@ public sealed partial class DeliriumModule
                     Save(player, run);
                 });
             if (id == 0) break;
+            if ((omni || kosis) && AfflictionRuleset.SimulacrumBossEnvironmentRow is { } bossEnvRow)
+                await AreaEnvironments.Set(player, "delirium", bossEnvRow, 2f, "0x00df Simulacrum boss wave environment");
         }
     }
 
@@ -293,6 +295,8 @@ public sealed partial class DeliriumModule
         var leftovers = ClearMonsters(player, run);
         Save(player, run);
         await PublishTiles(player, run, force: true);
+        await AreaEnvironments.Clear(player, "delirium", -2f, "0x00df Simulacrum wave environment cleared",
+            fallbackRows: AfflictionRuleset.SimulacrumActiveEnvironmentRow is { } activeEnv ? [activeEnv] : null);
         foreach (var peer in Clients(player)) await WorldOf(peer).RefreshStats();
         foreach (var item in output) await SendGroundItem(player, item.Id, item.Item, null, justDropped: true);
         foreach (uint id in leftovers)
