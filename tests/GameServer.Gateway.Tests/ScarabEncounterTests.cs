@@ -236,6 +236,9 @@ public sealed class ScarabEncounterTests
             Assert.Equal(sealedMonoliths.Length + 1, Monoliths().Length);
             Assert.False(await MapEssences.Imprison(essenceOwner.Player, naturalRare with { Rarity = GameServer.Core.Protocol.Instance.MonsterRarity.Unique }));
             Assert.False(await MapEssences.Imprison(essenceOwner.Player, naturalRare with { Pack = MapScarabPacks.Packs[0].Id }));
+            Assert.False(await MapEssences.Imprison(essenceOwner.Player, naturalRare with
+                { AdditionalSource = Program.Stats.Name(MapScarabPacks.AdversariesCountStat), MirroredRare = true }));
+            Assert.Equal(sealedMonoliths.Length + 1, Monoliths().Length);
             essenceOwner.Player.Walk.Teleport(firstMonolith.X + 8, firstMonolith.Y, 0);
             for (byte stage = 2; stage <= 4; stage++)
             {
