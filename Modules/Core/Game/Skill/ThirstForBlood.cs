@@ -127,9 +127,11 @@ public static partial class Game
         MarkPlayerStats(player, PlayerStatStep.Auras);
         PresentStats(player);
         PresentNearby(player);
-        Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {name}: {(started ? "on" : "off")}, reserved life {ReservedLife(player)}/{player.Pools.Life}");
-        await SendWorldRecord(player, player.Id, InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, player.PlayerReservedLife),
-            $"0x01b1 player life {player.PlayerLife}/{player.Pools.Life}, {player.PlayerReservedLife} reserved (Thirst for Blood {(started ? "on" : "off")})");
+        int reservedLife = ReservedLife(player);
+        Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {name}: {(started ? "on" : "off")}, reserved life {reservedLife}/{player.Pools.Life}");
+        await SendOwnAuraChanges(player);
+        await SendWorldRecord(player, player.Id, InstanceProtocol.LifeUpdate(player.Id, player.PlayerLife, (uint)reservedLife),
+            $"0x01b1 player life {player.PlayerLife}/{player.Pools.Life}, {reservedLife} reserved (Thirst for Blood {(started ? "on" : "off")})");
         await SendThirstForBlood(player);
         return true;
     }
