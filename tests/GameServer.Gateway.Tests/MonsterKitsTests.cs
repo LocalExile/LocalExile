@@ -12,6 +12,28 @@ namespace GameServer.Gateway.Tests;
 /// its children by S→C 0x1ce on AreaTime and stops when its action does, and kit choice keeps MinRange and cooldown groups.</summary>
 public sealed class MonsterKitsTests
 {
+    static void CheckUndyingTotem(Player player)
+    {
+        var area = player.Area;
+        var totem = new SpawnedMonster("totem", new PlayerWalk(100, 100, 15, (_, _) => true), 0, 0, 100)
+        {
+            ObjectId = 0x3010,
+            Hostile = true,
+            Variety = Assert.IsType<MonsterCatalog.Variety>(Game.Monsters.Find("Metadata/Monsters/Totems/TotemAlliesCannotDie")),
+        };
+        var ally = new SpawnedMonster("ally", new PlayerWalk(101, 100, 15, (_, _) => true), 0, 0, 100) { Hostile = true };
+        var outside = new SpawnedMonster("outside", new PlayerWalk(151, 100, 15, (_, _) => true), 0, 0, 100) { Hostile = true };
+
+        area.Monsters[totem.ObjectId] = totem;
+        Game.RegisterMonsterAuraCarrier(area, totem);
+        Assert.Equal(1u, Game.TakeDamageLocked(ally, 100, area).Life);
+        Assert.Equal(0u, Game.TakeDamageLocked(outside, 100, area).Life);
+        Assert.Equal(0u, Game.TakeDamageLocked(totem, 100, area).Life);
+
+        totem.Life = 0;
+        Assert.Equal(0u, Game.TakeDamageLocked(ally, 100, area).Life);
+    }
+
     [Fact]
     public async Task Kits_keep_mains_skills_and_combos_fire_their_children()
     {
@@ -90,6 +112,18 @@ public sealed class MonsterKitsTests
         await Run(8, 0x17);
         (monster.Dead, monster.Life, monster.FlinchUntil) = (false, 5000, Game.AreaTime(player) + 10.0);
         await Run(8, 0x18);
+
+        var shield = new MonsterModSet([], [], new MonsterModEffects(new Dictionary<uint, int>
+            { [Stat.MaximumLifePctToAddAsMaximumEnergyShield] = 50 }));
+        uint registered = 0;
+        uint shielded = await Game.SpawnEncounterMonster(player, bear, 60, MonsterRarity.Normal,
+            100, 100, shield, () => true, id => registered = id);
+        Assert.NotEqual(0u, shielded);
+        Assert.Equal(shielded, registered);
+        var pool = Game.MonsterEnergyShieldOf(player.Area.Monsters[shielded]);
+        Assert.True(pool.Max > 0);
+        Assert.Equal(pool.Max, pool.Current);
+
         writer.Client.Shutdown(SocketShutdown.Send);
         await drainTask;
         byte[] wire = captured.ToArray();
@@ -157,6 +191,13 @@ public sealed class MonsterKitsTests
         var travelAttack = new MonsterAttack(0x4005, 2.27, 80, DamagePacket.Empty) { Use = travelUse };
         await MonsterSkills.Play(tp, 0x5010, tm, 1, travelAttack, travelUse);
         Assert.Equal(0, tm.BusyUntil);
+
+        CheckUndyingTotem(player);
+
+        var bird = Variety("Metadata/Monsters/LeagueHarvest/Blue/HarvestBirdBoss");
+        int birdBeam = catalog.EffectRow("HarvestBirdBossBeam");
+        Assert.Equal(-100, Game.GolemData.Skill(catalog, birdBeam, 83).Stats[Stat.SkillRangePlusPct]);
+        Assert.True(BossKits.AttackFor(player, bird, 83, birdBeam, 0x3000).Range > 0);
     }
 
     /// <summary>The skill ids of the triggered S→C 0x1ce actions (flag 0x80) for <paramref name="objectId"/> in a decrypted stream.</summary>

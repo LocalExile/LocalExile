@@ -277,6 +277,22 @@ public sealed class EssenceCorruptionTests
         Game.MonsterAilmentChangesLocked(player, 0);
         Assert.Equal(36, monster.Walk.Speed, 8);
         Assert.Equal(200, Hit().MinTotal, 8);
+        Game.GrantMonsterChargeLocked(player.Area, 42, monster, ChargeType.Frenzy, 1, count: 2);
+        Assert.Equal(1.4 / 1.7, Game.MonsterSwingSeconds(player, monster, 1), 8);
+        monster.Attack = monster.Attack! with { Spell = false, FrenzyAttackSpeedPerCharge = 5 };
+        Assert.Equal(1.2 / 1.6, Game.MonsterSwingSeconds(player, monster, 1), 8);
+        monster.SetTemporaryStats("fixture_speed_aura",
+            new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = 30 });
+        Game.MonsterAilmentChangesLocked(player, 1);
+        Assert.Equal(48, monster.Walk.Speed, 8);
+        player.Area.Stats.Publish();
+        Assert.Contains(player.Area.Delta.Take(), r => r.Bytes.AsSpan().SequenceEqual(
+            InstanceEntities.StatsUpdate(42, [(Stat.MovementVelocityPlusPct, 60)])));
+        Game.ClearMonsterChargesLocked(player.Area, 42, monster);
+        monster.RemoveTemporaryStats("fixture_speed_aura");
+        monster.Attack = monster.Attack! with { Spell = true };
+        Game.MonsterAilmentChangesLocked(player, 2);
+        Assert.Equal(36, monster.Walk.Speed, 8);
         Assert.Equal(1, Game.MonsterSwingSeconds(player, monster, 0), 8);
     }
 

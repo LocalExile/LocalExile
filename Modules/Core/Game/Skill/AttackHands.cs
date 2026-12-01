@@ -178,7 +178,8 @@ public static partial class Game
     static int OffHandWeaponCriticalBase(int weaponBase, IReadOnlyDictionary<uint, int>? local, IReadOnlyDictionary<uint, int> playerStats) =>
         ActorScale.Saturate((long)AddedBaseCriticalStrike.LocalWeaponChance(weaponBase,
                 local?.GetValueOrDefault(Stat.LocalCriticalStrikeChance) ?? 0,
-                local?.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) ?? 0)
+                local?.GetValueOrDefault(Stat.LocalCriticalStrikeChancePlusPct) ?? 0,
+                (local?.GetValueOrDefault(Stat.LocalWeaponCritChanceIs100) ?? 0) != 0)
             + playerStats.GetValueOrDefault(Stat.AdditionalOffHandCriticalStrikeChanceWhileDualWielding));
 
     /// <summary>The off-hand swing's weapon base critical chance for the target-conditional chances (null: the main
@@ -205,9 +206,10 @@ public static partial class Game
         HandAttackCriticalChance(player, hand, playerStats, extraBaseCrit: 0);
 
     internal static int HandAttackCriticalChance(Player player, AttackHand hand, IReadOnlyDictionary<uint, int> playerStats,
-        int extraBaseCrit)
+        int extraBaseCrit, long extraIncreasedCrit = 0)
     {
         if ((hand != AttackHand.Off || OffhandWeaponFor(player) is null)
+            && extraIncreasedCrit == 0
             && (extraBaseCrit == 0 || playerStats.GetValueOrDefault(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) != 0))
             return player.Pools.AttackCriticalStrikeChance;
         int PlayerStat(uint key) => playerStats.GetValueOrDefault(key);
@@ -217,7 +219,7 @@ public static partial class Game
             ? HandWeaponCritical(player, hand, playerStats) : weapon.Critical;
         int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, RawCritical) + extraBaseCrit);
         return DisplayedCriticalChance(player, AttackBaseCriticalStrike.ChanceOfBase(basis,
-            player.Pools.CriticalStrikeChancePct, RawCritical), RawCritical);
+            player.Pools.CriticalStrikeChancePct + extraIncreasedCrit, RawCritical), RawCritical);
     }
 
     /// <summary>Increased attack speed exclusive to the off hand, before inherent dual-wield multipliers.</summary>

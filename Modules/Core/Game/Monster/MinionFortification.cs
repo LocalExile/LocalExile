@@ -5,6 +5,24 @@ public static partial class Game
 {
     const ushort FortificationBuffRow = 1943;
     static readonly RuleTable<GolemState.Golem, FortificationSession> MinionFortification = new();
+    static readonly RuleTable<SpawnedMonster, FortificationSession> EnemyFortification = new();
+
+    static double EnemyFortificationHitFactor(SpawnedMonster monster, double now) =>
+        EnemyFortification.TryGetValue(monster, out var state) ? state.Read(now).HitDamageFactor : 1;
+
+    static void EnemyFortifyOnHitLocked(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        DamagePacket damage, uint targetMaximumLife, MonsterRarity targetRarity, double now)
+    {
+        if (attack.FortifyOnMeleeHitPct <= 0 || attack.Spell || attack.Ranged || attack.Secondary || !monster.Hostile
+            || monster.Dead || monster.Life == 0) return;
+        var state = EnemyFortification.GetOrCreateValue(monster);
+        int Get(uint key) => key == FortificationSession.ChanceOnMeleeHit ? attack.FortifyOnMeleeHitPct : monster.Effects[key];
+        if (!state.Hit(now, RawFortificationDamage(damage, false, 100), targetMaximumLife, targetRarity,
+                Get, player.IncomingHitRandom)) return;
+        var value = state.Read(now);
+        if (value.Current > 0 && value.LatestExpiry is double expires)
+            player.Area.Buffs.Set(id, new(FortificationBuffRow, id, U68: Buff.Seconds(expires - now), Stacks: (ushort)value.Current));
+    }
 
     static void MinionFortifyOnHitLocked(Player player, GolemState.Golem fighter, SpawnedMonster target, DamagePacket rolled,
         IReadOnlyDictionary<uint, int> skill, double now, Random random)

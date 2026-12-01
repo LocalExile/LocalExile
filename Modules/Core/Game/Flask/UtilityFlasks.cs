@@ -221,7 +221,8 @@ public static partial class Game
         var stats = PlayerStatValues(player);
         int Get(uint key) => stats.GetValueOrDefault(key);
         int rawPlayerIir = ActorScale.Saturate((long)Get(Stat.BaseItemFoundRarityPlusPct) + Get(Stat.ItemFoundRarityPlusPct)
-            + (monster?.Rarity == MonsterRarity.Magic ? Get(Stat.MagicMonsterDroppedItemRarityPlusPct) : 0));
+            + (monster?.Rarity == MonsterRarity.Magic ? Get(Stat.MagicMonsterDroppedItemRarityPlusPct) : 0)
+            + (monster?.Rarity == MonsterRarity.Unique ? Get(Stat.UniqueMonsterDroppedItemRarityPlusPct) : 0));
         if (monster is not null)
         {
             double at = ProjectileWorldTime(player);

@@ -102,7 +102,10 @@ public static partial class Game
         }
         if (BleedOnHitLocked(player, id, target, profile.Bleed with { Loot = loot }, critical, now, reflect: false, playerOwned: false)
             is { } bleeding) packets.AddRange(bleeding);
-        if (profile.Poison.Seconds > 0 && profile.PoisonChance > 0 && RandomRolls.Chance(profile.PoisonChance, 100, AreaRng(player))
+        int poisonChance = profile.PoisonChance;
+        if (target.HasCurses && target.Curses.HasActive(now))
+            poisonChance = ActorScale.Saturate((long)poisonChance + minion.Monster.Effects[Stat.ChanceToPoisonPctVsCursedEnemies]);
+        if (profile.Poison.Seconds > 0 && poisonChance > 0 && RandomRolls.Chance(poisonChance, 100, AreaRng(player))
             && target.Effects[Stat.CannotBePoisoned] == 0 && !RandomRolls.Chance(target.Effects[Stat.AvoidPoisonPct], 100, AreaRng(player)))
         {
             var p = profile.Poison;

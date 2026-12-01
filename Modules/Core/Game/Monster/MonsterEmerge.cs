@@ -227,7 +227,8 @@ public sealed class MonsterEmerge
             double eff = m.AggroRange > 0 ? Math.Min(range, m.AggroRange) : range;
             return d2 <= eff * eff;
         }
-        double SecondsOf(SpawnedMonster m) => m.Variety is { } v ? Seconds(v) : DefaultSeconds;
+        double SecondsOf(SpawnedMonster m) => (m.Variety is { } v ? Seconds(v) : DefaultSeconds)
+            / Math.Max(.01, 1 + m.Effects[Stat.EmergeSpeedPlusPct] / 100d);
         // Track packs triggered this tick so at most one proximity-triggered member per pack rises immediately and the
         // rest of its pack staggers smoothly instead of popping simultaneously on the same tick.
         Dictionary<int, (uint Id, SpawnedMonster Monster, (int X, int Y) At, double Dist2, bool Buried)>? packLeads = null;

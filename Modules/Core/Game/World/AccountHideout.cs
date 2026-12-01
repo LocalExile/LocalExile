@@ -310,10 +310,11 @@ public static partial class Game
         return added;
     }
 
-    public static void UpdateAccountHideoutDecoration(Player player, string area, string key, HideoutPlacement position,
+    public static bool UpdateAccountHideoutDecoration(Player player, string area, string key, HideoutPlacement position,
         byte variation, bool mirrored)
     {
-        if (player.Character.Account is null) return;
+        if (player.Character.Account is null) return false;
+        bool updated = false;
         ChangeSharedHideout(player, p =>
         {
             if (p.Decorations is null || !p.Decorations.TryGetValue(area, out var old)) return p;
@@ -323,8 +324,10 @@ public static partial class Game
             var list = new List<SavedHideoutDecoration>(old);
             list[idx] = list[idx] with { X = position.X, Y = position.Y, Rotation = position.Rotation, Variation = variation, Mirrored = mirrored };
             areas[area] = list;
+            updated = true;
             return p with { Decorations = areas };
         });
+        return updated;
     }
 
     public static bool RemoveAccountHideoutDecoration(Player player, string area, string key)

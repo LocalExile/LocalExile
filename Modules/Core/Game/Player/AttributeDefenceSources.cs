@@ -12,13 +12,15 @@ public static class AttributeDefenceSources
     [
         (Stat.ArmourPlusPctPer50Str, Stat.PhysicalDamageReductionRatingPlusPct, 50),
         (Stat.BlockChancePctPer50Strength, Stat.AdditionalBlockPct, 50),
+        (Stat.MaximumEnergyShieldPlusPer5Strength, Stat.BaseMaximumEnergyShield, 5),
         // The Armour Mastery's "+1 Armour per 2 Strength", a flat rating.
         (Stat.XToArmourPer2Strength, Stat.BasePhysicalDamageReductionRating, 2),
     ];
 
     public static bool IsInput(uint name) =>
         name is EnergyShieldPerTenStrength or EvasionPerTenIntelligence or MasteryEvasionPerTenIntelligence
-            or Stat.ArmourPlusPctPer50Str or Stat.BlockChancePctPer50Strength or Stat.XToArmourPer2Strength;
+            or Stat.ArmourPlusPctPer50Str or Stat.BlockChancePctPer50Strength or Stat.XToArmourPer2Strength
+            or Stat.MaximumEnergyShieldPlusPer5Strength;
 
     public static void Apply(Dictionary<uint, int> sources, StatCatalog stats, int strength)
     {

@@ -125,6 +125,7 @@ public static partial class Game
         bool brokenWard = player.Ward.Broken && wardNow < player.Ward.RestoresAt;
         flags[BrokenWardItemFlag] = hasWard && brokenWard;
         flags[UnbrokenWardItemFlag] = hasWard && !brokenWard;
+        flags["_on_consecrated_ground"] = player.FlaskGrounds.Consecrated;
         bool onslaught = HasIndependentOnslaught(player);
         flags["independent_onslaught"] = onslaught;
         // "while a Pinnacle Boss is in your Presence": the monster scan behind this flag ran on every
