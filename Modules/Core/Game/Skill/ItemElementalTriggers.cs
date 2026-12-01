@@ -8,12 +8,41 @@ public static partial class Game
     public const string IgnitionBlastEffect = "IgnitionBlast";
     public const string BoneNovaEffect = "BoneNova";
     public const string IcicleBurstEffect = "IcicleBurst";
+    public const string LightningBoltEffect = "LightningBolt";
+    public const string LightningBoltOnHitEffect = "LightningBoltOnHit";
+    public const string TriggeredShockedGroundEffect = "TriggeredShockedGround";
+    public const string TriggeredShockedGroundOnHitEffect = "TriggeredShockedGroundOnHit";
 
     public static bool IsItemElementalTriggerEffect(string? effectId) =>
         effectId is TriggeredExplosionEffect or FireBurstOnHitEffect or IgnitionBlastEffect
-            or BoneNovaEffect or IcicleBurstEffect;
+            or BoneNovaEffect or IcicleBurstEffect or LightningBoltEffect or LightningBoltOnHitEffect
+            or TriggeredShockedGroundEffect or TriggeredShockedGroundOnHitEffect;
 
-    // S-419 (FireBurstOnHit), S-421 (BoneNova on bleeding hit), S-422 (IcicleBurst on frozen hit).
+    sealed class ItemShockedGroundPatch
+    {
+        public required ulong SourceId;
+        public required (int X, int Y) Centre;
+        public required int Radius;
+        public required double EndsAt;
+        public required int BaseShockPct;
+        public required IReadOnlyDictionary<uint, int> PlayerStats;
+    }
+
+    static readonly RuleTable<Player, List<ItemShockedGroundPatch>> ItemShockedGrounds = new();
+    static long NextItemShockedGroundId = 0x7100_0000;
+
+    /// <summary>Number of active item-triggered Shocked Ground patches belonging to <paramref name="player"/>.</summary>
+    public static int ActiveItemShockedGroundCount(Player player, double now)
+    {
+        if (!ItemShockedGrounds.TryGetValue(player, out var patches)) return 0;
+        int count = 0;
+        for (int i = 0; i < patches.Count; i++)
+            if (now < patches[i].EndsAt) count++;
+        return count;
+    }
+
+    // S-419 (FireBurstOnHit), S-421 (BoneNova), S-422 (IcicleBurst), S-423 (LightningBolt on crit),
+    // S-424 (TriggeredShockedGroundOnHit).
     internal static int TriggerItemElementalOnHitLocked(Player player, SpawnedMonster target, bool attack,
         bool critical, double now)
     {
@@ -60,6 +89,49 @@ public static partial class Game
                 if (ExecuteItemAttackNovaLocked(player, source.Id, gem, effectId, target.ObjectId, hitAt, now))
                     triggered++;
             }
+            else if (effectId == LightningBoltEffect)
+            {
+                if (!critical) continue;
+                var gem = SupportedSkill(player, source.Id);
+                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
+                int chance = gem.Stats.GetValueOrDefault(Stat.CastOnCritPct);
+                if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
+                if (ExecuteItemSpellBurstLocked(player, source.Id, gem, effectId, hitAt, now,
+                        extraFireFlat: 0, baseRadius: 18))
+                    triggered++;
+            }
+            else if (effectId == TriggeredShockedGroundOnHitEffect)
+            {
+                var gem = SupportedSkill(player, source.Id);
+                if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
+                int chance = gem.Stats.GetValueOrDefault(Stat.CastOnHitPct);
+                if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) continue;
+                if (SpawnItemShockedGroundLocked(player, source.Id, gem, effectId, hitAt, now))
+                    triggered++;
+            }
+        }
+        return triggered;
+    }
+
+    // S-424: TriggeredShockedGround (when hit).
+    internal static int TriggerItemElementalWhenHitLocked(Player player, double now, uint attacker)
+    {
+        if (attacker == 0 || !CurrentGameWork || player.Closed || player.LeavingArea
+            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player))
+            return 0;
+
+        var skills = SkillsFor(player);
+        int triggered = 0;
+        var centre = player.Walk.Position(now);
+        foreach (var source in GemSkillEffects(player))
+        {
+            if (skills.EffectId(source.Effect) != TriggeredShockedGroundEffect) continue;
+            var gem = SupportedSkill(player, source.Id);
+            if (GemSkillInstanceDisabled(player, gem.Effect, source.Id, triggered: true) is not null) continue;
+            int chance = gem.Stats.GetValueOrDefault(Stat.CastWhenHitPct);
+            if (chance <= 0 || !RandomRolls.Chance(chance, 100, player.IncomingHitRandom)) continue;
+            if (SpawnItemShockedGroundLocked(player, source.Id, gem, TriggeredShockedGroundEffect, centre, now))
+                triggered++;
         }
         return triggered;
     }
@@ -168,7 +240,7 @@ public static partial class Game
                 var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: true,
                     elementalSkill: IsElementalSkill(player, gem.Effect));
                 var mods = HitResistMods(playerStats, gem.Stats);
-                var penetration = Penetration.Of(playerStats, Stats, spell: true, gem.Stats);
+                var penetration = Penetration.Of(playerStats, Stats, true, gem.Stats);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
                 int critChance = SkillsFor(player).SpellCritChance(gem.Effect, gem.Level) ?? 0;
 
@@ -246,7 +318,7 @@ public static partial class Game
                 var hitRolls = HitRollsFor(playerStats).ForSkill(gem.Stats.GetValueOrDefault, spell: false,
                     elementalSkill: IsElementalSkill(player, gem.Effect));
                 var mods = HitResistMods(playerStats, gem.Stats);
-                var penetration = Penetration.Of(playerStats, Stats, spell: false, gem.Stats);
+                var penetration = Penetration.Of(playerStats, Stats, false, gem.Stats);
                 var criticalRoll = CaptureSkillCriticalRoll(player, skillId);
                 int critChance = Math.Max(0, playerStats.GetValueOrDefault(Stat.MainHandCriticalStrikeChance, 500));
 
@@ -271,7 +343,7 @@ public static partial class Game
                         double along = dx * rx + dy * ry;
                         if (along < 0 || along > range) continue;
                         double perp = Math.Abs(dx * ry - dy * rx);
-                        if (perp <= rayWidth + Math.Max(2, m.BodySize) && along < bestDist)
+                        if (perp <= rayWidth + 4 && along < bestDist)
                         {
                             bestDist = along;
                             bestId = id;
@@ -303,5 +375,110 @@ public static partial class Game
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
         session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
         return true;
+    }
+
+    static bool SpawnItemShockedGroundLocked(Player player, ushort skillId, SupportedGem gem, string effectId,
+        (int X, int Y) centre, double now)
+    {
+        using var mutation = ProjectileMutation(player, advance: false);
+        var session = ProjectilesFor(player);
+        if (!session.Active) return false;
+
+        var cooldown = CooldownForSkill(player, skillId);
+        if (cooldown is not null)
+        {
+            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
+                    null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
+                    cooldownAt: now)
+                || ticket?.TryExecute(player, gem.Effect) != true)
+                return false;
+            ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
+        }
+
+        var playerStats = CharacterPlayerStats(player);
+        double duration = SkillDurationModifiers.Seconds(
+            gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration, 5000),
+            playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault);
+        if (duration <= 0) return false;
+        int radius = SkillRadius(player, 18, gem.Stats, spell: true, gem.Effect, playerStats);
+        int baseShock = gem.Stats.GetValueOrDefault(Stat.ShockedGroundBaseMagnitudeOverride) is > 0 and var mag ? mag : 15;
+
+        var patch = new ItemShockedGroundPatch
+        {
+            SourceId = (ulong)Interlocked.Increment(ref NextItemShockedGroundId),
+            Centre = centre,
+            Radius = radius,
+            EndsAt = now + duration,
+            BaseShockPct = baseShock,
+            PlayerStats = playerStats,
+        };
+        var list = ItemShockedGrounds.GetOrCreateValue(player);
+        list.RemoveAll(p => now >= p.EndsAt);
+        list.Add(patch);
+
+        if (GroundKindOf("Lightning") is { Art.Length: > 0 } kind)
+        {
+            uint id = player.TakeObjectId();
+            player.TrackProjectileObject(id);
+            float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1f;
+            var groundObj = new GroundEffectObject(centre.X, centre.Y, kind.ArtRow, kind.Art, (float)duration)
+            {
+                Scale = scale,
+                Team = 0,
+            };
+            session.Enqueue(() => SendWorldRecord(player, id,
+                InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), groundObj.Blob()),
+                $"0x02bb {effectId} shocked ground"));
+            session.Enqueue(() => SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01d8 {effectId} wake"));
+            int objEpoch = player.ProjectileEpoch;
+            AfterSeconds(player, duration + 0.05, () =>
+            {
+                if (CurrentGameWork && player.ProjectileActive(objEpoch) && !player.Closed && !player.LeavingArea)
+                    _ = SendWorldRecord(player, id, InstanceProtocol.RemoveObject(id), $"0x01c9 {effectId} end");
+            });
+        }
+
+        ApplyItemShockedGroundPulseLocked(player, patch, now);
+        ScheduleItemShockedGroundTick(player, patch, player.ProjectileEpoch);
+
+        var action = InstanceProtocol.InstantAction(player.Id, skillId, centre.X, centre.Y,
+            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+            flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
+        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce {effectId} triggered"));
+        return true;
+    }
+
+    static void ApplyItemShockedGroundPulseLocked(Player player, ItemShockedGroundPatch patch, double now)
+    {
+        double remaining = Math.Min(0.65, patch.EndsAt - now);
+        if (remaining <= 0) return;
+        int AttackerStat(uint stat) => patch.PlayerStats.GetValueOrDefault(stat);
+        foreach (var (id, monster) in player.Area.MonstersNear(patch.Centre, patch.Radius))
+        {
+            if (monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, Invulnerable: false }
+                || Dist(monster.Walk.Position(now), patch.Centre) > patch.Radius)
+                continue;
+            monster.Ailments.ApplyAura(MonsterElementalAilments.Kind.Shock, patch.SourceId, remaining, now,
+                AttackerStat, n => monster.Effects[n], stated: patch.BaseShockPct);
+        }
+    }
+
+    static void ScheduleItemShockedGroundTick(Player player, ItemShockedGroundPatch patch, int epoch)
+    {
+        AfterSeconds(player, 0.5, () =>
+        {
+            if (!CurrentGameWork || !player.ProjectileActive(epoch) || player.Closed || player.LeavingArea)
+                return;
+            double now = AreaTime(player);
+            if (now >= patch.EndsAt)
+            {
+                if (ItemShockedGrounds.TryGetValue(player, out var list))
+                    list.Remove(patch);
+                return;
+            }
+            ApplyItemShockedGroundPulseLocked(player, patch, now);
+            ScheduleItemShockedGroundTick(player, patch, epoch);
+        });
     }
 }

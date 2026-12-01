@@ -239,9 +239,21 @@ public static partial class Game
             int mjolner = local?.GetValueOrDefault(Stat.LocalUniqueAttacksCastSocketedLightningSpellsPct) ?? 0;
             int moonbender = local?.GetValueOrDefault(Stat.LocalDisplayTriggerLevelXLightningWarpOnHitWithThisWeapon) ?? 0;
             int runesmith = local?.GetValueOrDefault(Stat.LocalWeaponTriggerSocketedFireSpellOnHitDisplayCooldown) ?? 0;
-            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0
+            int lightningBolt = swinging.Melee
+                ? local?.GetValueOrDefault(Stat.LocalUniqueCastLightningBoltOnMeleeHitPct) ?? 0 : 0;
+            if (mjolner <= 0 && moonbender <= 0 && runesmith <= 0 && lightningBolt <= 0
                 || ItemsOf(player).Items(row).FirstOrDefault() is not { } host || IsInactive(player, host.Id))
                 return;
+
+            if (lightningBolt > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
+                    && source.WornGrant is { } grant && grant.Host == host.Id
+                    && grant.EffectId == LightningBoltOnHitEffect) is { } bolt)
+            {
+                var gem = SupportedSkill(player, bolt.Id);
+                if (GemSkillInstanceDisabled(player, gem.Effect, bolt.Id, triggered: true) is null)
+                    Add(new(Source([new(bolt.Id, gem)]), lightningBolt, host.Id, LightningBoltOnHitEffect,
+                        Stat.LocalUniqueCastLightningBoltOnMeleeHitPct, CaptureGemSourceLifetimeLocked(player, bolt)));
+            }
 
             if (moonbender > 0 && PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active
                     && source.WornGrant is { } grant && grant.Host == host.Id && IsMoonbenderWarp(grant)) is { } warp)
@@ -272,6 +284,13 @@ public static partial class Game
             if (trigger.CriticalOnly && !critical || !session.Active || !LinkedSourceCurrent(player, source)
                 || trigger.WornLifetime is { } lifetime && !player.GemSourceLifetimes.IsCurrent(lifetime)
                 || !RandomRolls.Chance(trigger.Chance, 100, AreaRng(player))) continue;
+            if (trigger.Family == LightningBoltOnHitEffect && source.Spells.Length > 0)
+            {
+                var bolt = source.Spells[0];
+                ExecuteItemSpellBurstLocked(player, bolt.Skill, bolt.Gem, LightningBoltOnHitEffect,
+                    target.Walk.Position(at), at, extraFireFlat: 0, baseRadius: 18);
+                continue;
+            }
             ReleaseLinkedSpell(player, session, source, trigger.Family, target.Walk.Position(at), at,
                 trigger.SupportFlag, rotation: (trigger.Host, -1));
         }
