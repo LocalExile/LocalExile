@@ -3527,7 +3527,11 @@ public static partial class Game
         double preventedPhysical = shifted[DamageType.Physical].Min - physicalDamage;
         PreventedDamageOf(player).Add(now, preventedPhysical);
         RecordDivineShieldPreventedLocked(player, now, preventedPhysical, stats);
-        if (!blocked) m.HitPlayerAt = now;
+        if (!blocked && attackHit)
+        {
+            m.HitPlayerAt = now;
+            MonsterAttackHits.GetOrCreateValue(m)[player] = now;
+        }
         if (StatOf(Stat.BaseElementalDamageHeals) != 0)
         {
             int elemental = Math.Max(0, damage - physicalDamage - chaosDamage);
@@ -3630,6 +3634,12 @@ public static partial class Game
                 AreaRng(player));
         ReservationWhenHitLocked(player, id, m, blocked, now);
         OnPlayerHitAscendancyLocked(player, now, stats);
+        if (player.PlayerLife > 0)
+        {
+            TriggerGloveEnchantsWhenHitLocked(player, now, id, incomingCritical: monsterCritical);
+            TriggerItemElementalWhenHitLocked(player, now, id);
+            if (blocked) TriggerShieldShatterOnBlockLocked(player, now);
+        }
         if (player.PlayerLife == 0) { ClearIncomingHitTriggers(player); player.InvalidateIncomingHits(); ClearWardBreakOnDeath(player); }
         RecordHardcoreDeath(player);
         // Retail PoE melee thorns (*_damage_to_return_to_melee_attacker): reflected flat damage to melee attackers on hit,
@@ -3904,6 +3914,15 @@ public static partial class Game
 
     public const uint AttackerSlow = Stat.EnemiesThatHitYouWithAttackRecentlyAttackSpeedPlusPct;
 
+    static readonly RuleTable<SpawnedMonster, Dictionary<Player, double>> MonsterAttackHits = new();
+
+    static double MonsterAttackHitAt(Player player, SpawnedMonster m)
+    {
+        if (MonsterAttackHits.TryGetValue(m, out var hits))
+            return hits.GetValueOrDefault(player, double.NegativeInfinity);
+        return m.HitPlayerAt;
+    }
+
     // A monster's attack time now. Soul of Gruthkul's upgrade: an enemy whose attack hit the player in the last 4 s gets the
     // player's current reduced attack speed (Pools.AttackerSlowPct), additive with its own increases.
     public static double MonsterSwingSeconds(Player player, SpawnedMonster m, double now)
@@ -3911,7 +3930,7 @@ public static partial class Game
         if (m.Attack is not { } a) return 0;
         var effects = m.Effects;
         int extra = MonsterOnLowLife(m) ? effects[a.Spell ? Stat.CastSpeedPlusPctWhenOnLowLife : Stat.AttackSpeedPlusPctWhenOnLowLife] : 0;
-        if (!a.Spell && now - m.HitPlayerAt <= RecentlySeconds) extra += player.Pools.AttackerSlowPct;
+        if (!a.Spell && now - MonsterAttackHitAt(player, m) <= RecentlySeconds) extra += player.Pools.AttackerSlowPct;
         if (a.Spell) extra += m.Ailments.ShockSpeedModifiers(now).Cast;
         double seconds = a.Spell || a.Summon is not null ? a.Seconds : a.Seconds / ProtectorAttackSpeedFactor(player, m, now);
         return MonsterBuffedSkillSeconds(m, a, seconds, extra);
@@ -3952,8 +3971,9 @@ public static partial class Game
         List<uint>? retired = null;
         void Check(uint mid, SpawnedMonster m)
         {
-            if (m.SwingSecondsSent is not null && m.HitPlayerAt + RecentlySeconds > now)
-                PresentIn(player, m.HitPlayerAt + RecentlySeconds - now + 1e-6);
+            double hitAt = MonsterAttackHitAt(player, m);
+            if (m.SwingSecondsSent is not null && hitAt + RecentlySeconds > now)
+                PresentIn(player, hitAt + RecentlySeconds - now + 1e-6);
             if (m.Dead || m.Attack is not { } a)
             {
                 if (m.SwingSecondsSent is not null) { m.SwingSecondsSent = null; (retired ??= []).Add(mid); }
@@ -3961,7 +3981,7 @@ public static partial class Game
             }
             uint speedStat = a.Spell ? Stat.BaseCastSpeedPlusPct : Stat.AttackSpeedPlusPct;
             if (m.SwingSecondsSent is null && m.Effects[speedStat] == m.Mods.Effects[speedStat]
-                && (a.Spell ? m.Ailments.ShockSpeedModifiers(now).Cast == 0 : !slows || now - m.HitPlayerAt > RecentlySeconds)
+                && (a.Spell ? m.Ailments.ShockSpeedModifiers(now).Cast == 0 : !slows || now - hitAt > RecentlySeconds)
                 && m.Effects[Stat.AttackAndCastSpeedPlusPct] == m.Mods.Effects[Stat.AttackAndCastSpeedPlusPct]
                 && MonsterChargesOf(m).Frenzy == 0
                 && (!MonsterOnLowLife(m) || m.Effects[a.Spell ? Stat.CastSpeedPlusPctWhenOnLowLife : Stat.AttackSpeedPlusPctWhenOnLowLife] == 0)) return;
@@ -3971,8 +3991,8 @@ public static partial class Game
             if (m.SwingSecondsSent is not null)
             {
                 tracked.Add(mid);
-                if (m.HitPlayerAt + RecentlySeconds > now)
-                    PresentIn(player, m.HitPlayerAt + RecentlySeconds - now + 1e-6);
+                if (hitAt + RecentlySeconds > now)
+                    PresentIn(player, hitAt + RecentlySeconds - now + 1e-6);
             }
             else (retired ??= []).Add(mid);
             var current = a with { Seconds = seconds };

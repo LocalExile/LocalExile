@@ -298,6 +298,7 @@ public static partial class Game
             EndExposureLocked(target, ExposureTypes[index]);
         }
         int nearby = NearbyExposuresOf.TryGetValue(target, out var ex) ? ex.Strongest[index] : 0;
+        if (index == 0) nearby = Math.Min(nearby, PyroclastExposure(target, now));
         double until = immune ? double.NegativeInfinity : nearby < 0
             ? double.PositiveInfinity : target.ExposureUntil[index];
         bool shown = target.ExposureBuff[index] != 0;
