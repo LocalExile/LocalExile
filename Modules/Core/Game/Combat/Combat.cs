@@ -5694,6 +5694,7 @@ public static partial class Game
                     if (ReferenceEquals(brandedTarget, m))
                         more *= Math.Max(0, 1 + GolemStat(skillStats, global::Stat.TriggerBrandSupportHitDamagePlusPctFinalVsBrandedEnemy) / 100.0);
                     if (isSplashVictim) more *= splashScale;
+                    if (cleaveAttack) more *= VaalCleaveExecutionerLowLifeMore(player, m, at);
                     if (more != 1) damage = (int)Math.Floor(damage * Math.Max(0, more));
                     int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, at, damage, takenRules);
                     if (ownerContact) LeechOnHitTargetLocked(player, m, taken, damage, leech!, id, critical);
@@ -5752,6 +5753,8 @@ public static partial class Game
                     uint lifeBefore = m.Life;
                     var cull = critical ? cullCritical : cullNormal;
                     if (shatterFrozen && !isSplashVictim) cull = cull with { ShatterFrozen = true };
+                    if (cleaveAttack && VaalCleaveExecutionerCullingActive(player, at) && !cull.CannotKill)
+                        cull = cull with { Threshold = Math.Max(cull.Threshold, 10) };
                     applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, rampagePlayer, allyAt: null,
                         cull: cull, cullPlayer: playerStats, chaosDamage: chaosDamage,
                         ignoresProximityShield: ignoresProximityShield,
@@ -5911,6 +5914,8 @@ public static partial class Game
                         if (sunder is not null && !sunderShockwave) sunder.RecordEmitter(id, m.Walk.Position(at));
                         var fortificationDamage = RawFortificationDamage(rolled, critical, multiplier);
                         if (isStrikeSkill) BeheadOnStrikeLocked(player, m, skillStats, applied.Value.Life == 0, weaponAttack && weapon.Melee);
+                        if (effectId == "VaalCleave" && applied.Value.Life == 0)
+                            VaalCleaveOnKillLocked(player, m, skillStats, playerStats);
                         bool fortifiedThisHit = !fortificationGranted && (fortificationGranted = FortificationOnHitLocked(player, m,
                             fortificationDamage, isMeleeSkill, playerStats, fortifySkill,
                             movement: isMovementSkill));

@@ -62,6 +62,8 @@ public static partial class Game
     internal static void EndTimedSkillBuffs(Player player)
     {
         ClearBeheadBuff(player);
+        ClearVaalCleaveBuffs(player);
+        ClearLinkedPeerFlasks(player);
         EndVaalArcticArmour(player);
         EndVaalRighteousFire(player);
         ClearEnergyBlade(player);
@@ -88,6 +90,9 @@ public static partial class Game
         public void Dispose()
         {
             foreach (var (player, _) in BeheadBuffs) ClearBeheadBuff(player);
+            foreach (var (player, _) in VaalCleaveExecutionerBuffs) ClearVaalCleaveExecutioner(player);
+            foreach (var (player, _) in VaalCleaveStolenBuffs) ClearVaalCleaveStolen(player);
+            foreach (var (player, _) in LinkedPeerFlasks) ClearLinkedPeerFlasks(player);
             foreach (var (player, _) in VaalArcticArmours) EndVaalArcticArmour(player);
             foreach (var (player, state) in VaalRighteousFires) EndVaalRighteousFire(player, state);
             foreach (var (player, _) in SelfBuffs)
