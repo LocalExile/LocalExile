@@ -1,0 +1,110 @@
+using System.Text.Json;
+using GameServer.Core;
+using League = GameServer.Core.Accounts.League;
+using GameServer.Core.World;
+using GameServer.Modules.Ultimatum;
+using GameServer.Modding;
+
+namespace GameServer.Gateway.Tests;
+
+public sealed class UltimatumCompletionTests
+{
+    [Fact]
+    public async Task Stateful_choices_use_paid_costs_and_reflect_curses_without_affecting_the_monster()
+    {
+        using var f = new TriggeredSummonTests.Fixture();
+        var p = f.Player;
+        var overrides = new Dictionary<uint, int>();
+        using var source = GameEvents.PlayerStatSources.Add("Game", (peer, stats) =>
+        {
+            if (!ReferenceEquals(peer, p)) return stats;
+            var merged = new Dictionary<uint, int>(stats);
+            foreach (var (key, value) in overrides) merged[key] = value;
+            return merged;
+        });
+        overrides[Stat.SelfLightningDamageOnSkillUsePctManaSpentOnCost] = 1000;
+        ushort fireball = f.Equip(("Fireball", 20)).First();
+        uint before = p.PlayerLife;
+        Assert.True(Game.PayMana(p, fireball, out uint paid, out _));
+        Assert.True(paid > 0);
+        Assert.Equal(before - paid * 10, p.PlayerLife);
+        p.PlayerMana = 0; before = p.PlayerLife;
+        Assert.False(Game.PayMana(p, fireball, out _, out _)); Assert.Equal(before, p.PlayerLife);
+        overrides.Clear(); overrides[Stat.CursesReflectedToSelf] = 1;
+        ushort curse = f.Equip(("Temporal Chains", 20)).First();
+        Game.MarkPlayerStats(p, PlayerStatStep.Sources);
+        Assert.Equal(1, Game.CharacterPlayerStats(p).GetValueOrDefault(Stat.CursesReflectedToSelf));
+        p.PlayerMana = 10000;
+        p.EntryProtection.End(Game.AreaTime(p), p.Walk.Position(Game.AreaTime(p)), action: true);
+        var enemy = new SpawnedMonster("trial curse target", new(110, 100, 0), 100, 5, 100000) { Hostile = true };
+        enemy.SetTemporaryStats("trial", new Dictionary<uint, int> { [Stat.UnaffectedByCurses] = 1 });
+        p.Area.Monsters[900] = enemy;
+        Assert.True(Game.ApplyCurseLocked(p, enemy, curse, Game.AreaTime(p), aura: false));
+        Assert.NotEmpty(enemy.Curses.All);
+        Assert.All(enemy.Curses.Stats, stat => Assert.Equal(0, stat.Value));
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        f.Session.Enqueue(() => { done.SetResult(); return Task.CompletedTask; });
+        await done.Task;
+        await p.Frames.Run(() => Task.CompletedTask);
+        Assert.True(Game.HasPlayerDebuff(p, CurseCatalog.All["TemporalChains"].Buff));
+    }
+
+    [Fact]
+    public async Task A_restored_party_deadline_resolves_confirmed_votes_while_the_game_clock_is_stopped()
+    {
+        using var game = new TriggeredSummonTests.Fixture();
+        UltimatumTables.LoadData();
+        var instance = new InstanceState();
+        var strand = ClientTables.Table("WorldAreas").First(r => r.Text("Id") == "MapWorldsStrand");
+        var layout = new AreaLayout((ushort)strand.Int("HASH16"), "MapWorldsStrand", 400, 400, 100, 100,
+            (x, y) => x is > 0 and < 400 && y is > 0 and < 400, []);
+        await using var owner = await ScarabEncounterTests.Wire.Open(instance, layout, 506);
+        await using var peer = await ScarabEncounterTests.Wire.Open(instance, layout, 507);
+        foreach (var p in new[] { owner.Player, peer.Player })
+        {
+            p.LeagueModule = new(new League("ultimatum-deadline", "Standard", false, false), new HashSet<string>(["Game", "Ultimatum"]));
+            Program.InGame[p] = 0; instance.AddPlayer(p);
+        }
+        var reward = CharacterSaves.ToSaved(ItemCatalog.Create(Program.Items.Find("Metadata/Items/Currency/CurrencyRerollRare")!));
+        var trial = new UltimatumRun(506); trial.Open();
+        var choice = UltimatumTables.Choices.Single(m => m.Id == "PlayerDebuffCannotBlock");
+        var party = new UltimatumParty();
+        party.Join(owner.Player.Character.Name!, reward); party.Join(peer.Player.Character.Name!, reward);
+        party.Vote(owner.Player.Character.Name!, 0, true, 1);
+        instance.ContentState["Ultimatum/Trial"] = JsonSerializer.Serialize(new
+        {
+            Owner = owner.Player.Character.Name, X = 100, Y = 100, Level = (byte)70, Encounter = (byte)0,
+            Preview = reward, Run = trial.Save() with { Offered = [choice.Hash] }, Party = party.Save(), ChoiceSeconds = 0d,
+        });
+        try
+        {
+            using var context = new Context();
+            new UltimatumModule().Load(context);
+            await GameEvents.RunPlayerEntered(owner.Player); await GameEvents.RunPlayerEntered(peer.Player);
+            Assert.True(owner.Player.Paused); Assert.True(peer.Player.Paused);
+            foreach (var tick in GameEvents.PausedTick.For(owner.Player)) await tick(owner.Player);
+            var saved = JsonDocument.Parse(instance.ContentState["Ultimatum/Trial"]).RootElement;
+            Assert.Equal((int)UltimatumRun.Stage.Fighting, saved.GetProperty("Run").GetProperty("Stage").GetInt32());
+            Assert.False(owner.Player.Paused); Assert.False(peer.Player.Paused);
+            Assert.NotEmpty(saved.GetProperty("Run").GetProperty("Living").EnumerateArray());
+            Assert.Equal(choice.Hash, saved.GetProperty("Run").GetProperty("Active")[0].GetUInt16());
+        }
+        finally
+        {
+            Program.InGame.TryRemove(owner.Player, out _); Program.InGame.TryRemove(peer.Player, out _);
+        }
+    }
+
+    sealed class Context : IModuleContext, IDisposable
+    {
+        readonly ModuleLifetime lifetime = new("Ultimatum");
+        public ModManifest Manifest => new("Ultimatum", "1.0.0", ModKind.Feature, ["Game"], "ultimatum.dll");
+        public IModuleLifetime Lifetime => lifetime;
+        public string Folder => "";
+        public void Log(string message) { }
+        public T Settings<T>() => throw new NotSupportedException();
+        public void SaveSettings<T>(T settings) => throw new NotSupportedException();
+        public void ProvideLeagueRules(Func<LeagueRules> rules) { }
+        public void Dispose() { lifetime.Stop(e => throw e); GameEventOwners.Release("Ultimatum", GameEventOwners.ModuleRank); }
+    }
+}

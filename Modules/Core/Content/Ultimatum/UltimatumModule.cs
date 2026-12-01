@@ -26,6 +26,7 @@ public sealed partial class UltimatumModule : IModule
         public readonly HashSet<uint> Objects = [];
         public readonly Dictionary<uint, uint> Animations = [];
         public ushort[] Effects = [];
+        public int DynamicPhase = -1;
         public readonly HashSet<ushort> Buffs = [];
     }
     sealed class Live(Kept saved, UltimatumRun run)
@@ -45,15 +46,23 @@ public sealed partial class UltimatumModule : IModule
         public volatile Kept Snapshot = saved;
         public int Total = saved.Total;
 
+        public readonly Dictionary<ushort, double> EffectsAt = saved.EffectsAt ?? [];
+        public readonly UltimatumDecisionClock Decision = new(saved.ChoiceSeconds ?? UltimatumDecisionClock.Duration);
+        public long ChoiceTick = System.Diagnostics.Stopwatch.GetTimestamp();
+        public int PublishedChoiceSecond = -1;
+
         public double LastTick = -1, NextProgress, NextRefill;
         public int Batches;
         public uint Altar = saved.Altar;
         public uint[] Runes = saved.Runes ?? [];
         public readonly Dictionary<uint, AltarContact> Contacts = [];
+        public double NextAuras;
+        public readonly Dictionary<uint, AuraRecipient> EnemyAuras = [];
     }
     sealed record Kept(string Owner, int X, int Y, byte Level, byte Encounter, int Total,
         CharacterSaves.SavedItem Preview, UltimatumRun.Snapshot Run, uint[]? Members = null,
-        uint Altar = 0, uint[]? Runes = null, UltimatumParty.Member[]? Party = null, Rune[]? Hazards = null);
+        uint Altar = 0, uint[]? Runes = null, UltimatumParty.Member[]? Party = null, Rune[]? Hazards = null,
+        Dictionary<ushort, double>? EffectsAt = null, double? ChoiceSeconds = null);
     sealed class Cleanup(Action action) : IDisposable { public void Dispose() => action(); }
 
     public void Load(IModuleContext module)
@@ -67,12 +76,19 @@ public sealed partial class UltimatumModule : IModule
             foreach (var entry in views) ClearPlayerEffects(entry.Key);
             foreach (var entry in runs)
                 if (InGame.Keys.FirstOrDefault(p => ReferenceEquals(p.Instance, entry.Key)) is { } peer)
-                    _ = ReleasePause(peer);
+                { ClearEnemyAuras(peer, entry.Value); _ = ReleasePause(peer); }
                 else entry.Key.World.SetModulePauseHold(PauseOwner, false);
             runs.Clear(); views.Clear();
         }));
         GameEvents.AreaPopulated.Add(id, area => Place(module, area));
         GameEvents.PlayerEntered.Add(id, Enter);
+        GameEvents.PausedTick.Add(id, async p =>
+        {
+            if (Of(p) is { Run.Current: UltimatumRun.Stage.Choosing } live
+                && await live.Gate.WaitAsync(0))
+                try { await TickDecision(p, live); }
+                finally { live.Gate.Release(); }
+        });
         // The first player frame can bind its tick before population has placed the trial.
         GameEvents.AreaTick.Add(id, p => p.Instance.ContentState.ContainsKey(StateKey) || CanPlace(p)
             ? (player, _) => Tick(player) : null);
@@ -207,7 +223,8 @@ public sealed partial class UltimatumModule : IModule
     static void Keep(Player p, Live live)
     {
         var saved = new Kept(live.Owner, live.X, live.Y, live.Level, live.Encounter, live.Total, live.Preview,
-            live.Run.Save(), [.. live.Members.Keys], live.Altar, live.Runes, live.Party.Save(), [.. live.Hazards]);
+            live.Run.Save(), [.. live.Members.Keys], live.Altar, live.Runes, live.Party.Save(), [.. live.Hazards],
+            new(live.EffectsAt), live.Decision.Remaining);
         p.Instance.ContentState[StateKey] = JsonSerializer.Serialize(saved);
         live.Snapshot = saved;
     }
@@ -258,7 +275,7 @@ public sealed partial class UltimatumModule : IModule
                 }
                 if (!live.Party.Any) return true;
                 await Greet(p, views.GetValue(p, _ => new()));
-                live.Run.Open(live.Encounter, FaridunModifiers(p)); Keep(p, live);
+                live.Run.Open(live.Encounter, FaridunModifiers(p)); BeginDecision(live); Keep(p, live);
                 await Pause(p, live); await Publish(p, live);
             }
             else if (Active(p, live)) await Present(p, live);
@@ -318,13 +335,38 @@ public sealed partial class UltimatumModule : IModule
         finally { live.Gate.Release(); }
     }
 
-    async Task StartVotedRound(Player p, Live live)
+    static void BeginDecision(Live live)
+    {
+        live.Decision.Reset(); live.ChoiceTick = System.Diagnostics.Stopwatch.GetTimestamp();
+        live.PublishedChoiceSecond = -1;
+    }
+
+    async Task TickDecision(Player p, Live live)
+    {
+        long at = System.Diagnostics.Stopwatch.GetTimestamp();
+        double seconds = System.Diagnostics.Stopwatch.GetElapsedTime(live.ChoiceTick, at).TotalSeconds;
+        live.ChoiceTick = at;
+        var active = live.Party.Active.ToArray();
+        bool present = active.Length > 1 && active.All(m => Clients(p).Any(peer =>
+            CharacterName(peer) == m.Name && peer.PlayerLife > 0 && !peer.LeavingArea && peer.Connection.PlayerSent));
+        live.Decision.Advance(seconds, present);
+        if (present && live.Decision.Expired) await StartVotedRound(p, live, expired: true);
+        int remaining = (int)Math.Ceiling(live.Decision.Remaining);
+        if (remaining != live.PublishedChoiceSecond || live.Run.Current != UltimatumRun.Stage.Choosing)
+        {
+            live.PublishedChoiceSecond = remaining;
+            Keep(p, live); await Publish(p, live);
+        }
+    }
+
+    async Task StartVotedRound(Player p, Live live, bool expired = false)
     {
         if (live.Run.Current != UltimatumRun.Stage.Choosing
             || Challengers(p, live).Where(peer => peer.PlayerLife > 0).MinBy(peer => peer.Id) is not { } driver
-            || live.Party.Resolve(live.Run.Seed ^ live.Run.Completed, live.Run.Offered.Count) is not byte index
+            || live.Party.Resolve(live.Run.Seed ^ live.Run.Completed, live.Run.Offered.Count, expired) is not byte index
             || live.Run.Accept(index, true) is null) return;
         p = driver;
+        foreach (ushort hash in live.Run.Active) live.EffectsAt.TryAdd(hash, AreaTime(p));
         live.Party.ClearVotes();
         Keep(p, live);
         foreach (var peer in Challengers(p, live)) await PlayerEffects(peer, live);
@@ -463,7 +505,7 @@ public sealed partial class UltimatumModule : IModule
             if (live.Run.Current == UltimatumRun.Stage.Choosing)
             {
                 await Pause(p, live);
-                await Publish(p, live);
+                await TickDecision(p, live);
                 return;
             }
             if (live.Run.Current != UltimatumRun.Stage.Fighting) return;
@@ -475,7 +517,7 @@ public sealed partial class UltimatumModule : IModule
             foreach (var peer in Challengers(p, live).ToArray())
             {
                 // BuildWave sets LastTick for a new round. A restored fight must reclaim its player buffs.
-                if (live.LastTick < 0) await PlayerEffects(peer, live);
+                await PlayerEffects(peer, live);
                 string name = CharacterName(peer);
                 if (Distance(peer.Walk.Position(now), (live.X, live.Y)) <= Radius(p, live)) live.Outside.Remove(name);
                 else if (!live.Outside.TryGetValue(name, out double since)) live.Outside[name] = now;
@@ -491,6 +533,7 @@ public sealed partial class UltimatumModule : IModule
             {
                 double seconds = live.LastTick < 0 ? 0 : Math.Max(0, now - live.LastTick);
                 live.LastTick = now;
+                EnemyAuras(p, live, now);
                 live.Run.Objective?.Advance(seconds, Challengers(p, live).Select(peer => peer.Walk.Position(now)));
                 if (live.Run.Objective?.State.Kind == UltimatumObjective.Kind.Defense) await Defend(p, live, now);
                 await TickHazards(p, live, now);
@@ -534,6 +577,7 @@ public sealed partial class UltimatumModule : IModule
         await RemoveFighters(p, live);
         if (!live.Run.Finish(live.Preview, live.Encounter, FaridunModifiers(p))) return;
         live.Party.Bank();
+        BeginDecision(live);
         foreach (var peer in Challengers(p, live))
         {
             var rng = new Random(RewardSeed(live.Run.Seed, CharacterName(peer), live.Run.Completed + 1));
@@ -549,6 +593,7 @@ public sealed partial class UltimatumModule : IModule
 
     static async Task RemoveFighters(Player p, Live live)
     {
+        ClearEnemyAuras(p, live);
         var removed = new List<uint>();
         foreach (uint id in live.Members.Keys)
         {
@@ -647,7 +692,9 @@ public sealed partial class UltimatumModule : IModule
             UltimatumRun.Stage.Waiting => 0, UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Complete => 1,
             UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting => 2, _ => 0,
         };
-        await channel.Send(InstanceUltimatum.Choices(active ? stage : 0, Remaining(live), (byte)live.Run.Completed, 0, 0,
+        float remaining = live.Run.Current == UltimatumRun.Stage.Choosing && live.Party.Active.Count() > 1
+            ? (float)live.Decision.Remaining : Remaining(live);
+        await channel.Send(InstanceUltimatum.Choices(active ? stage : 0, remaining, (byte)live.Run.Completed, 0, 0,
             live.Run.Current == UltimatumRun.Stage.Choosing && live.Party.Any, member?.Vote ?? 255,
             UltimatumTables.WireRows(live.Run.Active), active ? UltimatumTables.WireRows(live.Run.Offered) : []));
         await channel.Send(InstanceUltimatum.Votes([.. Challengers(p, live).Select(peer =>
@@ -672,6 +719,7 @@ public sealed partial class UltimatumModule : IModule
             rewards = saved.Party?.FirstOrDefault(m => m.Name == CharacterName(p))?.Rewards.Length ?? saved.Run.Rewards.Length,
             party = saved.Party, hazards = saved.Hazards, paused = !p.Instance.World.Clock.IsRunning, npc = views.TryGetValue(p, out var view) ? view.Npc : 0,
             encounter = saved.Encounter, objective = saved.Run.Objective, altar = saved.Altar, runes = saved.Runes,
+            choiceSeconds = saved.ChoiceSeconds, effectsAt = saved.EffectsAt,
         });
     }
 }

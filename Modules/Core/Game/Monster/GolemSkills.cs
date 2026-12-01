@@ -290,6 +290,7 @@ public static partial class Game
                 values.GetValueOrDefault(Stat.WitheredOnHitFor2SecondsPctChance) + 25;
         }
         int Get(uint n) => GolemStat(playerStats, n);
+        if (Get(Stat.MinionsDealNoDamage) != 0) values[Stat.BaseDealNoDamage] = 1;
         GolemAdd(values, Stat.GlobalChanceToBlindOnHitPct, Get(Stat.MinionsPctChanceToBlindOnHit));
         GolemAdd(values, Stat.BaseChanceToPoisonOnHitPct, Get(Stat.MinionsChanceToPoisonOnHitPct));
         // "Minions have X% increased Damage over Time Multiplier": the id carries the

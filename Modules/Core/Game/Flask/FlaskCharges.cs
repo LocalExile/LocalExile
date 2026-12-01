@@ -122,6 +122,7 @@ public static partial class Game
                     player.Area.Buffs.Clear(player.Id, GracePeriod.BuffRow, player.Id);
                 accepted(done, spentCharges);
                 ApplyEquipmentFlaskUseEffectsLocked(player, now);
+                ApplyFlaskUseHinderLocked(player, now);
                 if (player.PlayerLife > 0 && player.PlayerLife < player.PlayerMaxLife)
                 {
                     var stats = CharacterPlayerStats(player);

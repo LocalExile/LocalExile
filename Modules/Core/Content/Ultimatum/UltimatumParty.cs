@@ -5,7 +5,7 @@ public sealed class UltimatumParty
 {
     public enum Status { Active, Withdrawn, Failed }
     public sealed record Member(string Name, Status Status, byte? Vote, bool Confirmed,
-        CharacterSaves.SavedItem Preview, CharacterSaves.SavedItem[] Rewards, int Ruin = 0);
+        CharacterSaves.SavedItem Preview, CharacterSaves.SavedItem[] Rewards, int Ruin = 0, long ChargeTicks = 0);
     readonly Dictionary<string, Member> members = new(StringComparer.Ordinal);
     public IReadOnlyCollection<Member> Members => members.Values;
     public IEnumerable<Member> Active => members.Values.Where(m => m.Status == Status.Active);
@@ -71,12 +71,21 @@ public sealed class UltimatumParty
         foreach (var m in Active.ToArray()) members[m.Name] = m with { Vote = null, Confirmed = false };
     }
 
+    public int TakeChargeLosses(string name, double elapsed)
+    {
+        if (Find(name) is not { Status: Status.Active } m || !double.IsFinite(elapsed) || elapsed < 0) return 0;
+        long ticks = (long)Math.Min(long.MaxValue, Math.Floor(elapsed));
+        int lost = (int)Math.Clamp(ticks - m.ChargeTicks, 0, int.MaxValue);
+        if (lost > 0) members[name] = m with { ChargeTicks = ticks };
+        return lost;
+    }
+
     public Member[] Save() => [.. members.Values];
     public static UltimatumParty? Restore(Member[] saved)
     {
         if (saved.Length > 6 || saved.Any(m => m is null || string.IsNullOrWhiteSpace(m.Name) || !Enum.IsDefined(m.Status)
             || m.Preview is null || m.Rewards is null || m.Rewards.Length > 13 || m.Rewards.Any(r => r is null)
-            || m.Ruin is < 0 or > 7 || m.Vote is > 2 || m.Confirmed && m.Vote is null
+            || m.Ruin is < 0 or > 7 || m.ChargeTicks < 0 || m.Vote is > 2 || m.Confirmed && m.Vote is null
             || m.Status != Status.Active && m.Rewards.Length != 0)
             || saved.Select(m => m.Name).Distinct(StringComparer.Ordinal).Count() != saved.Length) return null;
         var result = new UltimatumParty();

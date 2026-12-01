@@ -93,7 +93,12 @@ public static class UltimatumTables
         string[] supported = ["PlayerDebuffRecoveryReduction1", "PlayerDebuffRecoveryReduction2",
             "PlayerDebuffAreaAndProjectileSpeed", "PlayerDebuffBuffsExpireFaster", "PlayerDebuffCooldownSpeed",
             "PlayerDebuffExtraCriticalRolls", "PlayerDebuffCancelFlaskEffectOnFlaskUse",
-            "PlayerDebuffMinusMaxElementalResistances", "PlayerDebuffReducedNonCurseAuraEffect", "PlayerDebuffCannotBlock"];
+            "PlayerDebuffMinusMaxElementalResistances", "PlayerDebuffReducedNonCurseAuraEffect", "PlayerDebuffCannotBlock",
+            "PlayerDebuffIncreasingVulnerability", "PlayerDebuffHinderedMsOnFlaskUse",
+            "PlayerDebuffCursesandNonDamagingAilmentsReflectedToSelf",
+            "PlayerDebuffSelfLightningDamageOnSkillUseManaSpentOnCostHigh", "PlayerDebuffRandomProjectileDirection",
+            "PlayerDebuffAurasAffectAllies", "PlayerDebuffUltimatumDealNoDamageFor2SecondEvery8Seconds",
+            "PlayerDebuffUltimatumLoseChargesEverySecond"];
         foreach (var choice in Modifiers.Where(m => supported.Contains(m.Id)))
         {
             var resolved = new List<PlayerBuff>();

@@ -191,6 +191,15 @@ public static partial class Game
         || local.GetValueOrDefault(Stat.LocalFlaskIgniteImmunityIfIgnitedAndRemoveBurning) != 0
         || local.GetValueOrDefault(Stat.LocalFlaskIgniteImmunityIfIgnitedAndRemoveBurningS) > 0;
 
+    static void ApplyFlaskUseHinderLocked(Player player, double now)
+    {
+        int milliseconds = PlayerStatValues(player).GetValueOrDefault(Stat.HinderedMsOnFlaskUse);
+        if (milliseconds <= 0 || FlaskMovementImmune(player, HinderedBuffRow, now)) return;
+        // Payment and the flask's cleansing/immunity precede this new application.
+        _ = AreaFrames.Start(() => AddPlayerDebuff(player, HinderedBuffRow, player.Id,
+            new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -50 }, milliseconds / 1000d));
+    }
+
     static void ApplyEquipmentFlaskUseEffectsLocked(Player player, double now)
     {
         bool cleanse = player.IncomingAilments.Bleeding(now) || player.ElementalAilments.HasEffects

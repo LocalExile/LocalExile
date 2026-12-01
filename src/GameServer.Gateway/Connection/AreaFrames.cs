@@ -549,6 +549,13 @@ public sealed class AreaFrames
                 {
                     // The messages are still handled: the resume (C→S 0x1d4 0) is one of them.
                     Input();
+                    if (GameEvents.PausedTick.Any)
+                        await Pumping(Guard(paused, async () =>
+                        {
+                            foreach (var (owner, run) in GameEvents.PausedTick.Subscribers(paused.Player))
+                                await GameEventOwners.Guard(owner, nameof(GameEvents.PausedTick), () => run(paused.Player));
+                            return true;
+                        }));
                     if (Paused() is null)
                     {
                         next = Math.Max(next, Math.Ceiling(watch.Elapsed.TotalSeconds / frame) * frame);

@@ -755,6 +755,7 @@ public static partial class Game
             player.RecentEvents.Record(StatConditions.SpentLife, ProjectileWorldTime(player));
         }
         ManaSpentLocked(player, cost, playerStats);
+        ManaCostSelfHitLocked(player, cost, playerStats);
         return true;
     }
 
