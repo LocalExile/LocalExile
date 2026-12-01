@@ -161,4 +161,90 @@ public static partial class Game
     }
 
     static int TriggerUnseenStrikeWhilePhasingLocked(Player player, double now) => 0;
+
+    // S-428: ArcaneWake (The Flow Untethered / The Torrent's Reclamation) — Slipstream (+10% action speed) after spending 200 mana.
+    sealed class ArcaneWakeState
+    {
+        public long SpentMana;
+        public double SlipstreamUntil;
+        public int ActionSpeedPct;
+    }
+
+    static readonly RuleTable<Player, ArcaneWakeState> ArcaneWakeStates = new();
+
+    /// <summary>Active Slipstream action speed bonus (%) granted by Arcane Wake.</summary>
+    public static int ArcaneWakeActionSpeedPct(Player player, double now) =>
+        ArcaneWakeStates.TryGetValue(player, out var state) && now < state.SlipstreamUntil
+            ? state.ActionSpeedPct
+            : 0;
+
+    internal static bool RecordArcaneWakeManaSpentLocked(Player player, uint amount, double now)
+    {
+        if (amount == 0 || !CurrentGameWork || player.Closed || player.LeavingArea
+            || player.PendingTransfer is not null || player.Paused || player.PlayerLife == 0 || InTown(player))
+            return false;
+
+        var skills = SkillsFor(player);
+        ushort skillId = 0;
+        int effect = 0;
+        foreach (var source in GemSkillEffects(player))
+        {
+            if (skills.EffectId(source.Effect) == ArcaneWakeEffect)
+            {
+                skillId = source.Id;
+                effect = source.Effect;
+                break;
+            }
+        }
+        if (skillId == 0)
+        {
+            ArcaneWakeStates.Remove(player);
+            return false;
+        }
+
+        var state = ArcaneWakeStates.GetOrCreateValue(player);
+        state.SpentMana += amount;
+        if (state.SpentMana < 200) return false;
+        state.SpentMana %= 200;
+
+        var gem = SupportedSkill(player, skillId);
+        if (gem.Effect != effect || GemSkillInstanceDisabled(player, gem.Effect, skillId, triggered: true) is not null)
+            return false;
+        int chance = gem.Stats.GetValueOrDefault(Stat.TriggerAfterSpending200ManaPctChance, 100);
+        if (chance <= 0 || !RandomRolls.Chance(chance, 100, AreaRng(player))) return false;
+
+        using var mutation = ProjectileMutation(player, advance: false);
+        var session = ProjectilesFor(player);
+        if (!session.Active) return false;
+
+        var cooldown = CooldownForSkill(player, skillId);
+        if (cooldown is not null)
+        {
+            if (!TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { }, out var ticket,
+                    null, true, null, skillId, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
+                    cooldownAt: now)
+                || ticket?.TryExecute(player, gem.Effect) != true)
+                return false;
+            ticket.CommitNativeUse(player, skillId, synchronizeProgress: true);
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
+        }
+
+        var playerStats = CharacterPlayerStats(player);
+        double duration = SkillDurationModifiers.Seconds(
+            gem.Stats.GetValueOrDefault(Stat.BaseSkillEffectDuration, 8000),
+            playerStats.GetValueOrDefault, gem.Stats.GetValueOrDefault);
+        if (duration <= 0) return false;
+
+        state.ActionSpeedPct = Math.Max(1, gem.Stats.GetValueOrDefault(Stat.CreatedSlipstreamActionSpeedPlusPct, 10));
+        state.SlipstreamUntil = now + duration;
+        player.Area.Buffs.Set(player.Id, new(ArcaneWakeBuffRow, player.Id, skillId, U68: Buff.Seconds(duration)));
+        MarkPlayerStats(player, PlayerStatStep.Auras);
+
+        var origin = player.Walk.Position(now);
+        var action = InstanceProtocol.InstantAction(player.Id, skillId, origin.X, origin.Y,
+            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+            flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
+        session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce ArcaneWake triggered"));
+        return true;
+    }
 }
