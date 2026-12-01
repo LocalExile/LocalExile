@@ -208,7 +208,8 @@ public static partial class Game
     }
 
     static async Task ApplyPlayerDebuff(Player player, ushort row, uint caster, IReadOnlyDictionary<uint, int> stats,
-        double seconds, object? holder, bool endsOnDeath = false, int casterIncreased = 0, double casterMore = 1, bool canReflect = true)
+        double seconds, object? holder, bool endsOnDeath = false, int casterIncreased = 0, double casterMore = 1,
+        bool canReflect = true, bool allowLinkRedirect = true)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player) || seconds <= 0) return;
         double now = AreaTime(player);
@@ -217,6 +218,12 @@ public static partial class Game
             return;
         bool curse = PlayerCurseRows.TryGetValue(row, out var definition);
         bool isCurse = curse || row == SilencePlayerBuffRow;
+        if (allowLinkRedirect && isCurse && holder is null && LinkedCurseRedirectTarget(player, now) is { } linkCaster)
+        {
+            await ApplyPlayerDebuff(linkCaster, row, caster, stats, seconds, holder: null, endsOnDeath,
+                casterIncreased, casterMore, canReflect, allowLinkRedirect: false);
+            return;
+        }
         bool exposure = Array.IndexOf(ExposureBuffRows, row) >= 0;
         var defence = isCurse || exposure ? PlayerStatValues(player) : null;
         if (canReflect && holder is null && caster != 0 && caster != player.Id && curse && !definition.Value.Mark && defence is not null

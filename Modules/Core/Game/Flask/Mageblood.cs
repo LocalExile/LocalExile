@@ -98,6 +98,7 @@ public static partial class Game
             .Concat(KillOnslaughtSources(player, character))
             .Concat(CatOnslaughtSources(player, character))
             .Concat(ChargeOnslaughtSources(player, character))
+            .Concat(LinkedPeerFlaskSources(player))
             .Concat(player.RecoveryFlaskStats.Sources(player.FlaskEffects)),
             MagebloodSources(player, character, playerLevel));
 
@@ -110,7 +111,8 @@ public static partial class Game
         return player.UtilityFlaskEffects.ShowsOnslaught
             || player.MagebloodBuffs.Values.Any(b => b.Extra is not null)
             || KillOnslaughtActiveLocked(player)
-            || CatOnslaughtActiveLocked(player);
+            || CatOnslaughtActiveLocked(player)
+            || HasLinkedPeerOnslaught(player);
     }
 
     /// <summary>Whether Mageblood or <c>magic_utility_flasks_cannot_be_used</c> forbids using this flask: magic utility
