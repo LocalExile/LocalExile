@@ -20,7 +20,7 @@ public sealed class UltimatumCompletionTests
             if (!ReferenceEquals(peer, p)) return stats;
             var merged = new Dictionary<uint, int>(stats);
             foreach (var (key, value) in overrides) merged[key] = value;
-            return merged;
+            return Game.PlayerDebuffStats(peer, merged);
         });
         overrides[Stat.SelfLightningDamageOnSkillUsePctManaSpentOnCost] = 1000;
         ushort fireball = f.Equip(("Fireball", 20)).First();
@@ -39,7 +39,8 @@ public sealed class UltimatumCompletionTests
         var enemy = new SpawnedMonster("trial curse target", new(110, 100, 0), 100, 5, 100000) { Hostile = true };
         enemy.SetTemporaryStats("trial", new Dictionary<uint, int> { [Stat.UnaffectedByCurses] = 1 });
         p.Area.Monsters[900] = enemy;
-        Assert.True(Game.ApplyCurseLocked(p, enemy, curse, Game.AreaTime(p), aura: false));
+        await p.Frames.Run(() =>
+            Assert.True(Game.ApplyCurseLocked(p, enemy, curse, Game.AreaTime(p), aura: false)));
         Assert.NotEmpty(enemy.Curses.All);
         Assert.All(enemy.Curses.Stats, stat => Assert.Equal(0, stat.Value));
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -47,6 +48,19 @@ public sealed class UltimatumCompletionTests
         await done.Task;
         await p.Frames.Run(() => Task.CompletedTask);
         Assert.True(Game.HasPlayerDebuff(p, CurseCatalog.All["TemporalChains"].Buff));
+        int movement = Game.CharacterPlayerStats(p).GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
+        object rareAura = new(), trialFlask = new();
+        var weakHinder = new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -30 };
+        await Game.HoldPlayerDebuff(p, rareAura, 505, 900, weakHinder);
+        await Game.HoldPlayerDebuff(p, trialFlask, 505, p.Id,
+            new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = -50 });
+        Assert.Equal(movement - 50, Game.CharacterPlayerStats(p).GetValueOrDefault(Stat.BaseMovementVelocityPlusPct));
+        await Game.HoldPlayerDebuff(p, rareAura, 505, 900, weakHinder);
+        Assert.Equal(movement - 50, Game.CharacterPlayerStats(p).GetValueOrDefault(Stat.BaseMovementVelocityPlusPct));
+        await Game.ReleasePlayerDebuff(p, trialFlask);
+        Assert.Equal(movement - 30, Game.CharacterPlayerStats(p).GetValueOrDefault(Stat.BaseMovementVelocityPlusPct));
+        await Game.ReleasePlayerDebuff(p, rareAura);
+        Assert.Equal(movement, Game.CharacterPlayerStats(p).GetValueOrDefault(Stat.BaseMovementVelocityPlusPct));
     }
 
     [Fact]
